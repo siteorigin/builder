@@ -34,7 +34,7 @@ import { declaresFormTool, formTool } from './webmcp';
 import { parentMap, js, indentBlock, RUNTIME_DIR, defFile, propLocals, attrJs, itemField, VISITOR_TEXT_FILE, relImport, safeIdent, defKey, importName, designCalled, webMcpFormFile, propAttr, propKey, calledFor } from './primitives';
 import { type ResolveContext, resolveLink, resolveValue, resolveImage, resolveRichText, ownItems, valueExpr, paragraphFields, codeTakesBlocks, placedRows } from './resolve';
 import { effectiveTokens } from './tokens';
-import { boundProps, PHRASING_HOSTS, LIST_EMPTY_CLASS, type UiStateLocal, type FilterGen, stateLocals, FILTER_OFF_CLASS, CHOICE_OFF_CLASS, STATE_OFF_CLASS, nodeClass, nodeAxes, variantProp, pageNodeClass, appearPlumbing, loopEmptyMessage, sortedBrokenCards, parallaxFrame, CHOICE_GROUP_CLASS, BAND_PATHS, shownClasses, codeParallaxFrame, overrideClass, nestedOverrideClass, nestedStateMarker } from './style-rules';
+import { boundProps, LIST_EMPTY_CLASS, type UiStateLocal, type FilterGen, stateLocals, FILTER_OFF_CLASS, CHOICE_OFF_CLASS, STATE_OFF_CLASS, nodeClass, nodeAxes, variantProp, pageNodeClass, appearPlumbing, loopEmptyMessage, sortedBrokenCards, parallaxFrame, CHOICE_GROUP_CLASS, BAND_PATHS, shownClasses, codeParallaxFrame, overrideClass, nestedOverrideClass, nestedStateMarker } from './style-rules';
 
 /**
  * The site styles a design's element carries for the rules of it that follow component properties (boundStyles), as
@@ -47,6 +47,9 @@ function propVarAttr(ctx: EmitCtx, node: GraphNode): string {
   if (!names.length) return '';
   return ` style="${names.map((name) => `${stylePropVar(name)}: {${ctx.locals.get(name) ?? 'undefined'}}`).join('; ')}"`;
 }
+
+/** Tags whose content is text and phrasing only, where an empty-state message is a span rather than a paragraph. */
+const PHRASING_HOSTS = new Set(['p', 'span', 'a', 'button', 'label', 'strong', 'em', 'small', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'dt', 'figcaption', 'legend', 'summary', 'caption']);
 
 /**
  * A collection list's empty-state message where `nodeId` renders (#2870), as the element it is rendered in can hold
@@ -77,7 +80,7 @@ function placementEmptyMessage(ctx: EmitCtx, nodeId: string, text: string, when?
 }
 
 export interface EmitCtx {
-  /** On an entry's page: the layout's rich texts that show the entry's own text, which ARTICLE_STYLE styles. */
+  /** On an entry's page: the layout's rich texts that show the entry's own text, which ARTICLE_STYLE (index.ts) styles. */
   articleBody?: ReadonlySet<string>;
   /** On an entry's page: the layout's links to the entries beside it and the nav naming them, by node ID (ENTRY_NAV_CLASS). */
   entryNav?: ReadonlySet<string>;
@@ -2806,7 +2809,7 @@ function designRowsExpr(schema: ListProp, rctx: ResolveContext, query: EntryQuer
   return `${expr}.map((row) => ({ id: row.id${fields.map((f) => `, ${f}`).join('')} }))`;
 }
 
-/** The class of an entry's own text on its page, which ARTICLE_STYLE styles. */
+/** The class of an entry's own text on its page, which ARTICLE_STYLE (index.ts) styles. */
 export const ARTICLE_BODY_CLASS = 'so-article-body';
 
 /**

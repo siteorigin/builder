@@ -878,9 +878,6 @@ export function loopEmptyMessage(node: GraphNode): string | undefined {
   return Object.hasOwn(list, '$query') ? listEmptyMessage(list.empty) : undefined;
 }
 
-/** Tags whose content is text and phrasing only, where an empty-state message is a span rather than a paragraph. */
-export const PHRASING_HOSTS = new Set(['p', 'span', 'a', 'button', 'label', 'strong', 'em', 'small', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'dt', 'figcaption', 'legend', 'summary', 'caption']);
-
 /** The class of a collection list's empty-state message (#2870). */
 export const LIST_EMPTY_CLASS = 'so-collection-empty';
 
