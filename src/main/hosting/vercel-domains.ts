@@ -20,6 +20,8 @@ export interface ProjectDomain {
   /** The registered domain it is, or is under, as Vercel names it; null when Vercel did not say. */
   apex: string | null;
   verified: boolean;
+  /** Whether it serves production: not a redirect, nor a Git branch's or another environment's name. */
+  production: boolean;
   /** The records Vercel asks for before it takes the name, while it is not verified. */
   challenges: HostingDnsRecord[];
 }
@@ -39,7 +41,7 @@ export function projectDomain(v: unknown): ProjectDomain | null {
     const at = c.domain.trim().toLowerCase().replace(/\.$/, '');
     return /^[a-z0-9_]([a-z0-9_.-]*[a-z0-9])?$/.test(at) && at.includes('.') ? [{ type: 'TXT', name: at, value: c.value }] : [];
   });
-  return { name, apex: typeof v.apexName === 'string' ? (hostingDomainName(v.apexName) ?? null) : null, verified: v.verified === true, challenges };
+  return { name, apex: typeof v.apexName === 'string' ? (hostingDomainName(v.apexName) ?? null) : null, verified: v.verified === true, production: !(v.redirect || v.gitBranch || v.customEnvironmentId), challenges };
 }
 
 /** The first recommended value of rank 1 (or the lowest rank) in a list of `{ rank, value }`. */
@@ -76,7 +78,8 @@ export function describeDomain(d: ProjectDomain, apex: boolean, config: unknown,
   const route = () => routingRecord(d.name, apex, config);
   if (!d.verified) return { name: d.name, status: 'waiting-dns', records: [...d.challenges, route()], needsManagedDns: false };
   if (misconfigured(config) !== false) return { name: d.name, status: 'waiting-dns', records: [route()], needsManagedDns: false };
-  const status = serving === true ? 'live' : serving === false ? 'issuing-certificate' : 'verifying';
+  // A name that is not production's is never `live`: it would be offered as the site's address.
+  const status = d.production && serving === true ? 'live' : d.production && serving === false ? 'issuing-certificate' : 'verifying';
   return { name: d.name, status, records: [], needsManagedDns: false };
 }
 

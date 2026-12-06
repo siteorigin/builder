@@ -127,16 +127,38 @@ describe('Vercel domains: the contract', () => {
     expect(net.domains.size).toBe(0);
   });
 
+  it('never reports a redirect or branch domain as live, so it is not offered as the site’s address', async () => {
+    const net = fake([{ ...live('www.example.com'), redirect: 'example.com' }, live('example.com')]);
+    const list = await adapterFor(net).listDomains!(TOKEN, TARGET);
+    expect(list.map((d) => [d.name, d.status])).toEqual([['www.example.com', 'verifying'], ['example.com', 'live']]);
+  });
+
+  it('reports an added domain as added when its DNS cannot be read, even when the read is refused', async () => {
+    const net = fake();
+    net.intercept = (_m, path) => (path.startsWith('/v6/domains/') ? { status: 403, json: {} } : undefined);
+    expect(await adapterFor(net).addDomain!(TOKEN, TARGET, 'example.com')).toMatchObject({ name: 'example.com', status: 'verifying' });
+    expect(net.domains.has('example.com')).toBe(true);
+  });
+
+  it('does not take a refused removal for a done one when the project has moved out of reach', async () => {
+    const net = fake([live('example.com')]);
+    net.intercept = (m, path) => (m === 'DELETE' ? { status: 409, json: { error: { code: 'project_transfer_in_progress' } } } : path.endsWith('/domains/example.com') ? { status: 404, json: {} } : undefined);
+    expect(await rejection(adapterFor(net).removeDomain!(TOKEN, TARGET, 'example.com'))).toMatchObject({ code: 'failed' });
+  });
+
   it('puts every request in the target’s team scope', async () => {
     const net = fake([live('example.com')]);
     const adapter = adapterFor(net);
     await adapter.listDomains!(TOKEN, TARGET);
     await adapter.addDomain!(TOKEN, TARGET, 'www.example.com');
     await adapter.getDomain!(TOKEN, TARGET, 'www.example.com');
+    net.domains.set('x.example.com', { name: 'x.example.com', apexName: 'example.com', verified: false, misconfigured: true });
+    await adapter.getDomain!(TOKEN, TARGET, 'x.example.com');
+    expect(net.requests.some((r) => r.path.endsWith('/verify'))).toBe(true);
     await adapter.removeDomain!(TOKEN, TARGET, 'www.example.com');
     const domain = net.requests.filter((r) => r.path !== '/v2/user');
     expect(domain.length).toBeGreaterThan(5);
-    for (const r of domain) expect(r.query, `${r.method} ${r.path}`).toContain('teamId=team_books');
+    for (const r of domain) expect(r.query, `${r.method} ${r.path}`).toMatch(/^\?(.*&)?teamId=team_books(&.*)?$/);
   });
 
   it('says issuing-certificate while a verified, pointed name does not answer over HTTPS, and verifying when that cannot be asked', async () => {
@@ -295,7 +317,7 @@ describe('Vercel domains: reading', () => {
     expect(projectDomain({ name: 'Example.com', verified: true })?.name).toBe('example.com');
     expect(projectDomain({ name: 'books.vercel.app', verified: true })).toBeNull();
     expect(projectDomain({ name: '*.example.com', verified: true })).toBeNull();
-        expect(projectDomain({ name: 'a.example.com', verified: true, apexName: 'example.com' })).toEqual({ name: 'a.example.com', apex: 'example.com', verified: true, challenges: [] });
+        expect(projectDomain({ name: 'a.example.com', verified: true, apexName: 'example.com' })).toEqual({ name: 'a.example.com', apex: 'example.com', verified: true, production: true, challenges: [] });
   });
 
   it('falls back to Vercel’s documented records when its config says none', () => {

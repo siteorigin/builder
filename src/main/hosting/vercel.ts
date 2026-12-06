@@ -556,15 +556,11 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
         }
         // The project has the name now, so it is reported as added even when how far it is cannot be read.
         const added = made ?? projectDomain(await api(token, path, signal).catch((e: unknown) => {
-          if (e instanceof VercelHttpError && e.status !== 404 && e.status < 500) throw e;
-          if (signal?.aborted) throw e;
+          if (e instanceof VercelHttpError && (e.status === 401 || e.status === 403)) throw e;
           return null;
         }));
         if (!added) throw new HostingError('outcome-unknown', MESSAGES.domainUnknown);
-        return await domainStatus(token, scope, project, added, signal).catch((e: unknown) => {
-          if (signal?.aborted || (e instanceof VercelHttpError && (e.status === 401 || e.status === 403))) throw e;
-          return unreadDomain(added);
-        });
+        return await domainStatus(token, scope, project, added, signal).catch(() => unreadDomain(added));
       } catch (e) {
         throw failure(e, token, MESSAGES.domainGone);
       }
@@ -580,7 +576,7 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
         return await Promise.all(
           own.map((d) =>
             domainStatus(token, scope, project, d, signal).catch((e: unknown) => {
-              if (signal?.aborted || e instanceof Stopped || e instanceof HostingError || (e instanceof VercelHttpError && (e.status === 401 || e.status === 403 || e.status === 429))) throw e;
+              if (signal?.aborted || e instanceof Stopped || (e instanceof VercelHttpError && e.status === 401)) throw e;
               return unreadDomain(d);
             })
           )
@@ -626,6 +622,8 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
           // Gone already: what the author asked for is done.
           if (e instanceof VercelHttpError && e.status === 404) return;
           if (e instanceof Stopped && !track.sent) throw e;
+          // A project being transferred refuses, and is no longer in this scope to read: that is no removal.
+          if (e instanceof VercelHttpError && e.status === 409) throw e;
           // A retry may have met a refusal after an earlier try took effect, and an answer may be lost: read, and it is
           // removed when the project no longer has it.
           const still = await call(token, path, { timeoutMs: cleanupMs, attempts: 2 }).then(
