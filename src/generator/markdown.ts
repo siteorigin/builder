@@ -7,10 +7,10 @@
  * header and footer; what is hidden at every size left out (its own layers, as site search leaves them out, and a
  * component's parts its design or placement hides); and the panels a component keeps in the page while its state hides
  * them (a tab not chosen yet) kept, since the page ships their words. Code components are read only where the site
- * knows what they show: Foundation's sections, exactly as the app ships them, through the designs that stand for their
- * markup (shipped-outlines.ts), and its table, plan comparison, forms and video here; and every table a component
- * shows in full (#3443, TableProp.published), read like the rest of the page. Any other code's output is unknown, so
- * nothing else of it is written.
+ * knows what they show: every bundled theme's sections, exactly as the app ships them, through the outlines their
+ * themes declare for their markup (shipped-outlines.ts), Foundation's table, plan comparison, forms and video here;
+ * and every table a component shows in full (#3443, TableProp.published), read like the rest of the page. Any other
+ * code's output is unknown, so nothing else of it is written.
  *
  * Nothing about a document agents are not told of reaches the Markdown of another: the rows of news and post lists
  * and the cards of page lists that lead to one are left out where the list is filled, before any design hands them
@@ -31,7 +31,7 @@ import { derived } from './cache';
 import { isFormContract } from '@shared/form-contract';
 import { selectedVariants } from '@shared/variants';
 import { rendersAsShipped } from '@engine/shipped-copy';
-import { itemHeadingTag, shippedOutline } from './shipped-outlines';
+import { bundledOutline, itemHeadingTag } from './shipped-outlines';
 import { publishesTable } from './table-content';
 import { mapDirectionsUrl, readMap } from '@shared/map';
 import { visitorTextFor } from '@shared/visitor-text';
@@ -572,8 +572,8 @@ export function pageMarkdown(ctx: MarkdownContext, page: NodeTree & Partial<Pick
     kept: true,
     // The rows of news and post lists, and the cards of page lists, leading to a document agents are not told of.
     listed: (link) => listedTarget(ctx, link),
-    // Foundation's sections, through the designs that stand for their markup.
-    outline: (def) => shippedOutline(state, def),
+    // Bundled themes' sections, through the outlines that stand for their markup.
+    outline: (def) => bundledOutline(state, def),
     prune: pruned,
     node: (n, scope, _reportId, _inDef, def) => void stack.push(open(n, scope, def)),
     done: () => {

@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest';
 import type { ComponentDefinition, PropSchema } from '@shared/types';
 import { findTheme, listThemes } from '@catalogue/index';
 import { compile, parse } from 'svelte/compiler';
-import { unmarkedSource, SHIPPED_ONCE_SLOTS, rendersAsShipped, shippedOnceSlots } from '@engine/shipped-copy';
+import { bundledRendering, unmarkedSource, SHIPPED_ONCE_SLOTS, rendersAsShipped, shippedOnceSlots } from '@engine/shipped-copy';
 import { FOUNDATION_COPY } from './fixtures/foundation-copy';
 import { copyFieldProblem } from '@shared/copy-fields';
 import { copyUses, keepsEveryCharacter, type CopyUse } from './fixtures/svelte-copy-uses';
@@ -509,15 +509,17 @@ describe('a section as a publication carries it', () => {
   it('is read as shipped with its editor markers taken out exactly as the exports take them out, and only then (#1351)', async () => {
     const { withoutCodeMarkers } = await import('../../src/main/codecheck');
     let checked = 0;
-    for (const pack of ['foundation', 'foundation-alt']) {
-      for (const def of findTheme(pack)?.components ?? []) {
+    // Every bundled theme's, since each one's outlines are read for a publication too (#3807).
+    for (const pack of listThemes().filter((t) => t.source === 'bundled')) {
+      for (const def of pack.components) {
         if (def.kind !== 'code' || typeof def.source !== 'string') continue;
         const clean = await withoutCodeMarkers(def.source);
         // What the check expects of a publication is what the export writes, to the byte.
-        expect(unmarkedSource(def.source), `${pack} ${def.componentId}`).toBe(clean);
-        expect(clean, `${pack} ${def.componentId}`).not.toContain('so_text');
-        expect(() => compile(clean, { generate: 'server', runes: true }), `${pack} ${def.componentId}`).not.toThrow();
-        expect(rendersAsShipped({ ...def, source: clean }), `${pack} ${def.componentId}`).toBe(true);
+        expect(unmarkedSource(def.source), `${pack.id} ${def.componentId}`).toBe(clean);
+        expect(clean, `${pack.id} ${def.componentId}`).not.toContain('so_text');
+        expect(() => compile(clean, { generate: 'server', runes: true }), `${pack.id} ${def.componentId}`).not.toThrow();
+        expect(bundledRendering({ ...def, source: clean }), `${pack.id} ${def.componentId}`).toBe(def);
+        expect(rendersAsShipped({ ...def, source: clean }), `${pack.id} ${def.componentId}`).toBe(['foundation', 'foundation-alt'].includes(pack.id));
         checked++;
       }
     }

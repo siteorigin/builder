@@ -22,8 +22,11 @@ import { findTheme } from '@catalogue/index';
  */
 const PACKS = ['foundation', 'foundation-alt'];
 
+/** Whether `def` says it comes from one of Foundation's packs (PACKS); only what it says, not that it is that code. */
+export const fromFoundation = (def: ComponentDefinition): boolean => !!def.provenance?.pack && PACKS.includes(def.provenance.pack);
+
 /** The bundled definition `def` claims to be, when it is a bundled theme's code. Its provenance alone is only what the project says of it. */
-function bundledCode(def: ComponentDefinition): ComponentDefinition | undefined {
+export function bundledCode(def: ComponentDefinition): ComponentDefinition | undefined {
   const pack = def.provenance?.pack;
   if (def.kind !== 'code' || def.owner !== 'theme' || !pack) return undefined;
   const theme = findTheme(pack);
@@ -107,18 +110,28 @@ export const unmarkedSource = (source: string): string => source.replace(MARKER_
 const shippedUnmarked = new WeakMap<ComponentDefinition, string>();
 
 /**
- * Whether `def` renders exactly as a definition the app bundles: it is that definition (shippedAsIs), or that
- * definition with the editor's markers and text hook taken out of its code and nothing else changed, as a publication carries it
- * (src/main/publication.ts), which shows visitors the same. For reading what a section shows visitors; what the editor
- * may do with one still needs shippedAsIs.
+ * The definition a bundled theme ships that `def` renders exactly as, of any bundled theme, not only Foundation's:
+ * `def` is that definition (bundledAsIs), or that definition with the editor's markers and text hook taken out of its
+ * code and nothing else changed, as a publication carries it (src/main/publication.ts), which shows visitors the same.
+ * The app's own copy, so what it declares is read from there, never from the project's. For reading what a section
+ * shows visitors; what the editor may do with one still needs an exact match.
  */
-export function rendersAsShipped(def: ComponentDefinition): boolean {
-  if (shippedAsIs(def)) return true;
-  const shipped = bundled(def);
-  if (!shipped || typeof shipped.source !== 'string') return false;
+export function bundledRendering(def: ComponentDefinition): ComponentDefinition | undefined {
+  const shipped = bundledCode(def);
+  if (!shipped) return undefined;
+  if (sameAs(def, shipped)) return shipped;
+  if (typeof shipped.source !== 'string') return undefined;
   let json = shippedUnmarked.get(shipped);
   if (json === undefined) shippedUnmarked.set(shipped, (json = JSON.stringify({ ...shipped, source: unmarkedSource(shipped.source) })));
-  return JSON.stringify(def) === json;
+  return JSON.stringify(def) === json ? shipped : undefined;
+}
+
+/**
+ * Whether `def` renders exactly as a definition the app bundles in Foundation's packs (PACKS): bundledRendering, for
+ * the features that read Foundation's markup by its component IDs.
+ */
+export function rendersAsShipped(def: ComponentDefinition): boolean {
+  return !!bundled(def) && !!bundledRendering(def);
 }
 
 /**

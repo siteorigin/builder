@@ -49,10 +49,12 @@ type Nodes = NonNullable<ComponentDefinition['tree']>['nodes'];
  * slides are a list marked as a carousel, each with its picture and caption, as a managed carousel draws them.
  */
 const asManaged = (c: ComponentDefinition): ComponentDefinition => {
-  // The copy its code declared (`copyFields`) is code's alone: a design marks its properties instead.
-  const { source: _source, copyFields: _copy, ...rest } = c;
+  // The copy and outline its code declared (`copyFields`, `outline`) are code's alone: a design marks its properties
+  // instead, and is read as it is.
+  const { source: _source, copyFields: _copy, outline: _outline, ...rest } = c;
   void _source;
   void _copy;
+  void _outline;
   const own: Nodes =
     c.componentId === 'media.carousel'
       ? {
@@ -698,6 +700,28 @@ describe('loading every installed pack', () => {
         change?.(def);
       });
       await expect(loadPackDir(join(copy, 'foundation'), { dir: copy, source: 'bundled' }), `${componentId} ${fields.join()}`).rejects.toThrow(reason);
+    }
+  });
+
+  it('keeps the outline a bundled section declares for its Markdown, and refuses one the Markdown copies could not read (#3807)', async () => {
+    const root = tmp();
+    shipped(root, 'foundation');
+    const { pack } = await loadPackDir(join(root, 'foundation'), { dir: root, source: 'bundled' });
+    expect(pack.components.find((c) => c.componentId === 'faq.list')!.outline?.root).toMatchObject({ kind: 'element', id: 'root', tag: 'section' });
+    const cases: Array<[string, (def: ComponentDefinition) => void, RegExp]> = [
+      ['a managed design', (def) => {
+        delete def.copyFields;
+        Object.assign(def, asManaged(def), { outline: { root: { kind: 'text', id: 'say', tag: 'p', text: 'Hi' } } });
+      }, /only a code component declares an outline/],
+      ['a script', (def) => (def.outline = { root: { kind: 'element', id: 'root', tag: 'script', children: [] } as never }), /the node “root”’s tag is not one an element has/],
+      ['an item outside a repeat', (def) => (def.outline = { root: { kind: 'text', id: 'q', tag: 'p', text: { $item: 'question' } } }), /reads the item field “question” outside a repeat/],
+      ['a property it does not have', (def) => (def.outline = { root: { kind: 'text', id: 'q', tag: 'p', text: { $prop: 'nope' } } }), /reads “nope”, which is not one of the component’s properties/]
+    ];
+    for (const [what, change, reason] of cases) {
+      const copy = tmp();
+      shipped(copy, 'foundation');
+      edit(join(copy, 'foundation'), (m) => change(m.components.find((c) => c.componentId === 'faq.list')!));
+      await expect(loadPackDir(join(copy, 'foundation'), { dir: copy, source: 'bundled' }), what).rejects.toThrow(reason);
     }
   });
 
