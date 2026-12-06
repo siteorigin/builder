@@ -1128,11 +1128,12 @@ export class Controller {
       get runtimeQueue() {
         return controller.runtimeQueue;
       },
+      // Called as the Controller's own properties were: on the Controller, and whatever they are set to now.
       get compileSvelte() {
-        return controller.compileSvelte;
+        return controller.compileSvelte ? (files: Array<[string, string]>) => controller.compileSvelte!(files) : null;
       },
       get projectTestRunner() {
-        return controller.projectTestRunner;
+        return (...args: Parameters<typeof runProjectTests>) => controller.projectTestRunner(...args);
       },
       syncStage: (s) => this.syncStage(s),
       notifyPreview: (revision) => this.notifyPreview(revision),

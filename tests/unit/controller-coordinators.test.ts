@@ -10,10 +10,26 @@ import { dirname, join, relative, resolve, sep } from 'node:path';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
-const COORDINATORS: Array<{ file: string; cls: string; field: string }> = [
-  { file: 'src/main/controller/shopify.ts', cls: 'ShopifyCoordinator', field: 'shopify' },
-  { file: 'src/main/controller/endpoints.ts', cls: 'EndpointCoordinator', field: 'endpoints' },
-  { file: 'src/main/controller/code-workspace.ts', cls: 'CodeWorkspace', field: 'code' }
+/** `delegated`: each method the Controller keeps for the coordinator, as it was before the move. */
+const COORDINATORS: Array<{ file: string; cls: string; field: string; delegated: string[] }> = [
+  {
+    file: 'src/main/controller/shopify.ts',
+    cls: 'ShopifyCoordinator',
+    field: 'shopify',
+    delegated: ['shopifyStatus', 'shopifyTest', 'shopifyCancel', 'shopifySave', 'shopifyDisconnect', 'shopifyInstallEndpoints', 'shopifySetPrivateToken', 'shopifyAllowDemo', 'shopifyCatalogue', 'shopifyCatalogueCount', 'stopShopifyCatalogue', 'shopifyRemap', 'agentShopify']
+  },
+  {
+    file: 'src/main/controller/endpoints.ts',
+    cls: 'EndpointCoordinator',
+    field: 'endpoints',
+    delegated: ['agentEndpoints', 'sourceSecretNames', 'setSourceSecret', 'sourceSecretLinks', 'linkSourceSecret', 'staticExportEndpoints', 'publicEnv', 'listEndpoints', 'readEndpoint', 'saveEndpoint', 'createEndpoint', 'deleteEndpoint', 'sendEndpointRequest', 'stopEndpointRequest', 'endpointEnvironment', 'changeEndpointVariable', 'reloadEndpointEnvironment']
+  },
+  {
+    file: 'src/main/controller/code-workspace.ts',
+    cls: 'CodeWorkspace',
+    field: 'code',
+    delegated: ['codeFiles', 'readCodeFile', 'saveCodeFile', 'createCodeFile', 'renameCodeFile', 'deleteCodeFile', 'openInEditor', 'chooseExternalEditor', 'projectChecks', 'runProjectCheck', 'stopProjectCheck', 'stopProjectChecks', 'previewLog']
+  }
 ];
 const CONTROLLER = 'src/main/controller.ts';
 const ALIASES: Record<string, string> = { '@shared': 'src/shared', '@engine': 'src/engine', '@generator': 'src/generator', '@catalogue': 'src/catalogue', '@agent': 'src/agent', '@runtime': 'src/runtime', '@renderer': 'src/renderer/src' };
@@ -89,24 +105,29 @@ describe('the coordinators the Controller delegates to (#3715)', () => {
     expect(named.map((spec) => sourceOf(resolve('src/main/controller/x.ts'), spec))).toEqual([resolve(CONTROLLER), resolve(CONTROLLER)]);
   });
 
-  it('are each reached from controller.ts', () => {
+  it('are each reached from controller.ts, and made by it', () => {
     const via = reached(CONTROLLER);
-    for (const { file } of COORDINATORS) expect(via.has(resolve(file)), file).toBe(true);
+    const text = readFileSync(CONTROLLER, 'utf8');
+    for (const { file, cls, field } of COORDINATORS) {
+      expect(via.has(resolve(file)), file).toBe(true);
+      // Made once, and handed to the others as a peer: a type import alone would leave the field undefined.
+      expect(text, cls).toMatch(new RegExp(`this\\.${field} = peers\\.${field} = new ${cls}\\(context, peers\\);`));
+    }
   });
 
   it('keep every method the Controller delegates to them, which forwards each parameter in order', () => {
     const all = delegates();
-    for (const { file, cls, field } of COORDINATORS) {
+    for (const { file, cls, field, delegated } of COORDINATORS) {
       const own = new Set(members(file, cls).flatMap((m) => (ts.isMethodDeclaration(m) && !m.modifiers?.some((x) => x.kind === ts.SyntaxKind.PrivateKeyword) ? [m.name.getText()] : [])));
       const mine = [...all].filter(([, d]) => d.field === field);
       // Each of the Controller's methods of this part stands for a method of the same name, kept there as it was.
-      expect(mine.length, field).toBeGreaterThan(10);
+      expect(mine.map(([name]) => name).sort(), field).toEqual([...delegated].sort());
       expect(mine.filter(([name, d]) => d.target !== name || !own.has(name) || !d.forwards).map(([name]) => name), field).toEqual([]);
     }
   });
 
   it('left the Controller none of the code they took with them', () => {
     const text = readFileSync(CONTROLLER, 'utf8');
-    for (const word of ['shopifyRuns', 'shopifyDemoFor', 'shopifyQueue', 'endpointRequestsNamed', 'environmentRestart', 'codeChecks', 'checksEnding', 'codeEpoch']) expect(text, word).not.toMatch(new RegExp(`\\b${word}\\b`));
+    for (const word of ['shopifyRuns', 'shopifyDemoFor', 'shopifyQueue', 'shopifyListings', 'shopifyTestRun', 'endpointRequest', 'endpointRequestsNamed', 'environmentRestart', 'codeChecks', 'checksEnding', 'codeEpoch']) expect(text, word).not.toMatch(new RegExp(`\\b${word}\\b`));
   });
 });
