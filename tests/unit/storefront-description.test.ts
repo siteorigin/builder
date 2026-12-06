@@ -12,6 +12,7 @@ import type { Component } from 'svelte';
 import type { ProjectState } from '@shared/types';
 import type { Collection, Product } from '@shared/shopify/operations';
 import { createStarterState } from '@catalogue/starters';
+import { listThemes, registerPacks } from '@catalogue/index';
 import { defFile, generateProject } from '@generator/index';
 import { RICHTEXT_SVELTE } from '@generator/runtime-files';
 import { storefrontTemplate } from '@engine/storefront-templates';
@@ -216,12 +217,21 @@ describe('a template’s description on the website', () => {
   for (const kind of ['product', 'collection'] as const) {
     it(`shows the ${kind}’s paragraphs, list and link as the merchant wrote them`, async () => {
       const props = kind === 'product' ? productProps({ kind, product }, SITE, WORDS) : listProps({ kind, collection }, SITE, WORDS);
-      const shown = await renderTemplate(connected(), kind, props);
-      expect(shown.replace(/^<div [^>]*>/, '')).toBe(
-        '<p>Crafted from organic cotton, with a relaxed fit.</p>' +
-          '<ul class="so-rich--bullet"><li>100% organic cotton</li><li>Crew neckline</li><li>Machine wash cold</li></ul>' +
-          '<p><a href="https://harbour.example/pages/size-guide" class="so-link" rel="noopener nofollow">See the size guide</a>.</p></div>'
-      );
+      // Where a theme has Product details, the default Product template is built around it (#3533) and the description
+      // is that section's own, read from the same descriptionHtml. The template's Description is the page's where no
+      // theme has one, as here.
+      const packs = listThemes();
+      if (kind === 'product') registerPacks(packs.map((p) => ({ ...p, components: p.components.filter((c) => c.componentId !== 'shop.product-details') })));
+      try {
+        const shown = await renderTemplate(connected(), kind, props);
+        expect(shown.replace(/^<div [^>]*>/, '')).toBe(
+          '<p>Crafted from organic cotton, with a relaxed fit.</p>' +
+            '<ul class="so-rich--bullet"><li>100% organic cotton</li><li>Crew neckline</li><li>Machine wash cold</li></ul>' +
+            '<p><a href="https://harbour.example/pages/size-guide" class="so-link" rel="noopener nofollow">See the size guide</a>.</p></div>'
+        );
+      } finally {
+        registerPacks(packs);
+      }
     });
   }
 });
