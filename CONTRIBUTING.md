@@ -44,6 +44,8 @@ What a theme ships beyond its components (page layouts, patterns, site kits, sty
 
 ## Checks
 
+After installing dependencies in a new checkout, run `npm run hooks:install` once to enable the repository’s pre-commit hook. It runs `npm run check:code` against the working tree and stops the commit if a check fails.
+
 Run `npm run check:code` to check formatting, linting and dependency usage. Run `npm run format` to apply the formatter. Prettier covers the app, Workers, build scripts and tests, with generated files and byte-sensitive fixtures excluded. Oxlint checks for correctness issues. Knip checks for unused files and dependencies, undeclared dependencies and unresolved imports across the Builder and its Workers.
 
 Every change needs:
