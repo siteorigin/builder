@@ -251,8 +251,45 @@ describe('inspect_component on Foundation’s tables', () => {
     const steps = inspectionSteps(t, cases).filter((s) => s.width === INSPECT_WIDTHS.phone);
     expect(steps).toHaveLength(1);
     const [{ report }] = (await measure(state, steps)) as Array<{ report: { checks: { tapTargets: { checked: number; failed: number } }; issues: Array<{ kind: string }> } }>;
-    // The stress table's three rows each have a link alone in its third cell, and each is measured.
+    // Each of the stress table's three rows has a link alone in one of its cells, and each is measured.
     expect(report.checks.tapTargets).toMatchObject({ checked: 3, failed: 0 });
+    expect(report.issues.filter((i) => i.kind === 'small-tap-target')).toEqual([]);
+  }, 60_000);
+
+  // A link's words marked differently are still one link, and a full stop beside it is not a sentence, so each is a
+  // tap target of full size; a link among words stays the size of its line, as the check allows.
+  it.runIf(browserInstalled)('takes a link split by its marks, or with a full stop after it, as alone in its cell', async () => {
+    const state = createStarterState('blank', 'Table Stress', false, 'foundation');
+    const book = { type: 'url', target: 'https://example.com/book' };
+    const call = { type: 'tel', target: '+15550142' };
+    const terms = { type: 'url', target: 'https://example.com/terms' };
+    const table = {
+      columns: [{ id: 'col_more', label: 'More' }],
+      rows: [
+        { id: 'row_book', cells: { col_more: [{ text: 'Book', strong: true, link: book }, { text: ' ' }, { text: 'now', link: book }] } },
+        { id: 'row_call', cells: { col_more: [{ text: 'Call', link: call }, { text: '.' }] } },
+        { id: 'row_terms', cells: { col_more: [{ text: 'Read the ' }, { text: 'terms', link: terms }] } }
+      ]
+    } as unknown as TableValue;
+    const def = {
+      ...tableComponent('auto').def,
+      properties: { table: { type: 'table', label: 'More', default: table } },
+      source: `<script>
+  import SoTable from '../runtime/Table.svelte';
+  let { table } = $props();
+</script>
+
+<SoTable {table} />
+`
+    } as ComponentDefinition;
+    state.components[def.id] = def;
+    const t = target(state, def);
+    const cases = planComponentInspection(t).filter((c) => c.label.split(' + ').includes('defaults'));
+    const steps = inspectionSteps(t, cases).filter((s) => s.width === INSPECT_WIDTHS.phone);
+    expect(steps).toHaveLength(1);
+    const [{ report }] = (await measure(state, steps)) as Array<{ report: { checks: { tapTargets: { checked: number; failed: number } }; issues: Array<{ kind: string }> } }>;
+    // "Book now" is one link and "Call" another, each measured and of full size; "terms" sits in a sentence.
+    expect(report.checks.tapTargets).toMatchObject({ checked: 2, failed: 0 });
     expect(report.issues.filter((i) => i.kind === 'small-tap-target')).toEqual([]);
   }, 60_000);
 });
