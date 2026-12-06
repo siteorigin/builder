@@ -15,6 +15,7 @@ import { MAX_LAYOUT_WIDGETS, pageBuilderParts, unsupportedWidgets, widgetHtml, w
 import { ELEMENTOR, elementorParts, elementorWidgetName } from './elementor';
 import { MediaTable } from './media';
 import { readContained } from './files';
+import { folderLookup } from './pictures';
 import { MAX_EXPORT_BYTES, MAX_IMPORT_PAGES, MAX_IMPORT_POSTS, PICTURE_EXTENSIONS, POSTS_PER_BATCH, importedPageId, type KnownPosts, type ParsedSource, type SourcePage, type SourcePost, type SourceTerm, type SourceWidget } from './source';
 import { entryLink, importedPageLink, linkNotes, pageLink, postLink, reportNotes } from './notes';
 import { wordpressSeo, wordpressSocialImages, type SeoItem } from './wordpress-seo';
@@ -151,7 +152,8 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
   } catch {
     siteOrigin = undefined;
   }
-  const media = new MediaTable(root, realRoot, siteOrigin, true);
+  const lookup = folderLookup(root, realRoot);
+  const media = new MediaTable(lookup, siteOrigin, true);
   /** The site's name, as its SEO plugin fills it into a post's search title. */
   // Plain text, as WordPress keeps it: never read as HTML.
   const siteName = decodeEntities(childText(channel, 'title').slice(0, FIELD_CHARS), true).replace(/\s+/g, ' ').trim();
@@ -626,7 +628,7 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
   if (unpublishedPages.length) out.push(`${unpublishedPages.length} ${unpublishedPages.length === 1 ? 'page' : 'pages'}${namesOf(unpublishedPages)} in the trash or never started.`);
   if (over) out.push(`${over} more ${over === 1 ? 'post' : 'posts'}: an import brings at most ${MAX_IMPORT_POSTS}.`);
   if (overPages) out.push(`${overPages} more ${overPages === 1 ? 'page' : 'pages'}: an import brings at most ${MAX_IMPORT_PAGES}.`);
-  return { kind: 'wordpress', label, root, realRoot, ...(siteOrigin ? { site: siteOrigin } : {}), ...(siteKey ? { siteKey } : {}), ...(categorySlugs.size ? { categorySlugs: Object.fromEntries(categorySlugs) } : {}), posts, ...(withPages ? { pages: sourcePages } : {}), ...(typeList.length ? { postTypes: typeList } : {}), media: media.items, skipped: out };
+  return { kind: 'wordpress', label, pictures: lookup.origin, ...(siteOrigin ? { site: siteOrigin } : {}), ...(siteKey ? { siteKey } : {}), ...(categorySlugs.size ? { categorySlugs: Object.fromEntries(categorySlugs) } : {}), posts, ...(withPages ? { pages: sourcePages } : {}), ...(typeList.length ? { postTypes: typeList } : {}), media: media.items, skipped: out };
 }
 
 /** An item's own excerpt as plain text; empty when it has none. */

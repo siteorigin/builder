@@ -715,7 +715,7 @@ describe('importing posts into a Posts collection without an archive', () => {
   it('keeps an old address its archive would have kept', () => {
     const s = run(site(), { type: 'collection.create', collectionId: 'posts', pages: { detail: true, archive: false } });
     const post = { key: 'p1', from: 'news.md', title: 'News', slug: 'news', date: '2026-01-01', draft: false, categories: [], tags: [], body: [], oldPath: '/blog/category/news/', notes: [] };
-    const source: ParsedSource = { kind: 'markdown', label: 'posts', root: '/x', realRoot: '/x', posts: [post], media: [], skipped: [] };
+    const source: ParsedSource = { kind: 'markdown', label: 'posts', pictures: { kind: 'folder', place: 'the chosen folder', root: '/x', realRoot: '/x' }, posts: [post], media: [], skipped: [] };
     expect(planPostImport(s, source, '2026-11-24').posts[0]).toMatchObject({ redirectFrom: '/blog/category/news/' });
     // Its own address too, which only an archive would hold.
     const root = { ...source, posts: [{ ...post, oldPath: '/blog/' }] };

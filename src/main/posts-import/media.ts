@@ -1,26 +1,30 @@
 /**
  * The pictures an import's posts show. Each reference gets a key while the post is read; afterwards every key is
- * matched to a file inside the chosen folder, or given the reason it has none. Nothing is fetched from the web here: a
- * WordPress picture is looked for in a copy of the site's uploads folder beside the export, and one that is not there
- * keeps its web address (`download`) for the review to offer fetching, only when the author asks (#2131, download.ts).
+ * matched to a file where the import's pictures are (a PictureLookup: the chosen folder, #3692), or given the reason it
+ * has none. Nothing is fetched from the web here: a WordPress picture is looked for in a copy of the site's uploads
+ * folder beside the export, and one that is not there keeps its web address (`download`) for the review to offer
+ * fetching, only when the author asks (#2131, download.ts).
  */
 import { createHash } from 'node:crypto';
 import { extname } from 'node:path';
 import type { SourceMedia } from './source';
 import { MAX_PICTURE_BYTES, PICTURE_EXTENSIONS } from './source';
-import { containedFile, safeSegments } from './files';
-import { NOT_IN_FOLDER } from '@shared/api';
+import { safeSegments } from './files';
 import { downloadAddressProblem } from './download';
+import { FOLDER_WORDING, type PictureLookup, type PictureWording } from './pictures';
+
+/** Why a picture is left out when it was looked for where the import's pictures are (`place`), and was not there. */
+export const notThere = (place = FOLDER_WORDING.place) => `it is not in ${place}`;
 
 /**
  * Why a missing picture whose old address is this computer or the local network (a local staging site's
  * `http://127.0.0.1:8080/...`) is not offered for downloading: no download may ever reach such an address
  * (downloadAddressProblem), so the review says so upfront and how to bring the picture in instead (#2783).
  */
-export const localAddressProblem = (host: string, offSite = false) =>
+export const localAddressProblem = (host: string, offSite = false, { place, restore }: PictureWording = FOLDER_WORDING) =>
   offSite
-    ? `it is on this computer or the local network (${host}), which is never downloaded from, and only pictures in the chosen folder are imported: add it in Assets`
-    : `it is not in the chosen folder, and its old address (${host}) is on this computer or the local network, which is never downloaded from: copy it beside the export at the path its address names (a WordPress site’s uploads folder can go there whole), or add it in Assets`;
+    ? `it is on this computer or the local network (${host}), which is never downloaded from, and only pictures in ${place} are imported: add it in Assets`
+    : `${notThere(place)}, and its old address (${host}) is on this computer or the local network, which is never downloaded from: ${restore}`;
 
 /**
  * A reference's path segments from the folder's root, read against `dir` (the segments of the folder the post is
@@ -88,8 +92,8 @@ export class MediaTable {
   private byRef = new Map<string, string>();
 
   constructor(
-    private readonly root: string,
-    private readonly realRoot: string,
+    /** Where the pictures are looked for. */
+    private readonly lookup: PictureLookup,
     /** The old site's origin (https://example.com), for a WordPress export's absolute picture addresses. */
     private readonly siteOrigin?: string,
     /** Keep a missing web picture's address for the review to offer downloading (a WordPress export). */
@@ -112,7 +116,7 @@ export class MediaTable {
     // An address no download may reach is never offered: the picture is left out with why, as soon as it is read.
     const local = this.offerDownloads && where.download && downloadAddressProblem(where.download) ? new URL(where.download).host : undefined;
     const download = this.offerDownloads && !local ? where.download : undefined;
-    if ('problem' in where) media.problem = local && where.offSite ? localAddressProblem(local, true) : where.problem;
+    if ('problem' in where) media.problem = local && where.offSite ? localAddressProblem(local, true, this.lookup) : where.problem;
     const candidates = 'candidates' in where ? where.candidates : [];
     // The address a download would ask, offered or not; else the file it names, as written (a resized copy is a file of
     // its own where there is no original); else the reference, which one with a scheme means alike from any folder.
@@ -141,8 +145,8 @@ export class MediaTable {
       const segs = segmentsWithin([], path);
       const at = segs ? segs.findIndex((s, i) => s === 'wp-content' && segs[i + 1] === 'uploads') : -1;
       if (segs && at >= 0) return { candidates: uploads(segs.slice(at + 2)), file: ['uploads', ...segs.slice(at + 2)].join('/'), download };
-      if (!this.siteOrigin || url.origin !== this.siteOrigin) return { problem: `it is on the web (${url.host}), and only pictures in the chosen folder are imported`, download, offSite: true };
-    } else if (/^[a-z][a-z0-9+.-]*:/i.test(ref)) return { problem: 'it is not a file in the chosen folder' };
+      if (!this.siteOrigin || url.origin !== this.siteOrigin) return { problem: `it is on the web (${url.host}), and only pictures in ${this.lookup.place} are imported`, download, offSite: true };
+    } else if (/^[a-z][a-z0-9+.-]*:/i.test(ref)) return { problem: `it is not a file in ${this.lookup.place}` };
     // A path from the site's root (`/wp-content/uploads/...`) is on the old site too.
     else if (ref.startsWith('/') && this.siteOrigin) {
       try {
@@ -152,7 +156,7 @@ export class MediaTable {
       }
     }
     const segs = segmentsWithin(dir, path.split(/[?#]/)[0]);
-    if (!segs) return { problem: 'its address leads outside the chosen folder', download };
+    if (!segs) return { problem: `its address leads outside ${this.lookup.place}`, download };
     const at = segs.findIndex((s, i) => s === 'wp-content' && segs[i + 1] === 'uploads');
     if (at >= 0) return { candidates: uploads(segs.slice(at + 2)), file: ['uploads', ...segs.slice(at + 2)].join('/'), download };
     // A path from the site's root: the folder itself, or a static site's static/ or public/ folder.
@@ -168,21 +172,29 @@ export class MediaTable {
         if (p.download) p.media.download = p.download;
         continue;
       }
-      let found: string | null = null;
+      let found: { path: string; stamp?: string } | null = null;
       for (const c of p.candidates) {
-        found = await containedFile(this.realRoot, this.root, c, MAX_PICTURE_BYTES);
+        found = await this.lookup.find(c, MAX_PICTURE_BYTES);
         if (found) break;
       }
       if (!found) {
-        p.media.problem = p.local ? localAddressProblem(p.local) : NOT_IN_FOLDER;
+        if (p.local) p.media.problem = localAddressProblem(p.local, false, this.lookup);
+        else {
+          p.media.problem = notThere(this.lookup.place);
+          p.media.notFound = true;
+        }
         p.media.picture = p.picture;
         if (p.download) p.media.download = p.download;
       } else {
-        const refused = extname(found).toLowerCase() === '.svg' ? 'it is an SVG drawing, which is added in Assets rather than with posts' : !PICTURE_EXTENSIONS.includes(extname(found).slice(1).toLowerCase()) ? 'it is not a picture the library takes (JPEG, PNG, WebP, GIF or AVIF)' : null;
+        const ext = extname(found.path).toLowerCase();
+        const refused = ext === '.svg' ? 'it is an SVG drawing, which is added in Assets rather than with posts' : !PICTURE_EXTENSIONS.includes(ext.slice(1)) ? 'it is not a picture the library takes (JPEG, PNG, WebP, GIF or AVIF)' : null;
         if (refused) {
           p.media.problem = refused;
-          p.media.picture = `file:${found}`;
-        } else p.media.path = found;
+          p.media.picture = `file:${found.path}`;
+        } else {
+          p.media.path = found.path;
+          if (found.stamp !== undefined) p.media.stamp = found.stamp;
+        }
       }
     }
   }

@@ -2,13 +2,14 @@
 import type { PostImportDownloads, PostImportPreview } from '@shared/api';
 import { isImageBlock } from '@shared/richtext';
 import { bringsSeo, selectPlan, type PostImportPlan } from './plan';
+import { pictureFile } from './source';
 
 /** The same file shown under two references (`photo.jpg`, `./photo.jpg`) is one picture. */
-const pictures = (plan: PostImportPlan) => new Set(plan.media.map((m) => m.path)).size;
+const pictures = (plan: PostImportPlan) => new Set(plan.media.map(pictureFile)).size;
 /** How many pictures `rows` are of: one that several places show is one picture. */
 const distinct = (rows: PostImportPlan['missing']) => new Set(rows.map((m) => m.picture)).size;
 /** The places the missing pictures go, and how many pictures they are. */
-const missing = (plan: PostImportPlan) => ({ missing: plan.missing.map(({ post, ref, problem }) => ({ post, ref, problem })), missingCount: distinct(plan.missing) });
+const missing = (plan: PostImportPlan) => ({ missing: plan.missing.map(({ post, ref, problem, notFound }) => ({ post, ref, problem, ...(notFound ? { notFound } : {}) })), missingCount: distinct(plan.missing) });
 
 /** The addresses `plan`'s missing pictures may be downloaded from (#2131), each once. */
 export function offeredDownloads(plan: PostImportPlan): string[] {

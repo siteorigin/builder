@@ -34,15 +34,18 @@ import { readWordPress, wordpressDay } from '../../src/main/posts-import/wxr';
 import { readMarkdownFolder } from '../../src/main/posts-import/folder';
 import { checkPlan, importedPageId, knownPosts, planOperations, planPostImport, selectPlan, readerPages } from '../../src/main/posts-import/plan';
 import { todayDate } from '../../src/shared/dates';
-import { NOT_IN_FOLDER } from '../../src/shared/api';
 import { postImportPreview } from '../../src/main/posts-import/preview';
 import { createSourceReader, type ReadReply, type ReadRequest, type ReaderHandle } from '../../src/main/posts-import/client';
 import { readFrontmatter } from '../../src/main/posts-import/markdown';
 import { markdownToHtml } from '../../src/shared/markdown-html';
 import { readContained } from '../../src/main/posts-import/files';
 import { segmentsWithin } from '../../src/main/posts-import/media';
+import { folderLookup } from '../../src/main/posts-import/pictures';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { POSTS_PER_BATCH, type ParsedSource, type SourcePost } from '../../src/main/posts-import/source';
+
+/** Why a picture looked for in the chosen folder is left out when it is not there, as the review has always said it. */
+const NOT_IN_FOLDER = 'it is not in the chosen folder';
 import { dropPlan, loadPlan, storePlan, sweepPlans } from '../../src/main/posts-import/review-store';
 
 const FIXTURES = join(__dirname, 'fixtures', 'posts-import');
@@ -125,10 +128,10 @@ describe('reading a WordPress export', () => {
     // Pictures: the original of a resized upload, the featured picture, and one not beside the export, which keeps its
     // address for the review to offer downloading (#2131); nothing is fetched while reading.
     expect(source.media).toEqual([
-      { key: 'm1', ref: 'https://riverside.example/wp-content/uploads/2019/03/loaf-300x200.jpg', path: join(dir, 'uploads/2019/03/loaf.jpg') },
-      { key: 'm2', ref: 'https://riverside.example/wp-content/uploads/2019/03/snow.jpg', path: join(dir, 'uploads/2019/03/snow.jpg') },
-      { key: 'm3', ref: 'https://riverside.example/wp-content/uploads/2019/04/tart.png', path: join(dir, 'uploads/2019/04/tart.png') },
-      { key: 'm4', ref: 'https://riverside.example/wp-content/uploads/2019/05/missing.jpg', problem: 'it is not in the chosen folder', download: 'https://riverside.example/wp-content/uploads/2019/05/missing.jpg', picture: 'url:https://riverside.example/wp-content/uploads/2019/05/missing.jpg' }
+      { key: 'm1', ref: 'https://riverside.example/wp-content/uploads/2019/03/loaf-300x200.jpg', path: join(dir, 'uploads/2019/03/loaf.jpg'), stamp: expect.any(String) },
+      { key: 'm2', ref: 'https://riverside.example/wp-content/uploads/2019/03/snow.jpg', path: join(dir, 'uploads/2019/03/snow.jpg'), stamp: expect.any(String) },
+      { key: 'm3', ref: 'https://riverside.example/wp-content/uploads/2019/04/tart.png', path: join(dir, 'uploads/2019/04/tart.png'), stamp: expect.any(String) },
+      { key: 'm4', ref: 'https://riverside.example/wp-content/uploads/2019/05/missing.jpg', problem: 'it is not in the chosen folder', notFound: true, download: 'https://riverside.example/wp-content/uploads/2019/05/missing.jpg', picture: 'url:https://riverside.example/wp-content/uploads/2019/05/missing.jpg' }
     ]);
     expect(winter.featured).toBe('m2');
     expect(source.skipped).toEqual(['1 page (“About us”): pages come in only when posts are imported into Posts.', '1 post (“Old post”) in the trash or never started.']);
@@ -594,7 +597,7 @@ describe('planning an import', () => {
     ]);
     expect(validateState(after).filter((d) => d.severity === 'error')).toEqual([]);
     // The draft's missing picture is left out and said.
-    expect(plan.missing).toEqual([{ post: 'Summer plans', key: 'wp:14', picture: 'url:https://riverside.example/wp-content/uploads/2019/05/missing.jpg', ref: 'https://riverside.example/wp-content/uploads/2019/05/missing.jpg', problem: 'it is not in the chosen folder', download: 'https://riverside.example/wp-content/uploads/2019/05/missing.jpg' }]);
+    expect(plan.missing).toEqual([{ post: 'Summer plans', key: 'wp:14', picture: 'url:https://riverside.example/wp-content/uploads/2019/05/missing.jpg', ref: 'https://riverside.example/wp-content/uploads/2019/05/missing.jpg', problem: 'it is not in the chosen folder', notFound: true, download: 'https://riverside.example/wp-content/uploads/2019/05/missing.jpg' }]);
     const preview = postImportPreview('r1', plan);
     // Offered for downloading, from the old site alone (#2131).
     expect(preview.downloads).toEqual({ offered: 1, hosts: ['riverside.example'], from: 'posts', downloaded: 0, failed: 0 });
@@ -952,7 +955,7 @@ describe('planning an import', () => {
 
 describe('planning an import from a read it may spend', () => {
   const post = (key: string, over: Partial<SourcePost> = {}): SourcePost => ({ key, from: key, title: key, slug: '', date: '2020-01-01', draft: false, categories: [], tags: [], body: [{ type: 'p', spans: [{ text: 'Words' }] }], notes: [], ...over });
-  const src = (posts: SourcePost[]): ParsedSource => ({ kind: 'markdown', label: 'posts', root: '/x', realRoot: '/x', posts, media: [], skipped: [] });
+  const src = (posts: SourcePost[]): ParsedSource => ({ kind: 'markdown', label: 'posts', pictures: folderLookup('/x', '/x').origin, posts, media: [], skipped: [] });
   /** A plan's JSON with each entry ID it made named by its post's key, so two plans of one source compare whole. */
   const byKey = (plan: ReturnType<typeof planPostImport>) => {
     let text = JSON.stringify(plan);
@@ -1066,7 +1069,7 @@ describe('the import reader process', () => {
     };
     return { spawn, spawned };
   }
-  const source: ParsedSource = { kind: 'markdown', label: 'posts', root: '/x', realRoot: '/x', posts: [], media: [], skipped: [] };
+  const source: ParsedSource = { kind: 'markdown', label: 'posts', pictures: folderLookup('/x', '/x').origin, posts: [], media: [], skipped: [] };
 
   it('answers with what the reader read, and ends the reader', async () => {
     const { spawn, spawned } = fakeWorker((m, w) => w.reply({ id: m.id, ok: true, source }));
@@ -2186,7 +2189,7 @@ describe('reading only inside the chosen folder', () => {
 
 describe('planning an import: limits, drafts and the review', () => {
   const post = (key: string, over: Partial<SourcePost> = {}): SourcePost => ({ key, from: key, title: key, slug: '', date: '2020-01-01', draft: false, categories: [], tags: [], body: [{ type: 'p', spans: [{ text: 'Words' }] }], notes: [], ...over });
-  const src = (posts: SourcePost[], media: ParsedSource['media'] = []): ParsedSource => ({ kind: 'markdown', label: 'posts', root: '/x', realRoot: '/x', posts, media, skipped: [] });
+  const src = (posts: SourcePost[], media: ParsedSource['media'] = []): ParsedSource => ({ kind: 'markdown', label: 'posts', pictures: folderLookup('/x', '/x').origin, posts, media, skipped: [] });
 
   it('keeps a draft’s old address too, numbers two posts that want one slug, and reuses a term whatever its case', () => {
     const s = site();
@@ -2456,8 +2459,7 @@ describe('second review: drafts, sizes and links read as written', () => {
     const src2: ParsedSource = {
       kind: 'markdown',
       label: 'posts',
-      root: '/x',
-      realRoot: '/x',
+      pictures: folderLookup('/x', '/x').origin,
       media: [],
       skipped: [],
       posts: [
@@ -2561,7 +2563,7 @@ describe('last review: what a draft setting, an address or a name can hide', () 
 
   it('keeps two names that differ before 80 characters as two terms', () => {
     const base = 'word '.repeat(14);
-    const plan = planPostImport(site(), { kind: 'markdown', label: 'p', root: '/x', realRoot: '/x', media: [], skipped: [], posts: [{ key: 'a', from: 'a', title: 'A', slug: 'a', date: '2020-01-01', draft: false, notes: [], tags: [], body: [], categories: [{ label: `${base}alphabetical` }, { label: `${base}alphanumeric` }] }] }, '2026-11-24');
+    const plan = planPostImport(site(), { kind: 'markdown', label: 'p', pictures: folderLookup('/x', '/x').origin, media: [], skipped: [], posts: [{ key: 'a', from: 'a', title: 'A', slug: 'a', date: '2020-01-01', draft: false, notes: [], tags: [], body: [], categories: [{ label: `${base}alphabetical` }, { label: `${base}alphanumeric` }] }] }, '2026-11-24');
     expect(Object.keys(plan.termLabels.categories)).toHaveLength(2);
   });
 
@@ -2571,7 +2573,7 @@ describe('last review: what a draft setting, an address or a name can hide', () 
 });
 
 describe('reading a static site folder (#1517)', () => {
-  const pictures = (source: ParsedSource) => source.media.map((m) => [m.ref, m.path ? m.path.slice(source.root.length + 1) : undefined, m.problem]);
+  const pictures = (source: ParsedSource) => source.media.map((m) => [m.ref, m.path ? m.path.slice(source.pictures.root.length + 1) : undefined, m.problem]);
 
   it('reads a Jekyll site’s _posts and finds its pictures at the site’s root', async () => {
     const dir = mdFolder({
@@ -3794,7 +3796,7 @@ describe('importing a WordPress export’s pages (#1847)', () => {
       expect(visit.sections.map((x) => text(x))).toEqual([['Intro.'], ['[m1]', '[m2]'], ['Middle.', 'End.']]);
       expect([visit.draft, visit.notes]).toEqual([false, ['A picture it shows was not found in the chosen folder, so it was left out.']]);
       // Offered for downloading from the old site, as a post's is (#2131).
-      expect(plan.missing).toEqual([{ post: 'Visit', key: 'wp:10', picture: `url:${upload('gone.jpg')}`, ref: upload('gone.jpg'), problem: NOT_IN_FOLDER, download: upload('gone.jpg') }]);
+      expect(plan.missing).toEqual([{ post: 'Visit', key: 'wp:10', picture: `url:${upload('gone.jpg')}`, ref: upload('gone.jpg'), problem: NOT_IN_FOLDER, notFound: true, download: upload('gone.jpg') }]);
       const sections = pageAt(after, '/visit/');
       expect(sections.map((x) => x.componentId)).toEqual(['intro.page', 'content.text', 'media.gallery', 'content.text']);
       // The gallery shows no words of its own, as the text sections don't.
