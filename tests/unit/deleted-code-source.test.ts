@@ -86,7 +86,7 @@ async function openWithPlacedCode() {
 }
 
 const conflictOf = (s: Session, path: string) => s.conflicts.find((x) => x.path === path);
-type Blocking = { exportBlocked(): { ok: boolean; message: string } | null };
+type Blocking = { exports: { exportBlocked(): { ok: boolean; message: string } | null } };
 
 /** The file deleted outside the app and the deletion seen by the watch. */
 async function deleteOutside(o: Awaited<ReturnType<typeof openWithPlacedCode>>) {
@@ -110,7 +110,7 @@ describe('a code component’s file deleted outside the app (#1540)', () => {
     expect(session.historyInfo().undoLabel).toBe(undoLabel);
     expect(session.revision).toBe(revision);
     // The export says which component's file is gone.
-    expect((c as unknown as Blocking).exportBlocked()?.message).toContain('“Two Columns”');
+    expect((c as unknown as Blocking).exports.exportBlocked()?.message).toContain('“Two Columns”');
   });
 
   it('puts the file back from the code last loaded', async () => {
@@ -322,7 +322,7 @@ describe('a code component’s file deleted outside the app (#1540)', () => {
     expect(missing[0]).toMatchObject({ severity: 'error', owner: { kind: 'component', id: o.def.id } });
     expect(missing[0].message).toContain('“Two Columns”');
     expect(missing[0].message).toContain(o.path);
-    expect((c as unknown as Blocking).exportBlocked()?.message).toContain('“Two Columns”');
+    expect((c as unknown as Blocking).exports.exportBlocked()?.message).toContain('“Two Columns”');
     // Put back by hand, it loads, and the problem goes.
     writeFileSync(join(o.dir, o.path), SOURCE);
     const tell = (f: string) => {
@@ -332,7 +332,7 @@ describe('a code component’s file deleted outside the app (#1540)', () => {
     tell(o.path);
     await vi.waitFor(() => expect(again.state.components[o.def.id].source).toBe(SOURCE), { timeout: 5000, interval: 20 });
     expect(again.diagnostics().some((d) => d.code === 'CODE_SOURCE_MISSING')).toBe(false);
-    expect((c as unknown as Blocking).exportBlocked()).toBeNull();
+    expect((c as unknown as Blocking).exports.exportBlocked()).toBeNull();
   });
 
   it('opened with the file gone, takes it back as an empty file put there', async () => {

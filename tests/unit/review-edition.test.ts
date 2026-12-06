@@ -558,8 +558,8 @@ describe('capturing a draft page (#1848)', () => {
     const { c } = await bookshop();
     c.reviewShoot = fakeShooter().shoot;
     // Published after the capture was asked for, before its snapshot is taken.
-    const ctl = c as unknown as { snapshotSource: (...args: unknown[]) => Promise<unknown> };
-    const sitting = ctl.snapshotSource.bind(c);
+    const ctl = (c as unknown as { exports: { snapshotSource: (...args: unknown[]) => Promise<unknown> } }).exports;
+    const sitting = ctl.snapshotSource.bind(ctl);
     let once = true;
     ctl.snapshotSource = async (...args: unknown[]) => {
       if (once) {
@@ -576,8 +576,8 @@ describe('capturing a draft page (#1848)', () => {
     const { c } = await bookshop();
     c.reviewShoot = fakeShooter().shoot;
     expect((await c.apply({ operations: [{ type: 'page.create', pageId: 'pg_other', title: 'Other plans' }, { type: 'page.update', pageId: 'pg_other', draft: true }] })).ok).toBe(true);
-    const ctl = c as unknown as { snapshotSource: (...args: unknown[]) => Promise<unknown> };
-    const sitting = ctl.snapshotSource.bind(c);
+    const ctl = (c as unknown as { exports: { snapshotSource: (...args: unknown[]) => Promise<unknown> } }).exports;
+    const sitting = ctl.snapshotSource.bind(ctl);
     let once = true;
     ctl.snapshotSource = async (...args: unknown[]) => {
       if (once) {
@@ -605,8 +605,8 @@ describe('capturing a draft page (#1848)', () => {
     const { c } = await bookshop({ aboutDraft: true });
     c.reviewShoot = fakeShooter().shoot;
     const about = Object.values(c.snapshot()!.state.pages).find((p) => p.route === '/about/')!.id;
-    const ctl = c as unknown as { snapshotSource: (...args: unknown[]) => Promise<unknown> };
-    const sitting = ctl.snapshotSource.bind(c);
+    const ctl = (c as unknown as { exports: { snapshotSource: (...args: unknown[]) => Promise<unknown> } }).exports;
+    const sitting = ctl.snapshotSource.bind(ctl);
     let once = true;
     ctl.snapshotSource = async (...args: unknown[]) => {
       if (once) {
@@ -653,8 +653,8 @@ describe('capturing a draft collection entry (#2327)', () => {
 
   /** Make a change after the capture is asked for, before its snapshot is taken. */
   function beforeSnapshot(c: InstanceType<typeof Controller>, change: () => Promise<unknown>) {
-    const ctl = c as unknown as { snapshotSource: (...args: unknown[]) => Promise<unknown> };
-    const sitting = ctl.snapshotSource.bind(c);
+    const ctl = (c as unknown as { exports: { snapshotSource: (...args: unknown[]) => Promise<unknown> } }).exports;
+    const sitting = ctl.snapshotSource.bind(ctl);
     let once = true;
     ctl.snapshotSource = async (...args: unknown[]) => {
       if (once) {

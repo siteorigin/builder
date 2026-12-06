@@ -291,7 +291,7 @@ describe('recent exports', () => {
 
   it('starts and lists a website folder preview only for the project that is still open', async () => {
     const { c } = await openProject();
-    const internals = c as unknown as Internals;
+    const internals = (c as unknown as { exports: Internals }).exports;
     const record = (path: string) => ({ kind: 'site', format: 'folder', path, revision: 1, exportedAt: new Date().toISOString() });
     const { previewUrl: live, later } = await internals.previewAndRecord(c.session, record(site('Open')), '', websitePrint(c.session!.state));
     expect(live).toBeTruthy();
@@ -309,7 +309,7 @@ describe('recent exports', () => {
 
   it('stops a superseded proof whose folder a newer export now occupies, and keeps the others serving', async () => {
     const { c } = await openProject();
-    const internals = c as unknown as Internals;
+    const internals = (c as unknown as { exports: Internals }).exports;
     const s = c.session;
     const out = temp('out');
     const record = async (path: string, title: string) => {
@@ -330,7 +330,7 @@ describe('recent exports', () => {
 
   it('stops every proof when the project closes; the next opening lists the export without one (#2137)', async () => {
     const { c, dir } = await openProject();
-    const internals = c as unknown as Internals;
+    const internals = (c as unknown as { exports: Internals }).exports;
     const url = await internals.previews.serve(site('Proof'));
     const out = temp('out');
     const exportedAt = new Date().toISOString();
@@ -353,7 +353,7 @@ describe('recent exports', () => {
 
   it('keeps the proofs serving and listed when a close fails before it goes ahead', async () => {
     const { c } = await openProject();
-    const internals = c as unknown as Internals;
+    const internals = (c as unknown as { exports: Internals }).exports;
     const url = await internals.previews.serve(site('Proof'));
     internals.recordExport(c.session, { kind: 'site', format: 'folder', path: temp('out'), revision: 1, exportedAt: new Date().toISOString(), previewUrl: url });
     c.onSessionClosing = async () => {

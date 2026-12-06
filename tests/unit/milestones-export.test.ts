@@ -206,8 +206,8 @@ describe('the milestone of an export (#1156)', () => {
   it.each(['objects', 'git'])('holds the site as it was staged, not as it was edited while being delivered [%s]', async (mode) => {
     git.enabled = mode === 'git';
     const c = await open(await project('Staged name', 'Approved'));
-    const internals = c as unknown as { publish: (...args: unknown[]) => Promise<string | null> };
-    const deliver = internals.publish.bind(c);
+    const internals = (c as unknown as { exports: { publish: (...args: unknown[]) => Promise<string | null> } }).exports;
+    const deliver = internals.publish.bind(internals);
     vi.spyOn(internals, 'publish').mockImplementation(async (...args: unknown[]) => {
       expect((await rename(c, 'Edited meanwhile')).ok).toBe(true);
       return deliver(...args);
@@ -231,7 +231,7 @@ describe('the milestone of an export (#1156)', () => {
     expect((await c.exportSourceTo(join(dir, 'inside'))).ok).toBe(false);
     expect((await c.stageReviewBuild(join(temp('out'), 'review'))).ok).toBe(true);
     // Captured, then not delivered: the folder could not be put in place.
-    const internals = c as unknown as { publish: () => Promise<string | null> };
+    const internals = (c as unknown as { exports: { publish: () => Promise<string | null> } }).exports;
     vi.spyOn(internals, 'publish').mockResolvedValueOnce('Your disk is full.');
     expect(await c.exportSourceTo(join(temp('out'), 'source'))).toMatchObject({ ok: false, message: 'Your disk is full.' });
     expect(listed(c)).toEqual(['Approved']);
