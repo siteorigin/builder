@@ -11,6 +11,7 @@ import type { AiEvent, ChatContext } from '@shared/api';
 import type { EditOperation } from '@shared/ops';
 import type { AgentModelAdapter, CanonicalModelRequest, ModelEvent } from '@agent/types';
 import type { LiveNote } from '@shared/live/notes';
+import { partOf } from './controller-parts';
 
 const env = vi.hoisted(() => ({ userData: '' }));
 vi.mock('electron', () => ({
@@ -92,7 +93,7 @@ async function setup(turns: Turn[], notes?: (s: InstanceType<typeof ProjectSessi
   const c = new Controller(() => null);
   closing.push(() => c.close());
   c.send = () => undefined;
-  await (c as unknown as Attaching).attach(session, {}, { state: 'error', message: 'No preview in this test.' });
+  await partOf<Attaching>(c, 'lifecycle').attach(session, {}, { state: 'error', message: 'No preview in this test.' });
   await c.startingVersion;
   const adapter = new FakeAdapter(turns);
   const events: AiEvent[] = [];
@@ -165,7 +166,7 @@ describe('Save now while the AI waits for an answer (#1281)', () => {
     const q = await env.asked();
     expect(env.lastStatus()).toMatchObject({ status: 'awaiting-input', saveable: true });
     expect((await env.orch.readConversation(env.orch.conversation!.id)).run).toMatchObject({ runId, saveable: true });
-    const opening = (env.c as unknown as { workspaceKey: string }).workspaceKey;
+    const opening = partOf<{ workspaceKey: string }>(env.c, 'lifecycle').workspaceKey;
     // Made in an earlier opening of the project: never saved into this one.
     expect(await env.c.saveWhileAsking({ operations: urlEdit }, { runId, base: typed, label: 'Update site settings', opening: `${opening}-earlier` })).toMatchObject({ ok: false, error: { code: 'CONFLICT' } });
     expect(env.session.state.site.baseUrl).not.toBe(URL);
@@ -381,7 +382,7 @@ describe('an image added as the answer while the AI waits (#1968)', () => {
     ]);
     const runId = await env.send('Rename the site');
     const q = await env.asked();
-    const opening = (env.c as unknown as { workspaceKey: string }).workspaceKey;
+    const opening = partOf<{ workspaceKey: string }>(env.c, 'lifecycle').workspaceKey;
     const before = new Set(imagesIn(env.session));
     const file = await photoFile('mateo.png');
     // An import with no question named is refused while the AI holds the project, as before.
@@ -408,7 +409,7 @@ describe('an image added as the answer while the AI waits (#1968)', () => {
     const env: Awaited<ReturnType<typeof setup>> = await setup([...renameThenAsk(() => env.session), () => finish('Done.')]);
     const runId = await env.send('Rename the site');
     const q = await env.asked();
-    const opening = (env.c as unknown as { workspaceKey: string }).workspaceKey;
+    const opening = partOf<{ workspaceKey: string }>(env.c, 'lifecycle').workspaceKey;
     const before = imagesIn(env.session);
     const [a, b] = [await photoFile('a.png'), await photoFile('b.png')];
     expect(await env.c.importAssets([a, b], 'image', { opening, files: [], answering: { runId, questionId: q.id! } })).toMatchObject({ ok: false, message: expect.stringMatching(/One image/) });
@@ -448,7 +449,7 @@ describe('an image added as the answer while the AI waits (#1968)', () => {
     const env: Awaited<ReturnType<typeof setup>> = await setup([...renameThenAsk(() => env.session), () => calls(['q2', 'request_clarification', { question: 'And the colours?', choices: ['Bright'] }])]);
     const runId = await env.send('Rename the site');
     const q = await env.asked();
-    const opening = (env.c as unknown as { workspaceKey: string }).workspaceKey;
+    const opening = partOf<{ workspaceKey: string }>(env.c, 'lifecycle').workspaceKey;
     expect(env.orch.answer(runId, q.id!, 'Warm')).toBe(true);
     const before = imagesIn(env.session);
     const late = await env.c.importAssets([await photoFile('late.png')], 'image', { opening, files: [], answering: { runId, questionId: q.id! } });
@@ -460,7 +461,7 @@ describe('an image added as the answer while the AI waits (#1968)', () => {
     const guest = await setup([() => calls(['q1', 'request_clarification', { question: 'Which tone?', choices: ['Warm'] }])]);
     const guestRun = await guest.send('Retone the page', { guestName: 'Ann', grantId: 'grant-1', accept: () => null, check: () => null });
     const guestQ = await guest.asked();
-    const key = (guest.c as unknown as { workspaceKey: string }).workspaceKey;
+    const key = partOf<{ workspaceKey: string }>(guest.c, 'lifecycle').workspaceKey;
     expect((await guest.c.importAssets([await photoFile('guest.png')], 'image', { opening: key, files: [], answering: { runId: guestRun, questionId: guestQ.id! } })).ok).toBe(false);
     await guest.orch.stopRun(guestRun);
   });

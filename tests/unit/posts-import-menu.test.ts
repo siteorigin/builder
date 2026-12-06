@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
+import { partOf } from './controller-parts';
 
 /** A stand-in for Electron's utility process (the preview's worker) that starts at once and exits when asked to stop. */
 class FakeWorker extends EventEmitter {
@@ -267,8 +268,9 @@ describe('Import tells what it is given from what it holds (#3695)', () => {
     release();
     expect(await asked).toMatchObject({ ok: true, kind: 'records', collectionId: 'posts' });
     // The project turns read-only while a spreadsheet is read: nothing is offered from it.
-    const readRecords = c.readRecordFile.bind(c);
-    const spyRecords = vi.spyOn(c, 'readRecordFile').mockImplementation(async (...a: Parameters<typeof c.readRecordFile>) => {
+    const sources = partOf<{ readRecordFile: typeof c.readRecordFile }>(c, 'sources');
+    const readRecords = sources.readRecordFile.bind(sources);
+    const spyRecords = vi.spyOn(sources, 'readRecordFile').mockImplementation(async (...a: Parameters<typeof c.readRecordFile>) => {
       const r = await readRecords(...a);
       c.session!.readOnly = locked;
       return r;
@@ -277,9 +279,10 @@ describe('Import tells what it is given from what it holds (#3695)', () => {
     spyRecords.mockRestore();
     c.session!.readOnly = null;
     // Or while an export is reviewed: its review is let go of, and can't be imported.
-    const review = c.reviewPostImport.bind(c);
+    const posts = partOf<{ reviewPostImport: typeof c.reviewPostImport }>(c, 'posts');
+    const review = posts.reviewPostImport.bind(posts);
     const ids: string[] = [];
-    const spyPosts = vi.spyOn(c, 'reviewPostImport').mockImplementation(async (...a: Parameters<typeof c.reviewPostImport>) => {
+    const spyPosts = vi.spyOn(posts, 'reviewPostImport').mockImplementation(async (...a: Parameters<typeof c.reviewPostImport>) => {
       const r = await review(...a);
       if (r.ok) ids.push(r.preview.id);
       c.session!.readOnly = locked;

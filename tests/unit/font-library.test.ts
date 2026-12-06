@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { partOf } from './controller-parts';
 
 const env = vi.hoisted(() => ({ userData: '' }));
 
@@ -482,7 +483,7 @@ describe('adding a family from the font library to a project', () => {
       }
       return fetcher(url, init);
     });
-    const importing = vi.spyOn(c, 'importAssets');
+    const importing = vi.spyOn(partOf<Pick<typeof c, 'importAssets'>>(c, 'assets'), 'importAssets');
     const adding = c.addLibraryFont({ source: 'fontsource', id: 'test-mono' }, key);
     await atLicence;
     const dir = c.session!.dir;

@@ -17,10 +17,24 @@ import type { ExportCoordinator } from './export';
 import type { GitPublishing } from './git-publishing';
 import type { HostingPublishing } from './hosting';
 import type { ShopifyCoordinator } from './shopify';
+import type { SnapshotFeed } from './snapshots';
+import type { PinnedNotes } from './notes';
+import type { ProjectLifecycle } from './lifecycle';
+import type { ExternalChanges } from './external-changes';
+import type { EditingCoordinator } from './editing';
+import type { AssetCoordinator } from './assets';
+import type { LibraryCoordinator } from './library';
+import type { PostsImport } from './posts-import';
+import type { SourceCoordinator } from './sources';
+import type { ComponentThumbs } from '../runtime/component-thumbs';
+import type { TurnCaptures } from '../runtime/ai-turn-captures';
+import type { LiveHostManager } from '../live/host';
+import type { LiveGuestManager } from '../live/guest';
+import type { AuthorSave } from '@agent/orchestrator';
 
 export interface ControllerContext {
-  /** The open project, or null. */
-  readonly session: ProjectSession | null;
+  /** The open project, or null: set only by the lifecycle, as it attaches and closes one. */
+  session: ProjectSession | null;
   /** The open project's close, once it has begun. */
   readonly closing: Promise<void> | null;
   /** Names this opening of the project in workspace saves; null while none is open or the open one is closing. */
@@ -55,8 +69,24 @@ export interface ControllerContext {
   checkAssetFiles(s: ProjectSession): Promise<void>;
   /** Why project `s`'s source content cannot be copied into an export, or null. */
   sourcesCopyProblem(s: ProjectSession): Promise<string | null>;
-  /** The preview server of the open project, or null. */
-  readonly dev: DevServer | null;
+  /** The preview server of the open project, or null: set only by the lifecycle, as it starts and stops one. */
+  dev: DevServer | null;
+  /** The app is quitting: no project replaces the one being closed for it. */
+  readonly quitting: boolean;
+  /** Thumbnails of the project's components for Insert. */
+  readonly thumbs: ComponentThumbs;
+  /** Pictures of each component an AI turn changed, before and after it (#3466). */
+  readonly turnCaptures: TurnCaptures;
+  /** The live session the open project is hosting, if any (#762). */
+  readonly live: LiveHostManager;
+  /** This app as a guest in another computer's live session (#766). */
+  readonly remote: LiveGuestManager;
+  /** The app's hooks (Controller.onSessionOpened and the rest), as they are set now. */
+  readonly onSessionOpened: ((s: ProjectSession) => Promise<void>) | null;
+  readonly onSessionClosing: (() => Promise<void>) | null;
+  readonly onSessionClosed: (() => void) | null;
+  readonly beforeLeave: (() => Promise<boolean>) | null;
+  readonly onOpeningChange: (() => void) | null;
   /** The folder the preview runs from when it is a private copy of the project, or null. */
   readonly stage: string | null;
   /** Until the private copy of the project the preview runs from is brought up to date. */
@@ -79,6 +109,12 @@ export interface ControllerContext {
   aiBusy(): boolean;
   /** The AI request running now, or null. */
   aiRunId(): string | null;
+  /** Admits a save of the author's held edit while AI request `runId` waits for their answer, or null. */
+  admitSave(runId: string): { done: (edit: AuthorSave | null) => void } | null;
+  /** Admits an image the author adds as their answer to question `questionId` of AI request `runId`, or null. */
+  admitAnswerImage(runId: string, questionId: string): { edit: boolean; done: () => void } | null;
+  /** Stop every exported-website preview and forget the exports, as the project they belonged to closes. */
+  endExports(): void;
   /**
    * Give project `s`, open as `opening`, Vitest and the test script that runs it when it has no test script (#3821), in
    * the preview's queue; `changed` says the package files changed, and `message` how, or why it could not be done.
@@ -96,4 +132,13 @@ export interface Coordinators {
   shopify: ShopifyCoordinator;
   endpoints: EndpointCoordinator;
   code: CodeWorkspace;
+  snapshots: SnapshotFeed;
+  notes: PinnedNotes;
+  lifecycle: ProjectLifecycle;
+  external: ExternalChanges;
+  editing: EditingCoordinator;
+  assets: AssetCoordinator;
+  library: LibraryCoordinator;
+  posts: PostsImport;
+  sources: SourceCoordinator;
 }

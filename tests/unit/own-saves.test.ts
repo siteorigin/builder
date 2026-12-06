@@ -11,6 +11,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync,
 import { tmpdir } from 'node:os';
 import { join, relative, sep } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { partOf } from './controller-parts';
 
 const env = vi.hoisted(() => ({ userData: '' }));
 /** The open watches, by the folder each watches: what they are told, and the watch itself (to fail it). */
@@ -187,7 +188,7 @@ async function openInController() {
   const c = new Controller(() => null);
   c.send = () => undefined;
   controllers.push(c);
-  await (c as unknown as Attaching).attach(session, {}, { state: 'error', message: 'No preview in this test.' });
+  await partOf<Attaching>(c, 'lifecycle').attach(session, {}, { state: 'error', message: 'No preview in this test.' });
   /** The open watch of `rel` (project-relative). */
   const watchOf = (rel: string) => watches.get(join(dir, rel));
   /** The system telling the watches that each of `files` (project-relative, with /) changed, by its own name for it. */

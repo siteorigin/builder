@@ -1,9 +1,10 @@
 /**
  * The Controller (src/main/controller.ts) delegates the Shopify connection, the project's API endpoints and source
- * secrets, and the code workspace to coordinators of their own (#3715), as it does export and publishing (#3714). None
- * of them may import controller.ts, even for a type, or the Controller and its parts would load in a circle; and every
- * method of theirs the Controller still has stays a delegate that forwards each of its parameters, in order, so its
- * signature and the IPC calls through it are what they were.
+ * secrets, and the code workspace to coordinators of their own (#3715), as it does export and publishing (#3714), and
+ * snapshots, pinned notes, the project's lifecycle and preview, external changes, editing, assets, the libraries, posts
+ * import and sources (#3716). None of them may import controller.ts, even for a type, or the Controller and its parts
+ * would load in a circle; and every method of theirs the Controller still has stays a delegate that forwards each of its
+ * parameters, in order, so its signature and the IPC calls through it are what they were.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
@@ -29,6 +30,60 @@ const COORDINATORS: Array<{ file: string; cls: string; field: string; delegated:
     cls: 'CodeWorkspace',
     field: 'code',
     delegated: ['codeFiles', 'readCodeFile', 'saveCodeFile', 'createCodeFile', 'renameCodeFile', 'deleteCodeFile', 'openInEditor', 'chooseExternalEditor', 'projectChecks', 'runProjectCheck', 'stopProjectCheck', 'stopProjectChecks', 'previewLog']
+  },
+  {
+    file: 'src/main/controller/snapshots.ts',
+    cls: 'SnapshotFeed',
+    field: 'snapshots',
+    delegated: ['snapshot', 'broadcast', 'forgetEditorCopy', 'resyncEditor', 'editorFeed', 'guestSnapshot', 'applyGuest']
+  },
+  {
+    file: 'src/main/controller/notes.ts',
+    cls: 'PinnedNotes',
+    field: 'notes',
+    delegated: ['listNotes', 'addNote', 'resolveNote', 'deleteNote', 'notesForAi', 'noteForAi']
+  },
+  {
+    file: 'src/main/controller/lifecycle.ts',
+    cls: 'ProjectLifecycle',
+    field: 'lifecycle',
+    delegated: ['create', 'stopCreating', 'cancelCreate', 'websiteTools', 'open', 'cancelUnpacking', 'cancelDownload', 'cancelOpen', 'repairDamaged', 'trustAndOpen', 'unlock', 'setEditingMode', 'setPublishPostsLive', 'compareConflict', 'compareCloudCopy', 'resolveCloudCopy', 'readSavedCopy', 'dismissSavedCopy', 'restoreSavedCopy', 'retrySave', 'reloadFromDisk', 'resolveConflict', 'startRuntime', 'retryPreview', 'warm', 'dropWarm', 'previewRevision', 'keepPages', 'keepPage', 'starterPicture', 'keepPlace', 'keptPicture', 'recentPicture', 'previewPublished', 'previewServerUrl', 'previewRouteReady', 'warmPreviewRoute', 'windowClosed', 'windowOpened', 'settlePreview', 'prepareComponentPreview', 'releaseComponentPreview', 'repairDependencies', 'ensureHostTools', 'projectPackages', 'changeProjectPackage', 'mayLeave', 'closeProject', 'close', 'duplicate', 'settleDuplicates', 'keptDraftsOf', 'keepDraft', 'dropDraft', 'saveLocalState', 'forgetConversation', 'flush', 'flushLocalState']
+  },
+  {
+    file: 'src/main/controller/external-changes.ts',
+    cls: 'ExternalChanges',
+    field: 'external',
+    delegated: []
+  },
+  {
+    file: 'src/main/controller/editing.ts',
+    cls: 'EditingCoordinator',
+    field: 'editing',
+    delegated: ['apply', 'saveWhileAsking', 'undo', 'undoEntry', 'reviewAiTurn', 'aiTurnCaptures', 'revertAiTurn', 'stepHistory', 'storageInfo', 'reclaimStorage', 'copy', 'copiedFrom', 'draftCopyProject', 'copyComponent', 'pasteComponent', 'saveVersion', 'reviewVersion', 'restoreVersion', 'renameVersion', 'pinVersion', 'deleteVersion']
+  },
+  {
+    file: 'src/main/controller/assets.ts',
+    cls: 'AssetCoordinator',
+    field: 'assets',
+    delegated: ['fileDiagnostics', 'photoMetadata', 'copiesMade', 'reviewImport', 'importAssets', 'fontFile', 'webCopyPlan', 'makeWebCopy', 'editImage', 'locateEditSource', 'locateAsset', 'regenerateAssetCopies']
+  },
+  {
+    file: 'src/main/controller/library.ts',
+    cls: 'LibraryCoordinator',
+    field: 'library',
+    delegated: ['componentThumb', 'addLibraryFont', 'agentFontLibrary', 'agentImages', 'openThemeId', 'whileProjectQuiet', 'themeIdsInUse', 'themesReloaded', 'importThemeSamples', 'fontLibraryPreview', 'fontsourceFamilies', 'exportComponent', 'importComponent', 'savedComponents', 'saveComponentToLibrary', 'savedComponentThumb', 'renameSavedComponent', 'exportSavedComponent', 'removeSavedComponent', 'insertSavedComponent', 'agentLibrary']
+  },
+  {
+    file: 'src/main/controller/posts-import.ts',
+    cls: 'PostsImport',
+    field: 'posts',
+    delegated: ['reviewContentImport', 'reviewPostImport', 'refreshPostImport', 'stopPostRead', 'cancelPostImport', 'commitPostImport']
+  },
+  {
+    file: 'src/main/controller/sources.ts',
+    cls: 'SourceCoordinator',
+    field: 'sources',
+    delegated: ['readRecordFile', 'exportCollectionCsv', 'syncSource', 'testSource', 'saveSource', 'agentSources']
   }
 ];
 const CONTROLLER = 'src/main/controller.ts';
@@ -46,11 +101,12 @@ function sourceOf(from: string, spec: string): string | null {
   return null;
 }
 
-/** Every module `source` names: imports and re-exports, types included, `import('…')` types and dynamic imports. */
+/** Every module `source` names: imports and re-exports, types included, `import … = require(…)`, `import('…')` types and dynamic imports. */
 function specifiers(source: ts.SourceFile): string[] {
   const out: string[] = [];
   (function walk(node: ts.Node) {
     if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) out.push(node.moduleSpecifier.text);
+    else if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference) && ts.isStringLiteral(node.moduleReference.expression)) out.push(node.moduleReference.expression.text);
     else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument) && ts.isStringLiteral(node.argument.literal)) out.push(node.argument.literal.text);
     else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword && node.arguments[0] && ts.isStringLiteralLike(node.arguments[0])) out.push(node.arguments[0].text);
     ts.forEachChild(node, walk);
@@ -58,14 +114,21 @@ function specifiers(source: ts.SourceFile): string[] {
   return out;
 }
 
+/** The source files each file names, read once: every coordinator's walk crosses most of the app. */
+const namesOf = new Map<string, Array<string | null>>();
+const namedBy = (file: string) => {
+  let out = namesOf.get(file);
+  if (!out) namesOf.set(file, (out = specifiers(parse(file)).map((spec) => sourceOf(file, spec))));
+  return out;
+};
+
 /** Every source file `entry` names, followed all the way, with how each is reached. */
 function reached(entry: string): Map<string, string> {
   const via = new Map<string, string>([[resolve(entry), entry]]);
   const queue = [resolve(entry)];
   while (queue.length) {
     const file = queue.pop()!;
-    for (const spec of specifiers(parse(file))) {
-      const next = sourceOf(file, spec);
+    for (const next of namedBy(file)) {
       if (!next || via.has(next)) continue;
       via.set(next, `${via.get(file)} → ${relative(process.cwd(), next).split(sep).join('/')}`);
       queue.push(next);
@@ -100,9 +163,9 @@ describe('the coordinators the Controller delegates to (#3715)', () => {
       expect(via.size, file).toBeGreaterThan(1);
       expect(via.get(resolve(CONTROLLER)), file).toBeUndefined();
     }
-    // Even a type named through import('…') counts.
-    const named = specifiers(ts.createSourceFile('x.ts', "let c: import('../controller').Controller; void import('../controller.js');", ts.ScriptTarget.Latest, true));
-    expect(named.map((spec) => sourceOf(resolve('src/main/controller/x.ts'), spec))).toEqual([resolve(CONTROLLER), resolve(CONTROLLER)]);
+    // Even a type named through import('…') or import … = require(…) counts.
+    const named = specifiers(ts.createSourceFile('x.ts', "import type C = require('../controller'); let c: import('../controller').Controller; void import('../controller.js');", ts.ScriptTarget.Latest, true));
+    expect(named.map((spec) => sourceOf(resolve('src/main/controller/x.ts'), spec))).toEqual([resolve(CONTROLLER), resolve(CONTROLLER), resolve(CONTROLLER)]);
   });
 
   it('are each reached from controller.ts, and made by it', () => {
@@ -112,6 +175,9 @@ describe('the coordinators the Controller delegates to (#3715)', () => {
       expect(via.has(resolve(file)), file).toBe(true);
       // Made once, and handed to the others as a peer: a type import alone would leave the field undefined.
       expect(text, cls).toMatch(new RegExp(`this\\.${field} = peers\\.${field} = new ${cls}\\(context, peers\\);`));
+      // Only once: a second one would leave the Controller's delegates and the other coordinators with different parts.
+      expect(text.match(new RegExp(`\\bnew ${cls}\\(`, 'g')), cls).toHaveLength(1);
+      expect(text.match(new RegExp(`\\bpeers\\.${field} =`, 'g')), field).toHaveLength(1);
     }
   });
 
@@ -129,5 +195,16 @@ describe('the coordinators the Controller delegates to (#3715)', () => {
   it('left the Controller none of the code they took with them', () => {
     const text = readFileSync(CONTROLLER, 'utf8');
     for (const word of ['shopifyRuns', 'shopifyDemoFor', 'shopifyQueue', 'shopifyListings', 'shopifyTestRun', 'endpointRequest', 'endpointRequestsNamed', 'environmentRestart', 'codeChecks', 'checksEnding', 'codeEpoch']) expect(text, word).not.toMatch(new RegExp(`\\b${word}\\b`));
+    // #3716: the state of the parts it moved, and the module helpers that went with them.
+    for (const word of ['feedTo', 'settled', 'notesStore', 'warmEnds', 'openAborts', 'earlyExits', 'previewRest', 'closeNow', 'watchTimer', 'folderPoll', 'importQueue', 'copyRuns', 'postReviews', 'syncStatusWrites', 'stagedRunStatus', 'writePackageFiles', 'warmInputs', 'openFailure'])
+      expect(text, word).not.toMatch(new RegExp(`\\b${word}\\b`));
+    // Nothing a coordinator has is declared on the Controller again, but for the delegates and accessors that hand on to it.
+    const all = delegates();
+    const controller = members(CONTROLLER, 'Controller');
+    for (const { file, cls, field } of COORDINATORS) {
+      const theirs = new Set(members(file, cls).flatMap((m) => (m.name ? [m.name.getText()] : [])));
+      const again = controller.filter((m) => m.name && theirs.has(m.name.getText()) && all.get(m.name.getText())?.field !== field && !ts.isGetAccessor(m) && !ts.isSetAccessor(m));
+      expect(again.map((m) => m.name!.getText()), field).toEqual([]);
+    }
   });
 });

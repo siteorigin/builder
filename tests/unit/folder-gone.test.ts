@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { editorView } from './editor-feed';
+import { partOf } from './controller-parts';
 
 const env = vi.hoisted(() => ({ userData: '' }));
 vi.mock('electron', () => ({
@@ -43,8 +44,24 @@ afterEach(async () => {
 
 type Watching = { watchers: FolderWatch[]; stageWatchers: FolderWatch[]; watchStageSources(s: unknown): void; attach(s: unknown, workspace: object, runtime: object): Promise<void> };
 
+/** The watches of `c`: the document watches (controller/external-changes.ts) and the preview's copy's (the lifecycle's). */
+function watching(c: InstanceType<typeof Controller>): Watching {
+  const lifecycle = partOf<Pick<Watching, 'stageWatchers' | 'watchStageSources' | 'attach'>>(c, 'lifecycle');
+  const external = partOf<Pick<Watching, 'watchers'>>(c, 'external');
+  return {
+    get watchers() {
+      return external.watchers;
+    },
+    get stageWatchers() {
+      return lifecycle.stageWatchers;
+    },
+    watchStageSources: (s) => lifecycle.watchStageSources(s),
+    attach: (s, workspace, runtime) => lifecycle.attach(s, workspace, runtime)
+  };
+}
+
 /** The look a watch asks for when it reports anything (the app's own timed look is not one). */
-const watchLook = (c: InstanceType<typeof Controller>) => vi.spyOn(c as unknown as { checkFolderSoon(s: unknown): void }, 'checkFolderSoon');
+const watchLook = (c: InstanceType<typeof Controller>) => vi.spyOn(partOf<{ checkFolderSoon(s: unknown): void }>(c, 'external'), 'checkFolderSoon');
 
 /** A project open for editing, its watches running. No preview is started. */
 async function openProject() {
@@ -56,7 +73,7 @@ async function openProject() {
   const view = editorView();
   c.send = (channel: string, payload?: unknown) => void sent.push([channel, view(channel, payload)]);
   controllers.push(c);
-  const inside = c as unknown as Watching;
+  const inside = watching(c);
   await inside.attach(session, {}, { state: 'error', message: 'No preview in this test.' });
   // The icons attach leaves publishing take the lock claim too: done here, they cannot be what notices a folder gone.
   await session.refreshSiteIcons().catch(() => null);
@@ -163,7 +180,7 @@ describe('an open project whose folder goes away', { timeout: 30_000 }, () => {
     const c = new Controller(() => null);
     c.send = () => undefined;
     controllers.push(c);
-    const inside = c as unknown as Watching;
+    const inside = watching(c);
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     await inside.attach(session, {}, { state: 'error', message: 'No preview in this test.' });
     for (const w of inside.watchers) w.close();

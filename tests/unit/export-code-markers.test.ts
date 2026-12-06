@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { partOf } from './controller-parts';
 
 const env = vi.hoisted(() => ({ userData: '', pick: null as null | (() => Promise<string>) }));
 vi.mock('electron', () => ({
@@ -94,7 +95,7 @@ async function projectWithThemeForm(webmcp: boolean) {
   await (await ProjectSession.create(dir, state)).close();
   const c = new Controller(() => null);
   c.send = () => undefined;
-  c.startRuntime = async () => undefined;
+  partOf(c, 'lifecycle').startRuntime = async () => undefined;
   controllers.push(c);
   expect((await c.trustAndOpen(dir)).ok).toBe(true);
   await vi.waitFor(() => expect(c.snapshot()).not.toBeNull());
@@ -157,7 +158,7 @@ describe('a project code component’s editor markers', () => {
     await (await ProjectSession.create(dir, state)).close();
     const c = new Controller(() => null);
     c.send = () => undefined;
-    c.startRuntime = async () => undefined;
+    partOf(c, 'lifecycle').startRuntime = async () => undefined;
     controllers.push(c);
     expect((await c.trustAndOpen(dir)).ok).toBe(true);
     await vi.waitFor(() => expect(c.snapshot()).not.toBeNull());

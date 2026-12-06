@@ -12,6 +12,7 @@ import { DOCUMENTS } from '@shared/shopify/operations';
 import { listShopifyCatalogue } from '../../src/main/shopify-catalogue';
 import listCollections from './fixtures/shopify/list-collections.json';
 import productsPage1 from './fixtures/shopify/list-products.page-1.json';
+import { partOf } from './controller-parts';
 
 const env = vi.hoisted(() => ({ userData: '' }));
 vi.mock('electron', () => ({
@@ -117,7 +118,7 @@ describe('the controller', () => {
     await (await ProjectSession.create(at, s)).close();
     c = new Controller(() => null);
     c.send = () => undefined;
-    c.startRuntime = async () => undefined;
+    partOf(c, 'lifecycle').startRuntime = async () => undefined;
     expect((await c.trustAndOpen(at)).ok).toBe(true);
     await vi.waitFor(() => expect(c.snapshot()).not.toBeNull());
     opening = c.openingKey!;

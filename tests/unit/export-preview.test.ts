@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { editorView } from './editor-feed';
+import { partOf } from './controller-parts';
 
 const env = vi.hoisted(() => ({ userData: '' }));
 vi.mock('electron', () => ({
@@ -214,7 +215,7 @@ describe('recent exports', () => {
     const view = editorView();
     c.send = (channel: string, payload?: unknown) => void sent.push([channel, view(channel, payload)]);
     // The preview runtime is not under test here.
-    c.startRuntime = async () => undefined;
+    partOf(c, 'lifecycle').startRuntime = async () => undefined;
     cleanups.push(() => c.close());
     expect((await c.trustAndOpen(dir)).ok).toBe(true);
     await vi.waitFor(() => expect(c.snapshot()).not.toBeNull());

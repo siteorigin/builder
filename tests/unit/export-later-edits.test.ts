@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProjectState } from '@shared/types';
+import { partOf } from './controller-parts';
 
 const env = vi.hoisted(() => ({
   userData: '',
@@ -90,7 +91,7 @@ async function openProject() {
   await (await ProjectSession.create(dir, createStarterState('business', 'Bookshop', false))).close();
   const c = new Controller(() => null);
   c.send = () => undefined;
-  c.startRuntime = async () => undefined;
+  partOf(c, 'lifecycle').startRuntime = async () => undefined;
   controllers.push(c);
   expect((await c.trustAndOpen(dir)).ok).toBe(true);
   await vi.waitFor(() => expect(c.snapshot()).not.toBeNull());
@@ -204,7 +205,7 @@ describe('website changes not exported yet (#2137)', () => {
     await c.close();
     const again = new Controller(() => null);
     again.send = () => undefined;
-    again.startRuntime = async () => undefined;
+    partOf(again, 'lifecycle').startRuntime = async () => undefined;
     controllers.push(again);
     expect((await again.trustAndOpen(dir)).ok).toBe(true);
     await vi.waitFor(() => expect(again.snapshot()).not.toBeNull());
@@ -391,7 +392,7 @@ describe('API endpoints not exported yet (#3052)', () => {
     await c.close();
     const again = new Controller(() => null);
     again.send = () => undefined;
-    again.startRuntime = async () => undefined;
+    partOf(again, 'lifecycle').startRuntime = async () => undefined;
     controllers.push(again);
     expect((await again.trustAndOpen(dir)).ok).toBe(true);
     await vi.waitFor(() => expect(again.snapshot()?.unexported).toMatchObject({ shared: [{ kind: 'endpoint', route: '/api/reservations' }] }));

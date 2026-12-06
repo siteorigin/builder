@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { editorView } from './editor-feed';
+import { partOf } from './controller-parts';
 
 /** A stand-in for Electron's utility process that starts at once and exits when asked to stop. */
 class FakeWorker extends EventEmitter {
@@ -48,6 +49,8 @@ vi.mock('electron', () => ({
 }));
 
 const { Controller } = await import('../../src/main/controller');
+const { ProjectLifecycle } = await import('../../src/main/controller/lifecycle');
+const { ExternalChanges } = await import('../../src/main/controller/external-changes');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { createStarterState } = await import('@catalogue/starters');
 const { sha } = await import('../../src/main/project/fsutil');
@@ -164,7 +167,7 @@ describe('a project opened from Welcome (#959)', () => {
     writeFileSync(join(dir, route), edited);
     const { c, snapshots } = controller();
     // No preview start, so nothing but the publication's own news can tell the editor.
-    c.startRuntime = async () => undefined;
+    partOf(c, 'lifecycle').startRuntime = async () => undefined;
     expect((await c.trustAndOpen(dir)).ok).toBe(true);
     await until(() => snapshots().some((s) => s.conflicts.some((x) => x.path === route && x.kind === 'generated')), 'the editor to be told of the edited file');
     // The editor had the project before the publication looked at its files.
@@ -177,7 +180,7 @@ describe('a project opened from Welcome (#959)', () => {
     const route = generatedRoute(dir);
     writeFileSync(join(dir, route), readFileSync(join(dir, route), 'utf8') + '\n<!-- edited outside -->\n');
     const { c, snapshots } = controller();
-    c.startRuntime = async () => undefined;
+    partOf(c, 'lifecycle').startRuntime = async () => undefined;
     let mid: Snap | null = null;
     const target = ProjectSession.prototype as unknown as { writeManifest(this: InstanceType<typeof ProjectSession>, files: unknown): Promise<void> };
     const real = target.writeManifest;
@@ -241,12 +244,12 @@ describe('a project opened from Welcome (#959)', () => {
 
   it('starts a preview of its own when a save lands files after the one started while it opened was judged usable', async () => {
     const dir = await makeProject('saved');
-    const target = Controller.prototype as unknown as { startRuntimeChecked(this: InstanceType<typeof Controller>, s: unknown, usable: unknown): Promise<void> };
+    const target = ProjectLifecycle.prototype as unknown as { startRuntimeChecked(this: unknown, s: unknown, usable: unknown): Promise<void> };
     const real = target.startRuntimeChecked;
     let saved: boolean | null = null;
-    vi.spyOn(target, 'startRuntimeChecked').mockImplementation(async function (this: InstanceType<typeof Controller>, s: unknown, usable: unknown) {
+    vi.spyOn(target, 'startRuntimeChecked').mockImplementation(async function (this: unknown, s: unknown, usable: unknown) {
       // An edit made from the first snapshot lands between the server being judged usable and being taken over.
-      if (usable && saved === null) saved = (await this.session!.apply({ operations: [{ type: 'site.update', name: 'Saved early' }] }, { label: 'Rename' })).ok;
+      if (usable && saved === null) saved = (await (s as InstanceType<typeof ProjectSession>).apply({ operations: [{ type: 'site.update', name: 'Saved early' }] }, { label: 'Rename' })).ok;
       return real.call(this, s, usable);
     });
     const { c } = controller();
@@ -266,20 +269,20 @@ describe('a project opened from Welcome (#959)', () => {
     let entered = false;
     const now = ProjectSession.prototype as unknown as { publishGeneratedNow(this: unknown, ...args: unknown[]): Promise<string[]> };
     const realNow = now.publishGeneratedNow;
-    const target = Controller.prototype as unknown as { startRuntimeChecked(this: InstanceType<typeof Controller>, s: unknown, usable: unknown): Promise<void> };
+    const target = ProjectLifecycle.prototype as unknown as { startRuntimeChecked(this: unknown, s: unknown, usable: unknown): Promise<void> };
     const real = target.startRuntimeChecked;
     let saving: Promise<unknown> | null = null;
-    vi.spyOn(target, 'startRuntimeChecked').mockImplementation(async function (this: InstanceType<typeof Controller>, s: unknown, usable: unknown) {
+    vi.spyOn(target, 'startRuntimeChecked').mockImplementation(async function (this: unknown, s: unknown, usable: unknown) {
       if (usable && !saving) {
         // The site's icons, which a project made here publishes after its first open, first.
-        await this.session!.refreshSiteIcons().catch(() => null);
+        await (s as InstanceType<typeof ProjectSession>).refreshSiteIcons().catch(() => null);
         // A save made from the first snapshot, its files being written (its hold taken) as the takeover is decided.
         vi.spyOn(now, 'publishGeneratedNow').mockImplementation(async function (this: unknown, ...args: unknown[]) {
           entered = true;
           await held;
           return realNow.apply(this, args);
         });
-        saving = this.session!.apply({ operations: [{ type: 'site.update', name: 'Saved while starting' }] }, { label: 'Rename' });
+        saving = (s as InstanceType<typeof ProjectSession>).apply({ operations: [{ type: 'site.update', name: 'Saved while starting' }] }, { label: 'Rename' });
         await until(() => entered, 'the save to start writing');
       }
       return real.call(this, s, usable);
@@ -392,13 +395,13 @@ describe('what an opening finds after the editor has the project (#959)', () => 
     const dir = await makeProject('nostatic');
     rmSync(join(dir, 'static'), { recursive: true, force: true });
     const watched: string[] = [];
-    const target = Controller.prototype as unknown as { watchFolder(this: unknown, s: unknown, d: string, l: unknown): unknown };
+    const target = ExternalChanges.prototype as unknown as { watchFolder(this: unknown, s: unknown, d: string, l: unknown): unknown };
     const real = target.watchFolder;
     vi.spyOn(target, 'watchFolder').mockImplementation(function (this: unknown, s: unknown, d: string, l: unknown) {
       watched.push(d);
       return real.call(this, s, d, l);
     });
-    const checks = vi.spyOn(Controller.prototype as unknown as { checkAssetFiles(s: unknown): Promise<void> }, 'checkAssetFiles');
+    const checks = vi.spyOn(ExternalChanges.prototype as unknown as { checkAssetFiles(s: unknown): Promise<void> }, 'checkAssetFiles');
     const { c } = controller();
     expect((await c.trustAndOpen(dir)).ok).toBe(true);
     await until(() => c.snapshot()?.runtime.state === 'ready', 'the preview');

@@ -1,0 +1,55 @@
+/**
+ * Helpers and types the Controller and its coordinators (#3716) share: kept here so none of them imports another, or
+ * the Controller, for them.
+ */
+import { app } from 'electron';
+import { join } from 'node:path';
+import type { DamagedProject, NearbyProject, TrustRequest } from '@shared/api';
+import type { EditOperation } from '@shared/ops';
+import type { FontCategory, FontSource } from '@shared/types';
+import { ProjectSession } from '../project/session';
+
+export const STALE_PASTE = 'The page changed while the component was being pasted. Paste it again.';
+
+/**
+ * Where new projects go by default: a SiteOrigin folder in the home folder. Documents is often synced (iCloud, OneDrive),
+ * and a project's node_modules and caches should not be. The folder is made when a project is first created in it.
+ */
+export function defaultProjectsFolder(): string {
+  return join(app.getPath('home'), 'SiteOrigin');
+}
+
+/** A family from the font library being imported (#1916): into this session only, each file with where it came from. */
+export interface LibraryImport {
+  session: ProjectSession;
+  sources: ReadonlyMap<string, FontSource>;
+  label: string;
+  /** The family its package names, and the kind of face it is, which new files take over what their tables say. */
+  family: string;
+  category?: FontCategory;
+  /** The AI run that chose the family (#2284): its files land as one of that run's own changes, while it holds the project. */
+  run?: LandingRun;
+}
+
+/** What adding a family from the font library did: the family the project now has and the stack that uses it. */
+export interface LibraryFontResult {
+  ok: boolean;
+  family?: string;
+  stack?: string;
+  assetIds?: string[];
+  message?: string;
+  note?: string;
+  /** For an AI run's import (#2284): what landed, for its report of the change. */
+  ops?: EditOperation[];
+}
+
+export type OpenResult = { ok: boolean; message?: string; needsTrust?: TrustRequest; nearby?: NearbyProject; damaged?: DamagedProject };
+
+/** The AI request a package lands for (#1970): its run, and its signal, aborted when it is stopped. */
+export interface LandingRun {
+  id: string;
+  signal: AbortSignal;
+}
+
+/** Why a run's insert landed nothing, for the assistant to act on (#1970): the list or the project moved on, or the place was wrong. */
+export type LandingFailure = { stale?: boolean; rejected?: boolean };

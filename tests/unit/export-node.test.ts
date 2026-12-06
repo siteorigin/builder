@@ -13,6 +13,7 @@ import { geotaggedJpeg } from './fixtures/photos';
 
 import { writeAdapterNodeBuild } from './fixtures/fake-adapter-node';
 import { isWorkerGate, PAGES_GATE_FILE } from '../../src/main/password-gate-worker';
+import { partOf } from './controller-parts';
 
 const env = vi.hoisted(() => ({ userData: '', served: [] as string[], unstartable: false, handoff: false as boolean | 'bypass', oldAddress: 'redirected' as 'redirected' | 'missing' | 'elsewhere' | 'queryless' | 'temporary' | 'page' }));
 vi.mock('electron', () => ({
@@ -183,7 +184,7 @@ async function site(target: 'static' | 'node', opts: { base?: string; endpoint?:
   }
   const c = new Controller(() => null);
   c.send = () => undefined;
-  c.startRuntime = async () => undefined;
+  partOf(c, 'lifecycle').startRuntime = async () => undefined;
   controllers.push(c);
   expect((await c.trustAndOpen(dir)).ok).toBe(true);
   await vi.waitFor(() => expect(c.snapshot()).not.toBeNull());

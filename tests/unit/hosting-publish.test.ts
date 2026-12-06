@@ -22,6 +22,7 @@ import { installComponent, makeInstance } from '@engine/install';
 import { UNBUNDLED_PACKAGE } from '../../src/runtime/build-diagnostics';
 import { unbundledMessage } from '../../src/runtime/bundle-packages';
 import { CLOUDFLARE_CAPABILITIES, FAKE_HOST_TOKEN, fakeHost, fakeLiveSite, fixtureServerBuilder, STATIC_ONLY_CAPABILITIES } from './fixtures/fake-hosting';
+import { partOf } from './controller-parts';
 
 const env = vi.hoisted(() => ({
   userData: '',
@@ -157,7 +158,7 @@ async function open(dir: string, host = fakeHost(), builder = fixtureServerBuild
     sent.push([channel, payload]);
     if (channel === 'hosting:progress') progress.push(payload as HostingProgress);
   };
-  c.startRuntime = async () => undefined;
+  partOf(c, 'lifecycle').startRuntime = async () => undefined;
   c.hostingProviders = { netlify: host.adapter };
   c.hostingServerBuilder = builder;
   // The full site live at the host is the fake's, answered at once: no request leaves the machine.
@@ -3223,8 +3224,8 @@ describe('publishing over what a site serves (#2656)', () => {
     const { c, dir, host } = await handedOver({ provider: 'netlify', kind: 'site', siteName: 'old-bookshop', deployIds: ['dpl_old', 'dpl_theirs'] });
     theirs(host);
     const session = (c as unknown as { session: { state: ProjectState } }).session;
-    const inner = c as unknown as { writeFence: (s: unknown) => unknown };
-    const fence = inner.writeFence.bind(c);
+    const inner = partOf<{ writeFence: (s: unknown) => unknown }>(c, 'assets');
+    const fence = inner.writeFence.bind(inner);
     vi.spyOn(inner, 'writeFence').mockImplementationOnce((s) => {
       // The note says another site now, as History or another window put it back, while the target waits to be saved.
       session.state = { ...session.state, handover: { ...session.state.handover!, published: { provider: 'netlify', kind: 'site', siteName: 'other-shop' } } };

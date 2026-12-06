@@ -9,6 +9,7 @@ import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, unlinkSync
 import { tmpdir } from 'node:os';
 import { join, relative, sep } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { partOf } from './controller-parts';
 
 const env = vi.hoisted(() => ({ userData: '' }));
 type FakeWatch = { tell: (event: string, file: string | null) => void; watch: import('node:events').EventEmitter };
@@ -69,7 +70,7 @@ async function openWithPlacedCode() {
   const c = new Controller(() => null);
   c.send = () => undefined;
   controllers.push(c);
-  await (c as unknown as Attaching).attach(session, {}, { state: 'error', message: 'No preview in this test.' });
+  await partOf<Attaching>(c, 'lifecycle').attach(session, {}, { state: 'error', message: 'No preview in this test.' });
   const home = session.state.site.homePageId;
   const made = await session.apply({ operations: [{ type: 'component.createCode', name: 'Two Columns', source: SOURCE }] }, { label: 'Add Two Columns' });
   expect(made.ok).toBe(true);
@@ -131,7 +132,7 @@ describe('a code component’s file deleted outside the app (#1540)', () => {
   it('removes only in the opening it was chosen in, and refuses once the file is settled', async () => {
     const o = await openWithPlacedCode();
     await deleteOutside(o);
-    const ctl = o.c as unknown as { resolveConflict(p: string, c: string, opts?: object): Promise<{ ok: boolean; message?: string }>; workspaceKey: string };
+    const ctl = { resolveConflict: o.c.resolveConflict.bind(o.c), workspaceKey: partOf<{ workspaceKey: string }>(o.c, 'lifecycle').workspaceKey };
     expect((await ctl.resolveConflict(o.path, 'remove', { opening: 'another-opening' })).ok).toBe(false);
     expect(Object.hasOwn(o.session.state.components, o.def.id)).toBe(true);
     expect((await ctl.resolveConflict(o.path, 'remove', { opening: ctl.workspaceKey })).ok).toBe(true);
@@ -314,7 +315,7 @@ describe('a code component’s file deleted outside the app (#1540)', () => {
     const c = new Controller(() => null);
     c.send = () => undefined;
     controllers.push(c);
-    await (c as unknown as Attaching).attach(again, {}, { state: 'error', message: 'No preview in this test.' });
+    await partOf<Attaching>(c, 'lifecycle').attach(again, {}, { state: 'error', message: 'No preview in this test.' });
     // Nothing was loaded to put back, so nothing is held.
     expect(again.conflicts).toEqual([]);
     const missing = again.diagnostics().filter((d) => d.code === 'CODE_SOURCE_MISSING');
@@ -345,7 +346,7 @@ describe('a code component’s file deleted outside the app (#1540)', () => {
     const c = new Controller(() => null);
     c.send = () => undefined;
     controllers.push(c);
-    await (c as unknown as Attaching).attach(again, {}, { state: 'error', message: 'No preview in this test.' });
+    await partOf<Attaching>(c, 'lifecycle').attach(again, {}, { state: 'error', message: 'No preview in this test.' });
     expect(again.diagnostics().some((d) => d.code === 'CODE_SOURCE_MISSING')).toBe(true);
     // An empty file reads as the empty code the project already had: still, the file is there now.
     writeFileSync(join(o.dir, o.path), '');

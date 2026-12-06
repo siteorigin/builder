@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProjectCheckRun } from '@shared/code-workspace';
+import { partOf } from './controller-parts';
 
 const env = vi.hoisted(() => ({ userData: '', trusted: true, toolsReady: true, trashed: [] as string[] }));
 // The project's setup trusted and its website tools set up, unless a test says otherwise: what a test run waits on.
@@ -67,7 +68,7 @@ async function opened(files: Record<string, string> = {}) {
   const sent: Array<[string, unknown]> = [];
   c.send = ((channel: string, payload: unknown) => void sent.push([channel, payload])) as typeof c.send;
   controllers.push(c);
-  await (c as unknown as Attaching).attach(session, {}, { state: 'error', message: 'No preview in this test.' });
+  await partOf<Attaching>(c, 'lifecycle').attach(session, {}, { state: 'error', message: 'No preview in this test.' });
   await updateSettings({ developerMode: true });
   const def = Object.values(session.state.components).find((d) => d.name === 'Greeting')!;
   return { c, dir, session, opening: c.openingKey!, def, sent };

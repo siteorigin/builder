@@ -9,6 +9,7 @@ import { existsSync, mkdtempSync, promises as fsp, readFileSync, realpathSync, r
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, sep } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { partOf } from './controller-parts';
 
 const env = vi.hoisted(() => ({ userData: '' }));
 type FakeWatch = { tell: (event: string, file: string | null) => void; watch: import('node:events').EventEmitter & { close(): void } };
@@ -68,7 +69,7 @@ async function openInController() {
   const c = new Controller(() => null);
   c.send = () => undefined;
   controllers.push(c);
-  await (c as unknown as Attaching).attach(session, {}, { state: 'error', message: 'No preview in this test.' });
+  await partOf<Attaching>(c, 'lifecycle').attach(session, {}, { state: 'error', message: 'No preview in this test.' });
   /** The system telling the watches that each of `files` (project-relative, with /) changed, by its own name for it. */
   const tell = (...files: string[]) => {
     for (const f of files) {

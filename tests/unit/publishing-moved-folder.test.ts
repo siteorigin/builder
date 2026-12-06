@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FAKE_HOST_TOKEN, fakeHost } from './fixtures/fake-hosting';
+import { partOf } from './controller-parts';
 
 const env = vi.hoisted(() => ({ userData: '' }));
 vi.mock('electron', () => ({
@@ -68,7 +69,7 @@ function checker() {
 async function open(dir: string) {
   const c = new Controller(() => null);
   c.send = () => undefined;
-  c.startRuntime = async () => undefined;
+  partOf(c, 'lifecycle').startRuntime = async () => undefined;
   const host = fakeHost();
   c.hostingProviders = { netlify: host.adapter };
   const check = checker();

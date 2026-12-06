@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { editorView } from './editor-feed';
 import { SECOND_THEME_ID, registerSecondTheme } from './second-theme';
 import { restorePacks } from './fixtures/packs';
+import { partOf } from './controller-parts';
 
 /** A character the preview refuses in a folder's path that this system lets a folder's name have: Windows allows no “?”. */
 const ODD = process.platform === 'win32' ? '#' : '?';
@@ -353,8 +354,9 @@ describe('New project after Cancel', () => {
       const dir = join(parent, 'meadow-studio');
       mkdirSync(dir);
       // The switch closes the open project (none here) once it can no longer be called off: Cancel lands then.
-      const close = c.close.bind(c);
-      vi.spyOn(c, 'close').mockImplementationOnce(() => {
+      const lifecycle = partOf<{ close: () => Promise<void> }>(c, 'lifecycle');
+      const close = lifecycle.close.bind(lifecycle);
+      vi.spyOn(lifecycle, 'close').mockImplementationOnce(() => {
         c.cancelCreate();
         return close();
       });
@@ -460,8 +462,9 @@ describe('New project whose editor opens before its website tools are set up (#3
       // The preview's first start waits, so the install is still the new project's, not yet taken by a start.
       let go!: () => void;
       const waiting = new Promise<void>((r) => (go = r));
-      const start = c.startRuntime.bind(c);
-      vi.spyOn(c, 'startRuntime').mockImplementationOnce(() => waiting.then(start));
+      const lifecycle = partOf<{ startRuntime: () => Promise<void> }>(c, 'lifecycle');
+      const start = lifecycle.startRuntime.bind(lifecycle);
+      vi.spyOn(lifecycle, 'startRuntime').mockImplementationOnce(() => waiting.then(start));
       // Closing waits for the install to be stopped and its stage removed.
       let removed = false;
       deps.discard = async () => {
@@ -597,8 +600,9 @@ describe('New project whose lock another app takes before the editor has it', ()
   it('does not open the project when its lock stopped being this app’s while the open project closed for it', async () => {
     const { c, parent } = setup();
     // Still this app's until the switch; another app's by the time the open project has closed for it.
-    const close = c.close.bind(c);
-    vi.spyOn(c, 'close').mockImplementationOnce(() => {
+    const lifecycle = partOf<{ close: () => Promise<void> }>(c, 'lifecycle');
+    const close = lifecycle.close.bind(lifecycle);
+    vi.spyOn(lifecycle, 'close').mockImplementationOnce(() => {
       vi.spyOn(ProjectSession.prototype, 'stillOwner').mockResolvedValue(false);
       return close();
     });
@@ -611,10 +615,10 @@ describe('New project whose lock another app takes before the editor has it', ()
 
 /** Make handing the new project to the editor fail once, after the editor was given it. */
 function failAttach(c: InstanceType<typeof Controller>) {
-  const target = c as unknown as { attachShown: (...a: unknown[]) => Promise<void> };
+  const target = partOf<{ attachShown: (...a: unknown[]) => Promise<void> }>(c, 'lifecycle');
   const attachShown = target.attachShown;
   vi.spyOn(target, 'attachShown').mockImplementationOnce(async function (...a: unknown[]) {
-    await attachShown.apply(c, a);
+    await attachShown.apply(target, a);
     throw new Error('The project could not be shown.');
   });
 }
@@ -1084,7 +1088,7 @@ describe('the folder a new project is made in (#808)', () => {
   it('tells a folder taken while it waited the same way, however long the message', async () => {
     const { c, parent } = setup();
     const dir = join(parent, 'website');
-    vi.spyOn(c as unknown as { mayLeave: () => Promise<boolean> }, 'mayLeave').mockImplementation(async () => {
+    vi.spyOn(partOf<{ mayLeave: () => Promise<boolean> }>(c, 'lifecycle'), 'mayLeave').mockImplementation(async () => {
       mkdirSync(dir);
       writeFileSync(join(dir, 'notes.txt'), 'theirs');
       return true;

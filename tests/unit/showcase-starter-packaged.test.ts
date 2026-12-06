@@ -6,6 +6,7 @@ import { existsSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { partOf } from './controller-parts';
 
 const env = vi.hoisted(() => ({ userData: '', packaged: false }));
 vi.mock('electron', () => ({
@@ -54,14 +55,12 @@ describe('the Component showcase starter in a packaged build', () => {
     env.packaged = true;
     const parent = temp('parent');
     const c = new Controller(() => null as never);
-    const r = await (
-      c as unknown as {
-        createProject(
-          o: object,
-          a: AbortController,
-        ): Promise<{ ok: boolean; message?: string }>;
-      }
-    ).createProject(
+    const r = await partOf<{
+      createProject(
+        o: object,
+        a: AbortController,
+      ): Promise<{ ok: boolean; message?: string }>;
+    }>(c, 'lifecycle').createProject(
       {
         name: 'Showcase',
         parentDir: parent,

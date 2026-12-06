@@ -9,6 +9,7 @@ import { basename, dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { denyAccess } from './deny-access';
 import { editorView } from './editor-feed';
+import { partOf } from './controller-parts';
 
 /** A character the preview refuses in a folder's path that this system lets a folder's name have: Windows allows no “?”. */
 const ODD = process.platform === 'win32' ? '#' : '?';
@@ -481,7 +482,7 @@ describe('a new project made while another is open', () => {
     const open = await openCurrent(c, current);
     const started: string[] = [];
     // Each holds its new project's lock until it is called off, before the switch to it.
-    const creations = (c as unknown as { creations: Map<unknown, AbortController> }).creations;
+    const creations = partOf<{ creations: Map<unknown, AbortController> }>(c, 'lifecycle').creations;
     const acquire = ProjectSession.prototype.acquireLock;
     vi.spyOn(ProjectSession.prototype, 'acquireLock').mockImplementation(async function (this: InstanceType<typeof ProjectSession>, ...args: Parameters<typeof acquire>) {
       const taken = await acquire.apply(this, args);

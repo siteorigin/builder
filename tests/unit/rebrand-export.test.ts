@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProjectState } from '@shared/types';
+import { partOf } from './controller-parts';
 
 const env = vi.hoisted(() => ({ userData: '', chosen: [] as string[] }));
 vi.mock('electron', () => ({
@@ -74,7 +75,7 @@ async function amberJoinery(starter: 'blank' | 'business' = 'blank') {
 async function open(dir: string) {
   const c = new Controller(() => null);
   c.send = () => undefined;
-  c.startRuntime = async () => undefined;
+  partOf(c, 'lifecycle').startRuntime = async () => undefined;
   controllers.push(c);
   expect((await c.trustAndOpen(dir)).ok).toBe(true);
   await vi.waitFor(() => expect(c.snapshot()).not.toBeNull());

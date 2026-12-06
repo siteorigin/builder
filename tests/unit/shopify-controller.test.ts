@@ -15,6 +15,7 @@ import type { ShopifyConnection } from '@shared/shopify/connection';
 import { hang, json, shopifyFetch } from './shopify-fake';
 import productsPage1 from './fixtures/shopify/list-products.page-1.json';
 import listCollections from './fixtures/shopify/list-collections.json';
+import { partOf } from './controller-parts';
 
 const env = vi.hoisted(() => ({ userData: '', pick: null as null | (() => Promise<string>), catalogue: [] as string[] }));
 vi.mock('electron', () => ({
@@ -107,7 +108,7 @@ async function openProject(): Promise<{ c: C; dir: string; key: string }> {
   await (await ProjectSession.create(dir, createStarterState('business', 'Harbour Lane', false))).close();
   const c = new Controller(() => null);
   c.send = () => undefined;
-  c.startRuntime = async () => undefined;
+  partOf(c, 'lifecycle').startRuntime = async () => undefined;
   controllers.push(c);
   expect((await c.trustAndOpen(dir)).ok).toBe(true);
   await vi.waitFor(() => expect(c.snapshot()).not.toBeNull());
