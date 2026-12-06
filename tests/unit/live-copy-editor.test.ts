@@ -12,7 +12,7 @@ import { createStarterState } from '@catalogue/starters';
 import { P } from '@catalogue/dsl';
 import { applyOperations } from '@engine/apply';
 import { copyEditableLookup, copyEditableProps, copyEditorBatchProblem } from '@engine/copy-editor';
-import { copyBatchProblem, copyEditableCode, copyEditableListsOf, copyEditablePropsOf, copyEditableText } from '../../src/renderer/src/lib/copy-only';
+import { copyBatchProblem, copyEditableCode, copyEditableListsOf, copyEditablePropsOf, copyEditableText, copyEditing } from '../../src/renderer/src/lib/copy-only';
 import { remoteSnapshot } from '@shared/remote-snapshot';
 import { liveSnapshot, type LiveProjectSnapshot } from '@shared/live/snapshot';
 import { makeInstance } from '@engine/install';
@@ -287,7 +287,7 @@ describe('what a copy editor may change', () => {
     expect(editable(def.id, 'caption')).toBe(false);
   });
 
-  /** Each bundled theme's two heroes, with the copy their releases declare (`copyFields`), and the lookup the copy editor reads for it. */
+  /** Foundation's two heroes in each of its releases, with the copy they declare (`copyFields`), and the lookup the copy editor reads for it. */
   const HEROES = [
     ['hero.split', ['eyebrow', 'heading', 'lead', 'image', 'primaryLabel', 'secondaryLabel']],
     ['hero.centered', ['eyebrow', 'heading', 'lead', 'primaryLabel', 'secondaryLabel']]
@@ -301,6 +301,7 @@ describe('what a copy editor may change', () => {
 
   it('registers Foundation and its development fixture, each with both heroes', () => {
     expect(listThemes().map((t) => t.id)).toEqual(expect.arrayContaining(FOUNDATION_PACKS));
+    expect(heroCases.length).toBe(2 * HEROES.length);
     for (const { theme, componentId } of heroCases) expect(catalogueComponent(theme, componentId), `${theme} ${componentId}`).toBeDefined();
   });
 
@@ -962,10 +963,15 @@ describe('the copy another bundled theme’s sections declare (#3805)', () => {
       const shared = liveSnapshot({ state, revision: 1, readOnly: false, aiBusy: false, runtime: 'ready', copyEditable: props, shipped: shippedHashes(state), diagnostics: [] }, ['/Users/ann/Sites/acme', '/Users/ann']);
       const live = JSON.parse(JSON.stringify(shared)) as LiveProjectSnapshot;
       expect(Object.values(live.state.components).some((def) => 'source' in def)).toBe(false);
-      const guest = remoteSnapshot({ phase: 'admitted', role: 'copy-editor', hostConnected: true, reconnecting: false, tooLarge: false, joinId: 'join-1', hostRuntime: 'ready', previewUrl: null, previewProblem: null } as never, live).state;
-      const grant = { props: live.copyEditable, paused: false };
+      const remote = remoteSnapshot({ phase: 'admitted', role: 'copy-editor', hostConnected: true, reconnecting: false, tooLarge: false, joinId: 'join-1', hostRuntime: 'ready', previewUrl: null, previewProblem: null } as never, live);
+      const guest = remote.state;
+      // Acme's code is not put back: only Foundation's is, by hash (withShippedCode).
+      expect(guest.components['acme.hero.split']).not.toHaveProperty('source');
+      const grant = copyEditing(remote)!;
+      expect(grant).not.toBeNull();
       const ref: ElementRef = { owner, instancePath: [], nodeId: hero };
       expect(copyEditablePropsOf(guest, grant, ref)).toEqual(['heading', 'image']);
+      expect(copyEditableListsOf(guest, grant, { owner, instancePath: [], nodeId: faq })).toEqual([{ prop: 'items', fields: ['question'] }]);
       expect(copyBatchProblem(guest, grant, declared)).toBeNull();
       expect(copyBatchProblem(guest, grant, [setProp(owner, hero, 'lead', 'Anything')])).not.toBeNull();
     });
@@ -982,15 +988,23 @@ describe('the copy another bundled theme’s sections declare (#3805)', () => {
       const { state, owner, hero } = placed(pack);
       const def = state.components['acme.hero.split'];
       const withDef = (d: ComponentDefinition) => ({ ...state, components: { ...state.components, [d.id]: d } });
-      // Changed in the project, its declaration kept; or declaring more than the release does.
-      expect(copyEditableLookup(withDef({ ...def, source: `${def.source}\n<p title={heading}>{heading}</p>` }))(def.id, 'heading')).toBe(false);
-      expect(copyEditableLookup(withDef({ ...def, copyFields: [...def.copyFields!, 'lead'] }))(def.id, 'lead')).toBe(false);
-      // Made unique: the copy keeps the declaration, which grants nothing on the project's own code.
-      const forked = copyEdit(state, [{ type: 'component.fork', definitionId: def.id }]).after;
-      const copy = node<InstanceNode>(forked, owner, hero).definitionId;
-      expect(copy).not.toBe(def.id);
-      expect(forked.components[copy].copyFields).toEqual(['heading', 'image']);
-      expect(copyEditableLookup(forked)(copy, 'heading')).toBe(false);
+      expect(copyEditableLookup(state)(def.id, 'heading')).toBe(true);
+      // Changed in the project, its declaration kept; or declaring more than the release does: nothing at all, not
+      // even what the release declares, and the host refuses a rewording of it.
+      for (const changed of [{ ...def, source: `${def.source}\n<p title={heading}>{heading}</p>` }, { ...def, copyFields: [...def.copyFields!, 'lead'] }]) {
+        for (const prop of ['heading', 'image', 'lead']) expect(copyEditableLookup(withDef(changed))(def.id, prop), prop).toBe(false);
+        expect(copyEditableProps(withDef(changed))).not.toHaveProperty(def.id);
+        expect(copyEdit(withDef(changed), [setProp(owner, hero, 'heading', 'Built to order')]).problem).toMatchObject({ operationIndex: 0 });
+      }
+      // Made unique, or its code forked: the copy keeps the declaration, which grants nothing on the project's own code.
+      for (const op of [{ type: 'component.makeUnique', owner, nodeId: hero }, { type: 'component.fork', definitionId: def.id }] as EditOperation[]) {
+        const unique = copyEdit(state, [op]).after;
+        const copy = node<InstanceNode>(unique, owner, hero).definitionId;
+        expect(copy, op.type).not.toBe(def.id);
+        expect(unique.components[copy].copyFields).toEqual(['heading', 'image']);
+        expect(copyEditableLookup(unique)(copy, 'heading'), op.type).toBe(false);
+        expect(copyEdit(unique, [setProp(owner, hero, 'heading', 'Built to order')]).problem, op.type).toMatchObject({ operationIndex: 0 });
+      }
       // Code of the project's own declaring copy.
       const own: ComponentDefinition = { ...structuredClone(def), id: 'project.split', owner: 'project', provenance: { createdBy: 'user' } };
       expect(copyEditableLookup(withDef(own))(own.id, 'heading')).toBe(false);

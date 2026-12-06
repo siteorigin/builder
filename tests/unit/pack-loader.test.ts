@@ -19,7 +19,9 @@ import { zipEntries } from '../../src/main/zip';
 import { readPackFile, registerPackFiles } from '../../src/main/packs/files';
 import { loadInstalledPacks, packPreview, packRoots } from '../../src/main/packs/installed';
 import { devPackDirs, withoutInstalled } from '../../src/main/packs/dev-packs';
-import { defaultTheme, findTheme, registerPacks } from '@catalogue/index';
+import { defaultTheme, findTheme, listThemes, registerPacks } from '@catalogue/index';
+import { createStarterState } from '@catalogue/starters';
+import { copyEditableLookup } from '@engine/copy-editor';
 import { defFile } from '@generator/index';
 import { sha } from '../../src/main/project/fsutil';
 import { ROOT, metaOf, restorePacks } from './fixtures/packs';
@@ -683,6 +685,8 @@ describe('loading every installed pack', () => {
       ['features.grid', ['items.link'], /The “link” field of “items” is link/],
       ['features.grid', ['items.nope'], /“items” items have no “nope” field/],
       ['blog.posts', ['items.title'], /“items” is filled from a collection/],
+      ['blog.posts', ['category'], /“category” chooses the entries the component’s list shows/],
+      ['features.grid', ['items.id'], /“items.id” is what each item is known by, not copy/],
       ['content.text', ['body'], /“body” is rich text the code receives as paragraphs/, paragraphs]
     ];
     for (const [componentId, fields, reason, change] of cases) {
@@ -694,6 +698,35 @@ describe('loading every installed pack', () => {
         change?.(def);
       });
       await expect(loadPackDir(join(copy, 'foundation'), { dir: copy, source: 'bundled' }), `${componentId} ${fields.join()}`).rejects.toThrow(reason);
+    }
+  });
+
+  it('loads a bundled theme of its own with the copy its sections declare, and a copy editor gets exactly that (#3805)', async () => {
+    const root = tmp();
+    const declare = (c: ComponentDefinition): ComponentDefinition => {
+      const { copyFields: _foundation, ...rest } = c;
+      void _foundation;
+      return c.componentId === 'hero.split' ? { ...rest, copyFields: ['heading'] } : c.componentId === 'faq.list' ? { ...rest, copyFields: ['items.question'] } : rest;
+    };
+    const dir = await release(root, studio('acme', true, declare));
+    const { pack } = await loadPackDir(dir, { dir: root, source: 'bundled' });
+    expect(pack.source).toBe('bundled');
+    const def = (componentId: string) => pack.components.find((c) => c.componentId === componentId)!;
+    expect(def('hero.split').copyFields).toEqual(['heading']);
+    expect(def('faq.list').copyFields).toEqual(['items.question']);
+    expect(def('hero.centered')).not.toHaveProperty('copyFields');
+    try {
+      registerPacks([...listThemes(), pack]);
+      const placed = [def('hero.split'), def('faq.list'), def('hero.centered')].map((c) => structuredClone(c));
+      const editable = copyEditableLookup({ ...createStarterState('blank', 'Acme', false), components: Object.fromEntries(placed.map((c) => [c.id, c])) });
+      expect(editable('acme.hero.split', 'heading')).toBe(true);
+      expect(editable('acme.hero.split', 'lead')).toBe(false);
+      expect(editable('acme.faq.list', 'items', 'question')).toBe(true);
+      expect(editable('acme.faq.list', 'items', 'answer')).toBe(false);
+      // Foundation's own centered hero grants its heading; Acme's declares nothing, and grants nothing.
+      expect(editable('acme.hero.centered', 'heading')).toBe(false);
+    } finally {
+      await restorePacks();
     }
   });
 

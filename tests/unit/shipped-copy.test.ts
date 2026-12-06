@@ -13,6 +13,7 @@ import { findTheme, listThemes } from '@catalogue/index';
 import { compile, parse } from 'svelte/compiler';
 import { unmarkedSource, SHIPPED_ONCE_SLOTS, rendersAsShipped, shippedOnceSlots } from '@engine/shipped-copy';
 import { FOUNDATION_COPY } from './fixtures/foundation-copy';
+import { copyFieldProblem } from '@shared/copy-fields';
 import { copyUses, keepsEveryCharacter, type CopyUse } from './fixtures/svelte-copy-uses';
 
 /** Foundation's releases, whose reviewed uses (REVIEWED) were read in their own markup. */
@@ -131,6 +132,9 @@ const read = (def: ComponentDefinition, prop: string) => {
 /** Why a property of a definition, or `list.field`, is not copy a Copy Editor may change, or an empty list when it is. */
 function notCopy(def: ComponentDefinition, prop: string): string[] {
   if (def.kind !== 'code') return [`${def.componentId} is not code.`];
+  // What no copy editor could hold, whatever the code shows, the loader refuses to see declared.
+  const unheld = copyFieldProblem(def.properties, prop);
+  if (unheld) return [unheld];
   const { schema } = copySchema(def, prop);
   const shown = schema && SHOWN[schema.type];
   if (!shown) return [`${def.componentId}.${prop} is ${schema?.type ?? 'missing'}.`];

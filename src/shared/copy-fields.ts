@@ -2,9 +2,12 @@
  * A code component's `copyFields` (ComponentDefinition.copyFields, docs/themes.md): each a path to copy its theme
  * offers a live session's Copy Editor, a top-level property (`heading`) or a field of a list's items (`items.title`).
  * Only what a Copy Editor can hold may be named: plain text, rich text the code receives as blocks (which SoRichText
- * shows), or a picture; a field only of a list that stores its own items, never one filled from a collection.
+ * shows), or a picture; a field only of a list that stores its own items, never one filled from a collection, and
+ * never an item's own `id`. Nor a property a list filled from a collection reads by its name to choose its entries
+ * (ENTRY_QUERY_PROPS), which the copy editor never grants whatever the code shows (engine/copy-editor.ts).
  */
 import type { ComponentDefinition, PropSchema } from './types';
+import { ENTRY_QUERY_PROPS } from './entry-feed';
 
 const own = <T>(map: Record<string, T> | undefined, key: string): T | undefined => (map && Object.hasOwn(map, key) ? map[key] : undefined);
 
@@ -20,9 +23,14 @@ export function copyFieldProblem(properties: ComponentDefinition['properties'], 
   if (rest.length || !prop) return `“${path.slice(0, 80)}” names neither a property nor a field of a list’s items.`;
   const schema = own(properties, prop);
   if (!schema) return `“${prop.slice(0, 60)}” is not one of the component’s properties.`;
-  if (field === undefined) return schema.type === 'list' ? `“${prop}” is a list: name each field of its items as “${prop}.field”.` : copyTypeProblem(schema, `“${prop}”`);
+  if (field === undefined) {
+    if (schema.type === 'list') return `“${prop}” is a list: name each field of its items as “${prop}.field”.`;
+    if ((ENTRY_QUERY_PROPS as readonly string[]).includes(prop) && Object.values(properties).some((p) => p.type === 'list' && p.feed === 'entries')) return `“${prop}” chooses the entries the component’s list shows.`;
+    return copyTypeProblem(schema, `“${prop}”`);
+  }
   if (schema.type !== 'list') return `“${prop}” is not a list, so it has no “${field.slice(0, 60)}” field.`;
   if (schema.feed) return `“${prop}” is filled from a collection, whose words are changed there.`;
+  if (field === 'id') return `“${prop}.id” is what each item is known by, not copy.`;
   const fieldSchema = own(schema.fields, field);
   if (!fieldSchema) return `“${prop}” items have no “${field.slice(0, 60)}” field.`;
   return copyTypeProblem(fieldSchema, `The “${field}” field of “${prop}”`);
