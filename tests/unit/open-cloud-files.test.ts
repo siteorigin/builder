@@ -374,6 +374,29 @@ describe('opening a project a cloud drive left in the cloud only (#3413)', () =>
     expect(check).toHaveBeenCalledTimes(1);
   });
 
+  it("hands Welcome's newest card its kept picture as it is, looking at nothing and beginning no check", async () => {
+    const dir = await makeProject('recent-card');
+    const drive = cloudDrive();
+    const { c } = controller();
+    // Nothing to read from before the app keeps pictures.
+    expect(await c.recentPicture(dir)).toBeNull();
+    c.keepPages({ store: new KeptPageStore(temp('kept')), shoot: async () => ({ ok: false }) as never, build: () => 'build' });
+    const check = vi.spyOn(KeptPages.prototype, 'check').mockResolvedValue(null);
+    const peek = vi.spyOn(KeptPages.prototype, 'peek');
+    peek.mockResolvedValue(null);
+    expect(await c.recentPicture(dir)).toBeNull();
+    peek.mockResolvedValue({ token: 'kept-2', format: 'jpeg', bytes: Buffer.from('picture') });
+    expect(await c.recentPicture(dir)).toEqual({ token: 'kept-2', type: 'image/jpeg', bytes: new Uint8Array(Buffer.from('picture')) });
+    expect(peek).toHaveBeenLastCalledWith(dir, expect.any(Number), { check: false });
+    // A store that cannot be read answers as one with no picture; anything but a folder is no question at all.
+    peek.mockRejectedValue(new Error('unreadable'));
+    expect(await c.recentPicture(dir)).toBeNull();
+    expect(await c.recentPicture(42)).toBeNull();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(check).not.toHaveBeenCalled();
+    expect(drive.looks).toEqual([]);
+  });
+
   it('pays only for the look when nothing is in the cloud only', async () => {
     const dir = await makeProject('local');
     const drive = cloudDrive();

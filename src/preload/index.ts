@@ -49,6 +49,7 @@ const api: BuilderApi = {
     websiteTools: invoke('projects:websiteTools'),
     open: opening('projects:open'),
     keptPicture: invoke('projects:keptPicture'),
+    recentPicture: invoke('projects:recentPicture'),
     cancelOpen: invoke('projects:cancelOpen'),
     warm: invoke('projects:warm'),
     trustAndOpen: opening('projects:trustAndOpen'),
