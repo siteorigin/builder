@@ -1,0 +1,280 @@
+/**
+ * The shapes ProjectSession (session.ts) and the modules it delegates to share: History, AI run checkpoints and markers,
+ * the publication journal, conflicts, and how a change is saved. Types only, so any of them can import it.
+ */
+import type { NoteChange } from '@shared/live/notes';
+import type { ProjectState } from '@shared/types';
+import type { ToolError } from '@shared/ops';
+
+export interface ReadOnlyInfo {
+  reason: string;
+  /** Why there is no preview, when the project cannot be unlocked and so has none. */
+  preview?: string;
+  /** The lock may belong to a crashed or unreachable app; the user can take it over. */
+  canUnlock: boolean;
+  /** The owner the user is shown: unlocking takes over this owner only. */
+  lockToken?: string;
+}
+
+export interface HistoryEntry {
+  id: string;
+  label: string;
+  source: 'user' | 'ai' | 'system';
+  time: string;
+  revision: number;
+  /** Document path -> blob hash before and after (null = absent). */
+  docs: Record<string, { before: string | null; after: string | null }>;
+  /**
+   * The project files an AI run wrote besides its documents (#1974, run-files.ts), path -> blob hash before and after:
+   * its API endpoints and variable declarations, taken back and put back with the documents.
+   */
+  files?: Record<string, { before: string | null; after: string | null }>;
+  coalesceKey?: string;
+  runId?: string;
+  /**
+   * The AI run whose change this entry took back on its own, keeping the edits made after it (issue 164): while this
+   * entry is applied, that run's turn reads as undone. Never on the AI run's own entry, which `runId` names.
+   */
+  revertsRunId?: string;
+  /** The live-session guest who made this change, by the name the host let them in under (#765); on an AI step, the guest the AI ran for (#769). */
+  guestName?: string;
+  /** That guest's admission (the live host's grant id), so an Undo of this step can tell them (#2192). Never shown. */
+  guestGrant?: string;
+  /**
+   * A saved version's restore (#1474). It may rewrite a synced collection's entries, as no edit may, so taking it back
+   * or putting it back again may too: Undo returns what the last sync wrote, Redo the version's own.
+   */
+  restore?: true;
+  /**
+   * The collections an AI run's own syncs of their sources wrote (#1964). Like a restore, taking the run back or putting
+   * it back again may rewrite their entries: Undo returns what was there before the run, Redo what its sync wrote.
+   */
+  synced?: string[];
+  /**
+   * The pinned notes an AI run pinned, resolved or reopened (#2000), which follow its step: taken back with it on
+   * Undo and made again on Redo (applyNoteChanges). On a step that takes a run back on its own (`revertsRunId`), they
+   * are that run's, and `notesBack` says they are taken back while this step is applied.
+   */
+  notes?: NoteChange[];
+  notesBack?: true;
+  /**
+   * Saved while the project was in Content mode (#2403), so it passed Content mode's check: only such a step is taken
+   * back or put back while Content mode is on. One made before it was turned on may be the design it protects.
+   */
+  contentMode?: true;
+  /**
+   * On an AI run's step, the component definitions it changed in place (there before and after it), by ID with the
+   * name each had after it: the ones pictured before and after the turn (#3466, main/runtime/ai-turn-captures).
+   */
+  components?: Array<{ id: string; name: string }>;
+}
+
+/**
+ * Note changes a History move still has to make to the project's notes (#2000), written with the move itself so a
+ * crash before the notes are saved finishes them on reopening (ProjectSession.notesPending).
+ */
+export interface PendingNotes {
+  id: string;
+  changes: NoteChange[];
+  direction: 'forward' | 'back';
+}
+
+export interface HistoryFile {
+  /** The document format of the versions these entries restore. */
+  schemaVersion: number;
+  entries: HistoryEntry[];
+  /** Number of entries currently applied (entries beyond this are redoable). */
+  cursor: number;
+  /**
+   * AI runs whose step History has let go, and whether that step was applied or undone when it went, so the chat
+   * turn that made it still shows where its change stands (issue 276). Oldest first, at most DROPPED_RUN_LIMIT.
+   */
+  droppedRuns?: Record<string, DroppedRun>;
+  /** Note changes History moves made that the notes may not have yet (PendingNotes), oldest first. */
+  notesPending?: PendingNotes[];
+}
+
+/** Where an AI run's step stood when History let it go: still in the site, or undone. */
+export type DroppedRun = 'applied' | 'undone';
+
+/** The AI run holding the project (ProjectSession.activeRun): its checkpoint, and what it has written. */
+export interface ActiveRunInfo {
+  id: string;
+  before: Map<string, string>;
+  beforeState: ProjectState;
+  startRevision: number;
+  written: Map<string, Set<string | null>>;
+  hashes: Map<string, { text: string; hash: string }>;
+  /** The run took its one History step (stepHistoryForRun, #2012): its checkpoint is where that step left the project. */
+  stepped?: true;
+  /** The collections the main process's own syncs wrote for this run (#1964), which its History step may then rewrite. */
+  synced?: Set<string>;
+  /**
+   * The project files the run wrote besides its documents (writeRunFiles), by path: the text each held before the run
+   * (null: none), the text the run left (null: removed), and every version (by hash) it put there.
+   */
+  files: Map<string, { before: string | null; after: string | null; written: Set<string | null> }>;
+}
+
+/**
+ * `sessions/active-run.json`: what an AI run has changed, file by file, so a crash restores its checkpoint. `before` and
+ * `after` name stored versions; `written` every version the run has put in the file.
+ */
+export interface RunMarker {
+  id: string;
+  paths: Record<string, { before: string | null; after: string | null; written: Array<string | null> }>;
+  /** The same for the project files the run wrote besides its documents (ActiveRunInfo.files). */
+  files?: Record<string, { before: string | null; after: string | null; written: Array<string | null> }>;
+}
+
+/**
+ * The publication journal: everything one change does, written durably before any of it is. Recovery rolls it
+ * forward, so a crash leaves the whole change or none of it. Besides the documents it carries the history the change
+ * leaves (so the undo position moves with the documents) and, for a finishing AI run, the run it finishes.
+ */
+export interface Journal {
+  schemaVersion: number;
+  writes: Array<{ path: string; blob: string; before: string | null }>;
+  deletes: Array<{ path: string; before: string }>;
+  /** The history file after this change. Absent when the change leaves history as it is. */
+  history?: HistoryFile;
+  /** The project revision after this change. */
+  revision?: number;
+  /** The AI run this change completes: its marker goes once the change is done. */
+  finishRun?: string;
+  /**
+   * Project files besides documents (#1974, run-files.ts) an Undo or Redo of AI steps moves with them, each from the
+   * version it holds (`from`) to another (`to`), by blob hash, null for none: put in place after the documents, and by a
+   * recovery that comes first, only while each still holds `from`.
+   */
+  runFiles?: Array<{ path: string; from: string | null; to: string | null }>;
+  /**
+   * The marker of the AI run this change was saved into the checkpoint of (an edit saved while the run waits for an
+   * answer, #1281): it replaces the run's marker once the change is done, so stopping the run, or a crash, restores a
+   * checkpoint that holds the change.
+   */
+  runMarker?: RunMarker;
+  /**
+   * The versions (by hash) the change's writes and History name that were not stored when it was journaled: they are
+   * stored after its documents, and from here by a recovery that comes first.
+   */
+  versions?: Record<string, string>;
+}
+
+export interface GeneratedManifest {
+  generator: string;
+  files: Record<string, string>;
+  /** Files a publication was writing when it stopped: each is this app's own if it holds that version. */
+  pending?: Record<string, string>;
+}
+
+export interface CommitOptions {
+  label: string;
+  source?: 'user' | 'ai' | 'system';
+  /** Merge into the previous history entry when keys match and it was recent. */
+  coalesceKey?: string;
+  /**
+   * Each operation of the batch is a History step of its own, saved together (#2222): one key per operation, which
+   * joins its step to the one before it as `coalesceKey` does. The editor's own edits only; `coalesceKey` is not used.
+   */
+  steps?: string[];
+  /** Skip history (used for provisional AI batches and undo/redo themselves). */
+  history?: boolean;
+  /** The AI run this change takes back on its own (see HistoryEntry.revertsRunId). */
+  revertsRunId?: string;
+  /** The live-session guest the change is from (see HistoryEntry.guestName), and their admission (HistoryEntry.guestGrant). */
+  guestName?: string;
+  guestGrant?: string;
+  /**
+   * A live-session guest's grant (#765), asked with the project as the change would leave it, as the last thing before
+   * anything is written: a refusal then leaves the project, its files and History as they were, with no failed save.
+   */
+  guard?: (next: ProjectState | null) => ToolError | null;
+  /** The change passed Content mode's check (#2403): its History step says so (HistoryEntry.contentMode). */
+  contentMode?: boolean;
+}
+
+/** How a change is saved (ProjectSession.persist). */
+export type PersistOptions = CommitOptions & {
+  runId?: string;
+  /** The state after each operation of a batch saved as steps (CommitOptions.steps), the last being the change's own. */
+  stepStates?: ProjectState[];
+  cursor?: number;
+  /** The note changes this History move makes (#2000), recorded as pending with it (HistoryFile.notesPending). */
+  notesPending?: PendingNotes[];
+  /** The notes the step this change records changes (HistoryEntry.notes, notesBack). */
+  notes?: NoteChange[];
+  notesBack?: true;
+  wholeProject?: boolean;
+  amendHistory?: boolean;
+  /** The change is a saved version's restore (see HistoryEntry.restore). */
+  restore?: boolean;
+  /** The collections an AI run's own syncs wrote, which the change may rewrite (see HistoryEntry.synced). */
+  synced?: string[];
+  /**
+   * The active run's checkpoint with this change made to it too (#1281): an author's edit saved while the run waits for
+   * an answer. Its History step goes from the checkpoint to this, and the run's checkpoint becomes this in the same
+   * journaled step, so stopping the run, or a crash, keeps the edit, and the run's own step never holds it.
+   */
+  rebaseRun?: ProjectState;
+  /**
+   * The active run with this ID is taking its History step (stepHistoryForRun, #2012): the change is the author's Undo
+   * or Redo, never the run's own work, so no run marker names it, and the run's checkpoint moves to the project it
+   * leaves as its documents, cursor and revision take their places. The run holds the project throughout.
+   */
+  checkpointRun?: string;
+  /**
+   * Files the change removes that are already gone from disk, as the project knows (a code component's file deleted
+   * outside the app, #1540): their absence is what the change expects there. A file back at one of them is still kept.
+   */
+  absent?: ReadonlySet<string>;
+  /**
+   * Project files besides documents an Undo or Redo moves with them (Journal.runFiles), with the text each is to hold.
+   * Each is checked before the journal takes its place; one changed in the moment after is left, and `moved` says which
+   * took their versions.
+   */
+  runFiles?: Array<{ path: string; from: string | null; to: string | null; text: string | null; moved?: boolean }>;
+};
+
+export interface SessionEvent {
+  revision: number;
+  changedDocs: string[];
+  changedFiles: string[];
+  label: string;
+  source: 'user' | 'ai' | 'system';
+  /** The history entry the change was recorded in (absent when history was skipped or nothing changed). */
+  entryId?: string;
+}
+
+export interface Conflict {
+  path: string;
+  reason: string;
+  /** canonical: a project document changed outside the app; generated: a derived source file was edited. */
+  kind: 'canonical' | 'generated';
+  /** SiteOrigin Builder's version has no such file: using it removes the file. */
+  builderMissing?: boolean;
+  /**
+   * Left by an AI request rolled back around an external edit: SiteOrigin Builder's version is the one from before the
+   * request, and the version the request tried to save is kept beside it for inspection.
+   */
+  aiRun?: boolean;
+  /**
+   * A design's own file, written by the app and edited outside it, whose text can become a project code component in
+   * the design's place (#737): the design it is the file of.
+   */
+  convert?: { definitionId: string };
+  /**
+   * A project code component's file deleted outside the app while the project was open (#1540): SiteOrigin Builder's
+   * version is the code it last loaded, which the component keeps meanwhile; the file can be put back from it, or the
+   * component removed with its placements.
+   */
+  deletedCode?: { definitionId: string };
+}
+
+/** The version an AI request tried to save, held beside its conflict: its blob (null = removed) and its text once read. */
+export interface Attempt {
+  ref: string | null;
+  content?: string;
+  /** Its blob is gone or damaged, so there is nothing left to show or keep. */
+  lost?: boolean;
+}

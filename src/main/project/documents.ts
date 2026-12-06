@@ -17,6 +17,7 @@ import { sameValue } from '@shared/same';
 
 export const MANIFEST_FILE = 'siteorigin.project.json';
 export const DOC_DIR = 'siteorigin';
+export const ASSETS_DOC = `${DOC_DIR}/assets.json`;
 
 /** Only these project-relative paths are canonical documents; recovery and history may write nothing else. */
 export const CUSTOM_SOURCE_RE = /^src\/lib\/siteorigin\/custom\/[A-Za-z0-9_-]+\.svelte$/;

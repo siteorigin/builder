@@ -134,3 +134,27 @@ export async function hashFileAt(abs: string, counted: (bytes: number) => void):
     await handle.close().catch(() => undefined);
   }
 }
+
+/**
+ * A document's text, read through one handle, with that handle's stat when it did not change while the text was read;
+ * null when there is no regular file to read (as readIfExists gives null for anything it cannot read).
+ */
+export async function readTextAt(abs: string): Promise<{ text: string; st: BigIntStats | null } | null> {
+  let handle: FileHandle;
+  try {
+    handle = await fs.open(abs, OPEN_READ);
+  } catch {
+    return null;
+  }
+  try {
+    const before = await handle.stat({ bigint: true });
+    if (!before.isFile()) return null;
+    const text = await handle.readFile('utf8');
+    const after = await handle.stat({ bigint: true });
+    return { text, st: stampOf(after) === stampOf(before) ? before : null };
+  } catch {
+    return null;
+  } finally {
+    await handle.close().catch(() => undefined);
+  }
+}

@@ -174,3 +174,49 @@ export function missingFileDiagnostics(state: ProjectState, missing: MissingAsse
   }
   return out;
 }
+
+/**
+ * The eight hash characters an imported file is named by. An original and all its responsive copies share them, and
+ * any address built from the file's parts still holds them, so a file counts as named wherever they appear.
+ */
+export const ASSET_TOKEN_RE = /-([a-f0-9]{8})(?:-\d+w)?\.[a-z0-9]+$/;
+export const assetToken = (name: string) => name.match(ASSET_TOKEN_RE)?.[1] ?? name;
+
+/** The project files (static/assets/…) an assets document lists, with their responsive copies. */
+export function libraryFiles(text: string | null | undefined): string[] {
+  if (!text) return [];
+  try {
+    const doc = JSON.parse(text) as ProjectState['assets'];
+    // A cropped or turned picture's source (#1932) is the library's too: the edit is changed or undone from it.
+    return Object.values(doc.assets ?? {}).flatMap((a) => [a?.file, ...(a?.variants ?? []).map((v) => v?.file), a?.edit?.source?.file]).filter((f): f is string => typeof f === 'string');
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * The asset document as a search for imported files reads it (#2280): without each cropped or turned picture's source
+ * (#1932), whose eight hash characters are also those of the copies made of it before it was edited, which are no
+ * one's, as an export finds them (leaveOutRetiredAssets). `sources` are those sources' own files, lowercased, so each is
+ * still found by its whole name. Null for a document that can't be read as one.
+ */
+export function assetSearchText(text: string): { text: string; sources: Set<string> } | null {
+  let doc: { assets?: Record<string, { edit?: { source?: { file?: unknown } } } | null> } | null;
+  try {
+    doc = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (!doc || typeof doc !== 'object' || !doc.assets || typeof doc.assets !== 'object') return null;
+  const sources = new Set<string>();
+  // Built as own properties, so a record under any id (`__proto__` too) is still searched.
+  const assets = Object.fromEntries(
+    Object.entries(doc.assets).map(([id, a]) => {
+      const file = a?.edit?.source?.file;
+      if (typeof file !== 'string') return [id, a];
+      sources.add(file.toLowerCase());
+      return [id, { ...a, edit: { ...a!.edit, source: undefined } }];
+    })
+  );
+  return { text: JSON.stringify({ ...doc, assets }), sources };
+}
