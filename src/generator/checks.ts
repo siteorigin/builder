@@ -2596,9 +2596,10 @@ export function codePartImage(def: ComponentDefinition, partId: string): Binding
 }
 
 /**
- * Whether code markup gives `name` a value of its own anywhere, so the name there may be anything: an `{#each}` item
- * (or its index, or a name its pattern takes apart), a `{@const}`, a snippet's parameter. Read wide: a name only near
- * one (a loop's key) counts too, and so does markup that can't be read, so a property is never taken for a local.
+ * Whether code markup may give `name` a value of its own anywhere, so the name there may be anything: an `{#each}`
+ * item (or its index, or a name its pattern takes apart), a `{@const}`, a snippet's parameter. Read wide: the name
+ * anywhere in such a block's opening counts (a loop's list or key, a default, the value a `{@const}` takes), and so
+ * does markup that can't be read, so a property is never taken for a local.
  */
 function boundInMarkup(source: string, name: string): boolean {
   const s = source.replace(/<!--[\s\S]*?-->/g, (c) => ' '.repeat(c.length));
@@ -2606,9 +2607,7 @@ function boundInMarkup(source: string, name: string): boolean {
   for (const m of s.matchAll(/\{\s*(#each|@const|#snippet)(?![\w$])/g)) {
     const end = braceEnd(s, m.index);
     if (end < 0) return true;
-    const inner = s.slice(m.index + m[0].length, end - 1);
-    const names = m[1] === '#each' ? inner.split(/(?<![\w$.])as(?![\w$])/).slice(1).join(' ') : m[1] === '@const' ? inner.split('=')[0] : inner;
-    if (word.test(names)) return true;
+    if (word.test(s.slice(m.index + m[0].length, end - 1))) return true;
   }
   return false;
 }
@@ -2620,7 +2619,7 @@ function boundInMarkup(source: string, name: string): boolean {
  */
 function codePartPassed(def: ComponentDefinition, partId: string, attr: string): string[] {
   const source = def.source;
-  if (def.kind !== 'code' || !source || partId === 'root' || !Object.hasOwn(def.parts, partId) || unreadable(source)) return [];
+  if (def.kind !== 'code' || !source || partId === 'root' || !Object.hasOwn(def.parts, partId)) return [];
   const out: string[] = [];
   for (const tag of codePartTags(source, partId)) {
     const name = /^<[A-Z][\w$]*/.exec(tag);
@@ -2652,8 +2651,9 @@ export function codePartIsLink(def: ComponentDefinition, partId: string): boolea
   return codePartTags(def.source, partId).some((tag) => {
     const name = /^<[A-Z][\w$]*/.exec(tag);
     if (!name) return false;
+    // Attributes that can't be told (a spread) may pass one.
     const read = tagAttrs(tag, name[0].length);
-    return read ? read.attrs.has('link') : /[\s{]link(?![\w$])/.test(tag);
+    return !read || read.attrs.has('link');
   });
 }
 

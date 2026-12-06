@@ -585,13 +585,13 @@ function selectable(state: ProjectState, ref: ElementRef): boolean {
   return false;
 }
 
-/** Whether a code component's part is a link of its own, read from its source once per definition (a hover asks too). */
-const linkParts = new WeakMap<ComponentDefinition, Map<string, boolean>>();
+/** Whether a code component's part is a link of its own, read from its source once per definition and source (a hover asks too). */
+const linkParts = new WeakMap<ComponentDefinition, { source: string | undefined; parts: Map<string, boolean> }>();
 function codeLinkPart(def: ComponentDefinition, partId: string): boolean {
-  let parts = linkParts.get(def);
-  if (!parts) linkParts.set(def, (parts = new Map()));
-  let is = parts.get(partId);
-  if (is === undefined) parts.set(partId, (is = codePartIsLink(def, partId)));
+  let read = linkParts.get(def);
+  if (!read || read.source !== def.source) linkParts.set(def, (read = { source: def.source, parts: new Map() }));
+  let is = read.parts.get(partId);
+  if (is === undefined) read.parts.set(partId, (is = codePartIsLink(def, partId)));
   return is;
 }
 

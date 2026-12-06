@@ -97,10 +97,12 @@ describe('the content a code part passes whole to a component', () => {
       `<SoLink note={' link={secondaryLink}'} link={primaryLink} class={so_o?.cta}>a</SoLink>
 <SoLink {link} data-so-part="more" class={so_o?.cta}>b</SoLink>
 <SoLink link={twice} class={so_o?.again}>c</SoLink><SoLink link={twice} class={so_o?.again}>d</SoLink>
+<!-- <SoImage image={photo} /> -->
 <SoLink link={$link} class={so_o?.dollar}>e</SoLink>
 <SoImage {image} class={so_o?.pic} />`,
       ['cta', 'more', 'again', 'dollar', 'pic']
     );
+    // A comment elsewhere (one an image check can't read past) takes nothing away.
     expect(codePartLinkProps(d, 'cta')).toEqual(['primaryLink']);
     expect(codePartLinkProps(d, 'more')).toEqual(['link']);
     expect(codePartLinkProps(d, 'again')).toEqual(['twice']);
@@ -118,14 +120,18 @@ describe('the content a code part passes whole to a component', () => {
 {#each items as {title}, eachLink}<SoLink link={eachLink} class={so_o?.each}>x</SoLink>{/each}
 {#if on}{@const { constLink } = pick(items)}<SoLink link={constLink} class={so_o?.konst}>x</SoLink>{/if}
 {#snippet row({ snipLink })}<SoLink link={snipLink} class={so_o?.snip}>x</SoLink>{/snippet}
+{#each items as { destination: as }}<SoLink link={as} class={so_o?.renamed}>x</SoLink>{/each}
+{#if on}{@const { a = 1, defaulted } = pick(items)}<SoLink link={defaulted} class={so_o?.defaulted}>x</SoLink>{/if}
+<SoLink {...ctaProps} class={so_o?.spreadOnly}>x</SoLink>
 <SoImage image={{ ...photo, alt: 'Fixed' }} class={so_o?.copy} />
 <SoImage image={thumbnail(photo)} class={so_o?.thumb} />`,
-      ['plain', 'spread', 'field', 'quoted', 'old', 'each', 'konst', 'snip', 'copy', 'thumb']
+      ['plain', 'spread', 'field', 'quoted', 'old', 'each', 'konst', 'snip', 'renamed', 'defaulted', 'spreadOnly', 'copy', 'thumb']
     );
-    for (const p of ['plain', 'spread', 'field', 'quoted', 'old', 'each', 'konst', 'snip']) expect(codePartLinkProps(d, p)).toEqual([]);
+    for (const p of ['plain', 'spread', 'field', 'quoted', 'old', 'each', 'konst', 'snip', 'renamed', 'defaulted', 'spreadOnly']) expect(codePartLinkProps(d, p)).toEqual([]);
     for (const p of ['copy', 'thumb']) expect(codePartImageProps(d, p)).toEqual([]);
     // A spread may pass a link, so the part is still a link of its own.
     expect(codePartIsLink(d, 'spread')).toBe(true);
+    expect(codePartIsLink(d, 'spreadOnly')).toBe(true);
     expect(codePartIsLink(d, 'plain')).toBe(false);
   });
 });
