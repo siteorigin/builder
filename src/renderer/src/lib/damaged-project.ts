@@ -1,5 +1,6 @@
 import type { DamagedProject } from '@shared/api';
 import { api, errorText, getState, setState, toast } from '../store';
+import { endEditingHold } from './leave';
 
 /** The latest request to open a project: only its reply may say why it was not opened. */
 let latest = 0;
@@ -21,17 +22,22 @@ export function damagedReply(askedIn: string | undefined, reopen?: (dir: string)
 
 /**
  * Open a project restored from a saved version (#3837) where the request that found it damaged has no opener of its own
- * to hand (an unlock, a trust prompt): one that still can't be opened is said as any other open says it.
+ * to hand (an unlock, a trust prompt), for the missing Recent projects entry `replaces` if any. One that still can't be
+ * opened is said as any other open says it, and the editor it was asked over takes input again.
  */
 export function reopenRepaired(dir: string, replaces?: string): void {
-  const sayDamaged = damagedReply(getState().snapshot?.workspaceKey);
+  const sayDamaged = damagedReply(getState().snapshot?.workspaceKey, (d) => reopenRepaired(d, replaces));
   void api.projects.open(dir, replaces === undefined ? undefined : { replaces }).then(
     (r) => {
       if (r.ok) return;
+      endEditingHold();
       if (r.damaged) sayDamaged(r.damaged);
-      else if (r.needsTrust) toast('The project was restored. Open it from Recent projects to trust it and start editing.', 'info');
+      else if (r.needsTrust) toast('The project was restored, but its setup files changed, so it needs to be trusted again. Open it again to choose.', 'info');
       else if (r.message) toast(r.message, 'error');
     },
-    (e: unknown) => toast(`Could not open the project: ${errorText(e)}`, 'error')
+    (e: unknown) => {
+      endEditingHold();
+      toast(`Could not open the project: ${errorText(e)}`, 'error');
+    }
   );
 }

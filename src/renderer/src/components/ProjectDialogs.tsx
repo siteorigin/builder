@@ -364,14 +364,18 @@ function TrustSummary({ summary }: { summary: ProjectTrustSummary }) {
  * can be done. Show in folder leaves the dialog up, so the entry can still be removed once the file has been looked at.
  * The saved versions it holds that can be read are listed, newest first and the newest chosen, to restore it from (#3837):
  * its own files are kept aside in .siteorigin/recovery, then it opens as the request that found it damaged opens
- * projects. A version that can't be restored after all is said here, with the others still to choose from.
+ * projects. A version that can't be restored after all is said here, with the others still to choose from. Focus starts
+ * on the chosen version, never on Restore, so a key still held from opening the project restores nothing.
  */
 export function DamagedProjectModal() {
   const project = useStore((s) => s.damagedProject);
   const [chosen, setChosen] = useState<{ for: object; id: string } | null>(null);
-  const [restoring, setRestoring] = useState(false);
+  // The reply being restored: another project's dialog shown meanwhile is not busy with it.
+  const [restoringFor, setRestoringFor] = useState<object | null>(null);
+  const busy = useRef<object | null>(null);
   const [problem, setProblem] = useState<{ for: object; message: string } | null>(null);
   if (!project) return null;
+  const restoring = restoringFor === project;
   const versions = project.versions ?? [];
   // What was chosen or went wrong belongs to the reply it was chosen in: another project's dialog starts afresh.
   const selected = chosen?.for === project && versions.some((v) => v.id === chosen.id) ? chosen.id : versions[0]?.id;
@@ -386,14 +390,15 @@ export function DamagedProjectModal() {
       toast(`Could not remove the project from Recent projects: ${errorText(e)}`, 'error');
       return;
     }
-    // Only this dialog: another project's may have taken its place while the list was saved.
-    if (getState().damagedProject === project) setState({ damagedProject: null });
+    // Only this dialog, and not while it restores: another project's may have taken its place while the list was saved.
+    if (getState().damagedProject === project && busy.current !== project) setState({ damagedProject: null });
     setState({ removedRecent: { dir } });
     toast('The project was removed from Recent projects. Its folder is untouched.');
   };
   const restore = async () => {
-    if (!selected || restoring) return;
-    setRestoring(true);
+    if (!selected || busy.current) return;
+    busy.current = project;
+    setRestoringFor(project);
     setProblem(null);
     let r: Awaited<ReturnType<typeof api.projects.repair>>;
     try {
@@ -401,20 +406,24 @@ export function DamagedProjectModal() {
     } catch (e) {
       r = { ok: false, message: `The saved version could not be restored: ${errorText(e)}` };
     } finally {
-      setRestoring(false);
+      busy.current = null;
+      setRestoringFor(null);
     }
     if (!r.ok) {
       setProblem({ for: project, message: r.message });
       return;
     }
-    if (getState().damagedProject === project) setState({ damagedProject: null });
-    toast(`Restored “${r.name}”. The project’s files as they were are kept in ${r.archive}.`, 'info', undefined, true);
+    const kept = `Restored “${r.name}”. The project’s files as they were are kept in ${r.archive}.`;
+    // Another project's dialog has taken this one's place: that request stands, and this project waits to be opened.
+    if (getState().damagedProject !== project) return toast(`${kept} Open it from Recent projects.`);
+    setState({ damagedProject: null });
+    toast(kept);
     (project.reopen ?? reopenRepaired)(project.dir);
   };
   return (
     <Modal
       title="Couldn’t open project"
-      describedBy="damaged-body"
+      describedBy="damaged-reason"
       icon={<CircleAlert />}
       onClose={onClose}
       footer={
@@ -431,7 +440,7 @@ export function DamagedProjectModal() {
             Show in folder
           </button>
           {versions.length > 0 && (
-            <button className="btn btn-primary" data-autofocus disabled={restoring || !selected} onClick={() => void restore()}>
+            <button className="btn btn-primary" disabled={restoring || !selected} onClick={() => void restore()}>
               {restoring && <Spinner decorative />}
               {restoring ? 'Restoring…' : 'Restore and open'}
             </button>
@@ -440,7 +449,7 @@ export function DamagedProjectModal() {
       }
     >
       <div id="damaged-body" className="damaged-body">
-        <p>{project.reason}</p>
+        <p id="damaged-reason">{project.reason}</p>
         <span className="sr-only">Project folder:</span>
         <PathReadout path={project.dir} />
         {versions.length > 0 ? (
@@ -450,7 +459,7 @@ export function DamagedProjectModal() {
             <div className="damaged-version-list">
               {versions.map((v) => (
                 <label key={v.id} className="damaged-version">
-                  <input type="radio" name="damaged-version" value={v.id} checked={v.id === selected} onChange={() => setChosen({ for: project, id: v.id })} />
+                  <input type="radio" name="damaged-version" value={v.id} checked={v.id === selected} data-autofocus={v.id === selected ? '' : undefined} onChange={() => setChosen({ for: project, id: v.id })} />
                   <span className="damaged-version-name">{v.name}</span>
                   <span className="damaged-version-time">{savedAt(v.time)}</span>
                 </label>

@@ -67,10 +67,10 @@ async function project(opts: { git?: boolean } = {}) {
 }
 
 const versionsFile = (dir: string) => JSON.parse(readFileSync(join(dir, '.siteorigin/versions/versions.json'), 'utf8')) as { versions: Array<{ id: string; time: string; docs: Record<string, string> }> };
-/** Damage the stored copy of `path` in version `id`. */
-function damageObject(dir: string, id: string, path: string) {
-  const h = versionsFile(dir).versions.find((v) => v.id === id)!.docs[path];
-  writeFileSync(join(dir, '.siteorigin/versions/objects', h), 'not it');
+const objectOf = (dir: string, id: string, path: string) => join(dir, '.siteorigin/versions/objects', versionsFile(dir).versions.find((v) => v.id === id)!.docs[path]);
+/** Damage the stored copy of `path` in version `id`: by default with another version's copy, which reads as a document. */
+function damageObject(dir: string, id: string, path: string, bytes: string | Buffer = 'not it') {
+  writeFileSync(objectOf(dir, id, path), bytes);
 }
 const lock = (dir: string, l: object) => writeFileSync(join(dir, '.siteorigin/lock.json'), JSON.stringify({ host: hostname(), started: new Date().toISOString(), token: 't', ...l }));
 
@@ -86,7 +86,8 @@ describe('the saved versions a project that won’t open offers', () => {
 
   it('leave out one whose stored document is damaged', async () => {
     const { dir, one, two } = await project();
-    damageObject(dir, two, SITE);
+    // One's site document in Two's place: a sound document, but not the one Two recorded.
+    damageObject(dir, two, SITE, readFileSync(objectOf(dir, one, SITE)));
     expect((await repairVersions(dir)).map((v) => v.id)).toEqual([one]);
   });
 
@@ -108,7 +109,15 @@ describe('restoring one', () => {
   it('keeps every document and replayed record aside, puts the version back, and the project opens', async () => {
     const { dir, one } = await project();
     writeFileSync(join(dir, 'siteorigin/pages/stray copy.json'), '{}');
-    writeFileSync(join(dir, '.siteorigin/journal.json'), 'an interrupted save');
+    const records = { 'journal.json': 'an interrupted save', 'sessions/active-run.json': 'a run', 'conflicts.json': 'held', 'versions/restoring.json': 'a restore' };
+    for (const [rel, text] of Object.entries(records)) {
+      mkdirSync(join(dir, '.siteorigin', rel, '..'), { recursive: true });
+      writeFileSync(join(dir, '.siteorigin', rel), text);
+    }
+    // The project keeps its own manifest; a damaged record of what was published goes aside on its own.
+    const manifest = JSON.parse(readFileSync(join(dir, 'siteorigin.project.json'), 'utf8'));
+    writeFileSync(join(dir, 'siteorigin.project.json'), JSON.stringify({ ...manifest, workingCopyName: 'Cafe working copy' }));
+    writeFileSync(join(dir, 'siteorigin/published.json'), '[]');
     mkdirSync(join(dir, 'static/assets'), { recursive: true });
     writeFileSync(join(dir, 'static/assets/orphan-1a2b3c.png'), 'png');
     const before = readdirSync(join(dir, '.siteorigin/history'));
@@ -122,17 +131,19 @@ describe('restoring one', () => {
     // Nothing deleted: the damaged file byte for byte, the stray page, the records an open would replay, History.
     expect(readFileSync(join(archive, SITE), 'utf8')).toBe(DAMAGED);
     expect(readFileSync(join(archive, 'siteorigin/pages/stray copy.json'), 'utf8')).toBe('{}');
-    expect(readFileSync(join(archive, '.siteorigin/journal.json'), 'utf8')).toBe('an interrupted save');
+    for (const [rel, text] of Object.entries(records)) expect(readFileSync(join(archive, '.siteorigin', rel), 'utf8')).toBe(text);
+    expect(readFileSync(join(archive, 'siteorigin/published.json'), 'utf8')).toBe('[]');
     expect(readdirSync(join(archive, '.siteorigin/history'))).toEqual(before);
     expect(readFileSync(join(archive, 'static/assets/orphan-1a2b3c.png'), 'utf8')).toBe('png');
     // And out of the project, but the imported file it no longer names, which a sweep takes in its own time.
-    for (const gone of ['siteorigin/pages/stray copy.json', '.siteorigin/journal.json', '.siteorigin/history']) expect(existsSync(join(dir, gone))).toBe(false);
+    for (const gone of ['siteorigin/pages/stray copy.json', 'siteorigin/published.json', '.siteorigin/history', ...Object.keys(records).map((r) => `.siteorigin/${r}`)]) expect(existsSync(join(dir, gone))).toBe(false);
     expect(existsSync(join(dir, 'static/assets/orphan-1a2b3c.png'))).toBe(true);
     expect(existsSync(join(dir, '.siteorigin/lock.json'))).toBe(false);
 
     const s = await ProjectSession.open(dir, 'me');
     try {
       expect(s.state.site.description).toBe('First');
+      expect(s.state.manifest.workingCopyName).toBe('Cafe working copy');
       expect(s.readOnly).toBeFalsy();
     } finally {
       await s.close();
@@ -141,12 +152,23 @@ describe('restoring one', () => {
 
   it('refuses a version that went bad since it was offered, and changes nothing', async () => {
     const { dir, two } = await project();
+    expect((await repairVersions(dir)).map((v) => v.id)).toContain(two);
     damageObject(dir, two, SITE);
     const r = await ProjectSession.whileLocked(dir, 'me', () => restoreForRepair(dir, two));
     expect(r).toEqual({ done: { ok: false, message: 'Part of this saved version is missing or damaged, so it can’t be restored.' } });
     expect(readFileSync(join(dir, SITE), 'utf8')).toBe(DAMAGED);
     expect(readdirSync(join(dir, '.siteorigin')).concat(existsSync(join(dir, '.siteorigin/recovery')) ? readdirSync(join(dir, '.siteorigin/recovery')) : []).filter((n) => n.startsWith('repair-'))).toEqual([]);
     expect(existsSync(join(dir, '.siteorigin/history'))).toBe(true);
+  });
+
+  it('restores nothing in a project that opens now', async () => {
+    const { dir, one } = await project();
+    const sound = readFileSync(join(dir, 'siteorigin/tokens.json'), 'utf8');
+    writeFileSync(join(dir, SITE), readFileSync(objectOf(dir, one, SITE)));
+    const r = await ProjectSession.whileLocked(dir, 'me', () => restoreForRepair(dir, one));
+    expect(r).toEqual({ done: { ok: false, message: 'This project opens now, so nothing was restored. Open it again.' } });
+    expect(existsSync(join(dir, '.siteorigin/history'))).toBe(true);
+    expect(readFileSync(join(dir, 'siteorigin/tokens.json'), 'utf8')).toBe(sound);
   });
 });
 
@@ -175,14 +197,20 @@ describe('from the damaged project dialog', () => {
   it('offers the versions, restores only a folder it offered, and the project then opens', async () => {
     const { dir, one, two } = await project();
     const c = new Controller(() => null);
-    expect(await c.repairDamaged(dir, one)).toEqual({ ok: false, message: 'This project can’t be restored from here. Open it again, then choose a version.' });
+    const refused = { ok: false, message: 'This project can’t be restored from here. Open it again, then choose a version.' };
+    expect(await c.repairDamaged(dir, one)).toEqual(refused);
     const r = await c.trustAndOpen(dir);
     expect(r.ok).toBe(false);
     expect(r.damaged?.versions.map((v) => v.id)).toEqual([two, one]);
+    // Only a version it offered.
+    expect(await c.repairDamaged(dir, 'vnotoffered1')).toEqual(refused);
+    expect(readFileSync(join(dir, SITE), 'utf8')).toBe(DAMAGED);
     const restored = await c.repairDamaged(dir, one);
     expect(restored).toMatchObject({ ok: true, name: 'One' });
     expect((await c.trustAndOpen(dir)).ok).toBe(true);
     expect(c.session?.state.site.description).toBe('First');
+    // Where its own files went is said once it is open, not only in a notice that the opening may clear.
+    expect(c.session?.recoveryNotes).toEqual([`This project was restored from “One”. Its files as they were before are kept in ${(restored as { archive: string }).archive}.`]);
     await c.close();
   });
 

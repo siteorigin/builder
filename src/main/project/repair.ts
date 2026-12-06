@@ -13,13 +13,14 @@ import { PUBLISHED_FILE } from '@shared/published';
 import type { RepairVersion } from '@shared/api';
 import { formatRefusal, isOtherFormat } from '@shared/format';
 import { validateState } from '@engine/validate';
-import { DOC_DIR, MANIFEST_FILE, isCanonicalPath, readProject } from './documents';
-import { atomicWrite, ensureParents, removeDurable, safeJoin } from './fsutil';
+import { ASSETS_DOC, DOC_DIR, MANIFEST_FILE, isCanonicalPath, readProject } from './documents';
+import { assetSearchText } from './asset-files';
+import { atomicWrite, ensureParents, removeDurable, safeJoin, sha, syncDir } from './fsutil';
 import { FATAL_CODES, LOCAL_DIR } from './session-shared';
 import { GENERATED_MANIFEST } from './snapshot-inventory';
 import { type SavedVersion, VERSION_DAMAGED, VersionStore, claimedFiles, heldAsMedia, heldHere } from './versions';
 
-/** The most versions looked at, newest first: enough to reach back past any run of damaged ones. */
+/** The most versions offered, newest first. Every version is looked at until there are this many, however many can't be read. */
 export const MAX_REPAIR_VERSIONS = 50;
 
 /** Where a repair keeps what it set aside, relative to the project. */
@@ -97,11 +98,6 @@ async function restoredDocuments(dir: string, versions: VersionStore, v: SavedVe
     if (!read) reads.set(key, (read = versions.readFile(v, path, h).then((b) => b.toString('utf8'))));
     docs.set(path, await read);
   }
-  const own = new Map<string, string>();
-  for (const rel of [MANIFEST_FILE, BRIEF_FILE, PUBLISHED_FILE]) {
-    const text = await liveDocument(dir, rel);
-    if (text !== null) own.set(rel, text);
-  }
   const check = async (only: Map<string, string>) => {
     const { state } = await readProject(dir, { only });
     // Reading fills a component's missing code with nothing: a version without it is damaged, not empty.
@@ -110,14 +106,29 @@ async function restoredDocuments(dir: string, versions: VersionStore, v: SavedVe
     if (fatal) throw new Error(fatal.message);
     return only;
   };
-  if (own.size) {
-    const kept = await check(new Map([...docs, ...own])).catch(() => null);
-    if (kept) return kept;
-  }
+  let kept: Map<string, string>;
   try {
-    return await check(docs);
+    kept = await check(docs);
   } catch (e) {
     throw new Error((e as Error).message === VERSION_DAMAGED ? VERSION_DAMAGED : `“${v.name}” can’t be restored: ${(e as Error).message}`);
+  }
+  // Each of the project's own is judged alone, so one that is damaged never takes another with it.
+  for (const rel of [MANIFEST_FILE, BRIEF_FILE, PUBLISHED_FILE]) {
+    const text = await liveDocument(dir, rel);
+    if (text === null) continue;
+    const next = new Map(kept).set(rel, text);
+    if (await check(next).then(() => true, () => false)) kept = next;
+  }
+  return kept;
+}
+
+/** Whether the project in `dir` reads, with none of the problems that stop an open: nothing to repair. */
+async function opensNow(dir: string): Promise<boolean> {
+  try {
+    const { state } = await readProject(dir);
+    return !validateState(state, { sectionLinks: false }).some((d) => d.severity === 'error' && FATAL_CODES.has(d.code));
+  } catch {
+    return false;
   }
 }
 
@@ -137,7 +148,8 @@ export async function repairVersions(dir: string): Promise<RepairVersion[]> {
   if (versions.problem) return [];
   const reads: Reads = new Map();
   const out: RepairVersion[] = [];
-  for (const v of newestFirst(versions.versions).slice(0, MAX_REPAIR_VERSIONS)) {
+  for (const v of newestFirst(versions.versions)) {
+    if (out.length >= MAX_REPAIR_VERSIONS) break;
     if (await restoredDocuments(dir, versions, v, reads).then(() => true, () => false)) out.push({ id: v.id, name: v.name, time: v.time });
   }
   return out;
@@ -148,9 +160,11 @@ export type RepairResult = { ok: true; name: string; archive: string } | { ok: f
 /** A name for this repair's folder that sorts by when it was made: 2026-12-06T10-30-00Z-3f2a. */
 const archiveName = () => `repair-${new Date().toISOString().replace(/\.\d+Z$/, 'Z').replace(/:/g, '-')}-${randomBytes(2).toString('hex')}`;
 
-/** Copy the file at `rel` into `archive` under the same path, durably. */
-async function keep(dir: string, archive: string, rel: string): Promise<void> {
-  await atomicWrite(join(archive, rel), await fs.readFile(safeJoin(dir, rel)));
+/** Copy the file at `rel` into `archive` under the same path, durably: the hash of what was copied. */
+async function keep(dir: string, archive: string, rel: string): Promise<string> {
+  const bytes = await fs.readFile(safeJoin(dir, rel));
+  await atomicWrite(join(archive, rel), bytes);
+  return sha(bytes);
 }
 
 /** Whether `text` names `file` as a whole file name. */
@@ -171,15 +185,19 @@ async function linkOnTheWay(root: string, rel: string): Promise<boolean> {
 }
 
 /**
- * Restore the saved version `id` of the project in `dir`, which must hold the project's lock (the caller's to take):
- * every document file the folder holds now is copied to a folder of its own under .siteorigin/recovery/ and the records a
- * writable open would replay over the restored documents (an interrupted save or assistant run, held conflicts, History,
- * a restore part way) are moved there, then the version's documents are written and the folder's documents it doesn't
- * hold removed (their copies are kept). Media files the version holds that are missing are put back, never over a file
- * that is there, and imported files no restored document names are copied aside too, so nothing that goes later is lost.
- * Every original stays in that folder whatever stops part way.
+ * Restore the saved version `id` of the project in `dir`, which must hold the project's lock (the caller's to take),
+ * unless the project opens now (it was put right since it was found damaged). Every document file the folder holds is
+ * copied to a folder of its own under .siteorigin/recovery/ first, with the imported files no restored document names
+ * (History, set aside next, is what keeps them from the sweep); then the records a writable open would replay over the
+ * restored documents (an interrupted save or assistant run, held conflicts, History, a restore part way) are moved
+ * there; then the version's documents are written and the folder's documents it doesn't hold removed. `damaged`, the
+ * file that stopped the project opening, is put right second to last and the manifest last: whatever stops part way
+ * before then leaves a project that still won't open (and is offered the repair again), never a mix that does. A file
+ * changed since it was copied stops the restore, so nothing is replaced that the copy doesn't hold. Media files the
+ * version holds that are missing are put back, never over a file that is there.
  */
-export async function restoreForRepair(dir: string, id: string): Promise<RepairResult> {
+export async function restoreForRepair(dir: string, id: string, damaged?: string): Promise<RepairResult> {
+  if (await opensNow(dir)) return { ok: false, message: 'This project opens now, so nothing was restored. Open it again.' };
   const versions = store(dir);
   await versions.load().catch(() => undefined);
   if (versions.problem) return { ok: false, message: versions.problem };
@@ -192,29 +210,50 @@ export async function restoreForRepair(dir: string, id: string): Promise<RepairR
     return { ok: false, message: (e as Error).message };
   }
   const name = archiveName();
-  const archive = join(dir, REPAIR_DIR, name);
-  const live = await documentFiles(dir);
+  const kept = new Map<string, string>();
+  let archive: string;
+  let live: string[];
   try {
-    // Copies first: once they are there, every original is kept whatever happens to the folder after. Imported files
-    // only the documents set aside name go too, before History (which keeps them from the sweep) is moved.
-    for (const rel of live) await keep(dir, archive, rel);
-    await keepUnnamedImports(dir, archive, [...docs.values()].join('\n'));
+    // Never through a link: the copies stay in this project's own folder.
+    archive = safeJoin(dir, `${REPAIR_DIR}/${name}`);
+    if (await linkOnTheWay(dir, `${REPAIR_DIR}/${name}`)) throw new Error(`${REPAIR_DIR} is a link`);
+    live = await documentFiles(dir);
+    for (const rel of live) kept.set(rel, await keep(dir, archive, rel));
+    await keepUnnamedImports(dir, archive, docs);
+  } catch (e) {
+    return { ok: false, message: `The project’s files could not be set aside, so nothing was changed: ${(e as Error).message}` };
+  }
+  try {
     for (const rel of REPLAYED) {
-      const from = join(dir, LOCAL_DIR, rel);
-      if (!(await fs.lstat(from).catch(() => null))) continue;
-      const to = join(archive, LOCAL_DIR, rel);
+      const at = `${LOCAL_DIR}/${rel}`;
+      if (!(await fs.lstat(join(dir, at)).catch(() => null))) continue;
+      if (await linkOnTheWay(dir, at)) throw new Error(`${at} is reached through a link, so it was left where it is`);
+      const from = safeJoin(dir, at);
+      const to = join(archive, at);
       await fs.mkdir(dirname(to), { recursive: true });
       await fs.rename(from, to);
+      await syncDir(dirname(from));
+      await syncDir(dirname(to));
     }
-    // The manifest last, so the folder is a project throughout.
-    const order = [...docs.keys()].sort((a, b) => Number(a === MANIFEST_FILE) - Number(b === MANIFEST_FILE));
-    for (const rel of order) {
-      if (await linkOnTheWay(dir, rel)) throw new Error(`${rel} is reached through a link, so it can’t be restored.`);
-      await atomicWrite(safeJoin(dir, rel), docs.get(rel)!);
+    // A live file is replaced or removed only while it still holds what was copied.
+    // On a disk that ignores case, a file copied as SITE.json is the one written as site.json.
+    const keptFolded = new Map([...kept].map(([rel, h]) => [rel.toLowerCase(), h]));
+    const unchanged = async (rel: string) => {
+      const bytes = await fs.readFile(safeJoin(dir, rel)).catch(() => null);
+      if (bytes === null ? kept.has(rel) : sha(bytes) !== (kept.get(rel) ?? keptFolded.get(rel.toLowerCase()))) throw new Error(`${rel} changed while the project was being restored, so it was left as it is`);
+    };
+    const folded = new Set([...docs.keys()].map((p) => p.toLowerCase()));
+    const last = (rel: string) => (rel === MANIFEST_FILE ? 2 : rel === damaged ? 1 : 0);
+    const steps = [...[...docs.keys()].map((rel) => ({ rel, write: true })), ...live.filter((rel) => !docs.has(rel) && !folded.has(rel.toLowerCase())).map((rel) => ({ rel, write: false }))];
+    steps.sort((a, b) => last(a.rel) - last(b.rel));
+    for (const { rel, write } of steps) {
+      if (await linkOnTheWay(dir, rel)) throw new Error(`${rel} is reached through a link, so it can’t be restored`);
+      await unchanged(rel);
+      if (write) await atomicWrite(safeJoin(dir, rel), docs.get(rel)!);
+      else await removeDurable(safeJoin(dir, rel));
     }
-    for (const rel of live) if (!docs.has(rel)) await removeDurable(safeJoin(dir, rel));
   } catch (e) {
-    return { ok: false, message: `The saved version could not be restored: ${(e as Error).message} Everything the project held is kept in ${REPAIR_DIR}/${name}.` };
+    return { ok: false, message: `The saved version could not be restored: ${(e as Error).message.replace(/[.\s]+$/, '')}. Everything the project held is kept in ${REPAIR_DIR}/${name}.` };
   }
   await putBackMedia(dir, versions, v);
   return { ok: true, name: v.name, archive };
@@ -239,14 +278,17 @@ async function putBackMedia(dir: string, versions: VersionStore, v: SavedVersion
 }
 
 /**
- * Copy aside each imported file in static/assets/ that no restored document names: the restored project no longer
- * uses it and History was set aside, so the next sweep of unused files would remove it.
+ * Copy aside each imported file in static/assets/ that no restored document names, as the sweep of unused files reads
+ * them (an edit's source file only by its whole path): the restored project no longer uses it and History, which may,
+ * is set aside, so the next sweep would remove it.
  */
-async function keepUnnamedImports(dir: string, archive: string, text: string): Promise<void> {
+async function keepUnnamedImports(dir: string, archive: string, docs: Map<string, string>): Promise<void> {
   const folder = join(dir, 'static', 'assets');
   if (!(await fs.lstat(folder).catch(() => null))?.isDirectory()) return;
+  const search = assetSearchText(docs.get(ASSETS_DOC) ?? '');
+  const text = [...docs].map(([p, t]) => (p === ASSETS_DOC && search ? search.text : t)).join('\n');
   for (const e of await fs.readdir(folder, { withFileTypes: true }).catch(() => [])) {
-    if (!e.isFile() || namesFile(text, e.name)) continue;
+    if (!e.isFile() || namesFile(text, e.name) || search?.sources.has(`static/assets/${e.name}`.toLowerCase())) continue;
     await keep(dir, archive, `static/assets/${e.name}`);
   }
 }

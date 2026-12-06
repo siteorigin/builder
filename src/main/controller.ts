@@ -832,8 +832,13 @@ export class Controller {
   private exportPaths = new Set<string>();
   /** What a damaged project's Show in folder may reveal (#2151), each with the project folder it must still lead into. */
   private damagedReveals = new Map<string, string>();
-  /** The folders of projects a damaged reply offered saved versions to restore from (#3837): only those can be repaired. */
-  private repairable = new Set<string>();
+  /**
+   * The projects a damaged reply offered saved versions to restore from (#3837), by folder: the versions offered and the
+   * file that stopped it opening. Only those folders, and those versions, can be restored.
+   */
+  private repairable = new Map<string, { versions: Set<string>; file: string }>();
+  /** What a repair (#3837) tells the author once its project opens, by folder: where its own files were kept. */
+  private repairNotes = new Map<string, string>();
   private watchers: FolderWatch[] = [];
   /** The folders the last watchExternalChanges could not watch because they were not there, project-relative. */
   private unwatched = new Set<string>();
@@ -2156,19 +2161,25 @@ export class Controller {
     const listed = recents.find((r) => r.dir === dir) ?? recents.find((r) => existsSync(r.dir) && canonicalDir(r.dir) === dir);
     // The saved versions it could be restored from (#3837), read from its own folder with no session.
     const versions = await repairVersions(dir).catch(() => []);
-    if (versions.length) this.repairable.add(dir);
+    if (versions.length) this.repairable.set(dir, { versions: new Set(versions.map((v) => v.id)), file: damaged.file });
+    else this.repairable.delete(dir);
     return { ok: false, message, damaged: { dir, reason: damaged.reason, reveal, ...(listed ? { recent: listed.dir } : {}), versions } };
   }
 
   /**
    * Restore a project that would not open from one of its saved versions (#3837), holding its lock while the files
-   * change: only a folder a damaged reply offered versions for, never the project open here (its session holds the
-   * folder) or one another app holds. A preview started for it when it was pointed at is stopped first. Nothing is
-   * opened: the window opens it as it opens any project.
+   * change: only a folder a damaged reply offered versions for, and one of those versions, never one another app
+   * holds. Open here (its own file damaged underneath it, or open read-only), it is closed first, what is being typed
+   * in it saved, as it would be to reopen it. A preview started for it when it was pointed at is stopped first. Nothing
+   * is opened: the window opens it as it opens any project, and is told where its own files were kept once it has.
    */
   async repairDamaged(dir: unknown, version: unknown): Promise<RepairProjectResult> {
-    if (typeof dir !== 'string' || typeof version !== 'string' || !this.repairable.has(dir)) return { ok: false, message: 'This project can’t be restored from here. Open it again, then choose a version.' };
-    if (this.session && canonicalDir(this.session.dir) === dir) return { ok: false, message: 'This project is open. Close it, then open it again to restore a saved version.' };
+    const offer = typeof dir === 'string' ? this.repairable.get(dir) : undefined;
+    if (typeof dir !== 'string' || typeof version !== 'string' || !offer?.versions.has(version)) return { ok: false, message: 'This project can’t be restored from here. Open it again, then choose a version.' };
+    if (this.session && canonicalDir(this.session.dir) === dir) {
+      if (!(await this.mayLeave())) return { ok: false, message: 'Nothing was restored: the project stays open while a change in it can’t be saved.' };
+      await this.close();
+    }
     trace('open', `restoring ${dir} from saved version ${version}`);
     const warm = this.warmed;
     if (warm?.dir === dir) {
@@ -2179,13 +2190,16 @@ export class Controller {
     await this.earlyExits.get(dir);
     let r: Awaited<ReturnType<typeof ProjectSession.whileLocked<RepairProjectResult>>>;
     try {
-      r = await ProjectSession.whileLocked(dir, INSTANCE_ID, () => restoreForRepair(dir, version));
+      r = await ProjectSession.whileLocked(dir, INSTANCE_ID, () => restoreForRepair(dir, version, offer.file));
     } catch (e) {
       return { ok: false, message: `The saved version could not be restored: ${(e as Error).message}` };
     }
     if ('locked' in r) return { ok: false, message: `${r.locked.message} Close it there, then restore it. Nothing was changed.` };
     trace('open', r.done.ok ? `restored “${r.done.name}”, the project's own files kept in ${r.done.archive}` : `not restored: ${r.done.message}`);
-    if (r.done.ok) this.repairable.delete(dir);
+    if (r.done.ok) {
+      this.repairable.delete(dir);
+      this.repairNotes.set(dir, `This project was restored from “${r.done.name}”. Its files as they were before are kept in ${r.done.archive}.`);
+    }
     return r.done;
   }
 
@@ -2290,6 +2304,12 @@ export class Controller {
         }
       } else if (e instanceof ProjectFormatError) return e.damaged ? this.damagedProject(dir, e.damaged, inFolder(e.message, dir)) : { ok: false, message: inFolder(e.message, dir) };
       else return { ok: false, message: openFailure(e, dir) ?? inFolder(`Could not open the project: ${(e as Error).message}`, dir) };
+    }
+    // A project restored from a saved version (#3837) says where its own files were kept, once it is open to edit.
+    const repaired = this.repairNotes.get(dir);
+    if (repaired !== undefined && !session.readOnly) {
+      session.recoveryNotes.push(repaired);
+      this.repairNotes.delete(dir);
     }
     // Until attach takes it over, anything that ends this opening lets its publication go on (it waits under the lock).
     let handed = false;

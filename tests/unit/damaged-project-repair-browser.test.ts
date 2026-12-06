@@ -118,7 +118,8 @@ describe.skipIf(!browserInstalled)('the damaged project dialog restores a saved 
     await expect.poll(() => radios.count()).toBe(2);
     await expect.poll(() => dialog().getByRole('group', { name: 'Restore a saved version' }).innerText()).toMatch(/Before the redesign\s*Nov 20(, 2026)?, 10:30 AM\s*Starting version\s*Nov 2(, 2026)?, 9:00 AM/);
     expect(await radios.nth(0).isChecked()).toBe(true);
-    await expect.poll(focused).toBe('Restore and open');
+    // Focus on the chosen version, not on Restore: a key still held from opening the project restores nothing.
+    await expect.poll(() => page.evaluate<string | null>('document.activeElement?.getAttribute("value")')).toBe('vtwo00001');
 
     await dialog().getByRole('radio', { name: /Starting version/ }).check();
     await restoreButton().click();
