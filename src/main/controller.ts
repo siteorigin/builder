@@ -2,7 +2,7 @@ import { BrowserWindow, nativeTheme, shell } from 'electron';
 import { PREVIEW_PROJECT_STYLES, PREVIEW_SITE_STYLES } from '@shared/component-preview';
 import { existsSync, promises as fs } from 'node:fs';
 import { homedir } from 'node:os';
-import { isAbsolute, join, relative } from 'node:path';
+import { basename, isAbsolute, join, relative } from 'node:path';
 import type { AiTurnCaptures, AiTurnReview, CollectionCsvResult, ContentImportResult, ContentImportSource, ContentImportTarget, RecordFileResult, ComponentExportResult, ConflictChoice, ComponentImportResult, SavedComponent, SavedInsertPlace, SavedInsertResult, SavedRenameResult, SaveToLibraryResult, PostImportChoices, PostImportExisting, PostImportKind, PostImportResult, PostImportReviewResult, CreateProjectOptions, DuplicateProjectOptions, DuplicateProjectResult, ExportFormat, ExportNotesChoice, ExportNotesConsent, ExportResult, StaticExportOptions, FileText, FontFileData, ImportChoices, ImportReview, LocalWorkspaceState, ProjectSnapshot, RecheckExportResult, RestoreVersionResult, RetrySaveResult, StorageInfo, VersionReview, WebCopyPlan, WebsiteTools, ProjectPackages, AppSettings, ComponentCopy, DamagedProject, RepairProjectResult, SavedCopy, ShopifyCatalogueCount, ShopifyCatalogueResult, SourceReply, SourceSettingsDraft, WordPressStart } from '@shared/api';
 import type { ApplyResult, EditBatch, EditOperation } from '@shared/ops';
 import type { AltReview, AssetRecord, ElementRef } from '@shared/types';
@@ -1054,9 +1054,21 @@ export class Controller {
     return this.posts.chooseImportSite(opening, choiceId, siteId, requestId);
   }
 
-  /** A posts review: a backup of a WordPress network has its site chosen in Import (reviewContentImport, #3710), so here it is said so, and nothing of it kept. */
+  unlockBackup(opening: string, id: string, password: string, requestId?: string): Promise<ContentImportResult> {
+    return this.posts.unlockBackup(opening, id, password, requestId);
+  }
+
+  forgetBackupPassword(id: string): void {
+    return this.posts.forgetBackupPassword(id);
+  }
+
+  /**
+   * A posts review: a backup of a WordPress network has its site chosen in Import (reviewContentImport, #3710), and a
+   * backup's password is asked for there (#3709), so here either is said so, and nothing of it kept.
+   */
   async reviewPostImport(kind: PostImportKind, opening: string, collectionId: string | null, path: string, requestId?: string, zip?: ZipExport, dump = false, backup?: WordPressBackup): Promise<PostImportReviewResult> {
     const r = await this.posts.reviewPostImport(kind, opening, collectionId, path, requestId, zip, dump, backup);
+    if (!r.ok && 'locked' in r) return { ok: false, message: `${basename(path)} is protected by a password. Choose Import… to open it with its password.` };
     if (!('choice' in r)) return r;
     this.posts.cancelPostImport(r.choice.id);
     return { ok: false, message: `${r.choice.source} is a backup of a WordPress network. Choose Import… to choose which of its sites to import.` };

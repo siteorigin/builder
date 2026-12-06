@@ -9,7 +9,7 @@ import type { ContentImportResult, ContentImportTarget } from '@shared/api';
 import { api, errorText, getState, setState, toast, useStore, type State } from '../store';
 import { openDialogs, useDialogOpen } from '../components/ui';
 import { withPostRead } from './post-read';
-import { openSiteChoice } from '../panels/ImportDialog';
+import { openImport, openSiteChoice } from '../panels/ImportDialog';
 
 /** Where a WordPress site a project starts from goes: its pages to the site's, its posts to Posts. */
 export const WORDPRESS_START_TARGET: ContentImportTarget = { collectionId: null, pages: true };
@@ -54,6 +54,14 @@ async function read(start: Start): Promise<void> {
   const mine = waited && getState().snapshot?.workspaceKey === start.opening;
   // Done with, whatever came of it: a review kept for later goes back in its place below.
   if (waited) setState({ wordpressImport: null });
+  // A backup protected by a password (#3709): Import asks for it, as it would for one chosen there, and its review
+  // opens from there. With something else on screen, it is let go of and read again once the editor is free.
+  if (!r.ok && r.password) {
+    if (mine && free(start.opening) && openImport(WORDPRESS_START_TARGET, start.opening, null, r.password)) return;
+    void api.project.forgetBackupPassword(r.password.id);
+    if (mine && !getState().snapshot?.readOnly) setState({ wordpressImport: { path: start.path, opening: start.opening } });
+    return;
+  }
   if (!r.ok) {
     // Taken over by another read (Import, asked for meanwhile) rather than refused: read again once the editor is free.
     if (mine && !r.message && !cancelled && !getState().snapshot?.readOnly) return void setState({ wordpressImport: { path: start.path, opening: start.opening } });

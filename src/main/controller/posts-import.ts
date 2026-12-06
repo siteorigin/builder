@@ -12,6 +12,7 @@ import { ProjectSession } from '../project/session';
 import { importFileBytes, importPackageImage, libraryFileKind, originalNameOf, pictureMime } from '../project/assets';
 import { postReader } from '../posts-import/process';
 import { ReadStopped } from '../posts-import/client';
+import { BackupLocked } from '../posts-import/source';
 import type { SiteKeeping } from '../posts-import/wxr';
 import { redirectRecords } from '@shared/redirects';
 import { checkPlan, fileLinks, knownPosts, pageFileLinks, planOperations, planPostImport, postImportTargetProblem, readerPages, selectPlan, settingsUpdate, widgetPictures, type PostImportPlan } from '../posts-import/plan';
@@ -90,7 +91,34 @@ interface PendingPostImport {
   /** The old site's menus as each way of importing leaves them (#3706): what the header or footer takes of each. */
   menus: Record<PostImportExisting, MenuOffer[]>;
   downloading?: { abort: AbortController; done: Promise<void> };
+  /**
+   * The password of the backup it was read from, when it has one (#3709): held here alone, in memory, for its reads
+   * again and its pictures, never in what it reads or keeps, and let go of with the review.
+   */
+  password?: string;
 }
+
+/**
+ * A backup Import was given that asked for its password (#3709): what reading it again with one reads, for the
+ * project and destination it was given for. Nothing of the password is held: each try brings its own.
+ */
+interface LockedBackup {
+  id: string;
+  session: ProjectSession;
+  opening: string;
+  kind: PostImportKind;
+  collectionId: string | null;
+  path: string;
+  zip?: ZipExport;
+  dump: boolean;
+  backup: WordPressBackup;
+  /** A try under way: one at a time. */
+  trying?: boolean;
+}
+
+/** A review's read of a backup that is protected by a password, read with none or the wrong one (#3709). */
+type Locked = { ok: false; locked: { wrong: boolean } };
+const isLocked = (r: PostImportReviewResult | SitesToChoose | Locked): r is Locked => !r.ok && 'locked' in r;
 
 /** The menus an import puts in the header and footer (#3706), by the ID of the menu the review offered for each. */
 type MenuChoice = NonNullable<PostImportChoices['menus']>;
@@ -108,6 +136,8 @@ interface PendingSiteChoice {
   read: Pick<PostReviewRead, 'kind' | 'file' | 'collectionId'> & { backup: WordPressBackup };
   sites: ImportSite[];
   reading?: string;
+  /** The password the backup was opened with (#3709), in memory alone, for the site chosen's read. */
+  password?: string;
 }
 
 /** A review begun from a backup of a WordPress network with no site chosen (#3710): its sites, to choose one from. */
@@ -148,6 +178,9 @@ export class PostsImport {
    * begun, a cancel or the project closing ends it.
    */
   postRead: { requestId: string | undefined; abort: AbortController } | null = null;
+
+  /** The backup asking for its password (#3709), until it is unlocked, let go of, or another Import begins. */
+  private locked: LockedBackup | null = null;
 
   /** Plans being kept or removed on disk: a close waits for them, so none outlives its project. */
   private reviewWork = new Set<Promise<unknown>>();
@@ -190,7 +223,14 @@ export class PostsImport {
     if (old && old !== next) {
       this.dropReview(old.stored);
       this.letGoOf(old, next);
+      // Its password goes with it (#3709): a review that replaces it holds its own.
+      old.password = undefined;
     }
+  }
+
+  /** Let go of backup `id` asking for its password (#3709), or with none named, whichever is (the project closing). */
+  forgetBackupPassword(id?: string): void {
+    if (this.locked && (id === undefined || this.locked.id === id)) this.locked = null;
   }
 
   /**
@@ -254,6 +294,8 @@ export class PostsImport {
     // Its place in line among reviews, taken before anything is waited for: one asked for later replaces it, and it
     // never replaces a review asked for after it, whichever is read first.
     const generation = ++this.postReviews;
+    // A backup that asked for its password is no one's once another Import begins (#3709).
+    this.locked = null;
     // A read for an earlier review is no one's now: its reader goes at once, not when it finishes (#3691).
     this.postRead?.abort.abort();
     /** Why it can't go on, once something has been waited for: the project closed or switched, or became read-only. */
@@ -291,14 +333,67 @@ export class PostsImport {
     }
     // From Pages, a WordPress export's pages become the site's, and its posts (or a Markdown folder's) go into Posts.
     // With `requestId`, its read's progress comes as `posts:readProgress` events, and stopPostRead cancels it (#3691).
-    const r = await this.reviewPostImport(kind.kind, opening, target.pages ? null : target.collectionId, path, requestId, kind.kind === 'wordpress' ? kind.zip : undefined, kind.kind === 'wordpress' && !!kind.dump, kind.kind === 'wordpress' ? kind.backup : undefined);
+    const read = { kind: kind.kind, collectionId: target.pages ? null : target.collectionId, path, ...(kind.kind === 'wordpress' && kind.zip ? { zip: kind.zip } : {}), dump: kind.kind === 'wordpress' && !!kind.dump, backup: kind.kind === 'wordpress' ? kind.backup : undefined };
+    const r = await this.reviewPostImport(read.kind, opening, read.collectionId, path, requestId, read.zip, read.dump, read.backup);
     // Read while the project closed or became read-only: a review that could never be imported is let go of.
     const lost = gone();
     if (lost) {
       if (r.ok) this.cancelPostImport('choice' in r ? r.choice.id : r.preview.id);
       return lost;
     }
+    // A backup protected by a password (#3709): asked for, while no later Import has begun.
+    if (isLocked(r)) {
+      // Only ever a backup's, and asked for only while its review is still wanted (planReview).
+      if (!read.backup) return { ok: false };
+      const locked: LockedBackup = { ...read, backup: read.backup, id: randomUUID(), session: s, opening };
+      this.locked = locked;
+      return { ok: false, password: { id: locked.id, name: basename(path), wrong: false } };
+    }
     // A network's backup (#3710): its site is chosen first.
+    if ('choice' in r) return { ok: true, kind: 'sites', choice: r.choice };
+    return r.ok ? { ok: true, kind: 'posts', preview: r.preview } : r;
+  }
+
+  /**
+   * Read backup `id`, which asked for its password (#3709), with `password`: as Import would have read it, for the
+   * project and destination it was given for. A wrong password asks again; the right one makes the review, which holds
+   * it in memory until it closes. The password is never said back, kept, or put in what is read.
+   */
+  async unlockBackup(opening: string, id: string, password: string, requestId?: string): Promise<ContentImportResult> {
+    const s = this.context.session;
+    const asked = this.locked;
+    const closed = { ok: false as const, message: 'The project was closed before the backup could be read.' };
+    if (!asked || asked.id !== id) return { ok: false, message: 'That backup is no longer open. Choose Import… again.' };
+    if (!s || asked.session !== s || opening !== asked.opening || opening !== this.peers.lifecycle.workspaceKey || this.peers.lifecycle.closing) {
+      this.locked = null;
+      return closed;
+    }
+    if (s.readOnly) return { ok: false, message: s.readOnly.reason };
+    if (asked.trying) return { ok: false, message: 'The password is already being checked.' };
+    asked.trying = true;
+    let r: PostImportReviewResult | SitesToChoose | Locked;
+    try {
+      r = await this.reviewPostImport(asked.kind, opening, asked.collectionId, asked.path, requestId, asked.zip, asked.dump, asked.backup, password);
+    } finally {
+      asked.trying = false;
+    }
+    // Let go of, or another Import begun, meanwhile: whatever it read is no one's.
+    if (this.locked !== asked) {
+      if (r.ok) this.cancelPostImport('choice' in r ? r.choice.id : r.preview.id);
+      return { ok: false };
+    }
+    const readOnly = this.context.session?.readOnly;
+    const gone = this.context.session !== s || opening !== this.peers.lifecycle.workspaceKey || this.peers.lifecycle.closing ? closed : readOnly ? { ok: false as const, message: readOnly.reason } : null;
+    if (gone) {
+      this.locked = null;
+      if (r.ok) this.cancelPostImport('choice' in r ? r.choice.id : r.preview.id);
+      return gone;
+    }
+    if (isLocked(r)) return { ok: false, password: { id, name: basename(asked.path), wrong: r.locked.wrong } };
+    // Cancelled while it was read: it may be tried again.
+    if (!r.ok && !r.message) return r;
+    this.locked = null;
+    // A network's backup (#3710): its site is chosen next, with the password it was opened with.
     if ('choice' in r) return { ok: true, kind: 'sites', choice: r.choice };
     return r.ok ? { ok: true, kind: 'posts', preview: r.preview } : r;
   }
@@ -331,14 +426,16 @@ export class PostsImport {
     const readId = requestId ?? choice.id;
     choice.reading = readId;
     try {
-      const r = await this.planReview(s, opening, { ...read, backup: { ...read.backup, site: siteId } }, undefined, () => choice.generation === this.postReviews && this.siteChoice === choice, undefined, false, [], readId);
+      const r = await this.planReview(s, opening, { ...read, backup: { ...read.backup, site: siteId } }, undefined, () => choice.generation === this.postReviews && this.siteChoice === choice, undefined, false, [], readId, [], {}, choice.password);
       // Its review in place, the choice is over; read while the project closed or became read-only, it could never be imported.
       const lost = gone();
       if (lost) {
         if (r.ok) this.cancelPostImport('choice' in r ? r.choice.id : r.preview.id);
         return lost;
       }
+      // A site's read with the password the backup was opened with (#3709): one it no longer opens is no longer that backup.
       if ('choice' in r) return { ok: false, message: `${basename(read.file)} could not be read.` };
+      if (isLocked(r)) return { ok: false, message: `${basename(read.file)} changed after it was read. Choose Import… again.` };
       return r.ok ? { ok: true, kind: 'posts', preview: r.preview } : r;
     } finally {
       if (choice.reading === readId) choice.reading = undefined;
@@ -354,7 +451,7 @@ export class PostsImport {
    * as Import recognised it (#3704): a backup of a WordPress network with no site chosen gives its sites to choose from
    * instead (#3710).
    */
-  async reviewPostImport(kind: PostImportKind, opening: string, collectionId: string | null, path: string, requestId?: string, zip?: ZipExport, dump = false, backup?: WordPressBackup): Promise<PostImportReviewResult | SitesToChoose> {
+  async reviewPostImport(kind: PostImportKind, opening: string, collectionId: string | null, path: string, requestId?: string, zip?: ZipExport, dump = false, backup?: WordPressBackup, password?: string): Promise<PostImportReviewResult | SitesToChoose | Locked> {
     const s = this.context.session;
     const closed = { ok: false as const, message: 'The project was closed before the posts could be read.' };
     if (!s || opening !== this.peers.lifecycle.workspaceKey || this.peers.lifecycle.closing) return closed;
@@ -369,7 +466,7 @@ export class PostsImport {
     const generation = ++this.postReviews;
     // A read for an earlier review is no one's now: its reader goes at once, not when it finishes.
     this.postRead?.abort.abort();
-    return this.planReview(s, opening, { kind, file: path, collectionId, ...(zip ? { zip } : {}), ...(kind === 'wordpress' && dump ? { dump: true as const } : {}), ...(backup ? { backup } : {}) }, undefined, () => generation === this.postReviews, undefined, false, [], requestId);
+    return this.planReview(s, opening, { kind, file: path, collectionId, ...(zip ? { zip } : {}), ...(kind === 'wordpress' && dump ? { dump: true as const } : {}), ...(backup ? { backup } : {}) }, undefined, () => generation === this.postReviews, undefined, false, [], requestId, [], {}, backup ? password : undefined);
   }
 
   /**
@@ -403,12 +500,13 @@ export class PostsImport {
     const generation = this.postReviews;
     // Read again, it is never imported as it was: the author is choosing other types (#2132).
     pending.refreshing = true;
-    const planned = this.planReview(s, opening, pending.read, postTypes, () => generation === this.postReviews && this.postImport === pending, { from: pending, ...(urls ? { download: urls } : {}) }, intoHome, replaceStarter, id, fields, choices);
+    const planned = this.planReview(s, opening, pending.read, postTypes, () => generation === this.postReviews && this.postImport === pending, { from: pending, ...(urls ? { download: urls } : {}) }, intoHome, replaceStarter, id, fields, choices, pending.password);
     pending.reading = planned;
     try {
       const r = await planned;
-      // A review's site is chosen already (#3710): one read again never offers them.
-      return 'choice' in r ? { ok: false, message: `${basename(pending.read.file)} could not be read.` } : r;
+      // A review's site is chosen already (#3710): one read again never offers them. Read with the password its review
+      // was read with (#3709): one that no longer opens it is no longer that backup.
+      return 'choice' in r ? { ok: false, message: `${basename(pending.read.file)} could not be read.` } : isLocked(r) ? { ok: false, message: `${basename(pending.read.file)} changed after it was read. Choose Import… again.` } : r;
     } finally {
       pending.refreshing = false;
       if (pending.reading === planned) pending.reading = undefined;
@@ -438,8 +536,10 @@ export class PostsImport {
     /** The custom fields the posts bring (#3879), by meta key. */
     customFields: string[] = [],
     /** The old site's settings it brings, and whether its posts and pages come too (#3705): the plan's defaults when left out. */
-    choices: PostImportChoices = {}
-  ): Promise<PostImportReviewResult | SitesToChoose> {
+    choices: PostImportChoices = {},
+    /** The password of the backup it reads (#3709), which the review it makes, or the choice of site it offers, holds. */
+    password?: string
+  ): Promise<PostImportReviewResult | SitesToChoose | Locked> {
     const closed = { ok: false as const, message: 'The project was closed before the posts could be read.' };
     // Another review began while the chooser was open: this one is no one's, and its reader never starts.
     if (!wanted()) return { ok: false };
@@ -494,15 +594,15 @@ export class PostsImport {
         // Said before the reader starts, so the author can cancel a read that never gets as far as its first report.
         report({ phase: kind === 'wordpress' ? 'file' : 'folder', done: 0 });
         // Every read of a review reads the very ZIP file or backup Import looked at (#3702, #3703, #3704).
-        const got = await postReader.read(kind, file, pages, knownPosts(s.state, collectionId), withPages, postTypes, { signal, onProgress: report, ...(keeping ? { keeping } : {}), ...(zip ? { zip } : {}), ...(dump ? { dump } : {}), ...(backup ? { backup } : {}) });
+        const got = await postReader.read(kind, file, pages, knownPosts(s.state, collectionId), withPages, postTypes, { signal, onProgress: report, ...(keeping ? { keeping } : {}), ...(zip ? { zip } : {}), ...(dump ? { dump } : {}), ...(backup ? { backup } : {}), ...(password !== undefined ? { password } : {}) });
         // A network's backup read with no site chosen (#3710): its sites are offered, and nothing it read is kept.
         if ('sites' in got) {
           if (!backup || backup.site !== undefined || again) throw new Error(`${basename(file)} could not be read.`);
-          return this.offerSites(s, opening, { kind, file, collectionId, backup }, got.sites, current);
+          return this.offerSites(s, opening, { kind, file, collectionId, backup }, got.sites, current, password);
         }
         // Its pictures are where what was read keeps them: an All-in-One WP Migration backup's members, of the file read
         // and no other (#3703), or wherever an export's or another backup's are.
-        if (backup?.format === 'wpress' ? got.pictures?.kind !== 'wpress' || got.pictures.file !== file || ![null, 'gzip', 'bzip2'].includes(got.pictures.compression) : got.pictures?.kind === 'wpress') throw new Error(`${basename(file)} could not be read.`);
+        if (backup?.format === 'wpress' ? got.pictures?.kind !== 'wpress' || got.pictures.file !== file || ![null, 'gzip', 'bzip2'].includes(got.pictures.compression) || typeof got.pictures.encrypted !== 'boolean' || (got.pictures.encrypted && password === undefined) : got.pictures?.kind === 'wpress') throw new Error(`${basename(file)} could not be read.`);
         if (ownSite) {
           // What the reader says it wrote, taken only as a size and a digest: the file is the one made here.
           const { kept } = got;
@@ -514,6 +614,8 @@ export class PostsImport {
       } catch (e) {
         // Cancelled, or replaced by another review: nothing to say. Stopped by the project closing: it says so.
         if (e instanceof ReadStopped) return this.context.session !== s || opening !== this.peers.lifecycle.workspaceKey || this.peers.lifecycle.closing ? closed : { ok: false };
+        // A backup's password missing or wrong (#3709): asked for, while the review is still wanted.
+        if (e instanceof BackupLocked) return current() ? { ok: false, locked: { wrong: e.wrong } } : { ok: false };
         // Let go of meanwhile, a read that failed is no one's to explain.
         if (!current()) return { ok: false };
         return { ok: false, message: (e as Error).message };
@@ -610,7 +712,7 @@ export class PostsImport {
       }
       // Pictures are read later from where the reader found them (the very folder it checked them in, never one moved
       // into its place), each only when it is the very file found.
-      this.setPostImport({ id, session: s, opening, revision, stored, problems, pictures: source.pictures, read: { kind, file, collectionId, ...(zip ? { zip } : {}), ...(dump ? { dump } : {}), ...(backup ? { backup } : {}), postTypes: (source.postTypes ?? []).map((t) => t.type), customFields: (preview.customFields ?? []).map((f) => f.key), chosenFields: customFields }, site, downloads, offer, menus });
+      this.setPostImport({ id, session: s, opening, revision, stored, problems, pictures: source.pictures, read: { kind, file, collectionId, ...(zip ? { zip } : {}), ...(dump ? { dump } : {}), ...(backup ? { backup } : {}), postTypes: (source.postTypes ?? []).map((t) => t.type), customFields: (preview.customFields ?? []).map((f) => f.key), chosenFields: customFields }, site, downloads, offer, menus, ...(password !== undefined && source.pictures.kind === 'wpress' && source.pictures.encrypted ? { password } : {}) });
       ownSite = null;
       return { ok: true, preview };
     } finally {
@@ -626,11 +728,11 @@ export class PostsImport {
    * Offer the sites of a network's backup read for a review (#3710), in place of any choice before, while the project it
    * was read for is still open and the review still wanted.
    */
-  private offerSites(s: ProjectSession, opening: string, read: PendingSiteChoice['read'], sites: ImportSite[], current: () => boolean): PostImportReviewResult | SitesToChoose {
+  private offerSites(s: ProjectSession, opening: string, read: PendingSiteChoice['read'], sites: ImportSite[], current: () => boolean, password?: string): PostImportReviewResult | SitesToChoose {
     if (this.context.session !== s || opening !== this.peers.lifecycle.workspaceKey || this.peers.lifecycle.closing) return { ok: false, message: 'The project was closed before the posts could be read.' };
     if (!current()) return { ok: false };
     const id = randomUUID();
-    this.siteChoice = { id, session: s, opening, generation: this.postReviews, read, sites };
+    this.siteChoice = { id, session: s, opening, generation: this.postReviews, read, sites, ...(password !== undefined ? { password } : {}) };
     return { ok: true, choice: { id, source: basename(read.file), sites } };
   }
 
@@ -672,15 +774,18 @@ export class PostsImport {
     this.postImport = null;
     this.dropReview(pending.site);
     pending.site = null;
+    // Its password (#3709), for its pictures alone, and gone once they are read.
+    const password = pending.password;
+    pending.password = undefined;
     try {
-      return await this.commitPending(pending, opening, addToNavigation, existing, menus);
+      return await this.commitPending(pending, opening, addToNavigation, existing, menus, password);
     } finally {
       this.dropReview(pending.stored);
       this.letGoOf(pending, null);
     }
   }
 
-  private async commitPending(pending: NonNullable<PostsImport['postImport']>, opening: string, addToNavigation: boolean, existing: PostImportExisting, menuChoice: MenuChoice): Promise<PostImportResult> {
+  private async commitPending(pending: NonNullable<PostsImport['postImport']>, opening: string, addToNavigation: boolean, existing: PostImportExisting, menuChoice: MenuChoice, password?: string): Promise<PostImportResult> {
     const s = this.context.session;
     const closed = { ok: false, message: 'The project was closed before the posts could be imported.' };
     const stale = { ok: false, message: 'The project changed while the import was being reviewed, so nothing was imported. Choose Import… again to see what it would do now.' };
@@ -755,7 +860,7 @@ export class PostsImport {
         let opened: Promise<PictureReader> | undefined;
         const downloads = pending.downloads ? folderReader(pending.downloads.realDir) : null;
         const readerOf = (m: SourceMedia): Promise<PictureReader> => {
-          if (!m.downloaded) return (opened ??= openPictures(pending.pictures));
+          if (!m.downloaded) return (opened ??= openPictures(pending.pictures, password));
           return downloads ? Promise.resolve(downloads) : Promise.reject(new Error('its download is gone.'));
         };
         try {

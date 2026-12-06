@@ -10,6 +10,11 @@
   .import-drop-progress { margin: -6px 0 0; font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; }
   .import-drop-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 
+  /* A backup's password (#3709), asked in the drop area's place: what is protected, the field, then Cancel and Open. */
+  .import-password { display: flex; flex-direction: column; gap: 12px; padding: 20px 16px; border: 1px solid var(--border-control); border-radius: var(--r-sm); background: var(--panel-2); }
+  .import-password .field { margin: 0; }
+  .import-password-actions { display: flex; justify-content: flex-end; gap: 8px; }
+
   .import-dialog-message { margin: 10px 0 0; }
   .import-dialog-note { margin: 10px 0 0; font-size: 12px; color: var(--text-2); }
 

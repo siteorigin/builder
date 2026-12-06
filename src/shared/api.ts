@@ -2285,11 +2285,24 @@ export interface ImportSiteChoice {
 }
 
 /**
- * What Import made of a file or folder: a review of its posts and pages, a file of records for collection
- * `collectionId` to map and review, a backup of a WordPress network whose site is chosen first (#3710), or why it
- * can't be imported. Neither: the chooser was closed.
+ * A backup Import was given that is protected by a password (#3709), asked for before anything else of it is read:
+ * unlockBackup(`id`) reads it with the one the author gives, forgetBackupPassword(`id`) lets it go. Every backup with a
+ * password is asked about the same way, whatever plugin made it.
  */
-export type ContentImportResult = { ok: true; kind: 'posts'; preview: PostImportPreview } | { ok: true; kind: 'records'; collectionId: string; table: RecordTable } | { ok: true; kind: 'sites'; choice: ImportSiteChoice } | { ok: false; message?: string };
+export interface BackupPasswordAsk {
+  id: string;
+  /** The backup's file name, as the prompt names it. */
+  name: string;
+  /** The password last given isn't the backup's: the author may try again. */
+  wrong: boolean;
+}
+
+/**
+ * What Import made of a file or folder: a review of its posts and pages, a file of records for collection
+ * `collectionId` to map and review, a backup of a WordPress network whose site is chosen first (#3710), a backup whose
+ * password is asked for first (`password`, #3709), or why it can't be imported. Neither: the chooser was closed.
+ */
+export type ContentImportResult = { ok: true; kind: 'posts'; preview: PostImportPreview } | { ok: true; kind: 'records'; collectionId: string; table: RecordTable } | { ok: true; kind: 'sites'; choice: ImportSiteChoice } | { ok: false; message?: string; password?: BackupPasswordAsk };
 
 /** A collection saved as a spreadsheet (see exportCollectionCsv): where, and how many entries it holds. */
 export interface CollectionCsvResult {
@@ -2983,6 +2996,14 @@ export interface BuilderApi {
      * the read's progress comes as `posts:readProgress` events carrying it, and stopPostRead(requestId) cancels it.
      */
     chooseImportSite(opening: string, choiceId: string, siteId: string, requestId?: string): Promise<ContentImportResult>;
+     * Read the backup reviewContentImport asked a password for (`id`, #3709) with `password`, as it would have been read,
+     * for the same project and destination. A wrong one asks again (`password.wrong`), for the same backup. The password
+     * is held, in memory alone, for the review this makes, and forgotten when the review closes. `requestId` names the
+     * read's progress, as reviewContentImport's does.
+     */
+    unlockBackup(opening: string, id: string, password: string, requestId?: string): Promise<ContentImportResult>;
+    /** Let go of backup `id` that asked for a password (#3709): it can't be unlocked after. */
+    forgetBackupPassword(id: string): Promise<void>;
     /**
      * Read review `id`'s WordPress export again, bringing post types `postTypes` (#2132), into the same collection: a new
      * review takes its place once it is ready. Refused, with review `id` still the one to import, when it can't be read.

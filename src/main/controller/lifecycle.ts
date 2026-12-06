@@ -3630,6 +3630,7 @@ export class ProjectLifecycle {
     // once nothing more of the project is taken in). One still being read or kept is no one's now.
     this.peers.posts.postReviews++;
     this.peers.posts.setPostImport(null);
+    this.peers.posts.forgetBackupPassword();
     this.peers.posts.postRead?.abort.abort();
     stopPostReads();
     // So does a source being synced: its worker is ended, and a reply already in nothing lands.
