@@ -422,6 +422,15 @@ describe('a counted link on the published site', () => {
     const cloudflare = run(none, { type: 'site.update', integrations: { cloudflare: { token: '0123456789abcdef0123456789abcdef' } } } as EditOperation);
     expect(recordsEvents(cloudflare.site)).toBe(false);
     expect(publishedHead(cloudflare)).not.toContain('so-link-events');
+    // Nor does Google Ads, which records only its conversion, even with a conversion label; beside Google Analytics on
+    // the Google tag they share, a click goes to Analytics' stream alone.
+    const ads = run(none, { type: 'site.update', integrations: { googleAds: { conversionId: 'AW-123456789', label: 'AbC-D_efG123' } } } as EditOperation);
+    expect([recordsEvents(ads.site), eventServices(ads.site)]).toEqual([false, []]);
+    expect(publishedHead(ads)).not.toContain('so-link-events');
+    const adsAndGa = run(ads, { type: 'site.update', integrations: { googleAnalytics: { measurementId: 'G-AB12CD34EF' } } } as EditOperation);
+    expect(eventServices(adsAndGa.site)).toEqual(['Google Analytics']);
+    expect(linkEventsScript(adsAndGa.site)).toContain(`send_to: 'G-AB12CD34EF'`);
+    expect(linkEventsScript(adsAndGa.site)).not.toContain('AW-123456789');
     // Every other service records events.
     expect(EVENT_SERVICES).toEqual(['Fathom Analytics', 'Plausible Analytics', 'Simple Analytics', 'Pirsch', 'Umami', 'Rybbit', 'Microsoft Clarity', 'Google Analytics', 'PostHog', 'Matomo']);
     const fathom = run(none, { type: 'site.update', integrations: { fathom: { siteId: 'ABCDEFGH' }, googleAnalytics: { measurementId: 'G-AB12CD34EF' } } } as EditOperation);
