@@ -4263,8 +4263,8 @@ describe('records in a Cloudflare Pages domain’s way, replaced and put back th
     const early = await c.hostingDomainDns(asking);
     expect(early).not.toHaveProperty('confirm');
     // The add finishes, and keeps the records, just after the removal has read the target and before it is under way.
-    const inner = c as unknown as { hostingDomainTarget: (id: unknown) => Promise<unknown> };
-    const read = inner.hostingDomainTarget.bind(c);
+    const inner = (c as unknown as { domains: { hostingDomainTarget: (id: unknown) => Promise<unknown> } }).domains;
+    const read = inner.hostingDomainTarget.bind(inner);
     let first = true;
     vi.spyOn(inner, 'hostingDomainTarget').mockImplementation(async (id) => {
       const at = await read(id);

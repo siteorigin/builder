@@ -29,7 +29,7 @@ import { itemStyleRecords, repeatedPartList, placementItems } from '@shared/item
 import { fillBusinessDetails } from './business-details';
 import { installComponent, makeInstance, clone, placedItemIndex } from './install';
 import { isSvgIconAsset } from '@shared/asset-icons';
-import { iconProblem, normalizeRichText, normalizeProp, normalizeImage, storedAlt, normalizeLink } from './values';
+import { iconProblem, normalizeRichText, normalizePlacedProp, normalizeProp, normalizeImage, storedAlt, normalizeLink } from './values';
 import { bindingSlots, boundSchema, acceptedTypes, bindingProblem, wordsCapable } from './schema';
 import { declaredTokens, missingScrimColor } from './tokens';
 import { slotDecl, slotFill, slotLandingProblem } from './slots';
@@ -249,7 +249,7 @@ export function nodeInsert(state: ProjectState, op: Op<'node.insert'>): OpResult
       for (const [k, v] of Object.entries(op.props)) {
         const schema = def.properties[k];
         if (!schema) fail(`"${def.name}" has no property "${k}". Properties: ${Object.keys(def.properties).join(', ')}.`);
-        inst.props[k] = normalizeProp(schema, v, state, `${def.name} → ${schema.label}`);
+        inst.props[k] = normalizePlacedProp(def, k, schema, v, state, `${def.name} → ${schema.label}`);
       }
       // Every field of a new form is new, so each gets a key of its own unless its name already decides one.
       if (Array.isArray(inst.props.fields) && 'fields' in op.props && namesFormFields(def)) inst.props.fields = settleFormKeys([], inst.props.fields as ListItem[], new Set(), formDefaults(def));

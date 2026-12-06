@@ -1,0 +1,146 @@
+/** The canvas's context menu: what can be done with the element under the pointer, or the selection. */
+import type { RefObject } from 'react';
+import { Lock, LockOpen, ArrowDown, Repeat, ArrowUp, BookmarkPlus, Download, Component, Copy, Library, PanelRight, Pencil, Sparkles, Trash2, Unlink } from 'lucide-react';
+import { activeWorkspace, canvasCovered } from '../../lib/workspace';
+import type { ElementRef, ProjectState } from '@shared/types';
+import { sameRef } from '@shared/types';
+import { getState, setState } from '../../store';
+import { repeatAsListTarget } from '../../lib/repeat-as-list';
+import { createComponentTarget, refExists, resolveRef, withoutSlot } from '../../lib/model';
+import { partDeletable } from '../../lib/part-delete';
+import { askAiAbout, deletePart, deleteSelection, detachable, detachPlacement, duplicateSelection, moveSelection, planOne, structuralTarget, ungroupLayers, wrapLayers, inspectElement } from '../../lib/actions';
+import { lockCommand, selectionLock, structuralLockWhy } from '../../lib/locks';
+import { exportComponentFile, placedDefinition, saveToLibrary } from '../../lib/saved-components';
+import { wrapItems } from '../WrapItems';
+import { styleCopyItems } from '../StylePaste';
+import type { useMenu } from '../../components/ui';
+import { editWithAiOffered, structureOffered } from '../../lib/remote-session';
+import { elementMenu } from '../../lib/element-menu';
+import { contentJumpsOffered, entryTitle, openEntryFrom, openSourceCollection, sectionOf } from '../../lib/collection-jumps';
+import { entryAt, sectionSources } from '../../lib/entry-source';
+import { isReadOnlyCollection } from '../../lib/content';
+import { loopCollection } from '@engine/collection-sources';
+import { copyPasteItems } from '../CopyPaste';
+import { copySelection, pasteFromMenu } from '../../lib/clipboard';
+import { askAiHint } from '../../lib/ask-ai-key';
+import { keys } from './shortcut-text';
+import { chromeLabel, siblings } from './SelectionChrome';
+
+/** What openCanvasContextMenu reaches in the canvas, bound for the render that calls it. */
+export interface ContextMenuContext {
+  state: ProjectState | undefined;
+  mode: 'preview' | 'edit';
+  devMode: boolean;
+  definitionMode: ReturnType<typeof getState>['definitionMode'];
+  menu: ReturnType<typeof useMenu>;
+  wrapRef: RefObject<HTMLDivElement | null>;
+  canvasRef: RefObject<HTMLElement | null>;
+  startTextEditFromChrome: (ref: ElementRef) => void;
+  canEditTextFromChrome: (ref: ElementRef) => boolean;
+  announcedMove: (move: () => Promise<unknown>) => Promise<void>;
+}
+
+export function openCanvasContextMenu(ctx: ContextMenuContext, x: number, y: number, ref: ElementRef | null, trigger?: HTMLElement, focusLast?: boolean) {
+  const { state, mode, devMode, definitionMode, menu, wrapRef, canvasRef, startTextEditFromChrome, canEditTextFromChrome, announcedMove } = ctx;
+  if (!ref || !state) return;
+  const t = structuralTarget(ref);
+  // Elements and basic elements, and a section together with its content: the same as Layers and the inspector.
+  const create = createComponentTarget(getState().snapshot, t);
+  // A container of the design edited everywhere: the same as Layers and the inspector.
+  const repeat = repeatAsListTarget(getState().snapshot, t);
+  const parent =
+    ref.slot !== undefined
+      ? withoutSlot(ref)
+      : ref.instancePath.length
+        ? { owner: ref.owner, instancePath: ref.instancePath.slice(0, -1), nodeId: ref.instancePath[ref.instancePath.length - 1] }
+        : null;
+  const locked = !t || t.owner.kind === 'shell';
+  const lockCmd = mode === 'edit' ? lockCommand(state, ref) : null;
+  // Locked (#2404), inside a locked layer or holding one: never moved, wrapped, made a component or deleted here.
+  const fixed = !!t && !!structuralLockWhy(state, t);
+  // Inside a locked layer: a copy beside it would go into the locked layer, which takes none.
+  const within = !!t && selectionLock(state, t)?.own === false;
+  const kept = definitionMode ? undefined : placedDefinition(state, t, devMode);
+  const sib = siblings(state, t);
+  const reorderable = !fixed && !!sib && sib.count > 1;
+  const name = chromeLabel(state, ref);
+  // Commands act on the element the menu names, even if the selection moved on while it was open (a
+  // Duplicate that finished selects its copy); one that no longer exists does nothing.
+  const on = (fn: () => unknown) => () => {
+    const now = getState().snapshot?.state;
+    if (!now || !resolveRef(now, ref).node) return;
+    // The menu names one element: layers selected with it in Layers are let go, so it acts on that one alone.
+    if (!sameRef(getState().selection, ref) || getState().layerSet) setState({ selection: ref });
+    void fn();
+  };
+  // A menu left open while the project changed (the AI, the files on disk) never selects what has gone since.
+  const live = (target: ElementRef, fn: () => unknown) => () => {
+    const now = getState().snapshot?.state;
+    if (now && refExists(now, target)) void fn();
+  };
+  // Text that can be edited on the page can be reached without a double-click: the keyboard's way in. Focus goes
+  // into the page with the text, where Tab reaches its formatting toolbar.
+  const editable = mode === 'edit' && canEditTextFromChrome(ref);
+  const editText = live(ref, () => startTextEditFromChrome(ref));
+  // Copy takes content from a page; Paste goes after (or inside) what the menu names, here or in a component edited
+  // everywhere. The shared header and footer take neither.
+  const clipboard = ref.owner.kind === 'shell' ? [] : copyPasteItems({ copy: t && t.owner.kind === 'page' ? on(() => copySelection()) : null, paste: on(() => pasteFromMenu()) });
+  // Wrap the element in a Stack, Row or Grid, or ungroup it, where it is: the same as Layers and the inspector.
+  const wraps = locked ? [] : wrapItems(planOne(t), { wrap: (k) => on(() => wrapLayers(k))(), ungroup: on(() => ungroupLayers()) });
+  // Copy style and Paste style for what the menu names, a section, part or element: the same as Layers and the inspector.
+  // A menu left open while the element went (the AI, the files on disk) copies nothing and opens no review for it.
+  const styleItems = styleCopyItems(ref).map((it) => (it.onSelect ? { ...it, onSelect: live(ref, it.onSelect) } : it));
+  // A live session's viewer or copy editor is offered only what its role can use (#2778).
+  const shown = getState();
+  const partSeen = partDeletable(shown, ref);
+  // A card or row showing one entry of a collection opens that entry in Content's writer; a section or loop showing a
+  // collection opens its list there, one for each collection it shows (#3018). None for whoever has no Content.
+  const fromEntry = contentJumpsOffered(shown) ? entryAt(state, ref, shown.templateMode && !shown.templateMode.archive ? shown.templateMode.entryId : null) : null;
+  const placed = contentJumpsOffered(shown) && !fromEntry && !ref.instancePath.length && ref.slot === undefined ? resolveRef(state, ref).node : undefined;
+  const shows = placed?.kind === 'instance' ? sectionSources(state, ref.owner, placed).map((x) => x.collection) : placed?.kind === 'repeat' ? [loopCollection(state, ref.owner, placed)].filter((c) => !!c) : [];
+  const entryItems = fromEntry
+    ? [{ label: `${isReadOnlyCollection(fromEntry.collection) ? 'View' : 'Edit'} ${entryTitle(fromEntry)}`, icon: <Library />, onSelect: () => void openEntryFrom(fromEntry, { section: sectionOf(state, ref), item: ref }) }]
+    : [...new Map(shows.map((c) => [c!.settings.id, c!])).values()].map((c) => ({ label: `${isReadOnlyCollection(c) ? 'View' : 'Open'} ${c.settings.name}`, icon: <Library />, onSelect: () => void openSourceCollection(c.settings.id, { section: ref }) }));
+  const items = elementMenu({ ai: editWithAiOffered(shown), structure: structureOffered(shown) }, {
+    heading: { heading: name },
+    editText: editable ? [{ label: 'Edit text', icon: <Pencil />, onSelect: editText }] : [],
+    entry: entryItems,
+    selectParent: parent ? [{ label: `Select ${chromeLabel(state, parent)}`, icon: <Component />, onSelect: live(parent, () => setState({ selection: parent })) }] : [],
+    inspect: { label: 'Inspect', icon: <PanelRight />, onSelect: () => inspectElement(ref) },
+    ask: { label: 'Edit with AI…', icon: <Sparkles />, shortcut: keys(askAiHint()), onSelect: live(ref, () => askAiAbout(ref)) },
+    style: styleItems,
+    structure: [
+      // A part of a placed section has no place of its own to paste at (nor a Duplicate): only a component's own root, edited everywhere, does.
+      ...(!t && clipboard.length && ref.owner.kind === 'component' && !ref.instancePath.length ? [{ separator: true }, ...clipboard] : []),
+      ...(t
+        ? [
+            ...(reorderable || !locked || (create && !fixed) ? [{ separator: true }] : []),
+            ...(reorderable
+              ? [
+                  { label: 'Move up', icon: <ArrowUp />, shortcut: keys('⇧⌘↑'), disabled: sib!.index === 0, onSelect: on(() => announcedMove(() => moveSelection(-1))) },
+                  { label: 'Move down', icon: <ArrowDown />, shortcut: keys('⇧⌘↓'), disabled: sib!.index >= sib!.count - 1, onSelect: on(() => announcedMove(() => moveSelection(1))) }
+                ]
+              : []),
+            ...(wraps.length ? [...(reorderable ? [{ separator: true }] : []), ...wraps, { separator: true }] : []),
+            ...(locked ? [] : [...clipboard, ...(within ? [] : [{ label: 'Duplicate', icon: <Copy />, shortcut: keys('⌘D'), onSelect: on(duplicateSelection) }])]),
+            ...(create && !fixed ? [{ label: 'Create component…', icon: <Component />, onSelect: on(() => setState({ modal: { kind: 'create-component' as const, ref: create } })) }] : []),
+            ...(repeat && !fixed ? [{ label: 'Repeat as list…', icon: <Repeat />, onSelect: on(() => setState({ modal: { kind: 'repeat-as-list' as const, ref: repeat, workspaceKey: getState().snapshot?.workspaceKey } })) }] : []),
+            ...(!definitionMode && !fixed && detachable(state, ref) ? [{ label: 'Detach component', icon: <Unlink />, onSelect: on(() => detachPlacement(ref)) }] : []),
+            // Kept for every project, or sent as a file (#372).
+            ...(kept ? [{ label: 'Save to personal library', icon: <BookmarkPlus />, onSelect: live(ref, () => saveToLibrary(kept)) }, { label: 'Export component…', icon: <Download />, onSelect: live(ref, () => exportComponentFile(kept)) }] : []),
+            ...(locked || fixed ? [] : [{ separator: true }, { label: 'Delete', icon: <Trash2 />, shortcut: '⌫', danger: true, onSelect: on(deleteSelection) }])
+          ]
+        : // A part of a placed section that shows an optional property (#3356).
+          partSeen !== null
+          ? [{ separator: true }, { label: 'Delete', icon: <Trash2 />, shortcut: '⌫', danger: true, onSelect: live(ref, () => deletePart(ref, partSeen)) }]
+          : [])
+    ],
+    // Lock it against every change, or unlock it (#2404): inside a locked section, that section is unlocked by name.
+    lock: lockCmd ? [{ separator: true }, { label: lockCmd.label, icon: lockCmd.locked ? <LockOpen /> : <Lock />, onSelect: live(ref, () => lockCmd.run()) }] : []
+  });
+  if (trigger) return menu.openAt(trigger, items, `${name} actions`, { focusLast });
+  // A right-click on the page: once the chip for the new selection has rendered, its More actions button
+  // is where focus returns, so the keyboard picks up in the toolbar rather than inside the page.
+  // A workspace that covered the canvas meanwhile (#700) leaves the menu unopened: it would act on the page out of sight.
+  requestAnimationFrame(() => !canvasCovered(activeWorkspace(getState())) && menu.open(x, y, items, `${name} actions`, wrapRef.current?.querySelector<HTMLElement>('.ov-chip [aria-haspopup="menu"]') ?? canvasRef.current));
+}

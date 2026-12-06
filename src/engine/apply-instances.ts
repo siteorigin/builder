@@ -9,7 +9,7 @@ import { releaseKept } from '@shared/site-name';
 import { watchDetailKeeps, dropDetailKeeps } from './business-details';
 import { placedItemId, clone, placedItemIndex } from './install';
 import { linkCount, countsLinks } from '@shared/link-count';
-import { normalizeLink, normalizeItem, itemPath, refuseTopLevelGrowth, normalizeProp, tableCell, requireValue } from './values';
+import { normalizeLink, normalizeItem, itemPath, refuseTopLevelGrowth, normalizeProp, normalizePlacedProp, tableCell, requireValue } from './values';
 import { editTable } from './table';
 import { settleFormKeys, formDefaults } from './form-keys';
 import { namesFormFields, type FormField } from '@shared/form-contract';
@@ -168,7 +168,7 @@ export function instanceSetProp(state: ProjectState, op: Op<'instance.setProp'>,
     settleKeeps(node.props[op.prop]);
     return {};
   }
-  const value = normalizeProp(schema, op.value, state, `${def.name} → ${schema.label}`, node.props[op.prop]);
+  const value = normalizePlacedProp(def, op.prop, schema, op.value, state, `${def.name} → ${schema.label}`, node.props[op.prop]);
   refuseUncounted(def, schema, Object.hasOwn(node.props, op.prop) ? node.props[op.prop] : schema.default, value, `${def.name} → ${schema.label}`);
   node.props[op.prop] = value;
   releaseKept(node, op.prop);

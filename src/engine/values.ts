@@ -1,4 +1,4 @@
-import type { AudioValue, ChoiceOption, Collection, ImageValue, LinkCount, LinkRel, LinkValue, ListItem, ProjectState, PropSchema, RichBlock, RichListType, RichSpan, RichText, ScalarPropSchema, VideoValue } from '@shared/types';
+import type { AudioValue, ChoiceOption, Collection, ComponentDefinition, ImageValue, LinkCount, LinkRel, LinkValue, ListItem, ProjectState, PropSchema, RichBlock, RichListType, RichSpan, RichText, ScalarPropSchema, VideoValue } from '@shared/types';
 import { MAX_FILE_URL } from '@shared/video';
 import { canonicalRels } from '@shared/link-rel';
 import { eventText, linkEventProblem, readCount, withCount } from '@shared/link-count';
@@ -21,6 +21,7 @@ import { declaredTokens } from './tokens';
 import { TEXT_LIMITS, tooLongMessage } from '@shared/text-limits';
 import { shopifyBindingProblem, type ShopifyBinding } from '@shared/shopify/connection';
 import { REQUIRED_REFUSAL, isEmptyPropValue, requiredMessage, shownValue } from '@shared/required';
+import { siteKeyTooLong } from '@shared/form-contract';
 
 const own = <T>(rec: Record<string, T>, key: string): T | undefined => (Object.hasOwn(rec, key) ? rec[key] : undefined);
 
@@ -781,4 +782,14 @@ export function normalizeProp(schema: PropSchema, v: unknown, state: ProjectStat
     return requireValue(schema, items, label, stored);
   }
   return normalizeScalar(schema, v, state, label, stored);
+}
+
+/**
+ * `normalizeProp` for property `prop` of a placed `def`: a Turnstile site key over its limit is refused with what it
+ * most likely is, the secret key, rather than told to be shortened (#3683).
+ */
+export function normalizePlacedProp(def: ComponentDefinition, prop: string, schema: PropSchema, v: unknown, state: ProjectState, label: string, stored?: unknown): unknown {
+  const secret = siteKeyTooLong(def, prop, v);
+  if (secret) fail(`${label}: ${secret}`);
+  return normalizeProp(schema, v, state, label, stored);
 }

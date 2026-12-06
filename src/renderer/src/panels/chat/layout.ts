@@ -1,0 +1,40 @@
+
+
+/** Pins a question card's question at its top while the card scrolls, as long as it is short enough to leave the answers
+ * most of the card (a long one scrolls away with them), and keeps `--question-head` at its height, so a focused answer
+ * comes into view below it. A ref for the question's element. */
+export function measureQuestion(el: HTMLElement | null) {
+  const card = el?.parentElement;
+  if (!el || !card) return;
+  const ro = new ResizeObserver(() => {
+    card.style.setProperty('--question-head', `${el.offsetHeight}px`);
+    card.toggleAttribute('data-pinned', el.offsetHeight <= card.clientHeight * 0.4);
+  });
+  ro.observe(el);
+  ro.observe(card);
+  return () => ro.disconnect();
+}
+
+/** Marks a question card scrolled, so its pinned question shows the edge of what passes under it. */
+export const markScrolled = (e: { currentTarget: HTMLElement }) => e.currentTarget.toggleAttribute('data-scrolled', e.currentTarget.scrollTop > 0);
+
+/** How close to the end of the log counts as being at the end. */
+export const FOLLOW_PX = 48;
+
+export const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+export function sizeToFit(ta: HTMLTextAreaElement | null) {
+  // A hidden panel measures nothing; it is sized again when it is shown.
+  if (!ta || !ta.offsetParent) return;
+  // The stylesheet's max-height is the cap, so the box and the text agree on where scrolling starts.
+  const style = getComputedStyle(ta);
+  const cap = parseFloat(style.maxHeight) || 240;
+  // A box at its least height can only need to grow, which its text overflowing shows, so it is not reset to measure:
+  // that lays out the whole panel twice, its log included, at every key.
+  if (ta.style.height && parseFloat(ta.style.height) <= (parseFloat(style.minHeight) || 0)) {
+    if (ta.scrollHeight > ta.clientHeight) ta.style.height = `${Math.min(cap, ta.scrollHeight)}px`;
+    return;
+  }
+  ta.style.height = 'auto';
+  ta.style.height = `${Math.min(cap, ta.scrollHeight)}px`;
+}

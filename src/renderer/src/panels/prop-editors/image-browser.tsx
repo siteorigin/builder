@@ -1,0 +1,302 @@
+import { useRef, useState, useMemo, useEffect, useLayoutEffect } from 'react';
+import { createPortal } from 'react-dom';
+import { Plus, ImageOff, TriangleAlert, Upload } from 'lucide-react';
+import type { ProjectState, AssetRecord } from '@shared/types';
+import { copiesWrong } from '@shared/api';
+import { useStore } from '../../store';
+import { isImeComposing } from '../../lib/ime';
+import { Tooltip } from '../../components/Tooltip';
+import { openMenus } from '../../components/ui';
+import { AssetImage } from '../../components/AssetImage';
+import { fitFor } from '../../components/AssetPicture';
+import { type WindowedGridApi, WindowedGrid } from '../../components/WindowedGrid';
+import { useAssetSeries, AssetOrderControls, shortName } from '../../components/AssetOrder';
+import { sortAssets, assetLabels, inSeries } from '@shared/asset-order';
+import { windowedPickKeys, missingKey } from '../ImagesPicker';
+import { twinDetails } from './asset-labels';
+
+/**
+ * The image library for one image field, in a popover under the card: search past six pictures, the order and series
+ * shared with Assets, Import, and the pictures as one listbox (arrow keys move, Enter or a click chooses). It opens on
+ * the search, else the chosen or first picture, else Import, with the chosen picture in view; Escape, a press
+ * elsewhere, or tabbing past either end puts it away. A picture whose file is gone says so and can't be chosen.
+ */
+export function ImageBrowser({ id, box, anchor, trigger, label, state, value, importing, onImport, onPick, onClose }: { id: string; box: React.RefObject<HTMLDivElement | null>; anchor: React.RefObject<HTMLDivElement | null>; trigger: React.RefObject<HTMLButtonElement | null>; label: string; state: ProjectState; value: string | null; importing: boolean; /** Absent where nothing may be added to the library (a copy editor's field). */ onImport?: () => void; onPick: (a: AssetRecord) => void; onClose: (focus?: boolean) => void }) {
+  const runtime = useStore((s) => s.runtime);
+  const snapshot = useStore((s) => s.snapshot);
+  const devUrl = runtime.state === 'ready' ? runtime.url : null;
+  const grid = useRef<HTMLDivElement>(null);
+  const search = useRef<HTMLInputElement>(null);
+  const [q, setQ] = useState('');
+  // In the order Assets lists them, and changing the order here changes it there.
+  const assetSort = useStore((s) => s.assetSort);
+  const all = state.assets.assets;
+  const images = useMemo(() => sortAssets(Object.values(all).filter((a) => a.kind === 'image'), assetSort), [all, assetSort]);
+  const names = useMemo(() => assetLabels(images), [images]);
+  const twins = useMemo(() => twinDetails(images), [images]);
+  const series = useAssetSeries(images, snapshot?.workspaceKey);
+  const needle = q.trim().toLowerCase();
+  // What tells two same-named pictures apart is searched too, as it is shown.
+  const shown = images.filter((a) => (!series.key || inSeries(a, series.key)) && (!needle || `${a.name} ${twins.get(a.id) ?? ''} ${a.description ?? ''} ${a.altSuggestion ?? ''}`.toLowerCase().includes(needle)));
+  const searchable = images.length > 6 || !!q;
+  // The grid's one tab stop: the tile last moved to while it is still shown, else the image chosen, else the first.
+  const [rover, setRover] = useState<string | null>(null);
+  const tabStop = shown.some((a) => a.id === rover) ? rover : shown.some((a) => a.id === value) ? value : (shown[0]?.id ?? null);
+  // The grid draws only the rows in and near its view (#973), and always the Tab stop's and the chosen image's.
+  const gridApi = useRef<WindowedGridApi | null>(null);
+  const chosenAt = shown.findIndex((a) => a.id === value);
+  const damageOf = (assetId: string) => snapshot?.missingAssets.find((m) => m.assetId === assetId);
+  const [pos, setPos] = useState<{ left: number; top: number; width: number; maxHeight?: number; minHeight?: number } | null>(null);
+  const natural = useRef(0);
+  // The side it opened on and its height then, kept while a search changes what it holds, so the search box never moves
+  // under the typing (above the card it keeps its opening size, standing on the card); a resized window starts again.
+  const side = useRef<'under' | 'over' | null>(null);
+  const opened = useRef(0);
+  // Pictures above the grid's top edge: the controls over it take a hairline and a soft lift (as the icon picker's do),
+  // so a row cut there reads as more to scroll to, and no picture or focus ring is dimmed.
+  const [cut, setCut] = useState(false);
+  const measure = () => setCut(!!grid.current && grid.current.scrollTop > 1);
+
+  // The editor's own shortcuts stay out of the way while it is open, as for a menu.
+  useEffect(() => {
+    openMenus.count++;
+    return () => void openMenus.count--;
+  }, []);
+  // A press anywhere else, or focus going into the preview frame, puts it away; the trigger toggles it itself.
+  useEffect(() => {
+    const away = (e: PointerEvent) => {
+      const t = e.target instanceof Node ? e.target : null;
+      if (t && !box.current?.contains(t) && !trigger.current?.contains(t) && !(t instanceof Element && t.closest('.insp-image-thumb') && anchor.current?.contains(t))) onClose(false);
+    };
+    const intoFrame = () => setTimeout(() => document.activeElement instanceof HTMLIFrameElement && onClose(false));
+    document.addEventListener('pointerdown', away, true);
+    window.addEventListener('blur', intoFrame);
+    return () => {
+      document.removeEventListener('pointerdown', away, true);
+      window.removeEventListener('blur', intoFrame);
+    };
+  });
+  // Under the card's picture row, as wide as the card (236 to 440px), or above it when it only fits there; in a window
+  // too short for either it takes the roomier side and its grid shrinks. It follows the card as the Inspector scrolls,
+  // and goes when Change scrolls out of view.
+  useLayoutEffect(() => {
+    const place = () => {
+      const el = box.current;
+      const c = anchor.current?.getBoundingClientRect();
+      const row = anchor.current?.querySelector('.insp-image-top')?.getBoundingClientRect();
+      if (!el || !c || !row) return;
+      const width = Math.round(Math.min(Math.max(c.width, 236), 440, window.innerWidth - 16));
+      if (!el.style.maxHeight && !el.style.minHeight) natural.current = el.offsetHeight;
+      const h = natural.current;
+      const below = window.innerHeight - row.bottom - 14;
+      const above = row.top - 14;
+      if (!side.current) {
+        side.current = h <= below || (h > above && below >= above) ? 'under' : 'over';
+        opened.current = h;
+      }
+      const under = side.current === 'under';
+      const room = under ? below : above;
+      const tall = under ? h : Math.max(h, opened.current);
+      const maxHeight = tall > room ? Math.max(200, room) : undefined;
+      const minHeight = under ? undefined : (maxHeight ?? tall);
+      const top = under ? row.bottom + 6 : row.top - 6 - (maxHeight ?? tall);
+      const left = Math.max(8, Math.min(c.left, window.innerWidth - width - 8));
+      setPos((p) => (p && p.left === left && p.top === top && p.width === width && p.maxHeight === maxHeight && p.minHeight === minHeight ? p : { left, top, width, maxHeight, minHeight }));
+    };
+    const resized = () => {
+      side.current = null;
+      place();
+    };
+    const scrolled = (e: Event) => {
+      if (e.target instanceof Node && box.current?.contains(e.target)) return;
+      const a = trigger.current?.getBoundingClientRect();
+      const at = a && document.elementFromPoint(a.left + a.width / 2, a.top + a.height / 2);
+      if (!at || !(trigger.current?.contains(at) || box.current?.contains(at))) onClose(false);
+      else place();
+    };
+    place();
+    window.addEventListener('resize', resized);
+    document.addEventListener('scroll', scrolled, true);
+    return () => {
+      window.removeEventListener('resize', resized);
+      document.removeEventListener('scroll', scrolled, true);
+    };
+  });
+  // Opens on whole rows with the chosen picture in view (a cut row only at the bottom, where it reads as more), and
+  // focus on the first useful thing: once it has its place and size, since a short window shrinks the grid.
+  const revealed = useRef(false);
+  // Until it has opened on the chosen image, the rows up to a full view above it are drawn too (the grid is never more
+  // than 312px tall, a row at least 60px), so it can open on whole rows with that image on the last.
+  const opening = revealed.current || chosenAt < 0 ? [] : Array.from({ length: 6 }, (_, k) => chosenAt - 3 * (k + 1));
+  useLayoutEffect(() => {
+    if (!pos || revealed.current) return;
+    revealed.current = true;
+    const g = grid.current;
+    const tile = g?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (g && tile) {
+      // The rows a view above the chosen image are drawn while it opens (see `opening`), so this finds its whole row.
+      const rows = [...new Set([...g.querySelectorAll<HTMLElement>('[role="option"]')].map((t) => t.offsetTop))].sort((a, b) => a - b);
+      const top = rows.find((r) => r + g.clientHeight >= tile.offsetTop + tile.offsetHeight + 2) ?? tile.offsetTop;
+      g.scrollTop = Math.max(0, top - 2);
+    }
+    measure();
+    (search.current ?? g?.querySelector<HTMLElement>('[role="option"][tabindex="0"]') ?? box.current?.querySelector<HTMLElement>('.insp-image-import'))?.focus({ preventScroll: true });
+  }, [pos]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Clears the words only: a series chosen stays chosen, and says so in the result line.
+  const clear = () => {
+    setQ('');
+    search.current?.focus();
+  };
+  const noMatch = q.trim() ? `No images ${series.key ? `in ${series.label} ` : ''}match “${q.trim()}”.` : `No images in ${series.label}.`;
+  return createPortal(
+    <div
+      ref={box}
+      id={id}
+      className="insp-image-pop"
+      role="dialog"
+      aria-label={label}
+      tabIndex={-1}
+      style={pos ?? { left: 0, top: 0, width: 300, opacity: 0 }}
+      onBlur={(e) => {
+        const to = e.relatedTarget as Node | null;
+        // Tabbing or clicking away puts it away; the trigger is part of it.
+        if (to && !e.currentTarget.contains(to) && !trigger.current?.contains(to)) onClose(false);
+      }}
+      onKeyDown={(e) => {
+        // Tab past either end goes on from the trigger, so focus continues through the form rather than from the end
+        // of the document, where the popover is drawn.
+        if (e.key === 'Tab') {
+          const stops = [...e.currentTarget.querySelectorAll<HTMLElement>('input, select, button:not([tabindex="-1"]):not(:disabled), [role="option"][tabindex="0"]')];
+          const edge = e.shiftKey ? stops[0] : stops[stops.length - 1];
+          if (document.activeElement !== edge && document.activeElement !== e.currentTarget) return;
+          if (e.shiftKey) e.preventDefault();
+          trigger.current?.focus();
+          onClose(false);
+          return;
+        }
+        if (e.key !== 'Escape' || e.defaultPrevented || isImeComposing(e)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        // One Escape closes from anywhere in it, as the icon picker's does; Clear search and the field's own × clear words.
+        onClose(true);
+      }}
+    >
+      <div className={`insp-image-pop-head${cut ? ' lifted' : ''}`}>
+        <div className="insp-pick-tools">
+          {/* Kept while a search is typed, so it can always be cleared. */}
+          {searchable && (
+            <input
+              ref={search}
+              type="search"
+              className="input sm grow"
+              placeholder="Search images"
+              aria-label="Search images"
+              value={q}
+              onChange={(e) => (setQ(e.target.value), setRover(null))}
+              onKeyDown={(e) => {
+                if (e.key !== 'ArrowDown' || isImeComposing(e)) return;
+                e.preventDefault();
+                grid.current?.querySelector<HTMLElement>('[role="option"][tabindex="0"]')?.focus();
+              }}
+            />
+          )}
+          {onImport && (
+            <button type="button" className="btn btn-sm insp-image-import" onClick={() => !importing && onImport()} aria-disabled={importing || undefined}>
+              <Plus /> {importing ? 'Adding…' : 'Import…'}
+            </button>
+          )}
+        </div>
+        {/* Kept while a series is chosen, so it can always be cleared. */}
+        {(images.length > 6 || !!series.key) && <AssetOrderControls series={series.list} value={series.key} onSeries={series.choose} />}
+      </div>
+      {shown.length > 0 ? (
+        <WindowedGrid
+          gridRef={grid}
+          api={gridApi}
+          className="insp-pick-grid"
+          role="listbox"
+          aria-label="Your images"
+          onScroll={measure}
+          onKeyDown={(e) => windowedPickKeys(e, shown.length, 3, gridApi, (to) => setRover(shown[to]?.id ?? null))}
+          count={shown.length}
+          keep={[shown.findIndex((a) => a.id === tabStop), chosenAt, ...opening]}
+          // The rows measured hold while the same images are shown.
+          layoutKey={JSON.stringify([needle, series.key, assetSort])}
+          tile={(i) => {
+            const a = shown[i];
+            const hurt = damageOf(a.id);
+            const current = a.id === value;
+            // A picture whose file is gone can't be chosen here; the one already chosen keeps its place and says so.
+            const blocked = !!hurt?.original && !current;
+            const twin = twins.get(a.id);
+            const ownName = names.get(a.id)?.name ?? a.name;
+            const shownName = twin ? `${ownName} (${twin})` : ownName;
+            // The tile wraps a long name to two lines (the CSS clamps it) and shortens its twin's file: the tooltip has the whole of it.
+            const nameCut = ownName.length > 22 || (!!twin && shortName(twin, 30) !== twin);
+            const why = hurt ? (hurt.original ? 'its file is missing, so fix it in Assets first' : `some of its smaller copies are ${copiesWrong(hurt)}`) : '';
+            return (
+              <Tooltip key={a.id} label={nameCut ? shownName : undefined} state={why || undefined} silent={!why && !nameCut}>
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={current}
+                  aria-disabled={blocked || undefined}
+                  aria-label={shownName}
+                  aria-posinset={i + 1}
+                  aria-setsize={shown.length}
+                  tabIndex={a.id === tabStop ? 0 : -1}
+                  className={`insp-pick-tile${current ? ' current' : ''}`}
+                  onFocus={() => setRover(a.id)}
+                  onClick={() => !blocked && onPick(a)}
+                >
+                  {hurt?.original || !devUrl ? (
+                    <span className="insp-pick-frame" aria-hidden="true">
+                      <ImageOff />
+                    </span>
+                  ) : (
+                    <AssetImage key={missingKey(snapshot, a.id)} asset={a} devUrl={devUrl} cover={!fitFor(a).contain} className={fitFor(a).contain ? 'contain' : undefined} alt="" loading="lazy" />
+                  )}
+                  <span className="insp-pick-name" aria-hidden="true">
+                    {shortName(ownName, 44)}
+                  </span>
+                  {/* Another image has this name: the file it came from, or when it was added, on a line of its own. */}
+                  {twin && (
+                    // Shortened in the middle, so a file name keeps the ending that tells it from its twin.
+                    <span className="insp-pick-id insp-image-twin" aria-hidden="true">
+                      {shortName(twin, 30)}
+                    </span>
+                  )}
+                  {hurt && (
+                    <span className="insp-pick-gone" aria-hidden="true">
+                      <TriangleAlert /> {hurt.original ? 'Missing' : `Copy ${copiesWrong(hurt)}`}
+                    </span>
+                  )}
+                </button>
+              </Tooltip>
+            );
+          }}
+        />
+      ) : images.length ? (
+        <div className="insp-pick-nomatch">
+          <p className="faint insp-note insp-image-echo">{noMatch}</p>
+          {needle && (
+            <button type="button" className="btn btn-sm" onClick={clear}>
+              Clear search
+            </button>
+          )}
+        </div>
+      ) : (
+        <p className="insp-note insp-image-none">No images in Assets yet.</p>
+      )}
+      {/* Mounted with the browser, so each search's result is announced as it changes. */}
+      <p className={(needle || series.key) && shown.length ? 'faint insp-note insp-pick-result' : 'sr-only'} role="status">
+        {needle || series.key ? (shown.length ? `${shown.length} of ${images.length} ${images.length === 1 ? 'image' : 'images'}${series.key ? ` · ${series.label}` : ''}` : noMatch) : ''}
+      </p>
+      <p className="insp-image-pop-foot">
+        <Upload aria-hidden="true" /> Or drop an image file here to use it.
+      </p>
+    </div>,
+    document.body
+  );
+}
