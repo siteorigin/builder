@@ -216,6 +216,18 @@ describe('a picture the server will not take', () => {
     expect(imageParts(chats()[1].body)).toHaveLength(1);
   });
 
+  it.each([
+    ['a refused key', refusal(401, 'Invalid API key for the vision model'), 'auth'],
+    ['a busy server', refusal(429, 'Vision queue rate limit exceeded'), 'rate_limit'],
+    ['a server still loading', refusal(503, 'Loading the vision encoder'), 'overloaded'],
+    ['text the server would not take', refusal(422, 'Expected a string', 'messages[1].content'), 'invalid_request']
+  ])('leaves %s to its own handling, whatever it says about pictures', async (_, reply, code) => {
+    server.script(reply);
+    const error = errorOf(await send(adapter({}, { context: { vision: true } }), pictured));
+    expect(error).toMatchObject({ code });
+    expect(error?.message).not.toMatch(/would not take the image/);
+  });
+
   it('is an ordinary failure for a model that takes none', async () => {
     server.script(refusal(500, 'image input is not supported'));
     const error = errorOf(await send(adapter({}, { context: { vision: false } }), pictured));

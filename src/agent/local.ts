@@ -642,14 +642,17 @@ export class LocalAdapter implements AgentModelAdapter {
   /**
    * Whether a failed request was refused for the picture it carried (#3864): its error names images, or the message
    * content a picture made a list of parts, rather than an option the server can do without, or the context's size.
-   * llama.cpp answers a model loaded without its vision part with a 500, so any failure counts.
+   * llama.cpp answers a model loaded without its vision part with a 500. A refused key, a busy server or one still
+   * loading keeps its own handling, whatever it says.
    */
-  private refusesPicture(status: number, body: string, items: CanonicalItem[]): boolean {
-    if (status < 400 || !this.vision || !items.some((it) => it.kind === 'tool_result' && !!it.image)) return false;
+  private refusesPicture(status: number, body: string, sent: ChatMessage[], items: CanonicalItem[]): boolean {
+    if (![400, 404, 415, 422, 500].includes(status) || !this.vision || !items.some((it) => it.kind === 'tool_result' && !!it.image)) return false;
     const text = serverMessage(body);
     const param = serverParam(body);
-    if (CONTEXT_FULL.test(text) || /^(?:response_format|stream_options)\b/.test(param)) return false;
-    return PICTURE_WORDS.test(text) || /^messages\[\d+\]\.content\b/.test(param);
+    if (CONTEXT_FULL.test(text) || /loading/i.test(text) || /^(?:response_format|stream_options)\b/.test(param)) return false;
+    const part = /^messages\[(\d+)\]\.content\b/.exec(param);
+    if (part) return Array.isArray(sent[Number(part[1])]?.content);
+    return PICTURE_WORDS.test(text);
   }
 
   /**
@@ -739,7 +742,7 @@ export class LocalAdapter implements AgentModelAdapter {
       }
       if (result.kind === 'http') {
         // A picture the server will not take is the run's to leave out (#3864): it asks the same step again without it.
-        if (this.refusesPicture(result.status, result.body, req.items)) {
+        if (this.refusesPicture(result.status, result.body, body.messages as ChatMessage[], req.items)) {
           yield fail({ code: 'invalid_request', message: `The local server would not take the image: ${serverMessage(result.body, this.endpoint.apiKey) || `status ${result.status}`}` }, corrections.length > 0);
           return;
         }
