@@ -69,6 +69,7 @@ import { createWebsiteInspector } from './website-inspection-window';
 import { readTableFile } from './text-file';
 import { desktopForLaunch, headlessSwitches, launchMode } from './headless-desktop';
 import { setEditorHandOff } from './external-editor';
+import { blockWebviews, hardenEditorSession, withEditorHeaders } from './editor-security';
 import { chromePlatformArgs } from '@shared/chrome-platform';
 import { PastedImages } from './pasted-images';
 import { downloadUrlImages } from './url-images';
@@ -1980,8 +1981,8 @@ async function createWindow() {
     if (link) void shell.openExternal(link.href);
     return { action: 'deny' };
   });
-  // The preview iframe must not navigate away from the project origin or open popups.
-  win.webContents.on('did-attach-webview', (e) => e.preventDefault());
+  // The editor never hosts a <webview>: one is refused before it attaches.
+  blockWebviews(win.webContents);
   const editorContents = win.webContents;
   // The open project's preview server, or, in a live session this app is a guest in, the host's preview as this
   // computer's loopback server shows it (#766).
@@ -2550,11 +2551,11 @@ app.whenReady().then(async () => {
     const file = normalize(join(root, decodeURIComponent(url.pathname)));
     const rel = relative(root, file);
     if (rel.startsWith('..') || isAbsolute(rel)) return new Response('Not found', { status: 404 });
-    return net.fetch(pathToFileURL(file).toString());
+    // The policy comes as a header too, so the page's own meta tag is never the only thing enforcing it.
+    return net.fetch(pathToFileURL(file).toString()).then(withEditorHeaders);
   });
-  // Deny unsolicited permission requests (camera, notifications, etc.).
-  electronSession.defaultSession.setPermissionRequestHandler((_wc, permission, cb) => cb(permission === 'clipboard-sanitized-write'));
-  electronSession.defaultSession.on('will-download', (e) => e.preventDefault());
+  // Deny every permission request and check (camera, notifications, etc.) but the clipboard write, and every download.
+  hardenEditorSession(electronSession.defaultSession);
   // The website's icons are drawn in the media worker, from before any project opens.
   // Named by this build on this system: icons it drew for a project are taken as they are when that project is opened
   // again. The record of them is the app's own, in its profile.
