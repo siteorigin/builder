@@ -347,6 +347,8 @@ describe('settling a copy in Project health', () => {
     const first = 'siteorigin/collections/blog 2/entries/en_first.json';
     write(dir, first, read(dir, first).replace('"First"', '"First, from the laptop"'));
     rmSync(join(dir, 'siteorigin/collections/blog 2/entries/en_second.json'));
+    // What Windows adds to a folder it shows is no part of the copy.
+    write(dir, 'siteorigin/collections/blog 2/desktop.ini', '[.ShellClassInfo]');
     await s.reloadChanged(['siteorigin/collections/blog 2/collection.json']);
     expect(s.cloudCopies).toContainEqual({ path: 'siteorigin/collections/blog 2', original: 'siteorigin/collections/blog', kind: 'collection' });
     const view = await s.compareCloudCopy('siteorigin/collections/blog 2');
@@ -359,6 +361,21 @@ describe('settling a copy in Project health', () => {
     expect(existsSync(join(dir, r.movedTo!, 'entries/en_first.json'))).toBe(true);
     expect((await s.undo()).ok).toBe(true);
     expect(Object.keys(s.state.collections.blog.entries).sort()).toEqual(['en_first', 'en_second']);
+  });
+
+  it('checks code a copied component brings as edited code read from disk is, keeping the original when it has problems', async () => {
+    const { dir, s } = await opened();
+    const id = Object.keys(s.state.components).find((c) => s.state.components[c].kind === 'code' && !s.state.components[c].sourcePath)!;
+    const source = s.state.components[id].source;
+    const def = JSON.parse(read(dir, `siteorigin/components/${id}/component.json`));
+    write(dir, `siteorigin/components/${id} 2/component.json`, JSON.stringify({ ...def, source: '<div>\n  <p>Hello</p>\n  {broken\n</div>\n' }));
+    await s.reloadChanged([`siteorigin/components/${id} 2/component.json`]);
+    expect(s.cloudCopies).toContainEqual({ path: `siteorigin/components/${id} 2`, original: `siteorigin/components/${id}`, kind: 'component' });
+    const r = await s.resolveCloudCopy(`siteorigin/components/${id} 2`, 'copy');
+    expect(r).toMatchObject({ ok: false, message: expect.stringMatching(/^The copy was not kept: The edited code for ".+" has problems, so it was not loaded/) });
+    expect(s.state.components[id].source).toBe(source);
+    expect(s.savedCopies).toEqual([]);
+    expect(existsSync(join(dir, `siteorigin/components/${id} 2`))).toBe(true);
   });
 
   it('refuses a copied folder it cannot read whole, never taking its documents as removed', async () => {
@@ -403,12 +420,23 @@ describe('naming a copy in Project health', () => {
 });
 
 describe('publishing beside a copy', () => {
-  it('tells a copy named like a document from a document the project holds', () => {
-    const has = (p: string) => p === 'siteorigin/pages/home.json' || p === 'siteorigin/components/hero/component.json';
-    expect(isCloudCopyDocument('siteorigin/pages/home-LAPTOP.json', '{"id":"home"}', has)).toBe(true);
-    expect(isCloudCopyDocument('siteorigin/components/hero-LAPTOP/component.json', '{"id":"hero"}', has)).toBe(true);
-    expect(isCloudCopyDocument('siteorigin/pages/home-LAPTOP.json', '{"id":"home-LAPTOP"}', has)).toBe(false);
-    expect(isCloudCopyDocument('siteorigin/pages/away-LAPTOP.json', '{"id":"away"}', has)).toBe(false);
-    expect(isCloudCopyDocument('siteorigin/pages/home-LAPTOP.json', '{"id":', has)).toBe(false);
+  it('tells the files of a copy from the project’s documents, as the reader does', async () => {
+    const files: Record<string, string> = {
+      'siteorigin/pages/home-LAPTOP.json': '{"id":"home"}',
+      'siteorigin/pages/away-LAPTOP.json': '{"id":"away-LAPTOP"}',
+      'siteorigin/pages/broken-LAPTOP.json': '{"id":',
+      'siteorigin/components/hero-LAPTOP/component.json': '{"id":"hero"}',
+      'siteorigin/collections/blog-laptop/collection.json': '{"id":"blog"}',
+      'siteorigin/collections/news/collection.json': '{"id":"news"}'
+    };
+    const copy = (p: string) => isCloudCopyDocument(p, async (at) => files[at] ?? null);
+    expect(await copy('siteorigin/pages/home-LAPTOP.json')).toBe(true);
+    expect(await copy('siteorigin/components/hero-LAPTOP/component.json')).toBe(true);
+    expect(await copy('siteorigin/collections/blog-laptop/collection.json')).toBe(true);
+    expect(await copy('siteorigin/collections/blog-laptop/entries/en_abc123.json')).toBe(true);
+    expect(await copy('siteorigin/pages/away-LAPTOP.json')).toBe(false);
+    expect(await copy('siteorigin/pages/broken-LAPTOP.json')).toBe(false);
+    expect(await copy('siteorigin/collections/news/entries/en_abc123.json')).toBe(false);
+    expect(await copy('siteorigin/site.json')).toBe(false);
   });
 });

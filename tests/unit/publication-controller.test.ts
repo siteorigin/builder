@@ -407,6 +407,15 @@ describe('preparing a publication', { timeout: 30_000 }, () => {
     const home = join(stale, 'siteorigin/pages', `${state.site.homePageId}.json`);
     writeFileSync(home, JSON.stringify({ ...JSON.parse(readFileSync(home, 'utf8')), title: 'Changed outside' }, null, 2));
     expect(await projectPublication(stale, state)).toEqual({ ok: false, message: 'The project changed on disk while the publication was being prepared. Prepare the publication again in a moment.', warnings: [] });
+    // A cloud drive's conflict copies (#3836), named like documents, are no documents the project reads: one of a page
+    // no longer in the project, and a copied collection folder with its entries.
+    const copies = await staged();
+    const page = readFileSync(join(copies, 'siteorigin/pages', `${state.site.homePageId}.json`), 'utf8');
+    writeFileSync(join(copies, 'siteorigin/pages/gone-LAPTOP.json'), JSON.stringify({ ...JSON.parse(page), id: 'gone' }));
+    mkdirSync(join(copies, 'siteorigin/collections/news-laptop/entries'), { recursive: true });
+    writeFileSync(join(copies, 'siteorigin/collections/news-laptop/collection.json'), JSON.stringify({ id: 'news' }));
+    writeFileSync(join(copies, 'siteorigin/collections/news-laptop/entries/en_abc123.json'), JSON.stringify({ id: 'en_abc123' }));
+    expect(await projectPublication(copies, state)).toMatchObject({ ok: true });
   });
 
   it('waits until the site is Public again while Coming soon or Maintenance is on (#2616)', async () => {

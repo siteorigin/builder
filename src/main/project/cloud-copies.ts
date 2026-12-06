@@ -15,8 +15,8 @@ export const CLOUD_COPIES_DIR = '.siteorigin/recovery/cloud-copies';
 /**
  * The documents a copy holds, as the project document each stands for, by the copy's file (both project-relative): a
  * page's or an entry's one file, or each document in a copied folder. Only plain files: a folder that cannot be read
- * whole, or that holds a link or anything but its documents (a system's hidden files aside), throws, so a document it
- * holds is never taken as missing.
+ * whole, or that holds a link or anything but its documents (what a system adds to a folder aside), throws, so a
+ * document it holds is never taken as missing.
  */
 export async function cloudCopyFiles(dir: string, copy: CloudCopy): Promise<Map<string, string>> {
   const files = new Map<string, string>();
@@ -33,7 +33,7 @@ export async function cloudCopyFiles(dir: string, copy: CloudCopy): Promise<Map<
       if (e.isDirectory()) await walk(inner);
       else if (!e.isFile()) throw new Error(`${at}/${e.name} is not a plain file or folder.`);
       else if (isCanonicalPath(`${copy.original}/${inner}`)) files.set(`${copy.original}/${inner}`, `${copy.path}/${inner}`);
-      else if (!e.name.startsWith('.')) throw new Error(`${at}/${e.name} is no document of the project.`);
+      else if (!e.name.startsWith('.') && !/^(thumbs\.db|desktop\.ini)$/i.test(e.name)) throw new Error(`${at}/${e.name} is no document of the project.`);
     }
   };
   await walk('');

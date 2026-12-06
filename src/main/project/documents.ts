@@ -391,21 +391,22 @@ const PAGE_ID_RE = /^[A-Za-z0-9_-]+$/;
 const CLOUD_COPY_SUFFIX = /^(?: (?:[2-9]|[1-9][0-9]+)| \([1-9][0-9]*\)| \([^()]*conflicted copy[^()]*\)|-[A-Za-z0-9][A-Za-z0-9-]*)$/i;
 
 /**
- * Whether `text`, the file at the canonical-looking path `path`, is a cloud drive's conflict copy of a page or a
- * component the project holds (`has`), as reading the project takes it: `home-LAPTOP.json` storing `home`, beside it.
+ * Whether the file at the canonical-looking path `path` belongs to a cloud drive's conflict copy, as reading the project
+ * takes it (`read` reads a project file): a page or component named for the ID it stores (`home-LAPTOP.json` storing
+ * `home`), or the settings or an entry of a copied collection folder.
  */
-export function isCloudCopyDocument(path: string, text: string | null, has: (path: string) => boolean): boolean {
-  const page = /^siteorigin\/pages\/([^/]+)\.json$/.exec(path)?.[1];
-  const component = /^siteorigin\/components\/([^/]+)\/component\.json$/.exec(path)?.[1];
-  const name = page ?? component;
-  if (name === undefined || text === null) return false;
-  let id: unknown;
+export async function isCloudCopyDocument(path: string, read: (path: string) => Promise<string | null>): Promise<boolean> {
+  const at = /^siteorigin\/(?:pages\/([^/]+)\.json|components\/([^/]+)\/component\.json|collections\/([^/]+)\/(?:collection\.json|entries\/[^/]+\.json))$/.exec(path);
+  if (!at) return false;
+  const name = at[1] ?? at[2] ?? at[3];
+  const text = await read(at[3] === undefined ? path : collectionDocPath(at[3]));
+  if (text === null) return false;
   try {
-    id = (JSON.parse(text) as { id?: unknown } | null)?.id;
+    const id = (JSON.parse(text) as { id?: unknown } | null)?.id;
+    return id !== name && isCloudCopyName(name, id);
   } catch {
     return false;
   }
-  return id !== name && isCloudCopyName(name, id) && has(page !== undefined ? `${DOC_DIR}/pages/${id}.json` : componentDocPath(id as string));
 }
 
 /** Whether `name` (a file's without `.json`, or a folder's) is a cloud drive's conflict copy of the document `id`. */

@@ -507,10 +507,7 @@ export interface CloudCopy {
   /** The project document (a folder, for a component or a collection) it is a copy of. */
   original: string;
   kind: 'page' | 'entry' | 'component' | 'collection';
-  /**
-   * The original is not there (removed since the drive made the copy): the copy is told by its name alone, one no
-   * document of the project can have.
-   */
+  /** The original is not there (removed since the drive made the copy): keeping the copy puts it back. */
   originalMissing?: true;
 }
 

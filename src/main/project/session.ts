@@ -1840,6 +1840,9 @@ export class ProjectSession extends EventEmitter {
         // An older copy of a component can lack an option placements chose since: they would quietly show its default.
         const lost = choicesLost(this.state, next);
         if (lost.length) return { ok: false, message: `The copy was not kept: ${lost[0]} Choose another option on those placements first, or keep the original.` };
+        // Code a copy brings is checked as edited code read from disk is: with problems, it is not loaded.
+        const code = (await this.editedSources(next)).find((e) => e.problem);
+        if (code) return { ok: false, message: `The copy was not kept: ${code.message}` };
         for (const [p, text] of original) {
           if (read.docs.get(p) === text) continue;
           await this.saveCopy(p, 'canonical', 'builder', text);

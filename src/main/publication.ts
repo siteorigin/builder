@@ -488,8 +488,8 @@ async function documentsUnread(dir: string, state: ProjectState): Promise<boolea
   const paths = new Set([...(await stagedFiles(dir)).filter(isCanonicalPath), ...[...docs.keys()].filter((p) => snapshotPlace(p).kind === 'tree')]);
   for (const p of paths) {
     let mine = docs.get(p) ?? null;
-    // A cloud drive's conflict copy of a page or component the project holds (#3836) is no document it reads either.
-    if (mine === null && isCloudCopyDocument(p, await readIfExists(join(dir, p)), (at) => docs.has(at))) continue;
+    // A cloud drive's conflict copy (#3836) is no document the project reads either.
+    if (mine === null && (await isCloudCopyDocument(p, (at) => readIfExists(join(dir, at))))) continue;
     // A source there that no component names (a helper beside the components) is no document the project reads.
     if (mine === null && CUSTOM_SOURCE_RE.test(p)) continue;
     if (mine !== null && CUSTOM_SOURCE_RE.test(p)) mine = await withoutCodeMarkers(mine);
