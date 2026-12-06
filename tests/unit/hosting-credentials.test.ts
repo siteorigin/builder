@@ -605,6 +605,137 @@ describe('the hosting credential store', () => {
   });
 });
 
+describe('a Vercel sign-in in the hosting credential store (#3886)', () => {
+  const T0 = Date.UTC(2026, 11, 6, 9, 0, 0);
+  const HOUR = 3600_000;
+  const VC_ACCESS = 'vca_0a1b2c3d4e5f6a7b8c9d0e1f';
+  const VC_REFRESH = 'vcr_9f8e7d6c5b4a39281706f5e4';
+  const vercel = (expiresAt: number) => ({ kind: 'vercel-oauth' as const, accessToken: VC_ACCESS, refreshToken: VC_REFRESH, expiresAt });
+  afterEach(() => {
+    writes.hold = null;
+    writes.fail = 0;
+    writes.count = 0;
+  });
+
+  /** A store on a new file, with the time at `clock.now` and Vercel's renewals answered by `renew`. */
+  const storeWith = (renew?: (refreshToken: string) => Promise<HostingRenewal>, extra: { renewTimeoutMs?: number } = {}) => {
+    const file = join(temp('userdata'), HOSTING_CREDENTIALS_FILE);
+    const clock = { now: T0 };
+    const asked: string[] = [];
+    const make = () =>
+      createHostingCredentialStore(() => file, {
+        now: () => clock.now,
+        ...extra,
+        ...(renew
+          ? {
+              renew: (provider, refreshToken) => {
+                expect(provider).toBe('vercel');
+                asked.push(refreshToken);
+                return renew(refreshToken);
+              }
+            }
+          : {})
+      });
+    return { file, clock, asked, store: make(), again: make };
+  };
+
+  it('keeps a Vercel sign-in with exactly its tokens and expiry, lists it as a sign-in with no scopes, and lists both tokens for the leak checks', async () => {
+    const { file, store, again } = storeWith();
+    const vc = await store.connect('vercel', 'Sam', vercel(T0 + HOUR));
+    expect(await store.list()).toEqual([{ id: vc.id, provider: 'vercel', accountName: 'Sam', method: 'oauth' }]);
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ connections: [{ id: vc.id, provider: 'vercel', accountName: 'Sam', auth: vercel(T0 + HOUR) }] });
+    if (process.platform !== 'win32') expect(statSync(file).mode & 0o777).toBe(0o600);
+    expect(await again().access(vc.id, { provider: 'vercel' })).toEqual({ ok: true, token: VC_ACCESS, expiresAt: T0 + HOUR, method: 'oauth' });
+    expect((await store.values()).sort()).toEqual([VC_ACCESS, VC_REFRESH].sort());
+    // Forgotten, it says what it held, for the sign-in to be revoked at Vercel.
+    expect(await store.forget(vc.id)).toEqual(vercel(T0 + HOUR));
+  });
+
+  it('refuses a Vercel sign-in for another provider, or with fields it does not have, and stops at a file that holds one', async () => {
+    const { file, store } = storeWith();
+    await expect(store.connect('cloudflare', 'Sam', vercel(T0 + HOUR))).rejects.toThrow(/not an API token/);
+    await expect(store.connect('vercel', 'Sam', { ...vercel(T0 + HOUR), grantedScopes: [] } as never)).rejects.toThrow(/not an API token/);
+    await expect(store.connect('vercel', 'Sam', { ...vercel(T0 + HOUR), refreshToken: 'short' })).rejects.toThrow(/not an API token/);
+    await expect(store.connect('vercel', 'Sam', { ...vercel(T0 + HOUR), expiresAt: 0 })).rejects.toThrow(/not an API token/);
+    // A Cloudflare sign-in kept for Vercel cannot be one either.
+    await expect(store.connect('vercel', 'Sam', { kind: 'cloudflare-oauth', accessToken: VC_ACCESS, refreshToken: VC_REFRESH, expiresAt: T0 + HOUR, grantedScopes: [] })).rejects.toThrow(/not an API token/);
+    expect(await store.list()).toEqual([]);
+    const entry = { id: 'hc_0123456789abcdef01234567', provider: 'cloudflare', accountName: 'Sam', auth: vercel(T0 + HOUR) };
+    for (const bad of [{ connections: [entry] }, { connections: [{ ...entry, provider: 'vercel', accounts: ['team_sam'] }] }]) {
+      writeFileSync(file, JSON.stringify(bad));
+      await expect(store.values(), JSON.stringify(bad)).rejects.toThrow(/damaged/);
+    }
+  });
+
+  it('renews a sign-in that would expire once for everyone who needs it, and keeps Vercel’s rotated refresh token on disk before handing out the new access token', async () => {
+    let answer!: (r: HostingRenewal) => void;
+    const { file, asked, store, again } = storeWith(() => new Promise((resolve) => (answer = resolve)));
+    const vc = await store.connect('vercel', 'Sam', vercel(T0 + 30_000));
+    const first = store.access(vc.id, { provider: 'vercel' });
+    const second = store.access(vc.id, { minValidMs: 20 * 60_000 });
+    await vi.waitFor(() => expect(asked).toEqual([VC_REFRESH]));
+    let release!: () => void;
+    writes.hold = new Promise((r) => (release = r));
+    const settled = vi.fn();
+    void Promise.all([first, second]).then(settled);
+    answer({ accessToken: 'vca_renewed_1a2b3c4d5e6f7a8b', refreshToken: 'vcr_rotated_9z8y7x6w5v4u3t2s', expiresAt: T0 + HOUR });
+    await vi.waitFor(() => expect(writes.count).toBe(2));
+    await new Promise((r) => setTimeout(r, 20));
+    // Nobody is handed the new access token until the rotated refresh token is on disk.
+    expect(settled).not.toHaveBeenCalled();
+    expect(JSON.parse(readFileSync(file, 'utf8')).connections[0].auth.refreshToken).toBe(VC_REFRESH);
+    release();
+    const fresh = { ok: true, token: 'vca_renewed_1a2b3c4d5e6f7a8b', expiresAt: T0 + HOUR, method: 'oauth' };
+    expect(await first).toEqual(fresh);
+    expect(await second).toEqual(fresh);
+    expect(JSON.parse(readFileSync(file, 'utf8')).connections[0].auth).toEqual({ kind: 'vercel-oauth', accessToken: 'vca_renewed_1a2b3c4d5e6f7a8b', refreshToken: 'vcr_rotated_9z8y7x6w5v4u3t2s', expiresAt: T0 + HOUR });
+    expect(await again().access(vc.id)).toEqual(fresh);
+    expect(asked).toEqual([VC_REFRESH]);
+  });
+
+  it('removes a sign-in Vercel refuses outright, once, and keeps one it could not renew just now', async () => {
+    let refuse = false;
+    const { asked, store } = storeWith(async () => {
+      if (refuse) throw new HostingRenewalRefused('refused');
+      throw new Error('Vercel is busy');
+    });
+    const vc = await store.connect('vercel', 'Sam', vercel(T0 - 1));
+    expect(await store.access(vc.id)).toMatchObject({ ok: false, code: 'failed', message: expect.stringMatching(/Vercel could not renew/) });
+    expect(await store.list()).toHaveLength(1);
+    refuse = true;
+    const [a, b] = await Promise.all([store.access(vc.id), store.access(vc.id)]);
+    for (const r of [a, b]) expect(r).toMatchObject({ ok: false, code: 'auth-rejected', message: expect.stringMatching(/Sign in to Vercel again/) });
+    expect(asked).toEqual([VC_REFRESH, VC_REFRESH]);
+    expect(await store.list()).toEqual([]);
+  });
+
+  it('keeps what a renewal given up on brings when it answers late, and does not send the refresh token again meanwhile', async () => {
+    let answer!: (r: HostingRenewal) => void;
+    const { file, asked, store } = storeWith(() => new Promise((resolve) => (answer = resolve)), { renewTimeoutMs: 30 });
+    const vc = await store.connect('vercel', 'Sam', vercel(T0 - 1));
+    expect(await store.access(vc.id)).toMatchObject({ ok: false, code: 'failed', message: expect.stringMatching(/could not renew/) });
+    expect(await store.access(vc.id)).toMatchObject({ ok: false, code: 'failed', message: expect.stringMatching(/has not finished renewing/) });
+    expect(asked).toHaveLength(1);
+    answer({ accessToken: 'vca_renewed_1a2b3c4d5e6f7a8b', refreshToken: 'vcr_rotated_9z8y7x6w5v4u3t2s', expiresAt: T0 + HOUR });
+    await vi.waitFor(() => expect(JSON.parse(readFileSync(file, 'utf8')).connections[0].auth.refreshToken).toBe('vcr_rotated_9z8y7x6w5v4u3t2s'));
+    expect(await store.access(vc.id)).toEqual({ ok: true, token: 'vca_renewed_1a2b3c4d5e6f7a8b', expiresAt: T0 + HOUR, method: 'oauth' });
+    expect(asked).toHaveLength(1);
+  });
+
+  it('keeps one connection for one sign-in, and a pasted token beside it', async () => {
+    const { store } = storeWith();
+    const first = await store.connect('vercel', 'Sam', vercel(T0 + HOUR));
+    const same = await store.connect('vercel', 'Sam', { ...vercel(T0 + 2 * HOUR), accessToken: 'vca_other_0a1b2c3d4e5f6a7b8c' });
+    expect(same.id).toBe(first.id);
+    expect(same).not.toHaveProperty('superseded');
+    const pasted = await store.connect('vercel', 'Sam', { kind: 'token', token: VERCEL });
+    expect(pasted.id).not.toBe(first.id);
+    // Another sign-in of the same user is another connection: what it reaches at Vercel may differ.
+    const other = await store.connect('vercel', 'Sam', { kind: 'vercel-oauth', accessToken: 'vca_second_0a1b2c3d4e5f6a7b8c', refreshToken: 'vcr_second_0a1b2c3d4e5f6a7b8c', expiresAt: T0 + HOUR });
+    expect(new Set([first.id, pasted.id, other.id]).size).toBe(3);
+  });
+});
+
 describe('the project’s deployment target', () => {
   const binding: HostingBinding = { id: 'hb_0123456789abcdef01234567', connectionId: 'hc_0123456789abcdef01234567', provider: 'netlify', accountId: 'team_bookshop', kind: 'site', siteId: 'site-42', siteName: 'bookshop', mode: 'static', receipt: null, replaces: null };
   const receiptOf = (over: Record<string, unknown> = {}) => ({ url: 'https://bookshop.example/', revision: 1, publishedAt: '2026-11-30T10:00:00.000Z', deployId: 'd', digest: 'a'.repeat(64), kind: 'site', mode: 'static', forms: {}, ...over });

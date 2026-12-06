@@ -14,7 +14,7 @@ import type { EditOperation } from '@shared/ops';
 import { SCHEMA_VERSION, type HandoverPublication, type ProjectState } from '@shared/types';
 import { publicationIds, publicationPlan } from '@generator/checks';
 import { HOST_MARK_PATHS } from '@shared/host-marks';
-import { CLOUDFLARE_TOKEN_TEMPLATE_URL, HOSTING_PROVIDERS, HOSTING_PROVIDER_LABELS, NETLIFY_TOKEN_URL } from '@shared/hosting';
+import { CLOUDFLARE_TOKEN_TEMPLATE_URL, HOSTING_PROVIDERS, HOSTING_PROVIDER_LABELS, NETLIFY_TOKEN_URL, VERCEL_TOKENS_URL } from '@shared/hosting';
 import { controlHeights } from './control-heights';
 
 const DEFAULT_WIDTHS = [{ label: 'Desktop', width: 1440 }, { label: 'Phone', width: 390 }];
@@ -6459,9 +6459,8 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     // Publish is held: not offered, or offered and unavailable.
     const publishHeld = async () => (await publishButton().count()) === 0 || (await publishButton().getAttribute('aria-disabled')) === 'true';
 
-    it('offers only the token on every card while each host’s sign-in is off, and never on Vercel', async () => {
-      // Vercel's switched on here too: its card takes a pasted token only, whatever the main process says.
-      await open({ setup: "window.__binding = null; window.__connected = []; window.__signIn = ['vercel'];" });
+    it('offers only the token on every card while each host’s sign-in is off', async () => {
+      await open({ setup: "window.__binding = null; window.__connected = []; window.__signIn = [];" });
       await showHost('Cloudflare');
       await card('host-panel-cloudflare').getByLabel('API token', { exact: true }).waitFor();
       expect(await signInButton('host-panel-cloudflare').count()).toBe(0);
@@ -6471,10 +6470,67 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await card('publish-netlify').getByLabel('Personal access token', { exact: true }).waitFor();
       expect(await signInButton('publish-netlify').count()).toBe(0);
       expect(await tokenLeads('publish-netlify', 'Personal access token', 'Create a token in Netlify')).toBe(true);
-      expect(await page.evaluate(`window.builder.project.hostingStatus().then((r) => r.connections.find((c) => c.provider === 'vercel').browserSignIn)`)).toBe(true);
       await showHost('Vercel');
       await card('vercel-host').getByLabel('Access token', { exact: true }).waitFor();
       expect(await signInButton('vercel-host').count()).toBe(0);
+      expect(await tokenLeads('vercel-host', 'Access token', 'Create an access token in Vercel')).toBe(true);
+    });
+
+    it('signs in to Vercel through the browser with the token a step away, says how it connected, and signs out saying when Vercel could not revoke it (#3886)', async () => {
+      const warning = 'Signed out of Vercel here, but Vercel could not confirm the sign-in was revoked. Revoke the app’s access in your Vercel account settings.';
+      await open({ setup: `window.__binding = null; window.__connected = []; window.__signIn = ['vercel']; window.__signOutWarning = ${JSON.stringify(warning)};` });
+      await showHost('Vercel');
+      const vc = card('vercel-host');
+      const button = vc.getByRole('button', { name: 'Sign in with Vercel' });
+      expect(await isPrimary(button)).toBe(true);
+      // The token is a step away, and folds away again while the browser is awaited.
+      expect(await vc.getByLabel('Access token', { exact: true }).count()).toBe(0);
+      await vc.getByRole('button', { name: 'Paste a token instead' }).click();
+      await vc.getByLabel('Access token', { exact: true }).waitFor();
+      await button.click();
+      await expect.poll(() => vc.getByTestId('vercel-sign-in').innerText()).toContain('Waiting for you to sign in to Vercel in your browser');
+      expect(await vc.getByLabel('Access token', { exact: true }).count()).toBe(0);
+      await expect.poll(hostsPinned).toBe(true);
+      // The browser could not be used: said, and the token is the way in now.
+      const busy = 'Other programs are using every port the Vercel sign-in can come back to. Connect with an API token instead.';
+      await page.evaluate(`window.__settleSignIn({ ok: false, code: 'unavailable', message: ${JSON.stringify(busy)}, fallbackUrl: ${JSON.stringify(VERCEL_TOKENS_URL)} })`);
+      await expect.poll(() => vc.getByTestId('vercel-sign-in-problem').innerText()).toBe(busy);
+      await vc.getByLabel('Access token', { exact: true }).waitFor();
+      expect(await isPrimary(button)).toBe(false);
+      expect(await tokenLeads('vercel-host', 'Access token', 'Create an access token in Vercel')).toBe(true);
+
+      // Tried again, and signed in: who, and how.
+      await button.click();
+      await waitingForBrowser();
+      await page.evaluate(signedIn('vercel', [{ id: 'team_a', name: 'Studio' }]));
+      await expect.poll(() => vc.getByTestId('vercel-account').innerText()).toBe('Connected as Studio');
+      await expect.poll(() => vc.getByTestId('vercel-method').innerText()).toBe('signed in through your browser');
+      expect(await vc.getByLabel('Access token', { exact: true }).count()).toBe(0);
+      expect(await calls('signIn')).toEqual([['signIn', 'vercel'], ['signIn', 'vercel']]);
+
+      // Signed out: Vercel could not confirm it revoked the sign-in, which is said, naming the account.
+      await vc.getByRole('button', { name: 'Sign out' }).click();
+      await answerDisconnect(page, 'Sign out');
+      await expect.poll(() => vc.getByTestId('vercel-account').innerText()).toBe('Not connected');
+      await expect.poll(() => vc.getByTestId('vercel-sign-out-warning').innerText()).toBe(`Studio: ${warning}`);
+      expect((await calls('disconnect')).at(-1)).toEqual(['disconnect', 'vercel']);
+      await button.waitFor();
+      // Connected again, what was said of the sign-out goes.
+      await button.click();
+      await waitingForBrowser();
+      await page.evaluate(signedIn('vercel', [{ id: 'team_a', name: 'Studio' }]));
+      await expect.poll(() => vc.getByTestId('vercel-method').innerText()).toBe('signed in through your browser');
+      await settled();
+      expect(await vc.getByTestId('vercel-sign-out-warning').count()).toBe(0);
+    });
+
+    it('offers a refused Vercel sign-in no token in its place: it is signed out of, then signed in again (#3886)', async () => {
+      await open({ setup: "window.__binding = null; window.__connected = ['vercel']; window.__methods = { vercel: 'oauth' }; window.__signIn = ['vercel'];" });
+      await showHost('Vercel');
+      const vc = card('vercel-host');
+      await expect.poll(() => vc.getByTestId('vercel-method').innerText()).toBe('signed in through your browser');
+      expect(await vc.getByRole('button', { name: 'Sign out' }).count()).toBe(1);
+      expect(await vc.getByRole('button', { name: 'Replace token' }).count()).toBe(0);
     });
 
     it('says what a Netlify sign-in gives away before the browser is opened, as the button’s description', async () => {

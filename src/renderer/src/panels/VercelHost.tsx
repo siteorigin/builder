@@ -396,7 +396,7 @@ export function VercelHost({ connection, binding, bindings, mode, disabled, refr
           </button>
         )}
       </HostHead>
-      {warning && <HostProblem>{warning.message}</HostProblem>}
+      {warning && <HostProblem testId="vercel-sign-out-warning">{warning.message}</HostProblem>}
       {/* One account: adding another is setup that waits until after the site (#2866), at the foot. */}
       {connected && (who.accounts.length > 1 || who.adding) && <HostAccounts provider="vercel" host={who} boundId={binding?.connectionId} disabled={off || signingIn} signIn={signIn} headingId={`${ids}-connect`} replacing={replacing} add={false} />}
       {/* A refused token is replaced by another token for that account; a sign-in is always another connection. */}
