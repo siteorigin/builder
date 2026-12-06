@@ -2299,7 +2299,7 @@ export async function finishExportedSource(dest: string, state: ProjectState, no
   // An image cropped or rotated keeps its original (#1932), which an editable export holds out of the build.
   const originals = Object.values(state.assets.assets).some((a) => !!a.edit);
   const published = await readHandoverPublication(dest);
-  if (readme === null || isGeneratedReadme(readme)) await fs.writeFile(readmePath, projectReadme(state.site.name, publicationPlan(state).drafts.length > 0, themeNotice(getTheme(state.site.themeId), fontNoticesIn(dest)), siteEntries(state).some((e) => isDraftEntry(e.entry)), syncs, installedThemeRequirement(state), runsOnNode(state.site), originals, projectHandover(state, [...siteTrees(state), ...templateTrees(state).map(({ tree, label }) => ({ tree, label }))], bound, published)));
+  if (readme === null || isGeneratedReadme(readme)) await fs.writeFile(readmePath, projectReadme(state.site.name, publicationPlan(state).drafts.length > 0, themeNotice(getTheme(state.site.themeId), fontNoticesIn(dest), componentThemesNotice(state)), siteEntries(state).some((e) => isDraftEntry(e.entry)), syncs, installedThemeRequirement(state), runsOnNode(state.site), originals, projectHandover(state, [...siteTrees(state), ...templateTrees(state).map(({ tree, label }) => ({ tree, label }))], bound, published)));
   const usesSamples = listThemes().some((t) => themeSamples(t.id).some((a) => state.assets.assets[a.id]));
   if (usesSamples && !existsSync(join(dest, 'NOTICE.md')) && existsSync(noticePath)) await fs.copyFile(noticePath, join(dest, 'NOTICE.md'));
   // A site that searches through SearchSocket gets a starting point for indexing it, never in place of the owner's own.
@@ -2415,7 +2415,7 @@ const withoutHandover = (text: string): string => {
 /** Whether a README is one this app wrote rather than the owner's own. */
 export function isGeneratedReadme(text: string): boolean {
   // A checkout may have converted the line endings of an otherwise untouched file.
-  const normalized = withoutHandover(text.replace(/\r\n/g, '\n'));
+  const normalized = withoutHandover(text.replace(/\r\n/g, '\n')).replace(new RegExp(`\\n\\n${COMPONENT_THEMES_LEAD}[^\\n]*${COMPONENT_THEMES_TAIL.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=\\n$)`), '');
   const title = normalized.match(/^# (.*)\n/)?.[1];
   if (title === undefined) return false;
   // The notices name the site's theme: one written for any installed theme, word for word, is still the app's. An
@@ -2487,8 +2487,8 @@ const FONT_NOTICE_VARIANTS: FontNotices[] = [false, true].flatMap((theme) => [fa
  * The notices of a site with this theme: its name and licence, the icons', and where the licences of the fonts it
  * ships are, naming only the files the project has.
  */
-export function themeNotice(theme: { name: string; license: string }, fonts: FontNotices): string {
-  return [
+export function themeNotice(theme: { name: string; license: string }, fonts: FontNotices, componentThemes = ''): string {
+  const notice = [
     `The ${theme.name} theme is licensed under ${theme.license}. Icons come from Lucide (ISC license).`,
     fonts.theme && 'The fonts that come with the theme are in `src/lib/siteorigin/fonts/`, whose NOTICE.txt gives their licenses.',
     fonts.served && '`static/font-licenses.txt` gives the license of every font the website serves, and the build publishes it with the site.',
@@ -2496,6 +2496,32 @@ export function themeNotice(theme: { name: string; license: string }, fonts: Fon
   ]
     .filter(Boolean)
     .join(' ');
+  return componentThemes ? `${notice}\n\n${componentThemes}` : notice;
+}
+
+/** The start of the sentence naming the themes a project's components come from, which `isGeneratedReadme` reads past. */
+const COMPONENT_THEMES_LEAD = 'The components in this project come from these themes, each with its licence:';
+const COMPONENT_THEMES_TAIL = " A component's own licence is in its `license` field in `siteorigin/components/`.";
+
+/**
+ * The themes whose components a project carries, and the licence each is under (#3804). A component kept after its
+ * theme was removed still names that theme. Empty when every component comes from the site's own theme, which the
+ * notice already names.
+ */
+export function componentThemesNotice(state: ProjectState): string {
+  const site = getTheme(state.site.themeId);
+  const found = new Map<string, string>();
+  for (const def of Object.values(state.components)) {
+    const pack = def.provenance?.pack;
+    if (!pack) continue;
+    const installed = findTheme(pack);
+    const license = def.license ?? installed?.license ?? 'unknown licence';
+    found.set(`${pack}\0${license}`, `${(installed?.name ?? pack).replace(/\s+/g, ' ')} (\`${pack}\`, ${license})`);
+  }
+  // Nothing to say when every component is the site theme's own, under the licence the notice already names.
+  if (![...found.keys()].some((k) => k.split('\0')[0] !== site.id || k.split('\0')[1] !== site.license)) return '';
+  if (![...found.keys()].some((k) => k.split('\0')[0] === site.id)) found.set(`${site.id}\0${site.license}`, `${site.name} (\`${site.id}\`, ${site.license}), the site's theme`);
+  return `${COMPONENT_THEMES_LEAD} ${[...found.values()].sort().join('; ')}.${COMPONENT_THEMES_TAIL}`;
 }
 /** The notices of a site on Foundation, the theme every new project starts with, which ships the theme's fonts. */
 const NOTICE = themeNotice({ name: 'Foundation', license: 'MIT-0' }, { theme: true, served: true });
