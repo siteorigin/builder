@@ -30,6 +30,8 @@ import { editReach, reachOf } from '../lib/component-reach';
 import { contentMode } from '../lib/content-mode';
 import { isRemoteShell, shellRole } from '../lib/remote-session';
 import { componentRequest, componentRequestContext, newComponentPlace, startBlankOps } from '../lib/new-component';
+import { previewSubject } from '../lib/component-open';
+import { REBUILD_CHANGE_MAX, rebuildSaid, sendRebuild } from '../lib/theme-rebuild';
 import { NEW_HOME, planPageRemoval, reviewPageRemoval, withoutCards, type PageReplacement } from '../lib/page-removal';
 import { SECTION_NODE, sectionOptions } from '../lib/sections';
 import { HistoryNote, historyLock, SavedVersionsPanel } from './SavedVersions';
@@ -1315,6 +1317,114 @@ export function DuplicateComponentModal({ definitionId, openedIn }: { definition
       ) : (
         <GoneNotice>
           <strong>{opened ?? 'This component'}</strong> is no longer in this project, so there is nothing to duplicate.
+        </GoneNotice>
+      )}
+    </Modal>
+  );
+}
+
+/**
+ * Make it my own (#3478): the AI rebuilds a theme's code section as a managed design of the author's own that matches
+ * it, with the change they describe here. Sent to the chat, as Build with AI sends a new component; the original stays
+ * as it is, and nothing placed on the site moves to the new design.
+ */
+export function RebuildComponentModal({ definitionId, openedIn, change: asked = '' }: { definitionId: string; openedIn?: string; change?: string }) {
+  const st = useStore((s) => s.snapshot?.state);
+  const workspaceKey = useStore((s) => s.snapshot?.workspaceKey);
+  const runStatus = useStore((s) => s.runStatus);
+  const waiting = useStore((s) => !!s.chatRequest);
+  const aiBusy = useStore((s) => !!s.snapshot?.aiBusy);
+  // Bound to the project it was asked for in: another made from the same theme holds the same component ID.
+  const def = st && workspaceKey === openedIn ? previewSubject(st, definitionId)?.def : undefined;
+  // As a plain value: null when it isn't offered, '' when it can be used, else why it can't.
+  const said = useStore((s) => rebuildSaid(s, def));
+  const offer = said === null ? null : { problem: said || null };
+  const [opened] = useState(() => def?.name);
+  const [change, setChange] = useState(asked.slice(0, REBUILD_CHANGE_MAX));
+  const input = useRef<HTMLTextAreaElement>(null);
+  useHeldFocus(input);
+  const close = useCloseOwn();
+  // The AI changing the site, a request it is answering and one waiting in the chat each hold it, with why.
+  const held: Blocked | null = aiBusy ? projectBlock({ aiBusy }, 'make it your own', runStatus) : runStatus ? { kind: 'ai', text: aiRunning(runStatus, 'make it your own') } : waiting ? { kind: 'ai', text: 'Another request is waiting to be sent in the chat. You can make it your own once it’s sent.' } : null;
+  const problem = offer?.problem ?? null;
+  const ready = !!def && !!offer && !problem && !held;
+  const send = () => {
+    const now = getState().snapshot;
+    const source = now && now.workspaceKey === openedIn ? previewSubject(now.state, definitionId)?.def : undefined;
+    if (!ready || !source) return;
+    sendRebuild(source, change);
+  };
+  return (
+    <Modal
+      title={def ? `Make ${def.name} your own` : 'Make it my own'}
+      icon={<Badge icon={<Sparkles />} tone={def && offer ? 'neutral' : 'caution'} />}
+      onClose={close}
+      describedBy={def && offer ? `rebuild-component-desc rebuild-component-details${problem ? ' rebuild-component-refused' : held ? ' rebuild-component-held' : ''}` : GONE_ID}
+      footer={
+        def && offer ? (
+          <>
+            <button className="btn" onClick={close}>
+              Cancel
+            </button>
+            <button className="btn btn-primary" data-rebuild-send disabled={!ready} aria-describedby={problem ? 'rebuild-component-refused' : held ? 'rebuild-component-held' : undefined} onClick={send}>
+              <Sparkles aria-hidden="true" />
+              Make it my own
+            </button>
+          </>
+        ) : (
+          <GoneClose onClose={close} />
+        )
+      }
+    >
+      <BlockedStatus block={problem ? null : held} lifted="You can make it your own now." />
+      {def && offer ? (
+        <div className="authoring-form">
+          <p id="rebuild-component-desc" className="confirm-lead">
+            The AI rebuilds {def.name} as a design of your own that matches it, with the change you describe. You can then edit it like any of your components, without Developer mode.
+          </p>
+          <Details
+            id="rebuild-component-details"
+            items={[
+              { kind: 'change', icon: <Component />, text: 'It’s added to Your components once it shows at phone and desktop widths. Nothing on your pages changes.' },
+              { kind: 'keep', icon: <ShieldCheck />, text: `${def.name} stays as it is, and its theme can still update it.` },
+              { kind: 'note', icon: <Info />, text: `Compare the two from ${def.name}’s preview in Components.` },
+              { kind: 'keep', icon: <Undo2 />, text: 'One Undo takes it back.' }
+            ]}
+          />
+          {problem ? (
+            <div id="rebuild-component-refused" className="scope-note info" data-rebuild-refused>
+              <Info aria-hidden="true" />
+              <span>{problem}</span>
+            </div>
+          ) : (
+            <Field label="What would you like to change?" hint="Optional. Leave it empty to match it as it is." extra={<Count length={change.length} max={REBUILD_CHANGE_MAX} />}>
+              <textarea
+                ref={input}
+                className="textarea"
+                rows={3}
+                autoFocus
+                maxLength={REBUILD_CHANGE_MAX}
+                value={change}
+                placeholder="e.g. A dark background, and the buttons stacked on phones"
+                onChange={(e) => setChange(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key !== 'Enter' || !(e.metaKey || e.ctrlKey) || isImeComposing(e)) return;
+                  e.preventDefault();
+                  send();
+                }}
+              />
+            </Field>
+          )}
+          {held && !problem && <BlockedNote block={held} id="rebuild-component-held" live={false} />}
+        </div>
+      ) : def ? (
+        // Still here, but the AI isn't (turned off, or a live session's role without it).
+        <GoneNotice>
+          <strong>{def.name}</strong> can be made your own only where the AI is available.
+        </GoneNotice>
+      ) : (
+        <GoneNotice>
+          <strong>{opened ?? 'This component'}</strong> is no longer in this project or its theme, so there is nothing to make your own.
         </GoneNotice>
       )}
     </Modal>

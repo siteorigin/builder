@@ -13,6 +13,7 @@ import { readsBriefNotes } from './brief-tools';
 import { noteGuidance } from './note-tools';
 import { CONFIRMED_GROUPS, GROUP_TOOLS } from './tool-groups';
 import { libraryAttachment, tasksReadTool, opensSourceViews, MAX_BATCH_OPERATIONS, imageLabel, imageRef, MUTATING_TOOLS, type RunTools, type ToolHost } from './tools';
+import { rebuildPrompt } from './theme-rebuild';
 import { STATE_STYLE_WORDS } from '@shared/styles';
 import { WEB_PAGE_ADDRESS_GUIDANCE } from './web-page-tool';
 import { attachedFileLabel } from './attached-files';
@@ -1035,6 +1036,9 @@ const noCodeMotion = (managed: boolean): string =>
 const MOTION_GUIDANCE =
   '\n\nMotion: entrances are fade, lift, scale-subtle or none. Motion for the whole site is one update_site_brand call (motionEntrance, motionSpeed, pageTransition). Subtle or calmer: fade, or leisurely speed. Livelier: lift, brisk speed. To stop one section animating, set its appear to "none" and keep the site style. Never animate the header, footer, navigation or long-form text. Stagger only short lists. Keep each section\'s own entrance.';
 
+/** What a Make it my own run (#3478) that finished without building anything is told, once. */
+export const REBUILD_NUDGE = 'Nothing has been built yet. Build the new component with one upsert_managed_component call now, as the instructions say, or ask the author one short question with request_clarification if what they want changed is unclear.';
+
 /** Sections and elements the author locked (#2404): only told to a run that can change the site while the project has one. */
 const LOCK_GUIDANCE =
   '\n\nLocked content: a section or element marked locked: true is locked by its author, with everything inside it (a section marked holdsLocked: true has a locked element inside it, and insideLocked names the lock a selection sits in). Never change, restyle, move, replace or delete locked content, or put anything into it: the app refuses it, and you cannot unlock it. Leave it exactly as it is and do the rest of the request around it. When the request asks to change locked content, say that it is locked and that the author can unlock it in the editor (its toolbar, Layers or the Inspector), then change it once they have.';
@@ -1092,6 +1096,8 @@ const OPEN_PAGE_GUIDANCE =
 
 function modeInstructions(state: ProjectState, run: RunTools, constrained: boolean, destination: string): string {
   if (run.mode === 'ask') return askPrompt(state, constrained, destination);
+  // Make it my own (#3478): its own instructions, with the original, for every model.
+  if (run.task === 'rebuild' && run.rebuild) return rebuildPrompt(run.rebuild);
   if (run.mode === 'source') return sourcePrompt(!!run.code, constrained);
   if (run.mode === 'entry') return entryPrompt(constrained, contentModeOn(state));
   if (run.mode === 'layout') return (run.focused ? layoutPrompt(constrained) : basePrompt(state, run, constrained)) + layoutGuidance(run);

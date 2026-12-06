@@ -17,6 +17,7 @@ import { videoTypeLabel } from '@shared/video-files';
 import { audioTypeLabel } from '@shared/audio-files';
 import { LINK_HELP_MARK, VIDEO_HELP_MARK } from './propschema';
 import type { Diagnostic } from '@engine/validate';
+import type { RebuildBrief } from './theme-rebuild';
 import type { ModelCapabilities, ToolDefinition } from './types';
 import { colorSchemeMode, hasDarkPalette, type PaletteScheme } from '@shared/color-scheme';
 import { isLanguageCode } from '@shared/languages';
@@ -813,6 +814,8 @@ const COMPONENT_BUILD_OPERATIONS = new Set<OperationType>([
   'node.setBinding'
 ]);
 /** The tools a small model gets for building a new component, beside those operations. */
+/** Every tool a Make it my own run (#3478) is offered, in order: whatever else would join a run's tools is left out. */
+export const REBUILD_TOOLS: readonly ToolName[] = ['read_component', 'search_components', 'upsert_managed_component', 'search_assets', 'request_clarification'];
 const COMPONENT_BUILD_TOOLS = new Set<ToolName>(['read_project', 'read_page', 'search_components', 'read_component', 'search_assets', 'apply_operations', 'validate_project', 'inspect_component', 'request_clarification', 'read_source', 'apply_source_patch']);
 /** Measures a component's own design: left out where the run cannot change one (a page) or has room only for the small set. */
 const COMPONENT_CHECK: ToolName = 'inspect_component';
@@ -984,7 +987,9 @@ export interface RunTools {
   /** Only the small tool set is offered. */
   focused: boolean;
   /** The run builds a new component, asked for from the Create component dialog. */
-  task?: 'component';
+  task?: 'component' | 'rebuild';
+  /** Make it my own (#3478): the theme component the run rebuilds, and the original as its instructions give it. */
+  rebuild?: RebuildBrief;
   /** The request asks how to stop or recover (asksAboutStopping): a focused run is told only then. */
   stopAsked?: boolean;
   /** The request is about importing posts (asksAboutImportingPosts): the run is told what importing again does (#2796). */
@@ -1512,8 +1517,8 @@ function runTools(opts: {
   selectionPart?: boolean;
   /** The page a run is limited to: its page tool builds only that page, and nothing site-wide is offered. */
   page?: { route: string } | null;
-  /** The request asks for a new component (the Create component dialog). */
-  task?: 'component';
+  /** The request asks for a new component (the Create component dialog), or a theme's rebuilt as the author's own (Make it my own, #3478). */
+  task?: 'component' | 'rebuild';
   /** The request typed into the chat asks for a component (see asksForComponent): a small site run is offered the tool
    *  that builds one whole, which it otherwise leaves out to keep its window for pages. */
   componentRequest?: boolean;
@@ -1568,6 +1573,10 @@ function runTools(opts: {
       focused
     };
   }
+  // Make it my own (#3478), for every model: the original read (and Foundation's blocks found, for a table, map or embed
+  // inside it), one design of the author's own built from it, the library's images and the author to ask. Nothing else
+  // is in reach: the orchestrator keeps the run to these (REBUILD_TOOLS).
+  if (opts.task === 'rebuild') return { tools: REBUILD_TOOLS.map((name) => (name === 'upsert_managed_component' ? managedComponentTool(focused) : plainTool(name))), mode: 'general', focused, task: 'rebuild' };
   // A new component is built with the general tools, which the page and selection tools cannot replace; a small model
   // gets only what building one takes, so the request still fits beside them.
   if (opts.task === 'component') {
@@ -1909,6 +1918,20 @@ export function libraryTools(wanted: { save: boolean; use: boolean }): ToolDefin
 /** Importing an image from the web (#3272), offered by the orchestrator as the request asks. */
 export const importImageTool = (): ToolDefinition => plainTool('import_remote_image');
 
+/**
+ * The first read of a theme code section with structure: true (#3447): its contract, beside the first page of its
+ * release's markup, CSS and token values (and a placement's choices, when one is named), or the reference alone when
+ * the two would not fit one result. read_component returns it, and a Make it my own run (#3478) starts with it.
+ */
+export function themeReferenceRead(state: ProjectState, def: ComponentDefinition, released: NonNullable<ReturnType<typeof releasedSource>>, opts: { placement?: { node: InstanceNode; owner: OwnerRef }; scale?: number } = {}): Record<string, unknown> {
+  const update = themeUpdateNote(state, Object.hasOwn(state.components, def.id) && state.components[def.id] === def ? def : undefined);
+  const contract = { ...componentDetail(def), ...(update ? { themeUpdate: update } : {}) };
+  const structure = themeDesignReference(state, def, released, { placement: opts.placement, scale: opts.scale });
+  const both = { ...contract, structure };
+  if (JSON.stringify(both).length <= MAX_RESULT_CHARS - 1000) return both;
+  return { definitionId: def.id, note: 'Its contract is long: read_component without structure shows it.', structure };
+}
+
 /** read_component for the one design a run edits, with its structure read a part at a time. */
 function definitionRead(definitionId: string): ToolDefinition {
   const schema = z.toJSONSchema(TOOL_ARGS.read_component.omit({ componentId: true }), { unrepresentable: 'any', io: 'input' }) as { properties: Record<string, unknown> };
@@ -2026,6 +2049,12 @@ export interface ToolHost {
   inspectLayout(pageId: string, width: number, opts?: InspectLayoutOptions): Promise<unknown>;
   /** Show and measure a component in isolated previews, step by step (see inspect_component). */
   inspectComponent?(steps: ComponentPreviewStep[], scheme?: PaletteScheme): Promise<ComponentPreviewResult[]>;
+  /**
+   * Make it my own (#3478): the theme component this run rebuilds as a design of the author's own (`sourceId`), and the
+   * one new component it has built so far (`made`, which upsert_managed_component sets). That tool creates only that
+   * one, recording where it came from, places nothing, and changes only it after.
+   */
+  rebuild?: { sourceId: string; made?: string };
   /** A text file the user attached to this request or an earlier one it hears (#1925), by its ID; null for any other. */
   attachedFile?(fileId: string): ChatTextFile | null;
   /** Read a web page the author named (#3270), in the room this step has left for it (WebRoom). Absent where a run may read none. */
@@ -2785,15 +2814,9 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       if (released && a.section) return { ok: true, content: { definitionId: def.id, structure: themeDesignReference(state, def, released, { section: a.section, offset: a.offset, scale }) } };
       // A design read part by part: the contract came with the first part.
       if (a.structure && a.offset) return { ok: true, content: { definitionId: def.id, structure: componentStructure(state, def, a.offset) } };
+      if (released) return { ok: true, content: themeReferenceRead(state, def, released, { placement: placed, scale }) };
       const update = themeUpdateNote(state, Object.hasOwn(state.components, def.id) && state.components[def.id] === def ? def : undefined);
       const updateNote = update ? { themeUpdate: update } : {};
-      if (released) {
-        const contract = { ...componentDetail(def), ...updateNote };
-        const structure = themeDesignReference(state, def, released, { placement: placed, scale });
-        const both = { ...contract, structure };
-        if (JSON.stringify(both).length <= MAX_RESULT_CHARS - 1000) return { ok: true, content: both };
-        return { ok: true, content: { definitionId: def.id, note: 'Its contract is long: read_component without structure shows it.', structure } };
-      }
       if (a.structure && def.kind === 'code') {
         const note = def.owner === 'project' ? "This component is the project's own code: its source is read with read_source, in Developer mode alone." : 'No release of its theme is here to show how it is built.';
         const own = { definitionId: def.id, kind: 'code', note: `${note} Its contract above is what placements use.` };
