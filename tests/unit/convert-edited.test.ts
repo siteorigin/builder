@@ -184,7 +184,7 @@ describe('placements of a converted design file (#737)', () => {
     // section, has its image load first, as the design's placement did.
     const home = now.get('src/routes/+page.svelte')!;
     const call = (page: string, name: RegExp) => page.match(new RegExp(`<${name.source}[^<>]*>`))![0];
-    const was = call(before.get('src/routes/+page.svelte')!, /C_foundation_test_+hero_+split_[a-z0-9]+/);
+    const was = call(before.get('src/routes/+page.svelte')!, /C_foundation_test_hero_split_[a-z0-9]+/);
     const is = call(home, /C_code_split__hero__[a-z0-9_]+/);
     for (const c of [was, is]) {
       expect(c).toContain('so_eager={true}');

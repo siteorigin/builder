@@ -55,7 +55,7 @@ describe('starter and generator', () => {
     // A code component's source is written as it is stored, with the text markers its author put in for the preview;
     // both exports take those out (withoutCodeMarkers), so what ships carries none. Everything the generator writes
     // itself carries none to begin with.
-    const codeFiles = new Set(Object.values(s.components).filter((d) => d.kind === 'code').map((d) => `src/lib/siteorigin/generated/${d.id.replace(/[^a-zA-Z0-9]+/g, '-').toLowerCase()}.svelte`));
+    const codeFiles = new Set(Object.values(s.components).filter((d) => d.kind === 'code').map((d) => `src/lib/siteorigin/generated/${defKey(d.id)}.svelte`));
     expect(codeFiles.size).toBeGreaterThan(0);
     const clean = generateProject(s);
     for (const [path, content] of clean) {
@@ -706,7 +706,7 @@ describe('convert to code (§2.1)', () => {
     // Parts keep their hooks, so placement overrides still reach the same elements.
     expect(Object.keys(code.parts)).toEqual(Object.keys(s.components[managedId].parts));
     expect(src).toContain('so_o?.["heading"]');
-    expect(src).not.toContain(`so-${managedId.replace(/[^a-zA-Z0-9]+/g, '-').toLowerCase()}__`);
+    expect(src).not.toContain(`so-${defKey(managedId)}__`);
     s = applyOperations(s, [{ type: 'component.remove', definitionId: managedId }]).state;
     expect(s.components[managedId]).toBeUndefined();
     expect(generateProject(s).get('src/lib/siteorigin/styles/components.css')).not.toContain('Hero copy');

@@ -15,8 +15,14 @@ const TWINS = [
   ['foo-bar.hero', 'foo.bar-hero'],
   ['studio.Hero', 'studio.hero'],
   ['studio.hero_split', 'studio.hero-split'],
-  ['studio.hero..split', 'studio.hero.split']
+  ['studio.hero..split', 'studio.hero.split'],
+  // Two IDs that each take the spelled-out name.
+  ['studio.Hero', 'studio.HERO'],
+  ['studio.a_b', 'studio.a__b']
 ] as const;
+
+const COLOURS = ['#1a2b3c', '#4d5e6f'];
+const esc = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** A starter site with two copies of a managed split hero under the given IDs, each placed on Home with its own heading. */
 function withTwins(ids: readonly [string, string]): { state: ProjectState; defs: ComponentDefinition[] } {
@@ -26,6 +32,8 @@ function withTwins(ids: readonly [string, string]): { state: ProjectState; defs:
   delete state.components[base.id];
   const defs = ids.map((id, i) => {
     const def: ComponentDefinition = { ...structuredClone(base), id, name: `Twin ${i + 1}` };
+    const root = def.tree!.nodes[def.tree!.rootIds[0]];
+    root.styles = { ...root.styles, base: { ...root.styles?.base, color: COLOURS[i] } };
     state.components[id] = def;
     const node = makeInstance(def, { heading: `Twin ${i + 1}` });
     home.nodes[node.id] = node;
@@ -43,19 +51,21 @@ describe('generated component names (#3799)', () => {
     expect(fa).not.toBe(fb);
     const files = generateProject(state);
     const page = files.get('src/routes/+page.svelte') ?? '';
-    expect(page).toContain('Twin 1');
-    expect(page).toContain('Twin 2');
     const css = [...files].filter(([p]) => p.endsWith('.css')).map(([, t]) => t).join('\n');
-    for (const [own, other] of [
-      [defs[0], defs[1]],
-      [defs[1], defs[0]]
-    ]) {
+    defs.forEach((own, i) => {
+      const other = defs[1 - i];
+      // The page imports each twin's own file and passes it its own heading.
+      expect(page).toContain(`generated/${defFile(own).split('/').pop()}`);
+      expect(page).toMatch(new RegExp(`<C_[^<>]*${`Twin ${i + 1}`}`));
       const text = files.get(defFile(own));
       expect(text, defFile(own)).toBeDefined();
       expect(text).toContain(`so-${defKey(own.id)}__`);
       expect(text).not.toContain(`so-${defKey(other.id)}__`);
-      expect(css).toContain(`.so-${defKey(own.id)}__`);
-    }
+      // Its root's own colour reaches its own class, and only that one.
+      const rules = [...css.matchAll(new RegExp(`[^{}]*\\.so-${esc(defKey(own.id))}__root\\b[^{]*\\{[^}]*\\}`, 'g'))].map((m) => m[0]).join('\n');
+      expect(rules).toContain(COLOURS[i]);
+      expect(rules).not.toContain(COLOURS[1 - i]);
+    });
   });
 
   it('keeps keys class-safe: no doubled separators, no leading or trailing punctuation', () => {
