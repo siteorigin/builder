@@ -11,6 +11,8 @@ export const TOOLTIP_DELAY = 375;
 export const TOOLTIP_HANDOFF = 300;
 /** A scroll this soon after a tooltip shows is the one that brought its newly focused control into view. */
 const SETTLE_MS = 200;
+/** How long the pointer stays in a frame before the tooltip gives way: not for one crossing a sliver of it on its way to the bubble. */
+const FRAME_GRACE = 120;
 
 const Shared = createContext(false);
 
@@ -63,6 +65,41 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
     },
     true
   );
+  // Where the pointer is, as far as the window last heard: in a frame (the preview) or on the window's own controls.
+  window.addEventListener(
+    'pointerover',
+    (e) => {
+      inFrame = e.target instanceof HTMLIFrameElement;
+      if (inFrame) return pointerInFrame();
+      // Back on the window's controls: a wait begun in the frame is over, and the next crossing waits afresh.
+      hostAt = performance.timeOrigin + e.timeStamp;
+      if (frameTimer) clearTimeout(frameTimer);
+      frameTimer = null;
+    },
+    true
+  );
+}
+
+/** Whether the pointer is in a frame: so until the window hears it anywhere, as when it rests on the page from the start. */
+let inFrame = true;
+/** When the window last heard the pointer on its own controls, on the clock the page's reports use (`timeOrigin` + time). */
+let hostAt = 0;
+let frameTimer: ReturnType<typeof setTimeout> | null = null;
+
+/**
+ * The pointer is in a frame (the preview's own report of a hover says so too): the tooltip on screen closes once it has
+ * stayed there a moment. The frame keeps the pointer's moves from the window, so the tooltip would never hear it leave
+ * the control and would stay over the page (#3762). A report made before the pointer came back to the window's controls
+ * closes nothing (the tooltip there may be the one it has just opened); one made since (`at`, when the page heard the
+ * pointer) says it is in the frame, even where the window never heard it go in (a frame drawn under a still pointer).
+ */
+export function pointerInFrame(at?: number) {
+  if (typeof at === 'number' && at > hostAt) inFrame = true;
+  if (!inFrame || frameTimer || !open.size) return;
+  frameTimer = setTimeout(() => {
+    frameTimer = null;
+    if (inFrame) dismissTooltip();
+  }, FRAME_GRACE);
 }
 
 /**
@@ -97,8 +134,17 @@ const HELD_LAPSE = 10_000;
 if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
   window.addEventListener('pointerdown', () => ((held = true), (heldAt = performance.now())), true);
   for (const type of ['pointerup', 'pointercancel', 'dragend']) window.addEventListener(type, () => (held = false), true);
-  // The window itself losing focus (not a control in it) ends a press whose release it never heard.
-  window.addEventListener('blur', (e) => e.target === window && (held = false), true);
+  // The window itself losing focus (not a control in it), to the preview's frame or another app, ends a press whose
+  // release it never heard, and closes the tooltip on screen: the person has gone elsewhere (#3762).
+  window.addEventListener(
+    'blur',
+    (e) => {
+      if (e.target !== window) return;
+      held = false;
+      dismissTooltip();
+    },
+    true
+  );
 }
 
 /** Set while the app, not the person, puts focus back on a control (a menu returning to its button). */
