@@ -12,7 +12,8 @@
  * An unavailable option is still listed and reached by the keys, with its reason as its visible state, and it is never
  * chosen. A click on an option chooses it; a click elsewhere closes the list.
  */
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { Check, ChevronDown } from 'lucide-react';
 import { isImeComposing } from '../lib/ime';
 
@@ -61,22 +62,49 @@ export function OptionSelect<T extends string>({ value, options, onChange, label
     const o = options[i];
     if (!o || o.disabled) return false;
     if (o.value !== value) onChange(o.value);
-    // Back to the button, wherever the list scrolled the dialog to.
-    requestAnimationFrame(() => button.current?.scrollIntoView({ block: 'nearest' }));
     return true;
   };
   // Disabled while open (a publish starting, say): the list goes with it.
   useEffect(() => {
     if (disabled && open) setOpen(false);
   }, [disabled]); // eslint-disable-line react-hooks/exhaustive-deps
-  // The highlighted option kept in view, the list itself too when it opens below the fold of a scrolling dialog.
-  useEffect(() => {
+  // The list hangs over everything (portalled to the body, so a scrolling dialog neither clips it nor scrolls to show
+  // it): under the button at its width, above it when only that side has room, and otherwise on the roomier side,
+  // scrolling within itself. Kept 8px inside the window, and following the button as what holds it scrolls; the button
+  // scrolled out of sight closes it.
+  useLayoutEffect(() => {
     if (!open) return;
-    list.current?.querySelector(`#${CSS.escape(optionId(active))}`)?.scrollIntoView({ block: 'nearest' });
-  }, [open, active]); // eslint-disable-line react-hooks/exhaustive-deps
+    const place = (e?: Event) => {
+      const el = list.current;
+      const b = button.current;
+      // Its own scrolling moves nothing.
+      if (!el || !b || e?.target === el) return;
+      if (outOfSight(b)) return setOpen(false);
+      const a = b.getBoundingClientRect();
+      el.style.width = `${Math.round(a.width)}px`;
+      // Its whole height, measured under any cap it has, so the cap never lifts and its scroll is kept.
+      const h = el.scrollHeight + el.offsetHeight - el.clientHeight;
+      const below = innerHeight - 8 - (a.bottom + GAP);
+      const above = a.top - GAP - 8;
+      const under = h <= below || (h > above && below >= above);
+      const room = Math.max(0, under ? below : above);
+      el.style.maxHeight = h > room ? `${Math.floor(room)}px` : '';
+      el.style.top = `${Math.round(under ? a.bottom + GAP : a.top - GAP - Math.min(h, room))}px`;
+      el.style.left = `${Math.round(Math.max(8, Math.min(a.left, innerWidth - 8 - a.width)))}px`;
+    };
+    place();
+    window.addEventListener('scroll', place, true);
+    window.addEventListener('resize', place);
+    return () => {
+      window.removeEventListener('scroll', place, true);
+      window.removeEventListener('resize', place);
+    };
+  }, [open, options]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The highlighted option kept in view within the list (never by scrolling what holds the select).
   useEffect(() => {
-    if (open) list.current?.scrollIntoView({ block: 'nearest' });
-  }, [open]);
+    const el = open && list.current?.querySelector<HTMLElement>(`#${CSS.escape(optionId(active))}`);
+    if (el) scrollWithin(list.current!, el);
+  }, [open, active]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** The next option whose name starts with what has been typed in the last moment, from the one after `from`. */
   const typeAhead = (key: string, from: number): number => {
@@ -230,20 +258,45 @@ export function OptionSelect<T extends string>({ value, options, onChange, label
         )}
         <ChevronDown className="option-select-chevron" aria-hidden />
       </button>
-      {/* Always mounted, so the button always controls a list; shown while open. */}
+      {/* Always mounted, so the button always controls a list; shown while open, in the body (above). */}
       {/* Never focused: a press anywhere in it (a group's name, its padding) leaves focus on the button, whose keys work it. */}
-      <div ref={list} className="option-select-list" role="listbox" id={listId} aria-labelledby={labelledBy} hidden={!open} onMouseDown={(e) => e.preventDefault()}>
-        {groups.length > 1
-          ? groups.map((g, gi) => (
-              <div key={g} role="group" aria-labelledby={`${id}-g${gi}`} className="option-select-group">
-                <span className="option-select-group-name" id={`${id}-g${gi}`}>
-                  {g}
-                </span>
-                {options.filter((o) => (o.group ?? '') === g).map(row)}
-              </div>
-            ))
-          : options.map(row)}
-      </div>
+      {createPortal(
+        <div ref={list} className="option-select-list" role="listbox" id={listId} aria-labelledby={labelledBy} data-testid={testId ? `${testId}-list` : undefined} hidden={!open} onMouseDown={(e) => e.preventDefault()}>
+          {groups.length > 1
+            ? groups.map((g, gi) => (
+                <div key={g} role="group" aria-labelledby={`${id}-g${gi}`} className="option-select-group">
+                  <span className="option-select-group-name" id={`${id}-g${gi}`}>
+                    {g}
+                  </span>
+                  {options.filter((o) => (o.group ?? '') === g).map(row)}
+                </div>
+              ))
+            : options.map(row)}
+        </div>,
+        document.body
+      )}
     </div>
   );
+}
+
+/** The list's gap from its button. */
+const GAP = 4;
+
+/** `el` is hidden or wholly scrolled out of a box that clips it (the dialog's body, say). */
+function outOfSight(el: HTMLElement): boolean {
+  const r = el.getBoundingClientRect();
+  if (!r.width && !r.height) return true;
+  for (let box = el.parentElement; box; box = box.parentElement) {
+    if (getComputedStyle(box).overflow === 'visible') continue;
+    const c = box.getBoundingClientRect();
+    if (r.bottom <= c.top || r.top >= c.bottom || r.right <= c.left || r.left >= c.right) return true;
+  }
+  return false;
+}
+
+/** Scrolls `list`, and nothing that holds it, so `el` shows in full. */
+function scrollWithin(list: HTMLElement, el: HTMLElement) {
+  const top = el.offsetTop;
+  if (top < list.scrollTop) list.scrollTop = top;
+  else if (top + el.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = top + el.offsetHeight - list.clientHeight;
 }

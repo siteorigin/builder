@@ -329,7 +329,8 @@
   .option-select-status { flex: none; font-size: 12px; color: var(--text-2); }
   .option-select-chevron { flex: none; width: 14px; height: 14px; color: var(--text-2); transition: transform 120ms; }
   .option-select.is-open .option-select-chevron { transform: rotate(180deg); }
-  .option-select-list { position: absolute; z-index: var(--z-popover); top: calc(100% + 4px); left: 0; right: 0; display: flex; flex-direction: column; gap: 2px; padding: 4px; border-radius: var(--r-md); background: var(--raised); border: 1px solid var(--border-strong); box-shadow: var(--shadow-md); outline: none; scroll-margin: 12px; }
+  /* Portalled to the body and placed by its script: fixed, over the dialog that holds the select. */
+  .option-select-list { position: fixed; z-index: var(--z-popover); top: 0; left: 0; box-sizing: border-box; overflow-y: auto; overscroll-behavior: contain; color: var(--text); display: flex; flex-direction: column; gap: 2px; padding: 4px; border-radius: var(--r-md); background: var(--raised); border: 1px solid var(--border-strong); box-shadow: var(--shadow-md); outline: none; }
   .option-select-list[hidden] { display: none; }
   .option-select-group { display: flex; flex-direction: column; gap: 2px; }
   .option-select-group + .option-select-group { margin-top: 2px; padding-top: 4px; border-top: 1px solid var(--border); }
