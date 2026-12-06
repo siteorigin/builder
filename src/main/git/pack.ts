@@ -272,6 +272,7 @@ export async function packHolds(handle: FileHandle, start: number, end: number, 
     byte = entry[at++];
     size += (byte & 0x7f) * 2 ** shift;
   }
+  if (size > 64 * 1024 * 1024) return false;
   try {
     const content = inflateSync(entry.subarray(at), { maxOutputLength: size + 1 });
     return content.byteLength === size && objectId(type, content) === oid;

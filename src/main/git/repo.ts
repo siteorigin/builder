@@ -77,6 +77,8 @@ const LOCK_WAIT_MS = 5000;
  */
 const GIT_BUSY = ['gc.pid', 'gc.pid.lock', 'packed-refs.lock', 'objects/maintenance.lock', 'shallow.lock'];
 const GC_PID_STALE_MS = 12 * 3600_000;
+/** The largest pack whose checksum is checked, and so whose objects a save relies on or loose copies go for. */
+const MAX_CHECKED_PACK_BYTES = 256 * 1024 * 1024;
 /** How large a tree, commit or tag is read to find what it names. */
 const MAX_LISTING_BYTES = 64 * 1024 * 1024;
 /** The file each of the app's branch locks is a second name for, beside Git's files, which Git leaves alone. */
@@ -211,7 +213,7 @@ export function openRepo(root: string, opts: RepoOptions = {}): Repo {
    * files' identity then, so a pair replaced since is read again. Looked at again once per operation (present), so a
    * pack added or removed meanwhile is seen.
    */
-  type PackView = { stamp: string; pack: string; spans: Map<Oid, [number, number]> };
+  type PackView = { stamp: string; pack: string; checksum: string; size: number; spans: Map<Oid, [number, number]>; whole?: Promise<boolean> };
   const packViews = new Map<string, PackView>();
   /** Objects read back from a pack whole and found to be their names' content, with that pack's stamp then. */
   const packedWhole = new Map<Oid, string>();
@@ -235,7 +237,8 @@ export function openRepo(root: string, opts: RepoOptions = {}): Repo {
       }
       const stamp = `${fileStamp(ist)}/${fileStamp(pst)}`;
       if (packViews.get(n)?.stamp === stamp) continue;
-      const offsets = packIndex(await fs.readFile(join(packDir, n)));
+      const idx = await fs.readFile(join(packDir, n));
+      const offsets = packIndex(idx);
       if (!offsets) {
         packViews.delete(n);
         continue;
@@ -244,7 +247,7 @@ export function openRepo(root: string, opts: RepoOptions = {}): Repo {
       const sorted = [...offsets].sort((a, b) => a[1] - b[1]);
       const spans = new Map<Oid, [number, number]>();
       sorted.forEach(([oid, at], i) => spans.set(oid, [at, i + 1 < sorted.length ? sorted[i + 1][1] : pst.size - 20]));
-      packViews.set(n, { stamp, pack, spans });
+      packViews.set(n, { stamp, pack, checksum: idx.toString('hex', idx.byteLength - 40, idx.byteLength - 20), size: pst.size, spans });
     }
   };
   /**
@@ -261,6 +264,8 @@ export function openRepo(root: string, opts: RepoOptions = {}): Repo {
       const span = view.spans.get(oid);
       if (!span) continue;
       if (packedWhole.get(oid) === view.stamp) return true;
+      // The bundled Git reads nothing from a pack whose bytes are not the checksum its index records.
+      if (!(await (view.whole ??= packChecksummed(view.pack, view.size, view.checksum)))) continue;
       const handle = await fs.open(view.pack, 'r').catch(() => null);
       if (!handle) continue;
       try {
@@ -273,6 +278,33 @@ export function openRepo(root: string, opts: RepoOptions = {}): Repo {
       }
     }
     return false;
+  };
+  /**
+   * Whether the pack's bytes are the checksum its index records, at its end and over all before it, as the bundled Git
+   * checks before it reads anything from a pack. A pack too large to check (a stock Git's, of a project's pictures) is
+   * not relied on.
+   */
+  const packChecksummed = async (pack: string, size: number, checksum: string): Promise<boolean> => {
+    if (size < 32 || size > MAX_CHECKED_PACK_BYTES) return false;
+    const handle = await fs.open(pack, 'r').catch(() => null);
+    if (!handle) return false;
+    try {
+      const hash = createHash('sha1');
+      const chunk = Buffer.alloc(1024 * 1024);
+      for (let at = 0; at < size - 20; ) {
+        const { bytesRead } = await handle.read(chunk, 0, Math.min(chunk.length, size - 20 - at), at);
+        if (bytesRead <= 0) return false;
+        hash.update(chunk.subarray(0, bytesRead));
+        at += bytesRead;
+      }
+      const trailer = Buffer.alloc(20);
+      const { bytesRead } = await handle.read(trailer, 0, 20, size - 20);
+      return bytesRead === 20 && trailer.toString('hex') === checksum && hash.digest('hex') === checksum;
+    } catch {
+      return false;
+    } finally {
+      await handle.close();
+    }
   };
   const gfs = repoFs(gitdir, opts.fault, isPacked);
   const lockWait = opts.lockWaitMs ?? LOCK_WAIT_MS;
@@ -368,15 +400,12 @@ export function openRepo(root: string, opts: RepoOptions = {}): Repo {
         const m = prefix ? /^(\d+)_/.exec(name.slice(prefix.length + HOST.length + 1)) : null;
         if (m && !alive(Number(m[1]))) await fs.rm(join(packDir, name), { force: true }).catch(() => undefined);
         // A `.keep` a pass of an exited process left: the app's only when it says so, never another's.
-        // With it, the pack it kept when that process stopped before the pack's index was named, which nothing reads.
         if (/^pack-[0-9a-f]{40,64}\.keep$/.test(name)) {
           const keep = join(packDir, name);
           const st = await fs.lstat(keep).catch(() => null);
           const k = st?.isFile() && st.size < 128 ? KEEP_NOTE.exec(await fs.readFile(keep, 'utf8').catch(() => '')) : null;
-          if (!k || k[1] !== HOST || alive(Number(k[2]))) continue;
-          const base = join(packDir, name.slice(0, -5));
-          if (!(await fs.lstat(`${base}.idx`).catch(() => null))) await fs.rm(`${base}.pack`, { force: true }).catch(() => undefined);
-          await fs.rm(keep, { force: true }).catch(() => undefined);
+          // Only the marker: a pack it kept with no index beside it yet may be one another writer is about to name.
+          if (k && k[1] === HOST && !alive(Number(k[2]))) await fs.rm(keep, { force: true }).catch(() => undefined);
         }
       }
   };
@@ -852,7 +881,7 @@ export function openRepo(root: string, opts: RepoOptions = {}): Repo {
           quietBelow = 0;
           if (!(await realDir(packDir, 'objects/pack'))) {
             // Only the pack folder itself: a project removed meanwhile is never made again.
-            await fs.mkdir(packDir);
+            await fs.mkdir(packDir).catch((e: NodeJS.ErrnoException) => (e.code === 'EEXIST' ? undefined : Promise.reject(e)));
             await syncDir(join(gitdir, 'objects'));
           }
           const written = await writePack(
