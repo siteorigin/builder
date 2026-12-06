@@ -14,6 +14,16 @@ export type SourceKind = 'wordpress' | 'markdown';
 /** Told how far a read has got as the reader works (#3691): the import reader sends it on, a little at a time. */
 export type ReportProgress = (progress: PostReadProgress) => void;
 
+/**
+ * A backup protected by a password (#3709), read with none (`wrong` false) or with one it wasn't made with (`wrong`
+ * true): told before anything of it but what says so is read. It says nothing of the password tried.
+ */
+export class BackupLocked extends Error {
+  constructor(readonly wrong: boolean) {
+    super(wrong ? 'That password isn’t the backup’s.' : 'The backup is protected by a password.');
+  }
+}
+
 /** A category or tag as the source names it, with the ID it had there (a WordPress nicename) when it had one. */
 export interface SourceTerm {
   label: string;
@@ -228,6 +238,11 @@ export type PictureOrigin =
       stamp: string;
       /** How its members are compressed, as its package.json says (#3708), or null when they aren't. */
       compression: 'gzip' | 'bzip2' | null;
+      /**
+       * Whether its members are encrypted (#3709): its pictures are then read only with the password the review was
+       * read with, which the review holds in memory alone and never here.
+       */
+      encrypted: boolean;
     };
 
 /**

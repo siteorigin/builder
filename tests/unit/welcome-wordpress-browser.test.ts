@@ -35,6 +35,7 @@ const ENTRY = [
   '  set: (p) => setState(p),',
   '  modal: () => { const m = getState().modal; return m && { kind: m.kind, opening: m.opening ?? null, target: m.target ?? null, preview: m.preview?.id ?? null }; },',
   '  pending: () => getState().wordpressImport,',
+  '  asking: () => getState().modal?.password ?? null,',
   "  mountEditor: () => createRoot(document.getElementById('editor-root')).render(h(EditorStandIn)),",
   "  openSnapshot: (workspaceKey) => openSnapshot({ workspaceKey, revision: 1, runtime: { state: 'idle' }, localState: {}, state: { manifest: {}, site: { name: 'Riverside Bakery', homePageId: 'home' }, pages: { home: {} }, components: {}, tokens: {}, assets: { assets: {} }, collections: {} }, missingAssets: [] })",
   '};'
@@ -64,7 +65,8 @@ const BRIDGE = `
       project: ns({
         feed: async () => null,
         reviewContentImport: (opening, target, source) => ask('reviewContentImport', [opening, target, source]),
-        cancelPostImport: async (id) => void window.calls.push(['cancelPostImport', id])
+        cancelPostImport: async (id) => void window.calls.push(['cancelPostImport', id]),
+        forgetBackupPassword: async (id) => void window.calls.push(['forgetBackupPassword', id])
       }),
       app: ns({ info: async () => ({ dev: false }) }),
       dialogs: ns({ defaultProjectsFolder: async () => '/sites' }),
@@ -309,5 +311,31 @@ describe.skipIf(!browserInstalled)('starting a new project from a WordPress site
     await expect.poll(() => page.getByText('its WordPress site couldn’t be read. “riverside.xml” is not a WordPress export.', { exact: false }).count()).toBe(1);
     expect(await so('pending')).toBeNull();
     expect(await so('modal')).toBeNull();
+  });
+
+  it('hands a backup protected by a password to Import, which asks for it, or lets it go and reads it again once the editor is free (#3709)', async () => {
+    await so('mountEditor');
+    await so('set', { wordpressImport: { path: EXPORT.path, opening: '/sites/riverside#2' } });
+    await so('openSnapshot', '/sites/riverside#2');
+    await expect.poll(() => calls('reviewContentImport')).toHaveLength(1);
+    const ask = { id: 'ask-1', name: 'riverside.wpress', wrong: false };
+    await answer('reviewContentImport', { ok: false, password: ask });
+    // Import opens into the site's pages, asking for the password: nothing is read again, and nothing is waited for.
+    await expect.poll(() => so<{ kind: string }>('modal').then((m) => m?.kind)).toBe('import');
+    expect(await so('modal')).toMatchObject({ kind: 'import', opening: '/sites/riverside#2', target: { collectionId: null, pages: true } });
+    expect(await so('asking')).toEqual(ask);
+    expect(await so('pending')).toBeNull();
+    expect(await calls('forgetBackupPassword')).toEqual([]);
+
+    // Something else on screen when it asks: it is let go of, and read again once that has closed.
+    await so('set', { modal: null, wordpressImport: { path: EXPORT.path, opening: '/sites/riverside#3' } });
+    await so('openSnapshot', '/sites/riverside#3');
+    await expect.poll(() => calls('reviewContentImport')).toHaveLength(2);
+    await so('set', { modal: { kind: 'settings' } });
+    await answer('reviewContentImport', { ok: false, password: { ...ask, id: 'ask-2' } });
+    await expect.poll(() => calls('forgetBackupPassword')).toEqual([['forgetBackupPassword', 'ask-2']]);
+    expect(await so('pending')).toEqual({ path: EXPORT.path, opening: '/sites/riverside#3' });
+    await so('set', { modal: null });
+    await expect.poll(() => calls('reviewContentImport')).toHaveLength(3);
   });
 });

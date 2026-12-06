@@ -1695,6 +1695,8 @@ export class ProjectLifecycle {
     // install into it), then start it again from a private copy.
     session.on('lock-lost', () => {
       if (this.context.session !== session) return;
+      // A review read with a backup's password can't be imported into another app's project: the password goes (#3709).
+      this.peers.posts.dropBackupPasswords();
       // The project's tests ran in its folder, which is another app's now.
       void this.peers.code.stopProjectChecks();
       this.prepareAbort?.abort();
@@ -2863,6 +2865,8 @@ export class ProjectLifecycle {
   /** The last editor window closed with the project still open: its preview stops until a window shows it again. */
   windowClosed() {
     this.windowless = true;
+    // A backup's password (#3709) went with the review or Import that held it.
+    this.peers.posts.dropBackupPasswords();
     // Welcome went with it: a preview started for a project pointed at there stops.
     void this.dropWarm();
     this.settlePreview();
@@ -3630,6 +3634,7 @@ export class ProjectLifecycle {
     // once nothing more of the project is taken in). One still being read or kept is no one's now.
     this.peers.posts.postReviews++;
     this.peers.posts.setPostImport(null);
+    this.peers.posts.forgetBackupPassword();
     this.peers.posts.postRead?.abort.abort();
     stopPostReads();
     // So does a source being synced: its worker is ended, and a reply already in nothing lands.

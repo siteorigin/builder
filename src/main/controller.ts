@@ -1054,12 +1054,20 @@ export class Controller {
     return this.posts.chooseImportSite(opening, choiceId, siteId, requestId);
   }
 
-  /** A posts review: a backup of a WordPress network has its site chosen in Import (reviewContentImport, #3710), so here it is said so, and nothing of it kept. */
-  async reviewPostImport(kind: PostImportKind, opening: string, collectionId: string | null, path: string, requestId?: string, zip?: ZipExport, dump = false, backup?: WordPressBackup): Promise<PostImportReviewResult> {
-    const r = await this.posts.reviewPostImport(kind, opening, collectionId, path, requestId, zip, dump, backup);
-    if (!('choice' in r)) return r;
-    this.posts.cancelPostImport(r.choice.id);
-    return { ok: false, message: `${r.choice.source} is a backup of a WordPress network. Choose Import… to choose which of its sites to import.` };
+  unlockBackup(opening: string, id: string, password: string, requestId?: string): Promise<ContentImportResult> {
+    return this.posts.unlockBackup(opening, id, password, requestId);
+  }
+
+  forgetBackupPassword(id: string): void {
+    return this.posts.forgetBackupPassword(id);
+  }
+
+  dropBackupPasswords(): void {
+    return this.posts.dropBackupPasswords();
+  }
+
+  reviewPostImport(kind: PostImportKind, opening: string, collectionId: string | null, path: string, requestId?: string, zip?: ZipExport, dump = false, backup?: WordPressBackup): Promise<PostImportReviewResult> {
+    return this.posts.reviewPostImport(kind, opening, collectionId, path, requestId, zip, dump, backup);
   }
 
   refreshPostImport(id: string, opening: string, postTypes: string[], download?: PostImportExisting, intoHome = false, replaceStarter: string[] = [], customFields?: string[], choices: PostImportChoices = {}): Promise<PostImportReviewResult> {

@@ -1403,6 +1403,13 @@ function registerIpc() {
       ? { ok: false, message: 'That site can’t be imported. Choose Import… again.' }
       : controller.chooseImportSite(String(opening ?? ''), String(choiceId ?? ''), siteId, typeof requestId === 'string' && requestId.length > 0 && requestId.length <= 100 ? requestId : undefined)
   );
+  // A backup's password (#3709), for the backup Import asked about by `id`, and nothing else: never traced or kept.
+  handle('project:unlockBackup', (opening: unknown, id: unknown, password: unknown, requestId: unknown) =>
+    typeof password !== 'string' || !password || password.length > 4096
+      ? { ok: false, message: 'Enter the backup’s password.' }
+      : controller.unlockBackup(String(opening ?? ''), String(id ?? ''), password, typeof requestId === 'string' && requestId.length <= 100 ? requestId : undefined)
+  );
+  handle('project:forgetBackupPassword', (id: unknown) => controller.forgetBackupPassword(String(id ?? '')));
   handle('project:refreshPostImport', (id: unknown, opening: unknown, postTypes: unknown, download: unknown, intoHome: unknown, replaceStarter: unknown, customFields: unknown, choices: unknown) =>
     // Post types by their WordPress keys only: the controller takes those the review offered. A download names the
     // way of importing whose offer it takes, and nothing else (#2131).
@@ -2247,9 +2254,11 @@ async function createWindow() {
   self.webContents.on('render-process-gone', (_e, details) => {
     if (details.reason !== 'clean-exit') console.error(`The editor stopped working (${details.reason}, exit code ${details.exitCode}).`);
     recordingShortcut = false;
-    // Nobody is left to see or stop the code workspace's checks, nor a website export (#1891).
+    // Nobody is left to see or stop the code workspace's checks, nor a website export (#1891), nor to use a backup's
+    // password (#3709).
     void controller.stopProjectChecks();
     controller.cancelSiteExports();
+    controller.dropBackupPasswords();
     if (!self.webContents.isDestroyed()) self.webContents.setIgnoreMenuShortcuts(false);
     desktop?.windows.gone(selfId, { closed: false });
     committed = false;
@@ -2307,8 +2316,10 @@ async function createWindow() {
     menuCommands.unready(self);
     clearViewState(self);
     controller.cancelOpen();
-    // A website export the replaced editor started is called off: nobody can see it or stop it now (#1891).
+    // A website export the replaced editor started is called off: nobody can see it or stop it now (#1891). A backup's
+    // password it gave goes too (#3709).
     controller.cancelSiteExports();
+    controller.dropBackupPasswords();
     // The Welcome that pointed at a project is gone with the old page: its preview stops.
     void controller.dropWarm();
     pastedImages.releaseAll();

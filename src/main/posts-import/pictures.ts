@@ -13,7 +13,7 @@ import { openRegularFile } from '../regular-file';
 import { isSystemClutter } from '../unzip';
 import { isDupArchive, readDupArchive } from '../dup-archive';
 import { readZipArchive, type IndexProgress, type ZipArchive, type ZipMember, type ZipSource } from '../zip-members';
-import { WpressTooLarge, fileSource, readWpressMember, wpressMemberAt, wpressMemberSize, type WpressMember, type WpressSource } from '../wpress';
+import { WpressKey, WpressTooLarge, fileSource, readWpressMember, wpressMemberAt, wpressMemberSize, type WpressMember, type WpressSource } from '../wpress';
 import { archiveStamp, containedFile, fileStamp, oversizeFile, readContained } from './files';
 import type { PictureOrigin } from './source';
 import type { NetworkPlace } from './wordpress-site';
@@ -280,23 +280,24 @@ const wpressMemberStamp = (m: WpressMember) => `${m.offset}:${m.size}:${m.crc ??
  * Pictures looked for among an All-in-One WP Migration backup's members under `uploads/` (#3703), or an old network's
  * `blogs.dir/` (#3710), indexed by their paths as the reader walked the backup: nothing is read until the import reads it. In a compressed backup (#3708) a
  * picture's size is what it gives once decompressed, as wpressMemberSize tells from `source` (the backup, open while
- * the review looks): a picture that compresses well can be too large however little it takes in the backup.
+ * the review looks): a picture that compresses well can be too large however little it takes in the backup. In an
+ * encrypted one (#3709) it is opened with `key` to tell.
  */
-export function wpressLookup(members: ReadonlyMap<string, WpressMember>, origin: WpressOrigin, source: WpressSource): PictureLookup {
+export function wpressLookup(members: ReadonlyMap<string, WpressMember>, origin: WpressOrigin, source: WpressSource, key?: WpressKey): PictureLookup {
   const member = (segments: string[]) => (segments[0] === 'uploads' || segments[0] === 'blogs.dir' ? members.get(segments.join('/')) : undefined);
   const sizes = new Map<string, Promise<number | null>>();
   /** The members whose chunks can't be read, as sizing them found. */
   const damaged = new Set<string>();
   /** Its size once read, or null when its chunks are damaged: neither found nor too large, so a resized copy is still used. */
   const sizeOf = (m: WpressMember, maxBytes: number) => {
-    const key = `${m.name}\0${maxBytes}`;
-    let size = sizes.get(key);
+    const asked = `${m.name}\0${maxBytes}`;
+    let size = sizes.get(asked);
     if (!size) {
-      size = wpressMemberSize(source, m, maxBytes, { compression: origin.compression }).catch(() => {
+      size = wpressMemberSize(source, m, maxBytes, { compression: origin.compression, key }).catch(() => {
         damaged.add(m.name);
         return null;
       });
-      sizes.set(key, size);
+      sizes.set(asked, size);
     }
     return size;
   };
@@ -323,9 +324,13 @@ export function wpressLookup(members: ReadonlyMap<string, WpressMember>, origin:
 
 /**
  * An All-in-One WP Migration backup's pictures (#3703), from the very backup the review read (its stamp), each only the
- * member the review found at the place it found it, and checked against its CRC-32 as it is read.
+ * member the review found at the place it found it, and checked against its CRC-32 as it is read. An encrypted one's
+ * (#3709) are opened with `password`, the one its review was read with: the very backup, by its stamp, whose signature
+ * the review checked it against.
  */
-export async function wpressReader(origin: WpressOrigin): Promise<PictureReader> {
+export async function wpressReader(origin: WpressOrigin, password?: string): Promise<PictureReader> {
+  if (origin.encrypted && password === undefined) throw new Error('the backup’s password is no longer known. Choose Import… again.');
+  const key = origin.encrypted ? new WpressKey(password!) : undefined;
   const { handle } = await openRegularFile(origin.file).catch(() => {
     throw new Error('the backup can no longer be opened.');
   });
@@ -348,11 +353,11 @@ export async function wpressReader(origin: WpressOrigin): Promise<PictureReader>
       if (!at || !isWpressPicturePath(path)) throw notFound();
       const [offset, size, crc] = [Number(at[1]), Number(at[2]), at[3] === '' ? null : Number(at[3])];
       const larger = () => new Error(`it is larger than ${Math.round(maxBytes / (1024 * 1024))} MB.`);
-      // Compressed (#3708), its size is what it gives once read, which reading it says.
-      if (!origin.compression && size > maxBytes) throw larger();
+      // Compressed (#3708) or encrypted (#3709), its size is what it gives once read, which reading it says.
+      if (!origin.compression && !origin.encrypted && size > maxBytes) throw larger();
       const member = await wpressMemberAt(source, offset).catch(() => null);
       if (!member || member.name !== path || member.size !== size || member.crc !== crc) throw notFound();
-      const bytes = await readWpressMember(source, member, { maxBytes, compression: origin.compression }).catch((e: unknown) => {
+      const bytes = await readWpressMember(source, member, { maxBytes, compression: origin.compression, key }).catch((e: unknown) => {
         throw e instanceof WpressTooLarge ? larger() : new Error('it is damaged in the backup.');
       });
       if (await changed()) throw new Error('the backup changed after the review.');
@@ -362,14 +367,14 @@ export async function wpressReader(origin: WpressOrigin): Promise<PictureReader>
   };
 }
 
-/** Open the pictures `origin` records, for an import to read. */
-export async function openPictures(origin: PictureOrigin): Promise<PictureReader> {
+/** Open the pictures `origin` records, for an import to read: an encrypted backup's with `password`, its review's (#3709). */
+export async function openPictures(origin: PictureOrigin, password?: string): Promise<PictureReader> {
   switch (origin.kind) {
     case 'folder':
       return folderReader(origin.realRoot);
     case 'zip':
       return zipReader(origin);
     case 'wpress':
-      return wpressReader(origin);
+      return wpressReader(origin, password);
   }
 }

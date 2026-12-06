@@ -8,7 +8,7 @@
 import { basename } from 'node:path';
 import { POST_READ_PHASES, type PostReadProgress } from '@shared/api';
 import type { RichPages } from '@shared/richtext';
-import { MAX_NETWORK_SITES, type KnownPosts, type NetworkRead, type SourceKind, type SourcePost, type WordPressBackup, type ZipExport } from './source';
+import { BackupLocked, MAX_NETWORK_SITES, type KnownPosts, type NetworkRead, type SourceKind, type SourcePost, type WordPressBackup, type ZipExport } from './source';
 import { isOfferedSites } from './network';
 import type { SiteKeeping, WordPressRead } from './wxr';
 
@@ -34,6 +34,8 @@ export interface ReadRequest {
   backup?: WordPressBackup;
   /** Report what the read cost (asked only while performance marks are on). */
   stats?: boolean;
+  /** The password the author gave for a backup protected by one (#3709): only ever used by the read, never said back. */
+  password?: string;
 }
 /** What one read cost in the reader, reported after its answer when it was asked for (`stats`). */
 export interface ReadStats {
@@ -65,7 +67,14 @@ function progressOf(p: unknown): ReadProgress | null {
  * The reader's messages for a read: its progress and its posts in batches as they are read, then its answer (holding
  * the posts read after the last batch), and, when asked for, what the read cost.
  */
-export type ReadReply = { id: number; progress: ReadProgress } | { id: number; posts: SourcePost[] } | { id: number; ok: true; source: WordPressRead } | { id: number; ok: true; sites: NetworkRead['sites'] } | { id: number; ok: false; error: string } | { id: number; stats: ReadStats };
+export type ReadReply =
+  | { id: number; progress: ReadProgress }
+  | { id: number; posts: SourcePost[] }
+  | { id: number; ok: true; source: WordPressRead }
+  | { id: number; ok: true; sites: NetworkRead['sites'] }
+  // `locked`: a backup protected by a password, read with none or the wrong one (#3709).
+  | { id: number; ok: false; error: string; locked?: 'required' | 'incorrect' }
+  | { id: number; stats: ReadStats };
 /** How long a reader that answered is left for the report of what its read cost, when one was asked for. */
 const STATS_WAIT_MS = 1000;
 /** How long a reader may go without moving on (progress, posts or its answer) before its read is ended as stuck. */
@@ -108,6 +117,8 @@ export interface ReadOptions {
   dump?: boolean;
   /** `path` is a backup of the whole WordPress site (#3704), as Import recognised it. */
   backup?: WordPressBackup;
+  /** The password given for a backup protected by one (#3709). Without it, or with the wrong one, the read rejects with a BackupLocked. */
+  password?: string;
 }
 
 /** The reader process as the client uses it: Electron's UtilityProcess, or a stand-in in tests. */
@@ -144,7 +155,7 @@ export function createSourceReader(spawn: () => ReaderHandle, opts: { idleMs?: n
     }
   };
   return {
-    read(kind, path, pages, known, withPages, postTypes, { onProgress, signal, keeping, zip, dump, backup } = {}) {
+    read(kind, path, pages, known, withPages, postTypes, { onProgress, signal, keeping, zip, dump, backup, password } = {}) {
       const name = basename(path);
       return new Promise<WordPressRead | NetworkRead>((resolve, reject) => {
         if (signal?.aborted) return reject(new ReadStopped('The import was stopped.'));
@@ -217,13 +228,13 @@ export function createSourceReader(spawn: () => ReaderHandle, opts: { idleMs?: n
             // A network's sites (#3710), only from a backup read with none chosen, and only as a list the main process takes.
             const sites = m.sites.map(({ id, name, address, main }) => ({ id, name, address, ...(main ? { main } : {}) }));
             finish(() => resolve({ sites }), !!opts.onStats);
-          }
+          } else if (!m.ok && (m.locked === 'required' || m.locked === 'incorrect')) finish(() => reject(new BackupLocked(m.locked === 'incorrect')));
           else fail(m.ok ? `${name} could not be read.` : m.error);
         });
         w.on('exit', () => fail(`${name} could not be read: the reader stopped. It may be damaged, or larger than an import can read.`));
         w.on('error', () => fail(`${name} could not be read: the reader stopped.`));
         try {
-          w.postMessage({ id, kind, path, pages, ...(known ? { known } : {}), ...(withPages ? { withPages: true } : {}), ...(postTypes ? { postTypes } : {}), ...(keeping ? { keeping } : {}), ...(zip ? { zip } : {}), ...(dump ? { dump: true } : {}), ...(backup ? { backup } : {}), ...(opts.onStats ? { stats: true } : {}) });
+          w.postMessage({ id, kind, path, pages, ...(known ? { known } : {}), ...(withPages ? { withPages: true } : {}), ...(postTypes ? { postTypes } : {}), ...(keeping ? { keeping } : {}), ...(zip ? { zip } : {}), ...(dump ? { dump: true } : {}), ...(backup ? { backup } : {}), ...(password !== undefined && backup ? { password } : {}), ...(opts.onStats ? { stats: true } : {}) });
         } catch {
           fail(`${name} could not be read: the reader did not start.`);
         }

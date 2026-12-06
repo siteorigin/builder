@@ -1327,7 +1327,7 @@ export function Editor() {
       {modal?.kind === 'history' && <HistoryModal />}
       {modal?.kind === 'health' && <HealthModal />}
       {modal?.kind === 'import-review' && <ImportReviewModal key={modal.id} id={modal.id} rows={modal.rows} />}
-      {modal?.kind === 'import' && <ImportDialog key={modal.id} id={modal.id} opening={modal.opening} target={modal.target} opener={modal.opener} />}
+      {modal?.kind === 'import' && <ImportDialog key={modal.id} id={modal.id} opening={modal.opening} target={modal.target} opener={modal.opener} password={modal.password} />}
       {/* A review, or a network backup's choice of site (#3710), that takes Import's place gives focus back to what opened Import, without an entrance of its own. */}
       {modal?.kind === 'import-site' && (
         <DialogHandoff.Provider value={modal.opener ?? null}>

@@ -44,7 +44,7 @@ import { readContained } from '../../src/main/posts-import/files';
 import { segmentsWithin } from '../../src/main/posts-import/media';
 import { folderLookup } from '../../src/main/posts-import/pictures';
 import { TEXT_LIMITS } from '@shared/text-limits';
-import { POSTS_PER_BATCH, type ParsedSource, type SourcePost } from '../../src/main/posts-import/source';
+import { BackupLocked, POSTS_PER_BATCH, type ParsedSource, type SourcePost } from '../../src/main/posts-import/source';
 
 /** Why a picture looked for in the chosen folder is left out when it is not there, as the review has always said it. */
 const NOT_IN_FOLDER = 'it is not in the chosen folder';
@@ -1091,6 +1091,23 @@ describe('the import reader process', () => {
     await reader.read('wordpress', '/x/site.wpress', {}, undefined, true, undefined, { backup });
     await reader.read('wordpress', '/x/export.xml', {});
     expect(sent.map((m) => m.backup)).toEqual([backup, undefined]);
+  });
+
+  it('hands a backup’s password to the reader alone, and says only that the backup wants one or that it was wrong (#3709)', async () => {
+    const sent: ReadRequest[] = [];
+    const { spawn, spawned } = fakeWorker((m, w) => {
+      sent.push(m);
+      w.reply(m.password === 'right' ? { id: m.id, ok: true, source } : { id: m.id, ok: false, error: 'locked', locked: m.password === undefined ? 'required' : 'incorrect' });
+    });
+    const backup = { format: 'wpress' as const, stamp: '1:2:3:4:5' };
+    const reader = createSourceReader(spawn);
+    await expect(reader.read('wordpress', '/x/site.wpress', {}, undefined, true, undefined, { backup })).rejects.toEqual(new BackupLocked(false));
+    await expect(reader.read('wordpress', '/x/site.wpress', {}, undefined, true, undefined, { backup, password: 'wrong' })).rejects.toThrow(expect.objectContaining({ wrong: true }));
+    await expect(reader.read('wordpress', '/x/site.wpress', {}, undefined, true, undefined, { backup, password: 'right' })).resolves.toEqual(source);
+    // Only to a backup's reader: an export is never sent one.
+    await reader.read('wordpress', '/x/export.xml', {}, undefined, true, undefined, { password: 'right' }).catch(() => undefined);
+    expect(sent.map((m) => m.password)).toEqual([undefined, 'wrong', 'right', undefined]);
+    expect(spawned.every((w) => w.killed)).toBe(true);
   });
 
   it('says why when the reader fails, crashes or stops making progress, and ends it', async () => {

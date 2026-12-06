@@ -7,6 +7,7 @@
  * the rest of `wp-content` a backup carries.
  */
 import { execFileSync } from 'node:child_process';
+import { createCipheriv, createHash, randomBytes } from 'node:crypto';
 import { crc32, deflateSync } from 'node:zlib';
 
 export interface WpressFile {
@@ -25,7 +26,24 @@ export interface WpressShape {
   compression?: 'gzip' | 'bzip2';
   /** How much of a member each compressed chunk holds: the plugin's `READ_CHUNK_SIZE` (512000) unless said. */
   chunk?: number;
+  /** Encrypt every member but `package.json` and `multisite.json` with this password, as the plugin does (#3709). */
+  password?: string;
 }
+
+/** The plugin's `AI1WM_SIGN_TEXT`. */
+const SIGN_TEXT = '"How long do you want these messages to remain secret? I want them to remain secret for as long as men are capable of evil." - Neal Stephenson';
+
+/** What PHP's `ai1wm_encrypt_string($bytes, $password)` writes: a random IV, then AES-256-CBC under SHA-1's first 16 bytes, NUL-padded. */
+export function encryptString(bytes: Buffer | string, password: string): Buffer {
+  const key = Buffer.alloc(32);
+  createHash('sha1').update(password, 'utf8').digest().copy(key, 0, 0, 16);
+  const iv = randomBytes(16);
+  const cipher = createCipheriv('aes-256-cbc', key, iv);
+  return Buffer.concat([iv, cipher.update(typeof bytes === 'string' ? Buffer.from(bytes, 'utf8') : bytes), cipher.final()]);
+}
+
+/** What `Ai1wm_Export_Config` adds to `package.json` for a backup encrypted with `password`. */
+export const encryptedPackage = (password: string) => ({ Encrypted: true, EncryptedSignature: encryptString(SIGN_TEXT, password).toString('base64') });
 
 /** What PHP's `gzcompress($bytes, 9)` writes: a zlib stream. */
 export const gzcompress = (bytes: Buffer) => deflateSync(bytes, { level: 9 });
@@ -36,15 +54,24 @@ export const bzcompress = (bytes: Buffer, level = 9) => execFileSync('bzip2', ['
  * A member's bytes as `Ai1wm_Compressor::add_file` writes them compressed: read `chunk` bytes at a time, each chunk
  * compressed on its own and written after its length (`pack('N')`). The header's CRC-32 stays that of `bytes`.
  */
-export function compressMember(bytes: Buffer, compression: 'gzip' | 'bzip2', chunk = 512000): Buffer {
+export function compressMember(bytes: Buffer, compression: 'gzip' | 'bzip2', chunk = 512000, password?: string): Buffer {
   const out: Buffer[] = [];
   for (let at = 0; at < bytes.length; at += chunk) {
     const part = bytes.subarray(at, at + chunk);
-    const packed = compression === 'gzip' ? gzcompress(part) : bzcompress(part);
+    const compressed = compression === 'gzip' ? gzcompress(part) : bzcompress(part);
+    // Encrypted after it is compressed, and its length is the encrypted chunk's.
+    const packed = password ? encryptString(compressed, password) : compressed;
     const length = Buffer.alloc(4);
     length.writeUInt32BE(packed.length);
     out.push(length, packed);
   }
+  return Buffer.concat(out);
+}
+
+/** A member's bytes as `Ai1wm_Compressor::add_file` writes them encrypted and not compressed: 512000 bytes at a time, each encrypted on its own, with no length. */
+export function encryptMember(bytes: Buffer, password: string): Buffer {
+  const out: Buffer[] = [];
+  for (let at = 0; at < bytes.length; at += 512000) out.push(encryptString(bytes.subarray(at, at + 512000), password));
   return Buffer.concat(out);
 }
 
@@ -59,11 +86,11 @@ function field(text: string | number, length: number): Buffer {
 }
 
 /** The backup of `files`, in order. */
-export function wpress(files: WpressFile[], { version = 'v2', noEnd = false, compression, chunk }: WpressShape = {}): Buffer {
+export function wpress(files: WpressFile[], { version = 'v2', noEnd = false, compression, chunk, password }: WpressShape = {}): Buffer {
   const parts: Buffer[] = [];
   for (const f of files) {
     const original = typeof f.bytes === 'string' ? Buffer.from(f.bytes, 'utf8') : f.bytes;
-    const bytes = compression && !CONFIG.has(f.name) ? compressMember(original, compression, chunk) : original;
+    const bytes = CONFIG.has(f.name) ? original : compression ? compressMember(original, compression, chunk, password) : password ? encryptMember(original, password) : original;
     const slash = f.name.lastIndexOf('/');
     const name = f.name.slice(slash + 1);
     const folder = slash < 0 ? '.' : f.name.slice(0, slash);
