@@ -34,16 +34,21 @@ export const UNKEPT_PROPS: ReadonlySet<string> = new Set<string>([...FORM_DESTIN
 const SECRET_NAME = /secret|token|passw|api[-_ ]?key|access[-_ ]?key|private[-_ ]?key|credential/i;
 export const unkeptProp = (name: string): boolean => UNKEPT_PROPS.has(name) || SECRET_NAME.test(name);
 
-/** Text that carries a credential: a web address with a user name and password in it (`https://ann:pw@host/`). */
-export const holdsCredential = (text: string): boolean => /[a-z][a-z0-9+.-]*:\/\/[^\s/?#@:]+:[^\s/?#@]*@/i.test(text);
+/** Text that carries a credential: a web address with sign-in details in it (`https://ann:pw@host/`, `https://:pw@host/`,
+ *  a token as its user name). */
+export const holdsCredential = (text: string): boolean => /[a-z][a-z0-9+.-]*:\/\/[^\s/?#@]*@/i.test(text);
 
 const KEY = /^(field|code):[^\n]{1,1024}$/;
 
-/** A field key naming a property that is never kept: `…|prop:accessKey|…`, or a design default's `default:<id>:<prop>`. */
-const unkeptKey = (key: string): boolean => {
-  for (const m of key.matchAll(/\|prop:([^|]+)/g)) if (unkeptProp(m[1])) return true;
-  const d = /^field:default:[^:|]+:([^:|]+)/.exec(key);
-  return !!d && unkeptProp(d[1]);
+/**
+ * A field key naming a property, or a field of one, that is never kept: `…|prop:accessKey|…`, an object's
+ * `…|field:apiKey`, a list row's `…|item:<id>:webhookSecret`, or a design default's `default:<id>:<prop>[:<field>]`.
+ */
+export const unkeptKey = (key: string): boolean => {
+  for (const m of key.matchAll(/\|(?:prop|field):([^|]+)/g)) if (unkeptProp(m[1])) return true;
+  for (const m of key.matchAll(/\|item:[^:|]+:([^|]+)/g)) if (unkeptProp(m[1])) return true;
+  const d = /^(?:field:)?default:[^:|]+:([^:|]+)(?::([^:|]+))?/.exec(key);
+  return !!d && (unkeptProp(d[1]) || (d[2] !== undefined && unkeptProp(d[2])));
 };
 
 const isCopy = (v: unknown): v is DraftCopy => {
@@ -52,7 +57,7 @@ const isCopy = (v: unknown): v is DraftCopy => {
   return (
     typeof c.key === 'string' &&
     KEY.test(c.key) &&
-    !(c.key.startsWith('field:') && (unkeptKey(c.key) || (typeof c.text === 'string' && holdsCredential(c.text)))) &&
+    !(c.key.startsWith('field:') && (unkeptKey(c.key) || (typeof c.text === 'string' && holdsCredential(c.text)) || (typeof c.base === 'string' && holdsCredential(c.base)))) &&
     typeof c.label === 'string' &&
     c.label.length <= 1024 &&
     typeof c.text === 'string' &&

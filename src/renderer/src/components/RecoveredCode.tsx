@@ -3,7 +3,7 @@ import { History } from 'lucide-react';
 import type { DraftCopy } from '@shared/draft-copies';
 import { useStore } from '../store';
 import { CopiedStatus, useCopyText } from './ui';
-import { dropDraftCopy, keepDraftCopy, onDraftCopiesChange, recoveredDraftCopy, reviewDraftCopy, settleDraftCopy, takeDraftCopy } from '../lib/draft-copies';
+import { dropDraftCopy, keepDraftCopy, onDraftCopiesChange, recoveredDraftCopy, releaseDraftCopy, reviewDraftCopy, settleDraftCopy, takeDraftCopy } from '../lib/draft-copies';
 
 export interface CodeCopyOptions {
   /** Where the code belongs, lasting across a reload and a reopen (`code:file:<path>`); null until the code is read. */
@@ -55,7 +55,11 @@ export function useCodeCopy({ key, label, saved, edit, restore, revert, keepOnCl
   // failed writes nothing more, so this takes nothing from its reload.
   useEffect(
     () => () => {
-      if (key && holds.current === key && !latest.current.keepOnClose?.()) dropDraftCopy(key);
+      if (key && holds.current === key) {
+        // Kept for the next opening: the copy stays, and its notice no longer calls on this editor.
+        if (latest.current.keepOnClose?.()) releaseDraftCopy(key);
+        else dropDraftCopy(key);
+      }
       holds.current = null;
     },
     [key]
@@ -90,10 +94,14 @@ export function useCodeCopy({ key, label, saved, edit, restore, revert, keepOnCl
     return onDraftCopiesChange(takeUp);
   }, [key, saved !== null]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // The oldest copy kept to look at: its own key, or one set aside beside newer changes (`key~`, `key~~`, …).
   const offered = () => {
     if (!key) return undefined;
-    const r = recoveredDraftCopy(key);
-    return r?.state === 'changed' ? r : recoveredDraftCopy(`${key}~`);
+    for (let k = key, i = 0; i < 8; k += '~', i++) {
+      const r = recoveredDraftCopy(k);
+      if (r?.state === 'changed') return r;
+    }
+    return undefined;
   };
   const found = useSyncExternalStore(onDraftCopiesChange, offered, offered);
   const offer = found?.state === 'changed' ? found.copy : null;

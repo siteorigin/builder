@@ -18,6 +18,9 @@ import {
   dropDraftCopyLater,
   flushDraftCopies,
   freezeDraftCopies,
+  noDraftCopies,
+  releaseDraftCopy,
+  sealDraftCopies,
   keepDraftCopy,
   recoveredDraftCopy,
   resetDraftCopiesForTests,
@@ -137,6 +140,32 @@ describe('keeping what is typed', () => {
     await Promise.resolve();
     vi.advanceTimersByTime(COPY_IDLE_MS);
     expect(texts()).toEqual({ 'field:b': 'sent' });
+  });
+
+  it('brings a copy set aside before back still to look at, not to put back', () => {
+    open([copy('code:file:a.ts', 'newer'), copy('code:file:a.ts~', 'older')]);
+    expect(recoveredDraftCopy('code:file:a.ts')?.state).toBe('waiting');
+    expect(recoveredDraftCopy('code:file:a.ts~')?.state).toBe('changed');
+  });
+
+  it('takes a copy read back as live again when its editor holds that very text (a dialog reopened on its kept form)', () => {
+    open([copy('code:source:c1:converter', 'same')]);
+    keepDraftCopy(OPENING, 'code:source:c1:converter', { label: 'S', text: 'same', base: '', revision: 3 });
+    vi.advanceTimersByTime(COPY_IDLE_MS);
+    expect(texts()).toEqual({ 'code:source:c1:converter': 'same' });
+    expect(waitingDraftCopies()).toBe(0);
+  });
+
+  it('keeps a copy whose editor closed keeping its text, with nothing left to call on that editor', async () => {
+    open([copy('code:file:a.ts', 'kept')]);
+    const revert = vi.fn();
+    takeDraftCopy('code:file:a.ts', revert);
+    releaseDraftCopy('code:file:a.ts');
+    expect(draftCopyCards()).toEqual([]);
+    settleDraftCopy('code:file:a.ts');
+    expect(revert).not.toHaveBeenCalled();
+    await flushDraftCopies();
+    expect(texts()).toEqual({ 'code:file:a.ts': 'kept' });
   });
 
   it('ignores what a field of another opening says', () => {
@@ -271,6 +300,45 @@ describe('leaving the project', () => {
     expect(left).toBe(true);
   });
 
+  it('with nothing unsaved, writes what the page still holds and keeps it so as the page goes, unless called off', async () => {
+    open();
+    keepDraftCopy(OPENING, 'code:source:c1:converter', { label: 'S', text: 'a script', base: '', revision: 3 });
+    await sealDraftCopies();
+    expect(texts()).toEqual({ 'code:source:c1:converter': 'a script' });
+    const before = writes.length;
+    // The dialog unmounting, and the page going.
+    dropDraftCopy('code:source:c1:converter');
+    await flushDraftCopies();
+    vi.advanceTimersByTime(COPY_MOST_MS);
+    expect(writes).toHaveLength(before);
+    resumeDraftCopies();
+    dropDraftCopy('code:source:c1:converter');
+    vi.advanceTimersByTime(COPY_IDLE_MS);
+    expect(last().copies).toEqual([]);
+  });
+
+  it('waits for nothing when a project keeps no copies (open read-only)', async () => {
+    beginDraftCopies(OPENING);
+    noDraftCopies(OPENING);
+    let left = false;
+    const leaving = discardDraftCopies().then(() => (left = true));
+    await vi.advanceTimersByTimeAsync(10);
+    expect(left).toBe(true);
+    await leaving;
+    expect(writes).toHaveLength(0);
+  });
+
+  it('writes the empty set for a set read back after leaving stopped waiting for it', async () => {
+    beginDraftCopies(OPENING);
+    const leaving = discardDraftCopies();
+    await vi.advanceTimersByTimeAsync(3_000);
+    await leaving;
+    expect(writes).toHaveLength(0);
+    attachDraftCopies(OPENING, 'token-1', [copy('field:b', 'kept before')]);
+    await Promise.resolve();
+    expect(last()).toMatchObject({ token: 'token-1', copies: [] });
+  });
+
   it('waits for a set still being read back, so the copies on disk go too', async () => {
     beginDraftCopies(OPENING);
     const leaving = discardDraftCopies();
@@ -296,6 +364,17 @@ describe('the set as it crosses to the main process', () => {
       copy('field:page:p1:node:a|title', 'fine')
     ]);
     expect(read?.map((c) => c.key)).toEqual(['code:endpoint:api/db.ts', 'field:page:p1:node:a|title']);
+    // Nested in an object or a list row, or a design default's field, or in the saved text it replaces.
+    const nested = readDraftCopies([
+      copy('field:page:p1:node:f|prop:connection|field:apiKey', 'k1'),
+      copy('field:page:p1:node:f|prop:accounts|item:r1:webhookSecret', 'k2'),
+      copy('field:default:c1:connection:apiKey|text', 'k3'),
+      copy('field:page:p1:node:a|url', 'https://:pw@example.test/'),
+      copy('field:page:p1:node:a|repo', 'https://ghp_token@github.com/acme/site.git'),
+      copy('field:page:p1:node:a|link', 'https://example.test/', { base: 'https://ann:pw@example.test/' }),
+      copy('field:page:p1:node:f|prop:connection|field:host', 'db.example')
+    ]);
+    expect(nested?.map((c) => c.key)).toEqual(['field:page:p1:node:f|prop:connection|field:host']);
     expect(['apiKey', 'webhookSecret', 'accessToken', 'password', 'heading', 'title'].map(unkeptProp)).toEqual([true, true, true, true, false, false]);
     expect(holdsCredential('https://example.test/a@b')).toBe(false);
     expect(holdsCredential('mailto:ann@example.test')).toBe(false);

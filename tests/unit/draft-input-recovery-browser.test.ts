@@ -41,6 +41,7 @@ const ENTRY = [
   '  const [checked, setChecked] = useState(true);',
   '  window.breakEditor = () => { window.broken = true; flushSync(() => again((n) => n + 1)); };',
   '  window.hideChecked = () => flushSync(() => setChecked(false));',
+  '  window.showChecked = () => flushSync(() => setChecked(true));',
   '  const write = (name, v) => { window.values = { ...window.values, [name]: v }; window.revision++; queueMicrotask(window.project); };',
   '  const commit = (name) => (v) => { window.commits.push({ name, v }); write(name, v); };',
   '  const slow = (v) => { window.commits.push({ name: "slow", v }); trackApply(new Promise((done) => (window.landSlow = () => { write("slow", v); done({ ok: true }); }))); };',
@@ -263,7 +264,15 @@ describe.skipIf(!browserInstalled)('text typed and not saved yet survives the ed
     await page.evaluate('window.hideChecked()');
     await page.clock.runFor(2_000);
     expect(await lastWrite()).toEqual([expect.objectContaining({ key: 'field:page:p1:node:a|checked', text: 'Hi there!' })]);
+    expect(await cards()).toEqual([{ key: 'field:page:p1:node:a|checked', text: 'Hi there!', state: 'waiting' }]);
+    // Shown again in the same session, the field takes it back, unsaved.
+    await page.evaluate('window.showChecked()');
+    await expect.poll(() => field('checked').inputValue()).toBe('Hi there!');
+    expect(await cards()).toEqual([{ key: 'field:page:p1:node:a|checked', text: 'Hi there!', state: 'back' }]);
+    await page.evaluate('window.hideChecked()');
+    await page.clock.runFor(2_000);
     await reload();
     await expect.poll(() => field('checked').inputValue()).toBe('Hi there!');
+    expect(await commits()).toEqual([]);
   });
 });

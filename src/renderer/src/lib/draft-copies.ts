@@ -17,6 +17,8 @@ import type { DraftCopy } from '@shared/draft-copies';
 /** How long typing pauses before what it holds is sent, and the longest steady typing waits. */
 export const COPY_IDLE_MS = 400;
 export const COPY_MOST_MS = 1500;
+/** How long leaving waits for a project's set to be read back before it goes on without it. */
+const READ_WAIT_MS = 3000;
 
 /** Where a copy read back stands: waiting for its field, back in it (not saved yet), or its field changed since. */
 export type CopyState = 'waiting' | 'back' | 'changed';
@@ -61,6 +63,11 @@ let seq = 0;
 let frozen = false;
 /** Leaving the project was agreed and its copies are gone: nothing is kept again unless the leave is called off. */
 let parked = false;
+/** Leaving with nothing unsaved was agreed and what the page holds is on disk: nothing changes it from here (its fields
+ *  unmounting, the page going) unless the leave is called off. */
+let sealed = false;
+/** Nothing more is written or let go from this page. */
+const still = () => frozen || sealed;
 let idle: ReturnType<typeof setTimeout> | undefined;
 let most: ReturnType<typeof setTimeout> | undefined;
 let cards: CopyCard[] = [];
@@ -68,7 +75,7 @@ let cards: CopyCard[] = [];
 /** A free key beside `key` for a copy kept to look at (`key~`, `key~~`, …). */
 const aside = (key: string) => {
   let k = `${key}~`;
-  while (live.has(k) || recovered.has(k) || stash?.recovered.has(k)) k += '~';
+  while (live.has(k) || recovered.has(k) || stash?.recovered.has(k) || stash?.live.has(k)) k += '~';
   return k;
 };
 
@@ -91,7 +98,7 @@ function changed() {
 }
 
 function schedule() {
-  if (frozen || parked || !current?.token) return;
+  if (still() || parked || !current?.token) return;
   clearTimeout(idle);
   idle = setTimeout(() => void flushDraftCopies(), COPY_IDLE_MS);
   most ??= setTimeout(() => void flushDraftCopies(), COPY_MOST_MS);
@@ -108,7 +115,7 @@ export function draftCopiesNow(): DraftCopy[] {
 /** Send the set now. Resolves once the main process has it (or it was not sent: nothing read back yet, or refused). */
 export async function flushDraftCopies(): Promise<void> {
   stopTimers();
-  if (frozen || !writer || !current?.token) return;
+  if (still() || !writer || !current?.token) return;
   const { opening, token } = current;
   try {
     await writer(opening, token, ++seq, parked ? [] : draftCopiesNow());
@@ -128,6 +135,7 @@ export function beginDraftCopies(opening: string): void {
   current = { opening, token: null };
   seq = 0;
   parked = false;
+  sealed = false;
   // An editor that failed and was closed from its failure screen, then opened a project again in this page: its fields
   // are new, and keep copies again. What the failed one held stayed on disk for that project.
   frozen = false;
@@ -149,11 +157,19 @@ export function attachDraftCopies(opening: string, token: string, copies: DraftC
   // Read back while the project is being left without its copies: set aside with them, for a leave called off.
   const into = parked && stash ? stash.recovered : recovered;
   for (const c of copies) {
-    const key = live.has(c.key) || recovered.has(c.key) || into.has(c.key) ? aside(c.key) : c.key;
-    into.set(key, { copy: { ...c, key }, state: key === c.key ? 'waiting' : 'changed' });
+    const taken = live.has(c.key) || recovered.has(c.key) || into.has(c.key) || !!stash?.live.has(c.key);
+    const key = taken ? aside(c.key) : c.key;
+    // One set aside before (`key~`) was kept to look at, and still is.
+    into.set(key, { copy: { ...c, key }, state: key === c.key && !c.key.endsWith('~') ? 'waiting' : 'changed' });
   }
   changed();
-  if (live.size) void flushDraftCopies();
+  // What was typed meanwhile goes out with it; or, the project being left without its copies, the empty set.
+  if (live.size || parked) void flushDraftCopies();
+}
+
+/** The opening's set will not be read back (a project open read-only keeps none): leaving it waits for nothing. */
+export function noDraftCopies(opening: string): void {
+  if (current?.opening === opening && !current.token) markReady();
 }
 
 /** The project closed: nothing is held for it any more (whatever needed keeping was kept or settled first). */
@@ -161,6 +177,7 @@ export function detachDraftCopies(): void {
   stopTimers();
   current = null;
   parked = false;
+  sealed = false;
   markReady();
   clearAll();
   changed();
@@ -174,15 +191,18 @@ export function freezeDraftCopies(): void {
 
 /** Record what a field or editor holds that the project does not have yet, for `opening`. */
 export function keepDraftCopy(opening: string | undefined, key: string, c: CopyText): void {
-  if (frozen || parked || !current || opening !== current.opening) return;
+  if (still() || parked || !current || opening !== current.opening) return;
   bump(key);
   // Typed over a copy read back that was not taken up (its field changed since, or the editor held other changes): that
   // copy is set aside beside the new text, still to look at, never replaced by it.
   const r = live.has(key) ? undefined : recovered.get(key);
   if (r) {
-    const k = aside(key);
     recovered.delete(key);
-    recovered.set(k, { copy: { ...r.copy, key: k }, state: 'changed' });
+    // The same text again (a dialog opened again on the form it kept): it is this copy, live once more.
+    if (r.copy.text !== c.text) {
+      const k = aside(key);
+      recovered.set(k, { copy: { ...r.copy, key: k }, state: 'changed' });
+    }
     changed();
   }
   const prev = live.get(key);
@@ -194,7 +214,7 @@ export function keepDraftCopy(opening: string | undefined, key: string, c: CopyT
 
 /** The field or editor holds nothing unsaved any more (saved, put back, discarded, or gone with its text offered). */
 export function dropDraftCopy(key: string): void {
-  if (frozen || !live.delete(key)) return;
+  if (still() || !live.delete(key)) return;
   if (back.delete(key)) changed();
   schedule();
 }
@@ -204,7 +224,7 @@ export function dropDraftCopy(key: string): void {
  * again meanwhile: a save still queued behind another, or still crossing to the main process, keeps its copy until then.
  */
 export function dropDraftCopyLater(key: string, landed: Promise<unknown>): void {
-  if (frozen || !live.has(key)) return;
+  if (still() || !live.has(key)) return;
   const g = gens.get(key) ?? 0;
   void landed.then(() => {
     if ((gens.get(key) ?? 0) === g) dropDraftCopy(key);
@@ -229,9 +249,15 @@ export function takeDraftCopy(key: string, discard: () => void): DraftCopy | und
   return r.copy;
 }
 
+/** The editor that took a copy back closed keeping its text for its next opening: the copy stays, its own again then,
+ *  and nothing is left to call on the editor that went. */
+export function releaseDraftCopy(key: string): void {
+  if (back.delete(key)) changed();
+}
+
 /** The field that took a copy back goes before it was saved or typed in: the copy waits for it again. */
 export function returnDraftCopy(key: string): void {
-  if (frozen) return;
+  if (still()) return;
   const c = live.get(key);
   live.delete(key);
   back.delete(key);
@@ -242,7 +268,7 @@ export function returnDraftCopy(key: string): void {
 
 /** The copy's field has changed since it was typed: it stays, to look at and copy, and is never put back in place. */
 export function reviewDraftCopy(key: string): void {
-  if (frozen) return;
+  if (still()) return;
   const c = live.get(key) ?? recovered.get(key)?.copy;
   live.delete(key);
   back.delete(key);
@@ -254,7 +280,7 @@ export function reviewDraftCopy(key: string): void {
 /** A copy read back is settled: its field already holds that text, or the author discarded it. One back in its field is
  *  discarded there, which drops it. */
 export function settleDraftCopy(key: string): void {
-  if (frozen) return;
+  if (still()) return;
   const discard = back.get(key);
   if (discard) return discard();
   if (!recovered.delete(key)) return;
@@ -266,20 +292,36 @@ export function settleDraftCopy(key: string): void {
  *  the leave is called off (resumeDraftCopies), which brings them back. A set not read back yet is waited for (a moment),
  *  so the copies on disk go too. */
 export async function discardDraftCopies(): Promise<void> {
-  if (frozen || !current) return;
+  if (still() || !current) return;
+  const at = current;
   if (!parked) stash = { live: new Map(live), recovered: new Map(recovered), back: new Map(back) };
   parked = true;
   live.clear();
   recovered.clear();
   back.clear();
   changed();
-  if (!current.token) await Promise.race([ready, new Promise((r) => setTimeout(r, 3000))]);
+  if (!at.token) await Promise.race([ready, new Promise((r) => setTimeout(r, READ_WAIT_MS))]);
+  if (current === at) await flushDraftCopies();
+}
+
+/** Leaving with nothing unsaved was agreed: what the page still holds (code no field counts as unsaved, a dialog's form
+ *  kept for its next opening) is written as it is now, and stays so, unless the leave is called off. */
+export async function sealDraftCopies(): Promise<void> {
+  if (still() || !current) return;
+  const at = current;
+  if (!at.token) await Promise.race([ready, new Promise((r) => setTimeout(r, READ_WAIT_MS))]);
+  if (current !== at) return;
   await flushDraftCopies();
+  sealed = true;
 }
 
 /** Leaving was called off after all (the project could not be closed): the copies it set aside come back, and fields
  *  keep copies again as they change. */
 export function resumeDraftCopies(): void {
+  if (sealed) {
+    sealed = false;
+    schedule();
+  }
   if (!parked) return;
   parked = false;
   const s = stash;
@@ -315,5 +357,6 @@ export function resetDraftCopiesForTests(): void {
   seq = 0;
   frozen = false;
   parked = false;
+  sealed = false;
   cards = [];
 }

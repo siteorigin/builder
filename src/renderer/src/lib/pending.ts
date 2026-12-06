@@ -35,7 +35,7 @@ const LEFT_OPEN: Record<string, string> = {
   [CODE_DRAFT]: 'Your code changes have not been saved.',
   [ENDPOINT_CODE_DRAFT]: 'Your API endpoint changes have not been saved.',
   [HELD_DRAFT]: 'An edit you made has not been saved yet.',
-  [RECOVERED_DRAFT]: 'Text you typed before the editor stopped has not been saved yet.'
+  [RECOVERED_DRAFT]: 'Text you typed earlier has not been saved yet.'
 };
 
 /** Something that can take focus back: the field whose text was refused. */

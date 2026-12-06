@@ -7,7 +7,7 @@
 import { useSyncExternalStore } from 'react';
 import { api, markDraft, useStore } from '../store';
 import { RECOVERED_DRAFT } from './pending';
-import { attachDraftCopies, beginDraftCopies, detachDraftCopies, draftCopyCards, flushDraftCopies, onDraftCopiesChange, setDraftCopyWriter, waitingDraftCopies } from './draft-copies';
+import { attachDraftCopies, beginDraftCopies, detachDraftCopies, draftCopyCards, flushDraftCopies, noDraftCopies, onDraftCopiesChange, setDraftCopyWriter, waitingDraftCopies } from './draft-copies';
 
 setDraftCopyWriter((opening, token, seq, copies) => api.project.keepDraftCopies(opening, token, seq, copies));
 
@@ -20,14 +20,17 @@ function follow(opening: string | null) {
   beginDraftCopies(opening);
   // A bridge without it (a test's) keeps nothing.
   const bridge = (api as Partial<typeof api> | undefined)?.project;
-  if (typeof bridge?.draftCopies !== 'function') return;
+  if (typeof bridge?.draftCopies !== 'function') return noDraftCopies(opening);
   void Promise.resolve()
     .then(() => bridge.draftCopies(opening))
     .then(
       (read) => {
-        if (following === opening && typeof read?.token === 'string' && Array.isArray(read.copies)) attachDraftCopies(opening, read.token, read.copies);
+        if (following !== opening) return;
+        if (typeof read?.token === 'string' && Array.isArray(read.copies)) attachDraftCopies(opening, read.token, read.copies);
+        // None for it (open read-only): nothing is kept, and leaving waits for nothing.
+        else noDraftCopies(opening);
       },
-      () => undefined
+      () => noDraftCopies(opening)
     );
 }
 useStore.subscribe((s) => follow(s.snapshot?.workspaceKey || null));

@@ -3403,10 +3403,10 @@ function EverywhereScope({ state, def, aside }: { state: ProjectState; def: Comp
 const FIELD_NAME: Record<ContentField, string> = { text: 'text', label: 'button text', link: 'link', image: 'image', icon: 'icon' };
 
 /** A property default's field: its editor, then which placements show it. `content`: the node's field it fills in. */
-function DefaultField({ state, def, prop, field, schema, onChange, label, content, secret }: { state: ProjectState; def: ComponentDefinition; prop: string; /** The field of an object property it is. */ field?: string; /** It fills in a credential (a nested form's access key). */ secret?: boolean; schema: ScalarPropSchema; onChange: (v: unknown, edit?: PendingEdit) => void; label?: string; content?: ContentField }) {
+function DefaultField({ state, def, prop, field, part = field, schema, onChange, label, content, secret }: { state: ProjectState; def: ComponentDefinition; prop: string; /** The field of an object property it is. */ field?: string; /** The field of an object property it shows, for its place alone (a node bound to that field). */ part?: string; /** It fills in a credential (a nested form's access key). */ secret?: boolean; schema: ScalarPropSchema; onChange: (v: unknown, edit?: PendingEdit) => void; label?: string; content?: ContentField }) {
   const shown = (
     <div data-field={prop} data-content={content}>
-      <FieldHome root={`default:${def.id}:${prop}${field === undefined ? '' : `:${field}`}`} alive={() => Object.hasOwn(getState().snapshot?.state.components[def.id]?.properties ?? {}, prop)}>
+      <FieldHome root={`default:${def.id}:${prop}${part === undefined ? '' : `:${part}`}`} alive={() => Object.hasOwn(getState().snapshot?.state.components[def.id]?.properties ?? {}, prop)}>
         <CountsLinks.Provider value={countsLinks(def)}>
         <ScalarField schema={asCodeTakes(state, def, prop, schema, field)} value={schema.default} state={state} label={label ?? schema.label} hint={`Each placement fills this in. ${reachText(defaultReach(state, def.id, prop))}`} onChange={onChange} everywhere />
         </CountsLinks.Provider>
@@ -3414,7 +3414,7 @@ function DefaultField({ state, def, prop, field, schema, onChange, label, conten
     </div>
   );
   // A default that holds a credential (a form's access key passed on) is never kept outside its field (#3838).
-  return secret || unkeptProp(prop) || (field !== undefined && unkeptProp(field)) ? <NoDraftCopies>{shown}</NoDraftCopies> : shown;
+  return secret || unkeptProp(prop) || (part !== undefined && unkeptProp(part)) ? <NoDraftCopies>{shown}</NoDraftCopies> : shown;
 }
 
 /**
@@ -3486,7 +3486,7 @@ function DesignContentSection({ state, def, node }: { state: ProjectState; def: 
 
   /** The editor of one field: its property's default, or the value fixed in the design. */
   function editor(f: Exclude<DesignContent, { source: 'item' }>) {
-    if (f.source === 'default') return <DefaultField key={f.field} state={state} def={def} prop={f.prop} schema={f.schema} label={f.field === 'label' ? `${kind} text` : undefined} content={f.field} onChange={set(f, `Edit ${f.schema.label} default in the ${def.name} design`)} />;
+    if (f.source === 'default') return <DefaultField key={f.field} state={state} def={def} prop={f.prop} part={f.part} schema={f.schema} label={f.field === 'label' ? `${kind} text` : undefined} content={f.field} onChange={set(f, `Edit ${f.schema.label} default in the ${def.name} design`)} />;
     const hint = sources.size > 1 ? 'Same in every placement.' : undefined;
     switch (f.field) {
       case 'text':

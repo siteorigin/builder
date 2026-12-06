@@ -15,7 +15,7 @@ export type ContentField = 'text' | 'label' | 'link' | 'image' | 'icon';
  * - `item`: each item of a repeated list has its own, edited with the list.
  */
 export type DesignContent =
-  | { field: ContentField; source: 'default'; prop: string; schema: ScalarPropSchema; value: unknown }
+  | { field: ContentField; source: 'default'; prop: string; /** The field of an object property it shows. */ part?: string; schema: ScalarPropSchema; value: unknown }
   | { field: ContentField; source: 'design'; value: unknown }
   | { field: ContentField; source: 'item'; list: string | null; itemField: string };
 
@@ -55,7 +55,7 @@ export function designContent(def: ComponentDefinition, node: GraphNode): Design
       if (!schema || schema.type === 'list' || schema.type === 'table' || schema.type === 'object') continue;
       // One field of an object shows that field of the object's default.
       const value = raw.field === undefined ? schema.default : (propBindingValue(def.properties[raw.$prop].default, raw) ?? schema.default);
-      out.push({ field, source: 'default', prop: raw.$prop, schema: (raw.field === undefined ? schema : { ...schema, default: value }) as ScalarPropSchema, value });
+      out.push({ field, source: 'default', prop: raw.$prop, ...(raw.field === undefined ? {} : { part: raw.field }), schema: (raw.field === undefined ? schema : { ...schema, default: value }) as ScalarPropSchema, value });
       continue;
     }
     out.push({ field, source: 'design', value: raw });

@@ -9,7 +9,7 @@ import { Check, ChevronDown, ChevronUp, CircleAlert, CircleCheck, Info, Pencil, 
 import { aiActivity, api, applyHeld, commitDraft, copyTextAction, discardHeld, discardUnsent, dismissToast, editRunStatus, markDraft, saveHeldNow, StoreViewContext, toast, undoAvailable, useStore, type HeldEdit, type PendingEdit, type UnsentCard } from '../store';
 import { useTransitionAnnouncement } from '../lib/announce';
 import { afterLanding, appliesLanded, isLeaving, isSettling, registerUnsent, reportRefused, retainRefused, type Refocusable } from '../lib/pending';
-import { holdsCredential } from '@shared/draft-copies';
+import { holdsCredential, unkeptKey } from '@shared/draft-copies';
 import { fieldLabel } from '../lib/edit-label';
 import { heldHeading, heldPrompt, type HeldAction } from '../lib/held';
 import { dropKeptDraft, goneReport, grouped as groupedCount, keepDraft, keptDraft, keptDraftKey, keptField, keptOnLeave, keptRefusal, limitNote, notSentReport, tooLongReport, unsavedReport } from '../lib/kept-drafts';
@@ -1700,7 +1700,8 @@ function DraftField({
   const copiesOn = useContext(DraftCopiesContext);
   const copyPlace = copiesOn && !noCopy && type !== 'password' && !readOnly ? (keep ?? recover) : undefined;
   const copyAtRef = useRef<string | null>(null);
-  copyAtRef.current = copyPlace ? `field:${copyPlace}` : null;
+  // Never a place that names a credential, wherever it sits (an object's `apiKey` field, a list row's `webhookSecret`).
+  copyAtRef.current = copyPlace && !unkeptKey(`field:${copyPlace}`) ? `field:${copyPlace}` : null;
   // Text this field refused, kept while it was off screen (another page was open, or the same page's settings showed in
   // another place): too long to save, or refused by `check`.
   const [field] = useState(() => (keep ? keptField(useStore.getState().snapshot?.workspaceKey, keep) : null));
@@ -1769,7 +1770,7 @@ function DraftField({
     if (!at || !mounted.current) return;
     const from = startedAt.current;
     const text = draftRef.current;
-    if (!from?.base || cancelled.current || text === from.value || holdsCredential(text)) {
+    if (!from?.base || cancelled.current || text === from.value || holdsCredential(text) || holdsCredential(from.value)) {
       if (holdsCopy.current) {
         if (sent) dropDraftCopyLater(at, appliesLanded());
         else dropDraftCopy(at);
@@ -1949,8 +1950,6 @@ function DraftField({
     // held before (typed back meanwhile) sends that.
     const sent: DraftStart = { ...from, value: text, acked: undefined };
     startedAt.current = sent;
-    // Sent: the project has it once it lands (a refusal below keeps the copy again).
-    syncCopy(true);
     const token = { text };
     inflight.current = token;
     /** Nothing more to send for this text (written, or the project already held it): the field is clean. */
@@ -2008,7 +2007,11 @@ function DraftField({
       commitDraft(sent.base, () => onCommitRef.current(text), text, { control: owner.current, refused: mounted.current ? whenRefused(text, from) : undefined });
     };
     const result = commitDraft(from.base, () => onCommitRef.current(text), text, { control: owner.current, coalesce: coalesce(), saved, refused, tentative: true });
-    if (result instanceof Promise) void result.finally(done);
+    if (result instanceof Promise) {
+      // Sent: the project has it once it lands (a refusal keeps the copy again).
+      syncCopy(true);
+      void result.finally(done);
+    }
     else {
       // Refused by the field's own rule: it waits for the field to be left. Nothing to write (the project holds this text
       // already, as it keeps it): clean.
@@ -2122,6 +2125,11 @@ function DraftField({
       const letGo = () => {
         if (at && holdsCopy.current && (!field || mine())) dropDraftCopyLater(at, appliesLanded());
       };
+      // Not saved, and offered to copy as the field goes: its copy waits for the field's next showing (now, or after a
+      // crash), which takes it back while the project still holds what typing began from; its notice can discard it.
+      const wait = () => {
+        if (at && holdsCopy.current && (!field || mine())) returnDraftCopy(at);
+      };
       // Too long to save, or refused and shortened but not saved yet: it stays with the field's place.
       if (fate === 'long') {
         stash(text, from!);
@@ -2145,8 +2153,7 @@ function DraftField({
       if (!field || !keptDraft(field)) markDraft(draftKey, false);
       // Refused by its check with no place to keep it, and left before it went (the selection changed): offered to copy.
       const dropped = refused && !field && !focused.current;
-      // Offered to copy as it went: its copy stays, for the next showing of its field after a crash.
-      if (offered) return;
+      if (offered) return wait();
       if (!open || !(focused.current || over || (gone && refused) || dropped || projectRefused.current)) return letGo();
       // Named with the page it was typed on: the element it belonged to may be what went.
       const copy = copyTextAction(text, labelAt.current ?? unsentLabel(null, nameRef.current));
@@ -2155,9 +2162,10 @@ function DraftField({
       else if (dropped) toast(`${refusedReport(nameRef.current)} The field went away, so copy it to keep it.`, 'error', copy);
       else if (aiRan(from!)) {
         commitDraft(from!.base, () => from!.commit(text), text, { check: true, control: owner.current });
-        letGo();
+        return letGo();
       } else if (text.trim()) toast('What you were typing was not saved, because the field went away.', 'error', copy);
-      else letGo();
+      else return letGo();
+      wait();
     };
   }, []);
   // Each focus or keystroke starts a new edit: putting the saved value back for an earlier one must not
@@ -2173,6 +2181,12 @@ function DraftField({
     const el = input.current;
     // The field went while its text was being sent: offered to copy, while the project it was typed in is still open.
     if (!mounted.current || !el) {
+      // Its copy waits for the field's next showing, which takes it back while the project still holds what it began from.
+      const at = copyAtRef.current;
+      if (at && from.base && text !== from.value && !holdsCredential(text)) {
+        keepDraftCopy(from.base.workspaceKey, at, { label: labelAt.current ?? unsentLabel(null, nameRef.current), text, base: from.value, revision: from.base.revision });
+        returnDraftCopy(at);
+      }
       if (text.trim() && useStore.getState().snapshot?.workspaceKey === from.base?.workspaceKey) toast(`${refusedReport(nameRef.current)} The field went away, so copy it to keep it.`, 'error', copyTextAction(text, labelAt.current ?? unsentLabel(null, nameRef.current)));
       return;
     }
@@ -2656,9 +2670,9 @@ function UnsentRow({ u }: { u: UnsentCard }) {
 
 /** What a kept copy's notice says about where it stands (lib/draft-copies.ts, #3838). */
 const COPY_STATE_WORDS: Record<CopyState, string> = {
-  waiting: 'Kept from before the editor stopped, and not saved yet. It goes back in place when you open where you typed it.',
-  back: 'Back in place from before the editor stopped, and not saved yet.',
-  changed: 'Kept from before the editor stopped, and not saved. Where you typed it has changed since, so it was not put back.'
+  waiting: 'Not saved yet. It goes back in place when you open where you typed it.',
+  back: 'Back in place, and not saved yet.',
+  changed: 'Not saved. Where you typed it has changed since, so it was not put back.'
 };
 /** How much of a kept copy its notice quotes: Copy text copies all of it. */
 const COPY_QUOTE = 2000;
@@ -3243,7 +3257,7 @@ export function Toasts() {
         </div>
       )}
       {copyCards.length > 0 && (
-        <div className="toast-group" role="region" aria-label="Text kept from before the editor stopped">
+        <div className="toast-group" role="region" aria-label="Text kept that is not saved yet">
           {copyCards.map((c) => (
             <DraftCopyRow key={c.key} c={c} />
           ))}

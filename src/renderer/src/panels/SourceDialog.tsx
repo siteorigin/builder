@@ -818,8 +818,9 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
   // The conversion script and the GraphQL query, kept for a crash (#3838) while they differ from the saved settings, and
   // taken back as the dialog opens on those settings again after one. Kept, too, while the form is kept unsaved for the
   // next opening. Never the other settings: those hold credentials.
-  const codeCopy = (k: 'converter' | 'graphql', label: string) => ({
-    key: snap && collection && form && savedForm && snap.workspaceKey === opening ? `code:source:${collectionId}:${k}` : null,
+  // Only while its editor is shown: the script for a source that converts its records, the query for a GraphQL one.
+  const codeCopy = (k: 'converter' | 'graphql', label: string, shown: boolean) => ({
+    key: snap && collection && form && savedForm && snap.workspaceKey === opening && shown ? `code:source:${collectionId}:${k}` : null,
     label,
     saved: savedForm?.[k] ?? null,
     edit: form?.[k] ?? null,
@@ -827,8 +828,8 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
     revert: () => setForm((f) => (f && savedForm ? { ...f, [k]: savedForm[k] } : f)),
     keepOnClose: () => keptForms.has(keptKey(opening, collectionId))
   });
-  const keptScript = useCodeCopy(codeCopy('converter', `Edit the conversion script of ${collection?.settings.name ?? 'a collection'}`));
-  const keptQuery = useCodeCopy(codeCopy('graphql', `Edit the GraphQL query of ${collection?.settings.name ?? 'a collection'}`));
+  const keptScript = useCodeCopy(codeCopy('converter', `Edit the conversion script of ${collection?.settings.name ?? 'a collection'}`, form?.shape === 'converter'));
+  const keptQuery = useCodeCopy(codeCopy('graphql', `Edit the GraphQL query of ${collection?.settings.name ?? 'a collection'}`, form?.adapter === 'graphql'));
   if (!snap || !collection || !form || snap.workspaceKey !== opening) return null;
   const set = (patch: Partial<SourceForm>) => setForm({ ...form, ...patch });
   const spec = SOURCE_ADAPTERS[form.adapter];

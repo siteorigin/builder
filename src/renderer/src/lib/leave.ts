@@ -1,7 +1,7 @@
-import { leavingEnded, retainRefused, savesInFlight, settle, type Settled } from './pending';
+import { appliesLanded, leavingEnded, retainRefused, savesInFlight, settle, type Settled } from './pending';
 import { api, confirmDialog, copyTextAction, editRunStatus, getConfirm, getState, keepUnsentAnswer, markDraft, pendingConfirms, setState, toast, useStore } from '../store';
 import { clearKeptDrafts, goneReport, keptDraftKey, pruneKeptDrafts } from './kept-drafts';
-import { discardDraftCopies, dropDraftCopy, resumeDraftCopies } from './draft-copies';
+import { discardDraftCopies, dropDraftCopy, resumeDraftCopies, sealDraftCopies } from './draft-copies';
 
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
@@ -52,7 +52,11 @@ function holdEditing() {
 function leaveAgreed() {
   keepUnsentAnswer();
   if (holdTimer) clearTimeout(holdTimer);
-  holdTimer = setTimeout(() => setState({ leaving: false }), 60000);
+  holdTimer = setTimeout(() => {
+    // The project never went (a switch that stopped short): fields keep copies again.
+    resumeDraftCopies();
+    setState({ leaving: false });
+  }, 60000);
 }
 export function endEditingHold() {
   if (holdTimer) clearTimeout(holdTimer);
@@ -136,8 +140,12 @@ export async function prepareToLeave(asking: () => void): Promise<boolean> {
   }
   if (!problems.length) {
     leaveAgreed();
-    // Nothing is left unsaved: the copies kept for a crash go, on disk, before the project does.
-    await discardDraftCopies();
+    // Nothing a field counts as unsaved is left. What the page still holds that no field counts (code in a dialog that
+    // keeps its form for its next opening) is written as it is, and kept for the next opening of the project; saved
+    // text's copies went as their saves landed.
+    await appliesLanded();
+    await wait(0);
+    await sealDraftCopies();
     finish();
     return true;
   }
