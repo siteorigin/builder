@@ -59,8 +59,13 @@ export function ImportSiteDialog({ id, opening, choice, target, opener }: { id: 
     // Closed while it was read: its review is no one's.
     if (!mine()) return void letGo();
     setReading(false);
-    // Read while the project was being left: nothing goes on from it, though the author may stay.
-    if (getState().leaving) return void letGo();
+    // Read while the project was being left: nothing goes on from it, though the author may stay. A site's review used
+    // the choice up, so the dialog goes with it, and Import is chosen again.
+    if (getState().leaving) {
+      letGo();
+      if (r.ok) setState({ modal: null });
+      return;
+    }
     if (!r.ok) return void (r.message && setMessage(r.message));
     // The site's review takes the dialog's place in one change, and gives focus back to what opened Import when it closes.
     if (r.kind === 'posts') setState({ modal: { kind: 'post-import', opening, preview: r.preview, target, opener: opener ?? null } });
@@ -92,7 +97,7 @@ export function ImportSiteDialog({ id, opening, choice, target, opener }: { id: 
       }
     >
       <p className="import-dialog-where" id={noteId}>
-        {choice.source} is a backup of a WordPress network of {choice.sites.length.toLocaleString('en-US')} sites. Import brings one site at a time: choose the one to import.
+        {choice.source} is a backup of a WordPress network of {choice.sites.length === 1 ? 'one site' : `${choice.sites.length.toLocaleString('en-US')} sites`}. Import brings one site at a time: choose the one to import.
       </p>
       <fieldset className="import-sites" disabled={reading}>
         <legend className="sr-only">Site to import</legend>

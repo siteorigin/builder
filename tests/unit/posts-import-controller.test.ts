@@ -461,6 +461,17 @@ describe('a backup of a WordPress network: one site chosen, then reviewed and im
     const newer = await sites(c, await networkBackup());
     expect(await overtaken).toMatchObject({ ok: false });
     expect(await c.chooseImportSite(key(), newer.id, '2')).toMatchObject({ ok: true, kind: 'posts' });
+
+    // A read named by an empty ID holds its place as any other.
+    const unnamed = await sites(c, await networkBackup());
+    release = undefined;
+    env.hold = () => new Promise<void>((resolve) => (release = resolve));
+    const first = c.chooseImportSite(key(), unnamed.id, '2', '');
+    await vi.waitFor(() => expect(release).toBeDefined());
+    expect(await c.chooseImportSite(key(), unnamed.id, '1')).toEqual({ ok: false, message: 'A site of this backup is already being read.' });
+    env.hold = undefined;
+    release!();
+    expect(await first).toMatchObject({ ok: true, kind: 'posts' });
   });
 
   it('lets go of the choice when the project closes', async () => {

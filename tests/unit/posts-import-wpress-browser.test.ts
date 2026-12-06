@@ -62,6 +62,8 @@ const ENTRY = [
   '  modal: () => { const m = useStore.getState().modal; return m ? m.kind : null; },',
   '  choice: () => { const m = useStore.getState().modal; return m && m.kind === "import-site" ? m.choice.id : null; },',
   '  toasts: () => useStore.getState().toasts.map((t) => t.text),',
+  // The project being left (a Quit with changes not saved), or stayed in.
+  '  leave: (on) => useStore.setState({ leaving: on }),',
   // A file dropped on Import, which the bridge gives the path on this computer of.
   '  drop: (name) => { const dt = new DataTransfer(); dt.items.add(new File(["x"], name)); const el = document.querySelector("[data-testid=import-drop]"); for (const type of ["dragenter", "dragover", "drop"]) el.dispatchEvent(new DragEvent(type, { dataTransfer: dt, bubbles: true, cancelable: true })); }',
   '};'
@@ -113,6 +115,8 @@ describe.skipIf(!browserInstalled)('importing an All-in-One WP Migration backup 
   let page: Page;
   let errors: string[];
   let c: InstanceType<typeof Controller>;
+  /** Holds a chosen site's read's answer, once read, from the page until it resolves. */
+  let held: Promise<void> | undefined;
 
   beforeAll(async () => {
     [script, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
@@ -139,7 +143,11 @@ describe.skipIf(!browserInstalled)('importing an All-in-One WP Migration backup 
     // The bridge's calls, answered by the controller as main answers them over IPC.
     const calls: Record<string, (a: never) => unknown> = {
       'project.reviewContentImport': (a: Parameters<typeof c.reviewContentImport>) => c.reviewContentImport(...a),
-      'project.chooseImportSite': (a: Parameters<typeof c.chooseImportSite>) => c.chooseImportSite(...a),
+      'project.chooseImportSite': async (a: Parameters<typeof c.chooseImportSite>) => {
+        const r = await c.chooseImportSite(...a);
+        await held;
+        return r;
+      },
       'project.commitPostImport': (a: Parameters<typeof c.commitPostImport>) => c.commitPostImport(...a),
       'project.cancelPostImport': (a: Parameters<typeof c.cancelPostImport>) => c.cancelPostImport(...a),
       'project.refreshPostImport': (a: Parameters<typeof c.refreshPostImport>) => c.refreshPostImport(...a),
@@ -157,6 +165,7 @@ describe.skipIf(!browserInstalled)('importing an All-in-One WP Migration backup 
     await page.goto(`${SITE}/`);
   });
   afterEach(async () => {
+    held = undefined;
     await context?.close();
     await c?.close();
     dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }));
@@ -229,6 +238,24 @@ describe.skipIf(!browserInstalled)('importing an All-in-One WP Migration backup 
     expect(Object.values(state.collections.posts.entries).map((e) => e.title).sort()).toEqual(['Soup of the day', 'Spring menu']);
     // Its own picture; the main site's picture of snow is not this site's.
     expect(Object.values(state.assets.assets).map((a) => a.originalName)).toEqual(['loaf.jpg']);
+  });
+
+  it('closes the choice of a site whose review came while the project was being left, and keeps nothing of it', async () => {
+    await drop('network.wpress', wpress(networkFiles({}, {})));
+    const dialog = page.getByRole('dialog', { name: 'Choose a site', exact: true });
+    await dialog.waitFor();
+    let release!: () => void;
+    held = new Promise<void>((resolve) => (release = resolve));
+    await page.getByTestId('import-site-read').click();
+    // Read, its choice used up for its review, while a Quit asks about changes not saved.
+    await vi.waitFor(() => expect(partOf<{ siteChoice: unknown }>(c, 'posts').siteChoice).toBeNull());
+    await page.evaluate(() => (globalThis as unknown as { so: { leave(on: boolean): void } }).so.leave(true));
+    release();
+    await expect.poll(() => page.evaluate(() => (globalThis as unknown as { so: { modal(): string | null } }).so.modal())).toBeNull();
+    // The author stays: nothing is left on screen waiting on a choice that has gone, and the review was let go of.
+    await page.evaluate(() => (globalThis as unknown as { so: { leave(on: boolean): void } }).so.leave(false));
+    await expect.poll(() => partOf<{ postImport: unknown }>(c, 'posts').postImport).toBeNull();
+    expect(await page.getByRole('dialog').count()).toBe(0);
   });
 
   it('lets go of a network backup when the choice of its site is canceled', async () => {
