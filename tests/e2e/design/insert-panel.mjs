@@ -173,12 +173,14 @@ await shot('hover-media', '.insert-peek-inset', ['light'], { keepPointer: true, 
 await win.mouse.move(900, 6);
 await pause(300);
 await scrollPanel(0);
-// Keyboard: Down from the search field enters the palette at the column layouts, Right moves to the next tile.
+// Keyboard: Down from the search field enters the palette at its first group, Right moves to the next tile.
 await panel.locator('.search input').first().focus();
 await win.keyboard.press('ArrowDown');
+const firstTile = await win.evaluate(() => document.activeElement?.textContent ?? '');
 await win.keyboard.press('ArrowRight');
 await pause(400);
-assert.match((await win.evaluate(() => document.activeElement?.textContent)) ?? '', /3 columns/, 'the arrow keys move through the column layouts');
+const nextTile = await win.evaluate(() => document.activeElement?.textContent ?? '');
+assert.ok(firstTile && nextTile && firstTile !== nextTile, 'the arrow keys move through the first group’s tiles');
 await shot('focus', '.insert-grid', ['light']);
 
 // ---- Search ----

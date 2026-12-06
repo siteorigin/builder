@@ -32,7 +32,7 @@
   .insert-tile.section .sketch { height: auto; aspect-ratio: 16 / 10; box-shadow: 0 0 0 1px var(--border-strong); }
   /* The destination strip: a fixed height, so the list never moves when its wording changes. Normally one line of up
      to two rows (what goes where); after an insert, the confirmation with its Undo above the next destination. */
-  .insert-where { display: flex; flex-direction: column; justify-content: center; gap: 2px; height: 54px; margin: 0 21px 8px 10px; padding: 4px 6px 4px 10px; border-radius: var(--r-sm); background: var(--panel-2); font-size: 12px; line-height: 16px; color: var(--text-2); }
+  .insert-where { display: flex; flex-direction: column; justify-content: center; gap: 2px; height: 66px; margin: 0 21px 8px 10px; padding: 4px 6px 4px 10px; border-radius: var(--r-sm); background: var(--panel-2); font-size: 12px; line-height: 16px; color: var(--text-2); }
   .insert-where-done, .insert-where-next { display: flex; align-items: center; gap: 7px; min-width: 0; }
   .insert-where .txt { flex: 1; min-width: 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
   .insert-where svg { width: 13px; height: 13px; flex: none; color: var(--accent-text); }
@@ -52,6 +52,9 @@
   .insert-where .nm, .insert-where .rl { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .insert-where .rl { display: flex; gap: 0.3em; }
   .insert-where .rl:has(.tgt) .rel { max-width: 75%; }
+  /* The next destination stacks its relation over its place, so each gets the row's full width. */
+  .insert-where .rl.stacked { flex-direction: column; gap: 0; }
+  .insert-where .rl.stacked:has(.tgt) .rel { max-width: none; }
   .insert-where .rl .rel { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .insert-where .rl .tgt { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .insert-where-done { color: var(--text); animation: insert-added 200ms ease-out; }

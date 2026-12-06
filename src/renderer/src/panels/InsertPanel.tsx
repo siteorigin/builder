@@ -803,16 +803,16 @@ const placeLead = (lead: string) => {
  * A line with no item is a sentence over up to two rows. An item's line gives the item one row and its placement the
  * other, and a placement row keeps its relation ("new section after") whole and shortens the place's name if it must.
  */
-function Placement({ verb, target }: { verb: string; target?: string }) {
+function Placement({ verb, target, stacked }: { verb: string; target?: string; stacked?: boolean }) {
   return (
-    <span className="rl">
+    <span className={`rl${stacked ? ' stacked' : ''}`}>
       <span className="rel">{verb}</span>
       {target && <b className="tgt">{target}</b>}
     </span>
   );
 }
 function LineText({ line, row }: { line: Line; row?: boolean }) {
-  if (row) return <Placement verb={line.verb} target={line.target} />;
+  if (row) return <Placement verb={line.verb} target={line.target} stacked />;
   if (line.name)
     return (
       <>
@@ -1449,7 +1449,8 @@ export function InsertPanel() {
   // Your components, and the saved ones beside them, lead the panel once there is any (or code can be written).
   // An empty library waits after the palette, its way in beside it, whatever else there is.
   const lead = mine.length > 0;
-  // The first group shown speaks for the panel at rest: the library that leads, else the column layouts.
+  // The first group shown speaks for the panel at rest: the library that leads, else the theme's sections (or, with
+  // none, the column layouts).
   const topKind: Kind = mine.length ? 'component' : savedItems.length ? 'saved' : 'element';
 
   // One insert at a time: a second click or Enter before the first has landed would read the same insertion point
@@ -1912,7 +1913,7 @@ export function InsertPanel() {
   const aim = query ? (current?.key ?? null) : (pointed ?? focused);
   const aimItem = aim && aim !== 'new' && aim !== 'new-component' && aim !== 'import' ? byKey.get(aim) : undefined;
   const next = !!added;
-  const fallback: Kind = next ? added.kind : query ? 'section' : (scrolled ?? topKind);
+  const fallback: Kind = next ? added.kind : query ? 'section' : (scrolled ?? (mine.length || savedItems.length ? topKind : ([...groups.values()].find((l) => l.length)?.[0].kind ?? topKind)));
   // The next one of what was just added goes where that item now goes, from the new selection.
   const addedItem = added ? byKey.get(added.key) : undefined;
   const nextTo = next ? (aimItem ? whereOf(aimItem) : addedItem ? whereOf(addedItem) : where[added.kind]) : null;
@@ -2448,7 +2449,6 @@ export function InsertPanel() {
             {slotItems.length > 0 && elementGroup('slots', SLOTS, slotItems)}
             {lead && yours}
             {savedItems.length > 0 && savedGroup}
-            {elementGroup('columns', COLUMN_LAYOUTS, elements.filter((it) => it.group === COLUMN_LAYOUTS))}
             {[...groups.entries()].map(([group, list], gi) => (
               <section key={group} className="insert-group" data-kind={list[0].kind} data-group={list[0].kind === 'block' ? 'blocks' : undefined} aria-labelledby={`${id}-g${gi}`}>
                 <h4 className="insert-head" id={`${id}-g${gi}`}>
@@ -2478,6 +2478,8 @@ export function InsertPanel() {
                 />
               </section>
             ))}
+            {/* Ready-made sections lead; the abstract layouts follow them. */}
+            {elementGroup('columns', COLUMN_LAYOUTS, elements.filter((it) => it.group === COLUMN_LAYOUTS))}
             {elementGroup('basics', 'Basic elements', elements.filter((it) => it.group !== COLUMN_LAYOUTS))}
             {!lead && yours}
             {!savedItems.length && savedGroup}
