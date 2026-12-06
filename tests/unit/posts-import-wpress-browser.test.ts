@@ -51,6 +51,7 @@ const ENTRY = [
   `import { ImportSiteDialog } from ${src('renderer/src/panels/ImportSiteDialog')};`,
   `import { ConfirmHost } from ${src('renderer/src/components/ConfirmDialog')};`,
   `import { useStore } from ${src('renderer/src/store')};`,
+  `import { cancelPostRead } from ${src('renderer/src/lib/post-read')};`,
   // The editor's own dialogs (Editor.tsx), over a project as the controller has it, with Import opened from Posts.
   'window.mount = (snapshot) => {',
   "  flushSync(() => useStore.setState({ screen: 'editor', snapshot, pageId: snapshot.state.site.homePageId, leftTab: 'posts' }));",
@@ -64,6 +65,9 @@ const ENTRY = [
   '  toasts: () => useStore.getState().toasts.map((t) => t.text),',
   // The project being left (a Quit with changes not saved), or stayed in.
   '  leave: (on) => useStore.setState({ leaving: on }),',
+  // A read under way as the status bar shows it, which its Cancel ends.
+  '  reading: (opening, requestId) => useStore.setState({ postRead: { opening, requestId, kind: "wordpress", name: "network.wpress", progress: { phase: "database", done: 1, total: 2 } } }),',
+  '  cancelRead: () => cancelPostRead(),',
   // A file dropped on Import, which the bridge gives the path on this computer of.
   '  drop: (name) => { const dt = new DataTransfer(); dt.items.add(new File(["x"], name)); const el = document.querySelector("[data-testid=import-drop]"); for (const type of ["dragenter", "dragover", "drop"]) el.dispatchEvent(new DragEvent(type, { dataTransfer: dt, bubbles: true, cancelable: true })); }',
   '};'
@@ -117,6 +121,8 @@ describe.skipIf(!browserInstalled)('importing an All-in-One WP Migration backup 
   let c: InstanceType<typeof Controller>;
   /** Holds a chosen site's read's answer, once read, from the page until it resolves. */
   let held: Promise<void> | undefined;
+  /** The ID the page named its last read of a site by. */
+  let readId: string | undefined;
 
   beforeAll(async () => {
     [script, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
@@ -144,6 +150,7 @@ describe.skipIf(!browserInstalled)('importing an All-in-One WP Migration backup 
     const calls: Record<string, (a: never) => unknown> = {
       'project.reviewContentImport': (a: Parameters<typeof c.reviewContentImport>) => c.reviewContentImport(...a),
       'project.chooseImportSite': async (a: Parameters<typeof c.chooseImportSite>) => {
+        readId = a[3];
         const r = await c.chooseImportSite(...a);
         await held;
         return r;
@@ -166,6 +173,7 @@ describe.skipIf(!browserInstalled)('importing an All-in-One WP Migration backup 
   });
   afterEach(async () => {
     held = undefined;
+    readId = undefined;
     await context?.close();
     await c?.close();
     dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }));
@@ -256,6 +264,25 @@ describe.skipIf(!browserInstalled)('importing an All-in-One WP Migration backup 
     await page.evaluate(() => (globalThis as unknown as { so: { leave(on: boolean): void } }).so.leave(false));
     await expect.poll(() => partOf<{ postImport: unknown }>(c, 'posts').postImport).toBeNull();
     expect(await page.getByRole('dialog').count()).toBe(0);
+  });
+
+  it('closes the choice of a site whose review came as its read was canceled, and keeps nothing of it', async () => {
+    await drop('network.wpress', wpress(networkFiles({}, {})));
+    const dialog = page.getByRole('dialog', { name: 'Choose a site', exact: true });
+    await dialog.waitFor();
+    let release!: () => void;
+    held = new Promise<void>((resolve) => (release = resolve));
+    await page.getByTestId('import-site-read').click();
+    // Its review made, the choice used up, as the status bar's Cancel is clicked.
+    await vi.waitFor(() => expect(partOf<{ siteChoice: unknown }>(c, 'posts').siteChoice).toBeNull());
+    await page.evaluate(([opening, id]) => {
+      const so = (globalThis as unknown as { so: { reading(o: string, r: string): void; cancelRead(): void } }).so;
+      so.reading(opening, id);
+      so.cancelRead();
+    }, [c.snapshot()!.workspaceKey, readId!] as const);
+    release();
+    await expect.poll(() => page.evaluate(() => (globalThis as unknown as { so: { modal(): string | null } }).so.modal())).toBeNull();
+    await expect.poll(() => partOf<{ postImport: unknown }>(c, 'posts').postImport).toBeNull();
   });
 
   it('lets go of a network backup when the choice of its site is canceled', async () => {

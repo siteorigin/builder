@@ -43,11 +43,13 @@ export function ImportSiteDialog({ id, opening, choice, target, opener }: { id: 
     setReading(true);
     setMessage(null);
     let r: ContentImportResult;
+    // What the main process answered, even when the read was canceled as it came.
+    let answered: ContentImportResult | undefined;
     try {
       r =
-        (await withPostRead(opening, 'wordpress', (requestId) => {
+        (await withPostRead(opening, 'wordpress', async (requestId) => {
           request.current = requestId;
-          return api.project.chooseImportSite(opening, choice.id, chosen, requestId);
+          return (answered = await api.project.chooseImportSite(opening, choice.id, chosen, requestId));
         })) ?? { ok: false };
     } catch (e) {
       r = { ok: false, message: `That site could not be read: ${(e as Error).message}` };
@@ -59,6 +61,8 @@ export function ImportSiteDialog({ id, opening, choice, target, opener }: { id: 
     // Closed while it was read: its review is no one's.
     if (!mine()) return void letGo();
     setReading(false);
+    // Canceled as the site's review came: that review used the choice up, and was let go of, so the dialog goes too.
+    if (!r.ok && answered?.ok) return void setState({ modal: null });
     // Read while the project was being left: nothing goes on from it, though the author may stay. A site's review used
     // the choice up, so the dialog goes with it, and Import is chosen again.
     if (getState().leaving) {
