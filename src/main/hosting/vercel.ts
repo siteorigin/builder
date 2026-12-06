@@ -30,7 +30,7 @@ import { HostingError, HostingUnreachable, UnconfirmedAddressError, withDeployme
 import { firstServing, httpsProbe, type HttpsProbe } from './production-address';
 import { DeployListError } from './publish';
 import { registrableDomain } from './netlify-domains';
-import { describeDomain, domainRefusal, isVercelAddress, projectDomain, type ProjectDomain } from './vercel-domains';
+import { describeDomain, domainRefusal, isVercelAddress, projectDomain, unreadDomain, type ProjectDomain } from './vercel-domains';
 
 export const VERCEL_API = 'https://api.vercel.com';
 
@@ -539,10 +539,14 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
         } catch (e) {
           if (e instanceof VercelHttpError && e.status < 500 && e.status !== 408) {
             const why = domainRefusal(e.status, errorOf(e.body).code);
-            if (why === 'in-use') throw new HostingError('domain-in-use', `${name} is already used by another Vercel project or account. Remove it there, then add it again.`);
-            if (why === 'invalid') throw new HostingError('invalid', `Vercel did not accept ${name}.${said(errorOf(e.body).message, token)} Check the name.`);
+            if (why === 'in-use') {
+              // This project may be the one that has it: a re-add reads as it is.
+              made = projectDomain(await call(token, path, { signal, timeoutMs: requestMs, attempts: 2 }).catch(() => null));
+              if (!made) throw new HostingError('domain-in-use', `${name} is already used by another Vercel project or account. Remove it there, then add it again.`);
+            } else if (why === 'invalid') throw new HostingError('invalid', `Vercel did not accept ${name}.${said(errorOf(e.body).message, token)} Check the name.`);
             // This project has it already: read as it is.
-            if (why !== 'exists') throw e;
+            else if (why === 'exists') made = null;
+            else throw e;
           } else if (e instanceof Stopped && !track.sent) throw e;
           else {
             // No answer to say whether Vercel added it: read, and it is added when the project has it.
@@ -551,9 +555,16 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
           }
         }
         // The project has the name now, so it is reported as added even when how far it is cannot be read.
-        const added = made ?? projectDomain(await api(token, path, signal));
-        if (!added) throw new HostingError('failed', MESSAGES.unreadable);
-        return await domainStatus(token, scope, project, added, signal).catch(() => describeDomain(added, isApex(added), null, null));
+        const added = made ?? projectDomain(await api(token, path, signal).catch((e: unknown) => {
+          if (e instanceof VercelHttpError && e.status !== 404 && e.status < 500) throw e;
+          if (signal?.aborted) throw e;
+          return null;
+        }));
+        if (!added) throw new HostingError('outcome-unknown', MESSAGES.domainUnknown);
+        return await domainStatus(token, scope, project, added, signal).catch((e: unknown) => {
+          if (signal?.aborted || (e instanceof VercelHttpError && (e.status === 401 || e.status === 403))) throw e;
+          return unreadDomain(added);
+        });
       } catch (e) {
         throw failure(e, token, MESSAGES.domainGone);
       }
@@ -565,7 +576,15 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
         const scope = await scopeOf(token, target.accountId, signal);
         const seen = new Set<string>();
         const own = (await pages(token, withScope(`/v9/projects/${project}/domains`, scope), 'domains', signal)).flatMap((d) => projectDomain(d) ?? []).filter((d) => !seen.has(d.name) && !!seen.add(d.name));
-        return await Promise.all(own.map((d) => domainStatus(token, scope, project, d, signal)));
+        // One name whose DNS cannot be read does not hide the others: it is listed as far as is known.
+        return await Promise.all(
+          own.map((d) =>
+            domainStatus(token, scope, project, d, signal).catch((e: unknown) => {
+              if (signal?.aborted || e instanceof Stopped || e instanceof HostingError || (e instanceof VercelHttpError && (e.status === 401 || e.status === 403 || e.status === 429))) throw e;
+              return unreadDomain(d);
+            })
+          )
+        );
       } catch (e) {
         throw failure(e, token);
       }
@@ -582,6 +601,8 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
         if (!got.verified) {
           const verified = projectDomain(await api(token, withScope(`/v9/projects/${project}/domains/${encodeURIComponent(name)}/verify`, scope), signal, { method: 'POST', attempts: 1, once429: true }).catch((e: unknown) => {
             // Not verified yet is an answer, not a failure: what Vercel says of the domain stays as it was.
+            if (e instanceof VercelHttpError && e.status === 404) throw new HostingError('not-found', `This Vercel project does not have ${name}.`);
+            if (e instanceof VercelHttpError && errorOf(e.body).code === 'domain_does_not_exist') throw new HostingError('not-found', `This Vercel project does not have ${name}.`);
             if (e instanceof VercelHttpError && e.status >= 400 && e.status < 500 && e.status !== 401 && e.status !== 403 && e.status !== 429) return null;
             throw e;
           }));
@@ -604,14 +625,16 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
         } catch (e) {
           // Gone already: what the author asked for is done.
           if (e instanceof VercelHttpError && e.status === 404) return;
-          if (e instanceof VercelHttpError && e.status < 500) throw e;
           if (e instanceof Stopped && !track.sent) throw e;
-          // No answer: read, and it is removed when the project no longer has it.
+          // A retry may have met a refusal after an earlier try took effect, and an answer may be lost: read, and it is
+          // removed when the project no longer has it.
           const still = await call(token, path, { timeoutMs: cleanupMs, attempts: 2 }).then(
             () => true,
-            (err: unknown) => (err instanceof VercelHttpError && err.status === 404 ? false : true)
+            (err: unknown) => !(err instanceof VercelHttpError && err.status === 404)
           );
-          if (still) throw new HostingError('outcome-unknown', MESSAGES.domainUnknown);
+          if (!still) return;
+          if (e instanceof VercelHttpError && e.status < 500 && e.status !== 408) throw e;
+          throw new HostingError('outcome-unknown', MESSAGES.domainUnknown);
         }
       } catch (e) {
         throw failure(e, token, MESSAGES.domainGone);

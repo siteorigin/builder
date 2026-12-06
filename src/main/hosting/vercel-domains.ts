@@ -25,14 +25,14 @@ export interface ProjectDomain {
 }
 
 /**
- * A project's domain record, or null when it is none of the author's own: unreadable, a wildcard, Vercel's own address,
- * a redirect, or one for a Git branch or another environment (which serve something other than production).
+ * A project's domain record, or null when it is none of the author's own: unreadable, a wildcard, or Vercel's own
+ * address. A redirect, and a name for a Git branch or another environment, are the author's too: listed, so they can be
+ * inspected and removed.
  */
 export function projectDomain(v: unknown): ProjectDomain | null {
   if (!isRecord(v) || typeof v.name !== 'string') return null;
   const name = hostingDomainName(v.name);
   if (!name || name !== v.name.toLowerCase() || isVercelAddress(name)) return null;
-  if (v.redirect || v.gitBranch || v.customEnvironmentId) return null;
   const challenges = (Array.isArray(v.verification) ? v.verification : []).flatMap((c): HostingDnsRecord[] => {
     if (!isRecord(c) || c.type !== 'TXT' || typeof c.domain !== 'string' || typeof c.value !== 'string' || !c.value) return [];
     // Its name starts with an underscore (`_vercel.example.com`), which a domain name here may not.
@@ -78,6 +78,11 @@ export function describeDomain(d: ProjectDomain, apex: boolean, config: unknown,
   if (misconfigured(config) !== false) return { name: d.name, status: 'waiting-dns', records: [route()], needsManagedDns: false };
   const status = serving === true ? 'live' : serving === false ? 'issuing-certificate' : 'verifying';
   return { name: d.name, status, records: [], needsManagedDns: false };
+}
+
+/** A domain whose DNS could not be read: what is known of it, with no records of Vercel's own to name. */
+export function unreadDomain(d: ProjectDomain): HostingDomain {
+  return { name: d.name, status: d.verified ? 'verifying' : 'waiting-dns', records: d.verified ? [] : d.challenges, needsManagedDns: false };
 }
 
 /**

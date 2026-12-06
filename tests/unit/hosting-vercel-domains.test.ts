@@ -23,7 +23,7 @@ interface FakeDomain {
 
 function fake(initial: FakeDomain[] = []) {
   const domains = new Map(initial.map((d) => [d.name, d]));
-  const requests: { method: string; path: string; json: unknown }[] = [];
+  const requests: { method: string; path: string; query: string; json: unknown }[] = [];
   const net = {
     domains,
     requests,
@@ -40,7 +40,7 @@ function fake(initial: FakeDomain[] = []) {
       expect(url.startsWith(VERCEL_API)).toBe(true);
       expect((init.headers as Record<string, string>).Authorization).toBe(`Bearer ${TOKEN}`);
       const json = typeof init.body === 'string' ? JSON.parse(init.body) : null;
-      requests.push({ method, path, json });
+      requests.push({ method, path, query: u.search, json });
       const reply = (r: Reply | undefined): Response | null => {
         if (!r) return null;
         if (r === 'lost') throw new TypeError('lost');
@@ -100,12 +100,11 @@ describe('Vercel domains: the contract', () => {
     expect(createVercelAdapter().capabilities.targets.site?.domains).toBe(true);
   });
 
-  it('lists the author’s own domains with how far each is, leaving out Vercel’s address, redirects and branch domains', async () => {
+  it('lists the author’s own domains with how far each is, leaving out Vercel’s own address', async () => {
     const net = fake([
       live('example.com'),
       { ...live('www.example.com'), misconfigured: true },
       { name: 'new.example.org', apexName: 'example.org', verified: false, misconfigured: true, verification: [{ type: 'TXT', domain: '_vercel.example.org', value: 'vc-domain-verify=xyz' }] },
-      { ...live('old.example.com'), redirect: 'example.com' },
       live('books.vercel.app', 'vercel.app')
     ]);
     const list = await adapterFor(net).listDomains!(TOKEN, TARGET);
@@ -118,6 +117,26 @@ describe('Vercel domains: the contract', () => {
     expect(list[1]!.records).toEqual([{ type: 'CNAME', name: 'www.example.com', value: 'abc123.vercel-dns-017.com' }]);
     expect(list[2]!.records[0]).toEqual({ type: 'TXT', name: '_vercel.example.org', value: 'vc-domain-verify=xyz' });
     expect(list[2]!.records[1]).toMatchObject({ type: 'CNAME', name: 'new.example.org', value: 'abc123.vercel-dns-017.com' });
+  });
+
+  it('lists a redirect domain too, so it can be inspected and removed', async () => {
+    const net = fake([{ ...live('www.example.com'), redirect: 'example.com' }]);
+    const adapter = adapterFor(net);
+    expect((await adapter.listDomains!(TOKEN, TARGET)).map((d) => d.name)).toEqual(['www.example.com']);
+    await adapter.removeDomain!(TOKEN, TARGET, 'www.example.com');
+    expect(net.domains.size).toBe(0);
+  });
+
+  it('puts every request in the target’s team scope', async () => {
+    const net = fake([live('example.com')]);
+    const adapter = adapterFor(net);
+    await adapter.listDomains!(TOKEN, TARGET);
+    await adapter.addDomain!(TOKEN, TARGET, 'www.example.com');
+    await adapter.getDomain!(TOKEN, TARGET, 'www.example.com');
+    await adapter.removeDomain!(TOKEN, TARGET, 'www.example.com');
+    const domain = net.requests.filter((r) => r.path !== '/v2/user');
+    expect(domain.length).toBeGreaterThan(5);
+    for (const r of domain) expect(r.query, `${r.method} ${r.path}`).toContain('teamId=team_books');
   });
 
   it('says issuing-certificate while a verified, pointed name does not answer over HTTPS, and verifying when that cannot be asked', async () => {
@@ -233,6 +252,37 @@ describe('Vercel domains: refusals and unknown outcomes', () => {
     await expect(adapterFor(net).removeDomain!(TOKEN, TARGET, 'example.com')).resolves.toBeUndefined();
   });
 
+  it('reads a domain this project has already when Vercel says it is in use', async () => {
+    const net = fake([live('example.com')]);
+    net.intercept = (m, path) => (m === 'POST' && path === '/v10/projects/prj_books/domains' ? { status: 409, json: { error: { code: 'domain_already_in_use' } } } : undefined);
+    expect((await adapterFor(net).addDomain!(TOKEN, TARGET, 'example.com')).status).toBe('live');
+  });
+
+  it('lists a domain whose DNS cannot be read as far as is known, without hiding the others', async () => {
+    const net = fake([live('example.com'), live('www.example.com')]);
+    net.intercept = (_m, path) => (path === '/v6/domains/www.example.com/config' ? { status: 500, json: {} } : undefined);
+    const list = await adapterFor(net).listDomains!(TOKEN, TARGET);
+    expect(list.map((d) => [d.name, d.status])).toEqual([['example.com', 'live'], ['www.example.com', 'verifying']]);
+  });
+
+  it('is removed when a retry of the removal is refused after an earlier try took effect', async () => {
+    const net = fake([live('example.com')]);
+    net.intercept = (m) => {
+      if (m === 'DELETE') {
+        net.domains.clear();
+        return { status: 429, json: {} };
+      }
+      return undefined;
+    };
+    await expect(adapterFor(net).removeDomain!(TOKEN, TARGET, 'example.com')).resolves.toBeUndefined();
+  });
+
+  it('says not-found when a domain goes while it is verified', async () => {
+    const net = fake([{ name: 'a.example.com', apexName: 'example.com', verified: false, misconfigured: true }]);
+    net.intercept = (_m, path) => (path.endsWith('/verify') ? { status: 400, json: { error: { code: 'domain_does_not_exist' } } } : undefined);
+    expect(await rejection(adapterFor(net).getDomain!(TOKEN, TARGET, 'a.example.com'))).toMatchObject({ code: 'not-found' });
+  });
+
   it('a verify call Vercel refuses leaves the domain as it was', async () => {
     const net = fake([{ name: 'a.example.com', apexName: 'example.com', verified: false, misconfigured: true, verification: [{ type: 'TXT', domain: '_vercel.example.com', value: 'v' }] }]);
     net.intercept = (_m, path) => (path.endsWith('/verify') ? { status: 400, json: { error: { code: 'verification_failed' } } } : undefined);
@@ -245,9 +295,7 @@ describe('Vercel domains: reading', () => {
     expect(projectDomain({ name: 'Example.com', verified: true })?.name).toBe('example.com');
     expect(projectDomain({ name: 'books.vercel.app', verified: true })).toBeNull();
     expect(projectDomain({ name: '*.example.com', verified: true })).toBeNull();
-    expect(projectDomain({ name: 'a.example.com', gitBranch: 'dev' })).toBeNull();
-    expect(projectDomain({ name: 'a.example.com', customEnvironmentId: 'env' })).toBeNull();
-    expect(projectDomain({ name: 'a.example.com', verified: true, apexName: 'example.com' })).toEqual({ name: 'a.example.com', apex: 'example.com', verified: true, challenges: [] });
+        expect(projectDomain({ name: 'a.example.com', verified: true, apexName: 'example.com' })).toEqual({ name: 'a.example.com', apex: 'example.com', verified: true, challenges: [] });
   });
 
   it('falls back to Vercel’s documented records when its config says none', () => {
