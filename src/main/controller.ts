@@ -1784,7 +1784,7 @@ export class Controller {
         // complete and this app's, so it opens for editing, its preview saying what is missing, with Try again. A
         // cancel, a takeover or any other failure removes it as before.
         // So does one that stopped making progress (#3835), wherever it stalled.
-        const stalled = (e as { code?: unknown }).code === NPM_STALLED;
+        const stalled = (e as { code?: unknown } | null)?.code === NPM_STALLED;
         if (!(e instanceof ToolsDownloadError || stalled) || signal.aborted || takenOver || !(await staged.stillOwner()) || signal.aborted) throw e;
         toolsMissing = { state: 'error', message: friendlyError(e.message), detail: e.message };
       }

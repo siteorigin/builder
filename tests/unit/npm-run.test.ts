@@ -81,7 +81,7 @@ describe('an npm run (#3835)', () => {
     child.stderr.emit('data', 'npm warn deprecated something@1.0.0\n');
     await vi.advanceTimersByTimeAsync(NPM_LIMITS.stallMs / 2);
     // A failed attempt is no progress, but it is what the report says.
-    child.stderr.emit('data', 'npm http fetch GET attempt 1 failed with ECONNRESET\n');
+    child.stderr.emit('data', 'npm http fetch GET https://registry.example/a.tgz?X-Amz-Signature=secret attempt 1 failed with ECONNRESET\n');
     await vi.advanceTimersByTimeAsync(NPM_LIMITS.stallMs / 2 - 1);
     expect(killGroup).not.toHaveBeenCalled();
     // npm ignores the polite request: it is forced, then no longer waited for.
@@ -95,7 +95,7 @@ describe('an npm run (#3835)', () => {
     await vi.advanceTimersByTimeAsync(NPM_LIMITS.graceMs);
     expect(s.done).toBe(true);
     expect(s.error?.code).toBe(NPM_STALLED);
-    expect(s.error?.message).toBe('npm made no progress for 6 minutes, so it was stopped. Its last output: npm warn deprecated something@1.0.0 npm http fetch GET attempt 1 failed with ECONNRESET');
+    expect(s.error?.message).toBe('npm made no progress for 6 minutes, so it was stopped. Its last output: npm warn deprecated something@1.0.0 npm http fetch GET https://registry.example/a.tgz attempt 1 failed with ECONNRESET');
   });
 
   it('counts each answered request as progress, never a failed one, and never passes request lines on', async () => {
@@ -203,6 +203,15 @@ describe('an npm run (#3835)', () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(s.error?.code).toBe('EACCES');
     expect(s.error?.message).toBe('Installing dependencies failed (exit 1). npm error code EACCES');
+  });
+
+  it('tells an ordinary failure by what npm said of it, never by a retry before it', async () => {
+    const p = run();
+    child.stderr.emit('data', 'npm http fetch GET https://registry.npmjs.org/a attempt 1 failed with ECONNRESET\nnpm error code ENOSPC\nnpm error nospc no space left on device\n');
+    child.emit('close', 1);
+    const e = (await p.catch((x) => x)) as NpmError;
+    expect(e.code).toBe('ENOSPC');
+    expect(e.message).toBe('Installing dependencies failed (exit 1). npm error code ENOSPC npm error nospc no space left on device');
   });
 
   it('never takes a run that has exited for stalled, while its last output drains', async () => {

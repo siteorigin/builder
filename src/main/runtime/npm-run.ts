@@ -33,7 +33,7 @@ const MAX_LINE = 500;
 
 /** A request npm got an answer to, from the registry (`npm http fetch GET 200 …`) or its cache (`npm http cache …`). */
 const PROGRESS = /^npm http (?:cache |fetch \S+ [23]\d\d )/;
-/** Any of npm's request lines, progress or not: never passed on; one that is not progress (a failed attempt) is in a failure's report. */
+/** Any of npm's request lines, progress or not: never passed on. One that is not progress (a failed attempt) is in a stall's report alone. */
 const HTTP = /^npm http /;
 
 export interface NpmRunOptions {
@@ -86,12 +86,15 @@ export function runNpmProcess(opts: NpmRunOptions): Promise<void> {
     // Cancelled before it started (while the cache was being prepared): an abort event will not come again.
     if (signal?.aborted) return reject(new Error('Canceled'));
     const tail = new LineTail(TAIL_LINES, MAX_LINE);
+    // The last failed requests, for a stall's report: an ordinary failure is told by what npm said of it, never by a retry.
+    const failed = new LineTail(2, MAX_LINE);
     let code: string | undefined;
     const take = (stderr: boolean) => (line: string) => {
       if (!line.trim()) return;
       if (PROGRESS.test(line)) return progressed();
+      // An address's query can carry a signature that grants access (a private registry's tarball): never kept.
+      if (HTTP.test(line)) return failed.write(`${line.replace(/(\w+:\/\/[^\s?#]+)[?#]\S*/g, '$1')}\n`);
       tail.write(`${line}\n`);
-      if (HTTP.test(line)) return;
       // The first code npm printed is the run's, however much it writes after it.
       if (stderr) code ??= npmErrorCode(line);
       if (!stopping && !settled) opts.onLine(line);
@@ -117,8 +120,8 @@ export function runNpmProcess(opts: NpmRunOptions): Promise<void> {
       timers.delete(stallTimer);
       stallTimer = later(limits.stallMs, () => stop('stall'));
     }
-    const report = () =>
-      tail
+    const report = (from: LineTail) =>
+      from
         .read()
         .filter((l) => !l.startsWith('… '))
         .join(' ');
@@ -147,10 +150,11 @@ export function runNpmProcess(opts: NpmRunOptions): Promise<void> {
       out.end();
       err.end();
       if (signal?.aborted || stopping === 'cancel') return settle(new Error('Canceled'));
-      const said = report();
+      const said = report(tail);
       if (stopping === 'stall') {
+        const last = [said, report(failed)].filter(Boolean).join(' ');
         const minutes = Math.round(limits.stallMs / 60_000);
-        return settle(Object.assign(new Error(`npm made no progress for ${minutes} minute${minutes === 1 ? '' : 's'}, so it was stopped.${said ? ` Its last output: ${said}` : ''}`), { code: NPM_STALLED }));
+        return settle(Object.assign(new Error(`npm made no progress for ${minutes} minute${minutes === 1 ? '' : 's'}, so it was stopped.${last ? ` Its last output: ${last}` : ''}`), { code: NPM_STALLED }));
       }
       if (exit === 0) return settle();
       settle(Object.assign(new Error(`Installing dependencies failed (exit ${exit}). ${said}`.trim()), { code }));
