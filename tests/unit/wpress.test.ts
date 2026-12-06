@@ -325,7 +325,7 @@ describe('a .wpress backup, read in place (#3703)', () => {
     });
 
     it('says a member whose last encrypted chunk isn’t an IV and whole blocks is damaged, rather than telling its size', async () => {
-      for (const length of [17, 31, 33, 47, SEALED_CHUNK + 20, SEALED_CHUNK + 40]) {
+      for (const length of [16, 17, 31, 33, 47, SEALED_CHUNK + 16, SEALED_CHUNK + 20, SEALED_CHUNK + 40]) {
         const bytes = wpress([{ name: 'package.json', bytes: '{}' }, { name: 'uploads/2019/03/loaf.jpg', bytes: randomBytes(length) }]);
         const [, m] = await members(bytes);
         await expect(wpressMemberSize(source(bytes), m, 10_000_000, { key }), String(length)).rejects.toThrow('"uploads/2019/03/loaf.jpg" in it is damaged.');

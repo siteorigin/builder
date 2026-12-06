@@ -386,7 +386,7 @@ export class PostsImport {
     if (s.readOnly) return { ok: false, message: s.readOnly.reason };
     if (asked.trying) return { ok: false, message: 'The password is already being checked.' };
     // Named by its request, or by the backup's ID: either way forgetBackupPassword can end it.
-    const readId = requestId ?? id;
+    const readId = requestId || id;
     asked.trying = readId;
     let r: PostImportReviewResult | SitesToChoose | Locked;
     try {

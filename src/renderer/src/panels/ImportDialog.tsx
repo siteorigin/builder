@@ -75,14 +75,20 @@ export function ImportDialog({ id, opening, target, opener: asked, password: ask
   const [typed, setTyped] = useState(false);
   const passwordField = useRef<HTMLInputElement>(null);
   const chooseFile = useRef<HTMLButtonElement>(null);
+  /** Cancel was chosen: focus goes to Choose a file once the read it ended has settled. */
+  const refocus = useRef(false);
   const formId = useId();
   // Its own, while it asks: let go of when the dialog goes, however it goes.
   const asking = useRef<string | null>(askedFirst?.id ?? null);
   asking.current = locked?.id ?? null;
   useEffect(() => () => void (asking.current && api.project.forgetBackupPassword(asking.current)), []);
-  // The field has focus as it is asked, and again after each wrong try.
+  // The field has focus as it is asked, and again after each wrong try; Choose a file has it once Cancel leaves the prompt.
   useEffect(() => {
     if (locked && !reading) passwordField.current?.focus();
+    else if (!locked && !reading && refocus.current) {
+      refocus.current = false;
+      chooseFile.current?.focus();
+    }
   }, [locked, reading]);
   const [over, setOver] = useState(false);
   // The read under way, named for its progress and its Cancel (#3691), and how far it has got once it first reports.
@@ -178,11 +184,8 @@ export function ImportDialog({ id, opening, target, opener: asked, password: ask
     void api.project.forgetBackupPassword(locked.id);
     setLocked(null);
     setTyped(false);
-    // Focus goes to choosing a file, where the prompt was, rather than to nothing.
-    requestAnimationFrame(() => {
-      const choose = chooseFile.current;
-      if (choose?.isConnected && !choose.disabled) choose.focus();
-    });
+    // Focus goes to choosing a file, where the prompt was, rather than to nothing: once it can be chosen again.
+    refocus.current = true;
   };
 
   const onDragEnter = (e: DragEvent) => {
