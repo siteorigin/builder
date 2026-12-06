@@ -62,6 +62,8 @@ await win.waitForSelector('.editor');
 await openInspector(win);
 
 step('Cmd+S in a focused Search title saves it (the explicit save the lifecycle actions now share)');
+// Search & sharing starts collapsed (#3764).
+if ((await await inspector().locator('button.section-head', { hasText: 'Search & sharing' }).first().getAttribute('aria-expanded')) !== 'true') await await inspector().locator('button.section-head', { hasText: 'Search & sharing' }).first().click();
 const browserTitle = inspector().getByRole('textbox', { name: 'Search title', exact: true });
 await browserTitle.fill('Quayside Studio | Home');
 await win.keyboard.press(`${MOD}+s`);
