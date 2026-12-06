@@ -1,7 +1,7 @@
 /**
  * The status bar's controls are named by the app's tooltip (#2961), not a native `title` (#2967): Project health says
- * what it opens, and the read-only badge says why the project is read-only. The real status bar and store run in a real
- * browser.
+ * what it opens, and the read-only badge says why the project is read-only. The preview's line says the preview is on
+ * its way while the first page is outlined (#3767). The real status bar and store run in a real browser.
  */
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -111,5 +111,22 @@ describe.skipIf(!browserInstalled)('Status bar tooltips (#2967)', { timeout: 60_
     const badge = page.locator('.status-bar button.read-only');
     expect(await hoverTip(page, badge)).toEqual({ name: null, keys: [], state: 'This project is open in another window. Open Project health for what you can do.' });
     expect(await page.locator('.status-bar [title]').count()).toBe(0);
+  });
+
+  it('says the preview is starting, then the page opening, while the canvas outlines the first page (#3767)', async () => {
+    const status = page.locator('.status-bar .preview-status');
+    await set({ openingPage: true, runtime: { state: 'starting' }, frameReady: false });
+    expect(await status.count()).toBe(1);
+    expect(await status.innerText()).toBe('Starting preview');
+    expect(await status.locator('.status-dot.busy').count()).toBe(1);
+    // A starting preview is only reported: nothing to open.
+    expect(await page.locator('.status-bar button.preview-status').count()).toBe(0);
+    await set({ runtime: { state: 'ready', url: 'http://127.0.0.1:5173/' } });
+    expect(await status.innerText()).toBe('Opening page');
+    // Before the website tools begin, the opening is a start, never a pause.
+    await set({ runtime: { state: 'idle' } });
+    expect(await status.innerText()).toBe('Starting preview');
+    await set({ openingPage: false, runtime: { state: 'ready', url: 'http://127.0.0.1:5173/' }, frameReady: true });
+    expect(await status.innerText()).toBe('Preview ready');
   });
 });

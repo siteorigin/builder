@@ -21,7 +21,7 @@ export interface FrameView {
 
 /** The parts of an iframe and a message event the bridge reads (an HTMLIFrameElement and a MessageEvent are these). */
 export interface BridgeFrame {
-  contentWindow: { postMessage(message: unknown, targetOrigin: string): void } | null;
+  contentWindow: { postMessage(message: unknown, targetOrigin: string, transfer?: Transferable[]): void; location?: { origin: string } } | null;
 }
 export interface BridgeEvent {
   source: unknown;
@@ -107,10 +107,28 @@ export function acceptMessage(e: BridgeEvent, frame: BridgeFrame | null, origin:
 }
 
 /**
+ * Whether the frame holds a document from the preview's `origin`, so a message addressed to that origin reaches it.
+ * A new frame holds about:blank, which takes the editor's own origin, until the preview's page arrives: the editor can
+ * read where such a document is from, and a message for the preview would be dropped there with a console warning.
+ * The preview's page is another origin, whose location the editor can't read.
+ */
+export function frameShowsOrigin(frame: BridgeFrame | null, origin: string | null): boolean {
+  if (!frame?.contentWindow || !origin) return false;
+  try {
+    const at = frame.contentWindow.location?.origin;
+    return typeof at !== 'string' || at === origin;
+  } catch {
+    return true;
+  }
+}
+
+/**
  * Send a command to the frame, stamped with the navigation and revision the editor last knew it to show (`view`), so
- * the frame can tell a command meant for a page it has since left.
+ * the frame can tell a command meant for a page it has since left. Nothing is sent before the frame shows the preview's
+ * page: there is no bridge there to take it, and a new page says it is ready, which starts its state over.
  */
 export function postToFrame(frame: BridgeFrame | null, origin: string | null, sessionId: string, type: string, payload: unknown = {}, view?: FrameView | null) {
-  if (!frame?.contentWindow || !origin) return;
-  frame.contentWindow.postMessage({ protocolVersion: PROTOCOL, sessionId, navigationId: view?.navigationId ?? '', revision: view?.revision ?? 0, type, payload }, origin);
+  const target = frame?.contentWindow;
+  if (!target || !origin || !frameShowsOrigin(frame, origin)) return;
+  target.postMessage({ protocolVersion: PROTOCOL, sessionId, navigationId: view?.navigationId ?? '', revision: view?.revision ?? 0, type, payload }, origin);
 }
