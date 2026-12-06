@@ -117,7 +117,7 @@ import {
   type StagedDependencies
 } from './runtime/manager';
 import { declaredVersion, listPackages, packageFailure, packageRequest, placeOf } from './runtime/packages';
-import { runProjectTests } from './runtime/project-tests';
+import { declaredTestScript, runProjectTests, VITEST, withVitestScript } from './runtime/project-tests';
 import { createCodeFile, deleteCodeFile, readCodeFile, renameCodeFile, saveCodeFile } from './project/code-files';
 import { openInEditor } from './external-editor';
 import { type Compile } from './compile-file';
@@ -1152,7 +1152,8 @@ export class Controller {
       checkAssetFiles: (s) => this.checkAssetFiles(s),
       sourcesCopyProblem: (s) => this.sourcesCopyProblem(s),
       aiBusy: () => this.aiBusy(),
-      aiRunId: () => this.aiRunId()
+      aiRunId: () => this.aiRunId(),
+      setUpVitest: (s, opening, signal) => this.setUpVitest(s, opening, signal)
     };
   }
 
@@ -4014,6 +4015,28 @@ export class Controller {
     // An update keeps the package where package.json had it (npm settings can move one: `save-prod` turns a peer into a dependency).
     if (req.verb === 'update' && placeOf(files['package.json'], req.name) !== placeOf(before['package.json'], req.name)) return { ok: false, message: `npm would move “${req.name}” to another part of package.json (the project’s npm settings ask for that), so nothing was changed. Check the project’s .npmrc.` };
     if (files['package.json'] === before['package.json'] && files['package-lock.json'] === before['package-lock.json']) return { ok: true, message: `The project already has that version of “${req.name}”.` };
+    const result = await this.commitPackageFiles(s, opening, before, npmrc, files, async () => {
+      const using = req.verb === 'remove' ? await s.packageUsers(req.name) : [];
+      return using.length ? packageInUse(req.name, using) : null;
+    });
+    if (!result.ok) return result;
+    const what = req.verb === 'remove' ? `Removed “${req.name}”.` : `${req.verb === 'add' ? 'Added' : 'Updated'} “${req.name}” ${declared}.`;
+    if (gone()) return { ok: true, message: what };
+    return (await dependenciesReady(s.dir)) ? { ok: true, message: what } : { ok: true, message: `${what} The website tools couldn’t be set up for it yet: Project health says why.` };
+  }
+
+  /**
+   * Write the package files npm worked out (`files`, from the project's `before` and its npm settings `npmrc`) into the
+   * project `s` open as `opening`, as every change to its packages lands (#1480): the preview stops, and the two files
+   * are written in the write fence only while Developer mode is on, `still` finds nothing against the change (it says
+   * why not), and the build settings and npm settings are still what npm started from. They are trusted as written,
+   * with the rest of the build settings as they were trusted, so one changed meanwhile outside the app is still
+   * reviewed. The preview then sets the website tools up for the new files, as for any changed lock, and starts again.
+   * Run in the runtime queue.
+   */
+  private async commitPackageFiles(s: ProjectSession, opening: string, before: ConfigFiles, npmrc: string | null, files: PackageFiles, still: () => Promise<string | null>): Promise<{ ok: boolean; message?: string }> {
+    const closed = { ok: false, message: PACKAGES_CLOSED };
+    const gone = () => this.session !== s || this.workspaceKey !== opening || !!this.closing;
     await this.stopPreview();
     // Set in the write, which TypeScript does not follow into.
     let result = null as { ok: boolean; message?: string } | null;
@@ -4023,8 +4046,8 @@ export class Controller {
         if (gone()) return void (result = closed);
         // Settings changed meanwhile: what was asked with Developer mode on lands only while it still is.
         if (!(await loadSettings()).settings.developerMode) return void (result = { ok: false, message: 'Developer mode was turned off, so the project’s packages were not changed.' });
-        const using = req.verb === 'remove' ? await s.packageUsers(req.name) : [];
-        if (using.length) return void (result = { ok: false, message: packageInUse(req.name, using) });
+        const refused = await still();
+        if (refused) return void (result = { ok: false, message: refused });
         const changedMeanwhile = { ok: false, message: 'The project’s build settings changed while the package was being worked out, so nothing was changed. Try again.' };
         // The website tools are changing from here: a website build copying them meanwhile is called off (toolsWork).
         done = this.changingTools();
@@ -4054,10 +4077,84 @@ export class Controller {
     }
     // The preview starts again either way: on the new files, setting the website tools up for them first, or as it was.
     if (!gone()) await this.startRuntimeNow();
-    if (!result?.ok) return result ?? closed;
-    const what = req.verb === 'remove' ? `Removed “${req.name}”.` : `${req.verb === 'add' ? 'Added' : 'Updated'} “${req.name}” ${declared}.`;
-    if (gone()) return { ok: true, message: what };
-    return (await dependenciesReady(s.dir)) ? { ok: true, message: what } : { ok: true, message: `${what} The website tools couldn’t be set up for it yet: Project health says why.` };
+    return result ?? closed;
+  }
+
+  /**
+   * Give the project `s`, open as `opening`, Vitest and the `test` script that runs it (#3821), when it has no test
+   * script of its own: what its first test needs, since a project is made without them. npm works Vitest into the
+   * package files away from the project, as for any change to its packages (#1480), and the preview then sets the
+   * website tools up for them, showing its progress as for any install. `changed` says the package files were changed,
+   * and `message` then how. A stop (`signal`) before they are written leaves the project as it was.
+   */
+  private async setUpVitest(s: ProjectSession, opening: string, signal?: AbortSignal): Promise<{ ok: boolean; changed?: boolean; message?: string }> {
+    if (this.session !== s || this.workspaceKey !== opening || this.closing) return { ok: false, message: PACKAGES_CLOSED };
+    let result: { ok: boolean; changed?: boolean; message?: string } = { ok: false, message: PACKAGES_CLOSED };
+    await this.enqueue(async () => {
+      result = await this.setUpVitestNow(s, opening, signal);
+    });
+    return result;
+  }
+
+  private async setUpVitestNow(s: ProjectSession, opening: string, signal?: AbortSignal): Promise<{ ok: boolean; changed?: boolean; message?: string }> {
+    const closed = { ok: false, message: PACKAGES_CLOSED };
+    // A close or takeover stops npm (prepareAbort), as it stops an install; so does a stop of whatever asked.
+    const abort = new AbortController();
+    this.prepareAbort = abort;
+    const onStop = () => abort.abort();
+    signal?.addEventListener('abort', onStop, { once: true });
+    const gone = () => this.session !== s || this.workspaceKey !== opening || !!this.closing;
+    const stopped = () => (gone() ? closed : signal?.aborted ? { ok: false, message: 'Stopped before Vitest was set up.' } : abort.signal.aborted ? { ok: false, message: s.readOnly?.reason ?? READ_ONLY } : null);
+    const cannot = (why: string) => ({ ok: false, message: `Vitest, which runs the project’s tests, couldn’t be set up: ${why}` });
+    let before: ConfigFiles;
+    let npmrc: string | null;
+    let files: PackageFiles;
+    let added = `Added Vitest ${VITEST.version} and the test script "${VITEST.script}" to package.json.`;
+    try {
+      const halt = stopped();
+      if (halt) return halt;
+      before = await readConfig(s.dir);
+      const pkg = before['package.json'];
+      if (pkg === null) return cannot('the project has no package.json.');
+      // A test script of the project's own runs its tests, whatever runs them.
+      if (declaredTestScript(pkg)) return { ok: true, changed: false };
+      const locked = await this.packagesLocked(s);
+      if (locked) return stopped() ?? { ok: false, message: locked };
+      // What npm starts from is what was trusted, byte for byte.
+      if (!(await isTrusted(s.dir, hashConfig(before)))) return stopped() ?? { ok: false, message: TRUST_CHANGED };
+      const scripted = withVitestScript(pkg);
+      if (scripted === null) return cannot('its package.json can’t be read.');
+      try {
+        npmrc = await readNpmrc(s.dir);
+      } catch (e) {
+        return cannot(`the project’s npm settings (.npmrc) can’t be read: ${(e as Error).message}`);
+      }
+      const again = stopped();
+      if (again) return again;
+      if (declaredVersion(pkg, VITEST.name) !== null) {
+        // The project has a Vitest of its own, at the version it chose: only the script that runs it is added.
+        const lock = before['package-lock.json'];
+        if (lock === null) return cannot(`the project has Vitest but no package-lock.json. Add a test script, such as "test": "${VITEST.script}", to its package.json.`);
+        files = { 'package.json': scripted, 'package-lock.json': lock };
+        added = `Added the test script "${VITEST.script}" to package.json.`;
+      } else {
+        const spec = `${VITEST.name}@${VITEST.version}`;
+        try {
+          files = await resolvePackageFiles({ 'package.json': scripted, 'package-lock.json': before['package-lock.json'] ?? '', '.npmrc': npmrc }, 'install', ['--save-exact', '--save-dev'], spec, abort.signal);
+        } catch (e) {
+          return stopped() ?? { ok: false, message: packageFailure({ ok: true, verb: 'add', name: VITEST.name, command: 'install', options: [], spec }, e) };
+        }
+      }
+    } finally {
+      signal?.removeEventListener('abort', onStop);
+      if (this.prepareAbort === abort) this.prepareAbort = null;
+    }
+    const halt = stopped();
+    if (halt) return halt;
+    // npm says it succeeded: what it wrote must say so too (an `.npmrc` of the author's can tell it to change nothing).
+    if (declaredVersion(files['package.json'], VITEST.name) === null || !declaredTestScript(files['package.json'])) return cannot('npm didn’t add it to the project’s package files. Check the project’s npm settings (.npmrc).');
+    const result = await this.commitPackageFiles(s, opening, before, npmrc, files, async () => (signal?.aborted ? 'Stopped before Vitest was set up.' : null));
+    return result.ok ? { ok: true, changed: true, message: added } : result;
   }
 
   /** The website tools in the project's folder are being changed until the function returned is called (toolsWork). */

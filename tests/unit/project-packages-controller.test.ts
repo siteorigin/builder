@@ -5,10 +5,11 @@
  * again for them before the preview starts again. A change is refused outside Developer mode, for build settings
  * changed outside the app, for a package code still imports, and once the project it was asked in has closed.
  */
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { ProjectCheckRun } from '@shared/code-workspace';
 
 vi.mock('electron', () => ({
   app: { isPackaged: false, getAppPath: () => process.cwd(), getPath: () => tmpdir(), getVersion: () => '0.0.0' },
@@ -53,6 +54,8 @@ vi.mock('../../src/main/runtime/manager', async () => {
   const lockHash = (dir: string) => createHash('sha256').update(read(dir, 'package-lock.json') + read(dir, 'package.json')).digest('hex');
   return {
     nativeCheckStuck: () => false,
+    npmCliPath: () => 'npm-cli.js',
+    projectEnv: () => ({}),
     // Set up while the marker the install leaves is for the package files as they are, as the real check has it.
     dependenciesReady: async (dir: string) => existsSync(marker(dir)) && JSON.parse(readFileSync(marker(dir), 'utf8')).lockHash === lockHash(dir),
     prepareDependencies: async (dir: string) => {
@@ -146,12 +149,20 @@ const addZod = (files: Files): Files => {
   return { 'package.json': `${JSON.stringify(pkg, null, 2)}\n`, 'package-lock.json': `${JSON.stringify(lock, null, 2)}\n` };
 };
 
-/** A project made from the starter (`lock: false`, without its lock), trusted and open with its preview ready. */
-async function opened({ lock = true } = {}) {
+/**
+ * A project made from the starter (`lock: false`, without its lock; `pkg` changing its package.json), trusted and open
+ * with its preview ready.
+ */
+async function opened({ lock = true, pkg }: { lock?: boolean; pkg?: (manifest: Record<string, Record<string, string>>) => void } = {}) {
   const dir = temp('project');
   const s = await ProjectSession.create(dir, createStarterState('blank', 'Tide Lines', false));
   await s.close();
   for (const f of lock ? ['package.json', 'package-lock.json'] : ['package.json']) copyFileSync(join(starter, f), join(dir, f));
+  if (pkg) {
+    const manifest = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
+    pkg(manifest);
+    writeFileSync(join(dir, 'package.json'), `${JSON.stringify(manifest, null, '\t')}\n`);
+  }
   const c = new Controller(() => editor as never);
   controllers.push(c);
   expect((await c.trustAndOpen(dir)).ok).toBe(true);
@@ -182,7 +193,7 @@ describe('changing the project’s npm packages (#1480)', () => {
     const list = await c.projectPackages();
     expect(list.locked).toBeNull();
     expect(list.packages.find((p) => p.name === 'zod')).toMatchObject({ wanted: '4.1.0', section: 'dependencies', tool: false });
-    expect(list.packages.filter((p) => p.tool).map((p) => p.name)).toEqual(['@sveltejs/adapter-cloudflare', '@sveltejs/adapter-netlify', '@sveltejs/adapter-node', '@sveltejs/adapter-static', '@sveltejs/adapter-vercel', '@sveltejs/kit', '@sveltejs/vite-plugin-svelte', 'rolldown', 'svelte', 'vite', 'vitest', 'wrangler']);
+    expect(list.packages.filter((p) => p.tool).map((p) => p.name)).toEqual(['@sveltejs/adapter-cloudflare', '@sveltejs/adapter-netlify', '@sveltejs/adapter-node', '@sveltejs/adapter-static', '@sveltejs/adapter-vercel', '@sveltejs/kit', '@sveltejs/vite-plugin-svelte', 'rolldown', 'svelte', 'vite', 'wrangler']);
     // A developer's code may now import it, as saved and as the code editor checks it.
     const source = `<script>\n\timport { z } from 'zod';\n\tconst name = z.string().parse('Hi');\n</script>\n\n<p>{name}</p>\n`;
     const saved = await c.session!.apply({ operations: [{ type: 'component.createCode', name: 'Greeting', source }] }, { label: 'Create Greeting', codeAllowed: true });
@@ -384,5 +395,145 @@ describe('changing the project’s npm packages (#1480)', () => {
     expect(c.snapshot()!.workspaceKey).not.toBe(opening);
     expect(await c.changeProjectPackage({ add: 'zod' }, opening)).toEqual({ ok: false, message: 'The project was closed before its packages could be changed.' });
     expect(npm.runs).toHaveLength(1);
+  });
+});
+
+/** What npm makes of the files for `vitest@5.1.1` saved as a dev dependency: in package.json and the lock. */
+const addVitest = (files: Files): Files => {
+  const pkg = JSON.parse(files['package.json']);
+  pkg.devDependencies = { ...pkg.devDependencies, vitest: '5.1.1' };
+  const lock = JSON.parse(files['package-lock.json']);
+  lock.packages[''].devDependencies = { ...lock.packages[''].devDependencies, vitest: '5.1.1' };
+  lock.packages['node_modules/vitest'] = { version: '5.1.1', resolved: 'https://registry.npmjs.org/vitest/-/vitest-5.1.1.tgz', dev: true, license: 'MIT' };
+  return { 'package.json': `${JSON.stringify(pkg, null, '\t')}\n`, 'package-lock.json': `${JSON.stringify(lock, null, '\t')}\n` };
+};
+
+/** The test check once it has ended. */
+async function testRun(c: InstanceType<typeof Controller>, opening: string, runId: string): Promise<ProjectCheckRun> {
+  for (let i = 0; i < 300; i++) {
+    const run = (await c.projectChecks(opening)).find((r) => r.runId === runId);
+    if (run && run.status !== 'running') return run;
+    await new Promise((r) => setTimeout(r, 10));
+  }
+  throw new Error('the test run never ended');
+}
+
+describe('Vitest, given to a project with its first test (#3821)', () => {
+  it('sets Vitest up when the code workspace makes the first test, then runs it; Project health lists it before and after', async () => {
+    const { c, dir, opening, read } = await opened();
+    const before = { pkg: read('package.json'), lock: read('package-lock.json') };
+    expect(JSON.parse(before.pkg).scripts.test).toBeUndefined();
+    expect((await c.projectPackages()).packages.some((p) => p.name === 'vitest')).toBe(false);
+    npm.answer = addVitest;
+    let release = () => {};
+    npm.hold = new Promise<void>((r) => (release = r));
+    const installs = npm.installs;
+    const making = c.createCodeFile(opening, 'src/lib/helpers.test.ts');
+    await until(() => npm.runs.length === 1);
+    // The file is made, and npm works Vitest in, pinned, as a dev dependency, with the script that runs it.
+    expect(existsSync(join(dir, 'src/lib/helpers.test.ts'))).toBe(true);
+    expect(npm.runs[0]).toMatchObject({ command: 'install', options: ['--save-exact', '--save-dev'], spec: 'vitest@5.1.1', files: { 'package-lock.json': before.lock } });
+    const asked = JSON.parse(npm.runs[0].files['package.json'] as string);
+    expect(asked.scripts).toEqual({ ...JSON.parse(before.pkg).scripts, test: 'vitest run' });
+    expect((npm.runs[0].files['package.json'] as string).startsWith('{\n\t"name"')).toBe(true);
+    expect(read('package.json')).toBe(before.pkg);
+    release();
+    expect(await making).toEqual({ ok: true, path: 'src/lib/helpers.test.ts' });
+    const pkg = JSON.parse(read('package.json'));
+    expect(pkg.scripts.test).toBe('vitest run');
+    expect(pkg.devDependencies.vitest).toBe('5.1.1');
+    expect(JSON.parse(read('package-lock.json')).packages['node_modules/vitest'].version).toBe('5.1.1');
+    // Installed with the preview's own progress, trusted as written, and listed as one of the project's own.
+    expect(npm.installs).toBe(installs + 1);
+    expect(c.snapshot()?.runtime.state).toBe('ready');
+    const list = await c.projectPackages();
+    expect(list.locked).toBeNull();
+    expect(list.packages.find((p) => p.name === 'vitest')).toMatchObject({ wanted: '5.1.1', section: 'devDependencies', tool: false });
+    // A second test needs nothing more, and the tests run.
+    expect(await c.createCodeFile(opening, 'src/lib/more.spec.ts')).toEqual({ ok: true, path: 'src/lib/more.spec.ts' });
+    expect(npm.runs).toHaveLength(1);
+    let runs = 0;
+    c.projectTestRunner = async () => (runs++, { status: 'passed', exitCode: 0, summary: 'The tests passed.' });
+    const started = await c.runProjectCheck(opening, 'test');
+    const done = await testRun(c, opening, started.ok ? started.run.runId : '');
+    expect(done, done.summary).toMatchObject({ status: 'passed' });
+    expect(runs).toBe(1);
+  });
+
+  it('sets Vitest up when Run tests finds a test made outside the app, saying so before the tests’ own output', async () => {
+    const { c, dir, opening, read } = await opened();
+    mkdirSync(join(dir, 'tests'), { recursive: true });
+    writeFileSync(join(dir, 'tests', 'hello.spec.ts'), "import { expect, it } from 'vitest';\nit('adds', () => expect(1 + 1).toBe(2));\n");
+    npm.answer = addVitest;
+    c.projectTestRunner = async (opts) => (opts.onOutput(['✓ tests/hello.spec.ts (1 test)']), { status: 'passed', exitCode: 0, summary: 'The tests passed.' });
+    const started = await c.runProjectCheck(opening, 'test');
+    const run = await testRun(c, opening, started.ok ? started.run.runId : '');
+    expect(run).toMatchObject({ status: 'passed' });
+    expect(run.lines).toEqual(['Setting up Vitest to run the project’s tests…', 'Added Vitest 5.1.1 and the test script "vitest run" to package.json.', '', '✓ tests/hello.spec.ts (1 test)']);
+    expect(npm.runs).toHaveLength(1);
+    expect(JSON.parse(read('package.json')).scripts.test).toBe('vitest run');
+  });
+
+  it('installs nothing for a project with no test, one with a test script of its own, or one with a Vitest of its own', async () => {
+    const plain = await opened();
+    const started = await plain.c.runProjectCheck(plain.opening, 'test');
+    expect(await testRun(plain.c, plain.opening, started.ok ? started.run.runId : '')).toMatchObject({ status: 'not-started', summary: expect.stringMatching(/^No test files were found/) });
+    // A file that is not a test brings nothing.
+    expect(await plain.c.createCodeFile(plain.opening, 'src/lib/helpers.ts')).toEqual({ ok: true, path: 'src/lib/helpers.ts' });
+    await plain.c.close();
+    const own = await opened({ pkg: (m) => void (m.scripts.test = 'node --test') });
+    const ownPkg = own.read('package.json');
+    expect(await own.c.createCodeFile(own.opening, 'src/lib/a.test.js')).toEqual({ ok: true, path: 'src/lib/a.test.js' });
+    expect(own.read('package.json')).toBe(ownPkg);
+    await own.c.close();
+    // Vitest at the version the author chose: only the script that runs it is added.
+    const chosen = await opened({ pkg: (m) => void (m.devDependencies.vitest = '^5.0.0') });
+    const lock = chosen.read('package-lock.json');
+    expect(await chosen.c.createCodeFile(chosen.opening, 'src/lib/a.test.ts')).toEqual({ ok: true, path: 'src/lib/a.test.ts' });
+    const pkg = JSON.parse(chosen.read('package.json'));
+    expect(pkg.scripts.test).toBe('vitest run');
+    expect(pkg.devDependencies.vitest).toBe('^5.0.0');
+    expect(chosen.read('package-lock.json')).toBe(lock);
+    expect(npm.runs).toEqual([]);
+  });
+
+  it('keeps the test made and the package files as they were when npm can’t reach the registry', async () => {
+    const { c, dir, opening, read } = await opened();
+    const before = { pkg: read('package.json'), lock: read('package-lock.json') };
+    npm.fail = Object.assign(new Error('Installing dependencies failed (exit 1). npm error network'), { code: 'ENOTFOUND' });
+    const made = await c.createCodeFile(opening, 'src/lib/helpers.test.ts');
+    expect(made).toMatchObject({ ok: true, path: 'src/lib/helpers.test.ts', warning: expect.stringContaining('The npm registry couldn’t be reached (ENOTFOUND)') });
+    expect(existsSync(join(dir, 'src/lib/helpers.test.ts'))).toBe(true);
+    expect(read('package.json')).toBe(before.pkg);
+    expect(read('package-lock.json')).toBe(before.lock);
+    expect(c.snapshot()?.runtime.state).toBe('ready');
+  });
+
+  it('writes nothing when the test run is stopped while npm works Vitest in, or the project closes', async () => {
+    const { c, dir, opening, read } = await opened();
+    writeFileSync(join(dir, 'src', 'a.test.ts'), "import { it } from 'vitest';\nit('runs', () => {});\n");
+    const before = read('package.json');
+    npm.answer = addVitest;
+    let release = () => {};
+    npm.hold = new Promise<void>((r) => (release = r));
+    let runs = 0;
+    c.projectTestRunner = async () => (runs++, { status: 'passed', exitCode: 0, summary: '' });
+    const started = await c.runProjectCheck(opening, 'test');
+    const runId = started.ok ? started.run.runId : '';
+    await until(() => npm.runs.length === 1);
+    await c.stopProjectCheck(opening, runId);
+    expect(await testRun(c, opening, runId)).toMatchObject({ status: 'cancelled' });
+    expect(npm.aborted).toBe(1);
+    expect(read('package.json')).toBe(before);
+    expect(runs).toBe(0);
+    // Again, and the project closes meanwhile.
+    const again = await c.runProjectCheck(opening, 'test');
+    expect(again.ok).toBe(true);
+    await until(() => npm.runs.length === 2);
+    await c.close();
+    release();
+    expect(npm.aborted).toBe(2);
+    expect(readFileSync(join(dir, 'package.json'), 'utf8')).toBe(before);
+    expect(runs).toBe(0);
   });
 });

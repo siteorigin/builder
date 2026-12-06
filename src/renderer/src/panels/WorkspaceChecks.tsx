@@ -336,7 +336,7 @@ function TestRun({ run, refused, when, visible, onRun, onStop }: { run?: Project
   return (
     <div className="cw-check">
       <div className="cw-check-head">
-        <Summary run={run} refused={refused} when={when} idle="Runs the test script in your project’s package.json, as npm test does, in the project’s folder." />
+        <Summary run={run} refused={refused} when={when} idle="Runs the test script in your project’s package.json, as npm test does, in the project’s folder. A project’s first test sets up Vitest to run it." />
         {running ? (
           <button type="button" className="btn btn-sm" onClick={() => run && onStop(run)}>
             <Square aria-hidden="true" /> Stop

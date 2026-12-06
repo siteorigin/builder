@@ -10,7 +10,7 @@ import { defFile } from '@generator/index';
 import { ProjectSession } from '../project/session';
 import { readIfExists } from '../project/fsutil';
 import { dependenciesReady, npmCliPath, projectEnv } from '../runtime/manager';
-import { declaredTestScript, runProjectTests } from '../runtime/project-tests';
+import { declaredTestScript, findTestFile, isTestFile, NO_TEST_FILES, runProjectTests } from '../runtime/project-tests';
 import { codeFilePath, createCodeFile, deleteCodeFile, listCodeFiles, projectFile, readCodeFile, renameCodeFile, saveCodeFile, type CodeChangeOptions } from '../project/code-files';
 import { shapesGeneration } from '../project/page-module';
 import { checkEditorApp, desktopHandOff, openInEditor } from '../external-editor';
@@ -131,7 +131,14 @@ export class CodeWorkspace {
     const readOnly = this.codeReadOnly(at.session);
     if (readOnly) return { ok: false, reason: 'read-only', message: readOnly };
     const change = this.codeChange(at.session, opening, [path]);
-    return change.finish(await createCodeFile(at.session.dir, path, change.opts));
+    const made = change.finish(await createCodeFile(at.session.dir, path, change.opts));
+    // A project's first test is given Vitest to run it (#3821), before the file opens: Create stays busy meanwhile,
+    // and the preview shows the website tools being set up for it.
+    if (!made.ok || typeof path !== 'string' || !isTestFile(path)) return made;
+    const set = await this.context.setUpVitest(at.session, opening as string);
+    if (set.ok) return made;
+    const warning = `${path} was made, but it can’t be run yet. ${set.message ?? ''}`.trim();
+    return { ...made, warning: made.warning ? `${made.warning} ${warning}` : warning };
   }
 
   /** Rename one of the project's own code files, only while it holds what was read (see code-files' renameCodeFile). */
@@ -223,7 +230,7 @@ export class CodeWorkspace {
       // A run stopped (and forgotten), or of an opening since closed, tells nobody.
       if (this.context.workspaceKey === key && this.codeChecks.get(run.runId)?.run === run) this.context.send('project-check:update', { ...run });
     };
-    const done = (task === 'svelte' ? this.checkSvelte(s, abort.signal, update) : this.runTests(s, abort.signal, update)).catch((e: unknown) =>
+    const done = (task === 'svelte' ? this.checkSvelte(s, abort.signal, update) : this.runTests(s, key, abort.signal, update)).catch((e: unknown) =>
       update({ status: 'failed', summary: `The check could not finish: ${e instanceof Error ? e.message : String(e)}`, endedAt: Date.now() })
     );
     this.codeChecks.set(run.runId, { run, abort, done });
@@ -308,20 +315,36 @@ export class CodeWorkspace {
     });
   }
 
-  /** Run the project's own `npm test`, once its setup is still what its author trusted and its tools are set up. */
-  private async runTests(s: ProjectSession, signal: AbortSignal, update: (patch: Partial<ProjectCheckRun>) => void): Promise<void> {
+  /**
+   * Run the project's own `npm test`, once its setup is still what its author trusted and its tools are set up. A project
+   * with no test script that has a test file (its first, made outside the code workspace) is given Vitest to run it
+   * first (#3821), the run showing that it is being set up.
+   */
+  private async runTests(s: ProjectSession, opening: string, signal: AbortSignal, update: (patch: Partial<ProjectCheckRun>) => void): Promise<void> {
     const notStarted = (summary: string) => update({ status: 'not-started', summary, endedAt: Date.now() });
     const stopped = () => update({ status: 'cancelled', summary: 'Stopped before the tests started.', endedAt: Date.now() });
     // Only a plain file is read: anything else (a pipe) could hold the check, and the close waiting on it, for ever.
     const manifest = await projectFile(s.dir, 'package.json');
     if (!manifest.ok) return notStarted('This project has no package.json, so it has no tests to run.');
-    if (!declaredTestScript(await readIfExists(manifest.abs))) return notStarted('This project’s package.json has no test script. Add one, such as "test": "vitest run", to run its tests here.');
+    // Lines said before the tests' own output: that Vitest was set up for them.
+    let setup: string[] = [];
+    if (!declaredTestScript(await readIfExists(manifest.abs))) {
+      if (!(await findTestFile(s.dir, signal))) return signal.aborted ? stopped() : notStarted(NO_TEST_FILES);
+      if (signal.aborted) return stopped();
+      setup = ['Setting up Vitest to run the project’s tests…'];
+      update({ lines: setup });
+      const set = await this.context.setUpVitest(s, opening, signal);
+      if (signal.aborted) return stopped();
+      if (!set.ok) return notStarted(set.message ?? 'Vitest, which runs the project’s tests, couldn’t be set up.');
+      if (set.changed && set.message) setup = [...setup, set.message, ''];
+      update({ lines: setup });
+    }
     if (signal.aborted) return stopped();
     if (!(await isTrusted(s.dir, await configHash(s.dir)))) return notStarted(TRUST_CHANGED);
     if (!(await dependenciesReady(s.dir))) return notStarted('The website tools are not set up yet. Wait for the preview to start, then run the tests again.');
     // Read last, just before anything runs: still this app's project, still open, still asked for.
     if (signal.aborted || this.context.session !== s || s.readOnly || !(await s.stillOwner()) || signal.aborted) return stopped();
-    const outcome = await this.context.projectTestRunner({ dir: s.dir, npmCli: npmCliPath(), execPath: process.execPath, env: projectEnv(), signal, timeoutMs: PROJECT_TEST_TIMEOUT_MS, onOutput: (lines) => update({ lines }) });
+    const outcome = await this.context.projectTestRunner({ dir: s.dir, npmCli: npmCliPath(), execPath: process.execPath, env: projectEnv(), signal, timeoutMs: PROJECT_TEST_TIMEOUT_MS, onOutput: (lines) => update({ lines: [...setup, ...lines] }) });
     update({ status: outcome.status, exitCode: outcome.exitCode, summary: outcome.summary, endedAt: Date.now() });
   }
 
