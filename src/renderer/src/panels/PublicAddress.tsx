@@ -161,7 +161,7 @@ export function usePublicAddress(opening: string | undefined, binding: HostingBi
   const asked = useCallback((without: string | null, press?: PublishPress): PublishAsked => ({ key: current.current, seen: answered.current && answered.current === current.current ? (getState().snapshot?.state.site.baseUrl ?? '') : null, without, ...(press ? { press } : {}) }), []);
 
   const prepare = useCallback(
-    async ({ key: asking, seen, without }: PublishAsked, stopped: () => boolean) => {
+    async ({ key: asking, seen, without, press }: PublishAsked, stopped: () => boolean) => {
       const at = current.current;
       const snap = getState().snapshot;
       const dialog = getState().modal;
@@ -187,7 +187,7 @@ export function usePublicAddress(opening: string | undefined, binding: HostingBi
         return answer.url && publicUrlStanding(latest, answer.url) === 'other' && !(kept?.url === latest && kept.live === answer.url) ? null : latest;
       }
       if (contentMode(now) || !answer.url) {
-        setAsk({ key: at, ...answer, ...(asked.press ? { press: asked.press } : {}) });
+        setAsk({ key: at, ...answer, ...(press ? { press } : {}) });
         return null;
       }
       return (await save(answer.url)) ? answer.url : null;

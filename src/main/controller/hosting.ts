@@ -2820,7 +2820,9 @@ export class HostingPublishing {
       const recorded = behindHost
         ? `The publish went live on ${label} after all, and is recorded as the last publish. Whether ${label} asks for a password there wasn’t checked: open the site in a private window to check that it does, or publish again to have it checked.`
         : `The publish went live on ${label} after all. It is recorded as the last publish, so there is no need to publish again.`;
-      return { ok: true, status: 'recorded', message: [recorded, ...said].join(' '), live, binding: { ...bound, receipt, replaces: null } };
+      // Less the preview it published live (#3882), as it was just written.
+      const spent = !!unknown.promoted && bound.preview?.deployId === unknown.promoted;
+      return { ok: true, status: 'recorded', message: [recorded, ...said].join(' '), live, binding: { ...bound, receipt, replaces: null, ...(spent ? { preview: undefined } : {}) } };
     }
     if (ownDeployIds(bound).includes(live.deployId) || otherHere.includes(live.deployId) || (unknown && live.deployId === unknown.before))
       return {
