@@ -115,10 +115,11 @@ describe('where the sections are offered', () => {
   it('types both in upsert_page_with_sections, and builds a page from them', async () => {
     const schema = upsertToolSchema(fresh()) as { properties: { sections: { items: { oneOf: Array<{ properties: { componentId: { enum: string[] }; props: { properties: Record<string, unknown> } } }> } } } };
     const branch = (id: string) => schema.properties.sections.items.oneOf.find((b) => b.properties.componentId.enum[0] === id)!.properties.props.properties;
-    expect(Object.keys(branch(SHOWCASE))).toEqual(['eyebrow', 'heading', 'headingLevel', 'lead', 'tabs']);
+    expect(Object.keys(branch(SHOWCASE))).toEqual(['eyebrow', 'heading', 'headingLevel', 'lead', 'tabIcons', 'tabs']);
     expect(Object.keys(branch(BILLING))).toEqual(['eyebrow', 'heading', 'headingLevel', 'lead', 'monthlyLabel', 'annualLabel', 'switchLabel', 'plans']);
-    // Two to six tabs, each of its own fields, its icon one of the offered names or "" for none.
-    expect(branch(SHOWCASE).tabs).toMatchObject({ type: 'array', minItems: 2, maxItems: 6, items: { type: 'object', properties: { label: { type: 'string' }, icon: { enum: expect.arrayContaining(['', 'compass']) }, copy: { type: 'string' } } } });
+    // Two to six tabs, each of its own fields, its icon any icon name (Show tab icons turns them all off).
+    expect(branch(SHOWCASE).tabIcons).toMatchObject({ type: 'boolean' });
+    expect(branch(SHOWCASE).tabs).toMatchObject({ type: 'array', minItems: 2, maxItems: 6, items: { type: 'object', properties: { label: { type: 'string' }, icon: { type: 'string' }, copy: { type: 'string' } } } });
     let state = fresh();
     const host = {
       state: () => state,
@@ -308,13 +309,13 @@ describe('Pricing with billing switch', () => {
 });
 
 describe('a copy of the showcase', () => {
-  it('keeps its schema through the schema edits a copy takes, its icon’s None included', () => {
+  it('keeps its schema through the schema edits a copy takes, its icon field included', () => {
     const { state, def } = inserted(SHOWCASE);
     const forked = applyOperations(state, [{ type: 'component.fork', definitionId: def.id }]);
     const copy = forked.results[0].definitionId as string;
     const schema = forked.state.components[copy].properties.tabs;
     const again = applyOperations(forked.state, [{ type: 'component.setPropSchema', definitionId: copy, prop: 'tabs', schema: structuredClone(schema) as unknown as Record<string, unknown> }]);
-    expect((again.state.components[copy].properties.tabs as { fields: Record<string, { options?: Array<{ value: string }> }> }).fields.icon.options![0]).toEqual({ value: '', label: 'None' });
+    expect((again.state.components[copy].properties.tabs as { fields: Record<string, { type: string; default?: unknown }> }).fields.icon).toMatchObject({ type: 'icon', default: 'sparkles' });
     expect(validateState(again.state).filter(blocksSaving)).toEqual([]);
     // An empty choice needs a name to be offered by.
     const unnamed = { ...schema, fields: { ...(schema as { fields: Record<string, unknown> }).fields, icon: { type: 'enum', label: 'Tab icon', options: ['', 'compass'] } } };
