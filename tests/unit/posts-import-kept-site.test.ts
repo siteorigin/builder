@@ -94,7 +94,8 @@ describe('the site a review keeps (#3699)', { timeout: 60_000 }, () => {
     expect(changed.posts.map((p) => p.title)).toEqual(['Wedding cake', 'Cake list', 'Birthday cake']);
     writeFileSync(file, original);
 
-    const known: KnownPosts = { ids: { 'https://riverside.example': { '41': 'entry-birthday', '99': 'entry-gone' } }, paths: {}, mount: '' };
+    // Posts the project already has, among them one the import left out before (#3652).
+    const known: KnownPosts = { ids: { 'https://riverside.example': { '41': 'entry-birthday', '99': 'entry-gone' } }, paths: {}, mount: '', here: { posts: { 'https://riverside.example': ['41', '99'] }, files: {} } };
     let checked = 0;
     for (const withPages of [true, false])
       for (const postTypes of [undefined, [], ['post'], ['portfolio'], ['news'], ['post', 'portfolio', 'event', 'news']])
