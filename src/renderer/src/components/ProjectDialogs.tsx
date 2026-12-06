@@ -884,6 +884,7 @@ const STEPS: Array<{ id: ProgressEvent['step']; label: string }> = [
  * What a failed attempt is about, so the message lands beside what it concerns: the name (a folder by that name is
  * already there), the chosen location, or neither. Cancel is not a failure and is told as such.
  */
+const EMPTY_NAME = 'Enter a project name.';
 type Problem = { text: string; about: 'name' | 'location' | 'other' | 'canceled'; target?: string };
 function problemOf(message: string): Problem {
   if (/^Cancell?ed\b/i.test(message)) {
@@ -1103,7 +1104,14 @@ function NewProjectForm({ onClose, redesign }: { onClose: () => void; redesign?:
   );
 
   const create = async () => {
-    if (attempt.current || !canCreate) return;
+    if (attempt.current) return;
+    // Enter on an empty name says what is missing and puts the cursor there, rather than doing nothing.
+    if (!name.trim() && !running) {
+      setProblem({ about: 'other', text: EMPTY_NAME });
+      nameRef.current?.focus();
+      return;
+    }
+    if (!canCreate) return;
     const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
     attempt.current = id;
     setProblem(null);
@@ -1278,6 +1286,7 @@ function NewProjectForm({ onClose, redesign }: { onClose: () => void; redesign?:
               ref={nameRef}
               id="new-project-name"
               className="input"
+              maxLength={MAX_COPY_NAME}
               autoFocus
               placeholder="For example, Harbor Lane Studio"
               value={name}
@@ -1286,7 +1295,7 @@ function NewProjectForm({ onClose, redesign }: { onClose: () => void; redesign?:
               onChange={(e) => {
                 setName(e.target.value);
                 // A clash with a folder of that name follows the destination; a problem with the chosen folder stays.
-                if (problem?.about === 'canceled') setProblem(null);
+                if (problem?.about === 'canceled' || problem?.text === EMPTY_NAME) setProblem(null);
               }}
               // Only a fresh press: Enter held through a cancel that hands focus back here must not start again.
               onKeyDown={(e) => e.key === 'Enter' && !e.repeat && !isImeComposing(e) && void create()}
@@ -1332,7 +1341,11 @@ function NewProjectForm({ onClose, redesign }: { onClose: () => void; redesign?:
               <label className="field-label" htmlFor="new-project-theme">
                 Theme
               </label>
-              <select id="new-project-theme" className="select" value={theme.id} aria-describedby="new-project-theme-about" onChange={(e) => setThemeId(e.target.value)}>
+              <select id="new-project-theme" className="select" value={theme.id} aria-describedby="new-project-theme-about" onChange={(e) => {
+                  setThemeId(e.target.value);
+                  // A variation belongs to the theme that offers it; the new theme starts on its own default.
+                  setVariation('');
+                }}>
                 {themes.map((t) => (
                   <option key={t.id} value={t.id}>
                     {t.name}
