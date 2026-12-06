@@ -8,6 +8,8 @@ import './PanelFailure.css';
 interface Props {
   /** The panel's name as the editor shows it ("Inspector", "Layers", "AI"), for its own way back. */
   name: string;
+  /** The project opening shown: a failure is left behind with the opening it happened in, and the next one is built afresh. */
+  resetKey?: string;
   children: ReactNode;
 }
 
@@ -31,6 +33,10 @@ export const panelStopped = (name: string) => `${name} stopped working`;
 export class PanelFailure extends Component<Props, State> {
   state: State = { error: null, attempt: 0 };
   private heading = createRef<HTMLHeadingElement>();
+  /** What had focus as the failure was caught, while the panel was still on the page. */
+  private focusedBefore: Element | null = null;
+  /** The failure `focusedBefore` was taken for. */
+  private noted: Error | null = null;
 
   static getDerivedStateFromError(error: unknown): Partial<State> {
     if (error instanceof Error) return { error };
@@ -48,15 +54,27 @@ export class PanelFailure extends Component<Props, State> {
     if (info.componentStack) this.setState({ where: info.componentStack });
   }
 
-  componentDidUpdate(_: Props, prev: State) {
-    // Focus inside the panel went with it: its way back takes it. Focus anywhere else in the editor stays where it is.
-    if (!prev.error && this.state.error && (!document.activeElement || document.activeElement === document.body)) this.heading.current?.focus();
+  componentDidUpdate(prevProps: Props, prev: State) {
+    // Focus inside the panel went with it: its way back takes it. Focus anywhere else in the editor stays where it is,
+    // and a hidden panel's way back cannot take it.
+    if (!prev.error && this.state.error) {
+      const lost = this.focusedBefore && !this.focusedBefore.isConnected;
+      this.focusedBefore = null;
+      if (lost) this.heading.current?.focus();
+    }
+    if (prevProps.resetKey !== this.props.resetKey && this.state.error) this.retry();
   }
 
   private retry = () => this.setState((s) => ({ error: null, where: undefined, attempt: s.attempt + 1 }));
 
   render() {
     const { error, where, attempt } = this.state;
+    // The render that replaces the panel runs before its elements leave the page: what has focus now is what the
+    // failure may take away.
+    if (error && this.noted !== error) {
+      this.noted = error;
+      this.focusedBefore = document.activeElement;
+    }
     if (!error) return <Fragment key={attempt}>{this.props.children}</Fragment>;
     const title = panelStopped(this.props.name);
     return <PanelFailureView title={title} detail={failureDetail(error, where)} heading={this.heading} retry={this.retry} />;
@@ -86,7 +104,7 @@ function PanelFailureView({ title, detail, heading, retry }: { title: string; de
           {title}
         </h3>
       </div>
-      <p>Your work is safe, and the rest of the editor still works. Try again to show this panel afresh.</p>
+      <p>Your work is safe, and the rest of the editor still works. Only text you were still typing here may need to be entered again.</p>
       {detail && (
         <Disclosure className="panel-failure-details" summary="Technical details">
           <pre className="panel-failure-detail">{detail}</pre>
