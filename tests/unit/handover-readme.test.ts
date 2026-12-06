@@ -241,6 +241,12 @@ describe('the handover section of an exported README', () => {
     s.site.privacyConsent = true;
     expect(line('Cloudflare Web Analytics')).toBe('- Cloudflare Web Analytics: the service’s own account holds the data; it sets no cookies, and loads only after a visitor agrees');
     expect(line('Google Analytics')).toBe('- Google Analytics: the service’s own account holds the data; it sets cookies, and loads only after a visitor agrees');
+    // Matomo sets them only as the author chooses.
+    s.site.integrations = { matomo: { siteId: '7', host: 'https://example.matomo.cloud' } };
+    expect(line('Matomo')).toBe('- Matomo: the service’s own account holds the data; it sets no cookies, and loads only after a visitor agrees');
+    s.site.integrations = { matomo: { siteId: '7', host: 'https://example.matomo.cloud', cookies: 'on' } };
+    expect(line('Matomo')).toBe('- Matomo: the service’s own account holds the data; it sets cookies, and loads only after a visitor agrees');
+    s.site.integrations = { cloudflare: { token: 'a1b2c3d4e5f60718293a4b5c6d7e8f90' } };
     // A hand edit that leaves anything but off there still holds them (asksConsent).
     (s.site as unknown as { privacyConsent: unknown }).privacyConsent = 'false';
     expect(line('Cloudflare Web Analytics')).toContain('only after a visitor agrees');

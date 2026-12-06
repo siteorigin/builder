@@ -1119,7 +1119,8 @@ export const OPERATION_SCHEMAS = {
           storage: '"memory" (default): no visitor ID kept in the browser; "cookies": an ID in a cookie and local storage.',
           recordings: '"off" (default), or "on": sessions recorded where the project allows.',
           autocapture: '"off" (default): pageviews and page leaves only; "on": clicks, form changes and heatmaps too.'
-        }).describe('PostHog product analytics (cookies only with storage "cookies").')
+        }).describe('PostHog product analytics (cookies only with storage "cookies").'),
+        matomo: integrationOp('matomo', { siteId: 'Matomo site ID, a number ("1").', host: 'https:// address of its Matomo Cloud ("https://example.matomo.cloud") or self-hosted Matomo, with its path if it has one ("https://example.com/matomo").', cookies: '"off" (default): no cookies; "on": cookies, so returning visitors are recognized.' }).describe('Matomo (cookies only with cookies "on").')
       })
       .strict()
       .optional()

@@ -235,7 +235,7 @@ describe('the analytics services', () => {
   });
 
   it('knows which services count the forms the website sends, and says where Plausible needs a goal to show them (#3613)', () => {
-    expect(INTEGRATIONS.filter((i) => i.formEvent).map((i) => i.id)).toEqual(['fathom', 'plausible', 'simpleAnalytics', 'pirsch', 'umami', 'rybbit', 'clarity', 'googleAnalytics', 'posthog']);
+    expect(INTEGRATIONS.filter((i) => i.formEvent).map((i) => i.id)).toEqual(['fathom', 'plausible', 'simpleAnalytics', 'pirsch', 'umami', 'rybbit', 'clarity', 'googleAnalytics', 'posthog', 'matomo']);
     expect(integration('plausible').setup).toContain('To see the forms sent, add “Form submitted” as a custom event goal in Plausible.');
   });
 
@@ -412,7 +412,8 @@ describe('what Site settings says of an added service (#3616)', () => {
       cloudflare: { service: 'https://dash.cloudflare.com/?to=/:account/web-analytics', setting: 'https://developers.cloudflare.com/web-analytics/get-started/' },
       clarity: { service: 'https://clarity.microsoft.com/projects', setting: 'https://learn.microsoft.com/en-us/clarity/setup-and-installation/clarity-setup' },
       googleAnalytics: { service: 'https://analytics.google.com/', setting: 'https://support.google.com/analytics/answer/9539598' },
-      posthog: { service: 'https://app.posthog.com/', setting: 'https://posthog.com/docs/libraries/js' }
+      posthog: { service: 'https://app.posthog.com/', setting: 'https://posthog.com/docs/libraries/js' },
+      matomo: { service: 'https://matomo.org/login/', setting: 'https://matomo.org/faq/general/faq_19212/' }
     });
     const setup = Object.fromEntries(INTEGRATIONS.map((i) => [i.id, i.setup]));
     expect(setup.plausible).toMatch(/domain in Plausible/);
@@ -899,7 +900,7 @@ describe('asking visitors for consent', () => {
 
 describe('telling a service of each page a visitor moves to (#3607)', () => {
   const PAGE_CHANGES = 'src/lib/siteorigin/runtime/page-changes.js';
-  // No service Builder offers asks yet (GoatCounter and Matomo will): Fathom and Google Analytics stand in for ones that do.
+  // Fathom and Google Analytics stand in for services that ask (Matomo does, below).
   const stub = integration('fathom');
   const second = integration('googleAnalytics');
   const TELL = '(view) => window.views.push(view)';
@@ -919,7 +920,8 @@ describe('telling a service of each page a visitor moves to (#3607)', () => {
   it('adds nothing to a site whose services follow page changes themselves', () => {
     delete stub.pageChanges;
     const s = run(fresh(), integrations({ fathom: { siteId: 'ABCDEFGH' }, plausible: { site: 'example.com' }, umami: { websiteId: UUID }, cloudflare: { token: TOKEN }, googleAnalytics: { measurementId: 'G-AB12CD34EF' } }));
-    expect(INTEGRATIONS.filter((i) => i.pageChanges)).toEqual([]);
+    // Matomo alone asks, and it is not added here.
+    expect(INTEGRATIONS.filter((i) => i.pageChanges).map((i) => i.id)).toEqual(['matomo']);
     expect(tellsPageChanges(s.site)).toBe(false);
     const files = generateProject(s);
     expect(files.has(PAGE_CHANGES)).toBe(false);

@@ -48,6 +48,11 @@
  *   autocaptures nothing unless the author chooses, so it sets cookies only when they do. On a site that asks for
  *   consent, a withdrawal opts it out of capturing (`opt_out_capturing`) and forgets the visitor's ID before the page
  *   reloads, and the next yes clears that opt-out before it starts (Integration.consent).
+ * - Matomo (#3622): its tracker with the numeric site ID, from Matomo Cloud or the author's own Matomo (often under a
+ *   path, https://example.com/matomo), as https://developer.matomo.org/guides/tracking-javascript-guide describes.
+ *   Without cookies (`disableCookies`) unless the author chooses them. It counts only the page it starts on, so it
+ *   hears of each page after it (Integration.pageChanges), as https://developer.matomo.org/guides/spa-tracking
+ *   describes.
  *
  * While the site asks visitors for consent, every integration waits for theirs, cookieless ones included.
  *
@@ -63,7 +68,7 @@
 import type { SiteDoc, SiteIntegrations } from './types';
 
 /** The integrations' keys under `site.integrations`, in the order Site settings lists them. */
-export const INTEGRATION_IDS = ['fathom', 'plausible', 'simpleAnalytics', 'pirsch', 'umami', 'rybbit', 'cloudflare', 'clarity', 'googleAnalytics', 'posthog'] as const;
+export const INTEGRATION_IDS = ['fathom', 'plausible', 'simpleAnalytics', 'pirsch', 'umami', 'rybbit', 'cloudflare', 'clarity', 'googleAnalytics', 'posthog', 'matomo'] as const;
 export type IntegrationId = (typeof INTEGRATION_IDS)[number];
 
 /** One setting an integration asks for, as Site settings shows it and the site keeps it. */
@@ -107,8 +112,11 @@ interface IntegrationBase {
   /** What must be set on the service's own side for it to count the website's visits properly, said once it is added. */
   setup?: string;
   fields: readonly IntegrationField[];
-  /** The names of the cookies it sets, matched whole: a withdrawal of consent expires these (and only these) on the site's pages. */
-  cookies?: RegExp;
+  /**
+   * The names of the cookies it sets, matched whole: a withdrawal of consent expires these (and only these) on the site's
+   * pages. A function of its settings for one whose names carry them (Matomo's, its site ID).
+   */
+  cookies?: RegExp | ((settings: Readonly<Record<string, string>>) => RegExp);
   /** Whether, with these settings (as integrationSettings reads them), it sets the cookies `cookies` names; absent, it always does. */
   setsCookies?(settings: Readonly<Record<string, string>>): boolean;
   /** What it does with these settings that the author should know at a glance, said after its status (integrationStatus). */
@@ -121,7 +129,7 @@ interface IntegrationBase {
    * accepts and tells the service so; `denied`, a script statement the consent script runs while the service is loaded,
    * when the visitor's yes no longer holds, before the page reloads (consentDenials). Both from its settings.
    */
-  consent?(settings: Readonly<Record<string, string>>): { granted: string; denied: string };
+  consent?(settings: Readonly<Record<string, string>>): { granted?: string; denied: string };
   /**
    * For a service that counts only the page a visitor first opens: a JavaScript function expression, called with
    * `{ url, title }` (the address bar's address and the document's title, once the page has changed) for each page the
@@ -139,6 +147,12 @@ interface IntegrationBase {
    * queries: an https address, or a path on the site's own domain (/stats/api/event).
    */
   ownRequests?(settings: Readonly<Record<string, string>>): string[];
+  /**
+   * Whether its code is served from an address the author chose, which the assistant changes only with their say
+   * (ownAddressTags). By default, whenever it has ownRequests; a service whose own per-account address (Matomo Cloud's)
+   * is among them says otherwise.
+   */
+  authorAddress?(settings: Readonly<Record<string, string>>): boolean;
   /**
    * How it records a form the website sent, when the service takes events (#3613): `ready`, a script expression that
    * is its call's function once its script has run, and `send`, a script function of the form's name that records it
@@ -450,6 +464,72 @@ function posthogProxyProblem(v: string): string | null {
 }
 /** PostHog's region as kept, US for any other. */
 const posthogRegion = (s: Readonly<Record<string, string>>) => (s.region === 'eu' ? POSTHOG_REGIONS.eu : POSTHOG_REGIONS.us);
+
+/**
+ * The attribute on <html> that says what a visitor of a site that asks for consent chose ("accept" or "reject"; none
+ * while they have not), as the consent script sets it (generator/privacy-consent.ts).
+ */
+export const CONSENT_CHOICE_ATTR = 'data-so-consent-choice';
+
+/** A Matomo Cloud instance's host: its own name under matomo.cloud, or innocraft.cloud as Matomo Cloud was called before. */
+const MATOMO_CLOUD = /^(?!cdn\.)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.(?:matomo|innocraft)\.cloud$/;
+/** Where Matomo Cloud's own snippet loads an instance's tracker from: …/<instance host>/matomo.js. */
+export const MATOMO_CDN = 'https://cdn.matomo.cloud';
+/** The tracker's own files, which a pasted address may end with. */
+const MATOMO_FILE = /\/(?:index\.php|(?:matomo|piwik)\.(?:js|php))$/i;
+
+/**
+ * A Matomo address as kept: https:// and its host as a browser reads it, then its path as typed, without the trailing
+ * slash or a tracker file it was pasted with (https://example.com/matomo). Anything else is kept as typed, for its check
+ * to say why.
+ */
+function matomoHostText(v: unknown): string {
+  const t = trimmed(v);
+  const parts = /^(?:https:\/\/)?([^/?#\\]+)(\/[^?#]*)?$/i.exec(t);
+  if (!parts) return t;
+  try {
+    const url = new URL(`https://${parts[1]}`);
+    return url.username || url.password ? t : `${url.origin}${(parts[2] ?? '').replace(MATOMO_FILE, '/').replace(/\/$/, '')}`;
+  } catch {
+    return t;
+  }
+}
+/** Why a Matomo address cannot be used: an https address, which may have a path, with nothing in it needing escaping. */
+function matomoHostProblem(v: string): string | null {
+  const problem = 'Enter the https:// address of your Matomo, such as https://example.matomo.cloud, or https://example.com/matomo for one you host under a path.';
+  const path = /^https:\/\/[^/?#\\]+(\/.*)?$/.exec(v)?.[1];
+  if (!/^https:\/\//.test(v) || (path !== undefined && !requestPath(path))) return problem;
+  try {
+    const url = new URL(v);
+    if (url.username || url.password || !HOST.test(url.hostname) || `${url.origin}${path ?? ''}` !== v) return problem;
+    if (/^cdn\.(?:matomo|innocraft)\.cloud$/.test(url.hostname)) return 'That is Matomo Cloud’s script server: enter your own Matomo Cloud address, such as https://example.matomo.cloud.';
+    return MATOMO_CLOUD.test(url.hostname) && (url.port || path) ? 'A Matomo Cloud address is its name alone, such as https://example.matomo.cloud, without a path.' : null;
+  } catch {
+    return problem;
+  }
+}
+/**
+ * Where Matomo's tracker is served from and reports to: Matomo Cloud's CDN and its instance (`cloud`), as Cloud's own
+ * snippet sets them up, or matomo.js and matomo.php at the author's own Matomo.
+ */
+function matomoAddresses(s: Readonly<Record<string, string>>): { script: string; collector: string; cloud: boolean } {
+  const host = new URL(s.host).hostname;
+  const cloud = MATOMO_CLOUD.test(host);
+  return { script: cloud && host.endsWith('.matomo.cloud') ? `${MATOMO_CDN}/${host}/matomo.js` : `${s.host}/matomo.js`, collector: `${s.host}/matomo.php`, cloud };
+}
+/**
+ * The cookies Matomo's tracker sets for a site ID: _pk_id.<site>.<hash> and the like, and its test cookie. Another
+ * Matomo site's on the same host, and the consent cookies of Matomo's own consent API (which Builder never uses), are
+ * left alone.
+ */
+const matomoCookies = (siteId: string): RegExp => new RegExp(`^(?:_pk_(?:id|ses|ref|cvar|hsr)\\.${siteId}\\.[0-9a-f]{4}|_pk_testcookie(?:\\.${siteId}\\.[0-9a-f]{4})?)$`);
+/**
+ * The statement a script of Matomo's starts with on a site that asks for consent, which runs only once the visitor has
+ * accepted: what it queued is sent only while that yes still holds (MATOMO_SENDS), so a tracker that loads after it is
+ * taken back (a reload the page holds up) sends nothing.
+ */
+const MATOMO_HELD = `const root = document.documentElement, held = root.getAttribute(${JSON.stringify(CONSENT_CHOICE_ATTR)}) === 'accept';`;
+const MATOMO_SENDS = `if (held && root.getAttribute(${JSON.stringify(CONSENT_CHOICE_ATTR)}) !== 'accept') return;`;
 
 /** The integrations Builder offers, in the order Site settings lists them. */
 export const INTEGRATIONS: readonly Integration[] = [
@@ -831,6 +911,83 @@ export const INTEGRATIONS: readonly Integration[] = [
     // queued by its snippet until its code has loaded, and sent with its next batch or as the page goes: it returns no
     // promise of the report.
     formEvent: () => ({ ready: 'window.posthog?.capture', send: `(form) => { window.posthog.capture(${JSON.stringify(FORM_EVENT_NAME)}, { form }); }` })
+  },
+  {
+    id: 'matomo',
+    name: 'Matomo',
+    summary: 'Open-source analytics, on Matomo Cloud or your own server, with or without cookies.',
+    links: { service: 'https://matomo.org/login/', setting: 'https://matomo.org/faq/general/faq_19212/' },
+    setup: 'Add the site’s address under Websites in Matomo too: the site ID is the one it gives.',
+    fields: [
+      {
+        key: 'siteId',
+        label: 'Site ID',
+        info: 'The number Matomo gives the website, under Administration > Websites > Manage, also in its tracking code as setSiteId.',
+        placeholder: '1',
+        // Room past the longest ID, so a longer one pasted is cut to one out of range, never to another site's ID.
+        max: 16,
+        missing: 'Enter the site ID from Matomo’s Websites settings.',
+        text: trimmed,
+        // Matomo's site IDs are unsigned 32-bit numbers.
+        problem: (v) => (/^[1-9]\d{0,9}$/.test(v) && Number(v) <= 4_294_967_295 ? null : 'A Matomo site ID is a number, such as 1.')
+      },
+      {
+        key: 'host',
+        label: 'Matomo address',
+        info: 'Your Matomo Cloud address (https://example.matomo.cloud), or the address of the Matomo you host, with its path if it has one (https://example.com/matomo).',
+        placeholder: 'https://example.matomo.cloud',
+        max: ADDRESS_MAX,
+        missing: 'Enter the address of your Matomo Cloud or your own Matomo.',
+        takesAddress: true,
+        text: matomoHostText,
+        problem: matomoHostProblem
+      },
+      choice('cookies', 'Cookie use', 'Without cookies, Matomo counts visits but cannot tell a returning visitor from a new one. With cookies it can; where visitors must agree to that first, turn on Ask visitors for consent.', [
+        { value: 'off', label: 'Without cookies' },
+        { value: 'on', label: 'With cookies' }
+      ])
+    ],
+    cookies: (s) => matomoCookies(s.siteId),
+    setsCookies: (s) => s.cookies === 'on',
+    // A yes taken back stops its cookies at once, before the consent script expires them: a tracker already running
+    // would otherwise write its visitor cookie again as the page is left (its unload hook), and Matomo applies a queued
+    // disableCookies before anything else, so one that loads later (a reload the page holds up) never writes one.
+    consent: () => ({ denied: `window._paq.push(['disableCookies']);` }),
+    // The site ID is digits and the addresses an https origin and a path of unreserved characters: none needs escaping
+    // in the loader's attribute, and the script's strings are JSON all the same. The tracker loads async, as Matomo's own
+    // snippet has it, so a slow Matomo never holds up the page; the first page is counted with the address it was opened
+    // at and its title as soon as the page has been read (`interactive`: Svelte writes a page's <title> after these
+    // tags), ahead of any page change (hydration can finish while a deferred script still holds DOMContentLoaded),
+    // however early or late the tracker arrives.
+    tags: (s) => {
+      const { script, collector } = matomoAddresses(s);
+      const commands = [
+        ...(s.cookies === 'on' ? [] : ["_paq.push(['disableCookies']);"]),
+        `_paq.push(['setTrackerUrl', ${JSON.stringify(collector)}]);`,
+        `_paq.push(['setSiteId', ${JSON.stringify(s.siteId)}]);`,
+        'const url = location.href;',
+        `const count = () => {\n\t\tconst title = document.title;\n\t\t// The tracker, once loaded, has replaced the queue with its own.\n\t\twindow._paq.push([function () {\n\t\t\t${MATOMO_SENDS}\n\t\t\tthis.setCustomUrl(url);\n\t\t\tthis.setDocumentTitle(title);\n\t\t\tthis.trackPageView();\n\t\t}]);\n\t};`,
+        // The prototype's method: a form named "addEventListener" on the page would outweigh the document's own.
+        "if (document.readyState === 'loading') EventTarget.prototype.addEventListener.call(document, 'readystatechange', count, { once: true });\n\telse count();"
+      ];
+      return `<script>(() => {\n\tconst _paq = (window._paq = window._paq || []);\n\t${MATOMO_HELD}\n\t${commands.join('\n\t')}\n})();</script>\n<script async src="${script}"></script>`;
+    },
+    // Each page after the first, with the page before it as where the visitor came from, through the tracker's queue.
+    pageChanges: () =>
+      `(() => {\n\t\t${MATOMO_HELD}\n\t\tlet previous = location.href;\n\t\treturn (view) => {\n\t\t\tconst referrer = previous;\n\t\t\tprevious = view.url;\n\t\t\t(window._paq = window._paq || []).push([function () {\n\t\t\t\t${MATOMO_SENDS}\n\t\t\t\tthis.setReferrerUrl(referrer);\n\t\t\t\tthis.setCustomUrl(view.url);\n\t\t\t\tthis.setDocumentTitle(view.title);\n\t\t\t\tthis.trackPageView();\n\t\t\t}]);\n\t\t};\n\t})()`,
+    // An instance's tracker is its own: no address is the service's whatever the instance, so each is left out alone.
+    origins: [],
+    ownRequests: (s) => {
+      const { script, collector } = matomoAddresses(s);
+      return [script, collector];
+    },
+    authorAddress: (s) => !matomoAddresses(s).cloud,
+    // An event in its Behaviour > Events report (category Forms), as https://matomo.org/faq/reports/implement-event-tracking-with-matomo/
+    // describes, through the loaded tracker's queue, with its callback once the report has been sent.
+    formEvent: () => ({
+      ready: 'window.Matomo?.getAsyncTracker',
+      send: `(form) => new Promise((done) => window._paq.push(['trackEvent', 'Forms', ${JSON.stringify(FORM_EVENT_NAME)}, form, undefined, undefined, () => done()]))`
+    })
   }
 ];
 
@@ -1005,7 +1162,7 @@ export const quietRequest = (url: string, resourceType: string): boolean => reso
  */
 export function ownAddressTags(site: Pick<SiteDoc, 'integrations'>): string[] {
   return usableIntegrations(site)
-    .filter(({ integration: i, settings }) => (i.ownRequests?.(settings) ?? []).length > 0)
+    .filter(({ integration: i, settings }) => (i.authorAddress ? i.authorAddress(settings) : (i.ownRequests?.(settings) ?? []).length > 0))
     .map(({ integration: i, settings }) => i.tags?.(settings) ?? '');
 }
 
@@ -1018,7 +1175,10 @@ export const setsCookies = (i: Integration, settings: Readonly<Record<string, st
  * One whose settings set none now (PostHog kept in memory) still has its own expired, as it may have set them before.
  */
 export function integrationCookies(site: Pick<SiteDoc, 'integrations'>): string {
-  const own = usableIntegrations(site).flatMap(({ integration: i }) => (i.cookies ? [`(?:${i.cookies.source})`] : []));
+  const own = usableIntegrations(site).flatMap(({ integration: i, settings }) => {
+    const cookies = typeof i.cookies === 'function' ? i.cookies(settings) : i.cookies;
+    return cookies ? [`(?:${cookies.source})`] : [];
+  });
   return own.join('|');
 }
 
@@ -1069,12 +1229,6 @@ export function consentDenials(site: Pick<SiteDoc, 'integrations'>): string[] {
  */
 export const PAGE_CHANGE_EVENT = 'siteorigin:pageview';
 
-/**
- * The attribute on <html> that says what a visitor of a site that asks for consent chose ("accept" or "reject"; none
- * while they have not), as the consent script sets it (generator/privacy-consent.ts).
- */
-export const CONSENT_CHOICE_ATTR = 'data-so-consent-choice';
-
 /** What each usable integration that asks to hear of page changes is handed them with (Integration.pageChanges). */
 function pageChangeCode(site: Pick<SiteDoc, 'integrations'>): Array<{ id: IntegrationId; code: string }> {
   return usableIntegrations(site).flatMap(({ integration: i, settings }) => {
@@ -1111,7 +1265,8 @@ export function integrationHead(site: Pick<SiteDoc, 'integrations' | 'privacyCon
   const google = [...new Set(usable.flatMap(({ integration: i, settings }) => (i.googleTagId ? [i.googleTagId(settings)] : [])))];
   let googled = false;
   const tags = usable.flatMap(({ integration: i, settings }) => {
-    if (!i.googleTagId) return consent && i.consent ? [i.tags(settings), i.consent(settings).granted] : [i.tags(settings)];
+    const granted = consent ? i.consent?.(settings).granted : undefined;
+    if (!i.googleTagId) return granted ? [i.tags(settings), granted] : [i.tags(settings)];
     if (googled) return [];
     googled = true;
     return [googleTag(google, consent)];
