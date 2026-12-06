@@ -265,10 +265,33 @@ const text = (v: FrontValue | undefined): string | undefined => {
   return t ? t.slice(0, FIELD_CHARS) : undefined;
 };
 
-/** A date as frontmatter writes one (`2019-03-01`, `2019-03-01T10:00:00Z`, `2019-03-01 10:00`), as a calendar day. */
+const FULL_MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
+/** A month as a person writes it: its first three letters (`Jul`), `Sept`, or the whole name. */
+const monthOf = (word: string): number => {
+  const w = word.toLowerCase();
+  return FULL_MONTHS.findIndex((n) => w === n || w === n.slice(0, 3) || (w === 'sept' && n === 'september')) + 1;
+};
+/** What may follow a written date: a time, with or without a zone (`10:00`, `10:00:00 GMT`, `10:00 PM`). */
+const TIME_TAIL = String.raw`(?:[ \t,T]+(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:[ \t]?[AaPp][Mm])?(?:[ \t]?(?:Z|UTC|UT|GMT|[ECMP][SD]T|[+-](?:[01]\d|2[0-3]):?[0-5]\d))?)?`;
+const WEEKDAY = String.raw`(?:(?:mon|tues?|wed(?:nes)?|thur?s?|fri|sat(?:ur)?|sun)(?:day)?\.?,?[ \t]+)?`;
+const WRITTEN_DAY = new RegExp(String.raw`^${WEEKDAY}(?:([A-Za-z]{3,9})\.?[ \t]+(\d{1,2})(?:st|nd|rd|th)?|(\d{1,2})(?:st|nd|rd|th)?[ \t]+(?:of[ \t]+)?([A-Za-z]{3,9})\.?),?[ \t]+(\d{4})${TIME_TAIL}$`, 'i');
+/** Whether a setting is written as a day (`Feb 30 2024`), whether or not the calendar has it: the note says so. */
+const looksDated = (t: string): boolean => /^\d{4}-\d{2}-\d{2}/.test(t) || /^(?:[A-Za-z]{3,9}\.? +\d{1,2}|\d{1,2}(?:st|nd|rd|th)? +[A-Za-z]{3,9})\b.*\d{4}/.test(t);
+
+/**
+ * A date as frontmatter writes one (`2019-03-01`, `2019-03-01T10:00:00Z`, `2019-03-01 10:00`) or as a person does, as
+ * Astro's starters do (`Jul 08 2022`, `June 1, 2024`, `1 June 2024`), as the calendar day it names, never moved across a
+ * time zone.
+ */
 function day(v: FrontValue | undefined): string | null {
   const t = typeof v === 'string' ? v.trim() : '';
-  return /^\d{4}-\d{2}-\d{2}/.test(t) && isCalendarDate(t.slice(0, 10)) ? t.slice(0, 10) : null;
+  if (/^\d{4}-\d{2}-\d{2}/.test(t)) return isCalendarDate(t.slice(0, 10)) ? t.slice(0, 10) : null;
+  const m = WRITTEN_DAY.exec(t);
+  if (!m) return null;
+  const month = monthOf(m[1] ?? m[4]);
+  if (!month) return null;
+  const d = `${m[5]}-${String(month).padStart(2, '0')}-${(m[2] ?? m[3]).padStart(2, '0')}`;
+  return isCalendarDate(d) ? d : null;
 }
 
 /** The settings a post's date is read from, first to last. */
@@ -622,7 +645,7 @@ function draftOf(data: Record<string, FrontValue>, unreadable: string[]): { draf
   if (unreadable.includes('draft') || unreadable.includes('published')) return { draft: true, reason: 'its draft setting could not be read' };
   if (d !== undefined && typeof d !== 'boolean') return { draft: true, reason: 'its draft setting is not true or false' };
   // A published date that is no day of the calendar is said as a date, not as a true-or-false setting.
-  if (typeof p === 'string' && /^\d{4}-\d{2}-\d{2}/.test(p.trim()) && !day(p)) return { draft: true, reason: `its published “${p.trim().slice(0, 40)}” is not a date, such as 2024-03-01` };
+  if (typeof p === 'string' && looksDated(p.trim()) && !day(p)) return { draft: true, reason: `its published “${p.trim().slice(0, 40)}” is not a date, such as 2024-03-01` };
   if (p !== undefined && typeof p !== 'boolean' && !day(p)) return { draft: true, reason: 'its published setting is not true or false' };
   if (d === true) return { draft: true };
   if (p === false) return { draft: true };
