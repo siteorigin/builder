@@ -29,6 +29,13 @@ describe('componentThemesNotice', () => {
     expect(text).toContain('MIT-0');
   });
 
+  it('names a commercial component of the site theme under another licence', () => {
+    const s = createStarterState('business', 'Mixed', false);
+    withComponent(s, 'free.hero', s.site.themeId, 'MIT-0');
+    withComponent(s, 'paid.hero', s.site.themeId, 'LicenseRef-SiteOrigin-Commercial-1.0');
+    expect(componentThemesNotice(s)).toContain('LicenseRef-SiteOrigin-Commercial-1.0');
+  });
+
   it('stays a generated README', () => {
     const s = createStarterState('business', 'Mixed', false);
     withComponent(s, 'acme.hero', 'acme-pro', 'LicenseRef-SiteOrigin-Commercial-1.0');
@@ -36,5 +43,6 @@ describe('componentThemesNotice', () => {
     expect(readme).toContain('acme-pro');
     expect(isGeneratedReadme(readme)).toBe(true);
     expect(isGeneratedReadme(readme.replace('acme-pro', 'other'))).toBe(true);
+    expect(isGeneratedReadme(readme.replace(/\n$/, ' Redistribution needs our sign-off.\n'))).toBe(false);
   });
 });

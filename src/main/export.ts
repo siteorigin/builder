@@ -2415,7 +2415,7 @@ const withoutHandover = (text: string): string => {
 /** Whether a README is one this app wrote rather than the owner's own. */
 export function isGeneratedReadme(text: string): boolean {
   // A checkout may have converted the line endings of an otherwise untouched file.
-  const normalized = withoutHandover(text.replace(/\r\n/g, '\n')).replace(new RegExp(`\\n\\n${COMPONENT_THEMES_LEAD}[^\\n]*(?=\\n$)`), '');
+  const normalized = withoutHandover(text.replace(/\r\n/g, '\n')).replace(new RegExp(`\\n\\n${COMPONENT_THEMES_LEAD}[^\\n]*${COMPONENT_THEMES_TAIL.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=\\n$)`), '');
   const title = normalized.match(/^# (.*)\n/)?.[1];
   if (title === undefined) return false;
   // The notices name the site's theme: one written for any installed theme, word for word, is still the app's. An
@@ -2501,6 +2501,7 @@ export function themeNotice(theme: { name: string; license: string }, fonts: Fon
 
 /** The start of the sentence naming the themes a project's components come from, which `isGeneratedReadme` reads past. */
 const COMPONENT_THEMES_LEAD = 'The components in this project come from these themes, each with its licence:';
+const COMPONENT_THEMES_TAIL = " A component's own licence is in its `license` field in `siteorigin/components/`.";
 
 /**
  * The themes whose components a project carries, and the licence each is under (#3804). A component kept after its
@@ -2515,11 +2516,12 @@ export function componentThemesNotice(state: ProjectState): string {
     if (!pack) continue;
     const installed = findTheme(pack);
     const license = def.license ?? installed?.license ?? 'unknown licence';
-    found.set(`${pack}\0${license}`, `${installed?.name ?? pack} (\`${pack}\`, ${license})`);
+    found.set(`${pack}\0${license}`, `${(installed?.name ?? pack).replace(/\s+/g, ' ')} (\`${pack}\`, ${license})`);
   }
-  if (![...found.keys()].some((k) => k.split('\0')[0] !== site.id)) return '';
+  // Nothing to say when every component is the site theme's own, under the licence the notice already names.
+  if (![...found.keys()].some((k) => k.split('\0')[0] !== site.id || k.split('\0')[1] !== site.license)) return '';
   if (![...found.keys()].some((k) => k.split('\0')[0] === site.id)) found.set(`${site.id}\0${site.license}`, `${site.name} (\`${site.id}\`, ${site.license}), the site's theme`);
-  return `${COMPONENT_THEMES_LEAD} ${[...found.values()].sort().join('; ')}. A component's own licence is in its \`license\` field in \`siteorigin/components/\`.`;
+  return `${COMPONENT_THEMES_LEAD} ${[...found.values()].sort().join('; ')}.${COMPONENT_THEMES_TAIL}`;
 }
 /** The notices of a site on Foundation, the theme every new project starts with, which ships the theme's fonts. */
 const NOTICE = themeNotice({ name: 'Foundation', license: 'MIT-0' }, { theme: true, served: true });
