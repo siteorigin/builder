@@ -7,7 +7,7 @@
 import type { ElementRef, GraphNode, NodeTree, OwnerRef, ProjectState } from '@shared/types';
 import { childLists, displayName } from '@engine/tree';
 import { layerSlots } from './layer-drop';
-import { hiddenAncestor, layerLabel, nodesHolding, rowVisibility, type Size } from './layers';
+import { hiddenAncestor, layerLabel, nodesHolding, rowVisibility, type Size } from '@shared/layers';
 
 interface RowBase {
   /** Unique in the panel, and the same while the row is the same one. */
