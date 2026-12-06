@@ -4,7 +4,7 @@ import { EXTERNAL_SOURCE_REFUSED, type TrustRequest } from '@shared/api';
 import { Check, ClipboardCopy, Component, LockOpen, MessageCircleQuestion, NotebookPen, Settings, ShieldCheck, Sparkles, SquareDashed } from 'lucide-react';
 import { instancesOf } from '@engine/tree';
 import { templateKindOf } from '@engine/storefront-templates';
-import { openDialogs, openMenus, useMenu, useWindowWidth, type MenuItem } from './components/ui';
+import { DialogHandoff, openDialogs, openMenus, useMenu, useWindowWidth, type MenuItem } from './components/ui';
 import { api, applyOps, dismissToast, toastWithId, errorText, getState, KEYBOARD_SHORTCUTS, leaveSeoView, leaveSiteSettings, projectHistory, RIGHT_TABS, saveLocal, setState, toast, toggleRightPanel, toggleSidebar, useStore, aiOpenAsked, layoutChange, layoutDrivenNow, type LeftTab, type RightTab, type State } from './store';
 import { nearbyOffer } from './lib/nearby-project';
 import { damagedReply } from './lib/damaged-project';
@@ -59,6 +59,7 @@ import { TurnIntoSlotModal } from './panels/TurnIntoSlot';
 import { ImportReviewModal } from './panels/ImportReview';
 import { PostImportReviewModal } from './panels/PostImportReview';
 import { RecordImportDialog } from './panels/RecordImportDialog';
+import { ImportDialog } from './panels/ImportDialog';
 import './panels/SourceDialog.css';
 import { PasteStyleModal } from './panels/StylePaste';
 import { DuplicateProjectModal, NewProjectModal, TrustProjectModal } from './components/ProjectDialogs';
@@ -816,7 +817,7 @@ export function Editor() {
         perfMark('newProject.requested', { from: 'menu' });
         setSwitching({ kind: 'new' });
       }
-      if (cmd === 'import-wordpress') void importIntoSite('wordpress');
+      if (cmd === 'import-wordpress') void importIntoSite();
       if (cmd === 'duplicate-project') setSwitching({ kind: 'duplicate' });
     };
     // The project behind a switch dialog has closed (the switch happened): the dialog was about it, so it goes too.
@@ -1303,8 +1304,18 @@ export function Editor() {
       {modal?.kind === 'history' && <HistoryModal />}
       {modal?.kind === 'health' && <HealthModal />}
       {modal?.kind === 'import-review' && <ImportReviewModal key={modal.id} id={modal.id} rows={modal.rows} />}
-      {modal?.kind === 'post-import' && <PostImportReviewModal key={modal.preview.id} preview={modal.preview} opening={modal.opening} />}
-      {modal?.kind === 'record-import' && <RecordImportDialog key={modal.id} collectionId={modal.collectionId} opening={modal.opening} table={modal.table} />}
+      {modal?.kind === 'import' && <ImportDialog key={modal.id} id={modal.id} opening={modal.opening} target={modal.target} opener={modal.opener} />}
+      {/* A review that takes Import's place gives focus back to what opened Import, without an entrance of its own. */}
+      {modal?.kind === 'post-import' && (
+        <DialogHandoff.Provider value={modal.opener ?? null}>
+          <PostImportReviewModal key={modal.preview.id} preview={modal.preview} opening={modal.opening} target={modal.target} />
+        </DialogHandoff.Provider>
+      )}
+      {modal?.kind === 'record-import' && (
+        <DialogHandoff.Provider value={modal.opener ?? null}>
+          <RecordImportDialog key={modal.id} collectionId={modal.collectionId} opening={modal.opening} table={modal.table} />
+        </DialogHandoff.Provider>
+      )}
       {modal?.kind === 'source-settings' && <SourceDialog key={`${modal.opening}:${modal.collectionId}`} collectionId={modal.collectionId} opening={modal.opening} draft={modal.draft} onClose={() => setState({ modal: null })} />}
       {modal?.kind === 'paste-style' && <PasteStyleModal targets={modal.refs} label={modal.label} opening={modal.opening} />}
       {modal?.kind === 'removal-review' && <RemovalReviewModal key={`${modal.opening}:${modal.definitionId}:${modal.slot ?? ''}`} opening={modal.opening} definitionId={modal.definitionId} slot={modal.slot} />}

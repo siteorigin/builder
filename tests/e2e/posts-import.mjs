@@ -1,9 +1,10 @@
 // Import posts (#399): a WordPress export (published posts, a draft, categories and tags, formatted block-editor and
 // classic prose, a script, a frame, an embedded video, pictures in an uploads folder beside it) and a folder of
-// Markdown posts are each read from the Posts panel's Import menu, reviewed, cancelled once, then imported as one
-// change that Undo takes back and Redo brings again. Pictures become library images with their responsive copies,
-// old WordPress addresses keep working, and nothing unsafe arrives. A hostile export (entity expansion) is refused
-// while the editor keeps answering. The static website has the imported blog, its redirects and its sitemap.
+// Markdown posts are each chosen in Import (#3695), opened from Pages' options and the Content panel, which tells them
+// apart by what they hold, reviewed, cancelled once, then imported as one change that Undo takes back and Redo brings
+// again. Pictures become library images with their responsive copies, old WordPress addresses keep working, and
+// nothing unsafe arrives. A hostile export (entity expansion) is refused while the editor keeps answering, and a file
+// Import can't read is named in the dialog. The static website has the imported blog, its redirects and its sitemap.
 import assert from 'node:assert/strict';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -44,11 +45,15 @@ step('Pages’ options menu reviews the same export, and Cancel brings nothing')
 const pagesTab = win.locator('.rail [aria-label="Pages"]');
 if ((await pagesTab.getAttribute('aria-pressed')) !== 'true') await pagesTab.click();
 const untouched = (await snapshot()).revision;
-await answerChoosers(app, [{ dialog: 'open', paths: [join(wp, 'export.xml')] }]);
+await answerChoosers(app, [{ dialog: 'open', selection: 'file', paths: [join(wp, 'export.xml')] }]);
 const pageOptions = win.getByRole('button', { name: 'Pages options' });
+const importDialog = win.getByRole('dialog', { name: 'Import', exact: true });
 await pageOptions.click();
-await win.getByRole('menuitem', { name: /Import from WordPress/ }).click();
+await win.getByRole('menuitem', { name: /^Import…/ }).click();
+await importDialog.getByText('Into the site’s pages, with any posts into Posts').waitFor();
+await importDialog.getByRole('button', { name: 'Choose a file…' }).click();
 await win.locator('.modal').getByRole('heading', { name: 'Import 3 posts and 1 page' }).waitFor({ timeout: 30000 });
+assert.equal(await importDialog.count(), 0, 'the review takes the place of Import');
 await win.locator('.modal').getByRole('button', { name: 'Cancel' }).click();
 await win.locator('.modal').waitFor({ state: 'detached' });
 await eventually(async () => assert.ok(await pageOptions.evaluate((el) => el === document.activeElement), 'focus returns to the options button'));
@@ -58,23 +63,31 @@ assert.equal((await snapshot()).state.collections.posts, undefined, 'no blog was
 await win.locator('.rail [aria-label="Content"]').click();
 const panel = win.locator('.posts-panel');
 const modal = win.locator('.modal');
-/** Choose Import… → `item` in the Posts panel, with the chooser answered `answer`. */
-async function chooseImport(item, answer) {
+/** Import… in the Posts panel, then its chooser for a file or a folder (whichever `answer` takes), answered `answer`. */
+async function chooseImport(answer) {
   await answerChoosers(app, [answer]);
   // The head's Import… while there is no collection yet; the collection's options menu once there is.
   const head = panel.getByTestId('posts-import');
   if (await head.isVisible()) await head.click();
-  else await panel.getByRole('button', { name: / options$/ }).first().click();
-  await win.getByRole('menuitem', { name: item }).click();
+  else {
+    await panel.getByRole('button', { name: / options$/ }).first().click();
+    await win.getByRole('menuitem', { name: /^Import…/ }).click();
+  }
+  await chooseIn(answer);
+}
+/** In the Import dialog open now, the chooser `answer` is for. */
+async function chooseIn(answer) {
+  await answerChoosers(app, [answer]);
+  await importDialog.getByRole('button', { name: answer.selection === 'folder' ? 'Choose a folder…' : 'Choose a file…' }).click();
 }
 
 step('the review says what the WordPress export would bring, and Cancel brings nothing');
 const before = (await snapshot()).revision;
-await chooseImport(/WordPress export/, { dialog: 'open', paths: [join(wp, 'export.xml')] });
+await chooseImport({ dialog: 'open', selection: 'file', paths: [join(wp, 'export.xml')] });
 // The export's page comes with its posts (#1847): the starter's About page has its old address, so it goes beside it.
 await modal.getByRole('heading', { name: 'Import 3 posts and 1 page' }).waitFor({ timeout: 30000 });
 const summary = await modal.locator('.import-summary').innerText();
-for (const fact of [/Posts\s+2 published · 1 draft/, /Pictures\s+3 found\s·\s1 missing/, /Into\s+Posts, a new collection at \/blog\//, /From\s+export\.xml \(https:\/\/riverside\.example\)/, /Old addresses\s+5 keep working · 1 can’t/, /Categories: News, Workshops · Tag: Bread/, /Pages\s+1 published/]) assert.match(summary, fact, summary);
+for (const fact of [/Posts\s+2 published\s·\s1 draft/, /Pictures\s+3 found\s·\s1 missing/, /Into\s+Posts, a new collection at \/blog\//, /From\s+export\.xml \(https:\/\/riverside\.example\)/, /Old addresses\s+5 keep working\s·\s1 can’t/, /Categories: News, Workshops\s·\sTag: Bread/, /Pages\s+1 published/]) assert.match(summary, fact, summary);
 assert.doesNotMatch(summary, /only posts are imported/, summary);
 assert.match(await modal.getByTestId('post-import-page-row').innerText(), /About us[^]*\/about-2\/[^]*Its old address \(\/about\/\) can’t keep working, because it is the address of the page “[^”]+”\./);
 assert.equal(await modal.getByTestId('post-import-row').count(), 3);
@@ -89,7 +102,7 @@ assert.equal((await snapshot()).revision, before, 'a cancelled review changes no
 assert.equal((await snapshot()).state.collections.posts, undefined, 'no blog was made');
 
 step('importing makes one change: the posts, their pictures with responsive copies, terms and old addresses');
-await chooseImport(/WordPress export/, { dialog: 'open', paths: [join(wp, 'export.xml')] });
+await chooseImport({ dialog: 'open', selection: 'file', paths: [join(wp, 'export.xml')] });
 await modal.getByTestId('post-import-confirm').click();
 // The result stays, with where to go next (#3779): the page, the draft that lost its picture, and the redirects.
 await modal.getByTestId('post-import-result-lead').waitFor({ timeout: 60000 });
@@ -147,7 +160,7 @@ assert.equal(redo.ok, true);
 await eventually(async () => assert.equal((await posts()).length, 3, 'Redo brings the posts back'));
 
 step('a folder of Markdown posts joins them');
-await chooseImport(/folder of Markdown posts/i, { dialog: 'open', selection: 'folder', paths: [md] });
+await chooseImport({ dialog: 'open', selection: 'folder', paths: [md] });
 await modal.getByRole('heading', { name: 'Import 4 posts' }).waitFor({ timeout: 30000 });
 assert.match(await modal.getByTestId('post-import-row').first().innerText(), /It links to “Winter hours”, which arrives as a draft: publish that post, or change the link, before the website is exported\./, 'the review says a published post links to a draft');
 await modal.getByTestId('post-import-confirm').click();
@@ -168,18 +181,26 @@ mkdirSync(bad);
 const laughs = `<?xml version="1.0"?><!DOCTYPE lolz [<!ENTITY lol "lol">${Array.from({ length: 9 }, (_, i) => `<!ENTITY lol${i + 1} "${`&lol${i || ''};`.repeat(10)}">`).join('')}]><rss><channel><wp:wxr_version>1.2</wp:wxr_version><item>&lol9;</item></channel></rss>`;
 writeFileSync(join(bad, 'export.xml'), laughs);
 const rev = (await snapshot()).revision;
-await chooseImport(/WordPress export/, { dialog: 'open', paths: [join(bad, 'export.xml')] });
+await chooseImport({ dialog: 'open', selection: 'file', paths: [join(bad, 'export.xml')] });
 const answered = await win.evaluate(async () => {
   const t0 = performance.now();
   await window.builder.app.info();
   return performance.now() - t0;
 });
 assert.ok(answered < 1000, `the editor answers while the file is read: ${answered} ms`);
-await eventually(async () => assert.match(await win.locator('.toast.error').last().innerText(), /export\.xml is not a WordPress export that can be read: it declares a document type/));
-assert.equal(await modal.count(), 0, 'no review opens');
+// Said in Import, which stays for another try.
+const said = importDialog.getByTestId('import-message');
+await eventually(async () => assert.match(await said.innerText(), /export\.xml is not a WordPress export that can be read: it declares a document type/));
+assert.equal(await modal.count(), 1, 'no review opens');
 writeFileSync(join(bad, 'export.xml'), `<rss><channel><wp:wxr_version>1.2</wp:wxr_version><item><title>Cut off`);
-await chooseImport(/WordPress export/, { dialog: 'open', paths: [join(bad, 'export.xml')] });
-await eventually(async () => assert.match(await win.locator('.toast.error').last().innerText(), /is never closed/));
+await chooseIn({ dialog: 'open', selection: 'file', paths: [join(bad, 'export.xml')] });
+await eventually(async () => assert.match(await said.innerText(), /is never closed/));
+// A file Import doesn't read is named, whatever it is called.
+writeFileSync(join(bad, 'menu.xml'), '%PDF-1.7\n');
+await chooseIn({ dialog: 'open', selection: 'file', paths: [join(bad, 'menu.xml')] });
+await eventually(async () => assert.equal(await said.innerText(), '“menu.xml” looks like a PDF document. A PDF for visitors to download is added in Assets.'));
+await win.keyboard.press('Escape');
+await importDialog.waitFor({ state: 'detached' });
 assert.equal((await snapshot()).revision, rev, 'nothing changed');
 
 step('the static website has the imported blog, its old addresses and its sitemap');

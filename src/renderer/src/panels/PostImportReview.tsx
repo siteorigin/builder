@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { CircleCheck, Download, FileDown, TriangleAlert } from 'lucide-react';
-import type { PostImportDestination, PostImportExisting, PostImportKind, PostImportPreview, PostImportPreviewPage, PostImportPreviewPost, PostImportResult, PostImportReviewResult, PostReadProgress, PostReadProgressEvent } from '@shared/api';
+import type { ContentImportTarget, PostImportDestination, PostImportExisting, PostImportPreview, PostImportPreviewPage, PostImportPreviewPost, PostImportResult, PostImportReviewResult, PostReadProgress, PostReadProgressEvent } from '@shared/api';
 import { formatCalendarDate } from '@shared/dates';
 import { RSS_HREF } from '@shared/rss-files';
 import { blogMenuLabel, blogMenuOffer, blogMenuSaid } from '../lib/page-navigation';
@@ -8,37 +8,10 @@ import { api, getState, openPage, setState, toast, undoAction, useStore } from '
 import { openSiteSettings } from '../lib/site-settings';
 import { Modal, Spinner } from '../components/ui';
 import { flushOpenPost, saveOpenPost } from '../lib/post-draft';
-import { postReadProgressText, withPostRead } from '../lib/post-read';
+import { postReadProgressText } from '../lib/post-read';
 import { enterToggles, ReviewDisclosure, ReviewHeading, ReviewSummary } from './ImportReview';
+import { openImport } from './ImportDialog';
 import './ImportReview.css';
-
-/**
- * Choose a WordPress export or a folder of Markdown posts and show what importing it into collection `collectionId` of
- * the project open as `opening` would do (null: Posts, made by the import when the project has no collection). Nothing
- * changes until the author imports from the review (PostImportReviewModal). `beforeShow` runs just before the review
- * opens, for the caller to put away what would otherwise hold focus over it.
- */
-export async function reviewPostImport(kind: PostImportKind, collectionId: string | null, opening: string, beforeShow?: () => void): Promise<void> {
-  if (getState().snapshot?.workspaceKey !== opening || getState().leaving) return;
-  // The status bar says how far the read has got, with a Cancel, wherever it was asked from (#3691).
-  const r = await withPostRead(opening, kind, (requestId) => api.project.reviewPostImport(kind, opening, collectionId, requestId));
-  // Cancelled: nothing more to say.
-  if (!r) return;
-  const current = getState().snapshot?.workspaceKey === opening && !getState().leaving;
-  if (!r.ok) {
-    if (r.message && current) toast(r.message, 'error');
-    return;
-  }
-  if (!current) return void api.project.cancelPostImport(r.preview.id);
-  // Another dialog opened while the posts were being read keeps what the author was doing in it.
-  if (getState().modal) {
-    void api.project.cancelPostImport(r.preview.id);
-    toast('The posts were read, but another dialog is open. Choose Import posts again once it is closed.', 'info');
-    return;
-  }
-  beforeShow?.();
-  setState({ modal: { kind: 'post-import', opening, preview: r.preview } });
-}
 
 /** The post types a review brings, in the order it lists them (#2132). */
 const chosenTypes = (p: PostImportPreview) => (p.postTypes ?? []).filter((t) => t.chosen).map((t) => t.type);
@@ -304,7 +277,7 @@ const sourceOf = (p: PostImportPreview) => `${p.kind === 'markdown' ? `The folde
  * author can undo; any other way out imports nothing. When some pictures could not be added, the dialog stays to list
  * each one, over the first imported post.
  */
-export function PostImportReviewModal({ preview: first, opening }: { preview: PostImportPreview; opening: string }) {
+export function PostImportReviewModal({ preview: first, opening, target }: { preview: PostImportPreview; opening: string; target?: ContentImportTarget }) {
   // The review shown: the first, or one read again with other post types chosen (#2132).
   const [preview, setPreview] = useState(first);
   const [busy, setBusy] = useState(false);
@@ -413,13 +386,9 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
   const offer = { header: toHeader, footer: toFooter };
   const [toMenu, setToMenu] = useState(true);
   const offersMenu = preview.collection.create && (toHeader || toFooter);
+  // Focus goes back to what asked for Import (#3695), handed over from the dialog this one took the place of.
   const close = () => {
     if (getState().modal === own) setState({ modal: null });
-    // Opened from a button that was disabled while the export was read, the dialog has nothing to give focus back to:
-    // it goes to the panel's Import, where the author started.
-    requestAnimationFrame(() => {
-      if (!document.activeElement || document.activeElement === document.body) document.querySelector<HTMLElement>('[data-testid="posts-import"]')?.focus();
-    });
   };
   const cancel = () => {
     // Reading again is no reason to stay: the review goes, and the one read for it is canceled when it comes.
@@ -550,8 +519,8 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
     if (getState().snapshot?.workspaceKey !== opening) return close();
     if (!r.ok) {
       close();
-      // The review is used up by trying: the way back in is choosing the export or folder again, offered beside the reason.
-      const again = { label: 'Try again…', run: () => void reviewPostImport(preview.kind, preview.collection.create ? null : preview.collection.id, opening), opening };
+      // The review is used up by trying: the way back in is Import again, where it was opened, offered beside the reason.
+      const again = { label: 'Import…', run: () => void openImport(target ?? { collectionId: preview.collection.create ? null : preview.collection.id }, opening), opening };
       return toast(r.message ?? 'The posts were not imported.', 'error', again);
     }
     // Pictures that could not be added are each listed in the dialog, which stays over the first post; otherwise the

@@ -605,18 +605,26 @@ describe('what a model is offered', () => {
     expect(names(small)).toEqual(expect.arrayContaining(['connect_external_source', 'sync_external_source', 'remove_external_source']));
   });
 
-  it('opens the import of posts into a collection of articles only, Posts unless one is named, and never for a collaborator', async () => {
+  it('opens Import with no format chosen, Posts unless a collection is named, and never for a collaborator (#3695)', async () => {
     const p = await project();
     const host = (delegated = false) => ({ state: () => p.s.state, revision: () => p.s.revision, delegated: () => delegated }) as unknown as Parameters<typeof executeTool>[2];
     const open = (args: unknown, delegated = false) => executeTool('open_in_editor', JSON.stringify(args), host(delegated), 'call_open');
-    expect(await open({ view: 'import_posts', importKind: 'wordpress' })).toMatchObject({ ok: true, openEditor: { kind: 'postImport', importKind: 'wordpress' } });
-    // Team holds records, not articles: nothing opens, and the model is told why.
-    const records = await open({ view: 'import_posts', importKind: 'markdown', collection: 'Team' });
-    expect(records).toMatchObject({ ok: false, content: { error: { code: 'INVALID_ARGUMENT', message: expect.stringMatching(/holds records rather than articles/) } } });
-    expect(await open({ view: 'import_posts', importKind: 'markdown' }, true)).toMatchObject({ ok: false, content: { error: { message: expect.stringMatching(/project's own computer/) } } });
+    const posts = await open({ view: 'import' });
+    expect(posts).toMatchObject({ ok: true, openEditor: { kind: 'import' }, content: { note: expect.stringMatching(/Import is open for Posts: the author drops or chooses a WordPress export or a folder of Markdown posts/) } });
+    expect((posts as { openEditor?: unknown }).openEditor).toEqual({ kind: 'import' });
+    // Team holds records: Import opens for it, where a spreadsheet or JSON file goes.
+    const records = await open({ view: 'import', collection: 'Team' });
+    expect(records).toMatchObject({ ok: true, openEditor: { kind: 'import', collectionId: 'team' }, content: { note: expect.stringMatching(/a spreadsheet \(\.csv\) or JSON file of records/) } });
+    // A collection that takes nothing: nothing opens, and the model is told why.
+    expect(await open({ view: 'import', collection: 'Nowhere' })).toMatchObject({ ok: false, content: { error: { code: 'INVALID_ARGUMENT' } } });
+    expect((await p.s.apply({ operations: [{ type: 'collection.create', collectionId: 'notices', name: 'Notices', kind: 'editorial', route: '/notices/', pages: { detail: false, archive: false } }] as EditOperation[] }, { label: 'Add notices' })).ok).toBe(true);
+    const nothing = await open({ view: 'import', collection: 'Notices' });
+    expect(nothing).toMatchObject({ ok: false, content: { error: { code: 'INVALID_ARGUMENT', message: expect.stringMatching(/Notices collection has no entry pages/) } } });
+    expect((nothing as { openEditor?: unknown }).openEditor).toBeUndefined();
+    expect(await open({ view: 'import' }, true)).toMatchObject({ ok: false, content: { error: { message: expect.stringMatching(/project's own computer/) } } });
+    expect(await open({ view: 'import', target: 'export.xml' })).toMatchObject({ ok: false, content: { error: { message: expect.stringMatching(/takes no target/) } } });
     expect(await open({ view: 'source_settings', collection: 'Team' })).toMatchObject({ ok: true, openEditor: { kind: 'sourceSettings', collectionId: 'team' } });
     expect(await open({ view: 'source_settings', collection: 'Team' }, true)).toMatchObject({ ok: false, content: { error: { message: expect.stringMatching(/project's own computer/) } } });
-    expect(await open({ view: 'source_settings', collection: 'Team', importKind: 'wordpress' })).toMatchObject({ ok: false, content: { error: { message: expect.stringMatching(/takes no importKind/) } } });
   });
 
   it('opens the import of posts and source settings when asked for them, never for a question about how', () => {
@@ -635,15 +643,34 @@ describe('what a model is offered', () => {
     const props = (o: { sourceRequest?: boolean; importRequest?: boolean }) => open(o).parameters.properties as { view: { enum: string[] }; importKind?: unknown };
     // Any other request keeps its window for the rest: neither view, nor a word of them.
     expect(props({}).view.enum).not.toEqual(expect.arrayContaining(['source_settings']));
-    expect(props({}).view.enum).not.toContain('import_posts');
-    expect(props({}).importKind).toBeUndefined();
-    expect(`${open({}).description} ${open({}).brief}`).not.toMatch(/import_posts|source_settings|Connect external source/);
+    expect(props({}).view.enum).not.toContain('import');
+    expect(`${open({}).description} ${open({}).brief}`).not.toMatch(/view "import"|source_settings|Connect external source/);
     for (const asked of [{ sourceRequest: true }, { importRequest: true }]) {
-      expect(props(asked).view.enum).toEqual(expect.arrayContaining(['source_settings', 'import_posts']));
-      expect(props(asked).importKind).toBeDefined();
-      expect(open(asked).description).toMatch(/import_posts only opens/);
+      expect(props(asked).view.enum).toEqual(expect.arrayContaining(['source_settings', 'import']));
+      // A format is never chosen: the editor tells it from the file (#3695).
+      expect(props(asked).importKind).toBeUndefined();
+      expect(open(asked).description).toMatch(/import only opens/);
     }
     expect(asksToImportPosts('Import a folder of Markdown posts')).toBe(true);
+    expect(asksToImportPosts('Import this spreadsheet of courses into Courses')).toBe(true);
+    expect(asksToImportPosts('Import the CSV of our team')).toBe(true);
+    expect(asksToImportPosts('Import a font for the headings')).toBe(false);
+    expect(asksToImportPosts('Import this JSON file into Courses')).toBe(true);
+    expect(asksToImportPosts('Open Import')).toBe(true);
+    expect(asksToOpenInEditor('Open Import')).toBe(true);
+    // Something to build that imports is an edit, not a file to bring in.
+    expect(asksToImportPosts('Add a button to import a CSV')).toBe(false);
+    expect(asksToOpenInEditor('Add a button to import a CSV')).toBe(false);
+    // Each clause on its own: one asking for Import is not lost beside one building something that imports.
+    expect(asksToImportPosts('Add a button to import a CSV, then open Import')).toBe(true);
+    // A comma within the step that asks for it is no break.
+    expect(asksToImportPosts('Import the file I picked, a WordPress export. Open the Content panel.')).toBe(true);
+    expect(asksToOpenInEditor('Import the file I picked, a WordPress export.')).toBe(true);
+    // Nor does a step that asks to build something hide the next one, after a comma and "and".
+    expect(asksToImportPosts('Add a button to import a CSV, and open Import')).toBe(true);
+    // A qualifier after a comma belongs to the step it follows.
+    expect(asksToImportPosts('Import the file I picked, but only if it’s a CSV')).toBe(true);
+    expect(asksToImportPosts('Export a CSV of our records')).toBe(false);
     expect(asksToImportPosts('Draft a blog post, then add a "Latest news" section to the home page')).toBe(false);
   });
 });

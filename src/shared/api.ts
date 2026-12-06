@@ -1675,7 +1675,8 @@ export type EditorOpening =
   | { kind: 'layout'; collectionId: string; archive: boolean }
   | { kind: 'pageSettings'; pageId: string; section: 'settings' | 'seo' }
   | { kind: 'sourceSettings'; collectionId: string; draft?: SourceSettingsDraft }
-  | { kind: 'postImport'; importKind: PostImportKind; collectionId?: string }
+  /** Import (#3695), for the collection named (none: Posts, which an import makes when the project has none). */
+  | { kind: 'import'; collectionId?: string }
   | { kind: 'view'; view: EditorView };
 
 /** The most pictures imported by their web address at once (#3283). */
@@ -1837,13 +1838,15 @@ export interface PostReadProgress {
   total?: number;
 }
 /**
- * A `posts:readProgress` event: read `requestId` (the one reviewPostImport was given, or the review being read again)
+ * A `posts:readProgress` event: read `requestId` (the one reviewContentImport was given, or the review being read again)
  * of the file or folder `name` reports how far it has got, or with null that its reading is over and its review is
  * being prepared.
  */
 export interface PostReadProgressEvent {
   requestId: string;
   name: string;
+  /** What it reads as (absent: what the read was asked for as): Import tells it only once the file is looked at (#3695). */
+  kind?: PostImportKind;
   progress: PostReadProgress | null;
 }
 
@@ -2029,8 +2032,25 @@ export type PostImportExisting = 'skip' | 'update';
 /** A review of posts to import, or why there is none. Neither: the chooser was closed. */
 export type PostImportReviewResult = { ok: true; preview: PostImportPreview } | { ok: false; message?: string };
 
-/** A file of records read for a collection's import (see readRecordFile), or why it could not be. Neither: the chooser was closed. */
+/** A file of records read for a collection's import (see reviewContentImport), or why it could not be. */
 export type RecordFileResult = { ok: true; table: RecordTable } | { ok: false; message?: string };
+
+/**
+ * Where Import was opened (#3695), which only suggests where what it reads goes: collection `collectionId` (null:
+ * Posts, made by the import when the project has none), from Content, or the site's pages from Pages' options, whose
+ * WordPress export's posts go into Posts too.
+ */
+export interface ContentImportTarget {
+  collectionId: string | null;
+  pages?: boolean;
+}
+/** What a file or folder is given to Import by: its path (dropped), or the chooser for one. */
+export type ContentImportSource = { path: string } | { choose: 'file' | 'folder' };
+/**
+ * What Import made of a file or folder: a review of its posts and pages, a file of records for collection
+ * `collectionId` to map and review, or why it can't be imported. Neither: the chooser was closed.
+ */
+export type ContentImportResult = { ok: true; kind: 'posts'; preview: PostImportPreview } | { ok: true; kind: 'records'; collectionId: string; table: RecordTable } | { ok: false; message?: string };
 
 /** A collection saved as a spreadsheet (see exportCollectionCsv): where, and how many entries it holds. */
 export interface CollectionCsvResult {
@@ -2658,12 +2678,14 @@ export interface BuilderApi {
      */
     insertSavedComponent(id: string, digest: string, place: SavedInsertPlace, opening: string, revision: number): Promise<SavedInsertResult>;
     /**
-     * Choose a WordPress export or a folder of Markdown posts and read it, writing nothing: what importing it into
-     * collection `collectionId` of the project open as `opening` would do (null: Posts, which the import makes when the
-     * project has none). The review holds until it is imported, cancelled, or another takes its place. With `requestId`,
-     * the read's progress comes as `posts:readProgress` events carrying it, and stopPostRead(requestId) cancels it (#3691).
+     * Import (#3695): read the file or folder at `source` (dropped, or chosen in the chooser for one) for the project
+     * open as `opening`, telling what it is from what it holds, writing nothing. A WordPress export or a folder of
+     * Markdown posts is reviewed for import into `target`; a spreadsheet or JSON file of records is read as a table for
+     * the collection to map; anything else says what it looks like. A review of posts holds until it is imported,
+     * cancelled, or another takes its place. With `requestId`, the read of posts sends its progress as
+     * `posts:readProgress` events carrying it, and stopPostRead(requestId) cancels it (#3691).
      */
-    reviewPostImport(kind: PostImportKind, opening: string, collectionId: string | null, requestId?: string): Promise<PostImportReviewResult>;
+    reviewContentImport(opening: string, target: ContentImportTarget, source: ContentImportSource, requestId?: string): Promise<ContentImportResult>;
     /**
      * Read review `id`'s WordPress export again, bringing post types `postTypes` (#2132), into the same collection: a new
      * review takes its place once it is ready. Refused, with review `id` still the one to import, when it can't be read.
@@ -2677,15 +2699,10 @@ export interface BuilderApi {
     /** Forget review `id`: nothing of it is imported, and a read of it again in progress is stopped. */
     cancelPostImport(id: string): Promise<void>;
     /**
-     * Cancel read `requestId` asked for with reviewPostImport (#3691): its reader is ended, and the review answers
+     * Cancel read `requestId` asked for with reviewContentImport (#3691): its reader is ended, and the review answers
      * `{ ok: false }` with nothing to say. A read already over, or another's, is left alone.
      */
     stopPostRead(requestId: string): Promise<void>;
-    /**
-     * Choose a spreadsheet (.csv) or JSON file of records for collection `collectionId` of the project open as
-     * `opening`, and read it as a table, writing nothing. The editor maps its columns and commits the import.
-     */
-    readRecordFile(opening: string, collectionId: string): Promise<RecordFileResult>;
     /** Save collection `collectionId` as a spreadsheet (.csv) outside the project, chosen in a save dialog. */
     exportCollectionCsv(opening: string, collectionId: string): Promise<CollectionCsvResult>;
     /**
@@ -3280,7 +3297,7 @@ export interface BuilderApi {
   on(channel: 'review:progress', cb: (p: ReviewCaptureProgress) => void): () => void;
   /** A website export moved on to another stage (BuilderApi.project.exportStatic, #1891). */
   on(channel: 'export:progress', cb: (p: ExportProgress) => void): () => void;
-  /** An import's read moved on (BuilderApi.project.reviewPostImport and refreshPostImport, #3691). */
+  /** An import's read moved on (BuilderApi.project.reviewContentImport and refreshPostImport, #3691). */
   on(channel: 'posts:readProgress', cb: (p: PostReadProgressEvent) => void): () => void;
   /** A publish to a hosting provider moved on to another stage (BuilderApi.project.hostingPublish, #2492). */
   on(channel: 'hosting:progress', cb: (p: HostingProgress) => void): () => void;

@@ -5,7 +5,7 @@
 //   npm run build && DESIGN_CAPTURE=1 [DESIGN_CAPTURE_DIR=/abs/out] node tests/e2e/design/import-reviews.mjs
 //
 // The fixtures go through the app's own seams: real files answered to the Assets chooser (project.reviewImport reads
-// them), and real exports answered to the Posts panel's Import menu (project.reviewPostImport reads them). Each
+// them), and real exports answered to the Content panel's Import dialog (project.reviewContentImport reads them). Each
 // capture is verified after it settles; a state that did not render throws instead of writing a plausible-looking
 // wrong image. Files are named `{state}--{theme}.png`. States are cropped to the dialog unless they say otherwise.
 import { cpSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync, copyFileSync } from 'node:fs';
@@ -203,12 +203,18 @@ writeFileSync(join(big, 'riverside-bakery.WordPress.2026-11-26.xml'), `${head}${
 
 await openTab('Content');
 const panel = win.locator('.posts-panel');
-async function reviewPosts(item, answer) {
+const importDialog = win.getByRole('dialog', { name: 'Import', exact: true });
+/** Import (#3695), then its chooser for what `answer` gives (a file, or a folder), and the review that takes its place. */
+async function reviewPosts(answer) {
   await answerChoosers(app, [answer]);
   const headBtn = panel.getByTestId('posts-import');
   if (await headBtn.isVisible().catch(() => false)) await headBtn.click();
-  else await panel.getByRole('button', { name: / options$/ }).first().click();
-  await win.getByRole('menuitem', { name: item }).click();
+  else {
+    await panel.getByRole('button', { name: / options$/ }).first().click();
+    await win.getByRole('menuitem', { name: /^Import…/ }).click();
+  }
+  await importDialog.getByRole('button', { name: answer.selection === 'folder' ? 'Choose a folder…' : 'Choose a file…' }).click();
+  await importDialog.waitFor({ state: 'detached', timeout: 30000 });
   await modal.waitFor({ timeout: 30000 });
   await pause(400);
 }
@@ -216,14 +222,14 @@ async function reviewPosts(item, answer) {
 // Blocked: a page already holds /blog/, where a new Posts collection would go.
 const blocker = await win.evaluate(() => window.builder.project.apply({ operations: [{ type: 'page.create', title: 'Blog', route: '/blog/' }] }, { label: 'Add Blog page' }));
 if (!blocker.ok) throw new Error(`could not add the blocking page: ${blocker.error?.message}`);
-await reviewPosts(/WordPress export/, { dialog: 'open', paths: [join(wp, 'export.xml')] });
+await reviewPosts({ dialog: 'open', selection: 'file', paths: [join(wp, 'export.xml')] });
 await shot('posts-blocked', '[data-testid="post-import-problems"]');
 await modal.getByRole('button', { name: /Cancel|Close/ }).last().click();
 await modal.waitFor({ state: 'detached' });
 await win.evaluate(() => window.builder.project.undo());
 await pause(800);
 
-await reviewPosts(/WordPress export/, { dialog: 'open', paths: [join(wp, 'export.xml')] });
+await reviewPosts({ dialog: 'open', selection: 'file', paths: [join(wp, 'export.xml')] });
 await shot('posts-wordpress', '[data-testid="post-import-row"]');
 await shot('posts-wordpress-window', '[data-testid="post-import-row"]', { themes: ['light'], window: true });
 const missing = modal.locator('.post-import-missing > summary');
@@ -234,7 +240,7 @@ if (await missing.count()) {
 }
 await closeModal();
 
-await reviewPosts(/WordPress export/, { dialog: 'open', paths: [join(big, 'riverside-bakery.WordPress.2026-11-26.xml')] });
+await reviewPosts({ dialog: 'open', selection: 'file', paths: [join(big, 'riverside-bakery.WordPress.2026-11-26.xml')] });
 await shot('posts-many', '[data-testid="post-import-row"]', { window: true });
 const routine = modal.locator('[data-testid="post-import-routine"] > summary');
 if (await routine.count()) {
@@ -247,13 +253,13 @@ if (await routine.count()) {
 }
 await closeModal();
 
-await reviewPosts(/folder of Markdown posts/i, { dialog: 'open', selection: 'folder', paths: [md] });
+await reviewPosts({ dialog: 'open', selection: 'folder', paths: [md] });
 await shot('posts-markdown', '[data-testid="post-import-row"]');
 await closeModal();
 
 await win.setViewportSize({ width: 640, height: 760 });
 await pause(300);
-await reviewPosts(/WordPress export/, { dialog: 'open', paths: [join(wp, 'export.xml')] });
+await reviewPosts({ dialog: 'open', selection: 'file', paths: [join(wp, 'export.xml')] });
 await shot('posts-narrow', '[data-testid="post-import-row"]', { window: true });
 await closeModal();
 await win.setViewportSize({ width: 1440, height: 900 });
@@ -263,7 +269,7 @@ await pause(300);
 const wpBroken = join(WORK, 'wordpress-broken');
 cpSync(wp, wpBroken, { recursive: true });
 writeFileSync(join(wpBroken, 'uploads/2019/04/tart.png'), 'not really a png');
-await reviewPosts(/WordPress export/, { dialog: 'open', paths: [join(wpBroken, 'export.xml')] });
+await reviewPosts({ dialog: 'open', selection: 'file', paths: [join(wpBroken, 'export.xml')] });
 await modal.getByTestId('post-import-confirm').click();
 await modal.getByRole('heading', { name: /^Imported/ }).waitFor({ timeout: 60000 });
 await pause(600);
