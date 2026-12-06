@@ -114,6 +114,19 @@ export interface WordPressSite {
   options?: ReadonlyMap<string, string>;
   /** Carried, not imported yet. */
   menus?: WordPressMenu[];
+  /** Where its uploads are, when the source says (a database's, #3704). */
+  uploads?: WordPressUploads;
+}
+
+/**
+ * Where a WordPress site keeps its uploads (`_wp_upload_dir`): the address they are served from (`https://example.com/
+ * wp-content/uploads`, or the site's own, a CDN's even, or one from the site's root), and the folders of the site's own
+ * files they may be in, the likeliest first (`wp-content/uploads`, or the site's own `upload_path`), as path segments.
+ * A picture at an address under `url` is the file under one of `folders` its rest names.
+ */
+export interface WordPressUploads {
+  url: string;
+  folders: string[][];
 }
 
 /**

@@ -67,6 +67,9 @@ export interface ZipMember {
   readonly offset: number;
 }
 
+/** Told how many bytes of an archive's central directory have been read, out of how many. */
+export type IndexProgress = (done: number, total: number) => void;
+
 /** A source of an archive's bytes by position: the file itself, or a stand-in in tests. */
 export interface ZipSource {
   readonly size: number;
@@ -170,7 +173,7 @@ async function findDirectories(source: ZipSource): Promise<Directory[]> {
  * nothing gives way to one that lists something. Only the first few are tried, so a long comment cannot make the
  * directory be read over and over.
  */
-async function indexArchive(source: ZipSource, signal?: AbortSignal): ReturnType<typeof readIndex> {
+async function indexArchive(source: ZipSource, signal?: AbortSignal, onRead?: IndexProgress): ReturnType<typeof readIndex> {
   const candidates = await findDirectories(source);
   // One that lists nothing needs no reading, so only those that list something count against the few tried.
   const listing = candidates.filter((dir) => dir.count > 0).slice(0, 4);
@@ -179,14 +182,14 @@ async function indexArchive(source: ZipSource, signal?: AbortSignal): ReturnType
   for (const dir of listing) {
     try {
       if (dir.split) throw new ZipError(SPLIT);
-      return await readIndex(source, dir, signal);
+      return await readIndex(source, dir, signal, onRead);
     } catch (e) {
       // A failed read of the file, or a call to stop, is not a candidate that failed to fit.
       if (!(e instanceof ZipError)) throw e;
       first ??= e;
     }
   }
-  if (empty) return readIndex(source, empty, signal);
+  if (empty) return readIndex(source, empty, signal, onRead);
   throw first ?? new ZipError(candidates.some((dir) => dir.split) ? SPLIT : DAMAGED);
 }
 
@@ -226,8 +229,11 @@ async function zip64Directory(
   return { count: Number(count), offset: Number(cdOffset), size: Number(cdSize), split };
 }
 
-/** The central directory, read a window at a time: `take(n)` hands back the next `n` bytes. */
-function directoryReader(source: ZipSource, start: number, length: number, signal?: AbortSignal) {
+/**
+ * The central directory, read a window at a time: `take(n)` hands back the next `n` bytes. `onRead` is told how much
+ * of it has been read, out of how much, after each window.
+ */
+function directoryReader(source: ZipSource, start: number, length: number, signal?: AbortSignal, onRead?: IndexProgress) {
   let window: Buffer = Buffer.alloc(0);
   let windowAt = start;
   let at = start;
@@ -242,6 +248,7 @@ function directoryReader(source: ZipSource, start: number, length: number, signa
         signal?.throwIfAborted();
         window = await readAt(source, at, Math.min(end - at, Math.max(n, WINDOW)));
         windowAt = at;
+        onRead?.(windowAt + window.length - start, length);
       }
       const piece = window.subarray(at - windowAt, at - windowAt + n);
       at += n;
@@ -262,11 +269,11 @@ function extraField(extra: Buffer, id: number): Buffer | null {
 }
 
 /** The members a central directory lists, every name checked and every limit kept before any member is read. */
-async function readIndex(source: ZipSource, dir: Directory, signal?: AbortSignal): Promise<{ members: ZipMember[]; placements: Map<ZipMember, Placement> }> {
+async function readIndex(source: ZipSource, dir: Directory, signal?: AbortSignal, onRead?: IndexProgress): Promise<{ members: ZipMember[]; placements: Map<ZipMember, Placement> }> {
   if (dir.count > MAX_MEMBERS || dir.size > MAX_DIRECTORY_BYTES) throw new ZipError(TOO_MANY);
   // Each listed member takes at least 46 bytes of directory, so a count the directory cannot hold is damage.
   if (dir.count * 46 > dir.size) throw new ZipError(DAMAGED);
-  const reader = directoryReader(source, dir.offset, dir.size, signal);
+  const reader = directoryReader(source, dir.offset, dir.size, signal, onRead);
   const members: ZipMember[] = [];
   const placements = new Map<ZipMember, Placement>();
   const tree = new NameTree();
@@ -357,12 +364,15 @@ async function* readRange(source: ZipSource, start: number, length: number, path
   }
 }
 
-/** Index the archive `source` holds. The source is closed when the archive is, or now if indexing fails. */
-export async function readZipArchive(source: ZipSource, opts: { signal?: AbortSignal } = {}): Promise<ZipArchive> {
+/**
+ * Index the archive `source` holds. The source is closed when the archive is, or now if indexing fails. `onIndex` is
+ * told how much of the central directory has been read, as it is (a large archive's takes a while on a slow disk).
+ */
+export async function readZipArchive(source: ZipSource, opts: { signal?: AbortSignal; onIndex?: IndexProgress } = {}): Promise<ZipArchive> {
   let index: Awaited<ReturnType<typeof readIndex>>;
   try {
     opts.signal?.throwIfAborted();
-    index = await indexArchive(source, opts.signal);
+    index = await indexArchive(source, opts.signal, opts.onIndex);
     opts.signal?.throwIfAborted();
   } catch (e) {
     await source.close();

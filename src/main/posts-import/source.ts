@@ -227,6 +227,15 @@ export interface ZipExport {
   stamp?: string;
 }
 
+/**
+ * A backup of a whole WordPress site Import recognised (#3704): its format, and what its file was when Import looked at
+ * it (fileStamp), so that only that very file is read for its review, and read again as the review's choices change.
+ */
+export interface WordPressBackup {
+  format: 'duplicator';
+  stamp: string;
+}
+
 /** A picture a post shows: the file found for it in the import's pictures (ParsedSource.pictures), or why there is none. */
 export interface SourceMedia {
   key: string;

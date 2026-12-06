@@ -1,6 +1,6 @@
 /**
  * Where an import's pictures come from (#3692): the folder the chosen file is in, or the members of the ZIP file it
- * came in (#3702), read in place. The import reader looks each picture up there (PictureLookup, in its own process), and the review records
+ * came in (#3702) or of a backup of the whole site (#3704), read in place. The import reader looks each picture up there (PictureLookup, in its own process), and the review records
  * where each was found (SourceMedia.path, .stamp) and where the pictures are (ParsedSource.pictures). When the author
  * clicks Import, that record is opened again (openPictures), each picture read from it only when it is the very file
  * the review found, and closed once the import has read them. A review holds nothing open, so letting go of one leaves
@@ -10,7 +10,7 @@ import { promises as fs } from 'node:fs';
 import { basename } from 'node:path';
 import { openRegularFile } from '../regular-file';
 import { isSystemClutter } from '../unzip';
-import { readZipArchive, type ZipArchive, type ZipMember } from '../zip-members';
+import { readZipArchive, type IndexProgress, type ZipArchive, type ZipMember } from '../zip-members';
 import { containedFile, fileStamp, oversizeFile, readContained } from './files';
 import type { PictureOrigin } from './source';
 
@@ -32,6 +32,15 @@ export const FOLDER_WORDING: PictureWording = {
 export const ZIP_WORDING: PictureWording = {
   place: 'the ZIP file',
   restore: 'add it to the ZIP file at the path its address names (a WordPress site’s uploads folder can go there whole) and import the ZIP file again, or add it in Assets'
+};
+
+/**
+ * A backup's wording (#3704): the site's uploads are in it as the site kept them, and a picture missing from it is
+ * downloaded from the old site, when it can be, or added in Assets.
+ */
+export const BACKUP_WORDING: PictureWording = {
+  place: 'the backup',
+  restore: 'add it in Assets'
 };
 
 /** Where the import reader looks for pictures, while it reads the posts that show them. */
@@ -98,7 +107,7 @@ export const ZIP_CHANGED = 'the ZIP file changed after the review.';
  * (never through a link), with what it was when opened (fileStamp). With `stamp`, only the very file stamped so: one
  * replaced or written to since is refused with ZIP_CHANGED. The caller closes the archive.
  */
-export async function openImportZip(file: string, opts: { stamp?: string; signal?: AbortSignal } = {}): Promise<{ archive: ZipArchive; stamp: string }> {
+export async function openImportZip(file: string, opts: { stamp?: string; signal?: AbortSignal; onIndex?: IndexProgress } = {}): Promise<{ archive: ZipArchive; stamp: string }> {
   const { handle, stat } = await openRegularFile(file);
   let stamp: string;
   try {
@@ -109,7 +118,7 @@ export async function openImportZip(file: string, opts: { stamp?: string; signal
     throw e;
   }
   // Closed by the archive, and by its reading when that fails.
-  const archive = await readZipArchive({ size: stat.size, read: async (buffer, position) => (await handle.read(buffer, 0, buffer.length, position)).bytesRead, close: () => handle.close() }, { signal: opts.signal });
+  const archive = await readZipArchive({ size: stat.size, read: async (buffer, position) => (await handle.read(buffer, 0, buffer.length, position)).bytesRead, close: () => handle.close() }, { signal: opts.signal, onIndex: opts.onIndex });
   return { archive, stamp };
 }
 
@@ -126,15 +135,16 @@ function memberProblem(archive: ZipArchive, m: ZipMember): string | null {
 
 /**
  * Pictures looked for among the members of the open ZIP file `archive` (#3702), under the folder its uploads are in
- * (`origin.prefix`): only by their exact names, as the ZIP file spells them, the same on every computer.
+ * (`origin.prefix`): only by their exact names, as the ZIP file spells them, the same on every computer. `wording`: how
+ * the review speaks of it (a backup's, #3704).
  */
-export function zipLookup(archive: ZipArchive, origin: ZipOrigin): PictureLookup {
+export function zipLookup(archive: ZipArchive, origin: ZipOrigin, wording: PictureWording = ZIP_WORDING): PictureLookup {
   const at = (segments: string[]) => {
     const m = archive.get(`${origin.prefix}${segments.join('/')}`);
     return m && !m.directory ? m : undefined;
   };
   return {
-    ...ZIP_WORDING,
+    ...wording,
     origin,
     async find(segments, maxBytes) {
       const m = at(segments);
