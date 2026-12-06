@@ -11,14 +11,22 @@ import { readContained } from './files';
 import { folderLookup } from './pictures';
 import { MAX_EXPORT_BYTES, type KnownPosts, type ParsedSource, type SourcePost } from './source';
 import { postMeta, type PostMeta } from './wordpress-meta';
-import { wordpressSiteKey, type WordPressItem, type WordPressSite, type WordPressTerm } from './wordpress-site';
+import { wordpressSiteKey, type WordPressItem, type WordPressItemTerm, type WordPressSite, type WordPressTerm } from './wordpress-site';
 import { wordpressSource } from './wordpress-source';
 
 export { isCustomPostType, wordpressDay } from './wordpress-source';
 
+/**
+ * No meta, and no terms: the one copy every item without any shares, so an export of thousands of bare revisions or
+ * menu items holds none of either for each.
+ */
+const NO_META: PostMeta = postMeta([]);
+const NO_TERMS: readonly WordPressItemTerm[] = [];
+
 /** An export item's meta, from its `wp:postmeta` elements (#3690): the readers of meta never see the export's XML. */
 export function wxrPostMeta(item: XmlElement): PostMeta {
-  return postMeta(childElements(item, 'wp:postmeta').map((m) => [childText(m, 'wp:meta_key'), childText(m, 'wp:meta_value')] as const));
+  const rows = childElements(item, 'wp:postmeta');
+  return rows.length ? postMeta(rows.map((m) => [childText(m, 'wp:meta_key'), childText(m, 'wp:meta_value')] as const)) : NO_META;
 }
 
 /** The export's text: its bytes, read as the import reads a file, are let go of once it is decoded. */
@@ -35,6 +43,7 @@ function wxrItem(item: XmlElement): WordPressItem {
   const feedDate = childElement(item, 'pubDate');
   const attachmentUrl = trimmed('wp:attachment_url');
   const mimeType = trimmed('wp:post_mime_type');
+  const terms = childElements(item, 'category');
   return {
     id: trimmed('wp:post_id'),
     type: trimmed('wp:post_type'),
@@ -53,7 +62,7 @@ function wxrItem(item: XmlElement): WordPressItem {
     excerpt: childText(item, 'excerpt:encoded'),
     author: trimmed('dc:creator'),
     link: trimmed('link'),
-    terms: childElements(item, 'category').map((c) => ({ taxonomy: c.attrs.domain ?? '', slug: c.attrs.nicename ?? '', name: textOf(c) })),
+    terms: terms.length ? terms.map((c) => ({ taxonomy: c.attrs.domain ?? '', slug: c.attrs.nicename ?? '', name: textOf(c) })) : NO_TERMS,
     meta: wxrPostMeta(item),
     ...(attachmentUrl ? { attachmentUrl } : {}),
     ...(mimeType ? { mimeType } : {})

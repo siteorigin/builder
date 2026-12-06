@@ -17,7 +17,7 @@ import { MAX_IMPORT_PAGES, MAX_IMPORT_POSTS, PICTURE_EXTENSIONS, POSTS_PER_BATCH
 import { entryLink, importedPageLink, linkNotes, pageLink, postLink, reportNotes } from './notes';
 import { wordpressSeo, wordpressSocialImages, type SeoItem } from './wordpress-seo';
 import { footnotesOf, type PostMeta } from './wordpress-meta';
-import type { WordPressItem, WordPressSite } from './wordpress-site';
+import { wordpressSiteKey, type WordPressItem, type WordPressSite } from './wordpress-site';
 
 /** The calendar day a WordPress date (`2019-03-01 10:00:00`) or an RSS date (`Fri, 01 Mar 2019 10:00:00 +0000`) names. */
 /** The longest title, name or label read: the plan shortens what it keeps, and says so. */
@@ -142,7 +142,7 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
   } catch {
     siteOrigin = undefined;
   }
-  const { siteKey } = site;
+  const siteKey = site.siteKey ?? wordpressSiteKey(site.home);
   const media = new MediaTable(lookup, siteOrigin, true);
   /** The site's name, as its SEO plugin fills it into a post's search title. */
   // Plain text, as WordPress keeps it: never read as HTML.

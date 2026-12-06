@@ -175,6 +175,8 @@ describe('the WordPress site model (#3696)', () => {
       expect(fromExport.posts.map((p) => p.title)).toEqual(['Winter workshop & tasting', 'Spring menu', 'Summer plans']);
       expect(fromExport.media.filter((m) => m.path).length).toBe(3);
       expect(fromExport.pages?.map((p) => p.title)).toEqual(withPages ? ['About us'] : undefined);
+      expect(fromExport.posts[0]).toMatchObject({ featured: expect.any(String), author: 'Sam Baker', categories: [{ label: 'News' }, { label: 'Workshops' }], tags: [{ label: 'Bread' }] });
+      expect(fromExport.skipped).toContain('1 post (“Old post”) in the trash or never started.');
     }
   });
 
@@ -183,9 +185,13 @@ describe('the WordPress site model (#3696)', () => {
     const at = { label: 'export.xml', pictures: folderLookup(dir, realpathSync(dir)), pages, withPages: true };
     const site = riverside();
     const first = await wordpressSource(site, at);
+    expect(first.posts).toHaveLength(3);
     expect(site).toEqual(riverside());
-    expect(await wordpressSource(site, { ...at, postTypes: ['post'] })).toEqual(first);
-    await wordpressSource(site, { ...at, consume: true });
+    // Another choice in the review, then the first again: each reads the whole site.
+    const postsAlone = await wordpressSource(site, { ...at, withPages: false });
+    expect([postsAlone.posts.length, postsAlone.pages]).toEqual([3, undefined]);
+    expect(await wordpressSource(site, at)).toEqual(first);
+    expect(await wordpressSource(site, { ...at, consume: true })).toEqual(first);
     expect(site.items).toEqual([]);
   });
 
@@ -197,6 +203,7 @@ describe('the WordPress site model (#3696)', () => {
         `<wp:tag><wp:term_id>4</wp:term_id><wp:tag_slug>${cdata('bread')}</wp:tag_slug><wp:tag_name>${cdata('Bread')}</wp:tag_name></wp:tag>` +
         `<wp:term><wp:term_id>5</wp:term_id><wp:term_taxonomy>${cdata('nav_menu')}</wp:term_taxonomy><wp:term_slug>${cdata('main')}</wp:term_slug><wp:term_name>${cdata('Main')}</wp:term_name></wp:term>` +
         `<wp:term><wp:term_id>6</wp:term_id><wp:term_taxonomy>${cdata('category')}</wp:term_taxonomy><wp:term_slug>${cdata('stray')}</wp:term_slug><wp:term_name>${cdata('Stray')}</wp:term_name></wp:term>` +
+        `<wp:term><wp:term_id>7</wp:term_id><wp:term_taxonomy>${cdata('post_tag')}</wp:term_taxonomy><wp:term_slug>${cdata('stray-tag')}</wp:term_slug><wp:term_name>${cdata('Stray tag')}</wp:term_name></wp:term>` +
         `</channel></rss>`,
       'shop.xml'
     );
@@ -209,6 +216,13 @@ describe('the WordPress site model (#3696)', () => {
   });
 
   it('knows a site’s posts by its address with its installation’s path, and only an http(s) one', () => {
-    expect([wordpressSiteKey('https://old.example/'), wordpressSiteKey('https://old.example/blog//'), wordpressSiteKey('ftp://old.example/'), wordpressSiteKey(''), wordpressSiteKey('not an address')]).toEqual(['https://old.example', 'https://old.example/blog', undefined, undefined, undefined]);
+    expect([wordpressSiteKey('https://old.example/'), wordpressSiteKey('http://old.example/blog//'), wordpressSiteKey('ftp://old.example/'), wordpressSiteKey(''), wordpressSiteKey('not an address')]).toEqual(['https://old.example', 'http://old.example/blog', undefined, undefined, undefined]);
+  });
+
+  it('knows a site whose reader gave no site key by its address', async () => {
+    const dir = wordpressFolder();
+    const at = { label: 'export.xml', pictures: folderLookup(dir, realpathSync(dir)), pages };
+    const { siteKey: _, ...keyless } = { ...riverside(), home: 'https://riverside.example/blog/' };
+    expect(await wordpressSource(keyless, at)).toMatchObject({ siteKey: 'https://riverside.example/blog' });
   });
 });

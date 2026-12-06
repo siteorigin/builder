@@ -47,7 +47,7 @@ export interface WordPressItem {
   /** Its address on the old site, when the source knows it; empty otherwise. */
   link: string;
   /** What it is filed under, in the source's order. */
-  terms: WordPressItemTerm[];
+  terms: readonly WordPressItemTerm[];
   meta: PostMeta;
   /** An attachment's file, by its address on the old site. */
   attachmentUrl?: string;
@@ -85,7 +85,7 @@ export interface WordPressSite {
   url?: string;
   /** The site's own address (`home`): what its posts' addresses are on. Empty when the source gives none. */
   home: string;
-  /** What the site's posts' IDs belong to (wordpressSiteKey), when its address is one. */
+  /** What the site's posts' IDs belong to, when its address is one: wordpressSiteKey of `home` when left out. */
   siteKey?: string;
   /** Its name (`blogname`), as WordPress keeps it. */
   name: string;
