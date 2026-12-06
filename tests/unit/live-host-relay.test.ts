@@ -336,19 +336,35 @@ describe('losing the relay connection', () => {
     expect(h.requests.length).toBe(1);
   });
 
-  it('refuses commands while reconnecting, and gives up once the outage outlasts its budget', async () => {
-    const h = host({ relayUrl: undefined, timings: { outageMs: 300, backoffBaseMs: 1000, backoffMaxMs: 1000 } });
-    const { run } = await started(h);
-    // From here the relay cannot be reached: the only retry, at the budget's end, fails, and the session ends.
-    h.manager.createSocket = () => {
-      throw new Error('offline');
-    };
-    h.sockets[0].socket.close(3999);
-    await until(() => h.manager.state.phase === 'reconnecting', 'reconnecting');
-    expect(h.manager.setLocked(run, true)).toMatchObject({ ok: false, message: expect.stringContaining('reconnecting') });
-    await until(() => h.manager.state.phase === 'idle', 'giving up', 5000);
-    expect(h.manager.state).toEqual({ phase: 'idle', lastError: expect.stringContaining('could not get it back') });
-  });
+  it('refuses commands while reconnecting, and gives up when the relay closes the room: both keep it for the relay’s grace', async () => {
+    const brief = await startRelay({ HOST_RECONNECT_GRACE_MS: '600' });
+    try {
+      const h = host({ relayUrl: await brief.origin(), timings: { backoffBaseMs: 1000, backoffMaxMs: 1000 } });
+      const { run, state } = await started(h);
+      // From here the relay cannot be reached: the only retry, at the grace's end, fails, and the session ends.
+      h.manager.createSocket = () => {
+        throw new Error('offline');
+      };
+      const droppedAt = Date.now();
+      h.sockets[0].socket.close(3999);
+      await until(() => h.manager.state.phase === 'reconnecting', 'reconnecting');
+      expect(h.manager.setLocked(run, true)).toMatchObject({ ok: false, message: expect.stringContaining('reconnecting') });
+      // Halfway through, the relay still holds the room and the host is still trying.
+      await wait(300);
+      expect(h.manager.state.phase).toBe('reconnecting');
+      await until(() => h.manager.state.phase === 'idle', 'giving up', 5000);
+      expect(Date.now() - droppedAt).toBeGreaterThanOrEqual(590);
+      expect(h.manager.state).toEqual({ phase: 'idle', lastError: expect.stringContaining('could not get it back') });
+      // And by then the relay has closed the room, or does a moment later: no reconnect could have got it back.
+      const closedBy = Date.now() + 1000;
+      while ((await brief.fetch(`/s/${state.roomId}/ws`, { headers: { upgrade: 'websocket' } })).status !== 404) {
+        if (Date.now() > closedBy) throw new Error('The relay still holds the room a second after the host gave up.');
+        await wait(100);
+      }
+    } finally {
+      await brief.dispose();
+    }
+  }, 30_000);
 });
 
 describe('ending a live session', () => {

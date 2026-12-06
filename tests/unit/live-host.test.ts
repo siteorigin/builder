@@ -118,17 +118,18 @@ function tracked<T>(promise: Promise<T>) {
 }
 
 const sentOf = <T extends FrameOf<'host-to-relay'>['type']>(socket: FakeSocket, type: T) => socket.sent.find((f) => f.type === type) as Extract<FrameOf<'host-to-relay'>, { type: T }> | undefined;
-const ready = (roomId: string, now = Date.now(), extra: Partial<{ expiresAt: number; locked: boolean }> = {}): FrameOf<'relay-to-host'> => ({ type: 'room:ready', version: 2, roomId, startedAt: now, expiresAt: extra.expiresAt ?? now + 2 * 3600_000, locked: extra.locked ?? false, now });
+type ReadyExtra = Partial<{ expiresAt: number; locked: boolean; hostGraceMs: number }>;
+const ready = (roomId: string, now = Date.now(), extra: ReadyExtra = {}): FrameOf<'relay-to-host'> => ({ type: 'room:ready', version: 2, roomId, startedAt: now, expiresAt: extra.expiresAt ?? now + 2 * 3600_000, locked: extra.locked ?? false, hostGraceMs: extra.hostGraceMs ?? 120_000, now });
 
 /** Answer the room:create the manager sends on its first socket, as the relay would. */
-async function opened(h: ReturnType<typeof host>, participants: Participant[] = [ANN]) {
+async function opened(h: ReturnType<typeof host>, participants: Participant[] = [ANN], extra: ReadyExtra = {}) {
   const starting = h.manager.start({ opening: '/sites/acme#1', duration: '2h' });
   const socket = await until(() => h.sockets[0], 'the host socket');
   socket.open();
   const create = sentOf(socket, 'room:create')!;
   const roomId = newRoomId();
   const now = Date.now();
-  socket.receive(ready(roomId, now));
+  socket.receive(ready(roomId, now, extra));
   socket.receive({ type: 'room:roster', participants });
   const result = await starting;
   if (!result.ok) throw new Error(result.message);
@@ -139,7 +140,7 @@ async function opened(h: ReturnType<typeof host>, participants: Participant[] = 
 }
 
 /** Prove the host on a reconnect socket, as the relay would, checking its signature against the room's key. */
-async function reclaimed(socket: FakeSocket, roomId: string, publicKey: string, extra: Partial<{ expiresAt: number; locked: boolean }> = {}) {
+async function reclaimed(socket: FakeSocket, roomId: string, publicKey: string, extra: ReadyExtra = {}) {
   socket.open();
   expect(sentOf(socket, 'host:reconnect')).toEqual({ type: 'host:reconnect', version: 2, roomId });
   const nonce = newNonce();
@@ -395,13 +396,16 @@ describe('taking the room back', () => {
     expect(h.sockets.length).toBe(2);
   });
 
-  it('stops trying once the outage outlasts its budget, even part way through a reconnect', async () => {
-    const h = host({ timings: { outageMs: 150 } });
-    const { socket } = await opened(h);
+  it('keeps trying for as long as the relay keeps the room for it, and stops then, even part way through a reconnect', async () => {
+    const h = host();
+    // The relay says how long it keeps the room once this host's connection drops.
+    const { socket } = await opened(h, [ANN], { hostGraceMs: 300 });
+    const droppedAt = performance.now();
     socket.drop(1006);
-    // The reconnect opens but is never answered; the budget, not the 10 s handshake deadline, ends it.
+    // The reconnect opens but is never answered; the relay's grace, not the 10 s handshake deadline, ends it.
     (await until(() => h.sockets[1], 'a reconnect')).open();
     await until(() => h.manager.state.phase === 'idle', 'giving up', 2000);
+    expect(performance.now() - droppedAt).toBeGreaterThanOrEqual(290);
     expect(h.manager.state).toEqual({ phase: 'idle', lastError: expect.stringContaining('could not get it back') });
   });
 

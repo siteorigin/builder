@@ -101,19 +101,21 @@ describe('a host that drops', () => {
     host.close();
   }, 15_000);
 
-  it('keeps a socketless room in memory through the grace, past the point the runtime evicts idle objects', async () => {
-    // The simulator evicts an idle object within about 25 seconds; the room holds itself for the host's grace.
-    const patient = await startRelay({ HOST_RECONNECT_GRACE_MS: '60000' });
-    try {
-      const room = await openRoom(patient);
-      room.host.close();
-      await wait(30_000);
-      const { ready } = await reconnectHost(patient, room.roomId, room.keys);
-      expect(ready.roomId).toBe(room.roomId);
-    } finally {
-      await patient.dispose();
-    }
-  }, 90_000);
+  it('closes the room at the deadline its drop set, though the object is evicted part way through the grace', async () => {
+    const room = await openRoom(relay);
+    const ann = await admittedGuest(relay, room);
+    ann.guest.discard('host:availability');
+    const leftAt = Date.now();
+    room.host.close();
+    expect(await ann.guest.next('host:availability')).toEqual({ type: 'host:availability', connected: false });
+    await wait(600);
+    await relay.hibernate(room.roomId);
+    // The grace runs from the drop, not from the eviction: 1 s here, where starting again would take it to 1.6 s.
+    expect((await ann.guest.next('guest:status', 5000)).status).toBe('ended');
+    expect((await ann.guest.closed()).code).toBe(LIVE_CLOSE_CODES.HOST_GONE);
+    expect(Date.now() - leftAt).toBeGreaterThanOrEqual(1000);
+    expect(Date.now() - leftAt).toBeLessThan(1500);
+  }, 15_000);
 
   it('loses the room even when it was the room’s only socket', async () => {
     const room = await openRoom(relay);
@@ -133,6 +135,54 @@ describe('a host that drops', () => {
     expect((await host.next('room:state')).locked).toBe(true);
     expect(ann.guest.closeEvent).toBeNull();
     host.close();
+  }, 15_000);
+});
+
+describe('a restart that drops every socket', () => {
+  it('gives the host its grace from the moment the room hears of it, and closes the room when nobody proves itself', async () => {
+    const room = await openRoom(relay);
+    const ann = await admittedGuest(relay, room);
+    await relay.reset(room.roomId);
+    await ann.guest.closed();
+
+    // The guest takes its place back, and is told the host is away: the restart is how the room learns it.
+    const back = await relay.socket(`/s/${room.roomId}/ws`);
+    const backAt = Date.now();
+    back.send('guest-to-relay', { type: 'guest:join', version: 2, displayName: 'Ann', resumeToken: ann.resumeToken });
+    expect(await back.next('guest:status')).toMatchObject({ status: 'admitted', guestId: ann.guestId });
+    expect(await back.next('host:availability')).toEqual({ type: 'host:availability', connected: false });
+
+    // The alarm, with nothing else asking, closes the room once the host's grace (1 s) has run.
+    expect((await back.next('guest:status', 5000)).status).toBe('ended');
+    expect((await back.closed()).code).toBe(LIVE_CLOSE_CODES.HOST_GONE);
+    expect(Date.now() - backAt).toBeLessThan(1500);
+    expect((await relay.fetch(`/s/${room.roomId}/ws`, { headers: { upgrade: 'websocket' } })).status).toBe(404);
+  }, 15_000);
+
+  it('lets a guest whose place it kept lose that place after the guest grace', async () => {
+    const room = await openRoom(relay);
+    const ann = await admittedGuest(relay, room);
+    const bea = await admittedGuest(relay, room, 'Bea');
+    await relay.reset(room.roomId);
+    const { host } = await reconnectHost(relay, room.roomId, room.keys);
+    expect((await host.next('room:roster')).participants.map((p) => [p.guestId, p.status === 'admitted' && p.connected])).toEqual([
+      [ann.guestId, false],
+      [bea.guestId, false]
+    ]);
+    // Bea comes back; Ann does not, and after the guest grace (1 s) her place is given up.
+    const beaBack = await relay.socket(`/s/${room.roomId}/ws`);
+    beaBack.send('guest-to-relay', { type: 'guest:join', version: 2, displayName: 'Bea', resumeToken: bea.resumeToken });
+    expect((await beaBack.next('guest:status')).status).toBe('admitted');
+    for (let at = Date.now(); ; ) {
+      const roster = await host.next('room:roster', 5000);
+      if (roster.participants.length === 1) {
+        expect(roster.participants).toEqual([expect.objectContaining({ guestId: bea.guestId, connected: true })]);
+        break;
+      }
+      if (Date.now() - at > 5000) throw new Error('Ann’s place was never given up.');
+    }
+    host.close();
+    beaBack.close();
   }, 15_000);
 });
 

@@ -113,8 +113,6 @@ export interface LiveHostTimings {
   /** Reconnect delays: doubling from the first, up to the most, each with some jitter. */
   backoffBaseMs: number;
   backoffMaxMs: number;
-  /** How long the host keeps trying to take its room back after the connection drops. */
-  outageMs: number;
   /** Changes this close together reach guests as one reload. */
   reloadMs: number;
   /** After the session's end, how long the host waits for the relay to say so before ending it itself. */
@@ -132,9 +130,6 @@ export const LIVE_HOST_TIMINGS: LiveHostTimings = {
   stopMs: 2_000,
   backoffBaseMs: 500,
   backoffMaxMs: 10_000,
-  // The relay keeps a room for its host for at most 15 minutes (relay/src/config.ts), and a failed reconnect cannot
-  // tell a room that is gone from a network that is down.
-  outageMs: 15 * 60_000,
   reloadMs: 250,
   expiryGraceMs: 5_000,
   eventsMs: 250,
@@ -245,6 +240,11 @@ interface Room {
   expiresAt: number;
   locked: boolean;
   /**
+   * How long the relay keeps the room after this host's connection drops (room:ready), and so how long the host tries
+   * to take it back: a failed reconnect cannot tell a room that is gone from a network that is down.
+   */
+  hostGraceMs: number;
+  /**
    * The relay's clock as last read (`now` on room:ready or room:state) and this process's monotonic clock when it was.
    * The relay's time now is worked out from the time elapsed since, so a change to this computer's clock moves none of
    * the session's deadlines.
@@ -319,7 +319,7 @@ interface Run {
   lastError: string | null;
   /** Failed reconnects since the room was last held. */
   attempt: number;
-  /** While the room is being taken back: when the host stops trying (monotonic), whichever comes first of the outage budget and the session's end. */
+  /** While the room is being taken back: when the host stops trying (monotonic), whichever comes first of the relay's grace and the session's end. */
   giveUpAt: number | null;
   retryTimer: ReturnType<typeof setTimeout> | null;
   expiryTimer: ReturnType<typeof setTimeout> | null;
@@ -798,12 +798,13 @@ export class LiveHostManager {
       } catch {
         return this.lost(conn, null);
       }
-      run.room = { roomId: frame.roomId, inviteUrl, participants: [], startedAt: 0, expiresAt: 0, locked: false, relayAt: 0, monoAt: 0 };
+      run.room = { roomId: frame.roomId, inviteUrl, participants: [], startedAt: 0, expiresAt: 0, locked: false, hostGraceMs: frame.hostGraceMs, relayAt: 0, monoAt: 0 };
     }
     this.roomFacts(run, frame);
+    run.room!.hostGraceMs = frame.hostGraceMs;
     conn.stage = 'roster';
     if (conn.kind === 'reclaim') {
-      // Proven: the room is this host's again, so only its own handshake deadline is left, not the outage's.
+      // Proven: the room is this host's again, so only its own handshake deadline is left, not the grace's.
       run.giveUpAt = null;
       if (conn.timer) clearTimeout(conn.timer);
       conn.timer = setTimeout(() => this.lost(conn, null), this.timings.handshakeMs);
@@ -923,11 +924,14 @@ export class LiveHostManager {
     for (const fn of conn.onClosed.splice(0)) fn(receivedCode);
   }
 
-  /** Try to take the room back after a delay that doubles with each failure, until the session or the outage runs out. */
+  /**
+   * Try to take the room back after a delay that doubles with each failure, until the session ends or the relay's grace
+   * for this host (room:ready) runs out, counted from when the connection dropped: past it, the relay has closed the room.
+   */
   private reconnectLater(run: Run): void {
     const now = performance.now();
     const room = run.room!;
-    run.giveUpAt ??= Math.min(now + this.timings.outageMs, now + (room.expiresAt - relayNow(room)));
+    run.giveUpAt ??= now + Math.min(room.hostGraceMs, room.expiresAt - relayNow(room));
     if (now >= run.giveUpAt) return this.giveUp(run);
     const delay = Math.min(this.timings.backoffMaxMs, this.timings.backoffBaseMs * 2 ** Math.min(run.attempt, 16));
     run.attempt++;

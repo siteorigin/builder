@@ -16,12 +16,12 @@ import {
   accessEndsAt,
   freeColorSlot,
   guestRoster,
-  holdUntil,
   hostRoster,
   nextDeadline,
   readAttachment,
-  restoreRoom,
+  releaseVanished,
   writeAttachment,
+  ROOM_KEY,
   type AdmittedGuest,
   type GuestRecord,
   type PendingGuest,
@@ -76,10 +76,10 @@ const frameErrorCode = (error: FrameError): ProtocolErrorCode => (error.code ===
 
 /**
  * One live session: its host, its guests and its preview tunnel. Each room ID names one object. Sockets use the
- * hibernation API, so the object can sleep between frames; the room itself is kept in memory and, to survive that
- * sleep, copied into every socket's attachment (room-state.ts). Durable storage holds only the alarm, which ends the
- * session, removes guests whose access has run out, and closes the room when its host stays away too long, even while
- * every socket sleeps.
+ * hibernation API, so the object can sleep between frames; the room itself is kept in memory and written to the
+ * object's storage with every change (room-state.ts), so it outlives the object being evicted or restarted. The alarm
+ * ends the session, removes guests whose access has run out, and closes the room when its host stays away too long,
+ * even while every socket sleeps; ending the room deletes it from storage with the alarm.
  *
  * The host's frames are applied in the order they arrive: nothing between reading a frame and changing the room waits,
  * except the host's signature check, which spends its nonce first and checks again after.
@@ -96,13 +96,12 @@ export class SessionRoom extends DurableObject<Env> {
   private alarmAt: number | null | undefined = undefined;
   /** The latest write of the alarm, so the alarm handler can wait for it and fail (to be retried) if it failed. */
   private alarmWrite: Promise<void> = Promise.resolve();
-  /** Ends the hold kept while the room has no sockets at all (see holdWhileAlone). */
-  private releaseHold: (() => void) | null = null;
+  /** Whether this instance has squared the stored room with its open sockets yet (see wake). */
+  private woken = false;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.config = relayConfig(env);
-    this.room = restoreRoom(ctx.getWebSockets());
     this.tunnel = new PreviewTunnel({
       sendToHost: (connectionId, frame) => {
         const ws = this.socket(connectionId);
@@ -111,9 +110,31 @@ export class SessionRoom extends DurableObject<Env> {
       headTimeoutMs: this.config.previewHeadTimeoutMs,
       idleTimeoutMs: this.config.previewIdleTimeoutMs
     });
+    this.room = ctx.storage.kv.get<RoomSnapshot>(ROOM_KEY) ?? null;
+  }
+
+  /**
+   * Once per instance, before anything reads the room: square the room storage gave back with the sockets that are
+   * still open. After hibernation they all are. After a restart (a deployment, a reset) none is, and whoever was on
+   * one is away from now, with its grace to come back (releaseVanished): the runtime never told this instance they
+   * closed. Not done in the constructor, so an alarm that woke the object is not rescheduled before it has run.
+   */
+  private wake(now: number): void {
+    if (this.woken) return;
+    this.woken = true;
+    if (!this.room) return;
+    const released = releaseVanished(this.room, (connectionId) => this.socket(connectionId)?.readyState === OPEN, now, this.config.guestGraceMs);
+    if (!released.changed) return;
+    this.changed();
+    this.expireDue(now);
+    if (!this.room) return;
+    if (released.host) this.sendHostAvailability();
+    this.sendRosters();
+    this.scheduleAlarm();
   }
 
   async fetch(request: Request): Promise<Response> {
+    this.wake(Date.now());
     const path = new URL(request.url).pathname;
     // Preview requests arrive by the preview host, which named this object (index.ts); they are for the room it holds.
     if (path === '/admission' || path === '/preview') {
@@ -130,12 +151,15 @@ export class SessionRoom extends DurableObject<Env> {
 
   async alarm(): Promise<void> {
     this.alarmAt = undefined;
-    this.expireDue(Date.now());
+    const now = Date.now();
+    this.wake(now);
+    this.expireDue(now);
     // A failed write throws here, so the runtime retries the alarm rather than leaving the room with none.
     await this.writeAlarm();
   }
 
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
+    this.wake(Date.now());
     if (!this.live(ws)) return;
     this.expireDue(Date.now());
     const attachment = this.live(ws);
@@ -162,6 +186,7 @@ export class SessionRoom extends DurableObject<Env> {
   }
 
   async webSocketClose(ws: WebSocket, code: number): Promise<void> {
+    this.wake(Date.now());
     // Finish the closing handshake with the peer's own code, or with none. Never 1000 in place of another: to a guest,
     // 1000 says the session ended, and a browser that closes a page's socket as it reloads (1001, Going Away) may still
     // tell that page the answer, as Firefox does (#1528). 1005 and 1006 only describe a close; they cannot be sent.
@@ -175,6 +200,7 @@ export class SessionRoom extends DurableObject<Env> {
   }
 
   async webSocketError(ws: WebSocket): Promise<void> {
+    this.wake(Date.now());
     this.socketGone(ws);
   }
 
@@ -210,7 +236,7 @@ export class SessionRoom extends DurableObject<Env> {
     const connectionId = randomToken(12);
     // The connection ID is the socket's tag, so a connection can be found by it after the object wakes.
     this.ctx.acceptWebSocket(server, [connectionId]);
-    writeAttachment(server, { connectionId, phase, roomId, deadline: Date.now() + this.config.handshakeTimeoutMs }, this.room);
+    writeAttachment(server, { connectionId, phase, roomId, deadline: Date.now() + this.config.handshakeTimeoutMs });
     this.scheduleAlarm();
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -225,7 +251,6 @@ export class SessionRoom extends DurableObject<Env> {
     if (this.room) return this.refuse(ws, 'relay-to-host', 'WRONG_STATE', 'That room is already open.', true);
     const now = Date.now();
     this.room = {
-      revision: 0,
       roomId: attachment.roomId,
       publicKey: frame.publicKey,
       projectName: frame.projectName,
@@ -233,6 +258,7 @@ export class SessionRoom extends DurableObject<Env> {
       expiresAt: sessionExpiresAt(frame.duration, now),
       locked: false,
       hostConnectionId: attachment.connectionId,
+      hostGraceMs: this.config.hostGraceMs,
       hostGraceUntil: null,
       hostPage: null,
       guests: []
@@ -504,11 +530,11 @@ export class SessionRoom extends DurableObject<Env> {
         }
         // Only a grant that really changed replaces the guest's cookie: repeating a command leaves it working.
         if (guest.role !== before.role || accessEndsAt(guest, room) !== before.endsAt) this.regrant(guest, now);
+        this.changed();
         if (guest.role !== before.role || guest.guestExpiresAt !== before.guestExpiresAt) this.sendAdmitted(guest, now);
         break;
       }
     }
-    this.changed();
     this.sendRosters();
     this.scheduleAlarm();
   }
@@ -528,7 +554,6 @@ export class SessionRoom extends DurableObject<Env> {
       case 'guest:leave':
         // Its socket closes with the place: the guest has already let go of the session on its side.
         this.removeGuest(guest, null, 'You left the session.');
-        this.changed();
         this.sendRosters();
         this.scheduleAlarm();
         return;
@@ -675,7 +700,6 @@ export class SessionRoom extends DurableObject<Env> {
       }
     }
     if (changed) {
-      this.changed();
       this.sendRosters();
       this.scheduleAlarm();
     }
@@ -687,7 +711,6 @@ export class SessionRoom extends DurableObject<Env> {
   }
 
   private writeAlarm(): Promise<void> {
-    this.holdWhileAlone();
     const handshakes: number[] = [];
     for (const ws of this.handshaking()) {
       const deadline = readAttachment(ws)?.deadline;
@@ -705,36 +728,13 @@ export class SessionRoom extends DurableObject<Env> {
     return this.alarmWrite;
   }
 
-  /**
-   * While a room has no live sockets at all (its host is away and no guest is connected), nothing in it keeps the
-   * object from being evicted, and its memory is the only copy of the room. Hold the object until the host's grace
-   * runs out, so the host can still take the room back; the alarm closes the room then. Released as soon as any socket
-   * arrives, the host is back, or the room is gone.
-   */
-  private holdWhileAlone(): void {
-    const until = holdUntil(this.room, this.ctx.getWebSockets().some((ws) => this.live(ws)));
-    if (until === null) return this.releaseHold?.();
-    if (this.releaseHold) return;
-    this.ctx.waitUntil(
-      new Promise<void>((resolve) => {
-        const timer = setTimeout(() => release(), Math.max(0, until - Date.now()) + 1000);
-        const release = () => {
-          clearTimeout(timer);
-          if (this.releaseHold === release) this.releaseHold = null;
-          resolve();
-        };
-        this.releaseHold = release;
-      })
-    );
-  }
-
   // ---------------------------------------------------------------------------
   // Room changes
 
   private socketGone(ws: WebSocket): void {
     const attachment = readAttachment(ws);
     if (attachment && attachment.phase !== 'retired') {
-      writeAttachment(ws, { ...attachment, phase: 'retired' }, null);
+      writeAttachment(ws, { ...attachment, phase: 'retired' });
       this.release(attachment);
     }
     this.scheduleAlarm();
@@ -750,7 +750,7 @@ export class SessionRoom extends DurableObject<Env> {
     const now = Date.now();
     if (attachment.phase === 'host' && room.hostConnectionId === attachment.connectionId) {
       room.hostConnectionId = null;
-      room.hostGraceUntil = now + this.config.hostGraceMs;
+      room.hostGraceUntil = now + room.hostGraceMs;
       this.tunnel.abortHost(attachment.connectionId);
       this.changed();
       this.sendHostAvailability();
@@ -765,10 +765,14 @@ export class SessionRoom extends DurableObject<Env> {
     }
   }
 
-  /** Take a guest out of the room: its previews stop, it is told why when `status` says, and its socket closes. */
+  /**
+   * Take a guest out of the room: its previews stop, it is told why when `status` says, and its socket closes. The room
+   * is stored without it first, so the guest is never told it is out of a room that a restart would bring it back to.
+   */
   private removeGuest(guest: GuestRecord, status: DistributiveOmit<GuestStatus, 'type'> | null, reason: string): void {
     const room = this.room!;
     room.guests = room.guests.filter((g) => g !== guest);
+    this.changed();
     this.presenceBudget.delete(guest.guestId);
     this.spotlightBudget.delete(guest.guestId);
     this.tunnel.abortGuest(guest.guestId);
@@ -778,10 +782,12 @@ export class SessionRoom extends DurableObject<Env> {
     this.retire(ws, LIVE_CLOSE_CODES.REMOVED, reason);
   }
 
-  /** End the session: everyone is told and disconnected, previews fail, and nothing of the room is kept. */
+  /** End the session: everyone is told and disconnected, previews fail, and nothing of the room is kept, in storage either. */
   private teardown(ending: Ending): void {
     const { code, reason, status } = ENDINGS[ending];
     this.room = null;
+    // Gone from storage before anyone is told, so a restart never brings back a room its peers were told had ended.
+    this.ctx.storage.kv.delete(ROOM_KEY);
     this.tunnel.abortAll();
     for (const ws of this.ctx.getWebSockets()) {
       const attachment = this.live(ws);
@@ -792,7 +798,6 @@ export class SessionRoom extends DurableObject<Env> {
     this.alarmAt = null;
     this.alarmWrite = Promise.all([this.ctx.storage.deleteAlarm(), this.ctx.storage.deleteAll()]).then(() => {});
     this.alarmWrite.catch((error: unknown) => console.error('Could not clear the room’s storage', error));
-    this.releaseHold?.();
   }
 
   /** A new grant for an admitted guest whose role or end of access changed: old cookies stop working, a new ticket replaces them. */
@@ -806,15 +811,12 @@ export class SessionRoom extends DurableObject<Env> {
     guest.ticketUntil = Math.min(now + PREVIEW_TICKET_TTL_MS, accessEndsAt(guest, this.room!));
   }
 
-  /** Record a change: bump the revision and copy the room into every socket's attachment. */
+  /**
+   * Record a change: the room is written to storage, so it is there however the object next wakes. The write is
+   * synchronous and goes out with the frames that follow it: the runtime holds those back until it is stored.
+   */
   private changed(): void {
-    const room = this.room;
-    if (!room) return;
-    room.revision++;
-    for (const ws of this.ctx.getWebSockets()) {
-      const attachment = this.live(ws);
-      if (attachment) writeAttachment(ws, attachment, room);
-    }
+    if (this.room) this.ctx.storage.kv.put(ROOM_KEY, this.room);
   }
 
   // ---------------------------------------------------------------------------
@@ -826,8 +828,8 @@ export class SessionRoom extends DurableObject<Env> {
     return attachment && attachment.phase !== 'retired' ? attachment : null;
   }
 
-  private setPhase(ws: WebSocket, attachment: SocketAttachment, patch: Partial<Omit<SocketAttachment, 'room' | 'connectionId' | 'roomId'>>): void {
-    writeAttachment(ws, { ...attachment, ...patch }, this.room);
+  private setPhase(ws: WebSocket, attachment: SocketAttachment, patch: Partial<Omit<SocketAttachment, 'connectionId' | 'roomId'>>): void {
+    writeAttachment(ws, { ...attachment, ...patch });
   }
 
   private socket(connectionId: string): WebSocket | null {
@@ -866,7 +868,7 @@ export class SessionRoom extends DurableObject<Env> {
   private retire(ws: WebSocket, code: LiveCloseCode, reason: string): void {
     const attachment = readAttachment(ws);
     if (attachment && attachment.phase !== 'retired') {
-      writeAttachment(ws, { ...attachment, phase: 'retired', nonce: undefined }, null);
+      writeAttachment(ws, { ...attachment, phase: 'retired', nonce: undefined });
       this.release(attachment);
       this.scheduleAlarm();
     }
@@ -915,7 +917,7 @@ export class SessionRoom extends DurableObject<Env> {
 
   private sendRoomReady(ws: WebSocket, now: number): void {
     const room = this.room!;
-    this.send(ws, 'relay-to-host', { type: 'room:ready', version: LIVE_PROTOCOL_VERSION, roomId: room.roomId, startedAt: room.startedAt, expiresAt: room.expiresAt, locked: room.locked, now });
+    this.send(ws, 'relay-to-host', { type: 'room:ready', version: LIVE_PROTOCOL_VERSION, roomId: room.roomId, startedAt: room.startedAt, expiresAt: room.expiresAt, locked: room.locked, hostGraceMs: room.hostGraceMs, now });
     this.send(ws, 'relay-to-host', { type: 'room:roster', participants: hostRoster(room) });
   }
 
