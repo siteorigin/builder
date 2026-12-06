@@ -10,7 +10,7 @@ import { isCalendarDate } from '@shared/dates';
 import { linkFromTarget, type RichPages } from '@shared/richtext';
 import { XmlError, childElement, childElements, childText, parseXml, textOf, type XmlElement } from './xml';
 import { decodeEntities } from '@shared/html-entities';
-import { MAX_POST_GALLERY_PICTURES, autop, emptyReport, htmlToPlain, htmlToRichText, wordpressHtml, type Footnote, type GalleryPicture, type ReadHtmlOptions } from './html';
+import { MAX_POST_GALLERY_PICTURES, autop, emptyReport, htmlToPlain, htmlToRichText, wordpressHtml, type GalleryPicture, type ReadHtmlOptions } from './html';
 import { MAX_LAYOUT_WIDGETS, pageBuilderParts, unsupportedWidgets, widgetHtml, widgetName, widgetSections, type SoPart, type SoPicture } from './siteorigin';
 import { ELEMENTOR, elementorParts, elementorWidgetName } from './elementor';
 import { MediaTable } from './media';
@@ -330,9 +330,8 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
    * sections of the site's design where they can (#2154, #2491); a post's go into its text. `builder` names the one that
    * made its layout.
    */
-  const readText = (item: XmlElement, asPage = false): { body: RichText; widgets?: SourceWidget[]; builder?: string; notes: string[] } | { failed: string } => {
+  const readText = (item: XmlElement, itemMeta: PostMeta, asPage = false): { body: RichText; widgets?: SourceWidget[]; builder?: string; notes: string[] } | { failed: string } => {
     const report = emptyReport();
-    const itemMeta = wxrPostMeta(item);
     const footnotes = footnotesOf(itemMeta);
     // A relative address is read from the item's own address, as a browser on the old site read it.
     const ownLink = childText(item, 'link').trim();
@@ -529,7 +528,7 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
     const search = wordpressSeo(meta, about, ownLink, siteOrigin);
     // Its SEO plugin's picture alone (#3645): without one, a post is shared with its featured picture as it is.
     const shared = sharing(wordpressSocialImages(meta));
-    const read = readText(item);
+    const read = readText(item, meta);
     if ('failed' in read) {
       const failed = failedPost(item, key, read.failed, oldPath);
       add({ ...failed, ...(status.live ? { wasLive: true as const } : {}), ...shared.keys, ...(search.seo ? { seo: search.seo } : {}), notes: [...failed.notes, ...search.notes, ...shared.notes] });
@@ -580,7 +579,7 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
     const title = htmlToPlain(childText(item, 'title').slice(0, FIELD_CHARS)) || 'Untitled page';
     const meta = wxrPostMeta(item);
     const search = wordpressSeo(meta, seoItem(item, title), ownLink, siteOrigin);
-    const read = readText(item, true);
+    const read = readText(item, meta, true);
     const failed = 'failed' in read;
     // The pictures it is shared with (#2230): its SEO plugin's, then its featured picture.
     const thumbId = meta.get('_thumbnail_id')?.trim() ?? '';

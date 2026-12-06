@@ -1,7 +1,7 @@
 /**
  * A WordPress item's meta as plain keys and values (#3690): what a WXR export keeps in an item's `wp:postmeta`
- * elements and a database dump in its `wp_postmeta` rows. The readers of SEO settings, footnotes and page-builder
- * layouts take it, wherever the item came from.
+ * elements and a database dump in its `wp_postmeta` rows. The readers of SEO settings, sharing pictures and footnotes
+ * take it, and page-builder layouts are read from its values, wherever the item came from.
  */
 import type { Footnote } from './html';
 

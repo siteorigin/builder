@@ -30,7 +30,8 @@ const cdata = (v: string) => `<![CDATA[${v}]]>`;
 /** The same post as a WXR export holds it. */
 function exportFile(): string {
   const dir = mkdtempSync(join(scratch, 'wxr-'));
-  const metas = ROWS.map(([k, v]) => `<wp:postmeta><wp:meta_key>${k}</wp:meta_key><wp:meta_value>${cdata(v)}</wp:meta_value></wp:postmeta>`).join('');
+  // A row the export wrote with no value comes first: its key reads as empty, never as the later row's value.
+  const metas = `<wp:postmeta><wp:meta_key>panels_data</wp:meta_key></wp:postmeta>${ROWS.map(([k, v]) => `<wp:postmeta><wp:meta_key>${k}</wp:meta_key><wp:meta_value>${cdata(v)}</wp:meta_value></wp:postmeta>`).join('')}<wp:postmeta><wp:meta_key>panels_data</wp:meta_key><wp:meta_value>${cdata('a:0:{}')}</wp:meta_value></wp:postmeta>`;
   const body = '<!-- wp:paragraph --><p>Text<sup data-fn="fn-1" class="fn"><a href="#fn-1" id="fn-1-link">1</a></sup>.</p><!-- /wp:paragraph -->\n<!-- wp:footnotes /-->';
   const item = `<item><title>Counting</title><link>${OWN}</link><wp:post_id>7</wp:post_id><wp:post_name>counting</wp:post_name><wp:post_type>post</wp:post_type><wp:status>publish</wp:status><wp:post_date>2019-03-01 10:00:00</wp:post_date><category domain="category" nicename="fields">${cdata('Fields')}</category><excerpt:encoded>${cdata('Herds, tallied.')}</excerpt:encoded><content:encoded>${cdata(body)}</content:encoded>${metas}</item>`;
   writeFileSync(join(dir, 'export.xml'), `<?xml version="1.0"?><rss xmlns:wp="w" xmlns:content="c" xmlns:dc="d" xmlns:excerpt="e"><channel><title>Old Grazing</title><link>https://old.example</link><language>en-US</language><wp:wxr_version>1.2</wp:wxr_version>${item}</channel></rss>`);
@@ -71,7 +72,7 @@ describe('WordPress post meta as plain keys and values (#3690)', () => {
 
     // The export's item, read as meta, is the same meta.
     const channel = childElement(parseXml(readFileSync(file, 'utf8')), 'channel')!;
-    expect([...wxrPostMeta(childElements(channel, 'item')[0])]).toEqual([...meta]);
+    expect([...wxrPostMeta(childElements(channel, 'item')[0])]).toEqual([['panels_data', ''], ...meta]);
   });
 
   it('reads a key kept twice as its first value, even an empty one, and a missing key as absent', () => {
