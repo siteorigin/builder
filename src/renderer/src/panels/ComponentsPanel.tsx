@@ -31,7 +31,7 @@ import { askAiAboutComponent, openComponentStudio } from '../lib/actions';
 import { editWithAiOffered } from '../lib/remote-session';
 import { useSavedLibrary } from '../lib/use-saved-library';
 import { openComponentEntry, pickedEntry } from '../lib/component-open';
-import { aiFeaturesOn } from '../lib/ai-features';
+import { aiFeaturesOn, aiUnconnected, NO_PROVIDER_NOTE } from '../lib/ai-features';
 import { ComponentThumb, SavedComponentThumb } from '../components/ComponentThumb';
 import { usePackPreview } from '../components/PackPreview';
 import { Tooltip } from '../components/Tooltip';
@@ -141,6 +141,7 @@ export function ComponentsPanel() {
   const open = useStore((s) => s.leftTab === 'components');
   const dev = useStore((s) => !!s.settings?.developerMode);
   const aiOn = useStore(aiFeaturesOn);
+  const noProvider = useStore((s) => aiUnconnected(s.providers));
   const askOn = useStore(editWithAiOffered);
   const { saved } = useSavedLibrary(open);
   const [q, setQ] = useState('');
@@ -206,6 +207,7 @@ export function ComponentsPanel() {
           </button>
         )}
       </div>
+      {aiOn && noProvider && <p className="muted cmp-empty-note">{NO_PROVIDER_NOTE}</p>}
     </div>
   );
 

@@ -35,7 +35,7 @@ import { perfMark, perfMarkAtCommit, perfOn, perfWork } from '../lib/perf';
 import { contentMode, setContentMode } from '../lib/content-mode';
 import { openProjectSettings, openSiteSettings, SITE_TYPE_CONTROL } from '../lib/site-settings';
 import type { SiteDetailsField, SiteSettingsSection } from '@shared/api';
-import { aiFeaturesOn } from '../lib/ai-features';
+import { aiFeaturesOn, aiUnconnected } from '../lib/ai-features';
 import { confirmLeaveLive, guestCommand, guestInsertsOn, guestReaches, guestReachesOwner, remoteAiOffered, shellRole } from '../lib/remote-session';
 import { guestCanSend } from '../lib/seoHandoff';
 import type { ContentField } from '../lib/find-content';
@@ -266,6 +266,8 @@ export function CommandMenu() {
   const getStartedHidden = useStore((s) => !!s.firstSteps?.hidden);
   // AI features off (#3385): no AI commands, and AI assistant settings is the way back to them.
   const aiOn = useStore(aiFeaturesOn);
+  const noProvider = useStore((s) => aiUnconnected(s.providers));
+  const noAi = noProvider ? ' (no AI provider connected yet)' : '';
   // Where an insert lands follows the selection and what is being edited (see currentOwner).
   const selection = useStore((s) => s.selection);
   const slotTarget = useStore((s) => s.slotTarget);
@@ -316,14 +318,14 @@ export function CommandMenu() {
         .map((d) => ({ id: `studio:${d.id}`, label: `Open ${d.name} in Component Studio`, keywords: 'component studio design variants edit everywhere', action: 'Open in Component Studio', group: 'Your components', icon: <SquareDashed />, run: () => void openComponentStudio(d.id) })),
       // The links in the shared header's menu, as Pages' options offer it (lib/edit-header-menu).
       ...(!snap.readOnly && shellMenus(st, 'header').length ? [{ id: 'header-menu', label: 'Edit header menu…', keywords: 'navigation nav links shared header menu', action: 'Edit the links in the shared header’s menu', group: 'Edit', icon: <PanelTop />, run: () => editHeaderMenu() }] : []),
-      { id: 'newcomponent', label: 'Create component…', keywords: `new component reusable design${aiOn ? ' build ai' : ''}`, action: aiOn ? 'Start a new component, blank or built by AI' : 'Start a new component', group: 'Insert', icon: <Component />, run: () => setState({ modal: { kind: 'new-component' } }) },
+      { id: 'newcomponent', label: 'Create component…', keywords: `new component reusable design${aiOn ? ' build ai' : ''}`, action: aiOn ? `Start a new component, blank or built by AI${noAi}` : 'Start a new component', group: 'Insert', icon: <Component />, run: () => setState({ modal: { kind: 'new-component' } }) },
       // Not "Open AI chat", which reads as the provider OpenAI's.
-      { id: 'ai', kbd: keyEdits ? undefined : askKey, label: 'AI chat', keywords: 'open show ask edit ai assistant', action: 'Open the AI chat', group: 'AI', icon: <Sparkles />, run: () => askAiAbout(null) },
+      { id: 'ai', kbd: keyEdits ? undefined : askKey, label: 'AI chat', keywords: 'open show ask edit ai assistant', action: `Open the AI chat${noAi}`, group: 'AI', icon: <Sparkles />, run: () => askAiAbout(null) },
       // The guest's menu has only Open AI chat (guestCommand); its typed requests go to the host's AI below.
-      { id: 'ai:new', label: 'New AI conversation', keywords: 'chat assistant fresh start clear', action: 'Start a new AI conversation', group: 'AI', icon: <Plus />, run: () => aiConversationCommand('new') },
+      { id: 'ai:new', label: 'New AI conversation', keywords: 'chat assistant fresh start clear', action: `Start a new AI conversation${noAi}`, group: 'AI', icon: <Plus />, run: () => aiConversationCommand('new') },
       { id: 'ai:manage', label: 'Find, rename or delete AI conversations…', keywords: 'chat assistant earlier history search manage', action: 'Manage AI conversations', group: 'AI', icon: <History />, run: () => aiConversationCommand('manage') },
-      { id: 'ai:ask', label: 'Ask AI a question…', keywords: 'chat assistant question help how where', action: 'Ask the AI a question', group: 'AI', icon: <MessageSquareText />, run: () => aiChatMode('ask') },
-      ...(snap.readOnly ? [] : [{ id: 'ai:site', label: 'Edit whole site with AI…', keywords: 'chat assistant change everywhere all pages', action: 'Edit the whole site with the AI', group: 'AI', icon: <Sparkles />, run: () => aiChatMode('site') }]),
+      { id: 'ai:ask', label: 'Ask AI a question…', keywords: 'chat assistant question help how where', action: `Ask the AI a question${noAi}`, group: 'AI', icon: <MessageSquareText />, run: () => aiChatMode('ask') },
+      ...(snap.readOnly ? [] : [{ id: 'ai:site', label: 'Edit whole site with AI…', keywords: 'chat assistant change everywhere all pages', action: `Edit the whole site with the AI${noAi}`, group: 'AI', icon: <Sparkles />, run: () => aiChatMode('site') }]),
       // Get started, once hidden, comes back from here (#951): only in a project that has the list.
       ...(getStartedHidden ? [{ id: 'getstarted', label: 'Show Get started', keywords: 'first steps checklist help onboarding start', action: 'Show the Get started list in Pages', group: 'View', icon: <ListChecks />, run: () => showGetStarted() }] : []),
       { id: 'styles', label: 'Site styles', keywords: 'colors colours fonts typography spacing theme', action: 'Open site styles', group: 'View', icon: <Palette />, run: () => openSiteStyles() },

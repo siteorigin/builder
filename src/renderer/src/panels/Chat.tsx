@@ -618,7 +618,7 @@ export function Chat() {
   // workspace in front of the canvas (the SEO view's Overview or an archive, a post, a component edited everywhere, a
   // collection layout), they come from what it shows instead, never from the page out of sight under it (#2059).
   // A local server or model that failed its last check is said instead, so no starters are offered.
-  const fresh = msgs.length === 0 && configured && !notReady && !!conversation && !draft.trim();
+  const fresh = msgs.length === 0 && (configured || !anyConnected) && !notReady && !!conversation && !draft.trim();
   // Worked out only while the panel shows: they read the page, the selection, the site's images and its search
   // findings, which a hidden panel need not follow. Hidden, it keeps the ones it last showed; shown again, it works
   // them out in that same render.
@@ -1875,6 +1875,26 @@ export function Chat() {
                   <button className="btn btn-primary" onClick={openSettings}>
                     <KeyRound /> Connect a provider
                   </button>
+                )}
+                {/* Nothing connected yet: what the AI could do here, and what connecting costs, said plainly (#3773). */}
+                {!anyConnected && !draftFirst && (
+                  <div className="chat-unconfigured-info">
+                    {suggestions.length > 0 && (
+                      <>
+                        <p className="chat-examples-label" id="chat-examples-label">
+                          Once connected, you could ask for things like
+                        </p>
+                        <ul className="chat-examples" aria-labelledby="chat-examples-label">
+                          {suggestions.slice(0, 3).map((s) => (
+                            <li key={s.text}>{s.text}</li>
+                          ))}
+                        </ul>
+                      </>
+                    )}
+                    <p className="chat-byok-note">
+                      Use your own OpenAI or Anthropic key, or a free model that runs on this computer. The provider bills you for an API key, not SiteOrigin. Every change the AI makes can be undone in one click.
+                    </p>
+                  </div>
                 )}
                 {/* Nothing connected yet: someone who means to work without AI can say so here. */}
                 {!anyConnected && (

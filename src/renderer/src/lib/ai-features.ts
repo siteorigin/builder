@@ -1,4 +1,4 @@
-import type { AppSettings } from '@shared/api';
+import type { AppSettings, ProviderStatus } from '@shared/api';
 
 /**
  * Whether AI features are on (#3385), the app-wide switch at the top of App settings › AI assistant. Off, every AI
@@ -6,3 +6,12 @@ import type { AppSettings } from '@shared/api';
  * and the main process sends nothing to any provider. Settings not loaded yet count as on, as the default is.
  */
 export const aiFeaturesOn = (s: { settings?: Pick<AppSettings, 'ai'> | null }): boolean => s.settings?.ai?.enabled !== false;
+
+/**
+ * Whether no AI provider is connected yet: none has a key saved, and a local server has not passed its check. The
+ * providers not read yet count as connected, so nothing is said before it is known.
+ */
+export const aiUnconnected = (providers: ProviderStatus[]): boolean => providers.length > 0 && !providers.some((p) => p.configured && (p.id !== 'local' || p.check?.ok));
+
+/** Said beside an AI action while no provider is connected, so a form is not filled in before that is found out. */
+export const NO_PROVIDER_NOTE = 'No AI provider is connected yet. Connect one in Settings and the AI can do this.';
