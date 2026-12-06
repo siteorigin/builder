@@ -7669,6 +7669,9 @@ class FolderTakenError extends Error {}
 const TOOLS_FAILED = 'The website tools could not be set up, so the website cannot be built. Open Project health and choose Reinstall website tools, then try again.';
 
 export function friendlyError(msg: string): string {
+  // npm was stopped for making no progress (#3835): whatever its last lines name, that is what happened.
+  if (/npm made no progress for \d+ minutes?/.test(msg))
+    return 'Setting up the website tools stopped making progress, so it was stopped. A proxy, a network sign-in page or another program holding a file can cause this. Try again.';
   if (/Downloading the website tools failed|network|offline|ENOTCACHED/i.test(msg) || NETWORK_CODES.some((code) => msg.includes(code)))
     return 'The website tools could not be downloaded. Check your internet connection and try again. A connection is only needed once.';
   if (/ENOSPC/i.test(msg)) return 'Your disk is full. Free up some space and try again.';
