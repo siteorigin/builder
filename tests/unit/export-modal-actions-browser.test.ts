@@ -6554,6 +6554,8 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await expect.poll(() => vc.getByTestId('vercel-account').innerText()).toBe('Not connected');
       await vc.getByRole('button', { name: 'Sign in with Vercel' }).waitFor();
       expect(await vc.getByTestId('vercel-refused').count()).toBe(0);
+      // The Check again that had the focus is gone with the account: the focus goes to the way back in.
+      await expect.poll(() => page.evaluate('document.activeElement?.textContent?.trim()')).toBe('Sign in with Vercel');
     });
 
     it('says what a Netlify sign-in gives away before the browser is opened, as the button’s description', async () => {

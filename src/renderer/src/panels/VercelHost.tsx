@@ -125,8 +125,8 @@ export function VercelHost({ connection, binding, bindings, mode, disabled, refr
     }
     else if (r && !r.ok && r.code === 'auth-rejected') (setListRefused(true), setProblem({ at: 'list', message: r.message, code: r.code }));
     // Gone meanwhile (a sign-in Vercel refused to renew is removed): the connections are read again, so the card shows
-    // what is connected now rather than an account that no longer is.
-    else if (r && !r.ok && r.code === 'not-connected') (setListRefused(false), setProblem({ at: 'list', message: r.message, code: r.code }), void refreshNow.current());
+    // what is connected now rather than an account that no longer is, with nothing said of a read it no longer needs.
+    else if (r && !r.ok && r.code === 'not-connected') (setListRefused(false), void refreshNow.current());
     else setProblem({ at: 'list', message: r?.message || 'Your Vercel sites could not be listed.', ...(r && !r.ok ? { code: r.code } : {}) });
   }, [connectionId]);
 
@@ -161,8 +161,9 @@ export function VercelHost({ connection, binding, bindings, mode, disabled, refr
   useEffect(() => {
     // After connecting: the account or team, else the first project to use, else the new project's name.
     // The site the handover names leads, when it is shown (#3070).
-    // What holds a publish leads when there is one; else, a read that failed: its Check again, or Disconnect.
-    const first = () => root.current?.querySelector<HTMLElement>('.host-panel-blocked .btn-primary') ?? scopeRef.current ?? root.current?.querySelector<HTMLElement>('.host-panel-sites button.btn-primary:not([aria-disabled="true"])') ?? root.current?.querySelector<HTMLElement>('.host-panel-create input') ?? root.current?.querySelector<HTMLElement>('.host-panel-sites button:not([aria-disabled="true"])') ?? root.current?.querySelector<HTMLElement>('.host-panel-failure button, .host-panel-head button') ?? null;
+    // What holds a publish leads when there is one; else, a read that failed: its Check again, or Disconnect; else, with
+    // the account gone, the way back in.
+    const first = () => root.current?.querySelector<HTMLElement>('.host-panel-blocked .btn-primary') ?? scopeRef.current ?? root.current?.querySelector<HTMLElement>('.host-panel-sites button.btn-primary:not([aria-disabled="true"])') ?? root.current?.querySelector<HTMLElement>('.host-panel-create input') ?? root.current?.querySelector<HTMLElement>('.host-panel-sites button:not([aria-disabled="true"])') ?? root.current?.querySelector<HTMLElement>('.host-panel-failure button, .host-panel-head button') ?? root.current?.querySelector<HTMLElement>('.host-sign-in button.btn-primary, .host-panel-form .host-step-go.btn-primary') ?? null;
     // Connected, with the sites still being read: what leads is not shown yet, so nothing is chosen in its place.
     if (focusNext.current === 'scope' && (loading || (connected && !listed && !problem))) return;
     const to = (focusNext.current === 'scope' ? first() : focusNext.current === 'token' ? tokenRef.current : focusNext.current === 'name' ? document.getElementById(`${ids}-name`) : focusNext.current === 'steps' ? (root.current?.querySelector<HTMLElement>('.host-panel-form .host-step-go.btn-primary') ?? tokenRef.current ?? root.current?.querySelector<HTMLElement>('.host-sign-in button.btn-primary') ?? null) : null) as HTMLInputElement | null;
