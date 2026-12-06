@@ -274,6 +274,12 @@ describe('trying a request again after the AI setup failed (#83)', () => {
     expect(retryableId([user('u1'), failed('a1', { repair: 'settings' }), user('u2')])).toBeUndefined();
   });
 
+  it('offers Try again after the provider could not take the request: offline, overloaded or rate limiting (#3974)', () => {
+    expect(retryableId([user('u1'), failed('a1', { resend: true })])).toBe('a1');
+    expect(retryableId([user('u1'), failed('a1', { resend: true, status: 'cancelled' })])).toBeUndefined();
+    expect(retryableId([user('u1'), failed('a1', { resend: true }), user('u2'), failed('a2')])).toBeUndefined();
+  });
+
   it('sends it with the original target, and says to edit it when that target has gone', () => {
     const state = createStarterState('business', 'Test', false);
     const home = state.site.homePageId;
