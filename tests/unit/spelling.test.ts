@@ -145,7 +145,7 @@ describe('American spelling', () => {
   });
 
   it('is what the app, its exports and its sample content use', () => {
-    const found = ['src', 'relay/src', 'resources/starter-assets', 'templates']
+    const found = ['src', 'relay/src', 'templates']
       .flatMap(files)
       .flatMap((file) => strings(file).flatMap((s) => britishWords(file, s.text).map((word) => `${file}:${s.line} ${word}`)));
     expect(found).toEqual([]);

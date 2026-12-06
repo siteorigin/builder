@@ -21352,7 +21352,7 @@
 			"id": "hero",
 			"name": "Hero interior",
 			"alt": "A bright living room with oak furniture and linen curtains",
-			"license": "LicenseRef-SiteOrigin",
+			"license": "CC0-1.0",
 			"file": "media/hero.webp",
 			"width": 1024,
 			"height": 1280
@@ -21361,7 +21361,7 @@
 			"id": "studio",
 			"name": "Studio table",
 			"alt": "Material samples and drawings spread across a studio table",
-			"license": "LicenseRef-SiteOrigin",
+			"license": "CC0-1.0",
 			"file": "media/studio.webp",
 			"width": 1536,
 			"height": 1024
@@ -21370,7 +21370,7 @@
 			"id": "kitchen",
 			"name": "Kitchen",
 			"alt": "A calm kitchen with timber cabinets and a stone worktop",
-			"license": "LicenseRef-SiteOrigin",
+			"license": "CC0-1.0",
 			"file": "media/kitchen.webp",
 			"width": 1536,
 			"height": 1024
@@ -21379,7 +21379,7 @@
 			"id": "bedroom",
 			"name": "Bedroom",
 			"alt": "A quiet bedroom with soft morning light",
-			"license": "LicenseRef-SiteOrigin",
+			"license": "CC0-1.0",
 			"file": "media/bedroom.webp",
 			"width": 1536,
 			"height": 1024
@@ -21388,7 +21388,7 @@
 			"id": "reading",
 			"name": "Reading nook",
 			"alt": "A reading corner with an armchair and shelves of books",
-			"license": "LicenseRef-SiteOrigin",
+			"license": "CC0-1.0",
 			"file": "media/reading.webp",
 			"width": 1536,
 			"height": 1024
@@ -21397,7 +21397,7 @@
 			"id": "dining",
 			"name": "Dining room",
 			"alt": "A dining table set beside a tall window",
-			"license": "LicenseRef-SiteOrigin",
+			"license": "CC0-1.0",
 			"file": "media/dining.webp",
 			"width": 1536,
 			"height": 1024
@@ -21406,7 +21406,7 @@
 			"id": "person-1",
 			"name": "Portrait 1",
 			"alt": "Portrait of Hannah Wells",
-			"license": "LicenseRef-SiteOrigin",
+			"license": "CC0-1.0",
 			"file": "media/person-1.webp",
 			"width": 1024,
 			"height": 1280
@@ -21415,7 +21415,7 @@
 			"id": "person-2",
 			"name": "Portrait 2",
 			"alt": "Portrait of Marcus Lee",
-			"license": "LicenseRef-SiteOrigin",
+			"license": "CC0-1.0",
 			"file": "media/person-2.webp",
 			"width": 1024,
 			"height": 1280
@@ -21424,7 +21424,7 @@
 			"id": "person-3",
 			"name": "Portrait 3",
 			"alt": "Portrait of Sofia Alvarez",
-			"license": "LicenseRef-SiteOrigin",
+			"license": "CC0-1.0",
 			"file": "media/person-3.webp",
 			"width": 1024,
 			"height": 1280

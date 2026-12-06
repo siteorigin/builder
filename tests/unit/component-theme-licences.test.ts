@@ -6,7 +6,7 @@ import { componentThemesNotice, isGeneratedReadme, projectReadme, themeNotice } 
 import { createStarterState } from '../../src/catalogue/starters';
 import type { ComponentDefinition } from '../../src/shared/types';
 
-const fontNotices = { theme: true, served: true };
+const fontNotices = { theme: true, served: true, samples: false };
 
 function withComponent(s: ReturnType<typeof createStarterState>, id: string, pack: string, license?: string) {
   s.components[id] = { id, owner: 'theme', provenance: { pack }, ...(license ? { license } : {}) } as unknown as ComponentDefinition;
@@ -42,6 +42,8 @@ describe('componentThemesNotice', () => {
     const readme = projectReadme('Mixed', false, themeNotice({ name: 'Foundation', license: 'MIT-0' }, fontNotices, componentThemesNotice(s)));
     expect(readme).toContain('acme-pro');
     expect(isGeneratedReadme(readme)).toBe(true);
+    // Beside the sample pictures' notice (#3803), still the app's.
+    expect(isGeneratedReadme(projectReadme('Mixed', false, themeNotice({ name: 'Foundation', license: 'MIT-0' }, { ...fontNotices, samples: true }, componentThemesNotice(s))))).toBe(true);
     expect(isGeneratedReadme(readme.replace('acme-pro', 'other'))).toBe(true);
     expect(isGeneratedReadme(readme.replace(/\n$/, ' Redistribution needs our sign-off.\n'))).toBe(false);
   });

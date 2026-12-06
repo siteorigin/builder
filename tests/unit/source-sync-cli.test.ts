@@ -444,7 +444,7 @@ describe('an exported project with sources', () => {
     await writeExportedSources(dest, state, { keep: true });
     // The generated files of the published site, as both exports carry them.
     await leaveOutDrafts(dest, state);
-    await finishExportedSource(dest, state, join(dest, 'no-notice.md'), cli);
+    await finishExportedSource(dest, state, cli);
     return { dest, state };
   }
 

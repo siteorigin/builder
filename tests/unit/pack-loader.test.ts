@@ -730,6 +730,28 @@ describe('loading every installed pack', () => {
     }
   });
 
+  it('#3803: refuses a bundled theme whose sample picture is not in the public domain, which an installed one may be', async () => {
+    const bundled = tmp();
+    shipped(bundled, 'foundation');
+    // The committed release declares every picture CC0-1.0, which the one notice exported sites carry says.
+    expect(manifestOf(join(bundled, 'foundation')).media!.map((m) => m.license)).toEqual(Array(9).fill('CC0-1.0'));
+    expect((await loadPacks([{ dir: bundled, source: 'bundled' }])).refused).toEqual([]);
+    for (const license of ['CC-BY-4.0', 'MIT-0', 'Unlicense', 'LicenseRef-SiteOrigin']) {
+      edit(join(bundled, 'foundation'), (m) => (m.media![1].license = license));
+      const { packs, refused } = await loadPacks([{ dir: bundled, source: 'bundled' }]);
+      expect(packs).toEqual([]);
+      expect(refused).toEqual([{ dir: join(bundled, 'foundation'), reason: `The sample picture studio has the license "${license}", but a theme that ships with SiteOrigin Builder dedicates its sample pictures to the public domain (CC0-1.0).` }]);
+    }
+    // An installed theme's pictures keep any licence that lets websites publish them.
+    const mine = tmp();
+    const dir = await release(mine, studio('atelier'));
+    edit(dir, (m) => (m.media = [{ ...manifestOf(join(bundled, 'foundation')).media![0], license: 'CC-BY-4.0', attribution: 'Photo by A. Painter' }]));
+    mkdirSync(join(dir, 'media'));
+    replaceListed(dir, 'media/hero.webp', readFileSync(join(bundled, 'foundation', 'media', 'hero.webp')));
+    const { pack } = await loadPackDir(dir, user(mine));
+    expect(pack.media!.map((m) => m.license)).toEqual(['CC-BY-4.0']);
+  });
+
   it("lets an installed pack reuse the app's own code unchanged, and only then", async () => {
     const bundled = tmp();
     shipped(bundled, 'foundation');

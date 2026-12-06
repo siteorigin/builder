@@ -94,11 +94,6 @@ export function resourcesDir(): string {
   return app.isPackaged ? process.resourcesPath : app.getAppPath();
 }
 
-/** Licence notice for the Business starter's sample images. */
-export function starterNotice(): string {
-  return join(resourcesDir(), 'resources', 'starter-assets', 'NOTICE.md');
-}
-
 /** The files of a project's build configuration, which run as code: what the author trusts (configHash). */
 export const CONFIG_FILES = ['package.json', 'package-lock.json', 'vite.config.js', 'vite.config.ts', 'svelte.config.js'] as const;
 

@@ -248,4 +248,4 @@ End-to-end scripts run the real app headless, so nothing pops up while they run.
 
 ## Licence
 
-SiteOrigin Builder is released under the [Apache License 2.0](LICENSE). The built-in theme is MIT-0, so the code it generates in your site is yours to do whatever you like with. Icons are from Lucide (ISC). The bundled fonts (DM Sans, Fraunces, Inter, Lora, Playfair Display, Plus Jakarta Sans and Space Grotesk) are under the SIL Open Font License 1.1. The starter sample images are original, and free to use, modify and redistribute in websites built with SiteOrigin Builder (see `resources/starter-assets/NOTICE.md`).
+SiteOrigin Builder is released under the [Apache License 2.0](LICENSE). The built-in theme is MIT-0, so the code it generates in your site is yours to do whatever you like with. Icons are from Lucide (ISC). The bundled fonts (DM Sans, Fraunces, Inter, Lora, Playfair Display, Plus Jakarta Sans and Space Grotesk) are under the SIL Open Font License 1.1. The themes' sample pictures are original, fictional, AI-generated images in the public domain (CC0-1.0); a source export that ships any carries a `SAMPLE-PICTURES-NOTICE.md` that says so.

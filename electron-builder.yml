@@ -27,8 +27,6 @@ extraResources:
     to: LICENSE.txt
   - from: templates
     to: templates
-  - from: resources/starter-assets
-    to: resources/starter-assets
   # The font library's families (src/catalogue/font-library.ts), fetched by `npm run fonts:library`.
   - from: resources/font-library
     to: resources/font-library

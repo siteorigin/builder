@@ -81,7 +81,7 @@ import { perf, timed } from '../perf';
 import { pagePerformance, unmeasuredPage, cacheFinding, PERFORMANCE_BUDGETS, PERFORMANCE_VIEWPORT, type PerformanceReport, type PerformanceStatus } from '@shared/performance';
 import { exportCachePolicies, immutableFiles, staticHostOf } from '../cache-policy';
 import type { ControllerContext, Coordinators } from './context';
-import { READ_ONLY, STOPPED, hostingHookNeedsServer, hostingModeMismatch, untilCalledOff, starterNotice, configHash, isInside, TOOLS_SETTING_UP, TOOLS_MISSING, type PublishCapture, type DeployHandoff, type SiteExportJob } from './shared';
+import { READ_ONLY, STOPPED, hostingHookNeedsServer, hostingModeMismatch, untilCalledOff, configHash, isInside, TOOLS_SETTING_UP, TOOLS_MISSING, type PublishCapture, type DeployHandoff, type SiteExportJob } from './shared';
 import type { GitPublishing } from './git-publishing';
 import { HostingPublishing } from './hosting';
 
@@ -774,7 +774,7 @@ export class ExportCoordinator {
       const record = clean ? withPublished(undefined, handed, deliveredEntries(handed), deliveredArchives(handed)) : withPublished(await copiedRecord(folder, snap.state.published), live, deliveredEntries(live), deliveredArchives(live));
       if (record) await fs.writeFile(join(folder, PUBLISHED_FILE), toJson(record));
       // Its README and notices say what it has now: no drafts, no originals, no sources to sync.
-      if (clean) await finishExportedSource(folder, handed, starterNotice(), null, await this.hosting.handoverHost(s));
+      if (clean) await finishExportedSource(folder, handed, null, await this.hosting.handoverHost(s));
       // The forms the published site shows that visitors cannot send, each leading to its settings.
       notes.push(...websiteFormNotes(snap.state));
       // A Site search the published site shows that would ask SearchSocket with no address that works (#1903).
@@ -1437,7 +1437,7 @@ export class ExportCoordinator {
       await timed('export.markers', () => stripCodeMarkers(dest, s.state))();
       if (opts.forBuild) {
         if (!(await isTrusted(s.dir, await configHash(dest)))) return stop("This project's build settings changed outside SiteOrigin Builder. Reopen the project to review them.");
-      } else await finishExportedSource(dest, s.state, starterNotice(), await syncCliText(s.state), await this.hosting.handoverHost(s));
+      } else await finishExportedSource(dest, s.state, await syncCliText(s.state), await this.hosting.handoverHost(s));
       if (inventoryChanged(before, await timed('export.fingerprint', () => projectInventory(s.dir, { cache, settleMs: s.settleMs, roots: opts.roots }), () => ({ pass: 'after' }))())) return stop('The project changed on disk while it was being exported. Export again.');
       if (!(await s.stillOwner())) return stop(s.readOnly?.reason ?? READ_ONLY);
       // The session's state is frozen through and through, and a change makes a new one, so the state the files were

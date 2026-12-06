@@ -82,6 +82,12 @@ export interface CollectionLayout extends ContentCard {
   tree: PackTree;
 }
 
+/**
+ * The licence of every sample picture a bundled theme ships: they are original, fictional, AI-generated pictures in the
+ * public domain, which the one notice exported sites carry for them says (#3803). The loader refuses any other.
+ */
+export const BUNDLED_SAMPLE_LICENSE = 'CC0-1.0';
+
 /** A sample picture a theme ships for its kits, layouts and patterns. */
 export interface PackMedia {
   id: string;

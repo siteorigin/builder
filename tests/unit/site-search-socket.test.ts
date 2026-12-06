@@ -347,10 +347,9 @@ describe('what the website tells services that index it', () => {
   it('adds a SearchSocket configuration to a Source export of a site that asks SearchSocket, keeping the owner’s own', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'so-socket-export-'));
     dirs.push(dir);
-    const notice = join(dir, 'missing-notice.md');
-    await finishExportedSource(dir, withSearch(), notice);
+    await finishExportedSource(dir, withSearch());
     expect(existsSync(join(dir, SEARCHSOCKET_CONFIG_FILE))).toBe(false);
-    await finishExportedSource(dir, socket(withSearch()), notice);
+    await finishExportedSource(dir, socket(withSearch()));
     const written = readFileSync(join(dir, SEARCHSOCKET_CONFIG_FILE), 'utf8');
     expect(written).toBe(SEARCHSOCKET_CONFIG);
     expect(written).toContain(`mode: 'static-output'`);
@@ -365,7 +364,7 @@ describe('what the website tells services that index it', () => {
     expect(written).toContain('openai/text-embedding-3-small');
     expect(written).toContain('Vite plugin');
     writeFileSync(join(dir, SEARCHSOCKET_CONFIG_FILE), 'export default { mine: true };\n');
-    await finishExportedSource(dir, socket(withSearch()), notice);
+    await finishExportedSource(dir, socket(withSearch()));
     expect(readFileSync(join(dir, SEARCHSOCKET_CONFIG_FILE), 'utf8')).toBe('export default { mine: true };\n');
   });
 });

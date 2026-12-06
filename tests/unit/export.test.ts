@@ -49,6 +49,10 @@ import {
   pruneWebsiteAssets,
   publishFolder,
   sectionLinkWarnings,
+  SAMPLE_PICTURES_NOTICE,
+  SAMPLE_PICTURES_NOTICE_FILE,
+  shipsSamplePictures,
+  themeNotice,
   uncleanablePhotosMessage,
   uniqueChild,
   variantCredits
@@ -1056,7 +1060,7 @@ describe('source export helpers', () => {
     expect(await editedGeneratedFile(dir, known)).toBe('src/lib/x.js');
   });
 
-  it('refreshes an untouched README and adds the sample image notice', async () => {
+  it('refreshes an untouched README and adds the sample pictures notice', async () => {
     const state = createStarterState('business', 'New Name', true);
     const hero = sampleAssetId('foundation', 'hero');
     state.assets.assets[hero] = { id: hero, name: 'Hero', file: 'static/assets/hero.jpg', mime: 'image/jpeg', bytes: 1, hash: 'x', kind: 'image', createdAt: '' };
@@ -1064,11 +1068,104 @@ describe('source export helpers', () => {
     write(dest, 'README.md', projectReadme('Old Name'));
     write(dest, 'src/lib/siteorigin/fonts/NOTICE.txt', 'theme fonts');
     write(dest, 'static/font-licenses.txt', 'served fonts');
-    const notice = join(temp(), 'NOTICE.md');
-    writeFileSync(notice, 'sample images');
-    await finishExportedSource(dest, state, notice);
-    expect(withoutHandoverSection(readFileSync(join(dest, 'README.md'), 'utf8'))).toBe(projectReadme('New Name'));
-    expect(readFileSync(join(dest, 'NOTICE.md'), 'utf8')).toBe('sample images');
+    write(dest, 'static/assets/hero.jpg', 'picture');
+    await finishExportedSource(dest, state);
+    const readme = withoutHandoverSection(readFileSync(join(dest, 'README.md'), 'utf8'));
+    expect(readme).toBe(projectReadme('New Name', false, themeNotice(findTheme('foundation')!, { theme: true, served: true, samples: true })));
+    expect(readme).toContain("The sample pictures that came with SiteOrigin Builder's themes are in the public domain (CC0-1.0), as SAMPLE-PICTURES-NOTICE.md says.");
+    expect(isGeneratedReadme(readme)).toBe(true);
+    expect(readFileSync(join(dest, SAMPLE_PICTURES_NOTICE_FILE), 'utf8')).toBe(SAMPLE_PICTURES_NOTICE);
+  });
+
+  it('#3803: gives one public-domain notice for any bundled theme’s sample pictures, and none without them', async () => {
+    const notice = (dest: string) => (existsSync(join(dest, SAMPLE_PICTURES_NOTICE_FILE)) ? readFileSync(join(dest, SAMPLE_PICTURES_NOTICE_FILE), 'utf8') : null);
+    // What it says holds for every theme's pictures, not one starter's.
+    expect(SAMPLE_PICTURES_NOTICE).toMatch(/original, fictional, AI-generated images\. They do not depict real people or real places\./);
+    expect(SAMPLE_PICTURES_NOTICE).toMatch(/public domain under CC0 1\.0 Universal \(CC0-1\.0\)/);
+    expect(SAMPLE_PICTURES_NOTICE).not.toMatch(/starter|Business|Foundation/);
+    // A picture from another bundled theme than the site's own (the development fixture's) still counts.
+    const state = createStarterState('blank', 'Mixed', false);
+    const alt = sampleAssetId('foundation-alt', 'kitchen');
+    state.assets.assets[alt] = { id: alt, name: 'Kitchen', file: 'static/assets/kitchen.webp', mime: 'image/webp', bytes: 1, hash: 'k', kind: 'image', createdAt: '', variants: [{ width: 640, file: 'static/assets/kitchen-640.webp' }] };
+    const dest = temp();
+    // A record whose files the copy lacks ships no picture.
+    expect(shipsSamplePictures(dest, state)).toBe(false);
+    // One of its responsive copies is enough.
+    write(dest, 'static/assets/kitchen-640.webp', 'copy');
+    expect(shipsSamplePictures(dest, state)).toBe(true);
+    write(dest, 'static/assets/kitchen.webp', 'picture');
+    write(dest, 'README.md', projectReadme('Old'));
+    // The owner's own notice is theirs, whatever the export writes beside it.
+    write(dest, 'NOTICE.md', 'Our photographs are © the studio.');
+    await finishExportedSource(dest, state);
+    expect(notice(dest)).toBe(SAMPLE_PICTURES_NOTICE);
+    expect(readFileSync(join(dest, 'NOTICE.md'), 'utf8')).toBe('Our photographs are © the studio.');
+    expect(readFileSync(join(dest, 'README.md'), 'utf8')).toContain(SAMPLE_PICTURES_NOTICE_FILE);
+    // Another pass over the same copy without the picture (a published-only one) takes the notice and its line away.
+    const { [alt]: _gone, ...rest } = state.assets.assets;
+    void _gone;
+    const without = { ...state, assets: { ...state.assets, assets: rest } };
+    expect(shipsSamplePictures(dest, without)).toBe(false);
+    await finishExportedSource(dest, without);
+    expect(notice(dest)).toBeNull();
+    expect(readFileSync(join(dest, 'README.md'), 'utf8')).not.toContain('sample pictures');
+    expect(isGeneratedReadme(readFileSync(join(dest, 'README.md'), 'utf8'))).toBe(true);
+    expect(readFileSync(join(dest, 'NOTICE.md'), 'utf8')).toBe('Our photographs are © the studio.');
+  });
+
+  it('#3803: counts a cropped sample by its original, replaces a read-only notice, and leaves a folder of that name alone', async () => {
+    const state = createStarterState('blank', 'Cropped', false);
+    const hero = sampleAssetId('foundation', 'hero');
+    const edit = { crop: { x: 0, y: 0, width: 1, height: 1 }, rotate: 0, source: { file: 'static/assets/hero-original.webp', mime: 'image/webp', bytes: 1, hash: 'o', width: 10, height: 10 } };
+    state.assets.assets[hero] = { id: hero, name: 'Hero', file: 'static/assets/hero-cropped.webp', mime: 'image/webp', bytes: 1, hash: 'c', kind: 'image', createdAt: '', edit } as unknown as AssetRecord;
+    const dest = temp();
+    // A folder where the picture would be is no picture.
+    mkdirSync(join(dest, 'static/assets/hero-cropped.webp'), { recursive: true });
+    expect(shipsSamplePictures(dest, state)).toBe(false);
+    // The cropped picture's files are gone, but the original it was made from ships.
+    write(dest, 'static/assets/hero-original.webp', 'original');
+    expect(shipsSamplePictures(dest, state)).toBe(true);
+    write(dest, SAMPLE_PICTURES_NOTICE_FILE, 'an earlier notice');
+    chmodSync(join(dest, SAMPLE_PICTURES_NOTICE_FILE), 0o444);
+    await finishExportedSource(dest, state);
+    expect(readFileSync(join(dest, SAMPLE_PICTURES_NOTICE_FILE), 'utf8')).toBe(SAMPLE_PICTURES_NOTICE);
+    // A folder at the notice's path is not the app's to touch, with or without pictures.
+    const other = temp();
+    mkdirSync(join(other, SAMPLE_PICTURES_NOTICE_FILE));
+    write(other, `${SAMPLE_PICTURES_NOTICE_FILE}/mine.txt`, 'mine');
+    await finishExportedSource(other, createStarterState('blank', 'None', false));
+    expect(readFileSync(join(other, SAMPLE_PICTURES_NOTICE_FILE, 'mine.txt'), 'utf8')).toBe('mine');
+    // Nor is it a notice for the README to name, even while a sample picture ships.
+    write(other, 'static/assets/hero-original.webp', 'original');
+    await finishExportedSource(other, state);
+    expect(readFileSync(join(other, SAMPLE_PICTURES_NOTICE_FILE, 'mine.txt'), 'utf8')).toBe('mine');
+    expect(readFileSync(join(other, 'README.md'), 'utf8')).not.toContain(SAMPLE_PICTURES_NOTICE_FILE);
+  });
+
+  it('#3803: says nothing about an installed theme’s sample pictures, whatever their licences', async () => {
+    const packs = listThemes();
+    // An installed theme of its own (not a development fixture), the site's theme, with a public-domain picture and an
+    // attributed one: neither is the app's to describe, since the app never made them.
+    const base = findTheme('foundation-alt')!;
+    const [cc0, attributed] = base.media!;
+    const harbour = { ...base, id: 'harbour', name: 'Harbour', devOnly: undefined, source: 'user' as const, digest: 'd1', media: [{ ...cc0, license: 'CC0-1.0' }, { ...attributed, license: 'CC-BY-4.0', attribution: 'Photo by A. Painter' }] };
+    registerPacks([...packs, harbour]);
+    try {
+      const state = applyOperations(createStarterState('blank', 'Harbour Site', false), [{ type: 'theme.apply', themeId: 'harbour' }]).state;
+      expect(state.site.themeId).toBe('harbour');
+      const dest = temp();
+      for (const m of harbour.media) {
+        const id = sampleAssetId('harbour', m.id);
+        state.assets.assets[id] = { id, name: m.name, file: `static/assets/${m.id}.webp`, mime: 'image/webp', bytes: 1, hash: m.id, kind: 'image', createdAt: '' };
+        write(dest, `static/assets/${m.id}.webp`, 'picture');
+      }
+      expect(shipsSamplePictures(dest, state)).toBe(false);
+      await finishExportedSource(dest, state);
+      expect(existsSync(join(dest, SAMPLE_PICTURES_NOTICE_FILE))).toBe(false);
+      expect(readFileSync(join(dest, 'README.md'), 'utf8')).not.toContain(SAMPLE_PICTURES_NOTICE_FILE);
+    } finally {
+      registerPacks(packs);
+    }
   });
 
   it('#2258: names in the README only the font licence files the project has', async () => {
@@ -1077,7 +1174,7 @@ describe('source export helpers', () => {
       const dest = temp();
       write(dest, 'README.md', projectReadme('Old'));
       for (const f of files) write(dest, f, 'licenses');
-      await finishExportedSource(dest, state, join(dest, 'missing.md'));
+      await finishExportedSource(dest, state);
       const readme = readFileSync(join(dest, 'README.md'), 'utf8');
       // Whichever files it names, the README is still the app's, to refresh on the next export.
       expect(isGeneratedReadme(readme)).toBe(true);
@@ -1087,7 +1184,8 @@ describe('source export helpers', () => {
     const none = await readmeWith([]);
     expect(none).not.toContain('NOTICE.txt');
     expect(none).not.toContain('font-licenses.txt');
-    expect(none).toContain('Icons come from Lucide (ISC license). Sample images');
+    expect(none).toMatch(/Icons come from Lucide \(ISC license\)\.\n/);
+    expect(none).not.toContain(SAMPLE_PICTURES_NOTICE_FILE);
     // Library fonts only: the website's licence file, and no theme font folder.
     const library = await readmeWith(['static/font-licenses.txt']);
     expect(library).not.toContain('src/lib/siteorigin/fonts/');
@@ -1108,7 +1206,7 @@ describe('source export helpers', () => {
     const own = projectReadme('Old') + '\nOur deployment notes.\n';
     expect(isGeneratedReadme(own)).toBe(false);
     write(dest, 'README.md', own);
-    await finishExportedSource(dest, createStarterState('blank', 'New', false), join(dest, 'missing.md'));
+    await finishExportedSource(dest, createStarterState('blank', 'New', false));
     expect(readFileSync(join(dest, 'README.md'), 'utf8')).toBe(own);
     expect(existsSync(join(dest, 'NOTICE.md'))).toBe(false);
   });
@@ -1122,7 +1220,7 @@ describe('source export helpers', () => {
       const state = applyOperations(createStarterState('blank', 'Harbour Site', false), [{ type: 'theme.apply', themeId: 'foundation-alt' }]).state;
       expect(installedThemeRequirement(state)).toEqual({ id: 'foundation-alt', name: 'Harbour', version: '1.2.0' });
       const dest = temp();
-      await finishExportedSource(dest, state, join(dest, 'missing.md'));
+      await finishExportedSource(dest, state);
       const readme = readFileSync(join(dest, 'README.md'), 'utf8');
       expect(readme).toContain('## Editing in SiteOrigin Builder\n\nThis project uses the installed theme Harbour (`foundation-alt`) 1.2.0, which does not come with SiteOrigin Builder.');
       expect(readme).toContain('the same copy of 1.2.0 the project was made with, or a newer release, and restart SiteOrigin Builder.');
@@ -1136,11 +1234,11 @@ describe('source export helpers', () => {
       expect(installedThemeRequirement({ site: state.site })?.version).toBe('1.2.0');
       expect(installedThemeRequirement({ ...state, themeLock: { ...state.themeLock, theme: { id: 'other', version: '1.1.0' } } })?.version).toBe('1.2.0');
       // A later export rewrites it for the release then recorded, and after a switch back to a built-in theme, without it.
-      await finishExportedSource(dest, locked, join(dest, 'missing.md'));
+      await finishExportedSource(dest, locked);
       expect(readFileSync(join(dest, 'README.md'), 'utf8')).toContain('Harbour (`foundation-alt`) 1.1.0,');
       const builtIn = applyOperations(state, [{ type: 'theme.apply', themeId: 'foundation' }]).state;
       expect(installedThemeRequirement(builtIn)).toBeNull();
-      await finishExportedSource(dest, builtIn, join(dest, 'missing.md'));
+      await finishExportedSource(dest, builtIn);
       expect(readFileSync(join(dest, 'README.md'), 'utf8')).not.toContain('## Editing in SiteOrigin Builder');
       // An owner's change to the section makes the README theirs.
       expect(isGeneratedReadme(readme.replace('Ask whoever sent you the project for the theme pack.', 'The pack is in our shared drive.'))).toBe(false);

@@ -99,6 +99,7 @@ describe('which files a snapshot holds', () => {
       '.gitignore',
       'README.md',
       'NOTICE.md',
+      'SAMPLE-PICTURES-NOTICE.md',
       SNAPSHOT_SYNC_SCRIPT
     ])
       expect(snapshotPlace(p), p).toEqual({ kind: 'tree' });
