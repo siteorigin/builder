@@ -78,10 +78,11 @@ export function samplePricesOf(node: InstanceNode): SamplePrice[] {
     : [];
 }
 
-/** The sample prices a placement still shows: those whose place still holds the text they were written with. */
+/** The sample prices a placement still shows: those whose place still holds the text they were written with, in a list of its own. */
 export function liveSamplePrices(node: InstanceNode, def: ComponentDefinition | undefined): SamplePrice[] {
   if (!def) return [];
-  return samplePricesOf(node).filter((m) => priceText(node, def, m) === m.value);
+  // A list connected to a collection shows its entries, not the items it keeps.
+  return samplePricesOf(node).filter((m) => priceText(node, def, m) === m.value && !(node.listSources && Object.hasOwn(node.listSources, m.prop)));
 }
 
 /**
@@ -119,6 +120,16 @@ export function pricePathOf(node: InstanceNode, def: ComponentDefinition, m: Sam
   return index < 0 ? null : `${m.prop}[${index}].${m.field}`;
 }
 
+/** The value a call's props hold at a place ("plans[0].price"), or undefined where they hold none. */
+export function priceTextIn(props: Record<string, unknown>, path: string): unknown {
+  const at = parsePricePath(path);
+  if (!at || !Object.hasOwn(props, at.prop)) return undefined;
+  let v = props[at.prop];
+  if (at.index !== undefined) v = Array.isArray(v) ? v[at.index] : undefined;
+  if (at.field !== undefined) v = v && typeof v === 'object' && !Array.isArray(v) ? own(v as Record<string, unknown>, at.field) : undefined;
+  return v;
+}
+
 /**
  * Why a call's place can't hold a price it made up, or null when it can: `props` are the props the call sends for the
  * section, and the price must be among them, as text.
@@ -129,11 +140,8 @@ export function pricePathProblem(def: ComponentDefinition, props: Record<string,
   const field = textField(def, at);
   if (typeof field === 'string') return field;
   if (!Object.hasOwn(props, at.prop)) return `${field.label}: the call sends no ${at.prop}`;
-  let v = props[at.prop];
-  if (at.index !== undefined) {
-    if (!Array.isArray(v) || at.index >= v.length) return `${field.label}: the call sends ${Array.isArray(v) && v.length ? `items 0 to ${v.length - 1}` : 'no items'}`;
-    v = v[at.index];
-  }
-  if (at.field !== undefined) v = v && typeof v === 'object' && !Array.isArray(v) ? own(v as Record<string, unknown>, at.field) : undefined;
+  const list = props[at.prop];
+  if (at.index !== undefined && (!Array.isArray(list) || at.index >= list.length)) return `${field.label}: the call sends ${Array.isArray(list) && list.length ? `items 0 to ${list.length - 1}` : 'no items'}`;
+  const v = priceTextIn(props, path);
   return typeof v === 'string' && v.trim() ? null : `${field.label}: the call sends no price there`;
 }

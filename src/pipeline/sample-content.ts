@@ -90,7 +90,8 @@ export function sampleFixtures(state: ProjectState): string[] {
  */
 export function withoutKeptSamples(diagnostics: Diagnostic[], kept: ReadonlySet<string>, fixtures: ReadonlySet<string>): Diagnostic[] {
   if (!kept.size && !fixtures.size) return diagnostics;
-  const fixture = (d: Diagnostic) => d.code !== 'SAMPLE_STARTER_ALT' && !!d.owner && !!d.nodeId && fixtures.has(fixtureKey(d.owner, d.nodeId));
+  // A price the AI made up is named there too: the showcase never writes one.
+  const fixture = (d: Diagnostic) => d.code !== 'SAMPLE_STARTER_ALT' && d.code !== 'SAMPLE_PRICE' && !!d.owner && !!d.nodeId && fixtures.has(fixtureKey(d.owner, d.nodeId));
   const left = diagnostics.filter((d) => !isSampleFinding(d) || !(kept.has(keptSampleKey(d)) || fixture(d)));
   return left.length === diagnostics.length ? diagnostics : left;
 }
@@ -394,7 +395,9 @@ function treeFindings(live: ProjectState, t: CheckedTree, copy: CopyLookup | nul
     // A field's design defaults: what a new item holds, and what the items the list starts with hold.
     const defaults = (field: string) => [own(schema.fields, field)?.default, ...(Array.isArray(schema.default) ? schema.default.map((it) => own(it as Record<string, unknown>, field)) : [])];
     const starter = new Set(row.fields.filter((f) => starterWrote(copy, p.contract, `${row.prop}|${f.field}`, f.value, defaults(f.field), names)));
-    if (!starter.size && schema.sampleDefault && seededRows(row.nodeId, row.prop, schema, list).has(row.itemId)) {
+    // A price made up as a placeholder is named as one, so the item is not taken whole for a design's sample.
+    const priced = row.fields.some((f) => samplePrice(p.n, row.prop, row.itemId, f.field, f.value));
+    if (!starter.size && !priced && schema.sampleDefault && seededRows(row.nodeId, row.prop, schema, list).has(row.itemId)) {
       found('SAMPLE_DEFAULT', `${item} is still one of the sample items its design starts with, ${quoted(lead.words)}. Write your own, remove it, or keep it as it is.`, row.nodeId, at(lead.field), list[index], naming(itemShort, lead.words));
       continue;
     }

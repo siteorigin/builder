@@ -347,7 +347,9 @@ function nodeProblem(was: GraphNode, now: GraphNode, leaves: readonly Leaf[], be
     if (!leaves.some((l) => l.kind === 'text') || !sameExcept(was, now, 'text')) return COPY_ONLY;
     return valueProblem(was.rich ? 'rich' : 'text', was.text, now.text, before);
   }
-  if (was.kind !== 'instance' || now.kind !== 'instance' || !sameExcept(was, now, 'props', 'keepsText')) return COPY_ONLY;
+  if (was.kind !== 'instance' || now.kind !== 'instance' || !sameExcept(was, now, 'props', 'keepsText', 'samplePrices')) return COPY_ONLY;
+  // A sample price goes once its words are replaced (#3961): the edit lets go of it, and never gives one.
+  if ((now.samplePrices ?? []).some((m) => !(was.samplePrices ?? []).some((w) => JSON.stringify(w) === JSON.stringify(m)))) return COPY_ONLY;
   // Text kept through a site rename (a brand property of the header or footer) stops following it once it is reworded.
   const kept = new Set(now.keepsText);
   // A kept value of a list's item (detail:…:items[id].value) goes with an edit of that item's field.

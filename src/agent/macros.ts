@@ -32,7 +32,7 @@ import { normalizePlacedProp, normalizeProp, normalizeScalar } from '@engine/val
 import { compactPropsSchema, IMAGE_SCHEMA, REQUIRED_IMAGE_SCHEMA, type JsonSchema } from './propschema';
 import type { ToolHost, ToolOutcome } from './tools';
 import { applyFailure, replayed, stamp, toolError, type ResultOutcome, type ToolResult } from './result';
-import { liveSamplePrices, parsePricePath, pricePathProblem, samplePricesOf } from '@shared/sample-prices';
+import { liveSamplePrices, parsePricePath, pricePathProblem, priceTextIn } from '@shared/sample-prices';
 import { PLACEMENT_ARGS, PLACEMENT_LIST, PLACEMENT_LIST_SCHEMA, placementFields, placementOps } from './placement-fields';
 
 const MAX_SECTIONS = 16;
@@ -147,7 +147,7 @@ export const UPSERT_BLOCKS_DESCRIPTION = `${UPSERT_HEAD} ${UPSERT_BLOCKS} ${UPSE
 const UPSERT_BRIEF_HEAD =
   'Create or update a whole page with all its sections; no page IDs or revisions. Supplied copy: each block in order in a fitting section, kept word for word unless asked to edit, nothing added, sample text cleared. On an existing page a section with the same componentId is updated in place: omitted props keep their value, a list you send sets its items and their order, and an item keeps omitted fields when it has its id from read_page, or no id and the same name or title as exactly one existing item. Other sections stay unless removeOtherSections is true: for a whole-page draft over a title-only introduction or starter samples, never to add to a page or over the author\'s own unless asked.';
 const UPSERT_BRIEF_TAIL =
-  'Links may use routes of pages not built yet. A contact form\'s formName names it in Netlify Forms and in the site\'s analytics: give each form on a site its own. placements: a section\'s anchor, appear, webmcp fields by index. If a section is invalid nothing is applied: call again with repair: true and only that section, with its index. structuredData only from facts the author gave. News and blog posts are entries of the "posts" collection, never pages.';
+  'Links may use routes of pages not built yet. A contact form\'s formName names it in Netlify Forms and in the site\'s analytics: give each form on a site its own. placements: a section\'s anchor, appear, webmcp fields by index. If a section is invalid nothing is applied: call again with repair: true and only that section, with its index. structuredData only from facts the author gave. samplePrices names each price you made up, by place ("sections[2].props.plans[0].price"). News and blog posts are entries of the "posts" collection, never pages.';
 export const UPSERT_BRIEF = `${UPSERT_BRIEF_HEAD} ${UPSERT_BRIEF_TAIL}`;
 export const UPSERT_BLOCKS_BRIEF = `${UPSERT_BRIEF_HEAD} Blocks (callout, key facts, signup) go in a section's slots, such as layout.section "content"; a slot sent sets them. ${UPSERT_BRIEF_TAIL}`;
 
@@ -1019,7 +1019,10 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
     if (bad.length) return fieldError(bad, 'Nothing was applied.');
     rawArgs = { ...rest, ...(rest.sections ? { sections: sent } : {}) };
   }
-  // The prices each section made up go with it from here too, by its index, as places within its props.
+  // The prices each section made up go with it from here too, by its index, as places within its props. A section
+  // names them only through the call's samplePrices: what it holds of its own is the page tool's, from a draft.
+  const pricesSent = rawArgs.samplePrices !== undefined;
+  if (rawArgs.sections?.some((s) => s.samplePrices !== undefined)) rawArgs = { ...rawArgs, sections: rawArgs.sections.map(({ samplePrices: _p, ...s }) => s) };
   if (rawArgs.samplePrices) {
     const { samplePrices, ...rest } = rawArgs;
     const sent = [...(rest.sections ?? [])];
@@ -1059,9 +1062,17 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
       else if (index >= merged.length) issues.push({ field: `sections[${n}].index`, message: `the draft has sections 0 to ${merged.length - 1}` });
       // Its placement fields not sent again stay as the draft held them, as the sections not repaired keep theirs.
       else {
-        // The prices it made up, when not named again, stay as the draft named them.
-        const prices = section.samplePrices ?? merged[index].samplePrices;
-        merged[index] = { ...(merged[index].placement ? { ...section, placement: { ...merged[index].placement, ...section.placement } } : section), ...(prices ? { samplePrices: prices } : {}) };
+        // The prices it made up: those the repair names when it names any, or else those of the draft's still at the
+        // same place with the same text in the section sent again.
+        const draft = merged[index];
+        const prices = pricesSent
+          ? section.samplePrices
+          : draft.samplePrices?.filter((p) => {
+              const was = priceTextIn(draft.props ?? {}, p);
+              return typeof was === 'string' && priceTextIn(section.props ?? {}, p) === was;
+            });
+        const { samplePrices: _p, ...rest } = section;
+        merged[index] = { ...(draft.placement ? { ...rest, placement: { ...draft.placement, ...section.placement } } : rest), ...(prices?.length ? { samplePrices: prices } : {}) };
       }
     });
     if (issues.length) return fieldError(issues, 'Nothing was applied.');
@@ -1160,7 +1171,10 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
     const named = 'samplePrices' in s ? (s as SectionInput).samplePrices : undefined;
     const prices = named?.length ? [...new Set(named)] : undefined;
     for (const place of prices ?? []) {
-      const problem = pricePathProblem(placed, s.props ?? {}, place);
+      const prop = parsePricePath(place)?.prop;
+      // A list connected to a collection shows its entries: a price written to its own items is never seen.
+      const connected = prop !== undefined && !!node?.listSources && Object.hasOwn(node.listSources, prop);
+      const problem = connected ? `${prop} shows a collection's entries: write the price in the entry, or disconnect the list first` : pricePathProblem(placed, s.props ?? {}, place);
       if (problem) issues.push({ field: `${path}.samplePrices`, message: `"${place}": ${problem}` });
     }
     return { def: r.def, ref: r.ref, props, deferred, variants, path, nodeId: node?.id ?? newId('n'), node, sent: { componentId: s.componentId, ...('packId' in r.ref && r.ref.packId ? { packId: r.ref.packId } : {}) }, ...(prices ? { samplePrices: prices } : {}) };
@@ -1303,23 +1317,12 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
   const superseded = (p: PendingLink) => p.pageId === pageId && written.has(slotKey(p.nodeId, p.prop, p.itemId, p.field));
 
   /**
-   * The prices a write of one of a placement's properties makes up (#3961): those the call names, and those the
-   * placement already had in what the call leaves as it was (the price of an item it sends without one). Left out when
-   * there are none, before or after.
+   * The prices a write of one of a placement's properties names as made up (#3961). Those it already had stay while
+   * their text does: a price sent again as it was is still a sample, until the author replaces it or keeps it.
    */
-  const pricesFor = (c: Placement, node: InstanceNode, prop: string, ids: Array<string | undefined> | null, value: unknown): { samplePrices?: string[] } => {
-    const def = scratch.components[node.definitionId];
-    const had = def ? liveSamplePrices(node, def).filter((m) => m.prop === prop) : [];
+  const pricesFor = (c: Placement, prop: string): { samplePrices?: string[] } => {
     const named = (c.samplePrices ?? []).filter((p) => parsePricePath(p)?.prop === prop);
-    const kept = had.flatMap((m) => {
-      if (m.field === undefined) return [];
-      if (m.itemId === undefined) return value && typeof value === 'object' && !Array.isArray(value) && !Object.hasOwn(value, m.field) ? [`${prop}.${m.field}`] : [];
-      const i = ids ? ids.indexOf(m.itemId) : -1;
-      const sent = Array.isArray(value) ? value[i] : undefined;
-      return i >= 0 && sent && typeof sent === 'object' && !Object.hasOwn(sent, m.field) ? [`${prop}[${i}].${m.field}`] : [];
-    });
-    const prices = [...new Set([...named, ...kept])];
-    return prices.length || samplePricesOf(node).some((m) => m.prop === prop) ? { samplePrices: prices } : {};
+    return named.length ? { samplePrices: named } : {};
   };
 
   /** Write a placement's props and variants to the node it updates. */
@@ -1337,13 +1340,13 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
           // An item whose visible email or phone changes carries the link that opened it, as an edit to it would.
           for (const link of followStoredLinks(def, prop, (stored as ListItem[]).find((x) => x.id === id), value[i], merged.items[i])) written.add(slotKey(node.id, prop, id, link));
         });
-        push({ type: 'instance.setProp', owner, nodeId: node.id, prop, value: merged.items, ...pricesFor(c, node, prop, merged.ids, value) }, at);
+        push({ type: 'instance.setProp', owner, nodeId: node.id, prop, value: merged.items, ...pricesFor(c, prop) }, at);
         continue;
       }
       // An object merges what is sent over what it holds: only the fields sent are written.
       if (schema?.type === 'object' && value && typeof value === 'object' && !Array.isArray(value)) for (const f of Object.keys(value)) written.add(slotKey(node.id, prop, '', f));
       else written.add(slotKey(node.id, prop));
-      push({ type: 'instance.setProp', owner, nodeId: node.id, prop, value, ...pricesFor(c, node, prop, null, value) }, at);
+      push({ type: 'instance.setProp', owner, nodeId: node.id, prop, value, ...pricesFor(c, prop) }, at);
     }
     // One choice per axis, so tone and layout set together each keep the other.
     for (const [axis, variant] of Object.entries(c.variants ?? {})) push({ type: 'instance.setVariant', owner, nodeId: node.id, variant, axis }, at);
@@ -1538,6 +1541,12 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
   const waiting = [...new Set(memory.pendingLinks.map((p) => p.route))].filter((r) => !pageAtRoute(after, r));
   const fullNav = Object.entries(nav).filter(([, s]) => s === 'full').map(([k]) => k);
   const lockedNav = Object.entries(nav).filter(([, s]) => s === 'locked').map(([k]) => k);
+  // The prices this call made up, as the page now holds them, and what the reply owes the author about them (#3961).
+  const samplesNote = () => {
+    if (!good.some((c) => c.samplePrices?.length) || !saved) return {};
+    const shown = Object.values(saved.nodes).flatMap((n) => (n.kind === 'instance' ? liveSamplePrices(n, after.components[n.definitionId]).map((m) => m.value) : []));
+    return shown.length ? { samplePrices: { prices: shown, note: 'Say in your reply that these are sample prices for the author to replace with real ones; Project health lists them until they do.' } } : {};
+  };
   const content = {
     ok: true,
     pageId,
@@ -1549,6 +1558,7 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
     ...(plan.kept.length ? { keptSections: plan.kept } : {}),
     ...lockedNote(),
     ...(waiting.length ? { linksWaitingForPages: waiting } : {}),
+    ...samplesNote(),
     ...(fullNav.length || lockedNav.length
       ? {
           warnings: [

@@ -224,6 +224,8 @@ export function checkEditBatch(role: GuestRole, input: unknown): CapabilityResul
     if (!canEditOperation(role, type)) return denied(`A ${role.replace('-', ' ')} cannot make "${type.slice(0, 60)}" edits.`, index);
     const checked = validateOperation(raw);
     if (!checked.ok) return invalid(checked.message, index);
+    // Which prices are samples is the assistant's to say, as it writes them (#3961).
+    if ((checked.op.type === 'node.insert' || checked.op.type === 'instance.setProp') && checked.op.samplePrices !== undefined) return invalid('samplePrices is not part of an edit.', index);
     const beyond = beyondGuestGrant(checked.op) ?? (role === 'copy-editor' ? copyEditorOperationProblem(checked.op) : null);
     if (beyond) return denied(beyond, index);
     if (COPYING.includes(checked.op.type) && operations.filter((o) => COPYING.includes(o.type)).length >= LIVE_BATCH_MAX_COPIES) return invalid(`A batch may copy at most ${LIVE_BATCH_MAX_COPIES} things.`, index);

@@ -45,7 +45,7 @@ import { swapTarget, planSwap } from './swap';
 import type { Clipboard, OpResult } from './apply-types';
 import { editableTree, instanceTarget, isDocumentLink, own, pruneEmptyItemStyles, variantOption } from './apply-helpers';
 import { copySubtree, markShellRoots, refuseItemStylesInto } from './apply-pages';
-import { writeSamplePrices } from './sample-prices';
+import { carrySamplePrices, writeSamplePrices } from './sample-prices';
 
 // ---------------------------------------------------------------------------
 // Nodes
@@ -361,6 +361,8 @@ export function instanceSwap(state: ProjectState, op: Op<'instance.swapComponent
   else pruneChoiceSources(node, Array.isArray(node.props.fields) ? (node.props.fields as ListItem[]) : []);
   // Text kept through a site rename or a change of its details names the old design's fields: the new one follows.
   delete node.keepsText;
+  // Prices made up as placeholders follow their text to where the new design shows it (#3961).
+  carrySamplePrices(node, state.components[node.definitionId]);
   return { nodeId: node.id, from: node.name ?? def.name, definitionId: target.id, kept: plan.kept.map((k) => k.to), dropped: plan.dropped.map((d) => d.label), restyled: plan.restyled };
 }
 
