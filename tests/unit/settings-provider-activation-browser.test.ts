@@ -211,17 +211,20 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
 
   // Opened with nothing set up (Connect a provider in an empty AI panel), the page starts on the default's setup, with the
   // Default model row after the providers: a first visit has nothing to choose there yet (#3772).
-  const expanded = () => page.evaluate(() => [...document.querySelectorAll('.settings-provider-toggle')].filter((b) => b.getAttribute('aria-expanded') === 'true').map((b) => b.closest('[data-provider]')?.getAttribute('data-provider')));
+  const expanded = () => page.evaluate<string[]>(`[...document.querySelectorAll('.settings-provider-toggle[aria-expanded="true"]')].map((b) => b.closest('[data-provider]')?.getAttribute('data-provider'))`);
+  // Whether the providers come before the Default model row; null while either is missing.
   const providersFirst = () =>
-    page.evaluate(() => {
+    page.evaluate<boolean | null>(`(() => {
       const list = document.querySelector('.settings-providers');
       const row = document.querySelector('#settings-default-model-select');
-      return !!list && !!row && !!(list.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING);
-    });
+      return list && row ? !!(list.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING) : null;
+    })()`);
+  const setProviders = (list: ProviderStatus[]) => page.evaluate((l) => (globalThis as unknown as { so: { setProviders(p: unknown): void } }).so.setProviders(l), list);
   const unset = (p: ProviderStatus): ProviderStatus => ({ ...p, configured: false });
+  const nothingSetUp = () => [hosted('openai', false), hosted('anthropic', false), unset(local())];
 
   it('opens the default provider’s setup, ahead of the Default model row, when nothing is set up (#3772)', async () => {
-    await mount([hosted('openai', false), hosted('anthropic', false), unset(local())], 'openai');
+    await mount(nothingSetUp(), 'openai');
     await page.locator('#settings-api-key').waitFor();
     expect(await expanded()).toEqual(['openai']);
     expect(await providersFirst()).toBe(true);
@@ -229,33 +232,55 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
 
     // Closed by hand, it stays closed when the providers' state is read again.
     await toggle('openai').click();
-    await page.evaluate("so.setProviders(window.bridge.providers.map((p) => ({ ...p })))");
+    await page.evaluate('so.setProviders(window.bridge.providers.map((p) => ({ ...p })))');
     await page.locator('#settings-api-key').waitFor({ state: 'detached' });
     expect(await expanded()).toEqual([]);
   });
 
   it('opens the provider the default model is on when nothing is set up (#3772)', async () => {
-    await mount([hosted('openai', false), hosted('anthropic', false), unset(local())], 'anthropic');
+    await mount(nothingSetUp(), 'anthropic');
     await page.locator('#settings-api-key').waitFor();
     expect(await expanded()).toEqual(['anthropic']);
+    expect(await providersFirst()).toBe(true);
   });
 
-  it('waits for the providers to be read before opening one (#3772)', async () => {
+  it('waits for every provider to be read before opening one (#3772)', async () => {
     await mount([], 'openai');
     await toggle('openai').filter({ hasText: 'Checking…' }).waitFor();
     expect(await expanded()).toEqual([]);
-    await page.evaluate((list) => (globalThis as unknown as { so: { setProviders(p: unknown): void } }).so.setProviders(list), [hosted('openai', false), hosted('anthropic', false), unset(local())]);
+    // Two of three known is not yet how every provider stands.
+    await setProviders(nothingSetUp().slice(0, 2));
+    await toggle('openai').filter({ hasText: 'No key' }).waitFor();
+    expect(await expanded()).toEqual([]);
+    await setProviders(nothingSetUp());
     await page.locator('#settings-api-key').waitFor();
     expect(await expanded()).toEqual(['openai']);
   });
 
-  // A local server set up at its stock address may be all there is to choose: its models are waited for (#3772).
+  it('leaves saved keys that can’t be read to their own repair, opening nothing by itself (#3772)', async () => {
+    await mount([{ ...hosted('openai', false), keysProblem: 'Your saved keys are locked.' }, hosted('anthropic', false), unset(local())], 'openai');
+    await toggle('openai').filter({ hasText: 'Key can’t be read' }).waitFor();
+    expect(await expanded()).toEqual([]);
+  });
+
+  it('keeps the setup that is open as Connect sets the first provider up, and moves the Default model row above it (#3772)', async () => {
+    await mount(nothingSetUp(), 'anthropic');
+    await page.locator('#settings-api-key').fill(KEY);
+    await connect();
+    await expect.poll(defaultChoice).toBe('Claude A');
+    expect(await providersFirst()).toBe(false);
+    expect(await expanded()).toEqual(['anthropic']);
+    await page.locator('.settings-status').filter({ hasText: 'Connected to Anthropic' }).waitFor();
+  });
+
+  // A local server set up at a valid address may be all there is to choose: its models are waited for (#3772).
   const HELD_LISTING = "window.bridge.answers['ai.localModels'] = () => new Promise((r) => (window.bridge.list = r))";
+  const held = () => page.waitForFunction(() => typeof (globalThis as unknown as { bridge: { list?: unknown } }).bridge.list === 'function');
   const answerListing = (models: string[]) => page.evaluate((m) => (globalThis as unknown as { bridge: { list(a: unknown): void } }).bridge.list({ ok: true, models: m, server: 'http://127.0.0.1:9/v1' }), models);
 
   it('opens nothing while a set-up local server is still listing, and nothing once it lists models (#3772)', async () => {
     await mount([hosted('openai', false), hosted('anthropic', false), local()], 'openai', undefined, HELD_LISTING);
-    await page.waitForFunction(() => typeof (globalThis as unknown as { bridge: { list?: unknown } }).bridge.list === 'function');
+    await held();
     expect(await expanded()).toEqual([]);
     await answerListing(['first-model']);
     await defaultOption('first-model').waitFor({ state: 'attached' });
@@ -265,18 +290,50 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
 
   it('opens the default provider’s setup once a set-up local server lists no models (#3772)', async () => {
     await mount([hosted('openai', false), hosted('anthropic', false), local()], 'openai', undefined, HELD_LISTING);
-    await page.waitForFunction(() => typeof (globalThis as unknown as { bridge: { list?: unknown } }).bridge.list === 'function');
+    await held();
     expect(await expanded()).toEqual([]);
     await answerListing([]);
     await page.locator('#settings-api-key').waitFor();
     expect(await expanded()).toEqual(['openai']);
+    expect(await providersFirst()).toBe(true);
   });
 
-  it('opens nothing by itself once a provider is set up, with the Default model row first (#3393, #3772)', async () => {
-    await mount([hosted('openai', true), hosted('anthropic', false), unset(local())], 'openai');
-    await expect.poll(defaultChoice).toBe('GPT A');
+  it('never overrides a row opened by hand, or one asked for, while the local server was still listing (#3772)', async () => {
+    await mount([hosted('openai', false), hosted('anthropic', false), local()], 'openai', undefined, HELD_LISTING);
+    await held();
+    await toggle('anthropic').click();
+    await answerListing([]);
+    await defaultRow().filter({ hasText: 'Add one above' }).waitFor();
+    expect(await expanded()).toEqual(['anthropic']);
+    await context.close();
+
+    await mount([hosted('openai', false), hosted('anthropic', false), local()], 'openai', 'anthropic', HELD_LISTING);
+    await held();
+    await answerListing([]);
+    await defaultRow().filter({ hasText: 'Add one above' }).waitFor();
+    expect(await expanded()).toEqual(['anthropic']);
+  });
+
+  it('opens nothing by itself once any provider is set up, with the Default model row first (#3393, #3772)', async () => {
+    // Anthropic is set up while the default stays on OpenAI, which has no key.
+    await mount([hosted('openai', false), hosted('anthropic', true), unset(local())], 'openai');
+    await defaultOption('Claude A').waitFor({ state: 'attached' });
     expect(await expanded()).toEqual([]);
     expect(await providersFirst()).toBe(false);
+  });
+
+  it('asks a set-up local server for its models again when AI features come back on, and not while they are off (#3772)', async () => {
+    await mount([hosted('openai', false), hosted('anthropic', false), local()], 'local');
+    await expect.poll(defaultChoice).toBe('Automatic');
+    const before = await asked('ai.localModels');
+    const master = page.getByRole('switch', { name: 'AI features' });
+    await master.click();
+    await expect.poll(enabled).toBe(false);
+    expect(await asked('ai.localModels')).toBe(before);
+    await master.click();
+    await expect.poll(enabled).toBe(true);
+    await expect.poll(() => asked('ai.localModels')).toBeGreaterThan(before);
+    await expect.poll(defaultChoice).toBe('Automatic');
   });
 
   it('leaves a default that is set up alone, and changes it only from the Default model menu', async () => {

@@ -187,6 +187,10 @@ export function SettingsModal() {
   const listedFor = useRef<string | undefined>(localURL);
   // Off, nothing is asked (main would only answer that AI is off), and turning AI back on asks afresh.
   const aiOnNow = aiFeaturesOn({ settings });
+  // Which ask the listing on screen answers: until the newest one does, it may describe an old address, or a server as
+  // it was before AI went off.
+  const listingAsked = useRef(0);
+  const listingAnswered = useRef(0);
   useEffect(() => {
     if (!localConfigured) return;
     if (!aiOnNow) return void (listedFor.current = undefined);
@@ -196,9 +200,15 @@ export function SettingsModal() {
       listedFor.current = localURL;
       setLocalListing({ state: 'loading' });
     }
+    const ask = ++listingAsked.current;
+    const answer = (listing: LocalListing) => {
+      if (!live) return;
+      listingAnswered.current = ask;
+      setLocalListing(listing);
+    };
     void api.ai.localModels().then(
-      (r) => live && setLocalListing({ state: 'listed', ok: r.ok, models: r.models, server: r.server, message: r.message }),
-      () => live && setLocalListing({ state: 'listed', ok: false, models: [] })
+      (r) => answer({ state: 'listed', ok: r.ok, models: r.models, server: r.server, message: r.message }),
+      () => answer({ state: 'listed', ok: false, models: [] })
     );
     return () => void (live = false);
   }, [localConfigured, localURL, localRevision, aiOnNow]);
@@ -212,7 +222,7 @@ export function SettingsModal() {
     if (landed.current || !settings || tab !== 'ai' || !aiFeaturesOn({ settings })) return;
     if ((Object.keys(PROVIDER_LABELS) as ProviderId[]).some((id) => !providers.some((p) => p.id === id))) return;
     if (providers.some((p) => p.keysProblem)) return;
-    if (localConfigured && localListing.state !== 'listed') return;
+    if (localConfigured && (localListing.state !== 'listed' || listingAnswered.current !== listingAsked.current)) return;
     landed.current = true;
     if (!modelPickerRows(providers, settings.ai, localListing).some((r) => r.kind === 'model')) setViewed(defaultChatModel(settings.ai).provider);
   }, [settings, tab, providers, localConfigured, localListing]);
