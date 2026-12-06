@@ -485,9 +485,9 @@ async function readStoredState(dir: string, opts: ReadOptions, raw: Map<string, 
   /**
    * A cloud drive's conflict copy (#3836): a file or folder named for the document whose ID it stores, plus what the
    * drive adds to a copy's name, beside that document. Left where it is and read as no document, so the project opens
-   * with the original. One whose original has gone since is a copy still when its name is one no document can have
-   * (`home (conflicted copy).json`), never when a document could have it (`home-LAPTOP.json`). Anything else that does
-   * not match its ID still stops the read.
+   * with the original. One whose original has gone since (removed after the drive made the copy) is a copy still,
+   * listed as such: its name says what it is a copy of, and the file stays as it is for the author to put back or set
+   * aside. Anything else that does not match its ID still stops the read.
    */
   const cloudCopy = (path: string, original: string, kind: CloudCopy['kind'], read: string[], originalThere: boolean) => {
     for (const rel of read) raw.delete(rel);
@@ -505,7 +505,7 @@ async function readStoredState(dir: string, opts: ReadOptions, raw: Map<string, 
     if (!f.endsWith('.json') || !exists(`${DOC_DIR}/pages/${f}`)) continue;
     const p = await load<PageDoc>(`${DOC_DIR}/pages/${f}`);
     const pageThere = pageFiles.includes(`${p.id}.json`) && exists(`${DOC_DIR}/pages/${p.id}.json`);
-    if (p.id !== f.slice(0, -5) && PAGE_ID_RE.test(String(p.id)) && isCloudCopyName(f.slice(0, -5), p.id) && (pageThere || !PAGE_ID_RE.test(f.slice(0, -5)))) {
+    if (p.id !== f.slice(0, -5) && PAGE_ID_RE.test(String(p.id)) && isCloudCopyName(f.slice(0, -5), p.id)) {
       cloudCopy(`${DOC_DIR}/pages/${f}`, `${DOC_DIR}/pages/${p.id}.json`, 'page', [`${DOC_DIR}/pages/${f}`], pageThere);
       continue;
     }
@@ -522,7 +522,7 @@ async function readStoredState(dir: string, opts: ReadOptions, raw: Map<string, 
     if (!exists(`${DOC_DIR}/components/${d}/component.json`)) continue;
     const def = await load<ComponentDefinition>(`${DOC_DIR}/components/${d}/component.json`);
     const componentThere = isSafeId(def.id) && componentFolders.includes(def.id) && exists(componentDocPath(def.id));
-    if (def.id !== d && isSafeId(def.id) && isCloudCopyName(d, def.id) && (componentThere || !isSafeId(d))) {
+    if (def.id !== d && isSafeId(def.id) && isCloudCopyName(d, def.id)) {
       cloudCopy(`${DOC_DIR}/components/${d}`, `${DOC_DIR}/components/${def.id}`, 'component', [`${DOC_DIR}/components/${d}/component.json`], componentThere);
       continue;
     }
@@ -544,7 +544,7 @@ async function readStoredState(dir: string, opts: ReadOptions, raw: Map<string, 
     const dir = `${DOC_DIR}/collections/${c}`;
     // A copy of a whole collection's folder, settings and entries together, is judged by its settings before its entries.
     const collectionThere = (id: unknown) => isCollectionId(id) && folders.includes(id as string) && exists(collectionDocPath(id as string));
-    const copyOf = (id: unknown) => id !== c && isCollectionId(id) && isCloudCopyName(c, id) && (collectionThere(id) || !isCollectionId(c));
+    const copyOf = (id: unknown) => id !== c && isCollectionId(id) && isCloudCopyName(c, id);
     if (!isCollectionId(c)) {
       if (exists(`${dir}/collection.json`)) {
         const id = await storedId(`${dir}/collection.json`);
@@ -559,11 +559,8 @@ async function readStoredState(dir: string, opts: ReadOptions, raw: Map<string, 
       if (exists(`${dir}/collection.json`)) throw new ProjectFormatError(`${dir} is not a valid collection folder name (use lowercase letters, numbers and single hyphens).`);
       continue;
     }
-    const entryFiles = await list(`${dir}/entries`, (p) => {
-      const at = collectionPathOf(p);
-      return at?.collectionId === c && at.entryId !== undefined ? `${at.entryId}.json` : null;
-    });
-    // A folder left behind by an interrupted delete holds neither.
+    // A folder left behind by an interrupted delete holds neither. Its settings are read before its entries are looked
+    // for: a copy of the folder is left as it is, whatever its entries folder holds.
     if (exists(collectionDocPath(c))) {
       const settings = await load<CollectionDoc>(collectionDocPath(c));
       if (copyOf(settings.id)) {
@@ -573,6 +570,10 @@ async function readStoredState(dir: string, opts: ReadOptions, raw: Map<string, 
       if (settings.id !== c) throw damagedFile(collectionDocPath(c), `${collectionDocPath(c)} has a mismatched id "${settings.id}".`);
       collectionDocs.push([collectionDocPath(c), settings]);
     }
+    const entryFiles = await list(`${dir}/entries`, (p) => {
+      const at = collectionPathOf(p);
+      return at?.collectionId === c && at.entryId !== undefined ? `${at.entryId}.json` : null;
+    });
     for (const f of entryFiles) {
       if (f.startsWith('.') || !f.endsWith('.json')) continue;
       const eid = f.slice(0, -5);

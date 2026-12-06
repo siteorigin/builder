@@ -71,7 +71,7 @@ import { collectionDocPath, collectionPathOf, converterPathOf, CUSTOM_SOURCE_RE,
 import { perf, timed } from '../perf';
 import { svelteCompiler } from '../lazy-packages';
 import { checkHeld, readFields, sameValue } from '../../renderer/src/lib/held';
-import { anchoredOriginal, archiveCloudCopy, cloudCopyFiles, comparedDigest, comparedText } from './cloud-copies';
+import { archiveCloudCopy, cloudCopyFiles, comparedDigest, comparedText } from './cloud-copies';
 import { absent, handleStamp, hashFileAt, isMissing, lookAt, readFileAt, stampOf, statTrusted, readTextAt } from './stable-read';
 
 export { statTrusted };
@@ -1745,13 +1745,13 @@ export class ProjectSession extends EventEmitter {
     return changed;
   }
 
-  /** The copies listed again from the folder as it is now, said when that changed; false when it cannot be read. */
-  private async relistCloudCopies(): Promise<boolean> {
+  /** The copies listed again from the folder as it is now, said when that changed; why not, when it cannot be read. */
+  private async relistCloudCopies(): Promise<string | null> {
     try {
       if (this.noteCloudCopies((await readProject(this.dir, { overlay: this.pending })).cloudCopies)) this.emit('history');
-      return true;
-    } catch {
-      return false;
+      return null;
+    } catch (e) {
+      return (e as Error).message;
     }
   }
 
@@ -1759,14 +1759,15 @@ export class ProjectSession extends EventEmitter {
    * A cloud drive's conflict copy beside its original, as text to compare (#3836): the original as the project holds it,
    * and the copy as it is on disk now. A copied folder is compared document by document, each under its name.
    */
-  async compareCloudCopy(path: string): Promise<{ ok: boolean; original?: FileText; copy?: FileText; message?: string }> {
+  async compareCloudCopy(path: string): Promise<{ ok: boolean; original?: FileText; copy?: FileText; token?: string; message?: string }> {
     const copy = this.cloudCopies.find((c) => c.path === path);
     if (!copy) return { ok: false, message: 'That copy is no longer listed.' };
     const read = await this.readCloudCopy(copy);
     if (!read) return { ok: false, message: `${path} could not be read. Check that it is still there, then try again.` };
     const original = this.originalText(copy);
     // One gone since the copy was made is shown as missing, never as an empty file.
-    return { ok: true, original: original === null ? { state: 'missing' } : textOf(original), copy: textOf(read.text) };
+    // `token` names the two as compared, shown or not (too large to show, say): a choice made against it refuses either changed.
+    return { ok: true, original: original === null ? { state: 'missing' } : textOf(original), copy: textOf(read.text), token: comparedDigest(original, read.text) };
   }
 
   /** The documents the project holds where `copy` stands, by path: its original's one, or each in the original folder. */
@@ -1800,7 +1801,7 @@ export class ProjectSession extends EventEmitter {
    * changed outside the app is, as one step of History that Undo takes back, with the original's documents kept under
    * Saved copies first (`saved`). Only the copy is taken: the rest of the project is the one the app holds, so an edit
    * made outside the app meanwhile makes it wait. Either way the copy then goes, whole, to the project's recovery folder
-   * (`movedTo`). `expect`: comparedDigest of the two as the author compared them; either changed since is refused.
+   * (`movedTo`). `expect`: the `token` of the comparison the author chose against; either side changed since is refused.
    */
   resolveCloudCopy(path: string, choice: 'original' | 'copy', expect?: string): Promise<{ ok: boolean; message?: string; movedTo?: string; saved?: number }> {
     return this.serialize(() => this.publishing(async () => {
@@ -1808,7 +1809,8 @@ export class ProjectSession extends EventEmitter {
       if (this.activeRun) return { ok: false, message: 'Stop the AI before settling a cloud copy.' };
       if (this.unsettled) return { ok: false, message: UNSETTLED };
       // Looked at again first: a copy listed may have been settled, replaced, or become a document of its own since.
-      if (!(await this.relistCloudCopies())) return { ok: false, message: 'The project’s files could not be read just now, so nothing was changed. Try again in a moment.' };
+      const unread = await this.relistCloudCopies();
+      if (unread !== null) return { ok: false, message: `The project’s files could not be read to check the copy, so nothing was changed: ${unread}` };
       const copy = this.cloudCopies.find((c) => c.path === path);
       if (!copy) return { ok: false, message: 'That copy is no longer listed.' };
       const read = await this.readCloudCopy(copy);
@@ -1855,14 +1857,14 @@ export class ProjectSession extends EventEmitter {
       // The copy moved is the one chosen: one replaced meanwhile stays where it is.
       const still = await this.readCloudCopy(copy);
       if (!still || still.text !== read.text) {
-        if (choice === 'copy') return { ok: true, saved, message: `The copy was kept, but ${path} changed meanwhile, so it was left where it is.` };
+        if (choice === 'copy') return { ok: true, saved, message: `The copy was kept${saved ? ', and the version it replaced is under Saved copies' : ''}, but ${path} changed meanwhile, so it was left where it is.` };
         return { ok: false, message: `${path} changed meanwhile, so nothing was changed. Compare again, then choose.` };
       }
       let movedTo: string;
       try {
         movedTo = await archiveCloudCopy(this.dir, copy);
       } catch (e) {
-        if (choice === 'copy') return { ok: true, saved, message: `The copy was kept, but ${path} could not be moved out of the project: ${(e as Error).message} Move it yourself.` };
+        if (choice === 'copy') return { ok: true, saved, message: `The copy was kept${saved ? ', and the version it replaced is under Saved copies' : ''}, but ${path} could not be moved out of the project: ${(e as Error).message} Move it yourself.` };
         return { ok: false, message: `${path} could not be moved out of the project, so it is still there: ${(e as Error).message}` };
       }
       // Listed again from the folder: another copy of the same original may have one now, or none.
@@ -2684,13 +2686,6 @@ export class ProjectSession extends EventEmitter {
     // A source's converter goes before its settings, which name it.
     const deleteRank = (p: string) => (CUSTOM_SOURCE_RE.test(p) || converterPathOf(p) !== null ? 0 : collectionPathOf(p)?.entryId !== undefined ? 1 : 2);
     deletes.sort((a, b) => deleteRank(a.path) - deleteRank(b.path));
-    // A cloud drive's conflict copy that a document could be named like (`home-LAPTOP.json`, #3836) is told for a copy
-    // only while its original is there: removing that first would leave a file that stops the project opening.
-    for (const copy of this.cloudCopies) {
-      const anchor = anchoredOriginal(copy);
-      if (anchor && changed[anchor]?.after === null)
-        throw new GuardRefusal({ code: 'VALIDATION_FAILED', message: `A cloud drive kept a copy of ${anchor} (${copy.path}), so it was not removed. Keep the original or the copy in Project health first.`, recoverable: true });
-    }
     // A change worked out from the whole project (a theme update or switch, a format update) also depends on files it
     // does not write: what builds on a component, what its placements hold. One changed outside the app since it was
     // read (an edit the watcher has not delivered yet) makes those checks stale, so the change waits for it. The

@@ -2426,7 +2426,7 @@ function ConflictRow({
  * recovery folder.
  */
 function CloudCopyRow({ copy: c, state, dir, readOnly, canUnlock, note }: { copy: CloudCopy; state: ProjectState; dir: string; readOnly: boolean; canUnlock: boolean; note: string }) {
-  const [versions, setVersions] = useState<{ original: FileContent; copy: FileContent } | 'loading' | null>(null);
+  const [versions, setVersions] = useState<{ original: FileContent; copy: FileContent; token?: string } | 'loading' | null>(null);
   const [pending, setPending] = useState<'original' | 'copy' | null>(null);
   // Only the latest request's reply is shown; hiding the versions drops one still on its way.
   const asked = useRef(0);
@@ -2435,13 +2435,13 @@ function CloudCopyRow({ copy: c, state, dir, readOnly, canUnlock, note }: { copy
   const load = async () => {
     const ask = ++asked.current;
     setVersions('loading');
-    const r = await api.project.compareCloudCopy(c.path).catch((e: Error) => ({ ok: false as const, message: e.message, original: undefined, copy: undefined }));
+    const r = await api.project.compareCloudCopy(c.path).catch((e: Error) => ({ ok: false as const, message: e.message, original: undefined, copy: undefined, token: undefined }));
     if (ask !== asked.current) return;
     if (!r.ok || !r.original || !r.copy) {
       setVersions(null);
       return toast(r.message ?? 'The versions could not be read.', 'error');
     }
-    setVersions({ original: r.original, copy: r.copy });
+    setVersions({ original: r.original, copy: r.copy, token: r.token });
   };
   const compare = () => {
     if (pending || versions === 'loading') return;
@@ -2456,8 +2456,7 @@ function CloudCopyRow({ copy: c, state, dir, readOnly, canUnlock, note }: { copy
     setPending(choice);
     const opening = getState().snapshot?.workspaceKey ?? '';
     // The versions compared are the ones chosen between: either changed since is refused, and compared again.
-    const original = shown ? (shown.original.state === 'text' ? shown.original.text : shown.original.state === 'missing' ? '' : null) : null;
-    const expect = original !== null && shown?.copy.state === 'text' ? await textDigest(`${original}\u0000${shown.copy.text}`) : undefined;
+    const expect = shown?.token;
     const r = await api.project.resolveCloudCopy(c.path, choice, { expect, opening }).catch((e: Error) => ({ ok: false as const, message: e.message, movedTo: undefined, saved: undefined }));
     setPending(null);
     if (!r.ok) {

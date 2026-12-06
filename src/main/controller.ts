@@ -2306,7 +2306,7 @@ export class Controller {
   }
 
   /** A cloud drive's conflict copy and its original, for the author to compare before choosing (#3836). */
-  async compareCloudCopy(path: unknown): Promise<{ ok: boolean; original?: FileText; copy?: FileText; message?: string }> {
+  async compareCloudCopy(path: unknown): Promise<{ ok: boolean; original?: FileText; copy?: FileText; token?: string; message?: string }> {
     const s = this.session;
     if (!s) return { ok: false, message: 'No project is open.' };
     if (typeof path !== 'string') return { ok: false, message: 'That copy is no longer listed.' };

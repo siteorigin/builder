@@ -107,6 +107,7 @@ describe('a damaged project document', () => {
       expect(readFileSync(join(dir, original), 'utf8')).toBe(was);
       // A choice made without the opening it was asked in changes nothing.
       expect(await controller.resolveCloudCopy(copy, 'copy', {})).toMatchObject({ ok: false });
+      expect(await controller.resolveCloudCopy(copy, 'copy', { opening: `${snap.workspaceKey}-another` })).toMatchObject({ ok: false });
       expect(readFileSync(join(dir, copy), 'utf8')).toBe(copied);
     } finally {
       await controller.close();
