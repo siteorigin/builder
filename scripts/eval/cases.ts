@@ -590,6 +590,8 @@ export const EVAL_CASES: EvalCase[] = [
     id: 'build-five-page-site',
     version: 1,
     category: 'site',
+    // A live model reads and then builds page by page: 15 turns that resent ~8k more tokens each, as measured (#3960).
+    live: { turns: 15, growthTokensPerTurn: 8000 },
     prompt: 'Build a complete five page website for a garden design business: Home, Services, Pricing, About and Contact. Every page needs real content, and all of them should be in the header.',
     grade: ({ after }) => {
       const routes = ['/', '/services/', '/pricing/', '/about/', '/contact/'];

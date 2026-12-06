@@ -16,6 +16,8 @@ const result = (id: string, over: Partial<CaseResult> = {}): CaseResult => ({
   turns: 2,
   toolCalls: 1,
   inputTokens: 1000,
+  cachedInputTokens: 0,
+  cacheWriteTokens: 0,
   outputTokens: 50,
   tokensEstimated: false,
   latencyMs: 1000,
@@ -35,7 +37,7 @@ function report(cases: CaseResult[], over: Partial<EvalReport['adapter']> = {}):
     schemaVersion: 2,
     generatedAt: '2026-12-06T00:00:00.000Z',
     adapter: { name: 'local', model: 'builder-2b', capabilities: { toolCalling: 'constrained-json', streaming: true, strictSchemas: true, parallelToolCalls: false, contextWindowTokens: 12_288, maxOutputTokens: 8192, prompt: 'minimal' }, ...over },
-    summary: { cases: cases.length, passed, passRate: passed / cases.length, meanScore: sum((c) => c.score) / cases.length, turns: sum((c) => c.turns), toolCalls: sum((c) => c.toolCalls), inputTokens: sum((c) => c.inputTokens), outputTokens: sum((c) => c.outputTokens), latencyMs: sum((c) => c.latencyMs), invalidOps: sum((c) => c.invalidOps), scopeViolations: sum((c) => c.scopeViolations), validateClean: cases.length, compileClean: cases.length },
+    summary: { cases: cases.length, passed, passRate: passed / cases.length, meanScore: sum((c) => c.score) / cases.length, turns: sum((c) => c.turns), toolCalls: sum((c) => c.toolCalls), inputTokens: sum((c) => c.inputTokens), cachedInputTokens: 0, cacheWriteTokens: 0, outputTokens: sum((c) => c.outputTokens), latencyMs: sum((c) => c.latencyMs), invalidOps: sum((c) => c.invalidOps), scopeViolations: sum((c) => c.scopeViolations), validateClean: cases.length, compileClean: cases.length },
     cases
   };
 }

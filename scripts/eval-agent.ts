@@ -9,8 +9,9 @@
  *
  * Real providers cost money and run only with --live. Without --yes that prints the estimated cost and stops:
  *   npm run eval:agent -- --live --provider openai --model gpt-6.2-sol [--yes]
- * Keys come from OPENAI_API_KEY / ANTHROPIC_API_KEY. --input-price and --output-price (USD per million tokens)
- * set the prices the estimate assumes.
+ * Keys come from OPENAI_API_KEY / ANTHROPIC_API_KEY. --input-price, --output-price and
+ * --cached-input-price (USD per million tokens) set the prices the estimate and the run's cost line assume; the estimate
+ * models a live run's turns and the conversation each resends, and the cost line prices the cached input the provider reported.
  *
  * A model on this computer is free, needs no key and runs without --yes:
  *   npm run eval:agent -- --live --provider local [--base-url http://127.0.0.1:8080/v1] [--model id]
@@ -34,13 +35,28 @@ import { AnthropicAdapter } from '@agent/anthropic';
 import { OpenAIAdapter } from '@agent/openai';
 import { EVAL_CASES, SUITE_VERSION } from './eval/cases';
 import { resolveLocalRun } from './eval/local';
-import { estimateCostUsd, runSuite, ScriptedAdapter, scriptedAdapter, tracesToJsonl, type EvalCase, type EvalReport, type RunOptions } from './eval/harness';
+import { costUsd, estimateLiveRun, runSuite, ScriptedAdapter, scriptedAdapter, tracesToJsonl, type EvalCase, type EvalReport, type RunOptions } from './eval/harness';
 import { formatComparison, inferTier, parseTier, readSummary, tierSummary, type SavedReport } from './eval/summary';
 
 /** The summary's default place: beside the report, `<report>.summary.json`. */
 const summaryPath = (report: string) => report.replace(/\.json$/, '') + '.summary.json';
 
 const ASSUMED_PRICES = { inputPerMillion: 5, outputPerMillion: 25 };
+/** What cached input costs, as a share of ordinary input, when --cached-input-price is not given. */
+const CACHED_INPUT_SHARE = 0.1;
+/** What writing to the cache costs, as a share of ordinary input (Anthropic's five-minute cache). */
+const CACHE_WRITE_SHARE = 1.25;
+
+/** The prices the estimate before a run and the cost line after it share, so both read a run the same way. */
+function pricesFrom(values: { 'input-price'?: string; 'output-price'?: string; 'cached-input-price'?: string }) {
+  // A blank flag (an empty shell variable) is an error, not a price of zero.
+  const given = (v: string | undefined, fallback: number) => (v === undefined ? fallback : v.trim() === '' ? NaN : Number(v));
+  const inputPerMillion = given(values['input-price'], ASSUMED_PRICES.inputPerMillion);
+  const outputPerMillion = given(values['output-price'], ASSUMED_PRICES.outputPerMillion);
+  const cachedInputPerMillion = given(values['cached-input-price'], inputPerMillion * CACHED_INPUT_SHARE);
+  if (![inputPerMillion, outputPerMillion, cachedInputPerMillion].every((p) => Number.isFinite(p) && p >= 0)) throw new Error('Prices must be numbers of zero or more.');
+  return { inputPerMillion, outputPerMillion, cachedInputPerMillion, cacheWritePerMillion: inputPerMillion * CACHE_WRITE_SHARE };
+}
 
 /** Each case's script, played as the model its profile names. */
 const scripted: RunOptions = { adapterName: 'scripted-fake', model: 'scripted', adapter: scriptedAdapter };
@@ -60,10 +76,11 @@ function liveAdapter(provider: string, model: string): () => AgentModelAdapter {
   throw new Error(`Unknown provider "${provider}". Use openai, anthropic or local.`);
 }
 
-function printSummary(report: EvalReport) {
+function printSummary(report: EvalReport, prices: ReturnType<typeof pricesFrom> | null) {
   const s = report.summary;
   console.log(`\n${report.adapter.name} (${report.adapter.model}): ${s.passed}/${s.cases} passed (${Math.round(s.passRate * 100)}%), mean score ${s.meanScore.toFixed(2)}`);
-  console.log(`turns ${s.turns} · tool calls ${s.toolCalls} · tokens ${s.inputTokens} in / ${s.outputTokens} out · ${(s.latencyMs / 1000).toFixed(1)}s`);
+  console.log(`turns ${s.turns} · tool calls ${s.toolCalls} · tokens ${s.inputTokens} in${s.cachedInputTokens ? ` (${s.cachedInputTokens} cached)` : ''} / ${s.outputTokens} out · ${(s.latencyMs / 1000).toFixed(1)}s`);
+  if (prices) console.log(`cost ≈ $${costUsd(s, prices).toFixed(2)} for the requests that finished at $${prices.inputPerMillion}/M input, $${prices.cachedInputPerMillion}/M cached input, $${prices.outputPerMillion}/M output${report.cases.some((c) => c.tokensEstimated) ? ' (tokens estimated)' : ''}`);
   console.log(`invalid ops ${s.invalidOps} · scope violations ${s.scopeViolations} · validate clean ${s.validateClean}/${s.cases} · compile clean ${s.compileClean}/${s.cases}`);
 }
 
@@ -90,7 +107,8 @@ async function main(): Promise<number> {
       compare: { type: 'boolean' },
       json: { type: 'boolean' },
       'input-price': { type: 'string' },
-      'output-price': { type: 'string' }
+      'output-price': { type: 'string' },
+      'cached-input-price': { type: 'string' }
     }
   });
   if ((values.prompt !== undefined || values['context-window'] !== undefined) && !(values.live && values.provider === 'local')) throw new Error('--prompt and --context-window apply only to --live --provider local.');
@@ -128,13 +146,13 @@ async function main(): Promise<number> {
     const make = local?.make ?? liveAdapter(values.provider, model);
     // A model on this computer costs nothing and sends nothing anywhere, so there is nothing to confirm.
     if (!local || local.remote) {
-      const prices = { inputPerMillion: Number(values['input-price'] ?? ASSUMED_PRICES.inputPerMillion), outputPerMillion: Number(values['output-price'] ?? ASSUMED_PRICES.outputPerMillion) };
-      if (!Number.isFinite(prices.inputPerMillion) || !Number.isFinite(prices.outputPerMillion)) throw new Error('Prices must be numbers.');
+      const prices = pricesFrom(values);
       // The free scripted run measures how large these cases are.
       const dry = await runSuite(cases, scripted, capabilities);
-      const usd = estimateCostUsd(dry.report.summary, prices);
+      const est = estimateLiveRun(dry.report.cases, cases, prices);
       console.warn(`\nWARNING: this calls ${values.provider} ${model} for ${cases.length} cases and ${local ? 'sends project content to another machine, which may cost money' : 'costs real money'}.`);
-      console.warn(`Estimated cost: about $${usd.toFixed(2)} (at an assumed $${prices.inputPerMillion}/M input, $${prices.outputPerMillion}/M output, with a 3x margin for extra turns). Not a quote.`);
+      console.warn(`Estimated cost: about $${est.usd.toFixed(2)}, from ~${est.turns} model turns that resend a growing conversation (~${Math.round(est.inputTokens / 1000)}k input, ~${Math.round(est.outputTokens / 1000)}k output tokens) at an assumed $${prices.inputPerMillion}/M input, $${prices.outputPerMillion}/M output, with no cache hits; a run that takes more turns costs more. Not a quote.`);
+      if (est.largeBuilds.length) console.warn(`Large builds (many turns, each resending the whole conversation): ${est.largeBuilds.map((b) => `${b.id} ~${b.turns} turns, about $${b.usd.toFixed(2)}`).join('; ')}.`);
       if (!values.yes) {
         console.warn('Nothing was sent. Add --yes to run it.');
         return 2;
@@ -150,7 +168,8 @@ async function main(): Promise<number> {
     { ...options, onCase: (r) => console.log(`${r.pass ? 'PASS' : 'FAIL'}  ${r.id}  (${r.turns} turns, ${r.toolCalls} calls, ${r.status})${r.pass ? '' : `  ${r.checks.filter((x) => !x.pass).map((x) => x.id).join(', ')}`}`) },
     capabilities
   );
-  printSummary(report);
+  // Only a run that costs money gets a cost line; the scripted fake and a model on this computer cost nothing.
+  printSummary(report, values.live && (values.provider !== 'local' || remote) ? pricesFrom(values) : null);
 
   const out = resolve(values.out ?? join('.tmp', 'eval', `agent-${report.generatedAt.replace(/[:.]/g, '-')}.json`));
   mkdirSync(dirname(out), { recursive: true });
