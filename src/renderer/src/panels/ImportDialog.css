@@ -20,8 +20,20 @@
   .import-dialog-formats li + li { margin-top: 8px; }
   .import-dialog-formats span { font-size: 12px; color: var(--text-2); }
 
+  /* Choose a site (#3710): a network's sites, each a card with its name and address, the one chosen edged in the accent. */
+  .import-sites { display: flex; flex-direction: column; gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; max-height: min(420px, 50vh); overflow-y: auto; }
+  .import-site { cursor: pointer; }
+  .import-site[data-chosen] { border-color: var(--accent); }
+  .import-site-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .import-site-name { min-width: 0; overflow-wrap: anywhere; font-weight: 600; color: var(--text); }
+  .import-site-main { flex: none; margin-left: auto; font-size: 11px; font-weight: 500; color: var(--text-2); }
+  .import-site-address { overflow-wrap: anywhere; }
+  .import-sites:disabled .import-site { cursor: default; }
+  .import-site-progress { display: flex; align-items: center; gap: 8px; margin: 12px 0 0; font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+
   @media (forced-colors: active) {
     .import-drop.over { border-color: Highlight; }
+    .import-site[data-chosen] { border-color: Highlight; }
   }
   @media (prefers-reduced-motion: reduce) {
     .import-drop { transition: none; }

@@ -56,10 +56,19 @@ export interface DuplicatorFixture {
   pictures?: Record<string, Buffer>;
   /** Listed by a ZIP64 end record, as a large backup's is. */
   zip64?: boolean;
+  /**
+   * A backup of a WordPress network at a folder of SITE (#3710): its main site, and its second at `/kitchen` (KITCHEN),
+   * with tables of its own (`<prefix>2_…`) and no users (the network's are shared). `legacy`: a network made before
+   * WordPress 3.5, whose second site keeps its uploads in `blogs.dir/2/files` and names them at its own `/files`.
+   * `subsites`: what the description lists in place of the two sites; `mainSite`, its `main_site_id`.
+   */
+  network?: { legacy?: boolean; subsites?: unknown; mainSite?: unknown };
 }
 
 export const HASH = '7d1b8c0e4f2a6e3d_20261201100000';
 export const SITE = 'https://riverside.example';
+/** A network's second site (#3710). */
+export const KITCHEN = `${SITE}/kitchen`;
 
 const sqlString = (v: string) => `'${v.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\n/g, '\\n')}'`;
 type Value = string | number | null;
@@ -142,6 +151,34 @@ function tables(f: DuplicatorFixture): Table[] {
   ];
 }
 
+/**
+ * A network's second site (#3710): the main site's tables made its own, at KITCHEN, with its own name and titles, its
+ * pictures named at its own uploads (`uploads/sites/2`, or with `legacy` its `/files`), and none of the users.
+ */
+function kitchenTables(f: DuplicatorFixture): Table[] {
+  const uploads = f.network?.legacy ? `${KITCHEN}/files/` : `${KITCHEN}/wp-content/uploads/sites/2/`;
+  const own = (v: Value): Value =>
+    typeof v !== 'string'
+      ? v
+      : v
+          .replaceAll(SITE, KITCHEN)
+          .replaceAll(`${KITCHEN}/wp-content/uploads/`, uploads)
+          .replace(/^Riverside Bakery$/, 'Kitchen Notes')
+          .replace(/^Summer loaf$/, 'Soup of the day')
+          .replace(/^About us$/, 'Kitchen hours');
+  return tables(f)
+    .filter((t) => t.name !== 'users')
+    .map((t) => ({
+      ...t,
+      name: `2_${t.name}`,
+      // An old network's site names the folder it keeps its uploads in.
+      rows: t.rows.map((row) => (t.name === 'options' && row[1] === 'upload_path' && f.network?.legacy ? [row[0], row[1], 'wp-content/blogs.dir/2/files', row[3]] : row.map(own)))
+    }));
+}
+
+/** Every table of the backup's database: the site's, then a network's second site's. */
+const allTables = (f: DuplicatorFixture): Table[] => [...tables(f), ...(f.network ? kitchenTables(f) : [])];
+
 const value = (t: Table, v: Value, k: number, php: boolean) => (v === null ? 'NULL' : t.columns[k][1] === 'num' && !php ? String(v) : php ? `"${String(v).replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n')}"` : sqlString(String(v)));
 
 const PHP_HEADER = '/* DUPLICATOR-LITE (PHP BUILD MODE) MYSQL SCRIPT CREATED ON : 2026-12-01 10:00:00 */\n\n';
@@ -155,7 +192,7 @@ export function databaseDump(f: DuplicatorFixture = {}): string {
   const prefix = f.prefix ?? 'wp_';
   const php = !!f.phpBuilt;
   const out = [php ? PHP_HEADER : '-- MySQL dump 10.13  Distrib 8.0.36, for Linux (x86_64)\n--\n\n/*!40101 SET NAMES utf8mb4 */;\n\n'];
-  for (const t of tables(f)) out.push(create(`${prefix}${t.name}`, t), inserts(`${prefix}${t.name}`, t, php));
+  for (const t of allTables(f)) out.push(create(`${prefix}${t.name}`, t), inserts(`${prefix}${t.name}`, t, php));
   out.push(php ? PHP_FOOTER : '-- Dump completed on 2026-12-01 10:00:00\n');
   return out.join('');
 }
@@ -166,7 +203,7 @@ export function databaseDump(f: DuplicatorFixture = {}): string {
  */
 export function perTableDump(f: DuplicatorFixture = {}): Array<{ name: string; sql: string }> {
   const prefix = f.prefix ?? 'wp_';
-  const all = tables(f);
+  const all = allTables(f);
   const file = (table: string) => `${table.replace(/[^A-Za-z0-9._-]/g, '_')}-h${createHash('sha256').update(table).digest('hex').slice(0, 16)}.sql`;
   return [
     { name: 'schema.sql', sql: PHP_HEADER + all.map((t) => create(`${prefix}${t.name}`, t)).join('') + PHP_FOOTER },
@@ -184,7 +221,15 @@ export function description(f: DuplicatorFixture = {}): string {
       version_dup: '1.5.11',
       blogname: 'Riverside Bakery',
       ...(prefix === null ? {} : { wp_tableprefix: prefix }),
-      mu_mode: f.multisite ?? 0,
+      mu_mode: f.multisite ?? (f.network ? 2 : 0),
+      mu_generation: f.network ? (f.network.legacy ? 1 : 2) : 0,
+      ...(f.network ? { main_site_id: f.network.mainSite ?? 1 } : {}),
+      // As Duplicator 5 lists them: every site of a network, and a single site alone.
+      subsites:
+        f.network?.subsites ??
+        (f.network
+          ? [subsite(1, 'Riverside Bakery', SITE, prefix ?? 'wp_'), subsite(2, 'Kitchen Notes', KITCHEN, `${prefix ?? 'wp_'}2_`, f.network.legacy ? 'wp-content/blogs.dir/2/files' : 'wp-content/uploads/sites/2')]
+          : [subsite(1, 'Riverside Bakery', SITE, prefix ?? 'wp_')]),
       dbInfo: { name: 'riverside', tablesFinalCount: 7, dumpFiles: f.perTable ? perTableDump(f).map((d) => d.name) : [] },
       url_old: SITE,
       exportOnlyDB: false,
@@ -202,6 +247,26 @@ export function description(f: DuplicatorFixture = {}): string {
     null,
     4
   );
+}
+
+/** A site as Duplicator 5's description lists it (DescriptorSubsite), with its admins' details, which are never read. */
+function subsite(id: number, blogname: string, home: string, prefix: string, uploads = 'wp-content/uploads') {
+  return {
+    id,
+    domain: new URL(home).host,
+    path: `${new URL(home).pathname.replace(/\/$/, '')}/`,
+    blogname,
+    blog_prefix: prefix,
+    filteredTables: [],
+    adminUsers: [{ id: 1, user_login: 'sam', user_email: SECRETS.email }],
+    fullHomeUrl: home,
+    fullSiteUrl: home,
+    uploadPath: uploads,
+    fullUploadPath: `/var/www/html/${uploads}`,
+    fullUploadSafePath: `/var/www/html/${uploads}`,
+    fullUploadUrl: `${home}/${uploads}`,
+    filteredPaths: []
+  };
 }
 
 /** `zip` (with no comment) as a ZIP64 writer lists it: its end record full of markers, its real list in a ZIP64 end record. */

@@ -97,6 +97,7 @@ const api: BuilderApi = {
     exportSavedComponent: invoke('project:exportSavedComponent'),
     insertSavedComponent: invoke('project:insertSavedComponent'),
     reviewContentImport: invoke('project:reviewContentImport'),
+    chooseImportSite: invoke('project:chooseImportSite'),
     refreshPostImport: invoke('project:refreshPostImport'),
     commitPostImport: invoke('project:commitPostImport'),
     cancelPostImport: invoke('project:cancelPostImport'),

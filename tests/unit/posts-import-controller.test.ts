@@ -65,7 +65,7 @@ vi.mock('../../src/main/posts-import/process', async () => {
     if (kind === 'markdown') return readMarkdownFolder(file, pages, undefined, undefined, known);
     // A WordPress database dump (#3701), or a backup of the whole site (#3704), read by its own reader as the reader's process does.
     const kept = from ?? (keeping && 'keep' in keeping ? keeping : undefined);
-    if (opts.backup) return structuredClone(await readDuplicator(file, pages, undefined, known, withPages, postTypes, undefined, kept, opts.backup.stamp));
+    if (opts.backup) return structuredClone(await readDuplicator(file, pages, undefined, known, withPages, postTypes, undefined, kept, opts.backup.stamp, opts.backup.site));
     if (opts.dump) return structuredClone(await readWordPressDump(file, pages, undefined, known, withPages, postTypes, undefined, kept));
     return structuredClone(await readWordPress(file, pages, undefined, known, withPages, postTypes, undefined, kept, opts.zip));
   };
@@ -227,10 +227,10 @@ describe('importing a Duplicator backup (#3704)', { timeout: 60_000 }, () => {
     const { duplicatorZip } = await import('./duplicator-fixture');
     const dir = temp('backup');
     const file = join(dir, 'network_archive.zip');
-    writeFileSync(file, await duplicatorZip({ multisite: 1 }));
+    writeFileSync(file, await duplicatorZip({ network: { subsites: [] } }));
     expect(await c.reviewContentImport(key(), { collectionId: null }, { path: file })).toEqual({
       ok: false,
-      message: '“network_archive.zip” is a Duplicator backup of a WordPress multisite network. Import can’t choose one site from a network yet. In WordPress, choose Tools → Export on the site to import, then import the file it saves.'
+      message: '“network_archive.zip” is a Duplicator backup of a WordPress multisite network that doesn’t list its sites in a way Import can read. Make the backup again with the latest Duplicator, or in WordPress choose Tools → Export on the site to import, then import the file it saves.'
     });
     writeFileSync(file, await duplicatorZip({ encrypted: true }));
     expect(await c.reviewContentImport(key(), { collectionId: null }, { path: file })).toMatchObject({ ok: false, message: expect.stringMatching(/^“network_archive\.zip” is a Duplicator backup protected by a password\./) });
@@ -288,6 +288,143 @@ describe('importing a Duplicator backup (#3704)', { timeout: 60_000 }, () => {
     expect(replaced).toMatchObject({ ok: true, imported: 2 });
     expect(Object.values(other.snapshot()!.state.assets.assets)).toEqual([]);
     expect(JSON.stringify(replaced)).toContain('the backup changed after the review.');
+  });
+});
+
+describe('a backup of a WordPress network: one site chosen, then reviewed and imported alone (#3710)', { timeout: 60_000 }, () => {
+  const jpeg = (r: number) => sharp({ create: { width: 16, height: 16, channels: 3, background: { r, g: 80, b: 60 } } }).jpeg().toBuffer();
+  /** A Duplicator backup of a network of two sites, each with a loaf of its own, and snow only the main site's. */
+  async function networkBackup(): Promise<string> {
+    const { duplicatorZip } = await import('./duplicator-fixture');
+    const file = join(temp('network'), 'network_archive.zip');
+    writeFileSync(file, await duplicatorZip({ network: {}, pictures: { 'wp-content/uploads/2026/03/loaf.jpg': await jpeg(120), 'wp-content/uploads/2026/03/snow.jpg': await jpeg(40), 'wp-content/uploads/sites/2/2026/03/loaf.jpg': await jpeg(200) } }));
+    return file;
+  }
+  const sites = async (c: InstanceType<typeof Controller>, file: string) => {
+    const r = await c.reviewContentImport(c.snapshot()!.workspaceKey, { collectionId: null }, { path: file });
+    if (!r.ok || r.kind !== 'sites') throw new Error(JSON.stringify(r));
+    return r.choice;
+  };
+  const GONE = { ok: false, message: 'This import was already finished or canceled. Choose Import… again.' };
+
+  it('offers its sites, reviews the one chosen, and imports only its posts and pictures; imported again, it is the same site', async () => {
+    const c = await open();
+    const key = () => c.snapshot()!.workspaceKey;
+    const { KITCHEN, SITE } = await import('./duplicator-fixture');
+    const file = await networkBackup();
+    const choice = await sites(c, file);
+    expect(choice).toEqual({
+      id: expect.any(String),
+      source: 'network_archive.zip',
+      sites: [
+        { id: '1', name: 'Riverside Bakery', address: SITE, main: true },
+        { id: '2', name: 'Kitchen Notes', address: KITCHEN }
+      ]
+    });
+    // Nothing of the backup is kept until a site of it is read.
+    const kept = () => readdirSync(env.userData, { withFileTypes: true, recursive: true }).filter((e) => e.isFile() && join(e.parentPath, e.name).includes('post-reviews'));
+    expect(kept()).toEqual([]);
+    // Only a site it offers, of this choice.
+    expect(await c.chooseImportSite(key(), choice.id, '3')).toEqual({ ok: false, message: 'That site can’t be imported. Choose Import… again.' });
+    expect(await c.chooseImportSite(key(), 'another', '2')).toEqual(GONE);
+    expect(await c.chooseImportSite('another-project', choice.id, '2')).toMatchObject({ ok: false });
+
+    const chosen = await c.chooseImportSite(key(), choice.id, '2');
+    if (!chosen.ok || chosen.kind !== 'posts') throw new Error(JSON.stringify(chosen));
+    expect(chosen.preview).toMatchObject({ kind: 'wordpress', pictures: 1 });
+    expect(chosen.preview.posts.map((x) => x.title).sort()).toEqual(['Gone', 'Soup of the day']);
+    expect(kept()).not.toEqual([]);
+    // The choice is over once the site's review takes its place.
+    expect(await c.chooseImportSite(key(), choice.id, '1')).toEqual(GONE);
+
+    // The review's choices read the same site again, from what the review kept of it.
+    const reads = env.exportReads;
+    const again = await c.refreshPostImport(chosen.preview.id, key(), ['post']);
+    if (!again.ok) throw new Error(again.message);
+    expect(env.exportReads).toBe(reads);
+    expect(again.preview.posts.map((x) => x.title).sort()).toEqual(['Gone', 'Soup of the day']);
+    expect(again.preview).toMatchObject({ pictures: 1 });
+
+    expect(await c.commitPostImport(again.preview.id, key(), false)).toMatchObject({ ok: true, imported: 2, importedPages: 1 });
+    expect(posts(c).map((e) => e.title).sort()).toEqual(['Gone', 'Soup of the day']);
+    const assets = Object.values(c.snapshot()!.state.assets.assets);
+    expect(assets.map((a) => a.originalName)).toEqual(['loaf.jpg']);
+    expect(posts(c).find((e) => e.title === 'Soup of the day')!.body).toContainEqual(expect.objectContaining({ type: 'image', assetId: assets[0].id }));
+
+    // The same site again is recognised as the one already imported; the main site is another import, of its own posts.
+    const kitchen = await c.chooseImportSite(key(), (await sites(c, file)).id, '2');
+    if (!kitchen.ok || kitchen.kind !== 'posts') throw new Error(JSON.stringify(kitchen));
+    expect(kitchen.preview.posts.map((x) => [x.title, !!x.existing]).sort()).toEqual([
+      ['Gone', true],
+      ['Soup of the day', true]
+    ]);
+    const main = await c.chooseImportSite(key(), (await sites(c, file)).id, '1');
+    if (!main.ok || main.kind !== 'posts') throw new Error(JSON.stringify(main));
+    expect(main.preview.posts.map((x) => [x.title, !!x.existing]).sort()).toEqual([
+      ['Gone', false],
+      ['Summer loaf', false]
+    ]);
+    expect(main.preview).toMatchObject({ pictures: 2 });
+  });
+
+  it('lets go of the choice when it is canceled, when another import takes its place, and leaves it after a site that can’t be read', async () => {
+    const c = await open();
+    const key = () => c.snapshot()!.workspaceKey;
+    const file = await networkBackup();
+    const canceled = await sites(c, file);
+    c.cancelPostImport(canceled.id);
+    expect(await c.chooseImportSite(key(), canceled.id, '2')).toEqual(GONE);
+
+    // Another import begun since takes its place, whatever it reads.
+    const replaced = await sites(c, file);
+    const newer = await sites(c, file);
+    expect(await c.chooseImportSite(key(), replaced.id, '2')).toEqual(GONE);
+    expect(await c.reviewContentImport(key(), { collectionId: null }, { path: join(temp('nothing'), 'missing.xml') })).toMatchObject({ ok: false });
+    expect(await c.chooseImportSite(key(), newer.id, '2')).toEqual({ ok: false, message: 'Another import has begun since. Choose Import… again.' });
+
+    // A site that can't be read says why, and the choice stays for another try.
+    const choice = await sites(c, file);
+    const { duplicatorZip } = await import('./duplicator-fixture');
+    writeFileSync(file, await duplicatorZip({ network: {}, describedPrefix: 'none_' }));
+    const failed = await c.chooseImportSite(key(), choice.id, '2');
+    expect(failed).toMatchObject({ ok: false, message: expect.stringContaining('changed') });
+    expect(await c.chooseImportSite(key(), choice.id, '1')).toEqual(failed);
+  });
+
+  it('says a network backup reviewed without Import is one, keeping nothing of it', async () => {
+    const c = await open();
+    const key = c.snapshot()!.workspaceKey;
+    const file = await networkBackup();
+    const { identifyImport } = await import('../../src/main/import-kind');
+    const kind = await identifyImport(file);
+    if (kind.kind !== 'wordpress' || !kind.backup) throw new Error(JSON.stringify(kind));
+    expect(await c.reviewPostImport('wordpress', key, null, file, undefined, undefined, false, kind.backup)).toEqual({
+      ok: false,
+      message: 'network_archive.zip is a backup of a WordPress network. Choose Import… to choose which of its sites to import.'
+    });
+  });
+
+  it('ends the read of a site chosen when the choice is canceled, and reads one site of it at a time', async () => {
+    const c = await open();
+    const key = () => c.snapshot()!.workspaceKey;
+    const choice = await sites(c, await networkBackup());
+    let release: (() => void) | undefined;
+    env.hold = () => new Promise<void>((resolve) => (release = resolve));
+    const reading = c.chooseImportSite(key(), choice.id, '2', 'read-kitchen');
+    await vi.waitFor(() => expect(release).toBeDefined());
+    expect(await c.chooseImportSite(key(), choice.id, '1')).toEqual({ ok: false, message: 'A site of this backup is already being read.' });
+    c.cancelPostImport(choice.id);
+    expect(await reading).toMatchObject({ ok: false });
+    env.hold = undefined;
+    expect(await c.chooseImportSite(key(), choice.id, '2')).toEqual(GONE);
+  });
+
+  it('lets go of the choice when the project closes', async () => {
+    const c = await open();
+    const key = c.snapshot()!.workspaceKey;
+    const choice = await sites(c, await networkBackup());
+    await c.close();
+    expect(await c.chooseImportSite(key, choice.id, '2')).toMatchObject({ ok: false });
   });
 });
 

@@ -4,7 +4,7 @@
  * import from it against the open project (see plan.ts).
  */
 import { createHash } from 'node:crypto';
-import type { PostReadProgress } from '@shared/api';
+import type { ImportSite, PostReadProgress } from '@shared/api';
 import type { RichText } from '@shared/types';
 import type { SoSection } from './siteorigin';
 import type { SourceFields } from './wordpress-fields';
@@ -248,6 +248,20 @@ export interface ZipExport {
 export interface WordPressBackup {
   format: 'duplicator' | 'wpress';
   stamp: string;
+  /**
+   * For a backup of a whole WordPress network (#3710): the blog ID of the site the author chose of those its first read
+   * offered, which every read of the review reads as a backup of that site alone. Left out, a network's backup is read
+   * for its sites (NetworkRead).
+   */
+  site?: string;
+}
+
+/** The most sites of a network a backup's read offers (#3710): a choice longer than this is no choice. */
+export const MAX_NETWORK_SITES = 1000;
+
+/** A backup of a WordPress network read before a site was chosen (#3710): its sites, to choose one from. */
+export interface NetworkRead {
+  sites: ImportSite[];
 }
 
 /** A picture a post shows: the file found for it in the import's pictures (ParsedSource.pictures), or why there is none. */

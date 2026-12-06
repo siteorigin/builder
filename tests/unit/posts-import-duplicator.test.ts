@@ -15,7 +15,7 @@ import { zipEntries } from '../../src/main/zip';
 import { openImportZip, openPictures } from '../../src/main/posts-import/pictures';
 import { wordpressStart } from '../../src/main/wordpress-start';
 import type { WordPressBackup } from '../../src/main/posts-import/source';
-import { backupFiles, databaseDump, description, dupArchive, duplicatorDaf, duplicatorZip, HASH, perTableDump, SECRETS, secretsIn, SITE, type DafOptions, type DuplicatorFixture } from './duplicator-fixture';
+import { backupFiles, databaseDump, description, dupArchive, duplicatorDaf, duplicatorZip, HASH, KITCHEN, perTableDump, SECRETS, secretsIn, SITE, type DafOptions, type DuplicatorFixture } from './duplicator-fixture';
 
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'posts-import-duplicator-')));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
@@ -42,12 +42,19 @@ async function recognised(file: string): Promise<WordPressBackup> {
   return kind.backup;
 }
 
-/** The backup at `file` read as Import reads it, with its pages, every progress report kept. */
-async function read(file: string, opts: { keep?: string; from?: { file: string; bytes: number; sha256: string } } = {}) {
+/** The backup at `file` read as Import reads it, with its pages, for site `opts.site` of a network's (#3710), every progress report kept. */
+async function readAny(file: string, opts: { keep?: string; from?: { file: string; bytes: number; sha256: string }; site?: string } = {}) {
   const { stamp } = await recognised(file);
   const reports: Array<{ phase: string; done: number; total?: number }> = [];
   const keeping = opts.from ? { from: opts.from } : opts.keep ? { keep: opts.keep } : undefined;
-  const source = await readDuplicator(file, pages, undefined, undefined, true, undefined, (p) => reports.push(p), keeping, stamp);
+  const source = await readDuplicator(file, pages, undefined, undefined, true, undefined, (p) => reports.push(p), keeping, stamp, opts.site);
+  return { source, reports };
+}
+
+/** The backup at `file` read as Import reads it, for a site's posts. */
+async function read(file: string, opts: { keep?: string; from?: { file: string; bytes: number; sha256: string }; site?: string } = {}) {
+  const { source, reports } = await readAny(file, opts);
+  if ('sites' in source) throw new Error('read for its sites, not a site');
   return { source, reports };
 }
 
@@ -130,6 +137,32 @@ describe('telling a Duplicator backup by its files', () => {
     // A list that names anything but files in the dump's own folder can't say what to read.
     for (const dumpFiles of [['../wp-config.php'], ['db/schema.sql'], [7], 'schema.sql', ['..'], ['schema.sql', 'schema.sql']]) expect(readDescription(JSON.stringify({ dbInfo: { dumpFiles } })), JSON.stringify(dumpFiles)).toBeNull();
   });
+
+  it('reads a network’s sites from its description by their IDs, names and addresses, and nothing else of them (#3710)', () => {
+    const network = readDescription(description({ network: {} }));
+    expect(network).toEqual({
+      prefix: 'wp_',
+      multisite: true,
+      network: {
+        main: '1',
+        sites: [
+          { id: '1', name: 'Riverside Bakery', home: SITE, siteurl: SITE },
+          { id: '2', name: 'Kitchen Notes', home: KITCHEN, siteurl: KITCHEN }
+        ]
+      }
+    });
+    // Each site's admins are listed with it: never read.
+    expect(secretsIn(JSON.stringify(network))).toEqual([]);
+    expect(readDescription(description({ network: { mainSite: '2' } }))?.network?.main).toBe('2');
+    expect(readDescription(description({ network: { mainSite: 'x' } }))?.network?.main).toBe('1');
+    // A single site's description lists it too: only a network's are offered.
+    expect(readDescription(description())).not.toHaveProperty('network');
+    // A list that can't tell its sites apart, or names none, gives none.
+    for (const subsites of [[], 'sites', [{ id: 0 }], [{ id: 'two' }], [{ id: 1 }, { id: '1' }], [null]]) expect(readDescription(description({ network: { subsites } })), JSON.stringify(subsites)).toEqual({ prefix: 'wp_', multisite: true });
+    expect(readDescription(description({ network: { subsites: Array.from({ length: 1001 }, (_, i) => ({ id: i + 1 })) } }))).not.toHaveProperty('network');
+    // An address only as the http(s) address it is, without credentials.
+    expect(readDescription(description({ network: { subsites: [{ id: 3, blogname: 7, fullHomeUrl: 'javascript:alert(1)', fullSiteUrl: 'https://user:pw@kitchen.example/' }] } }))?.network?.sites).toEqual([{ id: '3' }]);
+  });
 });
 
 describe('reading a Duplicator backup', () => {
@@ -179,8 +212,11 @@ describe('reading a Duplicator backup', () => {
     await expect(read(await backup({ layout: 'foldered', perTable: true, unended: posts }))).rejects.toThrow(/holds a WordPress database that can’t be read: one of its files ends before its end marker, so it was cut short\.$/);
   });
 
-  it('refuses a network, and a backup whose description is damaged, without ever quoting it', async () => {
-    for (const multisite of [1, '2']) await expect(read(await backup({ multisite }))).rejects.toThrow(/is a Duplicator backup of a WordPress multisite network\. Import can’t choose one site from a network yet\./);
+  it('refuses a network whose sites it can’t tell, and a backup whose description is damaged, without ever quoting it', async () => {
+    // Its sites unlisted, or listed without its base prefix to find their tables by (#3710).
+    for (const f of [{ network: { subsites: [] } }, { network: { subsites: [{ id: 1 }, { id: 1 }] } }, { network: {}, describedPrefix: null }] as const) {
+      await expect(read(await backup(f)), JSON.stringify(f)).rejects.toThrow(/is a Duplicator backup of a WordPress multisite network that doesn’t list its sites in a way Import can read\. Make the backup again with the latest Duplicator, or in WordPress choose Tools → Export on the site to import, then import the file it saves\.$/);
+    }
     for (const text of [`{"dbpass":"${SECRETS.dbPassword}", "AUTH_KEY": "${SECRETS.authKey}"`, `["${SECRETS.authKey}"]`]) {
       const failed = await read(await backup({ description: text })).then(
         () => null,
@@ -363,5 +399,86 @@ describe('reading a Duplicator backup saved as a DupArchive (#3707)', () => {
     const { archive } = await openImportZip(file, { dupArchive: 'index' });
     expect(archive.format).toBe('daf');
     await archive.close();
+  });
+});
+
+describe('a Duplicator backup of a WordPress network, one of its sites chosen (#3710)', () => {
+  const KITCHEN_LOAF = Buffer.from('kitchen-loaf-bytes');
+  // Each site has a loaf of its own; only the main site has a picture of snow.
+  const NETWORK_PICTURES = { ...PICTURES, 'wp-content/uploads/sites/2/2026/03/loaf.jpg': KITCHEN_LOAF };
+  const found = (source: { media: Array<{ path?: string }> }) =>
+    source.media
+      .filter((m) => m.path)
+      .map((m) => m.path)
+      .sort();
+  const snow = (source: { media: Array<{ ref: string }> }) => source.media.find((m) => m.ref.endsWith('/2026/03/snow.jpg'));
+
+  it('offers its sites by name and address as its description lists them, the main site marked', async () => {
+    const { source } = await readAny(await backup({ network: {}, pictures: NETWORK_PICTURES }));
+    expect(source).toEqual({
+      sites: [
+        { id: '1', name: 'Riverside Bakery', address: SITE, main: true },
+        { id: '2', name: 'Kitchen Notes', address: KITCHEN }
+      ]
+    });
+    // The site the network names its main one, whichever it is.
+    expect((await readAny(await backup({ network: { mainSite: 2 } }))).source).toMatchObject({ sites: [{ id: '1' }, { id: '2', main: true }] });
+  });
+
+  it('reads the site chosen alone: its own tables and pictures, with the network’s authors, and nothing of the main site’s', async () => {
+    for (const f of [{ layout: 'foldered', perTable: true }, { layout: 'hashed' }, { layout: 'hashed', prefix: 'bkr_' }] as const) {
+      const what = JSON.stringify(f);
+      const file = await backup({ ...f, network: {}, pictures: NETWORK_PICTURES });
+      const { source } = await read(file, { site: '2' });
+      // Known by its own address, the same on every import of it.
+      expect(source, what).toMatchObject({ site: SITE, siteKey: KITCHEN });
+      expect(source.posts.map((p) => p.title).sort(), what).toEqual(['Gone', 'Soup of the day']);
+      expect(source.pages?.map((p) => p.title), what).toEqual(['Kitchen hours']);
+      expect(source.posts.find((p) => p.title === 'Soup of the day')?.authorSlug, what).toBe('sam-baker');
+      expect(found(source), what).toEqual(['wp-content/uploads/sites/2/2026/03/loaf.jpg']);
+      // Snow is the main site's picture: missing from this site, never taken from the other.
+      expect(snow(source), what).toMatchObject({ notFound: true, download: `${KITCHEN}/wp-content/uploads/sites/2/2026/03/snow.jpg` });
+      const loaf = source.media.find((m) => m.path)!;
+      const reader = await openPictures(source.pictures);
+      try {
+        expect(await reader.read(loaf.path!, loaf.stamp, 1024), what).toEqual({ bytes: KITCHEN_LOAF, name: 'loaf.jpg' });
+      } finally {
+        await reader.close();
+      }
+    }
+  });
+
+  it('reads the main site without another site’s pictures', async () => {
+    const { source } = await read(await backup({ network: {}, pictures: { 'wp-content/uploads/2026/03/loaf.jpg': LOAF, 'wp-content/uploads/sites/2/2026/03/snow.jpg': SNOW } }), { site: '1' });
+    expect(source).toMatchObject({ site: SITE, siteKey: SITE });
+    expect(source.posts.map((p) => p.title).sort()).toEqual(['Gone', 'Summer loaf']);
+    expect(found(source)).toEqual(['wp-content/uploads/2026/03/loaf.jpg']);
+    expect(snow(source)).toMatchObject({ notFound: true });
+  });
+
+  it('reads a site of a network made before WordPress 3.5, its pictures in blogs.dir', async () => {
+    const { source } = await read(await backup({ network: { legacy: true }, pictures: { ...PICTURES, 'wp-content/blogs.dir/2/files/2026/03/loaf.jpg': KITCHEN_LOAF } }), { site: '2' });
+    expect(source.media.find((m) => m.path)).toMatchObject({ ref: `${KITCHEN}/files/2026/03/loaf-300x200.jpg`, path: 'wp-content/blogs.dir/2/files/2026/03/loaf.jpg' });
+    expect(found(source)).toHaveLength(1);
+    expect(snow(source)).toMatchObject({ notFound: true });
+  });
+
+  it('reads a network of one site as that site, with nothing to choose', async () => {
+    const { source } = await read(await backup({ multisite: 1 }));
+    expect(source).toMatchObject({ site: SITE, siteKey: SITE });
+    expect(source.posts.map((p) => p.title).sort()).toEqual(['Gone', 'Summer loaf']);
+  });
+
+  it('reads a review of a site again from what it kept, still taking only its own pictures', async () => {
+    const file = await backup({ network: {}, pictures: NETWORK_PICTURES });
+    const kept = join(scratch, 'network-kept-site');
+    const first = await read(file, { keep: kept, site: '2' });
+    const again = await read(file, { from: { file: kept, bytes: first.source.kept!.bytes, sha256: first.source.kept!.sha256 }, site: '2' });
+    const { kept: _, ...fresh } = first.source;
+    expect(again.source).toEqual(fresh);
+  });
+
+  it('says the site chosen is gone from a backup that no longer lists it', async () => {
+    await expect(read(await backup({ network: {} }), { site: '3' })).rejects.toThrow(/no longer holds the site chosen\. Choose Import… again\.$/);
   });
 });

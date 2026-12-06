@@ -65,6 +65,12 @@ export interface DumpReadOptions {
   tables: Readonly<Record<string, readonly string[]>>;
   /** The table prefix (`wp_`). Left out, it is found from the dump's WordPress tables (WORDPRESS_TABLES). */
   prefix?: string;
+  /**
+   * Tables read under a whole name of their own rather than `prefix` and the name they are asked by, by that name: a
+   * network's second site's tables are `wp_2_…`, but the users it shares with the network are `wp_users` (#3710).
+   * Only with `prefix`. No two tables asked for may come to the same name.
+   */
+  named?: Readonly<Record<string, string>>;
   /** The database to read, for a dump of several (USE, or tables named like `db`.`wp_posts`): every other is passed over. */
   schema?: string;
   /** Called with each row of a table asked for, as it is read. */
@@ -255,6 +261,8 @@ export class DumpReader {
   private readonly signal?: AbortSignal;
   /** Lower-cased table name as asked for -> what was asked of it. */
   private readonly asked: ReadonlyMap<string, Asked>;
+  /** Lower-cased table name as asked for -> the whole name it is read under, when it is not the prefix's (DumpReadOptions.named). */
+  private readonly named = new Map<string, string>();
   private site: Site | null = null;
   private readonly givenPrefix: boolean;
   private readonly givenSchema: string | undefined;
@@ -372,6 +380,13 @@ export class DumpReader {
       this.rows[name] = 0;
     }
     this.asked = asked;
+    if (options.named) {
+      if (options.prefix === undefined) throw new Error('Tables named apart from the prefix need the prefix.');
+      for (const [name, full] of Object.entries(options.named)) if (asked.has(name.toLowerCase())) this.named.set(name.toLowerCase(), full);
+      // Two tables asked for under one name would each take the other's rows.
+      const fulls = [...asked.keys()].map((lower) => (this.named.get(lower) ?? options.prefix + lower).toLowerCase());
+      if (new Set(fulls).size !== fulls.length) throw new Error('Two tables asked for come to the same name.');
+    }
     this.givenPrefix = options.prefix !== undefined;
     this.givenSchema = options.schema;
     if (options.prefix !== undefined) this.settle(options.schema, options.prefix);
@@ -495,7 +510,7 @@ export class DumpReader {
   private settle(schema: string | null | undefined, prefix: string) {
     this.site = { prefix, schema: schema ?? null, schemaKnown: schema !== undefined };
     const wanted = new Map<string, Asked>();
-    for (const [lower, a] of this.asked) wanted.set((prefix + lower).toLowerCase(), a);
+    for (const [lower, a] of this.asked) wanted.set((this.named.get(lower) ?? prefix + lower).toLowerCase(), a);
     this.wanted = wanted;
     const site = [{ prefix, schema: schema ?? null }];
     if (this.passedLost) throw new DumpPrefixError("rows of more tables than the reader keeps track of come before the dump shows its tables' prefix, so the prefix must be given.", site);

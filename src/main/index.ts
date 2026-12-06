@@ -1396,6 +1396,13 @@ function registerIpc() {
     if (!into || (!!from && Object.hasOwn(from, 'path') && Object.hasOwn(from, 'choose')) || (!path && !choose)) return { ok: false, message: 'That can’t be imported from here. Drop a file or folder from this computer, or choose one.' };
     return controller.reviewContentImport(String(opening ?? ''), { collectionId: into.collectionId as string | null, ...(into.pages === true ? { pages: true } : {}) }, path ? { path } : { choose: choose! }, typeof requestId === 'string' && requestId.length <= 100 ? requestId : undefined);
   });
+  // A site of a network's backup Import offered (#3710), by the choice's ID and the site's blog ID: the controller takes
+  // only one it offered.
+  handle('project:chooseImportSite', (opening: unknown, choiceId: unknown, siteId: unknown, requestId: unknown) =>
+    typeof siteId !== 'string' || !/^[1-9]\d{0,18}$/.test(siteId)
+      ? { ok: false, message: 'That site can’t be imported. Choose Import… again.' }
+      : controller.chooseImportSite(String(opening ?? ''), String(choiceId ?? ''), siteId, typeof requestId === 'string' && requestId.length <= 100 ? requestId : undefined)
+  );
   handle('project:refreshPostImport', (id: unknown, opening: unknown, postTypes: unknown, download: unknown, intoHome: unknown, replaceStarter: unknown, customFields: unknown, choices: unknown) =>
     // Post types by their WordPress keys only: the controller takes those the review offered. A download names the
     // way of importing whose offer it takes, and nothing else (#2131).

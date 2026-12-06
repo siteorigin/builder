@@ -16,6 +16,7 @@ import { readZipArchive, type IndexProgress, type ZipArchive, type ZipMember, ty
 import { WpressTooLarge, fileSource, readWpressMember, wpressMemberAt, wpressMemberSize, type WpressMember, type WpressSource } from '../wpress';
 import { archiveStamp, containedFile, fileStamp, oversizeFile, readContained } from './files';
 import type { PictureOrigin } from './source';
+import type { NetworkPlace } from './wordpress-site';
 
 /** How the review speaks of where pictures were looked for. */
 export interface PictureWording {
@@ -237,19 +238,50 @@ export async function zipReader(origin: ZipOrigin): Promise<PictureReader> {
   };
 }
 
+/**
+ * `lookup` with only the pictures of network site `place` (#3710): a backup of a whole WordPress network holds every
+ * site's uploads, and a site takes none of another's, whatever address its posts name a picture at. Among the uploads
+ * (`uploads/…` and an old network's `blogs.dir/…`, in the folder `content` names: the site's `wp-content`, as path
+ * segments from where the lookup looks), a site past the main one takes only its own folders (`uploads/sites/<id>/`,
+ * `blogs.dir/<id>/`), and the main site none of those of the others. Anything outside them (a theme's file) is no
+ * site's of its own, and is looked up as before.
+ */
+export function networkScoped(lookup: PictureLookup, place: NetworkPlace, content: readonly string[]): PictureLookup {
+  const mine = (segments: string[]) => {
+    if (content.some((s, i) => segments[i] !== s)) return true;
+    const [top, next, id] = segments.slice(content.length);
+    // Whose folder it is in: a site's by its ID, or the main site's own uploads (null).
+    const site = top === 'uploads' ? (next === 'sites' ? (id ?? '') : null) : top === 'blogs.dir' ? (next ?? '') : undefined;
+    if (site === undefined) return true;
+    return place.main ? site === null || (top === 'blogs.dir' && site === place.id) : site === place.id;
+  };
+  return {
+    ...lookup,
+    find: (segments, maxBytes) => (mine(segments) ? lookup.find(segments, maxBytes) : Promise.resolve(null)),
+    ...(lookup.oversize ? { oversize: (segments: string[], maxBytes: number) => (mine(segments) ? lookup.oversize!(segments, maxBytes) : Promise.resolve(null)) } : {}),
+    ...(lookup.unreadable ? { unreadable: (segments: string[]) => (mine(segments) ? lookup.unreadable!(segments) : Promise.resolve(null)) } : {})
+  };
+}
+
 type WpressOrigin = Extract<PictureOrigin, { kind: 'wpress' }>;
+
+/**
+ * Whether a `.wpress` backup's member at `name` is one a picture may be (#3703): under `uploads/`, or an old network's
+ * `blogs.dir/` (#3710), each segment a plain name.
+ */
+export const isWpressPicturePath = (name: string) => (name.startsWith('uploads/') || name.startsWith('blogs.dir/')) && name.split('/').every((s) => s !== '' && s !== '.' && s !== '..' && !/[\\\0]/.test(s));
 
 /** What a `.wpress` backup's member was when the review found it: where its header is, its size and its CRC-32. */
 const wpressMemberStamp = (m: WpressMember) => `${m.offset}:${m.size}:${m.crc ?? ''}`;
 
 /**
- * Pictures looked for among an All-in-One WP Migration backup's members under `uploads/` (#3703), indexed by their paths
- * as the reader walked the backup: nothing is read until the import reads it. In a compressed backup (#3708) a
+ * Pictures looked for among an All-in-One WP Migration backup's members under `uploads/` (#3703), or an old network's
+ * `blogs.dir/` (#3710), indexed by their paths as the reader walked the backup: nothing is read until the import reads it. In a compressed backup (#3708) a
  * picture's size is what it gives once decompressed, as wpressMemberSize tells from `source` (the backup, open while
  * the review looks): a picture that compresses well can be too large however little it takes in the backup.
  */
 export function wpressLookup(members: ReadonlyMap<string, WpressMember>, origin: WpressOrigin, source: WpressSource): PictureLookup {
-  const member = (segments: string[]) => (segments[0] === 'uploads' ? members.get(segments.join('/')) : undefined);
+  const member = (segments: string[]) => (segments[0] === 'uploads' || segments[0] === 'blogs.dir' ? members.get(segments.join('/')) : undefined);
   const sizes = new Map<string, Promise<number | null>>();
   /** The members whose chunks can't be read, as sizing them found. */
   const damaged = new Set<string>();
@@ -311,7 +343,7 @@ export async function wpressReader(origin: WpressOrigin): Promise<PictureReader>
   return {
     async read(path, stamp, maxBytes) {
       const at = /^(\d{1,15}):(\d{1,15}):([0-9]*)$/.exec(stamp ?? '');
-      if (!at || !path.startsWith('uploads/')) throw notFound();
+      if (!at || !isWpressPicturePath(path)) throw notFound();
       const [offset, size, crc] = [Number(at[1]), Number(at[2]), at[3] === '' ? null : Number(at[3])];
       const larger = () => new Error(`it is larger than ${Math.round(maxBytes / (1024 * 1024))} MB.`);
       // Compressed (#3708), its size is what it gives once read, which reading it says.

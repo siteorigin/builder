@@ -142,6 +142,12 @@ export interface SiteShape {
   winterTitle?: string;
   /** The Team page's text, likewise. */
   teamText?: string;
+  /** The site's name (`blogname`). */
+  name?: string;
+  /** The address its posts name its pictures at, when not the one its uploads settings make (a network's site's, #3710). */
+  postedUploads?: string;
+  /** Leave its users out, as a network's site past the first shares the network's (#3710). */
+  noUsers?: boolean;
 }
 
 interface Post {
@@ -166,8 +172,8 @@ const TERMS: Array<[number, string, string, string]> = [
 ];
 
 /** The site's database tables, with something private in each a database has. */
-export function siteTables({ home = 'https://riverside.example', uploadPath = '', uploadUrl = '', winterTitle = 'Winter workshop', teamText = 'Sam and Alex.' }: SiteShape = {}): Table[] {
-  const uploads = uploadUrl || (uploadPath ? `${home}/${uploadPath}` : `${home}/wp-content/uploads`);
+export function siteTables({ home = 'https://riverside.example', uploadPath = '', uploadUrl = '', winterTitle = 'Winter workshop', teamText = 'Sam and Alex.', name = 'Riverside Bakery', postedUploads, noUsers = false }: SiteShape = {}): Table[] {
+  const uploads = postedUploads ?? (uploadUrl || (uploadPath ? `${home}/${uploadPath}` : `${home}/wp-content/uploads`));
   const posts: Post[] = [
     {
       id: 5,
@@ -220,7 +226,7 @@ export function siteTables({ home = 'https://riverside.example', uploadPath = ''
   const options: Array<[string, string]> = [
     ['siteurl', home],
     ['home', home],
-    ['blogname', 'Riverside Bakery'],
+    ['blogname', name],
     ['blogdescription', 'Bread and cakes'],
     ['admin_email', PRIVATE.email],
     ['permalink_structure', '/%year%/%monthnum%/%postname%/'],
@@ -241,7 +247,7 @@ export function siteTables({ home = 'https://riverside.example', uploadPath = ''
     { name: 'terms', columns: cols('#term_id name slug #term_group'), rows: TERMS.map(([id, , slug, name]) => [id, name, slug, 0]) },
     { name: 'term_taxonomy', columns: cols('#term_taxonomy_id #term_id taxonomy description #parent #count'), rows: TERMS.map(([id, taxonomy]) => [id + 100, id, taxonomy, '', 0, 0]) },
     { name: 'term_relationships', columns: cols('#object_id #term_taxonomy_id #term_order'), rows: posts.flatMap((p) => (p.terms ?? []).map((t) => [p.id, t + 100, 0])) },
-    { name: 'users', columns: cols('#ID user_login user_pass user_nicename user_email user_url user_registered user_activation_key #user_status display_name'), rows: [[1, 'sam', PRIVATE.hash, 'sam', PRIVATE.email, '', '2019-01-01 00:00:00', '', 0, 'Sam Baker']] },
+    ...(noUsers ? [] : [{ name: 'users', columns: cols('#ID user_login user_pass user_nicename user_email user_url user_registered user_activation_key #user_status display_name'), rows: [[1, 'sam', PRIVATE.hash, 'sam', PRIVATE.email, '', '2019-01-01 00:00:00', '', 0, 'Sam Baker']] }]),
     { name: 'options', columns: cols('#option_id option_name option_value autoload'), rows: options.map(([name, value], i) => [i + 1, name, value, 'yes']) },
     { name: 'comments', columns: cols('#comment_ID #comment_post_ID comment_author comment_author_email comment_content'), rows: [[1, 10, 'A reader', PRIVATE.comment, 'Lovely!']] }
   ];
@@ -289,5 +295,52 @@ export function siteFiles(pictures: Record<string, Buffer>, shape: SiteShape = {
     { name: 'plugins/siteorigin-panels/siteorigin-panels.php', bytes: '<?php /* Plugin Name: Page Builder by SiteOrigin */' },
     ...Object.entries(pictures).map(([path, bytes]) => ({ name: `uploads/${path}`, bytes })),
     { name: 'database.sql', bytes: ai1wmDump(siteTables(shape)) }
+  ];
+}
+
+// ---------------------------------------------------------------------------
+// A WordPress network (#3710)
+// ---------------------------------------------------------------------------
+
+/** A network at a folder of one address: its main site, and its second site at `/kitchen`. */
+export const NETWORK = 'https://network.example';
+export const KITCHEN = `${NETWORK}/kitchen`;
+
+/** The main site's shape, and the second site's: its own name, posts and pictures (under `uploads/sites/2/`), and the network's users. */
+export const MAIN_SITE: SiteShape = { home: NETWORK };
+export const KITCHEN_SITE: SiteShape = { home: KITCHEN, name: 'Kitchen Notes', winterTitle: 'Soup of the day', teamText: 'Robin and Kit.', postedUploads: `${KITCHEN}/wp-content/uploads/sites/2`, noUsers: true };
+
+/** A site of the network as `multisite.json` lists it. */
+export const multisiteSite = (id: number, home: string) => ({
+  BlogID: id,
+  SiteURL: home,
+  HomeURL: home,
+  Plugins: [],
+  Template: 'bakery',
+  Stylesheet: 'bakery',
+  Uploads: '',
+  UploadsURL: '',
+  WordPress: { Uploads: id === 1 ? '/var/www/html/wp-content/uploads' : `/var/www/html/wp-content/uploads/sites/${id}`, UploadsURL: id === 1 ? `${home}/wp-content/uploads/` : `${home}/wp-content/uploads/sites/${id}/` }
+});
+
+/**
+ * A backup of the whole network, as the plugin's Multisite Extension writes one: `package.json` (the network's main
+ * address), `multisite.json` listing its sites, each site's pictures where WordPress keeps them (the main site's under
+ * `uploads/`, the second's under `uploads/sites/2/`, `blogs.dir/2/files/` with `blogsDir`), and one database with the
+ * main site's tables as `SERVMASK_PREFIX_…` and the second's as `SERVMASK_PREFIX_2_…`. `main` and `kitchen`: each
+ * site's pictures by their path under its own uploads folder. `multisite`: what `multisite.json` holds in place of
+ * the two sites.
+ */
+export function networkFiles(main: Record<string, Buffer>, kitchen: Record<string, Buffer>, { blogsDir = false, multisite }: { blogsDir?: boolean; multisite?: unknown } = {}): WpressFile[] {
+  // An old network's site keeps its uploads in `blogs.dir`, which its posts name at its own `/files` address.
+  const kitchenShape: SiteShape = blogsDir ? { ...KITCHEN_SITE, uploadPath: 'wp-content/blogs.dir/2/files', postedUploads: `${KITCHEN}/files` } : KITCHEN_SITE;
+  const tables = [...siteTables(MAIN_SITE), ...siteTables(kitchenShape).map((t) => ({ ...t, name: `2_${t.name}` }))];
+  return [
+    { name: 'package.json', bytes: packageJson(MAIN_SITE) },
+    { name: 'multisite.json', bytes: JSON.stringify(multisite ?? { Network: true, Sites: [multisiteSite(1, NETWORK), multisiteSite(2, KITCHEN)], Plugins: [], Admins: ['sam'] }) },
+    { name: 'themes/bakery/style.css', bytes: '/* Theme Name: Bakery */' },
+    ...Object.entries(main).map(([path, bytes]) => ({ name: `uploads/${path}`, bytes })),
+    ...Object.entries(kitchen).map(([path, bytes]) => ({ name: blogsDir ? `blogs.dir/2/files/${path}` : `uploads/sites/2/${path}`, bytes })),
+    { name: 'database.sql', bytes: ai1wmDump(tables) }
   ];
 }

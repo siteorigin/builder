@@ -685,6 +685,16 @@ describe("finding the dump's table prefix", () => {
     expect(rows.map((r) => r.values.option_value)).toEqual(['SERVMASK_PREFIX_']);
   });
 
+  it("reads a network's site with the tables it shares under their own names (#3710)", async () => {
+    const users = (prefix: string) => `CREATE TABLE \`${prefix}users\` (\`ID\` int, \`display_name\` text);\nINSERT INTO \`${prefix}users\` VALUES (1,'${prefix}');\n`;
+    const source = dump(options('wp_'), users('wp_'), options('wp_2_'), options('wp_10_'), users('wp_10_'));
+    const { rows } = await read(source, { tables: { ...tables, users: ['display_name'] }, prefix: 'wp_10_', named: { users: 'WP_users' } });
+    expect(rows.map((r) => `${r.table}:${r.values.option_value ?? r.values.display_name}`)).toEqual(['users:wp_', 'options:wp_10_']);
+    // One table's rows read twice under one name, or a name with no prefix to set it beside, are refused before reading.
+    await expect(read(source, { tables: { options: ['option_value'], users: ['display_name'] }, prefix: 'wp_', named: { users: 'wp_options' } })).rejects.toThrow('Two tables asked for come to the same name.');
+    await expect(read(source, { tables, named: { options: 'wp_options' } })).rejects.toThrow('Tables named apart from the prefix need the prefix.');
+  });
+
   it("passes over a plugin's table with a WordPress table's ending, and a network's numbered sites", async () => {
     const aioseo = 'CREATE TABLE `wp_aioseo_options` (`id` int, `option_name` text, `data` text);\nINSERT INTO `wp_aioseo_options` VALUES (1,\'x\',\'y\');\n';
     const { rows, summary } = await read(dump(aioseo, options('wp_2_'), options('wp_3_'), options('wp_')), { tables });

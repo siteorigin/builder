@@ -4,7 +4,9 @@
  * and its pictures looked for among the site's uploads in the same ZIP file, all in place, nothing unpacked. A backup
  * saved as a DupArchive (`.daf`, #3707) is read the same way, its headers walked for its list of contents. The ZIP
  * file is opened once for a read and closed however the read ends. It is read only when it is the very file Import
- * looked at, and a review read again reads the very file its first read did (`stamp`, pictures.ts openImportZip).
+ * looked at, and a review read again reads the very file its first read did (`stamp`, pictures.ts openImportZip). A
+ * backup of a WordPress network (#3710) offers its sites as its description lists them, and the one chosen is read
+ * alone: its own tables (`<prefix><id>_…`), the network's users, and its own uploads.
  */
 import { basename } from 'node:path';
 import type { RichPages } from '@shared/richtext';
@@ -12,10 +14,11 @@ import { ZipError } from '../unzip';
 import type { ZipArchive, ZipMember } from '../zip-members';
 import { dafWithoutBackup, damagedBackup, dumpOrder, duplicatorFiles, duplicatorProblem, MAX_DESCRIPTION_BYTES, multisiteRefusal, partialBackup, readDescription, savedFile, type DuplicatorDescription, type DuplicatorRefusal } from './duplicator';
 import { keepSite, keptSite } from './kept-site';
-import { ArchiveChanged, BACKUP_WORDING, openImportZip, zipLookup } from './pictures';
-import type { KnownPosts, ReportProgress, SourcePost } from './source';
+import { blogPrefix, offeredSite } from './network';
+import { ArchiveChanged, BACKUP_WORDING, networkScoped, openImportZip, zipLookup } from './pictures';
+import type { KnownPosts, NetworkRead, ReportProgress, SourcePost } from './source';
 import { DumpError } from './sql-dump';
-import { readDumpSite } from './wordpress-dump';
+import { readDumpSite, type DumpSiteOptions } from './wordpress-dump';
 import type { WordPressSite } from './wordpress-site';
 import { wordpressSource } from './wordpress-source';
 import type { SiteKeeping, WordPressRead } from './wxr';
@@ -42,10 +45,11 @@ async function description(archive: ZipArchive, member: ZipMember, name: string)
 /**
  * The site in database `dumps` of `archive` (the backup `label`): its files read one after another as one dump, each
  * gzipped or not, twice (readDumpSite), with `progress` told how many of their bytes have been read, after the `before`
- * bytes the ZIP file's list of contents took. `prefix`: the description's. `ended`: each file must end with Duplicator's
- * end marker (its files of a table, each of which Duplicator closes with it).
+ * bytes the ZIP file's list of contents took. `at`: where its tables are (the description's prefix, or a network's site's
+ * own, #3710). `ended`: each file must end with Duplicator's end marker (its files of a table, each of which Duplicator
+ * closes with it).
  */
-async function readBackupDump(archive: ZipArchive, dumps: readonly ZipMember[], prefix: string | undefined, label: string, before: number, ended: boolean, progress?: ReportProgress): Promise<WordPressSite> {
+async function readBackupDump(archive: ZipArchive, dumps: readonly ZipMember[], at: Pick<DumpSiteOptions, 'prefix' | 'addresses' | 'network'>, label: string, before: number, ended: boolean, progress?: ReportProgress): Promise<WordPressSite> {
   // Read twice: its bytes count twice.
   const total = before + dumps.reduce((sum, m) => sum + m.size, 0) * 2;
   let done = before;
@@ -59,7 +63,7 @@ async function readBackupDump(archive: ZipArchive, dumps: readonly ZipMember[], 
     }
   }
   try {
-    return await readDumpSite(() => dumps.map(bytes), { ...(prefix === undefined ? {} : { prefix }), ended });
+    return await readDumpSite(() => dumps.map(bytes), { ...at, ended });
   } catch (e) {
     // The dump's own errors say where it went wrong and never what a row held; the ZIP file's, which of its files is
     // damaged. Anything else is never quoted, in case it does.
@@ -72,7 +76,9 @@ async function readBackupDump(archive: ZipArchive, dumps: readonly ZipMember[], 
  * The posts of Duplicator backup `file` (#3704), and with `withPages` its ordinary pages, as readWordPress reads an
  * export's: its database read from the ZIP file, its pictures looked for among the site's uploads in it. `keeping` is
  * readWordPress's (#3699). `stamp`: what the ZIP file was when Import looked at it, or when the review's first read read
- * it (PictureOrigin.stamp); one replaced or written to since is not read.
+ * it (PictureOrigin.stamp); one replaced or written to since is not read. A backup of a WordPress network (#3710) is read
+ * for the site `site` names, by its blog ID; with none named, its sites are what is read (NetworkRead), as its
+ * description lists them. A network of one site is that site's.
  */
 export async function readDuplicator(
   file: string,
@@ -83,8 +89,9 @@ export async function readDuplicator(
   postTypes?: readonly string[],
   progress?: ReportProgress,
   keeping?: SiteKeeping,
-  stamp?: string
-): Promise<WordPressRead> {
+  stamp?: string,
+  site?: string
+): Promise<WordPressRead | NetworkRead> {
   const label = basename(file);
   const name = `“${label}”`;
   // The ZIP file's list of contents is read first, which on a slow disk takes a while: how far it has got is said.
@@ -104,23 +111,35 @@ export async function readDuplicator(
     const problem = duplicatorProblem(archive, files, name);
     if (problem || files === 'ambiguous') throw refused(problem ?? damagedBackup(name));
     const read = await description(archive, files.description, name);
-    if (read.multisite) throw refused(multisiteRefusal(name));
     const dumps = dumpOrder(files, read.dumpFiles);
     if (dumps === 'partial') throw refused(partialBackup(name, savedFile(archive)));
     if (!dumps) throw refused(damagedBackup(name));
+    let at: Pick<DumpSiteOptions, 'prefix' | 'addresses' | 'network'> = read.prefix === undefined ? {} : { prefix: read.prefix };
+    if (read.multisite) {
+      // A network's (#3710): the site chosen, or its one site; with neither, its sites, as its description lists them.
+      const { network, prefix: base } = read;
+      if (!network || base === undefined) throw refused(multisiteRefusal(name));
+      const chosen = site !== undefined ? network.sites.find((s) => s.id === site) : network.sites.length === 1 ? network.sites[0] : undefined;
+      if (site !== undefined && !chosen) throw new Error(`${name} no longer holds the site chosen. Choose Import… again.`);
+      if (!chosen) return { sites: network.sites.map((s) => offeredSite(s.id, s.name, [s.home, s.siteurl], s.id === network.main)) };
+      // Its own tables and addresses, and the network's users.
+      at = { prefix: blogPrefix(base, chosen.id), addresses: { home: chosen.home, siteurl: chosen.siteurl }, network: { id: chosen.id, main: chosen.id === network.main, base } };
+    }
     // What the review kept is read on from where the ZIP file's list of contents left off, so how far it has got only goes forward.
     const after: ReportProgress | undefined = progress && ((p) => progress(p.phase === 'file' ? { ...p, done: listed + p.done, ...(p.total === undefined ? {} : { total: listed + p.total }) } : p));
-    const site = keeping && 'from' in keeping ? await keptSite(keeping.from, after) : await readBackupDump(archive, dumps, read.prefix, label, listed, !!read.dumpFiles?.length && files.dumpFolder !== undefined, progress);
+    const wp = keeping && 'from' in keeping ? await keptSite(keeping.from, after) : await readBackupDump(archive, dumps, at, label, listed, !!read.dumpFiles?.length && files.dumpFolder !== undefined, progress);
     let kept: WordPressRead['kept'];
     if (keeping && 'keep' in keeping) {
       // Kept before it is converted, which lets go of its items.
-      kept = await keepSite(site, keeping.keep, progress).catch(() => {
+      kept = await keepSite(wp, keeping.keep, progress).catch(() => {
         throw new Error(`${label} was read, but the review could not keep what was read on this computer. Check that there is space on the disk, then try again.`);
       });
     }
-    // The site's own files are at the top of the ZIP file, as Duplicator writes them.
-    const pictures = zipLookup(archive, { kind: 'zip', place: BACKUP_WORDING.place, file, stamp: opened.stamp, prefix: '' }, BACKUP_WORDING);
-    const source = await wordpressSource(site, { label, pictures, pages, emit, known, withPages, postTypes, consume: true, progress });
+    // The site's own files are at the top of the ZIP file, as Duplicator writes them; a network's site takes only its own pictures (#3710).
+    const lookup = zipLookup(archive, { kind: 'zip', place: BACKUP_WORDING.place, file, stamp: opened.stamp, prefix: '' }, BACKUP_WORDING);
+    const place = wp.uploads?.network;
+    const pictures = place ? networkScoped(lookup, place, ['wp-content']) : lookup;
+    const source = await wordpressSource(wp, { label, pictures, pages, emit, known, withPages, postTypes, consume: true, progress });
     return kept ? { ...source, kept } : source;
   } finally {
     await archive.close();

@@ -127,6 +127,18 @@ export interface WordPressSite {
 export interface WordPressUploads {
   url: string;
   folders: string[][];
+  /**
+   * The site's place in a WordPress network (#3710), for a site read from a backup of the whole network: its blog ID,
+   * and whether it is the network's main site. Its pictures are its own uploads alone, never another site's
+   * (pictures.ts networkScoped).
+   */
+  network?: NetworkPlace;
+}
+
+/** A site's place in a WordPress network (#3710): its blog ID (`2`), and whether it is the network's main site. */
+export interface NetworkPlace {
+  id: string;
+  main: boolean;
 }
 
 /**
