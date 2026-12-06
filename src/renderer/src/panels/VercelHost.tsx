@@ -356,7 +356,7 @@ export function VercelHost({ connection, binding, bindings, mode, disabled, refr
           intro={replacing ? (refusedShown ? replaceIntro('Vercel', 'access token', accountName) : 'Make a new access token whose Scope includes the account or team to publish to, then paste it to use in its place.') : who.adding ? undefined : 'Connect your Vercel account in three steps. An access token lets SiteOrigin Builder publish there for you.'}
           input={<input ref={tokenRef} id={`${ids}-token`} className="input" type="password" autoComplete="off" spellCheck={false} placeholder="Paste the token here" value={token} readOnly={off} aria-invalid={problem?.at === 'connect' || undefined} aria-describedby={`${problem?.at === 'connect' ? `${ids}-problem ` : ''}${ids}-hint`} onChange={(e) => (setToken(e.target.value), e.target.value.trim() && setProblem((p) => (p?.at === 'connect' ? null : p)))} />}
           testing={work === 'connect'}
-          submitDisabled={off}
+          submitDisabled={off || !token.trim()}
           problem={said('connect', 'disconnect')}
           token={<HostLink url={VERCEL_TOKENS_URL}>Create an access token in Vercel</HostLink>}
           tokenNote="Give it a name, choose your account or team under Scope, then Create and copy the token Vercel shows."

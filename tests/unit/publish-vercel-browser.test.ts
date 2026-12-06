@@ -223,11 +223,15 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
     expect(await account()).toBe('Not connected');
     await button('Create an access token in Vercel').click();
     expect(await calls('open')).toEqual([['https://vercel.com/account/tokens']]);
-    await button('Test and connect').click();
-    expect(await card().getByRole('alert').innerText()).toContain('Paste your Vercel access token, then test it.');
+    // Nothing to test yet: the button says so instead of answering with an error (#3778).
+    expect(await button('Test and connect').getAttribute('aria-disabled')).toBe('true');
+    expect(await card().getByRole('alert').count()).toBe(0);
     expect(await calls('connect')).toEqual([]);
     const token = card().getByLabel('Access token', { exact: true });
     expect(await token.getAttribute('type')).toBe('password');
+    await token.press('Enter');
+    expect(await card().getByRole('alert').count()).toBe(0);
+    expect(await calls('connect')).toEqual([]);
     await token.fill(TOKEN);
     await token.press('Enter');
     await expect.poll(account).toBe('Connected as ada');
@@ -383,9 +387,9 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
     expect(await steps.nth(1).getByLabel('Access token', { exact: true }).count()).toBe(1);
     expect(await card().locator('.host-panel-row > button').allInnerTexts()).toEqual(['Test and connect', 'Cancel']);
     // Cancelled: closed, with nothing typed kept or said of it, and focus back on what opened it.
-    await button('Test and connect').click();
-    await expect.poll(() => card().getByRole('alert').count()).toBe(1);
+    expect(await button('Test and connect').getAttribute('aria-disabled')).toBe('true');
     await card().getByLabel('Access token', { exact: true }).fill('typed-then-cancelled');
+    expect(await button('Test and connect').getAttribute('aria-disabled')).toBeNull();
     await card().locator('.host-panel-row').getByRole('button', { name: 'Cancel', exact: true }).click();
     await expect.poll(() => card().getByLabel('Access token', { exact: true }).count()).toBe(0);
     await expect.poll(() => page.evaluate('document.activeElement?.dataset.testid')).toBe('host-account-add');
