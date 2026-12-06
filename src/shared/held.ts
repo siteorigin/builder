@@ -941,12 +941,12 @@ export function heldPrompt(
   // Said in the row's status, which is read out: long text (working notes) is cut short there, and shown in full above it.
   const quote = (t: string | null | undefined) => (t === '' ? 'nothing' : t ? `“${t.length > QUOTE_MAX ? `${t.slice(0, QUOTE_MAX).trimEnd()}…` : t}”` : null);
   // Its save did not reach the project's folder (#1435): the note says why and what to do. Nothing more is saved until
-  // the project is reopened after one that did not finish, so neither that one nor one refused meanwhile (`blocked`) is
-  // tried again here. Reopening finishes the first, so dismissing its row leaves that to happen, where discarding would
-  // say the edit goes; one refused meanwhile goes with its row.
+  // Retry in Project health (#3840), or a reopen, finishes one that did not finish, so neither that one nor one refused
+  // meanwhile (`blocked`) is tried again here. Retry finishes the first, so dismissing its row leaves that to happen,
+  // where discarding would say the edit goes; one refused meanwhile goes with its row, or is saved again once it is done.
   if (h.phase === 'failed' && h.save) {
     const copy: HeldAction[] = h.text ? ['copy'] : [];
-    const message = h.note ?? (h.save === 'unfinished' ? 'This edit is not saved yet. Close and reopen the project to finish saving it.' : 'This edit could not be saved.');
+    const message = h.note ?? (h.save === 'unfinished' ? 'This edit is not saved yet. Choose Retry in Project health to finish saving it.' : 'This edit could not be saved.');
     if (h.save === 'unfinished') return { message, actions: [...copy, 'dismiss'] };
     return { message, actions: h.save === 'blocked' ? [...copy, 'discard'] : ['retry', ...copy, 'discard'] };
   }
