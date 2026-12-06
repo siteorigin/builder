@@ -12,7 +12,7 @@ import { applyOperations } from '@engine/apply';
 import { validateOperation, type EditOperation } from '@shared/ops';
 import { validateState } from '@engine/validate';
 import { readWordPress } from '../../src/main/posts-import/wxr';
-import { knownPosts, planOperations, planPostImport, selectPlan } from '../../src/main/posts-import/plan';
+import { importedPageId, knownPosts, planOperations, planPostImport, selectPlan } from '../../src/main/posts-import/plan';
 import { layoutBlockParts, layoutWidgets, pageBuilderParts, phpUnserialize, shortcodeParts } from '../../src/main/posts-import/siteorigin';
 import type { ParsedSource } from '../../src/main/posts-import/source';
 
@@ -302,6 +302,43 @@ describe('importing Page Builder layouts from a WordPress export (#2154)', () =>
     expect(shown[2].props).toMatchObject({ heading: 'Bread club', lead: '' });
     expect(plan.pages[0].notes).toEqual(['A picture of its Page Builder sections was left out: it was not found in the chosen folder.']);
     expect(plan.missing).toEqual([expect.objectContaining({ post: 'Club', ref: 'https://old.example/wp-content/uploads/2020/01/gone.jpg' })]);
+  });
+
+  it('brings a page that opens with a hero without a title section, its hero’s heading the page’s, a hero further down under it (#3653)', async () => {
+    const s = site();
+    const hero = (heading: string): [string, Record<string, unknown>] => ['SiteOrigin_Widget_Hero_Widget', { frames: [{ content: `<h2>${heading}</h2><p>Made to last.</p>`, buttons: [], background: { image: 50 } }] }];
+    const data = layout(hero('Oak, by hand'), ['SiteOrigin_Widget_Cta_Widget', { title: 'Visit', button: { text: 'Go', url: 'https://shop.example/' } }], hero('Walnut, too'));
+    const source = await read(wxr([entry('page', 20, 'Home', 'workshop', '', meta('panels_data', ser(data))), attachment(50, '2020/01/oak.jpg', 'Oak')], ['2020/01/oak.jpg']), s);
+    const { after } = commit(s, source);
+    const shown = sections(after, '/workshop/');
+    expect(shown.map((x) => x.componentId)).toEqual(['hero.split', 'cta.banner', 'hero.split']);
+    expect(shown[0].props).toMatchObject({ heading: 'Oak, by hand', headingLevel: 'h1', lead: 'Made to last.' });
+    expect(shown[2].props).toMatchObject({ heading: 'Walnut, too', headingLevel: 'h2' });
+    expect(validateState(after).filter((d) => d.severity === 'error')).toEqual([]);
+
+    // Text before the hero keeps the title section, and the hero under it.
+    const led = await read(wxr([entry('page', 20, 'Home', 'workshop', `<!-- wp:paragraph --><p>Welcome.</p><!-- /wp:paragraph -->${layoutBlock(layout(hero('Oak, by hand')))}`), attachment(50, '2020/01/oak.jpg', 'Oak')], ['2020/01/oak.jpg']), s);
+    const under = sections(commit(s, led).after, '/workshop/');
+    expect(under.map((x) => x.componentId)).toEqual(['intro.page', 'content.text', 'hero.split']);
+    expect(under[2].props.headingLevel).toBe('h2');
+  });
+
+  it('brings a front page that opens with a hero into an empty Home, and in place of a starter page, without a title section (#3653)', async () => {
+    const data = ser(layout(['SiteOrigin_Widget_Hero_Widget', { frames: [{ content: '<h2>Oak, by hand</h2>', buttons: [] }] }]));
+    const front = entry('page', 10, 'Home', 'home', '', meta('panels_data', data)).replace('https://old.example/home/', 'https://old.example/');
+    const blank = createStarterState('blank', 'Joinery', false);
+    const plan = selectPlan(planPostImport(blank, await read(wxr([front]), blank), '2026-11-24', { frontPage: 'home' }), 'skip');
+    expect(plan.pages[0].intoHome).toBeDefined();
+    const home = applyOperations(blank, planOperations(plan, new Map())).state;
+    expect(sections(home, '/').map((x) => [x.componentId, x.props.heading, x.props.headingLevel])).toEqual([['hero.centered', 'Oak, by hand', 'h1']]);
+
+    const s = site();
+    const about = Object.values(s.pages).find((p) => p.route === '/about/')!;
+    const page = entry('page', 11, 'About', 'about', '', meta('panels_data', data));
+    const replaced = selectPlan(planPostImport(s, await read(wxr([page]), s), '2026-11-24', { replaceStarter: [`${importedPageId('https://old.example', '11')}>${about.id}`] }), 'skip');
+    expect(replaced.pages[0].replaces).toBeDefined();
+    const after = applyOperations(s, planOperations(replaced, new Map())).state;
+    expect(sections(after, '/about/').map((x) => [x.componentId, x.props.heading, x.props.headingLevel])).toEqual([['hero.centered', 'Oak, by hand', 'h1']]);
   });
 
   it('keeps an accordion’s formatting and links in its drawers, and puts one with a picture into the page’s text (#2178)', async () => {
