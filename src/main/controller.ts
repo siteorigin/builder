@@ -1786,7 +1786,7 @@ export class Controller {
         // So does one that stopped making progress (#3835), wherever it stalled.
         const stalled = (e as { code?: unknown } | null)?.code === NPM_STALLED;
         if (!(e instanceof ToolsDownloadError || stalled) || signal.aborted || takenOver || !(await staged.stillOwner()) || signal.aborted) throw e;
-        toolsMissing = { state: 'error', message: friendlyError(e.message), detail: e.message };
+        toolsMissing = { state: 'error', message: friendlyError((e as Error).message), detail: (e as Error).message };
       }
       if (signal.aborted) throw new Error('Canceled');
       // From the moment the open project starts closing, the new one is replacing it: there is nothing left to cancel.
