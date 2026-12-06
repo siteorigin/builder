@@ -3,7 +3,6 @@ import type { BaseWindow, KeyboardEvent, MenuItem, SaveDialogOptions, WebContent
 import { basename, join, dirname, normalize, relative, isAbsolute } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { availableParallelism, release } from 'node:os';
-import { statfsSync, statSync } from 'node:fs';
 import { mkdir, open as fsOpen, rm } from 'node:fs/promises';
 // First, so the trace (src/main/perf.ts) starts before anything else this module imports is evaluated.
 import { perf } from './perf';
@@ -26,7 +25,7 @@ import { createLeaveGate, type LeaveAnswer } from './leave-gate';
 import { forwardsKey, menuKeyCopy } from './history-keys';
 import { createMenuCommands, type MenuCommand } from './menu-commands';
 import { appMenuTemplate, noticesFile, offersDeveloperItems, viewMenuAiAvailable } from './app-menu';
-import { startAppUpdates, type AppUpdates, type Updater } from './app-updates';
+import { replaceAppImage, startAppUpdates, type AppUpdates, type Updater } from './app-updates';
 import type { GuestRole } from '@shared/live/limits';
 import { DEFAULT_SHORTCUTS } from '@shared/shortcuts';
 import { isEditorViewMenuSnapshot, type EditorViewMenuSnapshot, type EditorViewMenuState, type ViewMenuAction } from '@shared/view-menu';
@@ -1957,6 +1956,7 @@ const recoveries = new WeakMap<BrowserWindow, EditorRecovery>();
 let windowComing = false;
 
 async function createWindow() {
+  if (installingUpdate) return;
   if ((win && !win.isDestroyed()) || windowComing) return;
   windowComing = true;
   let settings: Awaited<ReturnType<typeof loadSettings>>['settings'];
@@ -2430,19 +2430,17 @@ function startUpdates() {
   if (!onlyInstance) return;
   const macOS = process.platform === 'darwin';
   const appImage = process.platform === 'linux' ? process.env.APPIMAGE : undefined;
-  let updater: Updater | null = null;
   updates = startAppUpdates(
     { packaged: app.isPackaged, automated },
-    () => (updater = electronUpdater().autoUpdater as unknown as Updater),
+    () => electronUpdater().autoUpdater as unknown as Updater,
     {
       currentVersion: app.getVersion(),
       platform: process.platform,
       native: macOS ? nativeUpdater : null,
-      appImage,
+      installAppImage: appImage ? (downloaded) => replaceAppImage(appImage, downloaded) : undefined,
       quit: () => app.quit(),
       // With the arguments it was started with: Electron starts only the executable when given one without them.
       relaunch: (execPath) => app.relaunch({ execPath, args: process.argv.slice(1) }),
-      installProblem: () => (appImage && updater ? appImageRoom(appImage, (updater as { installerPath?: string | null }).installerPath ?? null) : null),
       onChange: () => buildMenu(),
       onProgress: (fraction) => {
         if (win && !win.isDestroyed()) win.setProgressBar(fraction ?? -1);
@@ -2484,32 +2482,18 @@ function startUpdates() {
   );
 }
 
-/**
- * Why a downloaded AppImage cannot replace the running one, or null. The updater deletes the running image before it
- * moves the new one in, and a move to another disk copies: without room for the copy, the app would be left with
- * neither.
- */
-function appImageRoom(image: string, downloaded: string | null): string | null {
-  if (!downloaded) return null;
-  try {
-    const folder = dirname(image);
-    if (statSync(folder).dev === statSync(downloaded).dev) return null;
-    const free = statfsSync(folder);
-    if (free.bavail * free.bsize >= statSync(downloaded).size + 16 * 1024 * 1024) return null;
-    return `There is not enough free space in ${folder} for the new version. Free some space there and try again.`;
-  } catch {
-    return null;
-  }
-}
-
 /** A restart into an update the installer could not take: the app goes on running (the project it closed stays closed). */
 function updateInstallFailed() {
+  installingUpdate = false;
   quitState = 'idle';
   quitAccepted = false;
   controller.quitting = false;
   // macOS closed its windows for the installer: one opens again.
   if (!BrowserWindow.getAllWindows().length) void createWindow();
 }
+
+/** The installer has been handed the app: no window opens meanwhile (the Dock, a second launch), on any project. */
+let installingUpdate = false;
 
 function buildMenu() {
   // Undo and Redo belong to whatever has focus, which only the editor knows: a text field (a visitor's in
@@ -2812,11 +2796,17 @@ app.on('before-quit', (e) => {
       e.preventDefault();
       quitState = 'done';
       handingOver = true;
+      installingUpdate = true;
       setImmediate(() => {
+        try {
+          // macOS: the windows go first, as the project already has. Squirrel.Mac then quits at once; left open, it
+          // would close them itself and, if its install failed, try again at a later close of the last window. One
+          // window's going can take another (its helpers) with it.
+          if (process.platform === 'darwin') for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.destroy();
+        } catch (error) {
+          console.warn('A window would not close for the update:', errorText(error));
+        }
         handingOver = false;
-        // macOS: the windows go first, as the project already has. Squirrel.Mac then quits at once; left open, it would
-        // close them itself and, if its install failed, try again at a later close of the last window.
-        if (process.platform === 'darwin') for (const w of BrowserWindow.getAllWindows()) w.destroy();
         updates?.install(updateInstallFailed);
       });
     }

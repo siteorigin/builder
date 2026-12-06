@@ -9,6 +9,8 @@
  * electron-updater for them, so nothing reaches the network and nothing is asked. No Electron import, so the flow can
  * be driven with a fake updater and fake timers in a test.
  */
+import { chmodSync, copyFileSync, renameSync, statSync, unlinkSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 
 /** Whether this launch checks for updates: only a packaged app a person launched. */
 export function updatesEnabled({ packaged, automated }: { packaged: boolean; automated: boolean }): boolean {
@@ -19,12 +21,6 @@ export function updatesEnabled({ packaged, automated }: { packaged: boolean; aut
 export const FIRST_CHECK_MS = 30_000;
 /** Then the feed is checked again this long after each check ends, while the app runs and no update is waiting. */
 export const CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000;
-/** A check of the feed that has not answered by now has failed. */
-export const CHECK_TIMEOUT_MS = 60_000;
-/** A download that has made no progress for this long has failed. */
-export const DOWNLOAD_STALL_MS = 2 * 60 * 1000;
-/** Squirrel.Mac checks and stages a downloaded update once it has it; past this, staging has failed. */
-export const STAGING_TIMEOUT_MS = 5 * 60 * 1000;
 /** After handing over to the installer, the app should be gone by now; if it is not, the install failed. */
 export const INSTALL_TIMEOUT_MS = 30_000;
 /** The menu's progress moves in steps this size, so the menu is not rebuilt on every progress event. */
@@ -45,14 +41,13 @@ export interface Updater {
   autoRunAppAfterInstall: boolean;
   /** Null when this installation cannot update itself (an AppImage run without its launcher, say). */
   checkForUpdates(): Promise<UpdateCheck | null>;
-  downloadUpdate(): Promise<unknown>;
+  /** The downloaded files: the installer (on macOS, none: Squirrel.Mac holds it). */
+  downloadUpdate(): Promise<string[]>;
   quitAndInstall(isSilent?: boolean, isForceRunAfter?: boolean): void;
   on(event: 'download-progress', listener: Listener<{ percent: number }>): unknown;
   on(event: 'error', listener: Listener<Error>): unknown;
-  on(event: 'appimage-filename-updated', listener: Listener<string>): unknown;
   removeListener(event: 'download-progress', listener: Listener<{ percent: number }>): unknown;
   removeListener(event: 'error', listener: Listener<Error>): unknown;
-  removeListener(event: 'appimage-filename-updated', listener: Listener<string>): unknown;
 }
 
 /** Electron's own `autoUpdater` (Squirrel.Mac), as far as waiting for it to stage an update goes. */
@@ -101,13 +96,10 @@ export interface AppUpdatesOptions {
   quit: () => void;
   /** Start `execPath` once this process has quit (Electron's app.relaunch): how a replaced AppImage starts again. */
   relaunch?: (execPath: string) => void;
-  /** Why the downloaded update cannot be installed here (not enough room beside an AppImage, say), or null. Asked
-   *  before the app quits for a restart. */
-  installProblem?: () => string | null;
+  /** Linux: put the downloaded AppImage in place of the running one (replaceAppImage), returning where it now is. */
+  installAppImage?: (downloaded: string) => string;
   /** macOS: Electron's autoUpdater, which must have staged a download before a restart can install it. */
   native?: NativeUpdater | null;
-  /** The running AppImage, which the installer replaces: APPIMAGE in its launcher's environment. */
-  appImage?: string;
   /** The state changed (the menu shows it). */
   onChange?: (state: UpdateState) => void;
   /** Download progress for the window's progress bar: 0 to 1, or null when no download is under way. */
@@ -118,9 +110,6 @@ export interface AppUpdatesOptions {
   clearTimeout?: (handle: unknown) => void;
   firstCheckMs?: number;
   intervalMs?: number;
-  checkTimeoutMs?: number;
-  downloadStallMs?: number;
-  stagingTimeoutMs?: number;
   installTimeoutMs?: number;
 }
 
@@ -162,21 +151,16 @@ export function updateErrorText(error: unknown): string {
 }
 
 /**
- * Listen for Squirrel.Mac staging the update it is about to be handed (from before the download, so an early event is
- * never missed). `wait` arms the deadline once the download is done: the time a slow download takes never counts.
+ * Listen for Squirrel.Mac staging the update it is about to be handed, from before the download so an early event is
+ * never missed. `result` settles when it has staged it or failed; `stop` lets go without settling (the app quitting).
  */
-function watchStaging(native: NativeUpdater, later: (fn: () => void, ms: number) => unknown, cancel: (handle: unknown) => void) {
-  let over = false;
-  let timer: unknown = null;
+function watchStaging(native: NativeUpdater) {
   let settle!: (error: Error | null) => void;
   const result = new Promise<void>((resolve, reject) => {
     settle = (error) => (error ? reject(error) : resolve());
   });
   result.catch(() => undefined);
   const stop = () => {
-    over = true;
-    if (timer !== null) cancel(timer);
-    timer = null;
     native.removeListener('update-downloaded', done);
     native.removeListener('error', failed);
   };
@@ -190,13 +174,41 @@ function watchStaging(native: NativeUpdater, later: (fn: () => void, ms: number)
   };
   native.once('update-downloaded', done);
   native.once('error', failed);
-  return {
-    wait(ms: number): Promise<void> {
-      if (!over) timer = later(() => failed(new Error('The downloaded update was not ready to install in time.')), ms);
-      return result;
-    },
-    stop
-  };
+  return { result, stop };
+}
+
+/**
+ * Put a downloaded AppImage in place of the running one, `image`, and return where it now is. electron-updater's own
+ * install deletes the running image before it moves the new one in, which leaves neither when the move (a copy, from
+ * another disk) fails; here the new image is copied beside the old one first and then renamed over it in one step, so
+ * a failure leaves the old one as it was. A name with a version in it takes the new version's name (the old file then
+ * goes); one without keeps its name.
+ */
+export function replaceAppImage(image: string, downloaded: string): string {
+  const folder = dirname(image);
+  const versioned = /\d+\.\d+\.\d+/.test(basename(image));
+  const target = versioned ? join(folder, basename(downloaded)) : image;
+  const staged = join(folder, `.${basename(target)}.${process.pid}.new`);
+  try {
+    copyFileSync(downloaded, staged);
+    chmodSync(staged, statSync(image).mode | 0o755);
+    renameSync(staged, target);
+  } catch (error) {
+    try {
+      unlinkSync(staged);
+    } catch {
+      // Never made.
+    }
+    throw error;
+  }
+  if (target !== image) {
+    try {
+      unlinkSync(image);
+    } catch {
+      // The old version stays beside the new one: nothing is lost.
+    }
+  }
+  return target;
 }
 
 /**
@@ -220,7 +232,6 @@ export function startAppUpdates(launch: { packaged: boolean; automated: boolean 
 export function createAppUpdates(options: AppUpdatesOptions): AppUpdates {
   const { updater, currentVersion, platform, prompts, quit } = options;
   const relaunch = options.relaunch ?? (() => undefined);
-  const installProblem = options.installProblem ?? (() => null);
   const native = options.native ?? null;
   const onChange = options.onChange ?? (() => undefined);
   const onProgress = options.onProgress ?? (() => undefined);
@@ -229,9 +240,6 @@ export function createAppUpdates(options: AppUpdatesOptions): AppUpdates {
   const cancel = options.clearTimeout ?? ((handle: unknown) => clearTimeout(handle as ReturnType<typeof setTimeout>));
   const firstCheckMs = options.firstCheckMs ?? FIRST_CHECK_MS;
   const intervalMs = options.intervalMs ?? CHECK_INTERVAL_MS;
-  const checkTimeoutMs = options.checkTimeoutMs ?? CHECK_TIMEOUT_MS;
-  const downloadStallMs = options.downloadStallMs ?? DOWNLOAD_STALL_MS;
-  const stagingTimeoutMs = options.stagingTimeoutMs ?? STAGING_TIMEOUT_MS;
   const installTimeoutMs = options.installTimeoutMs ?? INSTALL_TIMEOUT_MS;
 
   // Checks and downloads are driven by their promises, one at a time, so each failure is reported once, by the
@@ -239,7 +247,7 @@ export function createAppUpdates(options: AppUpdatesOptions): AppUpdates {
   updater.autoDownload = false;
   // A downloaded update installs only when the author restarts for it, except on macOS, where Squirrel.Mac is handed
   // it only with this on and installs it whenever the app next quits. On Windows the installer run at a plain quit is
-  // silent, and a shutdown can cut it off halfway; an AppImage is swapped out before its replacement is in place.
+  // silent, and a shutdown can cut it off halfway; on Linux, replaceAppImage does the install instead.
   updater.autoInstallOnAppQuit = platform === 'darwin';
   // Windows: the installer starts the new version once it has installed it.
   updater.autoRunAppAfterInstall = true;
@@ -247,15 +255,14 @@ export function createAppUpdates(options: AppUpdatesOptions): AppUpdates {
   let state: UpdateState = { stage: 'idle' };
   let timer: unknown = null;
   let disposed = false;
-  /** The check (and download) under way, until it ends. */
+  /** The check (and download, and macOS staging) under way, until it has really ended: the next starts only then, since
+   *  electron-updater hands a second caller the same request while the first is still out. */
   let running: Promise<void> | null = null;
-  /** Bumped by each check: a check's late answer counts only while it is still the latest. */
-  let attempt = 0;
   /** Report what the check under way finds: the author asked, or joined a background check by asking. */
   let report = false;
-  /** Kept alive while a download makes progress; fails the download when it stalls. */
-  let kick: (() => void) | null = null;
   let staging: ReturnType<typeof watchStaging> | null = null;
+  /** The downloaded installer (Linux installs it itself). */
+  let downloaded: string | null = null;
   /** The version the author was asked about: a background check never asks twice. */
   let asked: string | null = null;
   /** A restart question is open or waiting its turn: never two. */
@@ -263,6 +270,8 @@ export function createAppUpdates(options: AppUpdatesOptions): AppUpdates {
   /** The version the author chose to restart into, from Restart Now until the installer has the app, Keep editing,
    *  or the install fails. */
   let restarting: string | null = null;
+  /** The quit for the restart has been taken over: `takeInstall` answers yes once. */
+  let claimed = false;
   let installing = false;
   /** Waiting for the installer to end the app; past INSTALL_TIMEOUT_MS the install failed. */
   let watchdog: unknown = null;
@@ -287,7 +296,6 @@ export function createAppUpdates(options: AppUpdatesOptions): AppUpdates {
 
   const progress = ({ percent }: { percent: number }) => {
     if (state.stage !== 'downloading' || !Number.isFinite(percent)) return;
-    kick?.();
     const clamped = Math.max(0, Math.min(100, percent));
     progressBar(clamped / 100);
     const step = Math.floor(clamped / PROGRESS_STEP) * PROGRESS_STEP;
@@ -312,38 +320,6 @@ export function createAppUpdates(options: AppUpdatesOptions): AppUpdates {
     }, ms);
   };
 
-  /** `promise`, failing with `message` once `ms` pass without it settling (or, with `kicked`, without a kick). */
-  function deadline<T>(promise: Promise<T>, ms: number, message: string, kicked = false): Promise<T> {
-    return new Promise<T>((resolve, reject) => {
-      let handle: unknown = null;
-      const arm = () => {
-        if (handle !== null) cancel(handle);
-        handle = later(() => {
-          handle = null;
-          if (kicked) kick = null;
-          reject(new Error(message));
-        }, ms);
-      };
-      const end = () => {
-        if (handle !== null) cancel(handle);
-        handle = null;
-        if (kicked) kick = null;
-      };
-      if (kicked) kick = arm;
-      arm();
-      promise.then(
-        (value) => {
-          end();
-          resolve(value);
-        },
-        (error: unknown) => {
-          end();
-          reject(error);
-        }
-      );
-    });
-  }
-
   const askRestart = async (version: string, manual: boolean) => {
     if (asking || restarting !== null || disposed) return;
     asking = true;
@@ -354,24 +330,18 @@ export function createAppUpdates(options: AppUpdatesOptions): AppUpdates {
       asked = version;
       // The answer counts only for the update still waiting, and never once the app is going.
       if (answer !== true || disposed || state.stage !== 'ready' || state.version !== version) return;
-      const problem = installProblem();
-      if (problem) {
-        log(`Update ${version} cannot be installed: ${problem}`);
-        void say(() => prompts.failed(problem));
-        return;
-      }
       restarting = version;
+      claimed = false;
       quit();
     } finally {
       asking = false;
     }
   };
 
-  /** One check, and the download of what it finds; `id` is its attempt. */
-  async function run(id: number): Promise<void> {
-    const current = () => id === attempt && !disposed;
+  /** One check, and the download of what it finds. */
+  async function run(): Promise<void> {
     const fail = (what: string, error: unknown) => {
-      if (!current()) return;
+      if (disposed) return;
       const message = updateErrorText(error);
       log(`${what}: ${message}`);
       progressBar(null);
@@ -381,12 +351,12 @@ export function createAppUpdates(options: AppUpdatesOptions): AppUpdates {
     set({ stage: 'checking' });
     let found: UpdateCheck | null;
     try {
-      found = await deadline(updater.checkForUpdates(), checkTimeoutMs, 'The update server did not answer.');
+      found = await updater.checkForUpdates();
     } catch (error) {
       fail('Update check failed', error);
       return;
     }
-    if (!current()) return;
+    if (disposed) return;
     if (!found) {
       log('Update check skipped: this installation cannot update itself.');
       set({ stage: 'idle' });
@@ -405,11 +375,12 @@ export function createAppUpdates(options: AppUpdatesOptions): AppUpdates {
     // Said while it downloads, not after: the dialog never holds the download up.
     if (report) void say(() => prompts.downloading(version));
     // Squirrel.Mac is handed the download at its end and stages it on its own.
-    const watching = native ? watchStaging(native, later, cancel) : null;
+    const watching = native ? watchStaging(native) : null;
     staging = watching;
+    let files: string[];
     try {
-      await deadline(updater.downloadUpdate(), downloadStallMs, 'The download stopped.', true);
-      if (watching) await watching.wait(stagingTimeoutMs);
+      files = await updater.downloadUpdate();
+      if (watching) await watching.result;
     } catch (error) {
       watching?.stop();
       fail('Update download failed', error);
@@ -417,7 +388,8 @@ export function createAppUpdates(options: AppUpdatesOptions): AppUpdates {
     } finally {
       if (staging === watching) staging = null;
     }
-    if (!current()) return;
+    if (disposed) return;
+    downloaded = Array.isArray(files) && typeof files[0] === 'string' ? files[0] : null;
     progressBar(null);
     log(`Update ${version} downloaded.`);
     set({ stage: 'ready', version });
@@ -442,8 +414,7 @@ export function createAppUpdates(options: AppUpdatesOptions): AppUpdates {
       await running;
     } else {
       report = manual;
-      const id = ++attempt;
-      const op = run(id).finally(() => {
+      const op = run().finally(() => {
         if (running === op) running = null;
         schedule(intervalMs);
       });
@@ -461,13 +432,14 @@ export function createAppUpdates(options: AppUpdatesOptions): AppUpdates {
       if (state.stage === 'ready' && asked !== state.version) void askRestart(state.version, false);
     },
     takeInstall: () => {
-      const take = restarting !== null && !installing && state.stage === 'ready' && state.version === restarting;
+      const take = restarting !== null && !claimed && !installing && state.stage === 'ready' && state.version === restarting;
       // Taken, it stays chosen until the installer has the app or fails: no second Restart Now meanwhile.
-      if (!take) restarting = null;
+      if (take) claimed = true;
+      else if (!claimed) restarting = null;
       return take;
     },
     cancelInstall: () => {
-      if (!installing) restarting = null;
+      if (!installing && !claimed) restarting = null;
     },
     install: (failed) => {
       if (installing || disposed) return;
@@ -479,19 +451,15 @@ export function createAppUpdates(options: AppUpdatesOptions): AppUpdates {
       log(`Installing update ${state.version}.`);
       installing = true;
       let settled = false;
-      let appImage: string | null = null;
-      const renamed = (file: string) => {
-        appImage = file;
-      };
       const finish = (error: unknown) => {
         if (settled) return;
         settled = true;
         installing = false;
         restarting = null;
+        claimed = false;
         if (watchdog !== null) cancel(watchdog);
         watchdog = null;
         updater.removeListener('error', caught);
-        updater.removeListener('appimage-filename-updated', renamed);
         // The app is quitting after all: nothing to say.
         if (disposed) return;
         const message = updateErrorText(error);
@@ -503,14 +471,13 @@ export function createAppUpdates(options: AppUpdatesOptions): AppUpdates {
       // Every updater reports a failed install as an `error`, and some (Windows, Linux) only that way.
       const caught = (error: Error) => finish(error);
       updater.on('error', caught);
-      updater.on('appimage-filename-updated', renamed);
       try {
         if (platform === 'linux') {
-          // Swap the AppImage in place without starting it: started now, the new version would meet this one's
+          // The new AppImage replaces this one without being started: started now, it would meet this one's
           // single-instance lock and quit. It starts once this process has gone.
-          updater.quitAndInstall(true, false);
-          const file = appImage ?? options.appImage;
-          if (!settled && file) relaunch(file);
+          if (!downloaded || !options.installAppImage) throw new Error('This copy of SiteOrigin Builder cannot update itself.');
+          relaunch(options.installAppImage(downloaded));
+          quit();
         } else {
           // Not silent, so Windows shows the installer's progress; the new version starts once it is in.
           updater.quitAndInstall(false, true);

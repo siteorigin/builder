@@ -1,8 +1,9 @@
 import { EventEmitter } from 'node:events';
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { createAppUpdates, startAppUpdates, updateErrorText, updatesEnabled, type AppUpdatesOptions, type UpdateCheck, type UpdateState } from '../../src/main/app-updates';
+import { createAppUpdates, replaceAppImage, startAppUpdates, updateErrorText, updatesEnabled, type AppUpdatesOptions, type UpdateCheck, type UpdateState } from '../../src/main/app-updates';
 import { launchMode } from '../../src/main/headless-desktop';
 
 /** A promise to settle by hand. */
@@ -22,7 +23,7 @@ class FakeUpdater extends EventEmitter {
   autoInstallOnAppQuit = false;
   autoRunAppAfterInstall = false;
   checks: ReturnType<typeof deferred<UpdateCheck | null>>[] = [];
-  downloads: ReturnType<typeof deferred<unknown>>[] = [];
+  downloads: ReturnType<typeof deferred<string[]>>[] = [];
   installs: [boolean | undefined, boolean | undefined][] = [];
   /** The flags as they were when the feed was first asked. */
   flagsAtCheck: [boolean, boolean, boolean] | null = null;
@@ -34,7 +35,7 @@ class FakeUpdater extends EventEmitter {
     return d.promise;
   }
   downloadUpdate() {
-    const d = deferred<unknown>();
+    const d = deferred<string[]>();
     this.downloads.push(d);
     return d.promise;
   }
@@ -116,7 +117,7 @@ async function ready(extra: Partial<AppUpdatesOptions> = {}, answer: boolean | n
   const found = s.updates.check(false);
   s.updater.checks[0]!.resolve(available('1.1.0'));
   await flush();
-  s.updater.downloads[0]!.resolve([]);
+  s.updater.downloads[0]!.resolve(['/cache/pending/siteorigin-builder-1.1.0-linux-x86_64.AppImage']);
   await found;
   await flush();
   return s;
@@ -191,7 +192,7 @@ describe('whether a launch checks for updates (#3870)', () => {
     const index = readFileSync('src/main/index.ts', 'utf8');
     // One call of the loader, inside the `load` startAppUpdates is given, and the launch it is given is this one's.
     expect(index.match(/electronUpdater\(\)/g)).toHaveLength(1);
-    expect(index).toMatch(/startAppUpdates\(\s*\{ packaged: app\.isPackaged, automated \},\s*\(\) => \(updater = electronUpdater\(\)/);
+    expect(index).toMatch(/startAppUpdates\(\s*\{ packaged: app\.isPackaged, automated \},\s*\(\) => electronUpdater\(\)\.autoUpdater/);
   });
 });
 
@@ -203,6 +204,9 @@ describe('in-app updates (#3870)', () => {
     const mac = setup({ platform: 'darwin', native: new EventEmitter() as never });
     void mac.updates.check(false);
     expect(mac.updater.flagsAtCheck).toEqual([false, true, true]);
+    const linux = setup({ platform: 'linux' });
+    void linux.updates.check(false);
+    expect(linux.updater.flagsAtCheck).toEqual([false, false, true]);
   });
 
   it('checks in the background after a delay and then an interval after each check ends, saying nothing when there is no update', async () => {
@@ -348,36 +352,6 @@ describe('in-app updates (#3870)', () => {
     expect(prompts.failed).toHaveBeenCalledOnce();
   });
 
-  it('gives up on a check that never answers and on a download that stops, and can check again', async () => {
-    const { updater, time, prompts, updates } = setup({ checkTimeoutMs: 10_000, downloadStallMs: 20_000 });
-    const first = updates.check(true);
-    await time.advance(10_000);
-    await first;
-    expect(updates.state()).toEqual({ stage: 'idle' });
-    expect(prompts.failed).toHaveBeenLastCalledWith('The update server did not answer.');
-    // Its late answer changes nothing.
-    updater.checks[0]!.resolve(available('9.9.9'));
-    await flush();
-    expect(updates.state()).toEqual({ stage: 'idle' });
-    expect(updater.downloads).toHaveLength(0);
-
-    const second = updates.check(true);
-    updater.checks[1]!.resolve(available('1.1.0'));
-    await flush();
-    // Progress keeps it alive past the stall time; silence after it does not.
-    await time.advance(15_000);
-    updater.emit('download-progress', { percent: 50 });
-    await time.advance(15_000);
-    expect(updates.state().stage).toBe('downloading');
-    await time.advance(5_000);
-    await second;
-    expect(updates.state()).toEqual({ stage: 'idle' });
-    expect(prompts.failed).toHaveBeenLastCalledWith('The download stopped.');
-    updater.downloads[0]!.resolve([]);
-    await flush();
-    expect(updates.state()).toEqual({ stage: 'idle' });
-  });
-
   it('goes back to checking after a failed download, clearing the progress, and reports it once', async () => {
     const { updater, progress, prompts, updates } = setup();
     const manual = updates.check(true);
@@ -439,6 +413,9 @@ describe('in-app updates (#3870)', () => {
     await updates.check(true);
     expect(prompts.restart).toHaveBeenCalledTimes(3);
     expect(updates.takeInstall()).toBe(true);
+    // Once: a second quit before the hand-off is not another install, and Keep editing cannot call it off now.
+    expect(updates.takeInstall()).toBe(false);
+    updates.cancelInstall();
     updates.install(vi.fn());
     expect(updater.installs).toEqual([[false, true]]);
     // The installer's own quit passes, and a second hand-off does nothing.
@@ -454,19 +431,12 @@ describe('in-app updates (#3870)', () => {
     updates.remind();
     await flush();
     expect(prompts.restart).toHaveBeenCalledTimes(2);
+    // Still unasked for: a background question, not one the author asked.
+    expect(prompts.restart).toHaveBeenLastCalledWith('1.1.0', false);
     // Asked: another window does not ask again.
     updates.remind();
     await flush();
     expect(prompts.restart).toHaveBeenCalledTimes(2);
-  });
-
-  it('says why instead of quitting when the update cannot be installed here', async () => {
-    const s = await ready({ installProblem: () => 'There is not enough free space in /media/usb for the new version.' });
-    s.prompts.restart.mockResolvedValueOnce(true);
-    await s.updates.check(true);
-    await flush();
-    expect(s.quit).not.toHaveBeenCalled();
-    expect(s.prompts.failed).toHaveBeenCalledWith('There is not enough free space in /media/usb for the new version.');
   });
 
   it('ignores a restart answered after the app began quitting', async () => {
@@ -527,23 +497,23 @@ describe('in-app updates (#3870)', () => {
 
   it('on macOS, offers the restart only once Squirrel.Mac has staged the download, however long the download took', async () => {
     const native = new EventEmitter();
-    const { updater, time, prompts, updates } = setup({ platform: 'darwin', native: native as never, stagingTimeoutMs: 5000, downloadStallMs: 60_000 });
+    const { updater, time, prompts, updates } = setup({ platform: 'darwin', native: native as never });
     const found = updates.check(false);
     updater.checks[0]!.resolve(available('1.1.0'));
     await flush();
-    // A download slower than the staging allowance does not use it up.
-    for (let i = 0; i < 4; i++) {
-      await time.advance(4000);
-      updater.emit('download-progress', { percent: 20 * (i + 1) });
-    }
+    await time.advance(10 * 60_000);
     updater.downloads[0]!.resolve([]);
     await flush();
-    // The download is handed to Squirrel.Mac, which has yet to check and stage it.
+    // The download is handed to Squirrel.Mac, which has yet to check and stage it; no new check starts meanwhile.
     expect(updates.state().stage).toBe('downloading');
     expect(prompts.restart).not.toHaveBeenCalled();
-    await time.advance(4000);
+    const joined = updates.check(false);
+    await flush();
+    expect(updater.checks).toHaveLength(1);
+    await time.advance(10 * 60_000);
     native.emit('update-downloaded');
     await found;
+    await joined;
     await flush();
     expect(updates.state()).toEqual({ stage: 'ready', version: '1.1.0' });
     expect(prompts.restart).toHaveBeenCalledOnce();
@@ -564,9 +534,9 @@ describe('in-app updates (#3870)', () => {
     expect(updates.state()).toEqual({ stage: 'ready', version: '1.1.0' });
   });
 
-  it('on macOS, reports staging that fails or never finishes, with what to do about a read-only volume', async () => {
+  it('on macOS, reports staging that fails, with what to do about a read-only volume', async () => {
     const native = new EventEmitter();
-    const { updater, time, prompts, updates } = setup({ platform: 'darwin', native: native as never, stagingTimeoutMs: 5000 });
+    const { updater, time, prompts, updates } = setup({ platform: 'darwin', native: native as never });
     const first = updates.check(true);
     updater.checks[0]!.resolve(available('1.1.0'));
     await flush();
@@ -579,16 +549,6 @@ describe('in-app updates (#3870)', () => {
     // Nothing of that wait is left: no listener, and only the next background check's timer.
     expect(native.listenerCount('update-downloaded') + native.listenerCount('error')).toBe(0);
     expect(time.pending()).toEqual([60_000]);
-
-    const second = updates.check(true);
-    updater.checks[1]!.resolve(available('1.1.0'));
-    await flush();
-    updater.downloads[1]!.resolve([]);
-    await flush();
-    await time.advance(5000);
-    await second;
-    expect(prompts.failed).toHaveBeenLastCalledWith('The downloaded update was not ready to install in time.');
-    expect(native.listenerCount('update-downloaded') + native.listenerCount('error')).toBe(0);
   });
 
   it('hands over to the installer on Windows and macOS, starting the new version after', async () => {
@@ -651,24 +611,34 @@ describe('in-app updates (#3870)', () => {
     expect(failedThrow).toHaveBeenCalledWith('spawn EACCES');
   });
 
-  it('on Linux, swaps the AppImage without starting it, then starts the new one once the app has gone', async () => {
-    const renamed = await ready({ platform: 'linux', appImage: '/home/a/Apps/siteorigin-builder-1.0.0-linux-x86_64.AppImage' });
-    renamed.updater.onInstall = () => renamed.updater.emit('appimage-filename-updated', '/home/a/Apps/siteorigin-builder-1.1.0-linux-x86_64.AppImage');
-    renamed.updates.install(vi.fn());
-    expect(renamed.updater.installs).toEqual([[true, false]]);
-    expect(renamed.relaunch).toHaveBeenCalledWith('/home/a/Apps/siteorigin-builder-1.1.0-linux-x86_64.AppImage');
+  it('on Linux, puts the new AppImage in place itself, then starts it once the app has gone', async () => {
+    const install = vi.fn((downloaded: string) => `/home/a/Apps/${downloaded.split('/').pop()}`);
+    const s = await ready({ platform: 'linux', installAppImage: install });
+    s.updates.install(vi.fn());
+    // electron-updater's own AppImage install (which deletes the running image first) is never used.
+    expect(s.updater.installs).toEqual([]);
+    expect(install).toHaveBeenCalledWith('/cache/pending/siteorigin-builder-1.1.0-linux-x86_64.AppImage');
+    expect(s.relaunch).toHaveBeenCalledWith('/home/a/Apps/siteorigin-builder-1.1.0-linux-x86_64.AppImage');
+    expect(s.quit).toHaveBeenCalledOnce();
+    expect(s.relaunch.mock.invocationCallOrder[0]).toBeLessThan(s.quit.mock.invocationCallOrder[0]!);
 
-    // A name without a version is replaced where it is.
-    const inPlace = await ready({ platform: 'linux', appImage: '/opt/SiteOrigin.AppImage' });
-    inPlace.updates.install(vi.fn());
-    expect(inPlace.relaunch).toHaveBeenCalledWith('/opt/SiteOrigin.AppImage');
-
-    const failing = await ready({ platform: 'linux', appImage: '/opt/SiteOrigin.AppImage' });
-    failing.updater.onInstall = () => failing.updater.emit('error', new Error('APPIMAGE env is not defined'));
+    const failing = await ready({
+      platform: 'linux',
+      installAppImage: () => {
+        throw new Error('ENOSPC: no space left on device');
+      }
+    });
     const failed = vi.fn();
     failing.updates.install(failed);
     expect(failing.relaunch).not.toHaveBeenCalled();
-    expect(failed).toHaveBeenCalledWith('APPIMAGE env is not defined');
+    expect(failing.quit).not.toHaveBeenCalled();
+    expect(failed).toHaveBeenCalledWith('ENOSPC: no space left on device');
+
+    // An AppImage run without its launcher cannot be replaced.
+    const unsupported = await ready({ platform: 'linux' });
+    const failedToo = vi.fn();
+    unsupported.updates.install(failedToo);
+    expect(failedToo).toHaveBeenCalledWith('This copy of SiteOrigin Builder cannot update itself.');
   });
 
   it('installs nothing without a downloaded update', async () => {
@@ -692,5 +662,63 @@ describe('update error text', () => {
     expect(updateErrorText(new Error('Cannot find latest-mac.yml\n  at stack'))).toBe('Cannot find latest-mac.yml');
     expect(updateErrorText('x'.repeat(400))).toBe(`${'x'.repeat(299)}…`);
     expect(updateErrorText(new Error(''))).toBe('Unknown error');
+  });
+});
+
+describe('replacing an AppImage (#3870)', () => {
+  const folder = () => {
+    const dir = mkdtempSync(join(tmpdir(), 'appimage-'));
+    mkdirSync(join(dir, 'Apps'));
+    mkdirSync(join(dir, 'cache'));
+    return dir;
+  };
+
+  it('copies the new image beside the old one and renames it in, taking the new version’s name', () => {
+    const dir = folder();
+    try {
+      const old = join(dir, 'Apps', 'siteorigin-builder-1.0.0-linux-x86_64.AppImage');
+      const downloaded = join(dir, 'cache', 'siteorigin-builder-1.1.0-linux-x86_64.AppImage');
+      writeFileSync(old, 'old');
+      chmodSync(old, 0o700);
+      writeFileSync(downloaded, 'new');
+      const at = replaceAppImage(old, downloaded);
+      expect(at).toBe(join(dir, 'Apps', 'siteorigin-builder-1.1.0-linux-x86_64.AppImage'));
+      expect(readFileSync(at, 'utf8')).toBe('new');
+      expect(statSync(at).mode & 0o755).toBe(0o755);
+      expect(existsSync(old)).toBe(false);
+      // Nothing staged is left behind, and the download is untouched.
+      expect(readdirSync(join(dir, 'Apps'))).toEqual(['siteorigin-builder-1.1.0-linux-x86_64.AppImage']);
+      expect(readFileSync(downloaded, 'utf8')).toBe('new');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps a name without a version, replacing the file where it is', () => {
+    const dir = folder();
+    try {
+      const old = join(dir, 'Apps', 'SiteOrigin.AppImage');
+      const downloaded = join(dir, 'cache', 'siteorigin-builder-1.1.0-linux-x86_64.AppImage');
+      writeFileSync(old, 'old');
+      writeFileSync(downloaded, 'new');
+      expect(replaceAppImage(old, downloaded)).toBe(old);
+      expect(readFileSync(old, 'utf8')).toBe('new');
+      expect(readdirSync(join(dir, 'Apps'))).toEqual(['SiteOrigin.AppImage']);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('leaves the running image as it was when the new one cannot be copied in', () => {
+    const dir = folder();
+    try {
+      const old = join(dir, 'Apps', 'siteorigin-builder-1.0.0-linux-x86_64.AppImage');
+      writeFileSync(old, 'old');
+      expect(() => replaceAppImage(old, join(dir, 'cache', 'missing.AppImage'))).toThrow(/ENOENT/);
+      expect(readFileSync(old, 'utf8')).toBe('old');
+      expect(readdirSync(join(dir, 'Apps'))).toEqual(['siteorigin-builder-1.0.0-linux-x86_64.AppImage']);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
