@@ -614,11 +614,14 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
       }
       case 'instance.editTable': {
         const label = inSentence(propSchema(op.owner, op.nodeId, op.prop)?.label ?? op.prop);
-        // Typed text is a content edit like any other; a row or column added, removed or moved is counted.
-        if (op.action === 'setCell' || op.action === 'renameColumn') return contentEdit(op, op.action === 'setCell' ? `a cell in the ${label}` : `a column name in the ${label}`);
+        // A cell or column name, a row or column added, removed or moved: each is counted.
         const count = (n: number, one: string) => (n === 1 ? `a ${one}` : `${n} ${one}s`);
         const what = (n: number) => {
           switch (op.action) {
+            case 'setCell':
+              return `Changed ${count(n, 'cell')} in the ${label}`;
+            case 'renameColumn':
+              return `Renamed ${count(n, 'column')} in the ${label}`;
             case 'insertRow':
               return `Added ${count(n, 'row')} to the ${label}`;
             case 'duplicateRow':
@@ -640,7 +643,7 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
           }
         };
         // Adding rows and replacing them are told apart.
-        return add(op, `${op.type}:${op.action}:${op.mode ?? ''}:${ownerKey(op.owner)}:${op.nodeId}:${op.prop}`, (_d, n) => `${what(n)} of ${name(op.owner, op.nodeId)} on ${where(op.owner)}`, linkTo(op.owner, op.nodeId));
+        return add(op, `${op.type}:${op.action}:${op.action === 'importRows' ? (op.mode ?? '') : ''}:${ownerKey(op.owner)}:${op.nodeId}:${op.prop}`, (_d, n) => `${what(n)} of ${name(op.owner, op.nodeId)} on ${where(op.owner)}`, linkTo(op.owner, op.nodeId));
       }
       case 'token.set':
         if (op.scheme === 'dark') return plain(op, `${op.value === null ? 'Reset' : 'Changed'} the dark palette's ${quoted(tokenLabel(op.tokenId))}`, styleView(op.tokenId, 'dark'));
