@@ -24,6 +24,8 @@ const ENTRY = [
   `import { PostImportReviewModal } from ${src('renderer/src/panels/PostImportReview')};`,
   `import { useStore } from ${src('renderer/src/store')};`,
   `import { setOpenWriter } from ${src('renderer/src/lib/post-draft')};`,
+  // The editor's actions, loaded as the editor loads them: they register how a page is opened (store openPage).
+  `import ${src('renderer/src/lib/actions')};`,
   // A writer whose save waits until the test lets it go, saved or not.
   'window.holdWriter = () => { let done; const saving = new Promise((r) => (done = r)); setOpenWriter(() => saving, () => saving); window.releaseWriter = (ok) => done(ok); };',
   'window.mount = (state, preview) => {',

@@ -3,12 +3,11 @@ import { CircleCheck, Download, FileDown, TriangleAlert } from 'lucide-react';
 import type { PostImportDestination, PostImportExisting, PostImportKind, PostImportPreview, PostImportPreviewPage, PostImportPreviewPost, PostImportResult, PostImportReviewResult, PostReadProgress, PostReadProgressEvent } from '@shared/api';
 import { formatCalendarDate } from '@shared/dates';
 import { blogMenuLabel, blogMenuOffer, blogMenuSaid } from '../lib/page-navigation';
-import { api, getState, setState, toast, undoAction, useStore } from '../store';
+import { api, getState, openPage, setState, toast, undoAction, useStore } from '../store';
+import { openSiteSettings } from '../lib/site-settings';
 import { Modal, Spinner } from '../components/ui';
 import { flushOpenPost, saveOpenPost } from '../lib/post-draft';
 import { postReadProgressText, withPostRead } from '../lib/post-read';
-import { selectPage, setMode } from '../lib/actions';
-import { openRedirects } from '../lib/open-destination';
 import { enterToggles, ReviewDisclosure, ReviewHeading, ReviewSummary } from './ImportReview';
 import './ImportReview.css';
 
@@ -606,7 +605,8 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
       };
       if (to === 'redirects') {
         // Site settings may refuse (Content mode): the result then stays, with its other places and its Undo.
-        if (!openRedirects()) return;
+        // At Redirects, as the command menu opens it (lib/open-destination openRedirects, which loads this dialog).
+        if (!openSiteSettings(null, { section: 'site-redirects', control: '.so-redirect-form input, #site-redirects-add' })) return;
         chose.current++;
         return close();
       }
@@ -614,8 +614,8 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
         if (!Object.hasOwn(getState().snapshot!.state.pages, to.id)) return toast('That page is no longer on the site.', 'info');
         chose.current++;
         close();
-        if (getState().mode !== 'edit') setMode('edit');
-        return selectPage(to.id, null);
+        // As choosing it in Pages does: out of the post writer, onto the page (lib/actions selectPage).
+        return openPage(to.id);
       }
       if (!postThere()) return toast('That post is no longer on the site.', 'info');
       const mine = ++chose.current;
