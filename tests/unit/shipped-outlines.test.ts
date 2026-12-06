@@ -1,23 +1,31 @@
 /**
- * The designs the Markdown copies read Foundation's sections through (src/generator/shipped-outlines.ts, #1350) hold
- * to the committed releases' own markup: every text the markup marks for the canvas (`data-so-text`) is in its
- * design, in the markup's order, inside the same parts, and a part styled one item at a time repeats over the same
- * list; the words a design shows beyond those are the ones listed here, which the release shows without a marker. A
- * release that adds, moves or restyles marked words fails here until its design is brought along, and so does a new
- * section, until it is given a design or a reason to have none.
+ * The outlines bundled themes' sections declare for the Markdown copies (`outline`, src/shared/section-outline.ts,
+ * read by src/generator/shipped-outlines.ts: #1350, #3807) hold to each release's own markup: every text the markup marks for
+ * the canvas (`data-so-text`) is in its outline, in the markup's order, inside the same parts, and a part styled one
+ * item at a time repeats over the same list; the words an outline shows beyond those are the ones listed here for the
+ * release, which it shows without a marker. A release that adds, moves or restyles marked words fails here until its
+ * outline is brought along, and so does a new section, or a new bundled theme, until each section is given an outline
+ * or a reason to have none.
  */
 import { describe, expect, it } from 'vitest';
 import { parse } from 'svelte/compiler';
-import type { ComponentDefinition, GraphNode, ProjectState } from '@shared/types';
+import type { ComponentDefinition, GraphNode, OwnerRef, ProjectState, SectionOutline } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { findTheme } from '@catalogue/index';
-import { OUTLINED, outlineOf, shippedOutline } from '@generator/shipped-outlines';
+import { findTheme, listThemes, registerPacks } from '@catalogue/index';
+import type { ThemePack } from '@catalogue/pack';
+import { bundledOutline, headingInMarkdownOnly, itemHeadingTag, outlineOf, shippedButtonsOutline, shippedOutline } from '@generator/shipped-outlines';
+import { documentMarkdown } from '@generator/llms';
+import { applyOperations } from '@pipeline/apply';
 import { repeatedPartList } from '@shared/item-styles';
+import { outlineProblems } from '@shared/section-outline';
+import { bundledRendering, rendersAsShipped } from '@engine/shipped-copy';
+import { restorePacks } from './fixtures/packs';
 
-const PACKS = ['foundation', 'foundation-alt'];
+/** The bundled themes, as the app registers them. */
+const bundledPacks = () => listThemes().filter((t) => t.source === 'bundled');
 
-/** The sections read without a design of their own, and why. */
-const ELSEWHERE: Record<string, string> = {
+/** Foundation's sections read without an outline of their own, and why. */
+const FOUNDATION_ELSEWHERE: Record<string, string> = {
   'shell.header': 'the shared header is no page’s content',
   'shell.footer': 'the shared footer is no page’s content',
   'shop.product-grid': 'its heading and lead are written by generator/markdown.ts; its products are read from the store as the page opens',
@@ -46,8 +54,8 @@ const ELSEWHERE: Record<string, string> = {
   'block.signup': 'written by generator/markdown.ts'
 };
 
-/** Marked words a design leaves out, each a decoration rather than what the section says. */
-const LEFT_OUT: Record<string, string[]> = {
+/** Marked words Foundation's outlines leave out, each a decoration rather than what the section says. */
+const FOUNDATION_LEFT_OUT: Record<string, string[]> = {
   // The title bar of the window frame drawn around the screenshot.
   'hero.screenshot': ['frameTitle'],
   // The initials drawn in place of a missing portrait.
@@ -55,10 +63,11 @@ const LEFT_OUT: Record<string, string[]> = {
 };
 
 /**
- * The words a design shows that the release shows without marking them for the canvas: rows worked out from the site's
- * pages and entries, a featured card, the tabs' labels, and the toggle's prices with their periods' labels.
+ * The words Foundation's outlines show that the release shows without marking them for the canvas: rows worked out
+ * from the site's pages and entries, a featured card, the tabs' labels, and the toggle's prices with their periods'
+ * labels.
  */
-const UNMARKED: Record<string, string[]> = {
+const FOUNDATION_UNMARKED: Record<string, string[]> = {
   'features.bento': ['featured.title', 'featured.description', 'featured.linkLabel'],
   'tabs.showcase': ['tabs.label'],
   'pricing.toggle': ['monthlyLabel', 'plans.monthlyPrice', 'plans.monthlyNote', 'annualLabel', 'plans.annualPrice', 'plans.annualNote'],
@@ -67,8 +76,34 @@ const UNMARKED: Record<string, string[]> = {
   'blog.posts': ['items.category', 'items.title', 'items.dateLabel', 'items.byline', 'items.excerpt']
 };
 
+/** Where Foundation's outlines read a marked text otherwise than its markup makes it, each for a reason given. */
+const FOUNDATION_SENSES: Record<string, string[]> = {
+  // A name is a link only while the person has a profile to go to: the outline's first branch is the name on its own.
+  'team.grid': ['people.name link: undefined, the markup link'],
+  // A picture's click follows its link (its `action`), which takes its caption there.
+  'media.gallery': ['images.caption link: link, the markup undefined'],
+  // A file's format shows on the tile beside its card, read as words of their own, not the card's link.
+  'block.download': ['files.format link: undefined, the markup file']
+};
+
+/**
+ * By bundled theme, what someone has read in its markup and accepted: the sections it reads without an outline and why,
+ * the marked words its outlines leave out, and the words they show that its markup does not mark. Every bundled theme
+ * is listed, for that release only.
+ */
+const ACCEPTED: Record<string, { elsewhere: Record<string, string>; leftOut: Record<string, string[]>; unmarked: Record<string, string[]>; senses: Record<string, string[]> }> = {
+  foundation: { elsewhere: FOUNDATION_ELSEWHERE, leftOut: FOUNDATION_LEFT_OUT, unmarked: FOUNDATION_UNMARKED, senses: FOUNDATION_SENSES },
+  'foundation-alt': { elsewhere: FOUNDATION_ELSEWHERE, leftOut: FOUNDATION_LEFT_OUT, unmarked: FOUNDATION_UNMARKED, senses: FOUNDATION_SENSES }
+};
+
 type AstNode = { type: string; start: number; end: number; [key: string]: unknown };
-type Marked = { path: string; parts: Set<string> };
+/**
+ * What the page makes of a text: whether it is a heading, an item of a list, a quote, and where the link it is
+ * (or is inside) goes, by the last name in the binding's path (`item.link` and `{ $item: 'link' }` are both `link`).
+ */
+type Sense = { heading: boolean; list: boolean; quote: boolean; link?: string };
+type Marked = { path: string; parts: Set<string>; sense: Sense };
+const NO_SENSE: Sense = { heading: false, list: false, quote: false };
 
 /** The texts a section's markup marks, in source order, each with the parts styled on it and around it. */
 function markedInMarkup(source: string): Marked[] {
@@ -87,19 +122,37 @@ function markedInMarkup(source: string): Marked[] {
     if (!m) throw new Error(`An unreadable marker: ${source.slice(attr.start, attr.end)}`);
     return m[1];
   };
-  const walk = (n: unknown, parts: string[]) => {
+  /**
+   * Where a link component goes, by the last name of what its `link` reads (`{link}` as well as `link={item.link}`).
+   * A control that goes nowhere (`link={null}`, a tab or a step's picture) is no link, and neither is what it says.
+   */
+  const linkOf = (n: AstNode): string | null | undefined => {
+    if (n.type !== 'Component' || n.name !== 'SoLink') return undefined;
+    const attr = (n.attributes as AstNode[]).find((a) => a.type === 'Attribute' && a.name === 'link');
+    const text = attr ? source.slice(attr.start, attr.end).replace(/^(link=)?\{|\}$/g, '').replace(/\s*\?\?\s*null$/, '').trim() : 'null';
+    return text === 'null' ? null : text.split(/\??\./).pop();
+  };
+  const senseOf = (n: AstNode, outer: Sense): Sense => ({
+    heading: outer.heading || n.type === 'SvelteElement' || (n.type === 'RegularElement' && /^h[1-6]$/.test(String(n.name))),
+    list: outer.list || (n.type === 'RegularElement' && n.name === 'li'),
+    quote: outer.quote || (n.type === 'RegularElement' && n.name === 'blockquote'),
+    link: ((l) => (l === undefined ? outer.link : (l ?? undefined)))(linkOf(n))
+  });
+  const walk = (n: unknown, parts: string[], sense: Sense) => {
     if (!n || typeof n !== 'object') return;
-    if (Array.isArray(n)) return void n.forEach((c) => walk(c, parts));
+    if (Array.isArray(n)) return void n.forEach((c) => walk(c, parts, sense));
     const node = n as AstNode;
     let inner = parts;
+    let within = sense;
     if (Array.isArray(node.attributes)) {
       inner = [...parts, ...partsOf(node)];
+      within = senseOf(node, sense);
       const path = markOf(node);
-      if (path) out.push({ path, parts: new Set(inner) });
+      if (path) out.push({ path, parts: new Set(inner), sense: within });
     }
-    for (const [k, v] of Object.entries(node)) if (k !== 'attributes' && k !== 'metadata' && v && typeof v === 'object') walk(v, inner);
+    for (const [k, v] of Object.entries(node)) if (k !== 'attributes' && k !== 'metadata' && v && typeof v === 'object') walk(v, inner, within);
   };
-  walk(ast.fragment, []);
+  walk(ast.fragment, [], NO_SENSE);
   // The same text marked on each branch of a choice of tags (a heading's level) is one text the section shows.
   const same = (a: Marked, b: Marked) => a.path === b.path && a.parts.size === b.parts.size && [...a.parts].every((p) => b.parts.has(p));
   return out.filter((m, i) => i === 0 || !same(m, out[i - 1]));
@@ -117,15 +170,48 @@ function shownInOutline(def: ComponentDefinition): Marked[] {
     if (typeof v.$item === 'string' && list) return `${list}.${v.$item}`;
     return undefined;
   };
-  const walk = (id: string, parts: string[], list: string | undefined) => {
+  const lastName = (b: unknown): string | undefined => {
+    const v = b as { $prop?: unknown; field?: unknown; $item?: unknown } | null;
+    if (!v || typeof v !== 'object') return undefined;
+    return String(typeof v.field === 'string' ? v.field : (v.$item ?? v.$prop));
+  };
+  const walk = (id: string, parts: string[], list: string | undefined, sense: Sense) => {
     const n: GraphNode = tree.nodes[id];
     const here = partOf.has(id) ? [...parts, partOf.get(id)!] : parts;
+    const within: Sense = {
+      // A heading in the page: its tag, the placement's choice of one, or an item's title, and never words only the Markdown reads as one.
+      heading: sense.heading || (!headingInMarkdownOnly(n) && (!!itemHeadingTag(n, {}) || (n.kind === 'text' && (typeof n.tag !== 'string' || /^h[1-6]$/.test(n.tag))))),
+      list: sense.list || (n.kind === 'element' && n.tag === 'li'),
+      quote: sense.quote || ((n.kind === 'element' || n.kind === 'text') && n.tag === 'blockquote'),
+      link: n.kind === 'link' ? lastName(n.link) : n.kind === 'element' && n.link !== undefined ? lastName(n.link) : sense.link
+    };
     const path = n.kind === 'text' ? named(n.text, list) : n.kind === 'link' ? named(n.label, list) : undefined;
-    if (path) out.push({ path, parts: new Set(here) });
-    if (n.kind === 'element') for (const c of n.children) walk(c, here, list);
-    if (n.kind === 'repeat') for (const c of n.children) walk(c, here, '$prop' in n.list ? n.list.$prop : list);
+    if (path) out.push({ path, parts: new Set(here), sense: within });
+    if (n.kind === 'element') for (const c of n.children) walk(c, here, list, within);
+    if (n.kind === 'repeat') for (const c of n.children) walk(c, here, '$prop' in n.list ? n.list.$prop : list, within);
   };
-  for (const r of tree.rootIds) walk(r, [], undefined);
+  for (const r of tree.rootIds) walk(r, [], undefined, NO_SENSE);
+  return out;
+}
+
+/**
+ * Where an outline reads a marked text otherwise than the markup makes it (a heading, an item of a list, a quote, a
+ * link and where it goes), for each marked text in order, against the first text the outline shows for it after the
+ * one before, inside no part the markup does not put around it.
+ */
+function senseDifferences(marked: Marked[], shown: Marked[]): string[] {
+  const out: string[] = [];
+  let at = 0;
+  for (const m of marked) {
+    const found = shown.findIndex((s, i) => i >= at && s.path === m.path && [...s.parts].every((p) => m.parts.has(p)));
+    if (found < 0) {
+      out.push(`${m.path} is not shown`);
+      continue;
+    }
+    const [mine, page] = [shown[found].sense, m.sense];
+    for (const k of ['heading', 'list', 'quote', 'link'] as const) if (mine[k] !== page[k]) out.push(`${m.path} ${k}: ${String(mine[k])}, the markup ${String(page[k])}`);
+    at = found + 1;
+  }
   return out;
 }
 
@@ -145,29 +231,43 @@ const pack = (id: string) => {
   return theme;
 };
 
-describe('the designs Foundation’s sections are read through for their Markdown', () => {
-  it.each(PACKS)('gives each of %s’s sections a design, or a reason to have none', (id) => {
-    const ids = pack(id).components.map((c) => c.componentId);
-    expect(ids.filter((c) => !OUTLINED.includes(c) && !Object.hasOwn(ELSEWHERE, c))).toEqual([]);
-    expect(ids.filter((c) => OUTLINED.includes(c) && Object.hasOwn(ELSEWHERE, c))).toEqual([]);
-    expect(OUTLINED.filter((c) => !ids.includes(c))).toEqual([]);
-    // Each bundled section is read through its design, and none of them has slots a design would have to show.
-    for (const def of pack(id).components) {
-      expect(!!shippedOutline(untracked, def), def.componentId).toBe(OUTLINED.includes(def.componentId));
-      if (OUTLINED.includes(def.componentId)) expect(Object.keys(def.slots ?? {}), def.componentId).toEqual([]);
+/** Whether a section declares an outline it is read through (not one of its buttons alone). */
+const outlined = (def: ComponentDefinition) => !!def.outline && !def.outline.buttonsOnly;
+
+describe('the outlines bundled themes’ sections are read through for their Markdown', () => {
+  it('lists what was accepted for every bundled theme, and only those', () => {
+    expect(Object.keys(ACCEPTED).sort()).toEqual(bundledPacks().map((t) => t.id).sort());
+  });
+
+  it.each(bundledPacks().map((t) => t.id))('gives each of %s’s sections an outline, or a reason to have none', (id) => {
+    const { elsewhere } = ACCEPTED[id];
+    const components = pack(id).components;
+    const ids = components.map((c) => c.componentId);
+    expect(components.filter((c) => !outlined(c) && !Object.hasOwn(elsewhere, c.componentId)).map((c) => c.componentId)).toEqual([]);
+    expect(components.filter((c) => outlined(c) && Object.hasOwn(elsewhere, c.componentId)).map((c) => c.componentId)).toEqual([]);
+    expect(Object.keys(elsewhere).filter((c) => !ids.includes(c))).toEqual([]);
+    // Each bundled section is read through its outline, and none of them has slots an outline would have to show.
+    for (const def of components) {
+      expect(!!bundledOutline(untracked, def), def.componentId).toBe(outlined(def));
+      if (def.outline) expect(Object.keys(def.slots ?? {}), def.componentId).toEqual([]);
+      expect(outlineProblems(def), def.componentId).toEqual([]);
     }
   });
 
-  const cases = PACKS.flatMap((id) => OUTLINED.map((componentId) => ({ id, componentId })));
+  const cases = bundledPacks().flatMap((t) => t.components.filter(outlined).map((def) => ({ id: t.id, componentId: def.componentId })));
+
+  it('checks every outlined section of every bundled theme', () => {
+    expect(cases.length).toBeGreaterThan(60);
+  });
 
   it.each(cases)('$id’s $componentId shows its marked words in the release’s order, inside the same parts', ({ id, componentId }) => {
     const def = pack(id).components.find((c) => c.componentId === componentId)!;
-    const outline = outlineOf(def);
-    const skipped = LEFT_OUT[componentId] ?? [];
+    const outline = outlineOf(def)!;
+    const skipped = ACCEPTED[id].leftOut[componentId] ?? [];
     const marked = markedInMarkup(def.source ?? '').filter((m) => !skipped.includes(m.path));
     const shown = shownInOutline(outline);
     expect(marked.length, `${componentId} marks no words`).toBeGreaterThan(0);
-    // Every marked text, in order, among what the design shows, each where it sits inside no part the markup does not
+    // Every marked text, in order, among what the outline shows, each where it sits inside no part the markup does not
     // put around it (a part on a choice of two elements, such as a featured card's, is on one of them each).
     let at = 0;
     for (const m of marked) {
@@ -175,9 +275,10 @@ describe('the designs Foundation’s sections are read through for their Markdow
       expect(found, `${componentId}: ${m.path} after ${shown[at - 1]?.path ?? 'the start'}`).toBeGreaterThanOrEqual(0);
       at = found + 1;
     }
+    expect(senseDifferences(marked, shown).filter((d) => !(ACCEPTED[id].senses[componentId] ?? []).includes(d))).toEqual([]);
     for (const left of skipped) expect(shown.map((s) => s.path)).not.toContain(left);
     // Nothing else: no setting, and no words the release does not show.
-    const known = new Set([...marked.map((m) => m.path), ...(UNMARKED[componentId] ?? [])]);
+    const known = new Set([...marked.map((m) => m.path), ...(ACCEPTED[id].unmarked[componentId] ?? [])]);
     expect(shown.map((s) => s.path).filter((p) => !known.has(p))).toEqual([]);
     const markedParts = partsByPath(marked);
     const shownParts = partsByPath(shown.filter((s) => Object.hasOwn(markedParts, s.path)));
@@ -187,15 +288,147 @@ describe('the designs Foundation’s sections are read through for their Markdow
     for (const [part, p] of Object.entries(def.parts)) if (outline.tree!.nodes[p.nodeId] && repeatedPartList(def, part)) expect(repeatedPartList(outline, part), `${componentId}.${part}`).toBe(repeatedPartList(def, part));
   });
 
-  it('reads only a definition exactly as the app ships it', () => {
+  it('fails an outline that reads a heading, a list item, a quote or a link otherwise than the markup makes it', () => {
+    const def = (componentId: string) => structuredClone(pack('foundation').components.find((c) => c.componentId === componentId)!);
+    const differences = (d: ComponentDefinition, change: (nodes: Record<string, Record<string, unknown>>) => void) => {
+      const tree = structuredClone(outlineOf(d)!.tree!);
+      change(tree.nodes as unknown as Record<string, Record<string, unknown>>);
+      return senseDifferences(markedInMarkup(d.source!), shownInOutline({ ...outlineOf(d)!, tree }));
+    };
+    const media = def('content.media');
+    expect(differences(media, () => {})).toEqual([]);
+    // The section's heading as a paragraph, and the button going where the text link goes.
+    expect(differences(media, (n) => (n.heading.tag = 'p'))).toContain('heading heading: false, the markup true');
+    expect(differences(media, (n) => (n.action.link = { $prop: 'link' }))).toContain('actionLabel link: link, the markup actionLink');
+    // A point outside the list, and a testimonial's quote outside its blockquote.
+    expect(differences(media, (n) => (n['md-point'].tag = 'div'))).toContain('points.text list: false, the markup true');
+    const quotes = def('testimonials.grid');
+    expect(differences(quotes, (n) => (n['featuredCard-quote'].tag = n['card-quote'].tag = 'div'))).toContain('items.quote quote: false, the markup true');
+  });
+
+  it('reads only a definition exactly as the app ships it, from the app’s own copy', () => {
     const def = pack('foundation').components.find((c) => c.componentId === 'faq.list')!;
-    expect(shippedOutline(untracked, structuredClone(def))?.tree).toBeDefined();
+    // Read from the app's own copy: its nodes, made once, whatever object the project holds.
+    expect(shippedOutline(untracked, structuredClone(def))?.tree).toBe(outlineOf(def)!.tree);
     expect(shippedOutline(untracked, { ...structuredClone(def), source: `${def.source}\n<p>{heading}</p>` })).toBeUndefined();
     expect(shippedOutline(untracked, { ...structuredClone(def), owner: 'project' })).toBeUndefined();
-    // Its code as shipped, and anything else changed: a property's default.
+    // Its code as shipped, and anything else changed: a property's default, or the outline it declares.
     const changed = structuredClone(def);
     changed.properties.heading = { ...changed.properties.heading, default: 'Something else' } as typeof changed.properties.heading;
     expect(shippedOutline(untracked, changed)).toBeUndefined();
+    const redeclared = structuredClone(def);
+    redeclared.outline = { root: { kind: 'text', id: 'root', tag: 'p', text: { $prop: 'lead' } } };
+    expect(bundledOutline(untracked, redeclared)).toBeUndefined();
     expect(shippedOutline(untracked, pack('foundation').components.find((c) => c.componentId === 'data.table')!)).toBeUndefined();
+    // The comparison of plans is read through its buttons alone, never as an outline of the section.
+    const compare = pack('foundation').components.find((c) => c.componentId === 'pricing.compare')!;
+    expect(bundledOutline(untracked, compare)).toBeUndefined();
+    expect(Object.keys(shippedButtonsOutline(untracked, compare)?.tree?.nodes ?? {})).toContain('md-planThree-action');
+  });
+});
+
+describe('another bundled theme’s sections in the Markdown copies (#3807)', () => {
+  /** Acme's sections, by the Foundation section whose code each one is, under component IDs of Acme's own. */
+  const SECTIONS: Record<string, string> = { 'features.grid': 'cards.grid', 'testimonials.grid': 'quotes.wall' };
+  /**
+   * Another theme the app bundles, Acme, whose sections are Foundation's code under IDs of its own, declaring the
+   * outlines `outlines` give them (by Acme's component ID), or Foundation's: nothing in the Builder names Acme or its
+   * sections. `change` alters a section's definition as Acme ships it.
+   */
+  const acme = (source: ThemePack['source'] = 'bundled', outlines: Record<string, SectionOutline | undefined> = {}, change: (def: ComponentDefinition) => void = () => {}): ThemePack => {
+    const foundation = findTheme('foundation')!;
+    const components = foundation.components
+      .filter((c) => Object.hasOwn(SECTIONS, c.componentId))
+      .map((c) => {
+        const def = structuredClone(c);
+        const componentId = SECTIONS[c.componentId];
+        const outline = Object.hasOwn(outlines, componentId) ? outlines[componentId] : def.outline;
+        delete def.outline;
+        const out: ComponentDefinition = { ...def, id: `acme.${componentId}`, componentId, provenance: { ...c.provenance, pack: 'acme', componentId }, ...(outline ? { outline } : {}) };
+        change(out);
+        return out;
+      });
+    return { ...foundation, id: 'acme', name: 'Acme', devOnly: undefined, source, components };
+  };
+  /** A blank site with Acme's sections installed as installing copies them, both on the home page with words of their own. */
+  function placed(pack: ThemePack, change: (def: ComponentDefinition) => ComponentDefinition = (d) => d) {
+    let state = createStarterState('blank', 'Acme', false);
+    state = { ...state, components: { ...state.components, ...Object.fromEntries(pack.components.map((c) => [c.id, change(structuredClone(c))])) } };
+    const owner: OwnerRef = { kind: 'page', id: state.site.homePageId };
+    const insert = (definitionId: string, props: Record<string, unknown>) => {
+      state = applyOperations(state, [{ type: 'node.insert', owner, parentId: null, definitionId, props }]).state;
+    };
+    insert('acme.cards.grid', {
+      eyebrow: '',
+      heading: 'Why Acme',
+      headingLevel: 'h4',
+      lead: 'Three reasons.',
+      items: [
+        { id: 'f1', title: 'Fast setup', description: 'Ready in a day.', linkLabel: 'How it works', link: { type: 'url', target: 'https://example.com/how' } },
+        { id: 'f2', title: 'Kind support', description: 'People who answer.', linkLabel: '', link: { type: 'none', target: '' } }
+      ]
+    });
+    insert('acme.quotes.wall', { eyebrow: '', heading: 'What clients say', lead: '', items: [{ id: 't1', quote: 'They rebuilt our site in a week.', name: 'Ann Lee', role: 'Owner', source: '', featured: false }] });
+    return state;
+  }
+  const markdown = (state: ProjectState) => documentMarkdown(state, { kind: 'page', pageId: state.site.homePageId }, '/');
+  const withPack = async (pack: ThemePack, run: () => void) => {
+    try {
+      registerPacks([...listThemes(), pack]);
+      run();
+    } finally {
+      await restorePacks();
+    }
+  };
+
+  it('writes their headings, lists, quotes and links in order, through the outlines Acme declares', async () => {
+    await withPack(acme(), () => {
+      const md = markdown(placed(acme()));
+      // The section's heading at the level its placement chooses (one below the page's title), each card a list item titled by its own words.
+      const order = ['\n##### Why Acme', 'Three reasons.', '- **Fast setup**', 'Ready in a day.', '[How it works](https://example.com/how)', '- **Kind support**', '### What clients say', '- > They rebuilt our site in a week.', 'Ann Lee'];
+      let at = -1;
+      for (const words of order) {
+        const found = md.indexOf(words, at + 1);
+        expect(found, `${words} after ${md.slice(Math.max(0, at - 40), at + 40)}\n\n${md}`).toBeGreaterThan(at);
+        at = found;
+      }
+    });
+  });
+
+  it('leaves to its own code a section made unique, edited, declared otherwise, or from a theme the app does not bundle', async () => {
+    await withPack(acme(), () => {
+      expect(markdown(placed(acme()))).toContain('Fast setup');
+      // Made the project's own, or its code edited: whatever it declares, what it shows is its code's.
+      expect(markdown(placed(acme(), (d) => ({ ...d, owner: 'project' })))).not.toContain('Fast setup');
+      expect(markdown(placed(acme(), (d) => ({ ...d, source: `${d.source}\n<p>{heading}</p>` })))).not.toContain('Fast setup');
+      // The project's copy declaring another outline is not the release's: neither outline is read.
+      const redeclared = markdown(placed(acme(), (d) => ({ ...d, outline: { root: { kind: 'text', id: 'root', tag: 'p', text: { $prop: 'heading' } } } })));
+      expect(redeclared).not.toContain('Fast setup');
+      expect(redeclared).not.toContain('Why Acme');
+      // Search and the checks still read only Foundation's sections, and only Foundation's renders as Foundation's.
+      const state = placed(acme());
+      const cards = state.components['acme.cards.grid'];
+      expect(bundledOutline(state, cards)).toBeDefined();
+      expect(shippedOutline(state, cards)).toBeUndefined();
+      expect(shippedButtonsOutline(state, cards)).toBeUndefined();
+      expect(bundledRendering(cards)).toBe(findTheme('acme')!.components.find((c) => c.id === cards.id));
+      expect(rendersAsShipped(cards)).toBe(false);
+    });
+    // The same release installed, not bundled.
+    await withPack(acme('user'), () => expect(markdown(placed(acme('user')))).not.toContain('Fast setup'));
+    // Bundled without an outline: its words are its code's alone.
+    const bare = acme('bundled', { 'cards.grid': undefined });
+    await withPack(bare, () => {
+      const md = markdown(placed(bare));
+      expect(md).not.toContain('Fast setup');
+      expect(md).toContain('They rebuilt our site in a week.');
+    });
+  });
+
+  it('forgets an outline read outside a cached run once the theme it came from is replaced', async () => {
+    const def = acme().components.find((c) => c.componentId === 'cards.grid')!;
+    await withPack(acme(), () => expect(bundledOutline(untracked, def)).toBeDefined());
+    // Still bundled, still declaring an outline, but its code is no longer the project's.
+    await withPack(acme('bundled', {}, (d) => (d.source = `${d.source}\n<p>{lead}</p>`)), () => expect(bundledOutline(untracked, def)).toBeUndefined());
   });
 });

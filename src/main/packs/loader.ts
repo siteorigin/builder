@@ -19,6 +19,7 @@ import { codeAxisProblems, variantIdsValid } from '@shared/variants';
 import { propBindingSchema } from '@shared/bindings';
 import { sampleDefaultProblem } from '@shared/sample-defaults';
 import { copyFieldsProblems } from '@shared/copy-fields';
+import { outlineProblems } from '@shared/section-outline';
 import { publishedProblem } from '@shared/table-cells';
 import { isCarouselTrack } from '@engine/card-links';
 import { boundSchema, shopifyDefaultProblem, styleBindingSites } from '@engine/schema';
@@ -151,6 +152,7 @@ const component = z
     tree: z.object({ rootIds: z.array(z.string()).min(1), nodes: z.record(z.string(), z.object({ id: z.string(), kind: z.string() }).loose()) }).optional(),
     source: z.string().max(256 * 1024).optional(),
     copyFields: z.array(z.string().max(130)).max(200).optional(),
+    outline: z.unknown().optional(),
     provenance: z.object({ pack: z.string(), packVersion: z.string(), componentId: z.string() }).loose(),
     license: z.string(),
     examples: z.array(z.unknown()).optional()
@@ -408,6 +410,9 @@ async function checkComponents(m: PackManifest, source: PackRoot['source'], revi
     // The copy a code section offers a live session's Copy Editor names only what one can hold (docs/themes.md).
     const copyProblem = copyFieldsProblems(def)[0];
     if (copyProblem) refuse(`${where}: ${copyProblem}`);
+    // What a code section shows, for the Markdown copies, names only nodes and properties an outline can read.
+    const outlineProblem = outlineProblems(def)[0];
+    if (outlineProblem) refuse(`${where}: ${outlineProblem}`);
     if (def.state !== undefined) {
       if (def.kind !== 'managed' || !def.state || typeof def.state !== 'object' || Array.isArray(def.state)) refuse(`${where} declares UI state that only a managed design can use.`);
       if (Object.keys(def.state).length > MAX_UI_STATES) refuse(`${where} declares more than ${MAX_UI_STATES} UI state variables.`);

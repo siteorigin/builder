@@ -4415,7 +4415,7 @@ function headingsIn(state: ProjectState, trees: Array<[OwnerRef, NodeTree]>): { 
       // part around it or its placement's styles for those parts, and a tab's panel other than the one open at first.
       prune: (n, scope, _reportId, def) => {
         if (!def?.tree || def.tree.nodes[n.id] !== n || state.components[def.id] === def) return false;
-        const list = shownWhenChosen(def.componentId, n.id);
+        const list = shownWhenChosen(n);
         const items = list ? scope.props?.[list] : undefined;
         if (list && (!Array.isArray(items) || !scope.item || items[0]?.id !== scope.item.id)) return true;
         return hiddenInDesignEverywhere(def, n.id, scope);
@@ -4453,7 +4453,7 @@ function headingsIn(state: ProjectState, trees: Array<[OwnerRef, NodeTree]>): { 
         if (hidden) return;
         // The design read for a shipped section, not the definition itself: its markup is what the page shows.
         const outlined = !!def && state.components[def.id] !== def;
-        if (outlined && headingInMarkdownOnly(def.componentId, n.id)) return;
+        if (outlined && headingInMarkdownOnly(n)) return;
         const where = located(owner, n, scope, reportId, inDef, def, outlined);
         if (n.rich) {
           const v = evaluate(n.text, scope);

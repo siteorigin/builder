@@ -1135,6 +1135,70 @@ export function stateInitial(def: Pick<ComponentDefinition, 'state'> | undefined
   return s && typeof s === 'object' ? (s as { initial?: unknown }).initial : undefined;
 }
 
+/** A binding an outline's node reads: a property (or one field of an object property), or a field of the repeated item. */
+export type OutlineBinding = { $prop: string; field?: string } | { $item: string };
+interface OutlineNodeBase {
+  /** The node's ID: a part's own ID where the markup styles that part, so a placement hiding it hides the words too. */
+  id: string;
+  /** Shown only while the binding has a value, as `{#if has(x)}` renders it. */
+  when?: OutlineBinding;
+  /** Shown only while the binding is empty. */
+  unless?: OutlineBinding;
+}
+/** An element around other nodes: a list, a list item, a quote, a card. */
+export interface OutlineElement extends OutlineNodeBase {
+  kind: 'element';
+  tag: ElementTag;
+  /** The whole element is one link (a card that goes somewhere). */
+  link?: OutlineBinding;
+  /** What clicking it does, as ElementNode.action. */
+  action?: OutlineBinding;
+  /** Inside a repeat: kept in the page but hidden until a visitor chooses its item, as a tab's panel is. */
+  shownWhenChosen?: true;
+  children: OutlineNode[];
+}
+/** Words, from a binding or literal: in a heading, a paragraph, a list item. */
+export interface OutlineText extends OutlineNodeBase {
+  kind: 'text';
+  /** Its tag, or the enum property whose choice it is (a heading's level). */
+  tag: TextTag | { $prop: string };
+  text: string | OutlineBinding;
+  /** An item's title, shown one level below the section's own heading (`itemHeadingFor`). */
+  itemHeading?: true;
+  /** Read as a heading by the Markdown copies, though the markup does not make it one (a step's title on a button). */
+  headingInMarkdownOnly?: true;
+}
+/** Rich text the markup shows through SoRichText. */
+export interface OutlineRich extends OutlineNodeBase {
+  kind: 'rich';
+  text: OutlineBinding;
+}
+/** A link or button with its words. */
+export interface OutlineLink extends OutlineNodeBase {
+  kind: 'link';
+  link: OutlineBinding;
+  label: string | OutlineBinding;
+  appearance: ButtonAppearance;
+  /** An item's title that is a link, inside the heading the markup gives it. */
+  itemHeading?: true;
+}
+/** Its children once for each item of a list property, as `{#each}` renders them. */
+export interface OutlineRepeat extends OutlineNodeBase {
+  kind: 'repeat';
+  list: string;
+  children: OutlineNode[];
+}
+export type OutlineNode = OutlineElement | OutlineText | OutlineRich | OutlineLink | OutlineRepeat;
+/**
+ * A code section's outline (ComponentDefinition.outline). With `buttonsOnly`, it stands for the section's buttons
+ * alone, for a section the Markdown copies write another way (a comparison table): only the check for buttons with
+ * nowhere to go reads it.
+ */
+export interface SectionOutline {
+  root: OutlineNode;
+  buttonsOnly?: true;
+}
+
 export interface ComponentDefinition {
   schemaVersion: number;
   /** Unique installed definition identity. */
@@ -1166,6 +1230,14 @@ export interface ComponentDefinition {
    * grants nothing.
    */
   copyFields?: string[];
+  /**
+   * What a theme's code section shows, as the Markdown copies read it (docs/themes.md, shared/section-outline.ts): its
+   * words in order, inside the elements that make them headings, lists, quotes and links, with the conditions that
+   * decide whether they show. It is read only from a definition a bundled theme ships, for a placement whose definition
+   * renders exactly as that one (generator/shipped-outlines.ts), held to the release's markup by tests; anywhere else
+   * it is never read.
+   */
+  outline?: SectionOutline;
   /** Project-relative path of an authored project code component. */
   sourcePath?: string;
   /**

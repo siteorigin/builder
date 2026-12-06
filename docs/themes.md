@@ -86,8 +86,10 @@ steps, the same for every bundled theme:
    the markup doesn't bear out, and on one it leaves out. A use the check refuses that someone has read and accepted
    is listed in the test, for that release only.
 3. **Consumed only from an exact match.** The declaration counts only on a definition that is exactly one a bundled
-   theme ships (`bundledCopyFields` in `src/engine/shipped-copy.ts`): never on a copy made unique, an installed pack,
-   a definition whose code or properties the project changed, or a project's own code, whatever it declares.
+   theme ships (`bundledCopyFields` in `src/engine/shipped-copy.ts`), or for what a section shows visitors, that
+   definition with only its editor markers taken out, as a publication carries it (`bundledRendering`); and it is read
+   from the app's own copy. Never on a copy made unique, an installed pack, a definition whose code or properties the
+   project changed, or a project's own code, whatever it declares.
 
 ### Copy a live session's Copy Editor may change
 
@@ -113,6 +115,52 @@ steps, the same for every bundled theme:
 Foundation's sections declare exactly what the Builder listed by hand before; the test holds both of its releases to
 that list (`tests/unit/fixtures/foundation-copy.ts`), so changing a Foundation section's copy is a decision made in
 both repositories.
+
+### What a section's Markdown copy reads
+
+`outline` is what a section shows, as the site's Markdown copies (`llms-full.txt` and each page's `.md`) read it: the
+words it shows, in the markup's order, inside the elements that make them headings, lists, list items, quotes and
+links, with the conditions that decide whether they show.
+
+```json
+"outline": {
+  "root": { "kind": "element", "id": "root", "tag": "section", "children": [
+    { "kind": "text", "id": "heading", "tag": { "$prop": "headingLevel" }, "text": { "$prop": "heading" }, "when": { "$prop": "heading" } },
+    { "kind": "repeat", "id": "md-items", "list": "items", "children": [
+      { "kind": "element", "id": "item", "tag": "details", "children": [
+        { "kind": "text", "id": "question", "tag": "span", "text": { "$item": "question" } },
+        { "kind": "rich", "id": "answer", "text": { "$item": "answer" } }
+      ] }
+    ] }
+  ] }
+}
+```
+
+- Nodes are `element` (`tag`, `children`, and a whole-card `link` or `action`), `text` (a text `tag`, or the choice
+  property that sets one, and its words: a binding, or a few words of its own), `rich` (rich text the markup shows
+  through `SoRichText`), `link` (`link`, `label`, `appearance`) and `repeat` (once per item of the `list` property,
+  read with `{ "$item": "field" }`, never one inside another). `when` and `unless` take a binding, as `{#if has(x)}`
+  renders it. Bindings are `{ "$prop": "name" }`, `{ "$prop": "object", "field": "name" }` and `{ "$item": "name" }`.
+- An element takes the ID of the part the markup styles on it, so a placement that hides that part at every size
+  hides its words in the Markdown too. Other nodes' IDs are free, and unique.
+- Flags say what the markup does that a managed node cannot: `itemHeading` on an item's title the markup renders one
+  level below the section's heading; `headingInMarkdownOnly` on words the Markdown reads as a heading though the markup
+  doesn't make one (a step's title on a button); `shownWhenChosen` on an element in a repeat that the page keeps but
+  hides until a visitor chooses its item (a tab's panel). `"buttonsOnly": true` beside `root` marks an outline of a
+  section's buttons alone, for one the Markdown copies write another way (Foundation's plan comparison, a table).
+- Only a code section without slots, and without a table it shows in full (its rows are written from the property,
+  #3443), declares one. The loader (`outlineProblems` in `src/shared/section-outline.ts`) refuses a release whose
+  outline names an unknown node kind, key, tag, appearance, property or item field, binds words, rich text, a
+  destination or a click to a property of another type, reads an item outside a repeat, or is larger than an outline
+  needs. Leave out styles, pictures, icons, controls (tabs, toggles, filters) and
+  decoration (a window frame's title, a speaker's initials).
+- `tests/unit/shipped-outlines.test.ts` holds every bundled release's outlines to its markup: every word the markup
+  marks for the canvas (`data-so-text`) is in its outline, in order, inside the same parts, read as the markup makes it
+  (a heading, an item of a list, a quote, a link and where it goes), and nothing else is, except what is listed there
+  for that release with a reason: decoration left out, unmarked words shown, and words read otherwise. A section with
+  no outline needs a reason listed there too.
+- The Markdown copies read every bundled theme's outlines (`bundledOutline` in `src/generator/shipped-outlines.ts`).
+  Search and Project Health still read only Foundation's.
 
 ## Installed and sold themes
 
