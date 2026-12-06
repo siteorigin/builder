@@ -191,7 +191,9 @@ describe('working a change out away from the project (#1480)', () => {
     expect(run.found).toEqual(files());
     // Nothing is left of the copy.
     expect(existsSync(run.cwd)).toBe(false);
-    const args = run.args.slice(1);
+    // Node's own options (NPM_NODE_ARGS), npm's script, then npm's arguments.
+    expect(run.args[0]).toBe('--use-system-ca');
+    const args = run.args.slice(2);
     expect(args[0]).toBe('install');
     // The same settings as the install that follows (so its lock is the one `npm ci` installs), the change saved and
     // made for real whatever the author's npm settings say, and what the registry has now.

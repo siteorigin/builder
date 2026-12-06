@@ -19,7 +19,9 @@ const FUSES = {
   // of the app's code runs), so the environment cannot load code into the app. npm trusts the system's certificate
   // authorities instead (src/main/runtime/npm-run.ts), as the Git worker does.
   EnableNodeOptionsEnvironmentVariable: false,
-  // No --inspect, --inspect-brk or SIGUSR1 debugger. tests/e2e/packaged.mjs drives a copy with this one fuse on.
+  // No --inspect, --inspect-brk or SIGUSR1 debugger in the app's own processes. The executable run as Node still takes
+  // them, as it takes any script it is given while RunAsNode is on. tests/e2e/packaged.mjs drives a copy with this
+  // one fuse on.
   EnableNodeCliInspectArguments: false,
   // app.asar must match the hash electron-builder embeds before the afterPack hook: Info.plist's ElectronAsarIntegrity
   // on macOS, the INTEGRITY/ELECTRONASAR resource on Windows. Linux has none, and Electron checks its V8 snapshot there.
