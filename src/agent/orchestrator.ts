@@ -32,7 +32,7 @@ import { asksAboutVersions, asksForReviewEdition, asksToCaptureReviewEdition, as
 import { addsTools, changesTools, CONFIRMED_GROUPS, DOMAIN_GROUPS, GROUP_IMPLIES, GROUP_TOOLS, offeredGroups, requestToolsTool, SCHEMA_GROUPS, TOOL_GROUPS, type ToolGroup } from './tool-groups';
 import { missingPictureWords, REVIEW_CAPTURE_STEP, reviewMissingPictures, type ReviewEditionResult, type ReviewPage, type ReviewWidth } from '@shared/review-edition';
 import { openingInSite } from '@shared/editor-opening';
-import { attachedComponentTool, importImageTool, libraryAttachment, libraryTools, tasksReadTool, wireOrder, asksForBlocks, asksForCollection, asksToFindText, asksForComponent, asksForEndpoint, asksForShopify, asksForHistory, asksToStep, asksForPerformance, asksForPreview, asksForSource, asksAboutStopping, asksToOpenPage, asksToShowPage, asksToRemoveSource, opensSourceViews, CODE_OPERATIONS, decodedArguments, executeTool, imageAnswer, imageLabel, imageRef, libraryImage, ownImageAnswer, measurePage, MUTATING_TOOLS, REVISION_BOUND_TOOLS, toolsForRun, CONTENT_MODE_DETAILS, contentModeBatchRefusal, contentModeRun, contentModeToolRefusal, refusedByContentMode, type EditorTools, type RemoteImageRequest, type RunTools, type ToolHost , REBUILD_TOOLS, type ToolName } from './tools';
+import { attachedComponentTool, importImageTool, libraryAttachment, libraryTools, tasksReadTool, wireOrder, asksForBlocks, asksForCollection, asksToFindText, asksForComponent, asksForEndpoint, asksForShopify, asksForHistory, asksToStep, asksForPerformance, asksForPreview, asksForSource, asksAboutStopping, asksToOpenPage, asksToShowPage, asksToRemoveSource, opensSourceViews, CODE_OPERATIONS, decodedArguments, executeTool, findsOtherThemes, imageAnswer, imageLabel, imageRef, libraryImage, ownImageAnswer, measurePage, MUTATING_TOOLS, REVISION_BOUND_TOOLS, toolsForRun, CONTENT_MODE_DETAILS, contentModeBatchRefusal, contentModeRun, contentModeToolRefusal, refusedByContentMode, type EditorTools, type RemoteImageRequest, type RunTools, type ToolHost , REBUILD_TOOLS, type ToolName } from './tools';
 import { serializeResult, stamp, toolError, type ResultOutcome } from './result';
 import { checksReached, inTurns, MEASURE_AT_ONCE, PreviewCheck, schemesOf, slots } from './preview-check';
 import { isSampleFinding } from '@engine/sample-content';
@@ -2020,6 +2020,8 @@ export class Orchestrator extends ConversationStore {
       entryLimit: () => (!ask && authority.kind === 'entry' ? { collectionId: authority.collectionId, entryId: authority.entryId, label: authority.label } : null),
       layoutLimit: () => (authority.kind === 'template' ? { owner: authority.owner, label: authority.label } : null),
       ...(rebuildPin ? { rebuild: rebuildPin } : {}),
+      // Another installed theme's components are found by a question, or a run that can place them (#3800).
+      findsOtherThemes: () => findsOtherThemes(current.tools, { ask, delegated: !!delegation }),
       // A small window takes a theme section's design reference in smaller parts (#3447), as a few reads would fill it.
       // The window as the adapter knows it now: a local server may report a smaller one part way through the run.
       designScale: () => designReferenceScale(Math.min(capabilities.contextWindowTokens, ad.adapter.capabilities().contextWindowTokens)),
