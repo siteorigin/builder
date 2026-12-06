@@ -334,9 +334,10 @@ export class PreviewProxy {
       body.held = rest.length ? [rest] : [];
       body.heldBytes = rest.length;
       pending.credit -= previewChunkCost(chunk.length);
+      // What is left waits for the rest of a chunk, or the flush, afresh.
+      body.flushDue = false;
       if (!this.send(pending, { type: 'preview:response-chunk', requestId: pending.requestId, seq: body.seq++, data: chunk.toString('base64url') })) return;
     }
-    if (body.heldBytes === 0) body.flushDue = false;
     if (body.ended && body.heldBytes === 0) {
       if (this.send(pending, { type: 'preview:response-end', requestId: pending.requestId, totalBytes: body.total })) this.finish(pending, true);
       return;
