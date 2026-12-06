@@ -290,7 +290,7 @@ await shot('settings-ai', '.modal');
     await win.keyboard.press('Escape');
     await pause(400);
     await shot('settings-unsaved', '.modal >> text=Keep editing', ['light']);
-    await win.getByRole('button', { name: 'Discard', exact: true }).click();
+    await win.getByRole('button', { name: 'Discard and close', exact: true }).click();
     await pause(300);
   } else await closeModal();
 }

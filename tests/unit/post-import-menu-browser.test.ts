@@ -191,7 +191,7 @@ describe.skipIf(!browserInstalled)('the header link in the post import review (#
 
   it('does not call a picture left out at the review missing (#2243)', async () => {
     const svg = { post: 'Bread', ref: 'diagram.svg', problem: 'it is an SVG drawing, which is added in Assets rather than with posts' };
-    await mount(site, preview(true, { pictures: 1, missing: [svg, { post: 'Bread', ref: 'gone.jpg', problem: 'it is not in the chosen folder' }], missingCount: 2 }), { ok: true, imported: 1, notes: [{ file: 'oven.png', posts: ['Bread'], reason: 'it is damaged.' }] });
+    await mount(site, preview(true, { pictures: 1, missing: [svg, { post: 'Bread', ref: 'gone.jpg', problem: 'it is not in the chosen folder', notFound: true as const }], missingCount: 2 }), { ok: true, imported: 1, notes: [{ file: 'oven.png', posts: ['Bread'], reason: 'it is damaged.' }] });
     expect(await page.locator('.import-summary-loss .import-summary-jump').innerText()).toBe('2 left out');
     await importing();
     await page.getByRole('dialog').getByText('oven.png').waitFor();
@@ -199,7 +199,7 @@ describe.skipIf(!browserInstalled)('the header link in the post import review (#
   });
 
   it('counts pictures, not the places they go, before and after the import (#3647)', async () => {
-    const missing = ['Bread', 'Rolls', 'Buns', 'Tarts'].map((p) => ({ post: p, ref: 'gone.jpg', problem: 'it is not in the chosen folder' }));
+    const missing = ['Bread', 'Rolls', 'Buns', 'Tarts'].map((p) => ({ post: p, ref: 'gone.jpg', problem: 'it is not in the chosen folder', notFound: true as const }));
     await mount(site, preview(true, { missing, missingCount: 1, downloads: { offered: 1, hosts: ['old.example'], from: 'posts', downloaded: 0, failed: 0 } }));
     expect(await page.locator('.import-summary-loss .import-summary-jump').innerText()).toBe('1 missing');
     const dialog = page.getByRole('dialog');
@@ -215,7 +215,7 @@ describe.skipIf(!browserInstalled)('the header link in the post import review (#
   });
 
   it('says one picture that goes in several places as one on the screen after the import (#3647)', async () => {
-    const missing = ['Bread', 'Rolls'].map((p) => ({ post: p, ref: 'gone.jpg', problem: 'it is not in the chosen folder' }));
+    const missing = ['Bread', 'Rolls'].map((p) => ({ post: p, ref: 'gone.jpg', problem: 'it is not in the chosen folder', notFound: true as const }));
     await mount(site, preview(true, { missing, missingCount: 1 }), { ok: true, imported: 1, notes: [{ file: 'oven.png', posts: ['Bread'], reason: 'it is damaged.' }] });
     await importing();
     await page.getByRole('dialog').getByText('oven.png').waitFor();
@@ -223,6 +223,16 @@ describe.skipIf(!browserInstalled)('the header link in the post import review (#
     const said = await page.getByRole('dialog').textContent();
     expect(said).toContain('1 missing picture left out');
     expect(said).toContain('Find the picture, add it to Assets, then place it in each post it names.');
+  });
+
+  it('calls a picture missing from a backup missing, in the backup’s own words (#3692)', async () => {
+    const missing = [{ post: 'Bread', ref: 'gone.jpg', problem: 'it is not in the backup', notFound: true as const }];
+    await mount(site, preview(true, { missing, missingCount: 1 }), { ok: true, imported: 1, notes: [{ file: 'oven.png', posts: ['Bread'], reason: 'it is damaged.' }] });
+    expect(await page.locator('.import-summary-loss .import-summary-jump').innerText()).toBe('1 missing');
+    expect(await page.getByRole('dialog').textContent()).toContain('Bread · gone.jpg: it is not in the backup.');
+    await importing();
+    await page.getByRole('dialog').getByText('oven.png').waitFor();
+    expect(await page.locator('.import-result-lead').innerText()).toContain('and 1 was missing');
   });
 
   it('calls one failed picture “it”, however many posts show without it (#3647)', async () => {

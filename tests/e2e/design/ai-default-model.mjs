@@ -166,9 +166,8 @@ const SETUP = (id) => `.modal [data-provider="${id}"] .settings-provider-body, .
 // ---- Settings: nothing set up yet ----
 await arrange({ provider: 'openai' });
 await openSettings();
-await shot('settings-first-run', '.modal .settings-providers [data-provider="openai"] .settings-provider-toggle[aria-expanded="false"]');
-// The default's provider opened to add its key.
-await viewProvider('openai', 'OpenAI');
+// The default's provider opens by itself to add its key (#3772).
+await shot('settings-first-run', '.modal .settings-providers [data-provider="openai"] .settings-provider-toggle[aria-expanded="true"]');
 await shot('settings-first-run-openai', '.modal #settings-api-key', { themes: LIGHT });
 await closeSettings();
 

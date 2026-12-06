@@ -977,7 +977,7 @@ function NewProjectForm({ onClose, redesign }: { onClose: () => void; redesign?:
   const stepRef = useRef<ProgressEvent['step'] | null>(null);
   // A long destination wraps, and a problem appears beneath the name and folder; the previews give back whatever height
   // that adds to the row (--np-extra), so the form still fits the window and the dialog keeps its height.
-  const pathWatch = useRef<ResizeObserver | null>(null);
+  const pathWatch = useRef<{ disconnect: () => void } | null>(null);
   const watchPath = useCallback((form: HTMLDivElement | null) => {
     pathWatch.current?.disconnect();
     pathWatch.current = null;
@@ -989,8 +989,35 @@ function NewProjectForm({ onClose, redesign }: { onClose: () => void; redesign?:
     const body = form.parentElement;
     if (body) body.style.setProperty('--np-gutter', `${Math.max(0, body.offsetWidth - body.clientWidth)}px`);
     // The name field is the row's height when the destination is one line and nothing is wrong.
-    pathWatch.current = new ResizeObserver(() => form.style.setProperty('--np-extra', `${Math.max(0, row.offsetHeight - field.offsetHeight)}px`));
-    pathWatch.current.observe(row);
+    const modal = form.closest<HTMLElement>('.modal');
+    const measure = () => {
+      const extra = Math.max(0, row.offsetHeight - field.offsetHeight);
+      form.style.setProperty('--np-extra', `${extra}px`);
+      // Everything but the previews, as it stands (#3759): a wrapped blurb or the theme header takes more than any
+      // fixed budget. The dialog's parts less the previews' own height, whether or not the body is scrolling now.
+      const art = form.querySelector<HTMLElement>('.starter-art');
+      if (!modal || !body || !art) return;
+      const parts = Array.from(modal.children).reduce((sum, el) => sum + (el === body ? body.scrollHeight + body.offsetHeight - body.clientHeight : (el as HTMLElement).offsetHeight), 0);
+      const rest = Math.ceil(parts - art.offsetHeight - extra) + 1;
+      if (rest > 0) form.style.setProperty('--np-rest', `${rest}px`);
+    };
+    // Measured a frame later, so writing the budget never resizes what the observer is still delivering (a loop error).
+    let frame = 0;
+    const later = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(measure);
+    };
+    const watch = new ResizeObserver(later);
+    watch.observe(row);
+    watch.observe(form);
+    // The dialog's own parts, too: a footer that grows takes its room from the body without resizing the form.
+    if (modal) for (const part of Array.from(modal.children)) watch.observe(part);
+    pathWatch.current = {
+      disconnect: () => {
+        cancelAnimationFrame(frame);
+        watch.disconnect();
+      }
+    };
   }, []);
   // The form on screen, and the check of the website tools settled, which Create waits for (src/shared/perf.ts).
   useLayoutEffect(() => perfMarkAtCommit('newProject.formShown'), []);

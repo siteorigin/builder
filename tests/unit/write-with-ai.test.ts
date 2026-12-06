@@ -95,3 +95,20 @@ describe('the request for the message box', () => {
     expect(chatFocusStep(req, { ...ready, now: 4500 })).toBe('drop');
   });
 });
+
+describe('draftFirstResets (#3770)', async () => {
+  const { draftFirstResets } = await import('../../src/renderer/src/lib/page-start');
+  const base = { forced: true, pending: false, origin: 'a|p|edit', here: 'a|p|edit', chatShown: true, hadText: true, hasText: true };
+  it('keeps the forced box while its draft stands', () => {
+    expect(draftFirstResets(base)).toBe(false);
+    expect(draftFirstResets({ ...base, hadText: false, hasText: false })).toBe(false);
+    expect(draftFirstResets({ ...base, pending: true, hasText: false })).toBe(false);
+  });
+  it('resets when the draft is cleared or the author leaves', () => {
+    expect(draftFirstResets({ ...base, hasText: false })).toBe(true);
+    expect(draftFirstResets({ ...base, here: 'a|p|seo' })).toBe(true);
+    expect(draftFirstResets({ ...base, here: 'a|q|edit' })).toBe(true);
+    expect(draftFirstResets({ ...base, chatShown: false })).toBe(true);
+    expect(draftFirstResets({ ...base, forced: false, hasText: false })).toBe(false);
+  });
+});

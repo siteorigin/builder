@@ -182,7 +182,7 @@ for (const id of ['foundation']) {
 }
 
 // Shorter windows, where the previews have the least room, down to the window's minimum size.
-for (const [label, width, height] of [['short', 1280, 800], ['shorter', 1280, 730], ['minimum', 1100, 700]]) {
+for (const [label, width, height] of [['wide', 1440, 900], ['short', 1280, 800], ['shorter', 1280, 730], ['minimum', 1100, 700]]) {
   await fresh({ recents: RECENTS }, { width, height });
   await openNew();
   await nameIt();

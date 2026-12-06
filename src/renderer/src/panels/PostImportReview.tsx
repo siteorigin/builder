@@ -1,6 +1,5 @@
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Download, FileDown, TriangleAlert } from 'lucide-react';
-import { NOT_IN_FOLDER } from '@shared/api';
 import type { PostImportExisting, PostImportKind, PostImportPreview, PostImportPreviewPage, PostImportPreviewPost, PostImportResult, PostImportReviewResult } from '@shared/api';
 import { formatCalendarDate } from '@shared/dates';
 import { blogMenuLabel, blogMenuOffer, blogMenuSaid } from '../lib/page-navigation';
@@ -544,8 +543,8 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
     const withPagesDone = (done.importedPages ?? newPages.length) + (done.updatedPages ?? pageUpdates) > 0;
     // Only updated, nothing new: it is an update, undone as one.
     const noun = !(done.imported ?? n) && !(done.importedPages ?? newPages.length) ? 'update' : 'import';
-    // Pictures not in the chosen folder are missing; the rest the review left out for a reason it gave (#2243).
-    const allMissing = missing.every((m) => m.problem === NOT_IN_FOLDER);
+    // Pictures not where the import's pictures are are missing; the rest the review left out for a reason it gave (#2243).
+    const allMissing = missing.every((m) => m.notFound);
     // The posts and pages the pictures belong in, each counted once.
     const affected = new Set([...notes.flatMap((note) => note.posts), ...missing.map((m) => m.post)]).size;
     const without = (k: number) => (k <= 1 ? `${itsHome} shows without ${notes.length + lostCount === 1 ? 'it' : 'them'}` : `${plural(k, withPagesDone ? 'post or page' : 'post', withPagesDone ? 'posts and pages' : 'posts')} show without ${notes.length + lostCount === 1 ? 'it' : 'them'}`);
@@ -1120,7 +1119,7 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
                 <>
                   <span className="import-summary-loss">
                     {'\u00a0· '}
-                    {jump('post-import-missing', `${lostCount.toLocaleString()} ${missing.every((m) => m.problem === NOT_IN_FOLDER) ? 'missing' : 'left out'}`, `${plural(lostCount, 'picture', 'pictures')} ${missing.every((m) => m.problem === NOT_IN_FOLDER) ? 'missing' : 'left out'}: go to the list`)}
+                    {jump('post-import-missing', `${lostCount.toLocaleString()} ${missing.every((m) => m.notFound) ? 'missing' : 'left out'}`, `${plural(lostCount, 'picture', 'pictures')} ${missing.every((m) => m.notFound) ? 'missing' : 'left out'}: go to the list`)}
                   </span>
                   {offered > 0 && !blocked && (
                     <>

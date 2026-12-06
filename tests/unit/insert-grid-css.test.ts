@@ -27,3 +27,23 @@ describe("Insert panel column layouts", () => {
     expect(src).toContain("cols={narrow || group === 'columns' ? 1 : 2}");
   });
 });
+
+describe("Insert panel order and destination line", () => {
+  const src = readFileSync("src/renderer/src/panels/InsertPanel.tsx", "utf8");
+  it("lists ready-made sections before the column layouts", () => {
+    const sections = src.indexOf(
+      "{[...groups.entries()].map(([group, list], gi)",
+    );
+    const columns = src.indexOf("elementGroup('columns', COLUMN_LAYOUTS");
+    expect(sections).toBeGreaterThan(0);
+    expect(columns).toBeGreaterThan(sections);
+  });
+  it("stacks the Next destination over two rows so it is not cut mid-word", () => {
+    expect(src).toContain(
+      "<Placement verb={line.verb} target={line.target} stacked />",
+    );
+    expect(css).toMatch(
+      /\.insert-where \.rl\.stacked \{ flex-direction: column;/,
+    );
+  });
+});

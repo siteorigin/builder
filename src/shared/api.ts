@@ -258,9 +258,6 @@ export const copiesWrong = (m: Pick<MissingAssetFiles, 'variants' | 'damaged'>):
 /** How many steps History keeps: past this, each new step lets the oldest go. */
 export const HISTORY_LIMIT = 100;
 
-/** Why an imported picture is left out when it was looked for in the chosen folder and was not there. */
-export const NOT_IN_FOLDER = 'it is not in the chosen folder';
-
 export interface HistoryInfo {
   canUndo: boolean;
   canRedo: boolean;
@@ -1938,7 +1935,8 @@ export interface PostImportPreview {
   /** Pictures found, to be added to the library. */
   pictures: number;
   /** Pictures the posts show that are left out, with why: not in the chosen folder, or not one an import takes. */
-  missing: Array<{ post: string; ref: string; problem: string }>;
+  /** `notFound`: looked for where the import's pictures are and not there (`problem` says where), rather than left out for another reason. */
+  missing: Array<{ post: string; ref: string; problem: string; notFound?: true }>;
   /** How many pictures `missing` is of: it has a row for each place one goes. */
   missingCount: number;
   /** Of those, the ones the old site may still have, and what came of downloading them (#2131). */
@@ -1971,7 +1969,7 @@ export interface PostImportPreview {
   /** What stops the import: nothing can be imported while there is one. */
   problems: string[];
   /** With posts or pages already in the project: what updating them as well brings (`posts` and `pages` of them), and what stops that. */
-  update?: { posts: number; pages: number; addresses: { kept: number; pending: number; lost: number }; pictures: number; missing: Array<{ post: string; ref: string; problem: string }>; missingCount: number; downloads?: PostImportDownloads; newTerms: { categories: string[]; tags: string[] }; oldSiteLinks: PostImportPreview['oldSiteLinks']; archiveRedirects: PostImportArchiveRedirects; problems: string[] };
+  update?: { posts: number; pages: number; addresses: { kept: number; pending: number; lost: number }; pictures: number; missing: Array<{ post: string; ref: string; problem: string; notFound?: true }>; missingCount: number; downloads?: PostImportDownloads; newTerms: { categories: string[]; tags: string[] }; oldSiteLinks: PostImportPreview['oldSiteLinks']; archiveRedirects: PostImportArchiveRedirects; problems: string[] };
 }
 
 /**

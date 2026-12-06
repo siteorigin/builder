@@ -37,7 +37,7 @@ describe('reading a Markdown post’s template tags', () => {
       { type: 'image', assetId: 'm1', alt: '' },
       { type: 'image', assetId: 'm1', alt: 'Again' }
     ]);
-    expect(source.media).toEqual([{ key: 'm1', ref: 'elephant.jpg', path: expect.stringMatching(/[/\\]trip[/\\]elephant\.jpg$/) }]);
+    expect(source.media).toEqual([{ key: 'm1', ref: 'elephant.jpg', path: expect.stringMatching(/[/\\]trip[/\\]elephant\.jpg$/), stamp: expect.any(String) }]);
     expect(post.notes).toEqual([]);
   });
 
@@ -116,7 +116,7 @@ describe('reading a Markdown post’s template tags', () => {
       },
       { type: 'ul', items: [[{ text: 'one Map — Our route' }]] }
     ]);
-    expect(source.media).toEqual([{ key: 'm1', ref: '/photo.jpg', path: expect.stringMatching(/photo\.jpg$/) }]);
+    expect(source.media).toEqual([{ key: 'm1', ref: '/photo.jpg', path: expect.stringMatching(/photo\.jpg$/), stamp: expect.any(String) }]);
     expect(post.notes).toEqual([
       'Removed the template tags {{< notice >}}, {{< youtube >}}, {% include %}, {{< param >}}, {% if %}, {{ page.author }}, {{ name | upcase }}: the site’s generator filled them in, and an imported post can’t.',
       'Left out the picture “photo.jpg” of a figure inside a list, a quote, a table or a line of text, keeping its words: a post’s picture is a block of its own.',

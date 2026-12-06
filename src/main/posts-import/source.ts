@@ -132,7 +132,7 @@ export interface SourcePage {
   galleryHeadings?: Array<{ at: number; pictures: number }>;
   /**
    * The pictures it may be shared on social media with, as media keys, most wanted first (#2230): its SEO plugin's own,
-   * then its featured picture. The first found in the chosen folder is the one it is shared with.
+   * then its featured picture. The first found among the import's pictures is the one it is shared with.
    */
   socialImages?: string[];
   /** The address it had on the old site, when that was a path a static site can have. */
@@ -173,16 +173,39 @@ export interface KnownPosts {
   mount: string;
 }
 
-/** A picture a post shows: the file found for it inside the chosen folder, or why there is none. */
+/**
+ * Where an import's pictures are kept (#3692), as the review records it so the import can open them again when the
+ * author clicks Import: today the folder the chosen file is in (or the chosen folder), later a member of a backup
+ * archive. It is plain data, sent from the import reader and kept with the review; nothing is held open by it, so
+ * letting go of a review leaves nothing of it to clean up (pictures.ts opens it for the import, and closes it after).
+ */
+export interface PictureOrigin {
+  kind: 'folder';
+  /** Where a picture is looked for, as the review says it: "the chosen folder" (an archive's: "the backup"). */
+  place: string;
+  /** The folder pictures are looked for in, which nothing read may be outside of. */
+  root: string;
+  /** That folder's real path when it was read: the import reads its pictures from this very folder, never one moved into its place. */
+  realRoot: string;
+}
+
+/** A picture a post shows: the file found for it in the import's pictures (ParsedSource.pictures), or why there is none. */
 export interface SourceMedia {
   key: string;
   /** The reference as the post wrote it. */
   ref: string;
   /** Which picture a reference with no usable file names: two naming one picture share it, for counting each once. */
   picture?: string;
-  /** The file, absolute, checked to be inside the chosen folder (or, `downloaded`, inside the review's downloads folder). */
+  /**
+   * Where its file is in the import's pictures: for a folder, the file, absolute, checked to be inside it (or,
+   * `downloaded`, inside the review's downloads folder). Its last segment is the file's name.
+   */
   path?: string;
+  /** What its file was when the review found it, for the import to read only that very file (pictures.ts). */
+  stamp?: string;
   problem?: string;
+  /** It was looked for where the import's pictures are, and is not there (`problem` says where). */
+  notFound?: true;
   /**
    * A WordPress picture not found in the folder: the HTTPS address the review may offer to download it from (#2131).
    * Nothing is fetched unless the author asks.
@@ -205,10 +228,10 @@ export interface ParsedSource {
   kind: SourceKind;
   /** The chosen file or folder, as the author sees it named. */
   label: string;
-  /** The folder pictures are looked for in, which nothing read may be outside of. */
-  root: string;
-  /** That folder's real path when it was read: the import reads its pictures from this very folder, never one moved into its place. */
-  realRoot: string;
+  /** Where its pictures are, for the import to read them from again. */
+  pictures: PictureOrigin;
+  /** A Markdown folder's identity (importedFolderId), which its posts' entries remember. */
+  folder?: string;
   /** The old site's address, when the export says. */
   site?: string;
   /** The old site as its posts' IDs belong to it (its address with its installation's path), when the export says. */
@@ -227,6 +250,9 @@ export interface ParsedSource {
   /** What was not imported at all, in plain words ("3 menu items: only posts and pages are imported"). */
   skipped: string[];
 }
+
+/** The same file of the import's pictures, or of the review's downloads, as two references naming it share it. */
+export const pictureFile = (m: Pick<SourceMedia, 'path' | 'downloaded'>) => (m.path === undefined ? undefined : `${m.downloaded ? 'downloaded' : 'source'}\n${m.path}`);
 
 /** The most posts one import brings. */
 export const MAX_IMPORT_POSTS = 1000;
