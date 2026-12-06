@@ -32,8 +32,8 @@ describe('Chat.tsx after the split', () => {
     const graph = new Map<string, string[]>();
     for (const file of files) {
       const source = readFileSync(resolve(DIR, file), 'utf8');
-      const targets = [...source.matchAll(/from '(\.[^']*)'/g)].map((m) => m[1]);
-      // `../Chat` or `../Chat.tsx` would be the panel itself.
+      const targets = [...source.matchAll(/(?:from|import)\s*'(\.[^']*)'/g)].map((m) => m[1]);
+      // `../Chat` or `../Chat.tsx` would be the panel itself, imported for its exports or for its effects.
       expect(targets.filter((t) => /^\.\.\/Chat(\.tsx)?$/.test(t)), file).toEqual([]);
       graph.set(file.replace(/\.tsx?$/, ''), targets.filter((t) => t.startsWith('./')).map((t) => t.slice(2)));
     }
