@@ -1363,6 +1363,12 @@ function pipesEnded(proc: UtilityProcess, limitMs: number): Promise<void> {
   });
 }
 
+/**
+ * How long a preview must have run since it was ready for a crash to be met with a restart again (#3834): a process that
+ * dies sooner than this after its last restart is left stopped, with its error, rather than started over and over.
+ */
+export const PREVIEW_HEALTHY_MS = 60_000;
+
 /** Dev server for one project, in its own utility process. */
 export class DevServer {
   private proc: UtilityProcess | null = null;
@@ -1507,6 +1513,8 @@ export class DevServer {
     proc.stderr?.on('data', (d) => this.log('error', String(d)));
     /** Reached ready: what it does from here is the running server's, not the start's. */
     let ready = false;
+    /** When it first said it was ready: how long it has run since decides whether its restart budget has recovered. */
+    let readyAt = 0;
     /** The first error it reported while starting without the start failing (a plugin's stray rejection), and its line. */
     let reported: { stack: string; seq: number } | null = null;
     /** How long each part of creating the server took, as the worker timed them. */
@@ -1637,8 +1645,8 @@ export class DevServer {
           const first = !ready;
           ready = true;
           settle();
-          this.restarts = 0;
           const at = Date.now();
+          if (first) readyAt = at;
           // A slow start that worked leaves its timings where a person reporting it later will find them (#3416).
           if (first && at - steps[0].at >= SLOW_START_MS) {
             const line = slowStartLine(steps, at, parts);
@@ -1683,7 +1691,9 @@ export class DevServer {
           const at = Date.now();
           return this.reportExit(proc, head, () => details(head, at));
         }
-        // Once running, it stopped: started again once.
+        // Once running, it stopped: started again once. Only a run that stayed up a while earns the budget back
+        // (#3834): one that serves its first page and then dies would otherwise be started again without end.
+        if (Date.now() - readyAt >= PREVIEW_HEALTHY_MS) this.restarts = 0;
         const head = `The preview process ${exited}.`;
         const failed = () => this.reportExit(proc, 'The preview process stopped unexpectedly.', () => [head, ...this.tail(since)].join('\n'));
         if (this.restarts < 1) {
