@@ -263,7 +263,12 @@ try {
   await composerIs('');
   assert.equal(await composerImages().count(), 0, 'no Kloof photo in the composer');
   assert.equal(await win.locator('.send-btn').isDisabled(), true, 'nothing to send');
-  assert.doesNotMatch(await win.locator('.composer .scope-chip').getAttribute('aria-label'), /Whole site/, 'Kloof’s choice to change the whole site stays with Kloof');
+  // Untouched, it starts from the whole site as every new starter does (#3842); once edited, Kloof's choice to change
+  // the whole site is not there to keep it so.
+  await eventually(async () => assert.match(await win.locator('.composer .scope-chip').getAttribute('aria-label'), /Whole site/, 'a new starter’s edit starts from the whole site'));
+  const described = await win.evaluate(() => window.builder.project.apply({ operations: [{ type: 'site.update', description: 'Bread from the lighthouse.' }] }, { label: 'Describe the site' }));
+  assert.equal(described.ok, true, described.message);
+  await eventually(async () => assert.match(await win.locator('.composer .scope-chip').getAttribute('aria-label'), /^What the AI may change: Home/, 'Kloof’s choice to change the whole site stays with Kloof'));
   assert.equal(await log().locator('.msg-user, .question-card, .answered, .result-card').count(), 0, 'no Kloof turn in the chat');
   assert.ok(![firstThread, draftThread].includes(await log().getAttribute('data-conversation-id')), 'a conversation of its own');
   // Kloof's saved thread and its unsent draft would both be listed: Lighthouse has none.

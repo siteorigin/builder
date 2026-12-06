@@ -216,6 +216,67 @@ describe.skipIf(!browserInstalled)('Site settings’ destinations (#2894)', { ti
     await expect.poll(() => page.evaluate('window.calls.flatMap((c) => c.operations)')).toEqual([{ type: 'site.update', description: 'Plants for small spaces.' }]);
   });
 
+  it('names the Publisher picture for search results, apart from the header’s logo (#3777)', async () => {
+    await page.evaluate(`window.go(${JSON.stringify({ kind: 'site', field: 'logo' })})`);
+    await landed('site-identity-logo');
+    const field = page.locator('#site-identity-logo');
+    await expect.poll(() => field.getByRole('group', { name: 'Publisher logo' }).count()).toBe(1);
+    expect(await page.locator('#site-identity-logo-hint').textContent()).toMatch(/search engines who publishes the site, and shows on its holding pages\. Not the header’s logo\./);
+    // A person's is a photo, as their publisher.
+    await page.evaluate("window.__store.setState((s) => ({ snapshot: { ...s.snapshot, state: { ...s.snapshot.state, site: { ...s.snapshot.state.site, identity: { kind: 'Person' } } } } }))");
+    await expect.poll(() => field.getByRole('group', { name: 'Publisher photo' }).count()).toBe(1);
+  });
+
+  it('links Site details to the header logo, on the canvas with its Logo field asked for (#3777)', async () => {
+    await page.evaluate("window.open('favicon')");
+    await landed('site-favicon');
+    const header = (await page.evaluate("(() => { const s = window.__store.getState().snapshot.state; const h = s.site.shell.header; return Object.values(h.nodes).find((n) => n.kind === 'instance' && s.components[n.definitionId]?.properties.logo?.type === 'image')?.id; })()")) as string;
+    expect(header).toBeTruthy();
+    await page.locator('#site-edit-header-logo').click();
+    await expect.poll(now).toMatchObject({ workspace: null, rightTab: 'inspect' });
+    expect(await page.evaluate("(() => { const s = window.__store.getState(); return { selection: s.selection, focus: s.inspectorFocus && { owner: s.inspectorFocus.owner, nodeId: s.inspectorFocus.nodeId, prop: s.inspectorFocus.prop }, dock: s.dockOpen, page: !!s.pageId }; })()")).toEqual({
+      selection: { owner: { kind: 'shell', id: 'header' }, instancePath: [], nodeId: header },
+      focus: { owner: { kind: 'shell', id: 'header' }, nodeId: header, prop: 'logo' },
+      dock: true,
+      page: true
+    });
+  });
+
+  it('links Site details to Site styles for the theme, colors and fonts, and leaves Site settings for them (#3777)', async () => {
+    await page.evaluate("window.open('favicon')");
+    await landed('site-favicon');
+    await page.locator('#site-open-styles').click();
+    await expect.poll(now).toMatchObject({ workspace: null, rightTab: 'styles' });
+    expect(await page.evaluate('window.__store.getState().dockOpen')).toBe(true);
+  });
+
+  it('offers the header logo link only where the header can be edited, and Site styles only where it is offered (#3777)', async () => {
+    await page.evaluate("window.open('favicon')");
+    await landed('site-favicon');
+    expect(await page.locator('#site-edit-header-logo, #site-open-styles').count()).toBe(2);
+    // Open read-only: Site styles can still be looked at, the header can't be changed.
+    await page.evaluate("window.__store.setState((s) => ({ snapshot: { ...s.snapshot, readOnly: { reason: 'Another window has this project open.', canUnlock: false } } }))");
+    await expect.poll(() => page.locator('#site-edit-header-logo').count()).toBe(0);
+    expect(await page.locator('#site-open-styles').count()).toBe(1);
+    // A header with no Logo picture has nothing to link to.
+    await page.evaluate("window.__store.setState((s) => { const state = structuredClone(s.snapshot.state); for (const d of Object.values(state.components)) delete d.properties.logo; return { snapshot: { ...s.snapshot, readOnly: undefined, state } }; })");
+    await expect.poll(() => page.locator('#site-open-styles').count()).toBe(1);
+    expect(await page.locator('#site-edit-header-logo').count()).toBe(0);
+  });
+
+  it('leaves the header logo link out where no page shows the header, and for a live session’s guest (#3777)', async () => {
+    await page.evaluate("window.open('favicon')");
+    await landed('site-favicon');
+    await expect.poll(() => page.locator('#site-edit-header-logo').count()).toBe(1);
+    await page.evaluate("window.__store.setState((s) => { const state = structuredClone(s.snapshot.state); for (const p of Object.values(state.pages)) p.showHeader = false; return { snapshot: { ...s.snapshot, state } }; })");
+    await expect.poll(() => page.locator('#site-edit-header-logo').count()).toBe(0);
+    await page.evaluate("window.__store.setState((s) => { const state = structuredClone(s.snapshot.state); for (const p of Object.values(state.pages)) delete p.showHeader; return { snapshot: { ...s.snapshot, state } }; })");
+    await expect.poll(() => page.locator('#site-edit-header-logo').count()).toBe(1);
+    await page.evaluate("window.guest('collaborator')");
+    await expect.poll(() => page.locator('#site-edit-header-logo').count()).toBe(0);
+    expect(await page.locator('#site-open-styles').count()).toBe(1);
+  });
+
   // The Project group's fields (#2897), and the element each lands on.
   const PROJECT_FIELDS: Array<[string, string]> = [
     ['description', 'project-summary'],

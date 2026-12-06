@@ -21,6 +21,7 @@ import { loadInstalledPacks, packPreview } from '../../src/main/packs/installed'
 import { defaultTheme, findTheme, registerPacks } from '@catalogue/index';
 import { sha } from '../../src/main/project/fsutil';
 import { ROOT, metaOf, restorePacks } from './fixtures/packs';
+import { LOCKED_RELEASES } from '../../scripts/packs/locked-releases';
 
 const dirs: string[] = [];
 // Some tests load packs the way the app does, which replaces the registered packs and their files: each test starts
@@ -86,7 +87,8 @@ function studio(id = 'studio', reuse = false, change: (c: ComponentDefinition) =
 }
 /** Copy a release the app ships (Foundation, or the development fixture) into `root`, as it is committed. */
 function shipped(root: string, packId: 'foundation' | 'foundation-alt'): void {
-  cpSync(join(ROOT, 'resources', packId === 'foundation' ? 'packs' : 'packs-dev', packId), join(root, packId), { recursive: true });
+  const r = LOCKED_RELEASES.find((x) => x.id === packId)!;
+  cpSync(join(ROOT, r.dir, packId), join(root, packId), { recursive: true });
 }
 /** Make a component of a release a code component with this source. */
 const asCode = (m: PackManifest, i: number, source: string) => {
@@ -598,7 +600,6 @@ describe('loading every installed pack', () => {
 
   it("keeps the built-in IDs for the app even when its own releases are missing", async () => {
     const mine = tmp();
-    expect(BUNDLED_PACK_IDS).toEqual(['foundation', 'foundation-alt']);
     const theirs = [];
     for (const id of BUNDLED_PACK_IDS) theirs.push(await release(mine, studio(id)));
     const { packs, refused } = await loadPacks([{ dir: tmp(), source: 'bundled' }, user(mine)]);

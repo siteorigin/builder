@@ -1,0 +1,128 @@
+import { designLayers } from '@shared/variants';
+import type { StyleScope, StyleState, ComponentDefinition, ResponsiveStyles, ProjectState, OwnerRef, ImageValue, InstanceNode, ElementRef, GraphNode, NodeTree } from '@shared/types';
+import { isBinding } from '@shared/types';
+import { cascadeStyles } from '@shared/styles';
+import type { EditOperation } from '@shared/ops';
+import { enclosingRepeatProp, getTree } from '@engine/tree';
+import { hoverPresetTarget } from '@engine/hover-presets';
+import type { HoverPresetsAt } from '../HoverPresets';
+import { placementRole } from '@engine/insert-role';
+import { useStore } from '../../store';
+import type { FocusImage } from '../FocusEditor';
+import { treeFor, shownOrDefault, assetUrl } from '../../lib/model';
+import { enclosingGroup, withoutGroupStates } from '@shared/interaction-groups';
+
+/**
+ * A style edit's history key: changes to one property in a row merge into one Undo step. A focal point is the
+ * exception: each drag, typed value or Center is its own step, so Undo goes back one drag at a time.
+ */
+export const styleKey = (property: string, key: string) => (property === 'objectPosition' ? undefined : key);
+
+/** A style change's size or container width, and its interactive state (hover, focus, pressed) when it is for one. */
+export const styleAt = (scope: StyleScope, inState?: StyleState) => (inState ? { scope, state: inState } : { scope });
+
+/**
+ * A design's rules on one of its nodes as its stylesheet writes them: without the group states no group of the design
+ * around that node shows (see interaction-groups), so a dormant one never reads as what a placement starts from.
+ */
+export const shownDesign = (def: ComponentDefinition, nodeId: string, styles: ResponsiveStyles | undefined) => (enclosingGroup(def.tree, nodeId) !== null ? styles : withoutGroupStates(styles));
+
+export const shownLayers = <L extends { styles?: ResponsiveStyles }>(def: ComponentDefinition, nodeId: string, layers: L[]): L[] =>
+  enclosingGroup(def.tree, nodeId) !== null ? layers : layers.map((l) => ({ ...l, styles: withoutGroupStates(l.styles) }));
+
+/** Whether an interaction group encloses a node of a document, so the node's group states can show. */
+export const inGroupAt = (state: ProjectState, owner: OwnerRef, nodeId: string) => enclosingGroup(treeFor(state, owner), nodeId) !== null;
+
+/**
+ * The resets a Style section asks for, as one step: every change at a size (or at every size), or only the changes
+ * of some interactive states there.
+ */
+export function styleResets(op: Omit<Extract<EditOperation, { type: 'node.resetStyles' }>, 'scope' | 'state'>, scope?: StyleScope, states?: StyleState[]): EditOperation[] {
+  return states?.length ? states.map((st) => ({ ...op, scope, state: st })) : [{ ...op, scope }];
+}
+
+/** A reset's name: `words`, or with only some states reset, which ones ("Reset hover and focus styles"). */
+const RESET_STATE_WORDS: Record<StyleState, string> = { groupHover: 'group hover', groupFocus: 'group focus', hover: 'hover', selected: 'selected', focus: 'focus', active: 'active' };
+
+export const resetWords = (words: string, states?: StyleState[]) => {
+  const names = (states ?? []).map((st) => RESET_STATE_WORDS[st]);
+  return names.length ? `Reset ${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0]} styles` : words;
+};
+
+/** Where the preview serves pictures from, once it is running. */
+export const useDevUrl = () => useStore((s) => (s.runtime.state === 'ready' ? s.runtime.url : null));
+
+/** An image as the page shows it, a repeated item's field default included (`shownOrDefault`). */
+export const shownImage = shownOrDefault;
+
+/**
+ * The picture an image shows, for choosing its focal point, with the style rules under its own. `value` is the
+ * image as the page shows it (`shownValue`), undefined when that can't be told; `unknown` then says why.
+ */
+export function focusImage(state: ProjectState, devUrl: string | null, value: unknown, below: FocusImage['below'], unknown: string, own?: ResponsiveStyles): FocusImage {
+  if (value === undefined || isBinding(value)) return { src: null, below, own, missing: unknown };
+  const assetId = (value as ImageValue | null)?.assetId;
+  const asset = assetId && Object.hasOwn(state.assets.assets, assetId) ? state.assets.assets[assetId] : undefined;
+  if (!asset) return { src: null, below, own, missing: 'No picture is chosen yet.' };
+  return { src: assetUrl(devUrl, asset.file), width: asset.width, height: asset.height, below, own };
+}
+
+/**
+ * What a single item shows under its own styles: the part's design, then the placement's shared changes, which win
+ * over the design at every size (a shared all-sizes value beats the design's phone value). Cascaded the way the
+ * stylesheet writes them, so each size carries the whole cascade.
+ */
+export function sharedPartStyles(def: ComponentDefinition, nodeId: string, inst: InstanceNode, partId: string): ResponsiveStyles {
+  const design = designLayers(def, nodeId, inst.variants);
+  // The shared rule shows again what the node's own styles or its selected options hide, as the stylesheet writes it.
+  return cascadeStyles([...design, { styles: inst.overrides?.[partId], strength: 3, wideColumns: true, unhides: design.map((l) => l.styles) }]);
+}
+
+/** The selection one level up: the component a part belongs to (what Escape selects). */
+export function parentOf(sel: ElementRef): ElementRef {
+  return { owner: sel.owner, instancePath: sel.instancePath.slice(0, -1), nodeId: sel.instancePath[sel.instancePath.length - 1] };
+}
+
+/** Number of style values set across sizes. */
+export function countStyles(styles: ResponsiveStyles | undefined): number {
+  return Object.values(styles ?? {}).reduce((n, sc) => n + Object.keys(sc ?? {}).length, 0);
+}
+
+export const changes = (n: number) => `${n} change${n === 1 ? '' : 's'}`;
+
+/** The nearest repeat enclosing a node in a definition tree, if any. */
+export const enclosingRepeat = enclosingRepeatProp;
+
+/** The code component a placement renders: its own, or the one at the root of the designs it places. */
+export function renderedCode(state: ProjectState, node: GraphNode): ComponentDefinition | undefined {
+  for (let n: GraphNode | undefined = node, seen = new Set<string>(); n?.kind === 'instance' && !seen.has(n.definitionId); ) {
+    seen.add(n.definitionId);
+    const def: ComponentDefinition | undefined = state.components[n.definitionId];
+    if (def?.kind === 'code') return def;
+    n = def?.tree?.nodes[def.tree.rootIds[0]];
+  }
+  return undefined;
+}
+
+/**
+ * A part of a placed component. `everywhere` is the component being edited everywhere when the part belongs to a
+ * component placed in its design: changes then go to that design, for every placement of it.
+ */
+/**
+ * What the placement a selection belongs to is called (#661): a component when it sits inside another component, a
+ * layout or a slot, or is made to go inside layouts; otherwise one of the page's sections.
+ */
+export function placementNoun(state: ProjectState, sel: ElementRef): 'section' | 'component' {
+  return sel.instancePath.length > 1 || placementRole(state, sel.owner, sel.instancePath[0] ?? sel.nodeId) === 'element' ? 'component' : 'section';
+}
+
+/** Where the Inspector's hover presets go for `node` (or its part, or one item of it), or nowhere when its tree is gone. */
+export function presetsAt(state: ProjectState, owner: OwnerRef, node: GraphNode, styles: ResponsiveStyles | undefined, partId?: string, itemId?: string, subject?: string): HoverPresetsAt | undefined {
+  let tree: NodeTree;
+  try {
+    tree = getTree(state, owner);
+  } catch {
+    return undefined;
+  }
+  return { owner, nodeId: node.id, ...(partId !== undefined ? { partId } : {}), ...(itemId !== undefined ? { itemId } : {}), target: hoverPresetTarget(state.components, tree, node, partId), styles, ...(subject ? { subject } : {}) };
+}

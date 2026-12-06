@@ -1888,6 +1888,16 @@ export interface ProjectManifest {
    */
   starterPages?: Record<string, string>;
   /**
+   * The whole site as its starter (blank included) made it (see starterSiteMark): while the site is still exactly that,
+   * the AI composer's first request with nothing selected reaches the whole site without asking first (#3842).
+   */
+  starterSite?: {
+    content: string;
+    components: string;
+    /** The hash of each library picture the new project was given (its sample photos), by asset ID: replacing one in place is an edit too. */
+    pictures?: Record<string, string>;
+  };
+  /**
    * The `name` SiteOrigin Builder gave package.json and its lockfile when it made the project (#2755). While
    * package.json still has it, an editable export renames the package after the site as it is called then; a name of
    * the developer's own is never changed.

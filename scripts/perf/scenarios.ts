@@ -6746,7 +6746,6 @@ function createScenario(name: 'create' | 'createAgain', after: 'launch' | 'creat
       const at = req?.t ?? Infinity;
       const total = m.need('controller.create', trace.first('controller.create', inProc('main'), at, to));
       const inside = (n: string) => m.need(n, trace.first(n, inProc('main'), startOf(total) ?? Infinity, total?.t ?? -Infinity));
-      const allInside = (n: string) => trace.all(n, inProc('main'), startOf(total) ?? Infinity, total?.t ?? -Infinity);
       m.span(`${name}.controller`, total);
       m.span(`${name}.files`, inside('create.files'));
       const images = inside('create.images');
@@ -6771,7 +6770,10 @@ function createScenario(name: 'create' | 'createAgain', after: 'launch' | 'creat
       m.span(`${name}.lock`, inside('create.lock'));
       m.span(`${name}.trust`, inside('create.trust'));
       // Setting up the website tools: the cache, the checks of what they need, npm, and the marker that they are set up.
-      const deps = inside('create.dependencies');
+      // The editor opens before they are (#3830): the setup may begin while the photos are encoded, and ends once the
+      // project's first preview start has moved them in, after the create call has returned.
+      const after = (n: string) => m.need(n, trace.first(n, inProc('main'), startOf(total) ?? Infinity, to));
+      const deps = after('create.dependencies');
       m.span(`${name}.dependencies`, deps);
       const within = (n: string) => trace.all(n, inProc('main'), startOf(deps) ?? Infinity, deps?.t ?? -Infinity);
       m.span(`${name}.tools.seedCache`, m.need('tools.seedCache', within('tools.seedCache')[0]));
@@ -6784,7 +6786,7 @@ function createScenario(name: 'create' | 'createAgain', after: 'launch' | 'creat
       m.span(`${name}.tools.marker`, m.need('tools.marker', within('tools.marker')[0]));
       m.span(`${name}.makeWay`, inside('create.makeWay'));
       m.span(`${name}.attach`, inside('controller.attach'));
-      m.span(`${name}.startRuntime`, inside('controller.startRuntime'));
+      m.span(`${name}.startRuntime`, after('controller.startRuntime'));
       const ready = m.need('canvas.ready', trace.first('canvas.ready', createdHomeReady(want.homeRoute), at, to));
       m.since(`${name}.editorShown`, req, m.need('renderer.commit (editor)', trace.first('renderer.commit', (r) => r.attrs?.screen === 'editor', at, to)));
       previewStart(m, trace, name, req, at, ready);
@@ -6800,9 +6802,9 @@ function createScenario(name: 'create' | 'createAgain', after: 'launch' | 'creat
       m.count(`${name}.fsyncs`, delta(total, 'fs.fsyncs'));
       m.count(`${name}.filesRead`, delta(total, 'files.read'));
       m.count(`${name}.filesHashed`, delta(total, 'files.hashed'));
-      m.count(`${name}.npmRuns`, delta(total, 'tools.npmRuns'));
-      m.count(`${name}.idealTrees`, delta(total, 'tools.idealTrees'));
-      m.count(`${name}.toolChecks`, allInside('tools.check').length);
+      m.count(`${name}.npmRuns`, delta(deps, 'tools.npmRuns'));
+      m.count(`${name}.idealTrees`, delta(deps, 'tools.idealTrees'));
+      m.count(`${name}.toolChecks`, within('tools.check').length);
       m.ms(`${name}.mainStallMax`, req && ready ? stallMax(trace, req, ready) : undefined);
       return m;
     }

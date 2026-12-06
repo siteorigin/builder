@@ -14,7 +14,9 @@ export interface ApplyOutcome {
   message?: string;
 }
 
-/** Inline text editing on the canvas (one draft for every open edit). */
+/** Inline text editing on the canvas whose text differs from what it began as (one draft for every such edit). An edit
+ *  open with nothing typed yet is no draft, so the toolbar keeps saying Saved (#3768); a settle still hands it back
+ *  (see setCanvasCommit). */
 export const CANVAS_DRAFT = 'canvas-text';
 /** A titled Add page form: leaving it never creates a page, so it is still waiting when a settle ends. */
 export const PAGE_ADD_DRAFT = 'page-add';
@@ -67,6 +69,7 @@ const inflight = new Set<Promise<ApplyOutcome>>();
 const active: Active[] = [];
 let deferred: Array<() => void> = [];
 let canvasCommit: (() => void) | null = null;
+let canvasOpen: (() => boolean) | null = null;
 
 /** Mark or clear an uncommitted edit. Returns whether anything changed. `note` says why it is still open, for a
  *  settle to report when the field is not on screen to say so itself; marking it again without one keeps it, and
@@ -260,10 +263,14 @@ export function readUnsent(): UnsentText[] {
   return out;
 }
 
-/** How the canvas asks its preview to commit an inline text edit (set while the canvas is shown). */
-export function setCanvasCommit(fn: (() => void) | null): void {
+/** How the canvas asks its preview to commit an inline text edit (set while the canvas is shown), and whether one is
+ *  open, changed or not: a settle hands back an open edit even before the page has said anything was typed in it. */
+export function setCanvasCommit(fn: (() => void) | null, open?: () => boolean): void {
   canvasCommit = fn;
+  canvasOpen = fn ? (open ?? null) : null;
 }
+/** An inline edit on the canvas the preview has not handed back yet: typed in, or only open. */
+const canvasEditing = () => drafts.has(CANVAS_DRAFT) || !!canvasOpen?.();
 
 export interface SettleDeps {
   /** Commit what the focused control holds, as leaving it does. */
@@ -326,12 +333,12 @@ export async function settle(deps: SettleDeps): Promise<Settled> {
   let unconfirmed: string | null = null;
   try {
     // The preview hands back an inline edit by message; a field commits as it loses focus.
-    if (drafts.has(CANVAS_DRAFT)) canvasCommit?.();
+    if (canvasEditing()) canvasCommit?.();
     deps.blur();
     if (flushers.size) await Promise.allSettled([...flushers].map((f) => Promise.resolve().then(f)));
     // A turn for what the blur started (a commit, an empty form closing) before anything is counted.
     await deps.wait(0);
-    await until(() => !drafts.has(CANVAS_DRAFT), deps.canvasTimeoutMs ?? 3000, deps.wait);
+    await until(() => !canvasEditing(), deps.canvasTimeoutMs ?? 3000, deps.wait);
     deps.hold?.();
     if (!(await until(() => inflight.size === 0, deps.saveTimeoutMs ?? Infinity, deps.wait))) report('A change is still being saved.');
     else if (barrier) {
@@ -344,6 +351,8 @@ export async function settle(deps: SettleDeps): Promise<Settled> {
     await deps.wait(0);
     // Whatever is still open was not saved: a titled Add page form, unsaved code, an edit the preview kept, or
     // (a backstop) a field typed in meanwhile.
+    // An edit the preview never handed back, though it read as unchanged when last heard of, may hold typing on its way.
+    if (canvasOpen?.() && !drafts.has(CANVAS_DRAFT) && !s.explained.has(CANVAS_DRAFT)) report(LEFT_OPEN[CANVAS_DRAFT]);
     for (const key of drafts) {
       if (s.explained.has(key)) continue;
       const kept = retained.get(key);
@@ -380,5 +389,6 @@ export function resetPendingForTests(): void {
   active.length = 0;
   deferred = [];
   canvasCommit = null;
+  canvasOpen = null;
   flushers.clear();
 }

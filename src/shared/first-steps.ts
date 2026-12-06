@@ -41,21 +41,49 @@ type Heading = NonNullable<FirstStepsStart['heading']>;
 
 /**
  * The home page's main heading: the first top-level section on it, in its current order, whose `heading` property has
- * words (an empty optional heading above it never leads). With `first`, the first section with a `heading` property
- * at all, emptied or not: where the step goes, so an emptied heading can be written again. Values are the text a
- * visitor reads (see headingText).
+ * words (an empty optional heading above it never leads), or, for a section with no such property, the first heading
+ * element placed straight in its slots, as Insert's Heading arrives in a Section of its own (#3768). With `first`, the
+ * first section with a heading at all, emptied or not: where the step goes, so an emptied heading can be written
+ * again. Values are the text a visitor reads (see headingText).
  */
 export function homeHeading(state: ProjectState, first = false): Heading | undefined {
   const pageId = state.site.homePageId;
   const page = Object.hasOwn(state.pages, pageId) ? state.pages[pageId] : undefined;
   if (!page) return undefined;
   for (const id of page.rootIds) {
-    const shown = shownHeading(state, page.nodes[id]);
-    if (shown === undefined) continue;
-    const value = headingText(shown);
-    if (value || first) return { pageId, nodeId: id, prop: 'heading', value };
+    const node = page.nodes[id];
+    const shown = shownHeading(state, node);
+    const value = shown === undefined ? '' : headingText(shown);
+    if (value) return { pageId, nodeId: id, prop: 'heading', value };
+    // A section whose own heading is empty, or that has none, leads with a heading placed in it that has words.
+    const inner = slotHeading(page.nodes, node, first);
+    if (inner?.value) return { pageId, nodeId: inner.id, prop: 'text', value: inner.value };
+    if (!first) continue;
+    if (shown !== undefined) return { pageId, nodeId: id, prop: 'heading', value: '' };
+    if (inner) return { pageId, nodeId: inner.id, prop: 'text', value: '' };
   }
   return undefined;
+}
+
+/** Whether a node is a heading element (h1 to h6) with text of its own, not text an entry's field fills. */
+function headingElement(n: GraphNode | undefined): n is Extract<GraphNode, { kind: 'text' }> {
+  return n?.kind === 'text' && typeof n.tag === 'string' && /^h[1-6]$/.test(n.tag) && (typeof n.text === 'string' || Array.isArray(n.text));
+}
+
+/** The first heading element placed straight in a placement's slots that has words, in slot order; with `any`, the
+ *  first one at all when none has. */
+function slotHeading(nodes: Record<string, GraphNode>, n: GraphNode | undefined, any = false): { id: string; value: string } | undefined {
+  if (n?.kind !== 'instance') return undefined;
+  let empty: { id: string; value: string } | undefined;
+  for (const ids of Object.values(n.slots ?? {}))
+    for (const id of ids) {
+      const child = Object.hasOwn(nodes, id) ? nodes[id] : undefined;
+      if (!headingElement(child)) continue;
+      const value = headingText(child.text);
+      if (value) return { id, value };
+      empty ??= { id, value };
+    }
+  return any ? empty : undefined;
 }
 
 /**
@@ -101,7 +129,7 @@ export function firstStepsStart(state: ProjectState, colorIds: string[]): FirstS
     colors: colorsOf(state.tokens, colorIds),
     pages: [...state.site.pageOrder],
     heading: homeHeading(state),
-    headings: [...new Set(Object.values(state.pages).flatMap((p) => Object.values(p.nodes).flatMap((n) => (shownHeading(state, n) === undefined ? [] : [headingText(shownHeading(state, n))]))))].filter(Boolean)
+    headings: [...new Set(Object.values(state.pages).flatMap((p) => Object.values(p.nodes).flatMap((n) => (headingElement(n) ? [headingText(n.text)] : shownHeading(state, n) === undefined ? [] : [headingText(shownHeading(state, n))]))))].filter(Boolean)
   };
 }
 
