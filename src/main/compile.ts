@@ -96,7 +96,7 @@ export async function compileProject(state: ProjectState, files: Map<string, str
     const err = outcomes[i];
     if (!err) continue;
     // Named from the project as it is now: a component renamed since its file last compiled is named as it is now.
-    const def = Object.values(state.components).find((d) => d.sourcePath === path || path.includes(d.id.replace(/[^a-zA-Z0-9]+/g, '-').toLowerCase()));
+    const def = Object.values(state.components).find((d) => d.sourcePath === path || path === defFile(d) || path === webMcpFormFile(d));
     const reason = err.message.split('\n')[0];
     const owner = owners.get(path);
     out.push({ severity: 'error', code: 'COMPILE', message: `${def ? def.name : path}${err.start ? ` (line ${err.start.line})` : ''}: ${reason}`, ...(owner ? { owner } : {}), site: compileSite(path, source, err, reason) });

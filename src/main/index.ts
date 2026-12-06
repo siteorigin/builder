@@ -45,7 +45,7 @@ import { discoverLocalContext, listedProblem, listLocalModels, openLocalAdapter,
 import { CompileCache, compileProject } from './compile';
 import { createCompilePool } from './compile-client';
 import { checkSvelteSource, codeContractNames, codePropsTaken, componentSources, packagesUsed, projectTokenVars } from './codecheck';
-import { defKey, designCalled } from '@generator/index';
+import { designCalled } from '@generator/index';
 import { normalizeProperties } from '@engine/schema';
 import { renderSiteIconsInWorker, stopMediaWorker } from './project/assets';
 import { setSiteIconRenderer } from './project/site-icons';
@@ -932,13 +932,7 @@ function registerIpc() {
       const done = await installPackFile(r.filePaths[0], userDir, reviewed, {
         installedVersion: (id) => cat.packs.find((p) => p.id === id && p.source === 'user')?.version,
         // The open project is pinned to its theme's release: replacing it under the project would stop it saving.
-        inUse: (id) => (controller.openThemeId() === id ? 'The open project uses this theme. Open another project first, then install it.' : null),
-        // Each component becomes a file named for its ID: one another installed theme's would share would push that theme out.
-        clashes: (pack) => {
-          const taken = new Map(cat.packs.filter((p) => p.id !== pack.id).flatMap((p) => p.components.map((c) => [defKey(c.id), p.name] as const)));
-          const c = pack.components.find((x) => taken.has(defKey(x.id)));
-          return c ? `The theme was not installed: its component ${c.id} would share a file with one of ${taken.get(defKey(c.id))}'s.` : null;
-        }
+        inUse: (id) => (controller.openThemeId() === id ? 'The open project uses this theme. Open another project first, then install it.' : null)
       });
       if (done.ok) await reloadPacks();
       return done;

@@ -10,7 +10,7 @@ import { uniqueCopyName } from '@engine/definitions';
 import { pageIds, shellPageLinks } from '@generator/checks';
 import { EngineError, instancesOf } from '@engine/tree';
 import { blocksSaving, introducedDiagnostics, validateState, type Diagnostic } from '@engine/validate';
-import { effectiveTokens, generateProject, resolveInstanceProps } from '@generator/index';
+import { defKey, effectiveTokens, generateProject, resolveInstanceProps } from '@generator/index';
 import { tokenUsageCounts } from '@engine/tokens';
 import { slotFill } from '@engine/slots';
 import { validateOperation } from '@shared/ops';
@@ -55,7 +55,7 @@ describe('starter and generator', () => {
     // A code component's source is written as it is stored, with the text markers its author put in for the preview;
     // both exports take those out (withoutCodeMarkers), so what ships carries none. Everything the generator writes
     // itself carries none to begin with.
-    const codeFiles = new Set(Object.values(s.components).filter((d) => d.kind === 'code').map((d) => `src/lib/siteorigin/generated/${d.id.replace(/[^a-zA-Z0-9]+/g, '-').toLowerCase()}.svelte`));
+    const codeFiles = new Set(Object.values(s.components).filter((d) => d.kind === 'code').map((d) => `src/lib/siteorigin/generated/${defKey(d.id)}.svelte`));
     expect(codeFiles.size).toBeGreaterThan(0);
     const clean = generateProject(s);
     for (const [path, content] of clean) {
@@ -348,8 +348,8 @@ describe('theme switching (P06, I03)', () => {
     expect(validateState(s).filter((d) => d.severity === 'error')).toEqual([]);
     // The hero the site shows is the new theme's: its own file, which the page imports.
     const files = generateProject(s);
-    expect(files.has('src/lib/siteorigin/generated/foundation-alt-hero-split.svelte')).toBe(true);
-    expect(files.get('src/routes/+page.svelte')).toContain('generated/foundation-alt-hero-split.svelte');
+    expect(files.has('src/lib/siteorigin/generated/foundation_alt-hero-split.svelte')).toBe(true);
+    expect(files.get('src/routes/+page.svelte')).toContain('generated/foundation_alt-hero-split.svelte');
   });
 
   it('moves a Foundation site to another theme and back with its content, links, images, styles and forks intact (#390)', () => {
@@ -403,8 +403,8 @@ describe('theme switching (P06, I03)', () => {
     // Its own sections and site styles reach the site: the page shows its hero's file in place of Foundation's, and
     // a site style the project leaves to the theme takes the new theme's value.
     const files = generateProject(switched);
-    expect(files.has('src/lib/siteorigin/generated/foundation-alt-hero-split.svelte')).toBe(true);
-    expect(files.get('src/routes/+page.svelte')).toContain('generated/foundation-alt-hero-split.svelte');
+    expect(files.has('src/lib/siteorigin/generated/foundation_alt-hero-split.svelte')).toBe(true);
+    expect(files.get('src/routes/+page.svelte')).toContain('generated/foundation_alt-hero-split.svelte');
     expect(files.has('src/lib/siteorigin/generated/foundation-hero-split.svelte')).toBe(false);
     const background = (themeId: string) => getTheme(themeId).tokens.find((t) => t.id === 'color.background')!.value as string;
     expect(background('foundation-alt')).not.toBe(background('foundation'));
@@ -698,7 +698,7 @@ describe('convert to code (§2.1)', () => {
     s = c.state;
     const code = s.components[c.results[0].definitionId as string];
     const src = code.source!;
-    const prefix = `so-${code.id.replace(/[^a-zA-Z0-9]+/g, '-').toLowerCase()}`;
+    const prefix = `so-${defKey(code.id)}`;
     expect(src).toContain('<style>');
     expect(src).toContain(`:global(.${prefix}__`);
     expect(src).toMatch(/@media \(min-width: 1024px\)/);
@@ -706,7 +706,7 @@ describe('convert to code (§2.1)', () => {
     // Parts keep their hooks, so placement overrides still reach the same elements.
     expect(Object.keys(code.parts)).toEqual(Object.keys(s.components[managedId].parts));
     expect(src).toContain('so_o?.["heading"]');
-    expect(src).not.toContain(`so-${managedId.replace(/[^a-zA-Z0-9]+/g, '-').toLowerCase()}__`);
+    expect(src).not.toContain(`so-${defKey(managedId)}__`);
     s = applyOperations(s, [{ type: 'component.remove', definitionId: managedId }]).state;
     expect(s.components[managedId]).toBeUndefined();
     expect(generateProject(s).get('src/lib/siteorigin/styles/components.css')).not.toContain('Hero copy');
@@ -1237,7 +1237,7 @@ describe('definition editing operations (§2.5)', () => {
     ]).state;
     const pid = (s.components[id].tree!.nodes.inner as { children: string[] }).children.at(-1)!;
     s = applyOperations(s, [{ type: 'node.setBinding', owner: own, nodeId: pid, field: 'text', binding: { $prop: 'note' } }]).state;
-    expect(generateProject(s).get(`src/lib/siteorigin/generated/${id.replace(/[^a-zA-Z0-9]+/g, '-').toLowerCase()}.svelte`)).toContain('{note}');
+    expect(generateProject(s).get(`src/lib/siteorigin/generated/${defKey(id)}.svelte`)).toContain('{note}');
     expect(() => applyOperations(s, [{ type: 'node.setBinding', owner: own, nodeId: pid, field: 'text', binding: { $prop: 'items' } }])).toThrow(/list property cannot/);
     expect(() => applyOperations(s, [{ type: 'node.setBinding', owner: own, nodeId: pid, field: 'text', binding: { $item: 'title' } }])).toThrow(/inside a repeat/);
     expect(() => applyOperations(s, [{ type: 'component.removePropSchema', definitionId: id, prop: 'note' }])).toThrow(/still shown/);
@@ -1760,7 +1760,7 @@ describe('review follow-ups for definition editing', () => {
     s = applyOperations(s, [{ type: 'node.remove', owner: { kind: 'component', id: wrap.id }, nodeId: nested.id }]).state;
     expect(s.components[wrap.id].dependencies).toBeUndefined();
     // A code component importing the wrapper's generated file keeps it installed.
-    const target = `${wrap.id.replace(/[^a-zA-Z0-9]+/g, '-').toLowerCase()}.svelte`;
+    const target = `${defKey(wrap.id)}.svelte`;
     s = applyOperations(s, [
       { type: 'node.remove', owner: owner(s), nodeId: r.results[0].nodeId as string },
       { type: 'component.createCode', name: 'Uses wrap', source: `<script>\n\timport W from '../generated/${target}';\n</script>\n<W />\n<p style="color: var(--so-color-custom-teal)">x</p>\n` },
