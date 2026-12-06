@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type DragEvent, type FocusEvent, type KeyboardEvent, type PointerEvent } from 'react';
-import { ArrowRight, CircleAlert, Folder, FolderOpen, FolderX, Moon, PanelsTopLeft, Pin, Plus, Search, Settings, Sun, Users, Wrench, X } from 'lucide-react';
-import type { RecentProject, TrustRequest } from '@shared/api';
+import { flushSync } from 'react-dom';
+import { ArrowRight, CircleAlert, Folder, FolderOpen, FolderX, Import, Moon, PanelsTopLeft, Pin, Plus, Search, Settings, Sun, Users, Wrench, X } from 'lucide-react';
+import type { RecentProject, TrustRequest, WordPressStart } from '@shared/api';
 import { api, errorText, getState, memoryRelease, restoreLayout, setState, toast, useStore, whenThemesReady } from './store';
 import { nearbyOffer } from './lib/nearby-project';
 import { damagedReply } from './lib/damaged-project';
@@ -124,6 +125,8 @@ const keys = {
 };
 /** Spelled-out keys (Windows and Linux) are set untracked so they share the title's line (Welcome.css). */
 const keyWords = mac ? undefined : 'words';
+/** What `opening` is while Start from a WordPress site's chooser is up. */
+const WORDPRESS_CHOOSER = 'wordpress-dialog';
 /** Past three full rows at the widest window, a filter beats scanning. */
 const FILTER_FROM = 8;
 
@@ -140,7 +143,8 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
   }, [recents]);
   const refusedPacks = useStore((st) => st.packs.refused);
   const devThemeDirs = useStore((st) => st.packs.devDirs);
-  const [creating, setCreating] = useState(false);
+  // New project, open; `wordpress`: started from a WordPress site (#3698), whose import review the project opens on.
+  const [creating, setCreating] = useState<{ wordpress?: WordPressStart } | null>(null);
   // A project to trust before it opens, with the missing entry it was chosen for (Find folder…), if any.
   const [trust, setTrust] = useState<(TrustRequest & { replaces?: string }) | null>(null);
   const [opening, setOpening] = useState<string | null>(null);
@@ -217,7 +221,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
   // Welcome (App), which says so for screen readers. Welcome stays mounted under it, so a trust prompt or a failure
   // brings it back as it was, focus included.
   const openingRecent = recents?.find((r) => r.dir === opening);
-  const openingNote = covered ? '' : openingRecent ? `${openingRecent.missing ? 'Finding' : 'Opening'} ${openingRecent.name}…` : opening ? 'Opening a project…' : '';
+  const openingNote = covered ? '' : openingRecent ? `${openingRecent.missing ? 'Finding' : 'Opening'} ${openingRecent.name}…` : opening && opening !== WORDPRESS_CHOOSER ? 'Opening a project…' : '';
   const refresh = (early: EarlyRecents | null = null) => {
     const read = ++reads.current;
     // Returned, so a change can say which reading shows it. The first, at launch, was asked for before Welcome mounted:
@@ -246,7 +250,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
       // A project on its way may still ask for trust: a New project form or Settings must not be underneath that.
       if (cmd === 'new-project' && !openingRef.current) {
         perfMark('newProject.requested', { from: 'menu' });
-        setCreating(true);
+        setCreating({});
       }
       if (cmd === 'open-project') void open();
       if (cmd === 'open-project-folder') void open(undefined, { folder: true });
@@ -261,7 +265,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
       if (openDialogs.length || openingRef.current) return;
       e.preventDefault();
       perfMark('newProject.requested', { from: 'shortcut' });
-      setCreating(true);
+      setCreating({});
     };
     window.addEventListener('keydown', onKey);
     // A File menu command chosen while there was no window (macOS) is sent now that Welcome can act on it.
@@ -334,6 +338,8 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
       const r = await api.projects.open(dir, opts);
       opened = r.ok && !r.needsTrust;
       if (r.needsTrust) setTrust({ ...r.needsTrust, replaces: opts?.replaces });
+      // A WordPress site dropped here starts a new project from it (#3698).
+      else if (!r.ok && r.wordpress) setCreating({ wordpress: r.wordpress });
       else if (!r.ok && r.damaged) sayDamaged(r.damaged);
       // A folder beside a project offers that project (#1433), still for the missing entry it was chosen for, if any.
       else if (!r.ok && r.message) toast(r.message, 'error', nearbyOffer(r.nearby, (d) => void open(d, opts?.replaces === undefined ? undefined : { replaces: opts.replaces })));
@@ -613,6 +619,37 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
     );
   };
 
+  /**
+   * Start from a WordPress site (#3698): the author chooses a file, and one Import reads as a WordPress site opens New
+   * project to make the project it starts. Anything else is said, with Welcome as it was.
+   */
+  const startFromWordPress = async () => {
+    if (openingRef.current) return;
+    openingRef.current = true;
+    returnFocus.current = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
+    setOpening(WORDPRESS_CHOOSER);
+    let chosen: WordPressStart | null = null;
+    try {
+      const r = await api.projects.chooseWordPress();
+      if (r.ok) chosen = r.wordpress;
+      else if (r.message) toast(r.message, 'error');
+    } catch (e) {
+      toast(`Could not read that file: ${errorText(e)}`, 'error');
+    } finally {
+      openingRef.current = false;
+      // Enabled now, not at React's next render: a disabled button can't take the focus given back to it below.
+      flushSync(() => setOpening(null));
+    }
+    // Focus goes back to the button, enabled once more, whatever came of it: New project, opened from it, gives it back
+    // there when it closes.
+    const back = returnFocus.current;
+    const wordpress = chosen;
+    requestAnimationFrame(() => {
+      if (back?.isConnected && openDialogs.length === 0 && (document.activeElement === document.body || !document.activeElement)) back.focus();
+      if (wordpress) setCreating({ wordpress });
+    });
+  };
+
   // A drop opens a project as Open project… does, only while Welcome could start one: nothing on its way, no dialog up.
   const takesDrop = () => !openingRef.current && !covered && openDialogs.length === 0;
   const dragInto = (e: DragEvent<HTMLElement>) => {
@@ -659,7 +696,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
             aria-keyshortcuts={keys.newProject.aria}
             onClick={() => {
               perfMark('newProject.requested', { from: 'welcome' });
-              setCreating(true);
+              setCreating({});
             }}
           >
             <span className="ico">
@@ -673,6 +710,14 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
                 </kbd>
               </span>
               <span>Start from a ready-made site</span>
+            </span>
+          </button>
+          {/* A new project from a WordPress site's export (#3698), opening on its import review. */}
+          <button className="action-card welcome-action secondary" disabled={!!opening} aria-busy={opening === WORDPRESS_CHOOSER || undefined} onClick={() => void startFromWordPress()}>
+            <span className="ico">{opening === WORDPRESS_CHOOSER ? <Spinner decorative /> : <Import size={18} />}</span>
+            <span className="grow">
+              <strong>Start from a WordPress site…</strong>
+              <span>Bring its posts and pages into a new project</span>
             </span>
           </button>
           {/* One project opens at a time: a second open while one is on its way would not close the first. */}
@@ -763,7 +808,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
                 ref={focusHero}
                 onClick={() => {
                   perfMark('newProject.requested', { from: 'welcome' });
-                  setCreating(true);
+                  setCreating({});
                 }}
               >
                 <Plus /> New project
@@ -903,7 +948,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
       </main>
       {/* Drawn over the window, not inside Welcome: they go with it while the outline covers it, a project having
           arrived from them (or, from a card, before either could have been asked for). */}
-      {creating && !covered && <NewProjectModal onClose={() => setCreating(false)} />}
+      {creating && !covered && <NewProjectModal wordpress={creating.wordpress} onClose={() => setCreating(null)} />}
       {/* Over the whole window, so the side rail (a title bar to the system) takes the drop too, and children never flicker it. */}
       {dropping && (
         // A press never comes in the middle of a drag: a cue still up then is one the drag's end never took down.
@@ -911,7 +956,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
           <div className="welcome-drop-card" aria-hidden="true">
             <FolderOpen size={28} />
             <strong>Drop to open</strong>
-            <span>A project folder, or the ZIP file it came in</span>
+            <span>A project folder or its ZIP file, or a WordPress export to start a new project from</span>
           </div>
         </div>
       )}

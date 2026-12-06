@@ -89,6 +89,7 @@ import { canFocus, cyclePane, notePaneFocus, paneTarget } from './lib/pane-cycle
 import { sameEditorViewMenuSnapshot, type EditorViewMenuSnapshot } from '@shared/view-menu';
 import { cancelPendingAiFocus, editorViewMenuSnapshot, runViewMenuAction } from './lib/view-menu';
 import { openProjectSettings } from './lib/site-settings';
+import { useWordPressStart } from './lib/wordpress-start';
 
 /** Leave "editing everywhere" for the page it was entered from. However it is left (Done editing, Esc), focus
  *  lands on the page switcher, where the page now being edited is named, or on the Components tab's card it was
@@ -535,6 +536,8 @@ function Seam({ side, width, max, at, restore }: { side: SeamSide; width: number
 }
 
 export function Editor() {
+  // A project made from a WordPress site on Welcome opens on its import review (#3698), once the editor is here.
+  useWordPressStart();
   // Another computer's project, as a guest in its live session (#766): only what a guest may do there is offered,
   // and the views and dialogs that are the host's alone are never mounted.
   const remoteShell = useStore(isRemoteShell);

@@ -48,6 +48,7 @@ const api: BuilderApi = {
     cancelCreate: invoke('projects:cancelCreate'),
     websiteTools: invoke('projects:websiteTools'),
     open: opening('projects:open'),
+    chooseWordPress: invoke('projects:chooseWordPress'),
     keptPicture: invoke('projects:keptPicture'),
     recentPicture: invoke('projects:recentPicture'),
     cancelOpen: invoke('projects:cancelOpen'),

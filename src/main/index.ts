@@ -1152,6 +1152,8 @@ function registerIpc() {
     const o = opts as { folder?: unknown; dropped?: unknown } | null | undefined;
     return controller.open(dir ?? undefined, { folder: o?.folder === true, replaces: replacing(opts), dropped: o?.dropped === true });
   });
+  // Start from a WordPress site on Welcome (#3698): a file chosen for a new project to start from.
+  handle('projects:chooseWordPress', () => controller.chooseWordPress());
   // The picture kept of a project's first page, decoded while it opens (#1766): asked for with the click on its card.
   handle('projects:keptPicture', (dir: unknown) => controller.keptPicture(dir));
   // The same picture on the newest project's card on Welcome, read as it is: asked for once the list is up.

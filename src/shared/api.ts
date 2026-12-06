@@ -2150,6 +2150,15 @@ export type RecordFileResult = { ok: true; table: RecordTable } | { ok: false; m
  * Posts, made by the import when the project has none), from Content, or the site's pages from Pages' options, whose
  * WordPress export's posts go into Posts too.
  */
+/**
+ * A file Import reads as a WordPress site, given to Welcome to start a new project from (#3698): its path, its name, and
+ * the site's own name when the file says it (suggested for the project).
+ */
+export interface WordPressStart {
+  path: string;
+  file: string;
+  siteName: string | null;
+}
 export interface ContentImportTarget {
   collectionId: string | null;
   pages?: boolean;
@@ -2632,7 +2641,8 @@ export interface BuilderApi {
     removeRecent(dir: string): Promise<void>;
     /** Pin a listed project so it stays on the list and above the rest, or unpin it (#259); false if it is not listed. */
     pinRecent(dir: string, pinned: boolean): Promise<boolean>;
-    create(opts: CreateProjectOptions): Promise<{ ok: boolean; message?: string }>;
+    /** Make a project and open it; `workspaceKey`: the opening it made, once it is open (#3698). */
+    create(opts: CreateProjectOptions): Promise<{ ok: boolean; message?: string; workspaceKey?: string }>;
     cancelCreate(): Promise<void>;
     /** Whether creating a project downloads website tools, checked the way setup checks it. */
     websiteTools(): Promise<WebsiteTools>;
@@ -2642,9 +2652,15 @@ export interface BuilderApi {
      * listed the same project (#217). Pass it on to trustAndOpen when the project asks for trust first. A chosen folder
      * that is not a project comes back with `nearby` when a project beside it is the one most likely meant (#1433).
      * `dropped`: `dir` was dragged onto Welcome (#2406), so it was chosen by hand, and a folder or file that is not a
-     * project is answered as one chosen in the picker is, rather than as a listed project that has gone.
+     * project is answered as one chosen in the picker is, rather than as a listed project that has gone; one Import reads
+     * as a WordPress site comes back as `wordpress`, for a new project to start from (#3698).
      */
-    open(dir?: string, opts?: { folder?: boolean; replaces?: string; dropped?: boolean }): Promise<{ ok: boolean; message?: string; needsTrust?: TrustRequest; nearby?: NearbyProject; damaged?: DamagedProject }>;
+    open(dir?: string, opts?: { folder?: boolean; replaces?: string; dropped?: boolean }): Promise<{ ok: boolean; message?: string; needsTrust?: TrustRequest; nearby?: NearbyProject; damaged?: DamagedProject; wordpress?: WordPressStart }>;
+    /**
+     * Start from a WordPress site (#3698): the author chooses a file, which comes back when Import reads it as a WordPress
+     * site, for a new project to start from. Otherwise `message` says what it is; neither: the chooser was closed.
+     */
+    chooseWordPress(): Promise<{ ok: true; wordpress: WordPressStart } | { ok: false; message?: string }>;
     /**
      * The picture kept of the first page of the project at `dir` (#1766), as it is on disk, to have ready while it
      * opens: shown only once the opening's snapshot names it (`keptPage`). Asking also begins the check of it.

@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { Check, CircleAlert, CloudDownload, Copy, CopyCheck, FileArchive, FolderOpen, Info, LayoutTemplate, ShieldAlert, TriangleAlert } from 'lucide-react';
-import type { Downloading, DuplicateProjectResult, ProgressEvent, ProjectTrustSummary, TrustRequest, Unpacking, WebsiteTools } from '@shared/api';
+import { Check, CircleAlert, CloudDownload, Copy, CopyCheck, FileArchive, FolderOpen, Import, Info, LayoutTemplate, ShieldAlert, TriangleAlert } from 'lucide-react';
+import type { Downloading, DuplicateProjectResult, ProgressEvent, ProjectTrustSummary, TrustRequest, Unpacking, WebsiteTools, WordPressStart } from '@shared/api';
 import { trustSummaryText } from '@shared/trust-summary';
 import { MAX_COPY_NAME, projectDisplayName, projectFolderName } from '@shared/project-name';
 import type { StyleVariation } from '@catalogue/content';
@@ -18,6 +18,7 @@ import { usePackPreview, usePreviewExtent } from './PackPreview';
 import { siteLookVars, variationSwatches } from '../lib/site-look';
 import { Field, Modal, Spinner, SwitchRow } from './ui';
 import { perfMark, perfMarkAtCommit } from '../lib/perf';
+import { importOnceOpen } from '../lib/wordpress-start';
 import './ProjectDialogs.css';
 
 /*
@@ -959,13 +960,17 @@ function problemOf(message: string): Problem {
 
 
 /** New project, once the themes it offers have arrived: Welcome shows, and takes New project, before they have. */
-export function NewProjectModal({ onClose, redesign }: { onClose: () => void; redesign?: boolean }) {
+/**
+ * New project. `wordpress`: started from a WordPress site on Welcome (#3698), whose import review the new project opens
+ * on; its site's name is suggested for the project.
+ */
+export function NewProjectModal({ onClose, redesign, wordpress }: { onClose: () => void; redesign?: boolean; wordpress?: WordPressStart }) {
   const ready = useStore((s) => s.packs.ready);
   // The editor's code loads while the form is filled in, so the new project shows as soon as it is made.
   useEffect(() => void loadEditor().catch(() => undefined), []);
-  if (ready) return <NewProjectForm onClose={onClose} redesign={redesign} />;
+  if (ready) return <NewProjectForm onClose={onClose} redesign={redesign} wordpress={wordpress} />;
   return (
-    <Modal title="New project" icon={<LayoutTemplate />} onClose={onClose}>
+    <Modal title={wordpress ? NEW_FROM_WORDPRESS : 'New project'} icon={<LayoutTemplate />} onClose={onClose}>
       <p className="muted" role="status">
         <Spinner decorative /> Loading themes…
       </p>
@@ -973,10 +978,13 @@ export function NewProjectModal({ onClose, redesign }: { onClose: () => void; re
   );
 }
 
-function NewProjectForm({ onClose, redesign }: { onClose: () => void; redesign?: boolean }) {
+/** The New project dialog's title when it starts from a WordPress site (#3698). */
+const NEW_FROM_WORDPRESS = 'New project from WordPress';
+
+function NewProjectForm({ onClose, redesign, wordpress }: { onClose: () => void; redesign?: boolean; wordpress?: WordPressStart }) {
   const openName = useStore((s) => s.snapshot?.state.site.name ?? '');
   const openTheme = useStore((s) => s.snapshot?.state.site.themeId);
-  const [name, setName] = useState(() => (redesign ? openName.slice(0, MAX_COPY_NAME) : ''));
+  const [name, setName] = useState(() => (redesign ? openName : (wordpress?.siteName ?? '')).slice(0, MAX_COPY_NAME));
   const [parent, setParent] = useState('');
   // Development fixtures are offered only when the app is not packaged; until that is known, none is.
   const [dev, setDev] = useState(false);
@@ -1179,7 +1187,7 @@ function NewProjectForm({ onClose, redesign }: { onClose: () => void; redesign?:
     perfMark('create.requested', { starter, sampleImages: images });
     // Nothing a closed project left is given back while this one is made and opened (lib/release-memory.ts).
     memoryRelease.forgone();
-    let r: { ok: boolean; message?: string };
+    let r: { ok: boolean; message?: string; workspaceKey?: string };
     try {
       r = await api.projects.create({ name: name.trim(), parentDir: parent, starter, sampleImages: images, themeId: theme.id, ...(variation && starter !== 'showcase' && theme.styleVariations?.some((v) => v.id === variation) ? { variation } : {}), ...(redesign ? { redesign: true } : {}), attempt: id });
     } catch (e) {
@@ -1187,6 +1195,8 @@ function NewProjectForm({ onClose, redesign }: { onClose: () => void; redesign?:
     } finally {
       attempt.current = null;
     }
+    // Made from a WordPress site (#3698): the project it made opens on its review, whether or not this dialog is still here.
+    if (r.ok && wordpress && r.workspaceKey) importOnceOpen(wordpress.path, r.workspaceKey);
     // The dialog went with the project it was over (the switch happened), so a failure after that is told here.
     if (!live.current) {
       if (!r.ok && r.message) toast(r.message, 'error');
@@ -1295,7 +1305,7 @@ function NewProjectForm({ onClose, redesign }: { onClose: () => void; redesign?:
   const oneTheme = themes.length <= 1;
   return (
     <Modal
-      title={redesign ? "Redesign with another theme" : "New project"}
+      title={redesign ? "Redesign with another theme" : wordpress ? NEW_FROM_WORDPRESS : "New project"}
       icon={<LayoutTemplate />}
       onClose={onClose}
       footer={
@@ -1329,6 +1339,14 @@ function NewProjectForm({ onClose, redesign }: { onClose: () => void; redesign?:
       }
     >
       {status}
+      {wordpress && (
+        <p className="np-wordpress" data-testid="new-project-wordpress">
+          <Import aria-hidden="true" />
+          <span>
+            Starts from <b>{wordpress.file}</b>. Once the project is made, its posts and pages are shown for review before anything is imported.
+          </span>
+        </p>
+      )}
       <div className="new-project-form" ref={watchPath}>
         <div className="np-identity">
           <Field label="Project name" controlId="new-project-name">

@@ -3,7 +3,7 @@ import { PREVIEW_PROJECT_STYLES, PREVIEW_SITE_STYLES } from '@shared/component-p
 import { existsSync, promises as fs } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join, relative } from 'node:path';
-import type { AiTurnCaptures, AiTurnReview, CollectionCsvResult, ContentImportResult, ContentImportSource, ContentImportTarget, RecordFileResult, ComponentExportResult, ConflictChoice, ComponentImportResult, SavedComponent, SavedInsertPlace, SavedInsertResult, SavedRenameResult, SaveToLibraryResult, PostImportExisting, PostImportKind, PostImportResult, PostImportReviewResult, CreateProjectOptions, DuplicateProjectOptions, DuplicateProjectResult, ExportFormat, ExportNotesChoice, ExportNotesConsent, ExportResult, StaticExportOptions, FileText, FontFileData, ImportChoices, ImportReview, LocalWorkspaceState, ProjectSnapshot, RecheckExportResult, RestoreVersionResult, RetrySaveResult, StorageInfo, VersionReview, WebCopyPlan, WebsiteTools, ProjectPackages, AppSettings, ComponentCopy, DamagedProject, RepairProjectResult, SavedCopy, ShopifyCatalogueCount, ShopifyCatalogueResult, SourceReply, SourceSettingsDraft } from '@shared/api';
+import type { AiTurnCaptures, AiTurnReview, CollectionCsvResult, ContentImportResult, ContentImportSource, ContentImportTarget, RecordFileResult, ComponentExportResult, ConflictChoice, ComponentImportResult, SavedComponent, SavedInsertPlace, SavedInsertResult, SavedRenameResult, SaveToLibraryResult, PostImportExisting, PostImportKind, PostImportResult, PostImportReviewResult, CreateProjectOptions, DuplicateProjectOptions, DuplicateProjectResult, ExportFormat, ExportNotesChoice, ExportNotesConsent, ExportResult, StaticExportOptions, FileText, FontFileData, ImportChoices, ImportReview, LocalWorkspaceState, ProjectSnapshot, RecheckExportResult, RestoreVersionResult, RetrySaveResult, StorageInfo, VersionReview, WebCopyPlan, WebsiteTools, ProjectPackages, AppSettings, ComponentCopy, DamagedProject, RepairProjectResult, SavedCopy, ShopifyCatalogueCount, ShopifyCatalogueResult, SourceReply, SourceSettingsDraft, WordPressStart } from '@shared/api';
 import type { ApplyResult, EditBatch, EditOperation } from '@shared/ops';
 import type { AltReview, AssetRecord, ElementRef } from '@shared/types';
 import type { ComponentCapture } from './app-clipboard';
@@ -67,7 +67,7 @@ import { DomainSetup } from './controller/domains';
 import { ShopifyCoordinator } from './controller/shopify';
 import { EndpointCoordinator } from './controller/endpoints';
 import { CodeWorkspace } from './controller/code-workspace';
-import { defaultProjectsFolder, type LibraryImport, type LibraryFontResult, type OpenResult, type LandingRun, type LandingFailure } from './controller/support';
+import { defaultProjectsFolder, type CreateResult, type LibraryImport, type LibraryFontResult, type OpenResult, type LandingRun, type LandingFailure } from './controller/support';
 import { SnapshotFeed } from './controller/snapshots';
 import { PinnedNotes } from './controller/notes';
 import { ProjectLifecycle, type HostToolsOptions } from './controller/lifecycle';
@@ -548,7 +548,7 @@ export class Controller {
   // Lifecycle and the preview (controller/lifecycle.ts)
   // -------------------------------------------------------------------------
 
-  create(opts: CreateProjectOptions): Promise<{ ok: boolean; message?: string }> {
+  create(opts: CreateProjectOptions): Promise<CreateResult> {
     return this.lifecycle.create(opts);
   }
 
@@ -1040,6 +1040,10 @@ export class Controller {
   // -------------------------------------------------------------------------
   // Posts import (controller/posts-import.ts)
   // -------------------------------------------------------------------------
+
+  chooseWordPress(): Promise<{ ok: true; wordpress: WordPressStart } | { ok: false; message?: string }> {
+    return this.posts.chooseWordPress();
+  }
 
   reviewContentImport(opening: string, target: ContentImportTarget, source: ContentImportSource, requestId?: string): Promise<ContentImportResult> {
     return this.posts.reviewContentImport(opening, target, source, requestId);

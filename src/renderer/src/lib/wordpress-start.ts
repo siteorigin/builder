@@ -1,0 +1,91 @@
+/**
+ * Start from a WordPress site (#3698): a project made on Welcome from a WordPress export opens straight on that
+ * export's import review, as Import in Pages' options would open it: the site's pages become its pages, and its posts
+ * go into Posts. Nothing is imported until the author confirms the review; cancelling it leaves the project as it was
+ * made.
+ */
+import { useEffect } from 'react';
+import type { ContentImportResult, ContentImportTarget } from '@shared/api';
+import { api, errorText, getState, setState, toast, useStore, type State } from '../store';
+import { openDialogs, useDialogOpen } from '../components/ui';
+import { withPostRead } from './post-read';
+
+/** Where a WordPress site a project starts from goes: its pages to the site's, its posts to Posts. */
+export const WORDPRESS_START_TARGET: ContentImportTarget = { collectionId: null, pages: true };
+
+type Start = NonNullable<State['wordpressImport']>;
+
+/** Remember that opening `opening`, just made from the WordPress site at `path`, opens on its review. */
+export function importOnceOpen(path: string, opening: string): void {
+  setState({ wordpressImport: { path, opening } });
+}
+
+/** Whether a review may show in opening `opening` now: it is open, editable, and nothing else is on screen. */
+const free = (opening: string) => {
+  const s = getState();
+  return s.snapshot?.workspaceKey === opening && !s.snapshot.readOnly && !s.leaving && !s.modal && openDialogs.length === 0;
+};
+
+/** Whether `start`'s read is still the one waited for: another start, or none, has taken its place once it is not. */
+const current = (start: Start) => {
+  const now = getState().wordpressImport;
+  return now?.path === start.path && now.opening === start.opening && now.reading === true;
+};
+
+/**
+ * Read the WordPress site of `start` for its opening and show its review. One that comes while something else is on
+ * screen (a dialog opened meanwhile, or a leave being asked about) is let go of, and the site read again once the
+ * editor is free: a review kept aside could be replaced by another import, or outlive this window, by the time it
+ * showed. A read that fails says why, with the project left as it was made.
+ */
+async function read(start: Start): Promise<void> {
+  let r: ContentImportResult;
+  // Cancelled by the author (the status bar's Cancel): nothing more comes of it.
+  let cancelled = false;
+  try {
+    const read = await withPostRead(start.opening, 'wordpress', (requestId) => api.project.reviewContentImport(start.opening, WORDPRESS_START_TARGET, { path: start.path }, requestId));
+    cancelled = read === null;
+    r = read ?? { ok: false };
+  } catch (e) {
+    r = { ok: false, message: errorText(e) };
+  }
+  const waited = current(start);
+  const mine = waited && getState().snapshot?.workspaceKey === start.opening;
+  // Done with, whatever came of it: a review kept for later goes back in its place below.
+  if (waited) setState({ wordpressImport: null });
+  if (!r.ok) {
+    // Taken over by another read (Import, asked for meanwhile) rather than refused: read again once the editor is free.
+    if (mine && !r.message && !cancelled && !getState().snapshot?.readOnly) return void setState({ wordpressImport: { path: start.path, opening: start.opening } });
+    if (mine && r.message) toast(`The project was made, but its WordPress site couldn’t be read. ${r.message}`, 'error');
+    return;
+  }
+  // Only a WordPress site's review: the file may have been swapped for something else since it was chosen.
+  if (r.kind !== 'posts' || r.preview.kind !== 'wordpress' || !mine || !free(start.opening)) {
+    if (r.kind === 'posts') void api.project.cancelPostImport(r.preview.id);
+    // Something else on screen in the same project: it is read again once that has gone.
+    if (mine && r.kind === 'posts' && r.preview.kind === 'wordpress' && !getState().snapshot?.readOnly) setState({ wordpressImport: { path: start.path, opening: start.opening } });
+    return;
+  }
+  setState({ modal: { kind: 'post-import', opening: start.opening, preview: r.preview, target: WORDPRESS_START_TARGET, opener: null } });
+}
+
+/**
+ * Reads the WordPress site a new project was made from once that very project is open in the editor and nothing else
+ * is on screen, and shows its review. Mounted with the editor, so nothing is read or shown before it is there.
+ */
+export function useWordPressStart(): void {
+  const start = useStore((s) => s.wordpressImport);
+  const opening = useStore((s) => s.snapshot?.workspaceKey ?? null);
+  const readOnly = useStore((s) => !!s.snapshot?.readOnly);
+  const blocked = useStore((s) => !!s.modal || s.leaving);
+  const dialog = useDialogOpen();
+  useEffect(() => {
+    if (!start || opening !== start.opening || start.reading) return;
+    // A project that opened read-only (another app has it) is never offered the import.
+    if (readOnly) return void setState({ wordpressImport: null });
+    if (blocked || dialog || !free(opening)) return;
+    const reading: Start = { path: start.path, opening, reading: true };
+    setState({ wordpressImport: reading });
+    void read(reading);
+  }, [start, opening, readOnly, blocked, dialog]);
+}

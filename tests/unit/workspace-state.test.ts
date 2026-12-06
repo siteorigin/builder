@@ -67,7 +67,9 @@ function setup() {
 
 async function create(c: InstanceType<typeof Controller>, parent: string, name: string): Promise<string> {
   const r = await c.create({ name, parentDir: parent, starter: 'blank', sampleImages: false });
-  expect(r).toEqual({ ok: true });
+  // It names the opening it made (#3698): the one open now, whose snapshot the editor has.
+  expect(r).toEqual({ ok: true, workspaceKey: c.snapshot()?.workspaceKey });
+  expect(r.workspaceKey).toMatch(/#\d+$/);
   return c.session!.dir;
 }
 
@@ -476,7 +478,7 @@ describe('sample content kept as it is (#1640)', () => {
 
   it('leaves the snapshot once kept, and stays kept when the project opens again', async () => {
     const { c, parent } = setup();
-    expect(await c.create({ name: 'Keep Studio', parentDir: parent, starter: 'business', sampleImages: false })).toEqual({ ok: true });
+    expect(await c.create({ name: 'Keep Studio', parentDir: parent, starter: 'business', sampleImages: false })).toEqual({ ok: true, workspaceKey: expect.any(String) });
     const dir = c.session!.dir;
     const [first, second] = samples(c);
     expect(first && second).toBeTruthy();
@@ -495,7 +497,7 @@ describe('sample content kept as it is (#1640)', () => {
 
   it('remembers what the Component showcase placed, so none of it is named', async () => {
     const { c, parent } = setup();
-    expect(await c.create({ name: 'Showcase', parentDir: parent, starter: 'showcase', sampleImages: false })).toEqual({ ok: true });
+    expect(await c.create({ name: 'Showcase', parentDir: parent, starter: 'showcase', sampleImages: false })).toEqual({ ok: true, workspaceKey: expect.any(String) });
     const fixtures = c.snapshot()!.localState.sampleFixtures ?? [];
     const home = c.session!.state.pages[c.session!.state.site.homePageId];
     expect(fixtures).toContain(`page:${home.id}:${home.rootIds[0]}`);

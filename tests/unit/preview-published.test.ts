@@ -85,7 +85,7 @@ async function opened() {
   dirs.push(parent);
   const c = new Controller(() => null);
   controllers.push(c);
-  expect(await c.create({ name: 'Kloof Light Studio', parentDir: parent, starter: 'blank', sampleImages: false })).toEqual({ ok: true });
+  expect(await c.create({ name: 'Kloof Light Studio', parentDir: parent, starter: 'blank', sampleImages: false })).toEqual({ ok: true, workspaceKey: expect.any(String) });
   // The preview comes up serving the project as it is.
   for (let i = 0; i < 200 && !servers.length; i++) await new Promise((r) => setTimeout(r, 10));
   expect(servers).toHaveLength(1);

@@ -117,7 +117,7 @@ async function opened(state = 'ready', withWindow = false) {
   sent.length = 0;
   const c = new Controller(() => (withWindow ? (editor as never) : null));
   controllers.push(c);
-  expect(await c.create({ name: 'Harbour Lights', parentDir: parent, starter: 'blank', sampleImages: false })).toEqual({ ok: true });
+  expect(await c.create({ name: 'Harbour Lights', parentDir: parent, starter: 'blank', sampleImages: false })).toEqual({ ok: true, workspaceKey: expect.any(String) });
   await until(() => servers.length === 1 && c.snapshot()?.runtime.state === state);
   return c;
 }

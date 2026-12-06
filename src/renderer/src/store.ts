@@ -309,6 +309,11 @@ export interface State {
   damagedProject: (DamagedProject & { reopen?: (dir: string) => void }) | null;
   /** A project restored from a saved version (#3837) after the editor that asked for it was closed for the repair: Welcome opens it. */
   repairedOpen: string | null;
+  /**
+   * A WordPress site a new project was made from on Welcome (#3698), whose import review opens once that project is open:
+   * its file, and the opening the creation made, the only one that takes it; `reading` while it is read.
+   */
+  wordpressImport: { path: string; opening: string; reading?: true } | null;
   /** The Recent projects entry that dialog last removed, for Welcome to read its list again. */
   removedRecent: { dir: string } | null;
   /** When the opening on its way began (performance.now()): the click on a recent project, or the project's arrival for
@@ -772,6 +777,7 @@ const live = create<State>((set) => ({
   openingProject: null,
   damagedProject: null,
   repairedOpen: null,
+  wordpressImport: null,
   removedRecent: null,
   openingSince: null,
   openingPage: false,

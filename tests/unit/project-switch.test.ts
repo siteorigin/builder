@@ -318,7 +318,7 @@ describe('a new project made while another is open', () => {
     expect(closedCount(sent)).toBe(0);
     expect(existsSync(join(dir, '.siteorigin/lock.json'))).toBe(true);
     setup.release();
-    expect(await created).toEqual({ ok: true });
+    expect(await created).toEqual({ ok: true, workspaceKey: expect.any(String) });
     expect(c.session?.dir).toBe(dir);
     expect(open.worker.exited).toBe(true);
     expect(existsSync(join(current, '.siteorigin/lock.json'))).toBe(false);
@@ -453,7 +453,7 @@ describe('a new project made while another is open', () => {
     c.onSessionClosing = async () => c.cancelCreate();
     const r = await c.create(orchid(parent));
     c.onSessionClosing = null;
-    expect(r).toEqual({ ok: true });
+    expect(r).toEqual({ ok: true, workspaceKey: expect.stringContaining('orchid-garden#') });
     expect(c.session?.dir).toBe(join(parent, 'orchid-garden'));
   });
 
