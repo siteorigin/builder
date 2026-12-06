@@ -105,6 +105,8 @@ describe('composer headroom for a local model', () => {
     // that may reach the whole site still has the small set's reserve.
     expect(messageRoom(12_288, 'native', true, true)).toBe(12_288 - 9216 - 1024);
     expect(messageRoom(COMPACT_PAGE_TOOL_WINDOW_TOKENS, 'native', true, true)).toBe(COMPACT_PAGE_TOOL_WINDOW_TOKENS - 9216 - 1024);
+    expect(messageRoom(16_384, 'native', true, true)).toBe(16_384 - 9216 - 1024);
+    expect(messageRoom(16_385, 'native', true, true)).toBe(16_385 - 11_264 - 1024);
     expect(messageRoom(20_000, 'native', true, true)).toBe(messageRoom(20_000, 'native'));
     expect(messageRoom(12_288, 'constrained-json', true, true)).toBe(messageRoom(12_288, 'constrained-json'));
     expect(warn('Change the hero heading to Welcome', { contextWindow: 12_288, toolMode: 'native', pageOnly: true })).toBeNull();

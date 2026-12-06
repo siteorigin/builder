@@ -1043,6 +1043,11 @@ export class Orchestrator extends ConversationStore {
     };
     /** Set on the first turn, before any call, when the model's window cannot hold the request beside the general tools. */
     let onlyFocused = false;
+    /**
+     * What the tools are chosen for: the capabilities read at the start, with the smaller window a server reported when it
+     * refused the run's first request, if the tools that window chooses make that request smaller (#3862).
+     */
+    let toolCaps = capabilities;
     /** Cleared on the first turn, before any call, when the request fits the model's window only without the brief. */
     // The brief is the author's own, kept from guests (shared/live/snapshot.ts): a collaborator's request never reads it.
     let briefShown = !delegation;
@@ -1140,7 +1145,7 @@ export class Orchestrator extends ConversationStore {
         ...(authority.kind === 'selection' ? { selectionPart: !!authority.part } : {}),
         widened: authority.kind === 'site' ? selected : null,
         widenedFromPage: startedOnPage && authority.kind === 'site',
-        capabilities,
+        capabilities: toolCaps,
         codeEnabled,
         // Contract edits are visual changes to managed components: offered whenever the run may change a component's
         // design (the whole site, a component edited everywhere, or a selection inside one), with or without
@@ -2575,12 +2580,21 @@ export class Orchestrator extends ConversationStore {
      * run the user let change more, or a selection the small tools cannot cover has nothing smaller to fall back to.
      */
     const narrowTools = () => {
-      if (onlyFocused) return false;
       const size = (run: RunTools) => estimateRequestTokens(systemPrompt(readState(), run, destination, constrainedJson, briefShown, mentioned, minimal), wireTools(run).tools, [], constrainedJson, !!capabilities.sharedSchemas);
       const before = size(runTools());
-      onlyFocused = true;
+      if (!onlyFocused) {
+        onlyFocused = true;
+        if (size(runTools()) < before) return true;
+        onlyFocused = false;
+      }
+      // A window the server reported since the run began, smaller than the one the tools were chosen for, may take
+      // smaller ones still: the page tool's compact form (#3862).
+      const reported = ad.adapter.capabilities().contextWindowTokens;
+      if (reported >= toolCaps.contextWindowTokens) return false;
+      const was = toolCaps;
+      toolCaps = { ...toolCaps, contextWindowTokens: reported };
       if (size(runTools()) < before) return true;
-      onlyFocused = false;
+      toolCaps = was;
       return false;
     };
 

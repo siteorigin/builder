@@ -19,6 +19,7 @@ import { contextVerdict, estimateRequestTokens, estimateTokens } from '@agent/bu
 import { pageGlance, pageGlanceChars } from '@agent/context';
 import { applyOperations } from '@engine/apply';
 import { COMPONENT_BLUEPRINTS } from '@agent/examples';
+import { UPSERT_BRIEF } from '@agent/macros';
 import type { CanonicalItem, ToolDefinition } from '@agent/types';
 import { ProjectSession } from '../../src/main/project/session';
 import { registerSecondTheme } from './second-theme';
@@ -80,6 +81,12 @@ const setHeaderName = (header: string, name: string, revision = 0) => ({
 const rename = (siteName: string) => ({ siteName });
 const headerName = (session: ProjectSession, header: string) => (session.state.site.shell.header.nodes[header] as { props: Record<string, unknown> }).props.siteName;
 const toolResults = () => server.requests.filter((r) => r.method === 'POST').flatMap((r) => r.body.messages as Array<{ role: string; content: string }>).filter((m) => m.role === 'user');
+
+/** llama.cpp's refusal of a prompt longer than the context it loaded. */
+const llamaOverflow = (prompt: number, ctx: number) => ({
+  status: 400,
+  body: JSON.stringify({ error: { code: 400, message: `request (${prompt} tokens) exceeds the available context size (${ctx} tokens), try increasing it`, type: 'exceed_context_size_error', n_prompt_tokens: prompt, n_ctx: ctx } })
+});
 
 describe('orchestrator with constrained JSON', () => {
   it('runs read, edit and finish as one undoable step', async () => {
@@ -426,10 +433,6 @@ describe('tool selection follows the capability profile', () => {
 });
 
 describe('the loaded context window', () => {
-  const llamaOverflow = (prompt: number, ctx: number) => ({
-    status: 400,
-    body: JSON.stringify({ error: { code: 400, message: `request (${prompt} tokens) exceeds the available context size (${ctx} tokens), try increasing it`, type: 'exceed_context_size_error', n_prompt_tokens: prompt, n_ctx: ctx } })
-  });
   // Ollama's /api/show is a POST too, but no chat.
   const chatPosts = () => server.requests.filter((r) => r.method === 'POST' && r.url.endsWith('/chat/completions'));
   /** The app's own estimate of a native request as it went out. */
@@ -1336,19 +1339,43 @@ describe('the open page in the first request (#513)', () => {
 
   it("builds from the compact page tool, refuses a prop the section does not have, and takes the repair", async () => {
     const { session, run } = await setup({ contextWindow: 12_288, toolMode: 'native' });
-    const home = session.state.pages[session.state.site.homePageId];
-    const banner = (heading: string, extra: Record<string, unknown> = {}) => ({ slug: '/', sections: [{ componentId: 'cta.banner', props: { heading, ...extra } }] });
-    server.script(toolCallReply('upsert_page_with_sections', banner('Talk to us', { notAProp: 'x' })), toolCallReply('upsert_page_with_sections', { ...banner('Talk to us today'), repair: true, sections: [{ ...banner('Talk to us today').sections[0], index: 0 }] }), textReply('Updated the closing banner.'));
-    const { result } = await run('Change the closing banner heading to Talk to us today', null, null, undefined, undefined, 'page');
+    const home = session.state.site.homePageId;
+    const hero = { componentId: 'hero.split', props: { heading: 'Rooms that work hard and feel calm' } };
+    const first = { slug: '/', sections: [hero, { componentId: 'cta.banner', props: { heading: 'Talk to us', notAProp: 'x' } }] };
+    // Only the failed section, by its index: the hero comes from the draft the refusal kept.
+    const repair = { slug: '/', repair: true, sections: [{ componentId: 'cta.banner', index: 1, props: { heading: 'Talk to us today' } }] };
+    server.script(toolCallReply('upsert_page_with_sections', first), toolCallReply('upsert_page_with_sections', repair), textReply('Updated the hero and the closing banner.'));
+    const { result } = await run('Rewrite the hero heading and change the closing banner to Talk to us today', null, null, undefined, undefined, 'page');
     expect(result?.status, result?.summary).toBe('completed');
-    // The first call's result, as the repair was sent with it.
+    // Both calls are what the compact tool takes.
+    const validate = new Ajv2020({ strict: false }).compile(pageTool().parameters);
+    for (const args of [first, repair]) expect(validate(args), JSON.stringify(validate.errors)).toBe(true);
     const sent = (chatPosts().at(-1)!.body.messages as Array<{ role: string; content: string }>).filter((m) => m.role === 'tool');
-    expect(sent[0].content).toMatch(/"ok":\s*false/);
-    expect(sent[0].content).toContain('notAProp');
-    expect(sent[1].content).toMatch(/"ok":\s*true/);
-    const now = session.state.pages[home.id];
-    const ctaId = now.rootIds.find((id) => session.state.components[(now.nodes[id] as { definitionId: string }).definitionId]?.componentId === 'cta.banner')!;
-    expect((now.nodes[ctaId] as unknown as { props: Record<string, unknown> }).props.heading).toBe('Talk to us today');
+    expect(JSON.parse(sent[0].content)).toMatchObject({ ok: false, error: { code: 'VALIDATION_FAILED' } });
+    expect(sent[0].content).toMatch(/sections\[1\]\.props\.notAProp|notAProp/);
+    expect(JSON.parse(sent[1].content)).toMatchObject({ ok: true });
+    const page = session.state.pages[home];
+    const heading = (componentId: string) => {
+      const id = page.rootIds.find((r) => session.state.components[(page.nodes[r] as { definitionId: string }).definitionId]?.componentId === componentId)!;
+      return (page.nodes[id] as unknown as { props: Record<string, unknown> }).props.heading;
+    };
+    expect(heading('hero.split')).toBe('Rooms that work hard and feel calm');
+    expect(heading('cta.banner')).toBe('Talk to us today');
+  });
+
+  it('gives a page run the compact page tool once the server says its window is 12K, and answers', async () => {
+    // Nothing set or reported, so the run plans for the profile's 32K and sends each section's own props; the server
+    // refuses it and names its 12K window, which the compact form fits.
+    const { run } = await setup({ toolMode: 'native' }, { profile: { ...DEFAULT_LOCAL_PROFILE, toolCalling: 'native', contextWindow: 32_768 } });
+    server.script(llamaOverflow(14_600, 12_288), textReply('It reads well.'));
+    const { result } = await run('What would you change on this page?', null, null, undefined, undefined, 'page');
+    expect(result?.status, result?.summary).toBe('no-changes');
+    const [refused, answered] = chatPosts().slice(-2).map((p) => (p.body.tools as Array<{ function: ToolDefinition }>).find((t) => t.function.name === 'upsert_page_with_sections')!.function.parameters as any);
+    expect(refused.properties.sections.items.oneOf.length).toBeGreaterThan(20);
+    expect(answered.properties.sections.items.oneOf).toBeUndefined();
+    const body = chatPosts().at(-1)!.body;
+    expect(estimateOf(body) + body.max_tokens).toBeLessThanOrEqual(12_288);
+    expect(body.max_tokens).toBeGreaterThanOrEqual(1024);
   });
 });
 
@@ -1379,6 +1406,7 @@ describe('a model fine-tuned for Builder (#3862)', () => {
     expect(lean.system).toMatch(/^You are SiteOrigin Builder's assistant\./);
     expect(lean.system).toContain('allowedScope');
     expect(lean.system).not.toMatch(/Content mode|locked: true|read-only/);
+    expect(lean.system).toContain('When the user asks only for advice or ideas, give them in chat and change nothing.');
     // The same state, unindented.
     const context = /<editor_context>\n(.*)\n<\/editor_context>/s.exec(lean.user)![1];
     expect(context).not.toContain('\n');
@@ -1389,18 +1417,27 @@ describe('a model fine-tuned for Builder (#3862)', () => {
     expect(tools(lean.body).map((t) => t.name)).toEqual(tools(full.body).map((t) => t.name));
     const upsert = (body: Record<string, any>) => tools(body).find((t) => t.name === 'upsert_page_with_sections')!;
     expect(upsert(lean.body).description.length).toBeLessThan(upsert(full.body).description.length);
+    // Each tool's short description where it has one, the full one otherwise.
+    expect(upsert(lean.body).description).toBe(UPSERT_BRIEF);
+    expect(tools(lean.body).every((t) => t.description.length > 0)).toBe(true);
+    expect(tools(lean.body).filter((t, i) => t.description !== tools(full.body)[i].description).length).toBeGreaterThan(3);
     expect(upsert(lean.body).parameters).toEqual(upsert(full.body).parameters);
     expect(JSON.stringify(lean.body).length).toBeLessThan(JSON.stringify(full.body).length - 4000);
   });
 
   it('keeps the signatures and the closed grammar of a constrained run', async () => {
     const { body, system } = await pageRun({ toolMode: 'constrained-json' }, minimal);
-    const [base, signatures] = system.split(/\n\n(?=[\s\S]*upsert_page_with_sections)/);
+    const at = system.indexOf('\n- upsert_page_with_sections ');
+    expect(at).toBeGreaterThan(0);
+    const base = system.slice(0, system.lastIndexOf('\n\n', at));
+    const signatures = system.slice(base.length);
+    expect(base).toMatch(/^You are SiteOrigin Builder's assistant\./);
     expect(estimateTokens(base)).toBeLessThanOrEqual(256);
     expect(signatures).toMatch(/- upsert_page_with_sections /);
     for (const text of GENERIC) expect(system).not.toContain(text);
     expect(body.response_format.type).toBe('json_schema');
     expect(findForbiddenShapes(body.response_format.json_schema.schema)).toEqual([]);
+    expect(JSON.stringify(body.response_format)).toContain('"upsert_page_with_sections"');
   });
 
   it('says what the project state calls for: Content mode, locked content, the brief and open to-dos', async () => {
@@ -1412,11 +1449,17 @@ describe('a model fine-tuned for Builder (#3862)', () => {
     expect(system).toContain('Content mode is on');
     expect(system).toContain('locked: true');
     expect(system).toContain('BRIEF-DESCRIPTION');
+    expect(system).toContain('BRIEF-NOTES');
     expect(system).toContain('TASK-TITLE');
+    // Within the short form's size: a few lines, the brief and the to-dos.
+    expect(estimateTokens(system)).toBeLessThanOrEqual(640);
   });
 
   it('tells a question it is read-only, and where it goes', async () => {
     const { system } = await pageRun({ toolMode: 'native', contextWindow: 32_768 }, minimal, undefined, 'ask');
+    const { system: general } = await pageRun({ toolMode: 'native', contextWindow: 32_768 }, {}, undefined, 'ask');
+    expect(estimateTokens(system)).toBeLessThan(estimateTokens(general) / 2);
+    expect(system).toMatch(/^You are SiteOrigin Builder's assistant\./);
     expect(system).toContain('This is a read-only question');
     expect(system).toMatch(/compatible server/);
     expect(system).not.toContain('Finish with one or two plain sentences');

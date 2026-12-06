@@ -868,7 +868,7 @@ describe('what a chat request shows about the setup', () => {
 });
 
 describe('capability profiles', () => {
-  const custom = { toolCalling: 'native' as const, contextWindow: 8192, maxOutput: 1024, temperature: 0 };
+  const custom = { toolCalling: 'native' as const, contextWindow: 8192, maxOutput: 1024, temperature: 0, prompt: 'full' as const };
 
   it('defaults every unknown model to constrained JSON', () => {
     expect(localModelProfile('some-model-q4.gguf')).toEqual(DEFAULT_LOCAL_PROFILE);

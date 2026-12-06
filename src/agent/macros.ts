@@ -1489,13 +1489,16 @@ function formServiceNotes(def: ComponentDefinition, props: JsonSchema): JsonSche
   return { ...props, properties };
 }
 
+/** The slots of the compact form, which name no section: a layout it names may not be one the tool offers. */
+const COMPACT_SLOTS_DESCRIPTION = "For a section with slots (read_component names them): the blocks in each slot, in order. A slot sent sets its blocks: one of the same componentId is updated in place, others are added, and blocks left out go. Slots left out keep what they hold.";
+
 /**
  * The one shape every section takes in the page tool's compact form: its componentId from `ids`, its variant choices and
  * its props, open, and its slots' blocks (from `blockIds`) when the request calls for blocks.
  */
 function compactSection(ids: string[], blockIds: string[]): JsonSchema {
   const variants = { variant: { type: 'string' }, variants: { type: 'object', additionalProperties: { type: 'string' } } };
-  const props = { type: 'object', description: 'By prop name, as read_component lists them.' };
+  const props = { type: 'object', description: 'By prop name, as read_component lists them. An image is { "assetId", "alt" }.' };
   const block = { type: 'object', properties: { componentId: { type: 'string', enum: blockIds }, ...variants, props: { type: 'object' } }, required: ['componentId'], additionalProperties: false };
   return {
     type: 'object',
@@ -1504,7 +1507,7 @@ function compactSection(ids: string[], blockIds: string[]): JsonSchema {
       index: { type: 'integer' },
       ...variants,
       props,
-      ...(blockIds.length ? { slots: { type: 'object', description: SLOTS_DESCRIPTION, additionalProperties: { type: 'array', maxItems: MAX_BLOCKS, items: block } } } : {})
+      ...(blockIds.length ? { slots: { type: 'object', description: COMPACT_SLOTS_DESCRIPTION, additionalProperties: { type: 'array', maxItems: MAX_BLOCKS, items: block } } } : {})
     },
     required: ['componentId'],
     additionalProperties: false
