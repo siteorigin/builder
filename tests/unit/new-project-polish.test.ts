@@ -18,10 +18,9 @@ const css = readFileSync(
 
 describe("New project dialog polish (#3760)", () => {
   it("resets the variation when the theme changes", () => {
-    const select =
-      tsx.match(/id="new-project-theme"[\s\S]*?<\/select>/)?.[0] ?? "";
-    expect(select).toMatch(
-      /setThemeId\(e\.target\.value\);[\s\S]*setVariation\(''\)/,
+    const switcher = tsx.match(/<ThemeSwitcher[\s\S]*?\/>/)?.[0] ?? "";
+    expect(switcher).toMatch(
+      /onChange=\{\(id\) => \{\s*setThemeId\(id\);[\s\S]*setVariation\(''\)/,
     );
   });
   it("limits the name and answers Enter on an empty one", () => {

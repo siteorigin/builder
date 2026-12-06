@@ -2912,8 +2912,8 @@ export const INTERACTIONS: Interaction[] = [
     scenario: 'Blank starter · fake bridge',
     proof: [
       { test: 'tests/unit/chat-model-menu-browser.test.ts', kind: 'unit', step: 'switches this chat’s model from the menu in two clicks, leaving the default model alone (#3393)' },
-      { test: 'tests/unit/chat-model-menu-browser.test.ts', kind: 'unit', step: 'makes this chat’s model the default, and goes by what main holds when that could not be saved' },
       { test: 'tests/unit/chat-model-menu-browser.test.ts', kind: 'unit', step: 'routes this chat automatically from the menu, sending no one model, and makes that the default (#3866)' },
+      { test: 'tests/unit/chat-model-menu-browser.test.ts', kind: 'unit', step: 'makes this chat’s model the default, and goes by what main holds when that could not be saved' },
       { test: 'tests/unit/settings-provider-activation-browser.test.ts', kind: 'unit', step: 'leaves a default that is set up alone, and changes it only from the Default model menu' }
     ]
   },
