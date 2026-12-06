@@ -4,7 +4,7 @@
  * out; those the author ticks become fields of the collection, each entry's value its post's.
  */
 import { afterAll, describe, expect, it } from 'vitest';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createStarterState } from '@catalogue/starters';
@@ -67,6 +67,9 @@ const EVENTS = [
       meta('json_settings', '{"a":1}') +
       meta('notes', '[draft]') +
       meta('blank', '  ') +
+      // A credential a plugin keeps in a post's meta is never offered.
+      meta('stripe_api_key', 'sk_live_x') +
+      meta('access_token', 'abc') +
       // A number with notes under its name, never a repeater: none counts as a row of it.
       meta('rating', '5') +
       meta('rating_2025_note', 'Excellent') +
@@ -115,8 +118,75 @@ describe('custom fields of a WordPress export (#3879)', () => {
       schedule_2025_note: { value: 'Moved' }
     });
     expect(Object.keys(night.customFields!)).toEqual(['event_date', 'is_free', 'capacity', 'room', 'featured']);
+    // Read again from what the review keeps between its choices (#3699), each post has the same fields, typed alike.
+    const dir = mkdtempSync(join(tmpdir(), 'custom-fields-kept-'));
+    try {
+      const first = await readWordPress(wxr(EVENTS), {}, undefined, undefined, false, ['event'], undefined, { keep: join(dir, 'site.bin') });
+      const again = await readWordPress(wxr(EVENTS), {}, undefined, undefined, false, ['event'], undefined, { from: { file: join(dir, 'site.bin'), ...first.kept! } });
+      expect(again.posts.map((p) => p.customFields)).toEqual(source.posts.map((p) => p.customFields));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
     // The ACF field definitions themselves are still left out as before.
     expect(source.skipped).toContain('8 other items (“Event date”, “Free entry”, “Ticket code”, “Venue website”, “Poster”, “Speakers”, “Name” and “Host”): only posts are imported.');
+  });
+
+  it('reads the same fields again from what the review keeps, and keeps no credential of a post or a field', async () => {
+    const pad = ' '.repeat(4200);
+    const items = [
+      // A true / false field whose settings hold a default a plugin's secret could be.
+      `<wp:post_id>950</wp:post_id>${field('wp:post_type', 'acf-field')}${field('title', 'Doors open?')}${field('wp:post_name', 'field_open')}${field('wp:status', 'publish')}${field('wp:post_parent', '900')}<content:encoded><![CDATA[a:2:{s:4:"type";s:10:"true_false";s:13:"default_value";s:9:"sk_live_z";}]]></content:encoded>`,
+      acfField(951, 'field_pin', 'Door code', 'door_code', 'password'),
+      acfField(952, 'field_cast', 'Cast', 'cast', 'repeater'),
+      entry(
+        1,
+        'event',
+        'Open day',
+        'open-day',
+        // A repeater's count whose row is longer than a field holds, and layouts longer still beside a row ACF names.
+        meta('team', '1') +
+          meta('team_0_bio', 'b'.repeat(4200)) +
+          meta('sections', `a:1:{i:0;s:${4300}:"${'s'.repeat(4300)}";}`) +
+          acf('sections_0_name', 'field_name', 'Jane') +
+          meta('venue', `${pad}Hall`) +
+          meta('doors_open', '1') +
+          meta('_doors_open', `${pad}field_open`) +
+          acf('door_code', 'field_pin', '4711') +
+          meta('secretary_name', 'Jane') +
+          meta('co_author', 'Ada') +
+          meta('redis_pass', 'sk_live_n') +
+          meta('clientSecretArchive', 'sk_live_l') +
+          meta('smtp_pw', 'sk_live_m') +
+          meta('oauthAccessToken', 'sk_live_d') +
+          meta('stripeWebhookSecret', 'sk_live_e') +
+          meta('appPassword', 'sk_live_f') +
+          meta('integration_settings', 'a:1:{s:3:"key";s:9:"sk_live_g";}') +
+          // A count whose only row is a credential's: neither is a field, read the first time or again.
+          meta('crew', '1') +
+          meta('crew_0_auth', 'sk_live_h') +
+          meta('JWTToken', 'sk_live_i') +
+          meta('db_pass', 'sk_live_j') +
+          meta('licensekey', 'sk_live_k') +
+          meta('password', '007') +
+          // A repeater whose count is longer than three digits, and an untyped row of it.
+          acf('cast', 'field_cast', '1000') +
+          meta('cast_0_name', 'Ada') +
+          meta('api-key', 'sk_live_a') +
+          meta('webhook_auth', 'sk_live_b') +
+          meta('_webhook_auth', 'Bearer sk_live_c')
+      )
+    ];
+    const dir = mkdtempSync(join(tmpdir(), 'custom-fields-kept-'));
+    try {
+      const keep = join(dir, 'site.bin');
+      const first = await readWordPress(wxr(items), {}, undefined, undefined, false, ['event'], undefined, { keep });
+      expect(first.posts[0].customFields).toEqual({ venue: { value: 'Hall' }, doors_open: { value: '1', acf: 'true_false', label: 'Doors open?' }, secretary_name: { value: 'Jane' }, co_author: { value: 'Ada' } });
+      const again = await readWordPress(wxr(items), {}, undefined, undefined, false, ['event'], undefined, { from: { file: keep, ...first.kept! } });
+      expect(again.posts[0].customFields).toEqual(first.posts[0].customFields);
+      for (const secret of ['sk_live', '4711', '007']) expect(readFileSync(keep).includes(Buffer.from(secret)), secret).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('types each field by ACF, else by every value it has, and names it for the collection', async () => {
