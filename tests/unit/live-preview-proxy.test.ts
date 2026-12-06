@@ -448,17 +448,15 @@ describe('tunnelling a preview request', () => {
     expect(frames.filter((f) => f.requestId === frame.requestId).map((f) => f.type)).toEqual(['preview:response-head']);
   });
 
-  it('stops reading from the preview server while the socket is backed up, and carries on once it drains', async () => {
+  it('sends nothing and stops reading from the preview server while the socket is backed up, and carries on once it drains', async () => {
     let backlog = SOCKET_HIGH_WATER_BYTES + 1;
     const { proxy, frames, result } = harness({ buffered: () => backlog });
     const frame = request('/photo.bin');
     proxy.handle(frame);
-    const deadline = Date.now() + 2000;
-    while (!frames.some((f) => f.requestId === frame.requestId && f.type === 'preview:response-chunk') && Date.now() < deadline) await new Promise((r) => setTimeout(r, 5));
-    await new Promise((r) => setTimeout(r, 100));
-    // Paused after the first full chunk, with the rest still to come.
-    expect(frames.filter((f) => f.requestId === frame.requestId && f.type === 'preview:response-chunk').length).toBeLessThan(Math.ceil(BINARY.length / PREVIEW_CHUNK_BYTES));
-    expect(frames.some((f) => f.requestId === frame.requestId && f.type === 'preview:response-end')).toBe(false);
+    await until(() => frames.some((f) => f.requestId === frame.requestId && f.type === 'preview:response-head'), 'the head');
+    await new Promise((r) => setTimeout(r, FLUSH_MS * 4));
+    // The body waits here, flush and all, with its preview server paused.
+    expect(frames.filter((f) => f.requestId === frame.requestId).map((f) => f.type)).toEqual(['preview:response-head']);
     backlog = 0;
     const r = await result(frame.requestId);
     expect(Buffer.compare(r.body, Buffer.from(BINARY))).toBe(0);

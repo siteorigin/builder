@@ -318,15 +318,16 @@ export class PreviewProxy {
   }
 
   /**
-   * Send what is held of a body as far as the response's credit goes: whole chunks, or as much as the credit allows,
-   * and a shorter one only once the flush is due or the body has ended, then the end. The preview server is read on
-   * only while less than a chunk is held and the socket is moving, so a response waiting for credit or for its socket
-   * holds at most about a chunk here.
+   * Send what is held of a body as far as the response's credit goes, while the socket is moving: whole chunks, or as
+   * much as the credit allows, and a shorter one only once the flush is due or the body has ended, then the end. The
+   * preview server is read on only while less than a chunk is held and the socket is moving, so a response waiting for
+   * credit or for its socket holds at most about a chunk here.
    */
   private pump(pending: Pending): void {
     const body = pending.body;
     if (pending.done || !body) return;
     while (body.heldBytes > 0) {
+      if (pending.drain || this.options.buffered() > SOCKET_HIGH_WATER_BYTES) break;
       const most = Math.min(PREVIEW_CHUNK_BYTES, pending.credit - PREVIEW_CHUNK_OVERHEAD_BYTES);
       if (most < 1 || (body.heldBytes < most && !body.flushDue && !body.ended)) break;
       const joined = body.held.length === 1 ? body.held[0] : Buffer.concat(body.held, body.heldBytes);
