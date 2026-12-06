@@ -121,7 +121,7 @@ import {
   type StagedDependencies
 } from './runtime/manager';
 import { declaredVersion, listPackages, packageFailure, packageRequest, placeOf } from './runtime/packages';
-import { hostToolSpecs, hostToolsFailure, hostToolsOf, hostToolsResolvedProblem, missingHostTools } from './runtime/host-tools';
+import { hostToolSpecs, hostToolsFailure, hostToolsLockProblem, hostToolsOf, hostToolsResolvedProblem, missingHostTools } from './runtime/host-tools';
 import { runProjectTests } from './runtime/project-tests';
 import { createCodeFile, deleteCodeFile, readCodeFile, renameCodeFile, saveCodeFile } from './project/code-files';
 import { openInEditor } from './external-editor';
@@ -303,6 +303,13 @@ const PACKAGES_CLOSED = 'The project was closed before its packages could be cha
 /** A host's build tools (#3820) asked for in an opening that has since closed, or by a build since called off. */
 const HOST_TOOLS_CLOSED = 'The project was closed before its build tools were added.';
 const HOST_TOOLS_CANCELLED = 'Adding the build tools was called off.';
+
+/** How a host's build tools are added (ensureHostTools). */
+export interface HostToolsOptions {
+  signal?: AbortSignal;
+  onSetup?: () => void;
+  declareOnly?: boolean;
+}
 
 /** Why a package can't be removed: code components still import it, by name. */
 const packageInUse = (name: string, users: string[]): string =>
@@ -4096,14 +4103,16 @@ export class Controller {
    * write into the project is, trusted as written, and the website tools set up for them; tools it declares but that
    * are not set up (a download that failed last time) are set up again. A project that has them, every project made
    * from today's starter, is left as it is: no npm, no write, no preview restart. `onSetup` is called once, as the
-   * work begins; `signal` calls it off. Null when the build can go ahead, else why not.
+   * work begins; `signal` calls it off; `declareOnly` (a Git push, built by the host from the package files alone)
+   * adds what package.json lacks and leaves setting the tools up to the preview. Null when the build can go ahead,
+   * else why not.
    */
-  async ensureHostTools(s: ProjectSession, provider: HostingProviderId, opts: { signal?: AbortSignal; onSetup?: () => void } = {}): Promise<string | null> {
+  async ensureHostTools(s: ProjectSession, provider: HostingProviderId, opts: HostToolsOptions = {}): Promise<string | null> {
     if (!hostToolsOf(provider).length) return null;
     // Looked at first outside the preview's queue, so a project that has them waits for no preview work. One with no
     // package.json (or one that can't be read) has nothing to add them to: it is built as it is, and the build says why not.
     const pkg = await readIfExists(join(s.dir, 'package.json')).catch(() => null);
-    if (pkg === null || (!missingHostTools(pkg, provider).length && !(await this.hostToolsUnset(s, provider)))) return null;
+    if (pkg === null || (!missingHostTools(pkg, provider).length && (opts.declareOnly || !(await this.hostToolsUnset(s, provider))))) return null;
     let result: string | null = HOST_TOOLS_CLOSED;
     await this.enqueue(async () => {
       result = await this.ensureHostToolsNow(s, provider, opts);
@@ -4133,7 +4142,7 @@ export class Controller {
     return found.includes(false);
   }
 
-  private async ensureHostToolsNow(s: ProjectSession, provider: HostingProviderId, opts: { signal?: AbortSignal; onSetup?: () => void }): Promise<string | null> {
+  private async ensureHostToolsNow(s: ProjectSession, provider: HostingProviderId, opts: HostToolsOptions): Promise<string | null> {
     const { signal } = opts;
     const host = HOSTING_PROVIDER_LABELS[provider];
     // Read when said, not narrowed by the look at it below: the project can become read-only while npm runs.
@@ -4146,7 +4155,7 @@ export class Controller {
     if (before['package.json'] === null) return null;
     const missing = missingHostTools(before['package.json'], provider);
     // Being set up by something else (a new project's install, say): the build waits for that as it always has.
-    if (!missing.length && (this.toolsWork.running > 0 || !(await this.hostToolsUnset(s, provider)))) return null;
+    if (!missing.length && (opts.declareOnly || this.toolsWork.running > 0 || !(await this.hostToolsUnset(s, provider)))) return null;
     // A read-only project's build runs from a copy, with what it has: one that declares them says the rest as ever.
     if (s.readOnly) return missing.length ? `This project is read-only, so the build tools for ${host} can’t be added to it, and the site can’t be built for ${host}.` : null;
     // What npm starts from is what was trusted, byte for byte.
@@ -4183,6 +4192,8 @@ export class Controller {
       }
       const problem = hostToolsResolvedProblem(before['package.json'], files['package.json'], specs);
       if (problem) return `The build tools for ${host} weren’t added: ${problem}`;
+      const source = hostToolsLockProblem(provider, before['package-lock.json'] ?? '', files['package-lock.json']);
+      if (source) return source;
       const halted = stopped();
       if (halted) return halted;
     }
@@ -4227,6 +4238,8 @@ export class Controller {
       }
       const halted = stopped();
       if (halted) return halted;
+      // The host builds from the package files: the preview, starting again, sets the tools up here.
+      if (opts.declareOnly) return null;
       const set = await this.setUpTools(s, null, signal);
       if (set.ok) {
         this.hostToolsPending.delete(s);

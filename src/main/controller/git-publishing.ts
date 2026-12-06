@@ -497,9 +497,10 @@ export class GitPublishing {
       }
       if (run.signal.aborted) return stopped();
       // The host that will build what is pushed (#3820): a site with a server needs that host's build tools in the
-      // package files pushed, added here first. A static site is built by every host with what it has.
+      // package files pushed, added here first; the host installs them, so none need setting up here. A static site
+      // is built by every host with what it has.
       if (host && runsOnNode(s.state.site)) {
-        const lacking = await this.context.ensureHostTools(s, host, { signal: run.signal });
+        const lacking = await this.context.ensureHostTools(s, host, { signal: run.signal, declareOnly: true });
         if (run.signal.aborted) return stopped();
         if (lacking) return { ok: false, code: 'tools', message: lacking };
       }

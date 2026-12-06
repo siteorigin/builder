@@ -71,8 +71,34 @@ export function hostToolsResolvedProblem(before: string, after: string, specs: r
     const is = entries(now, section);
     for (const name of new Set([...Object.keys(was), ...Object.keys(is)])) {
       if (section === 'devDependencies' && added.has(name) && !Object.hasOwn(was, name)) continue;
+      // npm drops a dependency also declared, alike, as an optional one: the optional declaration still installs it.
+      if (section === 'dependencies' && !Object.hasOwn(is, name) && Object.hasOwn(entries(had, 'optionalDependencies'), name) && JSON.stringify(entries(had, 'optionalDependencies')[name]) === JSON.stringify(was[name]) && JSON.stringify(entries(now, 'optionalDependencies')[name]) === JSON.stringify(was[name])) continue;
       if (JSON.stringify(was[name]) !== JSON.stringify(is[name])) return `npm would also change “${name}”, so nothing was changed. Check the project’s npm settings (.npmrc).`;
     }
+  }
+  return null;
+}
+
+/** Where the app's starter's packages come from: every package a host's tools add must come from there too. */
+const PUBLIC_REGISTRY = 'https://registry.npmjs.org/';
+
+/**
+ * Why npm's lock for adding `provider`'s build tools can't be trusted as written, or null. The lock is trusted without
+ * the author reviewing it, so every package it adds or changes must come from the public npm registry, as the app's
+ * starter's do, with the checksum npm verifies an install against: a registry named in the project's npm settings
+ * (.npmrc), which the author never reviews, could otherwise serve other code at the same version.
+ */
+export function hostToolsLockProblem(provider: HostingProviderId, before: string, after: string): string | null {
+  const had = entries(parsed(before) ?? {}, 'packages');
+  const now = parsed(after);
+  if (!now) return 'npm’s package-lock.json can’t be read.';
+  for (const [path, entry] of Object.entries(entries(now, 'packages'))) {
+    if (!path) continue;
+    const e = (entry && typeof entry === 'object' ? entry : {}) as Record<string, unknown>;
+    const was = had[path] as Record<string, unknown> | undefined;
+    if (was && was.resolved === e.resolved && was.integrity === e.integrity) continue;
+    if (typeof e.resolved !== 'string' || !e.resolved.startsWith(PUBLIC_REGISTRY) || typeof e.integrity !== 'string' || !e.integrity)
+      return `npm would get ${path.replace(/^.*node_modules\//, '')} from somewhere other than the public npm registry (the project’s or this computer’s npm settings name another), so the build tools for ${HOSTING_PROVIDER_LABELS[provider]} weren’t added automatically. Add ${hostToolsOf(provider).join(' and ')} to package.json yourself (npm install --save-dev), then review and trust the change when SiteOrigin Builder asks.`;
   }
   return null;
 }
@@ -82,7 +108,7 @@ export function hostToolsFailure(provider: HostingProviderId, e: unknown): strin
   const host = HOSTING_PROVIDER_LABELS[provider];
   const code = (e as { code?: unknown } | null)?.code;
   // The project's npm settings ask it to work offline (`offline=true`), and the tools are not in its cache.
-  if (code === 'ENOTCACHED') return `The build tools for ${host} couldn’t be downloaded, because the project’s npm settings (.npmrc) tell npm to work offline. Turn that off, then publish again.`;
+  if (code === 'ENOTCACHED') return `The build tools for ${host} couldn’t be downloaded, because npm’s settings (the project’s .npmrc, or this computer’s) tell it to work offline. Turn that off, then publish again.`;
   if (typeof code === 'string' && NETWORK_CODES.includes(code)) return `The build tools for ${host} couldn’t be downloaded (${code}). Check the internet connection, then publish again.`;
   const detail = ((e as Error | null)?.message ?? String(e)).replace(/^Installing dependencies failed \(exit [^)]*\)\.\s*/, '').trim();
   return `The build tools for ${host} couldn’t be added to the project${detail ? `: ${/[.!?]$/.test(detail) ? detail : `${detail}.`}` : '.'} Publish again to retry.`;

@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { hostToolSpecs, hostToolsFailure, hostToolsOf, hostToolsResolvedProblem, missingHostTools } from '../../src/main/runtime/host-tools';
+import { hostToolSpecs, hostToolsFailure, hostToolsLockProblem, hostToolsOf, hostToolsResolvedProblem, missingHostTools } from '../../src/main/runtime/host-tools';
 
 const starter = readFileSync(join(__dirname, '../../templates/sveltekit-brochure/files/package.json'), 'utf8');
 const without = (names: string[]) => {
@@ -78,10 +78,39 @@ describe('a host’s build tools (#3820)', () => {
     expect(hostToolsResolvedProblem(JSON.stringify(own), JSON.stringify(required), spec)).toMatch(/would also change “svelte”/);
   });
 
+  it('takes npm’s dedupe of a dependency also declared alike as an optional one', () => {
+    const light = JSON.parse(without(['@sveltejs/adapter-vercel']));
+    light.dependencies = { sharp: '0.34.0' };
+    light.optionalDependencies = { sharp: '0.34.0' };
+    const after = JSON.parse(JSON.stringify(light));
+    delete after.dependencies.sharp;
+    after.devDependencies['@sveltejs/adapter-vercel'] = JSON.parse(starter).devDependencies['@sveltejs/adapter-vercel'];
+    const spec = [`@sveltejs/adapter-vercel@${after.devDependencies['@sveltejs/adapter-vercel']}`];
+    expect(hostToolsResolvedProblem(JSON.stringify(light), JSON.stringify(after), spec)).toBeNull();
+    // Dropped while the optional declaration differs, or went too: a change.
+    after.optionalDependencies.sharp = '0.35.0';
+    expect(hostToolsResolvedProblem(JSON.stringify(light), JSON.stringify(after), spec)).toMatch(/would also change “sharp”/);
+  });
+
+  it('trusts a lock only when every package it adds or changes comes from the public npm registry, with its checksum', () => {
+    const lock = (packages: Record<string, object>) => JSON.stringify({ lockfileVersion: 3, packages: { '': {}, ...packages } });
+    const kit = { version: '3.4.1', resolved: 'https://registry.npmjs.org/@sveltejs/kit/-/kit-3.4.1.tgz', integrity: 'sha512-kit' };
+    const before = lock({ 'node_modules/@sveltejs/kit': kit });
+    const adapter = { version: '7.0.5', resolved: 'https://registry.npmjs.org/@sveltejs/adapter-vercel/-/adapter-vercel-7.0.5.tgz', integrity: 'sha512-a' };
+    expect(hostToolsLockProblem('vercel', before, lock({ 'node_modules/@sveltejs/kit': kit, 'node_modules/@sveltejs/adapter-vercel': adapter }))).toBeNull();
+    const elsewhere = lock({ 'node_modules/@sveltejs/kit': kit, 'node_modules/@sveltejs/adapter-vercel': { ...adapter, resolved: 'https://npm.example.com/@sveltejs/adapter-vercel/-/adapter-vercel-7.0.5.tgz' } });
+    expect(hostToolsLockProblem('vercel', before, elsewhere)).toMatch(/^npm would get @sveltejs\/adapter-vercel from somewhere other than the public npm registry.*Add @sveltejs\/adapter-vercel to package.json yourself/);
+    expect(hostToolsLockProblem('vercel', before, lock({ 'node_modules/@sveltejs/kit': kit, 'node_modules/@sveltejs/adapter-vercel': { ...adapter, integrity: undefined } }))).toMatch(/other than the public npm registry/);
+    // A package the project had, moved to another registry by the change, counts too; one left as it was does not.
+    expect(hostToolsLockProblem('vercel', before, lock({ 'node_modules/@sveltejs/kit': { ...kit, resolved: 'https://npm.example.com/kit.tgz' }, 'node_modules/@sveltejs/adapter-vercel': adapter }))).toMatch(/get @sveltejs\/kit from somewhere other/);
+    const mirrored = lock({ 'node_modules/@sveltejs/kit': { ...kit, resolved: 'https://npm.example.com/kit.tgz' } });
+    expect(hostToolsLockProblem('vercel', mirrored, lock({ 'node_modules/@sveltejs/kit': { ...kit, resolved: 'https://npm.example.com/kit.tgz' }, 'node_modules/@sveltejs/adapter-vercel': adapter }))).toBeNull();
+  });
+
   it('says a download that could not reach the registry can be retried by publishing again', () => {
     expect(hostToolsFailure('netlify', Object.assign(new Error('Installing dependencies failed (exit 1). npm error network'), { code: 'ENOTFOUND' }))).toBe('The build tools for Netlify couldn’t be downloaded (ENOTFOUND). Check the internet connection, then publish again.');
     // npm told to work offline by the project's own settings: publishing again alone would fail the same way.
-    expect(hostToolsFailure('vercel', Object.assign(new Error('npm error code ENOTCACHED'), { code: 'ENOTCACHED' }))).toMatch(/npm settings \(\.npmrc\) tell npm to work offline/);
+    expect(hostToolsFailure('vercel', Object.assign(new Error('npm error code ENOTCACHED'), { code: 'ENOTCACHED' }))).toMatch(/npm’s settings \(the project’s \.npmrc, or this computer’s\) tell it to work offline. Turn that off/);
     expect(hostToolsFailure('vercel', new Error('Installing dependencies failed (exit 1). npm error ERESOLVE'))).toBe('The build tools for Vercel couldn’t be added to the project: npm error ERESOLVE. Publish again to retry.');
   });
 });

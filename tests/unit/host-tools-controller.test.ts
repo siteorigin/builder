@@ -42,7 +42,9 @@ const npm = vi.hoisted(() => ({
   /** A failing install writes the packages first (a later download failed), rather than nothing. */
   partial: false,
   /** Runs as the preview stops. */
-  onStop: null as null | (() => void)
+  onStop: null as null | (() => void),
+  /** Where npm says each package it adds comes from. */
+  registry: 'https://registry.npmjs.org/'
 }));
 vi.mock('../../src/main/runtime/manager', async () => {
   const { existsSync, mkdirSync, readFileSync, writeFileSync } = await import('node:fs');
@@ -129,7 +131,7 @@ afterEach(async () => {
   dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }));
   settings.trusted.clear();
   settings.trusts = 0;
-  Object.assign(npm, { runs: [], answer: null, fail: null, installFails: [], hold: null, installs: 0, partial: false, onStop: null });
+  Object.assign(npm, { runs: [], answer: null, fail: null, installFails: [], hold: null, installs: 0, partial: false, onStop: null, registry: 'https://registry.npmjs.org/' });
 });
 
 const until = async (what: () => boolean) => {
@@ -148,7 +150,7 @@ const addAll = (files: Files, specs: string | readonly string[]): Files => {
     const [name, version] = [spec.slice(0, at), spec.slice(at + 1)];
     pkg.devDependencies = { ...pkg.devDependencies, [name]: version };
     lock.packages[''].devDependencies = { ...lock.packages[''].devDependencies, [name]: version };
-    lock.packages[`node_modules/${name}`] = { version, dev: true };
+    lock.packages[`node_modules/${name}`] = { version, resolved: `${npm.registry}${name}/-/${name.split('/').pop()}-${version}.tgz`, integrity: `sha512-${name}`, dev: true };
   }
   return { 'package.json': `${JSON.stringify(pkg, null, '\t')}\n`, 'package-lock.json': `${JSON.stringify(lock, null, '\t')}\n` };
 };
@@ -282,6 +284,36 @@ describe('adding a host’s build tools before its first build (#3820)', () => {
     expect(settings.trusts).toBe(trusts);
     npm.onStop = null;
     await until(() => c.snapshot()?.runtime.state === 'ready');
+  });
+
+  it('adds nothing npm would get from another registry, which the author never reviewed', async () => {
+    const { c, s, read } = await opened({ light: true });
+    npm.answer = addAll;
+    npm.registry = 'https://npm.example.com/';
+    const before = { pkg: read('package.json'), lock: read('package-lock.json') };
+    const installs = npm.installs;
+    expect(await c.ensureHostTools(s, 'vercel')).toMatch(/somewhere other than the public npm registry/);
+    expect(read('package.json')).toBe(before.pkg);
+    expect(read('package-lock.json')).toBe(before.lock);
+    expect(npm.installs).toBe(installs);
+  });
+
+  it('for a Git push, adds only the package files, and leaves setting the tools up to the preview', async () => {
+    const { c, s, read } = await opened({ light: true });
+    npm.answer = addAll;
+    const installs = npm.installs;
+    let setups = 0;
+    expect(await c.ensureHostTools(s, 'netlify', { declareOnly: true, onSetup: () => setups++ })).toBeNull();
+    expect(JSON.parse(read('package.json')).devDependencies['@sveltejs/adapter-netlify']).toBe(pinned['@sveltejs/adapter-netlify']);
+    expect(setups).toBe(1);
+    // The preview, started again behind it, sets them up.
+    await until(() => npm.installs === installs + 1 && c.snapshot()?.runtime.state === 'ready');
+    // A setup that failed is not retried for a push: the package files are what the host builds from.
+    npm.installFails = [Object.assign(new Error('offline'), { code: 'ENOTFOUND' })];
+    expect(await c.ensureHostTools(s, 'vercel', { declareOnly: true })).toBeNull();
+    const runs = npm.runs.length;
+    expect(await c.ensureHostTools(s, 'vercel', { declareOnly: true })).toBeNull();
+    expect(npm.runs).toHaveLength(runs);
   });
 
   it('adds nothing to build settings changed outside the app, nor once called off', async () => {

@@ -839,9 +839,9 @@ describe('pushing for a host to import (#3820)', { timeout: 60_000 }, () => {
       head: async () => Promise.reject(new Error('not asked')),
       compare: async () => ({ relation: 'absent', tip: null, local: null })
     };
-    const asked: Array<{ provider: string; signal: boolean }> = [];
+    const asked: Array<{ provider: string; signal: boolean; declareOnly?: boolean }> = [];
     const answer: { now: string | null } = { now: null };
-    vi.spyOn(c, 'ensureHostTools').mockImplementation(async (_s, provider, opts) => (asked.push({ provider, signal: !!opts?.signal }), answer.now));
+    vi.spyOn(c, 'ensureHostTools').mockImplementation(async (_s, provider, opts) => (asked.push({ provider, signal: !!opts?.signal, declareOnly: opts?.declareOnly }), answer.now));
     const publish = (host?: unknown) => c.gitRemotePublish({ opening: c.snapshot()!.workspaceKey, bindingId: made.remote!.bindingId, ...(host === undefined ? {} : { host }) });
     return { c, pushed, asked, answer, publish };
   }
@@ -850,12 +850,13 @@ describe('pushing for a host to import (#3820)', { timeout: 60_000 }, () => {
     const { c, pushed, asked, answer, publish } = await connected(true);
     answer.now = 'The build tools for Vercel couldn’t be downloaded (ENOTFOUND). Check the internet connection, then publish again.';
     expect(await publish('vercel')).toEqual({ ok: false, code: 'tools', message: answer.now });
-    expect(asked).toEqual([{ provider: 'vercel', signal: true }]);
+    // Only the package files: the host installs the tools from them.
+    expect(asked).toEqual([{ provider: 'vercel', signal: true, declareOnly: true }]);
     expect(pushed).toEqual([]);
     expect(await c.repository(c.session!.dir).exists(), 'nothing was prepared').toBe(false);
     answer.now = null;
     expect(await publish('cloudflare')).toMatchObject({ ok: true });
-    expect(asked.at(-1)).toEqual({ provider: 'cloudflare', signal: true });
+    expect(asked.at(-1)).toEqual({ provider: 'cloudflare', signal: true, declareOnly: true });
     expect(pushed).toEqual(['refs/heads/main']);
     // A plain push names no host, and adds nothing.
     await publish();
