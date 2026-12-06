@@ -135,7 +135,8 @@ export function queuedTarget(ctx: ChatContext): string {
  */
 export function routingFrontier(ai: Pick<AppSettings['ai'], 'models'> & Partial<Pick<AppSettings['ai'], 'frontier'>>, providers: readonly Pick<ProviderStatus, 'id' | 'configured'>[]): string | null {
   const p = ai.frontier ? providers.find((x) => x.id === ai.frontier && x.configured) : undefined;
-  return p ? `${p.id}:${ai.models[p.id]?.trim() ?? ''}` : null;
+  const model: unknown = p ? ai.models[p.id] : undefined;
+  return p ? `${p.id}:${typeof model === 'string' ? model.trim() : ''}` : null;
 }
 
 /** Whether the next message would go where the queued one was meant to: the same provider, model and local server. */

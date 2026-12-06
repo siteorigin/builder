@@ -61,7 +61,7 @@ const ROUTED: Recipient = { ...HOSTED, routed: true };
 const hero = (s: ProjectState) => Object.values(s.pages[s.site.homePageId].nodes).find((n): n is InstanceNode => n.kind === 'instance' && typeof n.props.heading === 'string')!;
 const setHeading = (s: ProjectState, value: unknown) => ({ type: 'instance.setProp' as const, owner: { kind: 'page' as const, id: s.site.homePageId }, nodeId: hero(s).id, prop: 'heading', value });
 
-async function setup(lower: (env: { session: ProjectSession; offer: RouteOptions }) => Turn[], frontier: (env: { session: ProjectSession }) => Turn[], opts: { options?: Partial<RouteOptions>; frontierFails?: boolean; routesFail?: boolean } = {}) {
+async function setup(lower: (env: { session: ProjectSession; offer: RouteOptions }) => Turn[], frontier: (env: { session: ProjectSession }) => Turn[], opts: { options?: Partial<RouteOptions>; frontierFails?: boolean; routesFail?: boolean; onOpen?: (want: Recipient | null | undefined, offer: RouteOptions) => void } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'so-routing-'));
   dirs.push(dir);
   const session = await ProjectSession.create(dir, createStarterState('business', 'Test', false));
@@ -89,6 +89,7 @@ async function setup(lower: (env: { session: ProjectSession; offer: RouteOptions
     session: () => session,
     adapter: async (_signal, want) => {
       opened.push(want);
+      opts.onOpen?.(want, offer);
       if (!want || want.provider === 'siteorigin') return { adapter: hosted, model: SITEORIGIN_AI_MODEL.id, provider: 'siteorigin' };
       if (want.provider === 'openai') return opts.frontierFails ? { error: 'Add your OpenAI API key in Settings to use the assistant.', repair: 'key' } : { adapter: top, model: 'gpt-6.2-sol', provider: 'openai' };
       return { error: 'not offered' };
@@ -218,6 +219,17 @@ describe('automatic routing through the orchestrator (#3866)', () => {
     await env.run('Rewrite the hero heading');
     expect(env.opened).toEqual([HOSTED]);
     expect(env.top.requests).toHaveLength(0);
+  });
+
+  it('never sends whole-site work to a frontier model turned off after it was routed there', async () => {
+    // The author sets Frontier model to None as the frontier model is being opened.
+    const env = await setup(() => [], () => [() => finish('Done.')], { onOpen: (want, offer) => want?.provider === 'openai' && (offer.frontier = null) });
+    const { result } = await env.run('Tidy up every page', { scope: 'site' });
+    expect(env.top.requests).toHaveLength(0);
+    expect(result).toMatchObject({ status: 'failed', summary: expect.stringMatching(/^Automatic routing no longer offers OpenAI · GPT-6\.2 Sol, so the request was not sent to it\./) });
+    // The project is given back.
+    expect(await env.session.beginRun('run_after')).toBeNull();
+    await env.session.abortRun();
   });
 
   it('sends a routed request to the free tier the composer showed when the tiers cannot be read', async () => {

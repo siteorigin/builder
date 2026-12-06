@@ -601,6 +601,12 @@ export class Orchestrator extends ConversationStore {
     const route = run.routed ? await this.planRoute(run, userMsg, earlier) : null;
     if (route) run.learn?.({ type: 'route', tier: route.start.tier, reason: route.reason, ...(route.escalate ? { escalate: route.escalate.tier } : {}) });
     let carried: Handoff | null = null;
+    /** The project the run holds: a handoff's checkpoint is only ever given back to it. */
+    const session = this.deps.session();
+    /** Give back a checkpoint a handoff took (#3866); a run that has already let go is left as it is. */
+    const release = async () => {
+      if (session && run.mode !== 'ask') await session.abortRun().catch(() => undefined);
+    };
     // One turn, whatever happens: at most two attempts, the second on a stronger tier, from the project as it was.
     for (;;) {
       const ctl: AttemptControl = { target: carried ? carried.to : (route?.start ?? null), next: carried ? null : (route?.escalate ?? null), carried, handedOff: null };
@@ -609,18 +615,24 @@ export class Orchestrator extends ConversationStore {
       } finally {
         // A handed-off attempt starts holding the checkpoint its rollback took: however it ends, the project is never
         // left held (an attempt that ended cleanly has let go already, and this does nothing).
-        if (carried && run.mode !== 'ask') await this.deps.session()?.abortRun().catch(() => undefined);
+        if (carried) await release();
       }
       const handoff: Handoff | null = ctl.handedOff;
       if (!handoff) return;
       carried = handoff;
-      run.learn?.({ type: 'escalate', from: handoff.from.tier, to: handoff.to.tier, reason: handoff.from.reason });
-      // What the smaller model said and did went with its changes: the turn says so, and starts again.
-      const to = turnModelText({ provider: handoff.adapter.provider, label: modelInfo(handoff.adapter.provider, handoff.adapter.model).label, localServer: handoff.adapter.localServer });
-      msg.text = '';
-      msg.activities = [{ id: newId('act'), label: `${turnModelText(handoff.from)} could not finish: ${ESCALATION_TEXT[handoff.from.reason]}. Its changes were undone, and the request went to ${to}.`, status: 'done', tool: 'route' }];
-      this.setStatus('preparing');
-      this.emitMessage(msg, runId);
+      try {
+        run.learn?.({ type: 'escalate', from: handoff.from.tier, to: handoff.to.tier, reason: handoff.from.reason });
+        // What the smaller model said and did went with its changes: the turn says so, and starts again.
+        const to = turnModelText({ provider: handoff.adapter.provider, label: modelInfo(handoff.adapter.provider, handoff.adapter.model).label, localServer: handoff.adapter.localServer });
+        msg.text = '';
+        msg.activities = [{ id: newId('act'), label: `${turnModelText(handoff.from)} could not finish: ${ESCALATION_TEXT[handoff.from.reason]}. Its changes were undone, and the request went to ${to}.`, status: 'done', tool: 'route' }];
+        this.setStatus('preparing');
+        this.emitMessage(msg, runId);
+      } catch (e) {
+        // The checkpoint the rollback took is not left held by a turn that ends here.
+        await release();
+        throw e;
+      }
     }
   }
 
@@ -848,26 +860,26 @@ export class Orchestrator extends ConversationStore {
     // Routed (#3866): the tier routing chose, or the one an earlier attempt opened before handing the request to it.
     const ad = ctl.carried?.adapter ?? (await this.deps.adapter(signal, ctl.target?.recipient ?? run.recipient));
     // A handed-off attempt already holds the checkpoint the rollback took for it (#3866): one that ends before its work
-    // gives the project back. Nothing was changed under it, so nothing is undone.
-    const letGo = async () => {
-      if (ctl.carried && !ask) await session.abortRun().catch(() => undefined);
+    // gives the project back (nothing was changed under it, so nothing is undone), and says so if it cannot.
+    const endBeforeWork = async (status: RunStatus, summary: string, extra: Partial<NonNullable<ChatMessage['result']>> = {}) => {
+      if (ctl.carried && !ask) {
+        try {
+          await session.abortRun();
+        } catch (e) {
+          const why = (e as Error).message;
+          return finish('failed', `${summary} The request could not let go of the project (${why}). Reopen the project before going on.`, { ...extra, error: why });
+        }
+      }
+      return finish(status, summary, extra);
     };
     // Stopped while the adapter was prepared (a local server is asked about its model first): nothing is locked yet.
     if (signal.aborted) {
-      await letGo();
-      await finish('cancelled', 'Stopped.');
-      return;
-    }
-    // Asked again once the rollback is done (#3866): a frontier model turned off meanwhile is never sent the request.
-    if (ctl.carried && !(await this.offeredNow(ctl.carried.to))) {
-      await letGo();
-      await finish('failed', `Automatic routing no longer offers ${turnModelText({ provider: ctl.carried.to.recipient.provider, label: modelInfo(ctl.carried.to.recipient.provider, ctl.carried.to.recipient.model ?? '').label })}, so the request was not sent to it. ${UNCHANGED}`, { error: 'tier withdrawn' });
+      await endBeforeWork('cancelled', 'Stopped.');
       return;
     }
     if ('error' in ad) {
       // Nothing was started, let alone changed; a question could never change anything, so it does not say so.
-      await letGo();
-      await finish('failed', ask ? ad.error : `${ad.error} ${UNCHANGED}`, { error: ad.error, ...(ad.repair ? { repair: ad.repair } : {}) });
+      await endBeforeWork('failed', ask ? ad.error : `${ad.error} ${UNCHANGED}`, { error: ad.error, ...(ad.repair ? { repair: ad.repair } : {}) });
       return;
     }
     const label = modelInfo(ad.provider, ad.model).label;
@@ -883,8 +895,7 @@ export class Orchestrator extends ConversationStore {
         { provider: ad.provider, id: ad.model, label, localServer: server }
       ]);
       const why = `Nothing was sent. This message was for ${meant}, but it would now go to ${now}. Check where your next message goes, then send it again.`;
-      await letGo();
-      await finish('failed', why, { error: 'recipient changed' });
+      await endBeforeWork('failed', why, { error: 'recipient changed' });
       return;
     }
     // The turn names the model it goes to, fixed now: Settings may choose another model for the next message while
@@ -1741,6 +1752,8 @@ export class Orchestrator extends ConversationStore {
     /** The run's requests to the model, counted from 1, for learning mode: a step asked again (`continue outer`) keeps its step. */
     // Counted across a handoff (#3866), so learning mode never records two requests with one index in a turn.
     let requests = ctl.carried?.requests ?? 0;
+    /** The frontier tier was confirmed still offered as its first request went out (#3866). */
+    let frontierCleared = false;
     let toolCalls = 0;
     let repairs = 0;
     let activeMs = 0;
@@ -3174,6 +3187,15 @@ export class Orchestrator extends ConversationStore {
           if (session.runChanged() || !caps.contextWindowKnown) await stopAtLimit("the model's context limit", 'context limit');
           else await failForContext(system, tools, 'context limit');
           return;
+        }
+        // The frontier is asked once more as its first request goes out (#3866), whether routing chose it or handed the
+        // request to it: one turned off, given another model or left without a key since is never sent the request.
+        if (!frontierCleared && ctl.target?.tier === 'frontier') {
+          if (!(await this.offeredNow(ctl.target))) {
+            await revertAndFinish('failed', `Automatic routing no longer offers ${turnModelText({ provider: ad.provider, label })}, so the request was not sent to it. ${UNCHANGED}`, 'tier withdrawn');
+            return;
+          }
+          frontierCleared = true;
         }
         // Stream one model turn with bounded retries for temporary provider errors. The time limit also ends a
         // reply in progress, so a server that keeps streaming cannot outlast it; Stop still means Stop.
