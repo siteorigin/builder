@@ -10,7 +10,7 @@ import type { AiTurnCaptures, AiTurnReview, CollectionCsvResult, RecordFileResul
 import type { ApplyResult, EditBatch, EditOperation } from '@shared/ops';
 import { formRoutingReview } from '@engine/form-routing';
 import type { AltReview, AssetRecord, ElementRef, FontCategory, FontSource, ProjectState, SourceDoc } from '@shared/types';
-import type { AppSettings, ComponentCopy, ThemeOrigin, DamagedProject, NearbyProject, SavedCopy, ShopifyCatalogueCount, ShopifyCatalogueResult, SourceReply, SourceSettingsDraft, SourceSyncStatus, TrustRequest, Downloading, Unpacking } from '@shared/api';
+import type { AppSettings, ComponentCopy, ThemeOrigin, DamagedProject, NearbyProject, RepairProjectResult, SavedCopy, ShopifyCatalogueCount, ShopifyCatalogueResult, SourceReply, SourceSettingsDraft, SourceSyncStatus, TrustRequest, Downloading, Unpacking } from '@shared/api';
 import { componentCopy, type ComponentCapture } from './app-clipboard';
 import { ProjectFeed, type ProjectChange } from '@shared/project-feed';
 import { createStarterState, markStarterPictures, startersFor, starterProblem, starterTakesSamples } from '@catalogue/starters';
@@ -69,6 +69,7 @@ import type {
 } from '@shared/hosting';
 import { GENERATED_MANIFEST } from './project/snapshot-inventory';
 import { trustSummary } from './project/trust-summary';
+import { repairVersions, restoreForRepair } from './project/repair';
 import type { PreparedPublication, PublicationStatus } from './publication';
 import { sampleSource, sourceDraftState, syncSource, type SourceSampleResult, type SourceSyncResult } from './sources/sync';
 import { keptSyncResult, readSourceSyncStatus, SOURCE_SYNC_FILE, withSyncResult, writeSourceSyncStatus } from './sources/sync-status';
@@ -831,6 +832,8 @@ export class Controller {
   private exportPaths = new Set<string>();
   /** What a damaged project's Show in folder may reveal (#2151), each with the project folder it must still lead into. */
   private damagedReveals = new Map<string, string>();
+  /** The folders of projects a damaged reply offered saved versions to restore from (#3837): only those can be repaired. */
+  private repairable = new Set<string>();
   private watchers: FolderWatch[] = [];
   /** The folders the last watchExternalChanges could not watch because they were not there, project-relative. */
   private unwatched = new Set<string>();
@@ -2151,7 +2154,39 @@ export class Controller {
     const recents = await loadSettings().then((s) => s.recents, () => []);
     // The entry as it is listed: by this folder, or by a link that leads to it.
     const listed = recents.find((r) => r.dir === dir) ?? recents.find((r) => existsSync(r.dir) && canonicalDir(r.dir) === dir);
-    return { ok: false, message, damaged: { dir, reason: damaged.reason, reveal, ...(listed ? { recent: listed.dir } : {}) } };
+    // The saved versions it could be restored from (#3837), read from its own folder with no session.
+    const versions = await repairVersions(dir).catch(() => []);
+    if (versions.length) this.repairable.add(dir);
+    return { ok: false, message, damaged: { dir, reason: damaged.reason, reveal, ...(listed ? { recent: listed.dir } : {}), versions } };
+  }
+
+  /**
+   * Restore a project that would not open from one of its saved versions (#3837), holding its lock while the files
+   * change: only a folder a damaged reply offered versions for, never the project open here (its session holds the
+   * folder) or one another app holds. A preview started for it when it was pointed at is stopped first. Nothing is
+   * opened: the window opens it as it opens any project.
+   */
+  async repairDamaged(dir: unknown, version: unknown): Promise<RepairProjectResult> {
+    if (typeof dir !== 'string' || typeof version !== 'string' || !this.repairable.has(dir)) return { ok: false, message: 'This project can’t be restored from here. Open it again, then choose a version.' };
+    if (this.session && canonicalDir(this.session.dir) === dir) return { ok: false, message: 'This project is open. Close it, then open it again to restore a saved version.' };
+    trace('open', `restoring ${dir} from saved version ${version}`);
+    const warm = this.warmed;
+    if (warm?.dir === dir) {
+      this.warmed = null;
+      await this.endWarm(warm);
+    }
+    await this.leasings.get(dir);
+    await this.earlyExits.get(dir);
+    let r: Awaited<ReturnType<typeof ProjectSession.whileLocked<RepairProjectResult>>>;
+    try {
+      r = await ProjectSession.whileLocked(dir, INSTANCE_ID, () => restoreForRepair(dir, version));
+    } catch (e) {
+      return { ok: false, message: `The saved version could not be restored: ${(e as Error).message}` };
+    }
+    if ('locked' in r) return { ok: false, message: `${r.locked.message} Close it there, then restore it. Nothing was changed.` };
+    trace('open', r.done.ok ? `restored “${r.done.name}”, the project's own files kept in ${r.done.archive}` : `not restored: ${r.done.message}`);
+    if (r.done.ok) this.repairable.delete(dir);
+    return r.done;
   }
 
   async trustAndOpen(opened: string, opts: { replaces?: string } = {}): Promise<{ ok: boolean; message?: string; damaged?: DamagedProject }> {

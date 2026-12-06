@@ -11,7 +11,8 @@ import { isImeComposing } from '../lib/ime';
 import { endEditingHold, settleEdits } from '../lib/leave';
 import { afterEditsSettle } from '../lib/pending';
 import { api, errorText, getState, memoryRelease, setState, toast, useStore } from '../store';
-import { damagedReply } from '../lib/damaged-project';
+import { damagedReply, reopenRepaired } from '../lib/damaged-project';
+import { savedAt } from '../lib/versions';
 import { loadEditor } from '../lib/editor-module';
 import { usePackPreview, usePreviewExtent } from './PackPreview';
 import { siteLookVars, variationSwatches } from '../lib/site-look';
@@ -276,7 +277,8 @@ export function TrustProjectModal({ project, onClose }: { project: TrustRequest 
               keepFocusInDialog(e.currentTarget);
               setSince(Date.now());
               memoryRelease.forgone();
-              const sayDamaged = damagedReply(askedIn);
+              // Trusted by now, a project restored from a saved version opens straight away (#3837).
+              const sayDamaged = damagedReply(askedIn, (dir) => reopenRepaired(dir, project.replaces));
               try {
                 const r = await api.projects.trustAndOpen(project.dir, project.replaces ? { replaces: project.replaces } : undefined);
                 if (!r.ok) {
@@ -360,11 +362,23 @@ function TrustSummary({ summary }: { summary: ProjectTrustSummary }) {
 /**
  * A project not opened because one of its files is damaged (#2151): which file and why, where the project is, and what
  * can be done. Show in folder leaves the dialog up, so the entry can still be removed once the file has been looked at.
+ * The saved versions it holds that can be read are listed, newest first and the newest chosen, to restore it from (#3837):
+ * its own files are kept aside in .siteorigin/recovery, then it opens as the request that found it damaged opens
+ * projects. A version that can't be restored after all is said here, with the others still to choose from.
  */
 export function DamagedProjectModal() {
   const project = useStore((s) => s.damagedProject);
+  const [chosen, setChosen] = useState<{ for: object; id: string } | null>(null);
+  const [restoring, setRestoring] = useState(false);
+  const [problem, setProblem] = useState<{ for: object; message: string } | null>(null);
   if (!project) return null;
-  const onClose = () => setState({ damagedProject: null });
+  const versions = project.versions ?? [];
+  // What was chosen or went wrong belongs to the reply it was chosen in: another project's dialog starts afresh.
+  const selected = chosen?.for === project && versions.some((v) => v.id === chosen.id) ? chosen.id : versions[0]?.id;
+  const failed = problem?.for === project ? problem.message : null;
+  const onClose = () => {
+    if (!restoring) setState({ damagedProject: null });
+  };
   const remove = async (dir: string) => {
     try {
       await api.projects.removeRecent(dir);
@@ -373,9 +387,29 @@ export function DamagedProjectModal() {
       return;
     }
     // Only this dialog: another project's may have taken its place while the list was saved.
-    if (getState().damagedProject === project) onClose();
+    if (getState().damagedProject === project) setState({ damagedProject: null });
     setState({ removedRecent: { dir } });
     toast('The project was removed from Recent projects. Its folder is untouched.');
+  };
+  const restore = async () => {
+    if (!selected || restoring) return;
+    setRestoring(true);
+    setProblem(null);
+    let r: Awaited<ReturnType<typeof api.projects.repair>>;
+    try {
+      r = await api.projects.repair(project.dir, selected);
+    } catch (e) {
+      r = { ok: false, message: `The saved version could not be restored: ${errorText(e)}` };
+    } finally {
+      setRestoring(false);
+    }
+    if (!r.ok) {
+      setProblem({ for: project, message: r.message });
+      return;
+    }
+    if (getState().damagedProject === project) setState({ damagedProject: null });
+    toast(`Restored “${r.name}”. The project’s files as they were are kept in ${r.archive}.`, 'info', undefined, true);
+    (project.reopen ?? reopenRepaired)(project.dir);
   };
   return (
     <Modal
@@ -386,16 +420,22 @@ export function DamagedProjectModal() {
       footer={
         <>
           {project.recent !== undefined && (
-            <button className="btn damaged-remove" onClick={() => void remove(project.recent!)}>
+            <button className="btn damaged-remove" disabled={restoring} onClick={() => void remove(project.recent!)}>
               Remove from Recent projects
             </button>
           )}
-          <button className="btn" onClick={onClose}>
+          <button className="btn" disabled={restoring} onClick={onClose}>
             Close
           </button>
-          <button className="btn btn-primary" data-autofocus onClick={() => void api.projects.reveal(project.reveal)}>
+          <button className={versions.length ? 'btn' : 'btn btn-primary'} data-autofocus={versions.length ? undefined : ''} onClick={() => void api.projects.reveal(project.reveal)}>
             Show in folder
           </button>
+          {versions.length > 0 && (
+            <button className="btn btn-primary" data-autofocus disabled={restoring || !selected} onClick={() => void restore()}>
+              {restoring && <Spinner decorative />}
+              {restoring ? 'Restoring…' : 'Restore and open'}
+            </button>
+          )}
         </>
       }
     >
@@ -403,7 +443,28 @@ export function DamagedProjectModal() {
         <p>{project.reason}</p>
         <span className="sr-only">Project folder:</span>
         <PathReadout path={project.dir} />
-        <p className="damaged-help">Restore the file from a backup or an earlier version, then open the project again.</p>
+        {versions.length > 0 ? (
+          <fieldset className="damaged-versions" disabled={restoring}>
+            <legend>Restore a saved version</legend>
+            <p className="damaged-help">These saved versions of the project can be read. Restoring one keeps the project’s files as they are now in .siteorigin/recovery, then opens it.</p>
+            <div className="damaged-version-list">
+              {versions.map((v) => (
+                <label key={v.id} className="damaged-version">
+                  <input type="radio" name="damaged-version" value={v.id} checked={v.id === selected} onChange={() => setChosen({ for: project, id: v.id })} />
+                  <span className="damaged-version-name">{v.name}</span>
+                  <span className="damaged-version-time">{savedAt(v.time)}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        ) : (
+          <p className="damaged-help">No saved version of this project can be read. Restore the file from a backup or an earlier version, then open the project again.</p>
+        )}
+        {failed && (
+          <p className="field-error" role="alert">
+            {failed}
+          </p>
+        )}
       </div>
     </Modal>
   );

@@ -291,8 +291,11 @@ export interface State {
    *  project's snapshot arrives (or the open is refused, needs trust or fails, and Welcome comes back). `id` tells one
    *  attempt from the next, so a late answer to one never ends another. */
   openingProject: { id: number; name: string } | null;
-  /** A project that was not opened because one of its files is damaged (#2151), said in its own dialog. */
-  damagedProject: DamagedProject | null;
+  /**
+   * A project that was not opened because one of its files is damaged (#2151), said in its own dialog, with how to open
+   * it again once it is restored from a saved version (#3837): as the request that found it damaged opens projects.
+   */
+  damagedProject: (DamagedProject & { reopen?: (dir: string) => void }) | null;
   /** The Recent projects entry that dialog last removed, for Welcome to read its list again. */
   removedRecent: { dir: string } | null;
   /** When the opening on its way began (performance.now()): the click on a recent project, or the project's arrival for

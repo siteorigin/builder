@@ -313,7 +313,8 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
       // after the trust prompt when there is one, so a cancel or another project keeps it.
       // Nothing is opened before the themes are in, or at all when there are none (the page then says so).
       await whenThemesReady();
-      const sayDamaged = damagedReply(undefined);
+      // Restored from a saved version (#3837), it opens as this did, for the same missing entry if any.
+      const sayDamaged = damagedReply(undefined, (d) => void open(d, opts?.replaces === undefined ? undefined : { replaces: opts.replaces }));
       const r = await api.projects.open(dir, opts);
       opened = r.ok && !r.needsTrust;
       if (r.needsTrust) setTrust({ ...r.needsTrust, replaces: opts?.replaces });

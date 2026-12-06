@@ -15,7 +15,7 @@ import { lookAt, readTextAt, stampOf, statTrusted } from './stable-read';
 import { makeLocalFolder } from '../runtime/cloud-files';
 import type { ReadOnlyInfo } from './session-types';
 import { LOCAL_DIR } from './session-shared';
-import { claimLock, createExclusive, judgeLock, LOCK_HEARTBEAT_MS, lockGeneration, type LockSeen, NO_LOCK, OWNER_CLAIM_GRACE_MS, parseLock, ProjectLockedError, readLock, removeClaims, removeIfUnchanged, sameLock } from './project-lock';
+import { claimLock, createExclusive, judgeLock, LOCK_HEARTBEAT_MS, lockGeneration, type LockSeen, NO_LOCK, OWNER_CLAIM_GRACE_MS, parseLock, ProjectLockedError, readLock, removeClaims, removeIfUnchanged, sameLock, strictLockVerdict } from './project-lock';
 
 /** Why a project whose folder went while it was open is read-only. */
 const FOLDER_GONE: ReadOnlyInfo = {
@@ -138,8 +138,9 @@ export async function ensureLocalDirs(session: LockHost) {
  * checks the lock is still exactly what it judged, moves it aside, verifies what it moved and creates its own.
  * `force` takes over without the staleness check (the user's "Unlock"); given the generation the user was shown, it
  * takes over only that owner, so two Unlocks of one owner leave one successor rather than the second displacing it.
+ * `strict` takes over only the lock of an app on this computer that is gone (strictLockVerdict).
  */
-export async function acquireLock(session: LockHost, instanceId: string, force: boolean | string = false): Promise<ProjectLockedError | null> {
+export async function acquireLock(session: LockHost, instanceId: string, force: boolean | string = false, strict = false): Promise<ProjectLockedError | null> {
   const lockPath = session.local('lock.json');
   const token = randomBytes(8).toString('hex');
   const body = toJson({ pid: process.pid, host: hostname(), instance: instanceId, token, started: new Date().toISOString() });
@@ -160,7 +161,7 @@ export async function acquireLock(session: LockHost, instanceId: string, force: 
     if (await createExclusive(lockPath, body)) return take();
     const seen = await readLock(lockPath);
     if (!seen) continue; // released meanwhile
-    const verdict = judgeLock(lockPath, seen, instanceId, force);
+    const verdict = strict ? strictLockVerdict(lockPath, seen, instanceId) : judgeLock(lockPath, seen, instanceId, force);
     if (!verdict.stale) return new ProjectLockedError(`This project is already open in SiteOrigin Builder on ${verdict.owner.host}.`, verdict.owner);
     const claim = await claimLock(lockPath, verdict.generation, { holder: token, waitMs: Math.max(0, deadline - performance.now()), ownerGone: unlocking });
     if (!claim) continue;
