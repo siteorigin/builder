@@ -15,6 +15,7 @@ import { audioFormat } from '@shared/audio-files';
 import { audioAssetId, audioAssetPath } from '@shared/audio';
 import { VIDEO_LARGE_BYTES, largeVideoMessage, videoFormat } from '@shared/video-files';
 import { declaredDirection, declaredLanguage, pageDirection, pageLanguage, sameLanguage, siteLanguage } from '@shared/languages';
+import { HOST_TOOL_VERSIONS, type HostToolsHost } from '@shared/starter-packages';
 import { checkSiteUrl, publicUrl } from '@shared/public-url';
 import { themeSamples } from '@catalogue/starters';
 import { findTheme, getTheme, installedThemeRequirement, listThemes, notShipped } from '@catalogue/index';
@@ -2364,11 +2365,15 @@ export async function listFiles(dir: string, base = ''): Promise<string[]> {
 
 const README_INTRO = 'This website was created with [SiteOrigin Builder](https://siteorigin.com).';
 
+/** The command that adds `host`'s build tools at the versions SiteOrigin Builder adds them at (#3823). */
+const hostToolsInstall = (host: HostToolsHost) => `npm install --save-dev --save-exact ${Object.entries(HOST_TOOL_VERSIONS[host] as Record<string, string>).map(([name, version]) => `${name}@${version}`).join(' ')}`;
+
 /**
  * What a site with a server needs for each host's build (#3820): that host's adapter in package.json, which SiteOrigin
- * Builder adds before its first build for that host, and which a build elsewhere adds the same way.
+ * Builder adds before its first build for that host, and which a build elsewhere adds the same way. A new project has
+ * none of them (#3823).
  */
-const HOST_TOOLS_NOTE = 'Each host\'s build needs that host\'s SvelteKit adapter in `package.json` (`@sveltejs/adapter-vercel`, `@sveltejs/adapter-netlify`, or `@sveltejs/adapter-cloudflare` with `wrangler`). SiteOrigin Builder adds it the first time the site is published to that host; to build for a host whose adapter is not listed there yet, add it first, for example `npm install --save-dev @sveltejs/adapter-netlify`.';
+const HOST_TOOLS_NOTE = `Each host's build needs that host's SvelteKit adapter in \`package.json\`, which a new project doesn't have. SiteOrigin Builder adds it the first time the site is published to that host; to build for a host whose adapter is not listed there yet, add it first and commit \`package.json\` and \`package-lock.json\`: \`${hostToolsInstall('vercel')}\` for Vercel, \`${hostToolsInstall('netlify')}\` for Netlify, or \`${hostToolsInstall('cloudflare')}\` for Cloudflare.`;
 
 /** The import steps of each host that builds a website from its Git repository, which the starter's vite.config.js tells apart. */
 const hostedBuilds = (node: boolean) => `### When a host builds from the repository

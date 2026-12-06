@@ -1,8 +1,9 @@
 /**
  * A host's build tools added before a site's first build for that host (#3820): npm works out the missing packages
- * away from the project (faked here) at the starter's versions, the package files are written together and trusted,
- * and the website tools are set up for them. A project that has them (today's starter) is left exactly as it is; one
- * offline is told so, and publishing again retries, the download included when the files had already been written.
+ * away from the project (faked here) at the versions SiteOrigin Builder pins, the package files are written together and
+ * trusted, and the website tools are set up for them. A new project has none of them (#3823); one that has them is left
+ * exactly as it is; one offline is told so, and publishing again retries, the download included when the files had
+ * already been written.
  */
 import { copyFileSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -119,10 +120,10 @@ vi.mock('../../src/main/runtime/manager', async () => {
 const { Controller } = await import('../../src/main/controller');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { createStarterState } = await import('@catalogue/starters');
+const { HOST_TOOL_PINS } = await import('@shared/starter-packages');
 
 const starter = join(__dirname, '../../templates/sveltekit-brochure/files');
-const pinned = JSON.parse(readFileSync(join(starter, 'package.json'), 'utf8')).devDependencies as Record<string, string>;
-const HOST_PACKAGES = ['@sveltejs/adapter-vercel', '@sveltejs/adapter-netlify', '@sveltejs/adapter-cloudflare', 'wrangler'];
+const pinned = HOST_TOOL_PINS;
 const dirs: string[] = [];
 const controllers: InstanceType<typeof Controller>[] = [];
 
@@ -155,22 +156,19 @@ const addAll = (files: Files, specs: string | readonly string[]): Files => {
   return { 'package.json': `${JSON.stringify(pkg, null, '\t')}\n`, 'package-lock.json': `${JSON.stringify(lock, null, '\t')}\n` };
 };
 
-/** A project made from the starter, `light` without every host's tools (as #3823 will make them), trusted and open. */
-async function opened({ light = false } = {}) {
+/**
+ * A project made from the starter, which has no host's tools (#3823), trusted and open; `equipped` with every host's
+ * already added, as npm would have added them.
+ */
+async function opened({ equipped = false } = {}) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'so-host-tools-')));
   dirs.push(dir);
   const s = await ProjectSession.create(dir, createStarterState('blank', 'Tide Lines', true));
   await s.close();
   for (const f of ['package.json', 'package-lock.json']) copyFileSync(join(starter, f), join(dir, f));
-  if (light) {
-    const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
-    const lock = JSON.parse(readFileSync(join(dir, 'package-lock.json'), 'utf8'));
-    for (const name of HOST_PACKAGES) {
-      delete pkg.devDependencies[name];
-      delete lock.packages[''].devDependencies[name];
-    }
-    writeFileSync(join(dir, 'package.json'), `${JSON.stringify(pkg, null, '\t')}\n`);
-    writeFileSync(join(dir, 'package-lock.json'), `${JSON.stringify(lock, null, '\t')}\n`);
+  if (equipped) {
+    const files = addAll({ 'package.json': readFileSync(join(dir, 'package.json'), 'utf8'), 'package-lock.json': readFileSync(join(dir, 'package-lock.json'), 'utf8') }, Object.entries(HOST_TOOL_PINS).map(([name, version]) => `${name}@${version}`));
+    for (const [f, text] of Object.entries(files)) writeFileSync(join(dir, f), text);
   }
   const c = new Controller(() => editor as never);
   controllers.push(c);
@@ -180,8 +178,8 @@ async function opened({ light = false } = {}) {
 }
 
 describe('adding a host’s build tools before its first build (#3820)', () => {
-  it('changes nothing in a project made from today’s starter, which has every host’s tools', async () => {
-    const { c, s, read } = await opened();
+  it('changes nothing in a project that already has every host’s tools', async () => {
+    const { c, s, read } = await opened({ equipped: true });
     const before = { pkg: read('package.json'), lock: read('package-lock.json') };
     const installs = npm.installs;
     const trusts = settings.trusts;
@@ -196,8 +194,8 @@ describe('adding a host’s build tools before its first build (#3820)', () => {
     expect(c.snapshot()?.runtime.state).toBe('ready');
   });
 
-  it('adds Cloudflare’s adapter and Wrangler at the starter’s versions in one npm run, trusted, with the tools set up for them', async () => {
-    const { c, dir, s, read } = await opened({ light: true });
+  it('adds Cloudflare’s adapter and Wrangler at the pinned versions in one npm run, trusted, with the tools set up for them', async () => {
+    const { c, dir, s, read } = await opened();
     const before = { pkg: read('package.json'), lock: read('package-lock.json') };
     npm.answer = addAll;
     const installs = npm.installs;
@@ -223,7 +221,7 @@ describe('adding a host’s build tools before its first build (#3820)', () => {
   });
 
   it('says offline clearly and changes nothing when npm can’t reach the registry; publishing again adds them', async () => {
-    const { c, s, read } = await opened({ light: true });
+    const { c, s, read } = await opened();
     const before = { pkg: read('package.json'), lock: read('package-lock.json') };
     const installs = npm.installs;
     npm.fail = Object.assign(new Error('Installing dependencies failed (exit 1). npm error code ENOTFOUND'), { code: 'ENOTFOUND' });
@@ -239,7 +237,7 @@ describe('adding a host’s build tools before its first build (#3820)', () => {
   });
 
   it('sets the tools up again on the next publish when their download failed after the package files were written', async () => {
-    const { c, dir, s, read } = await opened({ light: true });
+    const { c, dir, s, read } = await opened();
     npm.answer = addAll;
     npm.installFails = [Object.assign(new Error('Installing dependencies failed (exit 1). npm error network'), { code: 'EAI_AGAIN' })];
     expect(await c.ensureHostTools(s, 'vercel')).toBe('The build tools for Vercel couldn’t be downloaded (EAI_AGAIN). Check the internet connection, then publish again.');
@@ -258,7 +256,7 @@ describe('adding a host’s build tools before its first build (#3820)', () => {
   });
 
   it('sets the tools up again when a setup that failed part way left the host’s packages behind', async () => {
-    const { c, s, read } = await opened({ light: true });
+    const { c, s, read } = await opened();
     npm.answer = addAll;
     npm.partial = true;
     npm.installFails = [Object.assign(new Error('Installing dependencies failed (exit 1). npm error workerd'), { code: 'ECONNRESET' })];
@@ -272,7 +270,7 @@ describe('adding a host’s build tools before its first build (#3820)', () => {
   });
 
   it('writes nothing when called off while the preview stops, after npm has worked the files out', async () => {
-    const { c, s, read } = await opened({ light: true });
+    const { c, s, read } = await opened();
     npm.answer = addAll;
     const before = { pkg: read('package.json'), lock: read('package-lock.json') };
     const trusts = settings.trusts;
@@ -288,7 +286,7 @@ describe('adding a host’s build tools before its first build (#3820)', () => {
   });
 
   it('adds nothing npm would get from another registry, which the author never reviewed', async () => {
-    const { c, s, read } = await opened({ light: true });
+    const { c, s, read } = await opened();
     npm.answer = addAll;
     npm.registry = 'https://npm.example.com/';
     const before = { pkg: read('package.json'), lock: read('package-lock.json') };
@@ -300,7 +298,7 @@ describe('adding a host’s build tools before its first build (#3820)', () => {
   });
 
   it('for a Git push, adds only the package files, and leaves setting the tools up to the preview', async () => {
-    const { c, s, read } = await opened({ light: true });
+    const { c, s, read } = await opened();
     npm.answer = addAll;
     const installs = npm.installs;
     let setups = 0;
@@ -318,7 +316,7 @@ describe('adding a host’s build tools before its first build (#3820)', () => {
   });
 
   it('adds nothing to build settings changed outside the app, nor once called off', async () => {
-    const { c, dir, s, read } = await opened({ light: true });
+    const { c, dir, s, read } = await opened();
     npm.answer = addAll;
     writeFileSync(join(dir, 'svelte.config.js'), 'export default {};\n');
     expect(await c.ensureHostTools(s, 'vercel')).toMatch(/build settings changed outside SiteOrigin Builder/);
@@ -337,7 +335,7 @@ describe('adding a host’s build tools before its first build (#3820)', () => {
   });
 
   it('refuses to add them to a read-only project', async () => {
-    const { c, s, read } = await opened({ light: true });
+    const { c, s, read } = await opened();
     const before = read('package.json');
     s.readOnly = { reason: 'Open elsewhere.' } as typeof s.readOnly;
     expect(await c.ensureHostTools(s, 'netlify')).toMatch(/read-only, so the build tools for Netlify can’t be added/);

@@ -1,15 +1,24 @@
 /**
  * A host's build tools (#3820): which packages a site with a server needs for each host, which a project lacks, the
- * versions they are added at (the app's starter's), and what the author is told when they can't be added.
+ * versions they are added at (SiteOrigin Builder's pins), and what the author is told when they can't be added. A new
+ * project has none of them (#3823).
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { hostToolSpecs, hostToolsFailure, hostToolsLockProblem, hostToolsOf, hostToolsResolvedProblem, missingHostTools } from '../../src/main/runtime/host-tools';
+import { HOST_TOOL_PINS } from '../../src/shared/starter-packages';
 
-const starter = readFileSync(join(__dirname, '../../templates/sveltekit-brochure/files/package.json'), 'utf8');
+/** The starter's package.json, as a new project has it. */
+const lean = readFileSync(join(__dirname, '../../templates/sveltekit-brochure/files/package.json'), 'utf8');
+/** A project with every host's build tools added. */
+const equipped = (() => {
+  const pkg = JSON.parse(lean);
+  Object.assign(pkg.devDependencies, HOST_TOOL_PINS);
+  return JSON.stringify(pkg, null, 2);
+})();
 const without = (names: string[]) => {
-  const pkg = JSON.parse(starter);
+  const pkg = JSON.parse(equipped);
   for (const n of names) delete pkg.devDependencies[n];
   return JSON.stringify(pkg, null, 2);
 };
@@ -22,8 +31,12 @@ describe('a host’s build tools (#3820)', () => {
     expect(hostToolsOf('web-server')).toEqual([]);
   });
 
-  it('finds nothing missing in today’s starter, and the ones a lighter project lacks, in any section', () => {
-    for (const host of ['vercel', 'netlify', 'cloudflare', 'web-server'] as const) expect(missingHostTools(starter, host)).toEqual([]);
+  it('finds every host’s tools missing in a new project, none once added, and the ones a project lacks, in any section', () => {
+    expect(missingHostTools(lean, 'cloudflare')).toEqual(['@sveltejs/adapter-cloudflare', 'wrangler']);
+    expect(missingHostTools(lean, 'vercel')).toEqual(['@sveltejs/adapter-vercel']);
+    expect(missingHostTools(lean, 'netlify')).toEqual(['@sveltejs/adapter-netlify']);
+    expect(missingHostTools(lean, 'web-server')).toEqual([]);
+    for (const host of ['vercel', 'netlify', 'cloudflare', 'web-server'] as const) expect(missingHostTools(equipped, host)).toEqual([]);
     const light = without(['@sveltejs/adapter-vercel', '@sveltejs/adapter-netlify', '@sveltejs/adapter-cloudflare', 'wrangler']);
     expect(missingHostTools(light, 'cloudflare')).toEqual(['@sveltejs/adapter-cloudflare', 'wrangler']);
     expect(missingHostTools(light, 'vercel')).toEqual(['@sveltejs/adapter-vercel']);
@@ -33,32 +46,28 @@ describe('a host’s build tools (#3820)', () => {
     expect(missingHostTools(JSON.stringify(own), 'cloudflare')).toEqual(['@sveltejs/adapter-cloudflare']);
   });
 
-  it('asks npm for each at the exact version the app’s starter pins', () => {
-    const pinned = JSON.parse(starter).devDependencies;
-    expect(hostToolSpecs(['@sveltejs/adapter-cloudflare', 'wrangler'], starter)).toEqual([`@sveltejs/adapter-cloudflare@${pinned['@sveltejs/adapter-cloudflare']}`, `wrangler@${pinned.wrangler}`]);
-    expect(() => hostToolSpecs(['left-pad'], starter)).toThrow(/no version of left-pad/);
-    const ranged = JSON.parse(starter);
-    ranged.devDependencies.wrangler = '^4.0.0';
-    expect(() => hostToolSpecs(['wrangler'], JSON.stringify(ranged))).toThrow(/no version of wrangler/);
-    for (const bad of ['4.0.0-..', '04.1.0', '4.1', '4.1.0-']) {
-      ranged.devDependencies.wrangler = bad;
-      expect(() => hostToolSpecs(['wrangler'], JSON.stringify(ranged)), bad).toThrow(/no version of wrangler/);
-    }
-    ranged.devDependencies.wrangler = '4.169.0-beta.1+build.5';
-    expect(hostToolSpecs(['wrangler'], JSON.stringify(ranged))).toEqual(['wrangler@4.169.0-beta.1+build.5']);
+  it('asks npm for each at the exact version SiteOrigin Builder pins', () => {
+    expect(hostToolSpecs(['@sveltejs/adapter-cloudflare', 'wrangler'])).toEqual([`@sveltejs/adapter-cloudflare@${HOST_TOOL_PINS['@sveltejs/adapter-cloudflare']}`, `wrangler@${HOST_TOOL_PINS.wrangler}`]);
+    for (const host of ['vercel', 'netlify', 'cloudflare'] as const) expect(hostToolSpecs(hostToolsOf(host))).toHaveLength(hostToolsOf(host).length);
+    expect(() => hostToolSpecs(['left-pad'])).toThrow(/no version of left-pad/);
+    // Inherited names are no pins.
+    expect(() => hostToolSpecs(['toString'])).toThrow(/no version of toString/);
+    expect(() => hostToolSpecs(['wrangler'], { wrangler: '^4.0.0' })).toThrow(/no version of wrangler/);
+    for (const bad of ['4.0.0-..', '04.1.0', '4.1', '4.1.0-']) expect(() => hostToolSpecs(['wrangler'], { wrangler: bad }), bad).toThrow(/no version of wrangler/);
+    expect(hostToolSpecs(['wrangler'], { wrangler: '4.169.0-beta.1+build.5' })).toEqual(['wrangler@4.169.0-beta.1+build.5']);
   });
 
   it('takes npm’s files only when they add what was asked, where asked, and change nothing the project had', () => {
     const light = without(['@sveltejs/adapter-vercel']);
-    const spec = [`@sveltejs/adapter-vercel@${JSON.parse(starter).devDependencies['@sveltejs/adapter-vercel']}`];
-    expect(hostToolsResolvedProblem(light, starter, spec)).toBeNull();
+    const spec = [`@sveltejs/adapter-vercel@${JSON.parse(equipped).devDependencies['@sveltejs/adapter-vercel']}`];
+    expect(hostToolsResolvedProblem(light, equipped, spec)).toBeNull();
     expect(hostToolsResolvedProblem(light, light, spec)).toMatch(/didn’t add them/);
     // Saved as a dependency, or at another version: not as asked.
     const elsewhere = JSON.parse(light);
-    elsewhere.dependencies = { '@sveltejs/adapter-vercel': JSON.parse(starter).devDependencies['@sveltejs/adapter-vercel'] };
+    elsewhere.dependencies = { '@sveltejs/adapter-vercel': JSON.parse(equipped).devDependencies['@sveltejs/adapter-vercel'] };
     expect(hostToolsResolvedProblem(light, JSON.stringify(elsewhere), spec)).toMatch(/didn’t add them/);
-    expect(hostToolsResolvedProblem(light, starter, ['@sveltejs/adapter-vercel@1.0.0'])).toMatch(/didn’t add them/);
-    const changed = JSON.parse(starter);
+    expect(hostToolsResolvedProblem(light, equipped, ['@sveltejs/adapter-vercel@1.0.0'])).toMatch(/didn’t add them/);
+    const changed = JSON.parse(equipped);
     changed.devDependencies.svelte = '5.0.0';
     expect(hostToolsResolvedProblem(light, JSON.stringify(changed), spec)).toMatch(/would also change “svelte”/);
     // A package the author declared moved to another section at the same version, or a peer made required.
@@ -67,7 +76,7 @@ describe('a host’s build tools (#3820)', () => {
     own.peerDependencies = { svelte: '^5.0.0' };
     own.peerDependenciesMeta = { svelte: { optional: true } };
     const ownAfter = JSON.parse(JSON.stringify(own));
-    ownAfter.devDependencies['@sveltejs/adapter-vercel'] = JSON.parse(starter).devDependencies['@sveltejs/adapter-vercel'];
+    ownAfter.devDependencies['@sveltejs/adapter-vercel'] = JSON.parse(equipped).devDependencies['@sveltejs/adapter-vercel'];
     expect(hostToolsResolvedProblem(JSON.stringify(own), JSON.stringify(ownAfter), spec)).toBeNull();
     const moved = JSON.parse(JSON.stringify(ownAfter));
     delete moved.dependencies.zod;
@@ -84,7 +93,7 @@ describe('a host’s build tools (#3820)', () => {
     light.optionalDependencies = { sharp: '0.34.0' };
     const after = JSON.parse(JSON.stringify(light));
     delete after.dependencies.sharp;
-    after.devDependencies['@sveltejs/adapter-vercel'] = JSON.parse(starter).devDependencies['@sveltejs/adapter-vercel'];
+    after.devDependencies['@sveltejs/adapter-vercel'] = JSON.parse(equipped).devDependencies['@sveltejs/adapter-vercel'];
     const spec = [`@sveltejs/adapter-vercel@${after.devDependencies['@sveltejs/adapter-vercel']}`];
     expect(hostToolsResolvedProblem(JSON.stringify(light), JSON.stringify(after), spec)).toBeNull();
     // npm's own rule: an optional declaration wins over a dependency of another range, which it drops.

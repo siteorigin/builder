@@ -378,15 +378,30 @@ async function adapter(settings, build) {
 		return staticAdapter({ pages: 'build', assets: 'build', fallback: undefined, strict: true });
 	}
 	const target = serverAdapter(host);
-	if (target === 'vercel') return (await import('@sveltejs/adapter-vercel')).default();
+	if (target === 'vercel') return (await hostAdapter('vercel'))();
 	if (target === 'netlify') {
-		const netlify = (await import('@sveltejs/adapter-netlify')).default();
+		const netlify = (await hostAdapter('netlify'))();
 		// Netlify's own build packages the functions with their packages; any other build bundles them itself.
 		return host === 'netlify' && process.env.SITEORIGIN_ADAPTER === undefined ? netlify : netlifyBundled(netlify);
 	}
-	if (target === 'cloudflare') return (await import('@sveltejs/adapter-cloudflare')).default();
+	if (target === 'cloudflare') return (await hostAdapter('cloudflare'))();
 	return nodeAdapter({ out: 'build' });
 }
+
+// A host's adapter is not among the website's own packages until the site is first built for that host (SiteOrigin
+// Builder adds it then), so it is imported by a name worked out here: Vite looks for no package the preview never needs.
+async function hostAdapter(target) {
+	const name = `@sveltejs/adapter-${target}`;
+	try {
+		return (await import(name)).default;
+	} catch (e) {
+		if (e?.code !== 'ERR_MODULE_NOT_FOUND' || !String(e.message).includes(`'${name}'`)) throw e;
+		const tools = target === 'cloudflare' ? `${name} wrangler` : name;
+		throw new Error(`This website's build for ${HOST_NAMES[target]} needs ${name}, which isn't installed: run npm install --save-dev --save-exact ${tools} (README.md says which versions), then build again.`);
+	}
+}
+
+const HOST_NAMES = { vercel: 'Vercel', netlify: 'Netlify', cloudflare: 'Cloudflare' };
 
 export default defineConfig(async ({ command, mode, isPreview }) => {
 	const settings = command === 'build' || isPreview ? published() : {};

@@ -1,7 +1,8 @@
 /**
  * A project's own npm packages (#1480): the ones its package.json declares, as Project health lists them, and what a
  * change to them asks of npm. Only packages from the npm registry are added, by name with an optional version, range
- * or tag; the website's own tools (STARTER_PACKAGES) are listed but never changed here.
+ * or tag; the website's own tools (WEBSITE_TOOL_PACKAGES: the starter's, and a host's build tools once added) are
+ * listed but never changed here.
  */
 import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
@@ -11,9 +12,9 @@ import { NETWORK_CODES } from './availability';
 import { NPM_STALLED } from './npm-run';
 import { npmModule } from './manager';
 import { toolsLocation } from './project-tools';
-import { STARTER_PACKAGES } from '@shared/starter-packages';
+import { HOST_TOOL_PINS, STARTER_PACKAGES, WEBSITE_TOOL_PACKAGES } from '@shared/starter-packages';
 
-export { STARTER_PACKAGES };
+export { STARTER_PACKAGES, WEBSITE_TOOL_PACKAGES };
 
 type Section = ProjectPackage['section'];
 
@@ -55,7 +56,7 @@ export async function listPackages(dir: string, packageJson: string | null): Pro
         .readFile(join(modules, name, 'package.json'), 'utf8')
         .then((t) => (JSON.parse(t) as { version?: unknown }).version)
         .catch(() => null);
-      list.push({ name, wanted: typeof wanted === 'string' ? wanted : '', section, installed: typeof installed === 'string' ? installed : null, tool: STARTER_PACKAGES.has(name) });
+      list.push({ name, wanted: typeof wanted === 'string' ? wanted : '', section, installed: typeof installed === 'string' ? installed : null, tool: WEBSITE_TOOL_PACKAGES.has(name) });
     }
   return list.sort((a, b) => Number(a.tool) - Number(b.tool) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 }
@@ -120,7 +121,12 @@ function registrySpec(spec: string): ParsedSpec | null {
  */
 export function packageRequest(change: unknown, packageJson: string | null): PackageRequest {
   const deps = sections(packageJson);
-  const own = (name: string) => (STARTER_PACKAGES.has(name) ? `“${name}” is one of the website’s own tools, which SiteOrigin Builder keeps at the version the site was made with.` : null);
+  const own = (name: string) =>
+    STARTER_PACKAGES.has(name)
+      ? `“${name}” is one of the website’s own tools, which SiteOrigin Builder keeps at the version the site was made with.`
+      : Object.hasOwn(HOST_TOOL_PINS, name)
+        ? `“${name}” is one of the website’s own tools, which SiteOrigin Builder adds at the version it needs the first time the site is published to its host.`
+        : null;
   const c = (change && typeof change === 'object' ? change : {}) as Partial<Record<'add' | 'remove', unknown>>;
   if (typeof c.add === 'string') {
     const raw = c.add.trim();

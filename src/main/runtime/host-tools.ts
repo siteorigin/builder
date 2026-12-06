@@ -1,23 +1,17 @@
 /**
  * A host's build tools (#3820): the packages a site with a server needs to be built for Vercel, Netlify or Cloudflare
  * (the starter's vite.config.js imports that host's SvelteKit adapter only for its build), added to a project that
- * lacks them before its first build for that host. Each comes at the version the app's own starter pins, as a
- * development dependency, exactly as a new project would have it. Static websites and the Node.js server need none.
+ * lacks them before its first build for that host. A new project carries none of them (#3823); each comes at the
+ * version SiteOrigin Builder pins (HOST_TOOL_VERSIONS), as a development dependency. Static websites and the Node.js
+ * server need none.
  */
 import { HOSTING_PROVIDER_LABELS, type HostingProviderId } from '@shared/hosting';
 import { NETWORK_CODES } from './availability';
 import { declaredVersion } from './packages';
-import { PUBLIC_NPM_REGISTRY as PUBLIC_REGISTRY } from '@shared/starter-packages';
-
-/** The packages each host's build of a site with a server needs: Cloudflare's adapter has Wrangler as its peer. */
-const HOST_TOOLS: Partial<Record<HostingProviderId, readonly string[]>> = {
-  vercel: ['@sveltejs/adapter-vercel'],
-  netlify: ['@sveltejs/adapter-netlify'],
-  cloudflare: ['@sveltejs/adapter-cloudflare', 'wrangler']
-};
+import { HOST_TOOL_PINS, HOST_TOOL_VERSIONS, PUBLIC_NPM_REGISTRY as PUBLIC_REGISTRY } from '@shared/starter-packages';
 
 /** The packages `provider`'s build of a site with a server needs, or none when it builds with what every project has. */
-export const hostToolsOf = (provider: HostingProviderId): readonly string[] => HOST_TOOLS[provider] ?? [];
+export const hostToolsOf = (provider: HostingProviderId): readonly string[] => Object.keys((HOST_TOOL_VERSIONS as Partial<Record<HostingProviderId, Record<string, string>>>)[provider] ?? {});
 
 /** Which of `provider`'s build tools `packageJson` declares in none of its sections, in their order. */
 export function missingHostTools(packageJson: string | null, provider: HostingProviderId): string[] {
@@ -28,13 +22,13 @@ export function missingHostTools(packageJson: string | null, provider: HostingPr
 const EXACT_VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
 
 /**
- * What npm is asked to install for `names`: each at the exact version `starterPackageJson` (the app's starter) declares.
- * Throws when the starter declares one at no exact version, which only a broken app package could do.
+ * What npm is asked to install for `names`: each at the exact version `pins` (SiteOrigin Builder's, HOST_TOOL_PINS) gives.
+ * Throws when one has no exact version there, which only a broken app package could do.
  */
-export function hostToolSpecs(names: readonly string[], starterPackageJson: string): string[] {
+export function hostToolSpecs(names: readonly string[], pins: Readonly<Record<string, string>> = HOST_TOOL_PINS): string[] {
   return names.map((name) => {
-    const version = declaredVersion(starterPackageJson, name);
-    if (!version || !EXACT_VERSION.test(version)) throw new Error(`The app’s starter has no version of ${name} to add.`);
+    const version = Object.hasOwn(pins, name) ? pins[name] : undefined;
+    if (!version || !EXACT_VERSION.test(version)) throw new Error(`SiteOrigin Builder has no version of ${name} to add.`);
     return `${name}@${version}`;
   });
 }

@@ -1183,6 +1183,9 @@ describe('source export helpers', () => {
     for (const step of ['**Vercel**', 'publish directory `build`', 'deploy command, `npx wrangler deploy`', 'build output directory `.svelte-kit/cloudflare`', 'written for each of those hosts']) expect(readme).toContain(step);
     const server = projectReadme('Old', false, undefined, false, false, null, true);
     for (const step of ['**Vercel**', 'publish directory `build`', '`npx wrangler deploy --keep-vars`, which keeps', 'cannot run this website’s server code']) expect(server).toContain(step);
+    // A new project has no host's adapter (#3823): the commands that add each, at the versions SiteOrigin Builder adds.
+    for (const command of ['`npm install --save-dev --save-exact @sveltejs/adapter-vercel@7.0.5`', '`npm install --save-dev --save-exact @sveltejs/adapter-netlify@7.1.0`', '`npm install --save-dev --save-exact @sveltejs/adapter-cloudflare@9.0.1 wrangler@4.168.0`']) expect(server).toContain(command);
+    expect(readme).not.toContain('npm install --save-dev');
     expect(isGeneratedReadme(server)).toBe(true);
     // The README is the app's with its drafts too.
     for (const [drafts, entries] of [[true, false], [false, true], [true, true]]) expect(isGeneratedReadme(projectReadme('Old', drafts, undefined, entries))).toBe(true);

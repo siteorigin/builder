@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import type { ProjectTrustSummary } from '@shared/api';
 import { isEndpointFile } from '@shared/endpoints';
 import { headCodeWithoutComments } from '@shared/site-code';
-import { STARTER_PACKAGES } from '@shared/starter-packages';
+import { WEBSITE_TOOL_PACKAGES } from '@shared/starter-packages';
 
 /** The largest JSON document read for the summary: anything larger is unread (null), not loaded into memory. */
 const MAX_JSON_BYTES = 2 * 1024 * 1024;
@@ -160,7 +160,7 @@ async function headCode(dir: string): Promise<ProjectTrustSummary['headCode']> {
   return SCRIPT_RE.test(text) ? 'scripts' : 'markup';
 }
 
-/** npm packages package.json asks for beyond the website's own tools (SvelteKit, Svelte, Vite). */
+/** npm packages package.json asks for beyond the website's own tools (SvelteKit, Svelte, Vite, and a host's adapter). */
 async function countPackages(dir: string): Promise<number | null> {
   const pkg = await plainJson(dir, 'package.json');
   if (pkg === undefined) return 0;
@@ -170,7 +170,7 @@ async function countPackages(dir: string): Promise<number | null> {
     const deps = pkg[section];
     if (deps === undefined) continue;
     if (!isRecord(deps)) return null;
-    for (const name of Object.keys(deps)) if (!STARTER_PACKAGES.has(name)) names.add(name);
+    for (const name of Object.keys(deps)) if (!WEBSITE_TOOL_PACKAGES.has(name)) names.add(name);
   }
   return names.size;
 }

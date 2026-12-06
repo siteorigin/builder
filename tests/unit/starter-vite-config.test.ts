@@ -152,6 +152,13 @@ describe('the adapter the starter builds with', () => {
     expect((await adapterFor(server)).name).toBe('node');
   });
 
+  it('names no host’s adapter where Vite looks for it while loading the config: a new project has none (#3823)', async () => {
+    const { readFileSync } = await vi.importActual<typeof import('node:fs')>('node:fs');
+    const text = readFileSync(new URL(starterConfig), 'utf8');
+    expect(text).not.toMatch(/import\s*\(\s*['"`]@sveltejs\/adapter-(vercel|netlify|cloudflare)['"`]\s*\)/);
+    expect(text).not.toMatch(/from\s+['"]@sveltejs\/adapter-(vercel|netlify|cloudflare)['"]/);
+  });
+
   it('refuses a host it does not know, naming the ones it does', async () => {
     for (const host of ['heroku', '', 'Vercel']) await expect(adapterFor(server, host)).rejects.toThrow(`SITEORIGIN_ADAPTER is "${host}": set it to one of node, vercel, netlify, cloudflare`);
     expect(hostsMade()).toEqual([]);

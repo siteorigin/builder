@@ -3342,7 +3342,7 @@ export class ProjectLifecycle {
       else signal?.addEventListener('abort', stop, { once: true });
       try {
         try {
-          specs = hostToolSpecs(missing, await fs.readFile(join(templateFiles(), 'package.json'), 'utf8'));
+          specs = hostToolSpecs(missing);
           // Read to see it unchanged when the files are written: npm settings that can't be read are never taken for none.
           npmrc = await readNpmrc(s.dir);
         } catch (e) {
