@@ -6,6 +6,7 @@ import { createRequire } from 'node:module';
 import { existsSync, promises as fs, mkdirSync } from 'node:fs';
 import { basename, dirname, join, sep } from 'node:path';
 import { tmpdir } from 'node:os';
+import { PUBLIC_NPM_REGISTRY } from '@shared/starter-packages';
 import { fileURLToPath } from 'node:url';
 import type { WebsiteTools } from '@shared/api';
 import { SERVER_HOST_VARIABLE, type ServerHost } from '@shared/deploy-target';
@@ -617,27 +618,43 @@ export function npmModule<T>(name: string): T {
   return createRequire(join(npmDir(), 'package.json'))(name) as T;
 }
 
+/** npm settings of the author's that reach the network or settle peers, never a registry or a credential. */
+const NETWORK_SETTINGS = new Set(['proxy', 'https-proxy', 'http-proxy', 'noproxy', 'no-proxy', 'cafile', 'ca', 'ca[]', 'strict-ssl', 'local-address', 'maxsockets', 'fetch-retries', 'fetch-timeout', 'legacy-peer-deps', 'strict-peer-deps']);
+/** The lines of `.npmrc` texts that set NETWORK_SETTINGS, later texts winning. */
+const networkSettings = (...texts: Array<string | null | undefined>) => texts.flatMap((t) => (t ?? '').split(/\r?\n/).filter((l) => NETWORK_SETTINGS.has(l.split('=')[0].trim().toLowerCase()))).join('\n');
+
 /** A project's package files, with its own npm settings (`.npmrc`) when it has them. */
 export type ProjectPackageFiles = PackageFiles & { '.npmrc'?: string | null };
 
 /**
  * What npm makes of a project's package files for one change to its packages (#1480): `npm <command> <options> --
- * <spec>` with `--package-lock-only`, run in a private folder that holds a copy of them. Nothing of the project is
+ * <spec>` (or several specs at once) with `--package-lock-only`, run in a private folder that holds a copy of them. Nothing of the project is
  * touched (its files, its tools, its preview), so a change npm refuses, a package or version the registry does not
- * have or no network, leaves everything as it was. The project's own npm settings (a registry of its own) come along.
+ * have or no network, leaves everything as it was. The project's own npm settings (a registry of its own) come along,
+ * unless `publicRegistry`: then no npm settings are read at all (the project's, this computer's user or global ones),
+ * and every package is worked out from the public npm registry, so the lock records the checksums it publishes, which
+ * any later install verifies what it downloads against, from whatever mirror the author's settings name (#3820).
  */
-export async function resolvePackageFiles(files: ProjectPackageFiles, command: 'install' | 'uninstall', options: string[], spec: string, signal?: AbortSignal): Promise<PackageFiles> {
+export async function resolvePackageFiles(files: ProjectPackageFiles, command: 'install' | 'uninstall', options: string[], spec: string | readonly string[], signal?: AbortSignal, opts: { publicRegistry?: boolean } = {}): Promise<PackageFiles> {
   const dir = await fs.mkdtemp(join(tmpdir(), 'siteorigin-packages-'));
   try {
-    for (const name of ['package.json', 'package-lock.json', '.npmrc'] as const) {
+    for (const name of ['package.json', 'package-lock.json', ...(opts.publicRegistry ? [] : ['.npmrc' as const])] as const) {
       const text = files[name];
       if (typeof text === 'string') await fs.writeFile(join(dir, name), text);
+    }
+    let settings: string[] = [];
+    if (opts.publicRegistry) {
+      // Two files: npm refuses one loaded as both. The user's keeps only the author's network settings.
+      const [user, global] = [join(dir, '.siteorigin-user-npmrc'), join(dir, '.siteorigin-global-npmrc')];
+      await fs.writeFile(user, networkSettings(await fs.readFile(join(process.env.HOME ?? app.getPath('home'), '.npmrc'), 'utf8').catch(() => null), files['.npmrc']));
+      await fs.writeFile(global, '');
+      settings = [`--userconfig=${user}`, `--globalconfig=${global}`, `--registry=${PUBLIC_NPM_REGISTRY}`];
     }
     const cache = await seedCache();
     // An install asks the registry what is there now (`zod@latest` is the latest), where a removal needs nothing new.
     // Whatever the author's own npm settings say, the change is saved and made for real.
     const fresh = command === 'install' ? ['--prefer-online', '--prefer-offline=false'] : ['--prefer-offline'];
-    await runNpm([...npmArgs(command, cache), '--package-lock-only', ...fresh, '--save=true', ...options, '--', spec], dir, () => undefined, signal);
+    await runNpm([...npmArgs(command, cache), ...settings, '--package-lock-only', ...fresh, '--save=true', ...options, '--', ...(typeof spec === 'string' ? [spec] : spec)], dir, () => undefined, signal);
     const [pkg, lock] = await Promise.all(['package.json', 'package-lock.json'].map((f) => fs.readFile(join(dir, f), 'utf8')));
     return { 'package.json': pkg, 'package-lock.json': lock };
   } finally {

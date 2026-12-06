@@ -1,7 +1,9 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type MutableRefObject } from 'react';
 import { CircleAlert, CircleCheck, GitBranch, Info } from 'lucide-react';
 import { authorEmailProblem, authorNameProblem, DEFAULT_PUBLISH_BRANCH, publishBranchProblem, type GitPublicationAuthor, type GitRemote, type GitRemoteCheckResult, type GitRemoteFailure, type GitRemoteRelation } from '@shared/git-publish';
-import { api, getState } from '../store';
+import { runsOnNode } from '@shared/deploy-target';
+import type { CloudHostingProviderId } from '@shared/hosting';
+import { api, getState, useStore } from '../store';
 import { Spinner } from '../components/ui';
 import { settleEdits } from '../lib/leave';
 import { afterEditsSettle } from '../lib/pending';
@@ -16,10 +18,10 @@ export type GitBusy = 'connect' | 'check' | 'publish' | 'disconnect' | 'author';
  * The hosts that can build the website from the repository and publish it on every push (#2662), each with the page
  * that imports a repository.
  */
-export const GIT_HOSTS: ReadonlyArray<{ name: string; url: string }> = [
-  { name: 'Cloudflare', url: 'https://dash.cloudflare.com/?to=/:account/workers-and-pages' },
-  { name: 'Netlify', url: 'https://app.netlify.com/start' },
-  { name: 'Vercel', url: 'https://vercel.com/new' }
+export const GIT_HOSTS: ReadonlyArray<{ name: string; url: string; provider: CloudHostingProviderId }> = [
+  { name: 'Cloudflare', url: 'https://dash.cloudflare.com/?to=/:account/workers-and-pages', provider: 'cloudflare' },
+  { name: 'Netlify', url: 'https://app.netlify.com/start', provider: 'netlify' },
+  { name: 'Vercel', url: 'https://vercel.com/new', provider: 'vercel' }
 ];
 
 /** What the last action came to: news (`info`), a success, or a failure, said in the section. */
@@ -78,6 +80,10 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
   const [branch, setBranch] = useState('');
   // Who publishes (#2662): undefined until read, null until the user says; the form's fields, and whether it is open.
   const [author, setAuthor] = useState<GitPublicationAuthor | null | undefined>(undefined);
+  // A site with a server is built by the host with that host's own build tools (#3820): importing it pushes them first.
+  const server = useStore((s) => (s.snapshot ? runsOnNode(s.snapshot.state.site) : false));
+  // The host a push is for, while Push and import runs.
+  const [importing, setImporting] = useState<(typeof GIT_HOSTS)[number] | null>(null);
   const [authorName, setAuthorName] = useState('');
   const [authorEmail, setAuthorEmail] = useState('');
   const [editingAuthor, setEditingAuthor] = useState(false);
@@ -238,7 +244,8 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
     }
   };
 
-  const publish = async () => {
+  /** Push the website; given `host`, for that host to import (#3820): its build tools added first, its page opened once pushed. */
+  const publish = async (host?: (typeof GIT_HOSTS)[number]) => {
     if (anyBusy || blocked || !remote) return;
     if (!author || editingAuthor) {
       say({ tone: 'danger', message: author ? 'Save or cancel the change to who you push as first.' : 'Say who you push as first: your name and the email address your Git host knows you by.' });
@@ -248,6 +255,7 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
     const shown = remote;
     const dialog = getState().modal;
     onBusy('publish');
+    setImporting(host ?? null);
     say(null);
     const STOPPED_EARLY: GitRemoteFailure = { ok: false, code: 'cancelled', message: 'Pushing was stopped, so nothing was sent.' };
     // Stopped while the edits are still being saved: the section is free again at once, and the publish never asked for.
@@ -263,7 +271,7 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
           // Stopped while the edits were saved: never asked for.
           if (mine.stopped) return STOPPED_EARLY;
           mine.asked = true;
-          return api.project.gitRemotePublish({ bindingId: shown.bindingId, opening });
+          return api.project.gitRemotePublish({ bindingId: shown.bindingId, opening, ...(host ? { host: host.provider } : {}) });
         }
       );
       const started = await Promise.race([settled, waiting]);
@@ -281,10 +289,12 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
       const r = started.value;
       if (!r) return;
       if (r.ok) {
+        // The host's import page, once the branch holds what it builds.
+        if (host) void api.app.openExternal(host.url);
         say({
           tone: 'ok',
           message: r.uploaded ? `Pushed to “${shown.branch}” (${shortCommit(r.commit)}).` : `“${shown.branch}” already holds this push (${shortCommit(r.commit)}), so nothing was sent.`,
-          detail: [r.reconciled ? 'The host’s reply was lost, but its branch shows the push arrived.' : 'A host that builds from this branch can put the website live from it.', ...(r.warnings ?? [])].join(' ')
+          detail: [r.reconciled ? 'The host’s reply was lost, but its branch shows the push arrived.' : host ? `${host.name} is open in your browser: import the repository there, with “${shown.branch}” as its production branch.` : 'A host that builds from this branch can put the website live from it.', ...(r.warnings ?? [])].join(' ')
         });
       } else if (r.code === 'cancelled') say({ tone: 'info', message: r.message });
       else say({ tone: 'danger', message: r.message, ...(r.code === 'diverged' ? { detail: relationText('diverged', shown.branch, r.actual ?? null).detail } : r.code === 'outcome-unknown' ? { detail: 'Check the repository to see whether it arrived.' } : {}) });
@@ -294,6 +304,7 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
       if (key.current === opening) say({ tone: 'danger', message: 'The website could not be pushed.' });
     } finally {
       if (attempt.current === mine) attempt.current = null;
+      setImporting(null);
       onBusy(null);
     }
   };
@@ -332,7 +343,7 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
     }
   };
 
-  const busyText = busy === 'author' ? 'Saving…' : busy === 'connect' ? 'Connecting…' : busy === 'check' ? 'Asking the host what the branch holds…' : busy === 'publish' ? 'Preparing the push and sending it…' : busy === 'disconnect' ? 'Disconnecting…' : '';
+  const busyText = busy === 'author' ? 'Saving…' : busy === 'connect' ? 'Connecting…' : busy === 'check' ? 'Asking the host what the branch holds…' : busy === 'publish' ? (importing && server ? `Adding the build tools for ${importing.name} if the project lacks them, then pushing…` : 'Preparing the push and sending it…') : busy === 'disconnect' ? 'Disconnecting…' : '';
   const shownProblem = tried ? formProblem : branchProblem;
   const shownAuthorProblem = authorTried ? authorProblem : null;
 
@@ -406,13 +417,20 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
     <Disclosure className="host-panel-more" summary="Build it at Cloudflare, Netlify or Vercel" testId="git-publish-hosts">
       <p className="host-panel-text">
         Each can build the site from this repository and publish it on every push, when the repository is on a Git host they connect to, such as GitHub or GitLab. Import the repository there, and choose the branch shown here as its production branch.
+        {server && (remote ? ' This site has a server, which each host builds with its own build tools: Push and import adds them to the project if it lacks them, pushes, then opens the host.' : ' This site has a server, which each host builds with its own build tools: connect the repository first, then push and import from here, which adds them.')}
       </p>
       <div className="host-connect-links">
-        {GIT_HOSTS.map((h) => (
-          <HostLink key={h.name} url={h.url}>
-            Import to {h.name}
-          </HostLink>
-        ))}
+        {GIT_HOSTS.map((h) =>
+          server ? (
+            <button key={h.name} type="button" className="link-btn host-plan-link" aria-disabled={anyBusy || blocked || readOnly || !remote || undefined} data-testid={`git-publish-import-${h.provider}`} onClick={() => void (!readOnly && remote && publish(h))}>
+              Push and import to {h.name}
+            </button>
+          ) : (
+            <HostLink key={h.name} url={h.url}>
+              Import to {h.name}
+            </HostLink>
+          )
+        )}
       </div>
     </Disclosure>
   );

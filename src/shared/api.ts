@@ -1019,7 +1019,7 @@ export type ExportLayoutTarget = { collectionId: string; entryId: string; archiv
  * files, opening its pages in a browser (`done` of `total` finished), putting the folder or ZIP file together, and
  * saving it where it goes. It can be called off until it is saving.
  */
-export type ExportStage = { phase: 'prepare' } | { phase: 'build' } | { phase: 'verify' } | { phase: 'browser'; done: number; total: number } | { phase: 'package' } | { phase: 'save' };
+export type ExportStage = { phase: 'prepare' } | { phase: 'tools' } | { phase: 'build' } | { phase: 'verify' } | { phase: 'browser'; done: number; total: number } | { phase: 'package' } | { phase: 'save' };
 /** An `export:progress` event: a stage of the website export asked for with `id` (BuilderApi.project.exportStatic). */
 export type ExportProgress = ExportStage & { id: string };
 
