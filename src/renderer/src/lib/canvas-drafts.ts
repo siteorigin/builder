@@ -24,6 +24,8 @@ import { blocksFromDom, richDom } from './richtext';
 import { editLabel } from './edit-label';
 import { isRemoteShell } from './remote-session';
 import { activeWorkspace, canvasCovered } from './workspace';
+import { provideCanvasDrafts } from './leave';
+import { provideWaitingCanvasDrafts } from './draft-recovery';
 
 export const CANVAS_DRAFT_KIND = 'canvas-text';
 
@@ -247,6 +249,9 @@ export function dropUnsavedCanvasDrafts(since: number): void {
   for (const [id, at] of ids) if (!finishes.has(id)) dropCanvasDraft(at, id);
 }
 
+// Leaving the project (lib/leave) drops what it was told goes, through these.
+provideCanvasDrafts({ refusalMark, dropUnsaved: dropUnsavedCanvasDrafts });
+
 useStore.subscribe((s, prev) => {
   if (s.heldEdits === prev.heldEdits || !heldDrafts.size) return;
   for (const [id, { opening }] of heldDrafts) if (!s.heldEdits.some((h) => h.kept?.id === id)) dropCanvasDraft(opening, id);
@@ -298,6 +303,7 @@ export function waitingCanvasDrafts(s: Pick<State, 'snapshot' | 'canvasDrafts'> 
   if (!snap || !s.canvasDrafts.length) return 0;
   return s.canvasDrafts.filter((o) => o.opening === snap.workspaceKey && checkCanvasDraft(snap, o.draft).kind !== 'saved').length;
 }
+provideWaitingCanvasDrafts(() => waitingCanvasDrafts());
 
 /** Edits the canvas lost without their text coming back (their page crashed, or loaded again): what was kept of each is
  *  offered back now. */

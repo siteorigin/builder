@@ -2,7 +2,6 @@ import { appliesLanded, leavingEnded, retainRefused, savesInFlight, settle, type
 import { api, confirmDialog, copyTextAction, editRunStatus, getConfirm, getState, keepUnsentAnswer, markDraft, pendingConfirms, setState, toast, useStore } from '../store';
 import { clearKeptDrafts, goneReport, keptDraftKey, pruneKeptDrafts } from './kept-drafts';
 import { discardDraftCopies, dropDraftCopy, resumeDraftCopies, unparkDraftCopies, writeDraftCopiesNow } from './draft-copies';
-import { dropUnsavedCanvasDrafts, refusalMark } from './canvas-drafts';
 
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
@@ -123,6 +122,13 @@ export function closeProject(): Promise<{ ok: boolean }> {
 }
 
 /**
+ * The canvas's kept drafts (lib/canvas-drafts, #3839), handed over when the editor loads that module: Welcome, which
+ * never has any, never evaluates the editing it checks them with (#958).
+ */
+let canvasDrafts: { refusalMark: () => number; dropUnsaved: (since: number) => void } | null = null;
+export const provideCanvasDrafts = (drafts: NonNullable<typeof canvasDrafts>): void => void (canvasDrafts = drafts);
+
+/**
  * The app is about to leave the project (Close Project, another project, closing the window, quitting). Save
  * what is being typed, as an explicit save does. If something cannot be saved, ask: keep editing (the field
  * comes back with its text) or leave without it. Resolves whether the project may be left. `asking` is called
@@ -135,7 +141,7 @@ export async function prepareToLeave(asking: () => void): Promise<boolean> {
   // late settle takes no hold and asks nothing, so the next project is never frozen by it.
   const closedAt = closedCount;
   const current = () => closedCount === closedAt;
-  const mark = refusalMark();
+  const mark = canvasDrafts?.refusalMark() ?? 0;
   const { problems, refused, finish } = await settleEdits(() => current() && holdEditing(), undefined, true);
   if (!current()) {
     finish();
@@ -178,7 +184,7 @@ export async function prepareToLeave(asking: () => void): Promise<boolean> {
   }
   if (choice === true) {
     // Discarded for good, as the question says: text typed on the canvas and kept through a crash goes with it.
-    dropUnsavedCanvasDrafts(mark);
+    canvasDrafts?.dropUnsaved(mark);
     leaveAgreed();
     // Left without it: what was not saved is discarded for good, on disk too, so a quit right after never brings it back.
     await discardDraftCopies();

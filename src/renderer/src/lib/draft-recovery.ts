@@ -8,7 +8,6 @@
 import { useSyncExternalStore } from 'react';
 import { api, markDraft, useStore } from '../store';
 import { RECOVERED_DRAFT } from './pending';
-import { waitingCanvasDrafts } from './canvas-drafts';
 import { attachDraftCopies, beginDraftCopies, detachDraftCopies, draftCopyCards, flushDraftCopies, noDraftCopies, onDraftCopiesChange, setDraftCopyWriter, waitingDraftCopies } from './draft-copies';
 
 setDraftCopyWriter((opening, token, seq, copies) => api.project.keepDraftCopies(opening, token, seq, copies));
@@ -37,6 +36,17 @@ function follow(opening: string | null) {
 }
 useStore.subscribe((s) => follow(s.snapshot?.workspaceKey || null));
 follow(useStore.getState().snapshot?.workspaceKey || null);
+
+/**
+ * How many canvas drafts on offer are still the author's to answer (lib/canvas-drafts, #3839), handed over when the
+ * editor loads that module: none before, as only it offers any, and Welcome never evaluates the editing it checks them
+ * with (#958).
+ */
+let waitingCanvasDrafts: () => number = () => 0;
+export function provideWaitingCanvasDrafts(count: () => number): void {
+  waitingCanvasDrafts = count;
+  markRecovered();
+}
 
 // Text read back that is still the author's to answer holds the project open as unsaved: the Inspector's and code
 // editors' copies, and text typed on the canvas (lib/canvas-drafts, #3839), under the one draft.
