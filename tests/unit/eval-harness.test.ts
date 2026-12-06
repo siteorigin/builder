@@ -4,7 +4,7 @@ import { LIMITS } from '@agent/orchestrator';
 import type { EditOperation } from '@shared/ops';
 import { applyOperations } from '@pipeline/apply';
 import { EVAL_CASES, SUITE_VERSION } from '../../scripts/eval/cases';
-import { estimateCostUsd, REPORT_SCHEMA_VERSION, runCase, runSuite, SCRIPTED_PROFILES, ScriptedAdapter, scriptedAdapter, summarize, tracesToJsonl, type CaseResult, type EvalCase, type RunOptions } from '../../scripts/eval/harness';
+import { costUsd, estimateLiveRun, REPORT_SCHEMA_VERSION, runCase, runSuite, SCRIPTED_PROFILES, ScriptedAdapter, scriptedAdapter, summarize, tracesToJsonl, type CaseResult, type EvalCase, type RunOptions } from '../../scripts/eval/harness';
 
 const scripted: RunOptions = { adapterName: 'scripted-fake', model: 'scripted', adapter: scriptedAdapter };
 const byId = (id: string) => EVAL_CASES.find((c) => c.id === id)!;
@@ -539,6 +539,44 @@ describe('agent benchmark', () => {
       { ...base, id: 'b', pass: false, score: 0.5, turns: 4, toolCalls: 3, inputTokens: 300, outputTokens: 30, latencyMs: 7, invalidOps: 2, scopeViolations: 1, validateClean: true, compileClean: false }
     ]);
     expect(s).toMatchObject({ cases: 2, passed: 1, passRate: 0.5, meanScore: 0.75, turns: 6, toolCalls: 4, inputTokens: 400, outputTokens: 40, invalidOps: 2, scopeViolations: 1, validateClean: 2, compileClean: 1 });
-    expect(estimateCostUsd({ inputTokens: 1_000_000, outputTokens: 1_000_000 }, { inputPerMillion: 2, outputPerMillion: 8 }, 3)).toBe(30);
+    expect(costUsd({ inputTokens: 1_000_000, outputTokens: 1_000_000 }, { inputPerMillion: 2, outputPerMillion: 8 })).toBe(10);
+    expect(costUsd({ inputTokens: 1_000_000, cachedInputTokens: 750_000, outputTokens: 0 }, { inputPerMillion: 2, outputPerMillion: 8, cachedInputPerMillion: 0.2 })).toBeCloseTo(0.65);
   });
+
+  it('records the cached input a provider reports, apart from the input total', async () => {
+    const usageAdapter: RunOptions = {
+      ...scripted,
+      adapter: (c, state) => {
+        const inner = scriptedAdapter(c, state);
+        return {
+          capabilities: () => inner.capabilities(),
+          async *streamTurn(req, signal) {
+            for await (const ev of inner.streamTurn(req, signal)) yield ev.type === 'done' ? { ...ev, usage: { inputTokens: 1000, outputTokens: 10, cachedInputTokens: 600 } } : ev;
+          }
+        };
+      }
+    };
+    const { result } = await runCase(byId('copy-edit-hero-heading'), usageAdapter);
+    expect(result.tokensEstimated).toBe(false);
+    expect(result.inputTokens).toBe(1000 * result.turns);
+    expect(result.cachedInputTokens).toBe(600 * result.turns);
+    expect(summarize([result]).cachedInputTokens).toBe(600 * result.turns);
+  }, 60000);
+
+  it('estimates a whole-site build from its live turns and the context each resends, within reach of a measured run', async () => {
+    const { report } = await runSuite([byId('build-five-page-site')], scripted, new ScriptedAdapter([]).capabilities());
+    expect(report.cases[0].turns).toBe(2);
+    const prices = { inputPerMillion: 5, outputPerMillion: 25 };
+    const est = estimateLiveRun(report.cases, EVAL_CASES, prices);
+    // The measured live run (#3960): 15 turns, 1,120,975 input and 3,830 output tokens, about $5.70 with no cache hits.
+    expect(est.turns).toBe(15);
+    expect(est.usd).toBeGreaterThan(4.5);
+    expect(est.usd).toBeLessThan(8);
+    expect(est.largeBuilds.map((b) => b.id)).toEqual(['build-five-page-site']);
+    // A small case with no spec of its own is not flagged and is not priced as one turn per script turn.
+    const small = await runSuite([byId('copy-edit-hero-heading')], scripted, new ScriptedAdapter([]).capabilities());
+    const smallEst = estimateLiveRun(small.report.cases, EVAL_CASES, prices);
+    expect(smallEst.largeBuilds).toEqual([]);
+    expect(smallEst.turns).toBeGreaterThan(small.report.cases[0].turns);
+  }, 60000);
 });
