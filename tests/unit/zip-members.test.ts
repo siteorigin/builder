@@ -44,6 +44,12 @@ interface Spec {
   zip64?: boolean;
   /** Write only the offset there (the sizes fit), so the extra field holds that alone. */
   zip64Offset?: boolean;
+  /** Write just these in the ZIP64 extra field, each one's 32-bit field full: any of the sizes, offset and disk. */
+  zip64Fields?: Array<'size' | 'csize' | 'offset' | 'disk'>;
+  /** The disk the member starts on, as the ZIP64 extra field gives it. */
+  disk?: number;
+  /** An unrelated extra field before the ZIP64 one. */
+  extraFirst?: Buffer;
   /** Where the local header goes, leaving zeros before it. */
   at?: number;
   /** Recorded values that differ from the data; `csize` also sets how much room the stored bytes take. */
@@ -73,7 +79,7 @@ const field = (id: number, body: Buffer) => {
  * Lay an archive out member by member, so tests can make archives far larger than their bytes (members placed past
  * 4 GiB, sizes no data fills), and ones no well-behaved tool would.
  */
-function layout(specs: Spec[], opts: { zip64End?: boolean; comment?: Buffer; classic?: { count?: number; size?: number; offset?: number } } = {}): Layout {
+function layout(specs: Spec[], opts: { zip64End?: boolean; comment?: Buffer; classic?: { count?: number; size?: number; offset?: number }; disks?: number } = {}): Layout {
   const pieces: Layout['pieces'] = [];
   const central: Buffer[] = [];
   let cursor = 0;
@@ -87,17 +93,22 @@ function layout(specs: Spec[], opts: { zip64End?: boolean; comment?: Buffer; cla
     const size = s.size ?? data.length;
     const csize = s.csize ?? body.length;
     const at = s.at ?? cursor;
+    const wide = new Set(s.zip64Fields ?? (s.zip64 ? ['size', 'csize', 'offset'] : s.zip64Offset ? ['offset'] : []));
     const local = Buffer.alloc(30);
     local.writeUInt32LE(0x04034b50, 0);
     local.writeUInt16LE(s.zip64 ? 45 : 20, 4);
     local.writeUInt16LE(flags, 6);
     local.writeUInt16LE(s.localMethod ?? method, 8);
-    if (!s.descriptor) {
-      local.writeUInt32LE(crc, 14);
-      local.writeUInt32LE(s.zip64 ? SENTINEL32 : csize, 18);
-      local.writeUInt32LE(s.zip64 ? SENTINEL32 : size, 22);
+    if (!s.descriptor) local.writeUInt32LE(crc, 14);
+    // A streamed ZIP64 member (descriptor and ZIP64) gives full sizes with zeros in its extra field, as writers do.
+    if (s.zip64) {
+      local.writeUInt32LE(SENTINEL32, 18);
+      local.writeUInt32LE(SENTINEL32, 22);
+    } else if (!s.descriptor) {
+      local.writeUInt32LE(csize, 18);
+      local.writeUInt32LE(size, 22);
     }
-    const localExtra = s.zip64 ? field(1, Buffer.concat([u64(size), u64(csize)])) : Buffer.alloc(0);
+    const localExtra = s.zip64 ? field(1, s.descriptor ? Buffer.alloc(16) : Buffer.concat([u64(size), u64(csize)])) : Buffer.alloc(0);
     local.writeUInt16LE(name.length, 26);
     local.writeUInt16LE(localExtra.length, 28);
     pieces.push({ at, bytes: Buffer.concat([local, name, localExtra, body]) });
@@ -121,19 +132,27 @@ function layout(specs: Spec[], opts: { zip64End?: boolean; comment?: Buffer; cla
     const header = Buffer.alloc(46);
     header.writeUInt32LE(0x02014b50, 0);
     header.writeUInt16LE(((s.host ?? 3) << 8) | 45, 4);
-    header.writeUInt16LE(s.zip64 || s.zip64Offset ? 45 : 20, 6);
+    header.writeUInt16LE(wide.size ? 45 : 20, 6);
     header.writeUInt16LE(flags, 8);
     header.writeUInt16LE(method, 10);
     header.writeUInt32LE(crc, 16);
-    header.writeUInt32LE(s.zip64 ? SENTINEL32 : csize, 20);
-    header.writeUInt32LE(s.zip64 ? SENTINEL32 : size, 24);
+    header.writeUInt32LE(wide.has('csize') ? SENTINEL32 : csize, 20);
+    header.writeUInt32LE(wide.has('size') ? SENTINEL32 : size, 24);
     header.writeUInt16LE(name.length, 28);
-    const zip64 = s.zip64 ? field(1, Buffer.concat([u64(size), u64(csize), u64(at)])) : s.zip64Offset ? field(1, u64(at)) : Buffer.alloc(0);
-    const extra = Buffer.concat([zip64, s.extra ?? Buffer.alloc(0)]);
+    if (wide.has('disk')) header.writeUInt16LE(0xffff, 34);
+    // In the order the format gives: size, compressed size, offset, disk.
+    const values = [wide.has('size') ? u64(size) : null, wide.has('csize') ? u64(csize) : null, wide.has('offset') ? u64(at) : null];
+    if (wide.has('disk')) {
+      const disk = Buffer.alloc(4);
+      disk.writeUInt32LE(s.disk ?? 0);
+      values.push(disk);
+    }
+    const zip64 = wide.size ? field(1, Buffer.concat(values.filter((v): v is Buffer => v !== null))) : Buffer.alloc(0);
+    const extra = Buffer.concat([s.extraFirst ?? Buffer.alloc(0), zip64, s.extra ?? Buffer.alloc(0)]);
     header.writeUInt16LE(extra.length, 30);
     const isDir = name.toString('latin1').endsWith('/');
     header.writeUInt32LE(((s.mode ?? (isDir ? 0o40755 : 0o100644)) << 16) >>> 0, 38);
-    header.writeUInt32LE(s.zip64 || s.zip64Offset ? SENTINEL32 : at, 42);
+    header.writeUInt32LE(wide.has('offset') ? SENTINEL32 : at, 42);
     central.push(header, name, extra);
   }
   const cd = Buffer.concat(central);
@@ -154,7 +173,7 @@ function layout(specs: Spec[], opts: { zip64End?: boolean; comment?: Buffer; cla
     const locator = Buffer.alloc(20);
     locator.writeUInt32LE(0x07064b50, 0);
     locator.writeBigUInt64LE(BigInt(tailAt), 8);
-    locator.writeUInt32LE(1, 16);
+    locator.writeUInt32LE(opts.disks ?? 1, 16);
     pieces.push({ at: tailAt, bytes: Buffer.concat([record, locator]) });
     tailAt += 76;
   }
@@ -179,9 +198,9 @@ function bytesOf(l: Layout): Buffer {
 }
 
 /** A source that reads `l` virtually (zeros where nothing was laid out), recording every read. */
-function virtual(l: Layout) {
+function virtual(l: Layout, gate?: { from: number; to: number; entered: () => void; open: Promise<void> }) {
   const reads: Array<{ at: number; length: number }> = [];
-  const state = { closed: false, reads };
+  const state = { closed: false, closes: 0, reads };
   const source: ZipSource = {
     size: l.size,
     async read(buffer, position) {
@@ -189,6 +208,10 @@ function virtual(l: Layout) {
       // A file's reads finish on a later turn of the event loop, never in the same one.
       await new Promise((r) => setImmediate(r));
       reads.push({ at: position, length: buffer.length });
+      if (gate && position >= gate.from && position < gate.to) {
+        gate.entered();
+        await gate.open;
+      }
       const n = Math.max(0, Math.min(buffer.length, l.size - position));
       buffer.fill(0, 0, n);
       for (const p of l.pieces) {
@@ -200,10 +223,14 @@ function virtual(l: Layout) {
     },
     async close() {
       state.closed = true;
+      state.closes++;
     }
   };
   return { source, state };
 }
+
+/** Where the central directory starts in `l`. */
+const directoryAt = (l: Layout) => l.pieces.find((p) => p.bytes.length >= 4 && p.bytes.readUInt32LE(0) === 0x02014b50)!.at;
 
 const open = (specs: Spec[], opts?: Parameters<typeof layout>[1]) => openZipArchive(tempFile(bytesOf(layout(specs, opts))));
 const texts = async (archive: ZipArchive) => {
@@ -295,6 +322,29 @@ describe('ZIP64', () => {
     }
   });
 
+  it('reads each 64-bit value from the ZIP64 extra field only when its 32-bit field is full, past other extra fields', async () => {
+    const unrelated = field(0x5455, Buffer.from([1, 0, 0, 0, 0]));
+    const archive = await open([
+      { name: 'size-only.txt', data: 'one', zip64Fields: ['size'], extraFirst: unrelated },
+      { name: 'csize-only.sql', data: longText, deflate: true, zip64Fields: ['csize'] },
+      { name: 'size-and-disk.txt', data: 'three', zip64Fields: ['size', 'disk'], extraFirst: unrelated }
+    ]);
+    try {
+      expect(archive.members.map((m) => [m.path, m.size, m.compressedSize])).toEqual([
+        ['size-only.txt', 3, 3],
+        ['csize-only.sql', longText.length, deflateRawSync(longText).length],
+        ['size-and-disk.txt', 5, 5]
+      ]);
+      expect(await texts(archive)).toEqual({ 'size-only.txt': 'one', 'csize-only.sql': longText, 'size-and-disk.txt': 'three' });
+    } finally {
+      await archive.close();
+    }
+    // A full disk field the extra field leaves out is damage, even when the values before it are there.
+    const missing = bytesOf(layout([{ name: 'a.txt', data: 'alpha', zip64Fields: ['size'] }]));
+    missing.writeUInt16LE(0xffff, missing.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02])) + 34);
+    expect(await refusal(openZipArchive(tempFile(missing)))).toMatch(/damaged/);
+  });
+
   it('takes the ZIP64 end record even when the classic one holds the values in full, or truncated', async () => {
     const specs: Spec[] = [{ name: 'a.txt', data: 'alpha' }];
     const plain = layout(specs);
@@ -308,7 +358,12 @@ describe('ZIP64', () => {
 
   it('reads a member that starts past 4 GiB, after a directory that starts there too', async () => {
     const at = 5 * GiB + 123;
-    const l = layout([{ name: 'early.txt', data: 'first' }, { name: 'wp-content/uploads/2024/05/late.jpg', data: 'JPEG bytes', at, zip64Offset: true }], { zip64End: true });
+    const specs: Spec[] = [{ name: 'early.txt', data: 'first' }, { name: 'wp-content/uploads/2024/05/late.jpg', data: 'JPEG bytes', at, zip64Offset: true }];
+    // The classic record may hold the directory's offset cut to its low 32 bits, but not some other value.
+    const cdAt = directoryAt(layout(specs, { zip64End: true }));
+    expect(cdAt).toBeGreaterThan(2 ** 32);
+    expect(await refusal(readZipArchive(virtual(layout(specs, { zip64End: true, classic: { offset: (cdAt + 1) % 2 ** 32 } })).source))).toMatch(/damaged/);
+    const l = layout(specs, { zip64End: true, classic: { offset: cdAt % 2 ** 32 } });
     const { source, state } = virtual(l);
     const archive = await readZipArchive(source);
     try {
@@ -333,6 +388,9 @@ describe('ZIP64', () => {
       const dump = archive.get('database.sql')!;
       expect(dump.size).toBe(size);
       expect(dump.compressedSize).toBe(size);
+      const indexed = state.reads.length;
+      expect(await refusal(archive.readBuffer(dump, { maxBytes: GiB }))).toMatch(/too large/);
+      expect(state.reads.length).toBe(indexed);
       expect(await archive.readText(archive.get('after.txt')!, { maxBytes: 100 })).toBe('after');
       const before = state.reads.length;
       const stream = archive.open(dump);
@@ -350,22 +408,24 @@ describe('ZIP64', () => {
       expect(read).toBeLessThan(4 * 1024 ** 2);
       expect(Math.max(...state.reads.map((r) => r.length))).toBeLessThanOrEqual(1024 ** 2);
       stream.destroy();
-      expect(await refusal(archive.readBuffer(dump, { maxBytes: GiB }))).toMatch(/too large/);
     } finally {
       await archive.close();
     }
   });
 
-  it('indexes an archive with the same reads whatever the size of its members', async () => {
+  it('indexes an archive by reading only its directory and end records, the same whatever the size of its members', async () => {
+    // A full-length comment puts the whole first read of the tail inside the end records.
+    const comment = Buffer.alloc(0xffff, 0x20);
     const readsFor = async (size: number) => {
-      const { source, state } = virtual(layout([{ name: 'a.sql', data: 'x', size, csize: size, zip64: true }, { name: 'b.txt', data: 'b', zip64Offset: true }], { zip64End: true }));
+      const l = layout([{ name: 'a.sql', data: 'x', size, csize: size, zip64: true }, { name: 'b.txt', data: 'b', zip64Offset: true }], { zip64End: true, comment });
+      const { source, state } = virtual(l);
       const archive = await readZipArchive(source);
       await archive.close();
+      for (const r of state.reads) expect(r.at).toBeGreaterThanOrEqual(directoryAt(l));
       return state.reads.map((r) => r.length);
     };
     const small = await readsFor(GiB);
     expect(await readsFor(9 * GiB)).toEqual(small);
-    expect(small.reduce((a, b) => a + b, 0)).toBeLessThan(70 * 1024);
   });
 
   it('lists more than 65,535 members', async () => {
@@ -383,6 +443,13 @@ describe('ZIP64', () => {
     } finally {
       await archive.close();
     }
+    // Its directory of several MB is read a window at a time, never whole.
+    const l = layout(specs, { zip64End: true });
+    const { source, state } = virtual(l);
+    expect((await readZipArchive(source)).members).toHaveLength(count);
+    expect(l.size - directoryAt(l)).toBeGreaterThan(4 * 1024 ** 2);
+    expect(Math.max(...state.reads.map((r) => r.length))).toBeLessThanOrEqual(1024 ** 2);
+    expect(state.reads.filter((r) => r.at >= directoryAt(l)).length).toBeGreaterThan(4);
   });
 
   it('reads a classic archive of exactly 65,535 members, whose count looks full', async () => {
@@ -392,6 +459,40 @@ describe('ZIP64', () => {
       expect(archive.members).toHaveLength(0xffff);
     } finally {
       await archive.close();
+    }
+  });
+
+  it('takes the archive’s own end record over ones in its comment that would fit, or that point at nonsense', async () => {
+    const real = layout([{ name: 'real.txt', data: 'real' }]);
+    const realEnd = real.size - 22;
+    // An end record for an empty archive, whose (empty) directory ends right where it starts.
+    const empty = Buffer.alloc(22);
+    empty.writeUInt32LE(0x06054b50, 0);
+    empty.writeUInt32LE(realEnd + 22, 16);
+    // A ZIP64 record, locator and end record, where the record fits its locator but counts past what can be counted.
+    const record = Buffer.alloc(56);
+    record.writeUInt32LE(0x06064b50, 0);
+    record.writeBigUInt64LE(44n, 4);
+    record.writeBigUInt64LE(2n ** 60n, 24);
+    record.writeBigUInt64LE(2n ** 60n, 32);
+    const recordAt = realEnd + 22 + 22;
+    const locator = Buffer.alloc(20);
+    locator.writeUInt32LE(0x07064b50, 0);
+    locator.writeBigUInt64LE(BigInt(recordAt), 8);
+    locator.writeUInt32LE(1, 16);
+    const end = Buffer.alloc(22);
+    end.writeUInt32LE(0x06054b50, 0);
+    end.writeUInt16LE(0xffff, 10);
+    end.writeUInt32LE(SENTINEL32, 12);
+    end.writeUInt32LE(SENTINEL32, 16);
+    for (const comment of [empty, Buffer.concat([empty, record, locator, end])]) {
+      const archive = await open([{ name: 'real.txt', data: 'real' }], { comment });
+      try {
+        expect(archive.members.map((m) => m.path)).toEqual(['real.txt']);
+        expect(await archive.readText(archive.members[0], { maxBytes: 10 })).toBe('real');
+      } finally {
+        await archive.close();
+      }
     }
   });
 
@@ -437,8 +538,9 @@ describe('damage and refusals', () => {
     const missing = bytesOf(layout([{ name: 'a.txt', data: 'alpha' }]));
     missing.writeUInt32LE(SENTINEL32, missing.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02])) + 42);
     expect(await refusal(openZipArchive(tempFile(missing)))).toMatch(/damaged/);
-    const short = bytesOf(layout([{ name: 'a.txt', data: 'alpha', zip64Offset: true }]));
-    short.writeUInt32LE(SENTINEL32, short.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02])) + 24);
+    // The extra field holds the size, rightly, but not the offset whose field is full as well.
+    const short = bytesOf(layout([{ name: 'a.txt', data: 'alpha', zip64Fields: ['size'] }]));
+    short.writeUInt32LE(SENTINEL32, short.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02])) + 42);
     expect(await refusal(openZipArchive(tempFile(short)))).toMatch(/damaged/);
   });
 
@@ -448,6 +550,12 @@ describe('damage and refusals', () => {
     const second = v.lastIndexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]));
     v.writeUInt32LE(0, second + 42);
     expect(await refusal(openZipArchive(tempFile(v)))).toMatch(/damaged/);
+    // A first member whose recorded bytes run on into the second's header, at a different offset.
+    const crossing = bytesOf(layout([{ name: 'a.txt', data: 'alpha' }, { name: 'b.txt', data: 'beta' }]));
+    const first = crossing.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]));
+    crossing.writeUInt32LE(9, first + 20);
+    crossing.writeUInt32LE(9, first + 24);
+    expect(await refusal(openZipArchive(tempFile(crossing)))).toMatch(/damaged/);
   });
 
   it('names a member whose bytes do not match its size or CRC as damaged when it is read, and reads the rest', async () => {
@@ -473,6 +581,7 @@ describe('damage and refusals', () => {
       { name: 'dup-installer/dup-database__x.sql', data: Buffer.alloc(40, 1), flags: 0x01, csize: 52 },
       { name: 'wp-content/uploads/a.jpg', data: Buffer.alloc(40, 2), method: 99, flags: 0x01, extra: aes },
       { name: 'strong.bin', data: 'x', flags: 0x41 },
+      { name: 'small-key.txt', data: Buffer.alloc(20, 3), method: 99, flags: 0x01, extra: field(0x9901, Buffer.from([1, 0, 0x41, 0x45, 1, 0, 0])) },
       { name: 'readme.txt', data: 'not secret' }
     ]);
     try {
@@ -480,9 +589,10 @@ describe('damage and refusals', () => {
         ['dup-installer/dup-database__x.sql', 'zipcrypto', null, 0],
         ['wp-content/uploads/a.jpg', 'aes', 256, 8],
         ['strong.bin', 'strong', null, 0],
+        ['small-key.txt', 'aes', 128, 0],
         ['readme.txt', null, null, 0]
       ]);
-      for (const m of archive.members.slice(0, 3)) {
+      for (const m of archive.members.slice(0, 4)) {
         expect(archive.unreadable(m)).toMatch(/is encrypted/);
         expect(() => archive.open(m)).toThrow(/is encrypted/);
       }
@@ -526,22 +636,73 @@ describe('damage and refusals', () => {
     const v = bytesOf(layout([{ name: 'a.txt', data: 'a' }]));
     v.writeUInt16LE(1, v.length - 22 + 4);
     expect(await refusal(openZipArchive(tempFile(v)))).toMatch(/split into several parts/);
+    // A ZIP64 locator counting several disks, and a member starting on another disk.
+    expect(await refusal(open([{ name: 'a.txt', data: 'a' }], { zip64End: true, disks: 2 }))).toMatch(/split into several parts/);
+    expect(await refusal(open([{ name: 'a.txt', data: 'a', zip64Fields: ['disk'], disk: 1 }]))).toMatch(/split into several parts/);
   });
 
-  it('stops a read in progress when the archive closes, then refuses new ones', async () => {
+  it('waits for a read in flight before closing the file, stops its stream, then refuses new reads', async () => {
     const size = 2 * GiB;
-    const { source, state } = virtual(layout([{ name: 'database.sql', data: 'x', size, csize: size, zip64: true }], { zip64End: true }));
+    const l = layout([{ name: 'database.sql', data: 'x', size, csize: size, zip64: true }], { zip64End: true });
+    let entered!: () => void;
+    const inFlight = new Promise<void>((r) => (entered = r));
+    let release!: () => void;
+    const gate = { from: 64 * 1024, to: GiB, entered: () => entered(), open: new Promise<void>((r) => (release = r)) };
+    const { source, state } = virtual(l, gate);
     const archive = await readZipArchive(source);
     const stream = archive.open(archive.members[0]);
     const failed = stream.toArray().then(
       () => null,
       (e: Error) => e
     );
-    await new Promise((r) => setTimeout(r, 10));
-    await archive.close();
+    await inFlight;
+    const closing = archive.close();
     expect((await failed)?.message).toMatch(/closed/);
-    expect(state.closed).toBe(true);
+    await new Promise((r) => setTimeout(r, 20));
+    // The read in flight still holds the file.
+    expect(state.closed).toBe(false);
+    const reads = state.reads.length;
+    release();
+    await closing;
+    expect(state.closes).toBe(1);
+    expect(state.reads.length).toBe(reads);
     expect(() => archive.open(archive.members[0])).toThrow(/closed/);
     await archive.close();
+    expect(state.closes).toBe(1);
+  });
+
+  it('closes with a stream nobody has read, without an unheard error', async () => {
+    const archive = await open([{ name: 'a.txt', data: 'alpha' }]);
+    const stream = archive.open(archive.members[0]);
+    await archive.close();
+    expect(stream.destroyed).toBe(true);
+  });
+
+  it('stops reading at once when a stream is called off while decompressing gives nothing yet', async () => {
+    // Deflate data that is nothing but empty stored blocks: megabytes in, nothing out.
+    const empty = Buffer.from([0x00, 0x00, 0x00, 0xff, 0xff]);
+    const blocks = Buffer.concat([Buffer.alloc(8 * 1024 ** 2 - (8 * 1024 ** 2) % 5, 0).fill(empty), Buffer.from([0x03, 0x00])]);
+    const l = layout([{ name: 'slow.sql', data: '', method: 8, csize: blocks.length, crc: 0 }]);
+    const member = l.pieces[0];
+    const withBlocks: Layout = { size: l.size, pieces: [member, { at: member.bytes.length, bytes: blocks }, ...l.pieces.slice(1)] };
+    const { source, state } = virtual(withBlocks);
+    const archive = await readZipArchive(source);
+    try {
+      const controller = new AbortController();
+      const stream = archive.open(archive.members[0], { signal: controller.signal });
+      const failed = stream.toArray().then(
+        () => null,
+        (e: Error) => e
+      );
+      while (state.reads.length < 6) await new Promise((r) => setImmediate(r));
+      controller.abort();
+      expect((await failed)?.name).toBe('AbortError');
+      const reads = state.reads.length;
+      await new Promise((r) => setTimeout(r, 50));
+      expect(state.reads.length - reads).toBeLessThanOrEqual(1);
+      expect(state.reads.reduce((n, r) => n + r.length, 0)).toBeLessThan(4 * 1024 ** 2);
+    } finally {
+      await archive.close();
+    }
   });
 });

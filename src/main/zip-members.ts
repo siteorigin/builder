@@ -13,7 +13,7 @@
  * Nothing here depends on Electron, so it is unit tested directly.
  */
 import { promises as fs } from 'node:fs';
-import { addAbortSignal, Readable, pipeline } from 'node:stream';
+import { addAbortSignal, finished, pipeline, Readable } from 'node:stream';
 import { createInflateRaw, crc32 } from 'node:zlib';
 import { decodeName, entryShape, NameTree, ZipError } from './unzip';
 
@@ -123,26 +123,29 @@ function u64(buf: Buffer, at: number): number {
   return Number(value);
 }
 
-/** Where the central directory is, and how many members it lists. */
+/** Where the central directory is, and how many members it lists; `split` when it says it spans several disks. */
 interface Directory {
   count: number;
   offset: number;
   size: number;
+  split: boolean;
 }
 
 /**
  * Find the central directory from the end of the archive. The end record is the last 22 bytes before a comment of at
  * most 64 KB; a ZIP64 archive has a locator just before it, pointing at a ZIP64 end record that holds the 64-bit count,
- * size and offset. The last end record whose comment runs exactly to the end of the file, and whose directory ends
- * right where its end record (or ZIP64 end record) starts, is the one: one quoted in a comment is passed over. Offsets
- * are taken as they are, so data before the archive (a self-extractor) is only read if the offsets already count it.
+ * size and offset. An end record counts when its comment runs exactly to the end of the file and its directory ends
+ * right where it (or its ZIP64 end record) starts. A writer adds the comment after its end record, so anything that
+ * looks like one inside the comment comes later: the earliest that counts is the archive's own. Offsets are taken as
+ * they are, so data before the archive (a self-extractor) is only read if the offsets already count it.
  */
 async function findDirectory(source: ZipSource): Promise<Directory> {
   const { size } = source;
-  if (size < 22) throw new ZipError(DAMAGED);
+  if (!Number.isSafeInteger(size) || size < 22) throw new ZipError(DAMAGED);
   const tailLength = Math.min(size, 20 + 22 + 0xffff);
   const tailStart = size - tailLength;
   const tail = await readAt(source, tailStart, tailLength);
+  let found: Directory | null = null;
   for (let i = tail.length - 22; i >= 0; i--) {
     if (tail.readUInt32LE(i) !== END_RECORD || i + 22 + tail.readUInt16LE(i + 20) !== tail.length) continue;
     const at = tailStart + i;
@@ -152,17 +155,15 @@ async function findDirectory(source: ZipSource): Promise<Directory> {
     const count = tail.readUInt16LE(i + 10);
     const cdSize = tail.readUInt32LE(i + 12);
     const cdOffset = tail.readUInt32LE(i + 16);
-    if (i >= 20 && tail.readUInt32LE(i - 20) === ZIP64_LOCATOR) {
-      const found = await zip64Directory(source, tail.subarray(i - 20, i), at - 20, { disk, cdDisk, diskCount, count, cdSize, cdOffset });
-      if (found) return found;
-    }
+    const zip64 = i >= 20 && tail.readUInt32LE(i - 20) === ZIP64_LOCATOR ? await zip64Directory(source, tail.subarray(i - 20, i), at - 20, { disk, cdDisk, diskCount, count, cdSize, cdOffset }) : null;
     // Without ZIP64, a full field is a real value (65,535 members is a count like any other), so only where the
     // directory ends decides.
-    if (cdOffset + cdSize !== at) continue;
-    if (disk !== 0 || cdDisk !== 0 || diskCount !== count) throw new ZipError(SPLIT);
-    return { count, offset: cdOffset, size: cdSize };
+    if (zip64) found = zip64;
+    else if (cdOffset + cdSize === at) found = { count, offset: cdOffset, size: cdSize, split: disk !== 0 || cdDisk !== 0 || diskCount !== count };
   }
-  throw new ZipError(DAMAGED);
+  if (!found) throw new ZipError(DAMAGED);
+  if (found.split) throw new ZipError(SPLIT);
+  return found;
 }
 
 /** The directory a ZIP64 locator (at `locatorAt`) points to, or null when it points at nothing that fits. */
@@ -173,28 +174,37 @@ async function zip64Directory(
   classic: { disk: number; cdDisk: number; diskCount: number; count: number; cdSize: number; cdOffset: number }
 ): Promise<Directory | null> {
   const recordAt = locator.readBigUInt64LE(8);
-  const disks = locator.readUInt32LE(16);
   if (recordAt + 56n > BigInt(locatorAt)) return null;
   const record = await readAt(source, Number(recordAt), 56);
   if (record.readUInt32LE(0) !== ZIP64_END_RECORD) return null;
   // The record's size counts what follows its first 12 bytes, so the record ends right where the locator starts.
   if (recordAt + 12n + record.readBigUInt64LE(4) !== BigInt(locatorAt)) return null;
-  const count = u64(record, 32);
-  const cdSize = u64(record, 40);
-  const cdOffset = u64(record, 48);
-  if (cdOffset + cdSize !== Number(recordAt)) return null;
+  const diskCount = record.readBigUInt64LE(24);
+  const count = record.readBigUInt64LE(32);
+  const cdSize = record.readBigUInt64LE(40);
+  const cdOffset = record.readBigUInt64LE(48);
+  // The directory lies before the record, so every value here is a safe number once this holds.
+  if (cdOffset + cdSize !== recordAt) return null;
   // Values the classic record holds must agree with the ZIP64 ones: full (the sentinel), the same, or cut to their low
-  // bits, as some writers (Python's zipfile among them) leave a count past 65,535.
-  const agrees = (value: number, full: number, sentinel: number) => value === sentinel || value === full % (sentinel + 1);
-  if (!agrees(classic.count, count, 0xffff) || !agrees(classic.cdSize, cdSize, 0xffffffff) || !agrees(classic.cdOffset, cdOffset, 0xffffffff)) return null;
-  if (locator.readUInt32LE(4) !== 0 || disks > 1 || record.readUInt32LE(16) !== 0 || record.readUInt32LE(20) !== 0 || u64(record, 24) !== count) throw new ZipError(SPLIT);
-  if (!agrees(classic.disk, 0, 0xffff) || !agrees(classic.cdDisk, 0, 0xffff)) throw new ZipError(SPLIT);
-  return { count, offset: cdOffset, size: cdSize };
+  // bits, as some writers leave them.
+  const agrees = (value: number, full: bigint, sentinel: number) => value === sentinel || BigInt(value) === full % BigInt(sentinel + 1);
+  if (![agrees(classic.count, count, 0xffff), agrees(classic.diskCount, diskCount, 0xffff), agrees(classic.cdSize, cdSize, 0xffffffff), agrees(classic.cdOffset, cdOffset, 0xffffffff)].every(Boolean)) return null;
+  const split =
+    locator.readUInt32LE(4) !== 0 ||
+    locator.readUInt32LE(16) > 1 ||
+    record.readUInt32LE(16) !== 0 ||
+    record.readUInt32LE(20) !== 0 ||
+    diskCount !== count ||
+    !agrees(classic.disk, 0n, 0xffff) ||
+    !agrees(classic.cdDisk, 0n, 0xffff);
+  // A count the directory cannot hold (each member takes at least 46 bytes) fits nothing either.
+  if (count * 46n > cdSize) return null;
+  return { count: Number(count), offset: Number(cdOffset), size: Number(cdSize), split };
 }
 
 /** The central directory, read a window at a time: `take(n)` hands back the next `n` bytes. */
 function directoryReader(source: ZipSource, start: number, length: number, signal?: AbortSignal) {
-  let window = Buffer.alloc(0);
+  let window: Buffer = Buffer.alloc(0);
   let windowAt = start;
   let at = start;
   const end = start + length;
@@ -329,13 +339,15 @@ export async function readZipArchive(source: ZipSource, opts: { signal?: AbortSi
   try {
     opts.signal?.throwIfAborted();
     index = await readIndex(source, await findDirectory(source), opts.signal);
+    opts.signal?.throwIfAborted();
   } catch (e) {
     await source.close();
     throw e;
   }
   const { members, placements } = index;
   const byPath = new Map(members.map((m) => [m.path, m]));
-  const streams = new Set<Readable>();
+  /** Every member stream still open, with the stream that reads the archive for it. */
+  const reading = new Map<Readable, Readable>();
   let closed: Promise<void> | null = null;
 
   const unreadable = (member: ZipMember): string | null => {
@@ -348,35 +360,19 @@ export async function readZipArchive(source: ZipSource, opts: { signal?: AbortSi
     return null;
   };
 
-  /** The member's bytes, decompressed, checked as they pass and at the end. */
-  async function* contents(member: ZipMember, placement: Placement): AsyncGenerator<Buffer> {
+  /** The member's bytes as stored: its local header is checked first, then its data is read a piece at a time. */
+  async function* stored(member: ZipMember, placement: Placement): AsyncGenerator<Buffer> {
     const local = await readAt(source, member.offset, 30).catch(() => {
       throw damagedMember(member.path);
     });
     // The local header must be one, for the same member: the same method, and encrypted only if the directory says so.
-    if (local.readUInt32LE(0) !== LOCAL_HEADER || local.readUInt16LE(8) !== (member.encrypted === 'aes' ? AES_METHOD : member.method) || (local.readUInt16LE(6) & 0x01) !== 0) {
+    if (local.readUInt32LE(0) !== LOCAL_HEADER || local.readUInt16LE(8) !== member.method || (local.readUInt16LE(6) & 0x41) !== 0 || local.readUInt16LE(26) !== placement.nameLength) {
       throw damagedMember(member.path);
     }
-    if (local.readUInt16LE(26) !== placement.nameLength) throw damagedMember(member.path);
     const start = member.offset + 30 + local.readUInt16LE(26) + local.readUInt16LE(28);
     if (start + member.compressedSize > placement.limit) throw damagedMember(member.path);
-    const raw = Readable.from(readRange(source, start, member.compressedSize, member.path), { objectMode: false, highWaterMark: CHUNK });
     // A data descriptor after the bytes (flag bit 3) repeats what the directory already gave, so it is not read.
-    const body = member.method === 8 ? pipeline(raw, createInflateRaw(), () => {}) : raw;
-    let bytes = 0;
-    let crc = 0;
-    try {
-      for await (const chunk of body as AsyncIterable<Buffer>) {
-        bytes += chunk.length;
-        if (bytes > member.size) throw damagedMember(member.path);
-        crc = crc32(chunk, crc);
-        yield chunk;
-      }
-    } catch (err) {
-      if (/^Z_/.test((err as NodeJS.ErrnoException).code ?? '')) throw damagedMember(member.path);
-      throw err;
-    }
-    if (bytes !== member.size || crc >>> 0 !== member.crc) throw damagedMember(member.path);
+    yield* readRange(source, start, member.compressedSize, member.path);
   }
 
   const archive: ZipArchive = {
@@ -389,11 +385,48 @@ export async function readZipArchive(source: ZipSource, opts: { signal?: AbortSi
       if (problem) throw new ZipError(problem);
       if (maxBytes !== undefined && member.size > maxBytes) throw new ZipError(`${quote(member.path)} in that ZIP file is too large to read here.`);
       signal?.throwIfAborted();
-      const stream = Readable.from(contents(member, placements.get(member)!), { objectMode: false, highWaterMark: CHUNK });
-      if (signal) addAbortSignal(signal, stream);
-      streams.add(stream);
-      stream.once('close', () => streams.delete(stream));
-      return stream;
+      const raw = Readable.from(stored(member, placements.get(member)!), { objectMode: false, highWaterMark: CHUNK });
+      const inflate = member.method === 8 ? createInflateRaw() : null;
+      const body = inflate ?? raw;
+      let bytes = 0;
+      let crc = 0;
+      // The member's stream owns the streams that read it: destroying it (a consumer done early, a signal, the archive
+      // closing) destroys them at once, rather than once the next piece arrives.
+      const out = new Readable({
+        highWaterMark: CHUNK,
+        read: () => void body.resume(),
+        destroy(err, done) {
+          raw.destroy();
+          inflate?.destroy();
+          done(err);
+        }
+      });
+      const fail = (err: Error) => {
+        const code = (err as NodeJS.ErrnoException).code ?? '';
+        out.destroy(/^Z_/.test(code) ? damagedMember(member.path) : err);
+      };
+      body.on('data', (chunk: Buffer) => {
+        if (out.destroyed) return;
+        bytes += chunk.length;
+        if (bytes > member.size) return fail(damagedMember(member.path));
+        crc = crc32(chunk, crc);
+        if (!out.push(chunk)) body.pause();
+      });
+      body.pause();
+      // The member ends only once every stage has finished cleanly and what came out is what the index gives.
+      const ended = (err?: Error | null) => {
+        if (out.destroyed) return;
+        if (err) return fail(err);
+        if (bytes !== member.size || crc >>> 0 !== member.crc) return fail(damagedMember(member.path));
+        out.push(null);
+      };
+      if (inflate) pipeline(raw, inflate, ended);
+      else finished(raw, ended);
+      if (signal) addAbortSignal(signal, out);
+      reading.set(out, raw);
+      // The archive's read for this member is over only once `raw` closes, after any read it has in flight.
+      raw.once('close', () => reading.delete(out));
+      return out;
     },
     async readBuffer(member, { maxBytes, signal }) {
       const chunks: Buffer[] = [];
@@ -405,10 +438,14 @@ export async function readZipArchive(source: ZipSource, opts: { signal?: AbortSi
     },
     close() {
       closed ??= (async () => {
-        const open = [...streams];
-        for (const stream of open) stream.destroy(new ZipError('That ZIP file has been closed.'));
-        // Each stream's own read finishes before it closes, so the file is closed only once nothing reads it.
-        await Promise.all(open.map((stream) => (stream.closed ? null : new Promise((resolve) => stream.once('close', resolve)))));
+        const open = [...reading];
+        for (const [out] of open) {
+          // A stream nobody is reading has nobody to tell, so its error is heard here too.
+          out.once('error', () => {});
+          out.destroy(new ZipError('That ZIP file has been closed.'));
+        }
+        // Each read in flight finishes before its stream closes, so the source is closed only once nothing reads it.
+        await Promise.all(open.map(([, raw]) => (raw.closed ? null : new Promise((resolve) => raw.once('close', resolve)))));
         await source.close();
       })();
       return closed;
