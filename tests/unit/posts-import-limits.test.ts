@@ -51,6 +51,31 @@ describe('a WordPress export past the limits (#3652)', () => {
     expect(source.posts).toHaveLength(1000);
     expect(source.skipped).toEqual(['2 more posts: an import brings at most 1,000 new ones. Import the same export again afterwards to bring the rest.']);
   });
+  it('updates at most 200 pages already here, and counts a post it leaves out once, its ID never taken by a copy or a page', async () => {
+    const herePosts = range(1, 1001);
+    const items = [
+      ...herePosts.map((id) => item(id)),
+      // A copy of the post left out, and a page given its ID, then a new post linking to it by its ID.
+      item(1001),
+      item(1001, 'page'),
+      item(3001, 'post', `<p><a href="${SITE}/?p=1001">By ID</a></p>`),
+      ...range(5001, 202).map((id) => item(id, 'page'))
+    ];
+    const pages = Object.fromEntries(range(5001, 201).map((id) => [importedPageId(SITE, String(id)), { id: importedPageId(SITE, String(id)), route: `/page-${id}/` }]));
+    const source = await readWordPress(exportOf(items), pages, undefined, known({ posts: { [SITE]: herePosts.map(String) } }, Object.fromEntries(herePosts.map((id) => [String(id), `e${id}`]))), true);
+    expect(source.posts.map((p) => p.postId)).toEqual([...range(1, 1000), 3001].map(String));
+    expect(source.pages!.map((p) => p.postId)).toEqual([...range(5001, 200), 5202].map(String));
+    expect(source.skipped).toEqual(['1 more post already in the project: an import updates at most 1,000.', '1 more page already in the project: an import updates at most 200.']);
+    expect(JSON.stringify(source.posts.at(-1)!.body)).toContain('"type":"entry","target":"e1001"');
+  });
+
+  it('promises nothing of importing again an export its posts can’t be known again by', async () => {
+    const file = join(temp(), 'export.xml');
+    writeFileSync(file, `<?xml version="1.0"?><rss xmlns:wp="w" xmlns:content="c"><channel><wp:wxr_version>1.2</wp:wxr_version>${range(1, 1001).map((id) => item(id)).join('')}</channel></rss>`);
+    const source = await readWordPress(file, {}, undefined, known({}));
+    expect(source.posts).toHaveLength(1000);
+    expect(source.skipped).toEqual(['1 more post: an import brings at most 1,000 new ones.']);
+  });
 });
 
 describe('a Markdown folder past the limit (#3652)', () => {

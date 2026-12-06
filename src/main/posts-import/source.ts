@@ -274,12 +274,14 @@ export const MAX_IMPORT_PAGES = 200;
 
 /**
  * Why an import leaves out `n` more posts or pages (#3652): beyond its limit of new ones, which importing the same
- * `source` again brings, or with `here`, beyond as many again of those already in the project.
+ * `source` again brings (null: a source whose posts can't be known again), or with `here`, beyond as many again of
+ * those already in the project.
  */
-export function overLimit(n: number, [one, many]: [string, string], max: number, source: 'export' | 'folder', here = false): string {
+export function overLimit(n: number, [one, many]: [string, string], max: number, source: 'export' | 'folder' | null, here = false): string {
   const what = `${n.toLocaleString('en')} more ${n === 1 ? one : many}`;
   const most = max.toLocaleString('en');
-  return here ? `${what} already in the project: an import updates at most ${most}.` : `${what}: an import brings at most ${most} new ones. Import the same ${source} again afterwards to bring the rest.`;
+  if (here) return `${what} already in the project: an import updates at most ${most}.`;
+  return `${what}: an import brings at most ${most} new ones.${source ? ` Import the same ${source} again afterwards to bring the rest.` : ''}`;
 }
 /** How many posts the reader sends at a time (worker.ts): it never holds them all, nor one copy of them all to send. */
 export const POSTS_PER_BATCH = 50;

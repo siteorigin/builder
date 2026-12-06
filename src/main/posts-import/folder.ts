@@ -497,7 +497,7 @@ export async function readMarkdownFolder(root: string, pages: RichPages, emit?: 
       total += bytes.length;
       if (total > MAX_EXPORT_BYTES) {
         const rest = order.length - i;
-        skipped.push(`${rest} ${rest === 1 ? 'post' : 'posts'} from ${f.rel} on: the folder’s posts are larger than an import reads at once.`);
+        skipped.push(`${rest === 1 ? f.rel : `${rest} posts, ${f.rel} among them`}: the folder’s posts are larger than an import reads at once.`);
         break;
       }
       const { text, notUtf8 } = decodeText(bytes);

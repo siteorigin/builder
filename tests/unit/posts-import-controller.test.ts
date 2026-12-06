@@ -33,9 +33,10 @@ vi.mock('electron', () => ({
 // The import reader, read here rather than in its own process, with what the controller hands it.
 vi.mock('../../src/main/posts-import/process', async () => {
   const { readWordPress } = await import('../../src/main/posts-import/wxr');
+  const { readMarkdownFolder } = await import('../../src/main/posts-import/folder');
   const { ReadStopped } = await import('../../src/main/posts-import/client');
   type Options = import('../../src/main/posts-import/client').ReadOptions;
-  const read = async (_kind: string, file: string, pages: never, known: never, withPages?: boolean, postTypes?: string[], opts: Options = {}) => {
+  const read = async (kind: string, file: string, pages: never, known: never, withPages?: boolean, postTypes?: string[], opts: Options = {}) => {
     env.withPages.push(!!withPages);
     env.postTypes.push(postTypes);
     opts.onProgress?.({ phase: 'parse', done: 1, total: 2 });
@@ -49,6 +50,8 @@ vi.mock('../../src/main/posts-import/process', async () => {
     }
     // Sent from the reader's process, as plain data.
     if (env.source) return structuredClone(await env.source());
+    // As the reader's process reads a folder (worker.ts).
+    if (kind === 'markdown') return readMarkdownFolder(file, pages, undefined, undefined, known);
     return readWordPress(file, pages, undefined, known, withPages, postTypes);
   };
   return { postReader: { read, stop: () => undefined }, stopPostReads: () => undefined };
@@ -431,6 +434,25 @@ describe('an export past an import’s limits (#3652)', { timeout: 180_000 }, ()
     expect(await c.commitPostImport(again.id, key(), false, 'skip')).toMatchObject({ ok: true, imported: 101, updated: 0, importedPages: 12, updatedPages: 0 });
     expect(posts(c)).toHaveLength(1101);
     expect(Object.values(c.snapshot()!.state.pages).filter((p) => p.title.startsWith('page '))).toHaveLength(212);
+  });
+
+  it('brings the posts of a Markdown folder the first import left out when it is imported again', async () => {
+    const c = await open();
+    const key = () => c.snapshot()!.workspaceKey;
+    const dir = temp('md');
+    for (let n = 1; n <= 1001; n++) writeFileSync(join(dir, `p${String(n).padStart(4, '0')}.md`), `# Post ${n}\n\nText.`);
+    const read = async () => {
+      const r = await c.reviewPostImport('markdown', key(), null, dir);
+      if (!r.ok) throw new Error(r.message ?? 'no review');
+      return r.preview;
+    };
+    const first = await read();
+    expect(first.skipped).toEqual(['1 more post: an import brings at most 1,000 new ones. Import the same folder again afterwards to bring the rest.']);
+    expect(await c.commitPostImport(first.id, key(), false)).toMatchObject({ ok: true, imported: 1000 });
+    const again = await read();
+    expect([again.existing, again.skipped, again.posts.filter((p) => !p.existing).map((p) => p.title)]).toEqual([1000, [], ['Post 1001']]);
+    expect(await c.commitPostImport(again.id, key(), false, 'skip')).toMatchObject({ ok: true, imported: 1 });
+    expect(posts(c)).toHaveLength(1001);
   });
 });
 

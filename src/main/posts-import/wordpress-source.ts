@@ -286,7 +286,7 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
       const id = postIdOf(item).postId!;
       const entry = here && !asPage && earlierIds && Object.hasOwn(earlierIds, id) ? earlierIds[id] : undefined;
       const { url } = entry ? ownUrl(item) : {};
-      if (entry && url && !url.search) leftHere.set(sitePath(url.pathname).toLowerCase(), entry);
+      if (entry && url && !url.search && (!siteOrigin || url.origin === siteOrigin)) leftHere.set(sitePath(url.pathname).toLowerCase(), entry);
       return false;
     }
     if (here) l.here++;
@@ -301,7 +301,12 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
     }
     const { id } = item;
     const key = `wp:${id || accepted.length + 1}`;
-    if (keys.has(key) || !room(item, false)) continue;
+    if (keys.has(key)) continue;
+    // One left out keeps its ID, so a copy of it, or a page given it, is never counted or read in its place.
+    if (!room(item, false)) {
+      if (id) keys.add(key);
+      continue;
+    }
     keys.add(key);
     accepted.push({ item, key, status });
     const { url } = ownUrl(item);
@@ -320,7 +325,11 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
     }
     const { id } = item;
     const key = `wp:${id || `page-${acceptedPages.length + 1}`}`;
-    if (keys.has(key) || !room(item, true)) continue;
+    if (keys.has(key)) continue;
+    if (!room(item, true)) {
+      if (id) keys.add(key);
+      continue;
+    }
     keys.add(key);
     acceptedPages.push({ item, key, status });
     const { url } = ownUrl(item);
@@ -391,9 +400,12 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
       const rest = query.length > 1 ? query : '';
       if (found?.kind === 'page') return importedPageLink(found.key, t, rest, section, newTab, links);
       if (found) return postLink(found.key, t, query, section, newTab, links);
+      // A post the project has that the import's limits leave out (#3652), at its address as the export gives it.
+      const left = p === null && !selected ? leftHere.get(sitePath(url.pathname).toLowerCase()) : undefined;
+      if (left) return entryLink(left, t, query, section, newTab, links);
       // A post this export leaves out that the project already has: its entry, its query going with it as a post's does.
       const route = websitePath(url.pathname);
-      const earlier = !inSite(url) ? undefined : p !== null ? (atHome(url) && earlierIds && Object.hasOwn(earlierIds, p) ? earlierIds[p] : undefined) : selected ? undefined : (leftHere.get(sitePath(url.pathname).toLowerCase()) ?? (route === null ? undefined : earlierPath(route.toLowerCase())));
+      const earlier = !inSite(url) ? undefined : p !== null ? (atHome(url) && earlierIds && Object.hasOwn(earlierIds, p) ? earlierIds[p] : undefined) : selected || route === null ? undefined : earlierPath(route.toLowerCase());
       if (earlier) return entryLink(earlier, t, query, section, newTab, links);
       // A page an earlier import of this site brought, still in the project, by its ID: wherever it is now.
       const earlierPage = p !== null && siteKey && inSite(url) && atHome(url) ? importedPageId(siteKey, p) : undefined;
@@ -660,10 +672,12 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
   }
   if (unpublished.length) out.push(`${unpublished.length} ${unpublished.length === 1 ? 'post' : 'posts'}${namesOf(unpublished)} in the trash or never started.`);
   if (unpublishedPages.length) out.push(`${unpublishedPages.length} ${unpublishedPages.length === 1 ? 'page' : 'pages'}${namesOf(unpublishedPages)} in the trash or never started.`);
-  if (limit.posts.over) out.push(overLimit(limit.posts.over, ['post', 'posts'], MAX_IMPORT_POSTS, 'export'));
-  if (limit.posts.overHere) out.push(overLimit(limit.posts.overHere, ['post', 'posts'], MAX_IMPORT_POSTS, 'export', true));
-  if (limit.pages.over) out.push(overLimit(limit.pages.over, ['page', 'pages'], MAX_IMPORT_PAGES, 'export'));
-  if (limit.pages.overHere) out.push(overLimit(limit.pages.overHere, ['page', 'pages'], MAX_IMPORT_PAGES, 'export', true));
+  // Only an export of a site its posts are known by again brings the rest when imported again.
+  const again = siteKey ? 'export' : null;
+  if (limit.posts.over) out.push(overLimit(limit.posts.over, ['post', 'posts'], MAX_IMPORT_POSTS, again));
+  if (limit.posts.overHere) out.push(overLimit(limit.posts.overHere, ['post', 'posts'], MAX_IMPORT_POSTS, again, true));
+  if (limit.pages.over) out.push(overLimit(limit.pages.over, ['page', 'pages'], MAX_IMPORT_PAGES, again));
+  if (limit.pages.overHere) out.push(overLimit(limit.pages.overHere, ['page', 'pages'], MAX_IMPORT_PAGES, again, true));
   return { kind: 'wordpress', label, pictures: lookup.origin, ...(siteOrigin ? { site: siteOrigin } : {}), ...(siteKey ? { siteKey } : {}), ...(categorySlugs.size ? { categorySlugs: Object.fromEntries(categorySlugs) } : {}), posts, ...(withPages ? { pages: sourcePages } : {}), ...(typeList.length ? { postTypes: typeList } : {}), media: media.items, skipped: out };
 }
 
