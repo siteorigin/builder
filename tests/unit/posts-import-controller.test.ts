@@ -1028,3 +1028,75 @@ describe('a picture over what an import takes (#3651)', { timeout: 60_000 }, () 
     expect(preview.missing).toEqual([]);
   });
 });
+
+describe('the files a WordPress post links to (#3876)', { timeout: 60_000 }, () => {
+  const SITE = 'https://riverside.example';
+  const UP = `${SITE}/wp-content/uploads/2024/05`;
+  const PDF = Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n');
+  const MP3 = readFileSync(join(__dirname, 'fixtures', 'audio', 'tone.mp3'));
+  /** An export of one post linking to a PDF beside it, a recording that is not, and a program, with no other pictures. */
+  const exportFolder = () => {
+    const dir = temp('wp-files');
+    const body = `<p>Our <a href="${UP}/menu.pdf">menu</a>, a <a href="${UP}/talk.mp3">talk</a> and the <a href="${UP}/setup.exe">installer</a>.</p><p><img src="${UP}/logo.svg" alt="Logo"></p>`;
+    const item = `<wp:post_id>1</wp:post_id><wp:post_type>post</wp:post_type><title><![CDATA[Menus]]></title><link><![CDATA[${SITE}/2024/05/menus/]]></link><wp:status><![CDATA[publish]]></wp:status><wp:post_date><![CDATA[2024-05-01 00:00:00]]></wp:post_date><content:encoded><![CDATA[${body}]]></content:encoded>`;
+    writeFileSync(join(dir, 'export.xml'), `<?xml version="1.0"?><rss xmlns:wp="w" xmlns:content="c" xmlns:dc="d" xmlns:excerpt="e"><channel><link>${SITE}</link><wp:wxr_version>1.2</wp:wxr_version><item>${item}</item></channel></rss>`);
+    mkdirSync(join(dir, 'uploads', '2024', '05'), { recursive: true });
+    writeFileSync(join(dir, 'uploads', '2024', '05', 'menu.pdf'), PDF);
+    // Drawn with what no site image may hold: the library keeps it rebuilt without it.
+    writeFileSync(join(dir, 'uploads', '2024', '05', 'logo.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><metadata>made in an editor</metadata><rect width="8" height="8" fill="#c00"/></svg>');
+    return join(dir, 'export.xml');
+  };
+  const linksOf = (body: unknown) => JSON.stringify(body).match(/"link":\{[^}]*\}/g) ?? [];
+
+  it('brings a file beside the export and one downloaded when asked into Assets, and its links download them there', async () => {
+    const c = await open();
+    const asked: string[] = [];
+    c.postMediaFetch = async (url, _max, _signal, check) => {
+      asked.push(url);
+      const refused = check(url);
+      if (refused) throw new Error(refused);
+      return { mime: 'audio/mpeg', bytes: new Uint8Array(MP3), size: MP3.length };
+    };
+    const key = () => c.snapshot()!.workspaceKey;
+    const first = await review(c, exportFolder());
+    expect(first).toMatchObject({ pictures: 1, files: 1, missingCount: 0, missingFileCount: 2, downloads: { offered: 1, files: 1 } });
+    expect(first.missing.map((m) => [m.ref, m.file])).toEqual([
+      [`${UP}/talk.mp3`, true],
+      [`${UP}/setup.exe`, true]
+    ]);
+    expect(asked).toEqual([]);
+    const r = await c.refreshPostImport(first.id, key(), ['post'], 'skip');
+    if (!r.ok) throw new Error(r.message);
+    expect(asked).toEqual([`${UP}/talk.mp3`]);
+    expect(r.preview).toMatchObject({ files: 2, missingFileCount: 1, downloads: { downloaded: 1 } });
+
+    const before = new Set(Object.keys(c.snapshot()!.state.assets.assets));
+    const done = await c.commitPostImport(r.preview.id, key(), false);
+    expect(done).toMatchObject({ ok: true, imported: 1 });
+    expect(done.ok && done.pictureIssues).toEqual([]);
+    const added = Object.values(c.snapshot()!.state.assets.assets).filter((a) => !before.has(a.id));
+    expect(added.map((a) => [a.originalName ?? a.name, a.kind]).sort()).toEqual([
+      ['logo.svg', 'image'],
+      ['menu.pdf', 'document'],
+      ['talk.mp3', 'audio']
+    ]);
+    const menu = added.find((a) => a.kind === 'document')!;
+    const talk = added.find((a) => a.kind === 'audio')!;
+    expect(readFileSync(join(c.snapshot()!.dir, menu.file)).equals(PDF)).toBe(true);
+    expect(readFileSync(join(c.snapshot()!.dir, added.find((a) => a.kind === 'image')!.file), 'utf8')).not.toContain('metadata');
+    const entry = posts(c)[0];
+    expect(linksOf(entry.body)).toEqual([`"link":{"type":"document","target":"${menu.id}"}`, `"link":{"type":"document","target":"${talk.id}"}`, `"link":{"type":"url","target":"${UP}/setup.exe"}`]);
+  });
+
+  it('says a file the library refuses at import, and its link keeps the old address', async () => {
+    const c = await open();
+    const file = exportFolder();
+    const first = await review(c, file);
+    // Changed after the review into something that is no PDF.
+    writeFileSync(join(file, '..', 'uploads', '2024', '05', 'menu.pdf'), 'not a pdf');
+    const done = await c.commitPostImport(first.id, c.snapshot()!.workspaceKey, false);
+    expect(done).toMatchObject({ ok: true, imported: 1, notes: [{ file: 'menu.pdf', posts: ['Menus'], linked: true }] });
+    expect(done.ok && done.pictureIssues).toEqual([]);
+    expect(linksOf(posts(c)[0].body)[0]).toBe(`"link":{"type":"url","target":"${UP}/menu.pdf"}`);
+  });
+});

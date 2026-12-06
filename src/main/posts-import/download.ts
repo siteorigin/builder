@@ -199,7 +199,7 @@ export async function downloadPictures(store: DownloadStore, urls: readonly stri
     const format = linkedFileFormat(url);
     let ext: string | undefined;
     if (format) {
-      if (!mimeFits(format, mime)) return void store.outcomes.set(url, { problem: `it is not ${/^[aeiou]/i.test(format.label) ? 'an' : 'a'} ${format.label}: ${hostOf(url)} sent ${mime || 'a file of no stated type'}` });
+      if (!mimeFits(format, mime)) return void store.outcomes.set(url, { problem: `${hostOf(url)} sent ${mime || 'a file of no stated type'}, not the ${format.label} its address names` });
       if (!buf.length) return void store.outcomes.set(url, { problem: 'it arrived empty' });
       if (looksLikeWebPage(buf)) return void store.outcomes.set(url, { problem: `${hostOf(url)} sent a web page instead of the file` });
       ext = `.${format.ext}`;

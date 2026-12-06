@@ -172,7 +172,7 @@ describe('downloading the files a post links to (#3876)', () => {
     await downloadPictures(store, urls, { signal: new AbortController().signal, fetchImage });
     const got = urls.map((u) => store.outcomes.get(u));
     expect(got[0]).toEqual({ path: expect.stringMatching(/menu\.pdf$/) });
-    expect(got.slice(1, 4)).toEqual([{ problem: 'it is not an MP3 audio: riverside.example sent text/html' }, { problem: 'riverside.example sent a web page instead of the file' }, { problem: 'it arrived empty' }]);
+    expect(got.slice(1, 4)).toEqual([{ problem: 'riverside.example sent text/html, not the MP3 audio its address names' }, { problem: 'riverside.example sent a web page instead of the file' }, { problem: 'it arrived empty' }]);
     expect(got[4]).toEqual({ path: expect.stringMatching(/logo\.svg$/) });
     rmSync(store.dir, { recursive: true, force: true });
   });
