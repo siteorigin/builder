@@ -232,6 +232,13 @@ export interface SourceMedia {
   downloaded?: true;
   /** The author asked, and it could not be downloaded: `problem` says why. */
   downloadFailed?: true;
+  /**
+   * A file of the old site a post links to (#3876), a document, recording or video, rather than a picture it shows: its
+   * links are `document` links naming this key until the import adds it to the library.
+   */
+  file?: true;
+  /** A file's whole old address, where its links go when it is not imported. */
+  fallback?: string;
 }
 
 /** A post type of a WordPress export (`post`, `portfolio`, `tribe_events`) as an import offers it (#2132). */
@@ -297,5 +304,5 @@ export const MAX_EXPORT_BYTES = 64 * 1024 * 1024;
 export const MAX_MARKDOWN_FILE_BYTES = 2 * 1024 * 1024;
 /** The largest picture imported, as the library takes them. */
 export const MAX_PICTURE_BYTES = 25 * 1024 * 1024;
-/** Pictures an import brings. SVG drawings are added in Assets, where each is cleaned and checked on its own. */
+/** Pictures an import brings as they are. An SVG drawing is brought too, rebuilt as Assets rebuilds one (media.ts). */
 export const PICTURE_EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp', 'gif', 'avif'];

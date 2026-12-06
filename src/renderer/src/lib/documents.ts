@@ -1,11 +1,16 @@
 /** Downloadable documents in the library, as the link editor and Assets show and import them. */
 import type { AssetRecord, ProjectState } from '@shared/types';
-import { documentTypeLabel } from '@shared/document-files';
+import { documentTypeLabel, isLinkedFileKind } from '@shared/document-files';
 import { formatBytes } from './storage';
 
 /** A library document a link can go to: one with a file (a record edited by hand may lack one). */
 export function isLibraryDocument(a: AssetRecord | undefined | null): a is AssetRecord {
   return a?.kind === 'document' && typeof a.file === 'string' && !!a.file;
+}
+
+/** A library file a download link can go to (#3876): a document, or a video or recording an import linked to. */
+export function isLinkedFile(a: AssetRecord | undefined | null): a is AssetRecord {
+  return isLinkedFileKind(a?.kind) && typeof a?.file === 'string' && !!a.file;
 }
 
 /** The library's documents, by name. */

@@ -1,4 +1,5 @@
 import type { ExportNote } from '@shared/api';
+import { isLinkedFileKind } from '@shared/document-files';
 import { isCalendarDate } from '@shared/dates';
 import { isLocalHostname, localAddressIn } from '@shared/local-address';
 import { storedCanonical } from '@shared/seo';
@@ -554,7 +555,7 @@ function definitionDiagnostics(state: ProjectState): Diagnostic[] {
         if (l.type === 'entry' && !findEntry(state, l.target)) broken.add('entry');
         if (l.type === 'collection' && !Object.hasOwn(state.collections ?? {}, l.target)) broken.add('collection');
         if (l.type === 'page' && !Object.hasOwn(state.pages, l.target)) broken.add('page');
-        if (l.type === 'document' && (Object.hasOwn(state.assets.assets, l.target) ? state.assets.assets[l.target] : undefined)?.kind !== 'document') broken.add('document');
+        if (l.type === 'document' && !isLinkedFileKind((Object.hasOwn(state.assets.assets, l.target) ? state.assets.assets[l.target] : undefined)?.kind)) broken.add('document');
       }
       const what = `${def.name}: the default “${label}” links to`;
       if (broken.has('page')) out.push({ severity: 'error', code: 'LINK_BROKEN', message: `${what} a page that no longer exists.`, owner });
@@ -671,7 +672,7 @@ function treeDiagnostics(state: ProjectState, { owner, tree, label }: CheckedTre
     if (typeof o.assetId === 'string' && !asset) out.push({ severity: 'error', code: 'ASSET_MISSING', message: `${label}: ${isVideoValue(v) ? 'a video plays' : 'an image references'} a missing asset.`, owner, nodeId });
     else if (asset && !video && asset.kind !== 'image' && shown)
       out.push({ severity: 'error', code: 'ASSET_NOT_IMAGE', message: `${label}: an image shows “${asset.name}”, which is a ${asset.kind}, not a picture. Choose an image instead.`, owner, nodeId, site: `${nodeId}|${asset.id}` });
-    if (o.type === 'document' && typeof o.target === 'string' && (Object.hasOwn(state.assets.assets, o.target) ? state.assets.assets[o.target] : undefined)?.kind !== 'document')
+    if (o.type === 'document' && typeof o.target === 'string' && !isLinkedFileKind((Object.hasOwn(state.assets.assets, o.target) ? state.assets.assets[o.target] : undefined)?.kind))
       out.push({ severity: 'error', code: 'LINK_BROKEN', message: `${label}: a link goes to a document that is no longer in Assets. Choose another destination for it.`, owner, nodeId });
     // A section heading or a picture between paragraphs belongs to a post's text (an import or a hand edit can put one
     // in a page's): it shows, but the text's own editors cannot keep it.

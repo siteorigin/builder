@@ -26,6 +26,7 @@ import { isVideoValue, parseVideoUrl, videoAssetPath } from '@shared/video';
 import { perRun } from './structured-data';
 import { RSS_HREF, hasSiteFeed } from './rss';
 import { js } from './primitives';
+import { isLinkedFileKind } from '@shared/document-files';
 
 /**
  * A property's stored value as generated code. A copyright line that says `{year}` reads the year when the site is
@@ -96,7 +97,7 @@ export function resolveLink(link: LinkValue | null | undefined, ctx: ResolveCont
     case 'document': {
       // The file itself, from the site's own folder, saved under the name it was imported with.
       const doc = Object.hasOwn(ctx.state.assets.assets, link.target) ? ctx.state.assets.assets[link.target] : undefined;
-      if (doc?.kind !== 'document' || typeof doc.file !== 'string' || !doc.file.startsWith('static/')) return null;
+      if (!doc || !isLinkedFileKind(doc.kind) || typeof doc.file !== 'string' || !doc.file.startsWith('static/')) return null;
       return counted({ href: '/' + doc.file.slice('static/'.length), download: downloadName(doc) }, link);
     }
     case 'page': {

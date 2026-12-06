@@ -1,5 +1,6 @@
 /** Node operations (`node.*`), pattern insertion and component swaps. */
 import { propBindingSchema } from '@shared/bindings';
+import { isLinkedFileKind } from '@shared/document-files';
 import { type ProjectState, type GraphNode, type NodeTree, type InstanceNode, type OwnerRef, type ComponentDefinition, type ListItem, isBinding, type ElementNode, isAppearPreset, slotChildren, conditionRef, isComparison, repeatProp, type LinkValue, type StyleValue, type BackgroundImageValue, isContainerScope, styleScopeKey, type ResponsiveStyles, type StyleScope, type StyleState, type StyleScopeKey, parseStyleScopeKey, type PropSchema, DIVIDER_SHAPES, type DividerNode, ICON_POSITIONS, type IconPosition, ELEMENT_ACTIONS, type ElementAction, type TextTag, isHeadingTag, type ElementTag, isImageAppearPreset, IMAGE_APPEAR_PRESETS, isTextAppearPreset, TEXT_APPEAR_PRESETS, APPEAR_PRESETS, type AppearPreset, isAppearFrom, APPEAR_FROMS, type TextNode, type ImageNode, isAppearDelay, APPEAR_DELAYS, OVERLAY_MODES, type OverlayMode } from '@shared/types';
 import type { Op } from '@shared/ops';
 import { normalizeColorText } from '@shared/color-names';
@@ -861,7 +862,7 @@ export function nodePaste(state: ProjectState, op: Op<'node.paste'>, clip: Clipb
   for (const [id, title] of Object.entries(clip.pages)) if (!own(state.pages, id)) gone(`links to the "${title}" page`);
   for (const [id, name] of Object.entries(clip.assets)) if (!own(state.assets.assets, id)) gone(`shows the image "${name}"`);
   for (const [id, name] of Object.entries(clip.recordings ?? {})) if (own(state.assets.assets, id)?.kind !== 'audio') gone(`plays the recording "${name}"`);
-  for (const [id, name] of Object.entries(clip.documents ?? {})) if (own(state.assets.assets, id)?.kind !== 'document') gone(`links to the document "${name}"`);
+  for (const [id, name] of Object.entries(clip.documents ?? {})) if (!isLinkedFileKind(own(state.assets.assets, id)?.kind)) gone(`links to the document "${name}"`);
   for (const [id, name] of Object.entries(clip.videos ?? {})) if (own(state.assets.assets, id)?.kind !== 'video') gone(`plays the video "${name}"`);
   // An SVG shown as an icon must still be one: a new file that is no SVG would leave the icon blank.
   for (const [id, name] of Object.entries(clip.icons ?? {})) if (!isSvgIconAsset(own(state.assets.assets, id))) gone(`shows the SVG "${name}" as an icon`);

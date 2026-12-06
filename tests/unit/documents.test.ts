@@ -328,15 +328,34 @@ describe('linking to a document', () => {
     expect(named('Document', '___.pdf')(next)).toBe('2026 Safety Handbook');
   });
 
-  it('keeps document links out of text, where an edit on the page would lose them', () => {
+  it('keeps document links in text, which an edit on the page reads back by the address it shows (#3876)', () => {
     const { s } = withGuide();
     const home = s.pages[s.site.homePageId];
     const node = Object.values(home.nodes).find((n) => n.kind === 'instance' && Object.values(s.components[n.definitionId]?.properties ?? {}).some((p) => p.type === 'richtext'))!;
     const prop = Object.entries(s.components[(node as { definitionId: string }).definitionId].properties).find(([, p]) => p.type === 'richtext')![0];
-    const value = [{ type: 'p', spans: [{ text: 'Get the guide', link: { type: 'document', target: 'a_guide' } }] }];
-    expect(() => applyOperations(s, [{ type: 'instance.setProp', owner: { kind: 'page', id: home.id }, nodeId: node.id, prop, value }])).toThrow(/a link in text cannot go to a document yet/);
-    // Nor as Markdown with the link-field spelling (#1924): it is refused, never kept as its markup.
-    expect(() => applyOperations(s, [{ type: 'instance.setProp', owner: { kind: 'page', id: home.id }, nodeId: node.id, prop, value: '[Get the guide](document:a_guide)' }])).toThrow(/a link in text cannot go to a document yet/);
+    const kept = [{ type: 'p', spans: [{ text: 'Get the guide', link: { type: 'document', target: 'a_guide' } }] }];
+    const set = (value: unknown) => applyOperations(s, [{ type: 'instance.setProp', owner: { kind: 'page', id: home.id }, nodeId: node.id, prop, value }]).state.pages[home.id].nodes[node.id];
+    expect((set(kept) as { props: Record<string, unknown> }).props[prop]).toEqual(kept);
+    // As Markdown with the link-field spelling (#1924), and by the address the page shows it at.
+    expect((set('[Get the guide](document:a_guide)') as { props: Record<string, unknown> }).props[prop]).toEqual(kept);
+    expect((set(`[Get the guide](/${s.assets.assets.a_guide.file.slice('static/'.length)})`) as { props: Record<string, unknown> }).props[prop]).toEqual(kept);
+    // A document that is not in the library is refused.
+    expect(() => set('[Get the guide](document:a_gone)')).toThrow(/is not in the library/);
+  });
+
+  it('points the text’s downloads of a recording or video at the one that replaces it (#3876)', () => {
+    const { s } = withGuide();
+    const file = (id: string, kind: 'audio' | 'video', ext: string): AssetRecord => ({ id, name: id, file: `static/assets/${id}-1a2b3c4d.${ext}`, mime: kind === 'audio' ? 'audio/mpeg' : 'video/mp4', bytes: 10, hash: id, kind, createdAt: '2026-01-01T00:00:00.000Z' });
+    const withFiles = applyOperations(s, [file('a_talk', 'audio', 'mp3'), file('a_talk2', 'audio', 'mp3'), file('a_tour', 'video', 'mp4'), file('a_tour2', 'video', 'mp4')].map((asset) => ({ type: 'asset.add' as const, asset }))).state;
+    const home = withFiles.pages[withFiles.site.homePageId];
+    const node = Object.values(home.nodes).find((n) => n.kind === 'instance' && Object.values(withFiles.components[n.definitionId]?.properties ?? {}).some((p) => p.type === 'richtext'))!;
+    const prop = Object.entries(withFiles.components[(node as { definitionId: string }).definitionId].properties).find(([, p]) => p.type === 'richtext')![0];
+    const linked = applyOperations(withFiles, [{ type: 'instance.setProp', owner: { kind: 'page', id: home.id }, nodeId: node.id, prop, value: '[Listen](document:a_talk) or [watch](document:a_tour)' }]).state;
+    const replaced = applyOperations(linked, [
+      { type: 'asset.replace', assetId: 'a_talk', withAssetId: 'a_talk2' },
+      { type: 'asset.replace', assetId: 'a_tour', withAssetId: 'a_tour2' }
+    ]).state;
+    expect(JSON.stringify((replaced.pages[home.id].nodes[node.id] as { props: Record<string, unknown> }).props[prop])).toBe(JSON.stringify([{ type: 'p', spans: [{ text: 'Listen', link: { type: 'document', target: 'a_talk2' } }, { text: ' or ' }, { text: 'watch', link: { type: 'document', target: 'a_tour2' } }] }]));
   });
 
   it('reports a link to a document that has left the library, and pastes nothing that links to one', () => {

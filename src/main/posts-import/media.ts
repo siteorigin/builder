@@ -13,6 +13,7 @@ import { safeSegments } from './files';
 import { CONVERT_MAX_BYTES } from '@shared/picture-formats';
 import { downloadAddressProblem } from './download';
 import { FOLDER_WORDING, type PictureLookup, type PictureWording } from './pictures';
+import { formatOfExtension, linkedFileFormat, pathExtension } from './file-formats';
 
 /** Why a picture is left out when it was looked for where the import's pictures are (`place`), and was not there. */
 export const notThere = (place = FOLDER_WORDING.place) => `it is not in ${place}`;
@@ -26,6 +27,12 @@ export const localAddressProblem = (host: string, offSite = false, { place, rest
   offSite
     ? `it is on this computer or the local network (${host}), which is never downloaded from, and only pictures in ${place} are imported: add it in Assets`
     : `${notThere(place)}, and its old address (${host}) is on this computer or the local network, which is never downloaded from: ${restore}`;
+
+/** Why a file a post links to that is over what an import takes is not imported (#3876). */
+export const oversizeFileProblem = (size: number) => `it is ${Math.ceil(size / (1024 * 1024))} MB, and an import takes files up to ${MAX_PICTURE_BYTES / (1024 * 1024)} MB`;
+
+/** Why a file a post links to is not imported when it is not a kind the library takes (#3876): `.exe`, `.mov`. */
+export const unsupportedFileProblem = (ext: string) => `it is a .${ext} file, which is not a kind of file the library takes`;
 
 /** Why a picture in the folder that is over what an import takes is left out, and how to bring it (#3651). */
 export const oversizeProblem = (size: number, ext: string) => {
@@ -77,6 +84,8 @@ interface Pending {
   picture: string;
   /** The host of an old address no download may reach (this computer or the local network), when it has one. */
   local?: string;
+  /** A file a post links to (#3876), not a picture it shows: found by the very name it has, never a resized one's original. */
+  file?: true;
 }
 
 /**
@@ -115,13 +124,30 @@ export class MediaTable {
 
   /** The key for a picture `ref` shown by a post in the folder `dir` (segments from the root). */
   key(ref: string, dir: string[] = []): string {
-    const id = `${dir.join('/')}\n${ref}`;
+    return this.add(ref, dir);
+  }
+
+  /**
+   * The key for a file of the old site a post links to (#3876), `ref` its address, and `fallback` the whole address its
+   * links keep when it is not imported. A kind the library does not take is left out at once, with why.
+   */
+  fileKey(ref: string, fallback?: string): string {
+    return this.add(ref, [], fallback ?? null);
+  }
+
+  /** `fallback`: for a file a post links to, its old address (null when it has none a link can keep). */
+  private add(ref: string, dir: string[], fallback?: string | null): string {
+    const file = fallback !== undefined;
+    const id = `${file ? 'file\n' : ''}${dir.join('/')}\n${ref}`;
     const known = this.byRef.get(id);
     if (known) return known;
     const key = `m${this.pending.length + 1}`;
     this.byRef.set(id, key);
-    const media: SourceMedia = { key, ref: ref.slice(0, 500) };
-    const where = this.locate(ref.trim(), dir);
+    const media: SourceMedia = { key, ref: ref.slice(0, 500), ...(file ? { file: true as const } : {}), ...(fallback ? { fallback } : {}) };
+    const where = this.locate(ref.trim(), dir, file);
+    // A kind of file the library does not take is never looked for, nor offered for downloading.
+    const ext = file ? pathExtension(ref) : '';
+    if (file && !linkedFileFormat(ref) && !('problem' in where)) Object.assign(where, { problem: unsupportedFileProblem(ext), download: undefined });
     // An address no download may reach is never offered: the picture is left out with why, as soon as it is read.
     const local = this.offerDownloads && where.download && downloadAddressProblem(where.download) ? new URL(where.download).host : undefined;
     const download = this.offerDownloads && !local ? where.download : undefined;
@@ -133,11 +159,12 @@ export class MediaTable {
     // Every row of the plan carries it, and an inline picture's address runs to megabytes.
     const short = picture.length > 2100 ? `sha256:${createHash('sha256').update(picture).digest('hex')}` : picture;
     if (media.problem) media.picture = short;
-    this.pending.push({ media, candidates, picture: short, ...(download ? { download } : {}), ...(local ? { local } : {}) });
+    this.pending.push({ media, candidates, picture: short, ...(download ? { download } : {}), ...(local ? { local } : {}), ...(file ? { file: true as const } : {}) });
     return key;
   }
 
-  private locate(ref: string, dir: string[]): ({ candidates: string[][]; file: string } | { problem: string }) & { download?: string; offSite?: true } {
+  private locate(ref: string, dir: string[], file = false): ({ candidates: string[][]; file: string } | { problem: string }) & { download?: string; offSite?: true } {
+    const uploads = (rel: string[]) => uploadPlaces(rel, !file);
     if (!ref) return { problem: 'it names no file' };
     let path = ref;
     const web = /^(https?:)?\/\//i.test(ref);
@@ -204,7 +231,12 @@ export class MediaTable {
             }
           }
         }
-        if (big && PICTURE_EXTENSIONS.includes(big.ext)) {
+        if (big && p.file) {
+          p.media.problem = oversizeFileProblem(big.size);
+          p.media.picture = p.picture;
+          continue;
+        }
+        if (big && PICTURE_PLACES.includes(big.ext)) {
           p.media.problem = oversizeProblem(big.size, big.ext);
           p.media.picture = p.picture;
           // The old site's copy of that same file is as large; a resized name's address may still serve a smaller one.
@@ -220,7 +252,8 @@ export class MediaTable {
         if (p.download) p.media.download = p.download;
       } else {
         const ext = extname(found.path).toLowerCase();
-        const refused = ext === '.svg' ? 'it is an SVG drawing, which is added in Assets rather than with posts' : !PICTURE_EXTENSIONS.includes(ext.slice(1)) ? 'it is not a picture the library takes (JPEG, PNG, WebP, GIF or AVIF)' : null;
+        // A file is the kind its link's address names (add); a picture is one the library takes, an SVG drawing included.
+        const refused = p.file ? (formatOfExtension(ext) ? null : unsupportedFileProblem(ext.slice(1))) : !PICTURE_PLACES.includes(ext.slice(1)) ? 'it is not a picture the library takes (JPEG, PNG, WebP, GIF, AVIF or SVG)' : null;
         if (refused) {
           p.media.problem = refused;
           p.media.picture = `file:${found.path}`;
@@ -233,11 +266,17 @@ export class MediaTable {
   }
 }
 
-/** Where a WordPress upload (`2019/03/photo-300x200.jpg`) may be beside the export: the original first. */
-function uploads(rel: string[]): string[][] {
+/** The pictures an import takes, by extension: an SVG drawing is stored as the library rebuilds it. */
+const PICTURE_PLACES = [...PICTURE_EXTENSIONS, 'svg'];
+
+/**
+ * Where a WordPress upload (`2019/03/photo-300x200.jpg`) may be beside the export: the original first, when `resized`
+ * says its name may be a resized copy's (a picture's; a file a post links to is the one its name names).
+ */
+function uploadPlaces(rel: string[], resized = true): string[][] {
   if (!rel.length) return [];
   const name = rel[rel.length - 1];
-  const original = RESIZED.exec(name);
+  const original = resized ? RESIZED.exec(name) : null;
   const names = original ? [`${original[1]}${original[2]}`, name] : [name];
   const out: string[][] = [];
   for (const n of names) {

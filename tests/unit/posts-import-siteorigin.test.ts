@@ -479,7 +479,10 @@ describe('importing Page Builder layouts from a WordPress export (#2154)', () =>
   it('links a self-hosted video to its own file when the export lists it, else to its address', async () => {
     const video = layout(['SiteOrigin_Widget_Video_Widget', { title: 'Tour', host_type: 'self', video: { self_sources: [{ self_video: 50 }, { self_video_fallback: 'https://stale.example/tour.mp4' }] } }]);
     const listed = await read(wxr([entry('post', 1, 'Tour', 'tour', '', meta('panels_data', ser(video))), attachment(50, '2020/01/tour.mp4', '')]), site());
-    expect(JSON.stringify(listed.posts[0].body)).toContain('https://old.example/wp-content/uploads/2020/01/tour.mp4');
+    // The site's own file comes into the library with the post (#3876), its link keeping the address until it does.
+    const file = listed.media.find((m) => m.fallback === 'https://old.example/wp-content/uploads/2020/01/tour.mp4')!;
+    expect(file).toMatchObject({ file: true });
+    expect(JSON.stringify(listed.posts[0].body)).toContain(`{"type":"document","target":"${file.key}"}`);
     const unlisted = await read(wxr([entry('post', 1, 'Tour', 'tour', '', meta('panels_data', ser(video)))]), site());
     expect(JSON.stringify(unlisted.posts[0].body)).toContain('https://stale.example/tour.mp4');
   });

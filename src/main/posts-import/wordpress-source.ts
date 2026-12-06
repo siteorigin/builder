@@ -14,6 +14,7 @@ import { ELEMENTOR, elementorParts, elementorWidgetName } from './elementor';
 import { BLOCK_EDITOR, gutenbergParts, gutenbergSections } from './gutenberg';
 import { MediaTable } from './media';
 import type { PictureLookup } from './pictures';
+import { pathExtension } from './file-formats';
 import { MAX_IMPORT_PAGES, MAX_IMPORT_POSTS, PICTURE_EXTENSIONS, POSTS_PER_BATCH, importedPageId, overLimit, type KnownPosts, type ParsedSource, type ReportProgress, type SourcePage, type SourcePost, type SourceTerm, type SourceWidget } from './source';
 import { entryLink, importedPageLink, linkNotes, pageLink, postLink, reportNotes } from './notes';
 import { SEO_META_KEYS, wordpressSeo, wordpressSocialImages, type SeoItem } from './wordpress-seo';
@@ -402,6 +403,22 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
         return null;
       }
       const onSite = url.protocol === 'relative:' || (!!siteOrigin && url.origin === siteOrigin);
+      // A file in the site's uploads (#3876), a PDF menu, a price list or a recording, comes into the library with the
+      // post and the link downloads it from the new site. Until then (and for good, when it is not brought) it keeps
+      // its old address; a picture's address stays a link to the old site, as it was.
+      // Its own uploads only: not another host's named without a scheme (`//cdn.example/…`, read here as `relative:`
+      // when the export names no site), and an old `http://` link to the site's own host as its `https://` one.
+      const uploadsHere = url.protocol === 'relative:' ? url.host === 'site' : !!siteOrigin && url.protocol === 'http:' && new URL(siteOrigin).protocol === 'https:' && url.host === new URL(siteOrigin).host;
+      if ((onSite || uploadsHere) && (url.protocol !== 'relative:' || url.host === 'site') && isUploadsFile(url)) {
+        if (url.protocol === 'relative:') return { type: 'document', target: media.fileKey(`${url.pathname}${url.search}`), ...(newTab ? { newTab: true } : {}) };
+        // Its own address with only the scheme changed, a `#page=3` and all: the download leaves the fragment out.
+        // A user name or password in it is never shown in the review or kept in a link.
+        const own = new URL(url.href);
+        if (uploadsHere) own.protocol = 'https:';
+        own.username = '';
+        own.password = '';
+        return { type: 'document', target: media.fileKey(own.href, own.href), ...(newTab ? { newTab: true } : {}) };
+      }
       // What the post said about another site (a sponsored link) stays with it; a link to this site says nothing.
       if (!onSite) return /^https?:$/.test(url.protocol) ? linkFromTarget(url.href, pages, newTab, rel) : null;
       // A post or page by its ID when the link names one: never the one at the path it happens to be read from.
@@ -794,6 +811,21 @@ function postIdOf({ id }: WordPressItem): { postId?: string } {
   return /^\d{1,20}$/.test(id) ? { postId: id } : {};
 }
 
+/** The picture extensions WordPress's uploads hold: a link to one stays a link to the old site's file. */
+const PICTURE_FILES = [...PICTURE_EXTENSIONS, 'svg', 'bmp', 'tif', 'tiff', 'heic', 'ico'];
+
+/**
+ * Whether a link of the old site goes to a file of its uploads that is not a picture (#3876): a PDF, a document, a
+ * recording, a video, or a kind the library does not take, which the review names.
+ */
+function isUploadsFile(url: URL): boolean {
+  const segs = url.pathname.split('/');
+  const at = segs.findIndex((s, i) => s === 'wp-content' && segs[i + 1] === 'uploads');
+  if (at < 0 || segs.length < at + 3) return false;
+  const ext = pathExtension(url.pathname);
+  return !!ext && !PICTURE_FILES.includes(ext);
+}
+
 /** An attachment WordPress counts as an image: by its type when the export says, else by its file's extension. */
 function isImageAttachment(item: WordPressItem): boolean {
   const mime = (item.mimeType ?? '').toLowerCase();
@@ -801,7 +833,7 @@ function isImageAttachment(item: WordPressItem): boolean {
   // The file's own name, without the address's query or section, as the uploads folder holds it.
   const name = (item.attachmentUrl ?? '').split(/[?#]/)[0].split('/').pop() ?? '';
   const ext = /\.([a-z0-9]{1,5})$/i.exec(decodeSlug(name))?.[1].toLowerCase();
-  return !ext || [...PICTURE_EXTENSIONS, 'svg', 'bmp', 'tif', 'tiff', 'heic', 'ico'].includes(ext);
+  return !ext || PICTURE_FILES.includes(ext);
 }
 
 /** The address a post's `<link>` gives it on the old site, when it is one of the site's own that can be kept. */

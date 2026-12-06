@@ -43,3 +43,9 @@ export function documentTypeLabel(mime: string, fileName = ''): string {
   for (const f of Object.values(DOCUMENT_FORMATS)) if (f.mime === mime) return f.label;
   return documentFormat(fileName)?.label ?? 'Document';
 }
+
+/**
+ * The library files a `document` link can download (#3876): a document, and a video or recording linked as a file of
+ * its own (an imported post's link to its MP3 or MP4), each saved under the name it was imported with.
+ */
+export const isLinkedFileKind = (kind: unknown): boolean => kind === 'document' || kind === 'audio' || kind === 'video';

@@ -2083,12 +2083,13 @@ describe('reading a WordPress export: statuses, dates and links', () => {
     expect(source.posts[0].notes).toContain('Its featured picture was left out: the export does not include it. Export All content to bring pictures’ details along.');
   });
 
-  it('leaves out SVG drawings, which are added in Assets', async () => {
+  it('brings SVG drawings as pictures, which the import rebuilds as Assets does (#3876)', async () => {
     const path = wxr([item(1, { title: 'Logo', 'wp:status': 'publish', 'wp:post_date': '2020-01-01 00:00:00' }, '<img src="https://old.example/wp-content/uploads/logo.svg" alt="Logo">')]);
     mkdirSync(join(path, '..', 'uploads'));
     writeFileSync(join(path, '..', 'uploads', 'logo.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>');
     const source = await readWordPress(path, {});
-    expect(source.media).toEqual([expect.objectContaining({ problem: 'it is an SVG drawing, which is added in Assets rather than with posts' })]);
+    expect(source.media).toEqual([expect.objectContaining({ path: realpathSync(join(path, '..', 'uploads', 'logo.svg')) })]);
+    expect(source.media[0].problem).toBeUndefined();
   });
 });
 
@@ -4328,11 +4329,11 @@ describe('Markdown posts dated ahead, and pictures left out for a reason (#2243)
 
   it('counts a missing picture once, however many places show it, and lists every place (#3647)', async () => {
     const dir = mdFolder({
-      'one.md': post('title: One\ndate: 2020-01-01', '![a](gone.jpg)\n\n![a](./gone.jpg)\n\n![s](diagram.svg)'),
-      'two.md': post('title: Two\ndate: 2020-01-02', '![a](gone.jpg)\n\n![s](./diagram.svg)'),
+      'one.md': post('title: One\ndate: 2020-01-01', '![a](gone.jpg)\n\n![a](./gone.jpg)\n\n![s](diagram.bmp)'),
+      'two.md': post('title: Two\ndate: 2020-01-02', '![a](gone.jpg)\n\n![s](./diagram.bmp)'),
       // The same words from another folder name another file.
       'other/three.md': post('title: Three\ndate: 2020-01-03', '![b](gone.jpg)'),
-      'diagram.svg': '<svg xmlns="http://www.w3.org/2000/svg"/>'
+      'diagram.bmp': 'BM'
     });
     const plan = planPostImport(site(), await readMarkdownFolder(dir, {}));
     const preview = postImportPreview('r', plan);
@@ -4340,7 +4341,7 @@ describe('Markdown posts dated ahead, and pictures left out for a reason (#2243)
     expect(preview.missingCount).toBe(3);
     expect(plan.posts.find((p) => p.title === 'One')!.notes).toEqual([
       'A picture it shows was not found in the chosen folder, so it was left out.',
-      'A picture it shows (diagram.svg) was left out: it is an SVG drawing, which is added in Assets rather than with posts.'
+      'A picture it shows (diagram.bmp) was left out: it is not a picture the library takes (JPEG, PNG, WebP, GIF, AVIF or SVG).'
     ]);
   });
 
@@ -4359,25 +4360,25 @@ describe('Markdown posts dated ahead, and pictures left out for a reason (#2243)
   });
 
   it('counts pictures left out for the same reason together', async () => {
-    const dir = mdFolder({ 'one.md': post('title: One\ndate: 2020-01-01', '![a](a.svg)\n\n![b](b.svg)\n\n![c](c.svg)'), 'a.svg': '<svg/>', 'b.svg': '<svg/>', 'c.svg': '<svg/>' });
+    const dir = mdFolder({ 'one.md': post('title: One\ndate: 2020-01-01', '![a](a.bmp)\n\n![b](b.bmp)\n\n![c](c.bmp)'), 'a.bmp': 'BM', 'b.bmp': 'BM', 'c.bmp': 'BM' });
     expect(planPostImport(site(), await readMarkdownFolder(dir, {})).posts[0].notes).toEqual([
-      '3 pictures it shows (a.svg and 2 more) were left out, each because it is an SVG drawing, which is added in Assets rather than with posts.'
+      '3 pictures it shows (a.bmp and 2 more) were left out, each because it is not a picture the library takes (JPEG, PNG, WebP, GIF, AVIF or SVG).'
     ]);
   });
 
   it('says why each picture it shows was left out', async () => {
     const dir = mdFolder({
-      'one.md': post('title: One\ndate: 2020-01-01', '![d](diagram.svg)\n\n![a](gone.jpg)\n\n![w](https://example.com/w.jpg)'),
-      'diagram.svg': '<svg xmlns="http://www.w3.org/2000/svg"/>'
+      'one.md': post('title: One\ndate: 2020-01-01', '![d](diagram.bmp)\n\n![a](gone.jpg)\n\n![w](https://example.com/w.jpg)'),
+      'diagram.bmp': 'BM'
     });
     const plan = planPostImport(site(), await readMarkdownFolder(dir, {}));
     expect(plan.posts[0].notes).toEqual([
       'A picture it shows was not found in the chosen folder, so it was left out.',
-      'A picture it shows (diagram.svg) was left out: it is an SVG drawing, which is added in Assets rather than with posts.',
+      'A picture it shows (diagram.bmp) was left out: it is not a picture the library takes (JPEG, PNG, WebP, GIF, AVIF or SVG).',
       'A picture it shows (https://example.com/w.jpg) was left out: it is on the web (example.com), and only pictures in the chosen folder are imported.'
     ]);
     expect(plan.missing.map((m) => [m.ref, m.notFound ?? false, m.problem === NOT_IN_FOLDER])).toEqual([
-      ['diagram.svg', false, false],
+      ['diagram.bmp', false, false],
       ['gone.jpg', true, true],
       ['https://example.com/w.jpg', false, false]
     ]);

@@ -5,6 +5,7 @@ import type { LinkValue, ProjectState } from '@shared/types';
 import { hasStorefront } from '@engine/storefront-templates';
 import { ENTRY_LINK_PREFIX, STOREFRONT_LINK_PREFIX, entryTarget, linkFromTarget, type RichRoutes } from '@shared/richtext';
 import { findEntry } from '@shared/collections';
+import { isLinkedFileKind } from '@shared/document-files';
 import { withRels } from '@shared/link-rel';
 import type { ArticleRead } from '@shared/richtext-tree';
 
@@ -29,6 +30,7 @@ function keptLink(json: string, state: ProjectState): LinkValue | null {
   if (type === 'page') return Object.hasOwn(state.pages, target) ? (l as LinkValue) : null;
   if (type === 'entry') return findEntry(state, target) ? (l as LinkValue) : null;
   if (type === 'collection') return Object.hasOwn(state.collections ?? {}, target) ? (l as LinkValue) : null;
+  if (type === 'document') return Object.hasOwn(state.assets.assets, target) && isLinkedFileKind(state.assets.assets[target]?.kind) ? (l as LinkValue) : null;
   return type === 'url' || type === 'email' || type === 'tel' || type === 'anchor' || type === 'feed' || type === 'storefront' ? (l as LinkValue) : null;
 }
 
@@ -49,7 +51,10 @@ export function articleLinks(state: ProjectState): ArticleRead {
       }
       // A collection's index named by its ID is kept only while the project has that collection.
       const link = linkFromTarget(t, state.pages, newTab, rel, {}, routes);
-      return link?.type === 'collection' && !Object.hasOwn(state.collections ?? {}, link.target) ? null : link;
+      if (link?.type === 'collection' && !Object.hasOwn(state.collections ?? {}, link.target)) return null;
+      // A download only of a file the library has (#3876).
+      if (link?.type === 'document' && !(Object.hasOwn(state.assets.assets, link.target) && isLinkedFileKind(state.assets.assets[link.target].kind))) return null;
+      return link;
     }
   };
 }

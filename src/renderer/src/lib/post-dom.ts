@@ -12,6 +12,7 @@ import { LINK_EVENT_ATTR, eventText, linkCount, linkEventProblem } from '@shared
 import { blocksFromDom, type ArticleRead, type RichDomNode } from './richtext';
 import { CODE_LINES } from '@shared/richtext-tree';
 import { collectionIndexRoutes } from '@shared/archives';
+import { isLinkedFileKind } from '@shared/document-files';
 import { entryRoute } from '@shared/collections';
 import { MAX_ENTRY_BLOCKS, MAX_ENTRY_CHARS } from '@engine/values';
 import { pastedMarkdownHtml } from '@shared/markdown-html';
@@ -583,6 +584,8 @@ function pastedLinks(state: ProjectState): ArticleRead {
       }
     }
     for (const [id, route] of Object.entries(collectionIndexRoutes(state))) if (!routes.has(route)) routes.set(route, { type: 'collection', target: id });
+    // A file of the library by the address the site downloads it from (#3876), as a copy from the preview holds it.
+    for (const a of Object.values(state.assets.assets)) if (isLinkedFileKind(a.kind) && a.file.startsWith('static/')) routes.set(`/${a.file.slice('static/'.length)}/`, { type: 'document', target: a.id });
     return routes;
   };
   return {

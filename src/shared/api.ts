@@ -2030,11 +2030,18 @@ export interface PostImportPreview {
   existing: number;
   /** Pictures found, to be added to the library. */
   pictures: number;
-  /** Pictures the posts show that are left out, with why: not in the chosen folder, or not one an import takes. */
+  /** Files the posts and pages link to (#3876), a PDF menu or a recording, found and to be added to the library; absent when none. */
+  files?: number;
+  /**
+   * Pictures the posts show that are left out, with why: not in the chosen folder, or not one an import takes; and the
+   * files they link to that are not imported (`file`), whose links keep their old addresses.
+   */
   /** `notFound`: looked for where the import's pictures are and not there (`problem` says where), rather than left out for another reason. */
-  missing: Array<{ post: string; ref: string; problem: string; notFound?: true }>;
+  missing: Array<{ post: string; ref: string; problem: string; notFound?: true; file?: true }>;
   /** How many pictures `missing` is of: it has a row for each place one goes. */
   missingCount: number;
+  /** How many files `missing` is of (#3876), when any. */
+  missingFileCount?: number;
   /** Of those, the ones the old site may still have, and what came of downloading them (#2131). */
   downloads?: PostImportDownloads;
   newTerms: { categories: string[]; tags: string[] };
@@ -2065,7 +2072,7 @@ export interface PostImportPreview {
   /** What stops the import: nothing can be imported while there is one. */
   problems: string[];
   /** With posts or pages already in the project: what updating them as well brings (`posts` and `pages` of them), and what stops that. */
-  update?: { posts: number; pages: number; addresses: { kept: number; pending: number; lost: number }; pictures: number; missing: Array<{ post: string; ref: string; problem: string; notFound?: true }>; missingCount: number; downloads?: PostImportDownloads; newTerms: { categories: string[]; tags: string[] }; oldSiteLinks: PostImportPreview['oldSiteLinks']; archiveRedirects: PostImportArchiveRedirects; problems: string[] };
+  update?: { posts: number; pages: number; addresses: { kept: number; pending: number; lost: number }; pictures: number; files?: number; missing: Array<{ post: string; ref: string; problem: string; notFound?: true; file?: true }>; missingCount: number; missingFileCount?: number; downloads?: PostImportDownloads; newTerms: { categories: string[]; tags: string[] }; oldSiteLinks: PostImportPreview['oldSiteLinks']; archiveRedirects: PostImportArchiveRedirects; problems: string[] };
 }
 
 /**
@@ -2080,6 +2087,8 @@ export interface PostImportDownloads {
   from: 'posts' | 'pages' | 'both';
   downloaded: number;
   failed: number;
+  /** Of those offered, how many are files the posts link to (#3876) rather than pictures; absent when none. */
+  files?: number;
 }
 
 /**
@@ -2161,8 +2170,11 @@ export interface PostImportResult {
   addedToNavigation?: boolean;
   /** Whether it joined the footer's links (#1882); absent when none was asked for. */
   addedToFooter?: boolean;
-  /** The pictures that did not come through (the library refused them): the file, the posts that show it, and why. */
-  notes?: Array<{ file: string; posts: string[]; reason: string }>;
+  /**
+   * The pictures that did not come through (the library refused them): the file, the posts that show it, and why;
+   * `linked` for a file the posts link to (#3876), whose links go to the old site instead.
+   */
+  notes?: Array<{ file: string; posts: string[]; reason: string; linked?: true }>;
   message?: string;
 }
 

@@ -10,6 +10,7 @@
  */
 import type { Collection, EntryDoc, LinkValue, ProjectState } from './types';
 import { STOREFRONT_LINK_PREFIX, type RichRoutes } from './richtext';
+import { isLinkedFileKind } from './document-files';
 import { isShopifyConnection } from './shopify/connection';
 import { ARCHIVE_FOLDERS, archivePageSize, findEntry, groupingFolder, hasArchivePages, hasTermArchives, isArchiveGrouping, isDraftEntry, isTermId, siteEntries } from './collections';
 import { hasTerm } from './entry-feed';
@@ -286,12 +287,17 @@ export function collectionIndexRoutes(state: ProjectState): Record<string, strin
 }
 
 /**
- * Where a link shown on a page goes when it goes to an entry's page or a term's archive, by that address in lowercase:
- * how text edited on the page reads those links back (see linkFromTarget). A page or an index at the same address is
- * read as that first.
+ * Where a link shown on a page goes when it goes to an entry's page, a term's archive or a library file it downloads,
+ * by that address in lowercase: how text edited on the page reads those links back (see linkFromTarget). A page or an
+ * index at the same address is read as that first.
  */
 export function linkRoutes(state: ProjectState): RichRoutes {
   const out: RichRoutes = {};
+  // A download (#3876) as the site writes it (generator resolveLink): its file under /assets/, read as linkFromTarget
+  // reads a path, with a closing slash.
+  for (const a of Object.values(state.assets?.assets ?? {})) {
+    if (isLinkedFileKind(a?.kind) && typeof a.file === 'string' && a.file.startsWith('static/assets/')) out[`/${a.file.slice('static/'.length)}/`.toLowerCase()] = { type: 'document', target: a.id };
+  }
   for (const e of siteEntries(state)) out[e.route.toLowerCase()] = { type: 'entry', target: e.entry.id };
   for (const p of archivePages(state)) {
     const at = p.route.toLowerCase();
