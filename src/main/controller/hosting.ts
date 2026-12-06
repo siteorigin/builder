@@ -3359,6 +3359,9 @@ export class HostingPublishing {
       // Asked again just before the host is: a project closing, or made Password protected, while the list was read.
       if (this.context.closing || this.context.session !== s) return stopped();
       if (passwordProtected(s.state.site)) return fail('invalid', 'Rolling back isn’t offered while the site is Password protected: an earlier deployment may not ask for the password. Publish instead.');
+      // Still the project's writer, as a publish is before it uploads: one that lost its lock could not record what it changed.
+      if (s.readOnly || !(await s.stillOwner())) return fail('read-only', READ_ONLY);
+      if (run.abort.signal.aborted || this.context.closing || this.context.session !== s) return stopped();
       // Asked of the host from here: only the project closing stops what follows, and the rollback is looked for by
       // Check what's live if its outcome is unknown.
       run.finalizing = true;
