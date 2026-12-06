@@ -64,6 +64,8 @@ describe('requests answered before the theme packs are verified', () => {
   });
 
   it('keeps the editor’s compiled script between launches', () => {
-    expect(source.text).toMatch(/registerSchemesAsPrivileged\(\[\{ scheme: 'app', privileges: \{[^}]*\bcodeCache: true\b[^}]*\} \}\]\)/);
+    expect(source.text).toMatch(
+      /registerSchemesAsPrivileged\(\[\s*\{\s*scheme: 'app',\s*privileges: \{[^}]*\bcodeCache: true\b[^}]*\}\s*\}\s*\]\)/
+    );
   });
 });

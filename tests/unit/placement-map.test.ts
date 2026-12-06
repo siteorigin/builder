@@ -21,11 +21,10 @@ describe('placement map', () => {
 
   it('gives neighbour rows no border or box background, so they do not look like buttons', () => {
     const css = readFileSync('src/renderer/src/panels/InsertPanel.css', 'utf8');
-    const rule = (sel: string) =>
-      css
-        .split('\n')
-        .map((l) => l.trim())
-        .find((l) => l.startsWith(sel + ' {')) ?? '';
+    const rule = (selector: string) => {
+      const start = css.indexOf(`${selector} {`);
+      return start < 0 ? '' : css.slice(start, css.indexOf('}', start) + 1);
+    };
     const ctx = rule('.insert-peek-map .ctx');
     expect(ctx).not.toBe('');
     expect(ctx).not.toMatch(/box-shadow|border|background/);

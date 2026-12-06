@@ -443,7 +443,7 @@ describe('a website built as a server, for each host', () => {
       expect(source).toMatch(/^export \{ default \} from '\.\.\/bundle\/sveltekit-render\.mjs';$/m);
       expect(entryConfig('sveltekit-render.mjs', source)).toEqual({
         name: 'SvelteKit server',
-        generator: '@sveltejs/adapter-netlify@7.1.0',
+        generator: `@sveltejs/adapter-netlify@${HOST_TOOL_PINS['@sveltejs/adapter-netlify']}`,
         path: ['/*'],
         excludedPath: ['/.netlify/*'],
         preferStatic: true
@@ -456,7 +456,12 @@ describe('a website built as a server, for each host', () => {
       expect(holding(bundle, 'id: "/old"').length).toBeGreaterThan(0);
       expect(holding(bundle, HOOK).length).toBeGreaterThan(0);
       // The server code the bundle took in is gone, and nothing left imports a package by name.
-      for (const f of ['serverless.js', 'server-sveltekit-render.js', 'server/index.js', 'server/index.js.map'])
+      for (const f of [
+        'sveltekit/serverless.js',
+        'sveltekit/server-sveltekit-render.js',
+        'sveltekit/server/index.js',
+        'sveltekit/server/index.js.map'
+      ])
         expect(existsSync(join(v1, f)), f).toBe(false);
       expectServerCode(await answers(site, fn, '(r) => m.default(r, { ip: "127.0.0.1" })'));
       // The project's _headers goes into the folder it publishes, its rule for every file under the sub-path.
@@ -835,7 +840,8 @@ describe('a server, as each host builds it from the repository', () => {
       // Netlify's own build packages the function with its packages: the adapter's output is left as it wrote it.
       if (host === 'netlify') {
         expect(existsSync(join(site, '.netlify/v1/bundle'))).toBe(false);
-        for (const f of ['serverless.js', 'server/index.js']) expect(existsSync(join(site, '.netlify/v1', f)), f).toBe(true);
+        for (const f of ['sveltekit/serverless.js', 'sveltekit/server/index.js'])
+          expect(existsSync(join(site, '.netlify/v1', f)), f).toBe(true);
       }
     },
     CASE_MS

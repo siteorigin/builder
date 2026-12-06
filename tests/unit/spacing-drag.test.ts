@@ -597,7 +597,7 @@ describe('where a padding handle is drawn (#905)', () => {
   it('measures the grip as the canvas draws it', () => {
     // GRIP_HALF is half the 24px square a grip is in Canvas.css, either way; a mismatch would let the grip onto content.
     const css = readFileSync('src/renderer/src/panels/Canvas.css', 'utf8');
-    expect(css).toMatch(new RegExp(`\\.ov-space-handle \\{[^}]*width: ${GRIP_HALF * 2}px; height: ${GRIP_HALF * 2}px;`));
+    expect(css).toMatch(new RegExp(`\\.ov-space-handle \\{[^}]*width: ${GRIP_HALF * 2}px;\\s+height: ${GRIP_HALF * 2}px;`));
     // A handle that drags across (.x) is the same square, not resized.
     expect(css).not.toMatch(/\.ov-space-handle\.x \{[^}]*(width|height):/);
   });

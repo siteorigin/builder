@@ -1,13 +1,15 @@
+import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 /** The box-shadow layers of a rule in Canvas.css, outside any @media block. */
 function shadowLayers(selector: string): string[] {
   const css = readFileSync('src/renderer/src/panels/Canvas.css', 'utf8');
-  const at = css.indexOf(`${selector} { box-shadow:`);
+  const at = css.indexOf(`${selector} {`);
   expect(at).toBeGreaterThan(-1);
   const rule = css.slice(at, css.indexOf('}', at));
-  const value = rule.slice(rule.indexOf('box-shadow:') + 'box-shadow:'.length).replace(/;\s*$/, '');
+  const value = /box-shadow:\s*([^;]+);/.exec(rule)?.[1];
+  assert.ok(value, `Expected a box shadow for ${selector}`);
   // Split on the commas between layers, not those inside var() or color-mix().
   const layers: string[] = [];
   let depth = 0;

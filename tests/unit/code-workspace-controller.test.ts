@@ -389,6 +389,6 @@ describe('the code workspace’s IPC for new, renamed and deleted files (#1873)'
     const at = main.indexOf(`handle('project:${method}'`);
     expect(at).toBeGreaterThan(-1);
     expect(main.indexOf(`handle('project:${method}'`, at + 1)).toBe(-1);
-    expect(main.slice(at, main.indexOf('\n', at))).toContain(call);
+    expect(main.slice(at).match(/^handle\([\s\S]*?\);/)?.[0]).toContain(call);
   });
 });

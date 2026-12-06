@@ -268,6 +268,11 @@ describe('the deployment target', () => {
     }
     // Cloudflare's Vite plugin uses the project's own Wrangler, never a second copy with its own workerd.
     expect(lock.packages['node_modules/@cloudflare/vite-plugin'].dependencies.wrangler).toBe(HOST_TOOL_PINS.wrangler);
+    // Vite and the starter use the same Rolldown and native bindings.
+    for (const tree of [starterLock, lock]) {
+      const copies = Object.keys(tree.packages).filter((path) => path.endsWith('/rolldown'));
+      expect(copies).toEqual(['node_modules/rolldown']);
+    }
     const copies = Object.keys(lock.packages).filter((p) => /node_modules\/(wrangler|workerd|miniflare)$/.test(p));
     expect(copies.sort()).toEqual(['node_modules/miniflare', 'node_modules/workerd', 'node_modules/wrangler']);
   });

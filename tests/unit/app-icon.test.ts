@@ -73,6 +73,6 @@ describe('the app icon', () => {
     const builder = readFileSync(join(process.cwd(), 'electron-builder.yml'), 'utf8');
     const script = readFileSync(join(process.cwd(), 'scripts', 'app-icon', 'build.mjs'), 'utf8');
     expect(builder).toMatch(/CFBundleIconName: AppIcon\b/);
-    expect(script).toMatch(/'--app-icon', 'AppIcon'/);
+    expect(script).toMatch(/'--app-icon',\s*'AppIcon'/);
   });
 });

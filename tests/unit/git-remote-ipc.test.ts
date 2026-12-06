@@ -38,9 +38,9 @@ describe('the Git repository IPC', () => {
 
   it('refuses connecting, disconnecting and publishing in a project open read-only, before the controller is asked', () => {
     for (const method of ['gitRemoteConnect', 'gitRemoteDisconnect', 'gitRemotePublish', 'gitRemotePull'])
-      expect(body(method), method).toMatch(
+      expect(body(method).replace(/\s+/g, ' '), method).toMatch(
         new RegExp(
-          `\\(readOnlyReason\\(\\) \\? \\{ ok: false, code: 'read-only', message: readOnlyReason\\(\\) \\} : controller\\.${method}\\(`
+          `=> \\(?readOnlyReason\\(\\) \\? \\{ ok: false, code: 'read-only', message: readOnlyReason\\(\\) \\} : controller\\.${method}\\(`
         )
       );
     for (const method of ['gitRemoteStatus', 'gitRemoteCheck', 'gitRemoteCancel'])

@@ -79,9 +79,9 @@ describe('the hosting IPC', () => {
       const at = main.indexOf(`handle('project:${method}'`);
       const body = main.slice(at, main.indexOf('handle(', at + 1));
       // Read-only answers the refusal; only a writable project reaches the controller.
-      expect(body).toMatch(
+      expect(body.replace(/\s+/g, ' ')).toMatch(
         new RegExp(
-          `\\(readOnlyReason\\(\\) \\? \\{ ok: false, code: 'read-only', message: readOnlyReason\\(\\)[^}]*\\} : controller\\.${method}\\(`
+          `=> \\(?readOnlyReason\\(\\) \\? \\{ ok: false, code: 'read-only', message: readOnlyReason\\(\\)[^}]*\\} : controller\\.${method}\\(`
         )
       );
     }
@@ -90,7 +90,7 @@ describe('the hosting IPC', () => {
   it('hands every argument on: the kind of site to make, and the binding and request a variable is read or set with', () => {
     const body = (method: string) => {
       const at = main.indexOf(`handle('project:${method}'`);
-      return main.slice(at, main.indexOf('handle(', at + 1));
+      return main.slice(at, main.indexOf('handle(', at + 1)).replace(/\s+/g, ' ');
     };
     expect(body('hostingCreateSite')).toContain(
       '(provider: unknown, accountId: unknown, name: unknown, kind?: unknown, connectionId?: unknown) => controller.hostingCreateSite(provider, accountId, name, kind, connectionId)'

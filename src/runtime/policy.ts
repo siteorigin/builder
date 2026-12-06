@@ -2,7 +2,7 @@
 import { createReadStream, realpathSync, statSync } from 'node:fs';
 import { isPreviewTarget } from '@shared/live/preview';
 import { extname, isAbsolute, join, relative, sep } from 'node:path';
-import type { DevEnvironment, Plugin } from 'vite';
+import type { Plugin, ResolvedConfig } from 'vite';
 
 /**
  * Folders of the project the dev server does not watch (nor a cloud drive's conflict copies of them), and the build
@@ -182,7 +182,7 @@ const RAW_TYPES: Record<string, string> = {
  */
 export function crossDrivePlugin(
   dir: string,
-  allowed: ((config: DevEnvironment['config'], file: string) => boolean) | null,
+  allowed: ((config: ResolvedConfig, file: string) => boolean) | null,
   platform: NodeJS.Platform = process.platform
 ): Plugin {
   const windows = platform === 'win32';
@@ -198,7 +198,6 @@ export function crossDrivePlugin(
     },
     configureServer(server) {
       if (!windows || !allowed) return;
-      const clientConfig = server.environments.client.config;
       // After Vite's own middlewares and before SvelteKit's pages: only a request Vite found no file for reaches it.
       return () => {
         server.middlewares.use((req, res, next) => {
@@ -207,11 +206,11 @@ export function crossDrivePlugin(
           const base = server.config.base || '/';
           const url = base !== '/' && asked.startsWith(base) ? asked.slice(base.length - 1) : asked;
           const file = req.method === 'GET' || req.method === 'HEAD' ? crossDriveFile(url, dir) : null;
-          if (!file || !allowed(clientConfig, file)) return next();
+          if (!file || !allowed(server.config, file)) return next();
           let size: number;
           try {
             // Where it really is, too: a link in an allowed folder never serves what is outside it, or denied.
-            if (!allowed(clientConfig, realpathSync.native(file).replaceAll('\\', '/'))) return next();
+            if (!allowed(server.config, realpathSync.native(file).replaceAll('\\', '/'))) return next();
             const st = statSync(file);
             if (!st.isFile()) return next();
             size = st.size;
