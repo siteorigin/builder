@@ -393,6 +393,14 @@ describe('Netlify: connecting', () => {
     expect(err.tokenRefused).toBeFalsy();
   });
 
+  it('keeps the token out of a refusal Netlify explains under `error` (#4005)', async () => {
+    const net = fakeNetlify();
+    net.intercept = () => ({ status: 403, json: { error: `${'x'.repeat(200)} ${TOKEN} ${'y'.repeat(60)}` } });
+    const err = await failing(adapter(net).a.verifyToken(TOKEN));
+    expect(err.code).toBe('auth-rejected');
+    expect(err.message).not.toContain(TOKEN.slice(0, 8));
+  });
+
   it('says it of the deployment request itself, even when the reason comes late in a long message (#3678)', async () => {
     const net = fakeNetlify();
     const { files } = filesOf(website);

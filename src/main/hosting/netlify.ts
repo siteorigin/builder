@@ -494,7 +494,7 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
         else opts.track.refused = true;
       }
       const wait = res.status === 429 ? retryAfter(res.headers) : null;
-      const err = new NetlifyHttpError(res.status, isRecord(parsed) && typeof parsed.message === 'string' ? { ...parsed, message: redactSecrets(parsed.message, [token]) } : parsed, wait);
+      const err = new NetlifyHttpError(res.status, isRecord(parsed) ? { ...parsed, ...(typeof parsed.message === 'string' ? { message: redactSecrets(parsed.message, [token]) } : {}), ...(typeof parsed.error === 'string' ? { error: redactSecrets(parsed.error, [token]) } : {}) } : parsed, wait);
       const retryable = res.status === 429 ? attempt < opts.attempts || (opts.once429 && rateLimited++ === 0) : res.status >= 500 && attempt < opts.attempts;
       if (!retryable) throw err;
       const ms = res.status === 429 ? (wait ?? 2000 * attempt) : 1000 * attempt;
