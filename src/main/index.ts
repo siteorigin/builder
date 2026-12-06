@@ -1085,6 +1085,7 @@ function registerIpc() {
   // A recent project's card pointed at or focused on Welcome, or none any more (#1767): a folder path, or null.
   handle('projects:warm', (dir?: unknown) => controller.warm(typeof dir === 'string' && dir ? dir : null));
   handle('projects:trustAndOpen', (dir: string, opts?: unknown) => controller.trustAndOpen(dir, { replaces: replacing(opts) }));
+  handle('projects:repair', (dir: unknown, version: unknown) => controller.repairDamaged(dir, version));
   handle('projects:close', () => controller.closeProject());
   handle('projects:duplicate', (opts?: unknown) => {
     const o = (opts ?? {}) as { name?: unknown; parentDir?: unknown; opening?: unknown; mode?: unknown };

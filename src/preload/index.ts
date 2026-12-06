@@ -52,6 +52,7 @@ const api: BuilderApi = {
     cancelOpen: invoke('projects:cancelOpen'),
     warm: invoke('projects:warm'),
     trustAndOpen: opening('projects:trustAndOpen'),
+    repair: invoke('projects:repair'),
     close: invoke('projects:close'),
     duplicate: invoke('projects:duplicate'),
     reveal: invoke('projects:reveal')

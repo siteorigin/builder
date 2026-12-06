@@ -696,7 +696,7 @@ export function Editor() {
     perfMark('open.requested', { chosen: dir === undefined ? 'dialog' : 'path' });
     // The project this was asked over: an offer in the reply belongs to it, and goes when it does.
     const askedIn = getState().snapshot?.workspaceKey;
-    const sayDamaged = damagedReply(askedIn);
+    const sayDamaged = damagedReply(askedIn, (d) => openProject(d));
     void api.projects
       .open(dir, opts)
       .then(

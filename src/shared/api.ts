@@ -761,10 +761,19 @@ export type TrustRequest = { dir: string; name: string; reason: 'new' | 'changed
 export type NearbyProject = { dir: string; name: string };
 /**
  * A project that was not opened because one of its files could not be read (#2151): its folder, the sentence naming the
- * file and why, what Show in folder reveals (the file, or the project's manifest when the file is not there), and its
- * entry's folder on Recent projects when it is listed.
+ * file and why, what Show in folder reveals (the file, or the project's manifest when the file is not there), its
+ * entry's folder on Recent projects when it is listed, and the saved versions it could be restored from to open it
+ * (#3837), newest first.
  */
-export type DamagedProject = { dir: string; reason: string; reveal: string; recent?: string };
+export type DamagedProject = { dir: string; reason: string; reveal: string; recent?: string; versions: RepairVersion[] };
+/** A saved version a project that won't open could be restored from (#3837): every document it holds reads back and opens. */
+export type RepairVersion = { id: string; name: string; time: string };
+/**
+ * Restoring a project that won't open from one of its saved versions (#3837): the version's name and the folder the
+ * project's own documents were kept in, and `closed` when it was the project open here and was closed for it; or why
+ * it could not be restored (nothing was changed but what `message` says).
+ */
+export type RepairProjectResult = { ok: true; name: string; archive: string; closed?: boolean } | { ok: false; message: string };
 
 /**
  * A project ZIP file being unpacked: into a new folder in `dir`, named `folder` unless that name is taken (then a
@@ -2532,6 +2541,12 @@ export interface BuilderApi {
      */
     warm(dir: string | null): Promise<void>;
     trustAndOpen(dir: string, opts?: { replaces?: string }): Promise<{ ok: boolean; message?: string; damaged?: DamagedProject }>;
+    /**
+     * Restore the project at `dir`, which would not open, from its saved version `version` (#3837), keeping the
+     * documents it holds now aside in .siteorigin/recovery/. Nothing is opened: the caller opens it as it opens any
+     * project. Refused while another app holds the project, or while it is the project open here.
+     */
+    repair(dir: string, version: string): Promise<RepairProjectResult>;
     /** ok is false when the author chose to keep editing a change that could not be saved. */
     close(): Promise<{ ok: boolean }>;
     /** Copy the open project's source to a new folder, which is trusted and listed in Recent projects; the open project stays open. */
