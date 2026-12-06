@@ -2190,10 +2190,12 @@ export class Orchestrator extends ConversationStore {
               if (websiteInspections >= MAX_WEBSITE_INSPECTIONS) return { refused: `At most ${MAX_WEBSITE_INSPECTIONS} pages can be inspected in one request: work from what the earlier inspections found.` };
               // Counted before it opens, so calls sent together never pass the limit between them.
               websiteInspections++;
-              // A small window keeps its room for the work: the design is given in brief, with no picture.
+              // A small window keeps its room for the work: the design is given in brief, with no picture. A local model
+              // that sees still gets one (#3864), its windows being small as a rule: the request leaves it out if it would
+              // not fit, as it does any picture.
               const now = ad.adapter.capabilities();
               const compact = onlyFocused || now.contextWindowTokens < FOCUSED_WINDOW_TOKENS;
-              const seesPictures = !!capabilities.vision && !compact;
+              const seesPictures = !!capabilities.vision && (!compact || ad.provider === 'local');
               // Stop never waits for the window to be set up or cleared: the inspector, told by the signal, ends on its own.
               const result = await untilStopped(this.deps.inspectWebsite!(named, { signal, picture: seesPictures }), signal);
               return { result, seesPictures, compact };
@@ -3510,4 +3512,4 @@ const steppedText = (s: { direction: 'undo' | 'redo'; steps: number; label?: str
 const restoredNothingMore = (r: { name: string }) => `This request restored the version "${r.name}", its one change, so it can change nothing more. Tell the user what was done; they can ask for more changes in a new message.`;
 
 /** What an opening found before the site changed under a question names, for the model (#1406, #1937). */
-const STALE_OPENING: Partial<Record<EditorOpening['kind'], string>> = { sourceSettings: 'That collection was deleted', postImport: 'That collection was deleted', entry: 'That entry was deleted', section: 'That section was deleted', outline: 'That page was deleted', pageSettings: 'That page was deleted', component: 'That component was deleted', layout: "That collection's layout was turned off, or the collection deleted," };
+const STALE_OPENING: Partial<Record<EditorOpening['kind'], string>> = { sourceSettings: 'That collection was deleted', import: 'That collection was deleted', entry: 'That entry was deleted', section: 'That section was deleted', outline: 'That page was deleted', pageSettings: 'That page was deleted', component: 'That component was deleted', layout: "That collection's layout was turned off, or the collection deleted," };

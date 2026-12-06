@@ -4,6 +4,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { LiveHostState, LiveJoinRequest, LiveRun } from '../../src/shared/api';
 import { parseInviteLink, resolveRelayUrl } from '../../src/shared/live/relay-url';
 import { LiveHostManager, type LiveHostTimings } from '../../src/main/live/host';
+import { LIVE_CLOSE_CODES } from '../../src/shared/live/close-codes';
 import { joinGuest, previewOrigin, randomAddress, redeemTicket, startRelay, wait, type Relay } from './relay-harness';
 
 /**
@@ -336,19 +337,40 @@ describe('losing the relay connection', () => {
     expect(h.requests.length).toBe(1);
   });
 
-  it('refuses commands while reconnecting, and gives up once the outage outlasts its budget', async () => {
-    const h = host({ relayUrl: undefined, timings: { outageMs: 300, backoffBaseMs: 1000, backoffMaxMs: 1000 } });
-    const { run } = await started(h);
-    // From here the relay cannot be reached: the only retry, at the budget's end, fails, and the session ends.
-    h.manager.createSocket = () => {
-      throw new Error('offline');
-    };
-    h.sockets[0].socket.close(3999);
-    await until(() => h.manager.state.phase === 'reconnecting', 'reconnecting');
-    expect(h.manager.setLocked(run, true)).toMatchObject({ ok: false, message: expect.stringContaining('reconnecting') });
-    await until(() => h.manager.state.phase === 'idle', 'giving up', 5000);
-    expect(h.manager.state).toEqual({ phase: 'idle', lastError: expect.stringContaining('could not get it back') });
-  });
+  it('refuses commands while reconnecting, and gives up when the relay closes the room: both keep it for the relay’s grace', async () => {
+    const brief = await startRelay({ HOST_RECONNECT_GRACE_MS: '600' });
+    try {
+      const h = host({ relayUrl: await brief.origin(), timings: { backoffBaseMs: 1000, backoffMaxMs: 1000 } });
+      const { run, state } = await started(h);
+      // A guest waiting in the room sees the relay close it.
+      const bea = await joinGuest(brief, state.roomId, 'Bea');
+      // From here the relay cannot be reached: every retry within the grace fails, and the session ends at its end.
+      let tries = 0;
+      h.manager.createSocket = () => {
+        tries++;
+        throw new Error('offline');
+      };
+      const droppedAt = Date.now();
+      h.sockets[0].socket.close(3999);
+      await until(() => h.manager.state.phase === 'reconnecting', 'reconnecting');
+      expect(h.manager.setLocked(run, true)).toMatchObject({ ok: false, message: expect.stringContaining('reconnecting') });
+      // Part way through, the relay still holds the room and the host is still trying.
+      await wait(200);
+      expect(h.manager.state.phase).toBe('reconnecting');
+      expect(bea.guest.closeEvent).toBeNull();
+      await until(() => h.manager.state.phase === 'idle', 'giving up', 5000);
+      const gaveUpAfter = Date.now() - droppedAt;
+      expect(gaveUpAfter).toBeGreaterThanOrEqual(590);
+      expect(gaveUpAfter).toBeLessThan(1400);
+      expect(h.manager.state).toEqual({ phase: 'idle', lastError: expect.stringContaining('could not get it back') });
+      expect(tries).toBeGreaterThanOrEqual(1);
+      // And the relay closes the room on the same grace: no reconnect after the host gave up could have got it back.
+      expect((await bea.guest.closed(1500)).code).toBe(LIVE_CLOSE_CODES.HOST_GONE);
+      expect(Date.now() - droppedAt).toBeLessThan(2000);
+    } finally {
+      await brief.dispose();
+    }
+  }, 30_000);
 });
 
 describe('ending a live session', () => {

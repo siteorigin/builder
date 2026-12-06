@@ -2,7 +2,7 @@ import { lookup as dnsLookup } from 'node:dns/promises';
 import { newId } from '@shared/ids';
 import type { LocalCheck, TokenUsage } from '@shared/api';
 import { checkLocalBaseURL, localContextWindow, localKeyProblem, localModelName, localModelNames, type LocalToolMode, type LocalURLCheck } from '@shared/local';
-import type { AdapterNote, AgentModelAdapter, CanonicalItem, CanonicalModelRequest, ContextOverflow, ModelCapabilities, ModelErrorCode, ModelEvent, StopReason, ToolCall, ToolDefinition } from './types';
+import type { AdapterNote, AgentModelAdapter, CanonicalItem, CanonicalModelRequest, ContextOverflow, ModelCapabilities, ModelErrorCode, ModelEvent, StopReason, ToolCall, ToolDefinition, ToolImage } from './types';
 import type { JsonSchema } from './strict-schema';
 import { redact } from './types';
 import { afterThinking, envelopeInstructions, envelopeSchema, FINISH_ACTION, opensWithAnswer, parseEnvelope, partialStatus, stripThinking } from './constrained';
@@ -52,6 +52,8 @@ export type LocalServerKind = 'llama.cpp' | 'ollama' | 'lm-studio' | 'vllm';
 export interface LocalContext {
   windowTokens?: number;
   server?: LocalServerKind;
+  /** Whether the server says the loaded model takes pictures (#3864), when it says. */
+  vision?: boolean;
 }
 
 export interface LocalAdapterOptions {
@@ -112,7 +114,26 @@ type TurnResult =
   | { kind: 'error'; error: LocalError; streamed?: boolean; errorBody?: string }
   | { kind: 'http'; status: number; body: string; retryAfterMs?: number }
   | { kind: 'unusable'; problem: string; raw: string };
-type ChatMessage = { role: 'system' | 'user' | 'assistant' | 'tool'; content: string; tool_calls?: unknown[]; tool_call_id?: string; name?: string };
+/** A user message's text and pictures, in order, as Chat Completions takes them (#3864). */
+type ContentPart = { type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } };
+type ChatMessage = { role: 'system' | 'user' | 'assistant' | 'tool'; content: string | ContentPart[]; tool_calls?: unknown[]; tool_call_id?: string; name?: string };
+
+/** Two user messages as one, with the same break between them whether either carries a picture or not. */
+function joined(a: ChatMessage['content'], b: ChatMessage['content']): ChatMessage['content'] {
+  if (typeof a === 'string' && typeof b === 'string') return `${a}\n\n${b}`;
+  const parts = (c: ChatMessage['content']): ContentPart[] => (typeof c === 'string' ? [{ type: 'text', text: c }] : c);
+  const [first, second] = [parts(a), parts(b)];
+  const last = first[first.length - 1];
+  const next = second[0];
+  // Text that meets text is one part, as two string messages would be one string.
+  if (last?.type === 'text' && next?.type === 'text') return [...first.slice(0, -1), { type: 'text', text: `${last.text}\n\n${next.text}` }, ...second.slice(1)];
+  return [...first, ...second];
+}
+
+/** A tool result's picture as a Chat Completions part. */
+function imagePart(image: ToolImage): ContentPart {
+  return { type: 'image_url', image_url: { url: `data:${image.mediaType};base64,${image.data}` } };
+}
 
 const CANCELLED: LocalError = { code: 'cancelled', message: 'Canceled' };
 
@@ -179,6 +200,9 @@ function retriesFullSchema(text: string, param: string): boolean {
   if (param) return param.startsWith('response_format.json_schema');
   return !CONTEXT_FULL.test(text) && !FORMAT_TYPE_REFUSED.test(text);
 }
+
+/** A refusal that names pictures, as the orchestrator reads one to ask again without them. */
+const PICTURE_WORDS = /(?<![a-z])(?:images?|vision)(?![a-z])/i;
 
 const CONTEXT_FULL = /context (size|length|window)|exceeds? .*context|n_ctx|too many tokens|prompt is too long/i;
 
@@ -372,7 +396,7 @@ function alternate(messages: ChatMessage[]): ChatMessage[] {
     // User messages that meet are merged. Replies are not: each may be a JSON envelope, which must stay whole.
     const last = out[out.length - 1];
     if (m.role === 'user' && counted === 'user' && last?.role === 'user') {
-      last.content += `\n\n${m.content}`;
+      last.content = joined(last.content, m.content);
       continue;
     }
     if (m.role === counted) out.push(m.role === 'user' ? { role: 'assistant', content: TOOL_RESULTS_READ } : { role: 'user', content: GO_ON });
@@ -412,6 +436,8 @@ export class LocalAdapter implements AgentModelAdapter {
   /** The server answered `discoverLocalContext`, so the size in Settings can be cleared and read from it instead. */
   private reportsSize: boolean;
   private server: LocalServerKind | undefined;
+  /** The model takes pictures (#3864): as the server reports, or else as its profile says. */
+  private vision: boolean;
 
   constructor(private endpoint: LocalEndpoint, private opts: LocalAdapterOptions = {}) {
     this.url = checkLocalBaseURL(endpoint.baseURL, endpoint.allowRemote);
@@ -422,6 +448,7 @@ export class LocalAdapter implements AgentModelAdapter {
     this.reported = count(opts.context?.windowTokens);
     this.reportsSize = this.reported !== undefined;
     this.server = opts.context?.server;
+    this.vision = opts.context?.vision ?? this.profile.vision ?? false;
   }
 
   private window(): number {
@@ -436,7 +463,8 @@ export class LocalAdapter implements AgentModelAdapter {
       parallelToolCalls: this.mode === 'native',
       contextWindowTokens: this.window(),
       maxOutputTokens: this.profile.maxOutput,
-      contextWindowKnown: localWindow(this.configured, this.reported, this.profile).known
+      contextWindowKnown: localWindow(this.configured, this.reported, this.profile).known,
+      vision: this.vision
     };
   }
 
@@ -477,7 +505,15 @@ export class LocalAdapter implements AgentModelAdapter {
 
   private messages(items: CanonicalItem[], constrained: boolean): ChatMessage[] {
     const out: ChatMessage[] = [];
+    // Pictures the native tool results just read carry, sent once the whole batch of results is in: a tool message
+    // takes text alone, and nothing may come between a call's results.
+    let pictures: ContentPart[] = [];
+    const showPictures = () => {
+      if (pictures.length) out.push({ role: 'user', content: [{ type: 'text', text: pictures.length > 1 ? 'The pictures those results describe:' : 'The picture that result describes:' }, ...pictures] });
+      pictures = [];
+    };
     for (const it of items) {
+      if (it.kind !== 'tool_result') showPictures();
       if (it.kind === 'user') out.push({ role: 'user', content: it.text });
       else if (it.kind === 'assistant') {
         // A finish is replayed as an envelope too, so a repair turn still shows the format the model must use.
@@ -497,9 +533,19 @@ export class LocalAdapter implements AgentModelAdapter {
             content: it.text,
             tool_calls: it.toolCalls.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: replayableArgs(c.arguments) } }))
           });
-      } else if (constrained) out.push({ role: 'user', content: `${it.isError ? 'Error from' : 'Result of'} ${it.name}:\n${it.content}` });
-      else out.push({ role: 'tool', tool_call_id: it.callId, name: it.name, content: it.content });
+      } else {
+        // A picture goes only to a model that takes them, whoever put it in the request (#3864).
+        const picture = it.image && this.vision ? imagePart(it.image) : null;
+        if (constrained) {
+          const text = `${it.isError ? 'Error from' : 'Result of'} ${it.name}:\n${it.content}`;
+          out.push({ role: 'user', content: picture ? [{ type: 'text', text }, picture] : text });
+        } else {
+          out.push({ role: 'tool', tool_call_id: it.callId, name: it.name, content: it.content });
+          if (picture) pictures.push(picture);
+        }
+      }
     }
+    showPictures();
     return out;
   }
 
@@ -532,6 +578,22 @@ export class LocalAdapter implements AgentModelAdapter {
       this.envelopes.set(tools, entry);
     }
     return entry;
+  }
+
+  /**
+   * Whether a failed request was refused for the picture it carried (#3864): its error names images, or the message
+   * content a picture made a list of parts, rather than an option the server can do without, or the context's size.
+   * llama.cpp answers a model loaded without its vision part with a 500. A refused key, a busy server or one still
+   * loading keeps its own handling, whatever it says.
+   */
+  private refusesPicture(status: number, body: string, sent: ChatMessage[], items: CanonicalItem[]): boolean {
+    if (![400, 404, 415, 422, 500].includes(status) || !this.vision || !items.some((it) => it.kind === 'tool_result' && !!it.image)) return false;
+    const text = serverMessage(body);
+    const param = serverParam(body);
+    if (CONTEXT_FULL.test(text) || /loading/i.test(text) || /^(?:response_format|stream_options)\b/.test(param)) return false;
+    const part = /^messages\[(\d+)\]\.content\b/.exec(param);
+    if (part) return Array.isArray(sent[Number(part[1])]?.content);
+    return PICTURE_WORDS.test(text);
   }
 
   /**
@@ -620,6 +682,11 @@ export class LocalAdapter implements AgentModelAdapter {
         return;
       }
       if (result.kind === 'http') {
+        // A picture the server will not take is the run's to leave out (#3864): it asks the same step again without it.
+        if (this.refusesPicture(result.status, result.body, body.messages as ChatMessage[], req.items)) {
+          yield fail({ code: 'invalid_request', message: `The local server would not take the image: ${serverMessage(result.body, this.endpoint.apiKey) || `status ${result.status}`}` }, corrections.length > 0);
+          return;
+        }
         if (fallbacks < MAX_FALLBACKS && this.fallBack(result.status, result.body, constrained, req.tools)) {
           fallbacks++;
           note?.({ kind: 'resend', reason: 'server fallback', status: result.status, message: serverMessage(result.body, this.endpoint.apiKey) });
@@ -892,8 +959,9 @@ export async function listLocalModels(endpoint: Pick<LocalEndpoint, 'baseURL' | 
 /**
  * The context size the server has `model` loaded with, from whichever report it offers: llama.cpp's `/props` and
  * `/models` metadata, LM Studio's `/api/v0/models`, Ollama's `/api/ps`, or vLLM's `max_model_len`. A training
- * context or a model's maximum is never taken for the loaded size. Every request goes to the saved server, with
- * one short deadline for all of them; a server that reports nothing yields an empty answer, never an error.
+ * context or a model's maximum is never taken for the loaded size. Whether the model takes pictures (#3864) comes from
+ * the same reports and Ollama's `/api/show`. Every request goes to the saved server, with one short deadline for all
+ * of them; a server that reports nothing yields an empty answer, never an error.
  */
 export async function discoverLocalContext(endpoint: Pick<LocalEndpoint, 'baseURL' | 'apiKey' | 'allowRemote' | 'model'>, opts: Pick<LocalAdapterOptions, 'fetch' | 'lookup'> & { timeoutMs?: number; signal?: AbortSignal } = {}): Promise<LocalContext> {
   const url = checkLocalBaseURL(endpoint.baseURL, endpoint.allowRemote);
@@ -906,9 +974,10 @@ export async function discoverLocalContext(endpoint: Pick<LocalEndpoint, 'baseUR
   // A Stop, or permission for a remote server withdrawn, ends the probes at once.
   const stop = () => ctl.abort();
   opts.signal?.addEventListener('abort', stop, { once: true });
-  const get = async (target: string): Promise<Record<string, any> | undefined> => {
+  const get = async (target: string, post?: unknown): Promise<Record<string, any> | undefined> => {
     try {
-      const res = await (opts.fetch ?? globalThis.fetch)(target, { headers: headers(endpoint.apiKey, 'application/json'), redirect: 'error', signal: ctl.signal });
+      const init: RequestInit = { headers: headers(endpoint.apiKey, 'application/json'), redirect: 'error', signal: ctl.signal };
+      const res = await (opts.fetch ?? globalThis.fetch)(target, post === undefined ? init : { ...init, method: 'POST', body: JSON.stringify(post) });
       if (!res.ok) {
         void res.body?.cancel().catch(() => undefined);
         return undefined;
@@ -931,19 +1000,33 @@ export async function discoverLocalContext(endpoint: Pick<LocalEndpoint, 'baseUR
     }
     // Every probe settles by the deadline, even through a transport that ignores the abort.
     const late = new Promise<undefined>((resolve) => ctl.signal.addEventListener('abort', () => resolve(undefined), { once: true }));
-    const probe = (target: string | null) => (target ? Promise.race([get(target), late]) : Promise.resolve(undefined));
-    const [models, props, lmStudio, ollama] = await Promise.all([probe(`${url.url}/models`), probe(`${root}/props`), probe(modelPath && `${root}/api/v0/models/${modelPath}`), probe(`${root}/api/ps`)]);
+    const probe = (target: string | null, post?: unknown) => (target ? Promise.race([get(target, post), late]) : Promise.resolve(undefined));
+    // Ollama names what a model takes only in its details, asked for by name as soon as `/api/ps` shows it is Ollama.
+    const ps = probe(`${root}/api/ps`);
+    const show = ps.then((v) => (Array.isArray(v?.models) ? probe(`${root}/api/show`, { model }) : undefined));
+    const [models, props, lmStudio, ollama, shown] = await Promise.all([probe(`${url.url}/models`), probe(`${root}/props`), probe(modelPath && `${root}/api/v0/models/${modelPath}`), ps, show]);
     const listed: unknown[] | undefined = Array.isArray(models?.data) ? models.data : undefined;
     const entry = listed?.find((m): m is Record<string, any> => !!m && typeof m === 'object' && (m as { id?: unknown }).id === model);
     // `/props` describes the one model a llama-server runs, so it counts only when that model is the one chosen.
-    const llama = listed?.length === 1 && entry ? count(props?.default_generation_settings?.n_ctx) : undefined;
-    if (llama) return { windowTokens: llama, server: 'llama.cpp' };
-    if (count(entry?.meta?.n_ctx)) return { windowTokens: entry!.meta.n_ctx, server: 'llama.cpp' };
-    if (lmStudio?.id === model && count(lmStudio.loaded_context_length)) return { windowTokens: lmStudio.loaded_context_length, server: 'lm-studio' };
-    const running = Array.isArray(ollama?.models) ? ollama.models.find((m: Record<string, unknown> | null) => m && (m.name === model || m.model === model)) : undefined;
-    if (count(running?.context_length)) return { windowTokens: running.context_length, server: 'ollama' };
-    if (count(entry?.max_model_len)) return { windowTokens: entry!.max_model_len, server: 'vllm' };
-    return {};
+    const sole = listed?.length === 1 && !!entry;
+    const isOllama = Array.isArray(ollama?.models);
+    const names = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === 'string');
+    // The first report that says whether the model takes pictures, each a server's own word on the model it loaded.
+    const vision = [
+      sole && typeof props?.modalities?.vision === 'boolean' ? props.modalities.vision : undefined,
+      names(entry?.architecture?.input_modalities) ? entry!.architecture.input_modalities.includes('image') : undefined,
+      lmStudio?.id === model && (lmStudio.type === 'vlm' || lmStudio.type === 'llm') ? lmStudio.type === 'vlm' : undefined,
+      names(shown?.capabilities) ? shown!.capabilities.includes('vision') : undefined
+    ].find((r) => r !== undefined);
+    const found = (windowTokens: number | undefined, server: LocalServerKind | undefined): LocalContext => ({ ...(windowTokens ? { windowTokens } : {}), ...(server ? { server } : {}), ...(vision === undefined ? {} : { vision }) });
+    const llama = sole ? count(props?.default_generation_settings?.n_ctx) : undefined;
+    if (llama) return found(llama, 'llama.cpp');
+    if (count(entry?.meta?.n_ctx)) return found(entry!.meta.n_ctx, 'llama.cpp');
+    if (lmStudio?.id === model && count(lmStudio.loaded_context_length)) return found(lmStudio.loaded_context_length, 'lm-studio');
+    const running = isOllama ? ollama!.models.find((m: Record<string, unknown> | null) => m && (m.name === model || m.model === model)) : undefined;
+    if (count(running?.context_length)) return found(running.context_length, 'ollama');
+    if (count(entry?.max_model_len)) return found(entry!.max_model_len, 'vllm');
+    return found(undefined, undefined);
   } finally {
     clearTimeout(timer);
     opts.signal?.removeEventListener('abort', stop);

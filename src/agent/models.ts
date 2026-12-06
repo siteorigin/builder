@@ -37,9 +37,10 @@ export function modelInfo(provider: ProviderId, id: string) {
 }
 
 /**
- * Whether a model takes a picture beside a tool's result and can see it (#3273): every model the app lists for OpenAI and
- * Anthropic does. A custom model ID, a local model, and the free SiteOrigin tier's text-only model are taken not to: a
- * tool gives them its text alone.
+ * Whether a hosted model takes a picture beside a tool's result and can see it (#3273): every model the app lists for
+ * OpenAI and Anthropic does. A custom model ID, and the free SiteOrigin tier's text-only model, are taken not to: a tool
+ * gives them its text alone. A local model's adapter decides for itself, from what the server reports about the loaded
+ * model and the model's profile (#3864).
  */
 export function modelSees(provider: ProviderId, id: string): boolean {
   return (provider === 'openai' || provider === 'anthropic') && PROVIDER_MODELS[provider].some((m) => m.id === id);

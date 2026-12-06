@@ -382,13 +382,11 @@ export function PostWriter({ hidden }: { hidden: boolean }) {
                 </div>
                 <AddCollection state={state} onMade={onCollectionMade} />
                 <div className="content-start-import" role="group" aria-label="Import content">
-                  <p>Already have a site? Bring its posts and pages in.</p>
+                  <p>Already have a site? Bring its posts and pages in from a WordPress export or a folder of Markdown posts.</p>
                   <div className="content-start-import-actions">
-                    <button className="btn btn-sm" data-testid="content-import-wordpress" onClick={() => void importIntoSite('wordpress')}>
-                      Import from WordPress…
-                    </button>
-                    <button className="btn btn-sm" data-testid="content-import-markdown" onClick={() => void importIntoSite('markdown')}>
-                      Import Markdown posts…
+                    {/* Import (#3695) tells the export and the folder apart by what they hold. */}
+                    <button className="btn btn-sm" data-testid="content-import" onClick={() => void importIntoSite()}>
+                      Import…
                     </button>
                   </div>
                 </div>

@@ -9,7 +9,7 @@
 import { existsSync } from 'node:fs';
 import { chromium, type Browser, type Frame, type Page } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import bridgeSource from '../../src/runtime/bridge.client.js?raw';
+import { bridge as bridgeSource } from './bridge-script';
 
 const browserInstalled = existsSync(chromium.executablePath());
 

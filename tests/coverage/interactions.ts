@@ -1553,10 +1553,10 @@ export const INTERACTIONS: Interaction[] = [
   {
     id: 'components.copy-from-tab',
     area: 'components',
-    intent: 'Copy a component from its card in the Components tab, and open one of the author’s own from it (#3473)',
+    intent: 'Copy a component from its card in the Components tab, open it, or edit one of the author’s own with AI from its menu (#3473)',
     start: 'A project with a component of its own, and a theme component the author has a version of, in the Components tab',
-    routes: ['item:Components:Copy', 'item:Components:Copy original', 'item:Components:Copy your version', 'item:Components:Copy your version: *', 'item:Components:Open in Component Studio'],
-    outcome: 'The arrow keys choose a card and Enter or a click opens it (#3470); Copy on the card, its menu, ⌘C and the studio band copy its component and the tab says “Copied: …”; a theme component with the author’s version offers Copy original or Copy your version, and the original pastes beside that version as the theme’s own, never another copy; the header and footer refuse with why; one Undo takes a paste back',
+    routes: ['item:Components:Copy', 'item:Components:Copy original', 'item:Components:Copy your version', 'item:Components:Copy your version: *', 'item:Components:<data>', 'item:Components:Edit with AI'],
+    outcome: 'The arrow keys choose a card and Enter or a click opens it (#3470); Copy on the card, its menu, ⌘C and the studio band copy its component and the tab’s foot says “Copied …” and how to paste it; a theme component with the author’s version offers Copy original or Copy your version, and the original pastes beside that version as the theme’s own, never another copy; the header and footer refuse with why; one Undo takes a paste back. The card’s menu names what opening does (Open in Component Studio, Preview, Show on the page) and offers Edit with AI where the card does',
     scenario: 'Blank starter · none; unit fixtures',
     proof: [
       { test: 'tests/e2e/component-copy-paste.mjs', kind: 'e2e', step: 'Components tab: Pricing card is copied from its card and pasted on another page, and one Undo takes it back' },
@@ -3021,8 +3021,8 @@ export const INTERACTIONS: Interaction[] = [
     area: 'posts',
     intent: 'Bring my blog over from WordPress or a folder of Markdown',
     start: 'Business site, a WordPress export with its uploads folder and a folder of Markdown posts',
-    routes: ['panel:Posts › Import', 'panel:Pages › Pages options', 'item:Posts:WordPress export (.xml)…', 'item:Posts:Folder of Markdown posts…', 'item:Pages:Import from WordPress…', 'item:Pages:Reading the export…', 'menu:File > Import from WordPress…', 'item:Toolbar:Import from WordPress…'],
-    outcome: 'The review says what would come and Cancel brings nothing; importing is one change Undo and Redo take whole; pictures become library images with responsive copies, old WordPress addresses keep working, nothing unsafe arrives, and a hostile export is refused while the editor keeps answering',
+    routes: ['panel:Posts › Import…', 'panel:Pages › Pages options', 'item:Posts:Import…', 'item:Pages:Import…', 'dialog:Import › Choose a file…', 'dialog:Import › Choose a folder…', 'dialog:Import › Drop a file or folder', 'menu:File > Import from WordPress…', 'item:Toolbar:Import from WordPress…'],
+    outcome: 'One Import dialog, from Content, Pages or the File menu, tells a WordPress export (whatever it is called) from a folder of Markdown posts by what it holds and names anything else, pointing a project’s ZIP file to Open Project; the review takes its place and says what would come, and Cancel brings nothing; importing is one change Undo and Redo take whole; pictures become library images with responsive copies, old WordPress addresses keep working, nothing unsafe arrives, and a hostile export is refused in the dialog while the editor keeps answering',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/posts-import.mjs', kind: 'e2e', step: 'Pages’ options menu reviews the same export, and Cancel brings nothing' },
@@ -3033,7 +3033,10 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/e2e/posts-import.mjs', kind: 'e2e', step: 'the static website has the imported blog, its old addresses and its sitemap' },
       { test: 'tests/unit/posts-import.test.ts', kind: 'unit' },
       { test: 'tests/unit/posts-import-readers.test.ts', kind: 'unit' },
-      { test: 'tests/unit/pages-options-browser.test.ts', kind: 'unit' }
+      { test: 'tests/unit/pages-options-browser.test.ts', kind: 'unit' },
+      { test: 'tests/unit/import-kind.test.ts', kind: 'unit' },
+      { test: 'tests/unit/posts-import-menu.test.ts', kind: 'unit' },
+      { test: 'tests/unit/collection-import-menu-browser.test.ts', kind: 'unit' }
     ]
   },
   {
@@ -3041,7 +3044,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'posts',
     intent: 'Fill a collection of records (team members, products) from a spreadsheet, and take its entries out to one',
     start: 'A collection of records, a .csv or .json file of rows',
-    routes: ['item:Posts:Import from a spreadsheet or JSON file…', 'item:Posts:Reading…', 'item:Posts:Export as a spreadsheet (.csv)…'],
+    routes: ['item:Posts:Import…', 'dialog:Import › Choose a file…', 'item:Posts:Export as a spreadsheet (.csv)…'],
     outcome: 'The review reads the file column by column, groupings, status, dates and author included, and imports it as one change of new entries (drafts, or published as their status or the author chooses), new terms and updates; a synced collection exports its entries but imports nothing; the export holds every entry, drafts too, with its terms and publishing details, and reads back as the same records',
     scenario: 'unit fixtures · none',
     proof: [
@@ -3049,7 +3052,7 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/unit/record-file-controller.test.ts', kind: 'unit' },
       { test: 'tests/unit/record-import.test.ts', kind: 'unit' }
     ],
-    gaps: [{ missing: 'No e2e script imports or exports a spreadsheet from the Content panel, and no test holds the import item disabled as Reading… while a file is read', owner: 'posts' }]
+    gaps: [{ missing: 'No e2e script imports or exports a spreadsheet from the Content panel', owner: 'posts' }]
   },
   {
     id: 'posts.feed',

@@ -3,13 +3,12 @@
  * real preview bridge in a real browser, in a frame set up the way the editor sets up its measuring frame: hidden,
  * off screen and sandboxed. Every page here is marked up as the editor's preview marks it (data-so-ctx/node/items).
  */
-import { existsSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { existsSync } from 'node:fs';
 import { chromium, type Browser } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { InspectionChecks, InspectionIssue } from '../../src/shared/inspection';
+import { bridge } from './bridge-script';
 
-const bridge = readFileSync(resolve('src/runtime/bridge.client.js'), 'utf8');
 const browserInstalled = existsSync(chromium.executablePath());
 
 /** One element a narrowed inspection was asked for, as the bridge reports it. */
