@@ -76,6 +76,12 @@ export interface ControllerContext {
   aiBusy(): boolean;
   /** The AI request running now, or null. */
   aiRunId(): string | null;
+  /**
+   * Give project `s`, open as `opening`, Vitest and the test script that runs it when it has no test script (#3821), in
+   * the preview's queue; `changed` says the package files changed, and `message` how, or why it could not be done.
+   * `warning` says the website tools could not be set up for them.
+   */
+  setUpVitest(s: ProjectSession, opening: string, signal?: AbortSignal): Promise<{ ok: boolean; changed?: boolean; message?: string; warning?: string }>;
 }
 
 /** The coordinators one Controller made together, each reaching the others through this. */

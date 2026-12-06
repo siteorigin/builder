@@ -15,6 +15,7 @@ import { keepTemplateValid, type TemplateMode } from './template-view';
 import type { SeoDocument, SeoViewSubject } from './seo-view';
 import { groupOf, type LayerSet } from './layer-set';
 import { getTree } from '@engine/tree';
+import { isUntouchedStarterSite } from '@catalogue/starters';
 
 export interface ComposerScope {
   /** The page the editor shows; while a component is edited everywhere, the page it is shown on. */
@@ -167,6 +168,27 @@ export function editScope(scope: Pick<ComposerScope, 'selection' | 'empty'>, cho
 export function grantedScope(scope: Pick<ComposerScope, 'page' | 'selection' | 'component' | 'post' | 'template' | 'empty'>, chosen: ChatEditScope, wholeSite: boolean, setAside = false): ChatEditScope {
   if (!wholeSite || !scope.page || scope.component || scope.post || scope.template || scope.empty) return chosen;
   return chosen === 'selection' && (!scope.selection || setAside) ? 'site' : chosen;
+}
+
+const untouchedSites = new WeakMap<ProjectState, boolean>();
+/**
+ * Whether the site is still exactly as its starter (or a blank one) made it (#3842), worked out once for each state of
+ * the project: nothing has been edited yet, so the first request has nothing of the author's to protect.
+ */
+export function untouchedSite(state: ProjectState): boolean {
+  let known = untouchedSites.get(state);
+  if (known === undefined) untouchedSites.set(state, (known = isUntouchedStarterSite(state)));
+  return known;
+}
+
+/**
+ * The composer's choice on a site still as its starter made it (#3842): an edit on a page with nothing selected starts
+ * from the whole site, as if the author had allowed it (#1412), so a first request to make the starter into their own
+ * site never stops to ask. Something selected, or This page chosen by hand, still narrows it, and an edited site starts
+ * from the page as before.
+ */
+export function starterScope(scope: Pick<ComposerScope, 'page' | 'selection' | 'component' | 'post' | 'template' | 'empty'>, chosen: ChatEditScope, untouched: boolean): ChatEditScope {
+  return grantedScope(scope, chosen, untouched, false);
 }
 
 /**

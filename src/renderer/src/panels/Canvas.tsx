@@ -2,7 +2,7 @@ import './Canvas.css';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { canvasFoot } from '../lib/canvas-foot';
 import { createPortal } from 'react-dom';
-import { ArrowLeft, ArrowRight, Ban, CircleHelp, Eye, GripVertical, Image, Pencil, Plus, Sparkles, Square, TriangleAlert } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Ban, CircleHelp, Eye, ExternalLink, GripVertical, Image, Pencil, Plus, Sparkles, Square, TriangleAlert } from 'lucide-react';
 import { findParent } from '@engine/tree';
 import { newId } from '@shared/ids';
 import { VIEWPORT_PRESETS } from '@shared/styles';
@@ -16,6 +16,7 @@ import { openInsertSearch } from '../lib/insert-focus';
 import { editLabel } from '../lib/edit-label';
 import type { ElementRef, OwnerRef } from '@shared/types';
 import { isContainerScope, refKey, sameRef } from '@shared/types';
+import { canOpenInBrowser, openPreviewInBrowser, setPreviewAddress } from '../lib/open-in-browser';
 import { aiActivity, api, errorText, getOverlay, getState, markDraft, NO_MEASURES, openRunThread, overlayView, questionShownInChat, saveLocal, setOverlay, setState, setViewport, stepHistory, toast, useStore, type OverlayState, type Rect } from '../store';
 import { appliedSteps, errorComponent, revertStep, stillNewest } from '../lib/preview-error';
 import { newSessionId, postToFrame, type BridgeMessage, type FrameView } from '../lib/bridge';
@@ -80,7 +81,7 @@ import { traceEditor } from '../lib/trace';
 import { TemplateNoEntries, TemplateStrip, layoutScope, layoutTitle } from './canvas/TemplateStrip';
 import { DragGhost, type DragPoint, TAG_MAX_W, TAG_TALL, addListHolds, chromeLabel, elideAddress, kindIcon, siblings, stepKey, wrapLabel } from './canvas/SelectionChrome';
 import { clearWantedVisit, setFrameVisit, setVisitorStep, showEditedPage, siteNow, visitWanted } from './canvas/navigation';
-import { editDescKey, frameTextFocus, inlineEdit } from './canvas/inline-edit-state';
+import { editDescKey, frameTextFocus, inlineEdit, type PendingTextEdit } from './canvas/inline-edit-state';
 import { SelectionChip } from './canvas/SelectionChrome';
 import { CanvasChrome } from './canvas/CanvasChrome';
 import { useDevicePixelRatio } from '../lib/device-pixel-ratio';
@@ -313,7 +314,7 @@ export function Canvas() {
   useEffect(() => menu.close(), [offer]); // eslint-disable-line react-hooks/exhaustive-deps
   /** The inline edit the editor started; the preview cannot commit text on its own. */
   /** Inline text edits in progress, with the project and the AI's activity when each began. */
-  const pendingEdits = useRef(new Map<string, { ref: ElementRef; desc: string; base: ReturnType<typeof getState>['snapshot']; ai: number; code?: CodeTextTarget }>());
+  const pendingEdits = useRef(new Map<string, PendingTextEdit>());
   /** The pages the editor asked the frame for, and which of its reports it follows (see lib/frame-nav). */
   const nav = useRef(newFrameNav());
   /** The list item the page was last asked to reveal (see syncReveal). */
@@ -648,6 +649,10 @@ export function Canvas() {
     ro.observe(el);
     return () => ro.disconnect();
   }, [mode, !!studioView]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    setPreviewAddress(address);
+    return () => setPreviewAddress('');
+  }, [address]);
   const elided = elideAddress(address, addressFit);
   // Nothing to read whole once the address fits again.
   useEffect(() => {
@@ -888,7 +893,10 @@ export function Canvas() {
   }, [paged]); // eslint-disable-line react-hooks/exhaustive-deps
   // Saving or leaving the project asks the preview to hand back an inline edit that is still open.
   useEffect(() => {
-    setCanvasCommit(() => post('commitTextEdit'));
+    setCanvasCommit(
+      () => post('commitTextEdit'),
+      () => pendingEdits.current.size > 0
+    );
     return () => setCanvasCommit(null);
   });
 
@@ -930,13 +938,18 @@ export function Canvas() {
     };
   }, []);
 
+  /** Unsaved change shows while an open edit's text differs from what it began as, as the page reports (#3768): not
+   *  for an edit only opened, and no longer once the typing is taken back. */
+  function markTypedEdits() {
+    markDraft(CANVAS_DRAFT, [...pendingEdits.current.values()].some((e) => e.changed));
+  }
   /** The inline edit is over (committed, cancelled, or its page went away): shortcuts work again. */
   function endInlineEdit(editId?: string) {
     if (editId === undefined) pendingEdits.current.clear();
     else pendingEdits.current.delete(editId);
     inlineEdit.active = pendingEdits.current.size > 0;
     setEditing(inlineEdit.active);
-    markDraft(CANVAS_DRAFT, inlineEdit.active);
+    markTypedEdits();
     // A reload of the host's preview waited for the edit (#766): its text is on its way to the host now.
     if (!inlineEdit.active && remoteReloadOwed.current) setTimeout(reloadRemoteFrame);
   }
@@ -956,7 +969,6 @@ export function Canvas() {
     pendingEdits.current.set(editId, { ref, desc: editDescKey(desc), base: getState().snapshot, ai: aiActivity(), ...(code ? { code } : {}) });
     inlineEdit.active = true;
     setEditing(true);
-    markDraft(CANVAS_DRAFT, true);
     // Marked text is edited as the text its property is: the page refuses an element that shows it otherwise.
     // The canvas zoom, so the page draws its formatting toolbar at the editor's size, and the site's pages, which its
     // link field suggests (as the Inspector's does).
@@ -2942,6 +2954,10 @@ export function Canvas() {
   // Text and links placed straight on the page get the same room as parts: the ring is drawn inside the box.
   const textKind = (ref: ElementRef | null) => !!ref && !!state && ['text', 'link'].includes(resolveRef(state, ref).node?.kind ?? '');
   const pad = isPart || textKind(selection) ? 6 : 0;
+  // Text being typed in has its box only as wide as its ring (drawn inside, see Canvas.css): the ring keeps off the
+  // words and the caret, and reaches no further onto the text beside it, such as an eyebrow set close above a heading
+  // (#3768).
+  const selPad = editing && pad ? 5 : pad;
   const selLabel = selection && state ? chromeLabel(state, selection) : '';
   // Only on the inserted element's own outline, and not once it is being moved or its text typed.
   const arriving = !!arrival && !!selection && arrival.key === refKey(selection) && !reorder && !editing;
@@ -3068,7 +3084,7 @@ export function Canvas() {
     const emptyEnd = emptyArea ? emptyArea.top + Math.max(emptyArea.height, emptyRoom) : 0;
     const emptyFits = emptyAt !== null && emptyAt * z + 24 + emptyCardH <= frameH * z && 24 + emptyCardH <= (emptyEnd - emptyAt) * z + 1;
     // While another page opens, what is outlined belongs to the page that is leaving: nothing is drawn on it.
-    const selBoxes = mode === 'edit' && !stylesOpen && !staleFrame ? rects.selected.map(toBox).map((b) => ({ left: b.left - pad, top: b.top - pad, width: b.width + pad * 2, height: b.height + pad * 2 })) : [];
+    const selBoxes = mode === 'edit' && !stylesOpen && !staleFrame ? rects.selected.map(toBox).map((b) => ({ left: b.left - selPad, top: b.top - selPad, width: b.width + selPad * 2, height: b.height + selPad * 2 })) : [];
     // A hovered part gets the same room as a selected one, so its outline does not jump when it is clicked.
     const hovDef = !!definitionMode && inDefinition(hover, definitionMode.definitionId);
     const hovPad = hover?.instancePath.length || textKind(hover) || (hovDef && !(!hover!.instancePath.length && state?.components[definitionMode!.definitionId]?.tree?.rootIds[0] === hover!.nodeId)) ? 6 : 0;
@@ -3521,6 +3537,13 @@ export function Canvas() {
               )}
             </output>
               </>
+            )}
+            {!studioView && canOpenInBrowser(getState()) && (
+              <Tooltip label="Open in browser">
+                <button className="pill-step" aria-label="Open in browser" onClick={openPreviewInBrowser}>
+                  <ExternalLink />
+                </button>
+              </Tooltip>
             )}
             <button ref={exitRef} onClick={() => (entryPreview ? setState({ postView: 'write', leftTab: 'posts' }) : setMode('edit'))}>
               <Pencil size={13} /> {entryPreview ? 'Back to writing' : 'Back to editing'}

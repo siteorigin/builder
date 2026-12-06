@@ -6,13 +6,15 @@ import { getState, saveLocal, setState, toast, useStore } from '../store';
 import { openSection } from '../components/ui';
 import { leaveStudio, openSiteStyles, selectPage, setMode } from '../lib/actions';
 import { openEditorDestination } from '../lib/open-destination';
+import { openInsertSearch } from '../lib/insert-focus';
+import { contentMode } from '../lib/content-mode';
 import { keepingPages } from '../lib/small-window-pages';
 import { activeWorkspace, canvasCovered } from '../lib/workspace';
 import { platformKeys } from './CopyPaste';
 import { Tooltip } from '../components/Tooltip';
 
 /**
- * Get started (#951): a new Business site opens with a short list, under its pages, of what a first-time author does
+ * Get started (#951): a new Business or Blank site (#3768) opens with a short list, under its pages, of what a first-time author does
  * first. Each step is a button that takes the author to where it is done, and is ticked once the project has it
  * (shared/first-steps), never by hand. The list folds to its heading, and Hide puts it away for good: in this project,
  * and for the projects made after it. It is not a tour: nothing points at the editor or waits on the author.
@@ -26,7 +28,13 @@ const STEPS: Record<FirstStepId, { title: string; hint: string }> = {
   publish: { title: 'Put your site online', hint: 'Opens Publish to web. Export files has the website for a host of your own.' }
 };
 /** The heading step when the home page has no section with a heading to rewrite. */
-const NO_HEADING_HINT = 'Opens the home page, to add a section with a heading.';
+const NO_HEADING_HINT = 'Opens the home page, to add a section with a heading from Insert.';
+
+/** A step's name. A site that began with no heading on its home page (a Blank site) has one to add, not rewrite: the
+ *  step is done once a section with a heading leads the home page (shared/first-steps). */
+function stepTitle(id: FirstStepId, record: FirstStepsRecord): string {
+  return id === 'heading' && !record.start.heading ? 'Add a section with a heading' : STEPS[id].title;
+}
 
 /** Change this project's record, in the editor and its workspace file. */
 function update(patch: Partial<FirstStepsRecord>) {
@@ -57,9 +65,13 @@ function go(id: FirstStepId) {
     const h = headingTarget(snap.state);
     // The list is in the Pages view, which stays while the field opens in the Inspector.
     if (h) return keepingPages(() => openEditorDestination({ kind: 'prop', owner: { kind: 'page', id: h.pageId }, nodeId: h.nodeId, prop: h.prop }, 'pages'));
-    // No section on the home page has a heading now: the page opens, to add one.
+    // No section on the home page has a heading now: the page opens, with Insert ready to add one, as the empty
+    // page's own Add a section does. A project that takes no new section (read-only, or in Content mode, which has no
+    // Insert) only opens the page.
     backToEdit();
-    return selectPage(snap.state.site.homePageId, null);
+    selectPage(snap.state.site.homePageId, null);
+    if (!snap.readOnly && !contentMode(snap)) openInsertSearch();
+    return;
   }
   if (id === 'style') return openColors();
   if (id === 'page') {
@@ -128,7 +140,7 @@ export function GetStartedStatus() {
     const changed = FIRST_STEPS.find((id) => done[id] !== was.done[id]);
     if (!changed) return;
     const count = FIRST_STEPS.filter((id) => done[id]).length;
-    setSaid(count === FIRST_STEPS.length ? 'Get started: all five steps done.' : `${done[changed] ? 'Done' : 'Not done any more'}: ${STEPS[changed].title}. ${count} of ${FIRST_STEPS.length} steps done.`);
+    setSaid(count === FIRST_STEPS.length ? 'Get started: all five steps done.' : `${done[changed] ? 'Done' : 'Not done any more'}: ${stepTitle(changed, record!)}. ${count} of ${FIRST_STEPS.length} steps done.`);
   }, [key, opening]);
   return (
     <span className="sr-only" role="status" aria-atomic="true">
@@ -228,7 +240,7 @@ export function FirstSteps() {
                     <span className="gs-step-text">
                       <span id={`${listId}-${id}`} className="gs-step-title">
                         {isDone && <span className="sr-only">Done: </span>}
-                        {STEPS[id].title}
+                        {stepTitle(id, record)}
                       </span>
                       {isNext && (
                         <span id={`${listId}-${id}-hint`} className="gs-step-hint">

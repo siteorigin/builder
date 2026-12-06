@@ -2047,31 +2047,33 @@ describe('create metrics', () => {
     span('session.create', at + 2430, 420),
     span('create.lock', at + 2440, 5),
     span('create.trust', at + 2460, 15),
-    span('tools.seedCache', at + 2471, 1),
-    span('tools.check', at + 2600, 120, { dc: { 'tools.idealTrees': 1 } }),
-    span('tools.npm', at + 6600, 4000 * scale, { attrs: { command: 'ci', offline: true } }),
-    span('tools.marker', at + 6610, 5),
-    span('create.dependencies', at + 6620, 4150),
-    span('create.makeWay', at + 6630, 5),
-    span('controller.attach', at + 6700, 60),
-    m('runtime.forked', at + 6710, { attrs: { worker } }),
-    m('runtime.started', at + 6720, { attrs: { worker } }),
-    m('runtime.viteLoaded', at + 6900, { attrs: { worker } }),
-    m('runtime.serverCreated', at + 7000, { attrs: { worker } }),
-    m('runtime.ready', at + 7100, { attrs: { worker } }),
-    span('controller.startRuntime', at + 7110, 400),
-    span('controller.create', at + 7120, 6115, { dc: { 'fs.writes': 120, 'fs.durableWrites': 60, 'fs.fsyncs': 120, 'files.read': 10, 'files.hashed': 20, 'tools.npmRuns': 1, 'tools.idealTrees': 1 } }),
-    m('runtime.firstRequest', at + 7300, { attrs: { worker } }),
-    span('main.stall', at + 7500, 80),
-    m('runtime.firstResponse', at + 7600, { attrs: { worker } }),
-    r('renderer.commit', at + 6800, { attrs: { screen: 'editor', revision: 0, opening: false } }),
-    r('canvas.ready', at + 8000, { attrs: { mode: 'edit', studio: false, path: '/', revision: 0 } }),
+    // The editor opens before the website tools are set up (#3830): the install staged while the photos were encoded
+    // is moved in by the new project's first preview start, after the create call has returned.
+    span('create.makeWay', at + 2470, 5),
+    span('controller.attach', at + 2530, 60),
+    span('controller.create', at + 2540, 1540, { dc: { 'fs.writes': 120, 'fs.durableWrites': 60, 'fs.fsyncs': 120, 'files.read': 10, 'files.hashed': 20 } }),
+    r('renderer.commit', at + 2600, { attrs: { screen: 'editor', revision: 0, opening: false } }),
+    span('tools.seedCache', at + 1101, 1),
+    span('tools.check', at + 1700, 120, { dc: { 'tools.idealTrees': 1 } }),
+    span('tools.npm', at + 5200, 4000 * scale, { attrs: { command: 'ci', offline: true } }),
+    span('tools.marker', at + 5210, 5),
+    span('create.dependencies', at + 5220, 4120, { dc: { 'tools.npmRuns': 1, 'tools.idealTrees': 1 } }),
+    m('runtime.forked', at + 5230, { attrs: { worker } }),
+    m('runtime.started', at + 5240, { attrs: { worker } }),
+    m('runtime.viteLoaded', at + 5420, { attrs: { worker } }),
+    m('runtime.serverCreated', at + 5520, { attrs: { worker } }),
+    m('runtime.ready', at + 5620, { attrs: { worker } }),
+    span('controller.startRuntime', at + 5630, 3070),
+    m('runtime.firstRequest', at + 5800, { attrs: { worker } }),
+    span('main.stall', at + 6000, 80),
+    m('runtime.firstResponse', at + 6100, { attrs: { worker } }),
+    r('canvas.ready', at + 6500, { attrs: { mode: 'edit', studio: false, path: '/', revision: 0 } }),
     m('scenario.end', at + 10_000, { attrs: { scenario: name } })
   ];
   const trace = (drop: (x: PerfRecord) => boolean = () => false) => new Trace([...one('create', 10_000, 1), ...one('createAgain', 40_000, 2, 0.5)].filter((x) => !drop(x)));
   const show = (got: ReturnType<Scenario['measure']>) => Object.fromEntries(Object.entries(got.metrics).map(([k, v]) => [k, `${v.value} ${v.unit}`]));
 
-  it('time the dialog to Create being available, and the creation from Create to the home page ready to edit', () => {
+  it('time the dialog to Create being available, and the creation from Create to the editor and to the home page ready to edit', () => {
     const got = create.measure(trace(), facts);
     expect(got.missing).toEqual([]);
     expect(show(got)).toMatchObject({
@@ -2080,7 +2082,7 @@ describe('create metrics', () => {
       'create.websiteTools': '250 ms',
       'create.dialogIdealTrees': '1 count',
       'create.dialogStallMax': '120 ms',
-      'create.controller': '6115 ms',
+      'create.controller': '1540 ms',
       'create.files': '40 ms',
       'create.images': '900 ms',
       'create.session': '420 ms',
@@ -2092,17 +2094,17 @@ describe('create metrics', () => {
       'create.publishFileWrites': '112 count',
       'create.generate': '100 ms',
       'create.session.localState': '10 ms',
-      'create.dependencies': '4150 ms',
+      'create.dependencies': '4120 ms',
       'create.tools.check': '120 ms',
       'create.tools.npm': '4000 ms',
       'create.tools.marker': '5 ms',
       'create.attach': '60 ms',
-      'create.startRuntime': '400 ms',
-      'create.editorShown': '5800 ms',
-      'create.runtimeForked': '5710 ms',
-      'create.runtimeReady': '6100 ms',
-      'create.canvasReady': '7000 ms',
-      'create.fromDialog': '7990 ms',
+      'create.startRuntime': '3070 ms',
+      'create.editorShown': '1600 ms',
+      'create.runtimeForked': '4230 ms',
+      'create.runtimeReady': '4620 ms',
+      'create.canvasReady': '5500 ms',
+      'create.fromDialog': '6490 ms',
       'create.imagesImported': '9 count',
       'create.fileWrites': '120 count',
       'create.durableWrites': '60 count',
@@ -2121,7 +2123,7 @@ describe('create metrics', () => {
     expect(got.metrics['createAgain.images'].value).toBe(450);
     expect(got.metrics['createAgain.tools.npm'].value).toBe(2000);
     expect(got.metrics['createAgain.dialogStallMax'].value).toBe(60);
-    expect(got.metrics['createAgain.runtimeReady'].value).toBe(6100);
+    expect(got.metrics['createAgain.runtimeReady'].value).toBe(4620);
   });
 
   it('name what is missing instead of reporting a creation without it', () => {

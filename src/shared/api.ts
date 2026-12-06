@@ -806,7 +806,8 @@ export interface ProjectPackages {
 export type PackageChange = { add: string } | { remove: string };
 
 export interface ProgressEvent {
-  step: 'files' | 'dependencies' | 'preview' | 'done' | 'error';
+  /** `preview`: the project opening in the editor, its website tools then set up behind it (#3830). */
+  step: 'files' | 'preview' | 'done' | 'error';
   message: string;
   detail?: string;
   /** The attempt this is about, as its create call named it. */
@@ -1828,7 +1829,7 @@ export type PostImportKind = 'wordpress' | 'markdown';
  * characters of the export's XML read; `files`: post files read; `index`: entries sorted out before their posts are
  * read; `items`: posts and pages read; `pictures`: the pictures the posts show, looked for.
  */
-export const POST_READ_PHASES = ['file', 'folder', 'parse', 'files', 'index', 'items', 'pictures'] as const;
+export const POST_READ_PHASES = ['file', 'folder', 'parse', 'keep', 'files', 'index', 'items', 'pictures'] as const;
 /** How far an import's read has got (#3691): the step it is on, and how much of it is done, out of `total` when known. */
 export interface PostReadProgress {
   phase: (typeof POST_READ_PHASES)[number];

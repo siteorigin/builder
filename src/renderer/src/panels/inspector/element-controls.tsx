@@ -1,0 +1,113 @@
+import { useId } from 'react';
+import type { GraphNode, ElementNode, ProjectState, OwnerRef, ElementRef, DividerNode } from '@shared/types';
+import { DIVIDER_SHAPES, DIVIDER_ICON } from '@shared/types';
+import { isCarouselTrack } from '@generator/card-links';
+import { forLabel, refTo } from '../../lib/edit-label';
+import { applyOps, useStore } from '../../store';
+import { SwitchRow, Field } from '../../components/ui';
+import { IconPicker } from '../PropEditors';
+import { EntrySourceNote } from '../CollectionListControls';
+import { entryAt } from '../../lib/entry-source';
+import { LEVEL, Section } from './chrome';
+
+/** Says which properties a code component's own code marks important, which styles set here cannot beat. */
+/** Whether the Inspector offers a container the Carousel switch: a bulleted list, or any element left with the mark, so it can be taken off. */
+export const carouselOffered = (node: GraphNode): node is ElementNode => node.kind === 'element' && (node.tag === 'ul' || node.carousel !== undefined);
+
+/** Makes a bulleted list a carousel (`ElementNode.carousel`). */
+export function CarouselSwitch({ state, owner, node }: { state: ProjectState; owner: OwnerRef; node: ElementNode }) {
+  // Any mark shows as on, so a damaged one (`false` or text in a hand-edited document) can be taken off too.
+  const on = node.carousel !== undefined;
+  // Turning it off is always open; turning it on is not while the list is itself a link.
+  const blocked = !on && !isCarouselTrack({ ...node, carousel: true });
+  return (
+    <SwitchRow
+      checked={on}
+      disabled={blocked}
+      label="Carousel"
+      hint={blocked ? 'Only a bulleted list (ul) that is not itself a link or opens something when clicked can be a carousel.' : undefined}
+      info="The list scrolls sideways a slide at a time, with Previous and Next buttons when its slides don’t all fit. Use a Horizontal stack layout that doesn’t wrap, or leave Layout unset: any other layout keeps its own arrangement."
+      onChange={(v) => void applyOps([{ type: 'node.setContent', owner, nodeId: node.id, field: 'carousel', value: v }], forLabel(state, v ? 'Turn on carousel' : 'Turn off carousel', refTo(owner, node.id)))}
+    />
+  );
+}
+
+/**
+ * Marks a container as an interaction group (a card): hovering it, or focus inside it, shows the group states of the
+ * elements inside it.
+ */
+export function GroupSwitch({ owner, node }: { owner: OwnerRef; node: ElementNode }) {
+  return (
+    <SwitchRow
+      checked={node.interactionGroup === true}
+      label="Interaction group"
+      info="Hovering it, or focus anywhere inside it, shows the Group hover and Group focus styles of the elements inside it. A group inside it is a group of its own: what that one holds follows it instead."
+      onChange={(v) => void applyOps([{ type: 'node.setContent', owner, nodeId: node.id, field: 'interactionGroup', value: v }], v ? 'Make interaction group' : 'Turn off interaction group')}
+    />
+  );
+}
+
+/** The entry a selected element is shown for, in a section of its own, when it is one row of a collection loop (#3018). */
+export function EntryNoteSection({ state, selection }: { state: ProjectState; selection: ElementRef }) {
+  const sample = useStore((s) => (s.templateMode && !s.templateMode.archive ? s.templateMode.entryId : null));
+  if (!entryAt(state, selection, sample)) return null;
+  return (
+    <Section title="Entry" id="prim-entry" level={LEVEL}>
+      <EntrySourceNote state={state} selection={selection} />
+    </Section>
+  );
+}
+
+/** What each divider shape draws, as the Inspector says it under the Shape choice. */
+const SHAPE_HINTS: Record<(typeof DIVIDER_SHAPES)[number], string> = {
+  line: 'A plain line, which screen readers announce as a separator.',
+  wave: 'Decorative: a fine wavy line in this divider’s text color, hidden from screen readers.',
+  angle: 'Decorative: a fine zigzag line in this divider’s text color, hidden from screen readers.',
+  icon: 'Decorative: fine lines either side of an icon, in this divider’s text color, hidden from screen readers.'
+};
+
+/** A divider's shape, and the icon of one drawn around an icon: part of the design, never bound to a property. */
+export function DividerShapeFields({ node, onChange }: { node: DividerNode; onChange: (field: 'shape' | 'icon', value: string) => void }) {
+  const shapeId = useId();
+  const iconId = useId();
+  // As the site shows it: a shape or icon a hand-edited document names that cannot be drawn shows as a line, or the
+  // default icon (validation reports it).
+  const shape = (DIVIDER_SHAPES as readonly unknown[]).includes(node.shape) ? (node.shape ?? 'line') : 'line';
+  return (
+    <>
+      <Field label="Shape" controlId={shapeId} hint={SHAPE_HINTS[shape]}>
+        <select id={shapeId} className="select" value={shape} onChange={(e) => onChange('shape', e.target.value)}>
+          <option value="line">Line</option>
+          <option value="angle">Angle</option>
+          <option value="wave">Wave</option>
+          <option value="icon">Line with icon</option>
+        </select>
+      </Field>
+      {shape === 'icon' && (
+        <Field label="Icon" controlId={iconId}>
+          <IconPicker id={iconId} value={typeof node.icon === 'string' ? node.icon : DIVIDER_ICON} onChange={(v) => onChange('icon', v)} />
+        </Field>
+      )}
+    </>
+  );
+}
+
+/**
+ * The Style section of a list or a slot: each renders what it holds and no element of its own, so nothing styled on it
+ * would show (#3091). It says where the styles go instead, and clears any a hand edit left on it.
+ */
+export function UnstyledStructure({ node, id, stored, onClear }: { node: GraphNode & { kind: 'repeat' | 'slot' }; id: string; stored: boolean; onClear: () => void }) {
+  return (
+    <Section title="Style" id={id} level={LEVEL}>
+      <p className="faint insp-note">
+        {node.kind === 'repeat' ? 'A list' : 'A slot'} shows what it holds with no element of its own, so it has no styles. Select the container around it to lay out its{' '}
+        {node.kind === 'repeat' ? 'items' : 'content'}, or an element inside it to style that.
+      </p>
+      {stored && (
+        <button className="insp-mini" onClick={onClear}>
+          Clear the styles stored on it
+        </button>
+      )}
+    </Section>
+  );
+}

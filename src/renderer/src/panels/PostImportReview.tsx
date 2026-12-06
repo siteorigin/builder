@@ -482,8 +482,8 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
     </ul>
   );
   /**
-   * Read the export again with the post types ticked, and the old front page on Home or not: its review takes this
-   * one's place, or this one stays. With `download`, the missing pictures this review offers for that way of importing
+   * Update the review with the post types ticked, and the old front page on Home or not, from what was read of the
+   * export (#3699): its review takes this one's place, or this one stays. With `download`, the missing pictures this review offers for that way of importing
    * are downloaded first (#2131). `from` is the choice focus goes back to.
    */
   const reread = async ({
@@ -513,7 +513,7 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
             ? await api.project.refreshPostImport(preview.id, opening, asked, undefined, true)
             : await api.project.refreshPostImport(preview.id, opening, asked);
     } catch {
-      r = { ok: false, message: download ? 'The pictures could not be downloaded. Try again.' : 'The export could not be read again. Try again.' };
+      r = { ok: false, message: download ? 'The pictures could not be downloaded. Try again.' : 'The review could not be updated. Try again.' };
     } finally {
       following.current?.();
       setReading(false);
@@ -1067,10 +1067,10 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
       ? `Downloading the pictures from ${hosts.join(', ')}…`
       : reading
         ? readProgress
-          ? `Reading ${fromSource} again: ${postReadProgressText(readProgress, preview.kind)}…`
+          ? `Updating the review: ${postReadProgressText(readProgress, preview.kind)}…`
           : readDone
             ? `${postReadProgressText(null, preview.kind)}…`
-            : `Reading ${fromSource} again…`
+            : 'Updating the review…'
         : '';
   const statusLine = (
     <span className="post-import-status" role="status" data-testid="post-import-status">
@@ -1135,7 +1135,7 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
             {(typesChanged || readingTypes) && (
               // Ticked post types wait for the review to be read again: that is the one way on, so it is the primary.
               <button className="btn btn-primary" ref={typesApplyRef} data-testid="post-import-types-apply" onClick={() => void reread()} disabled={busy || reading || !typesChanged}>
-                {readingTypes ? 'Reading…' : 'Update review'}
+                {readingTypes ? 'Updating…' : 'Update review'}
               </button>
             )}
             </span>
@@ -1151,7 +1151,7 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
               // Ticked post types wait for the review to be read again: that is the one way on, so it is the primary.
               // Keyed apart from Import, so focus never carries over to it: the new review is read before it imports.
               <button key="types-apply" className="btn btn-primary" ref={typesApplyRef} data-testid="post-import-types-apply" onClick={() => void reread()} disabled={busy || reading || !typesChanged}>
-                {readingTypes ? 'Reading…' : 'Update review'}
+                {readingTypes ? 'Updating…' : 'Update review'}
               </button>
             ) : (
               <button key="confirm" className="btn btn-primary" data-testid="post-import-confirm" onClick={() => void run()} disabled={busy || reading}>

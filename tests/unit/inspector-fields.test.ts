@@ -572,9 +572,9 @@ describe('locate', () => {
     state.site.headCode = '<meta name="x" content="y">';
     expect(locate(state, { kind: 'site', field: 'headCode' })).toEqual({ ok: true, path: ['Site settings', 'Integrations and code', 'Custom code', 'Head code'], value: '<meta name="x" content="y">' });
     // A person's publisher has a photo where an organization has a logo.
-    expect(locate(state, { kind: 'site', field: 'logo' })).toMatchObject({ ok: true, path: ['Site settings', 'Site details', 'Publisher', 'Logo'] });
+    expect(locate(state, { kind: 'site', field: 'logo' })).toMatchObject({ ok: true, path: ['Site settings', 'Site details', 'Publisher', 'Publisher logo'] });
     state.site.identity = { kind: 'Person' };
-    expect(locate(state, { kind: 'site', field: 'logo' })).toMatchObject({ ok: true, path: ['Site settings', 'Site details', 'Publisher', 'Photo'] });
+    expect(locate(state, { kind: 'site', field: 'logo' })).toMatchObject({ ok: true, path: ['Site settings', 'Site details', 'Publisher', 'Publisher photo'] });
     expect(locate(state, { kind: 'site', field: 'robots' as never })).toMatchObject({ ok: false, message: 'Site settings have no such setting.' });
     // A setting left alone reports the choice the control shows, not nothing.
     expect(locate(state, { kind: 'site', field: 'llmsTxt' })).toMatchObject({ value: true });

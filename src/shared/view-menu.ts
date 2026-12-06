@@ -3,7 +3,7 @@
  * (issue #2889). Pure data only, so main, preload, renderer and unit tests share one contract.
  */
 
-export type ViewMenuAction = 'sidebar' | 'right-panel' | 'ai' | 'edit' | 'preview';
+export type ViewMenuAction = 'sidebar' | 'right-panel' | 'ai' | 'edit' | 'preview' | 'open-in-browser';
 
 export interface EditorViewMenuState {
   /** Whether the left sidebar is open. */

@@ -32,6 +32,7 @@ const { copyProjectSource, editedGeneratedFile, finishExportedSource, isGenerate
 const { generateProject, publishedState } = await import('@generator/index');
 const { buildSyncCli, syncPacks } = await import('../../scripts/sync-cli');
 const { getTheme, listThemes, registerPacks } = await import('@catalogue/index');
+const { BUNDLED_PACKS } = await import('@catalogue/pack');
 import type { SyncHandle } from '../../src/main/sources/client';
 import type { SyncReply, SyncRequest } from '../../src/main/sources/protocol';
 import type { EditOperation } from '@shared/ops';
@@ -669,8 +670,10 @@ describe('an exported project with sources', () => {
   });
 
   it('checks a sync against the shipped Foundation release, carried in the script without its files', async () => {
-    const [foundation, ...others] = syncPacks();
-    expect(others).toEqual([]);
+    // Every bundled theme that ships, development fixtures left out, Foundation first.
+    const packs = syncPacks();
+    expect(packs.map((p) => p.id)).toEqual(BUNDLED_PACKS.filter((p) => !p.devOnly).map((p) => p.id));
+    const foundation = packs[0];
     const shipped = getTheme('foundation');
     expect([foundation.id, foundation.digest, foundation.devOnly]).toEqual(['foundation', shipped.digest, undefined]);
     expect(foundation.components).toEqual(shipped.components);

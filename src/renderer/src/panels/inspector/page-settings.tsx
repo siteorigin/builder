@@ -1,0 +1,255 @@
+import { useId, useMemo, useState } from 'react';
+import { House, FileText, Eye, FileCode2, Palette, ChevronRight } from 'lucide-react';
+import type { PageDoc, ProjectState } from '@shared/types';
+import { showsPart } from '@shared/page-shell';
+import { pageRows, pageParents, routeLeaf, pagesWithin, planRouteMove } from '@shared/page-tree';
+import { validateRoute } from '@shared/routes';
+import { isDraftPage } from '@generator/index';
+import { staticHtmlVerdict, staticPageModule, staticHtmlReason } from '@generator/static-pages';
+import { useStore, applyOps, renamePage, setState } from '../../store';
+import { useMenu, type MenuItem, Field, SwitchRow, DraftInput } from '../../components/ui';
+import { structuredSummary, StructuredDataFields } from '../../components/StructuredDataFields';
+import { TEXT_LIMITS } from '@shared/text-limits';
+import { setMode, openSiteStyles } from '../../lib/actions';
+import { searchSummary } from '../../lib/sharing';
+import type { SeoSubject } from '@shared/seo';
+import { useTypedSeo, subjectKey, useDocumentPreview, SeoInlineActions } from '../SeoPreview';
+import { PageSearchFields } from '../PageSearchFields';
+import { PageAddressField } from '../../components/PageAddressField';
+import { type PageUpd, pageUpdater, pageAlive } from '../../lib/page-settings';
+import { followsPageOrder } from '@engine/header-order';
+import { Header, LEVEL, Scope, Section } from './chrome';
+import { focusName } from './reveal';
+import { PageLanguage, TranslationReview } from './page-language';
+
+/**
+ * Which page this page is inside, chosen from a list: the page moves into that page's folder, keeping the last part
+ * of its address ("/kitchens/" inside Lookbook becomes "/lookbook/kitchens/"), with the pages inside it. A page that
+ * could not move there (too deep, or onto an address in use) is offered disabled. Where its link sits in the header
+ * menu is chosen in the menu itself.
+ */
+function PageLocation({ page, state }: { page: PageDoc; state: ProjectState }) {
+  // The version of the project these choices come from: a move is sent against it, so a page that moved meanwhile
+  // asks the author to choose again rather than landing somewhere else.
+  const revision = useStore((s) => s.snapshot?.revision);
+  const rows = pageRows(state.pages, state.site.pageOrder);
+  const parentId = pageParents(Object.values(state.pages)).get(page.id) ?? '';
+  const leaf = routeLeaf(page.route);
+  const branch = new Set([page.id, ...pagesWithin(state.pages, page.id)]);
+  /** Why the page cannot move to `to`, or null. */
+  const problem = (to: string) => (to === page.route ? null : (validateRoute(to) ?? (planRouteMove(state, page.id, to, validateRoute) as { error?: string }).error ?? null));
+  const choices = rows
+    .filter((r) => r.id !== state.site.homePageId && !branch.has(r.id))
+    .map((r) => {
+      const to = `${state.pages[r.id].route}${leaf}/`;
+      return { ...r, to, err: problem(to) };
+    });
+  const atTop = `/${leaf}/`;
+  const topErr = problem(atTop);
+  // An address with folders no page uses ("/lookbook/2026/kitchens/") is shown as it is, so its parent (or the top
+  // level) can still be chosen to move it straight there.
+  const exact = (parentId ? `${state.pages[parentId].route}${leaf}/` : atTop) === page.route;
+  const move = (id: string) => {
+    const to = id ? choices.find((c) => c.id === id)?.to : atTop;
+    if (!to || to === page.route) return;
+    void applyOps([{ type: 'page.update', pageId: page.id, route: to }], id ? `Move page ${page.title} into ${state.pages[id].title}` : `Move page ${page.title} to the top level`, undefined, revision);
+  };
+  const menu = useMenu();
+  const controlId = useId();
+  const current = exact ? (parentId ? state.pages[parentId].title : 'Top level') : parentId ? `${state.pages[parentId].title}, at ${page.route}` : `Top level, at ${page.route}`;
+  // Each choice says the address the page would take there, or, refused, why it can't go there.
+  // An address with folders of its own is where it is now, checked first; choosing its parent moves it straight inside.
+  const items = (): MenuItem[] => [
+    ...(exact ? [] : [{ id: ':here', label: `${parentId ? state.pages[parentId].title : 'Top level'}, as it is`, description: page.route, checked: true, onSelect: () => {} }]),
+    { id: ':top', label: 'Top level', description: topErr ?? atTop, disabled: !!topErr, checked: exact && !parentId, onSelect: () => move('') },
+    ...choices.map((c) => ({
+      id: c.id,
+      label: state.pages[c.id].title,
+      description: c.err ?? c.to,
+      disabled: !!c.err,
+      checked: exact && parentId === c.id,
+      onSelect: () => move(c.id)
+    }))
+  ];
+  return (
+    <Field
+      label="Inside"
+      controlId={controlId}
+      info={`Moves the page’s address inside the page you choose. ${followsPageOrder(state) ? 'Its link stays in the same part of the header menu, in the order the pages are listed.' : 'Its link in the header menu stays where it is.'}`}
+    >
+      <button
+        id={controlId}
+        type="button"
+        className="select insp-inside"
+        aria-label={`Inside page: ${current}`}
+        aria-describedby={`${controlId}-info`}
+        {...menu.triggerProps()}
+        onClick={(e) => menu.openAt(e.currentTarget, items, `Move ${page.title} inside`)}
+      >
+        {current}
+      </button>
+      {menu.node}
+    </Field>
+  );
+}
+
+/**
+ * Whether the website serves a page as plain HTML, without SvelteKit's scripts (generator/static-pages.ts): the author's
+ * preference, and while it is on, whether the page gets it or the first thing that keeps its scripts. The preference
+ * stays as the author set it when something that needs scripts is added, and takes effect again once that is gone.
+ */
+function PageStaticHtml({ page, state, upd }: { page: PageDoc; state: ProjectState; upd: PageUpd }) {
+  const on = page.preferStaticHtml === true;
+  const verdict = useMemo(() => (on ? staticHtmlVerdict(state, page.id) : null), [on, state, page.id]);
+  // What the project's files on disk decide, which the documents cannot say: its own route files win.
+  const kept = useStore((s) => !!s.snapshot?.keptPageModules?.includes(staticPageModule(page)));
+  const hint = !verdict ? undefined : verdict.static ? (
+    kept ? (
+      'Still loads SvelteKit’s scripts: the project’s own route files, client hooks or edited generated code decide how this page runs.'
+    ) : (
+      'Served as plain HTML, without SvelteKit’s scripts'
+    )
+  ) : (
+    <>
+      Still loads JavaScript. {staticHtmlReason(verdict)}
+      {verdict.part && ` Hide the shared ${verdict.part} here to leave it out.`}
+    </>
+  );
+  return (
+    <SwitchRow
+      checked={on}
+      onChange={(v) => upd({ preferStaticHtml: v }, v ? 'Prefer static HTML for page' : 'Load scripts on page')}
+      label="Prefer static HTML"
+      hint={hint}
+      info="The website serves the page as plain HTML, without SvelteKit’s scripts, while nothing on it needs them: no form, search, tabs, carousel, entrance or submenu. The site’s own head code and integrations still load. The editor’s preview always runs the scripts."
+    />
+  );
+}
+
+/** Which shared parts a page shows, for its closed section's heading. */
+const shellSummary = (header: boolean, footer: boolean) => (header && footer ? 'Both shown' : header ? 'Header only' : footer ? 'Footer only' : 'Both hidden');
+
+/**
+ * A page's Search & sharing settings, under Open in SEO view, where its previews are (#708), with Write or Improve
+ * with AI on its search title and description (#3109). The title and description meters, and those actions, follow
+ * what is typed before it is saved. Its own component, so typing re-renders only this.
+ */
+export function PageSearchSettings({ page, state, draft, upd }: { page: PageDoc; state: ProjectState; draft: boolean; upd: PageUpd }) {
+  const subject = useMemo<SeoSubject>(() => ({ kind: 'page', pageId: page.id }), [page.id]);
+  const { typed, on: typedOn } = useTypedSeo(subjectKey(subject));
+  const { doc: seoDoc } = useDocumentPreview(state, subject, typed);
+  const ai = useMemo(() => ({ typed, from: 'inline' as const }), [typed]);
+  return (
+    <>
+      <SeoInlineActions subject={subject} />
+      <PageSearchFields page={page} state={state} draft={draft} upd={upd} on={typedOn} doc={seoDoc} ai={ai} />
+    </>
+  );
+}
+
+export function PageSettings({ page, state }: { page: PageDoc; state: ProjectState }) {
+  const previewing = useStore((s) => s.mode === 'preview');
+  const dev = useStore((s) => !!s.settings?.developerMode);
+  const [titleError, setTitleError] = useState<string | null>(null);
+  if (!page) return null;
+  // History says which page each setting was changed on: "Change browser title (About)".
+  const upd = pageUpdater(page);
+  const isHome = page.id === state.site.homePageId;
+  const draft = isDraftPage(state, page);
+  return (
+    <div className="panel-body insp">
+      <Header title={page.title} kind={`${isHome ? 'Home page' : draft ? 'Draft page' : 'Page'} · ${isHome ? '/' : page.route}`} icon={isHome ? <House /> : <FileText />}>
+        {previewing ? (
+          <Scope
+            tone="local"
+            icon={<Eye />}
+            aside={
+              // The button goes with Preview, so focus moves on to the page's name.
+              <span className="insp-mini-row">
+                <button
+                  className="insp-mini"
+                  onClick={() => {
+                    setMode('edit');
+                    focusName();
+                  }}
+                >
+                  Back to Edit
+                </button>
+              </span>
+            }
+          >
+            <strong>Previewing.</strong> Page settings stay editable.
+          </Scope>
+        ) : null}
+      </Header>
+      <Section title="Page" id="page-basic" level={LEVEL} scope={!isHome && draft ? 'Draft' : undefined}>
+        {/* Reached by name from a finding about the title (openEditorDestination). */}
+        <div data-seo-field="pageTitle">
+          <Field label="Title" error={titleError}>
+            {/* An empty title is refused as Address refuses an address: the field stays empty with the reason beside
+                it until a title is typed (or Escape brings the saved one back). */}
+            <DraftInput prose
+              value={page.title}
+              limit={TEXT_LIMITS.pageTitle}
+              keep={`page:${page.id}:title`}
+              keepWhile={pageAlive(page.id)}
+              check={(v) => (v.trim() ? null : { message: `A page needs a title. The saved title is still “${page.title}”.` })}
+              onProblem={(p) => setTitleError(p?.message ?? null)}
+              // The labels that still say the old title are offered alongside once the rename is saved.
+              onCommit={(v) => void renamePage(page.id, page.title, v.trim())}
+            />
+          </Field>
+        </div>
+        <PageAddressField page={page} state={state} upd={upd} />
+        {!isHome && <PageLocation page={page} state={state} />}
+        {/* The Home page is the website's front door: it is always published. */}
+        {!isHome && (
+          <SwitchRow
+            id="page-draft"
+            checked={draft}
+            onChange={(v) => upd({ draft: v }, v ? 'Keep page as draft' : 'Publish page')}
+            label="Keep as draft"
+            hint={draft ? 'Left out of the export' : undefined}
+          />
+        )}
+      </Section>
+      {/* Settings most pages leave alone sit closed, each heading saying where it stands, so Search & sharing is in reach. */}
+      <TranslationReview page={page} state={state} />
+      <PageLanguage page={page} state={state} />
+      <Section title="Header & footer" id="page-shell" level={LEVEL} defaultOpen={false} scope={shellSummary(showsPart(page, 'header'), showsPart(page, 'footer'))}>
+        <div className="insp-shell" role="group" aria-label="Shared header and footer on this page">
+          <SwitchRow id="page-show-header" checked={showsPart(page, 'header')} onChange={(v) => upd({ showHeader: v }, v ? 'Show shared header on page' : 'Hide shared header on page')} label="Show shared header" />
+          <SwitchRow id="page-show-footer" checked={showsPart(page, 'footer')} onChange={(v) => upd({ showFooter: v }, v ? 'Show shared footer on page' : 'Hide shared footer on page')} label="Show shared footer" />
+        </div>
+        <PageStaticHtml page={page} state={state} upd={upd} />
+      </Section>
+      <Section title="Search & sharing" id="page-seo" level={LEVEL} defaultOpen={false} scope={searchSummary(page)}>
+        <PageSearchSettings page={page} state={state} draft={draft} upd={upd} />
+      </Section>
+      {/* What the page is for search engines: a service, product or event of the publisher's, with its facts. */}
+      <Section title="Structured data" id="page-structured-data" level={LEVEL} defaultOpen={false} keepMounted scope={structuredSummary(page)}>
+        <StructuredDataFields page={page} upd={upd} />
+      </Section>
+      {dev && (
+        <Section title="Advanced" id="page-adv" defaultOpen={false} level={LEVEL}>
+          <button className="btn btn-sm insp-inline-btn" onClick={() => setState({ modal: { kind: 'page-source', pageId: page.id } })}>
+            <FileCode2 aria-hidden="true" /> View generated source
+          </button>
+          <p className="muted insp-note">
+            Page ID <span className="mono insp-page-id">{page.id}</span>
+          </p>
+        </Section>
+      )}
+      <button className="insp-goto" onClick={() => openSiteStyles()}>
+        <span className="insp-kind local" aria-hidden="true">
+          <Palette />
+        </span>
+        <span className="grow">
+          <strong>Site styles</strong>
+          <span>Colors, fonts and spacing</span>
+        </span>
+        <ChevronRight aria-hidden="true" className="chev" />
+      </button>
+    </div>
+  );
+}

@@ -8,6 +8,7 @@
 import assert from 'node:assert/strict';
 import { _electron as electron } from 'playwright';
 import { execFileSync } from 'node:child_process';
+import { BUNDLED_PACKS } from '../../src/catalogue/pack.ts';
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -134,8 +135,11 @@ try {
   // The development fixtures stay out of every installer (#2336), and the app starts with its own theme alone.
   assert.ok(existsSync(join(resources, 'resources', 'packs', 'foundation', 'pack.json')), 'the app ships Foundation');
   assert.ok(!existsSync(join(resources, 'resources', 'packs-dev')), 'the app ships no development fixtures');
+  // Every bundled theme that ships (BUNDLED_PACKS, development fixtures left out), in its order: Foundation first, as the default.
+  const shippedThemes = BUNDLED_PACKS.filter((p) => !p.devOnly).map((p) => p.id);
+  assert.deepEqual(readdirSync(join(resources, 'resources', 'packs')).filter((name) => !name.startsWith('.')).sort(), [...shippedThemes].sort(), 'the installer carries every shipped bundled theme and nothing else');
   const catalogue = await win.evaluate(() => window.builder.app.catalogue());
-  assert.deepEqual([catalogue.packs.map((p) => p.id), catalogue.refused], [['foundation'], []], 'the packaged app loads its bundled theme and refuses none');
+  assert.deepEqual([catalogue.packs.map((p) => p.id), catalogue.refused], [shippedThemes, []], 'the packaged app loads its bundled themes and refuses none');
 
   // Help > Third-Party Notices hands that file to the desktop (recorded, as a test drives the app).
   const before = await desktopCursor(app);

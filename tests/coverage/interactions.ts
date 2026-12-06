@@ -762,6 +762,21 @@ export const INTERACTIONS: Interaction[] = [
     gaps: [{ missing: 'View > Edit and View > Preview are covered by unit tests over the template and renderer dispatch, not yet chosen through the installed application menu in an e2e script', owner: 'pages' }]
   },
   {
+    id: 'pages.open-in-browser',
+    area: 'pages',
+    intent: 'Open the live local preview of the page being previewed in the default browser, without exporting first',
+    start: 'Business site, Preview showing the Home page',
+    routes: ['menu:View > Open in Browser'],
+    outcome: 'The Previewing bar offers Open in browser (not for a component on its own or a live-session guest), and View > Open in Browser does the same from either mode; the page opens in the browser as visitors see it, at the address the bar shows',
+    scenario: 'Business starter · none',
+    proof: [
+      { test: 'tests/unit/app-menu.test.ts', kind: 'unit' },
+      { test: 'tests/unit/open-in-browser.test.ts', kind: 'unit' },
+      { test: 'tests/unit/engine.test.ts', kind: 'unit' }
+    ],
+    gaps: [{ missing: 'The Previewing bar button and the installed menu item are not yet chosen in an e2e script that sees the browser link handed to the desktop', owner: 'pages' }]
+  },
+  {
     id: 'pages.seo-health',
     area: 'pages',
     intent: 'Find what is holding the site back in search and AI answers, and fix it',
