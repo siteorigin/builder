@@ -195,7 +195,13 @@ async function zipKind(path: string): Promise<ImportKind> {
     const backup = duplicatorFiles(archive);
     if (backup) {
       const problem = duplicatorProblem(archive, backup, name);
-      return problem ? { kind: 'other', ...problem } : { kind: 'wordpress', backup: { format: 'duplicator', stamp } };
+      if (!problem) return { kind: 'wordpress', backup: { format: 'duplicator', stamp } };
+      // A description left behind without any database: an export beside it is what the ZIP file was made for (#3702).
+      if (backup !== 'ambiguous' && !backup.dumps.length) {
+        const exported = await zipContents(name, archive, stamp);
+        if (exported.kind === 'wordpress') return exported;
+      }
+      return { kind: 'other', ...problem };
     }
     if (contents.kind === 'website') return { kind: 'other', looks: `${name} holds a finished website, which can’t be edited or imported.`, instead: 'Ask whoever made it for the editable project.' };
     const has = (p: string) => !!archive.get(p) && !archive.get(p)!.directory;

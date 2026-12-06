@@ -7,7 +7,7 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative, sep } from 'node:path';
 import { deserialize, serialize } from 'node:v8';
 import { gzipSync } from 'node:zlib';
 import { createStarterState } from '@catalogue/starters';
@@ -542,13 +542,27 @@ describe('a WordPress database dump read into the site model (#3700)', () => {
     // WordPress's own folder adds nothing to where any upload is looked for, so an export's pictures are found as before.
     expect(await uploadsOf([])).toEqual({ url: 'https://riverside.example/wp-content/uploads', folders: [] });
     expect(await uploadsOf([['upload_path', 'wp-content/uploads/']])).toEqual({ url: 'https://riverside.example/wp-content/uploads', folders: [] });
+    expect((await uploadsOf([['upload_path', './wp-content//uploads']]))?.folders).toEqual([]);
     expect(await uploadsOf([['upload_path', 'media/originals']])).toEqual({ url: 'https://riverside.example/media/originals', folders: [['media', 'originals']] });
     // A login in the site's address or its uploads address is no part of where they are.
-    for (const options of [[['siteurl', `https://admin:${PRIVATE.option}@riverside.example`]], [['upload_url_path', `https://reader:${PRIVATE.option}@cdn.example.net/editorial`]]] as Array<Array<[string, string]>>) {
+    for (const [options, url] of [
+      [[['siteurl', `https://admin:${PRIVATE.option}@riverside.example`]], 'https://riverside.example/wp-content/uploads'],
+      [[['upload_url_path', `https://reader:${PRIVATE.option}@cdn.example.net/editorial`]], 'https://cdn.example.net/editorial']
+    ] as Array<[Array<[string, string]>, string]>) {
       const site = await readDumpSite(chunks(dumpOf(SITES[0], 'wp_', options)));
-      expect(JSON.stringify(site.uploads), JSON.stringify(options)).not.toContain(PRIVATE.option);
+      expect(site.uploads, JSON.stringify(options)).toEqual({ url, folders: [] });
       expect(site.items.filter((i) => i.attachmentUrl).map((i) => i.attachmentUrl).join(' ')).not.toContain(PRIVATE.option);
     }
+  });
+
+  it('finds a picture beside a dump where an export’s is found: its uploads folder before a copy in wp-content', async () => {
+    const dir = uploadsFolder();
+    mkdirSync(join(dir, 'wp-content/uploads/2019/03'), { recursive: true });
+    writeFileSync(join(dir, 'wp-content/uploads/2019/03/loaf.jpg'), 'another picture');
+    writeFileSync(join(dir, 'site.sql'), dumpOf(SITES[0], 'wp_'));
+    const source = await readWordPressDump(join(dir, 'site.sql'), pages, undefined, knownPosts(state), true, ['post']);
+    const at = realpathSync(dir);
+    expect(new Set(source.media.filter((m) => m.path).map((m) => relative(at, realpathSync(m.path!)).split(sep).join('/')))).toEqual(new Set(['uploads/2019/03/loaf.jpg']));
   });
 
   it('reads a dump file, gzipped or not, under any prefix, with its pictures beside it', async () => {

@@ -246,6 +246,8 @@ describe('importing a Duplicator backup (#3704)', { timeout: 60_000 }, () => {
     if (!r.ok || r.kind !== 'posts') throw new Error(JSON.stringify(r));
     // Made again in its place before the import: its pictures are not read from a file the review never saw.
     writeFileSync(file, await duplicatorZip({ pictures: { 'wp-content/uploads/2026/03/loaf.jpg': await jpeg(30) } }));
+    // Nor read again for other post types: the review stands on the file it read.
+    expect(await c.refreshPostImport(r.preview.id, key(), ['post'])).toEqual({ ok: false, message: 'network_archive.zip changed after it was chosen. Choose Import… again.' });
     const done = await c.commitPostImport(r.preview.id, key(), false);
     expect(done).toMatchObject({ ok: true, imported: 2 });
     expect(Object.values(c.snapshot()!.state.assets.assets)).toEqual([]);

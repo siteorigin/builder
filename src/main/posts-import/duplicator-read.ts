@@ -69,7 +69,11 @@ async function readBackupDump(archive: ZipArchive, dumps: readonly ZipMember[], 
     }
   }
   try {
-    return await readDumpSite(() => dumps.map(bytes), { ...at, ended });
+    const site = await readDumpSite(() => dumps.map(bytes), { ...at, ended });
+    // The site's own files are the backup's: WordPress's own uploads folder, when it names no other, is where its uploads
+    // are, before any other place an export's may be (an `uploads` folder of something else at the site's top).
+    if (site.uploads && !site.uploads.folders.length) site.uploads.folders = [['wp-content', 'uploads']];
+    return site;
   } catch (e) {
     // The dump's own errors say where it went wrong and never what a row held; the ZIP file's, which of its files is
     // damaged. Anything else is never quoted, in case it does.
