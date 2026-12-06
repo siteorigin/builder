@@ -196,7 +196,7 @@ describe('automatic routing through the orchestrator (#3866)', () => {
   it('never calls a frontier model Settings stopped offering while the lower tier worked', async () => {
     // The author sets Frontier model to None while the free tier is still at work.
     const env = await setup(({ session, offer }) => {
-      const turns = landsThenFails({ session, offer });
+      const turns = landsThenFails({ session });
       const first = turns[0];
       turns[0] = (req) => ((offer.frontier = null), first(req));
       return turns;
