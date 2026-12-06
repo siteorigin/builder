@@ -23,7 +23,7 @@
  * says the row is then the author's to add.
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { basename, join, relative, resolve } from 'node:path';
+import { basename, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { appMenuTemplate } from '../../src/main/app-menu.ts';
@@ -222,8 +222,9 @@ export function shortcuts(): Surface[] {
   return [...out.values()];
 }
 
-/** The short name a menu's items are keyed by: the file that builds it, without its extension. */
+/** The short name a menu's items are keyed by: the file that builds it, without its extension (every file of the Inspector's folder is the Inspector). */
 function menuOwner(file: string): string {
+  if (relative(RENDERER, file).split(sep).slice(0, 2).join('/') === 'panels/inspector') return 'Inspector';
   return basename(file).replace(/\.(tsx|ts)$/, '').replace(/Panel$/, '');
 }
 
