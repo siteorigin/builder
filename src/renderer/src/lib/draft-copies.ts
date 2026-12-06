@@ -88,7 +88,11 @@ export async function flushDraftCopies(): Promise<void> {
   stopTimers();
   if (frozen || !writer || !current?.token) return;
   const { opening, token } = current;
-  await writer(opening, token, ++seq, parked ? [] : draftCopiesNow()).catch(() => undefined);
+  try {
+    await writer(opening, token, ++seq, parked ? [] : draftCopiesNow());
+  } catch {
+    // Not kept this time; the next change sends the whole set again.
+  }
 }
 
 export function setDraftCopyWriter(w: Writer | null): void {

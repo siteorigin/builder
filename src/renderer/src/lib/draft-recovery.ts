@@ -21,12 +21,14 @@ function follow(opening: string | null) {
   // A bridge without it (a test's) keeps nothing.
   const bridge = (api as Partial<typeof api> | undefined)?.project;
   if (typeof bridge?.draftCopies !== 'function') return;
-  void bridge.draftCopies(opening).then(
-    (read) => {
-      if (read && following === opening) attachDraftCopies(opening, read.token, read.copies);
-    },
-    () => undefined
-  );
+  void Promise.resolve()
+    .then(() => bridge.draftCopies(opening))
+    .then(
+      (read) => {
+        if (following === opening && typeof read?.token === 'string' && Array.isArray(read.copies)) attachDraftCopies(opening, read.token, read.copies);
+      },
+      () => undefined
+    );
 }
 useStore.subscribe((s) => follow(s.snapshot?.workspaceKey || null));
 follow(useStore.getState().snapshot?.workspaceKey || null);

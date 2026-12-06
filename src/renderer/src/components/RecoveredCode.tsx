@@ -96,7 +96,7 @@ export function useCodeCopy({ key, label, saved, edit, restore, revert }: CodeCo
 export function RecoveredCodeOffer({ offer, onUse, onDiscard, busy }: { offer: DraftCopy; onUse: () => void; onDiscard: () => void; busy?: boolean }) {
   const [copied, copy] = useCopyText();
   return (
-    <div className="scope-note source-stale code-recovered" role="group" aria-label="Changes kept from before the editor stopped">
+    <div className="scope-note site code-recovered" role="group" aria-label="Changes kept from before the editor stopped">
       <History aria-hidden="true" />
       <span className="grow">
         <strong>Changes you made here before the editor stopped were kept.</strong> This code has changed since, so they were not put back. Using them replaces what the editor shows with them, unsaved.
