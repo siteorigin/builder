@@ -1124,7 +1124,7 @@ export function Chat() {
   // author leaves for another page, project, view or the chat itself.
   const draftFirstOrigin = useRef<string | null>(null);
   const draftHadText = useRef(false);
-  const draftFirstHere = `${snap?.workspaceKey ?? ''}|${pageId ?? ''}|${workspace}`;
+  const draftFirstHere = `${snap?.workspaceKey ?? ''}|${pageId ?? ''}|${workspace}|${scope.component?.id ?? ''}`;
   useEffect(() => {
     const hasText = !!draft.trim();
     if (!draftFirst) {
@@ -1132,6 +1132,8 @@ export function Chat() {
       draftHadText.current = false;
       return;
     }
+    // A handoff that arrives while the box is already forced open starts from where it opened.
+    if (chatFocus) draftFirstOrigin.current = draftFirstHere;
     draftFirstOrigin.current ??= draftFirstHere;
     if (hasText) draftHadText.current = true;
     if (draftFirstResets({ forced: draftFirst, pending: !!chatFocus, origin: draftFirstOrigin.current, here: draftFirstHere, chatShown: aiOpen, hadText: draftHadText.current, hasText })) setDraftFirst(false);
@@ -2504,7 +2506,7 @@ export function Chat() {
                 return;
               }
               const sendOnEnter = getState().settings?.ai.sendOnEnter ?? true;
-              if (e.key === 'Enter' && !isImeComposing(e) && (sendOnEnter ? !e.shiftKey : e.metaKey || e.ctrlKey)) {
+              if (e.key === 'Enter' && !isImeComposing(e) && (sendOnEnter ? !e.shiftKey : e.metaKey || e.ctrlKey) && (configured || asking)) {
                 e.preventDefault();
                 // A held-down Enter submits once; and the message that comes back after an answer is never sent
                 // by an Enter meant for the answer.
@@ -2585,8 +2587,8 @@ export function Chat() {
             </div>
           )}
           <div className="composer-foot">
-            {!asking && !configured && <span className="composer-connect-note">Connect a provider to send</span>}
-            {!asking && configured && modelButton}
+            {!asking && !configured && !anyConnected && <span className="composer-connect-note">Connect a provider to send</span>}
+            {!asking && (configured || anyConnected) && modelButton}
             {/* The key to learn, as the Enter choice in App settings has it. It takes only the room left over, and goes
                 whole where it does not fit. An answer's row has no room for it. */}
             {asking ? (
