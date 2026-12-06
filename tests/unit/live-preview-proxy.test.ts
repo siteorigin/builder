@@ -15,6 +15,7 @@ import { LIVE_GUEST_HEADER } from '../../src/runtime/policy';
 const BINARY = new Uint8Array(1024 * 1024 + 12_345).map((_, i) => (i * 7919) % 251);
 const seen: Array<{ method: string; url: string; headers: IncomingHttpHeaders }> = [];
 let closedEarly = 0;
+let hintsSent = 0;
 let server: Server;
 let port: number;
 
@@ -94,7 +95,10 @@ function routes(url: string, res: ServerResponse) {
     }
     case '/hints': {
       // Interim answers only, every 20 ms, and never a final one.
-      const tick = setInterval(() => res.writeEarlyHints({ link: '</app.css>; rel=preload' }), 20);
+      const tick = setInterval(() => {
+        hintsSent++;
+        res.writeEarlyHints({ link: '</app.css>; rel=preload' });
+      }, 20);
       res.on('close', () => clearInterval(tick));
       return;
     }
@@ -483,8 +487,11 @@ describe('tunnelling a preview request', () => {
   it('gives up on a preview server that sends only interim answers, but not on one paused for its guest', async () => {
     const { proxy, frames, result } = harness({ upstreamIdleMs: 200 });
     const hints = request('/hints');
+    hintsSent = 0;
     proxy.handle(hints);
     expect((await result(hints.requestId)).abort?.code).toBe('TIMEOUT');
+    // Every hint arrived inside the deadline, and none of them put it off.
+    expect(hintsSent).toBeGreaterThan(3);
 
     // Paused for credit far longer than the deadline, and still answered in full once the credit comes.
     const photo = request('/photo.bin', { credit: 100_000 });

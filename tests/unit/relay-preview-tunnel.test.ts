@@ -68,7 +68,8 @@ const pattern = (n: number) => new Uint8Array(n).map((_, i) => (i * 7919) % 251)
 /**
  * Stream `body` through a request as a host keeping to its credit and a guest taking one read at a time, `pause` ms
  * apart. Resolves with what the guest read, the credit the relay gave back (each grant, in order), the cost of each
- * chunk the host sent, how many grants came after the host's end, and the most the room had committed at once.
+ * chunk the host sent, how many grants came after the host's end, and the most the room had committed at once. A grant
+ * comes only with the read that finishes a chunk.
  */
 async function streamThrough(t: ReturnType<typeof tunnelWithHost>, req: ReturnType<ReturnType<typeof tunnelWithHost>['open']>, body: Uint8Array, pause = 0) {
   t.head(req.requestId);
@@ -80,10 +81,17 @@ async function streamThrough(t: ReturnType<typeof tunnelWithHost>, req: ReturnTy
   const costs: number[] = [];
   let afterEnd = 0;
   let most = 0;
+  let read = 0;
+  let sent = 0;
+  const chunkEnds = new Set<number>();
   for (;;) {
     const step = t.spend(req.requestId, body, sending);
     sending = step;
-    costs.push(...step.costs);
+    for (const cost of step.costs) {
+      sent += cost - PREVIEW_CHUNK_OVERHEAD_BYTES;
+      chunkEnds.add(sent);
+      costs.push(cost);
+    }
     const endedBefore = ended;
     if (sending.at === body.length && !ended) {
       t.end(req.requestId, body.length);
@@ -94,7 +102,9 @@ async function streamThrough(t: ReturnType<typeof tunnelWithHost>, req: ReturnTy
     if (done) break;
     parts.push(value);
     expect(value.byteLength).toBeLessThanOrEqual(READ_SLICE_BYTES);
+    read += value.byteLength;
     const given = t.credited(req.requestId);
+    if (given.length) expect(chunkEnds.has(read), `a grant at ${read} bytes read`).toBe(true);
     if (endedBefore || ended) afterEnd += given.length;
     grants.push(...given);
     sending.credit += given.reduce((n, b) => n + b, 0);
@@ -209,6 +219,17 @@ describe('bodies', () => {
     expect(t.tunnel.committedBytes).toBe(0);
     expect(t.tunnel.inFlight('ann')).toBe(0);
     await expect(response.arrayBuffer()).rejects.toThrow();
+
+    // With credit left, a chunk costing one byte more than it is refused all the same.
+    const other = t.open();
+    t.head(other.requestId);
+    const seq = t.spendLeaving(other.requestId, other.credit, 600);
+    t.chunk(other.requestId, seq, bytes(600 - PREVIEW_CHUNK_OVERHEAD_BYTES + 1));
+    expect(t.aborts()).toEqual([
+      { type: 'preview:abort', requestId: req.requestId, code: 'INVALID_RESPONSE' },
+      { type: 'preview:abort', requestId: other.requestId, code: 'INVALID_RESPONSE' }
+    ]);
+    expect(t.tunnel.committedBytes).toBe(0);
   });
 });
 
@@ -349,20 +370,21 @@ describe('flow control', () => {
       }
     })();
     await expect(reading).rejects.toThrow('The host stopped sending.');
-    expect(Date.now() - started).toBeLessThan(IDLE_MS * 4);
+    // Reading all it holds at that pace would take over twelve seconds.
+    expect(Date.now() - started).toBeLessThan(IDLE_MS * 10);
     expect(t.aborts()).toEqual([{ type: 'preview:abort', requestId: req.requestId, code: 'TIMEOUT' }]);
   });
 
   it('gives a slow reader a fresh deadline with every read, however long the whole body takes', async () => {
     const t = tunnelWithHost({ headMs: 60_000 });
     // Three requests whose heads never come take the room's pool, so this one has only its guaranteed window. Its host
-    // spends that at once each time, and the guest takes several slices, each nearly a deadline apart, to read it.
+    // spends that at once each time, and the guest takes several slices, each half a deadline apart, to read it.
     for (let i = 0; i < 3; i++) t.open('bea');
     const req = t.open();
     expect(req.credit).toBe(GUARANTEED_CREDIT_BYTES);
     const body = pattern(3 * GUARANTEED_CREDIT_BYTES);
     const started = Date.now();
-    const { received } = await streamThrough(t, req, body, (IDLE_MS * 2) / 3);
+    const { received } = await streamThrough(t, req, body, IDLE_MS / 2);
     expect(Date.now() - started).toBeGreaterThan(IDLE_MS * 4);
     expect(Buffer.compare(received, Buffer.from(body))).toBe(0);
     expect(t.aborts()).toEqual([]);

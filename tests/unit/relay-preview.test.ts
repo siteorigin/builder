@@ -82,14 +82,18 @@ describe('tunnelled responses', () => {
     expect(response.status).toBe(200);
     // The guest takes nothing for a while: once the relay's window and the connection's buffers are full, the host
     // stops, well short of the end, and nothing is aborted.
+    // Settled means no progress across three looks in a row.
     let last = -1;
-    for (const deadline = Date.now() + 15_000; sender.sent !== last && Date.now() < deadline; ) {
+    let still = 0;
+    for (const deadline = Date.now() + 20_000; still < 3 && Date.now() < deadline; ) {
+      await wait(300);
+      still = sender.sent === last ? still + 1 : 0;
       last = sender.sent;
-      await wait(500);
     }
-    expect(sender.sent).toBe(last);
+    expect(still).toBe(3);
     expect(sender.sent).toBeLessThan(body.length);
-    expect(room.host.has('preview:abort')).toBe(false);
+    // Still waiting for credit, not stopped by the relay or a closed socket.
+    expect(await Promise.race([sender.done.then(() => 'done'), wait(0).then(() => 'waiting')])).toBe('waiting');
     // Then it reads, slowly, and every byte arrives.
     const reader = response.body!.getReader();
     const parts: Uint8Array[] = [];
@@ -100,9 +104,9 @@ describe('tunnelled responses', () => {
       if (done) break;
       parts.push(value);
       read += value.byteLength;
-      if (Math.floor(read / (1024 * 1024)) > pauses) {
+      if (Math.floor(read / (256 * 1024)) > pauses) {
         pauses++;
-        await wait(20);
+        await wait(25);
       }
     }
     await sender.done;
