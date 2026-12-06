@@ -227,6 +227,8 @@ await dialog.getByTestId('publish-mode').getByRole('radio', { name: 'Static site
 await eventually(async () => {
   if ((await dialog.getByTestId('publish-mode').getAttribute('data-mode')) !== 'static') throw new Error('not static yet');
 }, 60000);
+// The choice as most developers leave it: Static site, the way SiteOrigin Builder picks for a site with no server code.
+await shot('site-type', '.modal [data-testid="publish-mode"][data-mode="static"]', BOTH, { reveal: true });
 await devMode(false);
 await host('Cloudflare').click();
 await pause(300);
@@ -298,7 +300,7 @@ await withTimeout(
   'The publish'
 );
 await pause(500);
-await shot('publishing', '.modal .export-progress:not(.is-idle)', LIGHT);
+await shot('publishing', '.modal [data-testid="publish-target-progress"]', LIGHT);
 await app.evaluate(() => globalThis.__fakeNetlify.release());
 await eventually(async () => {
   if ((await dialog.getByTestId('publish-outcome').getAttribute('data-outcome')) !== 'live') throw new Error('not live yet');
@@ -352,6 +354,14 @@ await shot('domain-live', '.modal [data-testid="publish-url-mismatch"]', LIGHT);
 await dialog.getByTestId('publish-target').getByRole('button', { name: 'Change' }).click();
 await pause(400);
 await shot('change', '.modal [data-testid="publish-hosts"]', LIGHT);
+// The destinations listed with two hosts connected: the one it publishes to, the other connected, the rest not.
+const elsewhere = dialog.getByRole('combobox', { name: /Publish somewhere else/ });
+await elsewhere.click();
+await win.getByTestId('publish-destination-list').waitFor();
+await pause(300);
+await shot('change-picker-open', '[data-testid="publish-destination-list"]', BOTH);
+await win.keyboard.press('Escape');
+await pause(200);
 await useSite(dialog.locator('[data-host="netlify"]'), 'studio-archive');
 await dialog.getByTestId('publish-replace-target').waitFor({ timeout: 30000 });
 await pause(300);

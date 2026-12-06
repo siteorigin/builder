@@ -9,7 +9,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode, type Ref } from 'react';
 import { formTestLine } from '../lib/form-tests';
 import { CircleAlert, CircleCheck, Copy, ExternalLink, GitBranch, Info, LoaderCircle, QrCode as QrCodeIcon, TriangleAlert } from 'lucide-react';
-import { appRestartPending, connectedAccount, targetAccountName, hostingKindNoun, HOSTING_SUMMARIES, RECOMMENDED_STATIC_HOST, HOSTING_KIND_MODES, HOSTING_PROVIDER_KINDS, HOSTING_PROVIDERS, HOSTING_PROVIDER_LABELS, HOSTING_PUBLISH_MODES, hostingCan, hostingCanPreview, hostWithAccount, type HostingBinding, type HostingBindingResult, type HostingBindings, type HostingConnection, type HostingFormPage, type HostingLiveDeployment, type HostingProgress, type HostingProviderId, type HostingPublishIntent, type HostingPublishMode, type HostingPublishRequest, type HostingReceipt, type HostingSetBindingOptions, type HostingTarget, type WebServerBackup } from '@shared/hosting';
+import { appRestartPending, connectedAccount, targetAccountName, hostingKindNoun, HOSTING_SUMMARIES, RECOMMENDED_HOST_NOTE, RECOMMENDED_STATIC_HOST, HOSTING_KIND_MODES, HOSTING_PROVIDER_KINDS, HOSTING_PROVIDERS, HOSTING_PROVIDER_LABELS, HOSTING_PUBLISH_MODES, hostingCan, hostingCanPreview, hostWithAccount, type HostingBinding, type HostingBindingResult, type HostingBindings, type HostingConnection, type HostingFormPage, type HostingLiveDeployment, type HostingProgress, type HostingProviderId, type HostingPublishIntent, type HostingPublishMode, type HostingPublishRequest, type HostingReceipt, type HostingSetBindingOptions, type HostingTarget, type WebServerBackup } from '@shared/hosting';
 import { DEPLOY_TARGET_DETAILS, DEPLOY_TARGET_LABELS, pickedDeployTarget, type ServerCode } from '@shared/deploy-target';
 import type { ExportNote } from '@shared/api';
 import { handoverPublication } from '@shared/handover-note';
@@ -27,6 +27,7 @@ import { CloudflarePanel } from './CloudflarePanel';
 import { HostMark } from '../components/HostMark';
 import { OptionSelect, type OptionSelectOption } from '../components/OptionSelect';
 import { HostPlan } from '../components/HostPlan';
+import { HostStateId } from './HostPanelParts';
 import { NetlifyPanel } from './NetlifyPanel';
 import { VercelHost } from './VercelHost';
 import { WebServerPanel } from './WebServerPanel';
@@ -136,8 +137,9 @@ export function listEndpointRoutes(routes: string[]): string {
 
 /**
  * Why the site publishes the way SiteOrigin Builder picked for it (#2798), in one line from what it contains: its API
- * endpoints that need a server, named, and its own server hook. `chosen`, in Developer mode: the way the developer
- * chose, when it is not the pick, which the line then recommends instead.
+ * endpoints that need a server, named, and its own server hook. `chosen`, in Developer mode, where the developer
+ * chooses: the pick is then said as the recommendation, first, whichever way is chosen. It is said only here, in
+ * words under the choice, never as a tag on a segment (#4003).
  */
 export function pickedModeText(code: ServerCode, chosen?: HostingPublishMode): string {
   const picked: HostingPublishMode = pickedDeployTarget(code) === 'node' ? 'full' : 'static';
@@ -145,9 +147,9 @@ export function pickedModeText(code: ServerCode, chosen?: HostingPublishMode): s
   const endpoints = n ? `${n} API ${n === 1 ? 'endpoint' : 'endpoints'}, ${listEndpointRoutes([...code.routes])},` : '';
   const hook = code.hook ? `its own server hook, ${code.hook},` : '';
   const has = endpoints && hook ? `${endpoints} and ${hook}` : endpoints || hook;
-  const what = has ? `Your site has ${has.replace(/,$/, '')}` : 'Your site has no code of its own that runs on each visit';
-  if (chosen && chosen !== picked) return `${what}, so ${PUBLISH_MODE_LABELS[picked]} is recommended for it.`;
-  return `${what}, so it publishes ${picked === 'full' ? 'with a server' : 'as a static site'}.`;
+  const what = has ? `your site has ${has.replace(/,$/, '')}` : 'your site has no code of its own that runs on each visit';
+  if (chosen) return `${PUBLISH_MODE_LABELS[picked]} is recommended because ${what}.`;
+  return `${what[0].toUpperCase()}${what.slice(1)}, so it publishes ${picked === 'full' ? 'with a server' : 'as a static site'}.`;
 }
 
 /** Why Static site is unavailable: the endpoints of the site's own a static site's build would stop at, named. */
@@ -892,7 +894,8 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
   const bound = binding ? connection(binding.provider) : null;
   // The account the target publishes with, while it is connected (#2653): “client-site on Cloudflare (Client Co)”.
   const boundAccount = binding ? connectedAccount(bound, binding.connectionId) : undefined;
-  const label = binding ? hostWithAccount(binding.provider, targetAccountName(bound, binding)) : '';
+  const targetAccount = binding ? targetAccountName(bound, binding) : undefined;
+  const label = binding ? hostWithAccount(binding.provider, targetAccount) : '';
   const live = outcome?.kind === 'live' ? outcome : null;
   // The publish's app didn't answer as the release it put there (#3340): not live yet, so nothing says it is.
   const restartPending = !!live && appRestartPending(live.receipt);
@@ -1087,8 +1090,8 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
       value: p as Destination,
       label: HOSTING_PROVIDER_LABELS[p],
       icon: <HostMark provider={p} size={16} decorative />,
-      ...(p === RECOMMENDED_STATIC_HOST && mode === 'static' ? { badge: 'Recommended' } : {}),
-      detail: hostOff(p) ? 'Takes a static site only from SiteOrigin Builder for now.' : HOSTING_SUMMARIES[p],
+      // The host recommended for the way it publishes is said so in words, first in its line (#4003).
+      detail: hostOff(p) ? 'Takes a static site only from SiteOrigin Builder for now.' : p === RECOMMENDED_STATIC_HOST && mode === 'static' ? `${RECOMMENDED_HOST_NOTE} ${HOSTING_SUMMARIES[p]}` : HOSTING_SUMMARIES[p],
       status: hostState(p),
       // What can't take this site is listed last, under its own name, so the choices that work are read first.
       group: hostOff(p) ? 'Not for a site with a server' : p === 'web-server' ? 'Your own setup' : 'Hosting services',
@@ -1100,9 +1103,8 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
   // nobody has to open the list to learn it.
   // The web server needs nothing connected, so it always counts as connected: it doesn't make a first run a later one.
   const firstRun = !binding && !connections?.some((c) => c.connected && c.provider !== 'web-server') && !gitConnected;
-  // What the way it publishes now means; the way SiteOrigin Builder picks is tagged on its own segment.
+  // What the way it publishes now means; the way SiteOrigin Builder picks is said under it, as the recommendation.
   const modeAbout = DEPLOY_TARGET_DETAILS[mode === 'full' ? 'node' : 'static'];
-  const recommendedTag = (m: HostingPublishMode) => (picked === m ? <span className="publish-mode-tag">Recommended</span> : null);
   // Only a developer can add server code, so only a developer has a choice to make (#2798). Outside Developer mode the
   // way it publishes is picked from what the site contains and Deployment follows it: a static site says nothing, and
   // one with a server (or a change of the pick, or one Deployment can't follow yet) says so in one line.
@@ -1361,8 +1363,13 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
           <div className="publish-target-head">
             <HostMark provider={binding.provider} size={20} decorative className="host-panel-mark" />
             <span className="publish-target-text">
+              {/* Where it publishes, apart from whose account: the destination select is described by it while another is
+                  chosen, before its own head names the account (#4003). */}
               <strong id={`${targetId}-title`}>
-                Publishes to {binding.siteName} on {label}
+                <span id={`${targetId}-where`}>
+                  Publishes to {binding.siteName} on {HOSTING_PROVIDER_LABELS[binding.provider]}
+                </span>
+                {targetAccount ? ` (${targetAccount})` : ''}
               </strong>
               <span id={`${targetId}-state`}>
                 {stageSaid && !binding.receipt ? '' : targetState}
@@ -1495,7 +1502,9 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
         <div className="publish-dest">
           <OptionSelect<Destination>
             labelledBy={`${targetId}-hosts`}
-            describedBy={`${targetId}-dest-about`}
+            // Where it publishes now, while another is being chosen; what is said under it; then whom the destination
+            // shown is connected as, from its head (#4003).
+            describedBy={`${boundReady ? `${targetId}-where ` : ''}${targetId}-dest-about ${targetId}-${gitChosen ? 'git' : 'host'}-state`}
             testId="publish-destination"
             value={shownDest}
             disabled={locked || working || hosting.held}
@@ -1512,7 +1521,7 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
           <div className="publish-dest-about" id={`${targetId}-dest-about`}>
             {/* What choosing it costs (#2663), until it is connected. The author's own web server has nothing to connect:
                 what it is stays said (#2659). A Git repository says what it is in its own controls. */}
-            {!gitChosen && (chosen || connections || problem) && (!shownConnection?.connected || shown === 'web-server') && <HostPlan provider={shown} recommend={false} />}
+            {!gitChosen && (chosen || connections || problem) && (!shownConnection?.connected || shown === 'web-server') && <HostPlan provider={shown} recommended={shown === RECOMMENDED_STATIC_HOST && mode === 'static'} />}
             {movedFrom && mode === 'full' && (
               <p className="publish-dest-note" data-testid="publish-host-moved">
                 <Info aria-hidden /> <span>{HOSTING_PROVIDER_LABELS[movedFrom]} takes a static site only from SiteOrigin Builder for now, so {HOSTING_PROVIDER_LABELS[shown]} is shown instead.</span>
@@ -1526,33 +1535,35 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
           {/* Above the host's controls, so it is said when the connections couldn't be read. Not before which host is shown
               is settled: the line would change under its reader, and focus on its link would keep the wrong host shown. */}
           {Panel && shownConnection ? (
-            <Panel
-              connection={shownConnection}
-              mode={mode}
-              binding={binding?.provider === shown ? binding : null}
-              bindings={{ static: hosting.bindings.static?.provider === shown ? hosting.bindings.static : null, full: hosting.bindings.full?.provider === shown ? hosting.bindings.full : null }}
-              disabled={locked || hosting.held || choice.saving}
-              refresh={() => {
-                setChosen(shown);
-                return hosting.refresh();
-              }}
-              // Only a target for the way the website goes out now: a choice that lands after it changed (a project made,
-              // then chosen) is the other way's, and changes nothing, so the other way's kept target never changes unseen.
-              setTarget={(t) => (t && t.mode !== modeNow.current ? Promise.resolve({ ok: false, code: 'unsupported-target', message: wrongMode(t.provider) }) : hosting.setTarget(t))}
-              // The host being worked on stays the one shown, whichever else is connected once it changes.
-              hold={() => {
-                setChosen(shown);
-                return hosting.hold();
-              }}
-              refused={hosting.refused.includes(shown)}
-              setRefused={(is, m) => hosting.setRefused(shown, is, m)}
-              setWorking={setWorking}
-              subfolder={subfolder}
-              subfolderTaken={() => setSubfolder(0)}
-              asking={!!pendingTarget}
-              gone={hosting.gone?.provider === shown ? hosting.gone : null}
-              settleGone={hosting.settleGone}
-            />
+            <HostStateId.Provider value={`${targetId}-host-state`}>
+              <Panel
+                connection={shownConnection}
+                mode={mode}
+                binding={binding?.provider === shown ? binding : null}
+                bindings={{ static: hosting.bindings.static?.provider === shown ? hosting.bindings.static : null, full: hosting.bindings.full?.provider === shown ? hosting.bindings.full : null }}
+                disabled={locked || hosting.held || choice.saving}
+                refresh={() => {
+                  setChosen(shown);
+                  return hosting.refresh();
+                }}
+                // Only a target for the way the website goes out now: a choice that lands after it changed (a project made,
+                // then chosen) is the other way's, and changes nothing, so the other way's kept target never changes unseen.
+                setTarget={(t) => (t && t.mode !== modeNow.current ? Promise.resolve({ ok: false, code: 'unsupported-target', message: wrongMode(t.provider) }) : hosting.setTarget(t))}
+                // The host being worked on stays the one shown, whichever else is connected once it changes.
+                hold={() => {
+                  setChosen(shown);
+                  return hosting.hold();
+                }}
+                refused={hosting.refused.includes(shown)}
+                setRefused={(is, m) => hosting.setRefused(shown, is, m)}
+                setWorking={setWorking}
+                subfolder={subfolder}
+                subfolderTaken={() => setSubfolder(0)}
+                asking={!!pendingTarget}
+                gone={hosting.gone?.provider === shown ? hosting.gone : null}
+                settleGone={hosting.settleGone}
+              />
+            </HostStateId.Provider>
           ) : (
             <p className="publish-host-status">
               <strong>{HOSTING_PROVIDER_LABELS[shown]}</strong> <span>{!connections ? 'Checking the connection…' : shownConnection?.connected ? 'Connected.' : 'Not connected.'}</span> <span className="faint">Connecting {HOSTING_PROVIDER_LABELS[shown]} and choosing its site from here isn’t available in this version yet.</span>
@@ -1593,7 +1604,7 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
         {/* Always mounted, so a repository being connected or published to keeps its work while another destination shows. */}
         {git && (
           <div className="publish-host" data-host="git" hidden={!gitChosen}>
-            {git(gitChosen, setGitConnected)}
+            <HostStateId.Provider value={`${targetId}-git-state`}>{git(gitChosen, setGitConnected)}</HostStateId.Provider>
           </div>
         )}
       </section>
@@ -1623,8 +1634,8 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
                     choice.onChange(m);
                   }}
                   options={[
-                    { value: 'static', label: <>{PUBLISH_MODE_LABELS.static}{recommendedTag('static')}</>, disabled: staticBlocked, ...(staticBlocked ? { title: staticBlockedText(choice.staticRoutes) } : {}) },
-                    { value: 'full', label: <>{PUBLISH_MODE_LABELS.full}{recommendedTag('full')}</>, disabled: !!fullOff, ...(fullOff ? { title: fullOff } : {}) }
+                    { value: 'static', label: PUBLISH_MODE_LABELS.static, disabled: staticBlocked, ...(staticBlocked ? { title: staticBlockedText(choice.staticRoutes) } : {}) },
+                    { value: 'full', label: PUBLISH_MODE_LABELS.full, disabled: !!fullOff, ...(fullOff ? { title: fullOff } : {}) }
                   ]}
                 />
               </fieldset>
