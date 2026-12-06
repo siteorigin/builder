@@ -6694,7 +6694,7 @@ export function missingPackages(dir: string): string[] {
  * with its sample images in the default folder, Create; until the canvas reports its home page ready to edit.
  * `createAgain` closes that project and makes a second one the same way, in the same launch: what the second project
  * made with this app costs. The profile's npm cache holds every package the starter installs (the runner copies the
- * fixtures' in), so setup installs offline, as from the cache a packaged app ships.
+ * fixtures' in), so setup installs offline, as for an author whose npm cache already holds them.
  */
 function createScenario(name: 'create' | 'createAgain', after: 'launch' | 'create'): Scenario {
   const projectName = CREATED_NAMES[name];

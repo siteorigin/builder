@@ -201,16 +201,25 @@ describe('the licence text a package carries', () => {
       't/node_modules/rolldown/LICENSE': 'MIT License\n\nCopyright (c) 2024-present VoidZero Inc.',
       't/node_modules/@rolldown/binding-darwin-arm64/package.json': pkg('@rolldown/binding-darwin-arm64', '1.2.19'),
       't/node_modules/@rolldown/binding-darwin-arm64/README.md': '# binding\n\nThe native part of Rolldown.',
-      // Another version, or another package with no licence text, takes nothing.
+      // A README whose Licence section only points at a file it doesn't ship: Rolldown's licence still comes with it.
+      'r/node_modules/rolldown/package.json': pkg('rolldown', '1.2.19'),
+      'r/node_modules/rolldown/LICENSE': 'MIT License (Rolldown)',
+      'r/node_modules/@rolldown/binding-linux-x64-gnu/package.json': pkg('@rolldown/binding-linux-x64-gnu', '1.2.19'),
+      'r/node_modules/@rolldown/binding-linux-x64-gnu/README.md': '# binding\n\n## License\n\nCopyright (c) see [LICENSE](./LICENSE).',
+      // Another version of Rolldown gives a binding nothing, and a package that is no binding takes nothing from the
+      // same version.
       'u/node_modules/rolldown/package.json': pkg('rolldown', '1.3.0'),
       'u/node_modules/rolldown/LICENSE': 'newer',
       'u/node_modules/@rolldown/binding-darwin-arm64/package.json': pkg('@rolldown/binding-darwin-arm64', '1.2.19'),
-      'u/node_modules/other/package.json': pkg('other', '1.2.19')
+      't/node_modules/other/package.json': pkg('other', '1.2.19')
     });
     const binding = notices.readPackage(join(root, 't/node_modules/@rolldown/binding-darwin-arm64'));
     expect(binding.texts).toEqual([{ file: 'rolldown/LICENSE', text: 'MIT License\n\nCopyright (c) 2024-present VoidZero Inc.' }]);
     expect(binding.missing).toBe(false);
-    for (const dir of ['u/node_modules/@rolldown/binding-darwin-arm64', 'u/node_modules/other']) {
+    const pointed = notices.readPackage(join(root, 'r/node_modules/@rolldown/binding-linux-x64-gnu'));
+    expect(pointed.texts.map((t: { file: string }) => t.file)).toEqual(['README.md', 'rolldown/LICENSE']);
+    expect(pointed.missing).toBe(false);
+    for (const dir of ['u/node_modules/@rolldown/binding-darwin-arm64', 't/node_modules/other']) {
       const p = notices.readPackage(join(root, dir));
       expect(p.texts, dir).toEqual([]);
       expect(p.missing, dir).toBe(true);

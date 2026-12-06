@@ -51,34 +51,75 @@ function installArgs({ platform, cpu, cache }) {
   ];
 }
 
-/** Whether a package's `os`, `cpu` or `libc` list lets it install on `value`, as npm reads one ('!name' excludes). */
+/**
+ * Whether a package's `os`, `cpu` or `libc` list lets it install on `value`, as npm reads one (npm-install-checks): `any`
+ * allows all, a `!name` excludes that one, and a list of only exclusions allows the rest.
+ */
 function allows(list, value) {
-  if (!Array.isArray(list) || list.length === 0) return true;
-  if (list.includes(`!${value}`)) return false;
-  const wanted = list.filter((v) => !v.startsWith('!'));
-  return wanted.length === 0 || wanted.includes(value);
+  if (list === undefined || list === null) return true;
+  const entries = typeof list === 'string' ? [list] : list;
+  if (entries.length === 1 && entries[0] === 'any') return true;
+  let negated = 0;
+  let match = false;
+  for (const entry of entries) {
+    if (entry.startsWith('!')) {
+      negated += 1;
+      if (entry.slice(1) === value) return false;
+    } else match = match || entry === value;
+  }
+  return match || negated === entries.length;
+}
+
+/**
+ * Whether npm installs a locked package on a `platform` computer with a `cpu` processor. A `libc` list is checked against
+ * glibc on Linux, and keeps the package off every other platform, where npm knows no C library.
+ */
+function fits(pkg, platform, cpu) {
+  const libcOk = !pkg.libc || (platform === 'linux' && allows(pkg.libc, LINUX_LIBC));
+  return allows(pkg.os, platform) && allows(pkg.cpu, cpu) && libcOk;
 }
 
 /**
  * The locations of the platform-bound packages (an `os`, `cpu` or `libc` field) that `lock` installs on a `platform`
- * computer with any of `cpus` (and on Linux, glibc): the native bindings. npm fails an install that lacks any other
- * package, but skips an optional one it could not fetch, and these are all optional.
+ * computer with any of `cpus`: the native bindings.
  */
 function nativesFor(lock, platform, cpus) {
   return Object.entries(lock.packages ?? {})
-    .filter(([location, pkg]) => location && (pkg.os || pkg.cpu || pkg.libc))
-    .filter(([, pkg]) => allows(pkg.os, platform) && cpus.some((cpu) => allows(pkg.cpu, cpu)) && (platform !== 'linux' || allows(pkg.libc, LINUX_LIBC)))
+    .filter(([location, pkg]) => location && (pkg.os || pkg.cpu || pkg.libc) && cpus.some((cpu) => fits(pkg, platform, cpu)))
     .map(([location]) => location);
-}
-
-/** The native bindings for this platform and processors (nativesFor) that the tree at `dir` lacks. */
-function missingFrom(dir, lock, platform, cpus) {
-  return nativesFor(lock, platform, cpus).filter((location) => !existsSync(join(dir, ...location.split('/'), 'package.json')));
 }
 
 /** Whether the package folder at `dir` holds a native module (a `.node` file), its own nested packages left out. */
 function hasNativeFile(dir) {
   return readdirSync(dir, { withFileTypes: true }).some((e) => (e.isFile() && e.name.endsWith('.node')) || (e.isDirectory() && e.name !== 'node_modules' && hasNativeFile(join(dir, e.name))));
+}
+
+/**
+ * What the tree at `dir` lacks of what `lock` installs on a `platform` computer with `cpus`, one line each: a package
+ * missing, one at another version than the lock's, or a native binding (nativesFor) without its native file. npm fails
+ * an install without a required package, but leaves out an optional one it could not fetch as well as one for another
+ * computer, so of the optional packages only the native bindings for this one must be there.
+ */
+function treeProblems(dir, lock, platform, cpus) {
+  const natives = new Set(nativesFor(lock, platform, cpus));
+  const problems = [];
+  for (const [location, pkg] of Object.entries(lock.packages ?? {})) {
+    if (!location || pkg.link) continue;
+    const at = join(dir, ...location.split('/'));
+    let installed = null;
+    try {
+      installed = JSON.parse(readFileSync(join(at, 'package.json'), 'utf8'));
+    } catch {
+      // Not installed, or not readable as installed.
+    }
+    if (!installed) {
+      if (!(pkg.optional || pkg.devOptional) || natives.has(location)) problems.push(`${location} is missing`);
+      continue;
+    }
+    if (pkg.version && installed.version !== pkg.version) problems.push(`${location} is ${installed.version}, not the locked ${pkg.version}`);
+    if (natives.has(location) && !hasNativeFile(at)) problems.push(`${location} has no native file`);
+  }
+  return problems;
 }
 
 /**
@@ -120,8 +161,8 @@ function treeSize(dir) {
 
 /**
  * Installs the starter at `starter` (its package.json and lock) into `dest` with the npm CLI at `npmCli`, for
- * `platform` and `arch`, from a cache of its own that is removed afterwards. Fails when the tree lacks a native binding
- * the lock installs there, or its native file, or holds a symbolic link. Gives back the installed package folders (for the notices) and the tree's
+ * `platform` and `arch`, from a cache of its own that is removed afterwards. Fails, leaving no tree, when the tree is not
+ * what the lock installs there (treeProblems) or holds a symbolic link. Gives back the installed package folders (for the notices) and the tree's
  * size. `run(args, cwd)` runs npm; by default the CLI on this Node.
  */
 function installToolchain({ npmCli, starter, dest, platform, arch, run }) {
@@ -138,17 +179,18 @@ function installToolchain({ npmCli, starter, dest, platform, arch, run }) {
       runNpm(installArgs({ platform, cpu, cache: join(work, 'cache') }), at);
       if (at !== dest) mergeTree(at, dest);
     });
+    const problems = treeProblems(dest, lock, platform, cpus);
+    if (problems.length) throw new Error(`The starter toolchain for ${platform}-${arch} is not what its lock installs: ${problems.join('; ')}.`);
+    const links = findLinks(dest);
+    if (links.length) throw new Error(`The starter toolchain holds symbolic links: ${links.map((l) => relative(dest, l)).join(', ')}`);
+    return { packages: packagesUnder(join(dest, 'node_modules')), size: treeSize(dest) };
+  } catch (e) {
+    // A part-made tree never stays in the app.
+    rmSync(dest, { recursive: true, force: true });
+    throw e;
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
-  const missing = missingFrom(dest, lock, platform, cpus);
-  if (missing.length) throw new Error(`The starter toolchain for ${platform}-${arch} lacks ${missing.join(', ')}: npm could not fetch them.`);
-  // A binding's package without its binary would pass for installed and fail only when the tools load it.
-  const empty = nativesFor(lock, platform, cpus).filter((location) => !hasNativeFile(join(dest, ...location.split('/'))));
-  if (empty.length) throw new Error(`The starter toolchain for ${platform}-${arch} is incomplete: ${empty.map((l) => `${l} has no native file`).join(', ')}.`);
-  const links = findLinks(dest);
-  if (links.length) throw new Error(`The starter toolchain holds symbolic links: ${links.map((l) => relative(dest, l)).join(', ')}`);
-  return { packages: packagesUnder(join(dest, 'node_modules')), size: treeSize(dest) };
 }
 
-module.exports = { TOOLCHAIN_DIR, LINUX_LIBC, cpusFor, installArgs, allows, nativesFor, missingFrom, hasNativeFile, mergeTree, treeSize, installToolchain };
+module.exports = { TOOLCHAIN_DIR, LINUX_LIBC, cpusFor, installArgs, allows, fits, nativesFor, hasNativeFile, treeProblems, mergeTree, treeSize, installToolchain };

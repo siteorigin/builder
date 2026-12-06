@@ -906,8 +906,8 @@ project was read from disk during it.
 default projects folder, Create; to the canvas bridge reporting the new project's home page ready to edit.
 **`createAgain`** follows it: the project `create` made is closed (untimed) and a second one made the same way, in the
 same launch, which is what a second project made with this app costs. The runner copies the fixtures' npm cache into the
-profile when `create` is asked for, so setup installs every package offline, as a packaged app does from the cache it
-ships; what either leaves in the profile is put back with it before every iteration, so each iteration's `create` is
+profile when `create` is asked for, so setup installs every package offline, as for an author whose npm cache already
+holds them; what either leaves in the profile is put back with it before every iteration, so each iteration's `create` is
 the first project this profile has made. Checks: the dialog says the website tools are on this computer, the Business
 starter and sample images are chosen, the new project opened writable from its folder with the starter's pages, one
 library image per sample photo (each file in the project) and the starter's hero heading, which the preview shows; its

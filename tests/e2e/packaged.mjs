@@ -142,15 +142,47 @@ try {
     if (part) assert.ok((header.find((l) => l.startsWith('Included in: ')) ?? '').slice('Included in: '.length).split('; ').includes(part), `${heading} is listed as ${part}`);
     assert.match(e.slice(e.indexOf('\n\n')), text, `${heading} carries its licence text`);
   }
-  // The starter's tools ship installed (#3827), with the native bindings the starter's lock puts on this computer, in
-  // place of the npm cache of their tarballs the app used to carry.
+  // The starter's tools ship installed (#3827), in place of the npm cache of their tarballs the app used to carry: exactly
+  // what the starter's lock installs on this computer, each native binding loading in the app itself (on a signed Mac,
+  // with the app's signature on it) and listed in the notices with its licence.
   const toolchainDir = join(resources, starterToolchain.TOOLCHAIN_DIR);
-  assert.ok(existsSync(join(toolchainDir, 'node_modules', '@sveltejs', 'kit', 'package.json')), "the app ships the starter's tools installed");
   assert.ok(!existsSync(join(resources, 'npm-cache')), 'the app ships no npm cache');
+  const starterLock = readFileSync(join('templates', 'sveltekit-brochure', 'files', 'package-lock.json'), 'utf8');
+  assert.equal(readFileSync(join(toolchainDir, 'package-lock.json'), 'utf8'), starterLock, "the starter's tools are installed from the starter's own lock");
   const [appPlatform, appArch] = await app.evaluate(() => [process.platform, process.arch]);
-  const natives = starterToolchain.nativesFor(JSON.parse(readFileSync(join(toolchainDir, 'package-lock.json'), 'utf8')), appPlatform, [appArch]);
+  assert.deepEqual(starterToolchain.treeProblems(toolchainDir, JSON.parse(starterLock), appPlatform, [appArch]), [], `the starter's tools are what its lock installs on ${appPlatform}-${appArch}`);
+  const natives = starterToolchain.nativesFor(JSON.parse(starterLock), appPlatform, [appArch]);
   assert.ok(natives.some((l) => l.includes('rolldown')) && natives.some((l) => l.includes('lightningcss')), `the starter's lock binds Rolldown and Lightning CSS natively on ${appPlatform}-${appArch}`);
-  for (const location of natives) assert.ok(starterToolchain.hasNativeFile(join(toolchainDir, ...location.split('/'))), `the starter's tools carry ${location}'s native file`);
+  const nativeFiles = [];
+  const findNative = (at) => {
+    for (const e of readdirSync(at, { withFileTypes: true })) {
+      if (e.isDirectory() && e.name !== 'node_modules') findNative(join(at, e.name));
+      else if (e.isFile() && e.name.endsWith('.node')) nativeFiles.push(join(at, e.name));
+    }
+  };
+  for (const location of natives) {
+    const at = join(toolchainDir, ...location.split('/'));
+    findNative(at);
+    const { name, version } = JSON.parse(readFileSync(join(at, 'package.json'), 'utf8'));
+    const notice = entries.get(`${name} ${version}`);
+    assert.ok(notice, `the notices have an entry for ${name} ${version}`);
+    assert.ok(notice.includes("Included in: the website starter's tools, shipped with the app"), `${name} is listed among the starter's tools`);
+    assert.match(notice, /\n--- [^\n]+ ---\n/, `${name} carries a licence text`);
+    if (name.startsWith('@rolldown/binding-')) assert.match(notice, /\n--- rolldown\/LICENSE ---\n/, `${name} carries Rolldown's licence`);
+  }
+  const loaded = await app.evaluate((_electron, files) => {
+    return files.map((file) => {
+      try {
+        const mod = { exports: {} };
+        process.dlopen(mod, file);
+        return Object.getOwnPropertyNames(mod.exports).length ? null : `${file} exports nothing`;
+      } catch (e) {
+        return `${file}: ${e instanceof Error ? e.message : String(e)}`;
+      }
+    });
+  }, nativeFiles);
+  assert.deepEqual(loaded.filter(Boolean), [], "every native binding of the starter's tools loads in the app");
+  console.log('starter toolchain', `${natives.length} native bindings loaded:`, natives.map((l) => l.replace(/^node_modules\//, '')).join(', '));
   // The development fixtures stay out of every installer (#2336), and the app starts with its own theme alone.
   assert.ok(existsSync(join(resources, 'resources', 'packs', 'foundation', 'pack.json')), 'the app ships Foundation');
   assert.ok(!existsSync(join(resources, 'resources', 'packs-dev')), 'the app ships no development fixtures');

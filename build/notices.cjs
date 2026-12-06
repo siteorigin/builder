@@ -153,8 +153,8 @@ function bindingLicences(name, version, dir) {
 
 /**
  * A package's notice: name, version, declared licence, repository, and the full text of every licence file it carries.
- * With none, the file `SEE LICENSE IN` names, then its README's Licence section, then for a native binding the licence of
- * the package it is built from (BINDING_SOURCES); `missing` says when none of them was there.
+ * With none, the file `SEE LICENSE IN` names, then its README's Licence section, and for a native binding the licence of
+ * the package it is built from as well (BINDING_SOURCES); `missing` says when none of them was there.
  */
 function readPackage(dir) {
   const pkg = readJson(join(dir, 'package.json'));
@@ -164,6 +164,7 @@ function readPackage(dir) {
     const text = readText(f);
     if (text) texts.push({ file: relative(dir, f).split(sep).join('/'), text });
   }
+  const ownFiles = texts.length > 0;
   let missing = false;
   if (!texts.length) {
     const named = /^SEE LICEN[CS]E IN (.+)$/i.exec(licence)?.[1]?.trim();
@@ -175,10 +176,12 @@ function readPackage(dir) {
       missing = !readme?.complete;
     }
   }
-  if (missing) {
+  if (!ownFiles) {
     const source = bindingLicences(pkg.name, pkg.version, dir);
-    texts.push(...source);
-    missing = !source.length;
+    if (source.length) {
+      texts.push(...source);
+      missing = false;
+    }
   }
   if (pkg.name === 'tldts') texts.push(PUBLIC_SUFFIX_LIST);
   return { name: pkg.name ?? dir.split(sep).pop(), version: pkg.version ?? '0.0.0', licence, repository: repositoryOf(pkg), texts, missing };
