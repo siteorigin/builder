@@ -13,7 +13,7 @@ import { api, errorText, getState, memoryRelease, setState, toast, useStore } fr
 import { damagedReply } from '../lib/damaged-project';
 import { loadEditor } from '../lib/editor-module';
 import { usePackPreview, usePreviewExtent } from './PackPreview';
-import { siteLookVars, variationSwatches } from './site-look';
+import { siteLookVars, variationSwatches } from '../lib/site-look';
 import { Field, Modal, Spinner, SwitchRow } from './ui';
 import { perfMark, perfMarkAtCommit } from '../lib/perf';
 import './ProjectDialogs.css';
@@ -125,7 +125,7 @@ function starterBlurb(s: StarterOption): string {
  */
 function siteLook(themeId: string, variationId?: string): CSSProperties {
   const theme = getTheme(themeId);
-  return siteLookVars(theme.tokens, variationId ? theme.styleVariations?.find((v) => v.id === variationId) : undefined);
+  return siteLookVars(theme.tokens, variationId ? theme.styleVariations?.find((v) => v.id === variationId) : undefined) as CSSProperties;
 }
 
 /** One section's thumbnail, cropped to where its content ends, as the Insert panel shows it. */
