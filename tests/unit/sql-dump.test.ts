@@ -571,15 +571,20 @@ describe('reading a database dump', () => {
       ["SET sql_mode = CONCAT(@@sql_mode, ',NO_BACKSLASH_ESCAPES');\n", 'C:\\new'],
       ["SET sql_mode = 'NO_BACKSLASH_ESCAPES';\nSET sql_mode = CONCAT('', '');\n", 'C:\new'],
       ["SET sql_mode = 'NO_BACKSLASH_ESCAPES,ANSI';\nSET sql_mode = REPLACE(@@sql_mode, 'NO_BACKSLASH_ESCAPES', '');\n", 'C:\new'],
-      ["SET @m = CONCAT_WS(',', 'NO_AUTO_VALUE_ON_ZERO', 'NO_BACKSLASH', '_ESCAPES');\nSET sql_mode = REPLACE(@m, ',_', '_');\n", 'C:\\new']
+      ["SET @m = CONCAT_WS(',', 'NO_AUTO_VALUE_ON_ZERO', 'NO_BACKSLASH', '_ESCAPES');\nSET sql_mode = REPLACE(@m, ',_', '_');\n", 'C:\\new'],
+      ["SET sql_mode = 'NO_BACKSLASH_ESCAPES,NO_AUTO_VALUE_ON_ZERO';\nSET @m = @@sql_mode;\nSET sql_mode = 'NO_BACKSLASH_ESCAPES';\nSET sql_mode = REPLACE(@@sql_mode, @m, '');\n", 'C:\\new'],
+      ["SET sql_mode = '\\NO_BACKSLASH_ESCAPES';\n", 'C:\\new']
     ];
     for (const [set, value] of worked) expect((await read(dump(set, options, newline), { tables })).rows.map((r) => r.values.option_name), set).toEqual([value]);
-    const unknown = dump('SET sql_mode = (SELECT @@GLOBAL.sql_mode);\n');
-    expect((await failure(unknown, { tables })).message).toBe('it changes the SQL mode in a way the reader cannot follow (line 1).');
+    for (const unknown of ['SET sql_mode = (SELECT @@GLOBAL.sql_mode);\n', `SET @big = '${'x'.repeat(5000)}';\nSET sql_mode = @big;\n`]) {
+      expect((await failure(dump(unknown), { tables })).message).toMatch(/^it changes the SQL mode in a way the reader cannot follow \(line \d\)\.$/);
+    }
     // Under ANSI_QUOTES a double-quoted word is a name, as `mysqldump --compatible=ansi` writes them.
     const ansi = (...parts: string[]) => dump("/*!40101 SET SQL_MODE='ANSI' */;\n", 'CREATE TABLE "wp_options" ("option_id" int, "option_name" text, "option_value" text, "autoload" text);\n', ...parts);
     expect((await read(ansi("INSERT INTO \"wp_options\" VALUES (1,'a\"b','x','y');\n"), { tables })).rows.map((r) => r.values.option_name)).toEqual(['a"b']);
     expect((await failure(ansi('ALTER TABLE "wp_options" MODIFY "option_value" text FIRST;\n', "INSERT INTO \"wp_options\" VALUES (1,'a','b','c');\n"), { tables })).message).toMatch(/changed the table \(line 4\)/);
+    // where a double-quoted value is a column's name, which no dump writes as a value.
+    expect((await failure(ansi("INSERT INTO \"wp_options\" VALUES (1,\"option_id\",'x','y');\n"), { tables })).message).toMatch(/has a value that is not one a dump writes \(line 3\)/);
   });
 
   it("reads a dump's character set: latin1 text, and UTF-8 text in latin1 tables", async () => {
@@ -646,11 +651,14 @@ describe('reading a database dump', () => {
     expect(await names(create, 'DROP TEMPORARY TABLE IF EXISTS `wp_options`;\n', reordered, insert)).toEqual(['a']);
     // A table spelled two ways may be one table or two.
     expect(await fails(create, 'ALTER TABLE `WP_OPTIONS` MODIFY `option_value` text FIRST;\n', insert)).toBe("it holds tables named alike but for case (`wp_options` and `WP_OPTIONS`), and which is the site's cannot be told.");
-    // Once dropped, it may be made again under another spelling; and one in a database not asked for is another table.
+    // Once dropped, it may be made again under another spelling. Spelled another way in a database not asked for, it
+    // may be the same table, on a server that does not mind case.
     const upper = (sql: string) => sql.replace('wp_options', 'WP_OPTIONS');
     expect(await names(create, 'DROP TABLE `wp_options`;\n', upper(create), upper(insert))).toEqual(['a']);
-    const scoped = dump('USE `db`;\n', create, upper(reordered).replace('IF NOT EXISTS `WP_OPTIONS`', '`DB`.`wp_options`'), insert);
-    expect((await read(scoped, { tables: { options: ['option_name'] }, prefix: 'wp_', schema: 'db' })).rows.map((r) => r.values.option_name)).toEqual(['a']);
+    const twice = "it holds tables named alike but for case (`db.wp_options` and `DB.wp_options`), and which is the site's cannot be told.";
+    for (const change of [upper(reordered).replace('IF NOT EXISTS `WP_OPTIONS`', '`DB`.`wp_options`'), 'ALTER TABLE `DB`.`wp_options` MODIFY `option_value` text FIRST;\n']) {
+      expect((await failure(dump('USE `db`;\n', create, change, insert), { tables: { options: ['option_name'] }, prefix: 'wp_', schema: 'db' })).message).toBe(twice);
+    }
     // A change cut off at the opening's limit could have renamed or moved anything.
     const clipped = async (change: string) => (await failure(dump(create, change, insert), { tables: { options: ['option_name'] }, prefix: 'wp_', limits: { maxHeadBytes: 128 } })).message;
     const tooLong = 'the statement on line 2 is too long to tell which tables it changes (line 2).';
@@ -718,6 +726,9 @@ describe("finding the dump's table prefix", () => {
     const users = 'CREATE TABLE `db`.`wp_users` (`ID` int, `user_login` text, `user_pass` text);\n';
     const spelled = dump(options('wp_').replace(/`wp_options`/g, '`db`.`wp_options`'), users, "INSERT INTO `DB`.`wp_users` (`ID`, `user_login`, `user_pass`) VALUES (1,'u','p');\n");
     expect((await failure(spelled, { tables })).message).toMatch(/more than one WordPress site \(`db.wp_` and `DB.wp_`\)/);
+    // A table made before the prefix was found is still there after: making it again with IF NOT EXISTS changes nothing.
+    const kept = 'CREATE TABLE `other_options` (`x` int);\n' + options('wp_') + 'CREATE TABLE IF NOT EXISTS `other_options` (`option_id` int, `option_name` text, `option_value` text);\n';
+    expect((await read(dump(kept), { tables })).rows.map((r) => r.values.option_value)).toEqual(['wp_']);
     // One database chosen with USE is read as one site.
     expect((await read(dump('USE `shop`;\n', options('wp_'), 'INSERT INTO `shop`.`wp_options` VALUES (2,2,2,2);\n'), { tables })).rows).toHaveLength(2);
   });
@@ -893,9 +904,14 @@ describe("the reader's memory and its source", () => {
     const { summary } = await read(comments, { tables: { options: ['option_name'] }, prefix: 'wp_', limits: { maxHeadBytes: 1024 } }, [4096]);
     expect(summary.peakHeldBytes).toBeLessThan(8192);
     // A version comment's text, or a quoted name, is kept no further than the limit, however large the chunk.
-    for (const long of [`INSERT INTO \`wp_skipped\` /*!80000 ${' '.repeat(1 << 20)} */ VALUES (1);\n`, `INSERT INTO \`${'x'.repeat(1 << 20)}\` VALUES (1);\n`]) {
+    for (const long of [`INSERT INTO \`wp_skipped\` (\`a\`) /*!80000 ${' '.repeat(1 << 20)} */ VALUES (1);\n`, `INSERT INTO \`wp_skipped\` (\`${'x'.repeat(1 << 20)}\`) VALUES (1);\n`]) {
       const opened = await read(dump(long), { tables: { options: ['option_name'] }, prefix: 'wp_', limits: { maxHeadBytes: 1024 } });
       expect(opened.summary.peakHeldBytes).toBeLessThan(8192);
+    }
+    // An opening cut off before anything ends its table's name may be into any table, the site's included.
+    for (const cut of ['INSERT INTO `wp_options` VALUES', 'INSERT INTO /*!80000 `wp_options` */ VALUES', 'INSERT INTO wp_options VALUES', 'INSERT INTO `db`.`wp_options` VALUES', `INSERT INTO /* ${' '.repeat(40)} */ wp_options VALUES`]) {
+      const e = await failure(dump(cut, " (1,'a');\n"), { tables: { options: ['option_name'] }, prefix: 'wp_', limits: { maxHeadBytes: 19 } });
+      expect(e.message).toMatch(/^the (INSERT into `[\w.]+`|statement) on line 1 is not written in a way the reader can read \(line 1\)\.$/);
     }
     // Parentheses around a setting are read in one pass, however deep.
     const started = Date.now();

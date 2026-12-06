@@ -294,6 +294,7 @@ export class DumpReader {
   private backslash = true;
   /** Under the ANSI_QUOTES SQL mode (and ANSI, and the modes that include it) a double-quoted word is a name. */
   private ansi = false;
+  private modeNow = '';
   /** The decoder for the one-byte character set the dump says (SET NAMES) its text is in, or null for UTF-8. */
   private charset: InstanceType<typeof TextDecoder> | null = null;
   private schema: string | null = null;
@@ -504,10 +505,6 @@ export class DumpReader {
       }
     }
     this.passed.clear();
-    // What was kept of tables that turn out not to be the site's matters no more.
-    for (const map of [this.columnsOf, this.changed, this.spellings]) {
-      for (const id of map.keys()) if (!wanted.has(id.slice(id.indexOf('\u0000') + 1))) map.delete(id);
-    }
   }
 
   private noteTable(name: string) {
@@ -567,7 +564,7 @@ export class DumpReader {
   private idOf(ref: TableRef): string {
     const id = identity(this.schemaOf(ref), ref.name);
     const first = this.spellings.get(id);
-    if (first !== undefined && first !== this.spellingOf(ref) && this.inScope(ref)) this.twoSpellings(first, this.spellingOf(ref));
+    if (first !== undefined && first !== this.spellingOf(ref)) this.twoSpellings(first, this.spellingOf(ref));
     return id;
   }
 
@@ -693,6 +690,7 @@ export class DumpReader {
     if (at < 0) return;
     const mode = this.modeText(a.slice(at));
     if (mode === null) this.fail('it changes the SQL mode in a way the reader cannot follow', this.stmtLine);
+    this.modeNow = mode;
     const flags = modeFlags(mode);
     this.backslash = !(flags & MODE_NO_ESCAPES);
     this.ansi = (flags & MODE_ANSI_QUOTES) !== 0;
@@ -712,11 +710,11 @@ export class DumpReader {
    */
   private modeText(value: Token[], depth = 0): string | null {
     const v = unwrap(value);
-    if (v.length === 1 && v[0].t === 'text') return v[0].v;
+    if (v.length === 1 && v[0].t === 'text') return v[0].v.length > MODE_TEXT_MAX ? null : this.backslash ? v[0].v.replace(/\\([^%_])/g, '$1') : v[0].v;
     if (v.length === 1 && isWordToken(v[0], 'DEFAULT')) return '';
     const scope = modeVariable(v);
     // The server's own mode: MySQL's default, as far as escapes and quotes go.
-    if (scope) return scope === 'global' ? '' : [this.backslash ? '' : 'NO_BACKSLASH_ESCAPES', this.ansi ? 'ANSI_QUOTES' : ''].filter(Boolean).join(',');
+    if (scope) return scope === 'global' ? '' : this.modeNow;
     if (v.length === 2 && isPunct(v[0], '@') && v[1].t !== 'punct') {
       const name = v[1].v.toLowerCase();
       // A variable never set leaves the mode at MySQL's default, as a dump's own SET leaves it.
@@ -1201,7 +1199,8 @@ export class DumpReader {
     // The opening held as far as the limit counts toward the peak, though it is let go here.
     this.held();
     if (this.kind === Kind.Insert) {
-      const ref = this.insertHead()?.table;
+      const ref = parseInsertHead(this.headTokens(), true)?.table;
+      if (!ref) this.fail(`${this.statementName()} is not written in a way the reader can read`, this.stmtLine);
       if (ref) {
         this.stmtTable = ref.name;
         if (this.wantedFor(ref)) this.fail(`${this.statementName()} is not written in a way the reader can read`, this.stmtLine);
@@ -1230,7 +1229,7 @@ export class DumpReader {
       this.stmtTable = ref.name;
       this.noteTable(ref.name);
       // A table in a database not asked for is not the site's.
-      if (!this.inScope(ref)) return;
+      if (!this.inScope(ref)) return void this.idOf(ref);
       // A TEMPORARY table hides the table of its name until it is dropped: no dump makes one, and the reader follows none.
       if (created.temporary) {
         if (this.relevant(ref)) this.fail(`${this.statementName()} makes a temporary table named like one of the site's`, this.stmtLine);
@@ -1252,7 +1251,7 @@ export class DumpReader {
       }
       this.notice(ref, columns, true);
       if (!this.mayMatter(ref.name)) return;
-      if (this.columnsOf.size >= MAX_TRACKED) this.fail("it creates more tables that may be the site's than the reader keeps track of", this.stmtLine);
+      if (this.columnsOf.size >= (this.site ? 2 : 1) * MAX_TRACKED) this.fail("it creates more tables that may be the site's than the reader keeps track of", this.stmtLine);
       this.columnsOf.set(id, columns);
       this.spellings.set(id, this.spellingOf(ref));
     } else if (this.kind === Kind.Insert) {
@@ -1328,7 +1327,7 @@ export class DumpReader {
    * name), noted for any table that may be the site's, so a CREATE TABLE IF NOT EXISTS never gives it columns it lacks.
    */
   private forget(ref: TableRef, exists: boolean) {
-    if (!this.inScope(ref)) return;
+    if (!this.inScope(ref)) return void this.idOf(ref);
     const id = this.idOf(ref);
     const known = this.columnsOf.delete(id) || this.changed.has(id);
     if (!known && !(exists && this.relevant(ref))) return;
@@ -1337,7 +1336,7 @@ export class DumpReader {
 
   /** Note a table whose columns are not known. One that is gone is gone in every spelling: made again, it may be spelled anew. */
   private mark(ref: TableRef, id: string, change: Change) {
-    if (!this.changed.has(id) && this.changed.size >= MAX_TRACKED) this.fail("it changes more tables that may be the site's than the reader keeps track of", this.stmtLine);
+    if (!this.changed.has(id) && this.changed.size >= (this.site ? 2 : 1) * MAX_TRACKED) this.fail("it changes more tables that may be the site's than the reader keeps track of", this.stmtLine);
     this.changed.set(id, change);
     if (change === 'gone') this.spellings.delete(id);
     else this.spellings.set(id, this.spellingOf(ref));
@@ -1504,7 +1503,7 @@ export class DumpReader {
             i++;
             continue;
           }
-          if (b === SQ || b === DQ) {
+          if (b === SQ || (b === DQ && !this.ansi)) {
             this.startValue(Literal.Text);
             this.quote = b;
             this.r = R.Quoted;
@@ -1863,12 +1862,13 @@ function tableName(toks: Token[], at: number): { ref: TableRef; next: number } |
  * `INSERT [modifiers] [INTO] table [PARTITION (…)] [(columns)] VALUES`: the table, its column list if it has one, and
  * whether the opening is just that, ending in VALUES (or VALUE, or VALUES ROW) where the rows start.
  */
-function parseInsertHead(toks: Token[]): { table: TableRef; columns: string[] | null; rows: boolean } | null {
+function parseInsertHead(toks: Token[], cut = false): { table: TableRef; columns: string[] | null; rows: boolean } | null {
   let k = 1;
   while (isWordToken(toks[k], 'LOW_PRIORITY', 'DELAYED', 'HIGH_PRIORITY', 'IGNORE')) k++;
   if (isWordToken(toks[k], 'INTO')) k++;
   const t = tableName(toks, k);
-  if (!t) return null;
+  // `cut`: only the opening's start was read, so a name it ends with may go on past it, into any table.
+  if (!t || (cut && t.next >= toks.length)) return null;
   k = t.next;
   if (isWordToken(toks[k], 'PARTITION') && isPunct(toks[k + 1], '(')) {
     k += 2;
