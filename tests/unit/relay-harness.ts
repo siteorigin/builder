@@ -347,35 +347,50 @@ export function answerPreview(host: HostPeer, requestId: string, response: { sta
   if (response.end !== false) host.send('host-to-relay', { type: 'preview:response-end', requestId, totalBytes: body.length });
 }
 
+/** A host streaming a preview response: how far it has got, the most credit it held at once, and its outcome. */
+export interface PreviewSender {
+  sent: number;
+  mostOwed: number;
+  done: Promise<void>;
+}
+
 /**
  * The host streams a preview response as its proxy does: the head at once, then the body in chunks of at most
- * `chunkBytes`, each cut to what the relay's credit lets it send and waiting for more credit as the guest reads, then
- * the end. Resolves once the end is sent, with the most credit the host held at any moment.
+ * `chunkBytes`, each cut to what the relay's credit lets it send, taking credit as it arrives and waiting for more when
+ * it has too little, then the end. `done` fails as soon as the relay stops the request or closes the socket, or when no
+ * credit comes for `timeoutMs`.
  */
-export async function streamPreview(host: HostPeer, request: Frame<'relay-to-host', 'preview:request'>, response: { status?: number; headers?: Array<[string, string]>; body: Uint8Array; chunkBytes?: number }, timeoutMs = 10_000): Promise<{ mostOwed: number }> {
+export function streamPreview(host: HostPeer, request: Frame<'relay-to-host', 'preview:request'>, response: { status?: number; headers?: Array<[string, string]>; body: Uint8Array; chunkBytes?: number }, timeoutMs = 10_000): PreviewSender {
   const { requestId } = request;
-  host.send('host-to-relay', { type: 'preview:response-head', requestId, status: response.status ?? 200, headers: response.headers ?? [['content-type', 'application/octet-stream']] });
-  const size = response.chunkBytes ?? PREVIEW_CHUNK_BYTES;
+  const sender: PreviewSender = { sent: 0, mostOwed: request.credit, done: Promise.resolve() };
   let credit = request.credit;
-  let mostOwed = credit;
-  let seq = 0;
-  for (let at = 0; at < response.body.length; ) {
-    const deadline = Date.now() + timeoutMs;
-    while (credit < previewChunkCost(1)) {
-      const more = host.take('preview:credit', (frame) => frame.requestId === requestId);
-      if (more) {
-        credit += more.bytes;
-        mostOwed = Math.max(mostOwed, credit);
-      } else if (Date.now() > deadline) throw new Error(`No credit for chunk ${seq} of ${requestId} within ${timeoutMs} ms; closed: ${JSON.stringify(host.closeEvent)}`);
-      else await wait(2);
+  const collect = () => {
+    for (let more = host.take('preview:credit', (frame) => frame.requestId === requestId); more; more = host.take('preview:credit', (frame) => frame.requestId === requestId)) credit += more.bytes;
+    sender.mostOwed = Math.max(sender.mostOwed, credit);
+    const stop = host.take('preview:abort', (frame) => frame.requestId === requestId);
+    if (stop) throw new Error(`The relay stopped ${requestId} (${stop.code}) after ${sender.sent} bytes`);
+    if (host.closeEvent) throw new Error(`The host's socket closed after ${sender.sent} bytes: ${JSON.stringify(host.closeEvent)}`);
+  };
+  sender.done = (async () => {
+    host.send('host-to-relay', { type: 'preview:response-head', requestId, status: response.status ?? 200, headers: response.headers ?? [['content-type', 'application/octet-stream']] });
+    const size = response.chunkBytes ?? PREVIEW_CHUNK_BYTES;
+    let seq = 0;
+    while (sender.sent < response.body.length) {
+      collect();
+      for (const deadline = Date.now() + timeoutMs; credit < previewChunkCost(1); collect()) {
+        if (Date.now() > deadline) throw new Error(`No credit for chunk ${seq} of ${requestId} within ${timeoutMs} ms`);
+        await wait(2);
+      }
+      const part = response.body.subarray(sender.sent, sender.sent + Math.min(size, credit - previewChunkCost(0)));
+      credit -= previewChunkCost(part.length);
+      host.send('host-to-relay', { type: 'preview:response-chunk', requestId, seq: seq++, data: toBase64Url(part) });
+      sender.sent += part.length;
     }
-    const part = response.body.subarray(at, at + Math.min(size, credit - previewChunkCost(0)));
-    credit -= previewChunkCost(part.length);
-    host.send('host-to-relay', { type: 'preview:response-chunk', requestId, seq: seq++, data: toBase64Url(part) });
-    at += part.length;
-  }
-  host.send('host-to-relay', { type: 'preview:response-end', requestId, totalBytes: response.body.length });
-  return { mostOwed };
+    host.send('host-to-relay', { type: 'preview:response-end', requestId, totalBytes: response.body.length });
+  })();
+  // Observed by the test whenever it gets to it, but never left to fail unseen.
+  sender.done.catch(() => {});
+  return sender;
 }
 
 /**

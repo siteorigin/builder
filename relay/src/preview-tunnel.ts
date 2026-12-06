@@ -30,6 +30,11 @@ export const MAX_UNREAD_BYTES_PER_ROOM = 16 * MiB;
 export const GUARANTEED_CREDIT_BYTES = 64 * KiB;
 /** The rest of the room's budget, which responses draw on to grow past their guaranteed credit. */
 export const SHARED_CREDIT_BYTES = MAX_UNREAD_BYTES_PER_ROOM - MAX_GUESTS * MAX_PREVIEW_REQUESTS_IN_FLIGHT * GUARANTEED_CREDIT_BYTES;
+/**
+ * The most the guest's reader is handed at once. A chunk can be 256 KiB, which a very slow connection takes longer than
+ * the idle deadline to take in; handed over in slices, it reads often enough that each read keeps the deadline fresh.
+ */
+export const READ_SLICE_BYTES = 16 * KiB;
 
 type HostPreviewFrame = Frame<'host-to-relay', 'preview:response-head' | 'preview:response-chunk' | 'preview:response-end' | 'preview:abort'>;
 type ToHost = Frame<'relay-to-host', 'preview:request' | 'preview:credit' | 'preview:abort'>;
@@ -68,8 +73,8 @@ interface Pending {
   bodyless: boolean;
   /** The host has sent its last frame for this request (its end or an abort), or was told to stop. */
   hostDone: boolean;
-  /** Body bytes received and not yet read, in order. */
-  queue: Uint8Array[];
+  /** Chunks received and not yet wholly read, in order: each one's bytes, how far the guest has read, and its cost. */
+  queue: Array<{ bytes: Uint8Array; at: number; cost: number }>;
   /** What the queue counts against the budgets: each chunk's cost (previewChunkCost). */
   held: number;
   /** What the host may still spend on the body: granted, and not yet spent on a chunk. */
@@ -95,7 +100,6 @@ interface Failure {
 }
 
 const BODYLESS_STATUSES = new Set([204, 205, 304]);
-const cost = (chunk: Uint8Array) => previewChunkCost(chunk.byteLength);
 /** What a response counts against the budgets: what it holds unread, and what its host may still send. */
 const committed = (pending: Pending) => pending.held + pending.credit;
 /** The least credit a host can send anything with: one byte, and its chunk's overhead. */
@@ -203,10 +207,11 @@ export class PreviewTunnel {
         if (previewChunkCost(base64UrlByteLength(frame.data)) > pending.credit) return this.fail(pending, { status: 502, message: 'The host sent more than the relay allowed it.', abort: 'INVALID_RESPONSE' });
         const bytes = fromBase64Url(frame.data);
         if (!bytes) return this.fail(pending, { status: 502, message: 'The host sent a chunk that is not base64url.', abort: 'INVALID_RESPONSE' });
-        pending.queue.push(bytes);
-        pending.credit -= cost(bytes);
-        pending.held += cost(bytes);
-        this.roomHeld += cost(bytes);
+        const spent = previewChunkCost(bytes.byteLength);
+        pending.queue.push({ bytes, at: 0, cost: spent });
+        pending.credit -= spent;
+        pending.held += spent;
+        this.roomHeld += spent;
         this.armIdle(pending);
         pending.wake?.();
         return;
@@ -271,8 +276,8 @@ export class PreviewTunnel {
   }
 
   /**
-   * Hand the guest's reader the next bytes, waiting for the host when there are none yet. What the guest reads is
-   * given back to a host still sending, with more when the room can spare it.
+   * Hand the guest's reader the next slice of the body, waiting for the host when there is none yet. A chunk read to
+   * its end is given back to a host still sending, with more when the room can spare it.
    */
   private pull(pending: Pending): Promise<void> | void {
     const controller = pending.controller!;
@@ -280,20 +285,28 @@ export class PreviewTunnel {
       controller.error(pending.failure);
       return;
     }
-    const chunk = pending.queue.shift();
-    if (chunk) {
-      pending.held -= cost(chunk);
-      this.roomHeld -= cost(chunk);
-      controller.enqueue(chunk);
-      // That was the last of it: the body ends once this chunk is read.
+    const next = pending.queue[0];
+    if (next) {
+      const hostsTurn = !this.guestsTurn(pending);
+      const slice = next.bytes.subarray(next.at, next.at + READ_SLICE_BYTES);
+      next.at += slice.byteLength;
+      const whole = next.at === next.bytes.byteLength;
+      if (whole) {
+        pending.queue.shift();
+        pending.held -= next.cost;
+        this.roomHeld -= next.cost;
+      }
+      controller.enqueue(slice);
+      // That was the last of it: the body ends once this slice is read.
       if (pending.ended && pending.queue.length === 0) return this.finish(pending);
-      if (!pending.hostDone) {
+      if (whole && !pending.hostDone) {
         const bytes = this.headroom(committed(pending));
         pending.credit += bytes;
         if (bytes > 0 && !this.options.sendToHost(pending.hostConnectionId, { type: 'preview:credit', requestId: pending.requestId, bytes })) return this.fail(pending, { status: 503, message: 'The host disconnected.', abort: null });
       }
-      // Reading is progress: whoever's turn it is now gets a fresh deadline.
-      this.armIdle(pending);
+      // A read is the guest's progress: while it was the guest's turn, the deadline starts afresh for whoever's turn it
+      // is now. While the host could send all along, its deadline runs on from its last frame, however the guest reads.
+      if (!hostsTurn) this.armIdle(pending);
       return;
     }
     if (pending.ended) return this.finish(pending);
@@ -364,12 +377,16 @@ export class PreviewTunnel {
    * guest's next read once the host has sent all it may (or everything there is).
    */
   private armIdle(pending: Pending): void {
-    const guestsTurn = pending.ended || (!pending.bodyless && pending.credit < SENDABLE);
     this.arm(
       pending,
       this.options.idleTimeoutMs,
-      guestsTurn ? { status: 504, message: 'The preview was not read in time.', abort: pending.hostDone ? null : 'TIMEOUT' } : { status: 504, message: 'The host stopped sending.', abort: 'TIMEOUT' }
+      this.guestsTurn(pending) ? { status: 504, message: 'The preview was not read in time.', abort: pending.hostDone ? null : 'TIMEOUT' } : { status: 504, message: 'The host stopped sending.', abort: 'TIMEOUT' }
     );
+  }
+
+  /** Whether the response waits on its guest: the host has sent its end, or all its credit allows. */
+  private guestsTurn(pending: Pending): boolean {
+    return pending.ended || (!pending.bodyless && pending.credit < SENDABLE);
   }
 
   private arm(pending: Pending, ms: number, failure: Failure): void {

@@ -3,7 +3,7 @@ import { toBase64Url } from '../../src/shared/live/crypto';
 import { MAX_GUESTS, MAX_PREVIEW_REQUESTS_IN_FLIGHT, PREVIEW_CHUNK_BYTES, PREVIEW_CHUNK_OVERHEAD_BYTES, PREVIEW_RESPONSE_WINDOW } from '../../src/shared/live/limits';
 import type { Frame } from '../../src/shared/live/messages';
 import { PREVIEW_CACHE_CONTROL, previewChunkCost } from '../../src/shared/live/preview';
-import { GUARANTEED_CREDIT_BYTES, MAX_UNREAD_BYTES_PER_ROOM, PreviewTunnel, SHARED_CREDIT_BYTES } from '../../relay/src/preview-tunnel';
+import { GUARANTEED_CREDIT_BYTES, MAX_UNREAD_BYTES_PER_ROOM, PreviewTunnel, READ_SLICE_BYTES, SHARED_CREDIT_BYTES } from '../../relay/src/preview-tunnel';
 
 /**
  * The relay's preview tunnel on its own, with the host played directly: what each request holds, when it lets go, and
@@ -36,18 +36,29 @@ function tunnelWithHost(options: { headMs?: number } = {}) {
   const chunk = (requestId: string, seq: number, bytes: Uint8Array) => host({ type: 'preview:response-chunk', requestId, seq, data: toBase64Url(bytes) });
   const end = (requestId: string, totalBytes: number) => host({ type: 'preview:response-end', requestId, totalBytes });
   const aborts = () => sent.filter((frame): frame is Frame<'relay-to-host', 'preview:abort'> => frame.type === 'preview:abort');
-  /** Send as much of `body` from `at` as `credit` allows, as the host's proxy does; returns where it got to and what is left. */
+  /**
+   * Send as much of `body` from `at` as `credit` allows, as the host's proxy does; returns where it got to, what is left,
+   * and the cost of each chunk it sent.
+   */
   const spend = (requestId: string, body: Uint8Array, from: { at: number; seq: number; credit: number }) => {
     let { at, seq, credit } = from;
+    const costs: number[] = [];
     while (at < body.length && credit >= previewChunkCost(1)) {
       const part = body.subarray(at, at + Math.min(PREVIEW_CHUNK_BYTES, credit - PREVIEW_CHUNK_OVERHEAD_BYTES));
       chunk(requestId, seq++, part);
       credit -= previewChunkCost(part.length);
+      costs.push(previewChunkCost(part.length));
       at += part.length;
     }
-    return { at, seq, credit };
+    return { at, seq, credit, costs };
   };
-  return { tunnel, open, host, head, chunk, end, aborts, credited, spend, disconnect: () => (connected = false) };
+  /** Spend `credit` in whole chunks and one last chunk, from `seq` on, leaving exactly `leave` of it. */
+  const spendLeaving = (requestId: string, credit: number, leave: number, seq = 0) => {
+    for (; credit - leave > previewChunkCost(PREVIEW_CHUNK_BYTES); credit -= previewChunkCost(PREVIEW_CHUNK_BYTES)) chunk(requestId, seq++, bytes(PREVIEW_CHUNK_BYTES));
+    if (credit - leave > PREVIEW_CHUNK_OVERHEAD_BYTES) chunk(requestId, seq++, bytes(credit - leave - PREVIEW_CHUNK_OVERHEAD_BYTES));
+    return seq;
+  };
+  return { tunnel, open, host, head, chunk, end, aborts, credited, spend, spendLeaving, disconnect: () => (connected = false) };
 }
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -55,8 +66,9 @@ const bytes = (n: number) => new Uint8Array(n).fill(7);
 const pattern = (n: number) => new Uint8Array(n).map((_, i) => (i * 7919) % 251);
 
 /**
- * Stream `body` through a request as a host keeping to its credit and a guest reading one chunk at a time, `pause` ms
- * apart. Resolves with what the guest read and the credit each read gave back.
+ * Stream `body` through a request as a host keeping to its credit and a guest taking one read at a time, `pause` ms
+ * apart. Resolves with what the guest read, the credit the relay gave back (each grant, in order), the cost of each
+ * chunk the host sent, how many grants came after the host's end, and the most the room had committed at once.
  */
 async function streamThrough(t: ReturnType<typeof tunnelWithHost>, req: ReturnType<ReturnType<typeof tunnelWithHost>['open']>, body: Uint8Array, pause = 0) {
   t.head(req.requestId);
@@ -64,10 +76,15 @@ async function streamThrough(t: ReturnType<typeof tunnelWithHost>, req: ReturnTy
   let sending = { at: 0, seq: 0, credit: req.credit };
   let ended = false;
   const parts: Uint8Array[] = [];
-  const grants: Array<{ read: number; given: number }> = [];
+  const grants: number[] = [];
+  const costs: number[] = [];
+  let afterEnd = 0;
   let most = 0;
   for (;;) {
-    sending = t.spend(req.requestId, body, sending);
+    const step = t.spend(req.requestId, body, sending);
+    sending = step;
+    costs.push(...step.costs);
+    const endedBefore = ended;
     if (sending.at === body.length && !ended) {
       t.end(req.requestId, body.length);
       ended = true;
@@ -76,12 +93,14 @@ async function streamThrough(t: ReturnType<typeof tunnelWithHost>, req: ReturnTy
     const { done, value } = await reader.read();
     if (done) break;
     parts.push(value);
-    const given = t.credited(req.requestId).reduce((n, b) => n + b, 0);
-    sending.credit += given;
-    grants.push({ read: previewChunkCost(value.byteLength), given });
+    expect(value.byteLength).toBeLessThanOrEqual(READ_SLICE_BYTES);
+    const given = t.credited(req.requestId);
+    if (endedBefore || ended) afterEnd += given.length;
+    grants.push(...given);
+    sending.credit += given.reduce((n, b) => n + b, 0);
     if (pause) await wait(pause);
   }
-  return { received: Buffer.concat(parts), grants, most };
+  return { received: Buffer.concat(parts), grants, costs, afterEnd, most };
 }
 
 describe('bodies', () => {
@@ -128,6 +147,8 @@ describe('bodies', () => {
     expect(body.byteLength).toBe(150);
     expect(t.tunnel.heldBytes).toBe(0);
     expect(t.tunnel.inFlight('ann')).toBe(0);
+    // The host had ended: reading gave it nothing back.
+    expect(t.credited(req.requestId)).toEqual([]);
   });
 
   it('ends the body as soon as its last chunk is read, with no further read', async () => {
@@ -177,11 +198,12 @@ describe('bodies', () => {
     expect(req.credit).toBe(PREVIEW_RESPONSE_WINDOW);
     t.head(req.requestId);
     const response = await req.response;
-    const allowed = Math.floor(req.credit / previewChunkCost(1));
-    for (let seq = 0; seq < allowed; seq++) t.chunk(req.requestId, seq, bytes(1));
+    // A thousand one-byte chunks spend a thousand overheads; whole chunks and one last one spend the rest exactly.
+    for (let seq = 0; seq < 1000; seq++) t.chunk(req.requestId, seq, bytes(1));
+    const next = t.spendLeaving(req.requestId, req.credit - 1000 * previewChunkCost(1), 0, 1000);
     expect(t.aborts()).toEqual([]);
-    expect(t.tunnel.heldBytes).toBe(allowed * previewChunkCost(1));
-    t.chunk(req.requestId, allowed, bytes(1));
+    expect(t.tunnel.heldBytes).toBe(PREVIEW_RESPONSE_WINDOW);
+    t.chunk(req.requestId, next, bytes(1));
     expect(t.aborts()).toEqual([{ type: 'preview:abort', requestId: req.requestId, code: 'INVALID_RESPONSE' }]);
     expect(t.tunnel.heldBytes).toBe(0);
     expect(t.tunnel.committedBytes).toBe(0);
@@ -191,21 +213,20 @@ describe('bodies', () => {
 });
 
 describe('flow control', () => {
-  it('paces a body far past its window by the guest’s reading, giving each chunk’s cost back as it is read', async () => {
+  it('paces a body far past its window by the guest’s reading, giving each chunk’s cost back once it is read', async () => {
     const t = tunnelWithHost();
     const req = t.open();
     const body = pattern(3 * PREVIEW_RESPONSE_WINDOW + 12_345);
-    const { received, grants, most } = await streamThrough(t, req, body);
+    const { received, grants, costs, afterEnd, most } = await streamThrough(t, req, body);
     expect(Buffer.compare(received, Buffer.from(body))).toBe(0);
     expect(t.aborts()).toEqual([]);
-    // Never more than one window held and owed at once, and while the host was still sending, each read gave back
-    // exactly what it freed: the response was already at its whole window.
+    // Never more than one window held and owed at once. The response was at its whole window from the start, so each
+    // grant gave back exactly what one chunk, read to its end, had spent, in the order they were sent.
     expect(most).toBeLessThanOrEqual(PREVIEW_RESPONSE_WINDOW);
-    const whileSending = grants.filter((g) => g.given > 0);
-    expect(whileSending.length).toBeGreaterThan(8);
-    for (const g of whileSending) expect(g.given).toBe(g.read);
+    expect(grants.length).toBeGreaterThan(8);
+    expect(grants).toEqual(costs.slice(0, grants.length));
     // Once the host had sent its end, reading gave nothing back.
-    expect(grants.at(-1)!.given).toBe(0);
+    expect(afterEnd).toBe(0);
     expect(t.tunnel.heldBytes).toBe(0);
     expect(t.tunnel.committedBytes).toBe(0);
     expect(t.tunnel.inFlight('ann')).toBe(0);
@@ -215,12 +236,17 @@ describe('flow control', () => {
     const t = tunnelWithHost();
     const head = t.open('ann', 'HEAD');
     expect(head.credit).toBe(0);
-    const notModified = t.open();
-    expect(notModified.credit).toBe(PREVIEW_RESPONSE_WINDOW);
-    t.head(notModified.requestId, 304, []);
-    await notModified.response;
-    expect(t.tunnel.committedBytes).toBe(0);
-    t.end(notModified.requestId, 0);
+    t.head(head.requestId);
+    await head.response;
+    t.end(head.requestId, 0);
+    for (const status of [204, 304]) {
+      const empty = t.open();
+      expect(empty.credit).toBe(PREVIEW_RESPONSE_WINDOW);
+      t.head(empty.requestId, status, []);
+      await empty.response;
+      expect(t.tunnel.committedBytes, String(status)).toBe(0);
+      t.end(empty.requestId, 0);
+    }
 
     const short = t.open();
     t.head(short.requestId);
@@ -231,6 +257,7 @@ describe('flow control', () => {
     expect(t.tunnel.committedBytes).toBe(previewChunkCost(1000));
     expect(new Uint8Array(await (await short.response).arrayBuffer())).toEqual(bytes(1000));
     expect(t.tunnel.committedBytes).toBe(0);
+    expect(t.tunnel.inFlight('ann')).toBe(0);
   });
 
   it('shares the room’s pool, so a response whose guest reads is never stalled behind ones whose guests do not', async () => {
@@ -245,16 +272,19 @@ describe('flow control', () => {
     t.head(a.requestId);
     const aBody = await a.response;
     t.spend(a.requestId, pattern(2 * PREVIEW_RESPONSE_WINDOW), { at: 0, seq: 0, credit: a.credit });
-    expect(t.tunnel.heldBytes).toBeGreaterThan(PREVIEW_RESPONSE_WINDOW - previewChunkCost(1));
+    expect(t.tunnel.heldBytes).toBe(PREVIEW_RESPONSE_WINDOW);
 
-    // d's guest reads: a body many times its window still comes through, a window at a time.
+    // d's guest reads: a body many times its window still comes through, a window at a time, each grant giving back
+    // exactly what was read, since the pool has nothing to spare.
     const body = pattern(6 * GUARANTEED_CREDIT_BYTES + 99);
-    const { received, grants, most } = await streamThrough(t, d, body);
+    const { received, grants, costs, most } = await streamThrough(t, d, body);
     expect(Buffer.compare(received, Buffer.from(body))).toBe(0);
-    expect(grants.filter((g) => g.given > 0).every((g) => g.given === g.read)).toBe(true);
+    expect(grants.length).toBeGreaterThan(3);
+    expect(grants).toEqual(costs.slice(0, grants.length));
     expect(most).toBeLessThanOrEqual(MAX_UNREAD_BYTES_PER_ROOM);
 
-    // b's host sends a little and ends: what it did not spend goes back to the pool, and a reading response grows into it.
+    // e opens while the pool is still full; then b's host sends a little and ends, and what it did not spend goes back
+    // to the pool. e's next read grows it into that, to its whole window.
     const e = t.open('bea');
     expect(e.credit).toBe(GUARANTEED_CREDIT_BYTES);
     t.head(b.requestId);
@@ -265,13 +295,13 @@ describe('flow control', () => {
     t.chunk(e.requestId, 0, bytes(1000));
     await reader.read();
     const [grown] = t.credited(e.requestId);
-    expect(grown).toBeGreaterThan(previewChunkCost(1000));
-    expect(e.credit - previewChunkCost(1000) + grown).toBeLessThanOrEqual(PREVIEW_RESPONSE_WINDOW);
+    expect(e.credit - previewChunkCost(1000) + grown).toBe(PREVIEW_RESPONSE_WINDOW);
+    expect(t.tunnel.committedBytes).toBeLessThanOrEqual(MAX_UNREAD_BYTES_PER_ROOM);
 
     // Cancelling a's body lets go of everything it held.
     const before = t.tunnel.committedBytes;
     await aBody.body!.cancel();
-    expect(t.tunnel.committedBytes).toBeLessThan(before - PREVIEW_RESPONSE_WINDOW + previewChunkCost(1));
+    expect(t.tunnel.committedBytes).toBe(before - PREVIEW_RESPONSE_WINDOW);
     t.tunnel.abortAll();
     expect(t.tunnel.committedBytes).toBe(0);
   });
@@ -281,45 +311,62 @@ describe('flow control', () => {
     const opened = [];
     for (let guest = 0; guest < MAX_GUESTS; guest++) for (let i = 0; i < MAX_PREVIEW_REQUESTS_IN_FLIGHT; i++) opened.push(t.open(`g${guest}`));
     for (const req of opened) expect(req.credit).toBeGreaterThanOrEqual(GUARANTEED_CREDIT_BYTES);
-    expect(t.tunnel.committedBytes).toBeLessThanOrEqual(MAX_UNREAD_BYTES_PER_ROOM);
+    expect(t.tunnel.committedBytes).toBe(MAX_UNREAD_BYTES_PER_ROOM);
     const extra = t.open('g9');
     expect(extra.asked).toBe(false);
-    expect((await extra.response).status).toBe(503);
+    const refused = await extra.response;
+    expect(refused.status).toBe(503);
+    expect(refused.headers.get('retry-after')).toBe('1');
     t.tunnel.abortAll();
   });
 
-  it('times out a guest that stops reading once its host has spent its credit, and tells the host', async () => {
+  it('times out a guest that stops reading once its host has too little credit to send a byte, and tells the host', async () => {
     const t = tunnelWithHost();
     const req = t.open();
     t.head(req.requestId);
     const response = await req.response;
-    t.spend(req.requestId, pattern(2 * PREVIEW_RESPONSE_WINDOW), { at: 0, seq: 0, credit: req.credit });
+    // 512 left: not enough for a chunk's overhead and one byte.
+    t.spendLeaving(req.requestId, req.credit, PREVIEW_CHUNK_OVERHEAD_BYTES);
     await wait(IDLE_MS * 2);
     expect(t.aborts()).toEqual([{ type: 'preview:abort', requestId: req.requestId, code: 'TIMEOUT' }]);
     await expect(response.arrayBuffer()).rejects.toThrow('The preview was not read in time.');
     expect(t.tunnel.committedBytes).toBe(0);
   });
 
-  it('times out a host that stops sending while it still has credit', async () => {
+  it('times out a host that stops sending while it can still send a byte, however its guest reads meanwhile', async () => {
     const t = tunnelWithHost();
     const req = t.open();
     t.head(req.requestId);
-    t.chunk(req.requestId, 0, bytes(10));
-    const response = await req.response;
-    await wait(IDLE_MS * 2);
+    // 513 left: a chunk's overhead and one byte.
+    t.spendLeaving(req.requestId, req.credit, previewChunkCost(1));
+    const reader = (await req.response).body!.getReader();
+    const started = Date.now();
+    // The guest reads what is waiting, a slice at a time well inside the deadline, and that never renews the host's.
+    const reading = (async () => {
+      for (;;) {
+        if ((await reader.read()).done) return;
+        await wait(IDLE_MS / 3);
+      }
+    })();
+    await expect(reading).rejects.toThrow('The host stopped sending.');
+    expect(Date.now() - started).toBeLessThan(IDLE_MS * 4);
     expect(t.aborts()).toEqual([{ type: 'preview:abort', requestId: req.requestId, code: 'TIMEOUT' }]);
-    await expect(response.arrayBuffer()).rejects.toThrow('The host stopped sending.');
   });
 
   it('gives a slow reader a fresh deadline with every read, however long the whole body takes', async () => {
-    const t = tunnelWithHost();
+    const t = tunnelWithHost({ headMs: 60_000 });
+    // Three requests whose heads never come take the room's pool, so this one has only its guaranteed window. Its host
+    // spends that at once each time, and the guest takes several slices, each nearly a deadline apart, to read it.
+    for (let i = 0; i < 3; i++) t.open('bea');
     const req = t.open();
-    const body = pattern(PREVIEW_RESPONSE_WINDOW + 5 * PREVIEW_CHUNK_BYTES);
+    expect(req.credit).toBe(GUARANTEED_CREDIT_BYTES);
+    const body = pattern(3 * GUARANTEED_CREDIT_BYTES);
     const started = Date.now();
-    const { received } = await streamThrough(t, req, body, IDLE_MS / 2);
+    const { received } = await streamThrough(t, req, body, (IDLE_MS * 2) / 3);
     expect(Date.now() - started).toBeGreaterThan(IDLE_MS * 4);
     expect(Buffer.compare(received, Buffer.from(body))).toBe(0);
     expect(t.aborts()).toEqual([]);
+    t.tunnel.abortAll();
   });
 
   it('fails a body when its credit cannot reach the host', async () => {
@@ -327,7 +374,6 @@ describe('flow control', () => {
     const req = t.open();
     t.head(req.requestId);
     t.chunk(req.requestId, 0, bytes(10));
-    t.chunk(req.requestId, 1, bytes(10));
     const reader = (await req.response).body!.getReader();
     t.disconnect();
     await expect(reader.read().then(() => reader.read())).rejects.toThrow('The host disconnected.');

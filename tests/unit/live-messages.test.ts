@@ -372,7 +372,7 @@ describe('preview frames', () => {
     expect(parseFrame('relay-to-host', json(creditless))).toMatchObject({ ok: false, error: { path: 'credit' } });
     for (const credit of [-1, 1.5, PREVIEW_RESPONSE_WINDOW + 1, '1024', null]) expect(parseFrame('relay-to-host', json({ ...request('/'), credit })), String(credit)).toMatchObject({ ok: false, error: { path: 'credit' } });
     const more = (bytes: unknown) => ({ type: 'preview:credit', requestId, bytes });
-    expect(parseFrame('relay-to-host', json(more(PREVIEW_RESPONSE_WINDOW)))).toMatchObject({ ok: true });
+    for (const bytes of [1, PREVIEW_RESPONSE_WINDOW]) expect(parseFrame('relay-to-host', json(more(bytes))), String(bytes)).toMatchObject({ ok: true });
     for (const bytes of [0, -1, 1.5, PREVIEW_RESPONSE_WINDOW + 1, '1024']) expect(parseFrame('relay-to-host', json(more(bytes))), String(bytes)).toMatchObject({ ok: false, error: { path: 'bytes' } });
     // The host never gives credit: only the relay knows what it can hold.
     expect(parseFrame('host-to-relay', json(more(1024)))).toMatchObject({ ok: false, error: { code: 'UNKNOWN_TYPE' } });
