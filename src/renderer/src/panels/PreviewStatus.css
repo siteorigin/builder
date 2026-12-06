@@ -1,6 +1,6 @@
 @layer components {
   /* What the canvas shows while the preview is not running (PreviewStatus.tsx), and a layout with no entry to show
-     it on (TemplateNoEntries in Canvas.tsx). One card for all of them, built like the failure screen
+     it on (TemplateNoEntries in canvas/TemplateStrip.tsx). One card for all of them, built like the failure screen
      (FailureScreen.css) at canvas size: the mark, the title, what happened and what is safe on the leading edge, and a
      footer band with help on the leading edge and the way on trailing, the one filled button last. A card is --r-md
      (tokens.css), and keeps one width from state to state, so it never jumps as setting up turns into starting. */

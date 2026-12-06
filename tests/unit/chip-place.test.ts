@@ -42,13 +42,14 @@ describe("the selection chip", () => {
     expect(chrome).toMatch(/const top = -CHIP_H - 6;/);
     expect(chrome).not.toMatch(/chipPlacement|placement === 'inside'/);
     expect(canvas).not.toMatch(/chipPlacement|placement === 'inside'/);
+    const both = chrome + canvas;
     // Both chips (selected, and text being typed) line up with the selection and may be as wide as the frame: a
     // collection layout's band has a row of its own, so nothing else shares the strip.
     expect(
-      chrome.match(/chipLeft\(box\.left, w, frameWidth, view\)/g),
+      both.match(/chipLeft\(box\.left, w, frameWidth, view\)/g),
     ).toHaveLength(1);
     expect(
-      chrome.match(
+      both.match(
         /maxWidth: view \? Math\.min\(frameWidth, view\.right - view\.left\) : frameWidth \}/g,
       ),
     ).toHaveLength(2);

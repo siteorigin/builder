@@ -81,7 +81,14 @@ describe('a pick on the page', () => {
     // The page's picks come through the bridge's messages (canvas/useBridgeMessages); the hover box is Canvas's own.
     const bridge = readFileSync(resolve('src/renderer/src/panels/canvas/useBridgeMessages.ts'), 'utf8');
     const canvas = readFileSync(resolve('src/renderer/src/panels/Canvas.tsx'), 'utf8');
-    const block = (source: string, from: string, to: string) => source.slice(source.indexOf(from), source.indexOf(to, source.indexOf(from)));
+    const block = (source: string, from: string, to: string) => {
+      const start = source.indexOf(from);
+      const end = source.indexOf(to, start);
+      // Both ends are found, in order: a marker gone missing would otherwise slice to the end of the file.
+      expect(start, from).toBeGreaterThan(-1);
+      expect(end, to).toBeGreaterThan(start);
+      return source.slice(start, end);
+    };
     for (const [source, from, to] of [[bridge, "case 'select': {", "case 'dblclick': {"], [bridge, "case 'dblclick': {", "case 'textCommit': {"], [bridge, "case 'contextmenu': {", "case 'download': {"], [canvas, 'className="ov-box ov-hover"', 'onPointerEnter']]) {
       const code = block(source, from, to);
       expect(code, from).toContain('selectOnPage(');
