@@ -1,0 +1,600 @@
+/**
+ * A WordPress database dump (a `.sql` or `.sql.gz`, or the one inside a Duplicator or All-in-One WP Migration backup)
+ * read into the WordPress site model (#3700), so a dump imports exactly as a WXR export of the same site would. What an
+ * export says that a database leaves to WordPress's code (each item's address, its file's address, the site's language)
+ * is rebuilt the way WordPress builds it.
+ *
+ * A database holds far more than an import uses: people's passwords and email addresses, orders, comments, every
+ * plugin's settings. Only an allowlist is kept, as rows stream past: the columns sql-dump.ts decodes, the meta keys and
+ * options below, and of each user only the name the site shows. The dump is read twice: once for which items are kept,
+ * so the second read lets go of the meta and terms of every other (an order's, a revision's) as soon as it reads them.
+ * Nothing a row holds ever reaches an error message.
+ */
+import { promises as fs } from 'node:fs';
+import { basename, dirname } from 'node:path';
+import type { RichPages } from '@shared/richtext';
+import { openRegularFile } from '../regular-file';
+import { folderLookup } from './pictures';
+import { phpUnserialize } from './siteorigin';
+import { DumpError, readDump, type DumpRow } from './sql-dump';
+import { keepSite, keptSite } from './kept-site';
+import type { KnownPosts, ReportProgress, SourcePost } from './source';
+import { postMeta, type PostMeta } from './wordpress-meta';
+import { SEO_META_KEYS } from './wordpress-seo';
+import { wordpressSiteKey, type WordPressItem, type WordPressItemTerm, type WordPressMenu, type WordPressSite, type WordPressTerm } from './wordpress-site';
+import { wordpressSource } from './wordpress-source';
+import type { SiteKeeping, WordPressRead } from './wxr';
+
+/** The columns read of each of WordPress's tables: nothing else in them is ever decoded. */
+const TABLES = {
+  // A post's password is read only to tell that it has one.
+  posts: ['ID', 'post_author', 'post_date', 'post_date_gmt', 'post_content', 'post_title', 'post_excerpt', 'post_status', 'post_password', 'post_name', 'post_modified', 'post_modified_gmt', 'post_parent', 'guid', 'menu_order', 'post_type', 'post_mime_type'],
+  postmeta: ['meta_id', 'post_id', 'meta_key', 'meta_value'],
+  terms: ['term_id', 'name', 'slug'],
+  term_taxonomy: ['term_taxonomy_id', 'term_id', 'taxonomy', 'parent'],
+  term_relationships: ['object_id', 'term_taxonomy_id'],
+  // A user's display name alone: never their login, password, email address or any other detail.
+  users: ['ID', 'display_name'],
+  options: ['option_name', 'option_value']
+} as const satisfies Record<string, readonly string[]>;
+
+/**
+ * Options read only to rebuild what WordPress's code would, and never kept: the active theme, the category a post
+ * filed under none is addressed by, the active plugins (whether an SEO plugin's primary category names an address),
+ * and WooCommerce's address for its products.
+ */
+const WORKING_OPTIONS = new Set(['stylesheet', 'default_category', 'active_plugins', 'woocommerce_permalinks']);
+
+/** The SEO plugins whose primary category a post's address names while they are active, by their folder, with the meta key each keeps it in. */
+const PRIMARY_CATEGORY_PLUGINS: ReadonlyArray<readonly [string, string]> = [
+  ['wordpress-seo/', '_yoast_wpseo_primary_category'],
+  ['seo-by-rank-math/', 'rank_math_primary_category'],
+  ['wp-seopress/', '_seopress_robots_primary_cat']
+];
+
+/** The meta of an attachment the import reads: its file, its sizes, its description. Kept only for attachments. */
+const ATTACHMENT_META = new Set(['_wp_attached_file', '_wp_attachment_metadata', '_wp_attachment_image_alt']);
+
+/** The meta of a menu item menus are made from (#3706): what it points at, its address, its parent, how it opens. Kept only for menu items. */
+const MENU_ITEM_META = new Set(['_menu_item_type', '_menu_item_object', '_menu_item_object_id', '_menu_item_menu_item_parent', '_menu_item_url', '_menu_item_target']);
+
+/**
+ * The post meta a dump keeps: what the import reads (wordpress-source.ts, wordpress-meta.ts, and every SEO plugin's
+ * key wordpress-seo.ts reads), and what menus will (#3706). Every other key is let go of as its row is read.
+ */
+export const WORDPRESS_META_KEYS: ReadonlySet<string> = new Set(['_thumbnail_id', 'panels_data', '_elementor_data', '_elementor_edit_mode', 'footnotes', ...SEO_META_KEYS, ...PRIMARY_CATEGORY_PLUGINS.map(([, key]) => key), ...ATTACHMENT_META, ...MENU_ITEM_META]);
+
+/**
+ * The site's options a dump keeps in the model (#3705, #3706), by name: its addresses, name, tagline, language, front
+ * page, icon, and its uploads' and addresses' settings. The active theme's custom logo is kept as `custom_logo`. Every
+ * other option is let go of as its row is read.
+ */
+export const WORDPRESS_OPTIONS: ReadonlySet<string> = new Set(['siteurl', 'home', 'blogname', 'blogdescription', 'WPLANG', 'permalink_structure', 'category_base', 'tag_base', 'show_on_front', 'page_on_front', 'page_for_posts', 'site_icon', 'upload_path', 'upload_url_path']);
+
+/**
+ * Kinds of item a WXR export never holds (revisions), or that hold people's private details or a site's settings rather
+ * than content (orders, privacy requests, contact form messages, the Customizer's drafts): never kept.
+ */
+const DROPPED_TYPES = new Set(['revision', 'shop_order', 'shop_order_refund', 'shop_order_placehold', 'shop_subscription', 'shop_coupon', 'shop_webhook', 'user_request', 'feedback', 'wpforms', 'wpforms_log', 'customize_changeset', 'oembed_cache']);
+const isDropped = (type: string, status: string) => DROPPED_TYPES.has(type) || type.startsWith('flamingo_') || status === 'auto-draft';
+
+/** WordPress's own kinds of item besides pages and attachments, which `get_permalink` addresses as it does a post. */
+const BUILT_IN_TYPES = new Set(['post', 'revision', 'nav_menu_item', 'custom_css', 'customize_changeset', 'oembed_cache', 'user_request', 'wp_block', 'wp_template', 'wp_template_part', 'wp_global_styles', 'wp_navigation', 'wp_font_family', 'wp_font_face']);
+
+/** A row's values: an object with no prototype, as sql-dump.ts gives it. */
+type Row = Record<string, string | null>;
+const text = (row: Row, column: string) => row[column] ?? '';
+const trimmed = (row: Row, column: string) => text(row, column).trim();
+/** An ID as the number it is, however the dump wrote it (`011` and `+11` are `11`, as MySQL reads them), so one item is never two. */
+const idOf = (row: Row, column: string) => {
+  const id = trimmed(row, column);
+  return /^\+?\d+$/.test(id) ? id.replace(/^\+?0*(?=\d)/, '') : id;
+};
+const POSITIVE_ID = /^[1-9]\d{0,19}$/;
+
+/** What is kept of the dump's rows as they stream past, put together once the whole dump has been read. */
+class Kept {
+  readonly posts: Row[] = [];
+  /** Each item's meta: its `meta_id`, key and value. */
+  readonly meta = new Map<string, Array<[string, string, string]>>();
+  readonly terms = new Map<string, { name: string; slug: string }>();
+  readonly taxonomies = new Map<string, { termId: string; taxonomy: string; parent: string }>();
+  readonly relationships = new Map<string, string[]>();
+  readonly users = new Map<string, string>();
+  readonly options = new Map<string, string>();
+  /** Each theme's mods that are kept, by its stylesheet, until the active one is known. */
+  readonly themeMods = new Map<string, ThemeMods>();
+
+  /** A kept item the first read never saw: the dump changed between its reads. */
+  changed = false;
+
+  /** `items`: the IDs of the items kept, from the dump's first read; `excluded`, those it found a dropped item under. */
+  constructor(
+    private readonly items: ReadonlySet<string>,
+    private readonly excluded: ReadonlySet<string>
+  ) {}
+
+  row({ table, values }: DumpRow): void {
+    switch (table) {
+      case 'posts': {
+        const id = idOf(values, 'ID');
+        values.ID = id;
+        values.post_parent = idOf(values, 'post_parent');
+        const dropped = isDropped(trimmed(values, 'post_type'), trimmed(values, 'post_status'));
+        if (!this.items.has(id)) {
+          if (!dropped && !this.excluded.has(id)) this.changed = true;
+          return;
+        }
+        if (dropped) return;
+        // Whether it has a password, never what it is.
+        values.post_password = text(values, 'post_password') ? '1' : '';
+        this.posts.push(values);
+        return;
+      }
+      case 'postmeta': {
+        const key = text(values, 'meta_key');
+        const id = idOf(values, 'post_id');
+        if (!WORDPRESS_META_KEYS.has(key) || !this.items.has(id)) return;
+        push(this.meta, id, [idOf(values, 'meta_id'), key, text(values, 'meta_value')]);
+        return;
+      }
+      case 'terms':
+        this.terms.set(idOf(values, 'term_id'), { name: text(values, 'name'), slug: trimmed(values, 'slug') });
+        return;
+      case 'term_taxonomy':
+        this.taxonomies.set(idOf(values, 'term_taxonomy_id'), { termId: idOf(values, 'term_id'), taxonomy: trimmed(values, 'taxonomy'), parent: idOf(values, 'parent') });
+        return;
+      case 'term_relationships': {
+        const id = idOf(values, 'object_id');
+        if (this.items.has(id)) push(this.relationships, id, idOf(values, 'term_taxonomy_id'));
+        return;
+      }
+      case 'users': {
+        const name = trimmed(values, 'display_name');
+        if (name) this.users.set(idOf(values, 'ID'), name);
+        return;
+      }
+      case 'options': {
+        const name = text(values, 'option_name');
+        if (WORDPRESS_OPTIONS.has(name) || WORKING_OPTIONS.has(name)) this.options.set(name, text(values, 'option_value'));
+        // Read now, keeping only the mods the import uses: the rest of a theme's settings never stand anywhere.
+        else if (name.startsWith('theme_mods_')) this.themeMods.set(name.slice('theme_mods_'.length), themeMods(text(values, 'option_value')));
+        return;
+      }
+    }
+  }
+}
+
+function push<T>(map: Map<string, T[]>, key: string, value: T): void {
+  const list = map.get(key);
+  if (list) list.push(value);
+  else map.set(key, [value]);
+}
+
+/** What the import uses of a theme's mods: its custom logo's attachment ID, and which menu (by term ID) fills each of its locations. */
+interface ThemeMods {
+  logo?: string;
+  locations: Array<[string, string]>;
+}
+
+/** The mods kept of a `theme_mods_<theme>` option, PHP's serialized form. A value that can't be read keeps none. */
+function themeMods(value: string): ThemeMods {
+  const mods = phpUnserialize(value);
+  if (!mods || typeof mods !== 'object' || Array.isArray(mods)) return { locations: [] };
+  const id = (v: unknown) => ((typeof v === 'number' || typeof v === 'string') && POSITIVE_ID.test(String(v).trim()) ? String(v).trim() : undefined);
+  const logo = id(mods.custom_logo);
+  const places = mods.nav_menu_locations;
+  const locations = places && typeof places === 'object' && !Array.isArray(places) ? Object.entries(places).flatMap(([location, v]): Array<[string, string]> => (id(v) ? [[location, id(v)!]] : [])) : [];
+  return { ...(logo ? { logo } : {}), locations };
+}
+
+const NO_META: PostMeta = postMeta([]);
+const NO_TERMS: readonly WordPressItemTerm[] = [];
+
+export interface DumpSiteOptions {
+  /** The site's table prefix, for a dump holding more than one site's tables: found from the dump otherwise. */
+  prefix?: string;
+  /** The database the site's tables are in, for a dump of several. */
+  schema?: string;
+  signal?: AbortSignal;
+}
+
+/**
+ * The WordPress site the dump `open` gives the bytes of (afresh each time it is called: the dump is read twice).
+ * Throws a DumpError (a DumpPrefixError naming the sites found when the dump holds more than one) for a dump that can't
+ * be read or holds no WordPress site, never quoting what a row held.
+ */
+export async function readDumpSite(open: () => AsyncIterable<Uint8Array>, { prefix, schema, signal }: DumpSiteOptions = {}): Promise<WordPressSite> {
+  // Both reads find the site's tables alike, from the same bytes.
+  const at = { ...(prefix !== undefined ? { prefix } : {}), ...(schema !== undefined ? { schema } : {}), ...(signal ? { signal } : {}) };
+  // First, which items are kept: their IDs alone. An ID any dropped row has (an order written over a post) is never
+  // kept, so nothing filed under it is.
+  const items = new Set<string>();
+  const dropped = new Set<string>();
+  await readDump(open(), {
+    tables: { posts: ['ID', 'post_type', 'post_status'] },
+    ...at,
+    onRow: ({ values }) => (isDropped(trimmed(values, 'post_type'), trimmed(values, 'post_status')) ? dropped : items).add(idOf(values, 'ID'))
+  });
+  for (const id of dropped) items.delete(id);
+  const kept = new Kept(items, dropped);
+  await readDump(open(), { tables: TABLES, ...at, onRow: (row) => kept.row(row) });
+  if (kept.changed) throw new DumpError('it changed while it was being read.');
+  // Rows stand only once the whole dump has been read: a damaged one fails above, with nothing of it put together.
+  return assemble(kept);
+}
+
+/** Numeric IDs in order, however long: `9` before `10`. */
+const byId = (a: string, b: string) => a.length - b.length || (a < b ? -1 : a > b ? 1 : 0);
+/** Names compared as a database's Unicode collation compares them: without regard to case or accents. */
+const NAMES = new Intl.Collator('en', { sensitivity: 'base' });
+/** By name, as WordPress lists an item's terms, then by ID so two of one name always come in one order. */
+const byName = (a: WordPressTerm, b: WordPressTerm) => NAMES.compare(a.name, b.name) || byId(a.id, b.id);
+const untrailed = (s: string) => s.replace(/\/+$/, '');
+
+/** The site the kept rows make, with WordPress's addresses and names as its code would give them. */
+function assemble(kept: Kept): WordPressSite {
+  const option = (name: string) => (kept.options.get(name) ?? '').trim();
+  const siteUrl = untrailed(option('siteurl'));
+  // A site that names no address of its own is at WordPress's, as WordPress reads it.
+  const home = untrailed(option('home')) || siteUrl;
+  const siteKey = wordpressSiteKey(home);
+
+  // Terms, each by its term taxonomy ID too, which is what an item is filed by.
+  const terms: WordPressTerm[] = [];
+  const filedAs = new Map<string, WordPressTerm>();
+  const categoryParents = new Map<string, string>();
+  for (const [ttId, t] of kept.taxonomies) {
+    const term = kept.terms.get(t.termId);
+    if (!term || !t.taxonomy) continue;
+    const entry: WordPressTerm = { id: t.termId, taxonomy: t.taxonomy, slug: term.slug, name: term.name };
+    filedAs.set(ttId, entry);
+    terms.push(entry);
+    if (t.taxonomy === 'category') categoryParents.set(t.termId, t.parent);
+  }
+  kept.terms.clear();
+  kept.taxonomies.clear();
+  // Categories, then tags, then every other taxonomy's terms, as an export lists them.
+  const rank = (t: WordPressTerm) => (t.taxonomy === 'category' ? 0 : t.taxonomy === 'post_tag' ? 1 : 2);
+  terms.sort((a, b) => rank(a) - rank(b) || byId(a.id, b.id));
+  const categories = new Map(terms.filter((t) => t.taxonomy === 'category').map((t) => [t.id, t]));
+
+  // The active theme's custom logo, and its menus' locations.
+  const mods = kept.themeMods.get(option('stylesheet')) ?? { locations: [] };
+  kept.themeMods.clear();
+  const options = new Map<string, string>();
+  for (const [name, value] of kept.options) if (WORDPRESS_OPTIONS.has(name)) options.set(name, value);
+  if (mods.logo) options.set('custom_logo', mods.logo);
+  const menus: WordPressMenu[] = terms.filter((t) => t.taxonomy === 'nav_menu').map((term) => ({ term, locations: mods.locations.filter(([, id]) => id === term.id).map(([location]) => location) }));
+
+  kept.posts.sort((a, b) => byId(trimmed(a, 'ID'), trimmed(b, 'ID')));
+  const posts = new Map(kept.posts.map((p) => [trimmed(p, 'ID'), p]));
+  // Each item's meta: an attachment's only for an attachment, a menu item's only for a menu item, and none for an item
+  // that isn't kept (an order's, a revision's).
+  const metas = new Map<string, PostMeta>();
+  for (const [id, p] of posts) {
+    const type = trimmed(p, 'post_type');
+    // In the order WordPress reads them, so a key kept twice reads as the first.
+    const rows = (kept.meta.get(id) ?? []).filter(([, key]) => (ATTACHMENT_META.has(key) ? type === 'attachment' : MENU_ITEM_META.has(key) ? type === 'nav_menu_item' : true)).sort((a, b) => byId(a[0], b[0]));
+    metas.set(id, rows.length ? postMeta(rows.map(([, key, value]) => [key, value] as const)) : NO_META);
+  }
+  kept.meta.clear();
+  // A list, or an object once a plugin before the last was turned off and left a gap in its keys.
+  const active = phpUnserialize(option('active_plugins'));
+  const activePlugins = active && typeof active === 'object' ? Object.values(active).filter((a): a is string => typeof a === 'string') : [];
+  const primaryKeys = PRIMARY_CATEGORY_PLUGINS.filter(([folder]) => activePlugins.some((a) => a.startsWith(folder))).map(([, key]) => key);
+  const uploads = { url: uploadsUrl(siteUrl || home, option('upload_path'), option('upload_url_path')), path: untrailed(option('upload_path')) };
+  // WooCommerce's products are at its product base (`product` unless the shop chose another), never under the structure's front.
+  const shop = phpUnserialize(option('woocommerce_permalinks'));
+  const productBase = shop && typeof shop === 'object' && !Array.isArray(shop) && typeof shop.product_base === 'string' ? shop.product_base.replace(/^\/+|\/+$/g, '') : '';
+  const links = new Permalinks(home, option('permalink_structure'), posts, productBase && !productBase.includes('%') ? productBase : 'product', option('show_on_front') === 'page' ? option('page_on_front') : '', (id) => {
+    const filed = (kept.relationships.get(id) ?? []).flatMap((tt) => {
+      const t = filedAs.get(tt);
+      return t?.taxonomy === 'category' ? [t] : [];
+    });
+    return categoryPath(filed, metas.get(id) ?? NO_META, primaryKeys, categories, categoryParents, option('default_category'));
+  });
+
+  const items: WordPressItem[] = [];
+  const authors = new Set<string>();
+  for (const p of kept.posts) {
+    const id = trimmed(p, 'ID');
+    const type = trimmed(p, 'post_type');
+    const meta = metas.get(id) ?? NO_META;
+    const filed = (kept.relationships.get(id) ?? []).flatMap((tt) => filedAs.get(tt) ?? []);
+    filed.sort(byName);
+    const author = idOf(p, 'post_author');
+    if (kept.users.has(author)) authors.add(author);
+    const fileUrl = type === 'attachment' ? attachmentUrl(p, meta, uploads) : '';
+    const mimeType = type === 'attachment' ? trimmed(p, 'post_mime_type') : '';
+    items.push({
+      id,
+      type,
+      status: trimmed(p, 'post_status'),
+      password: !!text(p, 'post_password'),
+      date: text(p, 'post_date'),
+      dateGmt: text(p, 'post_date_gmt'),
+      modified: text(p, 'post_modified'),
+      modifiedGmt: text(p, 'post_modified_gmt'),
+      slug: trimmed(p, 'post_name'),
+      parent: trimmed(p, 'post_parent'),
+      menuOrder: Number(trimmed(p, 'menu_order')),
+      title: text(p, 'post_title'),
+      content: text(p, 'post_content'),
+      excerpt: text(p, 'post_excerpt'),
+      // Its author by their user ID, which `authors` names: their login is never read.
+      author: kept.users.has(author) ? author : '',
+      link: links.of(p),
+      terms: filed.length ? filed.map(({ taxonomy, slug, name }) => ({ taxonomy, slug, name })) : NO_TERMS,
+      meta,
+      ...(fileUrl ? { attachmentUrl: fileUrl } : {}),
+      ...(mimeType ? { mimeType } : {})
+    });
+  }
+  const language = option('WPLANG');
+  return {
+    ...(siteUrl ? { url: siteUrl } : {}),
+    home,
+    ...(siteKey ? { siteKey } : {}),
+    name: kept.options.get('blogname') ?? '',
+    // As WordPress names it in an export: `de-DE`, or `en-US` when the site has chosen none.
+    language: (language || 'en_US').replace(/_/g, '-'),
+    items,
+    terms,
+    // Only the authors of what is kept, by user ID.
+    authors: [...authors].sort(byId).map((login) => ({ login, name: kept.users.get(login)! })),
+    options,
+    menus
+  };
+}
+
+/**
+ * The category a post's address names when the site's addresses hold `%category%`: the one an active SEO plugin
+ * (`primaryKeys`) marks as primary when the post is filed under it, as the old site served it; else its category with
+ * the lowest ID, as WordPress picks; with the categories above it (`farming/soil`). A post under none names the site's
+ * default category alone.
+ */
+function categoryPath(filed: WordPressTerm[], meta: PostMeta, primaryKeys: readonly string[], categories: ReadonlyMap<string, WordPressTerm>, parents: ReadonlyMap<string, string>, fallback: string): string {
+  if (!filed.length) return categories.get(fallback)?.slug ?? '';
+  const lowest = [...filed].sort((a, b) => byId(a.id, b.id))[0];
+  const marked = primaryKeys.map((k) => meta.get(k)?.trim()).find((m) => m && filed.some((c) => c.id === m));
+  const chosen = (marked && categories.get(marked)) || lowest;
+  const path = [chosen.slug];
+  const seen = new Set([chosen.id]);
+  for (let parent = parents.get(chosen.id) ?? ''; POSITIVE_ID.test(parent) && !seen.has(parent); parent = parents.get(parent) ?? '') {
+    seen.add(parent);
+    const term = categories.get(parent);
+    if (!term) break;
+    path.unshift(term.slug);
+  }
+  return path.join('/');
+}
+
+/** Where WordPress serves the site's uploads from (`_wp_upload_dir`): its own address for them, else the folder it names, else `wp-content/uploads`, under the site's address. */
+function uploadsUrl(siteUrl: string, uploadPath: string, uploadUrlPath: string): string {
+  if (uploadUrlPath) return untrailed(uploadUrlPath);
+  const path = untrailed(uploadPath);
+  // A path from the server's root (`/var/www/…`) is a folder on the server, not an address.
+  if (!path || path === 'wp-content/uploads' || path.startsWith('/')) return `${siteUrl}/wp-content/uploads`;
+  return `${siteUrl}/${path}`;
+}
+
+/**
+ * `wp_get_attachment_url`: the file's address under the site's uploads (`url`); the address WordPress recorded when it
+ * names no file. A file named by its place on the server is found under the uploads folder (`path`) it is in.
+ */
+function attachmentUrl(p: Row, meta: PostMeta, uploads: { url: string; path: string }): string {
+  let file = meta.get('_wp_attached_file')?.trim() ?? '';
+  if (!file) return trimmed(p, 'guid');
+  // A file kept elsewhere by a plugin is named by its own address.
+  if (/^https?:\/\//i.test(file)) return file;
+  if (file.startsWith('/')) {
+    const marker = file.indexOf('wp-content/uploads/');
+    if (uploads.path.startsWith('/') && file.startsWith(`${uploads.path}/`)) file = file.slice(uploads.path.length + 1);
+    else if (marker >= 0) file = file.slice(marker + 'wp-content/uploads/'.length);
+  }
+  return `${uploads.url}/${file.replace(/^\/+/, '')}`;
+}
+
+/** What PHP's `is_numeric` takes for a number. */
+const PHP_NUMBER = /^[ \t\n\r\v\f]*[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?[ \t\n\r\v\f]*$/;
+
+/** The statuses WordPress gives an item its own address in: any other is addressed by its ID (`?p=12`). */
+const ADDRESSED = new Set(['publish', 'private']);
+
+/**
+ * Each item's address on the old site as WordPress's `get_permalink` gives it from the site's permalink structure
+ * (#3700): a post's from its date, slug and category, a page's from its parents' slugs, an attachment's from what it is
+ * attached to. A custom post type's is the one WordPress gives a type registered as most are: its name under the
+ * structure's front (`/project/bridge/`). An author's slug is never read, so a structure naming `%author%` addresses
+ * posts by their ID.
+ */
+class Permalinks {
+  private readonly structure: string;
+  /** What comes before the structure's first tag (`/blog/`), which custom post types' addresses start with. */
+  private readonly front: string;
+  /** `index.php/` for addresses through index.php (`/index.php/%postname%/`), which pages' start with. */
+  private readonly root: string;
+  private readonly slash: boolean;
+  /** The custom types with an item inside another of its kind: their addresses name their parents. */
+  private readonly hierarchical = new Set<string>();
+
+  constructor(
+    private readonly home: string,
+    structure: string,
+    private readonly posts: ReadonlyMap<string, Row>,
+    /** Where WooCommerce's products are addressed (`product`): from the site's root, as WooCommerce registers them. */
+    private readonly productBase: string,
+    /** The page shown at the site's own address, when it shows one. */
+    private readonly frontPage: string,
+    /** The category path a post's address names for `%category%`. */
+    private readonly categoryOf: (id: string) => string
+  ) {
+    this.structure = structure && !structure.startsWith('/') ? `/${structure}` : structure;
+    const tag = this.structure.indexOf('%');
+    this.front = tag >= 0 ? this.structure.slice(0, tag) : '/';
+    this.root = this.structure.startsWith('/index.php/') ? 'index.php/' : '';
+    this.slash = this.structure.endsWith('/');
+    for (const p of posts.values()) {
+      const parent = posts.get(trimmed(p, 'post_parent'));
+      if (parent && parent !== p && trimmed(parent, 'post_type') === trimmed(p, 'post_type')) this.hierarchical.add(trimmed(p, 'post_type'));
+    }
+  }
+
+  /** `home_url($path)`. */
+  private url(path: string): string {
+    return `${this.home}/${path.replace(/^\/+/, '')}`;
+  }
+
+  /** `user_trailingslashit`: a slash at the end exactly when the structure ends with one. */
+  private trailing(s: string): string {
+    return this.slash ? `${untrailed(s)}/` : untrailed(s);
+  }
+
+  /** `get_page_uri`: the slugs of the item's parents and its own (`about/team`). */
+  private uri(p: Row): string {
+    const parts = [trimmed(p, 'post_name')];
+    const seen = new Set([trimmed(p, 'ID')]);
+    for (let id = trimmed(p, 'post_parent'); POSITIVE_ID.test(id) && !seen.has(id); ) {
+      seen.add(id);
+      const parent = this.posts.get(id);
+      if (!parent) break;
+      const slug = trimmed(parent, 'post_name');
+      if (slug) parts.unshift(slug);
+      id = trimmed(parent, 'post_parent');
+    }
+    return parts.join('/');
+  }
+
+  /** The status WordPress reads an item's address by: an attachment's is the one it is attached to's (`inherit`). */
+  private status(p: Row): string {
+    const status = trimmed(p, 'post_status');
+    if (status !== 'inherit') return status;
+    const parent = this.posts.get(trimmed(p, 'post_parent'));
+    return parent && parent !== p ? trimmed(parent, 'post_status') : 'publish';
+  }
+
+  of(p: Row): string {
+    const type = trimmed(p, 'post_type');
+    if (type === 'page') return this.page(p, true);
+    if (type === 'attachment') return this.attachment(p);
+    if (BUILT_IN_TYPES.has(type)) return this.post(p);
+    return this.custom(p, type);
+  }
+
+  private post(p: Row): string {
+    const id = trimmed(p, 'ID');
+    if (!this.structure || !ADDRESSED.has(this.status(p)) || this.structure.includes('%author%')) return this.url(`?p=${id}`);
+    const slug = trimmed(p, 'post_name');
+    const [date = '', time = ''] = trimmed(p, 'post_date').split(' ');
+    const [year = '', month = '', day = ''] = date.split('-');
+    const [hour = '', minute = '', second = ''] = time.split(':');
+    const tokens: Record<string, () => string> = {
+      '%year%': () => year,
+      '%monthnum%': () => month,
+      '%day%': () => day,
+      '%hour%': () => hour,
+      '%minute%': () => minute,
+      '%second%': () => second,
+      '%postname%': () => slug,
+      '%post_id%': () => id,
+      '%pagename%': () => slug,
+      '%category%': () => this.categoryOf(id)
+    };
+    return this.trailing(this.url(this.structure.replace(/%[a-z_]+%/g, (t) => (Object.hasOwn(tokens, t) ? tokens[t]() : t))));
+  }
+
+  /** `get_page_link`; without `front`, `_get_page_link`, which never gives the front page the site's own address. */
+  private page(p: Row, front: boolean): string {
+    const id = trimmed(p, 'ID');
+    if (front && this.frontPage && this.frontPage === id) return this.url('/');
+    if (!this.structure || !ADDRESSED.has(this.status(p))) return this.url(`?page_id=${id}`);
+    return this.trailing(this.url(`${this.root}${this.uri(p)}`));
+  }
+
+  /** `get_attachment_link`: under what it is attached to, or at the site's root when it is attached to nothing. */
+  private attachment(p: Row): string {
+    const id = trimmed(p, 'ID');
+    const plain = this.url(`/?attachment_id=${id}`);
+    const parentId = trimmed(p, 'post_parent');
+    const parent = POSITIVE_ID.test(parentId) ? this.posts.get(parentId) : undefined;
+    if (!this.structure || !ADDRESSED.has(this.status(p)) || (POSITIVE_ID.test(parentId) && (!parent || parentId === id))) return plain;
+    const slug = trimmed(p, 'post_name');
+    if (!parent) return this.url(this.trailing(slug));
+    const parentType = trimmed(parent, 'post_type');
+    // Attached to another attachment, or to something with no page of its own: by its ID.
+    if (parentType === 'attachment' || parentType === 'nav_menu_item') return plain;
+    const parentLink = parentType === 'page' ? this.page(parent, false) : this.of(parent);
+    if (parentLink.includes('?')) return plain;
+    // A slug PHP reads as a number (`12`, `1e3`) would be taken for a page of the parent's: WordPress marks it.
+    const name = PHP_NUMBER.test(slug) || this.structure.includes('%category%') ? `attachment/${slug}` : slug;
+    return this.trailing(`${untrailed(parentLink)}/${name}`);
+  }
+
+  /** `get_post_permalink`, for a custom post type registered as most are: public, its name its address's slug. */
+  private custom(p: Row, type: string): string {
+    const path = this.hierarchical.has(type) ? this.uri(p) : trimmed(p, 'post_name');
+    const addressed = ADDRESSED.has(this.status(p));
+    if (this.structure && addressed) return this.url(this.trailing(type === 'product' ? `${this.root}${this.productBase}/${path}` : `${this.front}${type}/${path}`));
+    if (addressed) return this.url(`?${encodeURIComponent(type)}=${path}`);
+    return this.url(`?post_type=${encodeURIComponent(type)}&p=${trimmed(p, 'ID')}`);
+  }
+}
+
+/**
+ * The posts of WordPress database dump `file` (`.sql`, or `.sql.gz`), and with `withPages` its ordinary pages, as
+ * wordpressSource converts them, as `readWordPress` reads an export's. Pictures are looked for in an `uploads` or
+ * `wp-content/uploads` folder beside it. `progress` is told how many of the file's bytes have been read. `keeping` is
+ * readWordPress's (#3699): a review's first read keeps the site it read, and each choice after converts that instead
+ * of reading the dump again.
+ */
+export async function readWordPressDump(file: string, pages: RichPages, emit?: (posts: SourcePost[]) => void, known?: KnownPosts, withPages = false, postTypes?: readonly string[], progress?: ReportProgress, keeping?: SiteKeeping, signal?: AbortSignal): Promise<WordPressRead> {
+  const root = dirname(file);
+  const realRoot = await fs.realpath(root);
+  const label = basename(file);
+  const site = keeping && 'from' in keeping ? await keptSite(keeping.from, progress) : await readDumpFile(file, label, progress, signal);
+  let kept: WordPressRead['kept'];
+  if (keeping && 'keep' in keeping) {
+    // Kept before it is converted, which lets go of its items.
+    kept = await keepSite(site, keeping.keep, progress).catch(() => {
+      throw new Error(`${label} was read, but the review could not keep what was read on this computer. Check that there is space on the disk, then try again.`);
+    });
+  }
+  // Stopped while the site kept was read or written: nothing is converted.
+  signal?.throwIfAborted();
+  const source = await wordpressSource(site, { label, pictures: folderLookup(root, realRoot), pages, emit, known, withPages, postTypes, consume: true, progress });
+  return kept ? { ...source, kept } : source;
+}
+
+/** The site in dump `file`, read twice from one open file that must not change between its reads. */
+async function readDumpFile(file: string, label: string, progress?: ReportProgress, signal?: AbortSignal): Promise<WordPressSite> {
+  const { handle, stat } = await openRegularFile(file).catch((e: Error) => {
+    throw new Error(`${label} can’t be read: ${e.message}`);
+  });
+  let site: WordPressSite;
+  try {
+    // The file is read twice (readDumpSite): its bytes count twice.
+    const total = stat.size * 2;
+    progress?.({ phase: 'file', done: 0, total });
+    let done = 0;
+    async function* bytes(): AsyncGenerator<Uint8Array> {
+      for await (const chunk of handle.createReadStream({ autoClose: false, start: 0 }) as AsyncIterable<Buffer>) {
+        done += chunk.length;
+        progress?.({ phase: 'file', done, total });
+        yield chunk;
+      }
+    }
+    site = await readDumpSite(bytes, { ...(signal ? { signal } : {}) });
+    // Both reads must have read one file.
+    const after = await handle.stat();
+    if (after.size !== stat.size || after.mtimeMs !== stat.mtimeMs) throw new DumpError('it changed while it was being read.');
+    signal?.throwIfAborted();
+  } catch (e) {
+    if (signal?.aborted && e === signal.reason) throw e;
+    // A dump's own errors say where it went wrong and never what it held; anything else is never quoted, in case it does.
+    throw new Error(`${label} is not a WordPress database that can be read: ${e instanceof DumpError ? e.message : 'it is damaged.'}`);
+  } finally {
+    await handle.close().catch(() => undefined);
+  }
+  return site;
+}
