@@ -75,10 +75,13 @@ describe('the theme contract for CSS variables', () => {
 
   it("lets a project's own component read what its site's theme defines without a fallback", () => {
     expect(reads('p { color: var(--so-color-sparkle); }', { vars: SITE, portable: false })).toEqual([]);
-    expect(reads('p { color: var(--so-color-sparkl); }', { vars: SITE, portable: false })).toEqual(['--so-color-sparkl is not a token of this theme. Did you mean --so-color-sparkle?']);
-    // Its site is the only one it sits on, so a slip of the site's own token is a misspelling behind a fallback too…
-    expect(reads('p { color: var(--so-color-sparkl, red); }', { vars: SITE, portable: false })).toEqual(['--so-color-sparkl is not a token of this theme. Did you mean --so-color-sparkle?']);
-    // …while a token of another theme, read with a fallback, is not.
+    expect(reads('p { color: var(--so-color-sparkl); }', { vars: SITE, portable: false })).toEqual([
+      '--so-color-sparkl is not a token of this theme. Did you mean --so-color-sparkle? A token only some themes define is read with a fallback: var(--so-color-sparkl, …).'
+    ]);
+    // Behind a fallback, a name one slip from the site's extra token may be another theme's (`color.highlights` beside
+    // `color.highlight`): only a slip of a core token is refused there.
+    expect(reads('p { color: var(--so-color-sparkl, red); }', { vars: SITE, portable: false })).toEqual([]);
+    expect(reads('p { color: var(--so-color-brnd, red); }', { vars: SITE, portable: false })).toEqual(['--so-color-brnd is not a token of this theme. Did you mean --so-color-brand?']);
     expect(reads('p { color: var(--so-color-highlight, red); }', { vars: SITE, portable: false })).toEqual([]);
   });
 
@@ -188,6 +191,11 @@ describe('theme packs', () => {
   it("build with a component that reads the theme's extra token with a fallback, and not without one", () => {
     expect(packTokenProblems(studio('var(--so-color-sparkle, var(--so-color-brand))'))).toEqual([]);
     expect(packTokenProblems(studio('var(--so-color-sparkle)'))).toEqual([expect.stringMatching(/^[\w ]+ \(studio\.logos\.strip\) line \d+: --so-color-sparkle is not a core token/)]);
+  });
+
+  it('refuse a theme that lacks a core token, which any theme\'s component reads bare', () => {
+    const pack = studio('var(--so-color-sparkle, red)');
+    expect(packTokenProblems({ ...pack, tokens: pack.tokens.filter((t) => t.id !== 'text.display') })).toEqual(['The theme defines no text.display token, which every theme must (CORE_TOKEN_IDS).']);
   });
 
   it('refuse a misspelt core token, fallback or not', () => {

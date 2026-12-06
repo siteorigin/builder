@@ -108,9 +108,9 @@ export interface TokenReadProblem {
  * Every `var(--so-…)` in a component's source (styles, inline styles and script strings alike, comments aside) that the
  * theme contract refuses, checked against the variables `vars` the theme defines (its tokens and base stylesheet,
  * themeTokenVars; the core tokens when not given). `portable` is for a theme's component, which may sit on a site of
- * any theme: everything outside the core then needs a fallback, even what `vars` defines, and only a slip of a core
- * token is a misspelling. A project's own component (`portable: false`) sits on its site alone: it may read what the
- * site's theme defines without a fallback, and a slip of one of those is a misspelling too.
+ * any theme: everything outside the core then needs a fallback, even what `vars` defines. A project's own component
+ * (`portable: false`) sits on its site alone: it may read what the site's theme defines without a fallback. Either way
+ * only a slip of a core token is a misspelling: a name one slip from a site's extra token may be another theme's.
  */
 export function tokenReadProblems(source: string, opts: { vars?: ReadonlySet<string>; portable?: boolean } = {}): TokenReadProblem[] {
   const vars = opts.vars ?? CORE_TOKEN_VARS;
@@ -119,9 +119,8 @@ export function tokenReadProblems(source: string, opts: { vars?: ReadonlySet<str
   // A variable the component sets itself (`--so-gap: 1rem`, `style:--so-gap`, `setProperty('--so-gap', …)`) is its own to read.
   const own = new Set<string>();
   for (const m of text.matchAll(/(?:^|[^\w-])(--so-[\w-]+)\s*:|style:(--so-[\w-]+)|setProperty\s*\(\s*['"`](--so-[\w-]+)['"`]/g)) own.add(m[1] ?? m[2] ?? m[3]);
-  // What may be read without a fallback, and what a misspelling would have meant.
+  // What may be read without a fallback.
   const bare: ReadonlySet<string> = portable ? CORE_TOKEN_VARS : vars;
-  const meant = portable ? CORE_TOKEN_VARS : new Set([...CORE_TOKEN_VARS, ...vars]);
   const out: TokenReadProblem[] = [];
   // Matched only up to the comma or the closing parenthesis, so a var() nested in a fallback is read on its own. A name
   // followed by anything else (`var(--so-space-${step})`) is put together as the code runs, and is not judged here.
@@ -130,7 +129,7 @@ export function tokenReadProblems(source: string, opts: { vars?: ReadonlySet<str
     if (own.has(name) || RUNTIME_VARS.test(name) || bare.has(name)) continue;
     const offset = m.index ?? 0;
     const at = { offset, line: text.slice(0, offset).split('\n').length };
-    const slip = CORE_TOKEN_VARS.has(name) ? null : slipFrom(name, meant);
+    const slip = CORE_TOKEN_VARS.has(name) ? null : slipFrom(name, CORE_TOKEN_VARS);
     if (slip && vars.has(name)) out.push({ ...at, message: `${name} is one slip from the core token ${slip}, so it reads as a misspelling of it. Did you mean ${slip}? Otherwise name the token so that it is not.` });
     else if (slip) out.push({ ...at, message: `${name} is not a token of this theme. Did you mean ${slip}?` });
     else if (next === ',') continue;

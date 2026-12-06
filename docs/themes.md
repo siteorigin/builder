@@ -55,7 +55,8 @@ theme's component on any site, and by builder-themes through its pinned Builder:
   (`color.brands`).
 
 A project's own component sits on its site alone: it may also read the tokens the site's theme and the project define
-without a fallback, and a name one slip from one of those is refused as a misspelling, with or without a fallback.
+without a fallback. Only a slip of a core token is refused behind a fallback there too: a name one slip from the site's
+extra token may be another theme's (`color.highlights` beside `color.highlight`).
 
 Every generated site carries the runtime helpers beside its components, in `src/lib/siteorigin/runtime/`, as
 ordinary site source (`libraryFiles` in `src/generator/index.ts`): `Link.svelte`, `Image.svelte`, `RichText.svelte`,
