@@ -627,6 +627,12 @@ export function productDetails(props) {
 	return scope;
 }
 
+/**
+ * The retry of the Product details a note is inside, if any: a note given it says what came of reading its product, which
+ * is the store not answering, not a list. Called while a component starts.
+ */
+export const productRetry = () => getContext(PRODUCT)?.retry;
+
 /** The product a control is inside, or null; on its own in the editor, the sample one, as for gridAround. */
 export const productAround = () => getContext(PRODUCT) ?? (samples?.alone ? productDetails(() => ({ product: null })) : null);
 

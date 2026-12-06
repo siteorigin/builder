@@ -16,7 +16,7 @@
 	const amount = $derived(Math.min(99, Math.max(1, Math.round(Number(quantity)) || 1)));
 	const state = $derived(shop?.state ?? 'checking');
 	const stock = $derived(
-		{ available: text().shopInStock, 'sold-out': text().shopSoldOut, missing: text().shopNoChoice, checking: text().browseLoading, failed: text().browseFailed, unsupported: text().shopSubscription }[state]
+		{ available: text().shopInStock, 'sold-out': text().shopSoldOut, missing: text().shopNoChoice, checking: text().browseLoading, failed: text().storeFailed, unsupported: text().shopSubscription }[state]
 	);
 	// What adding one variant came to is never shown beside another.
 	const message = $derived(result.of === (shop?.variant?.id ?? '') ? result.message : '');
