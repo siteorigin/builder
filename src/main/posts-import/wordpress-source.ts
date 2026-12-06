@@ -17,7 +17,7 @@ import { MAX_IMPORT_PAGES, MAX_IMPORT_POSTS, PICTURE_EXTENSIONS, POSTS_PER_BATCH
 import { entryLink, importedPageLink, linkNotes, pageLink, postLink, reportNotes } from './notes';
 import { SEO_META_KEYS, wordpressSeo, wordpressSocialImages, type SeoItem } from './wordpress-seo';
 import { footnotesOf, postMeta, type PostMeta } from './wordpress-meta';
-import { wordpressSiteKey, type WordPressItem, type WordPressItemTerm, type WordPressSite } from './wordpress-site';
+import { authorSlug, wordpressSiteKey, type WordPressItem, type WordPressItemTerm, type WordPressSite } from './wordpress-site';
 
 /** The calendar day a WordPress date (`2019-03-01 10:00:00`) or an RSS date (`Fri, 01 Mar 2019 10:00:00 +0000`) names. */
 /** The longest title, name or label read: the plan shortens what it keeps, and says so. */
@@ -153,6 +153,10 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
   // Plain text, as WordPress keeps it: never read as HTML.
   const siteName = decodeEntities(site.name.slice(0, FIELD_CHARS), true).replace(/\s+/g, ' ').trim();
   const authors = new Map(site.authors.map((a) => [a.login, a.name]));
+  // Two logins that make one slug can't both have it (WordPress numbers the second), so neither is guessed at.
+  const slugCounts = new Map<string, number>();
+  for (const a of site.authors) slugCounts.set(a.slug || authorSlug(a.login), (slugCounts.get(a.slug || authorSlug(a.login)) ?? 0) + 1);
+  const authorSlugs = new Map(site.authors.map((a) => [a.login, (slugCounts.get(a.slug || authorSlug(a.login)) ?? 0) > 1 ? '' : a.slug || authorSlug(a.login)]));
   const categorySlugs = new Map(site.terms.filter((t) => t.taxonomy === 'category').map((t) => [t.id, decodeSlug(t.slug)]));
   const listedSlugs = new Set(categorySlugs.values());
   const language = site.language.slice(0, 40);
@@ -603,6 +607,7 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
       ...(status.reason ? { draftReason: status.reason } : !date && !status.draft ? { draftReason: 'it has no publication date' } : {}),
       ...(status.live ? { wasLive: true as const } : {}),
       ...(login ? { author: (authors.get(login) || login).slice(0, FIELD_CHARS) } : {}),
+      ...(login && (authorSlugs.has(login) ? authorSlugs.get(login) : authorSlug(login)) ? { authorSlug: authorSlugs.has(login) ? authorSlugs.get(login) : authorSlug(login) } : {}),
       ...(() => {
         // The entry's excerpt may be the teaser; a placeholder takes only the one the author wrote.
         const shown = about.excerpt || teaser(item.content);
@@ -713,7 +718,7 @@ function keptHome(home: string): string {
  * left out.
  */
 export function keptSiteHeader(site: WordPressSite): Omit<WordPressSite, 'items'> {
-  return { home: keptHome(site.home), ...(site.siteKey !== undefined ? { siteKey: site.siteKey } : {}), name: site.name, language: site.language, terms: site.terms.filter((t) => t.taxonomy === 'category'), authors: site.authors.map((a) => ({ login: a.login, name: a.name })) };
+  return { home: keptHome(site.home), ...(site.siteKey !== undefined ? { siteKey: site.siteKey } : {}), name: site.name, language: site.language, terms: site.terms.filter((t) => t.taxonomy === 'category'), authors: site.authors.map((a) => ({ login: a.login, name: a.name, ...(a.slug !== undefined ? { slug: a.slug } : {}) })) };
 }
 
 /**

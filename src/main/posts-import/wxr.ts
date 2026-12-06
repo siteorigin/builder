@@ -11,7 +11,7 @@ import { readContained } from './files';
 import { folderLookup } from './pictures';
 import { MAX_EXPORT_BYTES, type KnownPosts, type ParsedSource, type ReportProgress, type SourcePost } from './source';
 import { postMeta, type PostMeta } from './wordpress-meta';
-import { wordpressSiteKey, type WordPressItem, type WordPressItemTerm, type WordPressSite, type WordPressTerm } from './wordpress-site';
+import { authorSlug, wordpressSiteKey, type WordPressItem, type WordPressItemTerm, type WordPressSite, type WordPressTerm } from './wordpress-site';
 import { wordpressSource } from './wordpress-source';
 import { keepSite, keptSite, type KeptSite } from './kept-site';
 
@@ -116,7 +116,10 @@ export function readWxr(text: string, label: string, progress?: ReportProgress):
     language: childText(channel, 'language').trim(),
     items: [],
     terms: wxrTerms(channel),
-    authors: childElements(channel, 'wp:author').map((a) => ({ login: childText(a, 'wp:author_login').trim(), name: childText(a, 'wp:author_display_name').trim() }))
+    authors: childElements(channel, 'wp:author').map((a) => {
+      const login = childText(a, 'wp:author_login').trim();
+      return { login, name: childText(a, 'wp:author_display_name').trim(), slug: authorSlug(login) };
+    })
   };
   const { children } = channel;
   for (let i = 0; i < children.length; i++) {

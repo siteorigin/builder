@@ -87,7 +87,7 @@ await chooseImport({ dialog: 'open', selection: 'file', paths: [join(wp, 'export
 // The export's page comes with its posts (#1847): the starter's About page has its old address, so it goes beside it.
 await modal.getByRole('heading', { name: 'Import 3 posts and 1 page' }).waitFor({ timeout: 30000 });
 const summary = await modal.locator('.import-summary').innerText();
-for (const fact of [/Posts\s+2 published\s·\s1 draft/, /Pictures\s+3 found\s·\s1 missing/, /Into\s+Posts, a new collection at \/blog\//, /From\s+export\.xml \(https:\/\/riverside\.example\)/, /Old addresses\s+5 keep working\s·\s1 can’t/, /Categories: News, Workshops\s·\sTag: Bread/, /Pages\s+1 published/]) assert.match(summary, fact, summary);
+for (const fact of [/Posts\s+2 published\s·\s1 draft/, /Pictures\s+3 found\s·\s1 missing/, /Into\s+Posts, a new collection at \/blog\//, /From\s+export\.xml \(https:\/\/riverside\.example\)/, /Old addresses\s+6 keep working\s·\s1 can’t/, /Categories: News, Workshops\s·\sTag: Bread/, /Pages\s+1 published/]) assert.match(summary, fact, summary);
 assert.doesNotMatch(summary, /only posts are imported/, summary);
 assert.match(await modal.getByTestId('post-import-page-row').innerText(), /About us[^]*\/about-2\/[^]*Its old address \(\/about\/\) can’t keep working, because it is the address of the page “[^”]+”\./);
 assert.equal(await modal.getByTestId('post-import-row').count(), 3);
@@ -109,7 +109,7 @@ await modal.getByTestId('post-import-result-lead').waitFor({ timeout: 60000 });
 assert.match(await modal.getByTestId('post-import-result-lead').innerText(), /^The import is done, but 1 missing picture was left out, so its post or page shows without it\. Undo import takes the whole import back\.$/);
 assert.equal(await modal.getByRole('button', { name: 'Open About us' }).count(), 1, 'the imported page is offered');
 assert.equal(await modal.getByRole('button', { name: 'Open Summer plans' }).count(), 1, 'the draft that lost its picture is offered');
-assert.match(await modal.innerText(), /(^|\n)Added 5 redirects from the old site’s addresses\./);
+assert.match(await modal.innerText(), /(^|\n)Added 7 redirects from the old site’s addresses\./);
 assert.equal(await modal.getByRole('button', { name: 'Review redirects' }).count(), 1);
 await modal.getByRole('button', { name: 'Close' }).last().click();
 await modal.waitFor({ state: 'detached' });
@@ -139,6 +139,7 @@ assert.deepEqual(s1.state.site.redirects, [
   { from: '/category/news/', custom: true, to: '/blog/category/news/', archiveOf: 'posts' },
   { from: '/category/workshops/', custom: true, to: '/blog/category/workshops/', archiveOf: 'posts' },
   { from: '/tag/bread/', custom: true, to: '/blog/tag/bread/', archiveOf: 'posts' },
+  { from: '/author/sam/', custom: true, to: '/blog/', archiveOf: 'posts' },
   { from: '/feed/', custom: true, to: '/rss.xml' }
 ]);
 assert.ok(JSON.stringify(spring.body).includes(`"target":"${winter.id}"`), 'a link between imported posts goes to the entry');
