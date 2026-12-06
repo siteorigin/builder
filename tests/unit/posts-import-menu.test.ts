@@ -65,7 +65,8 @@ vi.mock('../../src/main/posts-import/process', async () => {
 
 const { copyFileSync } = await import('node:fs');
 const { createStarterState } = await import('@catalogue/starters');
-const { headerMenu } = await import('@engine/tree');
+const { headerMenu, shellMenu } = await import('@engine/tree');
+const { menuExport } = await import('./fixtures/posts-import/wordpress-menus');
 const { applyOperations } = await import('@pipeline/apply');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { Controller } = await import('../../src/main/controller');
@@ -315,5 +316,64 @@ describe('Import tells what it is given from what it holds (#3695)', () => {
     expect(await c.reviewContentImport(opening, { collectionId: 'courses' }, { path: join(dir, 'notes.txt') })).toEqual({ ok: false, message: '“notes.txt” looks like a file of plain text. Import takes a spreadsheet (.csv) or JSON file of records here.' });
     expect(await c.reviewContentImport(opening, { collectionId: null }, { path: join(dir, 'gone.xml') })).toEqual({ ok: false, message: '“gone.xml” can’t be read: it is no longer there.' });
     expect(await c.reviewContentImport('another', { collectionId: null }, { path: join(dir, 'courses.csv') })).toEqual({ ok: false, message: 'The project was closed before the file could be read.' });
+  });
+});
+
+describe('a WordPress site’s menus (#3706)', () => {
+  const footerLinks = (s: ProjectState) => (shellMenu(s, 'footer')!.node.props.links ?? shellMenu(s, 'footer')!.schema.default) as Array<{ label: string; link: unknown }>;
+
+  /** A new Business site, open, with a review of the Riverside export and its two menus. */
+  async function reviewedExport() {
+    env.userData = tmp('so-import-userdata-');
+    const dir = tmp('so-import-site-');
+    await (await ProjectSession.create(dir, createStarterState('business', 'Riverside Bakery', false))).close();
+    const folder = tmp('so-import-wxr-');
+    writeFileSync(join(folder, 'export.xml'), menuExport());
+    const c = new Controller(() => null);
+    c.send = () => undefined;
+    controllers.push(c);
+    c.windowClosed();
+    expect((await c.trustAndOpen(dir)).ok).toBe(true);
+    const opening = c.snapshot()!.workspaceKey;
+    const review = await c.reviewPostImport('wordpress', opening, null, join(folder, 'export.xml'));
+    if (!review.ok) throw new Error(review.message);
+    return { c, opening, preview: review.preview };
+  }
+
+  it('shows each menu with its links, and puts the one chosen in place of the header’s links, undone with the import', async () => {
+    const { c, opening, preview } = await reviewedExport();
+    expect(preview.menus?.map((m) => [m.name, m.suggested, m.header, m.items.filter((it) => it.left).map((it) => it.label)])).toEqual([
+      ['Main', undefined, { links: 6, flattened: 1 }, ['Old post', 'Summer plans']],
+      ['Footer', undefined, { links: 2 }, []]
+    ]);
+    const before = { header: links(c.snapshot()!.state), footer: footerLinks(c.snapshot()!.state) };
+    const r = await c.commitPostImport(preview.id, opening, true, 'skip', { menus: { header: preview.menus![0].id } });
+    // The Blog link goes only in the footer: the header's links are the menu's.
+    expect(r).toMatchObject({ ok: true, imported: 3, importedPages: 1, menus: { header: 'Main' }, addedToFooter: true });
+    expect(r).not.toHaveProperty('addedToNavigation');
+    const after = c.snapshot()!.state;
+    expect(links(after).map((l) => [l.label, (l.link as { type: string }).type])).toEqual([
+      ['Home', 'page'],
+      ['About us', 'page'],
+      ['Services', 'none'],
+      ['Winter workshop & tasting', 'entry'],
+      ['News', 'collection'],
+      ['Shop', 'url']
+    ]);
+    expect(footerLinks(after).map((l) => l.label)).toEqual([...before.footer.map((l) => l.label), 'Blog']);
+    // One change: Undo takes the posts, the page and both menus back.
+    expect((await c.session!.undo()).ok).toBe(true);
+    const undone = c.snapshot()!.state;
+    expect(undone.collections.posts).toBeUndefined();
+    expect(links(undone)).toEqual(before.header);
+    expect(footerLinks(undone)).toEqual(before.footer);
+  });
+
+  it('refuses a menu the review didn’t offer for that part, and imports nothing', async () => {
+    const { c, opening, preview } = await reviewedExport();
+    const before = links(c.snapshot()!.state);
+    expect(await c.commitPostImport(preview.id, opening, false, 'skip', { menus: { header: 'not-a-menu' } })).toMatchObject({ ok: false, message: expect.stringContaining('can’t go in the header') });
+    expect(c.snapshot()!.state.collections.posts).toBeUndefined();
+    expect(links(c.snapshot()!.state)).toEqual(before);
   });
 });

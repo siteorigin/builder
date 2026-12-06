@@ -2009,6 +2009,28 @@ export interface PostImportPreviewPage {
   notes: string[];
 }
 
+/**
+ * What a WordPress menu would make of the shared header's or footer's menu (#3706): how many links it puts there, how
+ * many of them a menu that holds fewer levels shows a level up (`flattened`), how many labels are shortened to fit,
+ * and for the header whether it stops following the Pages order (`ownOrder`); or why it can't go there.
+ */
+export type PostImportMenuPart = { links: number; flattened?: number; shortened?: number; ownOrder?: true } | { refused: string };
+
+/**
+ * A WordPress navigation menu an import can bring (#3706): its name, the theme locations it filled (a database dump
+ * says; an export never does), the part of the site those suggest, its links in order with their depth in it, and each
+ * left out with why. `header` and `footer` say what replacing that menu with it does.
+ */
+export interface PostImportMenu {
+  id: string;
+  name: string;
+  locations: string[];
+  suggested?: 'header' | 'footer';
+  items: Array<{ label: string; depth: number; newTab?: true; left?: string }>;
+  header: PostImportMenuPart;
+  footer: PostImportMenuPart;
+}
+
 /** An old site's address the imported text still links to (see PostImportPreview.oldSiteLinks). */
 export interface PostImportOldSiteLink {
   url: string;
@@ -2150,10 +2172,12 @@ export interface PostImportPreview {
    * `pending` while that post is a draft).
    */
   oldSiteLinks: PostImportOldSiteLink[];
+  /** The old site's navigation menus (#3706), as importing with the posts already here skipped leaves their links. */
+  menus?: PostImportMenu[];
   /** What stops the import: nothing can be imported while there is one. */
   problems: string[];
   /** With posts or pages already in the project: what updating them as well brings (`posts` and `pages` of them), and what stops that. */
-  update?: { posts: number; pages: number; addresses: { kept: number; pending: number; lost: number }; pictures: number; files?: number; missing: Array<{ post: string; ref: string; problem: string; notFound?: true; file?: true }>; missingCount: number; missingFileCount?: number; downloads?: PostImportDownloads; newTerms: { categories: string[]; tags: string[] }; oldSiteLinks: PostImportPreview['oldSiteLinks']; archiveRedirects: PostImportArchiveRedirects; problems: string[] };
+  update?: { posts: number; pages: number; addresses: { kept: number; pending: number; lost: number }; pictures: number; files?: number; missing: Array<{ post: string; ref: string; problem: string; notFound?: true; file?: true }>; missingCount: number; missingFileCount?: number; downloads?: PostImportDownloads; newTerms: { categories: string[]; tags: string[] }; oldSiteLinks: PostImportPreview['oldSiteLinks']; archiveRedirects: PostImportArchiveRedirects; menus?: PostImportMenu[]; problems: string[] };
 }
 
 /**
@@ -2202,11 +2226,14 @@ export type PostImportExisting = 'skip' | 'update';
 /**
  * What a review of a source that knows its site's settings brings (#3705): the settings chosen, and whether its posts and
  * pages come too. Each is read afresh: one left out is its default (every setting that changes something, and the
- * posts and pages too), so a refresh says them all.
+ * posts and pages too), so a refresh says them all. `menus` are the old site's menus (#3706) the import puts in place
+ * of the header's and footer's own links, by the PostImportMenu ID chosen for each: chosen as it is committed, so a
+ * refresh leaves them out.
  */
 export interface PostImportChoices {
   settings?: PostImportSettingKey[];
   content?: boolean;
+  menus?: { header?: string; footer?: string };
 }
 
 /** A review of posts to import, or why there is none. Neither: the chooser was closed. */
@@ -2278,6 +2305,8 @@ export interface PostImportResult {
   pictureIssues?: PostImportDestination[];
   /** How many old addresses the import kept working as redirects in Site settings (#3779). */
   redirects?: number;
+  /** The WordPress menus put in place of the header's and footer's own links (#3706), by name. */
+  menus?: PostImportChoices['menus'];
   /** Whether the new blog's link joined the header menu; absent when none was asked for. */
   addedToNavigation?: boolean;
   /** Whether it joined the footer's links (#1882); absent when none was asked for. */
@@ -2934,8 +2963,11 @@ export interface BuilderApi {
      * those it brings.
      */
     refreshPostImport(id: string, opening: string, postTypes: string[], download?: PostImportExisting, intoHome?: boolean, replaceStarter?: string[], customFields?: string[], choices?: PostImportChoices): Promise<PostImportReviewResult>;
-    /** Import the posts of review `id`, as one change, while the project is still as it was reviewed. */
-    commitPostImport(id: string, opening: string, addToNavigation: boolean, existing?: PostImportExisting): Promise<PostImportResult>;
+    /**
+     * Import the posts of review `id`, as one change, while the project is still as it was reviewed. `choices.menus`
+     * puts the old site's menus in the header and footer (#3706); its other choices are the review's own.
+     */
+    commitPostImport(id: string, opening: string, addToNavigation: boolean, existing?: PostImportExisting, choices?: PostImportChoices): Promise<PostImportResult>;
     /** Forget review `id`: nothing of it is imported, and a read of it again in progress is stopped. */
     cancelPostImport(id: string): Promise<void>;
     /**

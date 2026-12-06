@@ -24,6 +24,7 @@ import { postMeta, type PostMeta } from './wordpress-meta';
 import { SEO_META_KEYS } from './wordpress-seo';
 import { wordpressSiteKey, type WordPressItem, type WordPressItemTerm, type WordPressMenu, type WordPressSite, type WordPressTerm } from './wordpress-site';
 import { wordpressSource } from './wordpress-source';
+import { MENU_ITEM_META } from './wordpress-menus';
 import type { SiteKeeping, WordPressRead } from './wxr';
 
 /** The columns read of each of WordPress's tables: nothing else in them is ever decoded. */
@@ -57,12 +58,9 @@ const PRIMARY_CATEGORY_PLUGINS: ReadonlyArray<readonly [string, string]> = [
 /** The meta of an attachment the import reads: its file, its sizes, its description. Kept only for attachments. */
 const ATTACHMENT_META = new Set(['_wp_attached_file', '_wp_attachment_metadata', '_wp_attachment_image_alt']);
 
-/** The meta of a menu item menus are made from (#3706): what it points at, its address, its parent, how it opens. Kept only for menu items. */
-const MENU_ITEM_META = new Set(['_menu_item_type', '_menu_item_object', '_menu_item_object_id', '_menu_item_menu_item_parent', '_menu_item_url', '_menu_item_target']);
-
 /**
  * The post meta a dump keeps: what the import reads (wordpress-source.ts, wordpress-meta.ts, and every SEO plugin's
- * key wordpress-seo.ts reads), and what menus will (#3706). Every other key is let go of as its row is read.
+ * key wordpress-seo.ts reads), and a menu item's (#3706, wordpress-menus.ts), kept only for menu items. Every other key is let go of as its row is read.
  */
 export const WORDPRESS_META_KEYS: ReadonlySet<string> = new Set(['_thumbnail_id', 'panels_data', '_elementor_data', '_elementor_edit_mode', 'footnotes', ...SEO_META_KEYS, ...PRIMARY_CATEGORY_PLUGINS.map(([, key]) => key), ...ATTACHMENT_META, ...MENU_ITEM_META]);
 

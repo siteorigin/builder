@@ -7,7 +7,7 @@ import { resolve } from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import type { PostImportPreview, PostImportPreviewPage, PostImportPreviewPost, PostImportSetting } from '@shared/api';
+import type { PostImportMenu, PostImportPreview, PostImportPreviewPage, PostImportPreviewPost, PostImportSetting } from '@shared/api';
 import { createStarterState } from '@catalogue/starters';
 
 const browserInstalled = existsSync(chromium.executablePath());
@@ -150,6 +150,41 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
     await open(preview([post('Open', { wasLive: true }), ...drafts, post('Winter', { existing: true, draft: true, draftReason: 'it was password-protected', wasLive: true })]));
     const row = page.locator('.import-summary-replaced', { hasText: 'published on the old site' });
     expect(await row.textContent()).toBe(', 1 of them published on the old site');
+  });
+
+  it('keeps the menu chosen for the header when updating lets the suggested one go there too (#3706)', async () => {
+    // Main's theme location suggests the header, but skipping leaves none of its links: only updating brings them.
+    const main = (header: PostImportMenu['header']): PostImportMenu => ({ id: '30', name: 'Main', locations: ['primary'], suggested: 'header', items: [{ label: 'Winter', depth: 0 }], header, footer: { links: 1 } });
+    const other: PostImportMenu = { id: '31', name: 'Links', locations: [], items: [{ label: 'Contact', depth: 0 }], header: { links: 1 }, footer: { links: 1 } };
+    const base = preview([post('Autumn'), post('Winter', { existing: true })]);
+    await open({ ...base, menus: [main({ refused: 'None of its links can come.' }), other], update: { ...base.update!, menus: [main({ links: 1 }), other] } });
+    const menu = (name: string) => page.getByTestId('post-import-menu').filter({ hasText: `“${name}”` });
+    await menu('Links').getByTestId('post-import-menu-header').check();
+    await page.getByTestId('post-import-update').check();
+    expect(await menu('Links').getByTestId('post-import-menu-header').isChecked()).toBe(true);
+    expect(await menu('Main').getByTestId('post-import-menu-header').isChecked()).toBe(false);
+    await page.getByTestId('post-import-confirm').click();
+    await page.waitForFunction('window.__modal === null');
+    expect(await page.evaluate('window.__calls')).toEqual([['commit', 'r1', 'w1', false, 'update', { menus: { header: '31' } }]]);
+  });
+
+  it('keeps the latest menu chosen for the header when a way of importing that refused it comes back (#3706)', async () => {
+    const main = (header: PostImportMenu['header']): PostImportMenu => ({ id: '30', name: 'Main', locations: [], items: [{ label: 'Winter', depth: 0 }], header, footer: { links: 1 } });
+    const other: PostImportMenu = { id: '31', name: 'Links', locations: [], items: [{ label: 'Contact', depth: 0 }], header: { links: 1 }, footer: { links: 1 } };
+    const base = preview([post('Autumn'), post('Winter', { existing: true })]);
+    await open({ ...base, menus: [main({ refused: 'None of its links can come.' }), other], update: { ...base.update!, menus: [main({ links: 1 }), other] } });
+    const menu = (name: string) => page.getByTestId('post-import-menu').filter({ hasText: `“${name}”` });
+    // Main for the header while updating; then, skipping, where Main can't go, Links instead.
+    await page.getByTestId('post-import-update').check();
+    await menu('Main').getByTestId('post-import-menu-header').check();
+    await page.getByLabel('Skip them').check();
+    await menu('Links').getByTestId('post-import-menu-header').check();
+    await page.getByTestId('post-import-update').check();
+    expect(await menu('Links').getByTestId('post-import-menu-header').isChecked()).toBe(true);
+    expect(await menu('Main').getByTestId('post-import-menu-none').isChecked()).toBe(true);
+    await page.getByTestId('post-import-confirm').click();
+    await page.waitForFunction('window.__modal === null');
+    expect(await page.evaluate('window.__calls')).toEqual([['commit', 'r1', 'w1', false, 'update', { menus: { header: '31' } }]]);
   });
 
   it('imports only the new posts when the choice is left as it is', async () => {

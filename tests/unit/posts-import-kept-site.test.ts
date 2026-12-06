@@ -170,8 +170,8 @@ describe('the site a review keeps (#3699)', { timeout: 60_000 }, () => {
     const first = await readWordPress(file, pages, undefined, undefined, true, undefined, undefined, { keep });
     const bytes = readFileSync(keep);
     // Neither the secret in unused meta and in the text of revisions, trashed and form items, nor the post's password,
-    // nor the form's and order's addresses, nor the menu's term.
-    for (const leftOut of [SECRET, 'hunter2', 'hunter3', 't0ken', 'jo@example.com', '_menu_item_url', 'Primary navigation']) expect(bytes.includes(Buffer.from(leftOut)), leftOut).toBe(false);
+    // nor the form's and order's addresses.
+    for (const leftOut of [SECRET, 'hunter2', 'hunter3', 't0ken', 'jo@example.com']) expect(bytes.includes(Buffer.from(leftOut)), leftOut).toBe(false);
     const site = await keptSite({ file: keep, ...first.kept! });
     const titled = (type: string) => site.items.filter((i) => i.type === type).map((i) => [i.title, i.content, i.meta.size]);
     // Named by its title, as the review names it, and nothing else.
@@ -181,7 +181,11 @@ describe('the site a review keeps (#3699)', { timeout: 60_000 }, () => {
     // The private post is kept to be imported as a draft, its password only as having one.
     expect(site.items.find((i) => i.id === '44')).toMatchObject({ title: 'Staff notes', password: true });
     expect(site.items.find((i) => i.title === 'Binned')).toMatchObject({ content: '', status: 'trash' });
-    expect(site.terms.every((t) => t.taxonomy === 'category')).toBe(true);
+    // Categories, and the menus a menu item is filed under (#3706), whose items keep what their links are made of.
+    expect([...new Set(site.terms.map((t) => t.taxonomy))]).toEqual(['category', 'nav_menu']);
+    expect(site.terms.find((t) => t.taxonomy === 'nav_menu')).toEqual({ id: '9', taxonomy: 'nav_menu', slug: 'main', name: 'Primary navigation' });
+    expect(site.items.find((i) => i.type === 'nav_menu_item')).toMatchObject({ id: '50', title: 'Menu', content: '' });
+    expect([...site.items.find((i) => i.type === 'nav_menu_item')!.meta]).toEqual([['_menu_item_url', 'https://riverside.example/']]);
     expect([site.home, site.siteKey]).toEqual(['https://riverside.example/', 'https://riverside.example']);
     // An address that is not a web one is kept as it is: read again, it has the same origin.
     expect(keptSiteHeader({ home: 'blob:https://riverside.example/id', name: '', language: '', items: [], terms: [], authors: [] }).home).toBe('blob:https://riverside.example/id');
