@@ -4,7 +4,7 @@ import type { Downloading, DuplicateProjectResult, ProgressEvent, ProjectTrustSu
 import { trustSummaryText } from '@shared/trust-summary';
 import { MAX_COPY_NAME, projectDisplayName, projectFolderName } from '@shared/project-name';
 import type { StyleVariation } from '@catalogue/content';
-import { defaultTheme, getTheme, listThemes } from '@catalogue/index';
+import { defaultTheme, getTheme, listThemes, type ThemePack } from '@catalogue/index';
 import { startersFor, starterTakesSamples, type StarterId, type StarterOption } from '@catalogue/starter-options';
 import { showcaseHome, showcasePages } from '@catalogue/showcase';
 import { isImeComposing } from '../lib/ime';
@@ -19,6 +19,7 @@ import { siteLookVars, variationSwatches } from '../lib/site-look';
 import { Field, Modal, Spinner, SwitchRow } from './ui';
 import { perfMark, perfMarkAtCommit } from '../lib/perf';
 import { importOnceOpen } from '../lib/wordpress-start';
+import { themeCue, themeLater, themeMeta } from '../lib/theme-choice';
 import './ProjectDialogs.css';
 
 /*
@@ -959,6 +960,84 @@ function problemOf(message: string): Problem {
 }
 
 
+/**
+ * The themes side by side (#3756), each as a sample of its colours and display face with its whole name and what it
+ * comes with, so they compare at a glance. One row: more themes than fit scroll sideways rather than taking height
+ * from the previews below. A radio group, moved through by the arrow keys as the starters are.
+ */
+function ThemeSwitcher({ themes, value, onChange }: { themes: ThemePack[]; value: string; onChange: (id: string) => void }) {
+  const group = useRef<HTMLDivElement>(null);
+  // The chosen theme is in view, whether it was chosen by keys or opened on (a redesign starts on another theme). The
+  // row scrolls sideways only: the dialog's body stays where it is.
+  useEffect(() => {
+    const row = group.current;
+    const card = row?.querySelector<HTMLElement>('[aria-checked="true"]');
+    if (!row || !card) return;
+    // The row is its cards' offset parent, so these are places in its content, whatever it is scrolled to.
+    const pad = getComputedStyle(row);
+    const start = card.offsetLeft - parseFloat(pad.paddingLeft);
+    const end = card.offsetLeft + card.offsetWidth + parseFloat(pad.paddingRight) - row.clientWidth;
+    if (row.scrollLeft > start) row.scrollLeft = start;
+    else if (row.scrollLeft < end) row.scrollLeft = end;
+  }, [value]);
+  return (
+    <div
+      ref={group}
+      className="theme-row"
+      role="radiogroup"
+      aria-labelledby="new-project-theme-label"
+      aria-describedby="new-project-theme-about"
+      onKeyDown={(e) => {
+        if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) return;
+        e.preventDefault();
+        const at = themes.findIndex((t) => t.id === value);
+        const next = e.key === 'Home' ? 0 : e.key === 'End' ? themes.length - 1 : (at + (e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 1) + themes.length) % themes.length;
+        onChange(themes[next].id);
+        const row = e.currentTarget;
+        // The row has already scrolled sideways to it; focusing reveals it in the dialog's body if that has scrolled away.
+        requestAnimationFrame(() => row.querySelector<HTMLElement>('[aria-checked="true"]')?.focus());
+      }}
+    >
+      {themes.map((t) => {
+        const on = t.id === value;
+        const cue = themeCue(t);
+        return (
+          <button
+            key={t.id}
+            type="button"
+            className="theme-card"
+            role="radio"
+            aria-checked={on}
+            aria-labelledby={`theme-${t.id}-name`}
+            aria-describedby={`theme-${t.id}-meta`}
+            data-theme={t.id}
+            tabIndex={on ? 0 : -1}
+            onClick={() => onChange(t.id)}
+          >
+            <span className="mark" aria-hidden="true">
+              {on && <Check />}
+            </span>
+            <span className="theme-sample" aria-hidden="true" style={{ background: cue.background, color: cue.text, fontFamily: cue.display }}>
+              <span className="theme-sample-type">Aa</span>
+              <span className="theme-sample-swatches">
+                {cue.swatches.map((c, i) => (
+                  <i key={i} style={{ background: c }} />
+                ))}
+              </span>
+            </span>
+            <span className="theme-copy">
+              <strong id={`theme-${t.id}-name`}>{t.name}</strong>
+              <span className="theme-meta" id={`theme-${t.id}-meta`}>
+                {themeMeta(t)}
+              </span>
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 /** New project, once the themes it offers have arrived: Welcome shows, and takes New project, before they have. */
 /**
  * New project. `wordpress`: started from a WordPress site on Welcome (#3698), whose import review the new project opens
@@ -1406,22 +1485,20 @@ function NewProjectForm({ onClose, redesign, wordpress }: { onClose: () => void;
               nothing to choose, so it is said quietly beside the choice rather than drawn as a setting. */}
           {!oneTheme && (
             <div className="np-theme">
-              <label className="field-label" htmlFor="new-project-theme">
+              <div className="field-label" id="new-project-theme-label">
                 Theme
-              </label>
-              <select id="new-project-theme" className="select" value={theme.id} aria-describedby="new-project-theme-about" onChange={(e) => {
-                  setThemeId(e.target.value);
+              </div>
+              <ThemeSwitcher
+                themes={themes}
+                value={theme.id}
+                onChange={(id) => {
+                  setThemeId(id);
                   // A variation belongs to the theme that offers it; the new theme starts on its own default.
                   setVariation('');
-                }}>
-                {themes.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.name}
-                  </option>
-                ))}
-              </select>
+                }}
+              />
               <p className="np-theme-about" id="new-project-theme-about">
-                {theme.description} <span className="np-theme-later">Its style variations are in Site styles, and Redesign moves your content to another theme later.</span>
+                {theme.description} <span className="np-theme-later">{themeLater(theme)}</span>
               </p>
             </div>
           )}

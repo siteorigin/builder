@@ -54,14 +54,44 @@
   .path-group { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 
   .np-start { display: flex; flex-direction: column; gap: 8px; }
-  /* Several themes (development runs): the theme heads the choice it changes, its description right after it. Two
-     lines are kept for the description whichever theme is chosen, so switching never moves the previews. */
-  .np-theme { display: grid; grid-template-columns: auto minmax(0, 176px) minmax(0, 1fr); align-items: start; column-gap: 10px; margin-bottom: 6px; }
+  /* Several themes (installed packs, development runs): the theme heads the choice it changes, as a row of cards that
+     compare at a glance (#3756), and the chosen one's description beneath them. Two lines are kept for the description
+     whichever theme is chosen, so switching never moves the previews. */
+  .np-theme { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; column-gap: 10px; row-gap: 6px; margin-bottom: 6px; }
   .np-theme > .field-label { line-height: 30px; }
-  .np-theme > .np-theme-about { padding-top: 6px; }
-  .np-theme-about { min-height: calc(2 * 18px + 6px); margin: 0 0 0 4px; font-size: 13px; line-height: 18px; color: var(--text-2); text-wrap: pretty; }
-  /* Kept whole: a shorter description puts it on the second line rather than leaving its last words there. */
-  .np-theme-later { color: var(--text-3); white-space: nowrap; }
+  .np-theme > .np-theme-about { grid-column: 2; }
+  .np-theme-about { min-height: calc(2 * 18px); margin: 0; font-size: 13px; line-height: 18px; color: var(--text-2); text-wrap: pretty; }
+  .np-theme-later { color: var(--text-3); }
+  /* One row of cards of one width, wide enough for most names on two lines; more themes than fit scroll sideways, so
+     the previews below keep their height. The padding keeps a focus ring's gap inside the scroller. */
+  .theme-row { position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: 264px; gap: 8px; min-width: 0; margin: -4px; padding: 4px; overflow-x: auto; scrollbar-width: thin; }
+  .theme-card { position: relative; display: flex; align-items: center; gap: 10px; min-width: 0; padding: 8px 24px 8px 8px; border-radius: var(--r-md); border: 1px solid var(--border-control); background: var(--raised); color: var(--text); text-align: left; transition: border-color 120ms, box-shadow 120ms; }
+  .theme-card:hover:not([aria-checked='true']) { background: color-mix(in srgb, var(--text) 5%, var(--raised)); }
+  .theme-card:hover:not([aria-checked='true']) .mark { box-shadow: inset 0 0 0 1.5px var(--text-2); }
+  .theme-card[aria-checked='true'] { border-color: var(--accent); }
+  .theme-card[aria-checked='true']::after { content: ''; position: absolute; inset: 0; border-radius: calc(var(--r-md) - 1px); box-shadow: inset 0 0 0 1px var(--accent); pointer-events: none; }
+  .theme-card:focus-visible { outline-offset: 2px; }
+  /* The theme's page colour with "Aa" in its display face and text colour, over its brand, accent and inverse colours:
+     light in either app theme, since it is the site's look, not the app's. */
+  .theme-sample { flex: none; display: flex; flex-direction: column; justify-content: space-between; width: 44px; height: 44px; padding: 5px 5px 6px; border-radius: 6px; background: var(--raised); color: var(--text); box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 14%, transparent); overflow: hidden; }
+  /* A picture of the site's colours, kept in forced colours as an image is. */
+  .theme-sample { forced-color-adjust: none; }
+  .theme-sample-type { font-size: 18px; font-weight: 600; line-height: 20px; }
+  .theme-sample-swatches { display: flex; gap: 3px; }
+  .theme-sample-swatches > i { width: 9px; height: 9px; border-radius: 50%; box-shadow: 0 0 0 1px color-mix(in srgb, currentColor 18%, transparent); }
+  /* The whole name, wrapped rather than cut off, and room for two lines of it on every card so the row keeps one height. */
+  .theme-copy { display: flex; flex-direction: column; justify-content: center; gap: 2px; min-width: 0; min-height: calc(2 * 17px + 2px + 16px); }
+  .theme-copy strong { font-size: 13px; font-weight: 600; line-height: 17px; overflow-wrap: anywhere; text-wrap: pretty; }
+  .theme-meta { font-size: 12px; line-height: 16px; color: var(--text-2); }
+  .theme-card .mark { position: absolute; top: 8px; right: 8px; width: 14px; height: 14px; display: grid; place-items: center; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--border-control); }
+  .theme-card[aria-checked='true'] .mark { background: var(--accent-fill); box-shadow: none; color: var(--on-accent); }
+  .theme-card .mark svg { width: 10px; height: 10px; stroke-width: 3; }
+  @media (forced-colors: active) {
+    .theme-card .mark { border: 1.5px solid CanvasText; box-shadow: none; }
+    .theme-card[aria-checked='true'] .mark { forced-color-adjust: none; border-color: Highlight; background: Highlight; color: HighlightText; }
+    .theme-card[aria-checked='true'] { border-color: Highlight; }
+    .theme-card[aria-checked='true']::after { box-shadow: none; border: 1px solid Highlight; }
+  }
   /* The choice's label, and with one theme what the previews are drawn in, said quietly on the same line: it is a
      fact about the starters, not a setting. */
   .np-start-head { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
@@ -131,7 +161,7 @@
      budget is the dialog's own height limit (primitives.css: the window less its margin and any notice's band) less
      --np-rest, the rest of the dialog at its spacing (head, fields, captions, option, footer). */
   .new-project-form { --np-rest: 372px; --np-extra: 0px; }
-  .new-project-form:has(> .np-start > .np-theme) { --np-rest: 434px; }
+  .new-project-form:has(> .np-start > .np-theme) { --np-rest: 498px; }
   /* The previews' height depends on whether the destination wraps (--np-extra), and the destination wraps by the body's
      width, which a classic scrollbar takes from. Reserving the scrollbar's room always keeps that width fixed, so the
      two never feed each other near the wrap point (#2143). */
@@ -153,13 +183,14 @@
   @media (max-height: 740px) {
     /* The starters' label sits nearer its cards than the fields above it. */
     .new-project-form { --np-rest: 342px; gap: 9px; }
-    .new-project-form:has(> .np-start > .np-theme) { --np-rest: 397px; }
+    .new-project-form:has(> .np-start > .np-theme) { --np-rest: 455px; }
     .new-project-form .np-start { gap: 5px; }
     /* Rows closer, columns kept on the starters' 12px so the fields still stand over their cards. */
     .new-project-form .np-identity { row-gap: 6px; }
     .new-project-form .starter-art { padding-top: 10px; }
     .new-project-form .starter-art.blank { padding-bottom: 10px; }
-    .new-project-form .np-theme { margin-bottom: 2px; }
+    .new-project-form .np-theme { row-gap: 4px; margin-bottom: 2px; }
+    .new-project-form .theme-card { padding-block: 6px; }
     .starter-card .copy { gap: 2px; padding: 6px 12px 8px; }
   }
 

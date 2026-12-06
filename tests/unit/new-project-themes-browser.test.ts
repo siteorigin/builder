@@ -1,0 +1,291 @@
+/**
+ * New project with several themes (#3756): the themes are cards side by side, each with its whole name, a sample of
+ * its colours and type, and what it comes with, chosen as radios; the line under them speaks of style variations only
+ * for a theme that has some; and the taller row still leaves the dialog fitting the smallest window. The real dialog
+ * and its styles run in a real browser, with six themes registered as the editor registers them.
+ */
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
+import { build, type Rolldown } from 'vite';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { getTheme, type ThemePack } from '@catalogue/index';
+
+const browserInstalled = existsSync(chromium.executablePath());
+const SITE = 'http://new-project-themes.test';
+const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', path));
+const LONG = 'Harbor Lane Editorial Collection (development fixture)';
+
+const ENTRY = [
+  "import { createElement as h } from 'react';",
+  "import { createRoot } from 'react-dom/client';",
+  "import { flushSync } from 'react-dom';",
+  `import { registerPacks } from ${JSON.stringify(resolve('src/catalogue/index'))};`,
+  `import { NewProjectModal } from ${renderer('components/ProjectDialogs')};`,
+  `import { useStore } from ${renderer('store')};`,
+  'registerPacks(window.__packs);',
+  "useStore.setState({ packs: { ready: true, refused: [], userDir: '' } });",
+  "flushSync(() => createRoot(document.getElementById('root')).render(h(NewProjectModal, { onClose: () => undefined })));"
+].join('\n');
+
+/** The preload bridge: what the form asks for on opening, answered; anything else answers nothing. */
+const BRIDGE = `
+  const answers = { 'dialogs.defaultProjectsFolder': '/Users/test/Sites', 'projects.websiteTools': 'local', 'app.info': { dev: false } };
+  const any = (path) => new Proxy(function () {}, {
+    get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
+    apply: (_, __, args) => (path === 'on' ? () => undefined : Promise.resolve(answers[path] ?? null))
+  });
+  window.builder = any('');
+`;
+
+const css = [...['tokens', 'reset', 'primitives'].map((n) => `src/renderer/src/styles/${n}.css`), 'src/renderer/src/components/ProjectDialogs.css'].map((p) => readFileSync(resolve(p), 'utf8')).join('\n');
+
+/**
+ * Foundation first (the default), then five more: one with a long name, one site kit, no style variations and colours
+ * and a display face of its own; the rest Foundation under other names.
+ */
+function packs(): ThemePack[] {
+  const foundation = getTheme('foundation');
+  const slim = { ...foundation, components: [], baseCss: '' };
+  const own: Record<string, string> = { 'color.background': '#102030', 'color.text': '#f0e0d0', 'color.brand': '#aa0000', 'color.accent': '#00aa00', 'color.inverse': '#0000aa', 'font.display': 'monospace' };
+  const harbor = {
+    ...slim,
+    id: 'harbor',
+    name: LONG,
+    tokens: foundation.tokens.map((t) => (t.id in own ? { ...t, value: own[t.id] } : t)),
+    siteKits: foundation.siteKits!.slice(0, 1),
+    styleVariations: [],
+    defaults: { ...foundation.defaults, siteKit: foundation.siteKits![0].id }
+  };
+  return [foundation, harbor, ...['Atelier', 'Meridian', 'Quarry', 'Tidewater'].map((name) => ({ ...slim, id: name.toLowerCase(), name }))];
+}
+
+async function bundle(): Promise<string> {
+  const out = (await build({
+    configFile: false,
+    logLevel: 'silent',
+    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    define: { 'process.env.NODE_ENV': '"development"' },
+    plugins: [
+      {
+        name: 'new-project-themes',
+        enforce: 'pre',
+        // Stylesheets are left out (the page loads them), and the editor's code never arrives: the form is all this is about.
+        resolveId: (id, importer) =>
+          id === '\0entry' || id === '\0editor'
+            ? id
+            : /\/editor-module$/.test(id)
+              ? '\0editor'
+              : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id))
+                ? '\0empty'
+                : null,
+        load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : id === '\0editor' ? 'export const loadEditor = () => new Promise(() => {}); export const editorModule = () => null;' : null)
+      }
+    ],
+    build: { write: false, minify: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+  })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
+  const chunk = (Array.isArray(out) ? out[0] : out).output.find((o) => o.type === 'chunk');
+  if (!chunk || chunk.type !== 'chunk') throw new Error('New project did not bundle');
+  return chunk.code;
+}
+
+describe.skipIf(!browserInstalled)('New project’s theme switcher (#3756)', { timeout: 60_000 }, () => {
+  let browser: Browser;
+  let script: string;
+  let context: BrowserContext;
+  let page: Page;
+  let errors: string[];
+  const json = (list: ThemePack[]) => JSON.stringify(list).replace(/</g, '\\u003c');
+  const six = json(packs());
+  const one = json(packs().slice(0, 1));
+
+  beforeAll(async () => {
+    [script, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
+  }, 180_000);
+  afterAll(async () => {
+    await browser?.close();
+  }, 60_000);
+
+  async function open(height = 700, themes = six, motion: 'reduce' | 'no-preference' = 'reduce') {
+    context = await browser.newContext({ viewport: { width: 1100, height }, reducedMotion: motion });
+    context.setDefaultTimeout(5_000);
+    page = await context.newPage();
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.route(`${SITE}/**`, (route) =>
+      new URL(route.request().url()).pathname === '/app.js'
+        ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
+        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><style>${css}</style><body><div id="root"></div><script>${BRIDGE}window.__packs = ${themes};</script><script src="/app.js"></script>` })
+    );
+    await page.goto(`${SITE}/`);
+    await page.locator('.starter-grid').waitFor();
+    // The rest of the dialog, the switcher included, is measured once it is laid out; nothing is judged before that.
+    await expect.poll(() => page.evaluate<string>(`document.querySelector('.new-project-form').style.getPropertyValue('--np-rest')`)).toMatch(/^[1-9]\d*px$/);
+  }
+  beforeEach(() => {
+    errors = [];
+  });
+  afterEach(async () => {
+    await context?.close();
+    expect(errors).toEqual([]);
+  });
+
+  // Page code goes in as strings: this file is type-checked without the DOM lib.
+  const group = () => page.getByRole('radiogroup', { name: 'Theme' });
+  const card = (name: string) => group().getByRole('radio', { name, exact: true });
+  const about = () => page.locator('#new-project-theme-about').innerText();
+  const meta = async (id: string) => (await page.locator(`#theme-${id}-meta`).innerText()).replace(/\u00a0/g, ' ');
+  const focused = () => page.evaluate<string | null>(`document.activeElement && document.activeElement.getAttribute('data-theme')`);
+  /** Each card's sample: its page colour, text colour, face and swatches. */
+  const sample = (id: string) =>
+    page.evaluate<{ bg: string; color: string; font: string; swatches: string[] }>(`(() => {
+      const el = document.querySelector('.theme-card[data-theme="${id}"] .theme-sample');
+      const cs = getComputedStyle(el);
+      return { bg: cs.backgroundColor, color: cs.color, font: cs.fontFamily, swatches: [...el.querySelectorAll('.theme-sample-swatches > i')].map((i) => getComputedStyle(i).backgroundColor) };
+    })()`);
+
+  it('shows every theme as a card with its whole name and what it comes with, in place of a list', async () => {
+    await open();
+    expect(await page.locator('select#new-project-theme').count()).toBe(0);
+    expect(await group().getByRole('radio').count()).toBe(6);
+    expect(await card('Foundation').getAttribute('aria-checked')).toBe('true');
+    // The long name is all there: wrapped inside its card, never cut off or run out of it.
+    const long = card(LONG);
+    expect(await long.locator('strong').innerText()).toBe(LONG);
+    const fits = await page.evaluate<boolean>(`(() => {
+      const el = document.querySelector('.theme-card[data-theme="harbor"]');
+      const name = el.querySelector('strong');
+      const c = el.getBoundingClientRect();
+      const n = name.getBoundingClientRect();
+      const cs = getComputedStyle(name);
+      return cs.textOverflow !== 'ellipsis' && cs.webkitLineClamp === 'none' && name.scrollWidth <= name.clientWidth && name.scrollHeight <= name.clientHeight + 1 && n.left >= c.left && n.right <= c.right && n.bottom <= c.bottom;
+    })()`);
+    expect(fits).toBe(true);
+    // What each comes with, read with its name.
+    expect(await long.getAttribute('aria-describedby')).toBe('theme-harbor-meta');
+    expect(await meta('harbor')).toBe('1 site kit · No style variations');
+    expect(await meta('foundation')).toMatch(/^\d+ site kits · \d+ styles$/);
+    // A sample in each theme's own colours and display face.
+    expect(await sample('foundation')).toEqual({ bg: 'rgb(251, 250, 247)', color: 'rgb(25, 26, 24)', font: expect.stringContaining('Fraunces'), swatches: ['rgb(31, 90, 76)', 'rgb(217, 143, 72)', 'rgb(20, 33, 29)'] });
+    expect(await sample('harbor')).toEqual({ bg: 'rgb(16, 32, 48)', color: 'rgb(240, 224, 208)', font: 'monospace', swatches: ['rgb(170, 0, 0)', 'rgb(0, 170, 0)', 'rgb(0, 0, 170)'] });
+  });
+
+  it('speaks of style variations only for a theme that has some, and offers a Style only then', async () => {
+    await open();
+    expect(await about()).toContain('Site styles');
+    expect(await page.locator('.np-variation').count()).toBe(1);
+    await card(LONG).click();
+    expect(await card(LONG).getAttribute('aria-checked')).toBe('true');
+    expect(await about()).not.toContain('Site styles');
+    expect(await about()).toContain('no style variations');
+    expect(await page.locator('.np-variation').count()).toBe(0);
+    // Its one site kit and the blank site are the starting points.
+    expect(await page.locator('.starter-card strong').allInnerTexts()).toEqual([getTheme('foundation').siteKits![0].name, 'Blank site']);
+  });
+
+  it('is one stop for Tab, moved through by the arrow keys, keeping the chosen theme in view', async () => {
+    await open();
+    /** The one card Tab reaches, and every other card's tab index. */
+    const stops = () => page.evaluate<string[]>(`[...document.querySelectorAll('.theme-card')].filter((c) => c.tabIndex === 0).map((c) => c.dataset.theme)`);
+    expect(await stops()).toEqual(['foundation']);
+    // Tab from the folder's Choose… lands on the chosen theme, and leaves the row in one press.
+    await page.getByRole('button', { name: 'Choose…' }).focus();
+    await page.keyboard.press('Tab');
+    expect(await focused()).toBe('foundation');
+    await page.keyboard.press('ArrowRight');
+    await expect.poll(focused).toBe('harbor');
+    expect(await card(LONG).getAttribute('aria-checked')).toBe('true');
+    expect(await stops()).toEqual(['harbor']);
+    await page.keyboard.press('ArrowLeft');
+    await expect.poll(focused).toBe('foundation');
+    // Back from the first goes round to the last; Home and End go to the ends.
+    await page.keyboard.press('ArrowUp');
+    await expect.poll(focused).toBe('tidewater');
+    await page.keyboard.press('Home');
+    await expect.poll(focused).toBe('foundation');
+    await page.keyboard.press('End');
+    await expect.poll(focused).toBe('tidewater');
+    expect(await stops()).toEqual(['tidewater']);
+    // Six themes are wider than the dialog: the row scrolls sideways to the chosen one, and the dialog stays put.
+    const shown = () =>
+      page.evaluate<{ scrolls: boolean; inView: boolean; body: number }>(`(() => {
+        const row = document.querySelector('.theme-row');
+        const r = row.getBoundingClientRect();
+        const c = row.querySelector('[aria-checked="true"]').getBoundingClientRect();
+        return { scrolls: row.scrollWidth > row.clientWidth, inView: c.left >= r.left - 1 && c.right <= r.right + 1, body: document.querySelector('.modal-body').scrollTop };
+      })()`);
+    expect(await shown()).toEqual({ scrolls: true, inView: true, body: 0 });
+    await page.keyboard.press('ArrowDown');
+    await expect.poll(focused).toBe('foundation');
+    expect(await shown()).toEqual({ scrolls: true, inView: true, body: 0 });
+    await page.keyboard.press('Tab');
+    expect(await focused()).toBeNull();
+  });
+
+  it('brings a theme chosen by pointer into view without moving the dialog', async () => {
+    await open();
+    // The last card is partly past the row's edge: choosing it scrolls the row, not the dialog's body.
+    await page.evaluate(`document.querySelector('.theme-row').scrollLeft = 0`);
+    await card('Tidewater').click({ position: { x: 10, y: 10 } });
+    expect(
+      await page.evaluate<{ inView: boolean; body: number }>(`(() => {
+        const row = document.querySelector('.theme-row');
+        const r = row.getBoundingClientRect();
+        const c = row.querySelector('[aria-checked="true"]').getBoundingClientRect();
+        return { inView: c.left >= r.left - 1 && c.right <= r.right + 1, body: document.querySelector('.modal-body').scrollTop };
+      })()`)
+    ).toEqual({ inView: true, body: 0 });
+  });
+
+  const measure = () =>
+    page.evaluate<{ scroll: number; modal: number; art: number }>(`({
+      scroll: document.querySelector('.modal-body').scrollHeight,
+      modal: document.querySelector('.modal').getBoundingClientRect().height,
+      art: document.querySelector('.starter-art').getBoundingClientRect().height
+    })`);
+
+  // The row is taller than the list it replaced, and taller again when a long name wraps: on the smallest window the
+  // previews give that height back, measured, so the dialog stands as tall as it does with one theme and still fits.
+  it('takes the switcher’s height from the previews on the smallest window', async () => {
+    await open(700, one);
+    expect(await page.locator('.np-theme').count()).toBe(0);
+    const alone = await measure();
+    await context.close();
+    await open(700);
+    const many = await measure();
+    expect(Math.abs(many.scroll - alone.scroll)).toBeLessThanOrEqual(1);
+    expect(Math.abs(many.modal - alone.modal)).toBeLessThanOrEqual(1);
+    expect(many.art).toBeLessThan(alone.art);
+    expect(many.art).toBeGreaterThanOrEqual(80);
+  });
+
+  // The dialog opens with a slight scale; the switcher is measured by layout, so the reading taken while it scales is
+  // the one it settles at.
+  it('measures the switcher the same while the dialog opens with motion', async () => {
+    await open(700);
+    const still = await measure();
+    await context.close();
+    await open(700, six, 'no-preference');
+    await page.waitForTimeout(400);
+    expect(await measure()).toEqual(still);
+  });
+
+  // When the switcher grows after opening (a narrower window wraps names onto more lines), the previews follow.
+  it('follows the switcher when it changes height', async () => {
+    await open(760);
+    const before = await measure();
+    const theme = () => page.evaluate<number>(`document.querySelector('.np-theme').offsetHeight`);
+    const was = await theme();
+    // Every card 20px taller than the tallest is now: a growth the previews have the room to give back.
+    const tallest = await page.evaluate<number>(`Math.max(...[...document.querySelectorAll('.theme-copy')].map((c) => c.offsetHeight))`);
+    await page.addStyleTag({ content: `.theme-copy { min-height: ${tallest + 20}px; }` });
+    await expect.poll(theme).toBeGreaterThan(was);
+    const grown = (await theme()) - was;
+    await expect.poll(async () => before.art - (await measure()).art).toBe(grown);
+    expect((await measure()).scroll).toBe(before.scroll);
+  });
+
+  it('keeps the previews whole on a tall window', async () => {
+    await open(1000);
+    expect((await measure()).art).toBe(300);
+  });
+});
