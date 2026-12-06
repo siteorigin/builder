@@ -421,13 +421,16 @@ describe('naming a copy in Project health', () => {
 
 describe('publishing beside a copy', () => {
   it('tells the files of a copy from the project’s documents, as the reader does', async () => {
+    const doc = (id: string, extra: object = {}) => JSON.stringify({ schemaVersion: SCHEMA_VERSION, id, ...extra });
     const files: Record<string, string> = {
-      'siteorigin/pages/home-LAPTOP.json': '{"id":"home"}',
-      'siteorigin/pages/away-LAPTOP.json': '{"id":"away-LAPTOP"}',
+      'siteorigin/pages/home-LAPTOP.json': doc('home'),
+      'siteorigin/pages/away-LAPTOP.json': doc('away-LAPTOP'),
       'siteorigin/pages/broken-LAPTOP.json': '{"id":',
-      'siteorigin/components/hero-LAPTOP/component.json': '{"id":"hero"}',
-      'siteorigin/collections/blog-laptop/collection.json': '{"id":"blog"}',
-      'siteorigin/collections/news/collection.json': '{"id":"news"}'
+      'siteorigin/pages/old-LAPTOP.json': JSON.stringify({ id: 'old' }),
+      'siteorigin/components/hero-LAPTOP/component.json': doc('hero'),
+      'siteorigin/collections/blog-laptop/collection.json': doc('blog'),
+      'siteorigin/collections/constructor-laptop/collection.json': doc('constructor'),
+      'siteorigin/collections/news/collection.json': doc('news')
     };
     const copy = (p: string) => isCloudCopyDocument(p, async (at) => files[at] ?? null);
     expect(await copy('siteorigin/pages/home-LAPTOP.json')).toBe(true);
@@ -436,6 +439,9 @@ describe('publishing beside a copy', () => {
     expect(await copy('siteorigin/collections/blog-laptop/entries/en_abc123.json')).toBe(true);
     expect(await copy('siteorigin/pages/away-LAPTOP.json')).toBe(false);
     expect(await copy('siteorigin/pages/broken-LAPTOP.json')).toBe(false);
+    // What the reader would refuse is no copy: a document of no format, or one whose ID no document can have.
+    expect(await copy('siteorigin/pages/old-LAPTOP.json')).toBe(false);
+    expect(await copy('siteorigin/collections/constructor-laptop/collection.json')).toBe(false);
     expect(await copy('siteorigin/collections/news/entries/en_abc123.json')).toBe(false);
     expect(await copy('siteorigin/site.json')).toBe(false);
   });

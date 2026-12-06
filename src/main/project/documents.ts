@@ -392,8 +392,8 @@ const CLOUD_COPY_SUFFIX = /^(?: (?:[2-9]|[1-9][0-9]+)| \([1-9][0-9]*\)| \([^()]*
 
 /**
  * Whether the file at the canonical-looking path `path` belongs to a cloud drive's conflict copy, as reading the project
- * takes it (`read` reads a project file): a page or component named for the ID it stores (`home-LAPTOP.json` storing
- * `home`), or the settings or an entry of a copied collection folder.
+ * takes it (`read` reads a project file): a page or component of this format named for the ID it stores
+ * (`home-LAPTOP.json` storing `home`), or the settings or an entry of a copied collection folder.
  */
 export async function isCloudCopyDocument(path: string, read: (path: string) => Promise<string | null>): Promise<boolean> {
   const at = /^siteorigin\/(?:pages\/([^/]+)\.json|components\/([^/]+)\/component\.json|collections\/([^/]+)\/(?:collection\.json|entries\/[^/]+\.json))$/.exec(path);
@@ -402,8 +402,9 @@ export async function isCloudCopyDocument(path: string, read: (path: string) => 
   const text = await read(at[3] === undefined ? path : collectionDocPath(at[3]));
   if (text === null) return false;
   try {
-    const id = (JSON.parse(text) as { id?: unknown } | null)?.id;
-    return id !== name && isCloudCopyName(name, id);
+    const doc = JSON.parse(text) as { id?: unknown; schemaVersion?: unknown } | null;
+    const valid = at[1] !== undefined ? PAGE_ID_RE.test(String(doc?.id)) : at[2] !== undefined ? isSafeId(doc?.id) : isCollectionId(doc?.id);
+    return doc?.schemaVersion === SCHEMA_VERSION && valid && doc.id !== name && isCloudCopyName(name, doc.id);
   } catch {
     return false;
   }

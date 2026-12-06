@@ -413,9 +413,16 @@ describe('preparing a publication', { timeout: 30_000 }, () => {
     const page = readFileSync(join(copies, 'siteorigin/pages', `${state.site.homePageId}.json`), 'utf8');
     writeFileSync(join(copies, 'siteorigin/pages/gone-LAPTOP.json'), JSON.stringify({ ...JSON.parse(page), id: 'gone' }));
     mkdirSync(join(copies, 'siteorigin/collections/news-laptop/entries'), { recursive: true });
-    writeFileSync(join(copies, 'siteorigin/collections/news-laptop/collection.json'), JSON.stringify({ id: 'news' }));
+    const { schemaVersion } = JSON.parse(page);
+    writeFileSync(join(copies, 'siteorigin/collections/news-laptop/collection.json'), JSON.stringify({ schemaVersion, id: 'news' }));
     writeFileSync(join(copies, 'siteorigin/collections/news-laptop/entries/en_abc123.json'), JSON.stringify({ id: 'en_abc123' }));
     expect(await projectPublication(copies, state)).toMatchObject({ ok: true });
+    // Settings of no format the reader takes are no copy: the publication waits for them to be read.
+    const unformatted = await staged();
+    mkdirSync(join(unformatted, 'siteorigin/collections/news-laptop/entries'), { recursive: true });
+    writeFileSync(join(unformatted, 'siteorigin/collections/news-laptop/collection.json'), JSON.stringify({ id: 'news' }));
+    writeFileSync(join(unformatted, 'siteorigin/collections/news-laptop/entries/en_abc123.json'), JSON.stringify({ id: 'en_abc123' }));
+    expect(await projectPublication(unformatted, state)).toMatchObject({ ok: false, message: expect.stringContaining('changed on disk') });
   });
 
   it('waits until the site is Public again while Coming soon or Maintenance is on (#2616)', async () => {
