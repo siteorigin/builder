@@ -100,9 +100,15 @@ export function fakeHost(opts: { provider?: HostingProviderId; capabilities?: Ho
   };
   /** What each target serves now, by `accountId/kind/siteId` (#2656): a deployment the host confirmed, or one a test put there. */
   const live = new Map<string, HostingLiveDeployment>();
+  /** Every deployment each target has had live, by `accountId/kind/siteId`, oldest first (#3880): what a rollback can choose. */
+  const history = new Map<string, HostingLiveDeployment[]>();
+  const keep = (key: string, d: HostingLiveDeployment) => {
+    live.set(key, d);
+    const had = history.get(key) ?? [];
+    if (!had.some((h) => h.deployId === d.deployId)) history.set(key, [...had, d]);
+  };
   /** Put `deployId` live at the target of `request`, as the host does once it confirms a deployment. */
-  const goLive = (request: { accountId: string; siteId: string }, site: HostingSite, deployId: string) =>
-    live.set(targetKey({ accountId: request.accountId, kind: site.kind, siteId: request.siteId }), { deployId, deployedAt: new Date().toISOString(), url: site.url });
+  const goLive = (request: { accountId: string; siteId: string }, site: HostingSite, deployId: string) => keep(targetKey({ accountId: request.accountId, kind: site.kind, siteId: request.siteId }), { deployId, deployedAt: new Date().toISOString(), url: site.url });
   /** What a test sets on the host for #2656, kept apart so the adapter's methods need not read the host itself. */
   const liveReads: string[] = [];
   const hooks: { duringLive: null | ((key: string) => Promise<void>); afterLive: null | ((deployId: string) => Promise<void>) } = { duringLive: null, afterLive: null };
@@ -130,9 +136,17 @@ export function fakeHost(opts: { provider?: HostingProviderId; capabilities?: Ho
     deployElsewhere(siteId: string, deployId = `elsewhere_${live.size + 1}`, deployedAt = '2026-11-20T09:30:00.000Z'): string {
       const site = sites.find((s) => s.id === siteId);
       if (!site) throw new Error(`The fake host has no site ${siteId}.`);
-      live.set(targetKey({ accountId: site.accountId, kind: site.kind, siteId }), { deployId, deployedAt, url: site.url });
+      keep(targetKey({ accountId: site.accountId, kind: site.kind, siteId }), { deployId, deployedAt, url: site.url });
       return deployId;
     },
+    history,
+    /** Each deployment a rollback asked to put back live (#3880), in order. */
+    rollbacks: [] as string[],
+    /**
+     * Runs as a rollback is asked of the host, before it does it (#3880): a test fails it or holds it here. Returning
+     * true leaves the target as it was, with the outcome unknown (its answer lost).
+     */
+    duringRollback: null as null | ((deployId: string, signal: AbortSignal) => Promise<boolean | void>),
     verified: [] as string[],
     /** Every variable the host was asked to set, by name: never asserted on for its value outside the host. */
     envSets: [] as string[],
@@ -214,6 +228,26 @@ export function fakeHost(opts: { provider?: HostingProviderId; capabilities?: Ho
         targetOf(target, target.kind);
         await hooks.duringLive?.(key);
         return live.get(key) ?? null;
+      },
+      // Rollback (#3880): offered only where `capabilities` claims it for the kind.
+      async listDeployments(token, target) {
+        authorized(token);
+        const key = targetKey(target);
+        targetOf(target, target.kind);
+        return { deployments: [...(history.get(key) ?? [])].reverse().map((d) => ({ deployId: d.deployId, createdAt: d.deployedAt, url: null })), live: live.get(key) ?? null };
+      },
+      async rollbackDeployment(token, target, deployId, signal) {
+        authorized(token);
+        const key = targetKey(target);
+        targetOf(target, target.kind);
+        if (signal.aborted) throw new HostingError('cancelled', 'Called off.');
+        const chosen = (history.get(key) ?? []).find((d) => d.deployId === deployId);
+        if (!chosen) throw new HostingError('failed', 'The host no longer has that deployment.');
+        host.rollbacks.push(deployId);
+        const left = await host.duringRollback?.(deployId, signal);
+        if (left === true) throw Object.assign(new HostingError('outcome-unknown', 'The host’s answer was lost.'), { deployId });
+        live.set(key, { ...chosen, deployedAt: new Date().toISOString() });
+        return live.get(key)!;
       }
     } as HostingProviderAdapter
   };
