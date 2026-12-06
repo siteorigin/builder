@@ -1,6 +1,7 @@
 /**
  * What a file or folder given to Import is (#3695), told from what it holds, never from its name or from where Import
- * was opened: a WordPress export, a folder of Markdown posts, or a spreadsheet or JSON file of records, each then read
+ * was opened: a WordPress export (or one packed in a ZIP file with its uploads, #3702), a folder of Markdown posts, or a
+ * spreadsheet or JSON file of records, each then read
  * whole by its own import, with its own limits and errors; or something else, named so the author knows what it looks
  * like. Only the start of a file (SNIFF_BYTES), a ZIP file's list of contents or a folder's top is looked at here.
  * A format Import comes to take later is one more kind told apart here, not one more menu item.
@@ -9,12 +10,18 @@ import { promises as fs } from 'node:fs';
 import { basename, join } from 'node:path';
 import { csvSeparator, parseCsv } from '@shared/csv';
 import type { RecordFormat } from '@shared/record-table';
-import { MANIFEST, ZipError, classifyZip, readZipEntries } from './unzip';
-import { openZipArchive } from './zip-members';
+import { MANIFEST, ZipError, classifyZip, isSystemClutter } from './unzip';
+import type { ZipArchive, ZipMember } from './zip-members';
+import { openImportZip } from './posts-import/pictures';
+import type { ZipExport } from './posts-import/source';
 import { openRegularFile } from './regular-file';
 
 export type ImportKind =
-  | { kind: 'wordpress' }
+  /**
+   * With `zip`, the file is a ZIP file holding the export (that member) and the site's uploads (#3702), as it was when
+   * it was looked at (`stamp`): the review reads that very file.
+   */
+  | { kind: 'wordpress'; zip?: ZipExport }
   | { kind: 'markdown' }
   | { kind: 'records'; format: RecordFormat }
   /**
@@ -95,41 +102,168 @@ async function binaryKind(path: string, bytes: Buffer): Promise<ImportKind | nul
   return null;
 }
 
-/** Whether the ZIP file at `path` lists whole by the reader that takes large and ZIP64 archives. */
-async function listsWhole(path: string): Promise<boolean> {
-  try {
-    await (await openZipArchive(path)).close();
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/** What a ZIP file holds, by its list of contents. */
+/**
+ * What a ZIP file holds, by its list of contents, read by the reader that takes large and ZIP64 archives: a project, a
+ * website or an Office document, then a WordPress export with the site's uploads (#3702), or what it holds instead.
+ * Nothing in it is extracted.
+ */
 async function zipKind(path: string): Promise<ImportKind> {
   const name = quoted(path);
-  let entries: Awaited<ReturnType<typeof readZipEntries>>;
+  let opened: Awaited<ReturnType<typeof openImportZip>>;
   try {
-    entries = await readZipEntries(path);
+    opened = await openImportZip(path);
   } catch (e) {
     // The system's own reasons (gone, not allowed) are said as for any file; a ZIP file that can't be listed is one.
     if (!(e instanceof ZipError)) throw e;
-    // An archive too large for the classic list (ZIP64) is whole, though not one a project is read from.
-    if (/damaged or incomplete/.test(e.message) && !(await listsWhole(path))) return { kind: 'other', looks: `${name} is a ZIP file that is damaged or incomplete.` };
-    return { kind: 'other', looks: `${name} is a ZIP file${/password-protected/.test(e.message) ? ' protected by a password' : ''}.`, instead: 'Extract it with your computer’s own tools, then import the export or folder it holds.' };
+    if (/damaged or incomplete/.test(e.message)) return { kind: 'other', looks: `${name} is a ZIP file that is damaged or incomplete.` };
+    // Too many files, or split into parts: the reader's own words, of this file.
+    return { kind: 'other', looks: e.message.replace(/^That ZIP file/, name), instead: ZIP_TAKES };
   }
-  const contents = classifyZip(entries);
-  if (contents.kind === 'project') {
-    // Open Project takes a project's ZIP file by its name: one renamed is named again first.
-    const rename = /\.zip$/i.test(path) ? '' : ' Rename it to end in .zip first.';
-    return { kind: 'other', looks: `${name} is a SiteOrigin Builder project ZIP file.`, instead: `To open it, choose File › Open Project….${rename}` };
+  const { archive, stamp } = opened;
+  try {
+    const contents = classifyZip(archive.members);
+    if (contents.kind === 'project') {
+      // Open Project takes a project's ZIP file by its name: one renamed is named again first.
+      const rename = /\.zip$/i.test(path) ? '' : ' Rename it to end in .zip first.';
+      return { kind: 'other', looks: `${name} is a SiteOrigin Builder project ZIP file.`, instead: `To open it, choose File › Open Project….${rename}` };
+    }
+    if (contents.kind === 'website') return { kind: 'other', looks: `${name} holds a finished website, which can’t be edited or imported.`, instead: 'Ask whoever made it for the editable project.' };
+    const has = (p: string) => !!archive.get(p) && !archive.get(p)!.directory;
+    if (has('[Content_Types].xml') && has('xl/workbook.xml')) return { kind: 'other', looks: `${name} looks like an Excel workbook.`, instead: 'In the spreadsheet, save it as “CSV UTF-8”, then import that file.' };
+    if (has('[Content_Types].xml') && has('word/document.xml')) return { kind: 'other', looks: `${name} looks like a Word document.` };
+    return await zipContents(name, archive, stamp);
+  } finally {
+    await archive.close();
   }
-  if (contents.kind === 'website') return { kind: 'other', looks: `${name} holds a finished website, which can’t be edited or imported.`, instead: 'Ask whoever made it for the editable project.' };
-  const files = new Set(entries.filter((e) => !e.directory).map((e) => e.path));
-  if (files.has('[Content_Types].xml') && files.has('xl/workbook.xml'))
-    return { kind: 'other', looks: `${name} looks like an Excel workbook.`, instead: 'In the spreadsheet, save it as “CSV UTF-8”, then import that file.' };
-  if (files.has('[Content_Types].xml') && files.has('word/document.xml')) return { kind: 'other', looks: `${name} looks like a Word document.` };
-  return { kind: 'other', looks: `${name} is a ZIP file.`, instead: 'Extract it with your computer’s own tools, then import the export or folder it holds.' };
+}
+
+/** What Import takes in a ZIP file, said of one that holds something else. */
+const ZIP_TAKES = 'Import takes a ZIP file that holds a WordPress export (Tools → Export), with the site’s uploads folder for its pictures.';
+/** The most members whose start is read to find a WordPress export among them. */
+const MAX_SNIFFED = 50;
+/** Files a WordPress export is never saved as, which are not read to find one. */
+const NOT_AN_EXPORT = /\.(?:jpe?g|png|gif|webp|avif|svg|heic|heif|bmp|tiff?|ico|pdf|zip|gz|tgz|bz2|7z|rar|mp[34]|m4[av]|mov|webm|wav|ogg|woff2?|ttf|otf|eot|exe|dmg|docx?|xlsx?|pptx?|md|mdx|markdown|csv|tsv|json|sql|php|js|css|html?)$/i;
+
+/** Whether text starts as WordPress's own export does: an RSS document naming the export's version or its namespace. */
+const isWordPressExport = (markup: string) => /<rss\b/i.test(markup) && (WXR_VERSION.test(markup) || WXR_NAMESPACE.test(markup));
+/**
+ * Whether a ZIP file's member is WordPress's export, strictly (#3702): an RSS document from its first element, after its
+ * XML declaration and comments, so a note that only quotes an export's tags (in prose, or in a comment) is not one.
+ */
+const isWordPressExportMember = (text: string) => {
+  const body = text.replace(/^(?:\s+|<\?[^]*?\?>|<!--[^]*?-->)*/, '');
+  return /^<rss\b/i.test(body) && isWordPressExport(body);
+};
+
+/** The first SNIFF_BYTES of a member (fewer when it is shorter), read without the rest of it. */
+async function memberHead(archive: ZipArchive, member: ZipMember): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  let got = 0;
+  const stream = archive.open(member);
+  try {
+    for await (const chunk of stream) {
+      chunks.push(chunk as Buffer);
+      got += (chunk as Buffer).length;
+      if (got >= SNIFF_BYTES) break;
+    }
+  } finally {
+    stream.destroy();
+  }
+  return Buffer.concat(chunks).subarray(0, SNIFF_BYTES);
+}
+
+/** The kinds of file a ZIP file's contents are named by, by their extensions: the singular and the plural. */
+const FILE_KINDS: Array<[RegExp, string, string]> = [
+  [/\.(?:jpe?g|png|gif|webp|avif|svg|heic|heif|bmp|tiff?|ico)$/i, 'picture', 'pictures'],
+  [/\.(?:md|mdx|markdown)$/i, 'Markdown file', 'Markdown files'],
+  [/\.(?:xml|wxr)$/i, 'XML file', 'XML files'],
+  [/\.pdf$/i, 'PDF document', 'PDF documents'],
+  [/\.sql(?:\.gz)?$/i, 'database dump', 'database dumps'],
+  [/\.(?:csv|tsv|xlsx?|ods|numbers)$/i, 'spreadsheet', 'spreadsheets'],
+  [/\.json$/i, 'JSON file', 'JSON files'],
+  [/\.html?$/i, 'web page', 'web pages'],
+  [/\.php$/i, 'PHP file', 'PHP files']
+];
+const counted = (n: number, one: string, many: string) => `${n.toLocaleString('en')} ${n === 1 ? one : many}`;
+/** Words joined as a list is said: "a", "a and b", "a, b and c". */
+const listed = (items: string[]) => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`);
+const fileName = (m: ZipMember) => `“${m.path.slice(m.path.lastIndexOf('/') + 1)}”`;
+
+/**
+ * What a ZIP file that opened holds, for Import (#3702): the WordPress export it holds with the site's uploads (one
+ * WXR file at its top or inside one folder, told by its start, never its name), or what it holds instead. `stamp` is
+ * what the ZIP file was when it was looked at, which the review's read takes it to be still.
+ */
+async function zipContents(name: string, archive: ZipArchive, stamp: string): Promise<ImportKind> {
+  const files = archive.members.filter((m) => !m.directory && !m.special && !isSystemClutter(m.path));
+  if (!files.length) return { kind: 'other', looks: `${name} ${archive.members.length ? 'holds no files' : 'is an empty ZIP file'}.`, instead: ZIP_TAKES };
+  // An export is at the top, or inside the one folder a computer's Compress command puts a folder's files in. Those
+  // named as XML are read; only when none is an export, any other that may be text (an export renamed).
+  const near = files.filter((m) => m.path.split('/').length <= 2);
+  const named = (m: ZipMember) => /\.(?:xml|wxr)$/i.test(m.path);
+  const xml = near.filter(named);
+  const exports: ZipMember[] = [];
+  // Set by `sniff` below, which TypeScript does not follow: typed so it is not taken to be null for good.
+  let locked = null as ZipMember | null;
+  let damaged = null as ZipMember | null;
+  // Past the most read, an export among them can't be told from the rest, nor one from several.
+  if (xml.length > MAX_SNIFFED) return { kind: 'other', looks: `${name} holds too many XML files at its top for a WordPress export to be found among them.`, instead: 'Put the export in a ZIP file of its own with the site’s uploads folder, then import that.' };
+  const sniff = async (candidates: ZipMember[]) => {
+    for (const m of candidates) {
+      if (archive.unreadable(m)) {
+        if (named(m)) locked ??= m;
+        continue;
+      }
+      let head: Buffer;
+      try {
+        head = await memberHead(archive, m);
+      } catch {
+        if (named(m)) damaged ??= m;
+        continue;
+      }
+      const text = decodeHead(head);
+      if (text !== null && isWordPressExportMember(text)) exports.push(m);
+    }
+  };
+  await sniff(xml);
+  // Any other file that may be text (an export renamed) is read only when no XML file is an export, and only when
+  // they are few enough to read all of.
+  const renamed = exports.length || locked || damaged ? [] : near.filter((m) => !named(m) && !NOT_AN_EXPORT.test(m.path));
+  const unread = renamed.length > MAX_SNIFFED;
+  if (!unread) await sniff(renamed);
+  if (exports.length === 1) return { kind: 'wordpress', zip: { member: exports[0].path, stamp } };
+  if (exports.length > 1)
+    return {
+      kind: 'other',
+      looks: `${name} holds ${exports.length} WordPress exports.`,
+      instead: 'Import them one at a time: put each in a ZIP file of its own with the site’s uploads folder, or extract the ZIP file and choose each export.'
+    };
+  if (locked)
+    return locked.encrypted
+      ? { kind: 'other', looks: `${name} holds ${fileName(locked)}, which is protected by a password, so it can’t be read.`, instead: 'If it is a WordPress export, make the ZIP file again without a password, or extract it and import the export.' }
+      : { kind: 'other', looks: `${name} holds ${fileName(locked)}, which is compressed in a way SiteOrigin Builder can’t read.`, instead: 'If it is a WordPress export, extract the ZIP file with your computer’s own tools and import the export.' };
+  if (damaged) return { kind: 'other', looks: `${name} holds ${fileName(damaged)}, which is damaged in the ZIP file, so it can’t be read.`, instead: 'Download or copy the ZIP file again, then try again.' };
+  // Named by what it holds: its kinds of file, most first.
+  const counts = new Map<string, { n: number; one: string; many: string }>();
+  let others = 0;
+  for (const m of files) {
+    const kind = FILE_KINDS.find(([re]) => re.test(m.path));
+    if (!kind) {
+      others++;
+      continue;
+    }
+    const c = counts.get(kind[1]) ?? { n: 0, one: kind[1], many: kind[2] };
+    c.n++;
+    counts.set(kind[1], c);
+  }
+  const kinds = [...counts.values()].sort((a, b) => b.n - a.n);
+  others += kinds.slice(3).reduce((sum, c) => sum + c.n, 0);
+  const parts = kinds.slice(0, 3).map((c) => counted(c.n, c.one, c.many));
+  if (others) parts.push(counted(others, parts.length ? 'other file' : 'file', parts.length ? 'other files' : 'files'));
+  // Its other files too many to read, it can't be said that none is an export.
+  const looks = `${name} is a ZIP file of ${listed(parts)}${unread ? '' : ', with no WordPress export'}.`;
+  if (counts.has('Markdown file')) return { kind: 'other', looks, instead: 'Markdown posts come in as a folder: extract the ZIP file, then choose the folder that holds them.' };
+  return { kind: 'other', looks, instead: ZIP_TAKES };
 }
 
 /** The start of a file read as text: UTF-16 when its byte order mark says so, otherwise UTF-8; null when it is neither. */
@@ -167,7 +301,7 @@ function textKind(path: string, bytes: Buffer): ImportKind {
   if (start.startsWith('<')) {
     const markup = start.slice(0, SNIFF_BYTES);
     // Its markup is only looked at, never parsed: the export's reader checks it whole, and says what is wrong with it.
-    if (/<rss\b/i.test(markup) && (WXR_VERSION.test(markup) || WXR_NAMESPACE.test(markup))) return { kind: 'wordpress' };
+    if (isWordPressExport(markup)) return { kind: 'wordpress' };
     if (/<!doctype\s+html\b|<html\b/i.test(markup)) return { kind: 'other', looks: `${name} looks like a web page (HTML).` };
     if (/<svg\b/i.test(markup)) return { kind: 'other', looks: `${name} looks like a picture.`, instead: 'Pictures are added in Assets.' };
     if (/<rss\b|<feed\b/i.test(markup)) return { kind: 'other', looks: `${name} looks like a news feed, not a WordPress export.`, instead: WORDPRESS_EXPORT };

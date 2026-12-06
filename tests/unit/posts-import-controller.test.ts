@@ -60,7 +60,7 @@ vi.mock('../../src/main/posts-import/process', async () => {
     if (env.source) return { ...(structuredClone(await env.source()) as object), ...(keeping && 'keep' in keeping ? { kept: { bytes: 1, sha256: '0'.repeat(64) } } : {}) };
     // As the reader's process reads a folder (worker.ts).
     if (kind === 'markdown') return readMarkdownFolder(file, pages, undefined, undefined, known);
-    return structuredClone(await readWordPress(file, pages, undefined, known, withPages, postTypes, undefined, from ?? (keeping && 'keep' in keeping ? keeping : undefined)));
+    return structuredClone(await readWordPress(file, pages, undefined, known, withPages, postTypes, undefined, from ?? (keeping && 'keep' in keeping ? keeping : undefined), opts.zip));
   };
   return { postReader: { read, stop: () => undefined }, stopPostReads: () => undefined };
 });
@@ -92,6 +92,7 @@ const { createStarterState } = await import('@catalogue/starters');
 const sharp = (await import('sharp')).default;
 const { MediaTable } = await import('../../src/main/posts-import/media');
 const { AdapterError } = await import('../../src/main/sources/registry');
+const { zipEntries } = await import('../../src/main/zip');
 
 const FIXTURES = join(__dirname, 'fixtures', 'posts-import');
 const dirs: string[] = [];
@@ -1027,6 +1028,103 @@ describe('a picture over what an import takes (#3651)', { timeout: 60_000 }, () 
     writeFileSync(join(dir, 'uploads/2019/05/missing-1024x768.jpg'), await sharp({ create: { width: 16, height: 16, channels: 3, background: { r: 1, g: 2, b: 3 } } }).jpeg().toBuffer());
     const preview = await review(c, join(dir, 'export.xml'));
     expect(preview.missing).toEqual([]);
+  });
+});
+
+describe('a WordPress export packed in a ZIP file with its uploads (#3702)', { timeout: 60_000 }, () => {
+  const picture = async (red: number, png = false) => {
+    const img = sharp({ create: { width: 16, height: 16, channels: 3, background: { r: red, g: 80, b: 60 } } });
+    return (png ? img.png() : img.jpeg()).toBuffer();
+  };
+  /** Every file under `dir`, by its path from it. */
+  const tree = (dir: string): string[] => (readdirSync(dir, { recursive: true, withFileTypes: true }) as import('node:fs').Dirent[]).filter((d) => d.isFile()).map((d) => join(d.parentPath, d.name).slice(dir.length + 1)).sort();
+  const reviews = () => (existsSync(join(env.userData, 'post-reviews')) ? readdirSync(join(env.userData, 'post-reviews')) : []);
+  /**
+   * The bakery's export with two portfolio items, inside one folder of a ZIP file with its uploads: the loaf only as
+   * the resized copy its post shows, and the summer post's picture not there at all.
+   */
+  async function bakeryZip(): Promise<{ dir: string; file: string }> {
+    const item = (id: number, title: string, slug: string) =>
+      `<item><title><![CDATA[${title}]]></title><link>https://riverside.example/portfolio/${slug}/</link><content:encoded><![CDATA[<p>${title}.</p><img src="https://riverside.example/wp-content/uploads/2019/03/snow.jpg" alt="Snow">]]></content:encoded><wp:post_id>${id}</wp:post_id><wp:post_date><![CDATA[2020-02-01 09:00:00]]></wp:post_date><wp:post_name><![CDATA[${slug}]]></wp:post_name><wp:status><![CDATA[publish]]></wp:status><wp:post_type><![CDATA[portfolio]]></wp:post_type></item>`;
+    const xml = readFileSync(join(FIXTURES, 'wordpress', 'export.xml'), 'utf8').replace('</channel>', `${item(40, 'Wedding cake', 'wedding-cake')}${item(41, 'Birthday cake', 'birthday-cake')}</channel>`);
+    const dir = temp('zip');
+    const file = join(dir, 'riverside.zip');
+    writeFileSync(
+      file,
+      await zipEntries([
+        { name: 'riverside/export.xml', data: Buffer.from(xml) },
+        { name: 'riverside/wp-content/uploads/2019/03/snow.jpg', data: await picture(40) },
+        { name: 'riverside/wp-content/uploads/2019/03/loaf-300x200.jpg', data: await picture(120) },
+        { name: 'riverside/wp-content/uploads/2019/04/tart.png', data: await picture(200, true) }
+      ])
+    );
+    return { dir, file };
+  }
+
+  it('reviews it, imports it after the review is read again with other choices, and unpacks nothing anywhere', async () => {
+    const c = await open();
+    const key = () => c.snapshot()!.workspaceKey;
+    const project = c.snapshot()!.dir;
+    const before = tree(project);
+    const { dir, file } = await bakeryZip();
+    const r = await c.reviewContentImport(key(), { collectionId: null }, { path: file });
+    if (!r.ok || r.kind !== 'posts') throw new Error(r.ok ? 'not a posts review' : r.message);
+    const first = r.preview;
+    // While it is under review, nothing has come out of the ZIP file, beside it or into the project.
+    expect([tree(dir), tree(project)]).toEqual([['riverside.zip'], before]);
+    expect(first.postTypes).toEqual([
+      { type: 'post', count: 3, chosen: true },
+      { type: 'portfolio', count: 2, chosen: false }
+    ]);
+    // Its pictures came from the ZIP file: the loaf from its resized copy, the one not in it named as not in it.
+    expect(first.pictures).toBe(3);
+    expect(first.missing).toEqual([{ post: 'Summer plans', ref: 'https://riverside.example/wp-content/uploads/2019/05/missing.jpg', problem: 'it is not in the ZIP file', notFound: true }]);
+    expect(first.downloads).toMatchObject({ offered: 1, hosts: ['riverside.example'] });
+
+    // Read again with the portfolio chosen too: from what the first read kept, its pictures found in the ZIP file again.
+    const again = await c.refreshPostImport(first.id, key(), ['post', 'portfolio']);
+    if (!again.ok) throw new Error(again.message);
+    expect(again.preview.id).not.toBe(first.id);
+    expect(again.preview.posts.map((p) => p.title)).toEqual(expect.arrayContaining(['Wedding cake', 'Birthday cake']));
+    expect([again.preview.pictures, env.exportReads]).toEqual([3, 1]);
+    expect(again.preview.missing).toEqual(first.missing);
+
+    const done = await c.commitPostImport(again.preview.id, key(), false);
+    expect(done).toMatchObject({ ok: true, imported: 5 });
+    expect(done.notes).toBeUndefined();
+    const assets = Object.values(c.snapshot()!.state.assets.assets);
+    expect(assets.map((a) => a.originalName)).toEqual(expect.arrayContaining(['loaf-300x200.jpg', 'snow.jpg', 'tart.png']));
+    const bread = posts(c).find((e) => e.title === 'Winter workshop & tasting')!;
+    expect(bread.body).toContainEqual(expect.objectContaining({ type: 'image', assetId: assets.find((a) => a.originalName === 'loaf-300x200.jpg')!.id }));
+
+    // Nothing was unpacked: the ZIP file is alone in its folder, the project holds only what an import writes, and
+    // the review's own files are gone.
+    expect(tree(dir)).toEqual(['riverside.zip']);
+    const added = tree(project).filter((f) => !before.includes(f));
+    expect(added.filter((f) => /export\.xml|wp-content|uploads[\\/]|riverside[\\/]/.test(f))).toEqual([]);
+    await vi.waitFor(() => expect(reviews()).toEqual([]));
+  });
+
+  it('reads only the ZIP file it first read when the review is read again, and imports the posts without pictures from one put in its place', async () => {
+    const c = await open();
+    const key = () => c.snapshot()!.workspaceKey;
+    const { file } = await bakeryZip();
+    const r = await c.reviewContentImport(key(), { collectionId: null }, { path: file });
+    if (!r.ok || r.kind !== 'posts') throw new Error(r.ok ? 'not a posts review' : r.message);
+    // The same bytes written again: another file, all the same.
+    const bytes = readFileSync(file);
+    rmSync(file);
+    writeFileSync(file, bytes);
+    expect(await c.refreshPostImport(r.preview.id, key(), ['post', 'portfolio'])).toEqual({ ok: false, message: 'riverside.zip changed after it was read. Choose Import… again.' });
+    // The review stands, and imports its posts; its pictures are not taken from a file the review never saw.
+    const done = await c.commitPostImport(r.preview.id, key(), false);
+    expect(done).toMatchObject({ ok: true, imported: 3 });
+    expect(done.notes?.map((n) => [n.file, n.reason]).sort()).toEqual([
+      ['loaf-300x200.jpg', 'the ZIP file changed after the review.'],
+      ['snow.jpg', 'the ZIP file changed after the review.'],
+      ['tart.png', 'the ZIP file changed after the review.']
+    ]);
+    expect(Object.values(c.snapshot()!.state.assets.assets).map((a) => a.originalName)).not.toContain('snow.jpg');
   });
 });
 

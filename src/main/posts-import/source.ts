@@ -192,18 +192,39 @@ export interface KnownPosts {
 
 /**
  * Where an import's pictures are kept (#3692), as the review records it so the import can open them again when the
- * author clicks Import: today the folder the chosen file is in (or the chosen folder), later a member of a backup
- * archive. It is plain data, sent from the import reader and kept with the review; nothing is held open by it, so
- * letting go of a review leaves nothing of it to clean up (pictures.ts opens it for the import, and closes it after).
+ * author clicks Import: the folder the chosen file is in (or the chosen folder), or the members of a ZIP file the
+ * export came in (#3702). It is plain data, sent from the import reader and kept with the review; nothing is held open
+ * by it, so letting go of a review leaves nothing of it to clean up (pictures.ts opens it for the import, and closes it
+ * after).
  */
-export interface PictureOrigin {
-  kind: 'folder';
-  /** Where a picture is looked for, as the review says it: "the chosen folder" (an archive's: "the backup"). */
-  place: string;
-  /** The folder pictures are looked for in, which nothing read may be outside of. */
-  root: string;
-  /** That folder's real path when it was read: the import reads its pictures from this very folder, never one moved into its place. */
-  realRoot: string;
+export type PictureOrigin =
+  | {
+      kind: 'folder';
+      /** Where a picture is looked for, as the review says it: "the chosen folder" (an archive's: "the ZIP file"). */
+      place: string;
+      /** The folder pictures are looked for in, which nothing read may be outside of. */
+      root: string;
+      /** That folder's real path when it was read: the import reads its pictures from this very folder, never one moved into its place. */
+      realRoot: string;
+    }
+  | {
+      kind: 'zip';
+      place: string;
+      /** The ZIP file, read in place: nothing in it is extracted. */
+      file: string;
+      /** What the ZIP file was when it was read (fileStamp): one replaced or written to since is not read from. */
+      stamp: string;
+      /** The folder inside it its uploads are in ("" at its top, or "site/"), ending in a slash. */
+      prefix: string;
+    };
+
+/**
+ * A WordPress export packed in a ZIP file with its uploads (#3702), as Import recognised it: the member that is the
+ * export, and what the ZIP file was when Import looked at it (fileStamp), which a read refuses any other file for.
+ */
+export interface ZipExport {
+  member: string;
+  stamp?: string;
 }
 
 /** A picture a post shows: the file found for it in the import's pictures (ParsedSource.pictures), or why there is none. */

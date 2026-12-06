@@ -58,9 +58,9 @@ export interface ZipEntry {
 }
 
 /** What an archive holds, as far as opening it goes. */
-export type ZipContents =
+export type ZipContents<E = ZipEntry> =
   /** An editable project; `root` is the folder in the archive that holds siteorigin.project.json ('' or 'name/'). */
-  | { kind: 'project'; root: string; entries: ZipEntry[] }
+  | { kind: 'project'; root: string; entries: E[] }
   /** A finished website (index.html and _app/, no project documents): what visitors see, not something to edit. */
   | { kind: 'website' }
   | { kind: 'other' };
@@ -74,7 +74,7 @@ export const WEBSITE_ZIP =
 export const NOT_A_PROJECT_ZIP = `That ZIP file does not hold a SiteOrigin Builder project. Choose an editable project ZIP file, with ${MANIFEST} at its top level or inside its one folder.`;
 
 /** Files the systems' own Compress commands add, which are never part of the project. */
-function isSystemClutter(path: string): boolean {
+export function isSystemClutter(path: string): boolean {
   const parts = path.split('/');
   const name = parts[parts.length - 1];
   return parts[0] === '__MACOSX' || name === '.DS_Store' || name.startsWith('._') || name === 'Thumbs.db' || name === 'desktop.ini';
@@ -294,7 +294,7 @@ export async function readZipEntries(file: string): Promise<ZipEntry[]> {
  * folder everything else is in (Builder's own export, or a project folder zipped by the computer). A website export
  * has index.html and SvelteKit's _app/ folder in the same place, and no manifest.
  */
-export function classifyZip(entries: ZipEntry[]): ZipContents {
+export function classifyZip<E extends Pick<ZipEntry, 'path' | 'directory' | 'special'> = ZipEntry>(entries: readonly E[]): ZipContents<E> {
   // Another project's state at the archive's top (a repository beside the project's folder) or anywhere in it says
   // nothing about what the archive holds, and is never extracted.
   const listed = entries.filter((e) => !e.special && !isSystemClutter(e.path) && !isLocalState(e.path));

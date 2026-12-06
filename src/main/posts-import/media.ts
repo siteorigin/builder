@@ -243,6 +243,15 @@ export class MediaTable {
           if (p.download && !big.named) p.media.download = p.download;
           continue;
         }
+        // There, but not a file it can read at all (an encrypted member of a ZIP file, #3702): said so, not missing.
+        let unread: string | null = null;
+        if (this.lookup.unreadable) for (const c of p.candidates) if ((unread = await this.lookup.unreadable(c))) break;
+        if (unread) {
+          p.media.problem = unread;
+          p.media.picture = p.picture;
+          if (p.download) p.media.download = p.download;
+          continue;
+        }
         if (p.local) p.media.problem = localAddressProblem(p.local, false, this.lookup);
         else {
           p.media.problem = notThere(this.lookup.place);
