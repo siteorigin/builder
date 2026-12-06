@@ -477,10 +477,16 @@ describe.skipIf(!browserInstalled)('opening a recent project shows one loading s
     await expect.poll(() => card().count()).toBe(0);
     await so('status', { runtime: { state: 'idle' }, outlined: true, slow: false });
     await expect.poll(() => card().count()).toBe(0);
-    // A start that runs long says so, and setting up the website tools always does.
+    // A start that runs long says so, and setting up the website tools does wherever it is not outlined.
     await so('status', { runtime: { state: 'starting' }, outlined: true, slow: true });
     await expect.poll(async () => (await card().count()) ? await card().first().textContent() : '').toContain('This is taking longer than usual.');
+    await so('status', { runtime: { state: 'preparing', message: 'Setting up website tools…' }, outlined: false, slow: false });
+    await expect.poll(async () => (await card().count()) ? await card().first().textContent() : '').toContain('Setting up website tools');
+    // Outlined only while a new project's starter page stands in for its first page (#3832): the setup shows nothing of
+    // its own until it runs long, the status bar saying it is under way.
     await so('status', { runtime: { state: 'preparing', message: 'Setting up website tools…' }, outlined: true, slow: false });
+    await expect.poll(() => card().count()).toBe(0);
+    await so('status', { runtime: { state: 'preparing', message: 'Setting up website tools…' }, outlined: true, slow: true });
     await expect.poll(async () => (await card().count()) ? await card().first().textContent() : '').toContain('Setting up website tools');
     // Not outlined, the start keeps its own card, as before.
     await so('status', { runtime: { state: 'starting' }, outlined: false, slow: false });
