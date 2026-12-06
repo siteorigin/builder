@@ -17,11 +17,13 @@ import { openRegularFile } from '../regular-file';
 import { folderLookup } from './pictures';
 import { phpUnserialize } from './siteorigin';
 import { DumpError, readDump, type DumpRow } from './sql-dump';
-import type { KnownPosts, ParsedSource, ReportProgress, SourcePost } from './source';
+import { keepSite, keptSite } from './kept-site';
+import type { KnownPosts, ReportProgress, SourcePost } from './source';
 import { postMeta, type PostMeta } from './wordpress-meta';
 import { SEO_META_KEYS } from './wordpress-seo';
 import { wordpressSiteKey, type WordPressItem, type WordPressItemTerm, type WordPressMenu, type WordPressSite, type WordPressTerm } from './wordpress-site';
 import { wordpressSource } from './wordpress-source';
+import type { SiteKeeping, WordPressRead } from './wxr';
 
 /** The columns read of each of WordPress's tables: nothing else in them is ever decoded. */
 const TABLES = {
@@ -542,12 +544,28 @@ class Permalinks {
 /**
  * The posts of WordPress database dump `file` (`.sql`, or `.sql.gz`), and with `withPages` its ordinary pages, as
  * wordpressSource converts them, as `readWordPress` reads an export's. Pictures are looked for in an `uploads` or
- * `wp-content/uploads` folder beside it. `progress` is told how many of the file's bytes have been read.
+ * `wp-content/uploads` folder beside it. `progress` is told how many of the file's bytes have been read. `keeping` is
+ * readWordPress's (#3699): a review's first read keeps the site it read, and each choice after converts that instead
+ * of reading the dump again.
  */
-export async function readWordPressDump(file: string, pages: RichPages, emit?: (posts: SourcePost[]) => void, known?: KnownPosts, withPages = false, postTypes?: readonly string[], progress?: ReportProgress, signal?: AbortSignal): Promise<ParsedSource> {
+export async function readWordPressDump(file: string, pages: RichPages, emit?: (posts: SourcePost[]) => void, known?: KnownPosts, withPages = false, postTypes?: readonly string[], progress?: ReportProgress, keeping?: SiteKeeping, signal?: AbortSignal): Promise<WordPressRead> {
   const root = dirname(file);
   const realRoot = await fs.realpath(root);
   const label = basename(file);
+  const site = keeping && 'from' in keeping ? await keptSite(keeping.from, progress) : await readDumpFile(file, label, progress, signal);
+  let kept: WordPressRead['kept'];
+  if (keeping && 'keep' in keeping) {
+    // Kept before it is converted, which lets go of its items.
+    kept = await keepSite(site, keeping.keep, progress).catch(() => {
+      throw new Error(`${label} was read, but the review could not keep what was read on this computer. Check that there is space on the disk, then try again.`);
+    });
+  }
+  const source = await wordpressSource(site, { label, pictures: folderLookup(root, realRoot), pages, emit, known, withPages, postTypes, consume: true, progress });
+  return kept ? { ...source, kept } : source;
+}
+
+/** The site in dump `file`, read twice from one open file that must not change between its reads. */
+async function readDumpFile(file: string, label: string, progress?: ReportProgress, signal?: AbortSignal): Promise<WordPressSite> {
   const { handle, stat } = await openRegularFile(file).catch((e: Error) => {
     throw new Error(`${label} can’t be read: ${e.message}`);
   });
@@ -576,5 +594,5 @@ export async function readWordPressDump(file: string, pages: RichPages, emit?: (
   } finally {
     await handle.close().catch(() => undefined);
   }
-  return wordpressSource(site, { label, pictures: folderLookup(root, realRoot), pages, emit, known, withPages, postTypes, consume: true, progress });
+  return site;
 }

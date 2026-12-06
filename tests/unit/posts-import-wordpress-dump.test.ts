@@ -18,7 +18,7 @@ import { wordpressSource } from '../../src/main/posts-import/wordpress-source';
 import { wordpressSiteKey, type WordPressSite } from '../../src/main/posts-import/wordpress-site';
 import { folderLookup } from '../../src/main/posts-import/pictures';
 import { knownPosts, planPostImport } from '../../src/main/posts-import/plan';
-import { dropPlan, storePlan } from '../../src/main/posts-import/review-store';
+import { dropPlan, siteFolder, storePlan } from '../../src/main/posts-import/review-store';
 
 const scratch = mkdtempSync(join(tmpdir(), 'posts-import-dump-'));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
@@ -542,6 +542,23 @@ describe('a WordPress database dump read into the site model (#3700)', () => {
 describe('what a dump keeps private (#3700)', () => {
   /** Every private value found in `text`. */
   const leaks = (text: string) => Object.values(PRIVATE).filter((v) => text.includes(v));
+
+  it('keeps the site a review read, nothing private in it, and converts it again as a fresh read does (#3699)', async () => {
+    const dir = uploadsFolder();
+    const file = join(dir, 'site.sql');
+    writeFileSync(file, dumpOf(SITES[2]));
+    const keep = await siteFolder(mkdtempSync(join(scratch, 'reviews-')));
+    const first = await readWordPressDump(file, pages, undefined, undefined, true, undefined, undefined, { keep: keep.file });
+    expect(first.kept?.bytes).toBeGreaterThan(0);
+    const written = readFileSync(keep.file);
+    expect([leaks(written.toString('latin1')), leaks(written.toString('utf8'))]).toEqual([[], []]);
+    // A choice after converts what was kept: the dump itself is gone, and is not read again.
+    rmSync(file);
+    const again = await readWordPressDump(file, pages, undefined, undefined, true, undefined, undefined, { from: { file: keep.file, ...first.kept! } });
+    const { kept: _kept, ...fresh } = first;
+    expect(again).toEqual(fresh);
+    await dropPlan(keep);
+  });
 
   it('keeps no password hash, email address, unlisted option, meta or theme mod, order or revision in the model or the stored review', async () => {
     const bytes = dumpOf(SITES[0]);
