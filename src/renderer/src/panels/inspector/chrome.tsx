@@ -1,0 +1,234 @@
+import { type ReactNode, useRef, useEffect, Children, useState } from 'react';
+import { Pilcrow, Heading, Image as ImageIcon, MousePointerClick, Link as LinkIcon, Shapes, SquareDashed, Lock, LockOpen, CircleAlert } from 'lucide-react';
+import type { ProjectState, InstanceNode, GraphNode, ElementRef, PropSchema } from '@shared/types';
+import { followNote } from '@shared/site-name';
+import { effectiveTokens } from '@generator/index';
+import { displayName } from '@engine/tree';
+import { type SelectionLock, lockCommand } from '../../lib/locks';
+import { useStore } from '../../store';
+import { CutTip } from '../../components/CutTip';
+import { Section as PanelSection } from '../../components/ui';
+import { contentMode } from '../../lib/content-mode';
+import { isHeadingLevel } from '../../lib/component-contract';
+import { announce } from './reveal';
+
+/**
+ * The Inspector's sections that change only the site's design (its styles, a design's choices, columns, a page's
+ * header and footer and language, a placement's component and advanced settings): Content mode (#2403) leaves them out.
+ */
+const DESIGN_SECTIONS: ReadonlySet<string> = new Set(['style', 'prim-style', 'part-style', 'def-style', 'design', 'columns', 'page-shell', 'page-language', 'component', 'advanced', 'prim-advanced']);
+
+export function Section(props: Parameters<typeof PanelSection>[0]) {
+  const hidden = useStore((s) => !!props.id && DESIGN_SECTIONS.has(props.id) && contentMode(s.snapshot));
+  return hidden ? null : <PanelSection {...props} />;
+}
+
+export type Tokens = ReturnType<typeof effectiveTokens>;
+
+type Tone = 'local' | 'shared' | 'definition';
+
+/** Inspector sections are headings one level below the selection's name. */
+export const LEVEL = 4;
+
+/**
+ * Under the shared header's or footer's name and copyright line: whether it follows the site's name, which Site
+ * details sets, and for a name of its own a way back to following it (#31).
+ */
+export function siteNameHint(state: ProjectState, node: InstanceNode, prop: string, useSiteName: () => void): ReactNode | undefined {
+  const note = followNote(state, node, prop);
+  if (!note) return undefined;
+  if (note.follows || prop !== 'siteName') return note.text;
+  return (
+    <>
+      {note.text}{' '}
+      <button type="button" className="link-btn" onClick={useSiteName}>
+        Use the site name
+      </button>
+    </>
+  );
+}
+
+/** What kind of basic element a node is, in words and as an icon. */
+export function elementKind(node: GraphNode): { name: string; icon: ReactNode } {
+  switch (node.kind) {
+    case 'text':
+      if (node.rich) return { name: 'Rich text', icon: <Pilcrow /> };
+      if (typeof node.tag === 'string' && /^h[1-6]$/.test(node.tag)) return { name: 'Heading', icon: <Heading /> };
+      return node.tag === 'p' ? { name: 'Paragraph', icon: <Pilcrow /> } : { name: 'Text', icon: <Pilcrow /> };
+    case 'image':
+      return { name: 'Image', icon: <ImageIcon /> };
+    case 'link':
+      return node.appearance === 'primary' || node.appearance === 'secondary' ? { name: 'Button', icon: <MousePointerClick /> } : { name: 'Link', icon: <LinkIcon /> };
+    case 'icon':
+      return { name: 'Icon', icon: <Shapes /> };
+    case 'element':
+      return { name: 'Container', icon: <SquareDashed /> };
+    default:
+      return { name: 'Element', icon: <SquareDashed /> };
+  }
+}
+
+/**
+ * The Inspector, with one status line that outlives every selection's panel: problems a selection brings are said
+ * through it as the selection arrives.
+ */
+/**
+ * A project component's property on a placement (#2831): the field, and under it whether the placement shows the
+ * component's default (and follows it when it changes) or a value set here, which Reset gives up.
+ */
+export function PropDefaultState({ own, label, reset, children }: { own: boolean; label: string; reset?: () => void; children: ReactNode }) {
+  return (
+    <div className="insp-prop-default">
+      {children}
+      <div className="insp-prop-default-state field-hint" data-default-state={own ? 'own' : 'default'}>
+        <span>{own ? 'Set on this placement.' : 'Uses the component’s default.'}</span>
+        {own && reset && (
+          <button type="button" className="btn btn-sm insp-inline-btn" aria-label={`Reset to default: ${label}`} onClick={reset}>
+            Reset to default
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Says the selection is locked (#2404), by its own lock or the section it sits in, with the one change it takes. */
+export function LockNotice({ state, selection, lock }: { state: ProjectState; selection: ElementRef; lock: SelectionLock }) {
+  const cmd = lockCommand(state, selection);
+  const name = displayName(state, lock.node);
+  return (
+    <div className="scope-note info blocked-note insp-lock" role="status">
+      <Lock aria-hidden="true" />
+      <span>
+        {lock.own ? 'Locked: it can’t be changed, moved or deleted until it is unlocked.' : `Inside “${name}”, which is locked: nothing in it can be changed until it is unlocked.`}{' '}
+        {cmd?.locked && (
+          <button type="button" className="btn btn-sm insp-inline-btn" onClick={() => void cmd.run()}>
+            <LockOpen aria-hidden="true" /> {lock.own ? 'Unlock' : `Unlock “${name}”`}
+          </button>
+        )}
+      </span>
+    </div>
+  );
+}
+
+/**
+ * Sticky inspector header, the same anatomy for every selection: a kind tile, the name, what kind of thing it
+ * is, then who a change affects. Commands for the selection sit at the right of the name.
+ */
+export function Header({ title, kind, icon, tone = 'local', actions, children }: { title: string; kind: ReactNode; icon: ReactNode; tone?: Tone; actions?: ReactNode; children?: ReactNode }) {
+  // The name takes focus (not a tab stop) when an Inspector link changes the selection, so focus stays here.
+  // Keyboard focus scrolls fields clear of this header at whatever height it wraps to.
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    const body = el?.closest<HTMLElement>('.panel-body');
+    if (!el || !body) return;
+    // Written only when the height changes. The style controls measure this header for their own allowance.
+    const ro = new ResizeObserver(() => {
+      // Room for the label above a focused field as well as the field.
+      const h = `${Math.ceil(el.offsetHeight) + 32}px`;
+      if (body.style.getPropertyValue('--insp-head-h') !== h) body.style.setProperty('--insp-head-h', h);
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return (
+    <div className="insp-head insp-sel" ref={ref}>
+      <div className="insp-id">
+        <span className={`insp-kind ${tone}`} aria-hidden="true">
+          {icon}
+        </span>
+        <div className="insp-name">
+          <CutTip text={title}>
+            <h3 tabIndex={-1}>{title}</h3>
+          </CutTip>
+          <span className="insp-kind-label">{kind}</span>
+        </div>
+        {actions && <div className="insp-actions">{actions}</div>}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+/** One line saying who a change affects. Ordinary page-only edits stay quiet; shared and definition scopes keep their hue. */
+export function Scope({ tone, icon, children, aside }: { tone: Tone; icon: ReactNode; children: ReactNode; aside?: ReactNode }) {
+  return (
+    <div className={`insp-scope ${tone}`}>
+      {icon}
+      <span className="grow">{children}</span>
+      {aside}
+    </div>
+  );
+}
+
+/**
+ * Setup problems that stop something working on the site, between the header and the sections, so a closed Content
+ * can't hide them. The strip is always mounted, so a problem that appears while the panel is open is announced.
+ */
+export function Problems({ children }: { children: ReactNode }) {
+  const rows = Children.toArray(children);
+  const [all, setAll] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const said = useRef<string | null>(null);
+  // Said through the Inspector's lasting status line, so a problem is heard when its selection arrives, not only
+  // when it appears while the panel is already open. Each selection says its problems once; leaving clears them.
+  useEffect(() => {
+    const text = [...(ref.current?.querySelectorAll('.grow') ?? [])].map((el) => el.textContent ?? '').join(' ');
+    if (text !== said.current) announce((said.current = text));
+  });
+  useEffect(() => () => announce(''), []);
+  // Many broken list items would push Content out of view: the first stays, the rest are one click away.
+  const shown = all || rows.length <= 2 ? rows : rows.slice(0, 1);
+  return (
+    <div className={rows.length ? 'insp-problems' : 'insp-problems empty'} ref={ref}>
+      {shown}
+      {shown.length < rows.length && (
+        <button className="insp-mini insp-more" onClick={() => setAll(true)}>
+          Show {rows.length - shown.length} more {rows.length - shown.length === 1 ? 'problem' : 'problems'}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** One problem: what visitors will experience, then what is missing, with a way to the field when it is here. */
+export function Problem({ children, onGo, go = 'Go to field' }: { children: ReactNode; onGo?: () => void; go?: string }) {
+  return (
+    <div className="insp-scope danger">
+      <CircleAlert />
+      <span className="grow">{children}</span>
+      {onGo && (
+        <button className="insp-mini" onClick={onGo}>
+          {go}
+        </button>
+      )}
+    </div>
+  );
+}
+
+export function CodeImportantNote({ name, props }: { name: string; props: string[] }) {
+  if (!props.length) return null;
+  return (
+    <p className="insp-note muted">
+      {name}’s own code marks {props.map((p) => `“${p}”`).join(', ')} as !important, so a style set here for {props.length === 1 ? 'it' : 'those'} may not show. Remove !important from the component’s source to let these styles win.
+    </p>
+  );
+}
+
+/**
+ * Content's fields, in the order given, as groupFields takes them. A heading level moved after the content
+ * (`levelsLast`, placementOrder) leaves the group it was declared in, rather than drawing a second group of that name around itself. A leading group named
+ * "Text" holds the section's own opening words: under Content they are the section's first fields, as they are in a
+ * section that declares no groups, not a second heading that adds nothing.
+ */
+export function contentEntries(properties: Record<string, PropSchema>, keys: string[], levelsLast = false) {
+  const lead = keys.length ? properties[keys[0]].group : undefined;
+  let leading = lead?.trim().toLowerCase() === 'text';
+  return keys.map((key) => {
+    const schema = properties[key];
+    const inLead = leading && schema.group === lead;
+    if (!inLead) leading = false;
+    return { key, schema: (inLead || (levelsLast && isHeadingLevel(schema))) && schema.group ? { ...schema, group: undefined } : schema, data: null };
+  });
+}

@@ -16,6 +16,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 // Bundled from a string below, which Vitest's import graph can't see: these let a change to them pick this test.
 import '../../src/renderer/src/panels/Inspector.tsx?raw';
+import.meta.glob('../../src/renderer/src/panels/inspector/*', { query: '?raw', eager: true });
 import '../../src/renderer/src/panels/InsertPanel.tsx?raw';
 import '../../src/renderer/src/panels/Dialogs.tsx?raw';
 import '../../src/renderer/src/lib/editable-copy.ts?raw';
