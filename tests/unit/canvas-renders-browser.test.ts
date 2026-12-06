@@ -264,8 +264,9 @@ describe.skipIf(!browserInstalled)('the canvas on hover and scroll frames (#3885
   });
 
   it('shows the next hover’s name after Escape hid the last one’s', async () => {
+    const seenFirst = (await tracks()).length;
     await hover(refs[0]);
-    const first = await tracked('hovered', 0);
+    const first = await tracked('hovered', seenFirst);
     await rects({ hovered: [{ x: 40, y: 100, width: 300, height: 40 }], hoveredDesc: first });
     await page.locator('.ov-hover .ov-label').waitFor();
     await page.keyboard.press('Escape');
@@ -292,8 +293,9 @@ describe.skipIf(!browserInstalled)('the canvas on hover and scroll frames (#3885
     // Its ready is taken (from its origin and session, which the handler reads as the canvas has them now).
     await open(PREVIEW_AGAIN);
     // And its reports are drawn.
+    const seen = (await tracks()).length;
     await hover(refs[0]);
-    const desc = await tracked('hovered', 0);
+    const desc = await tracked('hovered', seen);
     await rects({ hovered: [{ x: 40, y: 150, width: 300, height: 40 }], hoveredDesc: desc });
     await expect.poll(() => topOf(hoverBox())).toBe('150px');
     expect(await listens()).toEqual(before);
