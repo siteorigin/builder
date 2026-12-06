@@ -347,6 +347,36 @@ export function answerPreview(host: HostPeer, requestId: string, response: { sta
 }
 
 /**
+ * The host streams a preview response as its proxy does: the head at once, then the body in chunks only as far as the
+ * relay's credit lets it, waiting for more credit as the guest reads, then the end. Resolves once the end is sent, with
+ * the most credit the host held at any moment.
+ */
+export async function streamPreview(host: HostPeer, request: Frame<'relay-to-host', 'preview:request'>, response: { status?: number; headers?: Array<[string, string]>; body: Uint8Array; chunkBytes?: number }, timeoutMs = 10_000): Promise<{ mostOwed: number }> {
+  const { requestId } = request;
+  host.send('host-to-relay', { type: 'preview:response-head', requestId, status: response.status ?? 200, headers: response.headers ?? [['content-type', 'application/octet-stream']] });
+  const size = response.chunkBytes ?? PREVIEW_CHUNK_BYTES;
+  let credit: number = request.credit;
+  let mostOwed = credit;
+  let seq = 0;
+  for (let at = 0; at < response.body.length; at += size) {
+    const part = response.body.subarray(at, at + size);
+    const deadline = Date.now() + timeoutMs;
+    while (credit < previewChunkCost(part.byteLength)) {
+      const more = host.take('preview:credit', (frame) => frame.requestId === requestId);
+      if (more) {
+        credit += more.bytes;
+        mostOwed = Math.max(mostOwed, credit);
+      } else if (Date.now() > deadline) throw new Error(`No credit for chunk ${seq} of ${requestId} within ${timeoutMs} ms`);
+      else await wait(5);
+    }
+    credit -= previewChunkCost(part.byteLength);
+    host.send('host-to-relay', { type: 'preview:response-chunk', requestId, seq: seq++, data: toBase64Url(part) });
+  }
+  host.send('host-to-relay', { type: 'preview:response-end', requestId, totalBytes: response.body.length });
+  return { mostOwed };
+}
+
+/**
  * The status a preview request with this cookie gets. It asks for an address no other request uses; when the relay
  * passes it on, the host answers that request (and only that one) with 204, so it never waits for the head timeout.
  */

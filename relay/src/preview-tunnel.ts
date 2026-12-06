@@ -1,31 +1,38 @@
 import { fromBase64Url } from '../../src/shared/live/crypto';
+import { MAX_GUESTS, MAX_PREVIEW_REQUESTS_IN_FLIGHT, PREVIEW_RESPONSE_WINDOW } from '../../src/shared/live/limits';
 import type { Frame } from '../../src/shared/live/messages';
-import { PREVIEW_CACHE_CONTROL, PreviewStream, isPreviewLocation, type PreviewAbortCode, type PreviewMethod } from '../../src/shared/live/preview';
+import { base64UrlByteLength, PREVIEW_CACHE_CONTROL, PreviewStream, isPreviewLocation, previewChunkCost, type PreviewAbortCode, type PreviewMethod } from '../../src/shared/live/preview';
 import { INTERNAL_HEADERS, textResponse } from './http';
 import { randomToken } from './tokens';
 
 /**
  * Carries guests' preview requests to the host's socket and the host's answers back as streamed HTTP responses. It
  * lives only in the room object's memory: an open request keeps the object awake, so nothing here needs to survive
- * hibernation. The protocol has no flow control, so the host sends a response as fast as its preview server makes it;
- * what the guest has not read yet is held here, within a budget per response and per room, and a response that
- * overruns it is stopped rather than allowed to fill the object's memory. A request holds its guest's slot, and its
- * share of the budget, until its body has been read to the end or the request has failed.
+ * hibernation.
+ *
+ * A body is paced by the guest's reading. Each request gives the host credit to spend on its body (a chunk spends its
+ * bytes and the overhead of holding it, previewChunkCost), and each chunk the guest reads gives its spend back, so
+ * what a response holds unread and what its host may still send never pass PREVIEW_RESPONSE_WINDOW together. A host
+ * that sends past its credit breaks the protocol and its response is stopped. The room's responses share one budget:
+ * every GET is sure of a small window, which the room keeps for every request it could have open at once, and a
+ * response grows from there, up to the whole window, from a pool all of them draw on. A request holds its guest's
+ * slot, and its share of the budget, until its body has been read to the end or the request has failed.
  */
 
-const MiB = 1024 * 1024;
-/** What one response may hold unread: body bytes received from the host and not yet read by the guest. */
-export const MAX_UNREAD_BYTES_PER_RESPONSE = 4 * MiB;
-/** What all of a room's responses may hold unread at once. */
+const KiB = 1024;
+const MiB = 1024 * KiB;
+/** What all of a room's responses may hold unread, and allow their hosts to send, at once. */
 export const MAX_UNREAD_BYTES_PER_ROOM = 16 * MiB;
 /**
- * Every held chunk also counts this much against the budgets, for the memory a chunk costs beyond its bytes, so a host
- * sending many tiny chunks reaches the budget long before it can fill the object with them.
+ * The credit every GET starts with whatever the room's other responses hold, so a response whose guest is reading is
+ * never stalled behind others whose guests are not. It is kept for each request the room could have open at once.
  */
-export const HELD_CHUNK_OVERHEAD_BYTES = 512;
+export const GUARANTEED_CREDIT_BYTES = 64 * KiB;
+/** The rest of the room's budget, which responses draw on to grow past their guaranteed credit. */
+export const SHARED_CREDIT_BYTES = MAX_UNREAD_BYTES_PER_ROOM - MAX_GUESTS * MAX_PREVIEW_REQUESTS_IN_FLIGHT * GUARANTEED_CREDIT_BYTES;
 
 type HostPreviewFrame = Frame<'host-to-relay', 'preview:response-head' | 'preview:response-chunk' | 'preview:response-end' | 'preview:abort'>;
-type ToHost = Frame<'relay-to-host', 'preview:request' | 'preview:abort'>;
+type ToHost = Frame<'relay-to-host', 'preview:request' | 'preview:credit' | 'preview:abort'>;
 
 export interface TunnelOptions {
   /** Send a frame to the host on this connection; false when that connection is gone. */
@@ -63,8 +70,10 @@ interface Pending {
   hostDone: boolean;
   /** Body bytes received and not yet read, in order. */
   queue: Uint8Array[];
-  /** What the queue counts against the budgets. */
+  /** What the queue counts against the budgets: each chunk's cost (previewChunkCost). */
   held: number;
+  /** What the host may still spend on the body: granted, and not yet spent on a chunk. */
+  credit: number;
   /** The host sent the end: once the queue is read the body closes. */
   ended: boolean;
   /** Set when the body must fail instead of closing. */
@@ -86,7 +95,11 @@ interface Failure {
 }
 
 const BODYLESS_STATUSES = new Set([204, 205, 304]);
-const cost = (chunk: Uint8Array) => chunk.byteLength + HELD_CHUNK_OVERHEAD_BYTES;
+const cost = (chunk: Uint8Array) => previewChunkCost(chunk.byteLength);
+/** What a response counts against the budgets: what it holds unread, and what its host may still send. */
+const committed = (pending: Pending) => pending.held + pending.credit;
+/** The least credit a host can send anything with: one byte, and its chunk's overhead. */
+const SENDABLE = previewChunkCost(1);
 
 export class PreviewTunnel {
   private readonly pending = new Map<string, Pending>();
@@ -106,8 +119,19 @@ export class PreviewTunnel {
     return this.roomHeld;
   }
 
+  /** What the room's open responses count against its budget: what they hold unread, and what their hosts may still send. */
+  get committedBytes(): number {
+    let total = 0;
+    for (const pending of this.pending.values()) total += committed(pending);
+    return total;
+  }
+
   /** Ask the host for a preview address. Resolves with the response once its head arrives, or with an error status. */
   open(request: PreviewOpen): Promise<Response> {
+    // Only a GET has a body to spend credit on. One the room cannot give its guaranteed window is answered at once:
+    // the room never has that many requests open while its guests keep to their share.
+    const credit = request.method === 'GET' ? this.headroom(0) : 0;
+    if (request.method === 'GET' && credit < GUARANTEED_CREDIT_BYTES) return Promise.resolve(textResponse(503, 'The preview is busy. Try again shortly.', { 'retry-after': '1' }));
     const pending: Pending = {
       requestId: randomToken(12),
       roomId: request.roomId,
@@ -121,6 +145,7 @@ export class PreviewTunnel {
       hostDone: false,
       queue: [],
       held: 0,
+      credit,
       ended: false,
       failure: null,
       wake: null,
@@ -147,7 +172,8 @@ export class PreviewTunnel {
       guestId: request.guestId,
       method: request.method,
       target: request.target,
-      headers: request.headers
+      headers: request.headers,
+      credit
     });
     if (!sent) this.fail(pending, { status: 503, message: 'The host is not connected right now.', abort: null });
     else this.arm(pending, this.options.headTimeoutMs, { status: 504, message: 'The host did not answer in time.', abort: 'TIMEOUT' });
@@ -169,26 +195,27 @@ export class PreviewTunnel {
         this.fail(pending, { status: frame.code === 'TIMEOUT' ? 504 : frame.code === 'UNAVAILABLE' ? 503 : 502, message: `The host stopped the response (${frame.code}).`, abort: null });
         return;
       case 'preview:response-head':
-        this.armIdle(pending);
         this.respondHead(pending, frame);
+        this.armIdle(pending);
         return;
       case 'preview:response-chunk': {
-        this.armIdle(pending);
+        // Checked before the chunk is decoded: a host past its credit has broken the protocol, and nothing it sent is kept.
+        if (previewChunkCost(base64UrlByteLength(frame.data)) > pending.credit) return this.fail(pending, { status: 502, message: 'The host sent more than the relay allowed it.', abort: 'INVALID_RESPONSE' });
         const bytes = fromBase64Url(frame.data);
         if (!bytes) return this.fail(pending, { status: 502, message: 'The host sent a chunk that is not base64url.', abort: 'INVALID_RESPONSE' });
         pending.queue.push(bytes);
+        pending.credit -= cost(bytes);
         pending.held += cost(bytes);
         this.roomHeld += cost(bytes);
-        if (pending.held > MAX_UNREAD_BYTES_PER_RESPONSE || this.roomHeld > MAX_UNREAD_BYTES_PER_ROOM) {
-          this.fail(pending, { status: 503, message: 'The preview is arriving faster than it is being read.', abort: 'UNAVAILABLE' });
-          return;
-        }
+        this.armIdle(pending);
         pending.wake?.();
         return;
       }
       case 'preview:response-end':
         pending.hostDone = true;
         pending.ended = true;
+        // What the host did not spend goes back to the room.
+        pending.credit = 0;
         if (pending.bodyless) return this.forget(pending);
         if (pending.wake) return pending.wake();
         if (pending.queue.length === 0) return this.finish(pending);
@@ -224,6 +251,8 @@ export class PreviewTunnel {
     }
     headers.set('cache-control', PREVIEW_CACHE_CONTROL);
     pending.bodyless = pending.method === 'HEAD' || BODYLESS_STATUSES.has(frame.status);
+    // A response with no body has nothing to spend credit on.
+    if (pending.bodyless) pending.credit = 0;
     const body = pending.bodyless
       ? null
       : new ReadableStream<Uint8Array>(
@@ -241,7 +270,10 @@ export class PreviewTunnel {
     respond?.(new Response(body, { status: frame.status, headers }));
   }
 
-  /** Hand the guest's reader the next bytes, waiting for the host when there are none yet. */
+  /**
+   * Hand the guest's reader the next bytes, waiting for the host when there are none yet. What the guest reads is
+   * given back to a host still sending, with more when the room can spare it.
+   */
   private pull(pending: Pending): Promise<void> | void {
     const controller = pending.controller!;
     if (pending.failure) {
@@ -253,12 +285,15 @@ export class PreviewTunnel {
       pending.held -= cost(chunk);
       this.roomHeld -= cost(chunk);
       controller.enqueue(chunk);
-      if (pending.ended) {
-        // That was the last of it: the body ends once this chunk is read. Otherwise reading is progress, and the
-        // guest gets a fresh deadline for the rest.
-        if (pending.queue.length === 0) this.finish(pending);
-        else this.armIdle(pending);
+      // That was the last of it: the body ends once this chunk is read.
+      if (pending.ended && pending.queue.length === 0) return this.finish(pending);
+      if (!pending.hostDone) {
+        const bytes = this.headroom(committed(pending));
+        pending.credit += bytes;
+        if (bytes > 0 && !this.options.sendToHost(pending.hostConnectionId, { type: 'preview:credit', requestId: pending.requestId, bytes })) return this.fail(pending, { status: 503, message: 'The host disconnected.', abort: null });
       }
+      // Reading is progress: whoever's turn it is now gets a fresh deadline.
+      this.armIdle(pending);
       return;
     }
     if (pending.ended) return this.finish(pending);
@@ -299,19 +334,42 @@ export class PreviewTunnel {
     }
   }
 
-  /** Let a request go: its timer, its listener and whatever of its body is still held. */
+  /** Let a request go: its timer, its listener, its credit and whatever of its body is still held. */
   private forget(pending: Pending): void {
     this.clearTimer(pending);
     pending.detach();
     this.roomHeld -= pending.held;
     pending.held = 0;
+    pending.credit = 0;
     pending.queue = [];
     this.pending.delete(pending.requestId);
   }
 
-  /** (Re)start the deadline for what this request waits on next: the host's next frame, or the guest's next read. */
+  /**
+   * How much more a response that counts `now` against the budgets may be given: up to its window, within what is
+   * left of its guaranteed credit and the room's shared pool, and never past the room's budget.
+   */
+  private headroom(now: number): number {
+    let shared = 0;
+    let total = 0;
+    for (const pending of this.pending.values()) {
+      shared += Math.max(0, committed(pending) - GUARANTEED_CREDIT_BYTES);
+      total += committed(pending);
+    }
+    return Math.max(0, Math.min(PREVIEW_RESPONSE_WINDOW - now, Math.max(0, GUARANTEED_CREDIT_BYTES - now) + SHARED_CREDIT_BYTES - shared, MAX_UNREAD_BYTES_PER_ROOM - total));
+  }
+
+  /**
+   * (Re)start the deadline for what this request waits on next: the host's next frame while it may send, or the
+   * guest's next read once the host has sent all it may (or everything there is).
+   */
   private armIdle(pending: Pending): void {
-    this.arm(pending, this.options.idleTimeoutMs, pending.ended ? { status: 504, message: 'The preview was not read in time.', abort: null } : { status: 504, message: 'The host stopped sending.', abort: 'TIMEOUT' });
+    const guestsTurn = pending.ended || (!pending.bodyless && pending.credit < SENDABLE);
+    this.arm(
+      pending,
+      this.options.idleTimeoutMs,
+      guestsTurn ? { status: 504, message: 'The preview was not read in time.', abort: pending.hostDone ? null : 'TIMEOUT' } : { status: 504, message: 'The host stopped sending.', abort: 'TIMEOUT' }
+    );
   }
 
   private arm(pending: Pending, ms: number, failure: Failure): void {

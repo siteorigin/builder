@@ -70,6 +70,41 @@ describe('tunnelled responses', () => {
     room.host.close();
   });
 
+  it('streams a response far past what the relay may hold to a slow reader, paced by the guest’s reading', async () => {
+    const room = await openRoom(relay);
+    const ann = await admittedGuest(relay, room);
+    // Over the real port and uncompressed, so the guest's reading is what drains the relay.
+    const responding = relay.http(`${room.previewOrigin}/video.mp4`, { headers: { cookie: ann.cookie, 'accept-encoding': 'identity' } });
+    const request = await room.host.next('preview:request');
+    const body = randomBytes(10 * 1024 * 1024);
+    const sending = streamPreview(room.host, request, { headers: [['content-type', 'video/mp4'], ['content-length', String(body.length)]], body });
+    const response = await responding;
+    expect(response.status).toBe(200);
+    const reader = response.body!.getReader();
+    const parts: Uint8Array[] = [];
+    let read = 0;
+    let pauses = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      parts.push(value);
+      read += value.byteLength;
+      // A slow connection: a pause every 256 KiB or so.
+      if (Math.floor(read / PREVIEW_CHUNK_BYTES) > pauses) {
+        pauses++;
+        await wait(25);
+      }
+    }
+    const sent = await sending;
+    expect(room.host.has('preview:abort')).toBe(false);
+    const received = Buffer.concat(parts);
+    expect(received.byteLength).toBe(body.byteLength);
+    expect(received.equals(Buffer.from(body))).toBe(true);
+    // The host never held more permission to send than one response's window, however fast it could have sent.
+    expect(sent.mostOwed).toBeLessThanOrEqual(PREVIEW_RESPONSE_WINDOW);
+    room.host.close();
+  }, 30_000);
+
   it('keeps two responses apart when the host interleaves their chunks', async () => {
     const room = await openRoom(relay);
     const ann = await admittedGuest(relay, room);

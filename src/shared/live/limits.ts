@@ -56,6 +56,14 @@ export const PREVIEW_CHUNK_BYTES = 256 * KiB;
 export const MAX_PREVIEW_RESPONSE_BYTES = 32 * MiB;
 /** How many preview requests one guest may have in flight at once. */
 export const MAX_PREVIEW_REQUESTS_IN_FLIGHT = 16;
+/**
+ * Flow control for preview responses. The host sends a body only as far as the relay's credit for that request lets
+ * it: each chunk spends its bytes plus PREVIEW_CHUNK_OVERHEAD_BYTES (what holding a chunk costs the relay beyond its
+ * bytes), and the relay gives the spend back as the guest reads. A response's credit and its unread chunks together
+ * never pass PREVIEW_RESPONSE_WINDOW.
+ */
+export const PREVIEW_RESPONSE_WINDOW = 4 * MiB;
+export const PREVIEW_CHUNK_OVERHEAD_BYTES = 512;
 /** Header lists on preview frames: how many, and how long each name and value may be. */
 export const MAX_PREVIEW_HEADERS = 64;
 export const MAX_HEADER_NAME_LENGTH = 128;
