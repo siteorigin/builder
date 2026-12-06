@@ -426,7 +426,7 @@ describe("the right panel at a project's opening (#3765)", () => {
     // 1280px: the issue's 584px page at 46%; 1440px: 55%.
     expect(Math.round(fit(1280) * 100)).toBe(46);
     expect(Math.round(fit(1440) * 100)).toBe(55);
-    for (const w of [1100, 1280, 1366, 1440, 1470, 1479]) expect(dockWaitsAtOpening(w, DEFAULTS), `${w}px`).toBe(true);
+    for (const w of [1100, 1280, 1366, 1440, 1463]) expect(dockWaitsAtOpening(w, DEFAULTS), `${w}px`).toBe(true);
     // Saved panel widths of the author's own wait too.
     expect(dockWaitsAtOpening(1280, { ...DEFAULTS, leftWidth: 300, rightWidth: 400 })).toBe(true);
   });
@@ -435,6 +435,8 @@ describe("the right panel at a project's opening (#3765)", () => {
     expect(DEFAULT_WINDOW.width).toBe(1480);
     expect(Math.round(fit(1480) * 100)).toBe(58);
     for (const w of [1480, 1512, 1728, 1920]) expect(dockWaitsAtOpening(w, DEFAULTS), `${w}px`).toBe(false);
+    // Framed by the platform (a Linux window manager's borders), the page of that window is a little narrower: still both.
+    for (const w of [1464, 1470]) expect(dockWaitsAtOpening(w, DEFAULTS), `${w}px`).toBe(false);
   });
 
   it("opens with both panels where the right panel's room would not make the page any bigger", () => {

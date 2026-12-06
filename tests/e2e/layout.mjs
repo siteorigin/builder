@@ -486,12 +486,7 @@ assert.ok(opened.ok, `the project opens again (${opened.message ?? ''})`);
 await win.waitForSelector('.editor');
 await win.frameLocator('.frame-box iframe').locator('body *').first().waitFor({ timeout: 90000 });
 l = await settled(1100);
-// Narrower than the window the app opens at, the project opens with the sidebar alone: the right panel waits for the
-// first pick on the page (#3765). Asked for, it shows at its saved width.
-assert.ok(l.side && !l.dock, 'the sidebar opens alone');
-await win.keyboard.press(`${MOD}+Shift+Backslash`);
-await eventually(async () => assert.ok((await layout()).dock, 'the right panel shows when asked for'));
-l = await settled(1100);
+// Its saved 75% zoom is the author's own, which the right panel's room would not change: both panels open (#3765).
 assert.ok(l.side && l.dock, 'both panels are open');
 assert.deepEqual(await panels(), { side: 200, dock: 364 }, 'the saved widths are fitted to the small window');
 assert.equal(l.canvas.width, CANVAS_MIN, 'the reopened canvas keeps its minimum');

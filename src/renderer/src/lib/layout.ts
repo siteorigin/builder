@@ -43,6 +43,12 @@ export const PANEL_DEFAULTS: Record<PanelSide, number> = {
 /** The pasteboard's padding either side of the page (Canvas), which Fit leaves out of the page's width. */
 const PASTEBOARD_PADDING = 56;
 
+/**
+ * The most a platform's frame takes from the width of the window the app opens at (a window manager's borders on Linux,
+ * where the window's size counts them): that window keeps both panels however its page is framed.
+ */
+const WINDOW_FRAME_ALLOWANCE = 16;
+
 /** What a project opens with that decides whether its right panel waits (dockWaitsAtOpening): its restored layout. */
 export interface OpeningLayout {
   leftWidth: number;
@@ -53,14 +59,14 @@ export interface OpeningLayout {
 
 /**
  * Whether a project opens with the right panel waiting for the first pick on the canvas (#3765): in a window narrower
- * than the one the app first opens at (a laptop's: 1280, 1366, 1440 or a 13" MacBook Air's 1470px), where the preview
+ * than the one the app first opens at (a laptop's: 1280, 1366 or 1440px; under 1464px, its frame allowed for), where the preview
  * at Fit would be scaled down beside both panels (to 46% at 1280px at the defaults), the page gets the right panel's
  * room and the sidebar shows alone until an element is picked. The window the app opens at, and any wider, opens with
  * both, and so does a preview both panels leave whole (a phone's width) or at a zoom of the author's own.
  */
 export function dockWaitsAtOpening(windowWidth: number, l: OpeningLayout): boolean {
   const width = Math.floor(windowWidth);
-  if (width >= DEFAULT_WINDOW.width || l.zoom !== "fit") return false;
+  if (width >= DEFAULT_WINDOW.width - WINDOW_FRAME_ALLOWANCE || l.zoom !== "fit") return false;
   const fitted = fitPanels(width, { left: l.leftWidth, right: l.rightWidth });
   return width - RAILS_WIDTH - fitted.left - fitted.right - PASTEBOARD_PADDING < l.viewport;
 }
