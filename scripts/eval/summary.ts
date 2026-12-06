@@ -3,7 +3,7 @@
  * fine-tuned model, and a frontier model. `npm run eval:agent` writes one beside its full report, and
  * `npm run eval:agent -- --compare a.json b.json` reads any number of them (or the full reports) back into one table.
  */
-import type { EvalReport } from './harness';
+import { REPORT_SCHEMA_VERSION, type EvalReport } from './harness';
 
 export const SUMMARY_SCHEMA_VERSION = 1;
 
@@ -24,10 +24,11 @@ export interface TierSummary {
   label: string;
   adapter: string;
   model: string;
+  /** How the cases called tools, and the window they ran in: `mixed` and null when they differ (a scripted run plays each case's own profile). */
   toolCalling: string;
   /** The system message the model was sent: `minimal` for a model fine-tuned for Builder (#3862). */
   prompt: 'full' | 'minimal';
-  contextWindowTokens: number;
+  contextWindowTokens: number | null;
   cases: number;
   passed: number;
   passRate: number;
@@ -67,6 +68,8 @@ export function tierSummary(report: EvalReport, opts: { tier: Tier; label?: stri
   const s = report.summary;
   const latencies = report.cases.map((c) => c.latencyMs).sort((a, b) => a - b);
   const caps = report.adapter.capabilities;
+  /** What every case ran with, as its result records it (a window a server reported mid-run included), or the adapter's when there are none. */
+  const one = <T>(values: T[], fallback: T, mixed: T): T => (!values.length ? fallback : values.every((v) => v === values[0]) ? values[0] : mixed);
   return {
     schemaVersion: SUMMARY_SCHEMA_VERSION,
     suiteVersion: opts.suiteVersion,
@@ -75,9 +78,9 @@ export function tierSummary(report: EvalReport, opts: { tier: Tier; label?: stri
     label: opts.label || opts.tier,
     adapter: report.adapter.name,
     model: report.adapter.model,
-    toolCalling: caps.toolCalling,
+    toolCalling: one<string>(report.cases.map((c) => c.toolCalling), caps.toolCalling, 'mixed'),
     prompt: caps.prompt === 'minimal' ? 'minimal' : 'full',
-    contextWindowTokens: caps.contextWindowTokens,
+    contextWindowTokens: one<number | null>(report.cases.map((c) => c.contextWindowTokens), caps.contextWindowTokens, null),
     cases: s.cases,
     passed: s.passed,
     passRate: s.passRate,
@@ -98,11 +101,23 @@ export type SavedReport = EvalReport & { suiteVersion: number; tier: Tier; label
 
 /** A summary from a file `eval:agent` wrote: its summary as it is, or a full report, summarized as it was run. */
 export function readSummary(json: unknown, file = 'input'): TierSummary {
-  const o = (json && typeof json === 'object' ? json : {}) as Record<string, unknown>;
-  if (o.schemaVersion === SUMMARY_SCHEMA_VERSION && typeof o.tier === 'string' && Array.isArray(o.caseSet)) return o as unknown as TierSummary;
-  if (o.adapter && o.summary && Array.isArray(o.cases) && typeof o.tier === 'string' && typeof o.suiteVersion === 'number') {
-    const report = o as unknown as SavedReport;
-    return tierSummary(report, { tier: parseTier(report.tier), label: report.label, suiteVersion: report.suiteVersion });
+  const o = (json && typeof json === 'object' ? json : {}) as Record<string, any>;
+  const num = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
+  const tier = (v: unknown) => typeof v === 'string' && (TIERS as readonly string[]).includes(v);
+  const isSummary =
+    o.schemaVersion === SUMMARY_SCHEMA_VERSION &&
+    tier(o.tier) &&
+    typeof o.label === 'string' &&
+    typeof o.model === 'string' &&
+    Array.isArray(o.caseSet) &&
+    Array.isArray(o.failed) &&
+    ['suiteVersion', 'cases', 'passed', 'passRate', 'meanScore', 'invalidOps', 'scopeViolations', 'inputTokens', 'outputTokens'].every((k) => num(o[k])) &&
+    ['total', 'median', 'p95', 'max'].every((k) => num(o.latencyMs?.[k]));
+  if (isSummary) return o as TierSummary;
+  const isReport = o.schemaVersion === REPORT_SCHEMA_VERSION && tier(o.tier) && typeof o.label === 'string' && num(o.suiteVersion) && typeof o.adapter?.model === 'string' && o.adapter?.capabilities && o.summary && Array.isArray(o.cases);
+  if (isReport) {
+    const report = o as SavedReport;
+    return tierSummary(report, { tier: report.tier, label: report.label, suiteVersion: report.suiteVersion });
   }
   throw new Error(`${file} is neither an eval:agent summary nor a report.`);
 }
@@ -116,7 +131,7 @@ const secs = (ms: number) => `${(ms / 1000).toFixed(1)}s`;
  */
 export function formatComparison(rows: TierSummary[]): string {
   const head = ['label', 'tier', 'model', 'prompt', 'tools', 'window', 'pass', 'rate', 'invalid ops', 'scope', 'median', 'p95', 'total', 'tokens in/out'];
-  const body = rows.map((r) => [r.label, r.tier, r.model, r.prompt, r.toolCalling, String(r.contextWindowTokens), `${r.passed}/${r.cases}`, pct(r.passRate), String(r.invalidOps), String(r.scopeViolations), secs(r.latencyMs.median), secs(r.latencyMs.p95), secs(r.latencyMs.total), `${r.inputTokens}/${r.outputTokens}${r.tokensEstimated ? ' (est.)' : ''}`]);
+  const body = rows.map((r) => [r.label, r.tier, r.model, r.prompt, r.toolCalling, r.contextWindowTokens === null ? 'mixed' : String(r.contextWindowTokens), `${r.passed}/${r.cases}`, pct(r.passRate), String(r.invalidOps), String(r.scopeViolations), secs(r.latencyMs.median), secs(r.latencyMs.p95), secs(r.latencyMs.total), `${r.inputTokens}/${r.outputTokens}${r.tokensEstimated ? ' (est.)' : ''}`]);
   const widths = head.map((h, i) => Math.max(h.length, ...body.map((b) => b[i].length)));
   const line = (cells: string[]) => cells.map((c, i) => c.padEnd(widths[i])).join('  ').trimEnd();
   const out = [line(head), line(widths.map((w) => '-'.repeat(w))), ...body.map(line)];

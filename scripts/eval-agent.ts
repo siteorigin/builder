@@ -37,6 +37,9 @@ import { resolveLocalRun } from './eval/local';
 import { estimateCostUsd, runSuite, ScriptedAdapter, scriptedAdapter, tracesToJsonl, type EvalCase, type EvalReport, type RunOptions } from './eval/harness';
 import { formatComparison, inferTier, parseTier, readSummary, tierSummary, type SavedReport } from './eval/summary';
 
+/** The summary's default place: beside the report, `<report>.summary.json`. */
+const summaryPath = (report: string) => report.replace(/\.json$/, '') + '.summary.json';
+
 const ASSUMED_PRICES = { inputPerMillion: 5, outputPerMillion: 25 };
 
 /** Each case's script, played as the model its profile names. */
@@ -90,6 +93,7 @@ async function main(): Promise<number> {
       'output-price': { type: 'string' }
     }
   });
+  if ((values.prompt !== undefined || values['context-window'] !== undefined) && !(values.live && values.provider === 'local')) throw new Error('--prompt and --context-window apply only to --live --provider local.');
   if (values.compare) {
     if (!positionals.length) throw new Error('--compare needs the summary or report files to compare.');
     const rows = positionals.map((file) => readSummary(JSON.parse(readFileSync(file, 'utf8')), file));
@@ -97,6 +101,9 @@ async function main(): Promise<number> {
     return 0;
   }
   if (positionals.length) throw new Error(`Unexpected argument: ${positionals.join(' ')}.`);
+  // Each file the run writes is its own: one named twice would leave only the last written.
+  const named = [values.out && resolve(values.out), values.summary ? resolve(values.summary) : values.out && summaryPath(resolve(values.out)), values.trace && resolve(values.trace)].filter((f): f is string => !!f);
+  if (new Set(named).size < named.length) throw new Error('--out, --summary and --trace must name different files.');
   const tier = values.tier === undefined ? undefined : parseTier(values.tier);
   if (values.list) {
     for (const c of EVAL_CASES) console.log(`${c.id}@${c.version}\t${c.category}\t${c.prompt}`);
@@ -115,7 +122,7 @@ async function main(): Promise<number> {
   let remote = false;
   if (values.live) {
     if (!values.provider || (values.provider !== 'local' && !values.model)) throw new Error('--live needs --provider and --model.');
-    if (values.provider !== 'local' && (values['tool-mode'] !== undefined || values['allow-remote'] || values['base-url'] !== undefined || values.prompt !== undefined || values['context-window'] !== undefined)) throw new Error('--base-url, --tool-mode, --prompt, --context-window and --allow-remote apply only to --provider local.');
+    if (values.provider !== 'local' && (values['tool-mode'] !== undefined || values['allow-remote'] || values['base-url'] !== undefined)) throw new Error('--base-url, --tool-mode and --allow-remote apply only to --provider local.');
     const local = values.provider === 'local' ? await resolveLocalRun({ baseURL: values['base-url'], model: values.model, toolMode: values['tool-mode'], allowRemote: values['allow-remote'], prompt: values.prompt, contextWindow: values['context-window'] }) : null;
     const model = local?.model ?? values.model!;
     const make = local?.make ?? liveAdapter(values.provider, model);
@@ -136,7 +143,7 @@ async function main(): Promise<number> {
     options = { adapterName: values.provider, model, adapter: make, provider: values.provider as ProviderId };
     capabilities = make().capabilities();
     remote = local?.remote ?? false;
-  } else if (values.prompt !== undefined || values['context-window'] !== undefined) throw new Error('--prompt and --context-window apply only to --live --provider local.');
+  }
 
   const { report, traces } = await runSuite(
     cases,
@@ -153,7 +160,7 @@ async function main(): Promise<number> {
   writeFileSync(out, `${JSON.stringify(saved, null, 2)}\n`);
   console.log(`Report: ${out}`);
   const summary = tierSummary(report, { tier: runTier, label, suiteVersion: SUITE_VERSION });
-  const summaryFile = resolve(values.summary ?? out.replace(/\.json$/, '') + '.summary.json');
+  const summaryFile = values.summary ? resolve(values.summary) : summaryPath(out);
   mkdirSync(dirname(summaryFile), { recursive: true });
   writeFileSync(summaryFile, `${JSON.stringify(summary, null, 2)}\n`);
   console.log(`Summary: ${summaryFile}`);
@@ -167,7 +174,8 @@ async function main(): Promise<number> {
 }
 
 main().then(
-  (code) => process.exit(code),
+  // Exits once stdout has taken everything written to it, so a piped --json comparison arrives whole.
+  (code) => process.stdout.write('', () => process.exit(code)),
   (e) => {
     console.error((e as Error).message);
     process.exit(2);

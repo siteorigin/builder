@@ -1153,7 +1153,7 @@ servers answered through the adapters' `fetch`. No network and no live provider 
 `--dump <folder>` (every request's body, as `<fixture>-<scenario>-<provider>-<iteration>-NN.json`, written whether or
 not the checks pass) and `--app <checkout>`, which runs that checkout's own copy of the script in that checkout, so its
 source is what is measured. A checkout whose script predates a scenario, or measures it differently, cannot be compared
-case by case: to measure older source with this script, copy `prompt.ts` and `prompt-cache.ts` into a detached worktree
+case by case: to measure older source with this script, copy `prompt.ts`, `prompt-cache.ts` and `prompt-budget.ts` into a detached worktree
 of it and run them there. The result is a benchmark result like `perf:run`'s, with the checkout's commit as its build,
 and `perf:compare` reads it.
 

@@ -593,7 +593,7 @@ async function runOnce(name: string, scenario: Scenario, provider: Provider, fix
  * is captured, and the scripted server ends the run with a final answer (any later turn, such as a nudge, gets the same
  * answer). A run that never sends its first turn, because it cannot fit the window, fails here with what it said.
  */
-async function runFirstTurn(name: string, scenario: Scenario, profile: LocalProfile, fixture: FixtureName, base: { state: ProjectState; files: Map<string, Buffer> }): Promise<Record<string, Measured>> {
+async function runFirstTurn(name: string, scenario: Scenario, profile: LocalProfile, fixture: FixtureName, base: { state: ProjectState; files: Map<string, Buffer> }, iteration: number | 'warm'): Promise<Record<string, Measured>> {
   const { ProjectSession } = await import('../../src/main/project/session');
   const { Orchestrator } = await import('../../src/agent/orchestrator');
   const { LocalAdapter } = await import('../../src/agent/local');
@@ -630,17 +630,33 @@ async function runFirstTurn(name: string, scenario: Scenario, profile: LocalProf
       codeEnabled: async () => false,
       fontLibrary: () => ({ add: (runId: string, id: string) => addLibraryFont(session, runId, id) })
     } as ConstructorParameters<typeof Orchestrator>[0]);
-    const started = await orch.send(request.text, request.context(session.state));
-    expect(started.ok, `the request did not start: ${JSON.stringify(started)}`);
-    const deadline = Date.now() + 120_000;
-    while (orch.busy || busy) {
-      expect(Date.now() < deadline, 'the run did not end within two minutes');
-      await new Promise((r) => setTimeout(r, 5));
+    try {
+      const started = await orch.send(request.text, request.context(session.state));
+      expect(started.ok, `the request did not start: ${JSON.stringify(started)}`);
+      const deadline = Date.now() + 120_000;
+      while (orch.busy || busy) {
+        expect(Date.now() < deadline, 'the run did not end within two minutes');
+        await new Promise((r) => setTimeout(r, 5));
+      }
+    } finally {
+      // A run still going (past the deadline) stops before its project folder goes.
+      if (orch.busy || busy) {
+        orch.stop();
+        const until = Date.now() + 5_000;
+        while ((orch.busy || busy) && Date.now() < until) await new Promise((r) => setTimeout(r, 5));
+      }
+      if (values.dump) {
+        mkdirSync(values.dump, { recursive: true });
+        bodies.forEach((b, i) => writeFileSync(join(values.dump!, `${fixture}-${name}-${profile}-${iteration}-${String(i + 1).padStart(2, '0')}.json`), JSON.stringify(JSON.parse(b), null, 1)));
+      }
+      await session.close();
     }
-    await session.close();
     const captured = first as Omit<FirstTurn, 'body'> | null;
     const ended = result as ChatMessage['result'] | undefined;
     expect(captured && bodies.length, `the first turn was never sent: the run ended ${ended?.status ?? 'without a result'}: ${ended?.summary ?? ''}`);
+    // The scripted answer ends the run cleanly; a run that failed on it (an answer the adapter would not take) measured
+    // a turn the app does not complete.
+    expect(ended?.status === 'no-changes' || ended?.status === 'completed', `the run ended ${ended?.status ?? 'without a result'} after its first turn: ${ended?.summary ?? ''}`);
     return firstTurnBudget({ ...captured!, body: bodies[0] });
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -680,9 +696,12 @@ async function main() {
     for (const name of scenarios)
       for (const provider of profiles) {
         const only = isLocal(provider) ? (LOCAL_PROFILES[provider] as { scenarios?: readonly string[] }).scenarios : undefined;
-        if (only && !only.includes(name)) continue;
+        if (only && !only.includes(name)) {
+          console.log(`perf: prompt.${name}.${provider} ${fixture}: skipped (measured on ${only.join(', ')} only)`);
+          continue;
+        }
         const id = `prompt.${name}.${provider}`;
-        const run = (i: number | 'warm') => (isLocal(provider) ? runFirstTurn(name, SCENARIOS[name], provider, fixture, base) : runOnce(name, SCENARIOS[name], provider, fixture, base, i));
+        const run = (i: number | 'warm') => (isLocal(provider) ? runFirstTurn(name, SCENARIOS[name], provider, fixture, base, i) : runOnce(name, SCENARIOS[name], provider, fixture, base, i));
         // One untimed run first, as the app has run its code before a person's second request.
         await run('warm').catch(() => undefined);
         const its: Iteration[] = [];
@@ -700,6 +719,7 @@ async function main() {
         cases.push({ scenario: id, fixture, fixtureHash: hash, status: metrics ? 'passed' : 'failed', iterations: its, ...(metrics ? { metrics } : {}) });
       }
   }
+  if (!cases.length) throw new Error(`Nothing to measure: ${profiles.join(', ')} on ${scenarios.join(', ')} has no case.`);
   const head = git(['rev-parse', 'HEAD'], ROOT);
   const dirty = git(['status', '--porcelain', '--', 'src', 'scripts/perf'], ROOT);
   const result: RunResult = {

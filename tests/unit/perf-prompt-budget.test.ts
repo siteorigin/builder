@@ -31,14 +31,14 @@ describe('first-turn budget', () => {
   it('splits the model input into the system prompt and the selected tools, and counts the body as sent', () => {
     const req = request({ system: '設計'.repeat(10) + 'You edit websites.' });
     const body = JSON.stringify({ model: 'm', messages: [{ role: 'system', content: req.system }], tools: req.tools });
-    const m = firstTurnBudget({ request: req, capabilities: caps(), body });
+    const m = firstTurnBudget({ request: req, capabilities: caps({ contextWindowTokens: 8192 }), body });
     // Wide characters count a token each, as the app counts them when it fits a run into a window.
     expect(m.systemTokens).toEqual({ unit: 'count', value: 20 + estimateTokens('You edit websites.') });
     expect(m.selectedTools).toEqual({ unit: 'count', value: 2 });
     expect(m.toolTokens.value).toBe(estimateRequestTokens('', req.tools, [], false));
     expect(m.firstTurnTokens.value).toBe(estimateRequestTokens(req.system, req.tools, req.items, false));
-    expect(m.firstTurnTokens.value).toBeGreaterThan(m.systemTokens.value + m.toolTokens.value);
-    expect(m.windowTokens.value).toBe(12_288);
+    expect(m.firstTurnTokens.value).toBe(m.systemTokens.value + m.toolTokens.value + estimateTokens('Change the heading.'));
+    expect(m.windowTokens.value).toBe(8192);
     expect(m.firstTurnWireBytes).toEqual({ unit: 'bytes', value: Buffer.byteLength(body) });
     expect(m.firstTurnWireTokens.value).toBe(estimateTokens(body));
     expect(m.responseFormatBytes).toBeUndefined();
@@ -52,6 +52,7 @@ describe('first-turn budget', () => {
     const large = constrained({ type: 'json_schema', json_schema: { schema: { type: 'object', description: 'x'.repeat(4000) } } });
     expect(small.toolTokens.value).toBe(estimateRequestTokens('', req.tools, [], true));
     expect(small.toolTokens.value).not.toBe(native.toolTokens.value);
+    expect(small.firstTurnTokens.value).toBe(estimateRequestTokens(req.system, req.tools, req.items, true));
     // A larger grammar moves what goes over the wire, never what the model reads.
     expect(large.firstTurnTokens.value).toBe(small.firstTurnTokens.value);
     expect(large.firstTurnWireBytes.value - small.firstTurnWireBytes.value).toBe(large.responseFormatBytes.value - small.responseFormatBytes.value);
@@ -64,7 +65,9 @@ describe('first-turn budget', () => {
     const plain = firstTurnBudget({ request: req, capabilities: caps(), body: '{}' });
     const shared = firstTurnBudget({ request: req, capabilities: caps({ sharedSchemas: true }), body: '{}' });
     expect(shared.toolTokens.value).toBe(estimateRequestTokens('', req.tools, [], false, true));
-    expect(shared.toolTokens.value).toBeLessThanOrEqual(plain.toolTokens.value);
+    expect(shared.toolTokens.value).toBeLessThan(plain.toolTokens.value);
+    expect(shared.firstTurnTokens.value).toBe(estimateRequestTokens(req.system, req.tools, req.items, false, true));
+    expect(plain.firstTurnTokens.value - shared.firstTurnTokens.value).toBe(plain.toolTokens.value - shared.toolTokens.value);
   });
 
   it('keeps the first turn a run hands its adapter, whatever follows', async () => {
@@ -73,7 +76,7 @@ describe('first-turn budget', () => {
       capabilities: () => caps({ contextWindowTokens: 4096 }),
       async *streamTurn(req): AsyncIterable<ModelEvent> {
         seen.push(req);
-        yield { type: 'completed', stopReason: 'end_turn' } as ModelEvent;
+        yield { type: 'done', stopReason: 'end', text: '', toolCalls: [] } satisfies ModelEvent;
       },
       contextHelp: (tokens) => `Load ${tokens}.`
     };
@@ -129,6 +132,8 @@ describe('first-turn budget through the local adapter', () => {
     await session.close();
     expect(status).toBe('no-changes');
     expect(first).not.toBeNull();
+    // The scripted answer ends the run in one request: the body measured is the one request sent.
+    expect(bodies).toHaveLength(1);
     return { turn: { ...first!, body: bodies[0] }, posts: bodies.length };
   }
 

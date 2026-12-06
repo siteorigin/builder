@@ -55,9 +55,19 @@ describe('eval summary', () => {
   });
 
   it('names a model on the full prompt, and the tier itself when no label is given', () => {
-    const r = report([result('a')], { name: 'openai', model: 'gpt-6.2-sol', capabilities: { toolCalling: 'native', streaming: true, strictSchemas: false, parallelToolCalls: true, contextWindowTokens: 400_000, maxOutputTokens: 128_000 } });
-    expect(tierSummary(r, { tier: 'frontier', suiteVersion: 4 })).toMatchObject({ label: 'frontier', prompt: 'full', toolCalling: 'native', latencyMs: { total: 1000, median: 1000, p95: 1000, max: 1000 } });
+    const r = report([result('a', { toolCalling: 'native', contextWindowTokens: 400_000 })], { name: 'openai', model: 'gpt-6.2-sol', capabilities: { toolCalling: 'native', streaming: true, strictSchemas: false, parallelToolCalls: true, contextWindowTokens: 400_000, maxOutputTokens: 128_000 } });
+    expect(tierSummary(r, { tier: 'frontier', suiteVersion: 4 })).toMatchObject({ label: 'frontier', prompt: 'full', toolCalling: 'native', contextWindowTokens: 400_000, latencyMs: { total: 1000, median: 1000, p95: 1000, max: 1000 } });
     expect(tierSummary(report([]), { tier: 'scripted', suiteVersion: 4 }).latencyMs).toEqual({ total: 0, median: 0, p95: 0, max: 0 });
+  });
+
+  it('says what the cases ran with, mixed when they differ, and sorts the case set and latencies', () => {
+    // A server that reported a smaller window mid-run: the cases' own record wins over the adapter's first reading.
+    expect(tierSummary(report([result('a', { contextWindowTokens: 8192 })]), { tier: 'local', suiteVersion: 4 }).contextWindowTokens).toBe(8192);
+    const mixed = tierSummary(report([result('z', { version: 2 }), result('a', { toolCalling: 'native', contextWindowTokens: 200_000 })]), { tier: 'scripted', suiteVersion: 4 });
+    expect(mixed).toMatchObject({ toolCalling: 'mixed', contextWindowTokens: null, caseSet: ['a@1', 'z@2'] });
+    expect(formatComparison([mixed]).split('\n')[2].split(/\s{2,}/).slice(4, 6)).toEqual(['mixed', 'mixed']);
+    const many = Array.from({ length: 40 }, (_, i) => result(`c${i}`, { latencyMs: (40 - i) * 100 }));
+    expect(tierSummary(report(many), { tier: 'local', suiteVersion: 4 }).latencyMs).toEqual({ total: 82_000, median: 2000, p95: 3800, max: 4000 });
   });
 
   it('infers the tier from the provider and where a local server is, and refuses an unknown one', () => {
@@ -76,6 +86,13 @@ describe('eval summary', () => {
     // A report without the run's tier cannot say whether its local server was this computer or another.
     expect(() => readSummary({ suiteVersion: 4, ...report(THREE) }, 'old.json')).toThrow(/old\.json is neither/);
     expect(() => readSummary({ passRate: 1 }, 'x.json')).toThrow(/x\.json is neither/);
+    // Malformed summaries and reports are refused, not compared.
+    const good = JSON.parse(JSON.stringify(tierSummary(report(THREE), { tier: 'local', suiteVersion: 4 })));
+    expect(() => readSummary({ ...good, tier: 'bogus' }, 's.json')).toThrow(/s\.json is neither/);
+    expect(() => readSummary({ ...good, latencyMs: undefined }, 's.json')).toThrow(/s\.json is neither/);
+    expect(() => readSummary({ ...good, passRate: '1' }, 's.json')).toThrow(/s\.json is neither/);
+    expect(() => readSummary({ ...saved, schemaVersion: 1 }, 'r.json')).toThrow(/r\.json is neither/);
+    expect(() => readSummary({ ...saved, tier: 'cloud' }, 'r.json')).toThrow(/r\.json is neither/);
     expect(() => readSummary(null)).toThrow(/input is neither/);
   });
 

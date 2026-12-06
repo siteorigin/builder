@@ -143,7 +143,10 @@ describe('eval:agent --provider local', () => {
       expect(r.stderr).toMatch(message);
     };
     await bad(['--prompt', 'minimal'], /apply only to --live --provider local/);
-    await bad(['--live', '--provider', 'openai', '--model', 'gpt-6.2-sol', '--prompt', 'minimal'], /apply only to --provider local/);
+    await bad(['--live', '--provider', 'openai', '--model', 'gpt-6.2-sol', '--prompt', 'minimal'], /apply only to --live --provider local/);
+    await bad(['--list', '--context-window', '512'], /apply only to --live --provider local/);
+    await bad(['--summary', join(dir, 'x.json')], /must name different files/);
+    await bad(['--trace', join(dir, 'x.summary.json')], /must name different files/);
     await bad(['--tier', 'cloud'], /--tier "cloud"/);
     await bad(['--live', '--provider', 'local', '--base-url', server.baseURL, '--model', 'm', '--context-window', '512'], /--context-window must be a whole number of tokens from 1024/);
     await bad(['--live', '--provider', 'local', '--base-url', server.baseURL, '--model', 'm', '--prompt', 'tiny'], /--prompt "tiny"/);
