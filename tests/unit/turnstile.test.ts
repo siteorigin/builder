@@ -15,7 +15,7 @@ import { validateState, websiteFormNotes } from '@engine/validate';
 import { RUNTIME_DIR, defFile, generateProject, generateVisitorTextJs, publishedHead } from '@generator/index';
 import { consentPolicy, showsConsent } from '@generator/privacy-consent';
 import { TURNSTILE_KEYS, showsTurnstile } from '@generator/turnstile';
-import { formServiceSetup, formUnsendable, turnstileKeyProblem, turnstileOn } from '@shared/form-contract';
+import { formServiceSetup, formUnsendable, siteKeyTooLong, turnstileKeyProblem, turnstileOn } from '@shared/form-contract';
 import { TURNSTILE_ORIGIN, quietRequest } from '@shared/integrations';
 import { destinationForDiagnostic, formDestinationField, noteState } from '../../src/renderer/src/lib/destinations';
 
@@ -81,11 +81,29 @@ describe('a site key that is not one', () => {
     for (const key of ['https://example.com', '<div data-sitekey="x">', 'two words here']) expect(turnstileKeyProblem(key)).toMatch(/not a Turnstile site key/);
   });
 
-  it.each(['contact.form', 'block.signup'])('is refused before it is saved when it is as long as a secret (%s)', (componentId) => {
+  it.each(['contact.form', 'block.signup'])('is refused before it is saved when it is as long as a secret, and says it may be the secret (%s)', (componentId) => {
     const { s, node, owner } = withForm(ON, componentId);
     const set = (value: string) => run(s, { type: 'instance.setProp', owner, nodeId: node.id, prop: 'turnstileSiteKey', value });
-    expect(() => set('1x0000000000000000000000000000000AA')).toThrow(/longer than 32 characters/);
+    // A secret is never told to be shortened, which would put part of it on the website (#3683).
+    for (const secret of ['1x0000000000000000000000000000000AA', `0x4AAAAAAA${'Bq7_k-'.repeat(8)}xy`]) {
+      expect(() => set(secret)).toThrow(/Cloudflare Turnstile site key: This is too long for a site key\. If it is the secret key, take it out/);
+      expect(() => set(secret)).not.toThrow(/shorten|longer than/i);
+    }
+    expect(() => set(`https://example.com/${'x'.repeat(40)}`)).toThrow(/This is not a Turnstile site key/);
+    // A key with spaces around it is too long only for its spaces: the limit says so.
+    expect(() => set(` ${'x'.repeat(32)} `)).toThrow(/longer than 32 characters/);
     expect(() => set('x'.repeat(32))).not.toThrow();
+    // Placed with the secret already in it, the same.
+    expect(() => run(s, { type: 'node.insert', owner, parentId: null, index: 0, componentId, props: { turnstileSiteKey: '1x0000000000000000000000000000000AA' } })).toThrow(/If it is the secret key, take it out/);
+  });
+
+  it('keeps its words to a form that asks for Turnstile', () => {
+    const { def } = withForm(ON);
+    const secret = '1x0000000000000000000000000000000AA';
+    expect(siteKeyTooLong(def, 'turnstileSiteKey', secret)).toMatch(/secret key, take it out/);
+    expect(siteKeyTooLong(def, 'turnstileSiteKey', 'x'.repeat(32))).toBeUndefined();
+    expect(siteKeyTooLong(def, 'heading', secret)).toBeUndefined();
+    expect(siteKeyTooLong({ ...def, source: def.source!.replaceAll('/runtime/Turnstile.svelte', '/runtime/Other.svelte') }, 'turnstileSiteKey', secret)).toBeUndefined();
   });
 
   it('is a Project health warning that leads to the field, and keeps the form from being called ready', () => {

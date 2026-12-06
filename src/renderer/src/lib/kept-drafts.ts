@@ -90,12 +90,14 @@ export function clearKeptDrafts(): string[] {
 
 /**
  * What a field with a limit says under itself: its count against the limit, and once text over it has been
- * refused, that it was not saved and by how much to shorten it.
+ * refused, that it was not saved and by how much to shorten it. `words`, for text over the limit, says what the field
+ * has to say about it in place of the count (a Turnstile secret key in the site key field, #3683).
  */
-export function limitNote(length: number, limit: number, refused: boolean): { text: string; over: boolean } {
+export function limitNote(length: number, limit: number, refused: boolean, words?: string): { text: string; over: boolean } {
   const over = length > limit;
   const count = `${grouped(length)} / ${grouped(limit)}`;
   if (!over) return { text: count, over };
+  if (words) return { text: refused ? `Not saved: ${words}` : words, over };
   const by = length - limit;
   const shorten = `Shorten it by ${grouped(by)} ${by === 1 ? 'character' : 'characters'} to save it.`;
   return { text: refused ? `Not saved: ${count} characters. ${shorten}` : `${count}. ${shorten}`, over };
@@ -125,7 +127,8 @@ export function notSentReport(why: string, uncertain = false): string {
   return uncertain ? `Not confirmed: ${said} It was on its way, so the host may have it. Copy it to keep it.` : `Not sent: ${said} Copy it to keep it.`;
 }
 
-/** Why a field's text was refused, as leaving the project or saving reports it. */
-export function tooLongReport(name: string, length: number, limit: number): string {
-  return `${name ? `What you typed in ${name}` : 'Something you typed'} is ${grouped(length)} characters, longer than the ${grouped(limit)} allowed, so it has not been saved.`;
+/** Why a field's text was refused, as leaving the project or saving reports it; `words` as for limitNote. */
+export function tooLongReport(name: string, length: number, limit: number, words?: string): string {
+  const what = name ? `What you typed in ${name}` : 'Something you typed';
+  return words ? `${what} has not been saved. ${words}` : `${what} is ${grouped(length)} characters, longer than the ${grouped(limit)} allowed, so it has not been saved.`;
 }

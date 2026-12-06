@@ -323,6 +323,17 @@ export function turnstileKeyProblem(value: unknown): string | undefined {
     : 'This is not a Turnstile site key. Copy the one Cloudflare shows for the widget, such as 0x4AAAAAAA….';
 }
 
+/**
+ * What a definition's Turnstile site key property says in place of its length limit for `value`, or undefined: text over
+ * the limit there is most likely the secret key, pasted by mistake, which shortening would only half publish (#3683).
+ * Text that is a key once its spaces go is left to the limit's own words.
+ */
+export function siteKeyTooLong(def: ComponentDefinition | undefined, prop: string, value: unknown): string | undefined {
+  if (prop !== TURNSTILE_PROP || typeof value !== 'string' || !asksTurnstile(def)) return undefined;
+  const limit = (def!.properties[prop] as { maxLength?: number }).maxLength;
+  return limit !== undefined && value.length > limit ? turnstileKeyProblem(value) : undefined;
+}
+
 /** Where a form service takes Turnstile's secret key, by the endpoint's host. */
 const TURNSTILE_SECRET: Array<[RegExp, string]> = [
   [/(?:^|\.)formspree\.io$/, 'The secret key goes in the form’s settings at Formspree, under CAPTCHA.'],

@@ -1534,6 +1534,9 @@ interface DraftInputProps {
   /** With `limit`, for a short name: the count shows only while the field is focused, or once the text nears or
    *  passes the limit, so a list of names is not a column of counts. Long text keeps its count in view. */
   quietCount?: boolean;
+  /** With `limit`: what to say about text over it in place of its count and the shortening it needs, or undefined to
+   *  say those (a Turnstile secret key pasted as the site key, which shortening would only half publish, #3683). */
+  tooLong?: (text: string) => string | undefined;
   /** Where this field's text belongs in the project (a page's description, an image's alt text), so text
    *  refused for being too long, or by `check`, is kept for it while it is off screen. Without it, text too long is
    *  offered to copy when the field goes away. */
@@ -1646,6 +1649,7 @@ function DraftField({
   limit,
   quietCount,
   code,
+  tooLong: tooLongWords,
   keep,
   keepWhile,
   'aria-describedby': describedBy,
@@ -1947,6 +1951,10 @@ function DraftField({
   // field that is no longer there. Text too long to save, focused or not, stays with the field's place when it
   // has one (another page was opened), and is offered to copy when it has none.
   const nameRef = useRef(restored?.name ?? '');
+  // What text over the limit is reported as: the field's own words for it, else its length against the limit.
+  const longWords = useRef(tooLongWords);
+  longWords.current = tooLongWords;
+  const longReport = (text: string) => tooLongReport(nameRef.current, text.length, limit!, longWords.current?.(text));
   // Kept as soon as it is refused and kept current as it is edited, so a control of the same place that comes up
   // before this one has gone (the field moved into a group) finds it too.
   const stash = (text: string, start: DraftStart, refused?: 'check') => field && keepDraft<DraftStart>(field, { text, start, name: nameRef.current, alive: keepWhile, owner: owner.current, ...(refused ? { refused } : {}) });
@@ -1988,7 +1996,7 @@ function DraftField({
       // Too long to save, or refused and shortened but not saved yet: it stays with the field's place.
       if (fate === 'long') {
         stash(text, from!);
-        markDraft(draftKey, true, over ? tooLongReport(nameRef.current, text.length, limit!) : unsavedReport(nameRef.current));
+        markDraft(draftKey, true, over ? longReport(text) : unsavedReport(nameRef.current));
         return;
       }
       // Refused by its check: it stays with the field's place too, still not saved, and leaving the project says why.
@@ -2011,7 +2019,7 @@ function DraftField({
       if (!open || offered || !(focused.current || over || (gone && refused) || dropped || projectRefused.current)) return;
       // Named with the page it was typed on: the element it belonged to may be what went.
       const copy = copyTextAction(text, labelAt.current ?? unsentLabel(null, nameRef.current));
-      if (over) toast(`${tooLongReport(nameRef.current, text.length, limit!)} The field went away, so copy it to keep it.`, 'error', copy);
+      if (over) toast(`${longReport(text)} The field went away, so copy it to keep it.`, 'error', copy);
       else if (gone && refused) toast(goneReport(nameRef.current), 'error', copy);
       else if (dropped) toast(`${refusedReport(nameRef.current)} The field went away, so copy it to keep it.`, 'error', copy);
       else if (aiRan(from!)) commitDraft(from!.base, () => from!.commit(text), text, { check: true, control: owner.current });
@@ -2081,7 +2089,7 @@ function DraftField({
     // back, now or once leaving the project is decided.
     if (result === TOO_LONG) {
       nameRef.current = fieldName(el, ariaLabel);
-      const report = tooLongReport(nameRef.current, text.length, limit!);
+      const report = longReport(text);
       refusedLast.current = true;
       setTooLong(true);
       stash(text, startedAt.current!);
@@ -2175,7 +2183,7 @@ function DraftField({
         return result;
       }
     };
-  const note = limit !== undefined ? limitNote(draft.length, limit, tooLong) : null;
+  const note = limit !== undefined ? limitNote(draft.length, limit, tooLong, draft.length > limit ? tooLongWords?.(draft) : undefined) : null;
   // A box of code: its count is only there (to see and to hear) once the text nears the limit.
   const codeBox = !!code && !!multiline && !wrap;
   const counted = !!note && (!codeBox || note.over || draft.length >= limit! * CODE_COUNT_AT);
