@@ -425,7 +425,7 @@ describe('a heading above a section of its own in an Elementor container (#3654)
 
   it('heads the video, the questions of an accordion or a toggle, and the tabs under it', async () => {
     const shown = await imported([
-      container({}, heading('Watch us bake'), VIDEO()),
+      container({}, heading('Watch us <code>bake</code>'), VIDEO()),
       container({}, heading('Questions', 'h3'), QUESTIONS('accordion')),
       container({}, heading('More questions'), QUESTIONS('toggle')),
       container({}, heading('What we make'), TABS())
@@ -517,9 +517,14 @@ describe('a heading above a section of its own in an Elementor container (#3654)
 
   it('keeps the heading over a video the export has no file for, and the pictures under a heading left open', async () => {
     const s = site();
-    const layout = [container({}, heading('Our clip'), widget('video', { video_type: 'hosted', hosted_url: { id: 999 } })), container({}, widget('heading', { title: 'Tour<!--' }), GALLERY())];
+    const layout = [
+      container({}, heading('Our clip'), widget('video', { video_type: 'hosted', hosted_url: { id: 999 } })),
+      container({}, widget('heading', { title: 'Tour<!--' }), GALLERY()),
+      container({}, widget('heading', { title: "Tour<span title='open>" }), GALLERY())
+    ];
     const source = await read(wxr([entry('post', 1, 'Clinic', 'clinic', COPY, elementor(layout)), ...ATTACHMENTS], FILES), s);
     expect(text(source.posts[0].body)).toEqual(expect.arrayContaining(['h2:Our clip', '[The oven]', '[Ada]']));
+    expect(text(source.posts[0].body).filter((b) => b === '[The oven]')).toHaveLength(2);
   });
 
   it('keeps the heading as it was in a post’s text', async () => {

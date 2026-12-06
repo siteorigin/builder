@@ -225,7 +225,7 @@ function heroOf(el: Obj, read: Read[]): SoWidget | null {
 }
 
 /** A heading a section can take: words and their inline marks, never a link, a picture or anything left open. */
-const HEADING_WORDS = /^(?:[^<]|<\/?(?:strong|b|em|i|span|mark|sub|sup|small|u|s|br)\b[^<>]*>)*$/i;
+const HEADING_WORDS = /^(?:[^<]|<\/?(?:strong|b|em|i|span|mark|sub|sup|small|u|s|del|ins|code|kbd|abbr|q|cite|time|br)\b(?:[^<>"']|"[^"<>]*"|'[^'<>]*')*>)*$/i;
 
 /** Widgets that a heading right above them heads (#3654): their section's heading, never a text section of its own. */
 const HEADED = new Set(['image-gallery', 'video', 'accordion', 'toggle', 'tabs']);
