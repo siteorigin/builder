@@ -1640,6 +1640,11 @@ export interface SiteIntegrations {
   /** Google Analytics 4, by the measurement ID of the site's web data stream. */
   googleAnalytics?: { measurementId: string };
   /**
+   * Google Ads, by the conversion ID of the account's Google tag (AW-…); `label` is a conversion action's label, which
+   * each form the website sends is recorded as (absent: the tag alone, recording no conversion of its own).
+   */
+  googleAds?: { conversionId: string; label?: string };
+  /**
    * PostHog, by the project API key: `region` its Cloud region (absent: us), `host` the author's own reverse proxy in its
    * place. `storage` cookies keeps an ID in the visitor's browser (absent: memory, nothing kept); `recordings` and
    * `autocapture` on let the project's own settings record sessions and clicks (absent: off).

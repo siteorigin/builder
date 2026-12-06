@@ -226,16 +226,18 @@ describe('the analytics services', () => {
   });
 
   it('loads gtag.js once for every Google service on the page, each configured in turn', () => {
-    for (const consent of [false, true]) {
-      const tag = googleTag(['G-AB12CD34EF', 'AW-123456789'], consent);
+    for (const granted of [null, ['analytics_storage', 'ad_storage', 'ad_user_data'] as const]) {
+      const tag = googleTag(['G-AB12CD34EF', 'AW-123456789'], granted);
       expect(tag.match(/googletagmanager/g)).toHaveLength(1);
       expect(tag).toContain('gtag/js?id=G-AB12CD34EF"');
       expect(tag).toContain("gtag('config', 'G-AB12CD34EF');\ngtag('config', 'AW-123456789');</script>");
     }
+    // The signals granted go in Google's own order, whatever order the services named them in.
+    expect(googleTag(['AW-123456789'], ['ad_user_data', 'analytics_storage', 'ad_storage'])).toContain("gtag('consent', 'update', { ad_storage: 'granted', ad_user_data: 'granted', analytics_storage: 'granted' });");
   });
 
   it('knows which services count the forms the website sends, and says where Plausible needs a goal to show them (#3613)', () => {
-    expect(INTEGRATIONS.filter((i) => i.formEvent).map((i) => i.id)).toEqual(['fathom', 'plausible', 'simpleAnalytics', 'pirsch', 'umami', 'rybbit', 'clarity', 'googleAnalytics', 'posthog', 'matomo']);
+    expect(INTEGRATIONS.filter((i) => i.formEvent).map((i) => i.id)).toEqual(['fathom', 'plausible', 'simpleAnalytics', 'pirsch', 'umami', 'rybbit', 'clarity', 'googleAnalytics', 'googleAds', 'posthog', 'matomo']);
     expect(integration('plausible').setup).toContain('To see the forms sent, add “Form submitted” as a custom event goal in Plausible.');
   });
 
@@ -412,6 +414,7 @@ describe('what Site settings says of an added service (#3616)', () => {
       cloudflare: { service: 'https://dash.cloudflare.com/?to=/:account/web-analytics', setting: 'https://developers.cloudflare.com/web-analytics/get-started/' },
       clarity: { service: 'https://clarity.microsoft.com/projects', setting: 'https://learn.microsoft.com/en-us/clarity/setup-and-installation/clarity-setup' },
       googleAnalytics: { service: 'https://analytics.google.com/', setting: 'https://support.google.com/analytics/answer/9539598' },
+      googleAds: { service: 'https://ads.google.com/', setting: 'https://support.google.com/google-ads/answer/6331304' },
       posthog: { service: 'https://app.posthog.com/', setting: 'https://posthog.com/docs/libraries/js' },
       matomo: { service: 'https://matomo.org/login/', setting: 'https://matomo.org/faq/general/faq_19212/' }
     });
@@ -604,6 +607,137 @@ describe('Microsoft Clarity (#3610)', () => {
     expect(integrationProblem(s.site, 'clarity')).toMatch(/^Project ID: A Clarity project ID is a short code/);
     expect(integrationHead(s.site)).toBe('');
     expect(projectSummary(s, 1).site).not.toHaveProperty('integrations');
+  });
+});
+
+describe('Google Ads (#3623)', () => {
+  const AW = 'AW-123456789';
+  const LABEL = 'AbC-D_efG123';
+  const GA = 'G-AB12CD34EF';
+  const ads = (settings: Record<string, string> = { conversionId: AW, label: LABEL }) => integrations({ googleAds: settings });
+
+  it('keeps the conversion ID and label, splits a send_to pasted for the ID in Site settings, and refuses anything else', () => {
+    expect(run(fresh(), ads({ conversionId: ' aw-123456789 ', label: ` ${LABEL} ` })).site.integrations).toEqual({ googleAds: { conversionId: AW, label: LABEL } });
+    // The label is optional: the tag alone records no conversion of its own.
+    expect(run(fresh(), ads({ conversionId: AW })).site.integrations).toEqual({ googleAds: { conversionId: AW } });
+    // A whole send_to pasted for the ID (quoted or not, from the event snippet) names both settings for Site settings
+    // to fill in, the label in its own case.
+    const id = integration('googleAds').fields.find((f) => f.key === 'conversionId')!;
+    for (const pasted of [`${AW}/${LABEL}`, `'${AW}/${LABEL}'`, ` "aw-123456789/${LABEL}" `]) expect(id.fills!(pasted), pasted).toEqual({ conversionId: AW, label: LABEL });
+    for (const not of [AW, `'${AW}/${LABEL}"`, `${AW}/`, `${AW}/a b`]) expect(id.fills!(not), not).toBeNull();
+    // Sent alone, as an edit does, it is refused rather than kept without its label, the label given or not.
+    for (const settings of [{ conversionId: `${AW}/${LABEL}` }, { conversionId: `${AW}/${LABEL}`, label: LABEL }] as Record<string, string>[])
+      expect(refusal(fresh(), ads(settings))).toMatch(/^Google Ads: Enter the conversion ID alone \(the part of send_to before the slash\)/);
+    // Up to 20 digits.
+    expect(run(fresh(), ads({ conversionId: `AW-${'1'.repeat(20)}` })).site.integrations).toEqual({ googleAds: { conversionId: `AW-${'1'.repeat(20)}` } });
+    for (const bad of ['G-AB12CD34EF', 'AW-', 'AW-ABC123456', '123456789', `${AW}x`, `AW-${'1'.repeat(21)}`, '<script>'])
+      expect(refusal(fresh(), ads({ conversionId: bad })), bad).toMatch(/^Google Ads: (?:A Google Ads conversion ID starts AW-|Conversion ID is at most)/);
+    for (const bad of ['Ab C123', 'AbC/D123', '<script>', 'a'.repeat(65)]) expect(refusal(fresh(), ads({ conversionId: AW, label: bad })), bad).toMatch(/^Google Ads: (?:A conversion label|Conversion label is at most)/);
+    expect(refusal(fresh(), ads({ label: LABEL }))).toMatch(/^Google Ads: Enter the conversion ID/);
+    expect(validateOperation({ type: 'site.update', integrations: { googleAds: { conversionId: AW, extra: '1' } } }).ok).toBe(false);
+    // Edited, and removed, like any other.
+    const added = run(fresh(), ads());
+    expect(run(added, ads({ conversionId: AW, label: '' })).site.integrations).toEqual({ googleAds: { conversionId: AW } });
+    expect(addedIntegrations(run(added, integrations({ googleAds: null })).site)).toEqual([]);
+  });
+
+  it('forgets the label when the conversion ID moves to another account, unless the same change gives one', () => {
+    const added = run(fresh(), ads());
+    // A label is its own account's: kept, it would send conversions to AW-987654321/<the old account's label>.
+    expect(run(added, ads({ conversionId: 'AW-987654321' })).site.integrations).toEqual({ googleAds: { conversionId: 'AW-987654321' } });
+    expect(run(added, ads({ conversionId: 'AW-987654321', label: 'New_Label1' })).site.integrations).toEqual({ googleAds: { conversionId: 'AW-987654321', label: 'New_Label1' } });
+    // The same ID, however it is typed, keeps it; so does a change of the label alone.
+    expect(run(added, ads({ conversionId: ' aw-123456789 ' })).site.integrations).toEqual({ googleAds: { conversionId: AW, label: LABEL } });
+    expect(run(added, ads({ label: 'Other_1' })).site.integrations).toEqual({ googleAds: { conversionId: AW, label: 'Other_1' } });
+  });
+
+  it('shares one Google tag with Google Analytics, loading gtag.js once and configuring both IDs', () => {
+    const s = run(fresh(), integrations({ googleAds: { conversionId: AW, label: LABEL }, googleAnalytics: { measurementId: GA } }));
+    expect(integrationHead(s.site).split('\n')).toEqual([
+      `<script async src="https://www.googletagmanager.com/gtag/js?id=${GA}"></script>`,
+      '<script>window.dataLayer = window.dataLayer || [];',
+      'function gtag() { dataLayer.push(arguments); }',
+      "gtag('js', new Date());",
+      `gtag('config', '${GA}');`,
+      `gtag('config', '${AW}');</script>`
+    ]);
+    const head = publishedHead(s);
+    expect(head.match(/googletagmanager\.com\/gtag\/js/g)).toHaveLength(1);
+    // Alone, the tag loads from its own ID.
+    expect(integrationHead(run(fresh(), ads()).site)).toContain(`gtag/js?id=${AW}"`);
+  });
+
+  it('waits for the visitor’s yes while the site asks, then grants the advertising signals a conversion needs, beside Google Analytics’', () => {
+    const update = (s: ProjectState) => integrationHead(s.site).split('\n').filter((l) => l.startsWith("gtag('consent'"));
+    const asking = run(fresh(), ads(), { type: 'site.update', privacyConsent: true });
+    expect(update(asking)).toEqual([
+      "gtag('consent', 'default', { ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied', analytics_storage: 'denied' });",
+      // Advertising storage and user data, which measuring a conversion needs; personalised ads are never asked about.
+      "gtag('consent', 'update', { ad_storage: 'granted', ad_user_data: 'granted' });"
+    ]);
+    const both = run(asking, integrations({ googleAnalytics: { measurementId: GA } }));
+    expect(update(both)[1]).toBe("gtag('consent', 'update', { ad_storage: 'granted', ad_user_data: 'granted', analytics_storage: 'granted' });");
+    // Google Analytics alone grants analytics storage alone, as before.
+    expect(update(run(both, integrations({ googleAds: null })))[1]).toBe("gtag('consent', 'update', { analytics_storage: 'granted' });");
+    // All of it waits, the conversion's listener too, and a withdrawal denies every signal and expires its cookies.
+    const { now, waits } = publishedHeadParts(asking.site);
+    expect(now).toBe('');
+    expect(waits).toContain(`gtag('config', '${AW}')`);
+    expect(waits).toContain(`send_to: "${AW}/${LABEL}"`);
+    expect(showsConsent(asking)).toBe(true);
+    const head = publishedHead(asking);
+    expect(head.slice(0, head.indexOf('<template'))).not.toContain(AW);
+    expect(head).toContain(`window.dataLayer.push((function () { return arguments; })('consent', 'update', { ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied', analytics_storage: 'denied' }))`);
+    const names = new RegExp(`^(?:${integrationCookies(asking.site)})$`);
+    expect(['_gcl_au', '_gcl_aw', '_gcl_dc', '_gcl_gb', '_gcl_test'].filter((n) => names.test(n))).toHaveLength(5);
+    expect(['_gcl', 'gcl_au', '_gcl_au_x', '_gcl_au1', '_ga', 'session'].filter((n) => names.test(n))).toEqual([]);
+    // The ad click its conversion linker may keep in local storage goes too.
+    expect(head).toContain(`try { localStorage.removeItem('_gcl_ls'); } catch {}`);
+    // Not asked, it is Google's own snippet, with nothing about consent.
+    const open = publishedHead(run(asking, { type: 'site.update', privacyConsent: false }));
+    expect(open).not.toContain("'consent'");
+    expect(open).toContain(`<script async src="https://www.googletagmanager.com/gtag/js?id=${AW}"></script>\n<script>window.dataLayer`);
+  });
+
+  it('records each form the website sends as the conversion its label names, and none without a label', () => {
+    expect(integration('googleAds').formEvent!({ conversionId: AW, label: LABEL })).toEqual({
+      ready: 'window.gtag',
+      send: `() => new Promise((done) => window.gtag('event', 'conversion', { send_to: "${AW}/${LABEL}", event_callback: () => done(), event_timeout: 1000 }))`
+    });
+    const s = run(fresh(), ads());
+    expect(formEventsScript(s.site)).toContain(`send_to: "${AW}/${LABEL}"`);
+    // Each its own destination.
+    expect(formEventsScript(run(s, ads({ conversionId: 'AW-555', label: 'Quote_Lead' })).site)).toContain(`'conversion', { send_to: "AW-555/Quote_Lead"`);
+    // Without a label the tag is there, and no form is recorded.
+    const bare = run(fresh(), ads({ conversionId: AW }));
+    expect(integration('googleAds').formEvent!({ conversionId: AW })).toBeNull();
+    expect(formEventsScript(bare.site)).toBe('');
+    expect(integrationHead(bare.site)).toContain(`gtag('config', '${AW}')`);
+    // Beside Google Analytics each goes to its own ID alone: GA's event never reaches Ads, nor the conversion GA.
+    const both = formEventsScript(run(s, integrations({ googleAnalytics: { measurementId: GA } })).site);
+    expect(both).toContain(`send_to: "${GA}"`);
+    expect(both).toContain(`'conversion', { send_to: "${AW}/${LABEL}"`);
+  });
+
+  it('says in Site settings that it sets cookies for advertising, and tells the AI its settings', () => {
+    const g = integration('googleAds');
+    expect(g.summary).toMatch(/Sets cookies for advertising\.$/);
+    expect(g.status!({ conversionId: AW, label: LABEL })).toBe('Sets cookies for advertising, and records each form the website sends as the conversion.');
+    expect(g.status!({ conversionId: AW })).toBe('Sets cookies for advertising. Records no conversion until it has a conversion label.');
+    expect(g.setup).toMatch(/conversion ID and label from its event snippet’s send_to/);
+    const s = run(fresh(), ads());
+    expect(projectSummary(s, 1).site).toMatchObject({ integrations: { googleAds: { conversionId: AW, label: LABEL } } });
+    expect(integrationSettings(s.site, 'googleAds')).toEqual({ conversionId: AW, label: LABEL });
+  });
+
+  it('is never in the editor’s preview, and Builder’s hidden windows send nothing to it', () => {
+    const s = run(fresh(), ads());
+    expect(generateProject(s).get(LAYOUT)).toContain(AW);
+    const preview = generateProject(s, { instrument: true }).get(LAYOUT)!;
+    expect(preview).not.toContain(AW);
+    expect(preview).not.toContain('googletagmanager');
+    for (const url of [`https://www.googletagmanager.com/gtag/js?id=${AW}`, 'https://googleads.g.doubleclick.net/pagead/viewthroughconversion/123456789/', 'https://www.googleadservices.com/pagead/conversion/123456789/'])
+      expect(quietRequest(url, 'script'), url).toBe(true);
   });
 });
 

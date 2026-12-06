@@ -41,6 +41,12 @@ const plain = (svelte: string) => svelte.replace(/ lang=\{textLang\('\w+'\)\}/g,
 const page = (head: string) =>
   `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Home</title><style>${CONSENT_CSS}</style><script>window.calls = [];</script>\n${head}</head><body>\n${plain(CONSENT_BANNER)}\n<main id="main"><h1>Riverside</h1></main>\n${plain(CONSENT_SETTINGS)}</body></html>`;
 
+/** gtag.js, loaded from whichever Google service's ID comes first. */
+const GTAG = `const run = (a) => { if (a[0] !== 'event') return; const { event_callback, ...params } = a[2]; calls.push(['ga', a[1], params]); setTimeout(event_callback, 10); };
+for (const a of dataLayer) run(a);
+dataLayer.push = (a) => run(a);`;
+const ADS = { conversionId: 'AW-123456789', label: 'AbC-D_efG123' };
+
 /**
  * Each service's script, standing in for the real one: its call records what it was given. Google's processes the
  * commands gtag() queued in dataLayer, and the ones after, calling an event's callback as gtag.js does once it has sent.
@@ -61,9 +67,8 @@ for (const a of queued) window.clarity(...a);`,
   'https://us-assets.i.posthog.com/static/array.js': `const queued = [...window.posthog];
 window.posthog = { capture: (name, properties) => calls.push(['posthog', name, properties]) };
 for (const [method, ...a] of queued) if (method === 'capture') window.posthog.capture(...a);`,
-  'https://www.googletagmanager.com/gtag/js?id=G-TEST1234': `const run = (a) => { if (a[0] !== 'event') return; const { event_callback, ...params } = a[2]; calls.push(['ga', a[1], params]); setTimeout(event_callback, 10); };
-for (const a of dataLayer) run(a);
-dataLayer.push = (a) => run(a);`
+  'https://www.googletagmanager.com/gtag/js?id=G-TEST1234': GTAG,
+  'https://www.googletagmanager.com/gtag/js?id=AW-123456789': GTAG
 };
 
 describe.skipIf(!browserInstalled)('counting sent forms in the site’s analytics', { timeout: 30_000 }, () => {
@@ -149,6 +154,29 @@ describe.skipIf(!browserInstalled)('counting sent forms in the site’s analytic
     await open(publishedHead(site({ posthog: { apiKey: 'phc_AbCdEf0123456789' } })), 300);
     expect(await sent('contact')).toBe(1);
     await expect.poll(calls).toEqual([['posthog', 'Form submitted', { form: 'contact' }]]);
+  });
+
+  it('records a sent form as the Google Ads conversion, beside Google Analytics’ event, each sent to its own ID alone (#3623)', async () => {
+    await open(publishedHead(site({ googleAnalytics: ALL.googleAnalytics, googleAds: ADS })));
+    expect(await sent('contact')).toBe(2);
+    // The conversion carries nothing of the form, its name included.
+    expect(await calls()).toEqual([
+      ['ga', 'form_submitted', { form_id: 'contact', send_to: 'G-TEST1234', event_timeout: 1000 }],
+      ['ga', 'conversion', { send_to: 'AW-123456789/AbC-D_efG123', event_timeout: 1000 }]
+    ]);
+    await context.close();
+    // Without a label the tag is there, and no form is recorded in Ads.
+    await open(publishedHead(site({ googleAnalytics: ALL.googleAnalytics, googleAds: { conversionId: ADS.conversionId } })));
+    expect(await sent('contact')).toBe(1);
+    expect(await calls()).toEqual([['ga', 'form_submitted', { form_id: 'contact', send_to: 'G-TEST1234', event_timeout: 1000 }]]);
+    await context.close();
+    // Alone, on a site that asks, nothing is recorded until the visitor accepts.
+    await open(publishedHead(site({ googleAds: ADS }, true)));
+    expect(await sent('contact')).toBe(0);
+    await tab.getByRole('button', { name: 'Accept' }).click();
+    await expect.poll(() => tab.evaluate('typeof window.gtag')).toBe('function');
+    expect(await sent('contact')).toBe(1);
+    expect(await calls()).toEqual([['ga', 'conversion', { send_to: 'AW-123456789/AbC-D_efG123', event_timeout: 1000 }]]);
   });
 
   it('waits for a service whose script is still loading, and calls nothing once consent is withdrawn meanwhile', async () => {

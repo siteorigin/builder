@@ -4665,6 +4665,8 @@ function setIntegrations(site: ProjectState['site'], patch: NonNullable<Op<'site
       const problem = integrationFieldProblem(field, given[field.key]);
       if (problem) fail(`${name}: ${problem}`);
       const kept = field.text(given[field.key]);
+      // What belongs to the value it had goes with it, unless this change gives it too.
+      if (existing && kept !== field.text(before[field.key])) for (const key of field.resets ?? []) if (given[key] === undefined) delete settings[key];
       if (kept) settings[field.key] = kept;
       else delete settings[field.key];
     }

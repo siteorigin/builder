@@ -42,6 +42,11 @@
  *   visitor's choice in Consent Mode v2 (googleTag). Every Google service on the page shares the one Google tag. It
  *   counts the pages a visitor opens after the first only with the web stream's "Page changes based on browser history
  *   events" setting on, which Google keeps with the stream, out of the page's reach: Site settings says to keep it on.
+ * - Google Ads: the account's conversion ID (AW-…) on the same Google tag, and each form the website sends recorded as
+ *   the conversion its label names (`gtag('event', 'conversion', { send_to })`), as
+ *   https://support.google.com/google-ads/answer/6331304 describes. It is advertising: it sets cookies for it, and on a
+ *   site that asks for consent the visitor's yes grants the Google tag advertising storage and user data
+ *   (Integration.googleConsent) as well as what Google Analytics has.
  * - PostHog: its snippet with the project API key, sending to PostHog Cloud's US or EU region or the author's own
  *   reverse proxy, as https://posthog.com/docs/libraries/js describes. It counts a pageview on each change of address
  *   itself (`capture_pageview: 'history_change'`). It keeps nothing in the visitor's browser, records no sessions and
@@ -60,7 +65,7 @@
  * that itself; one that counts only the page a visitor first opens asks to hear of each page after it
  * (Integration.pageChanges), and the website's layout then tells it (PAGE_CHANGE_EVENT).
  *
- * Every one but Cloudflare's also counts the forms the website sends (#3613): `formEvent` is its call for one, which
+ * Every one but Cloudflare's (and Google Ads' without a conversion label) also counts the forms the website sends (#3613): `formEvent` is its call for one, which
  * the published head's listener makes (generator/form-events.ts).
  *
  * tests/e2e/published-analytics.ts builds a site with each and counts what each service's own script reports.
@@ -68,7 +73,7 @@
 import type { SiteDoc, SiteIntegrations } from './types';
 
 /** The integrations' keys under `site.integrations`, in the order Site settings lists them. */
-export const INTEGRATION_IDS = ['fathom', 'plausible', 'simpleAnalytics', 'pirsch', 'umami', 'rybbit', 'cloudflare', 'clarity', 'googleAnalytics', 'posthog', 'matomo'] as const;
+export const INTEGRATION_IDS = ['fathom', 'plausible', 'simpleAnalytics', 'pirsch', 'umami', 'rybbit', 'cloudflare', 'clarity', 'googleAnalytics', 'googleAds', 'posthog', 'matomo'] as const;
 export type IntegrationId = (typeof INTEGRATION_IDS)[number];
 
 /** One setting an integration asks for, as Site settings shows it and the site keeps it. */
@@ -87,6 +92,11 @@ export interface IntegrationField {
   missing?: string;
   /** It may be the site's own domain, which Site settings suggests. */
   siteDomain?: true;
+  /**
+   * The settings that belong to this one's value (a conversion label belongs to its Google Ads account): changed, it
+   * clears them, unless the same change gives them too.
+   */
+  resets?: readonly string[];
   /** An address can be pasted here and is reduced to what is kept, so only that, never what is typed, has to fit `max`. */
   takesAddress?: true;
   /** The other settings a value pasted here names, by their keys ("" for one to be left empty), or null for none. */
@@ -124,10 +134,21 @@ interface IntegrationBase {
   /** What the handover README adds about it, after who holds its data. */
   handover?: string;
   /**
+   * Advertising rather than analytics: the cookies it sets are for advertising, which Site settings (its summary and
+   * status) and the handover README say.
+   */
+  advertising?: true;
+  /**
+   * For a Google service, on a site that asks visitors for consent: the Consent Mode v2 signals the visitor's yes grants
+   * it, which the shared Google tag sends (googleTag). Every other signal stays denied.
+   */
+  googleConsent?: readonly GoogleConsentSignal[];
+  /**
    * For a service with a consent API of its own (the Google tag's signals are googleTag's), on a site that asks
    * visitors for consent: `granted`, a script that follows its tags and waits with them, so it runs once the visitor
    * accepts and tells the service so; `denied`, a script statement the consent script runs while the service is loaded,
-   * when the visitor's yes no longer holds, before the page reloads (consentDenials). Both from its settings.
+   * when the visitor's yes no longer holds, before the page reloads (consentDenials). Both from its settings. A Google
+   * service's `granted` is never written: the shared Google tag says its yes (googleConsent).
    */
   consent?(settings: Readonly<Record<string, string>>): { granted?: string; denied: string };
   /**
@@ -156,9 +177,10 @@ interface IntegrationBase {
   /**
    * How it records a form the website sent, when the service takes events (#3613): `ready`, a script expression that
    * is its call's function once its script has run, and `send`, a script function of the form's name that records it
-   * and may return a promise of the report leaving. Absent: the service has no events, and sent forms are not counted.
+   * and may return a promise of the report leaving. Absent, or null for these settings: the service records no event
+   * for a sent form.
    */
-  formEvent?(settings: Readonly<Record<string, string>>): { ready: string; send: string };
+  formEvent?(settings: Readonly<Record<string, string>>): { ready: string; send: string } | null;
 }
 
 /**
@@ -334,8 +356,29 @@ function clarityIdText(v: unknown): string {
 export const GTAG_SCRIPT = 'https://www.googletagmanager.com/gtag/js';
 /** Google's Consent Mode v2 signals: what a visitor's choice says about Google's storage and its use for advertising. */
 export const GOOGLE_CONSENT_SIGNALS = ['ad_storage', 'ad_user_data', 'ad_personalization', 'analytics_storage'] as const;
+export type GoogleConsentSignal = (typeof GOOGLE_CONSENT_SIGNALS)[number];
 /** Every signal denied, as a script's object literal: the Google tag's default, and what a withdrawal tells it. */
 export const GOOGLE_CONSENT_DENIED = `{ ${GOOGLE_CONSENT_SIGNALS.map((s) => `${s}: 'denied'`).join(', ')} }`;
+/** Where the Google Ads tag reports conversions and visits from ads (beside www.google.com, which gtag.js reaches only once loaded). */
+const GOOGLE_ADS_REPORTS = ['https://googleads.g.doubleclick.net', 'https://www.googleadservices.com'];
+/** A Google Ads conversion ID: the account's Google tag ID, AW- and its digits. */
+const GOOGLE_ADS_ID = /^AW-[0-9]{1,20}$/;
+/** A conversion action's label, after the slash in its event snippet's send_to: letters, digits, dashes and underscores. */
+const GOOGLE_ADS_LABEL = /^[A-Za-z0-9_-]{1,64}$/;
+/** A whole send_to value pasted for the conversion ID (AW-123456789/AbC-D_efG, quoted or not): the ID, and the label after its slash. */
+function googleAdsSendTo(v: unknown): { id: string; label: string } | null {
+  const parts = /^(AW-[0-9]+)\/([A-Za-z0-9_-]+)$/i.exec(trimmed(v).replace(/^(['"])(.*)\1$/, '$2'));
+  return parts ? { id: parts[1].toUpperCase(), label: parts[2] } : null;
+}
+/**
+ * What is typed for the conversion ID, as kept: upper case. A whole send_to is kept as typed (its label's case is its
+ * own), so only Site settings, which splits a pasted one into both settings (`fills`), takes it, and an edit that sends
+ * one alone is refused rather than losing its label.
+ */
+const googleAdsIdText = (v: unknown): string => {
+  const t = trimmed(v);
+  return googleAdsSendTo(t) ? t : t.toUpperCase();
+};
 const GOOGLE_ANALYTICS_REPORTS = ['https://www.google-analytics.com', 'https://region1.google-analytics.com', 'https://analytics.google.com', 'https://region1.analytics.google.com', 'https://stats.g.doubleclick.net'];
 
 /** A Plausible script ID: its site's own script is …/js/pa-<id>.js. Opaque, so its case is kept. */
@@ -791,7 +834,7 @@ export const INTEGRATIONS: readonly Integration[] = [
     // has loaded (the consent signal, a sent form) waits for it, as Microsoft's own snippet sets it up.
     tags: (s) =>
       `<script>window.clarity = window.clarity || function () { (clarity.q = clarity.q || []).push(arguments); };</script>\n<script async src="${CLARITY_TAG}${s.projectId}"></script>`,
-    // Builder's banner asks about analytics alone: advertising storage stays denied.
+    // It is added for analytics, not advertising: advertising storage stays denied.
     consent: () => ({
       granted: `<script>clarity('consentv2', { ad_Storage: 'denied', analytics_Storage: 'granted' });</script>`,
       denied: `if (typeof window.clarity === 'function') window.clarity('consentv2', { ad_Storage: 'denied', analytics_Storage: 'denied' });`
@@ -821,6 +864,7 @@ export const INTEGRATIONS: readonly Integration[] = [
       }
     ],
     googleTagId: (s) => s.measurementId,
+    googleConsent: ['analytics_storage'],
     origins: [new URL(GTAG_SCRIPT).origin, ...GOOGLE_ANALYTICS_REPORTS],
     // To this measurement ID alone (never another tag the head code configures), with a callback once it has been sent:
     // https://developers.google.com/tag-platform/gtagjs/routing
@@ -828,6 +872,71 @@ export const INTEGRATIONS: readonly Integration[] = [
       ready: 'window.gtag',
       send: `(form) => new Promise((done) => window.gtag('event', ${JSON.stringify(GA_FORM_EVENT_NAME)}, { form_id: form, send_to: ${JSON.stringify(s.measurementId)}, event_callback: () => done(), event_timeout: 1000 }))`
     })
+  },
+  {
+    id: 'googleAds',
+    name: 'Google Ads',
+    summary: 'Records the forms visitors send as a Google Ads conversion, so Google can optimize your campaigns. Sets cookies for advertising.',
+    links: { service: 'https://ads.google.com/', setting: 'https://support.google.com/google-ads/answer/6331304' },
+    setup: 'In Google Ads, make a website conversion action set up with code (Goals > Conversions), and copy the conversion ID and label from its event snippet’s send_to (AW-…/…).',
+    // Its own on the site's domain: the conversion linker's _gcl_au, and the ad click IDs it keeps (_gcl_aw, _gcl_dc, _gcl_gb…).
+    cookies: /^_gcl_[a-z]+$/,
+    advertising: true,
+    handover: 'it is the Google tag of the site’s Google Ads account',
+    // What measuring a conversion needs: its cookies, and sending what it learns of the visitor to Google for ads.
+    // Personalised ads (remarketing) are not what it is added for, so ad_personalization stays denied.
+    googleConsent: ['ad_storage', 'ad_user_data'],
+    fields: [
+      {
+        key: 'conversionId',
+        label: 'Conversion ID',
+        info: 'Your Google Ads account’s Google tag ID, starting AW-: in a conversion action’s event snippet it is the part of send_to before the slash.',
+        placeholder: 'AW-123456789',
+        // Room for a whole send_to typed for it, so its check says to split it rather than that it is too long.
+        max: 100,
+        missing: 'Enter the conversion ID from Google Ads, starting AW-.',
+        // A whole send_to pasted for it (from a conversion action's event snippet) is split into the ID and its label.
+        takesAddress: true,
+        // A label is another account's once the ID changes.
+        resets: ['label'],
+        fills: (v) => {
+          const sendTo = googleAdsSendTo(v);
+          return sendTo ? { conversionId: sendTo.id, label: sendTo.label } : null;
+        },
+        text: googleAdsIdText,
+        problem: (v) =>
+          googleAdsSendTo(v)
+            ? 'Enter the conversion ID alone (the part of send_to before the slash), and the label after the slash as the conversion label.'
+            : GOOGLE_ADS_ID.test(v)
+              ? null
+              : 'A Google Ads conversion ID starts AW- and has digits after it, such as AW-123456789.'
+      },
+      {
+        key: 'label',
+        label: 'Conversion label',
+        info: 'The label of the conversion action each form sent counts as: in its event snippet it is the part of send_to after the slash. Leave it empty to add the tag alone, recording no conversion.',
+        placeholder: 'AbC-D_efG123',
+        max: 64,
+        optional: true,
+        text: trimmed,
+        problem: (v) => (GOOGLE_ADS_LABEL.test(v) ? null : 'A conversion label is the letters, digits, dashes and underscores after the slash in send_to, such as AbC-D_efG123.')
+      }
+    ],
+    status: (s) => (s.label ? 'Sets cookies for advertising, and records each form the website sends as the conversion.' : 'Sets cookies for advertising. Records no conversion until it has a conversion label.'),
+    googleTagId: (s) => s.conversionId,
+    // The Google tag hears a withdrawal on its queue (consentDenials); this forgets the ad click the conversion linker
+    // may have kept in local storage beside its cookies. Granted, there is nothing of its own to say.
+    consent: () => ({ granted: '', denied: `try { localStorage.removeItem('_gcl_ls'); } catch {}` }),
+    origins: [new URL(GTAG_SCRIPT).origin, ...GOOGLE_ADS_REPORTS],
+    // The conversion, to this conversion action alone, with a callback once it has been sent:
+    // https://support.google.com/google-ads/answer/6331304 and https://developers.google.com/tag-platform/gtagjs/routing
+    formEvent: (s) =>
+      s.label
+        ? {
+            ready: 'window.gtag',
+            send: `() => new Promise((done) => window.gtag('event', 'conversion', { send_to: ${JSON.stringify(`${s.conversionId}/${s.label}`)}, event_callback: () => done(), event_timeout: 1000 }))`
+          }
+        : null
   },
   {
     id: 'posthog',
@@ -1187,25 +1296,28 @@ export function integrationCookies(site: Pick<SiteDoc, 'integrations'>): string 
  * digits, so none needs escaping in the address or the script): gtag.js loaded once, from the first ID, and each
  * configured in turn, as https://developers.google.com/tag-platform/gtagjs/install describes.
  *
- * On a site that asks visitors for consent the tag runs only once the visitor has agreed (basic Consent Mode: nothing
- * reaches Google before), and tells Google so in Consent Mode v2, in the order
+ * On a site that asks visitors for consent (`granted` given) the tag runs only once the visitor has agreed (basic
+ * Consent Mode: nothing reaches Google before), and tells Google so in Consent Mode v2, in the order
  * https://developers.google.com/tag-platform/security/guides/consent describes: every signal denied by default, then
- * the visitor's choice (analytics storage alone: nothing on the site asks for advertising consent), before the IDs are
- * configured and gtag.js loads. A withdrawal denies them all again before the page reloads (privacy-consent.ts).
- * Without consent asked, it is Google's own snippet.
+ * the visitor's yes for the signals the page's Google services need (Integration.googleConsent: analytics storage for
+ * Google Analytics, advertising storage and user data for Google Ads), before the IDs are configured and gtag.js loads.
+ * A withdrawal denies them all again before the page reloads (privacy-consent.ts). Without consent asked (`granted`
+ * null), it is Google's own snippet.
  */
-export function googleTag(ids: readonly string[], consent: boolean): string {
+export function googleTag(ids: readonly string[], granted: readonly GoogleConsentSignal[] | null): string {
   const loader = `<script async src="${GTAG_SCRIPT}?id=${ids[0]}"></script>`;
+  const yes = GOOGLE_CONSENT_SIGNALS.filter((s) => granted?.includes(s));
   const commands = [
     'window.dataLayer = window.dataLayer || [];',
     'function gtag() { dataLayer.push(arguments); }',
-    ...(consent ? [`gtag('consent', 'default', ${GOOGLE_CONSENT_DENIED});`, "gtag('consent', 'update', { analytics_storage: 'granted' });"] : []),
+    ...(granted ? [`gtag('consent', 'default', ${GOOGLE_CONSENT_DENIED});`] : []),
+    ...(yes.length ? [`gtag('consent', 'update', { ${yes.map((s) => `${s}: 'granted'`).join(', ')} });`] : []),
     "gtag('js', new Date());",
     ...ids.map((id) => `gtag('config', '${id}');`)
   ];
   const bootstrap = `<script>${commands.join('\n')}</script>`;
   // Asked for consent, the queue is ready before gtag.js reads it.
-  return consent ? `${bootstrap}\n${loader}` : `${loader}\n${bootstrap}`;
+  return granted ? `${bootstrap}\n${loader}` : `${loader}\n${bootstrap}`;
 }
 
 /** Whether the website has the Google tag (googleTag): one of its integrations is a Google service. */
@@ -1269,7 +1381,7 @@ export function integrationHead(site: Pick<SiteDoc, 'integrations' | 'privacyCon
     if (!i.googleTagId) return granted ? [i.tags(settings), granted] : [i.tags(settings)];
     if (googled) return [];
     googled = true;
-    return [googleTag(google, consent)];
+    return [googleTag(google, consent ? usable.flatMap(({ integration: g }) => (g.googleTagId ? (g.googleConsent ?? []) : [])) : null)];
   });
   return [...listeners, ...tags].join('\n');
 }

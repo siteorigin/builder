@@ -1112,6 +1112,7 @@ export const OPERATION_SCHEMAS = {
         cloudflare: integrationOp('cloudflare', { token: 'Token from its JS snippet (32 hex digits).' }).describe('Cloudflare Web Analytics (no cookies).'),
         clarity: integrationOp('clarity', { projectId: 'Clarity project ID, e.g. "abcde12345".' }).describe('Microsoft Clarity: heatmaps and session recordings (sets cookies).'),
         googleAnalytics: integrationOp('googleAnalytics', { measurementId: 'e.g. "G-XXXXXXXXXX".' }).describe('Google Analytics 4 (sets cookies).'),
+        googleAds: integrationOp('googleAds', { conversionId: 'Google Ads conversion ID alone, "AW-" and digits ("AW-123456789"), from the Google tag or the event snippet\'s send_to before the slash.', label: 'Conversion label, after the slash in the event snippet\'s send_to; each form sent is recorded as that conversion. "" records none.' }).describe('Google Ads tag and conversion tracking (sets cookies for advertising).'),
         posthog: integrationOp('posthog', {
           apiKey: 'Project API key ("phc_…"), never a personal one.',
           region: 'PostHog Cloud region; default "us".',

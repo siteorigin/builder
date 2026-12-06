@@ -474,6 +474,38 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
     expect([await ui(), await commands(tab), requests]).toEqual(['choose', [...accepted, ['consent', 'update', denied]], []]);
   });
 
+  it('grants Google Ads the advertising signals a conversion needs beside Google Analytics’, on one gtag.js, and takes them back with its cookies (#3623)', async () => {
+    const ads = applyOperations(state, [{ type: 'site.update', integrations: { fathom: null, googleAnalytics: { measurementId: 'G-AB12CD34EF' }, googleAds: { conversionId: 'AW-123456789', label: 'AbC-D_efG123' } } }]).state;
+    await open({ head: publishedHead(ads) });
+    const commands = () => tab.evaluate<unknown[][]>(`JSON.parse(sessionStorage.getItem('gtag') || '[]')`);
+    await settle();
+    // Before the visitor's yes, Google has nothing: no request, not even a queue.
+    expect([requests, await commands(), await tab.evaluate('typeof window.dataLayer + typeof window.gtag')]).toEqual([[], [], 'undefinedundefined']);
+    const denied = { ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied', analytics_storage: 'denied' };
+    // Personalised ads stay denied: nothing on the site is for them.
+    const accepted = [['consent', 'default', denied], ['consent', 'update', { ad_storage: 'granted', ad_user_data: 'granted', analytics_storage: 'granted' }], ['js', 'date'], ['config', 'G-AB12CD34EF'], ['config', 'AW-123456789'], ['gtag.js loaded']];
+    await tab.getByRole('button', { name: 'Accept' }).click();
+    await expect.poll(commands).toEqual(accepted);
+    // Beside the head code's own script, which waited with it.
+    expect(requests.filter((r) => r.startsWith('https://www.googletagmanager.com/'))).toEqual(['https://www.googletagmanager.com/gtag/js?id=G-AB12CD34EF']);
+    // As its conversion linker sets them: on the site's domain and on the host.
+    await context.addCookies([
+      { name: '_gcl_au', value: '1.1.1', domain: '.consent.test', path: '/' },
+      { name: '_gcl_aw', value: 'GCL.1.x', domain: 'consent.test', path: '/' },
+      { name: '_ga', value: 'GA1.1.1', domain: '.consent.test', path: '/' },
+      { name: 'session', value: 'keep', domain: 'consent.test', path: '/' }
+    ]);
+    await tab.evaluate(`localStorage.setItem('_gcl_ls', 'click'), localStorage.setItem('mine', 'keep')`);
+    await tab.getByRole('button', { name: 'Privacy settings' }).click();
+    requests = [];
+    await Promise.all([tab.waitForEvent('load'), tab.getByRole('button', { name: 'Reject' }).click()]);
+    await settle();
+    expect(await commands()).toEqual([...accepted, ['consent', 'update', denied]]);
+    expect(requests.filter((r) => r.startsWith('https://www.googletagmanager.com/'))).toEqual([]);
+    expect((await context.cookies()).map((c) => c.name)).toEqual(['session']);
+    expect(await tab.evaluate(`[localStorage.getItem('_gcl_ls'), localStorage.getItem('mine')]`)).toEqual([null, 'keep']);
+  });
+
   it('gives Google nothing on a first no, not even a queue', async () => {
     await open({ head: publishedHead(applyOperations(state, [{ type: 'site.update', integrations: { fathom: null, googleAnalytics: { measurementId: 'G-AB12CD34EF' } } }]).state) });
     await tab.getByRole('button', { name: 'Reject' }).click();
