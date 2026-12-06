@@ -30,7 +30,7 @@ const fresh = () => createStarterState('business', 'Test Studio', false);
 /** A single empty Home page: nothing on it but what a test places. */
 const blank = () => createStarterState('blank', 'Test Studio', false);
 /** The cards of every list on a page, by the class of the design's card element. */
-const cards = (html: string) => html.match(/<li class="so-[a-z0-9-]+__card\b/g) ?? [];
+const cards = (html: string) => html.match(/<li class="so-[a-z0-9_-]+__card\b/g) ?? [];
 const home = (s: ProjectState) => s.pages[s.site.homePageId];
 const apply = (s: ProjectState, ops: EditOperation[]) => applyOperations(s, ops).state;
 const filterProblems = (s: ProjectState) => validateState(s).filter((d) => d.code === 'FILTER_INVALID');
