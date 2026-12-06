@@ -24,6 +24,7 @@ import { sampleAssetId } from '@engine/theme-content';
 import { POSTS_COLLECTION_ID } from '@shared/collections';
 import { STYLES_DIR, generateProject, pageFile } from '@generator/index';
 import { thumbCrop, type Box } from '../../src/main/runtime/component-thumbs';
+import { inkBounds } from '../../src/runtime/ink-bounds.js';
 
 /**
  * The page a thumbnail is photographed on: a section at desktop width. The photograph is a 16:10 frame around what
@@ -149,23 +150,12 @@ export function previewProject(pack: ThemePack): { state: ProjectState; cases: C
 }
 
 /**
- * The preview bridge's own measure of where a page paints (inkBounds in bridge.client.js), run in the photographed
- * page, so a theme's thumbnails are framed exactly as a project component's are.
+ * The preview bridge's own measure of where a page paints (src/runtime/ink-bounds.js), as an expression that runs it in
+ * the photographed page, so a theme's thumbnails are framed exactly as a project component's are. Its text is part of
+ * every thumbnail's cache key, so a Windows checkout's CRLF line endings are made LF first.
  */
 export function inkBoundsSource(): string {
-  return inkBoundsFrom(readFileSync(fileURLToPath(new URL('../../src/runtime/bridge.client.js', import.meta.url)), 'utf8'));
-}
-
-/**
- * inkBounds() out of the bridge's source, as an expression that runs it. Line endings are normalised first: a Windows
- * checkout has CRLF, and the function's closing `\n}\n` would never be found.
- */
-export function inkBoundsFrom(source: string): string {
-  const bridge = source.replace(/\r\n/g, '\n');
-  const start = bridge.indexOf('\nfunction inkBounds() {');
-  const end = start < 0 ? -1 : bridge.indexOf('\n}\n', start);
-  if (end < 0) throw new Error('The preview bridge has no inkBounds() to frame thumbnails with.');
-  return `(${bridge.slice(start + 1, end + 2)})()`;
+  return `(${String(inkBounds).replace(/\r\n/g, '\n')})()`;
 }
 
 /** The html of a thumbnail's page: a block in a column of its own width, centred, and a section as wide as the window. */

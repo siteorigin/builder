@@ -6,6 +6,7 @@ import react from '@vitejs/plugin-react';
 import type * as Notices from './build/notices.cjs';
 import type * as OneByte from './build/one-byte.cjs';
 import { readBuildStamp } from './src/main/build-info';
+import { browserBundlePlugin } from './scripts/browser-bundle';
 import { editorCspPlugin } from './src/shared/editor-csp';
 
 // Each build records the packages compiled into it, for the app's third-party notices (build/notices.cjs).
@@ -49,7 +50,7 @@ export default defineConfig({
   main: {
     resolve: { alias },
     define: { __BUILD_COMMIT__: JSON.stringify(stamp.commit), __BUILD_DATE__: JSON.stringify(stamp.builtAt) },
-    plugins: [notices('main'), syncCli(), buildStamp(), oneByteScriptsPlugin('main')],
+    plugins: [browserBundlePlugin(), notices('main'), syncCli(), buildStamp(), oneByteScriptsPlugin('main')],
     build: {
       externalizeDeps: { exclude: ['zod'] },
       rollupOptions: {

@@ -1,7 +1,10 @@
 import { resolve } from 'node:path';
 import { defineConfig } from 'vitest/config';
+import { browserBundlePlugin } from './scripts/browser-bundle';
 
 export default defineConfig({
+  // The preview bridge is served bundled (src/runtime/dev-plugin.ts), and the tests run the same bundle.
+  plugins: [browserBundlePlugin()],
   resolve: {
     alias: {
       '@shared': resolve('src/shared'),

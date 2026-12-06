@@ -2,12 +2,11 @@
  * The layout inspection runs the real preview bridge in a real browser frame with classic scrollbars,
  * because the bug it guards against (a scrollbar narrowing the measured viewport) only exists in layout.
  */
-import { existsSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { existsSync } from 'node:fs';
 import { chromium } from 'playwright';
 import { describe, expect, it } from 'vitest';
+import { bridge } from './bridge-script';
 
-const bridge = readFileSync(resolve('src/runtime/bridge.client.js'), 'utf8');
 const browserInstalled = existsSync(chromium.executablePath());
 
 describe('layout inspection width', () => {
