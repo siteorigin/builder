@@ -925,7 +925,9 @@ const ENDPOINT_TOOLS: ToolName[] = [...ENDPOINT_READS, 'create_endpoint', 'updat
  * Developer mode and a site with a server, as every endpoint does.
  */
 const SHOPIFY_READS: ToolName[] = ['list_shopify_catalogue', 'inspect_unresolved_shopify_bindings'];
-const SHOPIFY_TOOLS: ToolName[] = ['connect_shopify_demo', ...SHOPIFY_READS, 'bind_shopify_product', 'bind_shopify_collection', 'install_shopify_endpoints'];
+/** What a run limited to a page or a selection may do with the store (#3604): read it, and choose for its own placements. */
+const SHOPIFY_PAGE_TOOLS: ToolName[] = [...SHOPIFY_READS, 'bind_shopify_product', 'bind_shopify_collection'];
+const SHOPIFY_TOOLS: ToolName[] = ['connect_shopify_demo', ...SHOPIFY_PAGE_TOOLS, 'install_shopify_endpoints'];
 /** Offered by task mode (see toolsForRun), never as part of the general set. */
 /** The editor's own controls (#1405): offered by toolsForRun when the app can run them, never as part of the general set. */
 const EDITOR_TOOLS: ToolName[] = ['set_preview', 'step_history'];
@@ -1382,20 +1384,39 @@ function withEndpointTools(
 }
 
 /**
- * The site's Shopify store beside a run's tools (#3222): every tool to a whole-site run, the reads to a question,
- * nothing to a run limited to less (it asks to widen first). Only with a host for it, never for a live-session guest,
- * and only when the request asks about the shop, as the endpoint tools are. The endpoints' install only where endpoints
- * are offered (Developer mode) on a site with a server.
+ * The site's Shopify store beside a run's tools (#3222): every tool to a whole-site run, the reads to a question, and to
+ * a run limited to a page or a selection on one (#3604) the reads and the bind tools, since choosing a product or
+ * collection for one of its own placements is a change of that size. Connecting a store and installing its endpoints
+ * change the whole site, so they wait for a wider scope. A post's run reads the catalogue alone, and a collection layout
+ * or a component's own design gets none: no bind tool names a placement in them. Only with a host for it, never for a live-session guest, and only when
+ * the request asks about the shop, as the endpoint tools are. The endpoints' install only where endpoints are offered
+ * (Developer mode) on a site with a server.
  */
 function withShopifyTools(
   run: RunTools,
-  opts: { state: ProjectState; shopify?: boolean; shopifyRequest?: boolean; endpoints?: boolean; codeEnabled: boolean; delegated?: boolean; selection?: unknown; group?: unknown; page?: unknown; entry?: unknown; layout?: unknown; definitionTarget?: unknown }
+  opts: { state: ProjectState; shopify?: boolean; shopifyRequest?: boolean; endpoints?: boolean; codeEnabled: boolean; delegated?: boolean; selection?: { owner: OwnerRef } | null; group?: OwnerRef | null; page?: unknown; entry?: unknown; layout?: unknown; definition?: boolean; definitionTarget?: unknown }
 ): RunTools {
   if (!opts.shopify || opts.delegated || run.task || !opts.shopifyRequest) return run;
   const scoped = !!(opts.selection || opts.group || opts.page || opts.entry || opts.layout || opts.definitionTarget);
   // Endpoints run only on a site with a server: a static site is never offered an install that can only be refused.
   const install = !!opts.endpoints && opts.codeEnabled && runsOnNode(opts.state.site);
-  const names = run.mode === 'site' ? SHOPIFY_TOOLS.filter((n) => n !== 'install_shopify_endpoints' || install) : run.mode === 'ask' && !scoped ? SHOPIFY_READS : [];
+  // A selection (or layers selected together) on a page or in the shared header and footer: what a bind tool names.
+  const within = opts.selection?.owner ?? opts.group;
+  const placed = !!within && (within.kind === 'page' || within.kind === 'shell') && !opts.definition && !opts.definitionTarget;
+  const pageSized = run.mode === 'page' || ((run.mode === 'selection' || run.mode === 'general') && placed);
+  // A post's run may name a product or link to one in its text: it reads the catalogue, and chooses for no placement.
+  const names =
+    run.mode === 'site'
+      ? SHOPIFY_TOOLS.filter((n) => n !== 'install_shopify_endpoints' || install)
+      : run.mode === 'ask'
+        ? scoped
+          ? []
+          : SHOPIFY_READS
+        : pageSized
+          ? SHOPIFY_PAGE_TOOLS
+          : run.mode === 'entry'
+            ? (['list_shopify_catalogue'] as ToolName[])
+            : [];
   const extra = names.filter((n) => !run.tools.some((t) => t.name === n)).map(plainTool);
   return extra.length ? { ...run, tools: [...run.tools, ...extra] } : run;
 }
