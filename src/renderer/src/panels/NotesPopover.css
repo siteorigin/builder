@@ -139,7 +139,7 @@
   .notes-popover .list-row:is(:hover, :has(:focus-visible, [aria-expanded='true'])) { background: var(--hover); --disabled-ink: var(--disabled-ink-tinted); }
   .notes-popover .list-row .row-actions { display: flex; justify-content: flex-end; gap: 2px; padding-top: 1px; }
   .notes-popover .list-row .row-actions > * { opacity: 0; }
-  .notes-popover .list-row:is(:hover, :has(:focus-visible, [aria-expanded='true'])) .row-actions > * { opacity: 1; }
+  .notes-popover .list-row:is(:hover, :has(:focus-visible, [aria-expanded='true'])) .row-actions > :where(button, span) { opacity: 1; }
   @media (hover: none) { .notes-popover .list-row .row-actions > * { opacity: 1; } }
 
   /* A note: its author's initial in a disc (the host's own in the accent), the note, where it is and when; Resolve

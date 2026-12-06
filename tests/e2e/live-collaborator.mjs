@@ -287,20 +287,22 @@ try {
   });
   assert.equal(pinned.authorName, 'Robin');
   assert.equal(pinned.resolved, false);
-  await gw.locator('.status-bar .notes-btn').click();
-  const open = gw.getByRole('list', { name: 'Open notes' });
+  const notesButton = gw.getByRole('button', { name: /^Notes,/ });
+  await notesButton.click();
+  const notesDialog = gw.getByRole('dialog', { name: 'Notes', exact: true });
+  const open = notesDialog.getByRole('list', { name: 'Open notes' });
   const noteRow = open.locator('.notes-row', { hasText: noteText });
   await noteRow.waitFor({ timeout: 10000 });
-  // The box follows the notes as the host has them: it is ticked once the host has resolved the note.
-  await noteRow.getByRole('checkbox', { name: 'Resolve' }).click();
+  // Resolving a note in the collaborator's editor is sent to the host.
+  await noteRow.getByRole('button', { name: `Resolve: ${noteText}`, exact: true }).click();
   await eventually(async () => {
     const note = (await hw.evaluate((key) => window.builder.notes.list(key), workspaceKey))?.notes.find((n) => n.id === pinned.id);
     assert.equal(note?.resolved, true, 'the host’s note is resolved');
   });
-  await gw.locator('.notes-done > summary').click();
-  await gw.getByRole('list', { name: 'Resolved notes' }).locator('.notes-row', { hasText: noteText }).waitFor();
-  await gw.keyboard.press('Escape');
-  await eventually(async () => assert.equal(await gw.locator('.status-bar .notes-btn').getAttribute('aria-expanded'), 'false'));
+  await notesDialog.locator('summary').filter({ hasText: /^Resolved/ }).click();
+  await notesDialog.getByRole('list', { name: 'Resolved notes' }).locator('.notes-row', { hasText: noteText }).waitFor();
+  await notesDialog.getByRole('button', { name: 'Close', exact: true }).click();
+  await eventually(async () => assert.equal(await notesButton.getAttribute('aria-expanded'), 'false'));
 
   step('the collaborator browses the site’s components read-only, and View on page goes to the Split hero on Home');
   // A component of the project's own, made by the host and placed nowhere, for the guest to see sketched.
