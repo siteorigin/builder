@@ -3,7 +3,7 @@
 // source, and an error that follows an edit offers to undo that edit, which brings the page back.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { createProject, eventually, launch, scratch, step } from './harness.mjs';
+import { createProject, defKey, eventually, launch, scratch, step } from './harness.mjs';
 
 const { WORK, cleanup } = scratch('preview-error');
 const { app, win, errors } = await launch(WORK);
@@ -50,7 +50,7 @@ const s0 = await snapshot();
 const home = s0.state.pages[s0.state.site.homePageId];
 const heroNode = home.nodes[home.rootIds[0]];
 const heroDef = s0.state.components[heroNode.definitionId];
-const defKey = heroDef.id.replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-+|-+$/g, '').toLowerCase();
+const heroKey = defKey(heroDef.id);
 const textProps = Object.entries(heroNode.props).filter(([, v]) => typeof v === 'string' && v.trim());
 assert.ok(textProps.length >= 2, 'the hero has two text properties to edit');
 const [[keptProp], [brokenProp, brokenBefore]] = textProps;
@@ -67,7 +67,7 @@ await issue.waitFor({ state: 'detached' });
 
 step('an error with no edit before it offers no Revert, and Open source opens the generated component read only');
 await settle();
-await bridge('runtimeError', { message: 'Cannot read properties of undefined (reading "title")', file: `http://127.0.0.1:5173/src/lib/siteorigin/generated/${defKey}.svelte?t=1`, revision: s0.revision });
+await bridge('runtimeError', { message: 'Cannot read properties of undefined (reading "title")', file: `http://127.0.0.1:5173/src/lib/siteorigin/generated/${heroKey}.svelte?t=1`, revision: s0.revision });
 await issue.getByRole('button', { name: 'Open source' }).waitFor();
 assert.deepEqual(await buttons(), ['Project health', 'Open source', 'Try again'], 'nothing was changed since the page last worked');
 await issue.getByRole('button', { name: 'Open source' }).click();
@@ -104,7 +104,7 @@ step('an error after an edit offers to revert it, and Revert brings the page bac
 await settle();
 const r = await apply(brokenProp, 'Broken by this edit', 'Break the hero');
 // The edit's error, as the page reports it, either side of the page's own word that it shows the edit.
-await bridge('runtimeError', { message: 'Cannot read properties of undefined (reading "title")', stack: `at http://127.0.0.1:5173/src/lib/siteorigin/generated/${defKey}.svelte:4:1`, revision: r.revision });
+await bridge('runtimeError', { message: 'Cannot read properties of undefined (reading "title")', stack: `at http://127.0.0.1:5173/src/lib/siteorigin/generated/${heroKey}.svelte:4:1`, revision: r.revision });
 await bridge('revisionApplied', { revision: r.revision });
 const revert = issue.getByRole('button', { name: 'Revert “Break the hero”' });
 await revert.waitFor({ timeout: 10000 });

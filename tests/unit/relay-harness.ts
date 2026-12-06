@@ -164,6 +164,11 @@ export class Relay {
     await this.miniflare.unsafeEvictDurableObject(WORKER_NAME, 'SessionRoom', { name: await previewHostLabel(roomId), webSockets: 'hibernate' });
   }
 
+  /** Reset a room's object as a deployment does: memory goes and every socket is disconnected; storage stays. */
+  async reset(roomId: string): Promise<void> {
+    await this.miniflare.unsafeEvictDurableObject(WORKER_NAME, 'SessionRoom', { name: await previewHostLabel(roomId), webSockets: 'close' });
+  }
+
   async dispose(): Promise<void> {
     for (const peer of this.peers) peer.close();
     await this.worker.dispose();

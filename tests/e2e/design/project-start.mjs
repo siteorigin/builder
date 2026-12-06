@@ -226,12 +226,8 @@ await create();
 await win.waitForSelector('.progress-steps');
 await step('files', 'Preparing project files…');
 await shot('progress-files', '.progress-steps', LIGHT, 'Preparing files');
-// npm's own output follows the line written for people, and must not replace it.
-await step('dependencies', 'Setting up website tools…', 'A saved copy of the website tools could not be used, so it is being downloaded again…');
-await step('dependencies', 'Setting up website tools…', 'npm warn deprecated inflight@1.0.6: This module is not supported');
-await shot('progress-tools', '.progress-steps', BOTH, 'being downloaded again');
-await step('preview', 'Starting preview…');
-await shot('progress-preview', '.progress-steps', LIGHT, 'Starting preview');
+await step('preview', 'Opening the project…');
+await shot('progress-preview', '.progress-steps', LIGHT, 'Opening your project');
 
 // ---- Trust this project ----
 await fresh({ recents: RECENTS, open: { ok: false, needsTrust: TRUST } });

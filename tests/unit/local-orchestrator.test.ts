@@ -430,7 +430,8 @@ describe('the loaded context window', () => {
     status: 400,
     body: JSON.stringify({ error: { code: 400, message: `request (${prompt} tokens) exceeds the available context size (${ctx} tokens), try increasing it`, type: 'exceed_context_size_error', n_prompt_tokens: prompt, n_ctx: ctx } })
   });
-  const chatPosts = () => server.requests.filter((r) => r.method === 'POST');
+  // Ollama's /api/show is a POST too, but no chat.
+  const chatPosts = () => server.requests.filter((r) => r.method === 'POST' && r.url.endsWith('/chat/completions'));
   /** The app's own estimate of a native request as it went out. */
   const estimateOf = (body: Record<string, any>) => {
     const tools: ToolDefinition[] = (body.tools ?? []).map((t: { function: ToolDefinition }) => t.function);
@@ -1289,7 +1290,8 @@ describe('the open page in the first request (#513)', () => {
     expect(pageGlance(state, 'pg_gone', 1024)).toBeNull();
   });
 
-  const chatPosts = () => server.requests.filter((r) => r.method === 'POST');
+  // Ollama's /api/show is a POST too, but no chat.
+  const chatPosts = () => server.requests.filter((r) => r.method === 'POST' && r.url.endsWith('/chat/completions'));
   /** The app's own estimate of a native request as it went out. */
   const estimateOf = (body: Record<string, any>) => {
     const tools: ToolDefinition[] = (body.tools ?? []).map((t: { function: ToolDefinition }) => t.function);

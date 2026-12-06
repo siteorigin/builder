@@ -7,6 +7,7 @@ import {
   LIVE_PROTOCOL_VERSION,
   MAX_FRAME_BYTES,
   MAX_GUESTS,
+  MAX_HOST_GRACE_MS,
   MAX_MESSAGE_LENGTH,
   MAX_ID_LENGTH,
   MAX_PREVIEW_HEADERS,
@@ -76,8 +77,12 @@ export type GuestStatus = (typeof GUEST_STATUSES)[number];
  * ends `duration` after it starts (capped at 24 hours), on the relay's clock.
  */
 const roomCreate = msg('room:create', { version, publicKey, duration: z.enum(SESSION_DURATION_IDS), projectName });
-/** The relay's answer once a room is opened or a host has proved itself again: the room as it stands. */
-const roomReady = msg('room:ready', { version, roomId, startedAt: time, expiresAt: time, locked: z.boolean(), now: time });
+/**
+ * The relay's answer once a room is opened or a host has proved itself again: the room as it stands, and how long the
+ * relay keeps it for the host after the host's connection drops (`hostGraceMs`), which is how long the host tries to
+ * take it back.
+ */
+const roomReady = msg('room:ready', { version, roomId, startedAt: time, expiresAt: time, locked: z.boolean(), hostGraceMs: z.number().int().min(1).max(MAX_HOST_GRACE_MS), now: time });
 /** A host that lost its socket asks for its room back on the room's socket. */
 const hostReconnect = msg('host:reconnect', { version, roomId });
 /** The relay's single-use nonce for the host to sign (crypto.ts has the exact bytes). */

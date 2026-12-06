@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { checkFrame, encodeFrame, FRAME_TYPES, frameLimit, normalizeDisplayName, parseFrame, utf8Length, type Direction, type Frame, type FrameOf, type Presence } from '@shared/live/messages';
 import { toBase64Url } from '@shared/live/crypto';
 import { canCall } from '@shared/live/roles';
-import { GUEST_FRAME_HEADROOM_BYTES, MAX_FRAME_BYTES, PREVIEW_CHUNK_BYTES } from '@shared/live/limits';
+import { GUEST_FRAME_HEADROOM_BYTES, MAX_FRAME_BYTES, MAX_HOST_GRACE_MS, PREVIEW_CHUNK_BYTES } from '@shared/live/limits';
 
 const T = Date.UTC(2026, 10, 25, 9, 0, 0);
 const HOUR = 3_600_000;
@@ -50,7 +50,7 @@ const VALID: { [D in Direction]: FrameOf<D>[] } = {
     { type: 'activity:edit', guestId, target: null }
   ],
   'relay-to-host': [
-    { type: 'room:ready', version: 3, roomId, startedAt: T, expiresAt: T + 2 * HOUR, locked: false, now: T },
+    { type: 'room:ready', version: 3, roomId, startedAt: T, expiresAt: T + 2 * HOUR, locked: false, hostGraceMs: 120_000, now: T },
     { type: 'host:challenge', roomId, nonce },
     { type: 'room:state', startedAt: T, expiresAt: T + 4 * HOUR, locked: true, now: T + HOUR },
     {
@@ -193,6 +193,11 @@ describe('refused frames', () => {
     expect(refused('relay-to-guest', { type: 'guest:status', status: 'banished' })).toMatchObject({ code: 'INVALID', path: 'status' });
     expect(refused('relay-to-guest', { type: 'rpc:response', requestId, method: 'project.snapshot', ok: true, result: 1, error: rpcError })).toMatchObject({ code: 'INVALID' });
     expect(refused('host-to-relay', { type: 'rpc:response', requestId, method: 'project.snapshot', ok: true, result: 1 })).toMatchObject({ code: 'INVALID', path: 'guestId' });
+    // The relay's grace for its host, which the host tries for: always said, a whole number of milliseconds, never past the bound.
+    const roomReady = { type: 'room:ready', version: 3, roomId, startedAt: T, expiresAt: T + HOUR, locked: false, now: T };
+    expect(refused('relay-to-host', roomReady)).toMatchObject({ code: 'INVALID', path: 'hostGraceMs' });
+    for (const hostGraceMs of [0, 1.5, MAX_HOST_GRACE_MS + 1, '120000']) expect(refused('relay-to-host', { ...roomReady, hostGraceMs }), String(hostGraceMs)).toMatchObject({ code: 'INVALID', path: 'hostGraceMs' });
+    for (const hostGraceMs of [1, MAX_HOST_GRACE_MS]) expect(parseFrame('relay-to-host', JSON.stringify({ ...roomReady, hostGraceMs })).ok, String(hostGraceMs)).toBe(true);
   });
 
   it('hold a roster of at most eight and a resume token of real length', () => {

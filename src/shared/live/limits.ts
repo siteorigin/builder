@@ -41,6 +41,12 @@ export const PROJECT_NAME_MAX = 80;
 export const MAX_GUESTS = 8;
 
 /**
+ * The longest a relay may keep a room for its host after the host's connection drops, in milliseconds. Each room's own
+ * grace (at most this) comes in room:ready, and the host keeps trying to take the room back for exactly that long.
+ */
+export const MAX_HOST_GRACE_MS = 15 * 60_000;
+
+/**
  * The largest text frame anyone sends or accepts, in UTF-8 bytes. This is the protocol's own limit, kept well under
  * 1 MiB so it fits any WebSocket message limit Cloudflare applies, and the relay never has to split or drop a frame.
  */

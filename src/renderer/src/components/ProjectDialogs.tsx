@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { Check, CircleAlert, CloudDownload, CloudOff, Copy, CopyCheck, FileArchive, FolderOpen, Info, LayoutTemplate, ShieldAlert, TriangleAlert } from 'lucide-react';
+import { Check, CircleAlert, CloudDownload, Copy, CopyCheck, FileArchive, FolderOpen, Info, LayoutTemplate, ShieldAlert, TriangleAlert } from 'lucide-react';
 import type { Downloading, DuplicateProjectResult, ProgressEvent, ProjectTrustSummary, TrustRequest, Unpacking, WebsiteTools } from '@shared/api';
 import { trustSummaryText } from '@shared/trust-summary';
 import { MAX_COPY_NAME, projectDisplayName, projectFolderName } from '@shared/project-name';
@@ -859,13 +859,10 @@ export function DownloadingModal() {
 
 // ---------- New project ----------
 
-/** What to do when the website tools could not be downloaded, said the same way on the step and to a screen reader. */
-const OFFLINE_STEP = 'Your project opens without its preview. Once you’re connected, choose “Try again” in the preview.';
-
+// The website tools are set up once the project is open, its preview saying so (#3830): the dialog waits for neither.
 const STEPS: Array<{ id: ProgressEvent['step']; label: string }> = [
   { id: 'files', label: 'Preparing files' },
-  { id: 'dependencies', label: 'Setting up website tools' },
-  { id: 'preview', label: 'Starting preview' }
+  { id: 'preview', label: 'Opening your project' }
 ];
 
 /**
@@ -954,8 +951,6 @@ function NewProjectForm({ onClose, redesign }: { onClose: () => void; redesign?:
   // Whether setup will download anything, known before Create is pressed (null while it is being checked).
   const [tools, setTools] = useState<WebsiteTools | null>(null);
   const [cancelling, setCancelling] = useState(false);
-  // The website tools could not be downloaded: the project still opens, and its preview waits for a connection.
-  const [toolsMissing, setToolsMissing] = useState(false);
   const [stepSince, setStepSince] = useState<number | null>(null);
   const nameRef = useRef<HTMLInputElement>(null);
   const chooseRef = useRef<HTMLButtonElement>(null);
@@ -1030,8 +1025,6 @@ function NewProjectForm({ onClose, redesign }: { onClose: () => void; redesign?:
     );
     const off = api.on('create:progress', (p) => {
       if (!attempt.current || p.attempt !== attempt.current) return;
-      // Main opens the project without its preview when the tools could not be downloaded, and says so here.
-      if (p.step === 'preview' && /^Opening/.test(p.message)) setToolsMissing(true);
       // Each step is timed from when it began, so a long one shows it is still going.
       if (stepRef.current !== p.step) {
         stepRef.current = p.step;
@@ -1086,9 +1079,7 @@ function NewProjectForm({ onClose, redesign }: { onClose: () => void; redesign?:
       ? 'Canceling setup, and removing what it made so far.'
       : idx < 0
         ? progress.message
-        : toolsMissing && idx === 2
-          ? `Step 3 of ${STEPS.length}. Website tools not downloaded. ${OFFLINE_STEP} Setup can no longer be canceled.`
-          : `Step ${idx + 1} of ${STEPS.length}. ${STEPS[idx].label}.${progress.detail ? ` ${progress.detail}` : ''}${lastStep ? ' Setup can no longer be canceled.' : ''}`;
+        : `Step ${idx + 1} of ${STEPS.length}. ${STEPS[idx].label}.${progress.detail ? ` ${progress.detail}` : ''}${lastStep ? ' Setup can no longer be canceled.' : ''}`;
   const status = (
     <div className="sr-only" role="status">
       {announce}
@@ -1109,7 +1100,6 @@ function NewProjectForm({ onClose, redesign }: { onClose: () => void; redesign?:
     attempt.current = id;
     setProblem(null);
     setCancelling(false);
-    setToolsMissing(false);
     stepRef.current = 'files';
     setStepSince(Date.now());
     setProgress({ step: 'files', message: 'Preparing project files…' });
@@ -1153,8 +1143,6 @@ function NewProjectForm({ onClose, redesign }: { onClose: () => void; redesign?:
         requestAnimationFrame(() => cancelRef.current?.focus());
       });
     };
-    const downloading = tools !== 'local' || /\bdownload/i.test(progress.detail ?? '');
-    const waitHint = cancelling ? null : idx === 1 && downloading ? 'Downloads can take a few minutes on a slow connection.' : null;
     return (
       <Modal
         title={`Creating ${name.trim()}`}
@@ -1194,28 +1182,24 @@ function NewProjectForm({ onClose, redesign }: { onClose: () => void; redesign?:
             <ol id="setup-steps" className="progress-steps">
               {STEPS.map((s, i) => {
                 const done = i < idx || progress.step === 'done';
-                const warn = toolsMissing && i === 1;
                 const active = i === idx;
-                const label = warn ? 'Website tools not downloaded' : toolsMissing && i === 2 ? 'Opening your project' : s.label;
                 return (
-                  <li key={s.id} className={`progress-step${warn ? ' warn' : done ? ' done' : active ? ' active' : ''}`} aria-current={active ? 'step' : undefined}>
-                    <span className="dot">{warn ? <CloudOff aria-hidden="true" /> : done ? <Check aria-hidden="true" /> : active && !(cancelling && !lastStep) ? <Spinner decorative /> : active ? <span className="stop" /> : null}</span>
+                  <li key={s.id} className={`progress-step${done ? ' done' : active ? ' active' : ''}`} aria-current={active ? 'step' : undefined}>
+                    <span className="dot">{done ? <Check aria-hidden="true" /> : active && !(cancelling && !lastStep) ? <Spinner decorative /> : active ? <span className="stop" /> : null}</span>
                     <span className="step-label">
-                      {done && !warn ? <span className="sr-only">Done: </span> : null}
-                      {label}
+                      {done ? <span className="sr-only">Done: </span> : null}
+                      {s.label}
                     </span>
                     {active && elapsed && (
                       <span className="elapsed" aria-hidden="true">
                         {elapsed}
                       </span>
                     )}
-                    {warn && <span className="progress-detail">{OFFLINE_STEP}</span>}
                     {active && cancelling && !lastStep ? (
                       <span className="progress-detail">Removing what setup made so far…</span>
-                    ) : active && progress.detail && !(toolsMissing && i === 2) ? (
+                    ) : active && progress.detail ? (
                       <span className="progress-detail">{progress.detail}</span>
                     ) : null}
-                    {active && waitHint && <span className="progress-hint">{waitHint}</span>}
                   </li>
                 );
               })}
