@@ -192,10 +192,10 @@ function fieldErrors(body: unknown): string[] {
     .map((v) => v.toLowerCase());
 }
 
-/** What Netlify says in an error answer's `message` (redacted of the token at the request), null when it says nothing beyond a bare "Forbidden". */
+/** What Netlify says in an error answer's `message`, or under `error` (where it puts an account's credits reason) (redacted of the token at the request), null when it says nothing beyond a bare "Forbidden". */
 function refusalOf(body: unknown): string | null {
   if (!isRecord(body)) return null;
-  const said = str(body.message)?.replace(/\s+/g, ' ').trim();
+  const said = (str(body.message) ?? str(body.error))?.replace(/\s+/g, ' ').trim();
   if (!said || /^(?:forbidden|access denied|unauthorized)\.?$/i.test(said)) return null;
   return said;
 }
@@ -205,7 +205,7 @@ const MESSAGES = {
   unreachable: 'Netlify could not be reached. Check your internet connection, then try again.',
   slow: 'Netlify did not answer in time. Try again in a few minutes.',
   authRejected: 'Netlify refused the token: it may have been revoked or expired. Connect Netlify again with a new personal access token.',
-  forbidden: 'Netlify did not let this token do that. Connect Netlify with a token from an account that can manage the site.',
+  forbidden: 'Netlify did not let this connection do that. Connect Netlify with an account or token that can manage the site.',
   rateLimited: 'Netlify is limiting requests just now: it takes a few deployments a minute and up to 100 a day. Wait a few minutes, then try again.',
   lostSite: 'Netlify may or may not have made the site: its answer did not arrive. Check your Netlify sites before making it again.',
   siteGone: 'Netlify no longer has this site, or the token cannot reach it. Choose the site again.',
@@ -494,7 +494,7 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
         else opts.track.refused = true;
       }
       const wait = res.status === 429 ? retryAfter(res.headers) : null;
-      const err = new NetlifyHttpError(res.status, isRecord(parsed) && typeof parsed.message === 'string' ? { ...parsed, message: redactSecrets(parsed.message, [token]) } : parsed, wait);
+      const err = new NetlifyHttpError(res.status, isRecord(parsed) ? { ...parsed, ...(typeof parsed.message === 'string' ? { message: redactSecrets(parsed.message, [token]) } : {}), ...(typeof parsed.error === 'string' ? { error: redactSecrets(parsed.error, [token]) } : {}) } : parsed, wait);
       const retryable = res.status === 429 ? attempt < opts.attempts || (opts.once429 && rateLimited++ === 0) : res.status >= 500 && attempt < opts.attempts;
       if (!retryable) throw err;
       const ms = res.status === 429 ? (wait ?? 2000 * attempt) : 1000 * attempt;
