@@ -10,10 +10,10 @@ const engineFiles = readdirSync(ENGINE).filter((f) => f.endsWith('.ts'));
 const applyModules = engineFiles.filter((f) => /^apply-[a-z]+\.ts$/.test(f)).map((f) => f.replace(/\.ts$/, ''));
 const source = (name: string) => readFileSync(join(ENGINE, `${name}.ts`), 'utf8');
 
-/** The engine modules a module imports, by name: `./x` and `@engine/x`, with or without a binding; `runtime` leaves out `import type`. */
+/** The engine modules a module imports, by name: `./x`, `../engine/x` and `@engine/x` (`.js` or not), with or without a binding; `runtime` leaves out `import type`. */
 function importsOf(name: string, runtime = false): string[] {
   const out: string[] = [];
-  for (const m of source(name).matchAll(/^\s*(import|export)\s+(type\s+)?(?:[^'"]*?\s+from\s+)?['"](?:\.\/|@engine\/)([\w-]+)['"]/gm)) {
+  for (const m of source(name).matchAll(/^\s*(import|export)\s+(type\s+)?(?:[^'";]*?\s+from\s+)?['"](?:\.\/|\.\.\/engine\/|@engine\/)([\w-]+)(?:\.js)?['"]/gm)) {
     if (runtime && m[2]) continue;
     out.push(m[3]);
   }
