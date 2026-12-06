@@ -806,7 +806,8 @@ export interface ProjectPackages {
 export type PackageChange = { add: string } | { remove: string };
 
 export interface ProgressEvent {
-  step: 'files' | 'dependencies' | 'preview' | 'done' | 'error';
+  /** `preview`: the project opening in the editor, its website tools then set up behind it (#3830). */
+  step: 'files' | 'preview' | 'done' | 'error';
   message: string;
   detail?: string;
   /** The attempt this is about, as its create call named it. */

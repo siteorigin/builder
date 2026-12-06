@@ -133,8 +133,7 @@ import {
   type PreviewLogLine,
   type ProjectCheckRun
 } from '@shared/code-workspace';
-import { NETWORK_CODES, ToolsDownloadError } from './runtime/availability';
-import { NPM_STALLED } from './runtime/npm-run';
+import { NETWORK_CODES } from './runtime/availability';
 import { createPreviewStage, removePreviewStage, sweepPreviewStages, syncPreviewStage } from './runtime/stage';
 import { nativeStore } from './runtime/native-store';
 import { clearComponentPreviews, componentPreviewsLeft, previewSpec, removeComponentPreview, writeComponentPreview } from './runtime/component-preview';
@@ -1025,6 +1024,12 @@ export class Controller {
   /** Cancels a dependency install into the project when another app takes it over. */
   private prepareAbort: AbortController | null = null;
   /**
+   * A new project's website tools, still being set up when its editor opened (#3830): the install staged beside it
+   * while its photos were encoded (`staged`, or none), its own abort, and the span that times the setup. The first
+   * start of that project's preview takes them (startRuntimeChecked); a close or a takeover first stops them.
+   */
+  private createdTools: { session: ProjectSession; staged: StagedDependencies | null; abort: AbortController; settled: (() => void) | null } | null = null;
+  /**
    * The website tools being set up or reinstalled in the open project's folder (#1395): how many such jobs are under
    * way, and how many have ever begun, so a website build can tell that its copy of the tools was made while none was
    * changing them.
@@ -1645,8 +1650,13 @@ export class Controller {
     // Set once the open project closed for this one, and once this one was handed to the editor.
     let committed = false;
     let attached = false;
-    // The website tools, when they are installed beside the project while its sample photos are encoded (below).
+    // The website tools, when they are installed beside the project while its sample photos are encoded (below). They
+    // stop with the attempt until the switch; from then on they are the new project's, and stop with it.
     let tools: StagedDependencies | null = null;
+    const toolsAbort = new AbortController();
+    const stopTools = () => toolsAbort.abort();
+    if (signal.aborted) stopTools();
+    else signal.addEventListener('abort', stopTools, { once: true });
     try {
       if (signal.aborted) throw new Error('Canceled');
       progress({ step: 'files', message: 'Preparing project files…' });
@@ -1701,7 +1711,7 @@ export class Controller {
         // Cancelled meanwhile: nothing more is started.
         if (signal.aborted) return;
         settingUp = perf.span('create.dependencies');
-        tools = stageDependencies(dir, { 'package.json': pkgText, 'package-lock.json': lockText }, signal);
+        tools = stageDependencies(dir, { 'package.json': pkgText, 'package-lock.json': lockText }, toolsAbort.signal);
       };
       const notice = starterNotice();
       const withImages = starterTakesSamples(opts.starter, opts.themeId) && opts.sampleImages;
@@ -1779,29 +1789,16 @@ export class Controller {
       };
       staged.on('lock-lost', stop);
       await timed('create.trust', async () => trust(dir, await configHash(dir)))();
-      progress({ step: 'dependencies', message: 'Setting up website tools…', detail: 'Installing the tools that build and preview your site.' });
-      own('node_modules');
-      let toolsMissing: RuntimeState | null = null;
-      try {
-        const setUp = (line: string) => progress({ step: 'dependencies', message: 'Setting up website tools…', detail: line.slice(0, 160) });
-        const installed = tools as StagedDependencies | null;
-        if (installed) await installed.adopt(setUp, { mayWrite: () => staged.stillOwner(), whileOwner: (fn) => staged.whileOwner(fn) }).finally(() => settingUp?.());
-        else await timed('create.dependencies', () => prepareDependencies(dir, setUp, signal, () => staged.stillOwner(), async () => isTrusted(dir, await configHash(dir))))();
-      } catch (e) {
-        // The tools needed a download and the registry could not be reached (offline, say). The project itself is
-        // complete and this app's, so it opens for editing, its preview saying what is missing, with Try again. A
-        // cancel, a takeover or any other failure removes it as before.
-        // So does one that stopped making progress (#3835), wherever it stalled.
-        const stalled = (e as { code?: unknown } | null)?.code === NPM_STALLED;
-        if (!(e instanceof ToolsDownloadError || stalled) || signal.aborted || takenOver || !(await staged.stillOwner()) || signal.aborted) throw e;
-        toolsMissing = { state: 'error', message: friendlyError((e as Error).message), detail: (e as Error).message };
-      }
+      // The editor opens now: the website tools are set up behind it, as the first start of its preview (#3830), which
+      // moves in the install staged beside it or runs one in the project, the preview saying so meanwhile.
       if (signal.aborted) throw new Error('Canceled');
-      // From the moment the open project starts closing, the new one is replacing it: there is nothing left to cancel.
+      // From the moment the open project starts closing, the new one is replacing it: there is nothing left to cancel,
+      // and its tools go on being set up whatever Cancel or Close says to the attempt.
       const way = await timed('create.makeWay', () =>
-        this.makeWay(since, signal, () =>
-          progress(toolsMissing ? { step: 'preview', message: 'Opening the project…', detail: 'The website tools could not be downloaded, so the preview waits until you are back online.' } : { step: 'preview', message: 'Starting preview…' })
-        )
+        this.makeWay(since, signal, () => {
+          signal.removeEventListener('abort', stopTools);
+          progress({ step: 'preview', message: 'Opening the project…' });
+        })
       )();
       if (!way.ok) {
         refused = way;
@@ -1812,14 +1809,12 @@ export class Controller {
       await Promise.resolve().then(() => rememberProjectParent(opts.parentDir)).catch(() => undefined);
       committed = true;
       staged.off('lock-lost', stop);
-      // Opened without its preview, nothing reads its lock again before the editor has it: read it now, since another
-      // app may have taken it while the open project was closing, before the heartbeat noticed.
-      if (toolsMissing && !takenOver && !(await staged.stillOwner())) takenOver = true;
+      // Nothing reads its lock again before the editor has it: read it now, since another app may have taken it while the
+      // open project was closing, before the heartbeat noticed.
+      if (!takenOver && !(await staged.stillOwner())) takenOver = true;
       // Its lock lost while the open project was closing for it: it is not shown, but rolled back. A Cancel or a quit
       // arriving now is too late to undo the switch, which finishes.
       if (takenOver) throw new Error('Canceled');
-      // The preview writes its own output into the folder.
-      if (!toolsMissing) own('.svelte-kit');
       attached = true;
       // A new Business site opens with its Get started list, measured against the site as the starter made it. Once the
       // author has hidden the list it starts hidden, and Show Get started (the command menu) brings it back.
@@ -1830,7 +1825,21 @@ export class Controller {
       // The showcase's sections show their designs' defaults and the sample photos on purpose: Project health names
       // only what the author adds to it.
       const fixtures = opts.starter === 'showcase' ? { sampleFixtures: sampleFixtures(staged.state) } : {};
-      await this.attach(staged, { ...firstSteps, ...fixtures }, toolsMissing);
+      // The tools are the new project's from here, in the same turn as it becomes the open project (attachShown), so a
+      // close or a takeover of it stops them.
+      const handed = tools as StagedDependencies | null;
+      this.createdTools = { session: staged, staged: handed, abort: toolsAbort, settled: handed ? (settingUp as (() => void) | null) : null };
+      tools = null;
+      const attaching = perf.span('controller.attach');
+      await this.attachShown(staged, { ...firstSteps, ...fixtures }, null);
+      attaching({ revision: staged.revision });
+      trace('open', `attached as ${this.workspaceKey}, setting up its website tools and starting the preview`);
+      // The preview starts, and the tools are set up, behind the open editor: what they meet is told in the preview,
+      // with Try again, and never undoes the project, which the author may have edited by then.
+      void this.startAttached(staged).catch((e) => {
+        trace('preview', `the new project's preview did not start: ${traced(e)}`);
+        if (this.session === staged) this.status({ state: 'error', message: friendlyError((e as Error).message), detail: (e as Error).message });
+      });
       if (seed || opts.starter === 'showcase') {
         this.localDirty = true;
         void this.flushLocalState();
@@ -1841,8 +1850,9 @@ export class Controller {
       progress({ step: 'done', message: 'Ready' });
       return { ok: true };
     } catch (e) {
-      // An install still running beside the project stops, and its folder goes.
+      // An install still running beside the project stops, and its folder goes, whether or not it was handed over.
       await (tools as StagedDependencies | null)?.discard();
+      await this.dropCreatedTools(session);
       // Keeping editing (or quitting) at the switch is no failure to explain: the dialog just makes way.
       // A handover that never reached the editor ends here, so later switches are not held up by it.
       if (committed && !attached) this.handingOver = false;
@@ -2390,6 +2400,11 @@ export class Controller {
     }
     attaching({ revision: session.revision });
     trace('open', `attached as ${this.workspaceKey}${runtimeError ? `, with the preview's error: ${runtimeError.state}` : ', starting the preview'}`);
+    await this.startAttached(session, runtimeError);
+  }
+
+  /** attach, from the editor having the project: its preview started, or its error told. */
+  private async startAttached(session: ProjectSession, runtimeError: RuntimeState | null = null) {
     try {
       if (runtimeError) this.send('runtime:status', runtimeError);
       else await this.startRuntime();
@@ -2444,6 +2459,8 @@ export class Controller {
       // The project's tests ran in its folder, which is another app's now.
       void this.stopProjectChecks();
       this.prepareAbort?.abort();
+      // A new project's tools not yet moved in never will be.
+      void this.dropCreatedTools(session);
       // Its publication is another app's to publish now.
       this.git.gitPublishRun?.abort();
       // A private copy's preview goes on only where there is still a project to copy.
@@ -2996,6 +3013,39 @@ export class Controller {
 
   /** startRuntimeWork's checks and start, with the server started early for this opening to take over, if any. */
   private async startRuntimeChecked(session: ProjectSession, usable: EarlyRuntime | null) {
+    // A new project's tools still being set up as its editor opened are this start's to finish, once (#3830). A start
+    // that ends without them (the tools found set up, the project closed, taken over or not this app's to write) stops
+    // them and removes what they left.
+    const created = this.createdTools?.session === session ? this.createdTools : null;
+    if (created) this.createdTools = null;
+    const held = { created };
+    try {
+      await this.startRuntimeSetUp(session, usable, held);
+    } finally {
+      if (held.created) await this.endCreatedTools(held.created);
+    }
+  }
+
+  /** A new project's tools handed to its preview and not set up by it: stopped, and the stage beside it removed. */
+  private async endCreatedTools(created: NonNullable<Controller['createdTools']>) {
+    created.abort.abort();
+    try {
+      await created.staged?.discard();
+    } finally {
+      created.settled?.();
+    }
+  }
+
+  /** Stop a new project's tools not yet taken by its preview (the project closed, or another app took it over). */
+  private async dropCreatedTools(session?: ProjectSession | null) {
+    const created = this.createdTools;
+    if (!created || (session !== undefined && created.session !== session)) return;
+    this.createdTools = null;
+    await this.endCreatedTools(created);
+  }
+
+  /** startRuntimeChecked, with the new project's tools it may set up (`held.created`, taken from it once used). */
+  private async startRuntimeSetUp(session: ProjectSession, usable: EarlyRuntime | null, held: { created: Controller['createdTools'] }) {
     if (this.session !== session) return;
     // Nothing to start and nothing to retry: no worker is ever forked for it.
     if (previewUnavailable(session)) {
@@ -3026,18 +3076,28 @@ export class Controller {
       this.status({ state: 'preparing', message: 'Setting up website tools…' });
       // Without a lock, npm writes one from the trusted package.json: that lock is the install's own, not an edit.
       const unlocked = existsSync(join(session.dir, 'package-lock.json')) ? null : await readConfig(session.dir);
-      const abort = (this.prepareAbort = new AbortController());
+      // A new project's install staged beside it is moved in (or, when it cannot be, run here), stopped as any other.
+      const created = held.created;
+      held.created = null;
+      const abort = (this.prepareAbort = created?.abort ?? new AbortController());
+      const settingUp = created ? (created.settled ?? perf.span('create.dependencies')) : null;
       const done = this.changingTools();
+      const line = (l: string) => {
+        if (this.session === session && !abort.signal.aborted) this.status({ state: 'preparing', message: l.slice(0, 120) });
+      };
+      const mayWrite = async () => this.session === session && (await session.stillOwner());
       try {
-        await prepareDependencies(
-          session.dir,
-          (line) => this.status({ state: 'preparing', message: line.slice(0, 120) }),
-          abort.signal,
-          async () => this.session === session && (await session.stillOwner()),
-          // Their native modules are loaded once in the background (which runs their code) only while the package
-          // files are the ones trusted: a change while npm ran is looked at below, before anything else runs.
-          async () => isTrusted(session.dir, await configHash(session.dir))
-        );
+        if (created?.staged) await created.staged.adopt(line, { mayWrite, whileOwner: (fn) => session.whileOwner(fn) });
+        else
+          await prepareDependencies(
+            session.dir,
+            line,
+            abort.signal,
+            mayWrite,
+            // Their native modules are loaded once in the background (which runs their code) only while the package
+            // files are the ones trusted: a change while npm ran is looked at below, before anything else runs.
+            async () => isTrusted(session.dir, await configHash(session.dir))
+          );
       } catch (e) {
         // Taken over by another app or closed: a restart already queued previews it from a copy instead.
         if (abort.signal.aborted) return;
@@ -3045,6 +3105,7 @@ export class Controller {
         this.broadcast();
         return;
       } finally {
+        settingUp?.();
         if (!abort.signal.aborted) this.toolsLooked.add(session);
         done();
         if (this.prepareAbort === abort) this.prepareAbort = null;
@@ -4238,6 +4299,8 @@ export class Controller {
       // point leaves the project open, and its previews with it.
       this.endExports();
       this.prepareAbort?.abort();
+      // A new project's tools not yet taken by its preview stop with it, and are waited for below.
+      const toolsDropped = this.dropCreatedTools(s);
       // Nothing the project kept running waits out its idle time at Welcome: the media workers end once the work
       // already asked of them is done, the thumbnails' hidden window closes (before the preview server it shows
       // stops), and the thumbnails kept in memory go. Each starts again when the next project needs it.
@@ -4249,6 +4312,7 @@ export class Controller {
       this.send('runtime:status', { state: 'idle' });
       await this.stopPreview();
       await this.runtimeQueue;
+      await toolsDropped;
       await this.stopPreview();
       // Closed before its start took over the server started while it opened (Close Project during attach).
       await this.dropEarly(s);
