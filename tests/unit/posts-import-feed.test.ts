@@ -116,6 +116,34 @@ describe('the old WordPress feed address', () => {
     expect(commit(kept, await wordpress()).plan.feedRedirect).toBeUndefined();
   });
 
+  it('can’t keep working in the archive folders of the collection the posts go to, and the import goes ahead without it', async () => {
+    // WordPress at /blog/category, and the posts going to a Posts collection at /blog/, made by the import or there already.
+    const made = commit(site(), await wordpress('https://riverside.example/blog/category'));
+    expect(made.plan.feedRedirect).toEqual({ from: '/blog/category/feed/', lost: "it is the address of the Posts collection's archive pages" });
+    expect(feedRules(made.after)).toEqual([]);
+    const there = commit(run(site(), { type: 'collection.create', collectionId: 'posts' }), await wordpress('https://riverside.example/blog/category'));
+    expect(there.plan.feedRedirect?.lost).toBeDefined();
+    expect(feedRules(there.after)).toEqual([]);
+  });
+
+  it('gives way to a post already here that now has the address only when that post is updated', async () => {
+    const { after } = commit(site(), await wordpress());
+    const removed = run(after, { type: 'redirect.remove', from: '/feed/' });
+    const later = async () => {
+      const source = await wordpress();
+      // The first post's permalink is the old feed's address now, and a post was written since.
+      source.posts[0].oldPath = '/feed/';
+      source.posts.push({ key: 'wp:20', postId: '20', from: 'Autumn', title: 'Autumn', slug: 'autumn', date: '2019-09-01', draft: false, categories: [], tags: [], body: [{ type: 'p', spans: [{ text: 'Apples.' }] }], oldPath: '/2019/09/autumn/', notes: [] });
+      return source;
+    };
+    const skipped = commit(removed, await later());
+    expect(skipped.plan.feedRedirect).toEqual({ from: '/feed/' });
+    expect(feedRules(skipped.after)).toEqual(['/feed/']);
+    const updated = commit(removed, await later(), 'update');
+    expect(updated.plan.feedRedirect?.lost).toBe('it is the old address of a post or page already here, which updating it keeps');
+    expect(feedRules(updated.after)).toEqual([]);
+  });
+
   it('is kept only by an import that brings posts from a WordPress site', async () => {
     // A Markdown folder names no old site.
     const dir = mkdtempSync(join(scratch, 'md-'));

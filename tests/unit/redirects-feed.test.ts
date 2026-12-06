@@ -9,7 +9,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { validateState } from '@engine/validate';
 import { generateProject, generateRedirectModule, nodeRedirectLocation, publishedState, redirectFile } from '@generator/index';
-import { generateHostRedirects, generateVercelConfig, HOST_REDIRECTS_FILE } from '@generator/host-redirects';
+import { generateHostRedirects, generateVercelConfig, HOST_REDIRECTS_FILE, HTACCESS_FILE } from '@generator/host-redirects';
 import { siteFeedGap } from '@generator/rss';
 import { redirectSourceProblem, redirectTargetProblem, resolveRedirects } from '@shared/redirects';
 import { RSS_HREF, RSS_PATH } from '@shared/rss-files';
@@ -64,6 +64,8 @@ describe('an old address leading to the site’s feed', () => {
       expect(generateHostRedirects(publishedState(s))).toBeNull();
       expect(generateProject(s).has(redirectFile('/feed/'))).toBe(false);
     }
+    // A collection left out of the feed gives it no post.
+    expect(waiting(run(withUrl(publish(site())), { type: 'collection.update', collectionId: 'posts', rss: false }))).toEqual([{ kind: 'pending', from: '/feed/', to: '/rss.xml' }]);
     const live = withUrl(publish(site()));
     expect(siteFeedGap(live)).toBeNull();
     expect(resolveRedirects(live, 'website').live.map((r) => [r.from, r.to, r.temporary])).toEqual([['/feed/', '/rss.xml', false]]);
@@ -86,6 +88,7 @@ describe('an old address leading to the site’s feed', () => {
       { source: '/studio/feed', destination: '/studio/rss.xml', statusCode: 301 }
     ]);
     expect(files.get(redirectFile('/feed/'))).toContain(`resolve("/rss.xml")`);
+    expect(files.get(HTACCESS_FILE)).toContain('RedirectMatch 301 "^/studio/feed/?$" "/studio/rss.xml"');
     // A Node.js server answers it itself, with no slash added to the file's address.
     const node = { ...s, site: { ...s.site, deployTarget: 'node' as const } };
     expect(nodeRedirectLocation(node, '/rss.xml')).toBe('/studio/rss.xml');

@@ -125,7 +125,8 @@ assert.deepEqual(s1.state.site.redirects, [
   { from: '/2019/04/spring-menu/', entryId: spring.id },
   { from: '/category/news/', custom: true, to: '/blog/category/news/', archiveOf: 'posts' },
   { from: '/category/workshops/', custom: true, to: '/blog/category/workshops/', archiveOf: 'posts' },
-  { from: '/tag/bread/', custom: true, to: '/blog/tag/bread/', archiveOf: 'posts' }
+  { from: '/tag/bread/', custom: true, to: '/blog/tag/bread/', archiveOf: 'posts' },
+  { from: '/feed/', custom: true, to: '/rss.xml' }
 ]);
 assert.ok(JSON.stringify(spring.body).includes(`"target":"${winter.id}"`), 'a link between imported posts goes to the entry');
 const applied = s1.history.entries.filter((e) => e.applied).map((e) => e.label);

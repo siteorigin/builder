@@ -1276,7 +1276,7 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
               )}
               {chosen.archiveRedirects.feed && (
                 <div data-testid="post-import-feed">
-                  The old feed, <code>{chosen.archiveRedirects.feed}</code>, goes to the website’s feed (<code>{RSS_HREF}</code>) whenever the website has one: it needs a public URL and a published post.
+                  The old feed, <code>{chosen.archiveRedirects.feed}</code>, goes to the website’s feed (<code>{RSS_HREF}</code>) whenever the website has one: it needs a public URL and a published post in its feed.
                 </div>
               )}
               {chosen.archiveRedirects.lost.length > 0 && (
