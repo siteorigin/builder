@@ -6081,12 +6081,13 @@ export class Controller {
       let source: ParsedSource;
       const read = perf.span('posts.read', { kind });
       try {
-        // The posts imported before, so a link to one this export leaves out still goes to its entry (#1519). An import
-        // into Posts brings a WordPress export's pages too (#1847); one into another collection brings its posts alone.
+        // The posts imported before, so a link to one this export leaves out still goes to its entry (#1519), and those the
+        // collection holds already, which the import's limits count apart (#3652). An import into Posts brings a
+        // WordPress export's pages too (#1847); one into another collection brings its posts alone.
         const withPages = kind === 'wordpress' && (collectionId === null || collectionId === POSTS_COLLECTION_ID);
         // Said before the reader starts, so the author can cancel a read that never gets as far as its first report.
         report({ phase: kind === 'wordpress' ? 'file' : 'folder', done: 0 });
-        source = await postReader.read(kind, file, pages, kind === 'wordpress' ? knownPosts(s.state, collectionId) : undefined, withPages, postTypes, { signal, onProgress: report });
+        source = await postReader.read(kind, file, pages, knownPosts(s.state, collectionId), withPages, postTypes, { signal, onProgress: report });
       } catch (e) {
         // Cancelled, or replaced by another review: nothing to say. Stopped by the project closing: it says so.
         if (e instanceof ReadStopped) return this.session !== s || opening !== this.workspaceKey || this.closing ? closed : { ok: false };
