@@ -8,7 +8,7 @@
  */
 import { app, dialog, type OpenDialogOptions } from 'electron';
 import { firstStepsStart } from '@shared/first-steps';
-import { sampleFixtures } from '@engine/sample-content';
+import { sampleFixtures } from '@pipeline/sample-content';
 import { constants as fsConstants, existsSync, promises as fs, statSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative } from 'node:path';
 import { randomUUID } from 'node:crypto';

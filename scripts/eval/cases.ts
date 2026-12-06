@@ -6,7 +6,7 @@ import type { ComponentDefinition, EntryDoc, InstanceNode, LinkValue, ListItem, 
 import type { EditOperation } from '@shared/ops';
 import type { CanonicalModelRequest, ModelEvent } from '@agent/types';
 import type { ManagedComponentArgs } from '@agent/managed-component';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { makeInstance } from '@engine/install';
 import { richTextToPlain, type RichText } from '@shared/richtext';
 import { axesOf, designStyles, selectedVariants } from '@shared/variants';

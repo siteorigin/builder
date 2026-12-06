@@ -15,7 +15,8 @@ import { isContainerScope, parseStyleScopeKey } from '@shared/types';
 import { canonicalStyleValue, isStylePropRef, STYLE_PROP_MAP, styleFallbackCss, styleReducedMotionCss, styleToCss, validateStyleValue, wideOnlyStyle } from '@shared/styles';
 import { normalizeColorText } from '@shared/color-names';
 import { codeImportantProps, codeTakesOverrides } from '@engine/tree';
-import { designCalled, effectiveTokens } from '@generator/index';
+import { designCalled } from '@generator/index';
+import { effectiveTokens } from '@engine/effective-tokens';
 import { repeatedPartList } from '@shared/item-styles';
 import { treeFor } from '@shared/model';
 

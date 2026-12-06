@@ -4,7 +4,7 @@ import type { PageDoc, ProjectState } from '@shared/types';
 import { showsPart } from '@shared/page-shell';
 import { pageRows, pageParents, routeLeaf, pagesWithin, planRouteMove } from '@shared/page-tree';
 import { validateRoute } from '@shared/routes';
-import { isDraftPage } from '@generator/index';
+import { isDraftPage } from '@engine/published-state';
 import { staticHtmlVerdict, staticPageModule, staticHtmlReason } from '@generator/static-pages';
 import { useStore, applyOps, renamePage, setState } from '../../store';
 import { useMenu, type MenuItem, Field, SwitchRow, DraftInput } from '../../components/ui';

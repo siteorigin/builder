@@ -11,7 +11,7 @@ import { effectiveItem, followsPage, inheritedValue } from '@shared/page-teasers
 import type { InspectionDesc, InspectionRef } from '@shared/inspection';
 import { placementItems, repeatedPartList } from '@shared/item-styles';
 import { isShellPart, pagesShowing, partsShown, showsPart } from '@shared/page-shell';
-import { isDraftPage } from '@generator/index';
+import { isDraftPage } from '@engine/published-state';
 import { entryNeighbours, materializeTemplate } from '@generator/entry-template';
 import { connectedListItems } from '@generator/collection-loops';
 import { normalizeConnection } from '@shared/collection-rows';

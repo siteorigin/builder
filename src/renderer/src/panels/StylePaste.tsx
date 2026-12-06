@@ -4,7 +4,7 @@ import { ArrowRight, ChevronRight, CircleCheck, ClipboardPaste, Eraser, Info, La
 import type { ProjectSnapshot } from '@shared/api';
 import type { ElementRef, StyleValue, TokenDef } from '@shared/types';
 import { STYLE_PROP_MAP, cssRivals } from '@shared/styles';
-import { effectiveTokens } from '@generator/index';
+import { effectiveTokens } from '@engine/effective-tokens';
 import { ChoiceField, Modal, type MenuItem } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 import { ColorChip } from '../components/ColorPick';

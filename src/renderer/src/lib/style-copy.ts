@@ -14,7 +14,7 @@ import { CONTAINER_SCOPE_LABEL, STYLE_PROP_MAP, containerStyleError, canonicalSt
 import { codeTakesOverrides, enclosingRepeatProp } from '@engine/tree';
 import { itemStylesOf, liveItemStyles, placementItems, repeatedPartList } from '@shared/item-styles';
 import { isBackgroundImageValue, isPictureAsset } from '@shared/background-image';
-import { effectiveTokens, scrimColorVars } from '@generator/index';
+import { effectiveTokens, scrimColorVars } from '@engine/effective-tokens';
 import { resolveFontStack } from '@catalogue/fonts';
 import { boundaryOf, ownerLabel, pagesUsingShell, refLabel, treeFor } from '@shared/model';
 import { itemReachKey } from './item-reach';

@@ -12,7 +12,7 @@ import { BRIEF_FILE } from '@shared/brief';
 import { PUBLISHED_FILE } from '@shared/published';
 import type { RepairVersion } from '@shared/api';
 import { formatRefusal, isOtherFormat } from '@shared/format';
-import { validateState } from '@engine/validate';
+import { validateState } from '@pipeline/validate';
 import { ASSETS_DOC, DOC_DIR, MANIFEST_FILE, foreignDocument, isCanonicalPath, readProject } from './documents';
 import { assetSearchText } from './asset-files';
 import { atomicWrite, ensureDir, ensureParents, safeJoin, sha, syncDir } from './fsutil';

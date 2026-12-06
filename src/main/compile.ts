@@ -1,6 +1,7 @@
 import type { ProjectState } from '@shared/types';
-import type { Diagnostic } from '@engine/validate';
-import { defFile, generateProject, pageFile, webMcpFormFile } from '@generator/index';
+import type { Diagnostic } from '@pipeline/validate';
+import { generateProject, pageFile, webMcpFormFile } from '@generator/index';
+import { defFile } from '@shared/component-paths';
 import { perf } from './perf';
 import { svelteCompiler } from './lazy-packages';
 import { compileFile, type CompileFailure } from './compile-file';

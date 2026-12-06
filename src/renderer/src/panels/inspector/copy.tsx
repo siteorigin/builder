@@ -3,7 +3,7 @@ import type { CopyOnlyGrant } from '@shared/api';
 import type { ProjectState, ElementRef, OwnerRef, TextNode, InstanceNode, ComponentDefinition, ListProp, ListItem, ImageValue } from '@shared/types';
 import { richTextToMarkdown, toRichText } from '@shared/richtext';
 import { RichTextField } from '../../components/RichTextField';
-import { isDraftPage } from '@generator/index';
+import { isDraftPage } from '@engine/published-state';
 import { contentLabel, refTo, fieldLabel } from '../../lib/edit-label';
 import { type PendingEdit, applyWith } from '../../store';
 import { LockedFields, FieldHome, Field, DraftInput } from '../../components/ui';

@@ -21,6 +21,9 @@
       "@generator/*": [
         "./src/generator/*"
       ],
+      "@pipeline/*": [
+        "./src/pipeline/*"
+      ],
       "@catalogue/*": [
         "./src/catalogue/*"
       ],

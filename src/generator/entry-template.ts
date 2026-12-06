@@ -11,7 +11,7 @@ import { asType } from '@shared/collection-rows';
 import { ENTRY_CONTENT_FIELDS, entryFieldSchema, entryFieldPresent, entryFieldValue, isEntryDateField, shownNumber, type EntryNeighbours, type EntryReadContext } from '@shared/entry-fields';
 import { entryListField, listBindingItems, listBindingMap, listBindingProblem, storedListMap } from '@shared/entry-list-binding';
 import { collectionLanguage } from '@shared/languages';
-import { isDraftEntry, siteEntries } from './index';
+import { isDraftEntry, siteEntries } from '@shared/collections';
 import { collectionHasBody } from '@shared/collections';
 import { derived } from './cache';
 

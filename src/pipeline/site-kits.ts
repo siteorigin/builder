@@ -10,11 +10,11 @@ import { newId } from '@shared/ids';
 import type { ThemePack } from '@catalogue/pack';
 import type { SiteKit } from '@catalogue/content';
 import { applyOperation } from './apply';
-import { applyVariation, findPageLayout, kitMedia, placeTree, placeTreeIds, resolveRefs, sampleAssetId, type PlaceContext } from './theme-content';
+import { applyVariation, findPageLayout, kitMedia, placeTree, placeTreeIds, resolveRefs, sampleAssetId, type PlaceContext } from '@engine/theme-content';
 
 export { kitMedia };
-import { normalizeProp } from './values';
-import { fail } from './tree';
+import { normalizeProp } from '@engine/values';
+import { fail } from '@engine/tree';
 import { OPERATION_SCHEMAS, type EditOperation } from '@shared/ops';
 
 /** A kit's collection or entry as the operation that makes it, read through that operation's schema. */

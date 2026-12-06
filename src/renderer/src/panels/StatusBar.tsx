@@ -5,8 +5,8 @@ import type { CloudCopy, ConflictChoice, Diagnostic, EditorDestination, FileText
 import type { SeoFinding, SeoPillar } from '@shared/seo';
 import { SEO_PILLARS } from '@shared/seo';
 import { BUDGETED_KINDS, KIND_NAMES, bytesText, type PagePerformance, type PerformanceFinding, type PerformanceStatus } from '@shared/performance';
-import { diagnosticKey } from '@engine/validate';
-import { isSampleFinding, keptSampleKey } from '@engine/sample-content';
+import { diagnosticKey } from '@pipeline/validate';
+import { isSampleFinding, keptSampleKey } from '@pipeline/sample-content';
 import { Tooltip } from '../components/Tooltip';
 import { api, applyOps, confirmDialog, getState, keepSampleContent, keepSamples, retryUnfinishedSave, setState, toast, undoSampleKeep, useStore } from '../store';
 import { refKey, type ElementRef, type ProjectState } from '@shared/types';
@@ -34,7 +34,7 @@ import { AiHandoffButton } from '../components/AiHandoff';
 import { HeldStyle } from './StylePaste';
 import { Disclosure as Fold, DisclosureMark, Modal, Spinner, claimDialogFocus, dialogFocusClaimed, useMenu, type MenuItem } from '../components/ui';
 import { useTransitionAnnouncement } from '../lib/announce';
-import { GENERATED_DIR, defFile } from '@generator/index';
+import { GENERATED_DIR, defFile } from '@shared/component-paths';
 import { instancesOf } from '@engine/tree';
 import { auditForHealth, matchesSeoFilter, needsFixing, seoCheckBeforePublishText, seoCountsText, seoFilterCounts, seoPillarGroups, seoReadiness, seoSeverityChoices, SEO_PILLAR_NAMES, type SeoAuditResult, type SeoPillarFilter, type SeoSeverityFilter } from '../lib/seo-health';
 
@@ -1076,7 +1076,7 @@ const AREA_PHRASE: Record<SampleArea['kind'], (name: string) => string> = { page
 const quote = (words: string) => `“${words.length > 40 ? `${words.slice(0, 40).replace(/\s+\S*$/, '').replace(/[\s,;:.]+$/, '')}…` : words}”`;
 
 /**
- * The sample content the website still shows (engine/sample-content.ts): words and photos that came with the starter or
+ * The sample content the website still shows (pipeline/sample-content.ts): words and photos that came with the starter or
  * a section's design. It is the author's to replace or keep, not a fault, so it is listed apart from what needs fixing,
  * after it and flat on the panel. By place (a page, the shared header or footer, Site settings), folded to its name and
  * count once there are many, then by section; each item named in short with what it still shows, the way to its field,

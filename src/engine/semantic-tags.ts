@@ -13,7 +13,7 @@
  */
 import type { ComponentDefinition, GraphNode, NodeTree, OwnerRef, ProjectState } from '@shared/types';
 import { ELEMENT_TAGS, TEXT_TAGS, isBinding, slotChildren, slotFallback } from '@shared/types';
-import { brokenCardKeys, cardKey, isCardLink } from '@generator/card-links';
+import { brokenCardKeys, cardKey, isCardLink } from '@engine/card-links';
 import { boundSchema } from './schema';
 import { allTrees, getNode, getTree, instancesOf } from './tree';
 

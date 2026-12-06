@@ -154,7 +154,7 @@ export function exposableTable(state: ProjectState, def: ComponentDefinition, no
 /** The table a placement shows for one of its table properties: its own, or the placed component's default. */
 const shownTable = (node: GraphNode & { kind: 'instance' }, prop: string, schema: TableProp): unknown => (Object.hasOwn(node.props, prop) ? node.props[prop] : schema.default);
 
-/** A table's column names and cell words, in order, as sample review compares them (engine/sample-content.ts). */
+/** A table's column names and cell words, in order, as sample review compares them (pipeline/sample-content.ts). */
 function tableWords(v: unknown): string {
   const t = (v && typeof v === 'object' ? v : {}) as { columns?: Array<{ id?: unknown; label?: unknown }>; rows?: Array<{ cells?: Record<string, unknown> }> };
   const columns = (Array.isArray(t.columns) ? t.columns : []).filter((c) => !!c && typeof c.id === 'string');

@@ -1,7 +1,7 @@
 import { useRef, useEffect, useState } from 'react';
 import { Link as LinkIcon, CheckCheck } from 'lucide-react';
 import type { PageDoc, ProjectState } from '@shared/types';
-import { isDraftPage } from '@generator/index';
+import { isDraftPage } from '@engine/published-state';
 import { applyOps, useStore } from '../../store';
 import { useMenu, type MenuItem, Field, DraftInput } from '../../components/ui';
 import { selectPage } from '../../lib/actions';

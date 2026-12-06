@@ -5,7 +5,7 @@
  * out on a project's state alone; the canvas draws them on the outline of what they belong to.
  */
 import type { ComponentDefinition, ElementRef, NodeTree, OwnerRef, ProjectState } from '@shared/types';
-import type { Diagnostic } from '@engine/validate';
+import type { Diagnostic } from '@pipeline/validate';
 import { childLists } from '@engine/tree';
 import { shownOnceSlots, slotDecl } from '@engine/slots';
 import { catalogueEntries, CATEGORY_LABELS, getTheme } from '@catalogue/index';

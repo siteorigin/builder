@@ -2190,7 +2190,7 @@ function recordOwnRevision(opening: string, revision: number): void {
   ownRevisions.set(opening, seen.slice(-OWN_REVISIONS));
 }
 
-type ApplyOperations = typeof import('@engine/apply').applyOperations;
+type ApplyOperations = typeof import('@pipeline/apply').applyOperations;
 let applyEdits: ApplyOperations | null = null;
 
 /**

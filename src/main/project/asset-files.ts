@@ -6,7 +6,7 @@ import { constants, promises as fs } from 'node:fs';
 import { basename, join } from 'node:path';
 import type { Diagnostic, MissingAssetFiles } from '@shared/api';
 import type { AssetRecord, ProjectState } from '@shared/types';
-import { assetUsages } from '@engine/apply';
+import { assetUsages } from '@pipeline/apply';
 import { DOCUMENT_EXTENSIONS } from '@shared/document-files';
 import { VIDEO_EXTENSIONS } from '@shared/video-files';
 import { AUDIO_EXTENSIONS } from '@shared/audio-files';

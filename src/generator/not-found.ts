@@ -20,7 +20,8 @@ import { derived } from './cache';
 // checks imports ./index, which re-exports this module: what is read from it here is read at generation time, never while loading.
 import { notFoundSectionRoutes } from './checks';
 import { searchPageRoute } from './structured-data';
-import { js, RUNTIME_DIR, HEADER_NOTE, isDraftPage, attrJs, VISITOR_TEXT_FILE, relImport, SEARCH_NOINDEX_META } from './primitives';
+import { js, RUNTIME_DIR, HEADER_NOTE, attrJs, VISITOR_TEXT_FILE, relImport, SEARCH_NOINDEX_META } from './primitives';
+import { isDraftPage } from '@engine/published-state';
 import { translationVersions } from './translations';
 import { languageSections, languagesByRoute, visitorTextCodes } from './route-languages';
 

@@ -21,7 +21,7 @@ import { withChoiceSources } from '@shared/form-choice-sources';
 // collection-loops, search and collection-browse import ./index, which imports this module: what they export is read only at generation time, never while loading.
 import { connectedList, loopBrowses, type LoopRows, type OnDay } from './collection-loops';
 import { TODAY_FILE, TODAY_IMPORT } from './today';
-import { actionWraps, cardKey, isCardLink, isCarouselTrack } from './card-links';
+import { actionWraps, cardKey, isCardLink, isCarouselTrack } from '@engine/card-links';
 import { booleanStateGuard, overlayProblem, stateActionProblem } from '@engine/schema';
 import { hiddenEverywhere } from './search';
 import { BROWSE_COMPONENT_FILE, listingBrowse, type BrowseControls } from './collection-browse';
@@ -31,10 +31,15 @@ import { SO_STAGGER_ATTR, childLists, elementKind, entranceCapable, entranceModi
 import { rendersAsShipped } from '@engine/shipped-copy';
 import { webMcpOn } from '@shared/webmcp';
 import { declaresFormTool, formTool } from './webmcp';
-import { parentMap, js, indentBlock, RUNTIME_DIR, defFile, propLocals, attrJs, itemField, VISITOR_TEXT_FILE, relImport, safeIdent, defKey, importName, designCalled, webMcpFormFile, propAttr, propKey, calledFor } from './primitives';
-import { type ResolveContext, resolveLink, resolveValue, resolveImage, resolveRichText, ownItems, valueExpr, paragraphFields, codeTakesBlocks, placedRows } from './resolve';
-import { effectiveTokens } from './tokens';
-import { boundProps, LIST_EMPTY_CLASS, type UiStateLocal, type FilterGen, stateLocals, FILTER_OFF_CLASS, CHOICE_OFF_CLASS, STATE_OFF_CLASS, nodeClass, nodeAxes, variantProp, pageNodeClass, appearPlumbing, loopEmptyMessage, sortedBrokenCards, parallaxFrame, CHOICE_GROUP_CLASS, BAND_PATHS, shownClasses, codeParallaxFrame, overrideClass, nestedOverrideClass, nestedStateMarker } from './style-rules';
+import { parentMap, js, indentBlock, RUNTIME_DIR, propLocals, attrJs, itemField, VISITOR_TEXT_FILE, relImport, importName, designCalled, webMcpFormFile, propAttr, propKey, calledFor } from './primitives';
+import { safeIdent } from '@shared/component-names';
+import { defFile, defKey } from '@shared/component-paths';
+import { type ResolveContext, resolveLink, resolveValue, resolveImage, resolveRichText, ownItems, valueExpr, paragraphFields, placedRows } from './resolve';
+import { codeTakesBlocks } from '@shared/component-props';
+import { effectiveTokens } from '@engine/effective-tokens';
+import { boundProps, LIST_EMPTY_CLASS, type UiStateLocal, type FilterGen, stateLocals, FILTER_OFF_CLASS, CHOICE_OFF_CLASS, STATE_OFF_CLASS, appearPlumbing, loopEmptyMessage, sortedBrokenCards, parallaxFrame, CHOICE_GROUP_CLASS, BAND_PATHS, shownClasses, codeParallaxFrame, nestedOverrideClass, nestedStateMarker } from './style-rules';
+import { nodeClass, nodeAxes, variantProp, pageNodeClass, overrideClass } from '@shared/component-names';
+import { slotIdent, detachedClasses } from '@shared/component-names';
 
 /**
  * The site styles a design's element carries for the rules of it that follow component properties (boundStyles), as
@@ -850,8 +855,6 @@ function bindExpr(ctx: EmitCtx, v: unknown, schema?: PropSchema): string {
   return js(schema ? resolveValue(schema, v, ctx.rctx) : v);
 }
 
-/** The identifier a slot's snippet is generated under. */
-export const slotIdent = (slot: string) => `slot_${safeIdent(slot)}`;
 
 /**
  * The local a managed component reads a slot's content from: the prop's own name, unless a component placed in its
@@ -892,24 +895,7 @@ function itemsAttr(ctx: EmitCtx, nodeId: string): string {
   return items === null ? '' : items === '__so_at' ? ' data-so-items={__so_at || undefined}' : ` data-so-items={${items}}`;
 }
 
-/** Names safe to write into a class: what `defKey`, node IDs and variant IDs are made of. */
-const CLASS_PART = /^[A-Za-z0-9_-]{1,80}$/;
-/** A `defKey`, which spells out an unusual ID whole and so runs longer. */
-const CLASS_KEY = /^[A-Za-z0-9_-]{1,400}$/;
 
-/**
- * Inert copies of the classes a detached node had in its design (`so--d-…`). No definition's class can start that
- * way (`defKey` trims leading punctuation), so no component rule matches them, while the theme's hooks on class
- * endings (a dark section's colours, print rules) read them as before.
- */
-export function detachedClasses(node: Pick<GraphNode, 'detachedFrom'>): string[] {
-  const d = node.detachedFrom;
-  if (!d || typeof d !== 'object' || !CLASS_KEY.test(String(d.component)) || !CLASS_PART.test(String(d.node))) return [];
-  const out = [`so--d-${d.component}__${d.node}`];
-  const options = d.options && typeof d.options === 'object' ? d.options : {};
-  for (const axis of Object.keys(options).sort()) if (CLASS_PART.test(axis) && CLASS_PART.test(String(options[axis]))) out.push(`so--d-${d.component}--${axis}-${options[axis]}`);
-  return out;
-}
 
 function classExpr(ctx: EmitCtx, node: GraphNode, extra: string[] = []): string {
   // An interaction group's element carries the class its group state rules name (see groupStateSelector).

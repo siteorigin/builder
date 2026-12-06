@@ -11,7 +11,7 @@ import { createHash } from 'node:crypto';
 import { cpSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { crc32, deflateSync } from 'node:zlib';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { createStarterState } from '@catalogue/starters';
 import type { EditOperation } from '@shared/ops';
 import type { AssetRecord, OwnerRef, ProjectState } from '@shared/types';

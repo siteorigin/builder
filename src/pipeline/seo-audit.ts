@@ -13,7 +13,7 @@ import { createSeoResolver, type SeoResolver } from '@generator/seo-metadata';
 import { siteLinks, type SiteLink } from '@generator/checks';
 import { diagnosticKey } from './validate';
 import { BASELINE_SEO_RULES } from './seo-rules';
-import { readableState } from './readable-state';
+import { readableState } from '@engine/readable-state';
 
 export { readableState };
 

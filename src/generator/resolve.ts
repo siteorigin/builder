@@ -27,6 +27,7 @@ import { perRun } from './structured-data';
 import { RSS_HREF, hasSiteFeed } from './rss';
 import { js } from './primitives';
 import { isLinkedFileKind } from '@shared/document-files';
+import { codeTakesBlocks } from '@shared/component-props';
 
 /**
  * A property's stored value as generated code. A copyright line that says `{year}` reads the year when the site is
@@ -334,12 +335,6 @@ export function resolveTable(value: unknown, ctx: ResolveContext): ResolvedTable
   return { columns, rows };
 }
 
-/**
- * Whether a code component receives a rich text property or list field as blocks, declared with `codeForm`, for its
- * RichText helper to render with links, lists and headings. Otherwise it gets the paragraph strings code components
- * have always been given.
- */
-export const codeTakesBlocks = (schema: PropSchema | undefined): boolean => schema?.type === 'richtext' && schema.codeForm === 'blocks';
 
 /** The rich text fields of a list a code component takes as paragraph strings. */
 export const paragraphFields = (schema: PropSchema): string[] => (schema.type === 'list' || schema.type === 'object' ? Object.entries(schema.fields).filter(([, f]) => f.type === 'richtext' && !codeTakesBlocks(f)).map(([k]) => k) : []);

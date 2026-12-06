@@ -15,9 +15,9 @@ import { parseColor } from '@shared/color';
 import { PALETTE_MOODS, PALETTE_MOOD_INFO, darkPins, darkSection, harmonizePalette, onBrandFor, paletteChanges, paletteSeed, strongShade } from '@shared/palette';
 import { fontFamilies, installedFonts, resolveFontStack } from '@catalogue/fonts';
 import { FONT_LIBRARY, type LibraryFamily } from '@catalogue/font-library';
-import { effectiveTokens } from '@generator/index';
+import { effectiveTokens } from '@engine/effective-tokens';
 import { getTheme, listThemes } from '@catalogue/index';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { TYPE_SCALE_CHOICES, scaleRoles, typeScaleOps } from '@shared/type-scale';
 import { normalizeLink } from '@engine/values';
 import { dialString } from '@shared/contact-links';
@@ -448,7 +448,7 @@ export async function runBrand(args: BrandArgs, host: ToolHost, callId: string):
       if (next.entrance !== was?.entrance || next.speed !== was?.speed || next.pageTransition !== was?.pageTransition) ops.push({ type: 'token.setMotion', motion: next });
     }
   }
-  // A dark palette turned on again brings back the colors it had (src/engine/apply.ts tokenSetColorScheme).
+  // A dark palette turned on again brings back the colors it had (src/pipeline/apply.ts tokenSetColorScheme).
   const darkKept = state.tokens.darkOverrides;
   if (mode === 'single' && nextMode !== 'single' && !args.regenerateDarkPalette && !state.tokens.darkPending && darkKept && typeof darkKept === 'object' && Object.keys(darkKept).length)
     warnings.push("The dark palette came back with its own colors from when it was last on; any it takes from the light palette show today's. regenerateDarkPalette: true makes them all again from the light ones.");

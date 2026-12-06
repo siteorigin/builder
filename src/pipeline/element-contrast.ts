@@ -11,15 +11,17 @@ import { hasDarkPalette, type PaletteScheme } from '@shared/color-scheme';
 import { richTextToPlain, toRichText } from '@shared/richtext';
 import { getTheme } from '@catalogue/index';
 import { showsPart } from '@shared/page-shell';
-import { detachedClasses, effectiveTokens, keepWeakerHides, nodeAxes, nodeClass, overrideClass, pageNodeClass, variantClass } from '@generator/index';
+import { effectiveTokens } from '@engine/effective-tokens';
+import { keepWeakerHides } from '@engine/design-styles';
+import { detachedClasses, nodeAxes, nodeClass, overrideClass, pageNodeClass, variantClass } from '@shared/component-names';
 import { placementStart } from './detach';
-import { foundationPaint, paintStyles, type PaintNode } from './foundation-paint';
+import { foundationPaint, paintStyles, type PaintNode } from '@engine/foundation-paint';
 import { paintsPicture } from '@generator/background';
-import { displayName } from './tree';
-import { rulesOf, themeFontRules, themePaintRules, type FontRules, type ThemeLayoutRules } from './theme-layout-rules';
+import { displayName } from '@engine/tree';
+import { rulesOf, themeFontRules, themePaintRules, type FontRules, type ThemeLayoutRules } from '@engine/theme-layout-rules';
 import { siteGlobalCss } from '@shared/site-code';
 import type { Diagnostic } from './validate';
-import type { Keeper } from './validation-cache';
+import type { Keeper } from '@engine/validation-cache';
 import { itemHeadingFor } from '@shared/item-heading';
 
 /*

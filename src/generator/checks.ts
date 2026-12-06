@@ -27,10 +27,16 @@ import { declaredState } from '@engine/schema';
 import { contentFieldsHolding, type ContentField } from '@engine/content-field';
 import { formFieldSettingsHidden, isFormContract, namesFormFields, netlifyFormName, offersFormChoices } from '@shared/form-contract';
 import { inGenerationRun } from './structured-data';
-import { codeTakesBlocks, defFile, isDraftEntry, isDraftPage, keptPanels, liveRedirects, optionalTabGates, publishedState, resolveAudio, resolveLink, resolveVideo, siteEntries, stateActionWorks } from './index';
+import { keptPanels, optionalTabGates, resolveAudio, resolveLink, resolveVideo, stateActionWorks } from './index';
+import { codeTakesBlocks } from '@shared/component-props';
+import { isDraftEntry, siteEntries } from '@shared/collections';
+import { liveRedirects } from '@shared/redirects';
+import { isDraftPage } from '@engine/published-state';
+import { publishedState } from '@engine/published-state';
+import { defFile } from '@shared/component-paths';
 import { effectiveItem, teaserFields } from '@shared/page-teasers';
 import { pagesShowing, partsShown, SHELL_PARTS, showsPart, type ShellPart } from '@shared/page-shell';
-import { actionWraps, cardKey } from './card-links';
+import { actionWraps, cardKey } from '@engine/card-links';
 import { checkVideoValue, isVideoContract, isVideoValue, videoFieldNotes } from '@shared/video';
 import { isMapContract, mapFieldNotes, readMap } from '@shared/map';
 import { embedFieldNotes, isEmbedContract, parseEmbedUrl } from '@shared/embed';
@@ -45,6 +51,8 @@ import { findTheme } from '@catalogue/index';
 import { rendersAsShipped, shippedAsIs, shippedOnceSlots } from '@engine/shipped-copy';
 import { isMenuSection, menuSection } from './menu-section';
 import { headingInMarkdownOnly, itemHeadingTag, shippedButtonsOutline, shippedOutline, shownWhenChosen } from './shipped-outlines';
+import { labelKeyFor } from '@shared/component-props';
+import type { CheckParts } from '@engine/validation-cache';
 
 const BUTTONS = new Set(['primary', 'secondary', 'text', 'light']);
 
@@ -3250,7 +3258,7 @@ function markupIds(def: ComponentDefinition): string[] {
 /**
  * Every HTML id one tree of a page renders, once per element rendering it, panels kept in the page hidden included:
  * the ids elements and placements carry, those code writes out literally, and again for content a second slot shows.
- * What a page's own collection loop repeats is the engine's to count (see engine/accessibility.ts).
+ * What a page's own collection loop repeats is the engine's to count (see pipeline/accessibility.ts).
  */
 export function treeIdUses(state: ProjectState, owner: OwnerRef, tree: NodeTree): IdUse[] {
   const out: IdUse[] = [];
@@ -3309,11 +3317,6 @@ function richLinks(value: unknown): RichSpan[] {
   return out;
 }
 
-/**
- * The property that names a link and decides whether it shows: `ctaLabel` for `ctaLink`, `linkLabel` for `link`.
- * Code reads it the way the generated components do, so a link whose label is empty does not render.
- */
-export const labelKeyFor = (key: string) => (key.endsWith('Link') ? `${key.slice(0, -4)}Label` : `${key}Label`);
 
 /**
  * Links a code component receives: its link properties, the link fields of its lists, and the links in its rich
@@ -3493,14 +3496,6 @@ export function notFoundSectionRoutes(state: ProjectState): Record<string, strin
   return out;
 }
 
-/**
- * What a caller keeps of a check's parts from one project state to the next (engine/validation-cache): a part that
- * reads no page's tree, and one document's part. Without it, each part is worked out.
- */
-export interface CheckParts {
-  shared<T>(key: string, compute: () => T): T;
-  tree<T>(t: { owner: OwnerRef; tree: NodeTree; label: string }, key: string, compute: () => T): T;
-}
 
 /**
  * Links that jump to a section the destination page will not have: a page link's section, checked on that page,

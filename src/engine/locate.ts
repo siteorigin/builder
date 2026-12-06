@@ -20,7 +20,7 @@ import { ENTITY_KIND_LABELS, isEntityKind } from '@shared/site-identity';
 import { PAGE_STRUCTURED_TYPE_LABELS, inspectPageStructuredData } from '@shared/page-structured-data';
 import { ENTRY_STRUCTURED_TYPE_LABELS, entryType } from '@shared/entry-structured-data';
 import { translationReview } from '@shared/translation-review';
-import { effectiveTokens } from '@generator/index';
+import { effectiveTokens } from './effective-tokens';
 import { cellText, columnTitle, readTable, rowTitle as tableRowTitle } from './table';
 
 /** A content field of a placed component, named by IDs. */

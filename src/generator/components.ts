@@ -14,10 +14,13 @@ import { axesOf } from '@shared/variants';
 import { repeatedPartList } from '@shared/item-styles';
 import { prepareLoops } from './collection-loops';
 import { inGenerationRun } from './structured-data';
-import { type GenerateOptions, defFile, propLocals, propKey, js, RUNTIME_DIR, HEADER_NOTE, indentBlock } from './primitives';
+import { type GenerateOptions, propLocals, propKey, js, RUNTIME_DIR, HEADER_NOTE, indentBlock } from './primitives';
+import { defFile } from '@shared/component-paths';
 import { type ResolveContext, valueExpr } from './resolve';
-import { stateLocals, repeatFilters, variantProp, appearPlumbing, designFileCss, emitRules, definitionRules, filterCss, drawsBand, bandCss, saysWhenEmpty, listEmptyCss } from './style-rules';
-import { type EmitCtx, stateWidgets, emitNodes, filterScript, slotLocal, slotIdent, treeTakesEager, treeRowNeeds, overlayScript, useImport, itemListExpr, conditionExpr, renderImports, editingState, hotBoundary, type PlacedEntrance } from './markup';
+import { stateLocals, repeatFilters, appearPlumbing, designFileCss, emitRules, definitionRules, filterCss, drawsBand, bandCss, saysWhenEmpty, listEmptyCss } from './style-rules';
+import { variantProp } from '@shared/component-names';
+import { type EmitCtx, stateWidgets, emitNodes, filterScript, slotLocal, treeTakesEager, treeRowNeeds, overlayScript, useImport, itemListExpr, conditionExpr, renderImports, editingState, hotBoundary, type PlacedEntrance } from './markup';
+import { slotIdent } from '@shared/component-names';
 
 function propDefaultExpr(name: string, schema: PropSchema, ctx: ResolveContext): string {
   // A computed list is filled by each placement, for its page; the component's own file never holds its rows.

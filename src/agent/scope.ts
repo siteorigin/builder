@@ -16,7 +16,7 @@ import { dependentsOf } from '@engine/definitions';
 import { normalizeRoute } from '@shared/routes';
 import { repeatedPartList } from '@shared/item-styles';
 import { bindingSites } from '@engine/schema';
-import { sourceHash, walkOperations } from '@engine/apply';
+import { sourceHash, walkOperations } from '@pipeline/apply';
 import { normalizeProp } from '@engine/values';
 import { codeTextField, parseCodeTextPath } from '@shared/code-text';
 import { selectsWholePlacement } from '@shared/part-selection';

@@ -1,7 +1,7 @@
 /**
- * The words a basic element is inserted with (engine/apply.ts, primitiveNode), so a new heading or paragraph shows on
+ * The words a basic element is inserted with (pipeline/apply.ts, primitiveNode), so a new heading or paragraph shows on
  * the canvas before anything is written in it. Project health names one the published site still shows
- * (engine/sample-content.ts), until it is written over or kept as it is.
+ * (pipeline/sample-content.ts), until it is written over or kept as it is.
  */
 export const ELEMENT_STUBS = {
   heading: 'New heading',

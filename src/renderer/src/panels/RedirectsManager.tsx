@@ -4,7 +4,7 @@ import type { EditOperation } from '@shared/ops';
 import { isDraftEntry, siteEntries } from '@shared/collections';
 import { loopText, redirectRecords, redirectTargetKey, redirectTargetProblem, resolveRedirects, splitRedirectTarget, type LiveRedirect, type RedirectProblem } from '@shared/redirects';
 import { RSS_HREF } from '@shared/rss-files';
-import { isDraftPage } from '@generator/index';
+import { isDraftPage } from '@engine/published-state';
 import { runsOnNode } from '@shared/deploy-target';
 import { ArrowRight, CircleAlert, Search, TriangleAlert, X } from 'lucide-react';
 import { Field, Segmented } from '../components/ui';
@@ -103,7 +103,7 @@ const listed = (items: string[]) =>
 /**
  * What a problem Project health finds with a redirect comes to, said for its row: the row already names the old address
  * and that this is Site settings, so the lead says only what goes wrong and what to do. Project health's own words
- * (src/engine/validate.ts) stand for a problem this does not know.
+ * (src/pipeline/validate.ts) stand for a problem this does not know.
  */
 function problemLead(state: ProjectState, r: SiteRedirect, d: Finding, found: RedirectProblem | undefined, fix?: (to: string, temporary: boolean) => ReactNode): ReactNode {
   switch (d.code) {

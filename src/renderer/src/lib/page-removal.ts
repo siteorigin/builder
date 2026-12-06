@@ -1,7 +1,7 @@
 import type { ProjectState } from '@shared/types';
 import { redirectRecords } from '@shared/redirects';
 import type { EditOperation } from '@shared/ops';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { pageLinkUses, type PageLinkUse } from '@engine/page-links';
 import { dropHeaderLinks, dropOwnMenuLinks, followsPageOrder, menuItems } from '@engine/header-order';
 import { elementIds, pageIds, planSectionPick } from '@generator/checks';

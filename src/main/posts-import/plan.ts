@@ -16,7 +16,7 @@ import { addressSlug, normalizeRoute, numberedSlug, slugify, validateRoute, vali
 import { cleanBlocks, isImageBlock, isListBlock, isRuleBlock, isTableBlock, mapRuns, spanRuns, withoutArticleForms, type RichPages } from '@shared/richtext';
 import { newId } from '@shared/ids';
 import { TEXT_LIMITS } from '@shared/text-limits';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { DEFAULT_TEXT_MAX, MAX_CAPTION, MAX_ENTRY_BLOCKS, MAX_ENTRY_CHARS, MAX_RICH_BLOCKS, MAX_RICH_CHARS, normalizeProp } from '@engine/values';
 import { catalogueComponent } from '@catalogue/index';
 import { pageIds } from '@generator/checks';

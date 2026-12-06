@@ -21,7 +21,7 @@ import {
 } from '@shared/page-structured-data';
 import { commitOps, getState, toast, undoAction, useStore } from '../store';
 import { publicUrl } from '@shared/public-url';
-import { isDraftPage } from '@generator/index';
+import { isDraftPage } from '@engine/published-state';
 import { pageUpdate } from '../lib/page-settings';
 import { DraftInput, Field, RequiredMark, type DraftHandle, type DraftProblem } from './ui';
 

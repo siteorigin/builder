@@ -1,6 +1,6 @@
 /**
  * Content mode (#2403), as the editor and the main process both read it: whether a project's manifest has it on, and
- * what a refusal adds. What it lets through is engine/content-mode.ts's to decide.
+ * what a refusal adds. What it lets through is pipeline/content-mode.ts's to decide.
  */
 import type { ProjectManifest } from './types';
 

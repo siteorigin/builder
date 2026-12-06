@@ -9,8 +9,8 @@
 import type { ComponentDefinition, OwnerRef, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { isVersionOf } from '@shared/component-lineage';
-import { getTree, instancesOf } from './tree';
-import { planSwap, type SwapPlan } from './swap';
+import { getTree, instancesOf } from '@engine/tree';
+import { planSwap, type SwapPlan } from '@engine/swap';
 import { applyOperations } from './apply';
 
 /** One placement of the original: where it is, what the switch would do there, and why it can't, when it can't. */

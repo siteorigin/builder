@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { publishedState } from '@generator/index';
+import { publishedState } from '@engine/published-state';
 import type { UnexportedChanges } from '@shared/api';
 import type { AssetRecord, ComponentDefinition, ProjectState } from '@shared/types';
 import type { EndpointDigest } from './project/endpoints';

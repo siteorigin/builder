@@ -8,7 +8,7 @@ import { basename, isAbsolute, join, relative } from 'node:path';
 import type { FontFileData, ImportChoices, ImportReview, ImportReviewRow, SavedAltReview, WebCopyPlan } from '@shared/api';
 import type { EditOperation } from '@shared/ops';
 import type { AltReview, AssetRecord, FontSource } from '@shared/types';
-import type { Diagnostic } from '@engine/validate';
+import type { Diagnostic } from '@pipeline/validate';
 import { readLibraryImage, listNames } from '../export';
 import { ProjectSession } from '../project/session';
 import { written } from '../project/save-error';

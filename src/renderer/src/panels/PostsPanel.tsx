@@ -9,7 +9,7 @@ import { Tooltip, untruncated } from '../components/Tooltip';
 import { ListPeek, Marked, fold, found, shortDate } from '../components/ListText';
 import { Picture } from '../components/AssetPicture';
 import { openImport } from './ImportDialog';
-import { importOffer } from '@engine/content-import';
+import { importOffer } from '@pipeline/content-import';
 import { isImeComposing } from '../lib/ime';
 import { POST_LIVE_WORDS, postLive, POST_SORTS, POST_STATUSES, changeDatePlan, futureDateWarning, websiteUpdate, futureDraftNote, bulkDeletePlan, bulkStatusOps, bulkTermOps, pickRows, MAX_ENTRY_TERMS, type TermChange, duplicatePostOps, filedUnder, newPostOps, postAt, postCounts, postShown, postRows, postSummaries, listedCollection, MAX_POST_TITLE, deleteAsksWhere, deleteFingerprint, deleteHolds, type PostGrouping, type PostRef, type PostRow, type PostSort, type PostSummary, type PostStatus } from '../lib/posts';
 import { TermsManager, postTaxonomies, termsManagerTitle, termsOf } from './PostTerms';

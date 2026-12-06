@@ -3,7 +3,7 @@ import { FileDown, FileText, FolderOpen } from 'lucide-react';
 import type { ContentImportResult, ContentImportSource, ContentImportTarget } from '@shared/api';
 import type { ProjectState } from '@shared/types';
 import { POSTS_COLLECTION_ID } from '@shared/collections';
-import { importOffer, type ImportFormat } from '@engine/content-import';
+import { importOffer, type ImportFormat } from '@pipeline/content-import';
 import { api, getState, setState, useStore } from '../store';
 import { Modal, Spinner, dialogOpener } from '../components/ui';
 import { cancelPostRead, postReadProgressText, withPostRead } from '../lib/post-read';

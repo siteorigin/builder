@@ -8,7 +8,7 @@
  */
 import { isBinding, type InstanceNode, type LinkValue, type PageDoc, type ProjectState } from '@shared/types';
 import { pageLanguage } from '@shared/languages';
-import { isDraftPage } from '@generator/index';
+import { isDraftPage } from './published-state';
 import { lockedAt } from './locks';
 import { headerMenu, headerMenuSlot, isSubItem, menuGroups, shellMenu, shellMenuRoom, shellMenus, shownUnder, topLevelCount } from './tree';
 

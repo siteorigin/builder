@@ -7,7 +7,7 @@ import { defaultTheme, findTheme, getTheme, themeLockEntry } from './index';
 import { startersFor, type StarterId } from './starter-options';
 import { canonicalJson, starterSiteMark } from './starter-mark';
 import { applyVariation, notePlacements, sampleAssetId } from '@engine/theme-content';
-import { buildKit, findKit, provisionalSamples } from '@engine/site-kits';
+import { buildKit, findKit, provisionalSamples } from '@pipeline/site-kits';
 import { canonicalRich } from './dsl';
 import { TEMPLATE_VERSION } from './fonts';
 import { buildShowcase } from './showcase';
@@ -108,7 +108,7 @@ export interface StarterCopy {
 
 /**
  * A site kit's sample copy, written for a site called `siteName`: what Project health names while a published page
- * still shows it (engine/sample-content.ts). Made by making the kit, so the copy is never written twice.
+ * still shows it (pipeline/sample-content.ts). Made by making the kit, so the copy is never written twice.
  */
 export function kitStarterCopy(themeId: string, kitId: string, siteName: string): StarterCopy {
   const placed: StarterCopy['placed'] = [];

@@ -1,5 +1,5 @@
 import type { LinkValue, OwnerRef, PropSchema, ProjectState } from '@shared/types';
-import { labelKeyFor } from '@generator/checks';
+import { labelKeyFor } from '@shared/component-props';
 import { allTrees } from './tree';
 import { effectiveItem } from '@shared/page-teasers';
 import { listCellDefaults, listCellLabel, listFieldCells } from '@shared/list-field';

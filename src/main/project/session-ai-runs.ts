@@ -6,7 +6,7 @@
 import { NOTE_CHANGE_SCHEMA, type NoteChange } from '@shared/live/notes';
 import { promises as fs } from 'node:fs';
 import type { ProjectState } from '@shared/types';
-import { CONTENT_MODE_UNLOCK, contentModeOn } from '@engine/content-mode';
+import { CONTENT_MODE_UNLOCK, contentModeOn } from '@pipeline/content-mode';
 import { atomicWrite, removeDurable, safeJoin, sha, toJson } from './fsutil';
 import { isAuthorShaped, isRunFile, putRunFile, readRunFile, runFileHash, runFileOrder } from './run-files';
 import { ENV_DECLARATIONS_FILE, ENV_NAMES_FILE } from '@shared/endpoint-env';

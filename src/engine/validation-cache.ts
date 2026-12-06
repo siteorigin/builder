@@ -1,5 +1,5 @@
 import { listThemes } from '@catalogue/index';
-import { cardKey, cardLinkChecker, cardLinkProblems, type CardProblem } from '@generator/card-links';
+import { cardKey, cardLinkChecker, cardLinkProblems, type CardProblem } from '@engine/card-links';
 import { sameValue } from '@shared/same';
 import type { NodeTree, OwnerRef, PageDoc, ProjectState } from '@shared/types';
 import { allTrees } from './tree';
@@ -134,4 +134,13 @@ function kept<T>(map: Map<string, unknown>, key: string, compute: () => T, keeps
   const value = compute();
   if (!keeps || keeps(value)) map.set(key, value);
   return value;
+}
+
+/**
+ * What a caller keeps of a check's parts from one project state to the next (engine/validation-cache): a part that
+ * reads no page's tree, and one document's part. Without it, each part is worked out.
+ */
+export interface CheckParts {
+  shared<T>(key: string, compute: () => T): T;
+  tree<T>(t: { owner: OwnerRef; tree: NodeTree; label: string }, key: string, compute: () => T): T;
 }

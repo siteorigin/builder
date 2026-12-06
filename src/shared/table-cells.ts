@@ -1,6 +1,6 @@
 /**
  * Reading a table's cells and columns wherever they are shown or searched: tolerant of a damaged saved value, so a
- * reader never fails on one (the engine reports it, see engine/validate.ts TABLE_DAMAGED).
+ * reader never fails on one (the engine reports it, see pipeline/validate.ts TABLE_DAMAGED).
  */
 import type { ComponentDefinition, LinkValue, RichSpan, TableAlign } from './types';
 import { cleanSpans, spansText } from './richtext';

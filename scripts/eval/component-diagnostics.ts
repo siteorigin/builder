@@ -17,7 +17,7 @@ import { richTextToPlain, type RichText } from '@shared/richtext';
 import { catalogueComponent } from '@catalogue/index';
 import { makeInstance } from '@engine/install';
 import { childLists } from '@engine/tree';
-import { effectiveTokens } from '@generator/index';
+import { effectiveTokens } from '@engine/effective-tokens';
 import { evaluate, walkRendered } from '@generator/checks';
 
 /** The page behind a component, as the site's stylesheet paints it. */

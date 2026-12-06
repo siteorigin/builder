@@ -7,11 +7,11 @@
  */
 import type { ComponentDefinition, ElementRef, ProjectState } from '@shared/types';
 import type { Op } from '@shared/ops';
-import { applyOperations } from '@engine/apply';
-import { containerToSlotProblem } from '@engine/container-to-slot';
+import { applyOperations } from '@pipeline/apply';
+import { containerToSlotProblem } from '@pipeline/container-to-slot';
 import { dependentsOf } from '@engine/definitions';
 import { instancesOf } from '@engine/tree';
-import { blocksSaving, introducedDiagnostics, validateState } from '@engine/validate';
+import { blocksSaving, introducedDiagnostics, validateState } from '@pipeline/validate';
 import { SLOT_LABEL_MAX, newSlotName } from './slot-contract';
 
 /** Where what the container holds goes: into each placement, into the slot's fallback, or nowhere. */

@@ -10,7 +10,7 @@ export { runPreviewControl } from './lib/preview-control';
 // Whether a theme can make a starting point, which New project asks once the engine has loaded.
 export { starterProblem } from '@catalogue/starters';
 
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { provideEditing } from './store';
 import { perfMark } from './lib/perf';
 

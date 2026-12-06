@@ -4,8 +4,8 @@ import { isCalendarDate } from '@shared/dates';
 import { isLocalHostname, localAddressIn } from '@shared/local-address';
 import { storedCanonical } from '@shared/seo';
 import { findEntry } from '@shared/collections';
-import { collectionDiagnostics } from './collections';
-import { sourceDiagnostics } from './sources';
+import { collectionDiagnostics } from '@engine/collections';
+import { sourceDiagnostics } from '@engine/sources';
 import { isPictureAsset } from '@shared/background-image';
 import { overPixelLimit } from '@shared/picture-formats';
 import { isVideoValue } from '@shared/video';
@@ -25,93 +25,58 @@ import { libraryFileAt, loopText, redirectRecord, redirectSourceProblem, redirec
 import { isLanguageCode, languageKey, pageLanguage, shownValue, translationClashMessage, translationClashes, translationMembers } from '@shared/languages';
 import { TRANSLATION_REVIEW_CODE, translationsToReview } from '@shared/translation-review';
 import { codeAxisProblems, variantIdsValid, variantOptions } from '@shared/variants';
-import { EngineError, allTrees, childLists, displayName, instancesOf, subtreeIds, templateTrees } from './tree';
+import { EngineError, allTrees, childLists, displayName, subtreeIds, templateTrees } from '@engine/tree';
 import { isShellLanguageMark } from '@shared/shell-languages';
-import { normalizeTable } from './table';
-import { missingScrimColor } from './tokens';
-import { normalizeObject, tableCell } from './values';
-import { slotAccepts, slotDecl, slotDeclProblem, slotFill } from './slots';
-import { trackedNestingChecker, type NestingProblem } from './semantic-tags';
-import { requiredDefaults, requiredPlacementProblems, type RequiredProblem } from './required';
+import { normalizeTable } from '@engine/table';
+import { missingScrimColor } from '@engine/tokens';
+import { normalizeObject, tableCell } from '@engine/values';
+import { slotAccepts, slotDecl, slotDeclProblem, slotFill } from '@engine/slots';
+import { trackedNestingChecker, type NestingProblem } from '@engine/semantic-tags';
+import { requiredDefaults, requiredPlacementProblems, type RequiredProblem } from '@engine/required';
 import { fieldsOf } from '@shared/required';
-import { MAX_UI_STATES, acceptedTypes, bindingProblem, bindingSlots, boundSchema, dividerProblem, overlayProblem, repeatFilterProblem, stateActionProblem, stateRefProblem, uiStateProblem } from './schema';
-import { isCarouselTrack } from '@generator/card-links';
+import { MAX_UI_STATES, acceptedTypes, bindingProblem, bindingSlots, boundSchema, dividerProblem, overlayProblem, repeatFilterProblem, stateActionProblem, stateRefProblem, uiStateProblem } from '@engine/schema';
+import { isCarouselTrack } from '@engine/card-links';
 import { apacheRuleMessage, EXCESS_RULES_MESSAGE, excessHostRules, overlongHostRules, overlongRuleMessage, unwrittenApacheRules } from '@generator/host-redirects';
 import { showsSiteSearch } from '@generator/webmcp';
 import { checkSearchEndpoint, SEARCH_SERVICE_NAME, searchService } from '@shared/site-search';
-import { declaredTokens, findTokenCycle, forEachTokenPropRef } from './tokens';
+import { declaredTokens, findTokenCycle, forEachTokenPropRef } from '@engine/tokens';
 import { darkValue } from '@shared/color-scheme';
-import { blankPages, describeDraftLink, emptySectionMessage, emptySections, layoutPinProblems, missingSectionLinks, netlifyFormClashes, layoutOutline, pageHeadings, publicationPlan, shownArchiveLayouts, unfilledImages, unlinkedButtons, unlinkedMenuLinks, type CheckParts, type HeadingReview, type OutlineHeading, type DraftLink, type FormNameClash } from '@generator/checks';
+import { blankPages, describeDraftLink, emptySectionMessage, emptySections, layoutPinProblems, missingSectionLinks, netlifyFormClashes, layoutOutline, pageHeadings, publicationPlan, shownArchiveLayouts, unfilledImages, unlinkedButtons, unlinkedMenuLinks, type HeadingReview, type OutlineHeading, type DraftLink, type FormNameClash } from '@generator/checks';
+import { type CheckParts } from '@engine/validation-cache';
 import { collectionIndexRoutes, archivePages } from '@shared/archives';
 import { choosesFontAtRunTime, declaresFonts, fontFamilies, installedFonts, siteHasFamily, usedPackFonts } from '@catalogue/fonts';
 import { fontStacksIn, projectFontFamilies } from '@shared/fonts';
-import { codeNeeds } from './definitions';
-import { contentFieldHolding, type ContentField } from './content-field';
-import { collectionSourceProblems, loopMembers } from './collection-sources';
-import { formDestinationLookup } from './form-destinations';
+import { codeNeeds } from '@engine/definitions';
+import { contentFieldHolding, type ContentField } from '@engine/content-field';
+import { collectionSourceProblems, loopMembers } from '@engine/collection-sources';
+import { formDestinationLookup } from '@engine/form-destinations';
 import { SHELL_PARTS, showsPart } from '@shared/page-shell';
-import { liveRedirects, effectiveTokens, isDraftEntry, isDraftPage, publishedState, siteEntries } from '@generator/index';
-import { componentReusabilityDiagnostics } from './reusability';
-import { layoutGuardrailDiagnostics } from './layout-guardrails';
+import { isDraftEntry, siteEntries } from '@shared/collections';
+import { liveRedirects } from '@shared/redirects';
+import { isDraftPage } from '@engine/published-state';
+import { publishedState } from '@engine/published-state';
+import { effectiveTokens } from '@engine/effective-tokens';
+import { componentReusabilityDiagnostics } from '@engine/reusability';
+import { layoutGuardrailDiagnostics } from '@engine/layout-guardrails';
 import { elementContrastDiagnostics } from './element-contrast';
 import { sampleContentDiagnostics } from './sample-content';
-import { freshKeeper, type CheckedTree, type Keeper, type ValidationCache } from './validation-cache';
+import { freshKeeper, type CheckedTree, type Keeper, type ValidationCache } from '@engine/validation-cache';
 import { emptyHeadingDiagnostics, pageAccessibilityDiagnostics, paletteContrastDiagnostics } from './accessibility';
 import { codeProblemText, globalCssProblem, headCodeProblem, type CodeProblem } from '@shared/site-code';
 import { INTEGRATIONS, integrationProblem, unknownIntegrations } from '@shared/integrations';
 import { STOREFRONT_PAGES } from '@shared/storefront/routes';
 import { isShopifyConnection, shopifyBindingProblem, shopifyConnectionProblem, type ShopifyBinding } from '@shared/shopify/connection';
-import { definitionShopifyBindings, placeKey, treeShopifyBindings, unresolvedBindingMessage, unresolvedShopifyBindings } from './shopify-bindings';
+import { definitionShopifyBindings, placeKey, treeShopifyBindings, unresolvedBindingMessage, unresolvedShopifyBindings } from '@engine/shopify-bindings';
 import { verificationProblems } from '@shared/site-verification';
 import { formConnectionProblem, formNoun, isFormDefinition, readsFormServices, turnstileProblem, formFieldTitles, formFieldsAsSent, formKeyClashes, formRefusesClashes, formRefusesUnchoosable, formUnchoosable, namesFormFields, offersFormChoices } from '@shared/form-contract';
 import { FORM_FIELDS_PROP, takesChoiceSources, withChoiceSources } from '@shared/form-choice-sources';
 
-export interface Diagnostic {
-  severity: 'error' | 'warning' | 'info';
-  code: string;
-  message: string;
-  owner?: { kind: string; id: string };
-  nodeId?: string;
-  /**
-   * Where in its owner the problem is, for telling it apart from others of its kind (see `introducedDiagnostics` and
-   * `diagnosticKey`): unlike the message, it stays the same when a page or component it names is renamed, or a repair
-   * changes the wording. It identifies the problem where its message cannot: a compile error's file and construct (its
-   * message names a line that moves), or which of several links in one placement it is.
-   */
-  site?: string;
-  /**
-   * For a finding in a collection's layout (a link to a draft): the published entry whose page shows it, so Project
-   * health opens the layout on that entry. Where to look, not what the problem is: no part of telling it apart.
-   */
-  entryId?: string;
-  /**
-   * For sample content (engine/sample-content.ts): what holds it, named within its section or setting ("Eyebrow",
-   * "Card 1 → Title", "Heading", "Search description"), and the words or the photo's name it still shows, so Project
-   * health can list it in short under its page and section. No part of telling it apart either.
-   */
-  sample?: SampleNaming;
-  /**
-   * For text a placement's design makes hard to read (engine/element-contrast.ts): the placement's site style property
-   * its colour comes from, so Project health opens that control. Where to fix it, not what the problem is: no part of
-   * telling it apart.
-   */
-  prop?: string;
-  /**
-   * The content field that holds what it is about (an image with no description, a button with no link, a link to a
-   * draft), so Project health opens that field. Where to fix it, not what the problem is: no part of telling it apart.
-   */
-  at?: ContentField;
-}
+import type { Diagnostic, SampleNaming } from '@engine/diagnostics';
+export type { Diagnostic, SampleNaming };
 
 /** A diagnostic's `at`, when there is one to give. */
 const withField = (at: ContentField | undefined): { at?: ContentField } => (at ? { at: at.itemId !== undefined ? { prop: at.prop, itemId: at.itemId, field: at.field } : at.field !== undefined ? { prop: at.prop, field: at.field } : { prop: at.prop } } : {});
 
-/** A sample finding's short name (Diagnostic.sample). */
-export interface SampleNaming {
-  what: string;
-  words?: string;
-  photo?: true;
-}
 
 /**
  * What tells two diagnostics apart, as `introducedDiagnostics` with `byNode` does: one that names its place (`site`) by
@@ -863,7 +828,7 @@ function assetSizeDiagnostics(state: ProjectState): Diagnostic[] {
 /**
  * The advice only Project health shows, never a reason to refuse a save: links to sections that do not exist, then the
  * pages' heading outlines, form names, fonts code may choose at run time, the theme's colour pairs in each palette, what
- * the pages render that screen readers cannot use (engine/accessibility), layout guardrails, text the elements' own
+ * the pages render that screen readers cannot use (pipeline/accessibility), layout guardrails, text the elements' own
  * colours make hard to read and how reusable each project component is. `joinValidation` puts each in its place among
  * the core's findings.
  */

@@ -13,8 +13,8 @@ import { appRestartPending, connectedAccount, targetAccountName, hostingKindNoun
 import { DEPLOY_TARGET_DETAILS, DEPLOY_TARGET_LABELS, pickedDeployTarget, type ServerCode } from '@shared/deploy-target';
 import type { ExportNote } from '@shared/api';
 import { handoverPublication } from '@shared/handover-note';
-import { websiteFormNotes, websiteTrees } from '@engine/validate';
-import { publishedState } from '@generator/index';
+import { websiteFormNotes, websiteTrees } from '@pipeline/validate';
+import { publishedState } from '@engine/published-state';
 import { api, getState, useStore } from '../store';
 import { hostingStageText, cancelHostingRun, forgetHostingOutcome, heldGone, hostingRunBusy, keepOutcome, keptOutcome, keptRefusal, nextReport, releaseHeldGone, settleHeldGone, publishModeOf, releaseDialogRun, startHostingRun, targetChanges, targetPublishable, type GoneTarget, type HostingRunView, type PublishOutcome, type ShownOutcome } from '../lib/hosting-run';
 import { openEditorDestination } from '../lib/open-destination';

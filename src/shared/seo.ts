@@ -2,7 +2,7 @@
  * The shared SEO contract: what a page or collection entry tells search engines and link previews, which of the
  * website's outputs include it, and the findings an SEO audit reports. The generator resolves documents
  * (generator/seo-metadata.ts) and builds their linked structured data (generator/seo-graph.ts); the engine audits a
- * project (engine/seo-audit.ts). Everything here is plain data, so the editor, the export and the AI tools read the
+ * project (pipeline/seo-audit.ts). Everything here is plain data, so the editor, the export and the AI tools read the
  * same answer.
  */
 import type { ArchiveTerm } from './archives';

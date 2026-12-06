@@ -15,6 +15,7 @@
     "src/shared",
     "src/engine",
     "src/generator",
+    "src/pipeline",
     "src/catalogue",
     "resources/packs.lock.json",
     "src/preload/api.d.ts"

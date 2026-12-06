@@ -22,7 +22,7 @@ from a signed `.sopack` file.
 
 Content names components by their ID in the theme (`componentId`), stores only the values it changes, and refers to
 what exists only once it is placed through placeholders: `@page:<key>`, `@media:<id>`, `@collection:<key>`,
-`{siteName}`, `{pageTitle}`. `src/engine/theme-content.ts` places it (`placeTree`), `src/engine/site-kits.ts` makes a
+`{siteName}`, `{pageTitle}`. `src/engine/theme-content.ts` places it (`placeTree`), `src/pipeline/site-kits.ts` makes a
 site from a kit, and the loader (`src/main/packs/loader.ts`, `checkContent`) refuses content that names anything the
 pack lacks. Placed content is ordinary project content, with no link back to the theme.
 

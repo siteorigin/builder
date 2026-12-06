@@ -16,16 +16,16 @@ import { teaserFields } from '@shared/page-teasers';
 import { resolveLink } from '@generator/index';
 import { kitStarterCopy, type StarterAsset } from '@catalogue/starters';
 import { listThemes } from '@catalogue/index';
-import { sampleAssetId } from './theme-content';
+import { sampleAssetId } from '@engine/theme-content';
 import { ELEMENT_STUBS } from '@shared/element-stubs';
 import { holdsSampleContact } from '@shared/sample-contact';
 import { richTextToPlain, toRichText } from '@shared/richtext';
 import { stableHash } from '@shared/ids';
-import { allTrees } from './tree';
+import { allTrees } from '@engine/tree';
 import { showsPart } from '@shared/page-shell';
-import { isBackgroundPath } from './image-uses';
+import { isBackgroundPath } from '@engine/image-uses';
 import type { Diagnostic, SampleNaming } from './validate';
-import type { CheckedTree, Keeper } from './validation-cache';
+import type { CheckedTree, Keeper } from '@engine/validation-cache';
 import { cellWords } from '@shared/table-cells';
 
 /**

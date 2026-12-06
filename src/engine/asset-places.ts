@@ -1,6 +1,6 @@
 import type { ProjectState } from '@shared/types';
 import { orderedEntries } from '@shared/collections';
-import { collectionAssetValues, isDocumentLink } from './apply';
+import { collectionAssetValues, isDocumentLink } from './apply-helpers';
 import { definitionIconTokens, iconTokenPlaces } from './image-uses';
 import { allTrees, displayName } from './tree';
 

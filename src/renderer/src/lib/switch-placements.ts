@@ -1,12 +1,12 @@
 /**
  * Switch placements (#3479), the editor's side: once a theme component has a design of the author's own made from it
  * (Make it my own, #3478), its placements can switch to that design, from the request's card, the original's preview
- * in Components, or the Inspector of a placement. The dialog lists every placement (@engine/rebuilt-switch) with the
+ * in Components, or the Inspector of a placement. The dialog lists every placement (@pipeline/rebuilt-switch) with the
  * one the author started from chosen, and switches those chosen in one change.
  */
 import type { ComponentDefinition, OwnerRef, ProjectState } from '@shared/types';
 import type { PlacementRef } from '@engine/tree';
-import type { SwitchRow } from '@engine/rebuilt-switch';
+import type { SwitchRow } from '@pipeline/rebuilt-switch';
 import { versionsOf } from '@shared/component-lineage';
 import { getState, setState } from '../store';
 import { reachOf } from './component-reach';

@@ -28,7 +28,9 @@ import { holdsSecretValue, isSensitiveName, MIN_SECRET_LENGTH } from '@shared/so
 import { keptPublishedAddresses } from '@shared/collections';
 import { getTheme } from '@catalogue/index';
 import { redirectKey } from '@generator/checks';
-import { defFile, publishedState, webMcpFormFile } from '@generator/index';
+import { webMcpFormFile } from '@generator/index';
+import { publishedState } from '@engine/published-state';
+import { defFile } from '@shared/component-paths';
 import { runsOnNode } from '@shared/deploy-target';
 import { holdsSecret } from './sources/sync';
 import { withoutCodeMarkers } from './codecheck';

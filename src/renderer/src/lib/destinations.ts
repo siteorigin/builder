@@ -6,19 +6,20 @@ import { publicUrl } from '@shared/public-url';
 import { searchService } from '@shared/site-search';
 import { TURNSTILE_PROP, formFieldsAsSent, formKeyClashes, formServiceSetup, formUnchoosable, isFormContract } from '@shared/form-contract';
 import { withChoiceSources } from '@shared/form-choice-sources';
-import { LOCAL_URL_CODE, websiteTrees } from '@engine/validate';
-import { serviceOf } from '@engine/website-forms';
+import { LOCAL_URL_CODE, websiteTrees } from '@pipeline/validate';
+import { serviceOf } from '@pipeline/website-forms';
 import { hostRuleMessages } from '@generator/host-redirects';
 import { collectionRouteOwner } from '@shared/collections';
 import { findEntry, hasArchivePages } from '@shared/collections';
-import { liveRedirects, publishedState } from '@generator/index';
+import { liveRedirects } from '@shared/redirects';
+import { publishedState } from '@engine/published-state';
 import { showsSiteSearch } from '@generator/webmcp';
 import { HEADER_NOTICE_EXPIRED, netlifyFormClashes } from '@generator/checks';
 import { treeFor } from '@shared/model';
 import { requiredSite } from '@engine/required';
-import { CONTRAST_CODE, contrastPlaceOf } from '@engine/accessibility';
+import { CONTRAST_CODE, contrastPlaceOf } from '@pipeline/accessibility';
 import { getTheme } from '@catalogue/index';
-import { samplePlace, type SamplePlace } from '@engine/sample-content';
+import { samplePlace, type SamplePlace } from '@pipeline/sample-content';
 import { TRANSLATION_REVIEW_CODE } from '@shared/translation-review';
 
 type FormDestination = Extract<EditorDestination, { kind: 'form' }>;
@@ -209,7 +210,7 @@ export function styleDestination(state: ProjectState, owner: OwnerRef, nodeId: s
 
 const ACCESSIBILITY_CODES = new Set(['HTML_ID_DUPLICATE', 'EMPTY_HEADING', 'LINK_NAME_MISSING', 'BUTTON_NAME_MISSING', 'VIDEO_TITLE_MISSING', 'VIDEO_URL_UNSUPPORTED', 'EMBED_TITLE_MISSING', 'EMBED_URL_UNSUPPORTED', 'MAP_PLACE_UNSUPPORTED']);
 
-/** Where a sample finding (engine/sample-content.ts) is fixed. */
+/** Where a sample finding (pipeline/sample-content.ts) is fixed. */
 function sampleDestination(d: Diagnostic, at: SamplePlace): EditorDestination | null {
   if (at.kind === 'site') return { kind: 'site', field: at.field };
   if (at.kind === 'pageSeo') return { kind: 'pageSeo', pageId: at.pageId, field: at.field };

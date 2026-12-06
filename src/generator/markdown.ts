@@ -26,7 +26,7 @@ import { codePartsHidden, evaluate, hiddenInDesignEverywhere, shippedCode, walkR
 import { isMenuSection, menuSection } from './menu-section';
 import { hiddenLayers, shippedCodeHidden } from './search';
 import { resolveLink, sortedBrokenCards } from './index';
-import { cardKey, isCardLink } from './card-links';
+import { cardKey, isCardLink } from '@engine/card-links';
 import { derived } from './cache';
 import { isFormContract } from '@shared/form-contract';
 import { selectedVariants } from '@shared/variants';
@@ -361,7 +361,7 @@ export function pageMarkdown(ctx: MarkdownContext, page: NodeTree & Partial<Pick
 
   const open = (n: GraphNode, scope: Scope, def: ComponentDefinition | undefined): Frame => {
     if (n.kind !== 'element') return { kind: 'pass' };
-    // A card: the whole container is a link where the website makes it one (see generator/card-links.ts), while it goes
+    // A card: the whole container is a link where the website makes it one (see engine/card-links.ts), while it goes
     // somewhere and no other action takes the click.
     const action = n.action === undefined || n.action === null ? undefined : evaluate(n.action, scope);
     const href = isCard(n, def) && (action === undefined || action === 'link') ? markdownHref(ctx, evaluate(n.link, scope) as LinkValue) : null;

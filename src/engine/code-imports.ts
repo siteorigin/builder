@@ -3,7 +3,7 @@
  * checks that need it (where a contact form sends, ./form-destinations) import nothing that imports them.
  */
 import type { ComponentDefinition, ProjectState } from '@shared/types';
-import { defFile } from '@generator/index';
+import { defFile } from '@shared/component-paths';
 
 /**
  * Whether a code component imports `defId`'s file (an import of it, not a comment or string that mentions it) or declares

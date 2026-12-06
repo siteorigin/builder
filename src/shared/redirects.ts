@@ -383,3 +383,12 @@ export function resolveRedirects(state: ProjectState, view: RedirectView = 'prev
   }
   return { live, problems };
 }
+
+/**
+ * Old addresses kept working, each followed to the page, entry or archive page it sends visitors to, in the order they
+ * were kept (see shared/redirects.ts). One that a page or an entry uses now, that is not a valid route, whose page or
+ * entry is gone, or that leads to itself, into a loop or nowhere, is left out: a page or entry always wins its route.
+ */
+export function liveRedirects(state: ProjectState): LiveRedirect[] {
+  return resolveRedirects(state).live;
+}

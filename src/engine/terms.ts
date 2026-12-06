@@ -15,7 +15,7 @@ import { assignedTermIds, collectionKind, entriesWithTerm, isTermId, termIdFor }
 import { codeEntryQueries, entryQuery, entryQueryKey, feedCollection, listsEntries, termNamed, termsNamed, type EntryQuery } from '@shared/entry-feed';
 import { allTrees, displayName, fail } from './tree';
 import { normalizeScalar } from './values';
-import { defFile } from '@generator/index';
+import { defFile } from '@shared/component-paths';
 import { queryTermSlots } from './collection-sources';
 import { MAX_TAXONOMIES, MAX_TERMS, getCollection } from './collections';
 import { defaultLayout, installLayoutComponents, isDefaultLayout } from './collection-layouts';

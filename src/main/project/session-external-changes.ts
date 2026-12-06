@@ -9,7 +9,7 @@ import { EXTERNAL_SOURCE_REFUSED, type CloudCopy } from '@shared/api';
 import { choicesLost } from '@shared/variants';
 import { frozen } from '@engine/draft';
 import { themePinProblem } from '@catalogue/index';
-import type { Diagnostic } from '@engine/validate';
+import type { Diagnostic } from '@pipeline/validate';
 import { checkSvelteSource } from '../codecheck';
 import { safeJoin, toJson } from './fsutil';
 import { MANIFEST_FILE, componentDocPath, isCanonicalPath, readProject, shareUnchanged, stateToAuthoredSources, stateToDocs } from './documents';

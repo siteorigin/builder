@@ -181,7 +181,7 @@ function scrub(value: unknown, pattern: RegExp): unknown {
 const shareable = (d: Diagnostic) => d.owner?.kind !== 'source' && !(d.code === 'ENTRY_SOURCE_INVALID' && d.site === 'source');
 
 /**
- * Findings as guests are given them: an HTML ID used twice is not named (engine/accessibility.ts DUPLICATE_ID_CODE),
+ * Findings as guests are given them: an HTML ID used twice is not named (pipeline/accessibility.ts DUPLICATE_ID_CODE),
  * since code can write it out, and guests are never sent code. Each is still told apart from the others.
  */
 function forGuests(findings: readonly Diagnostic[]): Diagnostic[] {

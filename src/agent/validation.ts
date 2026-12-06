@@ -1,9 +1,9 @@
 import { z } from 'zod';
 import { splitRedirectTarget } from '@shared/redirects';
 import type { OwnerRef, ProjectState } from '@shared/types';
-import type { Diagnostic } from '@engine/validate';
+import type { Diagnostic } from '@pipeline/validate';
 import { isReusabilityWarning } from '@engine/reusability';
-import { isSampleFinding } from '@engine/sample-content';
+import { isSampleFinding } from '@pipeline/sample-content';
 import { allTrees, instancesOf, subtreeIds } from '@engine/tree';
 import { routeOwners, siteEntries, isDraftEntry } from '@shared/collections';
 import { archivePages } from '@shared/archives';

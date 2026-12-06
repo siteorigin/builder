@@ -1,5 +1,5 @@
 /**
- * The project as the SEO audit and the editor's SEO view read it (engine/seo-audit.ts, the renderer's lib/seo-view.ts):
+ * The project as the SEO audit and the editor's SEO view read it (pipeline/seo-audit.ts, the renderer's lib/seo-view.ts):
  * plain data with no editing code, so the editor's first page can load it without the engine's.
  */
 import type { ProjectState } from '@shared/types';

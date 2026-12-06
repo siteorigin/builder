@@ -14,7 +14,7 @@ import { newId } from '@shared/ids';
 import { installComponent, makeInstance } from '@engine/install';
 import { collectionCreate, entryCreate } from '@engine/collections';
 import { shownOnceSlots, slotDecl, takesComponent } from '@engine/slots';
-import { labelKeyFor } from '@generator/checks';
+import { labelKeyFor } from '@shared/component-props';
 import { stateActionWorks } from '@generator/index';
 import { isEmptyPropValue } from '@shared/required';
 import { getTheme } from './index';

@@ -12,7 +12,7 @@ import type { PerformanceStatus } from '@shared/performance';
 import type { ComponentPreviewResult, ComponentPreviewStep } from '@shared/component-preview';
 import type { PreviewControlResult, PreviewControlSettings } from '@shared/preview-control';
 import { type TurnHistory } from '@shared/turns';
-import { type Diagnostic } from '@engine/validate';
+import { type Diagnostic } from '@pipeline/validate';
 import type { AgentModelAdapter } from './types';
 import type { BriefWriteGrant } from '@shared/brief';
 import type { TaskWriteGrant } from '@shared/tasks';

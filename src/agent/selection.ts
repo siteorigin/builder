@@ -24,7 +24,7 @@ import { answered, applyFailure, toolError } from './result';
 import { placementItems, repeatedPartList } from '@shared/item-styles';
 import { codePartReach, partReach, type CodePartTexts, type PartReach } from './scope';
 import { enclosingGroup, partInInteractionGroup } from '@shared/interaction-groups';
-import { isCarouselTrack } from '@generator/card-links';
+import { isCarouselTrack } from '@engine/card-links';
 import { PLACEMENT_ARGS, placementBrief, placementFields, placementFieldsSchema, placementOps } from './placement-fields';
 
 type ContentField = Extract<EditOperation, { type: 'node.setContent' }>['field'];

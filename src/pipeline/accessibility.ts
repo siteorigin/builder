@@ -7,16 +7,18 @@
 import { getTheme } from '@catalogue/index';
 import { evaluatePairs, formatRatio, isFailing } from '@shared/contrast';
 import { hasDarkPalette, type PaletteScheme } from '@shared/color-scheme';
-import { effectiveTokens, isDraftEntry, publishedState, siteEntries } from '@generator/index';
-import { cardKey } from '@generator/card-links';
+import { isDraftEntry, siteEntries } from '@shared/collections';
+import { publishedState } from '@engine/published-state';
+import { effectiveTokens } from '@engine/effective-tokens';
+import { cardKey } from '@engine/card-links';
 import { archivePages } from '@shared/archives';
 import type { NodeTree, OwnerRef, PageDoc, ProjectState } from '@shared/types';
 import { accessibilityProblems, layoutHeadings, pageTrees, partHeadings, treeIdUses, type IdUse, type OutlineHeading, type UnnamedControl, type VideoProblem } from '@generator/checks';
 import { loopEntries } from '@generator/collection-loops';
 import { SHELL_PARTS, pagesShowing } from '@shared/page-shell';
-import { loopMembers } from './collection-sources';
-import { displayName } from './tree';
-import type { Keeper } from './validation-cache';
+import { loopMembers } from '@engine/collection-sources';
+import { displayName } from '@engine/tree';
+import type { Keeper } from '@engine/validation-cache';
 import { diagnosticKey, websiteTrees, type Diagnostic } from './validate';
 
 /** The code of a theme colour pair too faint to read in one of the site's palettes. */

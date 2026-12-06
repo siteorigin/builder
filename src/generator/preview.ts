@@ -16,7 +16,8 @@ import { declaredState, stateValueFits } from '@engine/schema';
 import { normalizeProp } from '@engine/values';
 import { placementContent } from '@engine/tree';
 import { formDefaults, settleFormKeys } from '@engine/form-keys';
-import { RUNTIME_DIR, STYLES_DIR, FONTS_DIR, defFile, generateIsolatedInstance, libraryFiles, type FileMap, type FileMaker } from './index';
+import { RUNTIME_DIR, STYLES_DIR, FONTS_DIR, generateIsolatedInstance, libraryFiles, type FileMap, type FileMaker } from './index';
+import { defFile } from '@shared/component-paths';
 import { inGenerationRun } from './structured-data';
 import { iconsJs } from './runtime-files';
 

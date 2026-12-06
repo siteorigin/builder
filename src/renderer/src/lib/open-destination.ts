@@ -8,7 +8,7 @@ import { focusInspector } from './inspector-focus';
 import { isBinding } from '@shared/types';
 import { pageShowing } from '@shared/page-shell';
 import { archivePages } from '@shared/archives';
-import { siteEntries } from '@generator/index';
+import { siteEntries } from '@shared/collections';
 import { openComponentStudio, openLayout, openPost, openSiteStyles, selectPage, setMode, showArchiveLayout } from './actions';
 import { formDestinationField } from './destinations';
 import { treeFor } from '@shared/model';

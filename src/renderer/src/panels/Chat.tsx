@@ -31,7 +31,7 @@ import { activeWorkspace } from '../lib/workspace';
 import { seoDocument } from '../lib/seo-view';
 import { saveOpenPost } from '../lib/post-draft';
 import { continueContext, resumableId, retryableId, reviewEntryId, undoableId as undoableTurn } from '../lib/result';
-import { SAYS_DEVELOPER_MODE } from '@engine/developer-mode';
+import { SAYS_DEVELOPER_MODE } from '@pipeline/developer-mode';
 import { chatBusy, clearRefusal, composerAction, imageLabels, isClearCommand, offeredImages, questionHint, waitingQuestion, type WaitingQuestion } from '../lib/chatQuestions';
 import { isImeComposing } from '../lib/ime';
 import { composerKeyHint } from '../lib/shortcut-keys';

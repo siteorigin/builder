@@ -4,7 +4,7 @@ import { MousePointerClick } from 'lucide-react';
 import { activeWorkspace } from '../lib/workspace';
 import { recoverInspectorFocus } from '../lib/inspector-focus';
 import { contentLanguageOf, ContentLanguageContext } from '../lib/content-language';
-import { effectiveTokens } from '@generator/index';
+import { effectiveTokens } from '@engine/effective-tokens';
 import { selectionLock } from '../lib/locks';
 import { useStore } from '../store';
 import { copyGrant } from '../lib/copy-only';

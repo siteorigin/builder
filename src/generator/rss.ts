@@ -44,7 +44,7 @@ import { articleHtml } from './article-html';
 import { entryArticle } from './checks';
 import { showsBody } from './entry-template';
 import { perRun } from './structured-data';
-import { publishedState } from './index';
+import { publishedState } from '@engine/published-state';
 import { RSS_FILE, collectionFeedFile, hasFeedEntries, siteFeedGap } from '@shared/rss-files';
 
 export { COLLECTION_FEEDS_DIR, RSS_FILE, RSS_HREF, RSS_PATH, collectionFeedFile, collectionFeedPath, isRssPath } from '@shared/rss-files';

@@ -8,9 +8,9 @@
 import { MAX_LIST_FIELD_ROWS, type AssetRecord, type ProjectState, type SourceDoc } from '@shared/types';
 import type { SourceDroppedLinks, SourceReply, SourceSampleResult, SourceSettingsDraft, SourceSyncResult } from '@shared/api';
 import { converterProblems, converterProblemText } from './converter';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { EngineError } from '@engine/tree';
-import { blocksSaving, introducedDiagnostics, validateState } from '@engine/validate';
+import { blocksSaving, introducedDiagnostics, validateState } from '@pipeline/validate';
 import { validateOperation, type ApplyResult, type EditOperation } from '@shared/ops';
 import { randomBytes } from 'node:crypto';
 import { droppedLinksText, holdsSecretValue, MIN_SECRET_LENGTH, sourceSecretNames } from '@shared/sources';

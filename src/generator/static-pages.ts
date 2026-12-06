@@ -36,7 +36,9 @@ import { loopBrowses } from './collection-loops';
 import { gateOpen } from './appear';
 import { CURRENT_COLLECTION, isTodayClause, mayReadToday, normalizeCollectionQuery, queryCollection } from '@shared/collection-query';
 // index imports this module too: only its functions are used here, at generation time, never while loading.
-import { entryFile, isDraftPage, liveRedirects, offersSearchTool, pageFile, redirectFile } from './index';
+import { entryFile, offersSearchTool, pageFile, redirectFile } from './index';
+import { liveRedirects } from '@shared/redirects';
+import { isDraftPage } from '@engine/published-state';
 
 /** What a page served as plain HTML tells the layout, through its data, so its head carries no script either. */
 export const STATIC_HTML_DATA = 'soStaticHtml';

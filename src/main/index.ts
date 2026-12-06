@@ -99,7 +99,7 @@ import { newId } from '@shared/ids';
 import { devServerUrl, editorAddress } from './editor-address';
 import { historyChanges, LearningRecorder, readLearningConfig, type HistoryStep } from './learning';
 import { redact } from '@agent/types';
-import type { Diagnostic } from '@engine/validate';
+import type { Diagnostic } from '@pipeline/validate';
 import { declareCodeNames } from '@engine/definitions';
 import { electronUpdater, svelteCompiler } from './lazy-packages';
 import { reducedMotionPreview, type ReducedMotionPreview } from './reduced-motion-preview';
