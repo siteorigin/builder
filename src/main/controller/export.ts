@@ -54,9 +54,7 @@ import { readRemoteState } from '../remote/binding';
 import type { GitPublicationAuthor } from '@shared/git-publish';
 import type { HostingServerBuilder } from '../hosting/provider';
 import { locateServerBuild, ServerBuildError, SERVER_HOST_NAMES, unservedBuiltFile, type LocatedServerBuild } from '../hosting/server-build';
-import {
-  type HostingPublishMode, HOSTING_CHANGED_SINCE_CHECKS, HOSTING_PROVIDER_LABELS, type HostingProviderId, appRestartPending
-} from '@shared/hosting';
+import { type HostingPublishMode, HOSTING_CHANGED_SINCE_CHECKS, HOSTING_PROVIDER_LABELS, type HostingProviderId, appRestartPending } from '@shared/hosting';
 import { listSnapshotFiles, SNAPSHOT_ROOT_FILES } from '../project/snapshot-inventory';
 import { commitPublication, credentialProblem, projectPublication, projectPublishedOnly, publishedTree, treeOid, type PreparedPublication, type Projection, type PublicationStatus } from '../publication';
 import { redactSecrets } from '../sources/redact';
@@ -172,6 +170,10 @@ function entryAddress(state: ProjectState, id: string): string | undefined {
 /** The name a publish's version is captured under, until it is listed by where it went. */
 const PUBLISHED_VERSION = 'Published website';
 
+/**
+ * A snapshot for the editable project carries `drafts`: the text the drafts add to its generated files (leaveOutDrafts).
+ * One for a review build that shows drafts carries `review`: the site it was built as, and the drafts it shows (#1848).
+ */
 type SourceSnapshot = { ok: true; revision: number; epoch: number; state: ProjectState; milestone?: ExportedVersion; authored?: string | null; unsaved?: string; drafts?: Map<string, string>; review?: { state: ProjectState; shown: ReviewShown } } | { ok: false; message: string };
 
 /** Fingerprinted by projectInventory before and after an export's copy: any change there stops the export already. */
@@ -248,7 +250,6 @@ interface DeployRun {
   hostProtected?: boolean;
 }
 
-/** What a publish says when the website it staged has another Public URL than the one it was asked with (#2641). */
 /** What a static website's export says of the public variables it was built without (#3041). */
 export function publicEnvMissingNote(names: readonly string[], again: 'export' | 'publish'): string {
   const one = names.length === 1;
@@ -256,12 +257,12 @@ export function publicEnvMissingNote(names: readonly string[], again: 'export' |
   return `${list} ${one ? 'has' : 'have'} no value in .env on this computer, so the website was built without ${one ? 'it' : 'them'}: the site’s code reads nothing there. Set ${one ? 'it' : 'them'} in API endpoints, then ${again} again.`;
 }
 
+/** What a publish says when the website it staged has another Public URL than the one it was asked with (#2641). */
 const PUBLIC_URL_CHANGED = 'The Public URL changed before the website was built, so nothing was published. Check it, then publish again.';
 
 /** A server hook of the author's own in a staged copy of the project (#2798): under a name the generated hook never has. */
 const stagedServerHook = (dir: string): string | undefined => ownServerHook(dir, true);
 
-/** Licence notice for the Business starter's sample images. */
 /**
  * The script an exported project with external sources syncs them with (#680), built beside the main process (see
  * scripts/sync-cli.ts); null when this build has none, and the export then goes without it.

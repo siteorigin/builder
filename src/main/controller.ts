@@ -42,19 +42,32 @@ import { linkedValue } from './sources/secrets';
 import type { Oid } from './git/protocol';
 import type { DeploymentStatus, PushPublicationResult, RemoteResult } from './remote/binding';
 import type { GitPublicationAuthorResult, GitRemoteCheckResult, GitRemotePublishResult, GitRemoteResult, GitSetPublicationAuthorResult } from '@shared/git-publish';
-import {
-  type HostingEnvResult, type HostingSetEnvResult,
-  type HostingRemoveEnvResult, type HostingBinding, type HostingBindingResult,
-  type HostingProductionUrlResult,
-  type HostingVisitorAccessResult, type AdoptPublishingResult,
-  type FormerPublishingResult, type HostingCancelResult,
-  type HostingCheckLiveResult, type HostingConnectResult,
-  type DnsManager, type HostingDomainDnsResult,
-  type HostingDomainResult,
-  type HostingDomainsResult,
-  type HostingRemoveDomainResult, type HostingFailure, type HostingPublishResult, type HostingSignInResult,
-  type HostingSiteResult,
-  type HostingSitesResult, type HostingStatusResult, type WebServerBindingResult, type WebServerBrowseResult
+import type {
+  HostingEnvResult,
+  HostingSetEnvResult,
+  HostingRemoveEnvResult,
+  HostingBinding,
+  HostingBindingResult,
+  HostingProductionUrlResult,
+  HostingVisitorAccessResult,
+  AdoptPublishingResult,
+  FormerPublishingResult,
+  HostingCancelResult,
+  HostingCheckLiveResult,
+  HostingConnectResult,
+  DnsManager,
+  HostingDomainDnsResult,
+  HostingDomainResult,
+  HostingDomainsResult,
+  HostingRemoveDomainResult,
+  HostingFailure,
+  HostingPublishResult,
+  HostingSignInResult,
+  HostingSiteResult,
+  HostingSitesResult,
+  HostingStatusResult,
+  WebServerBindingResult,
+  WebServerBrowseResult
 } from '@shared/hosting';
 import { GENERATED_MANIFEST } from './project/snapshot-inventory';
 import { trustSummary } from './project/trust-summary';
@@ -8125,6 +8138,9 @@ export class Controller {
 
   // -------------------------------------------------------------------------
   // Export (controller/export.ts)
+  //
+  // Export, Git publishing, hosting and domains are done by the coordinators in controller/ (#3714). The methods and
+  // settings below hand each call to its coordinator unchanged, so IPC, the agent and tests keep calling the Controller.
   // -------------------------------------------------------------------------
 
   exportSource(format: ExportFormat = 'folder', notes?: ExportNotesConsent, options: SourceExportOptions = {}): Promise<ExportResult> {

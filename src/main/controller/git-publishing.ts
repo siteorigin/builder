@@ -24,10 +24,6 @@ import type { ControllerContext, Coordinators } from './context';
 import { READ_ONLY, STOPPED, sameBinding, type PublishCapture } from './shared';
 import type { ExportCoordinator } from './export';
 
-/**
- * What a push or a change to where the project is published says when it stops (#1157): the app's own words, which
- * name no credential (`secrets` are taken out of them all the same), and for a divergence the commit the host has.
- */
 /** `v` with its address escapes undone, or as it is when they are not valid. */
 function decodeURIComponentSafe(v: string): string {
   try {
@@ -55,6 +51,10 @@ const shownRemote = (state: RemoteState | null): GitRemote | null => (state ? { 
 /** A failure as the editor is sent it: only its code, words and the commit it names. */
 const shownRemoteFailure = (f: RemoteFailure): GitRemoteFailure => ({ ok: false, code: f.code, message: f.message, ...(f.actual !== undefined ? { actual: f.actual } : {}) });
 
+/**
+ * What a push or a change to where the project is published says when it stops (#1157): the app's own words, which
+ * name no credential (`secrets` are taken out of them all the same), and for a divergence the commit the host has.
+ */
 function remoteFailed(e: unknown, secrets: readonly string[] = []): RemoteFailure {
   if (e instanceof GitError) return { ok: false, code: e.code, message: redactSecrets(e.message, secrets), ...(e.actual !== undefined && (e.code === 'diverged' || e.code === 'conflict') ? { actual: e.actual } : {}) };
   if (e instanceof RemoteCredentialError || e instanceof RemoteStateError) return { ok: false, code: 'failed', message: e.message };

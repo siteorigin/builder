@@ -12,18 +12,12 @@ import { brokenPagesStop } from '../export';
 import type { ExportedVersion } from '../project/session';
 import type { RemoteBinding } from '../remote/binding';
 import type { StagedServerBuild } from '../hosting/provider';
-import {
-  type HostingPublishMode, type HostingBinding
-} from '@shared/hosting';
+import type { HostingPublishMode, HostingBinding } from '@shared/hosting';
 import { readIfExists, sha } from '../project/fsutil';
 import { canonicalDir } from '../../runtime/policy';
 
 export const READ_ONLY = 'This project is read-only.';
 
-/**
- * A snapshot for the editable project carries `drafts`: the text the drafts add to its generated files (leaveOutDrafts).
- * One for a review build that shows drafts carries `review`: the site it was built as, and the drafts it shows (#1848).
- */
 /** What a publish keeps of the website it sends (#2649), taken as the project is copied. */
 export type PublishCapture = Pick<PublishRecord, 'print' | 'authored'> & { milestone?: ExportedVersion };
 
@@ -36,14 +30,14 @@ export const STOPPED = 'stopped';
 /** Whether two bindings name the same target at the same host, published the same way. */
 export const sameHostingTarget = (a: HostingBinding, b: HostingBinding) => a.connectionId === b.connectionId && a.provider === b.provider && a.accountId === b.accountId && a.kind === b.kind && a.siteId === b.siteId && a.mode === b.mode;
 
+/** Why a website whose pages were opened must not go out (#1534). */
+export type BrokenPagesStop = ReturnType<typeof brokenPagesStop>;
+
 /**
  * Where a website built to be published straight to a host goes once it has passed every check (#2492): `out` is the
  * built website in the staging copy, removed once the handoff settles; `live` is the published state it was built from.
  * A full site (#2522) comes with its server build in its parts, inside `within`, the staged project.
  */
-/** Why a website whose pages were opened must not go out (#1534). */
-export type BrokenPagesStop = ReturnType<typeof brokenPagesStop>;
-
 export type DeployHandoff = (built: {
   out: string;
   server?: { build: StagedServerBuild; within: string };

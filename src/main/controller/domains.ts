@@ -9,10 +9,15 @@ import { recordName, shownDomain } from '../hosting/shown-domain';
 import { DEPLOY_BINDING_ID_RE, deployBindingsFit, readDeployBinding, readDeployBindingsToReplace, writeDeployBindings } from '../hosting/binding';
 import { grantOf, HostingDnsConflict, HostingError, type EnvTarget, type HostingDnsTokens, type HostingProviders } from '../hosting/provider';
 import {
-  type HostingPublishMode, HOSTING_PROVIDER_LABELS, dnsRecordsInWords,
+  type HostingPublishMode,
+  HOSTING_PROVIDER_LABELS,
+  dnsRecordsInWords,
   hostingDomainName,
-  isCloudHostingProvider, type HostingBinding, type HostingWwwRedirect,
-  type HostingPermissionNeed, type DnsManager,
+  isCloudHostingProvider,
+  type HostingBinding,
+  type HostingWwwRedirect,
+  type HostingPermissionNeed,
+  type DnsManager,
   type HostingDnsMade,
   type HostingDomain,
   type HostingDnsRecordInWay,
