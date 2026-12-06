@@ -470,7 +470,7 @@ describe('a WordPress database dump read into the site model (#3700)', () => {
       custom_logo: '5'
     });
     expect(site.menus).toEqual([{ term: { id: '5', taxonomy: 'nav_menu', slug: 'main-menu', name: 'Main menu' }, locations: ['primary'] }]);
-    expect(site.authors).toEqual([{ login: '1', name: 'Sam Baker' }]);
+    expect(site.authors).toEqual([{ login: '1', name: 'Sam Baker', slug: 'sam' }]);
     // Each item's address as WordPress gives it, the attachment's and the menu item's too.
     expect(Object.fromEntries(site.items.map((i) => [i.id, i.link.slice(at.home.length)]))).toEqual(PATHS[at.structure]);
     const loaf = site.items.find((i) => i.id === '5')!;
