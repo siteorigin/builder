@@ -501,7 +501,9 @@ export class GitPublishing {
         const c = await this.remoteTransport.compare(s.dir, request);
         // Publishing over the host's own history (#3896) is only ever for the commit the author was shown.
         if (over !== undefined && c.tip !== over) return { ok: false, code: 'conflict', message: HOST_MOVED, actual: c.tip };
-        if (c.relation === 'diverged') {
+        // Asked to publish over the commit the host is at, it is, whatever the check makes of it now: a branch the push
+        // would refuse as another's (one at history published over before) is never offered the way out in vain.
+        if (c.relation === 'diverged' || (over !== undefined && c.tip)) {
           if (over === undefined) return { ok: false, code: 'diverged', message: DIVERGED, actual: c.tip };
           // The host's history brought here, for the publication to follow it: kept in the branch, its files replaced.
           after = { ...(await this.remoteTransport.adopt(s.dir, { ...request, tip: over })), adopted: true };
@@ -593,10 +595,14 @@ export class GitPublishing {
         if (after) return shownRemoteFailure(after);
         // Only from the publication the author was shown: one prepared here since is never left behind unseen.
         // Stopped while it waited for the project's other writes: the branch is not moved.
+        let held = false;
         const moved = await this.context
-          .writeFence(s)(async () => (run.signal.aborted ? 'stopped' : (await this.exports.repository(s.dir).advanceRef(PUBLISH_BRANCH, pulled.commit, local), 'moved')))
+          .writeFence(s)(async () => {
+            if (run.signal.aborted) held = true;
+            else await this.exports.repository(s.dir).advanceRef(PUBLISH_BRANCH, pulled.commit, local);
+          })
           .catch((e: unknown) => Promise.reject(e instanceof GitError && e.code === 'conflict' ? new GitError('conflict', 'A publication was prepared here since the branch was checked, so nothing was brought in. Check it again.', e.actual) : e));
-        if (moved === 'stopped') return stopped();
+        if (held) return stopped();
         if (!moved) {
           // Not this app's to write now: closed meanwhile, or taken over.
           const blocked = await this.remoteBlocked(s);

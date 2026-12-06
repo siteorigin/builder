@@ -15,7 +15,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createGitClient, type GitWorkerHandle } from '../../src/main/git/client';
 import { createGitService } from '../../src/main/git/service';
 import { openRepo } from '../../src/main/git/repo';
-import { checkPack, pullRemote, readOnly } from '../../src/main/git/remote';
+import { adoptRemote, checkPack, pullRemote, readOnly } from '../../src/main/git/remote';
 import { readRemoteState, writeRemoteState } from '../../src/main/remote/binding';
 import { BUILDS_ON, GIT_LIMITS, GitError, PUBLISH_BRANCH, PUBLISH_EMAIL, SAVED_EMAIL, VERSIONS_BRANCH, type FileInput, type Identity, type Oid, type RemoteTarget } from '../../src/main/git/protocol';
 import { httpsGitTransport, type PushRequest, type RemoteGit } from '../../src/main/remote/transport';
@@ -717,6 +717,17 @@ describe.skipIf(!HOST_AVAILABLE && !process.env.CI)('a host’s branch that went
     h.git(['update-ref', 'refs/heads/old', older]);
     const pages = target(h, undefined, 'refs/heads/gh-pages');
     expect(await git.compareRemote(root, target(h))).toMatchObject({ relation: 'diverged', tip: theirs });
+    // Brought here part way, the app quitting once the older commit (its file, its folder, then it) is named: none of
+    // it is taken for this project's.
+    let named = 0;
+    const quitting = openRepo(root, {
+      fault: async (at) => {
+        if (at === 'object-written' && ++named > 3) throw new Error('quit');
+      }
+    });
+    await expect(adoptRemote(quitting, target(h), theirs, new AbortController().signal, { ca: h.ca })).rejects.toThrow('quit');
+    expect(await repo.readCommit(older), 'the older commit is here').toMatchObject({ parents: [] });
+    expect(await git.compareRemote(root, target(h, undefined, 'refs/heads/old'))).toMatchObject({ relation: 'diverged', tip: older });
     // Brought here to publish over, then stopped before anything was published: still the author's to choose.
     await git.adoptRemote(root, target(h), theirs);
     expect(await git.compareRemote(root, target(h))).toMatchObject({ relation: 'diverged', tip: theirs });
@@ -734,6 +745,31 @@ describe.skipIf(!HOST_AVAILABLE && !process.env.CI)('a host’s branch that went
     await expect(git.push(root, pages, following)).rejects.toMatchObject({ code: 'diverged', actual: theirs });
     expect(sends(h)).toHaveLength(before);
     expect(h.git(['rev-parse', 'refs/heads/gh-pages']).trim()).toBe(theirs);
+  });
+
+  it('says alike, in a check, a pull and a push, that a publication beneath a host’s edit published over is another’s', async () => {
+    const h = await host();
+    const git = client(h.ca);
+    const first = await publish({ 'index.html': 'one' }, null);
+    await git.push(root, target(h), first);
+    // Published on another computer, then edited on the host; brought here to publish over, and stopped there.
+    const elsewhere = hostCommit(h, [first], { 'index.html': 'elsewhere' }, PUBLISH_EMAIL);
+    const edit = hostCommit(h, [elsewhere], { 'index.html': 'elsewhere', 'README.md': '# Ours' }, 'someone@example.com');
+    h.git(['update-ref', 'refs/heads/gh-pages', elsewhere]);
+    const pages = target(h, undefined, 'refs/heads/gh-pages');
+    await git.adoptRemote(root, target(h), edit);
+    expect(await git.compareRemote(root, pages)).toMatchObject({ relation: 'diverged', tip: elsewhere });
+    await expect(git.pullRemote(root, pages, first, elsewhere)).rejects.toMatchObject({ code: 'diverged', actual: elsewhere });
+    const repo = openRepo(root);
+    const tree = (await repo.readCommit(first)).tree;
+    const following = await repo.writeCommit({ tree, parents: [elsewhere], author: APP, committer: APP, message: 'Publish the website\n' });
+    await repo.advanceRef(PUBLISH_BRANCH, following, first);
+    await expect(git.push(root, pages, following)).rejects.toMatchObject({ code: 'diverged', actual: elsewhere });
+    // At the author's word it is published over, as any other.
+    expect(await git.push(root, pages, following, [], { over: elsewhere })).toEqual({ previous: elsewhere, uploaded: true });
+    // This project's own publication beneath it, which was here before, is still this project's.
+    h.git(['update-ref', 'refs/heads/old', first]);
+    expect(await git.compareRemote(root, target(h, undefined, 'refs/heads/old'))).toMatchObject({ relation: 'behind', tip: first });
   });
 
   it('never publishes over a branch whose history holds a saved version', async () => {

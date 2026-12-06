@@ -194,8 +194,8 @@ export interface Repo {
    * how many it added.
    */
   importObjects(objects: AsyncIterable<ImportedObject>, token?: CancelToken): Promise<number>;
-  /** Note host commit `oid` as one the author chose to publish over (ADOPTED_FILE), before any of its history is brought in. */
-  noteAdopted(oid: Oid, token?: CancelToken): Promise<void>;
+  /** Note the commits of a host's history the author chose to publish over (ADOPTED_FILE), before any of them is brought in. */
+  noteAdopted(oids: readonly Oid[], token?: CancelToken): Promise<void>;
   /**
    * What a push reads the repository through (remote.ts): the repository checked to be there and the app's, its folder,
    * the bundled Git's view of its files (confined to it, never through a link), and the commit `ref` points at now.
@@ -1148,16 +1148,18 @@ export function openRepo(root: string, opts: RepoOptions = {}): Repo {
         return added;
       }),
 
-    noteAdopted: (oid, token = NEVER) =>
+    noteAdopted: (oids, token = NEVER) =>
       writing(async () => {
-        checkOid(oid);
+        oids.forEach(checkOid);
         const path = join(gitdir, ADOPTED_FILE);
-        const listed = await gfs.promises.readFile(path, 'utf8').then(
-          (text) => String(text),
+        const listed: string = await gfs.promises.readFile(path, 'utf8').then(
+          (text: string | Uint8Array) => String(text),
           (e: unknown) => (isMissing(e) ? '' : Promise.reject(e))
         );
         check(token);
-        if (!listed.split('\n').includes(oid)) await gfs.promises.writeFile(path, `${listed}${oid}\n`);
+        const known = new Set(listed.split('\n'));
+        const added = [...new Set(oids)].filter((oid) => !known.has(oid));
+        if (added.length) await gfs.promises.writeFile(path, `${listed}${added.map((oid) => `${oid}\n`).join('')}`);
       }),
 
     advanceRef: (ref, next, expected, token = NEVER) =>
