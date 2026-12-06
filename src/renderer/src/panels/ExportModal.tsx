@@ -1914,7 +1914,7 @@ export function ExportModal() {
       describedBy={succeeded && tab === 'files' ? undefined : readOnly ? 'export-blocked-read-only' : aiBusy ? 'export-blocked-ai' : heldBack ? 'export-blocked-conflict' : draftsShown ? 'export-draft-links-summary' : toolsSettingUp ? 'export-blocked-tools' : undefined}
       onClose={close}
       busy={locked}
-      onBusyEscape={busy === 'static' ? cancel : hosting.busy ? hosting.cancel : gitBusy === 'publish' ? () => gitStop.current?.() : undefined}
+      onBusyEscape={busy === 'static' ? cancel : hosting.busy ? hosting.cancel : gitBusy === 'publish' || gitBusy === 'pull' ? () => gitStop.current?.() : undefined}
       footer={
         <>
           <span className="spacer" />

@@ -11,8 +11,8 @@ import { noteSiteOnline } from './FirstSteps';
 import { Disclosure } from '../components/Disclosure';
 import { HostHead, HostLink, HostProblem } from './HostPanelParts';
 
-/** What the Git repository section is doing: connecting, asking the host, publishing, disconnecting, or saving who publishes. */
-export type GitBusy = 'connect' | 'check' | 'publish' | 'disconnect' | 'author';
+/** What the Git repository section is doing: connecting, asking the host, publishing, pulling (#3896), disconnecting, or saving who publishes. */
+export type GitBusy = 'connect' | 'check' | 'publish' | 'pull' | 'disconnect' | 'author';
 
 /**
  * The hosts that can build the website from the repository and publish it on every push (#2662), each with the page
@@ -24,8 +24,15 @@ export const GIT_HOSTS: ReadonlyArray<{ name: string; url: string; provider: Clo
   { name: 'Vercel', url: 'https://vercel.com/new', provider: 'vercel' }
 ];
 
-/** What the last action came to: news (`info`), a success, or a failure, said in the section. */
-type Outcome = { tone: 'ok' | 'info' | 'danger'; message: string; detail?: string };
+/**
+ * What can be done about a branch that went on without this project (#3896), from the check or the push that found it,
+ * for the connection it was found through: bring in the pushes made elsewhere (`pull`, from the publication `local`
+ * here to the host's `tip`), or publish over the host's own history (`over`, at its `tip`).
+ */
+export type BranchAction = { kind: 'pull'; bindingId: string; local: string; tip: string } | { kind: 'over'; bindingId: string; tip: string };
+
+/** What the last action came to: news (`info`), a success, or a failure, said in the section, with what can be done next. */
+type Outcome = { tone: 'ok' | 'info' | 'danger'; message: string; detail?: string; action?: BranchAction };
 
 const shortCommit = (oid: string) => oid.slice(0, 7);
 
@@ -45,13 +52,28 @@ export function relationText(relation: GitRemoteRelation, branch: string, tip: s
       return { tone: 'ok', message: `The branch “${branch}” holds this project’s latest push${tip ? ` (${shortCommit(tip)})` : ''}.`, detail: 'Edits made since go out the next time you push.' };
     case 'behind':
       return { tone: 'info', message: `The branch “${branch}” holds an earlier push of this project. Pushing moves it forward.` };
+    case 'ahead':
+      return {
+        tone: 'info',
+        message: `The branch “${branch}” holds pushes made elsewhere since this computer’s last${tip ? ` (${shortCommit(tip)})` : ''}. Pushing builds on them.`,
+        detail: 'Pull them to bring them here first. Pulling sends nothing and leaves your website as it is.'
+      };
     case 'diverged':
       return {
         tone: 'danger',
         message: `The branch “${branch}” holds history of its own${tip ? ` (${shortCommit(tip)})` : ''}, which this project didn’t push, so pushing will leave it as it is.`,
-        detail: 'Push to a branch that is empty or holds only this project’s pushes, such as gh-pages: connect again with that branch.'
+        detail: tip
+          ? 'Publish over it to put your website on the branch with that history kept beneath it (its files are replaced; nothing is lost from its history), or connect again with another branch, such as gh-pages.'
+          : 'Push to a branch that is empty or holds only this project’s pushes, such as gh-pages: connect again with that branch.'
       };
   }
+}
+
+/** What can be done about the branch a check found (#3896), for connection `bindingId`, or nothing. */
+export function branchAction(bindingId: string, relation: GitRemoteRelation, tip: string | null, local: string | null): BranchAction | undefined {
+  if (relation === 'ahead' && tip && local) return { kind: 'pull', bindingId, local, tip };
+  if (relation === 'diverged' && tip) return { kind: 'over', bindingId, tip };
+  return undefined;
 }
 
 /**
@@ -235,7 +257,10 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
     try {
       const r: GitRemoteCheckResult = await api.project.gitRemoteCheck(shown.bindingId);
       if (key.current !== opening) return;
-      say(r.ok ? relationText(r.relation, shown.branch, r.tip) : { tone: 'danger', message: r.message });
+      if (r.ok) {
+        const action = branchAction(shown.bindingId, r.relation, r.tip, r.local ?? null);
+        say({ ...relationText(r.relation, shown.branch, r.tip), ...(action ? { action } : {}) });
+      } else say({ tone: 'danger', message: r.message });
       if (!r.ok && r.code === 'not-bound') void load(opening);
     } catch {
       if (key.current === opening) say({ tone: 'danger', message: 'The repository could not be checked.' });
@@ -244,9 +269,13 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
     }
   };
 
-  /** Push the website; given `host`, for that host to import (#3820): its build tools added first, its page opened once pushed. */
-  const publish = async (host?: (typeof GIT_HOSTS)[number]) => {
+  /**
+   * Push the website. Given `host`, for that host to import (#3820): its build tools added first, its page opened once
+   * pushed. Given `over`, the host's commit the author chose to publish over (#3896), for that connection alone.
+   */
+  const publish = async ({ host, over }: { host?: (typeof GIT_HOSTS)[number]; over?: { bindingId: string; tip: string } } = {}) => {
     if (anyBusy || blocked || !remote) return;
+    if (over && over.bindingId !== remote.bindingId) return;
     if (!author || editingAuthor) {
       say({ tone: 'danger', message: author ? 'Save or cancel the change to who you push as first.' : 'Say who you push as first: your name and the email address your Git host knows you by.' });
       return;
@@ -271,7 +300,7 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
           // Stopped while the edits were saved: never asked for.
           if (mine.stopped) return STOPPED_EARLY;
           mine.asked = true;
-          return api.project.gitRemotePublish({ bindingId: shown.bindingId, opening, ...(host ? { host: host.provider } : {}) });
+          return api.project.gitRemotePublish({ bindingId: shown.bindingId, opening, ...(host ? { host: host.provider } : {}), ...(over ? { over: over.tip } : {}) });
         }
       );
       const started = await Promise.race([settled, waiting]);
@@ -293,11 +322,15 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
         if (host) void api.app.openExternal(host.url);
         say({
           tone: 'ok',
-          message: r.uploaded ? `Pushed to “${shown.branch}” (${shortCommit(r.commit)}).` : `“${shown.branch}” already holds this push (${shortCommit(r.commit)}), so nothing was sent.`,
+          message: r.uploaded ? (over ? `Published over “${shown.branch}” (${shortCommit(r.commit)}). Its earlier history is kept beneath it.` : `Pushed to “${shown.branch}” (${shortCommit(r.commit)}).`) : `“${shown.branch}” already holds this push (${shortCommit(r.commit)}), so nothing was sent.`,
           detail: [r.reconciled ? 'The host’s reply was lost, but its branch shows the push arrived.' : host ? `${host.name} is open in your browser: import the repository there, with “${shown.branch}” as its production branch.` : 'A host that builds from this branch can put the website live from it.', ...(r.warnings ?? [])].join(' ')
         });
       } else if (r.code === 'cancelled') say({ tone: 'info', message: r.message });
-      else say({ tone: 'danger', message: r.message, ...(r.code === 'diverged' ? { detail: relationText('diverged', shown.branch, r.actual ?? null).detail } : r.code === 'outcome-unknown' ? { detail: 'Check the repository to see whether it arrived.' } : {}) });
+      else if (r.code === 'diverged') {
+        // The branch went its own way: said as a check says it, with publishing over it on offer (#3896).
+        const action = branchAction(shown.bindingId, 'diverged', r.actual ?? null, null);
+        say({ ...relationText('diverged', shown.branch, r.actual ?? null), ...(action ? { action } : {}) });
+      } else say({ tone: 'danger', message: r.message, ...(r.code === 'outcome-unknown' ? { detail: 'Check the repository to see whether it arrived.' } : r.code === 'conflict' && over ? { detail: 'Check the branch again to see what it holds now.' } : {}) });
       // What the host took, kept with the connection: read again.
       void load(opening);
     } catch {
@@ -309,12 +342,42 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
     }
   };
 
-  // Stop publishing (or Escape, from the dialog): what was already sent to the host is said as unknown, never undone.
+  /** Bring the pushes made elsewhere into this project (#3896), from the publication and to the commit the check showed. */
+  const pull = async (action: Extract<BranchAction, { kind: 'pull' }>) => {
+    if (anyBusy || readOnly || !remote || action.bindingId !== remote.bindingId) return;
+    const opening = workspaceKey;
+    const shown = remote;
+    if (!opening) return;
+    onBusy('pull');
+    say(null);
+    try {
+      const r = await api.project.gitRemotePull({ bindingId: shown.bindingId, opening, local: action.local, tip: action.tip });
+      if (key.current !== opening) return;
+      if (r.ok) say({ tone: 'ok', message: `Pulled “${shown.branch}” (${shortCommit(r.commit)}). The next push builds on it.`, detail: 'Your website wasn’t changed: pushing sends it as it is now.' });
+      else if (r.code === 'cancelled') say({ tone: 'info', message: r.message });
+      else if (r.code === 'diverged') {
+        const over = branchAction(shown.bindingId, 'diverged', r.actual ?? null, null);
+        say({ ...relationText('diverged', shown.branch, r.actual ?? null), ...(over ? { action: over } : {}) });
+      } else say({ tone: 'danger', message: r.message, ...(r.code === 'conflict' ? { detail: 'Check the branch again to see what it holds now.' } : {}) });
+      if (!r.ok && r.code === 'not-bound') void load(opening);
+    } catch {
+      if (key.current === opening) say({ tone: 'danger', message: 'The branch could not be pulled.' });
+    } finally {
+      onBusy(null);
+    }
+  };
+
+  // Stop publishing or pulling (or Escape, from the dialog): what was already sent to the host is said as unknown, never undone.
   const [stopping, setStopping] = useState(false);
   useEffect(() => {
-    if (busy !== 'publish') setStopping(false);
+    if (busy !== 'publish' && busy !== 'pull') setStopping(false);
   }, [busy]);
   const stop = () => {
+    if (busy === 'pull' && !stopping) {
+      setStopping(true);
+      void api.project.gitRemoteCancel().catch(() => setStopping(false));
+      return;
+    }
     if (busy !== 'publish' || stopping) return;
     const current = attempt.current;
     if (!current) return;
@@ -343,7 +406,7 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
     }
   };
 
-  const busyText = busy === 'author' ? 'Saving…' : busy === 'connect' ? 'Connecting…' : busy === 'check' ? 'Asking the host what the branch holds…' : busy === 'publish' ? (importing && server ? `Adding the build tools for ${importing.name} if the project lacks them, then pushing…` : 'Preparing the push and sending it…') : busy === 'disconnect' ? 'Disconnecting…' : '';
+  const busyText = busy === 'author' ? 'Saving…' : busy === 'connect' ? 'Connecting…' : busy === 'check' ? 'Asking the host what the branch holds…' : busy === 'publish' ? (importing && server ? `Adding the build tools for ${importing.name} if the project lacks them, then pushing…` : 'Preparing the push and sending it…') : busy === 'pull' ? 'Bringing the branch’s pushes here…' : busy === 'disconnect' ? 'Disconnecting…' : '';
   const shownProblem = tried ? formProblem : branchProblem;
   const shownAuthorProblem = authorTried ? authorProblem : null;
 
@@ -422,7 +485,7 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
       <div className="host-connect-links">
         {GIT_HOSTS.map((h) =>
           server ? (
-            <button key={h.name} type="button" className="link-btn host-plan-link" aria-disabled={anyBusy || blocked || readOnly || !remote || undefined} data-testid={`git-publish-import-${h.provider}`} onClick={() => void (!readOnly && remote && publish(h))}>
+            <button key={h.name} type="button" className="link-btn host-plan-link" aria-disabled={anyBusy || blocked || readOnly || !remote || undefined} data-testid={`git-publish-import-${h.provider}`} onClick={() => void (!readOnly && remote && publish({ host: h }))}>
               Push and import to {h.name}
             </button>
           ) : (
@@ -521,10 +584,10 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
             </>
           )}
         </span>
-        {busy === 'publish' && (
+        {(busy === 'publish' || busy === 'pull') && (
           <div className="git-publish-actions">
             <button type="button" className="btn" aria-disabled={stopping || undefined} onClick={stop}>
-              {stopping ? 'Stopping…' : 'Stop pushing'}
+              {stopping ? 'Stopping…' : busy === 'pull' ? 'Stop pulling' : 'Stop pushing'}
             </button>
           </div>
         )}
@@ -534,6 +597,19 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
             <div className="export-note-body">
               <strong>{outcome.message}</strong>
               {outcome.detail && <span>{outcome.detail}</span>}
+              {remote && outcome.action?.bindingId === remote.bindingId && (
+                <div className="git-publish-actions" data-testid="git-publish-recovery">
+                  {outcome.action.kind === 'pull' ? (
+                    <button type="button" className="btn" aria-disabled={anyBusy || readOnly || undefined} onClick={() => outcome.action?.kind === 'pull' && void pull(outcome.action)}>
+                      Pull from branch
+                    </button>
+                  ) : (
+                    <button type="button" className="btn" aria-disabled={anyBusy || blocked || !author || editingAuthor || undefined} onClick={() => outcome.action?.kind === 'over' && void publish({ over: outcome.action })}>
+                      Publish over “{remote.branch}”
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         )}

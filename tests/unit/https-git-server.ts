@@ -29,6 +29,8 @@ export interface SeenRequest {
   authorization: string | null;
   /** The bytes its body carried. */
   bytes: number;
+  /** For a fetch's request (a POST to git-upload-pack), what it said, as text: the commits it wants, and any it has. */
+  said?: string;
 }
 
 export interface GitHost {
@@ -148,9 +150,12 @@ async function serve(dir: string, opts: { username: string; password: string; ce
   const server: Server = createServer({ key, cert }, (req, res) => {
     const path = req.url ?? '/';
     const authorization = typeof req.headers.authorization === 'string' ? req.headers.authorization : null;
-    const seen: SeenRequest = { method: req.method ?? 'GET', path, authorization, bytes: 0 };
+    const seen: SeenRequest = { method: req.method ?? 'GET', path, authorization, bytes: 0, ...(req.method === 'POST' && path.split('?')[0].endsWith('/git-upload-pack') ? { said: '' } : {}) };
     host.requests.push(seen);
-    req.on('data', (b: Buffer) => (seen.bytes += b.byteLength));
+    req.on('data', (b: Buffer) => {
+      seen.bytes += b.byteLength;
+      if (seen.said !== undefined && seen.said.length < 65_536) seen.said += b.toString('latin1');
+    });
     if (host.resetNext) {
       host.resetNext = false;
       req.socket.destroy();

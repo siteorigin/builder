@@ -417,6 +417,8 @@ describe.skipIf(!HOST_AVAILABLE && !process.env.CI)('publishing a project to an 
       },
       tip: async () => null,
       head: async () => Promise.reject(new Error('not asked')),
+      pull: async () => Promise.reject(new Error('not asked')),
+      adopt: async () => Promise.reject(new Error('not asked')),
       compare: async () => ({ relation: 'absent', tip: null, local: null })
     };
     const pushing = c.pushPublication();
@@ -798,6 +800,8 @@ describe('stopping a publish to a Git repository (#2289)', { timeout: 60_000 }, 
         }),
       tip: async () => null,
       head: async () => Promise.reject(new Error('not asked')),
+      pull: async () => Promise.reject(new Error('not asked')),
+      adopt: async () => Promise.reject(new Error('not asked')),
       compare: async () => ({ relation: 'absent', tip: null, local: null })
     };
     const publish = () => c.gitRemotePublish({ opening: c.snapshot()!.workspaceKey, bindingId });
