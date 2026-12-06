@@ -153,7 +153,8 @@ describe.skipIf(!browserInstalled)('Status bar tooltips (#2967)', { timeout: 60_
     expect(await page.locator('.status-bar .problems .tally.warn').count()).toBe(0);
     // The same empty page on a website that has gone out is a warning, and said as one.
     const live = { state: 'live', by: 'host', host: 'Netlify', site: 'example', address: 'https://example.netlify.app' };
-    const said = page.locator('.status-bar [role="status"]');
+    // Project health's own announcement, the live region after its button (the posts import's read has one too).
+    const said = page.locator('.status-bar .problems ~ [role="status"]');
     expect(await open(blank, { publishStatus: live })).toBe('1 warning');
     expect(await health.getAttribute('class')).toBe('problems warn');
     await expect.poll(async () => (await said.textContent())?.trim()).toBe('1 warning in this project');
