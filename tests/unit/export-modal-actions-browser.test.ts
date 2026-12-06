@@ -5040,7 +5040,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       expect(await radio('Site with server').getAttribute('aria-checked')).toBe('false');
       // The recommendation is said in words under the segments, never as a tag on one (#4003): each is named by its label alone.
       expect([await radio('Static site').innerText(), await radio('Site with server').innerText()]).toEqual(['Static site', 'Site with server']);
-      expect(await mode.locator('[role="radiogroup"]').getAttribute('aria-describedby')).toContain(await picked().evaluate((el) => el.closest('.publish-mode-hint')!.id));
+      expect(await mode.locator('[role="radiogroup"]').getAttribute('aria-describedby')).toContain(await mode.locator('.publish-mode-hint').getAttribute('id'));
       // The chosen one is explained under the compact row (#2866), unmarked: the line above recommends the other.
       expect(await page.getByTestId('publish-mode-about').innerText()).toBe('Pages built ahead of time, which any host can serve. Right for business sites, blogs and portfolios.');
       expect(await mode.innerText()).not.toContain('The same setting as Deployment');
@@ -5218,7 +5218,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       const recommended = name === 'Cloudflare';
       expect((await plan.innerText()).startsWith('Recommended for this site. Puts your website online')).toBe(recommended);
       expect((await destinationOption(page, name).locator('.option-select-detail').textContent())!.startsWith('Recommended for this site. ')).toBe(recommended);
-      expect(await destinationOption(page, name).evaluate((el) => document.getElementById(el.getAttribute('aria-labelledby')!)!.textContent)).toBe(name);
+      expect(await page.locator(`[id="${await destinationOption(page, name).getAttribute('aria-labelledby')}"]`).textContent()).toBe(name);
       expect(await destinationSelect(page).innerText()).toBe(name);
       await page.evaluate('window.__calls = []');
       await plan.getByRole('button', { name: `See ${name}’s plans` }).click();
