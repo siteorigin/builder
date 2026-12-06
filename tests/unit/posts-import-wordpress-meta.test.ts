@@ -67,7 +67,7 @@ describe('WordPress post meta as plain keys and values (#3690)', () => {
     expect(post.seo).toEqual(fromRows.seo);
     expect(post.socialImages?.map((key) => source.media.find((m) => m.key === key)?.ref)).toEqual([SHARE]);
     expect(JSON.stringify(post.body)).toContain('The first note.');
-    expect(post.notes).toEqual(['Its footnote is a numbered list under a Footnotes heading, and its number no longer links to it.']);
+    expect(post.notes).toEqual(['Its footnote is under a Footnotes heading, and its number no longer links to it.']);
 
     // The export's item, read as meta, is the same meta.
     const channel = childElement(parseXml(readFileSync(file, 'utf8')), 'channel')!;
