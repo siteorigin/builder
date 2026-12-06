@@ -341,18 +341,31 @@ export function wordpressSeo(meta: PostMeta, about: SeoItem, ownLink: string, si
   return { ...(Object.keys(seo).length ? { seo } : {}), notes };
 }
 
+/** Each plugin's sharing picture, as the attachment ID it keeps and the address beside it. */
+const SOCIAL_FIELDS: ReadonlyArray<[string, string]> = [
+  ['_yoast_wpseo_opengraph-image-id', '_yoast_wpseo_opengraph-image'],
+  ['rank_math_facebook_image_id', 'rank_math_facebook_image'],
+  ['_seopress_social_fb_img_attachment_id', '_seopress_social_fb_img']
+];
+
+/** Every meta key the readers here look at (#3699): what a review keeps of an item's meta between its choices. */
+export const SEO_META_KEYS: ReadonlySet<string> = new Set([
+  ...PLUGINS.flatMap((p) => [p.title, p.description, p.canonical]),
+  '_yoast_wpseo_primary_category',
+  '_seopress_robots_primary_cat',
+  '_yoast_wpseo_meta-robots-noindex',
+  'rank_math_robots',
+  '_seopress_robots_index',
+  ...SOCIAL_FIELDS.flat()
+]);
+
 /**
  * The picture each SEO plugin shares an item with, by its `meta`, on social media (#2230), in the order its search settings are read
  * (Yoast SEO, Rank Math, SEOPress): each as the attachment ID the plugin keeps and the address it keeps beside it,
  * either of which may be empty. A plugin that names neither is left out.
  */
 export function wordpressSocialImages(meta: PostMeta): Array<{ id: string; url: string }> {
-  const fields: ReadonlyArray<[string, string]> = [
-    ['_yoast_wpseo_opengraph-image-id', '_yoast_wpseo_opengraph-image'],
-    ['rank_math_facebook_image_id', 'rank_math_facebook_image'],
-    ['_seopress_social_fb_img_attachment_id', '_seopress_social_fb_img']
-  ];
-  return fields.flatMap(([idKey, urlKey]) => {
+  return SOCIAL_FIELDS.flatMap(([idKey, urlKey]) => {
     const id = metaText(meta, idKey);
     const url = metaText(meta, urlKey);
     return /^[1-9]\d*$/.test(id) || url ? [{ id: /^[1-9]\d*$/.test(id) ? id : '', url }] : [];

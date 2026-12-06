@@ -4876,7 +4876,7 @@ describe('how far a read has got (#3691)', () => {
       { phase: 'items', done: 0, total: 2 }
     ]);
     // The steps' one order: sorting out comes before the posts, and the pictures after them.
-    expect(POST_READ_PHASES).toEqual(['file', 'folder', 'parse', 'files', 'index', 'items', 'pictures']);
+    expect(POST_READ_PHASES).toEqual(['file', 'folder', 'parse', 'keep', 'files', 'index', 'items', 'pictures']);
     // A quarter of a second, unless told otherwise.
     const byDefault: ReadProgress[] = [];
     const clock = { t: 0 };
