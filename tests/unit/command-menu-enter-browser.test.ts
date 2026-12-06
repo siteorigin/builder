@@ -107,10 +107,10 @@ describe.skipIf(!browserInstalled)('Command menu Enter (#1371)', { timeout: 60_0
     // The menu closes, Export opens, and nothing follows it.
     expect(await page.evaluate('window.__modals.filter(Boolean)')).toEqual(['export']);
     // The dialog opened on its first control, Publish to web: the same Enter did not leave it. With nowhere to publish
-    // to yet, that tab leads with choosing one, and the checks follow it as they do on Export files (#3778).
+    // to yet, that tab leads with choosing one, and the checks wait for a target to follow (#2866).
     expect(await page.evaluate('document.activeElement?.getAttribute("role") === "tab" && document.activeElement.textContent')).toBe('Publish to web');
     expect(await page.getByRole('tab', { name: 'Publish to web' }).getAttribute('aria-selected')).toBe('true');
-    expect(await page.getByTestId('publish-checks').count()).toBe(1);
+    expect(await page.getByTestId('publish-checks').count()).toBe(0);
     // Export files keeps them above its tabs, Project health's notes folded under Before you publish: the same Enter did
     // not unfold them (the dialog holds one folded state for both tabs).
     await page.getByRole('tab', { name: 'Export files' }).click();
