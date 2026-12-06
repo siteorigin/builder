@@ -2876,11 +2876,12 @@ export const INTERACTIONS: Interaction[] = [
     area: 'assistant',
     intent: 'Try another model in one chat, and make it the default if I like it',
     start: 'A project open, two providers set up',
-    routes: ['chat:Model', 'item:Chat:Make * the default', 'dialog:App settings › AI assistant › Default model'],
+    routes: ['chat:Model', 'item:Chat:Make * the default', 'item:Chat:Make Automatic the default', 'dialog:App settings › AI assistant › Default model'],
     outcome: 'A pick in the chat’s model menu sends that chat’s messages to it and leaves the default and every other chat alone; Make default saves it as the model new chats start with',
     scenario: 'Blank starter · fake bridge',
     proof: [
       { test: 'tests/unit/chat-model-menu-browser.test.ts', kind: 'unit', step: 'switches this chat’s model from the menu in two clicks, leaving the default model alone (#3393)' },
+      { test: 'tests/unit/chat-model-menu-browser.test.ts', kind: 'unit', step: 'routes this chat automatically from the menu, sending no one model, and makes that the default (#3866)' },
       { test: 'tests/unit/chat-model-menu-browser.test.ts', kind: 'unit', step: 'makes this chat’s model the default, and goes by what main holds when that could not be saved' },
       { test: 'tests/unit/settings-provider-activation-browser.test.ts', kind: 'unit', step: 'leaves a default that is set up alone, and changes it only from the Default model menu' }
     ]
