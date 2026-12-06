@@ -115,7 +115,7 @@ describe('the task operations', () => {
     expect(cleared.tasks?.items[1]).not.toHaveProperty('note');
     expect(apply(s, [{ type: 'task.update', taskId: B, note: '' }]).tasks?.items[1]).not.toHaveProperty('note');
     expect(apply(s, [{ type: 'task.update', taskId: A, note: 'Use the ones from the survey' }]).tasks?.items[0].note).toBe('Use the ones from the survey');
-    expect(() => apply(s, [{ type: 'task.update', taskId: A }])).toThrow(/needs a title, note or link/);
+    expect(() => apply(s, [{ type: 'task.update', taskId: A }])).toThrow(/needs a title, note, link or place in the AI queue/);
     expect(() => apply(s, [{ type: 'task.update', taskId: 'task_zzzz9999', title: 'Gone' }])).toThrow(/no task/);
   });
 

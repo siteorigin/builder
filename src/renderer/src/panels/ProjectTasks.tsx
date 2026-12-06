@@ -923,6 +923,12 @@ function Composer({
           if (e.key === 'Enter' && !isImeComposing(e)) {
             e.preventDefault();
             void add(e.metaKey || e.ctrlKey);
+          } else if (e.key === 'Escape' && !isImeComposing(e) && (text || draft.target)) {
+            // The first Escape takes back what was typed and linked; the next puts the window away.
+            e.preventDefault();
+            e.stopPropagation();
+            setDraft((cur) => ({ ...cur, text: '', target: undefined, textRev: (cur.textRev ?? 0) + 1, targetRev: (cur.targetRev ?? 0) + 1 }));
+            setProblem(null);
           }
         }}
       />

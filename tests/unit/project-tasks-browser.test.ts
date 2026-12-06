@@ -1,9 +1,9 @@
 /**
  * Project tasks in the toolbar's Notes & tasks popover in a real browser (#1927, #2890): Enter adds a task and leaves
- * the field ready for the next, a tick moves a task to Completed and Clear completed takes those away, Alt+Up and
- * Alt+Down move a task among its group, link and action menus work without closing the popover, Escape unwinds nested
- * state in order, valid links navigate and dismiss while removed links stay open with a toast, drafts survive closing
- * and reopening in the same opening, and a project opened read-only shows its tasks without a way to change them.
+ * the field ready for the next, a tick moves a task to Done and Clear done takes those away, Alt+Up and Alt+Down move
+ * a task among its lane, link and action menus work without closing the popover, Escape unwinds nested state in order,
+ * valid links navigate and dismiss while removed links stay open with a toast, drafts survive closing and reopening in
+ * the same opening, and a project opened read-only shows its tasks without a way to change them.
  */
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -44,7 +44,7 @@ const ENTRY = [
   '  return { ok: true, revision: snap.revision + 1, results: [] };',
   '};',
   "flushSync(() => useStore.setState({ screen: 'editor', mode: 'edit', pageId: state.site.homePageId, snapshot: { state, revision: 1, workspaceKey: 'w1', history: { canUndo: true, canRedo: true, entries: [] }, conflicts: [], recentExports: [], diagnostics: [], ...(window.__readOnly ? { readOnly: { reason: 'Another window has this project open.' } } : {}) }, notes: { notes: [], guestNotes: true, opening: 'w1' }, selection: null }));",
-  "flushSync(() => createRoot(document.getElementById('root')).render(h('div', null, h('header', { className: 'toolbar' }, h('button', { type: 'button', className: 'toolbar-page' }, 'Home')), h('footer', { className: 'status-bar', style: { position: 'fixed', left: 0, right: 0, bottom: 0, height: 26, display: 'flex', justifyContent: 'flex-end' } }, h(NotesControl), h('button', { type: 'button', className: 'problems' }, 'No problems')))));",
+  "flushSync(() => createRoot(document.getElementById('root')).render(h('div', null, h('header', { className: 'toolbar', style: { display: 'flex', alignItems: 'center', gap: 8, height: 52 } }, h('button', { type: 'button', className: 'toolbar-page' }, 'Home'), h(NotesControl)))));",
   'window.store = useStore;'
 ].join('\n');
 
@@ -134,7 +134,7 @@ describe.skipIf(!browserInstalled)('the toolbar popover’s to-do list (#1927, #
   const fresh = () => createStarterState('business', 'Test Studio', false);
   const withTasks = (ops: EditOperation[]) => applyOperations(fresh(), ops).state;
   const sent = () => page.evaluate<Array<{ operations: Array<Record<string, unknown>>; label: string }>>('window.sent');
-  const titles = (group: 'To do' | 'Completed') => page.evaluate<string[]>(`[...document.querySelectorAll('ul[aria-label="${group}"] .task-title')].map((e) => e.value)`);
+  const titles = (group: 'To do' | 'Done') => page.evaluate<string[]>(`[...document.querySelectorAll('ul[aria-label="${group}"] .task-title')].map((e) => e.value)`);
   /** What has keyboard focus: its accessible name, and the task its row is. */
   const focused = () => page.evaluate<{ label: string | null; task: string | null }>(`({ label: document.activeElement?.getAttribute('aria-label') ?? null, task: document.activeElement?.closest('[data-task]')?.dataset.task ?? null })`);
 
@@ -156,32 +156,67 @@ describe.skipIf(!browserInstalled)('the toolbar popover’s to-do list (#1927, #
     expect(batches[0].operations).toEqual([{ type: 'task.add', taskId: expect.stringMatching(/^task_[a-z0-9]{8}$/), title: 'Replace the placeholder quotes' }]);
   });
 
-  it('ticks a task off into Completed, clears the completed ones, and moves a task among its group with Alt+arrows', async () => {
+  it('ticks a task off into Done, clears the done ones, and moves a task among its lane with Alt+arrows', async () => {
     await open(withTasks([{ type: 'task.add', taskId: A, title: 'First' }, { type: 'task.add', taskId: B, title: 'Second' }, { type: 'task.add', taskId: C, title: 'Third' }]));
     await page.locator(`[data-task="${A}"] .task-title`).press('Alt+ArrowDown');
     await expect.poll(() => titles('To do')).toEqual(['Second', 'First', 'Third']);
-    await expect.poll(focused).toEqual({ label: 'To do: First', task: A });
+    // Moved within its lane, the row keeps its elements, and the title keeps the focus.
+    await expect.poll(focused).toEqual({ label: 'Task', task: A });
     await page.locator(`[data-task="${C}"] .task-check`).focus();
     await page.keyboard.press('Space');
-    await expect.poll(() => titles('Completed')).toEqual(['Third']);
+    await expect.poll(() => titles('Done')).toEqual(['Third']);
     expect(await titles('To do')).toEqual(['Second', 'First']);
-    // The row moved into Completed, which starts folded: the keyboard focus went to its summary, which says where.
-    await expect.poll(() => page.evaluate('document.activeElement?.matches(".tasks-done > summary") ?? false')).toBe(true);
-    expect(await page.textContent('.tasks-done > summary')).toBe('Completed (1)');
-    // Opened, a task ticked off keeps the focus on its box there.
-    await page.keyboard.press('Enter');
+    // The row went into Done, which starts folded: the keyboard focus stays among the open tasks, on the nearest one.
+    await expect.poll(focused).toEqual({ label: 'To do: First', task: A });
+    expect(await page.textContent('.tasks-done > summary')).toBe('Done 1');
+    expect(await page.locator('.tasks-done').getAttribute('open')).toBeNull();
+    // Opened, the fold shows the task ticked off; ticking another moves the focus on to the next open one again.
+    await page.click('.tasks-done > summary');
     await page.locator(`[data-task="${B}"] .task-check`).focus();
     await page.keyboard.press('Space');
-    await expect.poll(() => titles('Completed')).toEqual(['Second', 'Third']);
-    await expect.poll(focused).toEqual({ label: 'Done: Second', task: B });
-    // The last of its group moves no further down.
+    await expect.poll(() => titles('Done')).toEqual(['Second', 'Third']);
+    await expect.poll(focused).toEqual({ label: 'To do: First', task: A });
+    expect(await page.locator(`[data-task="${B}"] .task-check`).isChecked()).toBe(true);
+    // The last of its lane moves no further down.
     await page.locator(`[data-task="${A}"] .task-title`).press('Alt+ArrowDown');
-    await page.getByRole('button', { name: 'Clear completed' }).click();
-    await expect.poll(() => page.locator('ul[aria-label="Completed"]').count()).toBe(0);
+    await page.getByRole('button', { name: 'Clear done' }).click();
+    await expect.poll(() => page.locator('ul[aria-label="Done"]').count()).toBe(0);
     const batches = await sent();
     expect(batches.map((b) => b.label)).toEqual(['Move project task', 'Complete project task', 'Complete project task', 'Clear completed project tasks']);
     expect(batches[0].operations).toEqual([{ type: 'task.move', taskId: A, anchorId: B, side: 'after' }]);
     expect(batches[1].operations).toEqual([{ type: 'task.setDone', taskId: C, done: true }]);
+  });
+
+  it('lines tasks up for the AI in a lane of their own, in the order it takes them, and takes one out again (#2890)', async () => {
+    await open(withTasks([{ type: 'task.add', taskId: A, title: 'First' }, { type: 'task.add', taskId: B, title: 'Second' }]));
+    const next = () => page.evaluate<string[]>(`[...document.querySelectorAll('ul[aria-label="Up next for AI"] .task-title')].map((e) => e.value)`);
+    // Lined up from beside the task: it leaves To do for Up next for AI, numbered by its place.
+    await page.getByRole('button', { name: 'Line up for AI: Second', exact: true }).click();
+    await expect.poll(next).toEqual(['Second']);
+    expect(await titles('To do')).toEqual(['First']);
+    expect(await page.locator(`[data-task="${B}"] .task-check`).getAttribute('aria-label')).toBe('Up next for AI, 1: Second');
+    // Lined up after it, a task earlier in the list goes to the end of the queue.
+    await page.getByRole('button', { name: 'Line up for AI: First', exact: true }).click();
+    await expect.poll(next).toEqual(['Second', 'First']);
+    expect(await page.getByRole('button', { name: 'Work on 2 with AI', exact: true }).count()).toBe(1);
+    // Taken out from its More menu, it goes back to To do.
+    await page.locator(`[data-task="${B}"]`).getByRole('button', { name: 'Task actions' }).click();
+    await page.getByRole('menuitem', { name: 'Take out of AI queue' }).click();
+    await expect.poll(next).toEqual(['First']);
+    expect(await titles('To do')).toEqual(['Second']);
+    // Cmd/Ctrl+Enter adds a new task straight to the end of the queue.
+    const field = page.getByLabel('New task', { exact: true });
+    await field.fill('Write the alt text');
+    await field.press(`${process.platform === 'darwin' ? 'Meta' : 'Control'}+Enter`);
+    await expect.poll(next).toEqual(['First', 'Write the alt text']);
+    const batches = await sent();
+    expect(batches.map((b) => b.label)).toEqual(['Line up project task for AI', 'Line up project task for AI', 'Take project task out of AI queue', 'Add project task']);
+    expect(batches.map((b) => b.operations)).toEqual([
+      [{ type: 'task.update', taskId: B, queued: true }],
+      [{ type: 'task.update', taskId: A, queued: true }, { type: 'task.move', taskId: A, anchorId: B, side: 'after' }],
+      [{ type: 'task.update', taskId: B, queued: false }],
+      [{ type: 'task.add', taskId: expect.stringMatching(/^task_[a-z0-9]{8}$/), title: 'Write the alt text', queued: true }]
+    ]);
   });
 
   it('edits a title where it shows, and says a link’s place has gone', async () => {
@@ -197,13 +232,26 @@ describe.skipIf(!browserInstalled)('the toolbar popover’s to-do list (#1927, #
   it('links a task to any page or entry and to the added site settings, with nothing open', async () => {
     await open(withTasks([{ type: 'task.add', taskId: A, title: 'Check the launch post' }, { type: 'collection.create', collectionId: 'news', name: 'News' } as EditOperation, { type: 'entry.create', collectionId: 'news', entryId: 'en_launch1', title: 'Launch' } as EditOperation]));
     await page.evaluate(`window.store.setState({ pageId: null, selection: null })`);
-    await page.locator(`[data-task="${A}"]`).getByRole('button', { name: /link/i }).first().click();
-    const items = await page.getByRole('menuitem').allInnerTexts();
+    // Linked from the task's More menu, whose Link to… opens the link's own menu from the same button.
+    await page.locator(`[data-task="${A}"]`).getByRole('button', { name: 'Task actions' }).click();
+    await page.getByRole('menuitem', { name: 'Link to…' }).click();
+    const top = page.getByRole('menu', { name: 'Link the task', exact: true });
+    await top.waitFor();
+    const items = await top.getByRole('menuitem').allInnerTexts();
     expect(items.some((t) => t.startsWith('This page'))).toBe(false);
     expect(items.filter((t) => /^(Home|About)/.test(t)).length).toBeGreaterThan(0);
-    for (const name of ['Launch', 'Published by', 'Languages', 'Privacy & cookies']) expect(items.some((t) => t.startsWith(name))).toBe(true);
-    await page.getByRole('menuitem', { name: /^Launch/ }).click();
+    expect(items.some((t) => t.startsWith('Launch'))).toBe(true);
+    // The site's settings are a list of their own, one level down, with the way back.
+    await top.getByRole('menuitem', { name: 'Site settings, a list of its own', exact: true }).click();
+    const site = page.getByRole('menu', { name: 'Link the task to a site setting', exact: true });
+    await site.waitFor();
+    const settings = await site.getByRole('menuitem').allInnerTexts();
+    for (const name of ['Published by', 'Languages', 'Privacy & cookies']) expect(settings.some((t) => t.startsWith(name))).toBe(true);
+    await site.getByRole('menuitem', { name: 'Back', exact: true }).click();
+    await top.waitFor();
+    await top.getByRole('menuitem', { name: /^Launch/ }).click();
     await expect.poll(async () => (await sent()).at(-1)?.operations).toEqual([{ type: 'task.update', taskId: A, target: { kind: 'entry', entryId: 'en_launch1' } }]);
+    expect((await sent()).at(-1)?.label).toBe('Link project task');
   });
 
   it('keeps what is being typed, and the field it is typed in, when the project becomes read-only meanwhile', async () => {
@@ -223,9 +271,11 @@ describe.skipIf(!browserInstalled)('the toolbar popover’s to-do list (#1927, #
   it('shows the tasks of a project opened read-only with no way to change them', async () => {
     await open(withTasks([{ type: 'task.add', taskId: A, title: 'Finish the privacy page' }, { type: 'task.add', taskId: B, title: 'Upload photos' }, { type: 'task.setDone', taskId: B, done: true }]), { readOnly: true });
     expect(await titles('To do')).toEqual(['Finish the privacy page']);
-    expect(await titles('Completed')).toEqual(['Upload photos']);
+    expect(await titles('Done')).toEqual(['Upload photos']);
     expect(await page.getByLabel('New task', { exact: true }).count()).toBe(0);
-    expect(await page.getByRole('button', { name: 'Clear completed' }).count()).toBe(0);
+    await page.click('.tasks-done > summary');
+    expect(await page.getByRole('button', { name: 'Clear done' }).count()).toBe(0);
+    expect(await page.getByRole('button', { name: /^Task actions/ }).count()).toBe(0);
     expect(await page.locator(`[data-task="${A}"] .task-title`).getAttribute('readonly')).toBe('');
     expect(await page.locator(`[data-task="${A}"] .task-check`).isDisabled()).toBe(true);
     expect(await page.locator('.blocked-note').innerText()).toContain('Another window has this project open.');
@@ -245,10 +295,10 @@ describe.skipIf(!browserInstalled)('the toolbar popover’s to-do list (#1927, #
     // Pointer selection in the composer's portalled Link menu keeps the popover open and attaches the link.
     const composer = page.getByLabel('New task', { exact: true });
     await composer.fill('Draft with link');
-    await page.getByRole('button', { name: 'Add link to a page, post or setting' }).click();
+    await page.getByRole('button', { name: 'Link the new task to a page, post or setting' }).click();
     await page.getByRole('menuitem', { name: new RegExp(`^${otherTitle}`) }).click();
     expect(await page.locator('.notes-popover').count()).toBe(1);
-    expect(await page.locator('.task-composer-link').innerText()).toContain(otherTitle);
+    expect(await page.locator('.task-composer .composer-chip.set').innerText()).toContain(otherTitle);
 
     // Dismissing the popover (outside click) and reopening preserves the unsubmitted draft and link in the same opening.
     await page.mouse.click(800, 400);
@@ -257,7 +307,7 @@ describe.skipIf(!browserInstalled)('the toolbar popover’s to-do list (#1927, #
     await page.locator('.notes-btn').click();
     await page.locator('.notes-popover [data-tasks]').waitFor();
     expect(await composer.inputValue()).toBe('Draft with link');
-    expect(await page.locator('.task-composer-link').innerText()).toContain(otherTitle);
+    expect(await page.locator('.task-composer .composer-chip.set').innerText()).toContain(otherTitle);
 
     // First Escape in a non-empty composer clears the draft without closing the popover; Escape on a child menu closes
     // only the menu; the next Escape closes the popover and returns focus to the toolbar button.
@@ -265,7 +315,7 @@ describe.skipIf(!browserInstalled)('the toolbar popover’s to-do list (#1927, #
     await page.keyboard.press('Escape');
     expect(await page.locator('.notes-popover').count()).toBe(1);
     expect(await composer.inputValue()).toBe('');
-    expect(await page.locator('.task-composer-link').count()).toBe(0);
+    expect(await page.locator('.task-composer .composer-chip.set').count()).toBe(0);
 
     // More menu -> Add a note focuses the task's note textarea without closing the popover.
     await page.locator(`[data-task="${A}"]`).getByRole('button', { name: 'Task actions' }).click();
@@ -285,12 +335,12 @@ describe.skipIf(!browserInstalled)('the toolbar popover’s to-do list (#1927, #
     expect(await page.locator('.notes-popover').count()).toBe(1);
     expect(await page.evaluate<string[]>('window.store.getState().toasts.map((t) => t.text)')).toContain('That page is no longer on the site.');
 
-    // Remove task via More menu keeps focus in the remaining task list and keeps the popover open.
+    // Remove task via More menu keeps focus in the remaining task list, on the next row's More, and keeps the popover open.
     await page.locator(`[data-task="${B}"]`).getByRole('button', { name: 'Task actions' }).click();
     await page.getByRole('menuitem', { name: 'Remove task' }).click();
     await expect.poll(() => titles('To do')).toEqual(['Visit other page']);
     expect(await page.locator('.notes-popover').count()).toBe(1);
-    await expect.poll(focused).toEqual({ label: 'To do: Visit other page', task: A });
+    await expect.poll(focused).toEqual({ label: 'Task actions: Visit other page', task: A });
 
     // Escape with nothing nested closes the popover and returns focus to the toolbar button.
     await page.keyboard.press('Escape');
@@ -316,15 +366,16 @@ describe.skipIf(!browserInstalled)('the toolbar popover’s to-do list (#1927, #
     ]).state;
     await open(start);
 
-    // Move up via More menu with a delayed save restores focus to the moved row's checkbox (not More).
+    // Move up via More menu with a delayed save leaves the focus on the moved row's More, where the move was asked from.
     await page.evaluate('window.__delayApply = 40');
     await page.locator(`[data-task="${B}"]`).getByRole('button', { name: 'Task actions' }).click();
     await page.getByRole('menuitem', { name: 'Move up' }).click();
     await expect.poll(() => titles('To do')).toEqual(['Beta task', 'Alpha task']);
-    await expect.poll(focused).toEqual({ label: 'To do: Beta task', task: B });
+    await expect.poll(focused).toEqual({ label: 'Task actions: Beta task', task: B });
     await page.evaluate('window.__delayApply = 0');
 
     // Cmd/Ctrl+Z and Shift+Cmd/Ctrl+Z from a task checkbox call project undo/redo; from a text input they do not.
+    await page.locator(`[data-task="${B}"] .task-check`).focus();
     const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
     await page.keyboard.press(`${mod}+z`);
     await page.keyboard.press(`Shift+${mod}+z`);

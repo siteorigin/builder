@@ -1,6 +1,7 @@
 /**
- * The toolbar's Notes (#770) in a real browser, with the app's own styles: the count of open notes, the checklist,
- * a note pinned where the editor is, resolving one, and a note taking the editor to its page and element.
+ * The toolbar's Notes & tasks (#770, #2890) in a real browser, with the app's own styles: the count of what is open,
+ * the Notes view of its window, a note pinned where the editor is, resolving one, a note's More menu, and a note taking
+ * the editor to its page and element.
  */
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -31,7 +32,8 @@ const ENTRY = [
   'window.__openChangeView = openChangeView;',
   'const state = window.__project;',
   "flushSync(() => useStore.setState({ screen: 'editor', mode: 'edit', rightTab: 'inspect', dockOpen: true, pageId: state.site.homePageId, snapshot: { state, revision: 1, workspaceKey: 'w1', conflicts: [], recentExports: [], diagnostics: [] }, notes: window.__notes ? { ...window.__notes, opening: 'w1' } : null }));",
-  "flushSync(() => createRoot(document.getElementById('root')).render(h('div', null, h('header', { className: 'toolbar' }), h('footer', { className: 'status-bar', style: { position: 'fixed', left: 0, right: 0, bottom: 0, height: 26, display: 'flex', justifyContent: 'flex-end' } }, h(NotesControl), h('button', { type: 'button', className: 'problems' }, 'No problems')))));"
+  // Its button in the toolbar, mid-bar, so the window it hangs from it is lined up with it and not with the window's edge.
+  "flushSync(() => createRoot(document.getElementById('root')).render(h('div', null, h('header', { className: 'toolbar', style: { display: 'flex', alignItems: 'center', justifyContent: 'center', height: 52 } }, h(NotesControl)))));"
 ].join('\n');
 
 /** The preload bridge: the notes calls are recorded and answered by the page's `__answer`; everything else answers nothing. */
@@ -128,31 +130,50 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
     await page.goto(`${SITE}/`);
     await page.locator('.notes-btn').waitFor();
   };
+  /** Opens the window at its Notes view: the author's own opens at Tasks, and keeps the view last chosen. */
+  const openNotes = async () => {
+    await page.click('.notes-btn');
+    await page.locator('.notes-popover').waitFor();
+    await page.getByRole('tab', { name: /^Notes/ }).click();
+    await page.locator('.notes-popover .notes-view').waitFor();
+  };
+  /** The items a note's More menu offers, read and put away again. */
+  const noteMenu = async (text: string) => {
+    await page.locator(`.notes-row:has-text(${JSON.stringify(text)}) .note-more`).click();
+    const menu = page.getByRole('menu', { name: 'Note actions' });
+    await menu.waitFor();
+    const items = await menu.getByRole('menuitem').allInnerTexts();
+    await page.keyboard.press('Escape');
+    await expect.poll(() => menu.count()).toBe(0);
+    return items.map((t) => t.trim());
+  };
 
   it('shows how many notes are open, lists them, and pins a new one where the editor is', async () => {
     await open();
-    expect(await page.getAttribute('.notes-btn', 'aria-label')).toBe('Notes & tasks: 1 note open');
-    expect(await page.textContent('.notes-btn .notes-text')).toBe('1 note');
-    // It sits at the right end of the status bar, just before Project health, and the toolbar has none (#2962).
-    expect(await page.locator('.toolbar .notes-btn').count()).toBe(0);
-    expect(await page.evaluate(`document.querySelector('.status-bar > .notes-btn')?.nextElementSibling?.classList.contains('problems')`)).toBe(true);
+    // What is open, in words; the button shows the total beside its glyph.
+    expect(await page.getAttribute('.notes-btn', 'aria-label')).toBe('Notes & tasks, 1 note open');
+    expect(await page.textContent('.notes-btn .notes-count-total')).toBe('1');
     await page.click('.notes-btn');
     await page.locator('.notes-popover').waitFor();
-    expect(await page.getByRole('heading', { name: 'Pinned notes', level: 3 }).count()).toBe(1);
-    expect(await page.getByRole('heading', { name: 'Project tasks', level: 3 }).count()).toBe(1);
+    // The window's identity, and its two views: the author's own opens at Tasks.
+    expect(await page.getByRole('heading', { name: 'Notes & tasks', level: 2 }).count()).toBe(1);
+    expect(await page.getByRole('tab', { name: 'Tasks', exact: true }).getAttribute('aria-selected')).toBe('true');
+    await page.getByRole('tab', { name: 'Notes, 1 open', exact: true }).click();
+    expect(await page.getByRole('tab', { name: 'Notes, 1 open', exact: true }).getAttribute('aria-selected')).toBe('true');
+    expect(await page.getByRole('heading', { name: 'Open', level: 3 }).count()).toBe(1);
     expect(await page.locator('.notes-list[aria-label="Open notes"] .notes-row').count()).toBe(1);
     expect(await page.textContent('.notes-list[aria-label="Open notes"] .notes-body')).toBe('Swap this hero photo');
     expect(await page.textContent('.notes-list[aria-label="Open notes"] .notes-meta')).toMatch(/^.+ on .+ · 5 min ago · Ann · Phone, 390 px$/);
-    expect(await page.textContent('.notes-done summary')).toBe('Resolved (2)');
+    expect(await page.textContent('.notes-view .notes-fold > summary')).toBe('Resolved 2');
     // Pinned to the page shown, since nothing on it is selected.
     expect(await page.textContent('.notes-where')).toBe(`Pins to ${state.pages[home].title}`);
     await page.fill('.notes-form textarea', 'Confirm the pricing copy');
     // Counted only from 80% of the limit; the limit itself is in the field's description.
-    expect(await page.locator('.notes-count').count()).toBe(0);
+    expect(await page.locator('.notes-composer-count').count()).toBe(0);
     await page.fill('.notes-form textarea', 'x'.repeat(230));
-    expect(await page.textContent('.notes-count')).toBe('230 / 280');
+    expect(await page.textContent('.notes-composer-count')).toBe('50 left');
     await page.fill('.notes-form textarea', 'x'.repeat(290));
-    expect(await page.textContent('.notes-count.over')).toBe('10 too many');
+    expect(await page.textContent('.notes-composer-count.over')).toBe('10 too many');
     expect(await page.getAttribute('.notes-form textarea', 'aria-invalid')).toBe('true');
     await page.fill('.notes-form textarea', 'Confirm the pricing copy');
     await page.keyboard.press('Enter');
@@ -160,29 +181,29 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
     // Written at the canvas's width (#2188).
     expect(await page.evaluate<unknown[]>('window.__calls')).toEqual([['notes.add', 'w1', { text: 'Confirm the pricing copy', pageId: home, target: null, viewportWidth: 1280 }]]);
     expect(await page.inputValue('.notes-form textarea')).toBe('');
-    expect(await page.textContent('.notes-btn .notes-text')).toBe('2 notes');
+    expect(await page.textContent('.notes-btn .notes-count-total')).toBe('2');
   });
 
   it('resolves a note, and takes the editor to a note’s page with its element selected', async () => {
     await open();
-    await page.click('.notes-btn');
-    await page.locator('.notes-popover').waitFor();
-    // The box follows the host's answer: the note moves to Resolved once it is kept.
-    await page.click('.notes-list[aria-label="Open notes"] input[type="checkbox"]');
-    await page.locator('.notes-list[aria-label="Open notes"] .notes-empty').waitFor();
+    await openNotes();
+    // The row follows the host's answer: the note moves to Resolved once it is kept.
+    await page.click('.notes-list[aria-label="Open notes"] .note-resolve');
+    await page.locator('.notes-view .notes-empty.all-done').waitFor();
+    expect(await page.locator('.notes-list[aria-label="Open notes"]').count()).toBe(0);
     expect(await page.evaluate<unknown[]>('window.__calls')).toEqual([['notes.resolve', 'w1', 'n1', true]]);
     // A resolved note still goes where it is about.
-    await page.click('.notes-done summary');
-    await page.click('.notes-done .notes-jump >> text=Swap this hero photo');
+    await page.click('.notes-fold summary');
+    await page.click('.notes-fold .notes-jump >> text=Swap this hero photo');
     expect(await page.locator('.notes-popover').count()).toBe(0);
     // At the width it was written at (#2188).
     const at = await page.evaluate<{ pageId: string; selection: unknown; viewport: number }>('(() => { const s = window.__store.getState(); return { pageId: s.pageId, selection: s.selection, viewport: s.viewport }; })()');
     expect(at).toEqual({ pageId: other, selection: target, viewport: 390 });
-    // A width the canvas cannot show is said, and the canvas stays as it is.
+    // A width the canvas cannot show is said, and the canvas stays as it is. The window comes back at Notes.
     await page.click('.notes-btn');
-    await page.click('.notes-done summary');
-    expect(await page.textContent('.notes-done .notes-row:has-text("Fixed the price") .notes-meta')).toContain('· 4000 px');
-    await page.click('.notes-done .notes-jump >> text=Fixed the price');
+    await page.click('.notes-fold summary');
+    expect(await page.textContent('.notes-fold .notes-row:has-text("Fixed the price") .notes-meta')).toContain('· 4000 px');
+    await page.click('.notes-fold .notes-jump >> text=Fixed the price');
     expect(await page.evaluate('window.__store.getState().viewport')).toBe(390);
   });
 
@@ -192,16 +213,16 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
     const guestNote = (id: string, text: string, place: Record<string, string | number>) => ({ id, text, authorName: 'Ann', authorRole: 'viewer', createdAt: Date.now(), target: null, resolved: false, ...place });
     const both = [guestNote('n7', 'Brighter photo', { collectionId: 'posts', entryId: 'en_kiln', viewportWidth: 834 }), guestNote('n8', 'Fewer posts per page', { collectionId: 'posts', viewportWidth: 390 })];
     await page.evaluate(`window.__store.setState({ notes: { notes: ${JSON.stringify(both)}, guestNotes: true, opening: 'w1' } })`);
-    await page.click('.notes-btn');
+    await openNotes();
     expect(await page.textContent('.notes-row:has-text("Brighter photo") .notes-meta')).toContain(`New kiln in ${name}`);
     expect(await page.textContent('.notes-row:has-text("Fewer posts per page") .notes-meta')).toContain(`${name} index`);
     // One whose entry has gone says so.
     await page.evaluate(`window.__store.setState({ notes: { notes: ${JSON.stringify([...both, guestNote('n9', 'Old post', { collectionId: 'posts', entryId: 'en_gone' })])}, guestNotes: true, opening: 'w1' } })`);
     expect(await page.textContent('.notes-row:has-text("Old post") .notes-meta')).toContain(`An entry since deleted from ${name}`);
-    expect(await page.locator('.notes-row:has-text("Old post") .notes-ai').count()).toBe(0);
+    expect(await noteMenu('Old post')).not.toContain('Fix with AI');
     // Fix with AI asks about the post; no request is about an index.
-    expect(await page.locator('.notes-row:has-text("Brighter photo") .notes-ai').count()).toBe(1);
-    expect(await page.locator('.notes-row:has-text("Fewer posts per page") .notes-ai').count()).toBe(0);
+    expect(await noteMenu('Brighter photo')).toContain('Fix with AI');
+    expect(await noteMenu('Fewer posts per page')).not.toContain('Fix with AI');
     await page.click('.notes-jump >> text=Brighter photo');
     const read = '(() => { const s = window.__store.getState(); return { mode: s.mode, leftTab: s.leftTab, post: s.post, postView: s.postView, toasts: s.toasts.map((t) => t.text) }; })()';
     await page.waitForFunction(`${read}.postView === 'preview'`);
@@ -222,10 +243,10 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
 
   it('opens the page alone, and says so, for an element its page no longer shows', async () => {
     await open();
-    await page.click('.notes-btn');
-    await page.click('.notes-done summary');
-    expect(await page.textContent('.notes-done .notes-row >> nth=0 >> .notes-meta')).toContain('(element since removed)');
-    await page.click('.notes-done .notes-jump >> text=Fix the menu');
+    await openNotes();
+    await page.click('.notes-fold summary');
+    expect(await page.textContent('.notes-fold .notes-row >> nth=0 >> .notes-meta')).toContain('(element since removed)');
+    await page.click('.notes-fold .notes-jump >> text=Fix the menu');
     const at = await page.evaluate<{ pageId: string; selection: unknown; toasts: string[] }>('(() => { const s = window.__store.getState(); return { pageId: s.pageId, selection: s.selection, toasts: s.toasts.map((t) => t.text) }; })()');
     expect(at).toMatchObject({ pageId: other, selection: null });
     expect(at.toasts).toContain('What that note was pinned to is no longer on the page.');
@@ -234,13 +255,13 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
   it('offers Fix with AI on an open note, which puts a request about it in the AI message box without sending it (#2000)', async () => {
     await open();
     await page.evaluate(`window.__store.setState({ conversation: { id: 'c1', title: '', messages: [] } })`);
-    await page.click('.notes-btn');
-    await page.locator('.notes-popover').waitFor();
-    // Only the open note offers it.
-    expect(await page.locator('.notes-list[aria-label="Open notes"] .notes-ai').count()).toBe(1);
-    expect(await page.locator('.notes-done .notes-ai').count()).toBe(0);
-    expect(await page.getAttribute('.notes-ai', 'aria-label')).toBe('Fix with AI');
-    await page.click('.notes-ai');
+    await openNotes();
+    // Only the open note offers it, first in its More menu, with making it a task; a resolved note can only be deleted.
+    expect(await noteMenu('Swap this hero photo')).toEqual(['Fix with AI', 'Make a task', 'Make a task for AI', 'Delete note']);
+    await page.click('.notes-fold summary');
+    expect(await noteMenu('Fixed the price')).toEqual(['Delete note']);
+    await page.click('.notes-list[aria-label="Open notes"] .note-more');
+    await page.getByRole('menuitem', { name: 'Fix with AI' }).click();
     expect(await page.locator('.notes-popover').count()).toBe(0);
     const after = await page.evaluate<{ drafts: string; ai: boolean; pageId: string; selection: unknown }>('(() => { const s = window.__store.getState(); return { drafts: JSON.stringify(s.chatDrafts), ai: s.aiOpen, pageId: s.pageId, selection: s.selection }; })()');
     expect(after).toMatchObject({ ai: true, pageId: other, selection: target });
@@ -259,13 +280,13 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
     await pause(false);
     await page.getByText('The host has turned off notes from guests.').waitFor();
     expect(await page.inputValue('.notes-form textarea')).toBe('Swap the banner');
-    expect(await page.isDisabled('.notes-form button[type="submit"]')).toBe(true);
+    expect(await page.getAttribute('.notes-form button[type="submit"]', 'aria-disabled')).toBe('true');
     expect(await page.getAttribute('.notes-form textarea', 'readonly')).not.toBeNull();
     await page.locator('.notes-form textarea').press('Enter');
     expect(await page.evaluate<unknown[]>('window.__calls')).toEqual([]);
     await pause(true);
     expect(await page.inputValue('.notes-form textarea')).toBe('Swap the banner');
-    expect(await page.isDisabled('.notes-form button[type="submit"]')).toBe(false);
+    expect(await page.getAttribute('.notes-form button[type="submit"]', 'aria-disabled')).toBeNull();
     await page.click('.notes-form button[type="submit"]');
     await page.waitForFunction('window.__calls.length === 1');
     expect(((await page.evaluate<unknown[][]>('window.__calls'))[0][2] as { text: string }).text).toBe('Swap the banner');
@@ -281,37 +302,38 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
     ]).state;
     // 1 open note (2 resolved ignored) + 2 open tasks (1 completed ignored) = 3 open.
     await page.evaluate(`window.__store.setState((s) => ({ snapshot: { ...s.snapshot, state: ${JSON.stringify(withTasks).replace(/</g, '\\u003c')} } }))`);
-    expect(await page.getAttribute('.notes-btn', 'aria-label')).toBe('Notes & tasks: 1 note · 2 tasks open');
-    expect(await page.textContent('.notes-btn .notes-text')).toBe('1 note · 2 tasks');
+    expect(await page.getAttribute('.notes-btn', 'aria-label')).toBe('Notes & tasks, 2 tasks to do, 1 note open');
+    expect(await page.textContent('.notes-btn .notes-count-total')).toBe('3');
     // Host button stays available even when notes have not loaded yet and no tasks exist.
     await page.evaluate(`window.__store.setState((s) => ({ notes: null, snapshot: { ...s.snapshot, state: ${JSON.stringify(state).replace(/</g, '\\u003c')} } }))`);
     expect(await page.locator('.notes-btn').count()).toBe(1);
-    expect(await page.getAttribute('.notes-btn', 'aria-label')).toBe('Notes & tasks: none open');
-    // Quiet with nothing open: the label, no zero count.
-    expect(await page.textContent('.notes-btn .notes-text')).toBe('Notes & tasks');
+    expect(await page.getAttribute('.notes-btn', 'aria-label')).toBe('Notes & tasks, nothing open');
+    // Quiet with nothing open: the glyph alone, no zero count.
+    expect(await page.locator('.notes-btn .notes-count-total').count()).toBe(0);
     // Opening for a new task focuses the composer even while notes are still loading, without switching the right tab.
     await page.evaluate('window.__showProjectTasks(true)');
     await page.locator('.notes-popover').waitFor();
     await expect.poll(() => page.evaluate('document.activeElement?.getAttribute("aria-label")')).toBe('New task');
     expect(await page.evaluate('window.__store.getState().rightTab')).toBe('inspect');
-    // Late notes from a mismatched opening are ignored by both the badge and the list.
+    // Late notes from a mismatched opening are ignored by both the badge and the list's view.
     await page.evaluate(`window.__store.setState({ notes: { ...window.__notes, opening: 'w-stale' } })`);
-    expect(await page.textContent('.notes-btn .notes-text')).toBe('Notes & tasks');
-    expect(await page.locator('.notes-popover .notes-empty').innerText()).toContain('Reading the notes');
+    expect(await page.locator('.notes-btn .notes-count-total').count()).toBe(0);
+    expect(await page.getByRole('tab', { name: 'Notes', exact: true }).count()).toBe(1);
     // Late notes for the active opening update the count and notes list without stealing focus from the task composer.
     await page.evaluate(`window.__store.setState({ notes: { ...window.__notes, opening: 'w1' } })`);
-    expect(await page.textContent('.notes-btn .notes-text')).toBe('1 note');
+    expect(await page.textContent('.notes-btn .notes-count-total')).toBe('1');
+    expect(await page.getByRole('tab', { name: 'Notes, 1 open', exact: true }).count()).toBe(1);
     expect(await page.evaluate('document.activeElement?.getAttribute("aria-label")')).toBe('New task');
     // Escape closes the popover and restores openMenus.count to 0.
     await page.keyboard.press('Escape');
     await expect.poll(() => page.locator('.notes-popover').count()).toBe(0);
     expect(await page.evaluate('window.__openMenus.count')).toBe(0);
-    // AI result card destination opens the popover at Project tasks heading for the matching opening, ignoring another opening.
+    // AI result card destination opens the popover at its Tasks tab for the matching opening, ignoring another opening.
     await page.evaluate(`window.__openChangeView({ kind: 'tasks' }, 'w-other')`);
     expect(await page.locator('.notes-popover').count()).toBe(0);
     await page.evaluate(`window.__openChangeView({ kind: 'tasks' }, 'w1')`);
     await page.locator('.notes-popover').waitFor();
-    await expect.poll(() => page.evaluate('document.activeElement?.textContent')).toBe('Project tasks');
+    await expect.poll(() => page.evaluate('[document.activeElement?.getAttribute("role"), document.activeElement?.getAttribute("aria-selected"), document.activeElement?.getAttribute("aria-label")]')).toEqual(['tab', 'true', 'Tasks']);
     expect(await page.evaluate('window.__store.getState().rightTab')).toBe('inspect');
     // Outside click dismisses and resets openMenus.count.
     await page.mouse.click(800, 400);
@@ -332,8 +354,8 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
         snapshot: { ...window.__store.getState().snapshot, state: ${JSON.stringify(polluted).replace(/</g, '\\u003c')}, workspaceKey: 'remote:j1' },
         notes: { ...window.__notes, guestNotes: true, opening: 'remote:j1' }
       })`);
-      expect(await page.getAttribute('.notes-btn', 'aria-label')).toBe('Notes: 1 note open');
-      expect(await page.textContent('.notes-btn .notes-text')).toBe('1 note');
+      expect(await page.getAttribute('.notes-btn', 'aria-label')).toBe('Notes, 1 note open');
+      expect(await page.textContent('.notes-btn .notes-count-total')).toBe('1');
       // showProjectTasks is a no-op for guests.
       await page.evaluate('window.__showProjectTasks(true)');
       expect(await page.locator('.notes-popover').count()).toBe(0);
@@ -341,6 +363,8 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
       await page.locator('.notes-popover').waitFor();
       expect(await page.locator('.notes-popover h2').textContent()).toBe('Notes');
       expect(await page.locator('.notes-list[aria-label="Open notes"] .notes-body').textContent()).toBe('Swap this hero photo');
+      // No views to choose between, and no tasks.
+      expect(await page.getByRole('tab').count()).toBe(0);
       expect(await page.locator('[data-tasks]').count()).toBe(0);
       expect(await page.locator('[data-task-composer]').count()).toBe(0);
       expect(await page.locator('.notes-popover').innerText()).not.toContain('Private host task');
@@ -349,20 +373,21 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
     }
   });
 
-  it('opens the popover upward from the status bar button, inside the window (#2962)', async () => {
+  it('hangs its window under the toolbar button, lined up with its right edge, inside the window (#2890)', async () => {
     await open();
     await page.click('.notes-btn');
     await page.locator('.notes-popover').waitFor();
-    const r = await page.evaluate<{ popBottom: number; btnTop: number; popTop: number; popRight: number; btnRight: number }>(`(() => {
+    const r = await page.evaluate<{ pop: { left: number; top: number; right: number; bottom: number; width: number }; btn: { bottom: number; right: number }; height: number }>(`(() => {
       const p = document.querySelector('.notes-popover').getBoundingClientRect();
       const b = document.querySelector('.notes-btn').getBoundingClientRect();
-      // Its right edge lines up with the end of Project health, the bar's right cluster, inside the window.
-      const h = document.querySelector('.status-bar > .problems').getBoundingClientRect();
-      return { popBottom: p.bottom, btnTop: b.top, popTop: p.top, popRight: p.right, btnRight: Math.min(h.right, window.innerWidth - 8) };
+      return { pop: { left: p.left, top: p.top, right: p.right, bottom: p.bottom, width: p.width }, btn: { bottom: b.bottom, right: b.right }, height: innerHeight };
     })()`);
-    expect(r.popBottom).toBeLessThanOrEqual(r.btnTop);
-    expect(r.popTop).toBeGreaterThanOrEqual(0);
-    expect(r.popRight).toBeLessThanOrEqual(r.btnRight + 1);
+    // A steady 420px window, 6px under its button, as Share's hangs from Share, and never over the toolbar.
+    expect(r.pop.width).toBe(420);
+    expect(Math.round(r.pop.top - r.btn.bottom)).toBe(6);
+    expect(Math.abs(r.pop.right - r.btn.right)).toBeLessThanOrEqual(1);
+    expect(r.pop.left).toBeGreaterThanOrEqual(8);
+    expect(r.pop.bottom).toBeLessThanOrEqual(r.height);
   });
 
 });
