@@ -59,6 +59,13 @@ describe('wordpressStart', () => {
     await expect(wordpressStart(join(dir, 'gone.xml'))).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
+  it('takes a Duplicator backup of the site, as Import does (#3704), its name left to the import', async () => {
+    const { duplicatorZip } = await import('./duplicator-fixture');
+    const file = join(tmp(), 'riverside_archive.zip');
+    writeFileSync(file, await duplicatorZip());
+    expect(await wordpressStart(file)).toEqual({ path: file, file: 'riverside_archive.zip', siteName: null });
+  });
+
   it('takes an export packed in a ZIP file with its uploads, as Import does (#3702), named from the export inside', async () => {
     const dir = tmp();
     const site = join(dir, 'site', 'riverside');
