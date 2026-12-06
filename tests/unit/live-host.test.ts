@@ -8,7 +8,7 @@ import type { GuestRole } from '../../src/shared/live/limits';
 import type { FrameOf, Participant, Presence } from '../../src/shared/live/messages';
 import type { LiveApplyResult, LiveProjectSnapshot } from '../../src/shared/live/snapshot';
 import { resolveRelayUrl, type ResolvedRelayUrl } from '../../src/shared/live/relay-url';
-import { editTarget, GRANT_CLOCK_MARGIN_MS, GUEST_SNAPSHOT_BURST, LiveHostManager, MAX_GUEST_EDITS_IN_FLIGHT, MAX_GUEST_NOTE_CALLS, MAX_SOCKET_BACKLOG_BYTES, type LiveGuestEdit, type LiveHostContext, type LiveHostNotes, type LiveHostTimings, type LiveNotesAnswer } from '../../src/main/live/host';
+import { editTarget, GRANT_CLOCK_MARGIN_MS, GUEST_SNAPSHOT_BURST, LIVE_HOST_TIMINGS, LiveHostManager, MAX_GUEST_EDITS_IN_FLIGHT, MAX_GUEST_NOTE_CALLS, MAX_SOCKET_BACKLOG_BYTES, type LiveGuestEdit, type LiveHostContext, type LiveHostNotes, type LiveHostTimings, type LiveNotesAnswer } from '../../src/main/live/host';
 import { GUEST_NOTE_BURST, GUEST_NOTE_LIMIT, NOTE_KEPT, NOTES_CHANGED, type LiveNote, type NoteDraft } from '../../src/shared/live/notes';
 import type { LiveMethod } from '../../src/shared/live/roles';
 import type { RpcError } from '../../src/shared/live/messages';
@@ -406,6 +406,16 @@ describe('taking the room back', () => {
     (await until(() => h.sockets[1], 'a reconnect')).open();
     await until(() => h.manager.state.phase === 'idle', 'giving up', 2000);
     expect(performance.now() - droppedAt).toBeGreaterThanOrEqual(290);
+    expect(h.manager.state).toEqual({ phase: 'idle', lastError: expect.stringContaining('could not get it back') });
+  });
+
+  it('tries to take the room back at least once, however short the relay’s grace is next to the first backoff', async () => {
+    const h = host({ timings: { backoffBaseMs: LIVE_HOST_TIMINGS.backoffBaseMs, backoffMaxMs: LIVE_HOST_TIMINGS.backoffMaxMs } });
+    // The first backoff is 250 to 500 ms; the grace is shorter than all of it.
+    const { socket } = await opened(h, [ANN], { hostGraceMs: 100 });
+    socket.drop(1006);
+    await until(() => h.sockets[1], 'a reconnect', 2000);
+    await until(() => h.manager.state.phase === 'idle', 'giving up', 2000);
     expect(h.manager.state).toEqual({ phase: 'idle', lastError: expect.stringContaining('could not get it back') });
   });
 

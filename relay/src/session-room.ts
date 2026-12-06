@@ -328,12 +328,13 @@ export class SessionRoom extends DurableObject<Env> {
     room.hostConnectionId = attachment.connectionId;
     room.hostGraceUntil = null;
     this.setPhase(ws, attachment, { phase: 'host', deadline: null, nonce: undefined });
+    // Stored before the old connection is told it was replaced, as with every change a peer hears of.
+    this.changed();
     if (previous && previous !== attachment.connectionId) {
       this.tunnel.abortHost(previous);
       const old = this.socket(previous);
       if (old) this.retire(old, LIVE_CLOSE_CODES.REPLACED, 'The host connected again elsewhere.');
     }
-    this.changed();
     this.sendRoomReady(ws, now);
     // Guests are told the host is here whether it was away or took over from a connection still open: what they sent
     // that connection may never have reached it, so they tell it again where they are.
@@ -353,12 +354,13 @@ export class SessionRoom extends DurableObject<Env> {
       guest.connectionId = attachment.connectionId;
       guest.reconnectUntil = null;
       this.setPhase(ws, attachment, { phase: 'guest', guestId: guest.guestId, deadline: null });
+      if (guest.status === 'admitted') this.issueTicket(guest, now);
+      // Stored before the old socket is told it gave way, as with every change a peer hears of.
+      this.changed();
       if (previous && previous !== attachment.connectionId) {
         const old = this.socket(previous);
         if (old) this.retire(old, LIVE_CLOSE_CODES.REPLACED, 'You joined again from another connection.');
       }
-      if (guest.status === 'admitted') this.issueTicket(guest, now);
-      this.changed();
       if (guest.status === 'pending') this.send(ws, 'relay-to-guest', { type: 'guest:status', status: 'pending', guestId: guest.guestId, resumeToken: guest.resumeToken });
       else {
         this.sendAdmitted(guest, now);
@@ -786,8 +788,12 @@ export class SessionRoom extends DurableObject<Env> {
   private teardown(ending: Ending): void {
     const { code, reason, status } = ENDINGS[ending];
     this.room = null;
-    // Gone from storage before anyone is told, so a restart never brings back a room its peers were told had ended.
-    this.ctx.storage.kv.delete(ROOM_KEY);
+    // Cleared before anyone is told: the runtime holds back what is sent after it until it is done, so a restart never
+    // brings back a room its peers were told had ended. Retiring the sockets below leaves no alarm behind: once the
+    // last of them is retired there is nothing left to set one for.
+    this.alarmAt = null;
+    this.alarmWrite = Promise.all([this.ctx.storage.deleteAlarm(), this.ctx.storage.deleteAll()]).then(() => {});
+    this.alarmWrite.catch((error: unknown) => console.error('Could not clear the room’s storage', error));
     this.tunnel.abortAll();
     for (const ws of this.ctx.getWebSockets()) {
       const attachment = this.live(ws);
@@ -795,9 +801,6 @@ export class SessionRoom extends DurableObject<Env> {
       if (attachment.phase === 'guest') this.send(ws, 'relay-to-guest', { type: 'guest:status', ...status });
       this.retire(ws, code, reason);
     }
-    this.alarmAt = null;
-    this.alarmWrite = Promise.all([this.ctx.storage.deleteAlarm(), this.ctx.storage.deleteAll()]).then(() => {});
-    this.alarmWrite.catch((error: unknown) => console.error('Could not clear the room’s storage', error));
   }
 
   /** A new grant for an admitted guest whose role or end of access changed: old cookies stop working, a new ticket replaces them. */

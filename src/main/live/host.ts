@@ -931,9 +931,12 @@ export class LiveHostManager {
   private reconnectLater(run: Run): void {
     const now = performance.now();
     const room = run.room!;
+    const first = run.giveUpAt === null;
     run.giveUpAt ??= now + Math.min(room.hostGraceMs, room.expiresAt - relayNow(room));
     if (now >= run.giveUpAt) return this.giveUp(run);
     const delay = Math.min(this.timings.backoffMaxMs, this.timings.backoffBaseMs * 2 ** Math.min(run.attempt, 16));
+    // The first try comes inside the window however short the relay's grace is: by halfway through it at the latest.
+    const left = first ? (run.giveUpAt - now) / 2 : run.giveUpAt - now;
     run.attempt++;
     run.retryTimer = setTimeout(
       () => {
@@ -942,7 +945,7 @@ export class LiveHostManager {
         if (run.giveUpAt !== null && performance.now() >= run.giveUpAt) return this.giveUp(run);
         if (this.current(run)) this.connect(run, 'reclaim');
       },
-      Math.min(delay / 2 + (Math.random() * delay) / 2, run.giveUpAt - now)
+      Math.min(delay / 2 + (Math.random() * delay) / 2, left)
     );
   }
 

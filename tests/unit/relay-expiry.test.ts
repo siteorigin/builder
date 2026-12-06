@@ -103,18 +103,20 @@ describe('a host that drops', () => {
 
   it('closes the room at the deadline its drop set, though the object is evicted part way through the grace', async () => {
     const room = await openRoom(relay);
+    // The room's grace is this relay's setting, as its host is told.
+    expect(room.ready.hostGraceMs).toBe(1000);
     const ann = await admittedGuest(relay, room);
     ann.guest.discard('host:availability');
     const leftAt = Date.now();
     room.host.close();
     expect(await ann.guest.next('host:availability')).toEqual({ type: 'host:availability', connected: false });
-    await wait(600);
+    await wait(800 - (Date.now() - leftAt));
     await relay.hibernate(room.roomId);
-    // The grace runs from the drop, not from the eviction: 1 s here, where starting again would take it to 1.6 s.
+    // The grace runs from the drop, not from the eviction: 1 s here, where starting again would take it past 1.8 s.
     expect((await ann.guest.next('guest:status', 5000)).status).toBe('ended');
     expect((await ann.guest.closed()).code).toBe(LIVE_CLOSE_CODES.HOST_GONE);
     expect(Date.now() - leftAt).toBeGreaterThanOrEqual(1000);
-    expect(Date.now() - leftAt).toBeLessThan(1500);
+    expect(Date.now() - leftAt).toBeLessThan(1750);
   }, 15_000);
 
   it('loses the room even when it was the room’s only socket', async () => {
@@ -142,6 +144,7 @@ describe('a restart that drops every socket', () => {
   it('gives the host its grace from the moment the room hears of it, and closes the room when nobody proves itself', async () => {
     const room = await openRoom(relay);
     const ann = await admittedGuest(relay, room);
+    const resetAt = Date.now();
     await relay.reset(room.roomId);
     await ann.guest.closed();
 
@@ -155,7 +158,9 @@ describe('a restart that drops every socket', () => {
     // The alarm, with nothing else asking, closes the room once the host's grace (1 s) has run.
     expect((await back.next('guest:status', 5000)).status).toBe('ended');
     expect((await back.closed()).code).toBe(LIVE_CLOSE_CODES.HOST_GONE);
-    expect(Date.now() - backAt).toBeLessThan(1500);
+    // A whole grace after the reset at least, and soon after one from the guest's return: the alarm, not a later probe.
+    expect(Date.now() - resetAt).toBeGreaterThanOrEqual(1000);
+    expect(Date.now() - backAt).toBeLessThan(2500);
     expect((await relay.fetch(`/s/${room.roomId}/ws`, { headers: { upgrade: 'websocket' } })).status).toBe(404);
   }, 15_000);
 

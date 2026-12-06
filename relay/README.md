@@ -7,8 +7,8 @@ the relay does.
 
 It stores no project files or accounts. Each room lives in its `SessionRoom` object's memory and, so it survives the
 object being evicted, hibernating or restarted by a deployment, in that object's Durable Object storage: the room's ID,
-its host's public key, its times and lock, the page the host is on, and each guest's display name, place, grant and
-resume token. When the session ends, expires, or its host stays away past the reconnect grace, every socket is closed
+its host's public key, the project's name, its times and lock, the page and preview path the host is on, and each
+guest's display name, place, grant, unused preview ticket and resume token. When the session ends, expires, or its host stays away past the reconnect grace, every socket is closed
 and the stored room is deleted with its alarm.
 
 The wire protocol, its limits and its Ed25519 helpers are shared with the app in `src/shared/live/`.
@@ -294,11 +294,13 @@ the hosting Builder at your origin. No source change is needed. If your account 
 - **No accounts.** A host is the holder of the room's Ed25519 key, made for that session. A guest gives a name and
   waits for the host to let them in.
 - **The relay keeps no record of a session once it is over.** While a session runs, its room is kept in its object's
-  Durable Object storage, so it survives restarts: the host's public key, the session's times, the page and preview
-  path the host is on, and each guest's display name, place, grant and resume token, but no project content. Ending
-  the session, its expiry, or its host staying away past the grace deletes the stored room and its alarm. Cloudflare
-  can still restore a Durable Object's storage to an earlier point for a while (SQLite point-in-time recovery), so a
-  deleted room is gone from the relay, not from every backup at once. Other things can outlast a session outside the relay: the host's
+  Durable Object storage, so it survives restarts: the host's public key, the project's name, the session's times, the
+  page and preview path (with its query) the host is on, and each guest's display name, place, grant, unused preview
+  ticket and resume token, but no project content. Ending the session, its expiry, or its host staying away past the
+  grace deletes the stored room and its alarm. Cloudflare can restore a Durable Object's storage to any point in the
+  last 30 days (SQLite point-in-time recovery), so a deleted room is gone from the relay but not at once from that
+  history. A host or guest that drops without the relay hearing of it (a restart that drops every socket) is counted
+  as away from when the room next wakes. Other things can outlast a session outside the relay: the host's
   Builder saves guests' notes, with their names, alongside the project; a guest's tab can hold the name and resume token
   in `sessionStorage` (for instance after a lost connection); and a guest's browser can hold the preview cookie, which
   no longer opens an ended room, until its original expiry.
