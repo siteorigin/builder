@@ -2676,16 +2676,16 @@ function UnsentRow({ u }: { u: UnsentCard }) {
 function takenIn(text: string): Promise<unknown> {
   const ws = useStore.getState().snapshot?.workspaceKey;
   const held = () => useStore.getState().heldEdits.some((h) => h.workspace === ws && h.text === text);
-  return appliesLanded().then(
-    () =>
-      held() &&
-      new Promise<void>((resolve) => {
-        const off = useStore.subscribe(() => {
-          if (held()) return;
-          off();
-          resolve();
-        });
-      })
+  return appliesLanded().then((): Promise<void> | undefined =>
+    held()
+      ? new Promise<void>((resolve) => {
+          const off = useStore.subscribe(() => {
+            if (held()) return;
+            off();
+            resolve();
+          });
+        })
+      : undefined
   );
 }
 
