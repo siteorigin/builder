@@ -114,7 +114,7 @@ export const SHOPIFY_CART_CSS = `/* The cart (runtime/${SHOPIFY_CART_FILE}): the
 :where(.so-cart__actions) { display: flex; flex-wrap: wrap; align-items: center; gap: var(--so-space-sm, 0.75rem); }
 :where(.so-cart__quantity) { display: inline-flex; align-items: center; border: 1px solid var(--so-color-border, color-mix(in srgb, currentColor 25%, transparent)); border-radius: var(--so-radius-md, 8px); }
 :where(.so-cart__quantity button, .so-cart__remove, .so-cart__code button) { min-width: 44px; min-height: 44px; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
-:where(.so-cart__unavailable) { display: flex; flex-direction: column; gap: var(--so-space-sm, 0.75rem); padding-block-start: var(--so-space-md, 1rem); border-block-start: 1px solid var(--so-border-default, color-mix(in srgb, currentColor 20%, transparent)); }
+:where(.so-cart__unavailable) { display: flex; flex-direction: column; gap: var(--so-space-sm, 0.75rem); padding-block-start: var(--so-space-md, 1rem); border-block-start: 1px solid var(--so-color-border, color-mix(in srgb, currentColor 20%, transparent)); }
 :where(.so-cart__line--unavailable .so-cart__image) { opacity: 0.55; }
 :where(.so-cart__status) { margin: 0; font-size: 0.875rem; font-weight: 600; }
 :where(.so-cart__remove) { display: inline-flex; align-items: center; justify-content: center; border-radius: var(--so-radius-md, 8px); }
