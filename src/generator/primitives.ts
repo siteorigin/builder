@@ -230,3 +230,10 @@ export function websiteState(state: ProjectState): ProjectState {
   }
   return made.site;
 }
+
+/**
+ * What leaves a page out of the search services that index the built site, whatever search engines are told:
+ * SearchSocket reads its own meta tag, and any element with data-search-noindex. A Source export's SearchSocket
+ * configuration reads only this, not robots noindex, so site search follows the site's own switch for it.
+ */
+export const SEARCH_NOINDEX_META = '<meta name="searchsocket:noindex" content="true" data-search-noindex />';
