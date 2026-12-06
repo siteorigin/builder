@@ -174,7 +174,8 @@ export function StatusBar() {
   // The project's first page on its way: a start, never a pause, and the page opening once the preview is running (#3767).
   const info = runtimeInfo(runtime, pageIssue, frameReady);
   // With the page as it last rendered in its place, the preview is starting until the page takes over (#1766).
-  const { dot, label, broken, phase } = openingPage ? { ...info, dot: 'busy', label: info.phase === 'opening' && !keptPageShown ? 'Opening page' : 'Starting preview', phase: 'starting' as const } : info;
+  // A new project's website tools being set up under its starter's page (#3832) say so.
+  const { dot, label, broken, phase } = openingPage ? { ...info, dot: 'busy', label: info.phase === 'opening' && !keptPageShown ? 'Opening page' : runtime.state === 'preparing' ? info.label : 'Starting preview', phase: 'starting' as const } : info;
   const errors = diagnostics.filter((d) => d.severity === 'error' && d.code !== 'CONFLICT').length + snap.conflicts.length + (broken ? 1 : 0) + (snap.saveFailure ? 1 : 0);
   // The placeholders a starter came with are the author's to replace before the site goes out, not a fault (#3763):
   // one calm "Review before publishing" after the warnings, in neutral ink and with no count, so a brand-new site never

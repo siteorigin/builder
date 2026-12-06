@@ -577,6 +577,12 @@ export interface ProjectSnapshot {
    * `projects.keptPicture`, by this token.
    */
   keptPage?: KeptPageInfo;
+  /**
+   * A new project's first page as its starter made it, which this opening may show while the website tools are set up
+   * and the preview starts (#3832): its page and address. The editor asks for its picture at the frame it shows it in
+   * (`project.starterPicture`). Gone once the project is not as it was made, or the picture has done its part.
+   */
+  starterPage?: { pageId: string; route: string };
 }
 
 /**
@@ -2665,6 +2671,11 @@ export interface BuilderApi {
     keepPage(opening: string, frame: KeptFrame): Promise<void>;
     /** The page `frame` shows (as it is pictured) has `place` as its remembered element now, as the next opening selects it again (#1766). */
     keepPlace(opening: string, frame: KeptFrame, place: KeptPlace): Promise<void>;
+    /**
+     * The new project's first page as its starter made it (`starterPage`), pictured as the canvas's `frame` shows it in
+     * `opening` (#3832): null when it cannot be, or no longer stands in.
+     */
+    starterPicture(opening: string, frame: KeptFrame): Promise<{ info: KeptPageInfo; type: string; bytes: Uint8Array } | null>;
     /**
      * Save a held edit while AI request `runId` waits for the author's answer, without stopping it (#1281). `base` is what
      * each field the edit writes held when the author made it: the edit lands only while every one still holds that, in

@@ -9,7 +9,7 @@
  */
 import { useEffect, useReducer } from 'react';
 import { api } from '../store';
-import type { KeptPageInfo } from '@shared/kept-page';
+import type { KeptFrame, KeptPageInfo } from '@shared/kept-page';
 
 interface Held {
   dir: string;
@@ -68,4 +68,79 @@ export function useKeptPicture(dir: string | undefined, info: KeptPageInfo | und
     };
   }, [wanted, dir, token, bitmap]);
   return bitmap;
+}
+
+/**
+ * A new project's first page as its starter made it (#3832), pictured by the main process at the frame the canvas
+ * shows it in, while the opening's snapshot says it stands in (`starterPage`). One picture is held at a time: the one
+ * for the frame shown now, asked for again when the frame changes, and let go once the first page has shown or the
+ * opening has ended.
+ */
+interface StarterHeld {
+  opening: string;
+  frame: string;
+  /** Settles once the picture has been taken and decoded, or found not to be. */
+  ready: Promise<void>;
+  decoded: { info: KeptPageInfo; bitmap: ImageBitmap } | null;
+  released: boolean;
+}
+
+let starterHeld: StarterHeld | null = null;
+/** How long the frame must stay as it is before its picture is asked for. */
+const STARTER_ASK_MS = 60;
+
+/** Let go of the starter's picture held, if any. */
+export function releaseStarterPicture(): void {
+  if (!starterHeld) return;
+  starterHeld.released = true;
+  starterHeld.decoded?.bitmap.close();
+  starterHeld.decoded = null;
+  starterHeld = null;
+}
+
+function askStarterPicture(opening: string, frame: KeptFrame): StarterHeld {
+  const key = JSON.stringify(frame);
+  if (starterHeld && !starterHeld.released && starterHeld.opening === opening && starterHeld.frame === key) return starterHeld;
+  releaseStarterPicture();
+  const h: StarterHeld = { opening, frame: key, ready: Promise.resolve(), decoded: null, released: false };
+  h.ready = (async () => {
+    try {
+      const found = await api.project.starterPicture(opening, frame);
+      if (!found || h.released) return;
+      const bitmap = await createImageBitmap(new Blob([found.bytes as Uint8Array<ArrayBuffer>], { type: found.type }));
+      if (h.released) return bitmap.close();
+      h.decoded = { info: found.info, bitmap };
+    } catch {
+      // Nothing to show: the outline is.
+    }
+  })();
+  starterHeld = h;
+  return h;
+}
+
+/**
+ * The starter's page pictured for `opening` at `frame`, decoded, while `wanted`: its description (as a kept picture's)
+ * and its bitmap, once the main process has taken it.
+ */
+export function useStarterPicture(opening: string | undefined, frame: KeptFrame | null, wanted: boolean): { info: KeptPageInfo; bitmap: ImageBitmap } | null {
+  const [, redraw] = useReducer((n: number) => n + 1, 0);
+  const key = frame ? JSON.stringify(frame) : '';
+  const h = starterHeld && !starterHeld.released && starterHeld.opening === opening && starterHeld.frame === key ? starterHeld : null;
+  const shown = wanted && h?.decoded ? h.decoded : null;
+  // One no longer wanted (the stand-in ended, or another project opened) goes, a picture still on its way included.
+  useEffect(() => {
+    if (starterHeld && (!wanted || starterHeld.opening !== opening)) releaseStarterPicture();
+  }, [wanted, opening]);
+  useEffect(() => {
+    if (!wanted || !opening || !frame || shown) return;
+    let live = true;
+    // Asked once the frame has stopped changing for a moment (the editor's panels taking their places as it opens), so
+    // a picture is taken of the frame the page is shown in, not of each on the way to it.
+    const t = setTimeout(() => void askStarterPicture(opening, frame).ready.then(() => live && redraw()), STARTER_ASK_MS);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [wanted, opening, key, !!shown]); // eslint-disable-line react-hooks/exhaustive-deps
+  return shown;
 }

@@ -80,3 +80,33 @@ describe('the page kept from the last opening, in the outline’s place (#1766)'
     expect(showsKeptPage(wait({}), kept, frame, true, 'home/hero')).toBe(false);
   });
 });
+
+describe('a new project’s page as its starter made it, in the outline’s place (#3832)', () => {
+  const frame: KeptFrame = { pageId: 'home', route: '/', width: 1280, height: 760, scale: 2, dpr: 2, scheme: 'light' };
+  const picture: KeptPageInfo = { ...frame, token: 'b'.repeat(64), pixelWidth: 2560, pixelHeight: 1520 };
+
+  it('stands in from the editor showing: through the setup of the website tools, the start and the page loading', () => {
+    for (const w of [wait({ runtime: 'idle' }), wait({ runtime: 'preparing' }), wait({ runtime: 'starting' }), wait({ runtime: 'ready', frameShown: true })]) {
+      expect(outlinesFirstPage({ ...w, standIn: true })).toBe(true);
+      expect(showsKeptPage({ ...w, standIn: true }, picture, frame, true, '')).toBe(true);
+    }
+    expect(showsKeptPage(wait({ runtime: 'ready', frameShown: true, frameReady: true, standIn: true }), picture, frame, true, '')).toBe(false);
+  });
+
+  it('gives way to the card for a setup or start that runs long, a stop or a failure, as the outline does', () => {
+    for (const w of [wait({ runtime: 'preparing', slow: true }), wait({ runtime: 'starting', slow: true }), wait({ runtime: 'error' }), wait({ runtime: 'unavailable' }), wait({ runtime: 'preparing', onPage: false }), wait({ runtime: 'preparing', pending: false })]) {
+      expect(outlinesFirstPage({ ...w, standIn: true })).toBe(false);
+      expect(showsKeptPage({ ...w, standIn: true }, picture, frame, true, '')).toBe(false);
+    }
+  });
+
+  it('is not shown for a frame it was not taken of, or with an element selected', () => {
+    expect(showsKeptPage(wait({ runtime: 'preparing', standIn: true }), picture, { ...frame, width: 1000 }, true, '')).toBe(false);
+    expect(showsKeptPage(wait({ runtime: 'preparing', standIn: true }), picture, frame, true, 'node:hero')).toBe(false);
+  });
+
+  it('leaves every other project’s setup to its card', () => {
+    expect(outlinesFirstPage(wait({ runtime: 'preparing' }))).toBe(false);
+    expect(outlinesFirstPage(wait({ runtime: 'preparing', standIn: false }))).toBe(false);
+  });
+});

@@ -269,7 +269,7 @@ const keptCamera = createKeptPageCamera();
 const motionChecker = createMotionChecker();
 controller.keepPages({
   store: new KeptPageStore(join(app.getPath('userData'), 'kept-pages')),
-  shoot: (server, route, frame, signal) => (win && !win.isDestroyed() ? keptCamera.shoot(server, route, frame, signal) : Promise.resolve({ ok: false as const, why: 'The editor is closed.' })),
+  shoot: (server, route, frame, signal, headers) => (win && !win.isDestroyed() ? keptCamera.shoot(server, route, frame, signal, headers) : Promise.resolve({ ok: false as const, why: 'The editor is closed.' })),
   build: () => buildIdentity(app.getVersion(), BUILD.commit, BUILD.builtAt, installedCatalogue().packs.map((p) => ({ id: p.id, version: p.version, digest: p.digest ?? '-' })))
 });
 /** Text typed in the editor and not yet in its project, kept in the app's data folder so a crash loses none of it (#3839). */
@@ -1209,6 +1209,7 @@ function registerIpc() {
   handle('project:saveWhileAsking', (batch, opts) => controller.saveWhileAsking(batch, opts));
   handle('project:keepPage', (opening: unknown, frame: unknown) => controller.keepPage(opening, frame));
   handle('project:keepPlace', (opening: unknown, frame: unknown, place: unknown) => controller.keepPlace(opening, frame, place));
+  handle('project:starterPicture', (opening: unknown, frame: unknown) => controller.starterPicture(opening, frame));
   handle('project:previewRouteReady', (route, revision) => typeof route === 'string' && typeof revision === 'number' ? controller.previewRouteReady(route, revision) : false);
   handle('project:warmPreviewRoute', (route) => (typeof route === 'string' ? controller.warmPreviewRoute(route) : undefined));
   // One node, or several siblings copied together (the session checks they are siblings on that page).

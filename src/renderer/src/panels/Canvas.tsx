@@ -52,10 +52,10 @@ import { CanvasSkeleton } from '../components/EditorSkeleton';
 import { useRoutingReviewShown } from '../components/FormRoutingHost';
 import { isRemoteOpening } from '@shared/remote-snapshot';
 import { outlinesFirstPage, showsKeptPage } from '../lib/first-page';
-import { releaseKeptPage, useKeptPicture } from '../lib/kept-page';
+import { releaseKeptPage, releaseStarterPicture, useKeptPicture, useStarterPicture } from '../lib/kept-page';
 import { placeOn } from '../lib/page-place';
 import { KeptPage } from './KeptPage';
-import type { KeptFrame } from '@shared/kept-page';
+import { keptPageFits, keptPlaceFits, type KeptFrame } from '@shared/kept-page';
 import { useTransitionAnnouncement } from '../lib/announce';
 import { runPhase } from '../lib/savestate';
 import { clampViewport, frameKeyResize, VIEWPORT_LIMITS, type FrameSide } from '../lib/layout';
@@ -2829,15 +2829,6 @@ export function Canvas() {
     if (frameReady && runtime.state === 'ready' && workspaceKey) setFirstPageOf(workspaceKey);
   }, [frameReady, runtime.state, workspaceKey]);
   const firstOpening = !!workspaceKey && firstPageOf !== workspaceKey && !isRemoteOpening(workspaceKey);
-  const firstWait = {
-    pending: firstOpening && !frameError && !retrying,
-    runtime: runtime.state,
-    slow: slowWait,
-    frameShown,
-    frameReady,
-    onPage: mode === 'edit' && !templateMode && !studioView
-  };
-  const outlined = outlinesFirstPage(firstWait);
   // The page as it last rendered, kept from the project's last opening, in the outline's place (#1766): the frame it
   // would be drawn in now, as the picture was taken (the page at its address, the frame's layout size, the screen's
   // pixels per CSS pixel at this zoom, and the scheme a page opened now is shown in).
@@ -2851,8 +2842,27 @@ export function Canvas() {
   // As the frame shows the page now: in the scheme it is given, the author's Light or Dark included.
   const keptNow = keptFrameIn(frameScheme ?? systemScheme);
   const keptBitmap = useKeptPicture(snapshot?.dir, snapshot?.keptPage, firstOpening);
+  // A new project has no page kept: its starter's page, as the starter made it, stands in the same way (#3832),
+  // pictured by the main process at the frame it would be drawn in now, while the opening's snapshot says it still is.
+  const starterAt = snapshot?.starterPage;
+  const starterFrame = starterAt && keptNow && keptNow.pageId === starterAt.pageId && keptNow.route === starterAt.route ? keptNow : null;
+  const starterPicture = useStarterPicture(workspaceKey, starterFrame, firstOpening && !snapshot?.keptPage && !!starterAt && !reducedMotion);
+  const standing = snapshot?.keptPage ?? (starterAt ? starterPicture?.info : undefined);
+  const standingBitmap = snapshot?.keptPage ? keptBitmap : starterAt ? (starterPicture?.bitmap ?? null) : null;
+  const firstWait = {
+    pending: firstOpening && !frameError && !retrying,
+    runtime: runtime.state,
+    slow: slowWait,
+    frameShown,
+    frameReady,
+    onPage: mode === 'edit' && !templateMode && !studioView,
+    // Only with its picture in hand and drawn as the canvas is now: otherwise (none taken yet, reduced motion, another
+    // frame, a layer selected) the setup keeps its card.
+    standIn: !!starterAt && !snapshot?.keptPage && !reducedMotion && !!starterPicture && !!keptNow && keptPageFits(starterPicture.info, keptNow) && keptPlaceFits(starterPicture.info, selection ? refKey(selection) : '')
+  };
+  const outlined = outlinesFirstPage(firstWait);
   // Pictured as this computer's setting shows the page: never in place of one shown with reduced motion (#3491).
-  const keptShown = !reducedMotion && showsKeptPage(firstWait, snapshot?.keptPage, keptNow, !!keptBitmap, selection ? refKey(selection) : '');
+  const keptShown = !reducedMotion && showsKeptPage(firstWait, standing, keptNow, !!standingBitmap, selection ? refKey(selection) : '');
   keptShownRef.current = keptShown;
   // The picture gone another way (Preview, a page problem, the canvas resized): a page waiting under it is ready now.
   useEffect(() => {
@@ -2861,9 +2871,18 @@ export function Canvas() {
   useEffect(() => () => endKeptHold(false), []); // eslint-disable-line react-hooks/exhaustive-deps
   // Once the first page has shown, the picture has done its part.
   useEffect(() => {
-    if (workspaceKey && firstPageOf === workspaceKey) releaseKeptPage();
+    if (workspaceKey && firstPageOf === workspaceKey) {
+      releaseKeptPage();
+      releaseStarterPicture();
+    }
   }, [firstPageOf, workspaceKey]);
-  useEffect(() => () => releaseKeptPage(), []);
+  useEffect(
+    () => () => {
+      releaseKeptPage();
+      releaseStarterPicture();
+    },
+    []
+  );
   // The outline as drawn: not while the picture stands in its place.
   const outlineDrawn = outlined && !keptShown;
   // The status bar says the preview is starting while the picture stands in, which has no loading sign of its own.
@@ -2877,7 +2896,7 @@ export function Canvas() {
   }, [outlined]);
   // What the first page waits on, for the app's trace (lib/trace.ts).
   useEffect(
-    () => traceEditor('canvas', `outlined=${outlined} kept=${keptShown ? 'shown' : snapshot?.keptPage ? (keptBitmap ? 'unfit' : 'undecoded') : 'none'} pending=${!!workspaceKey && firstPageOf !== workspaceKey} runtime=${runtime.state} slow=${slowWait} frame=${frameShown ? 'given' : 'none'} ready=${frameReady} problem=${frameError ? JSON.stringify(frameError.slice(0, 120)) : 'none'} retrying=${retrying} mode=${mode}`),
+    () => traceEditor('canvas', `outlined=${outlined} kept=${keptShown ? 'shown' : standing ? (standingBitmap ? 'unfit' : 'undecoded') : starterAt ? 'starter' : 'none'} pending=${!!workspaceKey && firstPageOf !== workspaceKey} runtime=${runtime.state} slow=${slowWait} frame=${frameShown ? 'given' : 'none'} ready=${frameReady} problem=${frameError ? JSON.stringify(frameError.slice(0, 120)) : 'none'} retrying=${retrying} mode=${mode}`),
     [outlined, keptShown, workspaceKey, firstPageOf, runtime.state, slowWait, frameShown, frameReady, frameError, retrying, mode] // eslint-disable-line react-hooks/exhaustive-deps
   );
   useEffect(() => traceEditor('canvas', `frame address ${initialSrc ?? 'none'} (session ${session})`), [initialSrc, session]);
@@ -3115,7 +3134,7 @@ export function Canvas() {
           />
         )}
       </div>
-      {keptShown && keptBitmap && <KeptPage bitmap={keptBitmap} width={viewport} height={frameH} zoom={z} route={keptNow!.route} />}
+      {keptShown && standingBitmap && <KeptPage bitmap={standingBitmap} width={viewport} height={frameH} zoom={z} route={keptNow!.route} />}
     </>
   );
   /**

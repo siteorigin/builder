@@ -70,6 +70,7 @@ const api: BuilderApi = {
     warmPreviewRoute: invoke('project:warmPreviewRoute'),
     keepPage: invoke('project:keepPage'),
     keepPlace: invoke('project:keepPlace'),
+    starterPicture: invoke('project:starterPicture'),
     copy: invoke('project:copy'),
     copyComponent: invoke('project:copyComponent'),
     pasteComponent: invoke('project:pasteComponent'),

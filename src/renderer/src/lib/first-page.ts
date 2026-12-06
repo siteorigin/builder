@@ -13,17 +13,23 @@ export interface FirstPageWait {
   frameReady: boolean;
   /** Editing, as a project opens: not Preview, nor a layout or a component shown in the page's place. */
   onPage: boolean;
+  /**
+   * A new project's page as its starter made it stands in for the first page (#3832): its website tools being set up
+   * is part of the same wait, from the editor showing, rather than a card of its own.
+   */
+  standIn?: boolean;
 }
 
 /**
  * Whether the canvas outlines the project's first page: from the editor showing, through the preview starting, to the
  * page ready to edit, as one wait that continues the outline the window showed from the click (EditorSkeleton). A wait
  * with something to say keeps its card instead: the website tools being set up, a start running long, a stop, a page
- * that failed; so does one the author has moved on from, to Preview, a layout or Component Studio.
+ * that failed; so does one the author has moved on from, to Preview, a layout or Component Studio. A new project whose
+ * starter's page stands in (#3832) is outlined through the setup of its website tools too, which then has no card.
  */
 export function outlinesFirstPage(w: FirstPageWait): boolean {
   if (!w.pending || !w.onPage) return false;
-  if (w.runtime === 'idle' || w.runtime === 'starting') return !w.slow;
+  if (w.runtime === 'idle' || w.runtime === 'starting' || (w.standIn && w.runtime === 'preparing')) return !w.slow;
   return w.runtime === 'ready' && w.frameShown && !w.frameReady;
 }
 
