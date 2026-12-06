@@ -1,96 +1,84 @@
-import { randomBytes } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import type { NoteChange } from '@shared/live/notes';
-import { promises as fs, existsSync, readFileSync, statSync, type Dirent } from 'node:fs';
-import { hostname } from 'node:os';
-import { basename, dirname, join, resolve as resolvePath } from 'node:path';
-import type { ComponentDefinition, ProjectState, PublishedDoc } from '@shared/types';
-import { SCHEMA_VERSION } from '@shared/types';
-import { briefWriteRefusal, type BriefWriteGrant } from '@shared/brief';
-import { isTaskOp, taskWriteRefusal, type TaskWriteGrant } from '@shared/tasks';
+import { promises as fs } from 'node:fs';
+import { join } from 'node:path';
+import { type ComponentDefinition, type ProjectState, SCHEMA_VERSION } from '@shared/types';
+import { type BriefWriteGrant, briefWriteRefusal } from '@shared/brief';
+import { isTaskOp, type TaskWriteGrant, taskWriteRefusal } from '@shared/tasks';
 import { isShopifyOp, type ShopifyWriteGrant } from '@shared/shopify-setup';
 import { shopifyGrantRefusal, unverifiedShopifyBindings } from '@engine/shopify-bindings';
-import { PUBLISHED_FILE, withPublished } from '@shared/published';
-import { deliveredEntries } from '@shared/collections';
-import { deliveredArchives } from '@shared/archives';
 import { collectionGrantRefusal, type CollectionWriteGrant } from '@shared/collection-grant';
 import type { SourceConnectGrant, SourceRemoveGrant, SourceWriteGrant } from '@shared/sources';
 import { sourceConnectRefusal, sourceRemoveRefusal, sourceWriteRefusal } from '../sources/grant';
-import type { ApplyResult, EditBatch, EditOperation, ToolError } from '@shared/ops';
-import type { AiTurnReview, ConflictChoice, FileText, RestoreVersionResult, SavedCopy, SaveFailure, StorageInfo, VersionReview, VersionsInfo } from '@shared/api';
-import { validateOperation } from '@shared/ops';
+import { type ApplyResult, type EditBatch, type EditOperation, type ToolError, validateOperation } from '@shared/ops';
+import type { AiTurnReview, ConflictChoice, FileText, MissingAssetFiles, RestoreVersionResult, SavedCopy, SaveFailure, StorageInfo, VersionReview, VersionsInfo } from '@shared/api';
 import { axesOf } from '@shared/variants';
 import { formatRefusal, isOtherFormat } from '@shared/format';
-import { applyOperations, assetUsages, captureClipboard, convertEditedDesign, walkOperations, type Clipboard } from '@engine/apply';
+import { applyOperations, type Clipboard, walkOperations } from '@engine/apply';
 import { frozen } from '@engine/draft';
-import { clone } from '@engine/install';
 import { listThemes, themePinProblem } from '@catalogue/index';
 import { EngineError, instancesOf } from '@engine/tree';
 import { madeRequiredBy } from '@engine/required';
-import { sourceSyncRefusal, type SourceSyncGrant } from '@engine/sources';
-import { formRoutingChanges, formRoutingRefusal, type FormRoutingGrant, type FormRoutingReview } from '@engine/form-routing';
+import { type SourceSyncGrant, sourceSyncRefusal } from '@engine/sources';
+import { formRoutingChanges, type FormRoutingGrant, formRoutingRefusal, type FormRoutingReview } from '@engine/form-routing';
 import { admits, FormRoutingGrants, reviewed } from './form-routing-grants';
 import { headCodeChange } from '@engine/head-code-review';
 import { searchServiceChange } from '@engine/search-review';
 import { consentChange } from '@engine/consent-review';
-import { declareCodeNames, dependentsOf, filledSlots, removalWithPlacements } from '@engine/definitions';
-import { adviceValidation, blocksSaving, coreValidation, introducedDiagnostics, joinValidation, type CoreValidation, type Diagnostic } from '@engine/validate';
-import { withoutKeptSamples } from '@engine/sample-content';
+import { filledSlots } from '@engine/definitions';
+import { type CoreValidation, type Diagnostic, introducedDiagnostics } from '@engine/validate';
 import { developerModeRefusal } from '@engine/developer-mode';
-import { contentModeOn, contentModeRefusal, CONTENT_MODE_UNLOCK } from '@engine/content-mode';
-import { findMissingAssetFiles, IMPORTED_MEDIA_FILE, IMPORTED_WHOLE_FILE, assetToken, libraryFiles, assetSearchText } from './asset-files';
+import { contentModeOn, contentModeRefusal } from '@engine/content-mode';
+import { libraryFiles } from './asset-files';
 import { DRAFT_ASSETS_DIR, keptDraftAssetsNote, restoreDraftAssets } from './draft-assets';
-import type { MissingAssetFiles } from '@shared/api';
 import type { WriteFailure } from './save-error';
-import { HISTORY_LIMIT } from '@shared/api';
-import { CUSTOM_DIR, defFile, designCalled, generateManagedComponent, generateProject, GENERATOR_VERSION, packFileCopies, SERVER_HOOK_FILE, webMcpFormFile, type PackFileCopy } from '@generator/index';
-import { STATIC_PAGE_JS } from '@generator/static-pages';
-import { importsStorefront } from '@generator/storefront';
+import { CUSTOM_DIR, defFile, designCalled, generateManagedComponent, generateProject, GENERATOR_VERSION } from '@generator/index';
 import type { ComponentImport } from '@engine/component-package';
 import { sendsFormMessages } from '@shared/form-contract';
 import { GenerationCache } from '@generator/cache';
-import { themeUpdates, type ThemeUpdates } from '@engine/theme-updates';
+import type { ThemeUpdates } from '@engine/theme-updates';
 import { ValidationCache } from '@engine/validation-cache';
-import { packFileInfo, readPackFile } from '../packs/files';
-import { SITE_ICON_PATHS, SiteIconMaker, siteIconRecord, type IconInput } from './site-icons';
-import { ownServerHook } from './server-hook';
-import { isPageModule, isSourceCode, ownRouteFiles } from './page-module';
-import { browserGlobalLine, checkSvelteSource, codeAxisPropProblems, codeContractNames, codeManifestProblems, codePartTexts, componentSources, declaredPackages, importedPackages, projectTokenVars } from '../codecheck';
-import { isWebMcpForm } from '@shared/webmcp';
-import { isAppCodePath } from '@shared/code-workspace';
+import { type IconInput, SiteIconMaker } from './site-icons';
+import { checkSvelteSource, codeAxisPropProblems, codeContractNames, codeManifestProblems, codePartTexts, componentSources, projectTokenVars } from '../codecheck';
 import type { DocVersions } from './turn-review';
-import { isDiscoveryPath } from '@shared/llms';
-import { isRssPath } from '@generator/rss';
-import { HOST_REDIRECTS_FILE, HTACCESS_FILE, VERCEL_CONFIG_FILE, yieldsToOwnFile } from '@generator/host-redirects';
-import { atomicWrite, eachAtMost, ensureDir, ensureParents, inBatches, readBytesIfExists, readIfExists, readJson, removeDurable, removeEmptyDirs, safeJoin, safeJoinLooking, sha, stageWrites, syncDir, syncStaged, toJson, FolderPass, WRITES_AT_ONCE, type Looked, type StagedWrite } from './fsutil';
-import { designAt, relocateSource, textOfBytes } from './edited-design';
-import { isRunFile, putRunFile, readRunFile, RUN_FILE_REFUSED, runFileHash, runFileOrder, isAuthorShaped } from './run-files';
-import { ENV_DECLARATIONS_FILE, ENV_NAMES_FILE } from '@shared/endpoint-env';
-import { isApiEndpointFile } from '@shared/endpoints';
-import { collectionDocPath, collectionPathOf, converterPathOf, CUSTOM_SOURCE_RE, DOC_DIR, isCanonicalPath, MANIFEST_FILE, foreignDocument, foreignFormat, ProjectFormatError, readProject, shareUnchanged, stateToAuthoredSources, stateToDocs, type DocReader, ASSETS_DOC } from './documents';
+import { ensureDir, type Looked, readIfExists, readJson, sha, type StagedWrite } from './fsutil';
+import { ASSETS_DOC, DOC_DIR, type DocReader, foreignDocument, MANIFEST_FILE, ProjectFormatError, readProject, stateToDocs } from './documents';
 import { perf, timed } from '../perf';
 import { svelteCompiler } from '../lazy-packages';
 import { checkHeld, readFields, sameValue } from '../../renderer/src/lib/held';
-import { absent, handleStamp, hashFileAt, isMissing, lookAt, readFileAt, stampOf, statTrusted, readTextAt } from './stable-read';
-
-export { statTrusted };
-import { VersionStore, type PendingOutcome, type SavedVersion } from './versions';
+import { hashFileAt, lookAt, readTextAt, stampOf, statTrusted } from './stable-read';
+import { type PendingOutcome, type SavedVersion, VersionStore } from './versions';
 import type { VersionsGit } from './versions-git';
 import { HashMemo } from './hash-memo';
-import { foldName } from './snapshot-inventory';
 import { projectFilesIn } from './authored-files';
-import { makeLocalFolder } from '../runtime/cloud-files';
 import type { ActiveRunInfo, Attempt, CommitOptions, Conflict, DroppedRun, GeneratedManifest, HistoryEntry, HistoryFile, Journal, PendingNotes, PersistOptions, ReadOnlyInfo, RunMarker, SessionEvent } from './session-types';
-import { BUILD_FILES, DiskConflictError, FATAL_CODES, LOCAL_DIR, LOCK_UNCHECKED, notesOf, PAGE_DOC, sameContent, settledOnDisk, UNSETTLED, writtenByHand } from './session-shared';
+import { assertKnownRollback, browserGlobalDiagnostics, BUILD_FILES, DiskConflictError, FATAL_CODES, foreignJournal, GuardRefusal, LOCAL_DIR, missingCodeMessage, sameContent, UNSETTLED, writtenByHand } from './session-shared';
 import * as savedVersions from './session-saved-versions';
-import { BEFORE_THEME, ORIGINAL_HANDOVER, STARTING_VERSION, type CaptureOptions, type ExportedVersion, type SavedVersionsHost } from './session-saved-versions';
+import { BEFORE_THEME, type CaptureOptions, type ExportedVersion, ORIGINAL_HANDOVER, type SavedVersionsHost, STARTING_VERSION } from './session-saved-versions';
 import * as aiRuns from './session-ai-runs';
-import { SOURCE_DRAFTS, type AiRunsHost, type AiTurnCommitted } from './session-ai-runs';
+import { type AiRunsHost, type AiTurnCommitted, SOURCE_DRAFTS } from './session-ai-runs';
 import * as externalChanges from './session-external-changes';
 import type { EditedSource, ExternalChangesHost, RefusedSource } from './session-external-changes';
+import { judgeLock, LOCK_HEARTBEAT_MS, LOCK_STALE_MS, type LockOwner, NO_LOCK, ProjectLockedError, readLock, ThemeUnavailableError } from './project-lock';
+import * as projectLocking from './session-lock';
+import * as canonicalConflicts from './session-conflicts';
+import type { ConvertOptions } from './session-conflicts';
+import * as canonicalWrites from './session-writes';
+import { CLEAN_HASHES } from './session-writes';
+import * as sessionCommands from './session-commands';
+import * as undoHistory from './session-history';
+import type { AssetFile, AssetInventory } from './session-history';
+import type { LockHost } from './session-lock';
+import type { ConflictsHost } from './session-conflicts';
+import type { WritesHost } from './session-writes';
+import type { CommandsHost } from './session-commands';
+import type { HistoryHost } from './session-history';
+import type { Keeper } from '@engine/validation-cache';
 
-export { BEFORE_THEME, DiskConflictError, LOCAL_DIR, ORIGINAL_HANDOVER, sameContent, SOURCE_DRAFTS, STARTING_VERSION };
-export type { AiTurnCommitted, CommitOptions, Conflict, ExportedVersion, HistoryEntry, PendingNotes, ReadOnlyInfo, SessionEvent };
+export { statTrusted };
+
+export { BEFORE_THEME, browserGlobalDiagnostics, CLEAN_HASHES, DiskConflictError, LOCAL_DIR, LOCK_HEARTBEAT_MS, LOCK_STALE_MS, missingCodeMessage, NO_LOCK, ORIGINAL_HANDOVER, ProjectLockedError, sameContent, SOURCE_DRAFTS, STARTING_VERSION, ThemeUnavailableError };
+export type { AiTurnCommitted, CommitOptions, Conflict, ConvertOptions, ExportedVersion, HistoryEntry, LockOwner, PendingNotes, ReadOnlyInfo, SessionEvent };
 
 /** How a project is opened for editing (ProjectSession.open). */
 export interface OpenOptions {
@@ -122,202 +110,6 @@ export interface OpenOptions {
 const axisPropsKey = (def: ComponentDefinition) => JSON.stringify(axesOf(def).map(([axis, a]) => [axis, a.prop]).sort(([a], [b]) => String(a).localeCompare(String(b))));
 /** What a code component's code is held to of its manifest (see codeManifestProblems): its axes' props and its properties. */
 const manifestKey = (def: ComponentDefinition) => `${axisPropsKey(def)}|${JSON.stringify(def.properties ?? {})}`;
-/** In the dev cache: hashes of the generated project files the dev variants stand in for. */
-export const CLEAN_HASHES = '.clean-hashes.json';
-
-/** What a generated file that is there but cannot be read hashes to: never ours, never missing. */
-const UNREADABLE = 'unreadable';
-/** Why a file for AI agents the website no longer has, edited outside the app, is in conflict. */
-const OBSOLETE_DISCOVERY_REASON = 'This file for AI agents was edited outside SiteOrigin Builder, and the website no longer has it, so a build would still publish what it says. Restore it to remove it (your version is kept as a copy), or move it out of static/.';
-/** A generated file that publishes what the project says, not only where its pages are: one for AI agents, or the RSS feed. */
-const publishesWords = (path: string) => isDiscoveryPath(path) || isRssPath(path);
-const OBSOLETE_FEED_REASON = 'This RSS feed was edited outside SiteOrigin Builder, and the website no longer has one, so a build would still publish what it says. Restore it to remove it (your version is kept as a copy), or move it out of static/.';
-/** A generated file of redirect rules a host follows ahead of the website's pages (generator/host-redirects.ts). */
-const routesVisitors = (path: string) => path === HOST_REDIRECTS_FILE || path === VERCEL_CONFIG_FILE || path === HTACCESS_FILE;
-const OBSOLETE_REDIRECTS_REASON = 'These redirect rules were edited outside SiteOrigin Builder, and the website no longer has any, so its host would still follow them, even past a page at one of those addresses. Restore it to remove it (your version is kept as a copy), or rename it.';
-/** Why a page's route module the page no longer has, edited outside the app, is in conflict (generator/static-pages.ts). */
-const OBSOLETE_PAGE_MODULE_REASON = 'This page’s route module was edited outside SiteOrigin Builder, and the page no longer has one, so a build would still serve the page as it says, perhaps without the scripts the page needs now. Restore it to remove it (your version is kept as a copy), or move it.';
-/** An obsolete generated file that stays claimed while edited outside the app, since a build would still act on it. */
-/** vercel.json, once the site is built as a Node.js server: it holds Vercel's caching rule as well as any redirects. */
-const OBSOLETE_VERCEL_REASON = 'This vercel.json was edited outside SiteOrigin Builder, and the website, now built as a Node.js server, no longer has one, so Vercel would still follow its rules, even its redirects past a page at one of those addresses. Restore it to remove it (your version is kept as a copy), or rename it.';
-/** .htaccess, once the site is built as a Node.js server: it holds the not-found page as well as any redirects (#2643). */
-const OBSOLETE_HTACCESS_REASON = 'This .htaccess was edited outside SiteOrigin Builder, and the website, now built as a Node.js server, no longer has one, so Apache would still follow its rules if the site went there as plain files. Restore it to remove it (your version is kept as a copy), or rename it.';
-/** Why a storefront's route module the website no longer has, edited outside the app, is in conflict (#3219). */
-const OBSOLETE_STORE_REASON = 'This route of the Shopify storefront was edited outside SiteOrigin Builder, and the website is now made another way, so a build would stop at what it imports. Restore it to remove it (your version is kept as a copy), or move it.';
-const claimedWhenObsolete = (path: string) => publishesWords(path) || routesVisitors(path) || isPageModule(path);
-const UNREADABLE_REASON = 'Generated file could not be read, so SiteOrigin Builder left it as it is. Check that it is a file you can open, then restore it.';
-
-/** How many let-go AI runs History remembers the standing of (see HistoryFile.droppedRuns). */
-const DROPPED_RUN_LIMIT = 200;
-/** How often an open project refreshes its lock, and how long an unrefreshed lock is still trusted. */
-export const LOCK_HEARTBEAT_MS = 30_000;
-export const LOCK_STALE_MS = 2 * 60_000;
-/** Pictures and fonts written by the asset importer: name-hash8.ext, plus -480w style responsive copies. */
-const IMPORTED_ASSET_RE = IMPORTED_MEDIA_FILE;
-/**
- * Documents, videos and recordings named as the importer names them, never searched for the names of other files
- * unless they are text (WHOLE_TEXT_RE).
- * Authors placed such files in static/assets/ by hand before the library took them, often with dated names
- * ("rates-20240131.pdf") that look imported, and those must never be counted as removed or deleted: one counts as the
- * importer's only while its bytes still have the hash its name gives (see wroteWhole), as exports decide too.
- */
-const IMPORTED_WHOLE_RE = IMPORTED_WHOLE_FILE;
-/** Documents that are text, which the site may serve and which may name other files, so they are searched like any file. */
-const WHOLE_TEXT_RE = /\.(csv|txt)$/;
-/** An imported file is never collected this soon after it was written (its asset may still be on its way in). */
-const ASSET_GRACE_MS = 10 * 60_000;
-/** How many answers (a stored version or a project file, and a token) the session remembers before starting over. */
-const MENTION_CACHE_LIMIT = 200_000;
-/** Project files are searched this much at a time, so a file of any size can be searched. */
-const SEARCH_CHUNK = 1024 * 1024;
-/** Top-level folders that are not the project's own work: tools, caches, history and builds. */
-const NOT_SEARCHED = new Set(['node_modules', '.git', LOCAL_DIR, '.svelte-kit', 'build', '.vercel', '.netlify', '.wrangler']);
-/** Folders never searched wherever they are: installed packages and version control. */
-const NEVER_SEARCHED = new Set(['node_modules', '.git']);
-/** Top-level folders searched even through a link, as the project's documents, source and public files. */
-const OWN_FOLDERS = new Set([DOC_DIR, 'src', 'static']);
-
-/** The files in static/assets/, with what still needs each (see assetInventory). */
-interface AssetInventory {
-  /** The static/assets/ folder. */
-  dir: string;
-  /** Regular files directly in it. */
-  files: AssetFile[];
-  /** Needles (see fileNeedles) of imported files that recovery material (an active run, a held conflict) names. */
-  pinned: Set<string>;
-  /** For each history entry, the needles of imported files its versions name. */
-  byEntry: Array<Set<string>>;
-  /** A file the importer wrote: a picture or font named as it names them, or a document, video or recording whose bytes have the hash its name gives. */
-  imported(f: AssetFile): boolean;
-  /** A file the project uses now: one the library lists, or one something in the project names. */
-  inUse(f: AssetFile): boolean;
-  /** An imported file nothing names: the project, recovery material and history all do without it. */
-  unneeded(f: AssetFile): boolean;
-}
-interface AssetFile {
-  name: string;
-  bytes: number;
-  mtimeMs: number;
-  ctimeMs: number;
-  ino: number;
-  token: string;
-}
-
-
-
-/** Every stored version a history entry restores or expects. */
-const entryBlobs = (e: HistoryEntry) => [...Object.values(e.docs), ...Object.values(e.files ?? {})].flatMap((d) => [d.before, d.after]).filter((x): x is string => !!x);
-
-/**
- * History with a change folded into it rather than recorded as a step (a library image's copies arriving after the
- * import that added it, #979): for each document the change rewrote, the nearest applied step that left it and the
- * nearest undone step that expects it name the new version instead of the one replaced, when they named that one. Those
- * are the versions Undo and Redo check the document against first, so both still find it as they left it, and each
- * then restores what it always did (an Undo of the import, the images without their copies). Steps further away, and
- * the order and number of steps, are as they were.
- */
-function amendedHistory(h: HistoryFile, changed: Record<string, { before: string | null; after: string | null }>): HistoryFile {
-  const entries = h.entries.map((e) => ({ ...e, docs: { ...e.docs } }));
-  for (const [path, { before, after }] of Object.entries(changed)) {
-    if (!before || !after) continue;
-    for (let i = h.cursor - 1; i >= 0; i--) {
-      const d = entries[i].docs[path];
-      if (!d) continue;
-      if (d.after === before) entries[i].docs[path] = { ...d, after };
-      break;
-    }
-    for (let i = h.cursor; i < entries.length; i++) {
-      const d = entries[i].docs[path];
-      if (!d) continue;
-      if (d.before === before) entries[i].docs[path] = { ...d, before: after };
-      break;
-    }
-  }
-  return { ...h, entries };
-}
-
-/** Whether `copy` is a file of the responsive copies of the library file `file`, as the importer names them. */
-const copyOf = (file: string, copy: string) => copy.startsWith(`${file.replace(/\.[a-z0-9]+$/, '')}-`) && /^static\/assets\/[a-z0-9][a-z0-9-]*-\d+w\.(jpg|png|webp|avif)$/.test(copy);
-
-/**
- * What a search for an imported file in static/assets/ looks for: its eight hash characters (assetToken), and its whole
- * path, which only the asset document's edit sources are matched against (see needlesIn).
- */
-const pathNeedle = (name: string) => `static/assets/${name}`.toLowerCase();
-const fileNeedles = (f: AssetFile) => [f.token, pathNeedle(f.name)];
-/** Whether `found` (needles a search found) names the file `f`. */
-const namesAsset = (found: ReadonlySet<string>, f: AssetFile) => found.has(f.token) || found.has(pathNeedle(f.name));
-
-/**
- * Which of `needles` (see fileNeedles) the text of the project file `path` holds. In the asset document, a token counts
- * only outside the edit sources and a path only as an edit source (the library's own files are known by name); any other
- * text, or an asset document that can't be read as one, holds whatever it contains.
- */
-function needlesIn(path: string | null, text: string, needles: Iterable<string>): string[] {
-  const doc = path === ASSETS_DOC ? assetSearchText(text) : null;
-  const out: string[] = [];
-  for (const n of needles) if (doc ? (n.includes('/') ? doc.sources.has(n) : doc.text.includes(n)) : text.includes(n)) out.push(n);
-  return out;
-}
-
-/** Which of `tokens` the file at `abs` holds, read a piece at a time with an overlap, so nothing split is missed. */
-async function searchFile(abs: string, tokens: string[]): Promise<Set<string>> {
-  const found = new Set<string>();
-  const overlap = Math.max(1, ...tokens.map((t) => t.length)) - 1;
-  const buf = Buffer.alloc(SEARCH_CHUNK + overlap);
-  const handle = await fs.open(abs, 'r');
-  try {
-    let carry = 0;
-    for (;;) {
-      const { bytesRead } = await handle.read(buf, carry, SEARCH_CHUNK, null);
-      if (!bytesRead) break;
-      const view = buf.subarray(0, carry + bytesRead);
-      for (const t of tokens) if (!found.has(t) && view.includes(t, 0, 'latin1')) found.add(t);
-      if (found.size === tokens.length) break;
-      carry = Math.min(overlap, view.length);
-      view.copy(buf, 0, view.length - carry);
-    }
-  } finally {
-    await handle.close();
-  }
-  return found;
-}
-/** A change stopped part way by a file saved outside the app: this change, not an earlier one, waits on reopening. */
-const STOPPED_PART_WAY = 'A file was changed outside SiteOrigin Builder while this change was being saved, so the save did not finish. Close and reopen the project to finish it: Project health then shows the file in conflict.';
-/** The same, stopped before anything of it was written, with its journal gone but its folder not confirmed: reopening finishes nothing of it. */
-const STOPPED_UNSAVED = 'A file was changed outside SiteOrigin Builder while this change was being saved, so it was not saved, and nothing more is saved until the project is closed and reopened.';
-/** Why a project whose folder went while it was open is read-only. */
-const FOLDER_GONE: ReadOnlyInfo = {
-  reason: 'The project folder is gone: it was moved, renamed or deleted, so it is read-only here. Close the project, then open it from where it is now.',
-  preview: 'There is no preview: the project folder is gone.',
-  canUnlock: false
-};
-
-/** The project is open in another live SiteOrigin Builder (on this or another computer). */
-export class ProjectLockedError extends ProjectFormatError {
-  constructor(message: string, public readonly owner: LockOwner) {
-    super(message);
-  }
-}
-
-export interface LockOwner {
-  host: string;
-  since?: string;
-  /** Identifies this acquisition of the lock, so an unlock takes over exactly the owner that was shown. */
-  token?: string;
-}
-
-/** Why a project is open read-only. */
-/** The project's theme pack is not available here, so it opens read-only (see themePinProblem). */
-export class ThemeUnavailableError extends ProjectFormatError {
-  constructor(message: string) {
-    super(message);
-  }
-}
-
-/** The most new versions, and the most bytes of them, a save's journal carries; a save with more stores them before it. */
-const CARRIED_VERSIONS = 64;
-const CARRIED_BYTES = 4 * 1024 * 1024;
 
 /** Whether an operation changes a collection or one of its entries. */
 /** Whether a value names a collection's layout template (or archive layout) as an owner, at most a few levels in (`target.owner`). */
@@ -486,38 +278,6 @@ function readsWholeProject(o: EditOperation, state: ProjectState): boolean {
   }
 }
 
-
-const SITE_DOC = `${DOC_DIR}/site.json`;
-
-/** How many recent copies a session keeps for Paste. */
-const CLIPBOARD_LIMIT = 5;
-
-/** A change its guard refused at the last moment (CommitOptions.guard): nothing of it was written. */
-class GuardRefusal extends Error {
-  constructor(readonly refusal: ToolError) {
-    super(refusal.message);
-  }
-}
-
-/** A canonical file changed on disk since the app last read or wrote it. */
-const MANIFEST = 'siteorigin.project.json';
-
-
-/** A project code component with no file (#1540), as Project health and the export say it. */
-export function missingCodeMessage(name: string, path: string): string {
-  return `The code component “${name}” has no file at ${path}: it was moved or deleted outside SiteOrigin Builder. Put the file back, or remove the component and its placements.`;
-}
-
-/** How a design's edited file is converted: `expect` is the hash of the bytes the author compared, when they did. */
-export interface ConvertOptions {
-  expect?: string;
-  /** Developer mode, as every way of making code asks it: false refuses. */
-  codeAllowed?: boolean;
-}
-
-/** Said when the file in conflict is no longer the version the author compared and chose against. */
-const CHANGED_SINCE_COMPARED = 'The file changed since you compared the versions. Look again, then choose.';
-
 /**
  * One open, writable project. Owns canonical state, the revision counter, history,
  * the publication journal and generated output. All writes pass through `apply` or `commitState`.
@@ -541,32 +301,6 @@ async function compileDesigns(defs: ComponentDefinition[], files: Map<string, st
     }
   }
   return null;
-}
-
-/** What each code definition's source says of browser-only objects touched while its page renders (see browserGlobalLine), worked out once per definition. */
-const browserGlobalLines = new WeakMap<ComponentDefinition, number | null>();
-
-/**
- * The project's own code components that touch a browser-only object (window, document, localStorage) while their page
- * renders on the server (#2823): saving one is allowed, but the site cannot be prerendered while it does, so it stays in
- * Project health until the code uses it inside onMount or $effect, or behind a browser check. Placed or not, since
- * placing it is a click away. Theme components are the theme's to keep.
- */
-export function browserGlobalDiagnostics(state: ProjectState): Diagnostic[] {
-  const out: Diagnostic[] = [];
-  for (const def of Object.values(state.components)) {
-    if (def.kind !== 'code' || def.owner !== 'project' || typeof def.source !== 'string') continue;
-    let line = browserGlobalLines.get(def);
-    if (line === undefined) browserGlobalLines.set(def, (line = browserGlobalLine(def.source)));
-    if (line === null) continue;
-    out.push({
-      severity: 'warning',
-      code: 'CODE_BROWSER_GLOBAL',
-      owner: { kind: 'component', id: def.id },
-      message: `${def.name}: Its code uses a browser-only object (window, document, localStorage) on line ${line} while the page is built, so pages that show it cannot be prerendered. Use it inside onMount or $effect, or behind a typeof window check.`
-    });
-  }
-  return out;
 }
 
 export class ProjectSession extends EventEmitter {
@@ -753,7 +487,8 @@ export class ProjectSession extends EventEmitter {
   }
 
   /**
-   * The session as the modules it delegates to see it (session-saved-versions.ts, session-ai-runs.ts and
+   * The session as the modules it delegates to see it (session-lock.ts, session-conflicts.ts, session-writes.ts,
+   * session-commands.ts, session-history.ts, session-saved-versions.ts, session-ai-runs.ts and
    * session-external-changes.ts): itself, so they read and write its members as they stand and call its methods through
    * it, a spy included. SessionSees, after the class, checks that it has each member they name.
    */
@@ -762,7 +497,7 @@ export class ProjectSession extends EventEmitter {
   }
 
   // -------------------------------------------------------------------------
-  // Open / create
+  // Open / create (the lock: session-lock.ts and project-lock.ts)
   // -------------------------------------------------------------------------
 
   static create(dir: string, state: ProjectState): Promise<ProjectSession> {
@@ -872,18 +607,8 @@ export class ProjectSession extends EventEmitter {
     if (!(await s.leaseLock(instanceId).catch(() => false))) return null;
     return s;
   }
-
-  private async leaseLock(instanceId: string): Promise<boolean> {
-    const lockPath = this.local('lock.json');
-    if (!(await fs.lstat(this.local()).then((st) => st.isDirectory(), () => false))) return false;
-    const token = randomBytes(8).toString('hex');
-    const body = toJson({ pid: process.pid, host: hostname(), instance: instanceId, token, started: new Date().toISOString() });
-    if (!(await createExclusive(lockPath, body))) return false;
-    this.lockOwner = instanceId;
-    this.lockToken = token;
-    this.lockState = 'held';
-    this.startHeartbeat();
-    return true;
+  private leaseLock(instanceId: string): Promise<boolean> {
+    return projectLocking.leaseLock(this.host, instanceId);
   }
 
   /**
@@ -918,15 +643,8 @@ export class ProjectSession extends EventEmitter {
     }
     return null;
   }
-
-  /**
-   * Whether the lock file still names this session's acquisition, read without taking its claim: a quick look, so a
-   * lease notices an unlock from another app between heartbeats. No answer it gives is acted on as ownership.
-   */
-  async lockReadsMine(): Promise<boolean> {
-    if (this.lockState !== 'held') return false;
-    const seen = await readLock(this.local('lock.json')).catch(() => null);
-    return !!seen && parseLock(seen.text)?.token === this.lockToken;
+  lockReadsMine(): Promise<boolean> {
+    return projectLocking.lockReadsMine(this.host);
   }
 
   /**
@@ -954,45 +672,11 @@ export class ProjectSession extends EventEmitter {
    * stat is still that one (stillScanned).
    */
   private scanned: Map<string, { text: string; stamp: string }> | null = null;
-
-  /** How the format scan reads each document: through one handle, keeping the text when its stat can stand for it. */
   private scanReader(): DocReader {
-    const scanned = new Map<string, { text: string; stamp: string }>();
-    this.scanned = scanned;
-    return async (abs, rel) => {
-      const started = Date.now();
-      const read = await readTextAt(abs);
-      if (!read) return null;
-      perf.count('files.read');
-      perf.count('docs.read');
-      // Only a file left alone long enough that a later change cannot share its timestamps (statTrusted).
-      if (read.st && statTrusted(read.st, started, this.settleMs)) scanned.set(rel, { text: read.text, stamp: stampOf(read.st) });
-      return read.text;
-    };
+    return projectLocking.scanReader(this.host);
   }
-
-  /**
-   * The format scan's texts that still stand for their files, by project-relative path: each file's stat is the one
-   * its text was read under, so it holds those bytes still. A file replaced or changed since (by recovery, by another
-   * app) is read again, as is one whose stat cannot be compared (on Windows, a handle's and a path's differ in form).
-   */
-  private async stillScanned(): Promise<Map<string, string>> {
-    const scanned = [...(this.scanned ?? [])];
-    this.scanned = null;
-    // Through safeJoin, as reading it would be: a folder swapped for a link since is read, and refused, as before.
-    const now = await inBatches(scanned, ([rel]) => {
-      try {
-        return lookAt(safeJoin(this.dir, rel));
-      } catch {
-        return 'failed' as const;
-      }
-    });
-    const out = new Map<string, string>();
-    scanned.forEach(([rel, { text, stamp }], i) => {
-      const st = now[i];
-      if (typeof st === 'object' && stampOf(st) === stamp) out.set(rel, text);
-    });
-    return out;
+  private stillScanned(): Promise<Map<string, string>> {
+    return projectLocking.stillScanned(this.host);
   }
 
   private async openLocked(startPreview?: (s: ProjectSession) => void, shown?: (s: ProjectSession) => Promise<void>, sweepLater = false) {
@@ -1084,19 +768,8 @@ export class ProjectSession extends EventEmitter {
       this.conflictsBeforeOpen = null;
     }
   }
-
-  private async ensureLocalDirs() {
-    // The cache, made here when it is not there, is marked never to be synced by a cloud drive before anything is
-    // written into it. One there already is left as it is (cloud-files.ts, #3437).
-    await ensureDir(this.local());
-    await makeLocalFolder(this.dir, `${LOCAL_DIR}/cache`);
-    // Recorded durably: a journal written later relies on the blobs folder being there after a power loss. Each is
-    // flushed even when it exists, since an app that stopped part way may have created it, or a file in it, without.
-    for (const d of ['history/blobs', 'sessions', 'cache/dev', 'recovery']) await ensureDir(this.local(d));
-    // Flushed together: each must be on disk before anything relies on it (recovery, a journal), not before the others,
-    // and all have settled before this returns, failed or not.
-    const flushed = [this.dir, this.local(), this.local('history'), this.local('history', 'blobs'), this.local('sessions')];
-    await eachAtMost(flushed.length, flushed, (d) => syncDir(d));
+  private ensureLocalDirs(): Promise<void> {
+    return projectLocking.ensureLocalDirs(this.host);
   }
 
   /** The instance and per-acquisition token of the lock this session holds. */
@@ -1110,2340 +783,245 @@ export class ProjectSession extends EventEmitter {
   private claimMutex: Promise<void> = Promise.resolve();
   /** The last time written by the heartbeat; each beat writes a later one, whatever this computer's clock does. */
   private lastBeat = 0;
-
-  /**
-   * Acquire the per-project process lock. Returns an error when another live app owns it.
-   *
-   * Ownership is a token, fresh for each acquisition, in lock.json. The name is only ever created exclusively, so two
-   * openers can never both create it. Each lock generation has one claim file, created exclusively: the owner holds it
-   * through every command that writes (so no takeover lands part way through one), and a taker holds it while it
-   * checks the lock is still exactly what it judged, moves it aside, verifies what it moved and creates its own.
-   * `force` takes over without the staleness check (the user's "Unlock"); given the generation the user was shown, it
-   * takes over only that owner, so two Unlocks of one owner leave one successor rather than the second displacing it.
-   */
-  async acquireLock(instanceId: string, force: boolean | string = false): Promise<ProjectLockedError | null> {
-    const lockPath = this.local('lock.json');
-    const token = randomBytes(8).toString('hex');
-    const body = toJson({ pid: process.pid, host: hostname(), instance: instanceId, token, started: new Date().toISOString() });
-    const take = async (retired?: string) => {
-      this.lockOwner = instanceId;
-      this.lockToken = token;
-      this.lockState = 'held';
-      this.startHeartbeat();
-      if (retired) await removeClaims(lockPath, retired);
-      return null;
-    };
-    // The owner holds the claim while it writes, and another taker while it takes over: both take moments. An unlock
-    // says the owner is gone, so a claim the owner itself left (it stopped part way through a command) is passed
-    // over once it has sat unchanged for longer than any command takes; a live owner's save finishes first.
-    const unlocking = force !== false;
-    const deadline = performance.now() + (unlocking ? OWNER_CLAIM_GRACE_MS + 3000 : 2000);
-    for (let attempt = 0; attempt < 6 && performance.now() < deadline; attempt++) {
-      if (await createExclusive(lockPath, body)) return take();
-      const seen = await readLock(lockPath);
-      if (!seen) continue; // released meanwhile
-      const verdict = judgeLock(lockPath, seen, instanceId, force);
-      if (!verdict.stale) return new ProjectLockedError(`This project is already open in SiteOrigin Builder on ${verdict.owner.host}.`, verdict.owner);
-      const claim = await claimLock(lockPath, verdict.generation, { holder: token, waitMs: Math.max(0, deadline - performance.now()), ownerGone: unlocking });
-      if (!claim) continue;
-      try {
-        // Under the claim, the lock must still be the one judged: content, and time (a heartbeat changes only that).
-        if (!sameLock(await readLock(lockPath), seen)) continue;
-        if ((await removeIfUnchanged(lockPath, seen)) && (await createExclusive(lockPath, body))) return take(verdict.generation);
-      } finally {
-        await fs.rm(claim, { force: true }).catch(() => undefined);
-      }
-    }
-    // Report whoever holds it now, so an unlock offered from here targets that owner.
-    const now = await readLock(lockPath).catch(() => null);
-    const owner = now ? judgeLock(lockPath, now, instanceId, false).owner : { host: 'another computer', token: NO_LOCK };
-    return new ProjectLockedError('The project lock could not be acquired. Try again.', owner);
+  acquireLock(instanceId: string, force: boolean | string = false): Promise<ProjectLockedError | null> {
+    return projectLocking.acquireLock(this.host, instanceId, force);
   }
-
-  /**
-   * Before a write: is this session still the lock's owner? Only a lock positively read back as this session's own
-   * says yes. A takeover found here makes the session read-only at once; anything inconclusive says no.
-   *
-   * Inside a command (or while one runs), that command's claim on the lock generation covers the check. Called from
-   * outside one (the preview, an export, the workspace save), it holds the claim just for the check.
-   */
-  async stillOwner(): Promise<boolean> {
-    if (this.readOnly) return false;
-    if (this.lockState === 'none') return true;
-    if (this.lockState !== 'held') return false;
-    // Only the command itself, or the heartbeat, moves the lock's time.
-    if (this.fence) return (await this.checkLock(this.fence.claimed, false)) === 'mine';
-    return (await this.withOwnClaim((claimed) => this.checkLock(claimed, false))) === 'mine';
+  stillOwner(): Promise<boolean> {
+    return projectLocking.stillOwner(this.host);
   }
-
-  /** Run `fn` holding this lock generation's claim (`claimed`: it could be had), one user in this app at a time. */
-  private async withOwnClaim<T>(fn: (claimed: boolean) => Promise<T>): Promise<T> {
-    const prior = this.claimMutex;
-    let release!: () => void;
-    this.claimMutex = new Promise<void>((r) => (release = r));
-    await prior;
-    try {
-      const claim =
-        this.lockState === 'held'
-          ? await claimLock(this.local('lock.json'), this.lockToken!, { holder: this.lockToken!, waitMs: 1000 }).catch(async (e: unknown) => {
-              // There is nowhere to make a claim in a folder that is gone.
-              if (await this.checkFolder()) return null;
-              throw e;
-            })
-          : null;
-      try {
-        return await fn(!!claim);
-      } finally {
-        if (claim) await fs.rm(claim, { force: true }).catch(() => undefined);
-      }
-    } finally {
-      release();
-    }
+  private withOwnClaim<T>(fn: (claimed: boolean) => Promise<T>): Promise<T> {
+    return projectLocking.withOwnClaim(this.host, fn);
   }
-
-  /** Run `fn` holding this lock generation's claim, so no takeover can land part way through it. */
-  private async fenced<T>(fn: () => Promise<T>): Promise<T> {
-    if (this.lockState !== 'held' || this.fence) return fn();
-    return this.withOwnClaim(async (claimed) => {
-      this.fence = { claimed };
-      try {
-        return await fn();
-      } finally {
-        this.fence = null;
-      }
-    });
+  private fenced<T>(fn: () => Promise<T>): Promise<T> {
+    return projectLocking.fenced(this.host, fn);
   }
-
-  /**
-   * Whether the project folder is gone: moved, renamed or deleted while open. Once found gone, this session never writes
-   * again (that would make a folder at the old address) and is read-only, saying why, even if the folder comes back.
-   */
-  async checkFolder(): Promise<boolean> {
-    if (this.folderGone) return true;
-    const missing = (path: string) => fs.stat(path).then(() => false, (e: NodeJS.ErrnoException) => e.code === 'ENOENT' || e.code === 'ENOTDIR');
-    // While the lock is held, both of the project's own files are looked for: a manifest being replaced by another tool
-    // never looks like the whole folder going, and an empty folder made again at the old address still does. Without
-    // the lock (read-only, or taken over) there may rightly be no lock file, so only the folder says.
-    const markers = this.lockState === 'held' ? [join(this.dir, MANIFEST_FILE), this.local('lock.json')] : [this.dir];
-    if (!(await Promise.all(markers.map(missing))).every(Boolean)) return false;
-    if (this.folderGone) return true;
-    this.folderGone = true;
-    this.stopHeartbeat();
-    this.lockState = 'released';
-    this.lockToken = null;
-    this.readOnly = { ...FOLDER_GONE };
-    // As for a takeover: whatever is writing into the folder, or running there, stops.
-    this.emit('lock-lost');
-    this.emit('history');
-    return true;
+  checkFolder(): Promise<boolean> {
+    return projectLocking.checkFolder(this.host);
   }
-
-  /** Keep the lock fresh, and notice when another app has taken it over (it was unlocked from elsewhere). */
-  private startHeartbeat() {
-    this.stopHeartbeat();
-    this.heartbeat = setInterval(() => void this.refreshLock().catch(() => undefined), LOCK_HEARTBEAT_MS);
-    this.heartbeat.unref?.();
+  private startHeartbeat(): void {
+    return projectLocking.startHeartbeat(this.host);
   }
-
-  /**
-   * Refresh the lock's time; if another app now owns it, stop writing and become read-only. It waits for a command
-   * in progress (never for one that only reads, such as an export), so a long read never starves the heartbeat.
-   */
   refreshLock(): Promise<'mine' | 'lost' | 'unknown'> {
-    return this.withOwnClaim((claimed) => this.checkLock(claimed, true));
+    return projectLocking.refreshLock(this.host);
   }
-
-  /**
-   * `claimed`: this generation's claim is held here, so no takeover can be part way through. `beat`: also move the
-   * lock's time on, which is only safe while the claim is held by whoever is checking.
-   */
-  private async checkLock(claimed = !!this.fence?.claimed, beat = true): Promise<'mine' | 'lost' | 'unknown'> {
-    if (this.lockState !== 'held') return 'unknown';
-    // Another app holds this generation's claim: it is taking the lock over right now.
-    if (!claimed) return 'unknown';
-    const lockPath = this.local('lock.json');
-    let seen: LockSeen | null;
-    try {
-      seen = await readLock(lockPath);
-    } catch {
-      return 'unknown';
-    }
-    const l = seen && parseLock(seen.text);
-    // No lock because there is no folder is not a lock someone removed. Either look may have found the folder gone,
-    // here or elsewhere, which already settled what this session is.
-    if (!seen) await this.checkFolder();
-    if (this.lockState !== 'held') return 'unknown';
-    // Unreadable is most likely a lock being written: not proof of another owner, and not proof of this one.
-    if (seen && !l) return 'unknown';
-    // Another owner, or none: with this generation's claim held here no takeover can be part way through, so a
-    // missing lock was released by a successor (or deleted). Either way this session must not write again, and is
-    // never the one to re-create it.
-    if (!seen || l!.token !== this.lockToken) {
-      this.stopHeartbeat();
-      this.lockState = 'released';
-      this.lockToken = null;
-      this.readOnly = {
-        reason: seen ? 'Another SiteOrigin Builder took over this project, so it is read-only here. Close and reopen it to edit.' : 'This project’s lock was removed, so it is read-only here. Unlock it to edit.',
-        canUnlock: true,
-        lockToken: seen ? lockGeneration(seen) : NO_LOCK
-      };
-      this.emit('lock-lost');
-      this.emit('history');
-      return 'lost';
-    }
-    // Only the time changes, never the content, and only under the claim, so a heartbeat never touches a lock that
-    // replaced this one. Each beat is later than the last even if this computer's clock steps back.
-    if (beat) {
-      this.lastBeat = Math.max(Date.now(), this.lastBeat + 1000);
-      const t = new Date(this.lastBeat);
-      await fs.utimes(lockPath, t, t).catch(() => undefined);
-    }
-    // Closed meanwhile: no longer this session's to use.
-    return this.lockState === 'held' ? 'mine' : 'unknown';
+  /** `claimed` defaults to whether the command under way holds the claim, worked out where the check runs (session-lock.ts). */
+  private checkLock(claimed?: boolean, beat = true): Promise<'mine' | 'lost' | 'unknown'> {
+    return projectLocking.checkLock(this.host, claimed, beat);
   }
-
-  private stopHeartbeat() {
-    if (this.heartbeat) clearInterval(this.heartbeat);
-    this.heartbeat = null;
+  private stopHeartbeat(): void {
+    return projectLocking.stopHeartbeat(this.host);
   }
-
-  async releaseLock() {
-    this.stopHeartbeat();
-    await this.serialize(async () => {
-      if (this.lockState !== 'held') return;
-      // Nothing after this may refresh or re-create the lock: a closed session never writes again.
-      this.lockState = 'released';
-      // Without the claim, a takeover is part way through: it replaces the lock itself.
-      if (!this.fence?.claimed) return;
-      const lockPath = this.local('lock.json');
-      const seen = await readLock(lockPath).catch(() => null);
-      if (seen && parseLock(seen.text)?.token === this.lockToken) await removeIfUnchanged(lockPath, seen);
-    });
-    this.lockToken = null;
+  releaseLock(): Promise<void> {
+    return projectLocking.releaseLock(this.host);
   }
 
   // -------------------------------------------------------------------------
-  // Blobs and journal
+  // Blobs and journal: session-conflicts.ts
   // -------------------------------------------------------------------------
 
-  private async putBlob(content: string): Promise<string> {
-    const h = sha(content);
-    const p = this.local('history', 'blobs', `${h}.json`);
-    if (!existsSync(p)) await atomicWrite(p, content);
-    return h;
+  private putBlob(content: string): Promise<string> {
+    return canonicalConflicts.putBlob(this.host, content);
   }
-
-  /** Where each version in `blobs` (by hash) is stored, with its content. */
   private blobWrites(blobs: Map<string, string>): Array<{ path: string; data: string }> {
-    return [...blobs].map(([h, content]) => ({ path: this.local('history', 'blobs', `${h}.json`), data: content }));
+    return canonicalConflicts.blobWrites(this.host, blobs);
   }
-
-  /** Store versions (by hash) for good, flushed together. */
-  private async storeBlobs(blobs: Map<string, string>) {
-    if (!blobs.size) return;
-    const files = await stageWrites(this.blobWrites(blobs));
-    try {
-      for (const f of files) await f.replace();
-      await syncStaged(files);
-    } finally {
-      await Promise.all(files.map((f) => f.discard()));
-    }
+  private storeBlobs(blobs: Map<string, string>): Promise<void> {
+    return canonicalConflicts.storeBlobs(this.host, blobs);
   }
-
-  private async getBlob(h: string): Promise<string> {
-    if (!/^[a-f0-9]{64}$/.test(h)) throw new Error('Invalid history blob reference.');
-    const content = await fs.readFile(this.local('history', 'blobs', `${h}.json`), 'utf8');
-    if (sha(content) !== h) throw new Error('A history blob is corrupted.');
-    return content;
+  private getBlob(h: string): Promise<string> {
+    return canonicalConflicts.getBlob(this.host, h);
   }
-
-  /** The authored source a stored component definition names, if any. */
-  private async sourcePathOf(blob: string | null | undefined): Promise<string | null> {
-    if (!blob) return null;
-    try {
-      const def = JSON.parse(await this.getBlob(blob)) as { sourcePath?: unknown };
-      return typeof def.sourcePath === 'string' && CUSTOM_SOURCE_RE.test(def.sourcePath) ? def.sourcePath : null;
-    } catch {
-      return null;
-    }
+  private sourcePathOf(blob: string | null | undefined): Promise<string | null> {
+    return canonicalConflicts.sourcePathOf(this.host, blob);
   }
-
-  private async diskContent(path: string): Promise<string | null> {
-    return readIfExists(safeJoin(this.dir, path));
+  private diskContent(path: string): Promise<string | null> {
+    return canonicalConflicts.diskContent(this.host, path);
   }
-
-  private async removeCanonical(path: string) {
-    const abs = safeJoin(this.dir, path);
-    await removeDurable(abs);
-    await removeEmptyDirs(dirname(abs), join(this.dir, path.startsWith('src/') ? 'src' : 'siteorigin'));
+  private removeCanonical(path: string): Promise<void> {
+    return canonicalConflicts.removeCanonical(this.host, path);
   }
 
   // -------------------------------------------------------------------------
-  // Canonical conflicts
+  // Canonical conflicts: session-conflicts.ts
   // -------------------------------------------------------------------------
 
-  /**
-   * Hold Builder's version of a document whose file was changed outside the app, replacing any earlier hold. `run`:
-   * the hold an AI request's rollback leaves, with the version it tried to save (undefined: no usable reference).
-   */
-  private holdConflict(path: string, builder: string | null, reason: string, run?: { attempted: Attempt | undefined }, deletedCode?: { definitionId: string }) {
-    this.pending.set(path, builder);
-    this.attempts.delete(path);
-    if (run?.attempted) this.attempts.set(path, run.attempted);
-    this.conflicts = this.conflicts.filter((c) => c.path !== path);
-    this.conflicts.push({ path, reason, kind: 'canonical', ...(builder === null ? { builderMissing: true } : {}), ...(run ? { aiRun: true } : {}), ...(deletedCode ? { deletedCode } : {}) });
+  private holdConflict(path: string, builder: string | null, reason: string, run?: { attempted: Attempt | undefined }, deletedCode?: { definitionId: string }): void {
+    return canonicalConflicts.holdConflict(this.host, path, builder, reason, run, deletedCode);
   }
-
-  private releaseConflict(path: string) {
-    this.pending.delete(path);
-    this.attempts.delete(path);
-    this.conflicts = this.conflicts.filter((c) => c.path !== path);
+  private releaseConflict(path: string): void {
+    return canonicalConflicts.releaseConflict(this.host, path);
   }
-
-  /** Canonical conflicts outlive a restart, so a reopened project never silently takes the external version. */
-  private async saveConflicts() {
-    const file = this.local('conflicts.json');
-    if (!this.pending.size) return void (await fs.rm(file, { force: true }));
-    const list = [];
-    for (const [path, builder] of this.pending) {
-      const held = this.conflicts.find((c) => c.path === path);
-      const reason = held?.reason ?? 'Changed outside SiteOrigin Builder.';
-      // The attempted version is stored like Builder's, so garbage collection keeps it while the conflict is held.
-      const a = this.attempts.get(path);
-      const attempted = a && a.ref !== null && a.content !== undefined ? await this.putBlob(a.content) : a?.ref;
-      const run = held?.aiRun ? { aiRun: true, ...(attempted === undefined ? {} : { attempted }) } : {};
-      list.push({ path, reason, builder: builder === null ? null : await this.putBlob(builder), ...run, ...(held?.deletedCode ? { deletedCode: held.deletedCode.definitionId } : {}) });
-    }
-    await atomicWrite(file, toJson({ conflicts: list }));
+  private saveConflicts(): Promise<undefined> {
+    return canonicalConflicts.saveConflicts(this.host);
   }
-
-  private async loadConflicts() {
-    const text = await readIfExists(this.local('conflicts.json'));
-    if (!text) return;
-    let list: Array<{ path: string; reason: string; builder: string | null; aiRun?: unknown; attempted?: unknown; deletedCode?: unknown }> = [];
-    try {
-      list = JSON.parse(text).conflicts ?? [];
-    } catch {
-      return;
-    }
-    let settled = false;
-    for (const c of list) {
-      if (typeof c?.path !== 'string' || !isCanonicalPath(c.path)) continue;
-      const builder = c.builder === null ? null : await this.getBlob(String(c.builder)).catch(() => undefined);
-      if (builder === undefined) continue;
-      const run = c.aiRun === true ? { attempted: attemptAt(c.attempted) } : undefined;
-      // A deleted code component's file put back with other code while the project was closed is a changed file (#1540).
-      const deleted = typeof c.deletedCode === 'string' && builder !== null && (await this.diskContent(c.path)) === null;
-      this.holdConflict(c.path, builder, deleted || typeof c.deletedCode !== 'string' ? String(c.reason ?? 'Changed outside SiteOrigin Builder.') : 'Changed outside SiteOrigin Builder.', run, deleted ? { definitionId: c.deletedCode as string } : undefined);
-      await this.attemptContent(c.path);
-      // Already settled outside the app (the file was put back): nothing to choose. What an AI request attempted is
-      // kept first, as when it is settled in Project health; held until it is.
-      if (settledOnDisk(c.path, await this.diskContent(c.path), builder) && (await this.saveAttempt(c.path).then(() => true, () => false))) {
-        this.releaseConflict(c.path);
-        settled = true;
-        continue;
-      }
-      this.loadedHolds.add(c.path);
-    }
-    // Forgotten on disk too, or a later change to that file would bring the old choice back.
-    if (settled) await this.saveConflicts();
+  private loadConflicts(): Promise<void> {
+    return canonicalConflicts.loadConflicts(this.host);
   }
-
-  /**
-   * Settle one conflict. "restore" puts Builder's version back (the external file is copied to the recovery
-   * folder first); "keep" accepts the external file, but only when the project is still valid with it.
-   */
   resolveConflict(path: string, choice: ConflictChoice, opts: ConvertOptions = {}): Promise<{ ok: boolean; message?: string; definitionId?: string }> {
-    // A code component's source put back, or a design's file converted, reaches the preview with the files generated
-    // from it, as one update.
-    return this.serialize(() => this.publishing(async () => {
-      if (!(await this.stillOwner())) return { ok: false, message: this.readOnly?.reason ?? LOCK_UNCHECKED };
-      if (this.activeRun) return { ok: false, message: 'Stop the AI before resolving conflicts.' };
-      if (this.unsettled) return { ok: false, message: UNSETTLED };
-      const conflict = this.conflicts.find((c) => c.path === path);
-      // A file not in conflict (settled meanwhile, by a second click or a reload, or never listed) is refused, never
-      // reported as settled: the dialog says so rather than telling of a choice that was never made.
-      if (!conflict) return { ok: false, message: 'That file is no longer in conflict.' };
-      // Each changes the site's components and what is placed on its pages, which Content mode (#2403) protects.
-      if ((choice === 'convert' || choice === 'remove') && contentModeOn(this.state)) return { ok: false, message: `${choice === 'convert' ? 'Turning a design into a code component' : 'Removing a component and its placements'} changes the site’s design. ${CONTENT_MODE_UNLOCK}` };
-      if (choice === 'convert') return this.convertEditedLocked(conflict, opts);
-      if (choice === 'remove') return this.removeDeletedCodeLocked(conflict);
-      // A code component's file kept deleted would leave the component with no code (#1540): it is removed instead.
-      if (choice === 'keep' && this.codeOwnerOf(path) && (await absent(safeJoin(this.dir, path)))) return { ok: false, message: `${path} is not there to keep. Put the file back, or remove the component.` };
-      if (conflict.kind === 'generated') {
-        if (choice !== 'restore') return { ok: false, message: 'A generated file can only be restored. Move your edits into the page or a code component.' };
-        await this.restoreGeneratedLocked(path);
-        return { ok: true };
-      }
-      const builder = this.pending.get(path) ?? null;
-      let changed: HistoryEntry['docs'] = {};
-      if (choice === 'restore') {
-        const abs = safeJoin(this.dir, path);
-        // Kept byte for byte, and listed under Saved copies, before it is replaced; a file that cannot be read is
-        // never replaced unkept.
-        const disk = await readFileAt(abs);
-        if (disk === 'failed' || disk === 'changed') return { ok: false, message: `${path} could not be read, so it was not replaced. Check that it is a file you can open, then try again.` };
-        // The attempted version first: one that cannot be read just now refuses the choice before anything is kept.
-        await this.saveAttempt(path);
-        if (disk !== 'missing') await this.saveCopy(path, 'canonical', 'external', disk.bytes);
-        // Saved again while the copy was kept: that save is not replaced unkept either.
-        const unchanged = async () => {
-          // A file that was missing must still be missing, not merely one that cannot be looked at now.
-          if (disk === 'missing' ? await absent(abs) : (await handleStamp(abs)) === disk.stamp) return true;
-          throw new Error(`${path} changed while SiteOrigin Builder’s version was being put back, so it was not replaced. Try again.`);
-        };
-        if (builder === null) {
-          await unchanged();
-          await this.removeCanonical(path);
-        } else {
-          await atomicWrite(abs, builder, { beforeReplace: unchanged });
-          this.absentSources.delete(path);
-        }
-        this.landing?.add(path);
-        this.releaseConflict(path);
-      } else {
-        const overlay = new Map(this.pending);
-        overlay.delete(path);
-        let next: ProjectState;
-        let raw: Map<string, string>;
-        try {
-          const read = await readProject(this.dir, { overlay });
-          next = read.state;
-          raw = read.raw;
-        } catch (e) {
-          return { ok: false, message: `The external version of ${path} could not be read, so it was not kept: ${(e as Error).message}` };
-        }
-        // Deleted while it was being kept: there is nothing to keep (#1540).
-        if (this.codeOwnerOf(path) && !raw.has(path)) return { ok: false, message: `${path} is not there to keep. Put the file back, or remove the component.` };
-        // Another code component's file deleted meanwhile is held, not taken as empty code (#1540).
-        if (await this.holdDeletedCode(next, raw)) {
-          await this.saveConflicts();
-          this.emit('history');
-        }
-        const errors = this.introducedProblems(next);
-        if (errors.length) return { ok: false, message: `Keeping the external version of ${path} would leave the site inconsistent: ${errors.slice(0, 3).map((d) => d.message).join(' ')} Restore SiteOrigin Builder's version instead, or fix the file.` };
-        const packages = await this.declaredPackages();
-        for (const def of Object.values(next.components)) {
-          if (def.kind !== 'code' || def.source === this.state.components[def.id]?.source) continue;
-          const bad = (await checkSvelteSource(def.source ?? '', { packages })).filter((p) => p.severity === 'error');
-          if (bad.length) return { ok: false, message: `The external code for "${def.name}" has problems, so it was not kept: ${bad[0].message}` };
-        }
-        const pin = themePinProblem(next);
-        if (pin) return { ok: false, message: `The external version of ${path} was not kept: ${pin}` };
-        await this.saveAttempt(path);
-        if (builder !== null) await this.saveCopy(path, 'canonical', 'builder', builder);
-        // Frozen as it will be once it is the project, so its documents' texts are kept from here.
-        const nextDocs = stateToDocs(frozen(next));
-        changed = await this.diffDocs(this.docs, nextDocs);
-        this.state = shareUnchanged(this.state, this.docs, next, nextDocs);
-        this.docs = nextDocs;
-        this.releaseConflict(path);
-        this.noteAbsentSources(next, raw);
-      }
-      await this.saveConflicts();
-      // Kept, the external version is a state installed from disk; put back, SiteOrigin Builder's is the one it had.
-      const changedFiles = choice === 'restore' ? await this.publishGenerated(false) : await this.publishInstalled();
-      this.revision++;
-      if (Object.keys(changed).length) await this.recordHistory(changed, { label: 'Keep external change', source: 'system' });
-      await this.saveLocalState();
-      // Kept, the external version brought every edited code with it (code with errors refuses the choice): nothing waits.
-      if (choice !== 'restore') this.setRefusedSources(new Map(), { quiet: true });
-      this.emit('changed', { revision: this.revision, changedDocs: Object.keys(changed), changedFiles, label: 'Resolve conflict', source: 'user' } satisfies SessionEvent);
-      return { ok: true };
-    }));
+    return canonicalConflicts.resolveConflict(this.host, path, choice, opts);
   }
-
-  /**
-   * A design's file edited outside the app made a project code component (#737): the edited file, as it reads from the
-   * custom folder, is the component's code, and every placement of the design places it instead. Checked as any code is
-   * before anything changes. Then the edited file is kept under Saved copies and claimed as the app's, so the save itself
-   * (one step of history) writes the design's file again, once its journal is down: a save stopped at any point leaves
-   * the edited file there, still listed, never lost, and one that did not start leaves the conflict as it was.
-   */
-  private async convertEditedLocked(conflict: Conflict, opts: ConvertOptions): Promise<{ ok: boolean; message?: string; definitionId?: string }> {
-    const path = conflict.path;
-    const refuse = (message: string) => ({ ok: false, message });
-    if (conflict.kind !== 'generated' || !conflict.convert) return refuse('Only a component’s own file, edited outside SiteOrigin Builder, can become a code component.');
-    // Asked here, as every way of making code is, whoever asks: only a plain yes allows it.
-    if (opts.codeAllowed !== true) return refuse('Custom code needs Developer mode. Turn on Developer mode in Settings to convert this file into a code component.');
-    // The project's own files are written by the conversion: a conflict on one of them is settled first.
-    if (this.pending.size) return refuse('Settle the conflicts of the project’s own files first.');
-    const design = designAt(this.state, path);
-    if (!design || design.id !== conflict.convert.definitionId) return refuse('That file is no longer a component’s own file, so it was not converted.');
-    const abs = safeJoin(this.dir, path);
-    // Read again just before converting: what is converted, kept and checked is exactly what is there now.
-    const disk = await readFileAt(abs);
-    if (disk === 'missing') return refuse(`${path} is no longer there, so there is nothing to convert.`);
-    if (disk === 'failed' || disk === 'changed') return refuse(`${path} could not be read, so it was not converted. Check that it is a file you can open, then try again.`);
-    if (opts.expect !== undefined && sha(disk.bytes) !== opts.expect) return refuse(CHANGED_SINCE_COMPARED);
-    const builder = await this.generatedContent(path);
-    if (builder === undefined) return refuse('That file is no longer generated.');
-    // Put back as SiteOrigin Builder's version meanwhile: nothing of anyone's to convert, and no conflict once looked at.
-    if (disk.bytes.equals(typeof builder === 'string' ? Buffer.from(builder) : builder) || sha(disk.bytes) === this.generated.files[path]) {
-      const changedFiles = await this.publishGenerated(false);
-      this.emit('changed', { revision: this.revision, changedDocs: [], changedFiles, label: 'Resolve conflict', source: 'user' } satisfies SessionEvent);
-      return refuse('The file is SiteOrigin Builder’s version again, so there is nothing to convert.');
-    }
-    const text = textOfBytes(disk.bytes);
-    if (text === null) return refuse(`${path} is not text, so it can’t become a code component.`);
-    const next = clone(this.state);
-    let made: { definitionId: string; sourcePath: string };
-    try {
-      made = convertEditedDesign(next, design.id, text);
-    } catch (e) {
-      return refuse((e as Error).message);
-    }
-    const def = next.components[made.definitionId];
-    // A contact form's copy for AI agents is written only while the site declares tools: the code imports the form.
-    const adapters = new Map(Object.values(next.components).flatMap((d) => (isWebMcpForm(d) ? [[webMcpFormFile(d), defFile(d)] as const] : [])));
-    def.source = await relocateSource(text, path, made.sourcePath, (target) => adapters.get(target));
-    // The parts and slots the edited code shows for itself are declared too, as for any code saved.
-    const names = await codeContractNames(def.source);
-    if (names) declareCodeNames(def, names);
-    const pin = themePinProblem(next);
-    if (pin) return refuse(pin);
-    // Held to what any code component is, with every import it makes found in the project as it will be.
-    let files: Map<string, string>;
-    try {
-      files = this.generate(next, false);
-    } catch (e) {
-      return refuse(`The project could not be generated with the code component: ${(e as Error).message}`);
-    }
-    const resolve = componentSources(next.components);
-    const exists = this.projectModules(next, files);
-    const problems = (
-      await checkSvelteSource(def.source, {
-        filename: def.sourcePath,
-        contract: { slots: def.slots, parts: def.parts, filled: filledSlots(next, def), variantAxes: def.variantAxes, properties: def.properties },
-        // The design's properties, which the converted file must still take under the keys its design's file did.
-        manifest: { ...def, designFile: true },
-        resolve,
-        modules: exists,
-        packages: await this.declaredPackages()
-      })
-    ).filter((p) => p.severity === 'error');
-    if (problems.length) return refuse(`The edited file can’t become a code component: ${problems.map((e) => (e.line ? `line ${e.line}: ` : '') + e.message).join(' ')} Fix the file and try again, or use SiteOrigin Builder’s version.`);
-    const introduced = introducedDiagnostics(this.savingProblems(this.state), this.savingProblems(next));
-    if (introduced.length) return refuse(`The edited file can’t become a code component: ${introduced.map((d) => d.message).join(' ')}`);
-    // Kept byte for byte, and listed under Saved copies, before anything is replaced.
-    await this.saveCopy(path, 'generated', 'external', disk.bytes);
-    const claimed = this.generated.files[path];
-    this.generated.files[path] = sha(disk.bytes);
-    const before = this.state;
-    try {
-      await this.persist(next, { label: `Convert “${design.name}” to code`, source: 'user', wholeProject: true });
-    } catch (e) {
-      const why = (e as Error).message;
-      // Stopped part way (or unsure how far it got): reopening finishes it, or finds the file still in conflict.
-      if (this.state !== before || this.unsettled) return refuse(`The conversion could not be finished: ${why} Close and reopen the project: it then finishes the conversion, or shows the file in conflict as it was.`);
-      // Nothing of it installed: the edited file is someone else's again, still in conflict, to choose for again.
-      if (claimed === undefined) delete this.generated.files[path];
-      else this.generated.files[path] = claimed;
-      return refuse(e instanceof DiskConflictError ? `${why} Nothing was converted.` : `The conversion could not be saved, so nothing was converted: ${why}`);
-    }
-    // Saved again outside the app while it was being converted: that newer version stays, listed again.
-    if (this.conflicts.some((c) => c.path === path)) return { ok: true, definitionId: made.definitionId, message: `${path} was saved again while it was being converted. The version read is now the code component; the newer one is listed again.` };
-    return { ok: true, definitionId: made.definitionId };
+  private convertEditedLocked(conflict: Conflict, opts: ConvertOptions): Promise<{ ok: boolean; message?: string; definitionId?: string }> {
+    return canonicalConflicts.convertEditedLocked(this.host, conflict, opts);
   }
-
-  /**
-   * Remove a code component whose file was deleted outside the app, with every placement of it, as one step of History
-   * that Undo takes back, file and all (#1540). Checked as any edit is before anything changes; refused while the file
-   * is back, while other components need it, or while another file is in conflict. The hold stays until the removal is
-   * saved, so one that fails leaves the file to be put back.
-   */
-  private async removeDeletedCodeLocked(conflict: Conflict): Promise<{ ok: boolean; message?: string }> {
-    const path = conflict.path;
-    const refuse = (message: string) => ({ ok: false, message });
-    if (!conflict.deletedCode) return refuse('Only a code component whose file was deleted can be removed here.');
-    const id = conflict.deletedCode.definitionId;
-    const def = Object.hasOwn(this.state.components, id) ? this.state.components[id] : undefined;
-    // The component has gone already (removed with its file before a crash, say): there is nothing left to hold.
-    if (!def || def.sourcePath !== path) {
-      this.releaseConflict(path);
-      await this.saveConflicts();
-      this.emit('history');
-      return { ok: true };
-    }
-    // Other deleted code components' files may stay held: this writes none of them. Any other conflict is settled first.
-    const others = [...this.pending.keys()].filter((p) => p !== path);
-    if (others.some((p) => !this.conflicts.find((c) => c.path === p)?.deletedCode)) return refuse('Settle the other file conflicts first.');
-    // Another deleted file put back, and not loaded yet, may now need this component: it is loaded first.
-    for (const p of others) if (!(await absent(safeJoin(this.dir, p)))) return refuse(`${p} is back and still being loaded, so “${def.name}” was not removed. Try again in a moment.`);
-    if (!(await absent(safeJoin(this.dir, path)))) return refuse(`${path} is back, so “${def.name}” was not removed. Compare the versions, then choose again.`);
-    const dependents = dependentsOf(this.state, def.id);
-    if (dependents.length) return refuse(`“${def.name}” is used in the code of ${dependents.map((d) => `“${d.name}”`).join(', ')}, so it was not removed. Change that code first, or put the file back.`);
-    const { operations, placements } = removalWithPlacements(this.state, def.id);
-    let next: ProjectState;
-    try {
-      next = applyOperations(this.state, operations).state;
-    } catch (e) {
-      return refuse(`“${def.name}” could not be removed: ${(e as Error).message}`);
-    }
-    const introduced = introducedDiagnostics(this.savingProblems(this.state), this.savingProblems(next));
-    if (introduced.length) return refuse(`“${def.name}” could not be removed: ${introduced.map((d) => d.message).join(' ')}`);
-    const builder = this.pending.get(path) ?? null;
-    const before = this.state;
-    // Released for the save, which the hold would refuse: History's step keeps the code last loaded as the file's before.
-    // Its placements were found in the project as loaded: one added outside the app since (a page saved in another
-    // editor the watch has not delivered) would be left placing a component that is gone, so the save, worked out from
-    // the whole project, waits for it.
-    this.releaseConflict(path);
-    try {
-      await this.persist(next, { label: placements ? `Remove “${def.name}” and its ${placements === 1 ? 'placement' : `${placements} placements`}` : `Remove “${def.name}”`, source: 'user', absent: new Set([path]), wholeProject: true });
-    } catch (e) {
-      const why = (e as Error).message;
-      if (this.state !== before || this.unsettled) return refuse(`The removal could not be finished: ${why} Close and reopen the project to finish it.`);
-      this.holdConflict(path, builder, conflict.reason, undefined, conflict.deletedCode);
-      this.emit('history');
-      return refuse(e instanceof DiskConflictError ? `${why} Nothing was removed.` : `The removal could not be saved, so nothing was removed: ${why}`);
-    }
-    await this.saveConflicts();
-    return { ok: true };
+  private removeDeletedCodeLocked(conflict: Conflict): Promise<{ ok: boolean; message?: string }> {
+    return canonicalConflicts.removeDeletedCodeLocked(this.host, conflict);
   }
 
   // -------------------------------------------------------------------------
-  // Comparing conflict versions, and saved copies
+  // Comparing conflict versions, and saved copies: session-conflicts.ts
   // -------------------------------------------------------------------------
 
-  /**
-   * The versions of a file in conflict, as text to compare: SiteOrigin Builder's, and the one on disk now. A conflict an
-   * AI request's rollback left also shows the version that request tried to save.
-   */
-  async compareConflict(path: string): Promise<{ ok: boolean; builder?: FileText; disk?: FileText; attempted?: FileText; message?: string }> {
-    const conflict = this.conflicts.find((c) => c.path === path);
-    if (!conflict) return { ok: false, message: 'That file is no longer in conflict.' };
-    let builder: string | Buffer | null | undefined;
-    try {
-      builder = conflict.kind === 'canonical' ? (this.pending.get(path) ?? null) : conflict.builderMissing ? null : await this.generatedContent(path);
-    } catch {
-      builder = undefined;
-    }
-    const disk = await readText(safeJoin(this.dir, path));
-    const shown = (v: string | Buffer | null | undefined): FileText => (v === undefined ? { state: 'unreadable' } : v === null ? { state: 'missing' } : textOf(v));
-    return { ok: true, builder: shown(builder), disk, ...(conflict.aiRun ? { attempted: shown(await this.attemptContent(path)) } : {}) };
+  compareConflict(path: string): Promise<{ ok: boolean; builder?: FileText; disk?: FileText; attempted?: FileText; message?: string }> {
+    return canonicalConflicts.compareConflict(this.host, path);
   }
-
-  /** What a saved copy holds. Only a copy on the list is read, and only as the plain file it was saved as. */
-  async readSavedCopy(id: string): Promise<{ ok: boolean; content?: FileText; message?: string }> {
-    const copy = this.savedCopies.find((c) => c.id === id);
-    if (!copy) return { ok: false, message: 'That saved copy is no longer listed.' };
-    if (copy.removed) return { ok: true, content: { state: 'missing' } };
-    // A link in the recovery folder could lead anywhere: only a plain file is read.
-    const abs = (() => {
-      try {
-        return safeJoin(this.dir, copy.file);
-      } catch {
-        return null;
-      }
-    })();
-    const plain = abs !== null && (await fs.lstat(abs).then((st) => st.isFile(), () => false));
-    return { ok: true, content: plain ? await readText(abs) : { state: 'missing' } };
+  readSavedCopy(id: string): Promise<{ ok: boolean; content?: FileText; message?: string }> {
+    return canonicalConflicts.readSavedCopy(this.host, id);
   }
-
-  /** Take a saved copy off the list. Its file stays in the recovery folder. */
   dismissSavedCopy(id: string): Promise<{ ok: boolean; message?: string }> {
-    return this.serialize(async () => {
-      if (!(await this.stillOwner())) return { ok: false, message: this.readOnly?.reason ?? LOCK_UNCHECKED };
-      if (!this.savedCopies.some((c) => c.id === id)) return { ok: true };
-      // The list on disk is the one to take it off.
-      let listed: SavedCopy[];
-      try {
-        listed = await this.loadSavedCopies({ forWrite: true });
-      } catch (e) {
-        return { ok: false, message: (e as Error).message };
-      }
-      await atomicWrite(safeJoin(this.dir, `${LOCAL_DIR}/recovery/${SAVED_COPIES}`), toJson({ copies: listed.filter((c) => c.id !== id) }));
-      const gone = this.savedCopies.find((c) => c.id === id);
-      if (gone) this.dismissedCopies.set(id, gone);
-      this.savedCopies = this.savedCopies.filter((c) => c.id !== id);
-      return { ok: true };
-    });
+    return canonicalConflicts.dismissSavedCopy(this.host, id);
   }
-
-  /**
-   * Put a saved copy taken off the list in this opening back on it (Undo), newest first as the list is kept. Only an
-   * entry this opening took off is put back, and only while its file is still a plain file in the recovery folder.
-   */
   restoreSavedCopy(id: string): Promise<{ ok: boolean; message?: string }> {
-    return this.serialize(async () => {
-      if (!(await this.stillOwner())) return { ok: false, message: this.readOnly?.reason ?? LOCK_UNCHECKED };
-      if (this.savedCopies.some((c) => c.id === id)) return { ok: true };
-      const copy = this.dismissedCopies.get(id);
-      if (!copy) return { ok: false, message: 'That saved copy can’t be put back on the list.' };
-      const plain = copy.removed || (await (async () => (await fs.lstat(safeJoin(this.dir, copy.file))).isFile())().catch(() => false));
-      if (!plain) return { ok: false, message: 'That saved copy’s file is no longer in the recovery folder, so it wasn’t put back on the list.' };
-      let listed: SavedCopy[];
-      try {
-        listed = await this.loadSavedCopies({ forWrite: true });
-      } catch (e) {
-        return { ok: false, message: (e as Error).message };
-      }
-      const newest = (a: SavedCopy, b: SavedCopy) => b.savedAt - a.savedAt;
-      await atomicWrite(safeJoin(this.dir, `${LOCAL_DIR}/recovery/${SAVED_COPIES}`), toJson({ copies: [...listed.filter((c) => c.id !== id), copy].sort(newest) }));
-      this.savedCopies = [...this.savedCopies, copy].sort(newest);
-      this.dismissedCopies.delete(id);
-      return { ok: true };
-    });
+    return canonicalConflicts.restoreSavedCopy(this.host, id);
   }
-
-  /**
-   * The text of the version an AI request tried to save (null: it removed the file; undefined: it cannot be read). A
-   * blob that could not be read is read again each time, until it can be; one gone or damaged is marked `lost`.
-   */
-  private async attemptContent(path: string): Promise<string | null | undefined> {
-    const a = this.attempts.get(path);
-    if (!a) return undefined;
-    if (a.ref === null) return null;
-    if (a.content === undefined) {
-      try {
-        const text = await fs.readFile(this.local('history', 'blobs', `${a.ref}.json`), 'utf8');
-        if (sha(text) === a.ref) a.content = text;
-        a.lost = a.content === undefined;
-      } catch (e) {
-        // Missing, or something other than a file where it should be: damaged, not merely unreadable for now.
-        a.lost = isMissing(e) || (e as NodeJS.ErrnoException).code === 'EISDIR';
-      }
-    }
-    return a.content;
+  private attemptContent(path: string): Promise<string | null | undefined> {
+    return canonicalConflicts.attemptContent(this.host, path);
   }
-
-  /**
-   * List the version an AI request tried to save under Saved copies, as its conflict is settled, however it is: it is
-   * never offered as a choice, so this copy is the only place it stays. A removal attempted is listed with no file.
-   * One that cannot be read just now refuses (the conflict stays, to try again); one whose blob is gone or damaged has
-   * nothing left to keep, and never keeps the conflict from being settled.
-   */
-  private async saveAttempt(path: string) {
-    const attempted = await this.attemptContent(path);
-    if (attempted !== undefined) return this.saveCopy(path, 'canonical', 'attempted', attempted);
-    if (this.attempts.get(path)?.lost === false) throw new Error(`The version the AI request tried to save for ${path} could not be read, so nothing was changed. Try again.`);
+  private saveAttempt(path: string): Promise<void> {
+    return canonicalConflicts.saveAttempt(this.host, path);
   }
-
-  /**
-   * Keep one version of a file in conflict before the other replaces it, and list it under Saved copies so it can be
-   * found again, also after the project is reopened. The copy is listed before anything is replaced: a crash between
-   * the two leaves it in the recovery folder, never lost.
-   */
-  private async saveCopy(path: string, kind: Conflict['kind'], side: SavedCopy['side'], bytes: string | Buffer | null) {
-    const id = randomBytes(8).toString('hex');
-    const savedAt = Date.now();
-    // Named for its file, side and time, and made unique by its ID, so it never replaces an earlier copy. The file's
-    // own name is cut short: the list says where it came from in full, and a deep route must not make a name too
-    // long to save.
-    const name = `${savedAt}-${id}-${path.replace(/[^A-Za-z0-9._-]+/g, '_').slice(-80)}.${side}`;
-    // Only ever inside this project: a recovery folder that is a link elsewhere is not written through.
-    const file = `${LOCAL_DIR}/recovery/${name}`;
-    const list = safeJoin(this.dir, `${LOCAL_DIR}/recovery/${SAVED_COPIES}`);
-    // A version that has no file (an AI request that removed it) is listed with nothing written.
-    if (bytes !== null) await atomicWrite(safeJoin(this.dir, file), bytes);
-    // Read again first: the list on disk is the one to add to, entries whose copy is away for now included.
-    const listed = await this.loadSavedCopies({ forWrite: true });
-    const copy: SavedCopy = { id, path, kind, side, savedAt, file, ...(bytes === null ? { removed: true } : {}) };
-    await atomicWrite(list, toJson({ copies: [copy, ...listed] }));
-    this.savedCopies = [copy, ...this.savedCopies];
+  private saveCopy(path: string, kind: Conflict['kind'], side: SavedCopy['side'], bytes: string | Buffer | null): Promise<void> {
+    return canonicalConflicts.saveCopy(this.host, path, kind, side, bytes);
   }
-
-  /**
-   * The saved copies list as stored, keeping only well-formed entries whose copy is a plain file in the recovery
-   * folder. A list that cannot be read lists nothing. `forWrite` (before it is written again): a list that is not
-   * a list of copies is moved aside under another name first, and one that cannot be read now (locked, or no
-   * permission) refuses the write, so the entries either holds are never written over.
-   */
-  private async loadSavedCopies(opts: { forWrite?: boolean } = {}): Promise<SavedCopy[]> {
-    // Never through a recovery folder that is a link out of the project: not even to set a list aside.
-    const file = opts.forWrite ? safeJoin(this.dir, `${LOCAL_DIR}/recovery/${SAVED_COPIES}`) : this.local('recovery', SAVED_COPIES);
-    let list: unknown = [];
-    let text: string | null = null;
-    try {
-      text = await fs.readFile(file, 'utf8');
-    } catch (e) {
-      if (!isMissing(e) && opts.forWrite) throw new Error(`The list of saved copies (${LOCAL_DIR}/recovery/${SAVED_COPIES}) could not be read, so nothing was changed: ${(e as Error).message}`);
-    }
-    if (text !== null) {
-      try {
-        list = JSON.parse(text).copies;
-      } catch {
-        list = undefined;
-      }
-      if (!Array.isArray(list)) {
-        list = [];
-        if (opts.forWrite) await fs.rename(file, this.local('recovery', `copies-unreadable-${Date.now()}.json`));
-      }
-    }
-    // Every well-formed entry is kept in the list as stored, so a copy that is away for a while (a sync tool moved
-    // it) is listed again once it is back; only those whose copy is a plain file here now are shown.
-    const all: SavedCopy[] = [];
-    const shown: SavedCopy[] = [];
-    for (const c of Array.isArray(list) ? list : []) {
-      if (!isSavedCopy(c) || all.some((x) => x.id === c.id)) continue;
-      const entry: SavedCopy = { id: c.id, path: c.path, kind: c.kind, side: c.side, savedAt: c.savedAt, file: c.file, ...(c.removed ? { removed: true } : {}) };
-      all.push(entry);
-      // One entry that cannot be checked (it leads outside the project) is left out; the rest still are shown. A
-      // version that had no file has none to check.
-      const plain = c.removed || (await (async () => (await fs.lstat(safeJoin(this.dir, c.file))).isFile())().catch(() => false));
-      if (plain) shown.push(entry);
-    }
-    this.savedCopies = shown.sort((a, b) => b.savedAt - a.savedAt);
-    return all;
+  private loadSavedCopies(opts: { forWrite?: boolean } = {}): Promise<SavedCopy[]> {
+    return canonicalConflicts.loadSavedCopies(this.host, opts);
   }
-
-  /**
-   * What SiteOrigin Builder generates for a file now: the clean source, a theme file copied from its pack, or one of
-   * the website's icons (undefined while they cannot be made).
-   */
-  private async generatedContent(path: string): Promise<string | Buffer | undefined> {
-    const clean = this.generate(this.state, false);
-    const copy = packFileCopies(this.state).find((c) => c.path === path);
-    if (!clean.has(path) && !copy && SITE_ICON_PATHS.includes(path)) return (await this.siteIcons.make(this.dir, this.state)).files?.get(path);
-    return clean.get(path) ?? (copy ? await readPackFile(copy.pack, copy.file) : undefined);
+  private generatedContent(path: string): Promise<string | Buffer | undefined> {
+    return canonicalConflicts.generatedContent(this.host, path);
   }
-
-  /**
-   * Make the website's icons again when what they are made from changed with no document changing (a favicon file put
-   * back or replaced in the folder, or a set a save stopped waiting for now ready), publishing them as any save does.
-   * Gives the key of what the publication made them from, whether it carried them and, when not, whether they are
-   * still being drawn (rather than impossible to make now), or null when the project is not this app's to write.
-   */
   refreshSiteIcons(): Promise<{ key: string; published: boolean; drawing: boolean } | null> {
-    return this.serialize(async () => {
-      if (this.readOnly || this.unsettled || !(await this.stillOwner())) return null;
-      const key = await this.siteIconSource();
-      // Published already, unless a newer drawing of the same input has been made since (a picture tried again after
-      // the monogram stood in for it).
-      const made = this.siteIcons.madeId(key);
-      if (this.iconsPublished?.key === key && (made === null || made === this.iconsPublished.id)) return { key, published: true, drawing: false };
-      const before = JSON.stringify(this.conflicts);
-      const changedFiles = await this.publishInstalled();
-      if (changedFiles.length || JSON.stringify(this.conflicts) !== before) this.emit('changed', { revision: this.revision, changedDocs: [], changedFiles, label: 'Update site icons', source: 'system' } satisfies SessionEvent);
-      const asked = this.iconsAsked ?? key;
-      const published = asked === this.iconsPublished?.key;
-      return { key: asked, published, drawing: !published && this.siteIcons.drawing(asked) };
-    });
+    return canonicalConflicts.refreshSiteIcons(this.host);
   }
-
-  /**
-   * Whether generated files were edited outside the app, or put back, since the last publication named them (#2237):
-   * the preview's dev server shows such an edit at once, so Project health says so at once too, not at the next save.
-   * The watch names the files (or folders of them) as they are saved; with no `paths`, every file the app claims is
-   * looked at (the editor window brought to the front again). Only when a file's conflict would come or go is the
-   * publication run, as any save runs it; the app's own files, as it left them, cost a stat each. 'busy' while an AI
-   * request holds the project, so the caller asks again once it has ended.
-   */
   checkGeneratedFiles(paths?: Iterable<string>): Promise<'busy' | 'checked'> {
-    const named = paths ? [...new Set(paths)] : null;
-    return this.serialize(async () => {
-      if (this.activeRun) return 'busy';
-      if (this.readOnly || this.unsettled) return 'checked';
-      const prev = this.generated.files;
-      const inflight = this.generated.pending ?? {};
-      const held = new Set(this.conflicts.filter((c) => c.kind === 'generated').map((c) => c.path));
-      const all = [...new Set([...Object.keys(prev), ...Object.keys(inflight), ...held])];
-      const looked = named ? all.filter((p) => named.some((n) => p === n || p.startsWith(`${n}/`))) : all;
-      // A conflict found as a file was about to be replaced came too late for the rest of that publication to allow
-      // for it (no page served as plain HTML while generated code is someone else's): the next one does.
-      let due = this.lateConflict;
-      const pass = new FolderPass();
-      const files = looked.flatMap((path) => {
-        try {
-          return [{ path, ...safeJoinLooking(this.dir, path, pass) }];
-        } catch {
-          return [];
-        }
-      });
-      const hashes = due ? [] : await inBatches(files, async (f) => (await this.seenHash(f.abs, f.st)) ?? (await this.readHash(f.abs)).hash);
-      for (const [i, hash] of hashes.entries()) {
-        const { path, abs } = files[i];
-        // Someone else's: anything there that is none of the app's own versions, nor what it would write there now (a
-        // held file put back as the app generates it today). A file gone is written again by the next save, as ever.
-        const edited = hash !== null && hash !== prev[path] && hash !== inflight[path] && hash !== this.contentHashes.get(abs)?.hash;
-        if (edited !== held.has(path)) {
-          due = true;
-          break;
-        }
-      }
-      if (!due || !(await this.stillOwner())) return 'checked';
-      const before = JSON.stringify([this.conflicts, this.keptPageModules]);
-      let changedFiles: string[];
-      try {
-        changedFiles = await this.publishInstalled();
-      } catch {
-        // The save is unfinished now (publishInstalled): the editor says so.
-        this.emit('history');
-        return 'checked';
-      }
-      if (changedFiles.length || JSON.stringify([this.conflicts, this.keptPageModules]) !== before) this.emit('changed', { revision: this.revision, changedDocs: [], changedFiles, label: 'Generated files checked', source: 'system' } satisfies SessionEvent);
-      return 'checked';
-    });
+    return canonicalConflicts.checkGeneratedFiles(this.host, paths);
   }
-
-  /**
-   * Wait, without holding the project's lock, until the website's icons for the project as it is now are made or
-   * cannot be: an export then finds them ready rather than going out with icons a save stopped waiting for.
-   */
-  async prepareSiteIcons(): Promise<void> {
-    if (!this.readOnly) await this.siteIcons.make(this.dir, this.state, Infinity);
+  prepareSiteIcons(): Promise<void> {
+    return canonicalConflicts.prepareSiteIcons(this.host);
   }
-
-  /** The key naming what the website's icons are made from now, read from the project or from a copy of it in `dir`. */
-  async siteIconSource(dir = this.dir): Promise<string> {
-    return (await this.siteIcons.input(dir, this.state)).key;
+  /** `dir` defaults to the project's folder (session-conflicts.ts). */
+  siteIconSource(dir?: string): Promise<string> {
+    return canonicalConflicts.siteIconSource(this.host, dir);
   }
 
   /** What the icons the last finished publication carried are made from, or null before any could be made. */
   get siteIconsPublished(): string | null {
     return this.iconsPublished?.key ?? null;
   }
-
-  /** Whether the icons made from `key` are being drawn, or waiting to be; or cannot be made now. */
   siteIconsDrawing(key: string): boolean {
-    return this.siteIcons.drawing(key);
+    return canonicalConflicts.siteIconsDrawing(this.host, key);
   }
   siteIconsUnmakeable(key: string): boolean {
-    return this.siteIcons.unmakeable(key);
+    return canonicalConflicts.siteIconsUnmakeable(this.host, key);
   }
-
-  /**
-   * A change stopped because a file was saved outside the app: refused cleanly, to be tried again once the file is
-   * read, unless part of the change was already on disk, which only reopening the project can finish.
-   */
   private diskConflict(e: DiskConflictError): NonNullable<ApplyResult['error']> {
-    // Its journal could not be confirmed gone, so nothing more is saved; yet there is none for reopening to finish.
-    if (this.unsettled && this.writeFailure(e) === 'blocked') return { code: 'CONFLICT', message: STOPPED_UNSAVED, recoverable: false, details: { save: 'blocked' } };
-    // Its journal is on disk: reopening finishes it, so the editor keeps the typed text only to copy (#1435).
-    return this.unsettled ? { code: 'CONFLICT', message: STOPPED_PART_WAY, recoverable: false, ...(this.writeFailure(e) === 'unfinished' ? { details: { save: 'unfinished' } } : {}) } : { code: 'CONFLICT', message: e.message, recoverable: true };
+    return canonicalConflicts.diskConflict(this.host, e);
   }
-
-  /** Before/after blobs for every document that differs between two document maps. */
-  private async diffDocs(prev: Map<string, string>, next: Map<string, string>): Promise<HistoryEntry['docs']> {
-    const changed: HistoryEntry['docs'] = {};
-    for (const p of new Set([...prev.keys(), ...next.keys()])) {
-      const b = prev.get(p);
-      const a = next.get(p);
-      if (b === a) continue;
-      changed[p] = { before: b === undefined ? null : await this.putBlob(b), after: a === undefined ? null : await this.putBlob(a) };
-    }
-    return changed;
+  private diffDocs(prev: Map<string, string>, next: Map<string, string>): Promise<HistoryEntry['docs']> {
+    return canonicalConflicts.diffDocs(this.host, prev, next);
   }
-
-  /** Whether `disk` is the stored version `blob` of `path`, as a save's check of a file before replacing it sees it. */
-  private async sameAsVersion(path: string, disk: string | null, blob: string | null): Promise<boolean> {
-    if (disk === null || blob === null) return false;
-    const version = await this.getBlob(blob).catch(() => null);
-    return version !== null && sameContent(path, disk, version);
+  private sameAsVersion(path: string, disk: string | null, blob: string | null): Promise<boolean> {
+    return canonicalConflicts.sameAsVersion(this.host, path, disk, blob);
   }
-
-  /** Roll forward an interrupted publication: every intended write is stored as a blob before any file is replaced. */
-  private async recoverJournal() {
-    const j = await readIfExists(this.local('journal.json'));
-    // One that is there but cannot be read is never taken for none: the next save would replace the only copy of what
-    // it was saving (#1435).
-    if (j === null && (await fs.lstat(this.local('journal.json')).then(() => true, () => false)))
-      throw new Error('This project has an interrupted save that could not be read. Check that you can read and write the files in its .siteorigin folder, then open it again.');
-    if (!j) return;
-    const keepAside = async (why: string) => {
-      await atomicWrite(this.local('recovery', `journal-${Date.now()}.json`), j);
-      await removeDurable(this.local('journal.json'));
-      this.recoveryNotes.push(why);
-    };
-    let journal: Partial<Journal> & Pick<Journal, 'writes' | 'deletes'>;
-    try {
-      journal = JSON.parse(j);
-    } catch {
-      return keepAside('An interrupted save could not be read, so it was set aside. Your files were not changed.');
-    }
-    // Checked again under the lock: another app may have written this journal after the check before it. One of another
-    // format is refused and left where it is, never set aside as a damaged one is.
-    if (isOtherFormat(journal?.schemaVersion)) throw foreignJournal(journal!.schemaVersion!);
-    // Only well-formed journals for canonical documents, with verified blobs, are ever replayed.
-    if (!journal || journal.schemaVersion !== SCHEMA_VERSION || !Array.isArray(journal.writes) || !Array.isArray(journal.deletes)) return keepAside('An interrupted save could not be read, so it was set aside. Your files were not changed.');
-    const allPaths = [...journal.writes, ...journal.deletes].map((e) => e?.path);
-    const bad = allPaths.some((p) => typeof p !== 'string' || !isCanonicalPath(p)) || new Set(allPaths).size !== allPaths.length;
-    if (bad) return keepAside('An interrupted save referred to files it should not touch, so it was set aside.');
-    // Versions the change had not stored yet travel with it: stored first, since its writes and History name them. One
-    // that is not what its name says is never stored, so a change that needs it is set aside below.
-    if (journal.versions && typeof journal.versions === 'object' && !Array.isArray(journal.versions)) {
-      const named = new Set<unknown>([...journal.writes.flatMap((w) => [w?.blob, w?.before]), ...journal.deletes.map((d) => d?.before)]);
-      const steps = (journal.history as { entries?: unknown } | undefined)?.entries;
-      if (Array.isArray(steps)) for (const e of steps) for (const d of Object.values((e as { docs?: Record<string, { before?: unknown; after?: unknown }> } | null)?.docs ?? {})) named.add(d?.before).add(d?.after);
-      for (const [h, content] of Object.entries(journal.versions)) {
-        if (!named.has(h) || !/^[a-f0-9]{64}$/.test(h) || typeof content !== 'string' || sha(content) !== h) continue;
-        if (!(await this.getBlob(h).then(() => true, () => false))) await atomicWrite(this.local('history', 'blobs', `${h}.json`), content);
-      }
-    }
-    const contents = new Map<string, string>();
-    for (const w of journal.writes) {
-      const c = await this.getBlob(w.blob).catch(() => null);
-      if (c === null) return keepAside('An interrupted save was missing data, so it was set aside. Your files were not changed.');
-      contents.set(w.path, c);
-    }
-    // Every document it would write is of this format, or none is written.
-    for (const [path, content] of contents) {
-      const version = foreignFormat(path, content);
-      if (version !== null) throw new ProjectFormatError(`${formatRefusal(`This project’s unfinished save of ${path}`, version)} Nothing was changed.`);
-    }
-    const marker = this.local('sessions', 'active-run.json');
-    let markerText: string | null;
-    try {
-      markerText = await fs.readFile(marker, 'utf8');
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
-      markerText = null;
-    }
-    if (typeof journal.finishRun === 'string') {
-      // Finishing a run only records its step: the journal is only acted on when that step is whole and applied,
-      // and belongs to the run still marked. Otherwise it is set aside and the marked run is rolled back.
-      let run: { id?: unknown; paths?: Record<string, { before?: unknown; after?: unknown }> } | null = null;
-      let readable = true;
-      try {
-        run = markerText === null ? null : JSON.parse(markerText);
-      } catch {
-        readable = false;
-      }
-      const h = usableJournalHistory(journal.history) ? journal.history : null;
-      const at = h ? h.entries.findIndex((e) => e?.runId === journal.finishRun) : -1;
-      const docs = at >= 0 ? h!.entries[at].docs : null;
-      // A step may change project files besides documents (#1974), which only an AI request's own may.
-      const files: unknown = at >= 0 ? (h!.entries[at].files ?? {}) : {};
-      const fileSteps = files && typeof files === 'object' && Object.keys(files).every(isRunFile) ? Object.values(files as Record<string, unknown>) : null;
-      const steps = docs && typeof docs === 'object' && fileSteps ? [...Object.values(docs), ...fileSteps] : [];
-      // A step that changed only pinned notes (#2000) names no documents or files: its note changes are the evidence instead.
-      const notesOnly = !steps.length && !!fileSteps && !!docs && typeof docs === 'object' && !Object.keys(docs).length && notesOf(h!.entries[at], 'forward').length > 0;
-      const blobs = steps.length ? steps.flatMap((d) => (d && typeof d === 'object' ? [(d as { before?: unknown }).before, (d as { after?: unknown }).after] : [undefined])) : notesOnly ? [] : null;
-      let whole = at >= 0 && at < h!.cursor && !!blobs && (await Promise.all(blobs.map((b) => (b === null ? true : this.getBlob(String(b)).then(() => true, () => false))))).every(Boolean);
-      // The step must cover every file the marked run changed, from its checkpoint to what it left.
-      if (whole && run?.paths && typeof run.paths === 'object')
-        for (const [path, d] of Object.entries(run.paths)) if (d && d.before !== d.after && (docs![path]?.before !== d.before || docs![path]?.after !== d.after)) whole = false;
-      const runFiles = (run as { files?: Record<string, { before?: unknown; after?: unknown }> } | null)?.files;
-      const stepFiles = files as Record<string, { before?: unknown; after?: unknown }>;
-      if (whole && runFiles && typeof runFiles === 'object') {
-        for (const [path, d] of Object.entries(runFiles)) if (d && d.before !== d.after && (stepFiles[path]?.before !== d.before || stepFiles[path]?.after !== d.after)) whole = false;
-        // Nor a file the marked run never changed: the step is exactly the run's.
-        for (const [path, d] of Object.entries(stepFiles)) if (!Object.hasOwn(runFiles, path) || runFiles[path]?.before === runFiles[path]?.after || runFiles[path]?.before !== d?.before || runFiles[path]?.after !== d?.after) whole = false;
-      } else if (whole && Object.keys(stepFiles).length && markerText !== null) whole = false;
-      // A marker that is there must be this run's (one already cleared by an earlier recovery is fine).
-      const sameRun = markerText === null || (readable && run?.id === journal.finishRun);
-      if (!sameRun || !whole)
-        return keepAside(readable ? 'An interrupted AI change could not be finished, so it was undone instead.' : 'An interrupted AI change could not be finished or undone, so its changes were kept as they are.');
-    }
-    // An edit saved into a waiting run's checkpoint (#1281) carries the marker naming that checkpoint, which replaces the
-    // run's own once the save is done. Checked before anything is rolled forward: one that cannot stand in for the marker
-    // on disk leaves the save undone, so the run's recovery restores the checkpoint as it was before the edit.
-    let runMarker: RunMarker | null = null;
-    if (journal.runMarker !== undefined && markerText !== null) {
-      const fit = await this.markerFit(journal.runMarker, markerText);
-      if (fit === 'unfit') return keepAside('An edit saved while the AI waited for an answer could not be finished, so it was set aside. The AI change was undone.');
-      if (fit === 'fits') runMarker = journal.runMarker as RunMarker;
-    }
-    let conflicts = 0;
-    for (const w of journal.writes) {
-      // An earlier recovery of this journal already held this file for the user to choose.
-      if (this.loadedHolds.has(w.path)) {
-        conflicts++;
-        continue;
-      }
-      const disk = await this.diskContent(w.path);
-      const h = disk === null ? null : sha(disk);
-      if (h === w.blob) continue; // already applied
-      // A file that differs from the version this change replaced only in its formatting (saved so by another editor,
-      // which the save's own check let pass) is that version: its replacement was lost, not overtaken.
-      if (h !== w.before && !(await this.sameAsVersion(w.path, disk, w.before))) {
-        // Changed by someone else since: keep their file, and hold this batch's version so the documents
-        // the project is opened with stay consistent with the rest of the batch until the user chooses.
-        conflicts++;
-        this.holdConflict(w.path, contents.get(w.path)!, 'Changed outside SiteOrigin Builder while a save was interrupted.');
-        continue;
-      }
-      await atomicWrite(safeJoin(this.dir, w.path), contents.get(w.path)!);
-    }
-    // Sources are deleted before the definitions that name them, so a definition already gone while its source is
-    // still here was deleted outside the app. Before this save deletes the source too, that is recorded in the marker
-    // of the AI run it belongs to (if any), durably: rolling the run back then reports the deletion rather than
-    // bringing the definition back, however many times recovery is interrupted.
-    const deletedOutside: string[] = [];
-    for (const d of journal.deletes) {
-      if (!COMPONENT_DOC_RE.test(d.path) || (await this.diskContent(d.path)) !== null) continue;
-      const source = await this.sourcePathOf(d.before);
-      if (source && journal.deletes.some((x) => x.path === source) && (await this.diskContent(source)) !== null) deletedOutside.push(d.path);
-    }
-    if (deletedOutside.length && markerText !== null) {
-      let run: { deletedOutside?: unknown } | null = null;
-      try {
-        run = JSON.parse(markerText);
-      } catch {
-        /* an unreadable marker is discarded by run recovery anyway */
-      }
-      // Written before the source goes; if it cannot be, recovery stops here and is tried again on the next open.
-      if (run) {
-        const known = Array.isArray(run.deletedOutside) ? run.deletedOutside : [];
-        await atomicWrite(marker, toJson({ ...run, deletedOutside: [...new Set([...known, ...deletedOutside])] }));
-      }
-    }
-    for (const d of journal.deletes) {
-      if (this.loadedHolds.has(d.path)) {
-        conflicts++;
-        continue;
-      }
-      const disk = await this.diskContent(d.path);
-      if (disk === null) {
-        // Removed before the interruption: the folders that leaves empty go too, as they do after a whole delete.
-        await removeEmptyDirs(dirname(safeJoin(this.dir, d.path)), join(this.dir, d.path.startsWith('src/') ? 'src' : 'siteorigin'));
-        continue;
-      }
-      if (sha(disk) !== d.before && !(await this.sameAsVersion(d.path, disk, d.before))) {
-        conflicts++;
-        this.holdConflict(d.path, null, 'Changed outside SiteOrigin Builder while a save was interrupted.');
-        continue;
-      }
-      // A collection's settings stay while any of its entries is still there (one added outside the app since, or one
-      // held above): an entry is never left without its collection, which would stop the project opening.
-      const settingsOf = collectionPathOf(d.path);
-      if (settingsOf && settingsOf.entryId === undefined) {
-        const left = await fs.readdir(join(this.dir, DOC_DIR, 'collections', settingsOf.collectionId, 'entries')).catch(() => [] as string[]);
-        if (left.some((f) => isCanonicalPath(`${DOC_DIR}/collections/${settingsOf.collectionId}/entries/${f}`))) continue;
-      }
-      await this.removeCanonical(d.path);
-    }
-    // A file the interrupted save had already replaced or removed may not have reached the disk for good yet.
-    await this.syncFoldersOf(allPaths as string[]);
-    // The project files an Undo or Redo moved with its documents (#1974), each only while it holds what it started from.
-    const leftFiles: string[] = [];
-    const hashOrNull = (h: unknown): h is string | null => h === null || (typeof h === 'string' && /^[a-f0-9]{64}$/.test(h));
-    const runFileMoves = runFileOrder((Array.isArray(journal.runFiles) ? journal.runFiles : []).filter((f) => !!f && isRunFile(f.path) && hashOrNull(f.from) && hashOrNull(f.to)).map((f) => f.path))
-      .map((path) => journal.runFiles!.find((f) => f?.path === path)!);
-    const leavingOnReplay = new Set(runFileMoves.filter((f) => f.to === null).map((f) => f.path));
-    for (const f of runFileMoves) {
-      // One that cannot be read just now stops recovery, which the next opening tries again: never taken for an edit.
-      const now = await readRunFile(this.dir, f.path).then(runFileHash, (e: unknown) => ((e as { code?: unknown }).code === RUN_FILE_REFUSED ? undefined : Promise.reject(e)));
-      if (now === f.to) continue;
-      // Changed outside the app since: kept, whatever its version could be read as.
-      if (now !== f.from) {
-        leftFiles.push(f.path);
-        continue;
-      }
-      // A version missing or damaged for good is left; one that cannot be read just now stops recovery too.
-      const text = f.to === null ? null : await this.getBlob(f.to).catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' || e.message === 'A history blob is corrupted.' ? undefined : Promise.reject(e)));
-      // Nor brought back beside another endpoint made for its route while the app was closed, nor declarations whose
-      // names stay as someone else left them.
-      const taken = f.from === null && f.to !== null && isApiEndpointFile(f.path) && (await this.routeTaken(f.path, leavingOnReplay)) !== null;
-      const namesKept = f.path === ENV_DECLARATIONS_FILE && leftFiles.includes(ENV_NAMES_FILE);
-      if (text === undefined || taken || namesKept || !(await putRunFile(this.dir, f.path, f.from, text))) leftFiles.push(f.path);
-    }
-    await this.syncFoldersOf(runFileMoves.map((f) => f.path));
-    if (leftFiles.length) this.recoveryNotes.push(`An interrupted Undo or Redo left ${leftFiles.join(', ')} as ${leftFiles.length === 1 ? 'it is' : 'they are'}: changed outside the app since.`);
-    // Held versions are recorded before the journal goes, so a second crash cannot lose them.
-    await this.saveConflicts();
-    // The undo position and revision the change left, then the run it finished: all before the journal goes.
-    if (usableJournalHistory(journal.history)) await atomicWrite(this.local('history', 'history.json'), toJson(journal.history));
-    if (Number.isInteger(journal.revision)) await this.writeRevision(journal.revision!);
-    const finished = typeof journal.finishRun === 'string';
-    if (finished) await removeDurable(marker);
-    // The marker an edit saved into a waiting run's checkpoint leaves, checked above, before the journal goes: the run's
-    // recovery after this restores the edit with the rest of the checkpoint.
-    else if (runMarker) await atomicWrite(marker, toJson(runMarker));
-    await removeDurable(this.local('journal.json'));
-    this.recoveryNotes.push(
-      conflicts
-        ? `Finished an interrupted save. ${conflicts} file(s) had been changed outside the app and were kept as they are; choose which version to keep in Project health.`
-        : finished && !journal.writes.length && !journal.deletes.length
-          ? 'Finished saving an AI change that was interrupted. It can be undone in one step.'
-          : `Finished an interrupted save (${journal.writes.length + journal.deletes.length} file(s)).`
-    );
+  private recoverJournal(): Promise<void> {
+    return canonicalConflicts.recoverJournal(this.host);
   }
-
-  /**
-   * Whether `m`, the marker an interrupted save carries (Journal.runMarker), may replace the marker on disk
-   * (`markerText`). `fits`: one of the same run, naming only project documents, every file the marker on disk names
-   * and every version it lists as the run's, each checkpoint version it names stored. `other`: the marker on disk is
-   * another run's, or unreadable (run recovery discards that), so it is left alone. `unfit`: it cannot stand in for it.
-   * A version that cannot be read for any other reason than being missing or damaged stops recovery, to be tried again.
-   */
-  private async markerFit(m: unknown, markerText: string): Promise<'fits' | 'other' | 'unfit'> {
-    let onDisk: { id?: unknown; paths?: Record<string, { written?: unknown } | null> } | null;
-    try {
-      onDisk = JSON.parse(markerText);
-    } catch {
-      return 'other';
-    }
-    if (!onDisk || typeof onDisk !== 'object' || typeof onDisk.id !== 'string') return 'other';
-    const marker = m as Partial<RunMarker> | null;
-    const id = marker && typeof marker === 'object' ? marker.id : undefined;
-    if (typeof id === 'string' && id !== onDisk.id) return 'other';
-    if (typeof id !== 'string' || !marker!.paths || typeof marker!.paths !== 'object') return 'unfit';
-    const paths = marker!.paths;
-    const hash = (h: unknown) => h === null || (typeof h === 'string' && /^[a-f0-9]{64}$/.test(h));
-    for (const [path, d] of Object.entries(paths)) if (!isCanonicalPath(path) || !d || typeof d !== 'object' || !hash(d.before) || !hash(d.after) || !Array.isArray(d.written) || !d.written.every(hash)) return 'unfit';
-    // The project files the run wrote besides its documents (#1974), held to the same.
-    const files = marker!.files ?? {};
-    if (!files || typeof files !== 'object') return 'unfit';
-    for (const [path, d] of Object.entries(files)) if (!isRunFile(path) || !d || typeof d !== 'object' || !hash(d.before) || !hash(d.after) || !Array.isArray(d.written) || !d.written.every(hash)) return 'unfit';
-    const filesOnDisk = (onDisk as { files?: Record<string, { written?: unknown } | null> }).files;
-    for (const [path, d] of Object.entries(filesOnDisk && typeof filesOnDisk === 'object' ? filesOnDisk : {})) {
-      const now = Object.hasOwn(files, path) ? files[path] : undefined;
-      const had = Array.isArray(d?.written) ? (d.written as unknown[]) : [];
-      if (!now || had.some((h) => !now.written.includes(h as string | null))) return 'unfit';
-    }
-    // It covers all the run has done: a file the marker on disk names, and a version it lists as the run's, are in it too.
-    for (const [path, d] of Object.entries(onDisk.paths && typeof onDisk.paths === 'object' ? onDisk.paths : {})) {
-      const now = Object.hasOwn(paths, path) ? paths[path] : undefined;
-      const had = Array.isArray(d?.written) ? (d.written as unknown[]) : [];
-      if (!now || had.some((h) => !now.written.includes(h as string | null))) return 'unfit';
-    }
-    for (const d of [...Object.values(paths), ...Object.values(files)]) {
-      if (d.before === null) continue;
-      try {
-        await this.getBlob(d.before);
-      } catch (e) {
-        if ((e as NodeJS.ErrnoException).code === 'ENOENT' || (e as Error).message === 'A history blob is corrupted.') return 'unfit';
-        throw e;
-      }
-    }
-    return 'fits';
+  private markerFit(m: unknown, markerText: string): Promise<'fits' | 'other' | 'unfit'> {
+    return canonicalConflicts.markerFit(this.host, m, markerText);
   }
-
-  /**
-   * An AI run without a completion marker is restored to its pre-run state. Only the files the run
-   * changed are touched, and only when they still hold exactly what the run wrote.
-   */
-  private async recoverInterruptedRun() {
-    // Checked again where it is rolled back, before any file is: a replayed journal can have replaced the marker.
-    await assertKnownRollback(this.dir);
-    const marker = await readIfExists(this.local('sessions', 'active-run.json'));
-    if (!marker) return;
-    let run: { id: string; paths: Record<string, { before: string | null; after: string | null; written?: Array<string | null> }>; files?: RunMarker['files']; deletedOutside?: unknown };
-    try {
-      run = JSON.parse(marker);
-    } catch {
-      await removeDurable(this.local('sessions', 'active-run.json'));
-      return;
-    }
-    const conflicts: string[] = [];
-    let restored = 0;
-    for (const [path, d] of Object.entries(run.paths ?? {})) {
-      if (!isCanonicalPath(path)) continue;
-      const disk = await this.diskContent(path);
-      const h = disk === null ? null : sha(disk);
-      // Never written, or already restored. The run is being undone, so a version an interrupted save of
-      // the run was holding no longer applies.
-      if (h === d.before) {
-        // An AI hold whose attempted version could not be listed under Saved copies yet stays until it is.
-        if (await this.saveAttempt(path).then(() => true, () => false)) this.releaseConflict(path);
-        continue;
-      }
-      const before = d.before === null ? null : await this.getBlob(d.before).catch(() => undefined);
-      // A code component's definition and source are only ever published together (and a delete removes the source
-      // first), so a definition missing beside its source was deleted outside the app. A source recovery is itself
-      // holding for the user is not evidence of that: the save that held it may have removed the definition.
-      // An interrupted save of the run that went on to delete the source records what it found in the marker.
-      const source = h === null && COMPONENT_DOC_RE.test(path) ? await this.sourcePathOf(d.before) : null;
-      const deletedOutside =
-        (Array.isArray(run.deletedOutside) && run.deletedOutside.includes(path)) || (!!source && !this.pending.has(source) && (await this.diskContent(source)) !== null);
-      // Any version the run itself wrote (an earlier batch, if it stopped between batches) is the run's to undo.
-      // A hold saved by an earlier session is the user's pending choice: never decided for them here.
-      const runWrote = !deletedOutside && !this.loadedHolds.has(path) && (h === d.after || (Array.isArray(d.written) && d.written.includes(h)));
-      if (!runWrote || before === undefined) {
-        conflicts.push(path);
-        // The pre-run version is what the project is restored to, so it is the version held for the user.
-        // The latest version the run recorded for it (stored before the marker named it) is shown beside it.
-        if (before !== undefined) {
-          this.holdConflict(path, before, 'Changed outside SiteOrigin Builder during an interrupted AI run.', { attempted: attemptAt(d.after) });
-          await this.attemptContent(path);
-        }
-        continue;
-      }
-      if (before === null) await this.removeCanonical(path);
-      else await atomicWrite(safeJoin(this.dir, path), before);
-      this.releaseConflict(path);
-      restored++;
-    }
-    // The project files it wrote besides its documents (#1974), each only while it holds a version the run put there.
-    const keptFiles: string[] = [];
-    const runFiles = run.files && typeof run.files === 'object' ? run.files : {};
-    for (const path of runFileOrder(Object.keys(runFiles))) {
-      const d = runFiles[path];
-      if (!isRunFile(path) || !d || typeof d !== 'object') continue;
-      if (path === ENV_DECLARATIONS_FILE && keptFiles.includes(ENV_NAMES_FILE)) continue;
-      const disk = await readRunFile(this.dir, path).catch((e: unknown) => (isAuthorShaped(e) ? undefined : Promise.reject(e)));
-      if (disk === undefined) {
-        keptFiles.push(path);
-        continue;
-      }
-      const h = runFileHash(disk);
-      if (h === d.before) continue;
-      const before = d.before === null ? null : await this.getBlob(d.before).catch(() => undefined);
-      const runWrote = h === d.after || (Array.isArray(d.written) && d.written.includes(h));
-      // An endpoint the run deleted is never brought back beside another made for its route since (#3062): one the run
-      // made itself goes as it is rolled back.
-      const made = new Set(Object.entries(runFiles).filter(([, g]) => g && typeof g === 'object' && g.before === null).map(([p]) => p));
-      const taken = disk === null && typeof before === 'string' && isApiEndpointFile(path) && (await this.otherAtRoute(path, made)) !== null;
-      if (runWrote && !taken && before !== undefined && (await putRunFile(this.dir, path, h, before))) restored++;
-      else keptFiles.push(path);
-    }
-    if (keptFiles.length) this.recoveryNotes.push(`An interrupted AI change left ${keptFiles.join(', ')} as ${keptFiles.length === 1 ? 'it is' : 'they are'}: changed outside the app since the AI wrote ${keptFiles.length === 1 ? 'it' : 'them'}.`);
-    await this.saveConflicts();
-    if (conflicts.length) {
-      this.recoveryNotes.push(`An interrupted AI change was only partly reverted: ${conflicts.length} file(s) were changed outside the app. Choose which version to keep in Project health.`);
-    } else if (restored && !keptFiles.length) {
-      this.recoveryNotes.push('An AI change was interrupted before it finished. The project was restored to how it was before that request.');
-    }
-    // A file restored by an earlier, interrupted attempt may not have reached the disk for good yet.
-    await this.syncFoldersOf([...Object.keys(run.paths ?? {}).filter(isCanonicalPath), ...Object.keys(runFiles).filter(isRunFile)]);
-    await removeDurable(this.local('sessions', 'active-run.json'));
+  private recoverInterruptedRun(): Promise<void> {
+    return canonicalConflicts.recoverInterruptedRun(this.host);
   }
-
-  /**
-   * Flush the folders of these project files, and every folder above them up to the project, so changes already
-   * made to them (by an attempt that stopped part way, perhaps creating the folders) survive a power loss.
-   */
-  private async syncFoldersOf(paths: string[]) {
-    const dirs = new Set<string>();
-    for (const p of paths) for (let d = dirname(safeJoin(this.dir, p)); d.startsWith(this.dir) && !dirs.has(d); d = dirname(d)) dirs.add(d);
-    for (const dir of dirs) if (existsSync(dir)) await syncDir(dir);
+  private syncFoldersOf(paths: string[]): Promise<void> {
+    return canonicalConflicts.syncFoldersOf(this.host, paths);
   }
 
   // -------------------------------------------------------------------------
-  // Writing
+  // Writing and publishing: session-writes.ts
   // -------------------------------------------------------------------------
 
-  private async writeAllDocs() {
-    this.docs = stateToDocs(this.state);
-    // In the order they were always written, but for the pages and component definitions, which need nothing of each
-    // other: the manifest, which says the folder holds a project, then the documents every page and component is
-    // read with (the site, its tokens, its library and its theme's lock), one after another; then the pages and
-    // components a few at a time, each as durably, into folders made first; then the rest one after another (each
-    // collection's settings before its entries, a component's code after its definition).
-    const docs = [...this.docs];
-    const together = ([path]: [string, string]) => path.startsWith(`${DOC_DIR}/pages/`) || path.startsWith(`${DOC_DIR}/components/`);
-    const first = docs.findIndex(together);
-    const at = first < 0 ? docs.length : first;
-    const batch = docs.slice(at).filter(together);
-    const after = docs.slice(at).filter((d) => !together(d));
-    for (const [path, content] of docs.slice(0, at)) await atomicWrite(safeJoin(this.dir, path), content);
-    await ensureParents(this.dir, batch.map(([path]) => path));
-    await eachAtMost(WRITES_AT_ONCE, batch, ([path, content]) => atomicWrite(safeJoin(this.dir, path), content));
-    for (const [path, content] of after) await atomicWrite(safeJoin(this.dir, path), content);
+  private writeAllDocs(): Promise<void> {
+    return canonicalWrites.writeAllDocs(this.host);
   }
-
-  /**
-   * Persist a new canonical state, regenerate derived files and record history. `cursor` moves the undo position
-   * instead of recording a new step (undo and redo). A save that fails is kept for the editor to show until a later one
-   * succeeds; one stopped cleanly by a file saved outside the app is a conflict instead, which Project health lists.
-   */
-  private async persist(next: ProjectState, opts: PersistOptions): Promise<SessionEvent> {
-    try {
-      return await this.writeState(next, opts);
-    } catch (e) {
-      if (e instanceof GuardRefusal) throw e;
-      if (!(e instanceof DiskConflictError) || this.unsettled) {
-        // What became of it (#1435): nothing of it written; its documents in place, with only the rest of the save left
-        // for reopening to finish; its journal on disk, which reopening finishes; or its journal never put in place (its
-        // rename failed), so reopening finishes nothing of it, although nothing more is saved until then.
-        const kind: WriteFailure = !this.unsettled ? 'failed' : this.state === next ? 'landed' : this.journalInPlace && this.journalOf(this.revision + 1) ? 'unfinished' : 'blocked';
-        // The save indicator names the change reopening finishes, and so none that it does not.
-        this.failedSave = kind === 'blocked' ? null : { label: opts.label, message: e instanceof Error && e.message ? e.message : String(e) };
-        if (e && typeof e === 'object') this.writeFailures.set(e, kind);
-        this.emit('save-failed');
-      }
-      throw e;
-    }
+  private persist(next: ProjectState, opts: PersistOptions): Promise<SessionEvent> {
+    return canonicalWrites.persist(this.host, next, opts);
   }
-
-  private async writeState(next: ProjectState, opts: PersistOptions): Promise<SessionEvent> {
-    this.journalInPlace = false;
-    // Frozen now, as it will be once it is the project: generated and serialized as it will stay.
-    frozen(next);
-    // A state whose theme is not available here would be generated from the wrong pack.
-    const pin = themePinProblem(next);
-    if (pin) throw new Error(pin);
-    // Generate first: a generator failure must not leave canonical documents half-published.
-    const generatingClean = perf.span('session.generate', { variant: 'clean' });
-    const clean = this.generate(next, false);
-    generatingClean();
-    const generatingDev = perf.span('session.generate', { variant: 'dev' });
-    const generated = { clean, dev: this.generate(next, true) };
-    generatingDev();
-    // The documents the change rewrites, adds and removes: every document serialized, each compared with its last text.
-    const finding = perf.span('session.changedDocs');
-    const nextDocs = stateToDocs(next);
-    const rewritten: Array<[string, string]> = [];
-    for (const [path, content] of nextDocs) if (this.docs.get(path) !== content) rewritten.push([path, content]);
-    const removed: Array<[string, string]> = [];
-    for (const [path, prev] of this.docs) if (!nextDocs.has(path)) removed.push([path, prev]);
-    finding({ docs: nextDocs.size, changed: rewritten.length + removed.length });
-    const changed: Record<string, { before: string | null; after: string | null }> = {};
-    const writes: Array<{ path: string; blob: string; content: string; before: string | null }> = [];
-    const deletes: Array<{ path: string; before: string }> = [];
-    // The versions this change's journal and History step name that are not stored yet: stored with the journal.
-    const blobs = new Map<string, string>();
-    const blobOf = (content: string) => {
-      const h = sha(content);
-      if (!blobs.has(h) && !existsSync(this.local('history', 'blobs', `${h}.json`))) blobs.set(h, content);
-      return h;
-    };
-    for (const [path, content] of rewritten) {
-      const prev = this.docs.get(path);
-      changed[path] = { before: prev === undefined ? null : blobOf(prev), after: blobOf(content) };
-      writes.push({ path, blob: changed[path].after!, content, before: changed[path].before });
-    }
-    for (const [path, prev] of removed) {
-      changed[path] = { before: blobOf(prev), after: null };
-      // A file already gone (#1540) is History's to put back, never the journal's to remove: a file put back there
-      // before an interrupted save is finished is kept.
-      if (!opts.absent?.has(path)) deletes.push({ path, before: changed[path].before! });
-    }
-    // A batch saved as steps (CommitOptions.steps): each step goes from the documents the one before it left to its own,
-    // every version stored with this change for Undo and Redo to find. A step that changed nothing records nothing.
-    const stepped: Array<{ docs: HistoryEntry['docs']; coalesceKey: string }> = [];
-    if (opts.stepStates) {
-      let from = this.docs;
-      for (const [i, state] of opts.stepStates.entries()) {
-        const to = state === next ? nextDocs : stateToDocs(frozen(state));
-        const docs: HistoryEntry['docs'] = {};
-        for (const path of new Set([...from.keys(), ...to.keys()])) {
-          const b = from.get(path);
-          const a = to.get(path);
-          if (b !== a) docs[path] = { before: b === undefined ? null : blobOf(b), after: a === undefined ? null : blobOf(a) };
-        }
-        if (Object.keys(docs).length) stepped.push({ docs, coalesceKey: opts.steps![i] });
-        from = to;
-      }
-      // A document a step changes and a later one puts back is written again as it is: its journal checks it is still
-      // that, as late as any write is checked and when a save is finished on reopening, so its steps undo from there.
-      for (const path of new Set(stepped.flatMap((st) => Object.keys(st.docs)))) {
-        const content = nextDocs.get(path);
-        if (Object.hasOwn(changed, path) || content === undefined) continue;
-        const blob = blobOf(content);
-        writes.push({ path, blob, content, before: blob });
-      }
-    }
-    // An edit saved into a waiting run's checkpoint (#1281) is the author's step from that checkpoint: what the run
-    // changed before it is the run's own, recorded when the run finishes, from the checkpoint the edit leaves.
-    const run = opts.rebaseRun ? this.activeRun : null;
-    if (opts.rebaseRun && !run) throw new Error('That AI request is no longer running.');
-    const rebased = opts.rebaseRun ? stateToDocs(frozen(opts.rebaseRun)) : null;
-    const step: HistoryEntry['docs'] = {};
-    if (run && rebased)
-      for (const path of new Set([...run.before.keys(), ...rebased.keys()])) {
-        const b = run.before.get(path);
-        const a = rebased.get(path);
-        if (b !== a) step[path] = { before: b === undefined ? null : blobOf(b), after: a === undefined ? null : blobOf(a) };
-      }
-    // Authored sources go before the definitions that name them, so a component's definition is never missing
-    // beside its source part way through a delete: recovery can then tell that from a definition deleted outside.
-    // Entries go before their collection's settings for the same reason: an entry is never left without the collection
-    // it belongs to, which reading the project would refuse.
-    // A source's converter goes before its settings, which name it.
-    const deleteRank = (p: string) => (CUSTOM_SOURCE_RE.test(p) || converterPathOf(p) !== null ? 0 : collectionPathOf(p)?.entryId !== undefined ? 1 : 2);
-    deletes.sort((a, b) => deleteRank(a.path) - deleteRank(b.path));
-    // A change worked out from the whole project (a theme update or switch, a format update) also depends on files it
-    // does not write: what builds on a component, what its placements hold. One changed outside the app since it was
-    // read (an edit the watcher has not delivered yet) makes those checks stale, so the change waits for it. The
-    // manifest says nothing they read, and the watcher does not see it change. The files it writes are checked after
-    // this, last, so an edit to one of them while this reads is still caught.
-    if (opts.wholeProject) {
-      // Files held in conflict are SiteOrigin Builder's version until settled, whatever is on disk.
-      const unloaded = await this.unloadedEdit(new Set([...Object.keys(changed), MANIFEST, ...this.pending.keys(), ...(opts.absent ?? [])]));
-      if (unloaded) throw new DiskConflictError(unloaded);
-    }
-    // A change to an entry is allowed by its collection's settings, which it may not write (a synced collection's
-    // entries are read-only): one changed outside the app since it was read makes the change wait for it.
-    // So is a step of one saved as steps (CommitOptions.steps) that a later step puts back as it was.
-    const touched = new Set([...Object.keys(changed), ...stepped.flatMap((st) => Object.keys(st.docs))]);
-    const settings = new Set([...touched].flatMap((p) => (collectionPathOf(p)?.entryId !== undefined ? [collectionDocPath(collectionPathOf(p)!.collectionId)] : [])));
-    for (const path of settings) if (!Object.hasOwn(changed, path) && !sameContent(path, await this.diskContent(path), this.docs.get(path) ?? null)) throw new DiskConflictError(path);
-    // Never overwrite a newer version on disk (for example an edit the file watcher has not delivered yet). A file
-    // that already holds exactly what this change leaves there (a source kept when its definition was deleted
-    // outside the app, say) is not overwritten by it.
-    const unchangedOnDisk = async (path: string) => {
-      const disk = await this.diskContent(path);
-      // Still gone, and nothing else: a file back there (even as it was) is never removed with the component.
-      if (opts.absent?.has(path)) {
-        if (disk === null && !nextDocs.has(path)) return true;
-        throw new DiskConflictError(path);
-      }
-      const target = nextDocs.get(path);
-      const already = (!this.activeRun || !!opts.checkpointRun) && target !== undefined && disk !== null && sameContent(path, disk, target);
-      if (!sameContent(path, disk, this.docs.get(path) ?? null) && !already) throw new DiskConflictError(path);
-      return true;
-    };
-    // So is a file a step changes and a later one puts back: its steps are Undo's to take back from what is there.
-    for (const path of touched) await unchangedOnDisk(path);
-    // The project files an Undo or Redo moves with its documents hold what it starts from, or nothing is written.
-    for (const f of opts.runFiles ?? []) if ((await readRunFile(this.dir, f.path).then(runFileHash, () => undefined)) !== f.from) throw new DiskConflictError(f.path);
-    // An AI run's marker names the version it is leaving each file at, which is stored before the marker names it.
-    if (this.activeRun) {
-      await this.storeBlobs(blobs);
-      blobs.clear();
-      // The marker an edit saved into the checkpoint leaves goes with its journal instead: until that is on disk, a crash
-      // restores the checkpoint without it, and the files without it are still the run's own. A run's History step is
-      // the author's: its marker already names nothing (stepHistoryForRun).
-      if (!rebased && !opts.checkpointRun) await this.writeRunMarker(nextDocs);
-    }
-    const rebasedMarker = run && rebased ? await this.runMarker(rebased, nextDocs) : undefined;
-    const runMarker = rebasedMarker?.marker;
-    // The undo position is part of the change: planned now, journaled with the documents, installed with them. A change
-    // folded into History (amendHistory) is journaled with the History it leaves too.
-    const planned = rebased
-      ? Object.keys(step).length
-        ? this.planHistory(step, opts, this.revision + 1)
-        : null
-      : opts.stepStates
-        ? stepped.length
-          ? this.planHistory(stepped, opts, this.revision + 1)
-          : null
-        : opts.history !== false && (Object.keys(changed).length || opts.notes?.length)
-        ? this.planHistory(changed, opts, this.revision + 1)
-        : opts.cursor !== undefined
-          ? { history: withNotesPending({ ...this.history, cursor: opts.cursor }, opts.notesPending), pruned: false, entryId: undefined }
-          : opts.amendHistory && Object.keys(changed).length
-            ? { history: amendedHistory(this.history, changed), pruned: false, entryId: undefined }
-            : null;
-    const journaled = !!(writes.length || deletes.length || planned || opts.runFiles?.length);
-    // A guard (CommitOptions.guard) is asked now, and again as the journal is about to take its place: the last moment
-    // the change can be turned away whole, with nothing of it on disk but its blobs.
-    const guard = opts.guard;
-    const stillAllowed = () => {
-      const refused = guard?.(next);
-      if (refused) throw new GuardRefusal(refused);
-      return true;
-    };
-    stillAllowed();
-    let changedFiles: string[];
-    // Files replaced or removed so far: a change stopped before the first one has changed nothing on disk.
-    let installed = 0;
-    // The documents, History and revision of this change, written and flushed beside their paths before they replace them.
-    let staged: StagedWrite[] = [];
-    // Whether this change's journal may be on disk: from the moment it is about to take its place.
-    let journalPlaced = false;
-    let event!: SessionEvent;
-    // What a listener of the announcement threw, raised once the save is done, as it was when the save announced last.
-    let unheard: { error: unknown } | null = null;
-    try {
-      // Journal first, then replace files. Each durable file is written and flushed beside its path, several at once,
-      // before any takes its place, so their flushes overlap; a folder is flushed once for all the files renamed in it.
-      // A batch with many or large new versions (a sync of a whole collection) stores them first, as a smaller journal
-      // is quicker to write than they are; it carries the rest.
-      if (blobs.size > CARRIED_VERSIONS || [...blobs.values()].reduce((n, c) => n + c.length, 0) > CARRIED_BYTES) {
-        await this.storeBlobs(blobs);
-        blobs.clear();
-      }
-      if (journaled)
-        await this.placeJournal(
-          {
-            writes: writes.map(({ path, blob, before }) => ({ path, blob, before })),
-            deletes,
-            history: planned?.history,
-            revision: this.revision + 1,
-            ...(runMarker ? { runMarker } : {}),
-            ...(opts.runFiles?.length ? { runFiles: opts.runFiles.map(({ path, from, to }) => ({ path, from, to })) } : {}),
-            ...(blobs.size ? { versions: Object.fromEntries(blobs) } : {})
-          },
-          async () => {
-            journalPlaced = true;
-            return stillAllowed();
-          }
-        );
-      try {
-        // A code component's source the preview watches is replaced with the files generated from it, in one update.
-        changedFiles = await this.publishing(async () => {
-          // The documents, flushed together once the journal that can finish them is on disk.
-          staged = await stageWrites(writes.map((w) => ({ path: safeJoin(this.dir, w.path), data: w.content })));
-          // Each file is checked again just before it is replaced or removed: one saved outside the app since the check
-          // above (while the journal was being written) is never replaced unseen.
-          for (const [i, w] of writes.entries()) {
-            await staged[i].replace(() => unchangedOnDisk(w.path));
-            this.landing?.add(w.path);
-            installed++;
-          }
-          // Still gone, checked again just before the documents that named it are removed.
-          for (const path of opts.absent ?? []) if (Object.hasOwn(changed, path)) await unchangedOnDisk(path);
-          for (const d of deletes) {
-            await unchangedOnDisk(d.path);
-            await this.removeCanonical(d.path);
-            this.landing?.add(d.path);
-            installed++;
-          }
-          // The documents, their undo position and the revision change together, before the generated files are
-          // written: a snapshot taken while those land (which can take a second on Windows) never shows the new
-          // documents beside the History and revision of the step before, which would show one step too few to undo.
-          this.carryChecks(this.state, next, Object.keys(changed));
-          this.state = next;
-          this.docs = nextDocs;
-          for (const w of writes) this.absentSources.delete(w.path);
-          // The run's checkpoint holds the edit from now on, as its marker will once the journal is done.
-          if (run && rebased && rebasedMarker) {
-            run.before = rebased;
-            run.beforeState = opts.rebaseRun!;
-            run.written = rebasedMarker.written;
-          }
-          if (planned) this.history = planned.history;
-          this.revision++;
-          // The run's History step is taken: it goes on from the project the step leaves, with nothing of its own yet.
-          if (opts.checkpointRun && this.activeRun?.id === opts.checkpointRun) this.activeRun = { ...this.runCheckpoint(opts.checkpointRun), stepped: true };
-          return this.publishGenerated(false, generated);
-        });
-        // The project files it moves with them, once the documents are in place: a crash from here on finishes them. An
-        // endpoint brought back beside one made for its route since, or declarations whose names were kept, stay.
-        const leavingFiles = new Set((opts.runFiles ?? []).filter((f) => f.to === null).map((f) => f.path));
-        for (const f of opts.runFiles ?? []) {
-          const namesKept = f.path === ENV_DECLARATIONS_FILE && (opts.runFiles ?? []).some((n) => n.path === ENV_NAMES_FILE && n.moved === false);
-          const taken = f.from === null && f.to !== null && isApiEndpointFile(f.path) && (await this.routeTaken(f.path, leavingFiles)) !== null;
-          f.moved = !namesKept && !taken && (await putRunFile(this.dir, f.path, f.from, f.text));
-        }
-        const files = changedFiles;
-        const announce = () => {
-          // This save reached the disk, so an earlier one that failed no longer describes the project.
-          this.failedSave = null;
-          event = { revision: this.revision, changedDocs: Object.keys(changed), changedFiles: files, label: opts.label, source: opts.source ?? 'user', entryId: planned?.entryId };
-          perf.mark('session.changed', { revision: this.revision, docs: event.changedDocs.length, files: files.length });
-          try {
-            this.emit('changed', event);
-          } catch (error) {
-            unheard = { error };
-          }
-        };
-        // A journaled change is committed now: its journal is on disk, so a crash from here on finishes it, and its
-        // documents and the preview's files are in place. It is announced at once, so the editor need not wait for its
-        // versions, History and revision to take their places and the journal to go; a failure to finish them still
-        // says the project must be reopened. One with no journal has only its revision to record, so that comes first.
-        if (journaled) announce();
-        await this.finishSave(staged, [
-          ...this.blobWrites(blobs),
-          ...(planned ? [{ path: this.local('history', 'history.json'), data: toJson(planned.history) }] : []),
-          ...(runMarker ? [{ path: this.local('sessions', 'active-run.json'), data: toJson(runMarker) }] : []),
-          { path: this.local('state.json'), data: toJson({ revision: this.revision }) }
-        ]);
-        if (!journaled) announce();
-      } finally {
-        await Promise.all(staged.map((f) => f.discard()));
-      }
-      if (journaled) await removeDurable(this.local('journal.json'));
-    } catch (e) {
-      // Turned away by its guard before its journal took its place: nothing of it reached the project.
-      if (e instanceof GuardRefusal) throw e;
-      // Stopped by a file saved outside the app before anything was replaced: nothing of this change is on disk, so
-      // its journal goes and the project carries on (an AI request's own recovery marker is left to its rollback). An
-      // edit saved into a run's checkpoint left the run's marker as it was, so that goes on too.
-      if (journaled && installed === 0 && (!this.activeRun || !!runMarker || !!opts.checkpointRun) && e instanceof DiskConflictError) {
-        const cleared = await removeDurable(this.local('journal.json')).then(
-          () => true,
-          () => false
-        );
-        if (cleared) throw e;
-      }
-      // The journal on disk may now describe this change; a later save would replace it. Reopening finishes it. One
-      // stopped before its journal could take its place left only versions no journal names: nothing to finish.
-      if (journalPlaced) this.unsettled = true;
-      throw e;
-    }
-    if (planned && (planned.pruned || --this.gcCountdown <= 0)) this.sweepSoon();
-    // Set inside `announce`, which the compiler cannot follow.
-    const listener = unheard as { error: unknown } | null;
-    if (listener) throw listener.error;
-    return event;
+  private writeState(next: ProjectState, opts: PersistOptions): Promise<SessionEvent> {
+    return canonicalWrites.writeState(this.host, next, opts);
   }
-
-  /**
-   * Put a change's journal in place for good: flushed, renamed, its folder flushed. It carries the versions it names
-   * that are not stored yet (`versions`), so nothing else need reach the disk before it. `beforeReplace` is asked as
-   * the journal is about to take its place.
-   */
-  private async placeJournal(j: Omit<Journal, 'schemaVersion'>, beforeReplace: () => Promise<boolean>) {
-    const [journal] = await stageWrites([{ path: this.local('journal.json'), data: toJson({ schemaVersion: SCHEMA_VERSION, ...j } satisfies Journal) }]);
-    try {
-      if (await journal.replace(beforeReplace)) this.journalInPlace = true;
-      await syncStaged([journal]);
-    } finally {
-      await journal.discard();
-    }
+  private placeJournal(j: Omit<Journal, 'schemaVersion'>, beforeReplace: () => Promise<boolean>): Promise<void> {
+    return canonicalWrites.placeJournal(this.host, j, beforeReplace);
   }
-
-  /**
-   * The end of a save, once the preview has its update: the versions its journal carries, the History that names them
-   * and the revision (`files`, flushed together) take their places after the documents (`documents`, in place already),
-   * then every folder a file of the save was renamed in is flushed, together, before its journal goes.
-   */
-  private async finishSave(documents: StagedWrite[], files: Array<{ path: string; data: string }>) {
-    const staged = await stageWrites(files);
-    try {
-      for (const f of staged) await f.replace();
-      await syncStaged([...documents, ...staged]);
-    } finally {
-      await Promise.all(staged.map((f) => f.discard()));
-    }
+  private finishSave(documents: StagedWrite[], files: Array<{ path: string; data: string }>): Promise<void> {
+    return canonicalWrites.finishSave(this.host, documents, files);
   }
-
-  private async writeJournal(j: Omit<Journal, 'schemaVersion'>, beforeReplace?: () => Promise<boolean>): Promise<boolean> {
-    // Asked again before each Windows rename retry too: the journal is the run's decision, and what decided it must hold.
-    return atomicWrite(this.local('journal.json'), toJson({ schemaVersion: SCHEMA_VERSION, ...j } satisfies Journal), beforeReplace ? { beforeReplace, retryCheck: beforeReplace } : {});
+  private writeJournal(j: Omit<Journal, 'schemaVersion'>, beforeReplace?: () => Promise<boolean>): Promise<boolean> {
+    return canonicalWrites.writeJournal(this.host, j, beforeReplace);
   }
-
-  /**
-   * The npm packages the project's package.json declares now (#1480), which a developer's code may import. Read when a
-   * check needs them, so a package added or removed (in the app or outside it) counts from the next check on.
-   */
-  async declaredPackages(): Promise<Set<string>> {
-    return declaredPackages(await readIfExists(join(this.dir, 'package.json')).catch(() => null));
+  declaredPackages(): Promise<Set<string>> {
+    return canonicalWrites.declaredPackages(this.host);
   }
-
-  /** The names of the code components whose code imports the npm package `name` (#1480), however it imports it. */
-  async packageUsers(name: string): Promise<string[]> {
-    const users: string[] = [];
-    for (const def of Object.values(this.state.components)) if (def.kind === 'code' && def.source && (await importedPackages(def.source)).includes(name)) users.push(def.name);
-    return users;
+  packageUsers(name: string): Promise<string[]> {
+    return canonicalWrites.packageUsers(this.host, name);
   }
-
-  /**
-   * Whether code in `state` finds a file of the project at `path` (CheckOptions.modules): a code component's source,
-   * a file of the project's own on disk (never a folder) that the app never wrote nor holds a component's code in, or a file the app writes for
-   * `writes` (the runtime helpers, the designs' files, the theme's font copies). A file the app wrote before is there
-   * only while it still writes it, whatever is on disk now. The app's files are made only when an import reaches
-   * past the others, once per resolver and state, unless `files` already holds them.
-   */
   projectModules(state: ProjectState, files?: Map<string, string>, writes: ProjectState = state): (path: string) => boolean {
-    const sources = componentSources(state.components);
-    const saved = componentSources(this.state.components);
-    let made: Set<string> | null | undefined = files ? new Set([...files.keys(), ...packFileCopies(writes, this.generation).map((c) => c.path)]) : undefined;
-    return (path) => {
-      if (sources(path) !== undefined) return true;
-      // A code component's file is the app's too: it goes with the component.
-      if (!Object.hasOwn(this.generated.files, path) && saved(path) === undefined) {
-        try {
-          if (statSync(safeJoin(this.dir, path)).isFile()) return true;
-        } catch {
-          // Not a file of the project's own: the app may still write one there.
-        }
-      }
-      made ??= this.writtenFiles(writes);
-      // A project that cannot be generated is refused by its save, which says why; no import is blamed for it.
-      return made === null || made.has(path);
-    };
+    return canonicalWrites.projectModules(this.host, state, files, writes);
   }
-
-  /**
-   * Whether the app writes a project-relative path or holds it as its own, for the code workspace (#1483): anything in
-   * src/lib/siteorigin/, a file it generated or is generating, one its next publication writes for the project as it is
-   * now (a page added since takes its route), and a code component's file. A server hook of the project's own (as
-   * publication finds it, ownServerHook) is the project's. Names are compared folded, as a disk that ignores case
-   * compares them. When the project cannot be generated, so what it writes cannot be said, every path is the app's.
-   */
   appWrites(): (path: string) => boolean {
-    const claimed = [...Object.keys(this.generated.files), ...Object.keys(this.generated.pending ?? {})];
-    const written = this.writtenFiles(this.state);
-    const hook = this.ownServerHook();
-    const sources = componentSources(this.state.components);
-    const app = new Set([...claimed, ...(written ?? [])].map(foldName));
-    return (path) => {
-      if (isAppCodePath(path) || written === null) return true;
-      if (hook !== undefined && foldName(hook) === foldName(path)) return false;
-      return app.has(foldName(path)) || sources(path) !== undefined;
-    };
+    return canonicalWrites.appWrites(this.host);
   }
-
-  /**
-   * The project's own server hook (#2798), as publication finds it (ownServerHook): its path, or undefined when the site
-   * runs only the hook SiteOrigin Builder generates, which every site has and which needs no server of its own.
-   */
   ownServerHook(): string | undefined {
-    return ownServerHook(this.dir, Object.hasOwn(this.generated.files, SERVER_HOOK_FILE) || Object.hasOwn(this.generated.pending ?? {}, SERVER_HOOK_FILE));
+    return canonicalWrites.ownServerHook(this.host);
   }
-
-  /** The files the app writes for `state`, or null when it cannot be generated; kept per state, as states never change. */
   private writtenFiles(state: ProjectState): Set<string> | null {
-    const known = this.written.get(state);
-    if (known !== undefined) return known;
-    let files: Set<string> | null;
-    try {
-      files = new Set([...this.generate(state, false).keys(), ...packFileCopies(state, this.generation).map((c) => c.path)]);
-    } catch {
-      files = null;
-    }
-    this.written.set(state, files);
-    return files;
+    return canonicalWrites.writtenFiles(this.host, state);
   }
-
-  /**
-   * projectModules for code being edited and not yet saved (the code editor's check, as it types): the project as it
-   * is, with the draft as the code of the component it edits. What the app writes is read from the project as it is
-   * (made once per saved state), and only for an import that finds nothing there, from the project with the draft in
-   * it: what the app writes can hang on the code itself (the search helper is written once a component searches).
-   * A new component's draft stands in under a name of its own, which no import may find.
-   */
   draftModules(source: string, definitionId?: string): (path: string) => boolean {
-    const was = definitionId !== undefined && Object.hasOwn(this.state.components, definitionId) ? this.state.components[definitionId] : undefined;
-    const own = was?.kind === 'code';
-    const stand = `${CUSTOM_DIR}/.draft-check.svelte`;
-    const def: ComponentDefinition = own ? { ...was!, source } : { schemaVersion: SCHEMA_VERSION, id: 'code.draft-check', componentId: 'project.draft-check', contractVersion: 1, kind: 'code', owner: 'project', name: 'Draft', description: '', category: 'custom', tags: [], properties: {}, parts: { root: { nodeId: 'root', label: 'Root' } }, source, sourcePath: stand };
-    const draft: ProjectState = { ...this.state, components: { ...this.state.components, [def.id]: def } };
-    const base = own ? draft : this.state;
-    const now = this.projectModules(base, undefined, this.state);
-    let drafted: ((path: string) => boolean) | undefined;
-    return (path) => now(path) || (path !== stand && (drafted ??= this.projectModules(base, undefined, draft))(path));
+    return canonicalWrites.draftModules(this.host, source, definitionId);
   }
-
-  /** Every generated file for `state`, reusing what earlier generations made from inputs that are unchanged. */
   private generate(state: ProjectState, instrument: boolean): Map<string, string> {
-    const files = generateProject(state, { instrument }, this.generation);
-    // How long the generation cache spent finding which files' inputs are unchanged (src/generator/cache.ts).
-    if (perf.on) perf.mark('session.generateCheck', { variant: instrument ? 'dev' : 'clean', ms: this.generation.checkMs, files: this.generation.checked, looked: this.generation.looked, derived: this.generation.derived });
-    return files;
+    return canonicalWrites.generate(this.host, state, instrument);
   }
-
-  /**
-   * The website's files for the project as it is now (the clean variant, which the build checks compile), made through
-   * the generation cache every save and publication shares: only what changed since the last generation is made again.
-   */
   websiteFiles(): Map<string, string> {
-    return this.generate(this.state, false);
+    return canonicalWrites.websiteFiles(this.host);
   }
-
-  /** `generate`, timed as a save's generations are (writeState), for a publication that generates its own. */
   private generateTimed(state: ProjectState, instrument: boolean): Map<string, string> {
-    const generating = perf.span('session.generate', { variant: instrument ? 'dev' : 'clean' });
-    const files = this.generate(state, instrument);
-    generating();
-    return files;
+    return canonicalWrites.generateTimed(this.host, state, instrument);
   }
-
-  /**
-   * The hash a generated file's bytes had when last read, while its stat is still what it was then: looking costs a
-   * stat, never a read, and nothing when the path's containment check just saw the file (`looked`, from
-   * safeJoinLooking). Undefined when the file has to be read to be known.
-   */
-  private async seenHash(abs: string, looked?: Looked): Promise<string | undefined> {
-    const seen = this.seenOnDisk.get(abs);
-    if (!seen) return undefined;
-    let st = looked;
-    if (st === undefined) {
-      perf.count('files.stats');
-      st = await fs.stat(abs, { bigint: true }).catch(() => null);
-    }
-    return st && stampOf(st) === seen.stamp ? seen.hash : undefined;
+  private seenHash(abs: string, looked?: Looked): Promise<string | undefined> {
+    return canonicalWrites.seenHash(this.host, abs, looked);
   }
-
-  /**
-   * What is at a generated file's path now: the SHA-256 of its bytes, null when nothing is there, or UNREADABLE when
-   * something is there that cannot be read as it is (no access, a folder or pipe, a file swapped under every read),
-   * which is someone else's and never passes for missing. `stamp` is the path's stat the hash belongs to, so a
-   * decision made on it can be checked again just before it is acted on. Stats are only ever compared with stats
-   * taken the same way (path with path, handle with handle), since the two can differ in form on some systems.
-   * Remembered by its stat when it can stand for its bytes.
-   */
-  private async readHash(abs: string, keep?: (bytes: Buffer) => void): Promise<{ hash: string | null; stamp: string | null }> {
-    this.seenOnDisk.delete(abs);
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const started = Date.now();
-      const before = await lookAt(abs);
-      if (before === 'missing') return { hash: null, stamp: null };
-      if (before === 'failed') return { hash: UNREADABLE, stamp: null };
-      const read = await readFileAt(abs);
-      if (read === 'failed') return { hash: UNREADABLE, stamp: null };
-      if (read === 'missing' || read === 'changed') continue;
-      // The path still reaches the file that was read, and its stat did not change meanwhile. Where a path's stat and a
-      // handle's are taken the same way (everywhere but Windows), they must name the same file too.
-      const after = await lookAt(abs);
-      if ((await handleStamp(abs)) !== read.stamp || typeof after === 'string' || stampOf(after) !== stampOf(before)) continue;
-      if (process.platform !== 'win32' && stampOf(before) !== read.stamp) continue;
-      const hash = sha(read.bytes);
-      perf.count('files.hashed');
-      perf.count('files.hashedBytes', read.bytes.length);
-      const stamp = stampOf(before);
-      if (statTrusted(before, started, this.settleMs)) this.seenOnDisk.set(abs, { stamp, hash });
-      keep?.(read.bytes);
-      return { hash, stamp };
-    }
-    // Changing under every read: someone else is writing it.
-    return { hash: UNREADABLE, stamp: null };
+  private readHash(abs: string, keep?: (bytes: Buffer) => void): Promise<{ hash: string | null; stamp: string | null }> {
+    return canonicalWrites.readHash(this.host, abs, keep);
   }
-
-  /**
-   * Run `fn`, which replaces files the preview shows, with the preview's hot updates held, so it takes what `fn`
-   * changes (each noted in `landing`) as one update once `fn` is done. Inside another such run, `fn` is part of it.
-   */
-  private async publishing<T>(fn: () => Promise<T>): Promise<T> {
-    if (this.landing || !this.previewHold) return fn();
-    const landing = new Set<string>();
-    this.landing = landing;
-    let release: ((files: string[]) => void) | null = null;
-    try {
-      release = await this.previewHold().catch(() => null);
-      return await fn();
-    } finally {
-      if (this.landing === landing) this.landing = null;
-      // Also after a publication that stopped part way: the preview then shows what is on disk, as reopening would.
-      release?.([...landing]);
-    }
+  private publishing<T>(fn: () => Promise<T>): Promise<T> {
+    return canonicalWrites.publishing(this.host, fn);
   }
-
-  /** Regenerate derived files. Files edited externally since the last generation are preserved and reported. */
   private publishGenerated(initial: boolean, pre?: { clean: Map<string, string>; dev: Map<string, string> }): Promise<string[]> {
-    return this.publishing(timed('session.publish', () => this.publishGeneratedNow(initial, pre), (files) => ({ initial, changed: files?.length ?? null })));
+    return canonicalWrites.publishGenerated(this.host, initial, pre);
   }
-
-  private async publishGeneratedNow(initial: boolean, pre?: { clean: Map<string, string>; dev: Map<string, string> }): Promise<string[]> {
-    // The website's icons are drawn in the media worker while this generates and checks the files (on opening, when
-    // none are kept yet, that takes as long as everything else here); they are waited for below, as before.
-    if (!pre) await this.siteIcons.prepare(this.dir, this.state, await this.recallSiteIcons());
-    const clean = new Map(pre?.clean ?? this.generateTimed(this.state, false));
-    const dev = new Map(pre?.dev ?? this.generateTimed(this.state, true));
-    const devRoot = this.local('cache', 'dev');
-    const changedFiles: string[] = [];
-    const prev = this.generated.files;
-    const inflight = this.generated.pending ?? {};
-    const known = (path: string) => !!prev[path] || !!inflight[path];
-    // SvelteKit runs one server hook: a project with its own keeps it, and the generated one is left out. The site's
-    // server hook is still written to the library, for the project's own to run (see generateServerHook); one that
-    // does not leaves the not-found page with the addresses it was built with, and pages without their languages, which
-    // the export of the website says.
-    if (ownServerHook(this.dir, known(SERVER_HOOK_FILE))) for (const files of [clean, dev]) files.delete(SERVER_HOOK_FILE);
-    // A page served as plain HTML says so in a route module of its own (generator/static-pages.ts). A page with route
-    // files of the project's own runs as they say instead (see ownRouteFiles), its preview's copy of the module gone too.
-    const pageModules = [...clean].filter(([, content]) => content === STATIC_PAGE_JS).map(([path]) => path);
-    const kept: string[] = [];
-    for (const path of pageModules) {
-      if (!ownRouteFiles(this.dir, path, known)) continue;
-      for (const files of [clean, dev]) files.delete(path);
-      await fs.rm(safeJoin(devRoot, path), { force: true });
-      kept.push(path);
-    }
-    const ours = (path: string, hash: string | null) => hash !== null && (hash === prev[path] || hash === inflight[path]);
-    const nextFiles: Record<string, string> = {};
-    const authored = new Set(stateToAuthoredSources(this.state).keys());
-    const hashes = new Map<string, { content: string | Buffer; hash: string }>();
-    const hashOf = (abs: string, content: string | Buffer) => {
-      const was = this.contentHashes.get(abs);
-      const cached = !!was && was.content === content;
-      const hash = cached ? was!.hash : sha(content);
-      if (!cached) {
-        perf.count('files.hashed');
-        if (perf.on) perf.count('files.hashedBytes', typeof content === 'string' ? Buffer.byteLength(content) : content.length);
-      }
-      hashes.set(abs, { content, hash });
-      return hash;
-    };
-    this.conflicts = this.conflicts.filter((c) => c.kind !== 'generated');
-    this.lateConflict = false;
-    /** Files this app wrote that were edited outside it: a design's own may become a code component (see below). */
-    const edited = new Set<string>();
-    // The publication's stretches, one after another, for the benchmark's traces.
-    let stretch = perf.span('session.publish.copies');
-    const next = (name: string, attrs?: Parameters<typeof perf.span>[1]) => {
-      stretch();
-      stretch = perf.span(name, attrs);
-    };
-    // The theme's font files are copied from its pack beside the generated text, under the same ownership rules.
-    const copies = new Map<string, string | Buffer>();
-    const fonts = packFileCopies(this.state, this.generation).filter((c) => !authored.has(c.path) && !clean.has(c.path));
-    /** Copies taken from the pack's bytes the last publication held rather than read from the pack now (see below). */
-    const held = new Map<string, PackFileCopy>();
-    /** A pack that cannot supply a copy costs that font's update, not the save. */
-    const uncopied = async (c: PackFileCopy, e: unknown) => {
-      // A copy already in the project stays, still claimed, so it is neither replaced nor removed as obsolete.
-      console.warn(`Not copying ${c.path}: ${(e as Error).message}`);
-      // Only a copy that already is the pack's validated file is kept: another theme's file of the same name is not.
-      // A copy that cannot be read stays claimed, so it is never removed and a missing one is still noticed.
-      if (!known(c.path)) return;
-      // Checked again on its own: the pack was being read meanwhile.
-      const disk = await readBytesIfExists(safeJoin(this.dir, c.path));
-      const h = disk === null ? null : sha(disk);
-      if (h === null) nextFiles[c.path] = prev[c.path] ?? inflight[c.path];
-      else if (ours(c.path, h) && h === packFileInfo(c.pack, c.file)?.sha256) nextFiles[c.path] = h;
-    };
-    for (const c of fonts) {
-      // Published last time from bytes that hash to what the pack lists for it now: the pack's validated bytes, held
-      // since. While the copy on disk is still those bytes (found below), the pack is not read, nor its bytes hashed,
-      // again; a copy that is anything else is decided only once the pack has been read and checked, as ever.
-      // Named as the check below names it (safeJoinLooking): `resolve` is what it comes to for any path it accepts.
-      const was = this.contentHashes.get(resolvePath(this.dir, c.path));
-      if (was && was.hash === packFileInfo(c.pack, c.file)?.sha256) {
-        copies.set(c.path, was.content);
-        held.set(c.path, c);
-        continue;
-      }
-      try {
-        copies.set(c.path, await readPackFile(c.pack, c.file));
-      } catch (e) {
-        await uncopied(c, e);
-      }
-    }
-    // The website's icons are drawn from the favicon (or the monogram) beside the generated text, under the same rules.
-    // A set that cannot be made now costs the icons' update, not the save: icons already claimed stay, still claimed,
-    // so they are neither replaced nor removed as obsolete. A file of someone else's at an icon's path is still named.
-    next('session.publish.icons');
-    const icons = await this.siteIcons.make(this.dir, this.state);
-    this.iconsAsked = icons.key;
-    for (const path of SITE_ICON_PATHS) {
-      if (authored.has(path) || clean.has(path)) continue;
-      const made = icons.files?.get(path);
-      if (made) {
-        copies.set(path, made);
-        continue;
-      }
-      // A file there that this app never wrote is someone else's, whatever it holds: named, never read.
-      const abs = safeJoin(this.dir, path);
-      if (!known(path)) {
-        // Anything there but nothing at all, including what cannot be looked at, counts as there.
-        perf.count('files.stats');
-        const there = await fs.lstat(abs).then(
-          () => true,
-          (e: NodeJS.ErrnoException) => e.code !== 'ENOENT'
-        );
-        if (!initial && there) this.conflicts.push({ path, reason: 'Generated file would replace a file that SiteOrigin Builder did not create. Move or delete that file, then restore.', kind: 'generated' });
-        continue;
-      }
-      // One of this app's is kept as it is: claimed as whichever of its own versions is there (a publication that
-      // stopped part way may have left the newer one), named when it is neither, and still claimed when it has gone.
-      const { hash } = await this.readHash(abs);
-      if (hash !== null && ours(path, hash)) nextFiles[path] = hash;
-      else {
-        nextFiles[path] = prev[path] ?? inflight[path];
-        if (hash !== null) this.conflicts.push({ path, reason: hash === UNREADABLE ? UNREADABLE_REASON : 'Generated file was edited outside SiteOrigin Builder. Restore it to resume generation.', kind: 'generated' });
-      }
-    }
-    next('session.publish.check');
-    // Looked at together, in one pass that checks each folder on the way once: a file unchanged on disk since it was
-    // last read is not read again. A file is checked again, on its own, just before it is replaced or removed.
-    const projectFiles = [...copies, ...clean].filter(([path]) => !authored.has(path));
-    const projectPass = new FolderPass();
-    const project = projectFiles.map(([path, content]) => ({ path, content, ...safeJoinLooking(this.dir, path, projectPass) }));
-    const seen = await inBatches(project, (f) => this.seenHash(f.abs, f.st));
-    // Decide first which project files are someone else's now, so no editor variant shadows them in the preview.
-    const plan: Array<{ path: string; content: string | Buffer; hash: string; stamp: string | null }> = [];
-    const desired: Record<string, string> = {};
-    // Generated the same as last time, and still the bytes it was then: nothing to decide.
-    const wanted = project.map(({ abs, content }, i) => {
-      const was = this.contentHashes.get(abs)?.hash;
-      const h = hashOf(abs, content);
-      return { h, settled: seen[i] === h && was === h };
-    });
-    // Any other is replaced, kept as someone else's, or found already right: decided on its bytes as they are now,
-    // read a few at a time. A replacement looks at the file again just before it takes its path (`replace`, below).
-    const onDisk = await inBatches(
-      project.map((f, i) => ({ abs: f.abs, settled: wanted[i].settled })),
-      (f) => (f.settled ? null : this.readHash(f.abs))
-    );
-    for (const [i, { path, content, abs }] of project.entries()) {
-      const { h, settled } = wanted[i];
-      desired[path] = h;
-      nextFiles[path] = h;
-      if (settled) continue;
-      const { hash: diskHash, stamp } = onDisk[i]!;
-      if (diskHash === h) continue;
-      // A copy taken from the pack's held bytes that is not those bytes on disk (gone, or someone else's): the pack is
-      // read and checked first, and one that cannot supply it now leaves the copy as a failed read of it would.
-      const copy = held.get(path);
-      if (copy) {
-        const failed = await readPackFile(copy.pack, copy.file).then(
-          () => null,
-          (e: unknown) => ({ e })
-        );
-        if (failed) {
-          delete desired[path];
-          delete nextFiles[path];
-          hashes.delete(abs);
-          await uncopied(copy, failed.e);
-          continue;
-        }
-      }
-      if (!initial && diskHash !== null && known(path) && !ours(path, diskHash)) {
-        // Edited outside the app (or no longer readable by it): keep the external version.
-        nextFiles[path] = prev[path] ?? inflight[path];
-        this.conflicts.push({ path, reason: diskHash === UNREADABLE ? UNREADABLE_REASON : 'Generated file was edited outside SiteOrigin Builder. Restore it to resume generation.', kind: 'generated' });
-        if (diskHash !== UNREADABLE) edited.add(path);
-        continue;
-      }
-      if (!initial && diskHash !== null && !known(path)) {
-        // A file we never wrote already lives here: never overwrite someone's own work. One that only tunes caching
-        // (the host's _headers), or one host's own configuration (.htaccess, vercel.json), gives way to it unnamed.
-        delete nextFiles[path];
-        if (yieldsToOwnFile(path)) continue;
-        this.conflicts.push({ path, reason: 'Generated file would replace a file that SiteOrigin Builder did not create. Move or delete that file, then restore.', kind: 'generated' });
-        continue;
-      }
-      plan.push({ path, content, hash: h, stamp });
-    }
-    next('session.publish.variants');
-    const keptExternal = new Set(this.conflicts.filter((c) => c.kind === 'generated').map((c) => c.path));
-    // Generated code kept as edited outside the app, or someone else's file where it goes, may need scripts the
-    // documents know nothing of: while there is any, no page is served as plain HTML (generator/static-pages.ts).
-    if ([...keptExternal].some((path) => isSourceCode(path) && !pageModules.includes(path))) {
-      for (const path of pageModules) {
-        if (!clean.has(path) || keptExternal.has(path)) continue;
-        for (const files of [clean, dev]) files.delete(path);
-        delete desired[path];
-        delete nextFiles[path];
-        hashes.delete(safeJoin(this.dir, path));
-        const planned = plan.findIndex((f) => f.path === path);
-        if (planned >= 0) plan.splice(planned, 1);
-        kept.push(path);
-      }
-    }
-    this.keptPageModules = kept.sort();
-    // Dev variants (with editor identity attributes, never part of the portable source) are written before the
-    // project files, so the dev server never loads a stale instrumented file. A file kept as edited outside the
-    // app has no variant: the preview shows the external version, as the exported site would.
-    // Looked at together as the project's files are, each checked again on its own before it is written or removed.
-    const variantFiles = [...dev].filter(([path]) => !authored.has(path));
-    const variantPass = new FolderPass();
-    const variants = variantFiles.map(([path, content]) => ({ path, content, ...safeJoinLooking(devRoot, path, variantPass) }));
-    // A variant that cannot be read is written again: only the app writes them.
-    const variantsOnDisk = await inBatches(variants, async (f) => (keptExternal.has(f.path) ? null : ((await this.seenHash(f.abs, f.st)) ?? (await this.readHash(f.abs)).hash)));
-    /** Project files whose variant this publication changed (an empty Grid arranged as a Row is named a Row there only). */
-    const variantsChanged = new Set<string>();
-    for (const [i, { path, content, abs }] of variants.entries()) {
-      if (keptExternal.has(path)) {
-        const variant = safeJoin(devRoot, path);
-        perf.count('fs.syncCalls');
-        if (existsSync(variant)) {
-          await fs.rm(variant, { force: true });
-          this.seenOnDisk.delete(abs);
-          // The preview may have cached the variant; touching the real file makes it load that file instead.
-          const now = new Date();
-          if (await fs.utimes(safeJoin(this.dir, path), now, now).then(() => true, () => false)) this.landing?.add(path);
-        }
-        continue;
-      }
-      // Rebuilt from the documents on every publication, so a power loss costs nothing here.
-      const hash = hashOf(abs, content);
-      if (variantsOnDisk[i] !== hash) {
-        variantsChanged.add(path);
-        this.seenOnDisk.delete(abs);
-        await atomicWrite(safeJoin(devRoot, path), content, { durable: false });
-        // Only the app writes its preview variants, so the file now on disk is this one.
-        perf.count('files.stats');
-        const st = await fs.stat(abs, { bigint: true }).catch(() => null);
-        if (st) this.seenOnDisk.set(abs, { stamp: stampOf(st), hash });
-      }
-    }
-    // The preview serves a variant only while the project file is the one generated here; written before the
-    // project files, so a file mid-publication is never mistaken for an edit made outside the app.
-    await atomicWrite(join(devRoot, CLEAN_HASHES), JSON.stringify(desired), { durable: false });
-    next('session.publish.write', { files: plan.length });
-    // Claimed before they are written: a publication that stops part way (a crash, an AI run being rolled back)
-    // leaves files the next one recognises as its own, to replace or remove, never as someone else's.
-    if (plan.length) await this.writeManifest(prev, { ...inflight, ...Object.fromEntries(plan.map((f) => [f.path, f.hash])) });
-    if (initial) {
-      // A new project's first publication, into the folder it was made in: nothing of anyone's can be in the way and
-      // no preview watches it, so its files are written a few at a time, each as durably, into folders made first.
-      for (const f of plan) this.seenOnDisk.delete(safeJoin(this.dir, f.path));
-      await ensureParents(this.dir, plan.map((f) => f.path));
-      await eachAtMost(WRITES_AT_ONCE, plan, (f) => atomicWrite(safeJoin(this.dir, f.path), f.content));
-      for (const f of plan) {
-        changedFiles.push(f.path);
-        this.landing?.add(f.path);
-      }
-    }
-    for (const { path, content, hash: h, stamp } of initial ? [] : plan) {
-      // Checked again on its own, just before it is replaced: the pass that found it changed only looked.
-      const abs = safeJoin(this.dir, path);
-      this.seenOnDisk.delete(abs);
-      let theirs = false;
-      /** Saved by someone else since the check above: not a path the next publication would find blocked again. */
-      let raced = false;
-      // Checked again once the new file is ready, just before it takes the path: a file that changed since it was
-      // looked at (saved by an editor meanwhile, say) is decided again on what is there now.
-      const replace = async () => {
-        // And once more as the new file is about to take its path: a folder swapped for a link while it was being
-        // written is refused, never written through.
-        safeJoin(this.dir, path);
-        if (initial) return true;
-        const now = await lookAt(abs);
-        if ((now === 'missing' ? null : now === 'failed' ? UNREADABLE : stampOf(now)) === stamp) return true;
-        const { hash: there } = await this.readHash(abs);
-        if (there === h) return false;
-        // Nothing readable there may still be something: a link to nowhere is someone else's too.
-        if (there === null) {
-          perf.count('files.stats');
-          if (!(await fs.lstat(abs).catch(() => null))) return true;
-        }
-        if (there !== null && ours(path, there)) return true;
-        theirs = true;
-        raced = true;
-        return false;
-      };
-      let written = false;
-      try {
-        written = await atomicWrite(abs, content, { beforeReplace: replace });
-      } catch (e) {
-        // A folder on the way that is now a file: what is in the way is someone else's, never a reason to stop.
-        if (initial || !['ENOTDIR', 'EEXIST'].includes((e as NodeJS.ErrnoException).code ?? '')) throw e;
-        theirs = true;
-      }
-      if (written) {
-        changedFiles.push(path);
-        this.landing?.add(path);
-      } else if (theirs) {
-        if (known(path)) {
-          nextFiles[path] = prev[path] ?? inflight[path];
-          edited.add(path);
-        } else delete nextFiles[path];
-        this.conflicts.push({ path, reason: 'Generated file was edited outside SiteOrigin Builder. Restore it to resume generation.', kind: 'generated' });
-        // Too late for this publication to keep pages from being served as plain HTML for it (above): owed to the next.
-        if (raced && isSourceCode(path) && !pageModules.includes(path) && pageModules.some((m) => !kept.includes(m))) this.lateConflict = true;
-        const variant = safeJoin(devRoot, path);
-        await fs.rm(variant, { force: true });
-        this.seenOnDisk.delete(variant);
-      }
-    }
-    next('session.publish.finish');
-    // The preview does not watch the editor's cache: a project file whose variant alone changed is touched, so the
-    // preview loads the new variant (as a read-only project's private copy does, see syncPreviewStage). Only a file
-    // that is this app's own as it stands, and only once the preview may be running.
-    // A file that could not be touched is tried again at the next publication; one written meanwhile needs none.
-    if (!initial) {
-      const now = new Date();
-      for (const path of new Set([...variantsChanged, ...this.untouched])) {
-        this.untouched.delete(path);
-        if (!(path in nextFiles) || changedFiles.includes(path) || keptExternal.has(path) || this.conflicts.some((c) => c.path === path)) continue;
-        // Never a reason for the save to fail: the path checked again (it may lead elsewhere now), the file read, the stamp set.
-        try {
-          const abs = safeJoin(this.dir, path);
-          if ((await this.seenHash(abs)) !== nextFiles[path] && (await this.readHash(abs)).hash !== nextFiles[path]) continue;
-          this.seenOnDisk.delete(abs);
-          await fs.utimes(abs, now, now);
-          this.landing?.add(path);
-        } catch {
-          this.untouched.add(path);
-        }
-      }
-    }
-    // Remove files that are no longer generated, for good before the manifest stops claiming them.
-    for (const path of new Set([...Object.keys(prev), ...Object.keys(inflight)])) {
-      if (path in nextFiles) continue;
-      let store = false;
-      const abs = safeJoin(this.dir, path);
-      const variant = safeJoin(devRoot, path);
-      await fs.rm(variant, { force: true });
-      this.seenOnDisk.delete(variant);
-      // Read just before it goes, so a save made meanwhile is never removed.
-      const { hash: diskHash } = await this.readHash(abs);
-      // An obsolete file that was edited outside the app is left alone and no longer owned.
-      if (ours(path, diskHash)) {
-        this.seenOnDisk.delete(abs);
-        await removeDurable(abs);
-        this.landing?.add(path);
-        await removeEmptyDirs(dirname(abs), join(this.dir, 'src'));
-        changedFiles.push(path);
-      } else if (diskHash !== null && (claimedWhenObsolete(path) || (store = importsStorefront(path, (await readTextAt(abs))?.text ?? ''))) && (await fs.lstat(abs).then((st) => st.isFile(), () => false))) {
-        // A file for AI agents or feed readers edited outside the app that the website no longer has (its page made a
-        // draft or hidden from search engines, its copy turned off, its last post unpublished) would still publish its
-        // words: it stays claimed, so neither export carries it unnoticed, and named, until it is restored (removed)
-        // or moved away.
-        nextFiles[path] = prev[path] ?? inflight[path];
-        // So would redirect rules a host follows, even past a page given one of their addresses since.
-        this.conflicts.push({ path, reason: isRssPath(path) ? OBSOLETE_FEED_REASON : path === VERCEL_CONFIG_FILE ? OBSOLETE_VERCEL_REASON : path === HTACCESS_FILE ? OBSOLETE_HTACCESS_REASON : routesVisitors(path) ? OBSOLETE_REDIRECTS_REASON : store ? OBSOLETE_STORE_REASON : isPageModule(path) ? OBSOLETE_PAGE_MODULE_REASON : OBSOLETE_DISCOVERY_REASON, kind: 'generated', builderMissing: true });
-      }
-    }
-    await this.writeManifest(nextFiles);
-    // The icons count as published only now, once every file and the manifest claiming them are in place.
-    if (icons.files) {
-      this.iconsPublished = { key: icons.key, id: icons.id };
-      await this.recordSiteIcons(icons, hashes);
-    }
-    this.contentHashes = hashes;
-    // Only files still generated are worth remembering.
-    for (const abs of this.seenOnDisk.keys()) if (!hashes.has(abs)) this.seenOnDisk.delete(abs);
-    // A design's own file, one this app wrote, edited outside it and still text, can become a code component (#737).
-    // Never a page, a stylesheet, the helpers or any other file, nor one that is gone, unreadable or binary.
-    for (const c of this.conflicts) {
-      const design = edited.has(c.path) ? designAt(this.state, c.path) : undefined;
-      if (!design) continue;
-      const read = await readFileAt(safeJoin(this.dir, c.path));
-      if (typeof read === 'object' && textOfBytes(read.bytes) !== null) c.convert = { definitionId: design.id };
-    }
-    stretch();
-    return changedFiles;
+  private publishGeneratedNow(initial: boolean, pre?: { clean: Map<string, string>; dev: Map<string, string> }): Promise<string[]> {
+    return canonicalWrites.publishGeneratedNow(this.host, initial, pre);
   }
-
-  /**
-   * On opening, take the website's icons in the project as the set for the project as it is when the record their
-   * publication left says they are that very drawing: made from the same input (the favicon's bytes, the monogram, each
-   * icon's size and background) by the same build of the renderer, and each still the bytes the generated manifest
-   * claims for it. Nothing is drawn for them then. Any difference, or anything that cannot be read, and they are drawn.
-   */
-  private async recallSiteIcons(): Promise<IconInput | undefined> {
-    if (this.iconsRecalled) return undefined;
-    this.iconsRecalled = true;
-    const where = siteIconRecord(this.dir);
-    if (!where) return undefined;
-    // A regular file of the app's own, read without waiting: anything else there is no record.
-    const text = (await readTextAt(where.file))?.text ?? null;
-    let record: { renderer?: unknown; dir?: unknown; key?: unknown; files?: Record<string, unknown> } | null = null;
-    try {
-      record = text ? JSON.parse(text) : null;
-    } catch {
-      record = null;
-    }
-    const input = await this.siteIcons.input(this.dir, this.state);
-    if (!record || record.renderer !== where.renderer || record.dir !== this.dir || record.key !== input.key || !record.files || typeof record.files !== 'object') return input;
-    const files = new Map<string, Buffer>();
-    const known = new Map<string, { content: Buffer; hash: string }>();
-    for (const { path } of input.icons) {
-      const want = Object.hasOwn(record.files, path) ? record.files[path] : undefined;
-      if (typeof want !== 'string' || this.generated.files[path] !== want) return input;
-      const abs = safeJoin(this.dir, path);
-      let bytes: Buffer | null = null;
-      const { hash } = await this.readHash(abs, (b) => (bytes = b));
-      if (hash !== want || !bytes) return input;
-      files.set(path, bytes);
-      known.set(abs, { content: bytes, hash });
-    }
-    this.iconsRecord = text;
-    // Read and hashed just now: the publication finds them so, as it finds a file it generated before.
-    for (const [abs, k] of known) this.contentHashes.set(abs, k);
-    this.siteIcons.adopt(input.key, files);
-    return input;
+  private recallSiteIcons(): Promise<IconInput | undefined> {
+    return canonicalWrites.recallSiteIcons(this.host);
   }
-
-  /** Note which drawing the icons a publication carried are, for the next opening (recallSiteIcons). A cache: never durable. */
-  private async recordSiteIcons(icons: { key: string; files: Map<string, Buffer> | null; standIn: boolean }, hashes: Map<string, { hash: string }>): Promise<void> {
-    const where = siteIconRecord(this.dir);
-    // A stand-in for a picture that could not be decoded is drawn again in a while: never taken as the picture's.
-    if (!where || !icons.files || icons.standIn) return;
-    const files: Record<string, string> = {};
-    for (const path of [...icons.files.keys()].sort()) {
-      const hash = hashes.get(safeJoin(this.dir, path))?.hash;
-      if (!hash) return;
-      files[path] = hash;
-    }
-    const text = toJson({ renderer: where.renderer, dir: this.dir, key: icons.key, files });
-    if (text === this.iconsRecord) return;
-    await atomicWrite(where.file, text, { durable: false }).then(
-      () => (this.iconsRecord = text),
-      () => undefined
-    );
+  private recordSiteIcons(icons: { key: string; files: Map<string, Buffer> | null; standIn: boolean }, hashes: Map<string, { hash: string }>): Promise<void> {
+    return canonicalWrites.recordSiteIcons(this.host, icons, hashes);
   }
-
-  private async writeManifest(files: Record<string, string>, pending?: Record<string, string>) {
-    this.generated = { generator: GENERATOR_VERSION, files, ...(pending ? { pending } : {}) };
-    const sorted = (r: Record<string, string>) => Object.fromEntries(Object.entries(r).sort());
-    const path = join(this.dir, 'siteorigin', 'generated-manifest.json');
-    const text = toJson({ generator: GENERATOR_VERSION, note: 'Hashes of files generated by SiteOrigin Builder.', files: sorted(files), ...(pending ? { pending: sorted(pending) } : {}) });
-    // The file holds this very text already, as opening read it and unchanged since (reopening a project whose files
-    // are current): writing it again would change nothing on disk. Only the final manifest: claims written ahead of
-    // replacing files are always written, and made to last, before any file is replaced. The folder is flushed, so the
-    // file the last writer put there stays even if that writer stopped before flushing it.
-    const read = this.manifestRead;
-    this.manifestRead = null;
-    if (!pending && read?.text === text) {
-      // The very file read, in place: a link there is replaced by the manifest itself, as any write would.
-      perf.count('files.stats');
-      const now = await fs.lstat(path, { bigint: true }).catch(() => null);
-      if (now?.isFile() && stampOf(now) === read.stamp) {
-        await syncDir(dirname(path));
-        this.manifestRead = read;
-        return;
-      }
-    }
-    await atomicWrite(path, text);
+  private writeManifest(files: Record<string, string>, pending?: Record<string, string>): Promise<void> {
+    return canonicalWrites.writeManifest(this.host, files, pending);
   }
-
-  /** Restore a generated file from the managed documents, discarding the external edit. */
   restoreGeneratedFile(path: string): Promise<void> {
-    return this.serialize(async () => {
-      if (!(await this.stillOwner())) throw new Error(this.readOnly?.reason ?? LOCK_UNCHECKED);
-      await this.restoreGeneratedLocked(path);
-    });
+    return canonicalWrites.restoreGeneratedFile(this.host, path);
   }
 
   /**
@@ -3454,155 +1032,41 @@ export class ProjectSession extends EventEmitter {
     if (this.pending.size) return 'Resolve the file conflicts in Project health before making more changes.';
     return this.unsettled ? UNSETTLED : null;
   }
-
-  /** Writes are refused while the project is read-only or a project document is in conflict. */
-  private async writeBlocked(): Promise<ApplyResult | null> {
-    if (!(await this.stillOwner())) {
-      if (this.readOnly) return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: this.readOnly.reason, recoverable: false } };
-      return { ok: false, revision: this.revision, error: { code: 'BUSY', message: LOCK_UNCHECKED, recoverable: true } };
-    }
-    if (this.pending.size) return { ok: false, revision: this.revision, error: { code: 'CONFLICT', message: 'Resolve the file conflicts in Project health before making more changes.', recoverable: false } };
-    // A new save would replace the journal the failed update left.
-    // Nothing of this change is written, and reopening the project finishes only the earlier save: the editor keeps the
-    // typed text to make again (#1435).
-    if (this.unsettled) return { ok: false, revision: this.revision, error: { code: 'CONFLICT', message: UNSETTLED, recoverable: false, details: { save: 'blocked' } } };
-    return null;
+  private writeBlocked(): Promise<ApplyResult | null> {
+    return canonicalWrites.writeBlocked(this.host);
   }
-
-  private async restoreGeneratedLocked(path: string) {
-    const content = await this.generatedContent(path);
-    if (content === undefined) {
-      if ((claimedWhenObsolete(path) || this.conflicts.some((c) => c.path === path && c.builderMissing)) && this.generated.files[path]) return this.retireGeneratedLocked(path);
-      if (SITE_ICON_PATHS.includes(path)) throw new Error('The site’s icons could not be made just now, so it was not restored. Try again in a moment.');
-      throw new Error('That file is no longer generated.');
-    }
-    const abs = safeJoin(this.dir, path);
-    // Kept byte for byte before it is replaced; a file that cannot be read is never replaced unkept.
-    const disk = await readFileAt(abs);
-    if (disk === 'failed' || disk === 'changed') throw new Error(`${path} could not be read, so it was not restored. Check that it is a file you can open, then try again.`);
-    // A file that already is what SiteOrigin Builder makes has nothing of anyone else's to keep.
-    if (disk !== 'missing' && !disk.bytes.equals(typeof content === 'string' ? Buffer.from(content) : content)) await this.saveCopy(path, 'generated', 'external', disk.bytes);
-    this.seenOnDisk.delete(abs);
-    // Saved again while the copy was kept: that save is not replaced unkept either.
-    const unchanged = async () => {
-      if (disk === 'missing' ? await absent(abs) : (await handleStamp(abs)) === disk.stamp) return true;
-      throw new Error(`${path} changed while it was being restored, so it was not restored. Try again.`);
-    };
-    await this.publishing(async () => {
-      await atomicWrite(abs, content, { beforeReplace: unchanged });
-      this.landing?.add(path);
-      this.generated.files[path] = sha(content);
-      this.conflicts = this.conflicts.filter((c) => c.path !== path);
-      await this.publishGenerated(false);
-    });
-    this.emit('changed', { revision: this.revision, changedDocs: [], changedFiles: [path], label: 'Restore generated file', source: 'user' } satisfies SessionEvent);
+  private restoreGeneratedLocked(path: string): Promise<void> {
+    return canonicalWrites.restoreGeneratedLocked(this.host, path);
   }
-
-  /**
-   * Writes the generated files for a state already installed from disk. Should that fail, the files may still say what
-   * the project said before (a page since made a draft, in llms-full.txt): the save is unfinished, so nothing more is
-   * written and no export runs until the project is reopened.
-   */
-  private async publishInstalled(): Promise<string[]> {
-    try {
-      return await this.publishGenerated(false);
-    } catch (e) {
-      if (!this.readOnly) this.unsettled = true;
-      throw e;
-    }
+  private publishInstalled(): Promise<string[]> {
+    return canonicalWrites.publishInstalled(this.host);
   }
-
-  /**
-   * Restores a file for AI agents the website no longer has (see publishGenerated): the file itself is moved into the
-   * recovery folder in one step and listed under Saved copies, so what is kept is exactly what was there, and nothing
-   * is left part way under static/ whatever happens meanwhile.
-   */
-  private async retireGeneratedLocked(path: string) {
-    const abs = safeJoin(this.dir, path);
-    const st = await fs.lstat(abs).catch(() => null);
-    if (st && !st.isFile()) throw new Error(`${path} is not a file, so it was not restored. Move it ${path.startsWith('static/') ? 'out of static/' : 'away'}, then try again.`);
-    await this.publishing(async () => {
-      if (st) {
-        // Read first, so a list that cannot be added to stops the restore before anything moves.
-        const listed = await this.loadSavedCopies({ forWrite: true });
-        const id = randomBytes(8).toString('hex');
-        const savedAt = Date.now();
-        const file = `${LOCAL_DIR}/recovery/${savedAt}-${id}-${path.replace(/[^A-Za-z0-9._-]+/g, '_').slice(-80)}.external`;
-        const kept = safeJoin(this.dir, file);
-        await ensureDir(dirname(kept));
-        await fs.rename(abs, kept);
-        this.landing?.add(path);
-        this.seenOnDisk.delete(abs);
-        const copy: SavedCopy = { id, path, kind: 'generated', side: 'external', savedAt, file };
-        await atomicWrite(safeJoin(this.dir, `${LOCAL_DIR}/recovery/${SAVED_COPIES}`), toJson({ copies: [copy, ...listed] }));
-        this.savedCopies = [copy, ...this.savedCopies];
-      }
-      // The claim stays until the publication below finds the path empty: a file put back there meanwhile is named again.
-      await this.publishGenerated(false);
-    });
-    this.emit('changed', { revision: this.revision, changedDocs: [], changedFiles: [path], label: 'Restore generated file', source: 'user' } satisfies SessionEvent);
+  private retireGeneratedLocked(path: string): Promise<void> {
+    return canonicalWrites.retireGeneratedLocked(this.host, path);
   }
-
-  /**
-   * Run `write`, which creates, renames or deletes project code files at `paths` from the code workspace (#1873), and
-   * then bring the generated files up to date with what it left: a server hook of the project's own takes the generated
-   * one's place, and route files of its own take a page's route module's (see publishGeneratedNow). Called in the
-   * project's turn (whileOwner), so nothing else the app does comes between the change and the files that follow from
-   * it, and the preview takes both as one update. Nothing follows a change `landed` says did not land. Null when the
-   * generated files are up to date, or why they are not (or why the change was not made at all: a save unfinished).
-   */
-  async codeFilesChangedLocked(paths: string[], write: () => Promise<void>, landed: () => boolean): Promise<string | null> {
-    // A save that did not finish holds the generated files as they are until the project is reopened (see persist).
-    if (this.unsettled) return 'The project’s last save did not finish, so a file that changes what SiteOrigin Builder generates can’t be changed until the project is reopened.';
-    let changedFiles: string[] = [];
-    let failed: string | null = null;
-    await this.publishing(async () => {
-      await write();
-      // A change refused (a name taken, a file changed meanwhile) left the files as they were: nothing follows from it.
-      if (!landed()) return;
-      for (const p of paths) this.landing?.add(p);
-      try {
-        changedFiles = await this.publishInstalled();
-      } catch (e) {
-        failed = `The generated files could not be brought up to date: ${(e as Error).message} Reopen the project to try again.`;
-      }
-    });
-    if (landed()) this.emit('changed', { revision: this.revision, changedDocs: [], changedFiles: [...new Set([...paths, ...changedFiles])], label: 'Change code files', source: 'user' } satisfies SessionEvent);
-    return failed;
+  codeFilesChangedLocked(paths: string[], write: () => Promise<void>, landed: () => boolean): Promise<string | null> {
+    return canonicalWrites.codeFilesChangedLocked(this.host, paths, write, landed);
   }
-
-  private async saveLocalState() {
-    await this.writeRevision(this.revision);
+  private saveLocalState(): Promise<void> {
+    return canonicalWrites.saveLocalState(this.host);
   }
-
-  private async writeRevision(revision: number) {
-    await atomicWrite(this.local('state.json'), toJson({ revision }));
+  private writeRevision(revision: number): Promise<void> {
+    return canonicalWrites.writeRevision(this.host, revision);
   }
 
   // -------------------------------------------------------------------------
-  // Commands
+  // Commands (the edit pipeline stays here): session-commands.ts
   // -------------------------------------------------------------------------
 
   /** A save did not finish (see persist): nothing more is written until the project is reopened. */
   get saveUnfinished(): boolean {
     return this.unsettled;
   }
-
-  /**
-   * Whether `e` is what a save this session tried to write threw, and if so what became of that save (see WriteFailure).
-   * Null for any other error.
-   */
   writeFailure(e: unknown): WriteFailure | null {
-    return e && typeof e === 'object' ? (this.writeFailures.get(e) ?? null) : null;
+    return sessionCommands.writeFailure(this.host, e);
   }
-
-  /** Whether the journal on disk still names the revision a save making `revision` gave it: not one put in its place since. */
   private journalOf(revision: number): boolean {
-    try {
-      return (JSON.parse(readFileSync(this.local('journal.json'), 'utf8')) as { revision?: unknown } | null)?.revision === revision;
-    } catch {
-      return false;
-    }
+    return sessionCommands.journalOf(this.host, revision);
   }
 
 
@@ -3628,82 +1092,14 @@ export class ProjectSession extends EventEmitter {
       return true;
     });
   }
-
-  /**
-   * Record the page addresses an export delivered (`live`, the published project it was built from), its posts' among
-   * them, so a page or post that moves from one keeps it working (see shared/published). Only the record is written, outside History: no undo, and
-   * no AI request running meanwhile, takes back an export. Null once it is recorded, or the reason it could not be.
-   */
   recordPublished(live: ProjectState): Promise<string | null> {
-    return this.serialize(async () => {
-      const published = withPublished(this.state.published, live, deliveredEntries(live), deliveredArchives(live));
-      if (!published) return null;
-      const blocked = await this.writeBlocked();
-      if (blocked) return blocked.error?.message ?? 'The project can’t be saved right now.';
-      // An AI request running now started before the record changed: the record is part of where it started, so
-      // finishing, undoing or reverting the request never adds or takes back the export.
-      const run = this.activeRun;
-      const started = run ? { before: run.before.get(PUBLISHED_FILE), state: run.beforeState } : null;
-      if (run) {
-        run.before.set(PUBLISHED_FILE, toJson(published));
-        run.beforeState = withRecord(run.beforeState, published);
-      }
-      try {
-        await this.persist(withRecord(this.state, published), { label: 'Record exported addresses', history: false, source: 'system' });
-      } catch (e) {
-        if (run && started) {
-          if (started.before === undefined) run.before.delete(PUBLISHED_FILE);
-          else run.before.set(PUBLISHED_FILE, started.before);
-          run.beforeState = started.state;
-        }
-        return e instanceof Error && e.message ? e.message : String(e);
-      }
-      return null;
-    });
+    return sessionCommands.recordPublished(this.host, live);
   }
-
-  /**
-   * Turn Content mode (#2403) on or off: how this working copy opens for editing, kept in its manifest. Saved outside
-   * History, so no Undo turns it on or off, and never while the AI works (its checkpoint holds the manifest as it was).
-   */
   setEditingMode(mode: 'full' | 'content'): Promise<ApplyResult> {
-    return this.serialize(async () => {
-      if (this.activeRun) return { ok: false, revision: this.revision, error: { code: 'BUSY', message: 'Stop the AI before changing Content mode.', recoverable: true } };
-      const blocked = await this.writeBlocked();
-      if (blocked) return blocked;
-      if (contentModeOn(this.state) === (mode === 'content')) return { ok: true, revision: this.revision };
-      const { editingMode: _was, ...manifest } = this.state.manifest;
-      void _was;
-      try {
-        await this.persist({ ...this.state, manifest: mode === 'content' ? { ...manifest, editingMode: 'content' } : manifest }, { label: mode === 'content' ? 'Turn on Content mode' : 'Unlock design editing', history: false, source: 'user' });
-      } catch (e) {
-        if (e instanceof DiskConflictError) return { ok: false, revision: this.revision, error: this.diskConflict(e) };
-        throw e;
-      }
-      return { ok: true, revision: this.revision };
-    });
+    return sessionCommands.setEditingMode(this.host, mode);
   }
-
-  /**
-   * Turn on or off updating the live site when publishing posts (#3069), kept in the manifest as Content mode is:
-   * saved outside History, so no Undo changes it, and never while the AI works (its checkpoint holds the manifest).
-   */
   setPublishPostsLive(on: boolean): Promise<ApplyResult> {
-    return this.serialize(async () => {
-      if (this.activeRun) return { ok: false, revision: this.revision, error: { code: 'BUSY', message: 'Stop the AI before changing how posts are published.', recoverable: true } };
-      const blocked = await this.writeBlocked();
-      if (blocked) return blocked;
-      if (!!this.state.manifest.publishPostsLive === on) return { ok: true, revision: this.revision };
-      const { publishPostsLive: _was, ...manifest } = this.state.manifest;
-      void _was;
-      try {
-        await this.persist({ ...this.state, manifest: on ? { ...manifest, publishPostsLive: true } : manifest }, { label: on ? 'Update the live site when publishing posts' : 'Stop updating the live site when publishing posts', history: false, source: 'user' });
-      } catch (e) {
-        if (e instanceof DiskConflictError) return { ok: false, revision: this.revision, error: this.diskConflict(e) };
-        throw e;
-      }
-      return { ok: true, revision: this.revision };
-    });
+    return sessionCommands.setPublishPostsLive(this.host, on);
   }
 
   /** Commands run one at a time, each (unless it only reads) holding the lock generation's claim throughout. */
@@ -3713,25 +1109,8 @@ export class ProjectSession extends EventEmitter {
     this.writing = p.catch(() => undefined);
     return p;
   }
-
-  /**
-   * Take a copy of page content for the editor's Paste, as it is now, so the paste does not depend on the
-   * original. `expectedRevision` is the revision the editor showed when Copy was pressed: a change that landed
-   * since (another window, a file edited outside the app) could make the copy differ from what was on screen.
-   */
   copy(pageId: string, nodeId: string | readonly string[], expectedRevision: number): Promise<{ ok: boolean; clipboardId?: string; message?: string }> {
-    // Reads the project and keeps the copy in memory: nothing is written, so no lock claim is needed.
-    return this.serialize(async () => {
-      if (expectedRevision !== this.revision) return { ok: false, message: 'The project changed while copying. Copy it again.' };
-      try {
-        const clip = captureClipboard(this.state, pageId, nodeId);
-        this.clipboards = [...this.clipboards.slice(-(CLIPBOARD_LIMIT - 1)), clip];
-        return { ok: true, clipboardId: clip.id };
-      } catch (e) {
-        if (e instanceof EngineError) return { ok: false, message: e.message };
-        throw e;
-      }
-    }, false);
+    return sessionCommands.copy(this.host, pageId, nodeId, expectedRevision);
   }
 
   /**
@@ -4208,22 +1587,11 @@ export class ProjectSession extends EventEmitter {
       return result;
     }, (r) => ({ ok: r?.ok ?? false, revision: this.revision })));
   }
-
-  /**
-   * The grant for a form routing review this session filed (`apply`'s refusal), once the user allowed it when the app
-   * asked them: the app's own call, never the model's (agent/orchestrator.ts). Null when the review is not one this
-   * session filed, was already granted, was filed under another run, or the project changed since: what the user saw
-   * is no longer what would land.
-   */
   grantFormRouting(reviewId: string): FormRoutingGrant | null {
-    return this.routingGrants.grant(reviewId, this.revision, this.activeRun?.id ?? null);
+    return sessionCommands.grantFormRouting(this.host, reviewId);
   }
-
-  /** The definitions a batch's `component.import` brought or kept from the theme, as they are in `next`. */
   private importedComponents(next: ProjectState, ops: EditOperation[], results: Array<Record<string, unknown>>): ComponentDefinition[] {
-    const at = ops.findIndex((o) => o.type === 'component.import');
-    const ids = (results[at]?.definitionIds as unknown[] | undefined) ?? [];
-    return ids.flatMap((id) => (typeof id === 'string' && Object.hasOwn(next.components, id) ? [next.components[id]] : []));
+    return sessionCommands.importedComponents(this.host, next, ops, results);
   }
 
   /** Library images whose files are missing from the project folder, as `refreshAssetFiles` last found them. */
@@ -4231,131 +1599,49 @@ export class ProjectSession extends EventEmitter {
   private assetCheck = 0;
   /** The newest check of the library's image files, which an older one still going waits for. */
   private assetLook: Promise<boolean> = Promise.resolve(false);
-
-  /**
-   * Look for the library's image files again. True when what is missing changed; an older check that finishes after a
-   * newer one started changes nothing, and resolves only once that newer one has landed, so whoever awaits any check
-   * reads `missingAssets` as at least as new as the moment they asked (a folder watch's check starting during an
-   * explicit one never leaves the explicit one's caller reading the state from before both).
-   */
   refreshAssetFiles(): Promise<boolean> {
-    const check = ++this.assetCheck;
-    const look = (async () => {
-      const found = await findMissingAssetFiles(this.dir, this.state.assets.assets);
-      if (check !== this.assetCheck) {
-        await this.assetLook.catch(() => false);
-        return false;
-      }
-      if (JSON.stringify(found) === JSON.stringify(this.missingAssets)) return false;
-      this.missingAssets = found;
-      return true;
-    })();
-    this.assetLook = look;
-    return look;
+    return sessionCommands.refreshAssetFiles(this.host);
   }
 
   /** The sample content the author kept as it is, and the Component showcase's own placements (see withoutKeptSamples). */
   private keptSamples: { kept: ReadonlySet<string>; fixtures: ReadonlySet<string> } = { kept: new Set(), fixtures: new Set() };
-
-  /** What this opening's workspace state says of sample content: kept as it is, and placed by the showcase on purpose. */
-  keepSamples(kept: readonly string[] | undefined, fixtures: readonly string[] | undefined) {
-    const strings = (v: readonly unknown[] | undefined) => new Set((Array.isArray(v) ? v : []).filter((x): x is string => typeof x === 'string'));
-    this.keptSamples = { kept: strings(kept), fixtures: strings(fixtures) };
+  keepSamples(kept: readonly string[] | undefined, fixtures: readonly string[] | undefined): void {
+    return sessionCommands.keepSamples(this.host, kept, fixtures);
   }
-
-  /**
-   * Document problems, without the sample content the author kept as it is. File conflicts are reported separately
-   * (`conflicts`), with their actions, never twice.
-   */
   diagnostics(): Diagnostic[] {
-    try {
-      const missing = this.missingCode();
-      const problems = this.documentDiagnostics(this.state);
-      return missing.length ? [...missing, ...problems] : problems;
-    } catch (e) {
-      // A project from a newer version may not follow this version's shapes; it is open read-only anyway.
-      if (this.readOnly) return [];
-      throw e;
-    }
+    return sessionCommands.diagnostics(this.host);
   }
-
-  /**
-   * What Project health finds wrong with `state`'s documents (this session's state or one it held, such as the one a
-   * live session's guests are sent), without the sample content the author kept as it is: nothing read from disk, so
-   * nothing of this computer's own. Worked out once per state.
-   */
   documentDiagnostics(state: ProjectState): Diagnostic[] {
-    try {
-      return withoutKeptSamples(this.problemsOf(state), this.keptSamples.kept, this.keptSamples.fixtures);
-    } catch (e) {
-      if (this.readOnly) return [];
-      throw e;
-    }
+    return sessionCommands.documentDiagnostics(this.host, state);
   }
 
   /** What the author keeps of sample content now: a new object whenever that changes. */
   get samplesKept(): object {
     return this.keptSamples;
   }
-
-  /**
-   * Project code components whose file was not there when the project was read (#1540), named with their file: their
-   * pages can't be built until it is put back or the component is removed. A file held as a conflict is said there.
-   */
   missingCode(): Diagnostic[] {
-    const out: Diagnostic[] = [];
-    for (const def of Object.values(this.state.components)) {
-      if (def.kind !== 'code' || def.owner !== 'project' || !def.sourcePath || !this.absentSources.has(def.sourcePath) || this.pending.has(def.sourcePath)) continue;
-      out.push({ severity: 'error', code: 'CODE_SOURCE_MISSING', owner: { kind: 'component', id: def.id }, site: def.sourcePath, message: missingCodeMessage(def.name, def.sourcePath) });
-    }
-    return out;
+    return sessionCommands.missingCode(this.host);
   }
-
-  /** How many places use each library asset. */
   assetUsages(): Record<string, number> {
-    return this.memo(this.state, 'usages', (st) => assetUsages(st, this.usageParts(st)));
+    return sessionCommands.assetUsages(this.host);
   }
-
-  /** What asset usage may keep from the last state's count: none when the state cannot be read for validation (read-only). */
-  private usageParts(state: ProjectState) {
-    try {
-      return this.validation.keeper(state);
-    } catch {
-      return undefined;
-    }
+  private usageParts(state: ProjectState): Keeper | undefined {
+    return sessionCommands.usageParts(this.host, state);
   }
-
-  /** Theme components with a newer version available. */
   themeUpdates(): ThemeUpdates {
-    return this.memo(this.state, 'updates', themeUpdates);
+    return sessionCommands.themeUpdates(this.host);
   }
-
-  /** Every problem `validateState` finds in `state`, as Project health shows them, worked out once. */
   private problemsOf(state: ProjectState): Diagnostic[] {
-    return this.memo(state, 'diagnostics', (st) => [...joinValidation(this.coreOf(st), adviceValidation(st, this.validation)), ...browserGlobalDiagnostics(st)]);
+    return sessionCommands.problemsOf(this.host, state);
   }
-
-  /** Problems that stop a state from being saved. */
   private savingProblems(state: ProjectState): Diagnostic[] {
-    return this.memo(state, 'saving', (st) => this.coreOf(st).core.filter(blocksSaving));
+    return sessionCommands.savingProblems(this.host, state);
   }
-
-  /**
-   * What a save gate checks of `state` (`validateState` without the advice), worked out once: the save gate and Project
-   * health share it, so the edit that makes a state checks it once and the snapshot adds only the advice. Always worked
-   * out inside the check that asks for it (`saving` or `diagnostics`), whose time it is.
-   */
   private coreOf(state: ProjectState): CoreValidation {
-    const checks = this.checksOf(state);
-    return (checks.core ??= coreValidation(state, this.validation));
+    return sessionCommands.coreOf(this.host, state);
   }
-
-  /**
-   * The problems stopping `next` from being saved that the open project does not already have: an external change is
-   * refused for what it brings in, as an edit is, not for an older problem it leaves as it was.
-   */
   private introducedProblems(next: ProjectState): Diagnostic[] {
-    return introducedDiagnostics(this.savingProblems(this.state), this.savingProblems(next), { byNode: true });
+    return sessionCommands.introducedProblems(this.host, next);
   }
 
   /**
@@ -4371,326 +1657,77 @@ export class ProjectSession extends EventEmitter {
     timing();
     return (checks[key] = value);
   }
-
-  /**
-   * What a committed state keeps of the checks of the state it replaced. Its theme updates, while there were none and
-   * the commit changed only pages, collection entries, the site document and the manifest (which a site rename keeps
-   * in step, #2755), naming the same theme: with none, theme updates read only the installed theme components, the
-   * site's theme and the packs, which load once while the app runs.
-   */
-  private carryChecks(from: ProjectState, to: ProjectState, changed: readonly string[]) {
-    const updates = this.derived.get(from)?.updates;
-    if (!updates || updates.available.length || updates.kept.length || from.site.themeId !== to.site.themeId) return;
-    if (!changed.every((path) => path === SITE_DOC || path === MANIFEST_FILE || PAGE_DOC.test(path) || collectionPathOf(path)?.entryId !== undefined)) return;
-    this.checksOf(to).updates ??= updates;
+  private carryChecks(from: ProjectState, to: ProjectState, changed: readonly string[]): void {
+    return sessionCommands.carryChecks(this.host, from, to, changed);
   }
-
-  private checksOf(state: ProjectState) {
-    let checks = this.derived.get(state);
-    if (!checks) this.derived.set(state, (checks = {}));
-    return checks;
+  private checksOf(state: ProjectState): { core?: CoreValidation; diagnostics?: Diagnostic[]; saving?: Diagnostic[]; usages?: Record<string, number>; updates?: ThemeUpdates } {
+    return sessionCommands.checksOf(this.host, state);
   }
 
   // -------------------------------------------------------------------------
-  // History
+  // History: session-history.ts
   // -------------------------------------------------------------------------
 
-  /**
-   * The history after recording `docs` as one step at `revision`, built on a copy: nothing changes until it is
-   * installed, so it can be journaled with the change it records. `entryId` is the entry that holds the step. A change
-   * saved as steps (CommitOptions.steps) gives each of its steps, in order, with its own key, `entryId` holding the last.
-   */
   private planHistory(docs: HistoryEntry['docs'] | Array<{ docs: HistoryEntry['docs']; coalesceKey: string }>, opts: CommitOptions & { runId?: string; restore?: boolean; synced?: string[]; notes?: NoteChange[]; notesBack?: true; notesPending?: PendingNotes[]; components?: HistoryEntry['components'] }, revision: number, files?: HistoryEntry['files']): { history: HistoryFile; pruned: boolean; entryId: string } {
-    const h = structuredClone(this.history);
-    noteDropped(h, h.entries.slice(h.cursor), 'undone');
-    h.entries = h.entries.slice(0, h.cursor);
-    let id = '';
-    for (const step of Array.isArray(docs) ? docs : [{ docs, coalesceKey: opts.coalesceKey }]) id = this.recordStep(h, step.docs, { ...opts, coalesceKey: step.coalesceKey }, revision, files);
-    const pruned = h.entries.length > HISTORY_LIMIT;
-    if (pruned) {
-      noteDropped(h, h.entries.slice(0, h.entries.length - HISTORY_LIMIT), 'applied');
-      h.entries = h.entries.slice(h.entries.length - HISTORY_LIMIT);
-    }
-    h.cursor = h.entries.length;
-    return { history: withNotesPending(h, opts.notesPending), pruned, entryId: id };
+    return undoHistory.planHistory(this.host, docs, opts, revision, files);
   }
-
-  /** Record `docs` as a step at the end of `h`, joined to its last when it carries it on (`coalesceKey`); its entry's ID. */
   private recordStep(h: HistoryFile, docs: HistoryEntry['docs'], opts: CommitOptions & { runId?: string; restore?: boolean; synced?: string[]; notes?: NoteChange[]; notesBack?: true; components?: HistoryEntry['components'] }, revision: number, files?: HistoryEntry['files']): string {
-    const last = h.entries[h.entries.length - 1];
-    let id: string;
-    // Only a change that carries on from where the last step left its documents: one made in between without a step of
-    // its own (a sync) would otherwise be taken back with them.
-    const joins = !!last && Object.entries(docs).every(([path, d]) => !last.docs[path] || last.docs[path].after === d.before);
-    // A step of Content mode's never joins one made outside it (HistoryEntry.contentMode).
-    const contentMode = !!opts.contentMode;
-    if (opts.coalesceKey && last?.coalesceKey === opts.coalesceKey && Date.now() - Date.parse(last.time) < 4000 && joins && !!last.contentMode === contentMode) {
-      id = last.id;
-      for (const [path, d] of Object.entries(docs)) {
-        if (last.docs[path]) last.docs[path].after = d.after;
-        else last.docs[path] = d;
-      }
-      last.time = new Date().toISOString();
-      last.revision = revision;
-    } else {
-      // Steps saved together are made in the same moment: each still has an ID of its own.
-      do id = `h${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-      while (h.entries.some((e) => e.id === id));
-      h.entries.push({
-        id,
-        label: opts.label,
-        source: opts.source ?? 'user',
-        time: new Date().toISOString(),
-        revision,
-        docs,
-        ...(files && Object.keys(files).length ? { files } : {}),
-        coalesceKey: opts.coalesceKey,
-        runId: opts.runId,
-        ...(opts.revertsRunId ? { revertsRunId: opts.revertsRunId } : {}),
-        ...(opts.guestName ? { guestName: opts.guestName } : {}),
-        ...(opts.guestName && opts.guestGrant ? { guestGrant: opts.guestGrant } : {}),
-        ...(opts.restore ? { restore: true as const } : {}),
-        ...(opts.synced?.length ? { synced: [...opts.synced].sort() } : {}),
-        ...(opts.notes?.length ? { notes: opts.notes } : {}),
-        ...(opts.notes?.length && opts.notesBack ? { notesBack: true as const } : {}),
-        ...(contentMode ? { contentMode: true as const } : {}),
-        ...(opts.components?.length ? { components: opts.components } : {})
-      });
-    }
-    return id;
+    return undoHistory.recordStep(this.host, h, docs, opts, revision, files);
   }
-
-  private async installHistory(history: HistoryFile) {
-    this.history = history;
-    await atomicWrite(this.local('history', 'history.json'), toJson(history));
+  private installHistory(history: HistoryFile): Promise<void> {
+    return undoHistory.installHistory(this.host, history);
   }
-
-  /** Record a step for a change already on disk (one made outside the app, or a settled conflict). */
-  private async recordHistory(docs: HistoryEntry['docs'], opts: CommitOptions & { runId?: string }) {
-    const planned = this.planHistory(docs, opts, this.revision);
-    await this.installHistory(planned.history);
-    // Collect when history was pruned, and every so often for blobs left by provisional AI batches and undo.
-    if (planned.pruned || --this.gcCountdown <= 0) this.sweepSoon();
+  private recordHistory(docs: HistoryEntry['docs'], opts: CommitOptions & { runId?: string }): Promise<void> {
+    return undoHistory.recordHistory(this.host, docs, opts);
   }
 
   /** Asset imports in progress: their files are written before their asset records, so no asset sweep runs meanwhile. */
   private importing = 0;
   /** Set while a sweep or a reclaim decides which files in static/assets/ to delete: imports wait for it. */
   private assetGate: Promise<void> | null = null;
-  async withImport<T>(fn: () => Promise<T>): Promise<T> {
-    // An import can write a file under the very name a sweep has found unused, so it waits for the sweep to finish.
-    while (this.assetGate) await this.assetGate;
-    this.importing++;
-    try {
-      return await fn();
-    } finally {
-      this.importing--;
-    }
+  withImport<T>(fn: () => Promise<T>): Promise<T> {
+    return undoHistory.withImport(this.host, fn);
   }
-
-  /** Run `fn` with imports held off. While an import is in progress nothing runs, and the result is null. */
-  private async gateAssets<T>(fn: () => Promise<T>): Promise<T | null> {
-    if (this.importing || this.assetGate) return null;
-    let open!: () => void;
-    this.assetGate = new Promise<void>((r) => (open = r));
-    try {
-      return await fn();
-    } finally {
-      this.assetGate = null;
-      open();
-    }
+  private gateAssets<T>(fn: () => Promise<T>): Promise<T | null> {
+    return undoHistory.gateAssets(this.host, fn);
   }
-
-  /**
-   * Give library images the copies made for them after they were added (#979). Each fill names the image, the file and
-   * content (`hash`) its copies were made from, and the copies, already written: a record still waiting for them
-   * (copiesPending) with that file and content gets them and stops waiting, and everything else about it (a name or alt
-   * text changed meanwhile) stays as it is. Any other fill is left out: the image has gone, been given another file, or
-   * already has its copies. The change is no step of its own: it is folded into History (amendHistory), so Undo takes
-   * back the import that added the images, copies and all. Waits while an AI request is changing the project, and is
-   * never made in a project this app may not write. Returns the images that got their copies.
-   */
   fillCopies(fills: ReadonlyArray<{ assetId: string; file: string; hash: string; variants: ReadonlyArray<{ width: number; file: string }> }>): Promise<{ ok: boolean; filled: string[]; busy?: boolean }> {
-    return this.serialize(timed('session.fillCopies', async (): Promise<{ ok: boolean; filled: string[]; busy?: boolean }> => {
-      if (this.activeRun) return { ok: false, filled: [], busy: true };
-      if (await this.writeBlocked()) return { ok: false, filled: [] };
-      const assets = this.state.assets.assets;
-      const taken = fills.filter((f) => {
-        const a = Object.hasOwn(assets, f.assetId) ? assets[f.assetId] : undefined;
-        return !!a && a.kind === 'image' && a.copiesPending === true && a.file === f.file && a.hash === f.hash && f.variants.every((v) => copyOf(a.file, v.file));
-      });
-      if (!taken.length) return { ok: true, filled: [] };
-      const nextAssets = { ...assets };
-      for (const f of taken) {
-        const { copiesPending: _done, ...rest } = assets[f.assetId];
-        nextAssets[f.assetId] = f.variants.length ? { ...rest, variants: f.variants.map((v) => ({ width: v.width, file: v.file })) } : rest;
-      }
-      const next: ProjectState = { ...this.state, assets: { ...this.state.assets, assets: nextAssets } };
-      try {
-        await this.persist(next, { label: taken.length === 1 ? 'Add image copies' : `Add copies of ${taken.length} images`, source: 'system', history: false, amendHistory: true });
-      } catch (e) {
-        // The assets file changed outside the app: the images keep waiting, and are filled once it has been read.
-        if (e instanceof DiskConflictError) return { ok: false, filled: [] };
-        throw e;
-      }
-      return { ok: true, filled: taken.map((f) => f.assetId) };
-    }, (r) => ({ filled: r?.filled.length ?? 0 })));
+    return undoHistory.fillCopies(this.host, fills);
   }
-
-  /**
-   * History retention (spec 18.4): keep at most 100 groups and 512 MiB of history blobs, pruning the oldest
-   * groups first, then delete blobs nothing references and imported asset files that neither the project,
-   * its retained history, an active run nor a held conflict can still need. Never fails a save.
-   */
   collectGarbage(): Promise<void> {
-    // Queued behind any save, so a blob is never swept between being written and being recorded.
-    return this.serialize(() => this.sweep());
+    return undoHistory.collectGarbage(this.host);
   }
 
   /** How long after a save makes a sweep due it runs (sweepSoon). */
   sweepDelayMs = 1000;
   private sweepTimer: NodeJS.Timeout | null = null;
-
-  /**
-   * A sweep a save made due (History let a step go, or enough saves have passed since the last) runs a moment after the
-   * save, in its turn like any command, never inside it: no edit waits on a scan of the project's history and asset
-   * folders before it is acknowledged. Made due again before it runs, it runs once.
-   */
-  private sweepSoon() {
-    if (this.sweepTimer) return;
-    this.sweepTimer = setTimeout(() => {
-      this.sweepTimer = null;
-      this.collectGarbage().catch(() => undefined);
-    }, this.sweepDelayMs);
-    this.sweepTimer.unref?.();
+  private sweepSoon(): void {
+    return undoHistory.sweepSoon(this.host);
   }
-
-  private async sweep(): Promise<void> {
-    const sweeping = perf.span('session.sweep');
-    try {
-      // A save waiting for reopening may need files only its journal names.
-      if (this.unsettled || !(await this.stillOwner())) return;
-      this.gcCountdown = 25;
-      try {
-        await this.collectGarbageNow();
-      } catch {
-        /* best effort: a failed sweep is retried next time */
-      }
-    } finally {
-      sweeping();
-    }
+  private sweep(): Promise<void> {
+    return undoHistory.sweep(this.host);
   }
-
-  /** The size of every stored history version, by hash. */
-  private async blobSizes(): Promise<Map<string, number>> {
-    const blobDir = this.local('history', 'blobs');
-    const sizes = new Map<string, number>();
-    for (const n of await fs.readdir(blobDir).catch(() => [] as string[])) {
-      const m = n.match(/^([a-f0-9]{64})\.json$/);
-      if (m) sizes.set(m[1], (await fs.stat(join(blobDir, n)).catch(() => null))?.size ?? 0);
-    }
-    return sizes;
+  private blobSizes(): Promise<Map<string, number>> {
+    return undoHistory.blobSizes(this.host);
   }
-
-  /** Recovery material that is never pruned: the active run's pre-run documents and held conflict versions. */
   private pinnedBlobs(): Set<string> {
-    const pinned = new Set<string>();
-    for (const c of this.activeRun?.before.values() ?? []) pinned.add(sha(c));
-    for (const f of this.activeRun?.files.values() ?? []) for (const t of [f.before, f.after]) if (t !== null) pinned.add(sha(t));
-    for (const c of this.pending.values()) if (c !== null) pinned.add(sha(c));
-    for (const a of this.attempts.values()) if (a.ref !== null) pinned.add(a.ref);
-    return pinned;
+    return undoHistory.pinnedBlobs(this.host);
   }
-
-  /** Blobs a journal, a run marker or a conflict list on disk names (written by this session or a crash). */
-  private async blobsNamedOnDisk(files = [this.local('journal.json'), this.local('sessions', 'active-run.json'), this.local('conflicts.json')]): Promise<Set<string>> {
-    const named = new Set<string>();
-    for (const f of files) {
-      const t = await readIfExists(f);
-      if (t) for (const m of t.matchAll(/[a-f0-9]{64}/g)) named.add(m[0]);
-    }
-    return named;
+  /** `files` defaults to the journal, the active run's marker and the conflict list (session-history.ts). */
+  private blobsNamedOnDisk(files?: string[]): Promise<Set<string>> {
+    return undoHistory.blobsNamedOnDisk(this.host, files);
   }
-
-  private async collectGarbageNow() {
-    const blobDir = this.local('history', 'blobs');
-    const sizes = await this.blobSizes();
-    const pinned = this.pinnedBlobs();
-    // Trimmed on a copy, installed only once it is saved: a failed save leaves History as the disk has it, and the
-    // versions it names are kept.
-    const next: HistoryFile = { ...this.history, entries: [...this.history.entries] };
-    const total = () => {
-      const all = new Set([...pinned, ...next.entries.flatMap(entryBlobs)]);
-      let bytes = 0;
-      for (const b of all) bytes += sizes.get(b) ?? 0;
-      return bytes;
-    };
-    let dropped = 0;
-    while (next.entries.length > 1 && total() > this.historyByteLimit) {
-      // The oldest applied group goes first. With nothing applied, trim redo from its far end instead:
-      // dropping the first redo group would leave the next one expecting documents that never return.
-      if (next.cursor > 0) {
-        noteDropped(next, next.entries.slice(0, 1), 'applied');
-        next.entries.shift();
-        next.cursor--;
-      } else {
-        noteDropped(next, next.entries.slice(-1), 'undone');
-        next.entries.pop();
-      }
-      dropped++;
-    }
-    if (dropped) {
-      await atomicWrite(this.local('history', 'history.json'), toJson(next));
-      this.history = next;
-      this.emit('history');
-    }
-    const keep = new Set([...pinned, ...this.history.entries.flatMap(entryBlobs), ...(await this.blobsNamedOnDisk())]);
-    for (const b of sizes.keys()) if (!keep.has(b)) await fs.rm(join(blobDir, `${b}.json`), { force: true });
-    // What a save of a version that stopped part way left, which no version names.
-    await this.versions.collect().catch(() => 0);
-    await this.gateAssets(() => this.collectAssets());
+  private collectGarbageNow(): Promise<void> {
+    return undoHistory.collectGarbageNow(this.host);
   }
-
-  /** Delete imported files in static/assets/ that nothing in the project, its retained history or recovery names. */
-  private async collectAssets() {
-    const inv = await this.assetInventory(this.history, 'sweep');
-    if (!inv) return;
-    for (const f of inv.files) if (inv.unneeded(f) && Date.now() - f.mtimeMs >= ASSET_GRACE_MS && (await this.sameAssetFile(inv.dir, f))) await fs.rm(join(inv.dir, f.name), { force: true });
+  private collectAssets(): Promise<void> {
+    return undoHistory.collectAssets(this.host);
   }
-
-  /**
-   * Whether `f` is still the very file an inventory saw, in the project's own static/assets/ folder: a file written
-   * since (by another app) is new and waits its own turn, and a folder swapped for a link is never deleted from.
-   */
-  private async sameAssetFile(dir: string, f: AssetFile): Promise<boolean> {
-    try {
-      if (safeJoin(this.dir, 'static/assets') !== dir || !(await fs.lstat(dir)).isDirectory()) return false;
-      const st = await fs.lstat(join(dir, f.name));
-      return st.isFile() && st.ino === f.ino && st.size === f.bytes && st.mtimeMs === f.mtimeMs && st.ctimeMs === f.ctimeMs;
-    } catch {
-      return false;
-    }
+  private sameAssetFile(dir: string, f: AssetFile): Promise<boolean> {
+    return undoHistory.sameAssetFile(this.host, dir, f);
   }
-
-  /**
-   * Whether the importer wrote `f`, a document, video or recording named as it names them: its bytes still have the
-   * hash its name gives. The answer is kept for as long as the file stays as it was, so a large video is read once.
-   */
-  private async wroteWhole(dir: string, f: AssetFile): Promise<boolean> {
-    const stamp = `${f.ino}:${f.bytes}:${f.mtimeMs}:${f.ctimeMs}`;
-    const known = this.wholeFiles.get(f.name);
-    if (known?.stamp === stamp) return known.own;
-    const started = Date.now();
-    const read = await hashFileAt(join(dir, f.name), () => undefined);
-    if (typeof read !== 'object') return false;
-    // Only an answer about the very file the inventory saw counts, and is kept only while its stat can be trusted to
-    // change with its bytes (not on a disk that keeps whole seconds, nor while it may still be being written).
-    const st = await fs.lstat(join(dir, f.name)).catch(() => null);
-    if (!st?.isFile() || `${st.ino}:${st.size}:${st.mtimeMs}:${st.ctimeMs}` !== stamp) return false;
-    const own = read.hash.startsWith(f.token);
-    const exact = await fs.lstat(join(dir, f.name), { bigint: true }).catch(() => null);
-    if (exact && statTrusted(exact, started, this.settleMs)) this.wholeFiles.set(f.name, { stamp, own });
-    return own;
+  private wroteWhole(dir: string, f: AssetFile): Promise<boolean> {
+    return undoHistory.wroteWhole(this.host, dir, f);
   }
   /** wroteWhole's answers, by file name, with the stat of the file each is about. */
   private wholeFiles = new Map<string, { stamp: string; own: boolean }>();
@@ -4700,312 +1737,35 @@ export class ProjectSession extends EventEmitter {
   /** What each project file names, by path and token, for as long as the file stays as it was. */
   private fileMentions = new Map<string, { stamp: string; known: Map<string, boolean> }>();
   private mentionCount = 0;
-
-  /** Count new answers, and start over once there are too many to keep. */
-  private noteMentions(n: number) {
-    this.mentionCount += n;
-    if (this.mentionCount <= MENTION_CACHE_LIMIT) return;
-    this.mentions.clear();
-    this.fileMentions.clear();
-    this.mentionCount = n;
+  private noteMentions(n: number): void {
+    return undoHistory.noteMentions(this.host, n);
   }
-
-  /**
-   * Which of `tokens` (needles, see fileNeedles) the stored version `hash` of the project file `path` names (null when
-   * which file it is isn't known). A version that is gone names nothing (nothing can restore it); one that cannot be
-   * read is taken to name them all, so that a file it might need is never deleted.
-   */
-  private async namedIn(hash: string, tokens: string[], path: string | null = null): Promise<string[]> {
-    // The same bytes may be stored for the asset document and another file, which read them differently.
-    const key = path === ASSETS_DOC ? `${hash}:assets` : hash;
-    let known = this.mentions.get(key);
-    const unknown = tokens.filter((t) => !known?.has(t));
-    if (unknown.length) {
-      let text: string;
-      try {
-        text = await this.getBlob(hash);
-      } catch (e) {
-        return (e as NodeJS.ErrnoException).code === 'ENOENT' ? tokens.filter((t) => known?.get(t)) : tokens;
-      }
-      this.noteMentions(unknown.length);
-      if (!known) {
-        known = new Map();
-        this.mentions.set(key, known);
-      }
-      const found = new Set(needlesIn(path, text, unknown));
-      for (const t of unknown) known.set(t, found.has(t));
-    }
-    return tokens.filter((t) => known!.get(t));
+  private namedIn(hash: string, tokens: string[], path: string | null = null): Promise<string[]> {
+    return undoHistory.namedIn(this.host, hash, tokens, path);
   }
-
-  /** Which of `tokens` the project file `rel` holds; null when it could not be read. */
-  private async namedInFile(rel: string, tokens: string[]): Promise<string[] | null> {
-    const abs = join(this.dir, rel);
-    const gone = (e: unknown) => ((e as NodeJS.ErrnoException).code === 'ENOENT' ? [] : null);
-    let stamp: string;
-    try {
-      const st = await fs.stat(abs);
-      stamp = `${st.size}:${st.mtimeMs}:${st.ctimeMs}:${st.ino}`;
-    } catch (e) {
-      return gone(e);
-    }
-    let entry = this.fileMentions.get(rel);
-    if (entry?.stamp !== stamp) this.fileMentions.set(rel, (entry = { stamp, known: new Map() }));
-    const unknown = tokens.filter((t) => !entry!.known.has(t));
-    if (unknown.length) {
-      let found: Set<string>;
-      try {
-        found = rel === ASSETS_DOC ? new Set(needlesIn(rel, await fs.readFile(abs, 'utf8'), unknown)) : await searchFile(abs, unknown);
-      } catch (e) {
-        return gone(e);
-      }
-      this.noteMentions(unknown.length);
-      for (const t of unknown) entry.known.set(t, found.has(t));
-    }
-    return tokens.filter((t) => entry!.known.get(t));
+  private namedInFile(rel: string, tokens: string[]): Promise<string[] | null> {
+    return undoHistory.namedInFile(this.host, rel, tokens);
   }
-
-  /**
-   * Which of `tokens` (needles, see fileNeedles) the project names as it is now: any of its documents in memory, the version on disk of a
-   * document held in conflict, and any file in the project folder, whatever kind of file it is, except its tools,
-   * caches, history and builds (NOT_SEARCHED, NEVER_SEARCHED) and the imported files themselves. Links are not
-   * followed, except to the project's own top-level folders. Anything that cannot be read is taken to name them all.
-   */
-  private async namedNow(tokens: string[]): Promise<Set<string>> {
-    const found = new Set<string>();
-    const look = (path: string, text: string | null) => {
-      if (text) for (const t of needlesIn(path, text, tokens.filter((t) => !found.has(t)))) found.add(t);
-    };
-    for (const [p, text] of this.docs) look(p, text);
-    // Both sides of a held conflict: the version on disk may be kept, wherever a link puts it.
-    for (const p of this.pending.keys()) {
-      try {
-        look(p, await fs.readFile(safeJoin(this.dir, p), 'utf8'));
-      } catch (e) {
-        if ((e as NodeJS.ErrnoException).code !== 'ENOENT') return new Set(tokens);
-      }
-    }
-    let complete = true;
-    const walk = async (rel: string): Promise<void> => {
-      let entries: Dirent[];
-      try {
-        entries = await fs.readdir(join(this.dir, rel), { withFileTypes: true });
-      } catch (e) {
-        if ((e as NodeJS.ErrnoException).code !== 'ENOENT') complete = false;
-        return;
-      }
-      for (const e of entries) {
-        const open = tokens.filter((t) => !found.has(t));
-        if (!complete || !open.length) return;
-        const child = rel ? `${rel}/${e.name}` : e.name;
-        if (e.isDirectory() || (!rel && e.isSymbolicLink() && OWN_FOLDERS.has(e.name))) {
-          if (!NEVER_SEARCHED.has(e.name) && !(!rel && NOT_SEARCHED.has(e.name))) await walk(child);
-        } else if (e.isFile() && !(rel === 'static/assets' && (IMPORTED_ASSET_RE.test(e.name) || (IMPORTED_WHOLE_RE.test(e.name) && !WHOLE_TEXT_RE.test(e.name))))) {
-          const hits = await this.namedInFile(child, open);
-          if (hits) hits.forEach((t) => found.add(t));
-          else complete = false;
-        }
-      }
-    };
-    await walk('');
-    return complete ? found : new Set(tokens);
+  private namedNow(tokens: string[]): Promise<Set<string>> {
+    return undoHistory.namedNow(this.host, tokens);
   }
-
-  /**
-   * What still needs each file in static/assets/. The project as it is now comes first (its library, and anything
-   * in it that names the file: see namedNow), then recovery material (an active run's starting point, held conflict
-   * versions), then each history entry, by either side of every document it changed. A sweep (`mode` 'sweep') only
-   * asks the project about files nothing else keeps and that are past their grace period.
-   */
-  private async assetInventory(h: HistoryFile, mode: 'storage' | 'sweep'): Promise<AssetInventory | null> {
-    // Only a real folder inside the project is ever looked at, never one a link (at any level) points elsewhere.
-    let dir: string;
-    try {
-      dir = safeJoin(this.dir, 'static/assets');
-    } catch {
-      return null;
-    }
-    if (!(await fs.lstat(dir).catch(() => null))?.isDirectory()) return null;
-    const now = Date.now();
-    const files: AssetFile[] = [];
-    for (const name of await fs.readdir(dir).catch(() => [] as string[])) {
-      const st = await fs.lstat(join(dir, name)).catch(() => null);
-      if (st?.isFile()) files.push({ name, bytes: st.size, mtimeMs: st.mtimeMs, ctimeMs: st.ctimeMs, ino: st.ino, token: assetToken(name) });
-    }
-    // The library names its files outright; only the other imported files need a closer look.
-    const library = new Set([...libraryFiles(this.docs.get(ASSETS_DOC)), ...libraryFiles(await this.diskContent(ASSETS_DOC))]);
-    const listed = (f: AssetFile) => library.has(`static/assets/${f.name}`);
-    // A document, video or recording the library no longer lists is read for its hash: an author's own file never
-    // counts. A sweep leaves one in its grace period unread, as it would leave it in place.
-    const wrote = new Set<string>();
-    const names = new Set(files.map((f) => f.name));
-    for (const name of this.wholeFiles.keys()) if (!names.has(name)) this.wholeFiles.delete(name);
-    for (const f of files) if (!listed(f) && IMPORTED_WHOLE_RE.test(f.name) && (mode === 'storage' || now - f.mtimeMs >= ASSET_GRACE_MS) && (await this.wroteWhole(dir, f))) wrote.add(f.name);
-    const imported = (f: AssetFile) => IMPORTED_ASSET_RE.test(f.name) || wrote.has(f.name);
-    const candidates = files.filter((f) => imported(f) && !listed(f));
-    const tokens = [...new Set(candidates.flatMap(fileNeedles))];
-    const pinned = new Set<string>();
-    const byEntry = h.entries.map(() => new Set<string>());
-    let current = new Set<string>();
-    if (tokens.length) {
-      for (const p of this.attempts.keys()) await this.attemptContent(p);
-      const attempted = [...this.attempts.values()].filter((a) => a.ref !== null).map((a) => a.content);
-      const recovery: Array<[string, string | null | undefined]> = [...(this.activeRun?.before ?? []), ...this.pending, ...[...this.attempts].filter(([, a]) => a.ref !== null).map(([p, a]): [string, string | undefined] => [p, a.content])];
-      for (const [p, text] of recovery) if (text) for (const t of needlesIn(p, text, tokens)) pinned.add(t);
-      // A held attempted version that cannot be read now may name any of them: none is taken while it is so.
-      if (attempted.includes(undefined)) for (const t of tokens) pinned.add(t);
-      // A conflict list or run marker on disk may name versions too.
-      for (const b of await this.blobsNamedOnDisk([this.local('sessions', 'active-run.json'), this.local('conflicts.json')])) for (const t of await this.namedIn(b, tokens)) pinned.add(t);
-      for (const [i, e] of h.entries.entries())
-        for (const [p, d] of [...Object.entries(e.docs), ...Object.entries(e.files ?? {})]) for (const b of [d.before, d.after]) if (b) for (const t of await this.namedIn(b, tokens, p)) byEntry[i].add(t);
-      const kept = (f: AssetFile) => namesAsset(pinned, f) || byEntry.some((s) => namesAsset(s, f));
-      const ask = mode === 'storage' ? tokens : [...new Set(candidates.filter((f) => !kept(f) && now - f.mtimeMs >= ASSET_GRACE_MS).flatMap(fileNeedles))];
-      if (ask.length) current = await this.namedNow(ask);
-    }
-    const inHistory = (f: AssetFile) => byEntry.some((s) => namesAsset(s, f));
-    const inUse = (f: AssetFile) => listed(f) || namesAsset(current, f);
-    // A sweep never takes a file in its grace period, nor one whose token it did not ask the project about.
-    const due = (f: AssetFile) => mode === 'storage' || now - f.mtimeMs >= ASSET_GRACE_MS;
-    return { dir, files, pinned, byEntry, imported, inUse, unneeded: (f) => imported(f) && due(f) && !inUse(f) && !namesAsset(pinned, f) && !inHistory(f) };
+  private assetInventory(h: HistoryFile, mode: 'storage' | 'sweep'): Promise<AssetInventory | null> {
+    return undoHistory.assetInventory(this.host, h, mode);
   }
-
-  /** Why space cannot be freed now, if so. */
   private reclaimBlocked(): string | undefined {
-    if (this.readOnly) return this.readOnly.reason;
-    if (this.unsettled) return UNSETTLED;
-    if (this.activeRun) return 'Wait for the AI to finish, then try again.';
-    if (this.pending.size) return 'Resolve the file conflicts in Project health first.';
-    return undefined;
+    return undoHistory.reclaimBlocked(this.host);
   }
-
-  /**
-   * What the project's media and history take on disk, and what freeing up space would do. Removed files kept only
-   * for history can go once the history steps that name them are dropped. Steps are dropped from the ends only (the
-   * oldest undo steps up to the newest one naming such a file, and the furthest redo steps back to the nearest one),
-   * as the byte cap prunes, so every step that stays still undoes and redoes as before.
-   */
-  private async storagePlan(h: HistoryFile): Promise<{ info: StorageInfo; drop: { dir: string; from: number; to: number; files: AssetFile[]; blobs: Map<string, number> } | null }> {
-    const inv = await this.assetInventory(h, 'storage');
-    const sizes = await this.blobSizes();
-    const media = { files: 0, bytes: 0 };
-    const kept = { files: 0, bytes: 0 };
-    const freeable: AssetFile[] = [];
-    for (const f of inv?.files ?? []) {
-      if (inv!.inUse(f)) {
-        media.files++;
-        media.bytes += f.bytes;
-        continue;
-      }
-      if (!inv!.imported(f)) continue;
-      const inHistory = inv!.byEntry.some((s) => namesAsset(s, f));
-      const pinned = namesAsset(inv!.pinned, f);
-      if (!inHistory && !pinned) continue;
-      kept.files++;
-      kept.bytes += f.bytes;
-      if (inHistory && !pinned) freeable.push(f);
-    }
-    const sum = (blobs: Iterable<string>) => [...new Set(blobs)].reduce((n, b) => n + (sizes.get(b) ?? 0), 0);
-    const info: StorageInfo = {
-      media,
-      kept,
-      history: { steps: h.entries.length, bytes: sum(h.entries.flatMap(entryBlobs)) },
-      versions: { count: this.versions.versions.length, bytes: this.versions.totalBytes(), ...(this.versions.historyBytes() ? { historyBytes: this.versions.historyBytes() } : {}) },
-      reclaim: null,
-      blocked: this.reclaimBlocked()
-    };
-    if (!inv || !freeable.length) return { info, drop: null };
-    const names = (i: number) => freeable.some((f) => namesAsset(inv.byEntry[i], f));
-    let from = 0;
-    for (let i = h.cursor - 1; i >= 0; i--)
-      if (names(i)) {
-        from = i + 1;
-        break;
-      }
-    let to = h.entries.length;
-    for (let i = h.cursor; i < h.entries.length; i++)
-      if (names(i)) {
-        to = i;
-        break;
-      }
-    const stays = new Set([...this.pinnedBlobs(), ...h.entries.slice(from, to).flatMap(entryBlobs), ...(await this.blobsNamedOnDisk())]);
-    const blobs = new Map<string, number>();
-    for (const e of [...h.entries.slice(0, from), ...h.entries.slice(to)]) for (const b of entryBlobs(e)) if (!stays.has(b) && sizes.has(b)) blobs.set(b, sizes.get(b)!);
-    const undo = h.entries.slice(0, from);
-    const redo = h.entries.slice(to);
-    // Everything the author is shown, so a reclaim confirmed for one plan never carries out another.
-    const key = sha(JSON.stringify({ cursor: h.cursor, undo: undo.map((e) => [e.id, e.docs]), redo: redo.map((e) => [e.id, e.docs]), files: freeable.map((f) => [f.name, f.bytes]).sort(), blobs: [...blobs].sort() }));
-    info.reclaim = {
-      key,
-      files: { files: freeable.length, bytes: freeable.reduce((n, f) => n + f.bytes, 0) },
-      historyBytes: [...blobs.values()].reduce((a, b) => a + b, 0),
-      undo: undo.map((e) => e.label),
-      redo: redo.map((e) => e.label),
-      keptUndo: h.cursor - from,
-      keptRedo: to - h.cursor
-    };
-    return { info, drop: { dir: inv.dir, from, to, files: freeable, blobs } };
+  private storagePlan(h: HistoryFile): Promise<{ info: StorageInfo; drop: { dir: string; from: number; to: number; files: AssetFile[]; blobs: Map<string, number> } | null }> {
+    return undoHistory.storagePlan(this.host, h);
   }
-
-  /**
-   * What the project's media and history take on disk (see storagePlan). It only reads, outside the queue of writes so
-   * it never holds up a save, from a copy of history taken as it starts; reclaimStorage checks the plan again in turn.
-   */
-  async storageInfo(): Promise<StorageInfo> {
-    return (await this.storagePlan({ ...this.history, entries: [...this.history.entries] })).info;
+  storageInfo(): Promise<StorageInfo> {
+    return undoHistory.storageInfo(this.host);
   }
-
-  /**
-   * Free the space storageInfo offered under `key`: drop the history steps it named, then delete the removed files
-   * and history versions only they used. The shorter history is saved before anything is deleted, so a step that
-   * stays never needs a file that is gone. Refused, changing nothing, when the plan no longer matches the project.
-   */
   reclaimStorage(key: string): Promise<{ ok: boolean; message?: string; freed?: number }> {
-    return this.serialize(async () => {
-      const blocked = await this.writeBlocked();
-      if (blocked) return { ok: false, message: blocked.error?.message };
-      const why = this.reclaimBlocked();
-      if (why) return { ok: false, message: why };
-      const done = await this.gateAssets(async () => {
-        const { drop, info } = await this.storagePlan(this.history);
-        if (!drop || info.reclaim?.key !== key) return { ok: false, message: 'The project changed since the space was worked out. Check what will be freed, then try again.' };
-        const h = this.history;
-        const next: HistoryFile = { ...h, entries: h.entries.slice(drop.from, drop.to), cursor: h.cursor - drop.from };
-        noteDropped(next, h.entries.slice(0, drop.from), 'applied');
-        noteDropped(next, h.entries.slice(drop.to), 'undone');
-        await atomicWrite(this.local('history', 'history.json'), toJson(next));
-        this.history = next;
-        this.emit('history');
-        // Another app may have saved a file naming one of them while the plan was worked out: that file stays.
-        const named = await this.namedNow([...new Set(drop.files.flatMap(fileNeedles))]);
-        let freed = 0;
-        let failed = 0;
-        const remove = async (path: string, bytes: number) => {
-          try {
-            await fs.rm(path);
-            freed += bytes;
-          } catch (e) {
-            // Gone already is as good as deleted; anything else is left for a later sweep, which finds it unneeded.
-            if ((e as NodeJS.ErrnoException).code !== 'ENOENT') failed++;
-          }
-        };
-        for (const f of drop.files) if (!namesAsset(named, f) && (await this.sameAssetFile(drop.dir, f))) await remove(join(drop.dir, f.name), f.bytes);
-        for (const [b, bytes] of drop.blobs) await remove(this.local('history', 'blobs', `${b}.json`), bytes);
-        return { ok: true, freed, ...(failed ? { message: `${failed === 1 ? 'One file' : `${failed} files`} could not be deleted yet. ${failed === 1 ? 'It is' : 'They are'} removed automatically later.` } : {}) };
-      });
-      return done ?? { ok: false, message: 'Wait for the files being added to finish, then try again.' };
-    });
+    return undoHistory.reclaimStorage(this.host, key);
   }
-
-  historyInfo() {
-    const h = this.history;
-    return {
-      canUndo: h.cursor > 0 && !this.activeRun,
-      canRedo: h.cursor < h.entries.length && !this.activeRun,
-      undoLabel: h.entries[h.cursor - 1]?.label,
-      redoLabel: h.entries[h.cursor]?.label,
-      entries: h.entries.map((e, i) => ({ id: e.id, label: e.label, source: e.source, time: e.time, revision: e.revision, applied: i < h.cursor, runId: e.runId, ...(e.revertsRunId ? { revertsRunId: e.revertsRunId } : {}), ...(e.guestName ? { guestName: e.guestName } : {}), ...(e.source === 'ai' && e.components?.length ? { components: e.components.length } : {}) })),
-      ...(h.droppedRuns ? { droppedRuns: { ...h.droppedRuns } } : {})
-    };
+  historyInfo(): { droppedRuns?: { [x: string]: DroppedRun } | undefined; canUndo: boolean; canRedo: boolean; undoLabel: string; redoLabel: string; entries: { components?: number | undefined; guestName?: string | undefined; revertsRunId?: string | undefined; id: string; label: string; source: 'system' | 'user' | 'ai'; time: string; revision: number; applied: boolean; runId: string | undefined }[] } {
+    return undoHistory.historyInfo(this.host);
   }
 
   // -------------------------------------------------------------------------
@@ -5339,7 +2099,7 @@ export class ProjectSession extends EventEmitter {
 }
 
 /** What the modules ProjectSession delegates to need of it (ProjectSession.host). */
-type SessionHost = SavedVersionsHost & AiRunsHost & ExternalChangesHost;
+type SessionHost = SavedVersionsHost & AiRunsHost & ExternalChangesHost & LockHost & ConflictsHost & WritesHost & CommandsHost & HistoryHost;
 /**
  * The members of ProjectSession those modules use, each by its literal name, which is how TypeScript reads a private
  * member's type: SessionHostCheck fails to compile unless the session has every member their host interfaces name, with
@@ -5349,317 +2109,213 @@ type SessionSees = {
   absentSources: ProjectSession['absentSources'];
   activeRun: ProjectSession['activeRun'];
   aiTurnReview: ProjectSession['aiTurnReview'];
+  assetCheck: ProjectSession['assetCheck'];
+  assetGate: ProjectSession['assetGate'];
+  assetInventory: ProjectSession['assetInventory'];
+  assetLook: ProjectSession['assetLook'];
+  attemptContent: ProjectSession['attemptContent'];
+  attempts: ProjectSession['attempts'];
+  blobSizes: ProjectSession['blobSizes'];
+  blobsNamedOnDisk: ProjectSession['blobsNamedOnDisk'];
+  blobWrites: ProjectSession['blobWrites'];
   captureAuto: ProjectSession['captureAuto'];
   captureGitVersion: ProjectSession['captureGitVersion'];
   captureVersion: ProjectSession['captureVersion'];
+  carryChecks: ProjectSession['carryChecks'];
+  checkFolder: ProjectSession['checkFolder'];
+  checkLock: ProjectSession['checkLock'];
+  checksOf: ProjectSession['checksOf'];
+  claimMutex: ProjectSession['claimMutex'];
+  clipboards: ProjectSession['clipboards'];
   codeOwnerOf: ProjectSession['codeOwnerOf'];
+  collectAssets: ProjectSession['collectAssets'];
+  collectGarbage: ProjectSession['collectGarbage'];
+  collectGarbageNow: ProjectSession['collectGarbageNow'];
   commitRun: ProjectSession['commitRun'];
   conflicts: ProjectSession['conflicts'];
+  contentHashes: ProjectSession['contentHashes'];
+  convertEditedLocked: ProjectSession['convertEditedLocked'];
   coreOf: ProjectSession['coreOf'];
   declaredPackages: ProjectSession['declaredPackages'];
+  derived: ProjectSession['derived'];
+  diffDocs: ProjectSession['diffDocs'];
   dir: ProjectSession['dir'];
   diskConflict: ProjectSession['diskConflict'];
   diskContent: ProjectSession['diskContent'];
+  dismissedCopies: ProjectSession['dismissedCopies'];
   docHash: ProjectSession['docHash'];
   docName: ProjectSession['docName'];
   docs: ProjectSession['docs'];
+  documentDiagnostics: ProjectSession['documentDiagnostics'];
   editedSources: ProjectSession['editedSources'];
   emit: ProjectSession['emit'];
   emitNotes: ProjectSession['emitNotes'];
+  failedSave: ProjectSession['failedSave'];
+  fence: ProjectSession['fence'];
   fenced: ProjectSession['fenced'];
+  fileMentions: ProjectSession['fileMentions'];
+  finishSave: ProjectSession['finishSave'];
+  folderGone: ProjectSession['folderGone'];
+  gateAssets: ProjectSession['gateAssets'];
   gcCountdown: ProjectSession['gcCountdown'];
+  generate: ProjectSession['generate'];
   generated: ProjectSession['generated'];
+  generatedContent: ProjectSession['generatedContent'];
+  generateTimed: ProjectSession['generateTimed'];
+  generation: ProjectSession['generation'];
   getBlob: ProjectSession['getBlob'];
   handoverContents: ProjectSession['handoverContents'];
+  heartbeat: ProjectSession['heartbeat'];
   history: ProjectSession['history'];
+  historyByteLimit: ProjectSession['historyByteLimit'];
   holdConflict: ProjectSession['holdConflict'];
   holdDeletedCode: ProjectSession['holdDeletedCode'];
+  iconsAsked: ProjectSession['iconsAsked'];
+  iconsPublished: ProjectSession['iconsPublished'];
+  iconsRecalled: ProjectSession['iconsRecalled'];
+  iconsRecord: ProjectSession['iconsRecord'];
+  importing: ProjectSession['importing'];
   inHistoryNow: ProjectSession['inHistoryNow'];
   installHistory: ProjectSession['installHistory'];
   introducedProblems: ProjectSession['introducedProblems'];
+  journalInPlace: ProjectSession['journalInPlace'];
+  journalOf: ProjectSession['journalOf'];
+  keptPageModules: ProjectSession['keptPageModules'];
+  keptSamples: ProjectSession['keptSamples'];
   landing: ProjectSession['landing'];
+  lastBeat: ProjectSession['lastBeat'];
+  lateConflict: ProjectSession['lateConflict'];
   leaving: ProjectSession['leaving'];
   leavingAbort: ProjectSession['leavingAbort'];
   listAuto: ProjectSession['listAuto'];
+  loadedHolds: ProjectSession['loadedHolds'];
+  loadSavedCopies: ProjectSession['loadSavedCopies'];
   local: ProjectSession['local'];
+  lockOwner: ProjectSession['lockOwner'];
+  lockState: ProjectSession['lockState'];
+  lockToken: ProjectSession['lockToken'];
+  manifestRead: ProjectSession['manifestRead'];
+  markerFit: ProjectSession['markerFit'];
+  memo: ProjectSession['memo'];
+  mentionCount: ProjectSession['mentionCount'];
+  mentions: ProjectSession['mentions'];
+  missingAssets: ProjectSession['missingAssets'];
+  missingCode: ProjectSession['missingCode'];
+  namedIn: ProjectSession['namedIn'];
+  namedInFile: ProjectSession['namedInFile'];
+  namedNow: ProjectSession['namedNow'];
   noteAbsentSources: ProjectSession['noteAbsentSources'];
+  noteMentions: ProjectSession['noteMentions'];
   notesPending: ProjectSession['notesPending'];
   otherAtRoute: ProjectSession['otherAtRoute'];
   otherFiles: ProjectSession['otherFiles'];
   ownSave: ProjectSession['ownSave'];
+  ownServerHook: ProjectSession['ownServerHook'];
   pending: ProjectSession['pending'];
   pendingVersionBlocks: ProjectSession['pendingVersionBlocks'];
   persist: ProjectSession['persist'];
+  pinnedBlobs: ProjectSession['pinnedBlobs'];
+  placeJournal: ProjectSession['placeJournal'];
   planHistory: ProjectSession['planHistory'];
+  previewHold: ProjectSession['previewHold'];
   problemsOf: ProjectSession['problemsOf'];
+  projectModules: ProjectSession['projectModules'];
   publishGenerated: ProjectSession['publishGenerated'];
-  publishInstalled: ProjectSession['publishInstalled'];
+  publishGeneratedNow: ProjectSession['publishGeneratedNow'];
   publishing: ProjectSession['publishing'];
+  publishInstalled: ProjectSession['publishInstalled'];
   putBlob: ProjectSession['putBlob'];
   putFilesBack: ProjectSession['putFilesBack'];
   readBack: ProjectSession['readBack'];
+  readHash: ProjectSession['readHash'];
   readOnly: ProjectSession['readOnly'];
+  recallSiteIcons: ProjectSession['recallSiteIcons'];
+  reclaimBlocked: ProjectSession['reclaimBlocked'];
   reconcileHolds: ProjectSession['reconcileHolds'];
   recordHistory: ProjectSession['recordHistory'];
   recordRestore: ProjectSession['recordRestore'];
+  recordSiteIcons: ProjectSession['recordSiteIcons'];
+  recordStep: ProjectSession['recordStep'];
   recoveryNotes: ProjectSession['recoveryNotes'];
   refreshAssetFiles: ProjectSession['refreshAssetFiles'];
-  refuseSources: ProjectSession['refuseSources'];
+  refreshLock: ProjectSession['refreshLock'];
   refusedSources: ProjectSession['refusedSources'];
+  refuseSources: ProjectSession['refuseSources'];
   releaseConflict: ProjectSession['releaseConflict'];
   reloadReadOnly: ProjectSession['reloadReadOnly'];
   removeCanonical: ProjectSession['removeCanonical'];
+  removeDeletedCodeLocked: ProjectSession['removeDeletedCodeLocked'];
+  restoreGeneratedLocked: ProjectSession['restoreGeneratedLocked'];
   restoreNow: ProjectSession['restoreNow'];
   restoreOnItsOwn: ProjectSession['restoreOnItsOwn'];
   restorePlan: ProjectSession['restorePlan'];
   restoreRunFiles: ProjectSession['restoreRunFiles'];
+  retireGeneratedLocked: ProjectSession['retireGeneratedLocked'];
   revertAroundConflicts: ProjectSession['revertAroundConflicts'];
   revision: ProjectSession['revision'];
   routeTaken: ProjectSession['routeTaken'];
+  routingGrants: ProjectSession['routingGrants'];
   runChanged: ProjectSession['runChanged'];
   runCheckpoint: ProjectSession['runCheckpoint'];
   runMarker: ProjectSession['runMarker'];
+  sameAssetFile: ProjectSession['sameAssetFile'];
+  sameAsVersion: ProjectSession['sameAsVersion'];
   sameInHistory: ProjectSession['sameInHistory'];
   saveAttempt: ProjectSession['saveAttempt'];
   saveConflicts: ProjectSession['saveConflicts'];
+  saveCopy: ProjectSession['saveCopy'];
+  savedCopies: ProjectSession['savedCopies'];
   saveLocalState: ProjectSession['saveLocalState'];
   savingProblems: ProjectSession['savingProblems'];
+  scanned: ProjectSession['scanned'];
+  seenHash: ProjectSession['seenHash'];
+  seenOnDisk: ProjectSession['seenOnDisk'];
   serialize: ProjectSession['serialize'];
   setRefusedSources: ProjectSession['setRefusedSources'];
   settleMs: ProjectSession['settleMs'];
+  siteIcons: ProjectSession['siteIcons'];
+  siteIconSource: ProjectSession['siteIconSource'];
+  sourcePathOf: ProjectSession['sourcePathOf'];
+  startHeartbeat: ProjectSession['startHeartbeat'];
   state: ProjectSession['state'];
   stepVersions: ProjectSession['stepVersions'];
   stillOwner: ProjectSession['stillOwner'];
+  stopHeartbeat: ProjectSession['stopHeartbeat'];
+  storagePlan: ProjectSession['storagePlan'];
+  storeBlobs: ProjectSession['storeBlobs'];
   storeVersion: ProjectSession['storeVersion'];
+  sweep: ProjectSession['sweep'];
+  sweepDelayMs: ProjectSession['sweepDelayMs'];
   sweepSoon: ProjectSession['sweepSoon'];
+  sweepTimer: ProjectSession['sweepTimer'];
+  syncFoldersOf: ProjectSession['syncFoldersOf'];
   travel: ProjectSession['travel'];
   unloadedEdit: ProjectSession['unloadedEdit'];
   unsettled: ProjectSession['unsettled'];
+  untouched: ProjectSession['untouched'];
+  usageParts: ProjectSession['usageParts'];
+  validation: ProjectSession['validation'];
   versionHashes: ProjectSession['versionHashes'];
   versionMediaPaths: ProjectSession['versionMediaPaths'];
   versions: ProjectSession['versions'];
   versionsBlocked: ProjectSession['versionsBlocked'];
   versionsShown: ProjectSession['versionsShown'];
+  wholeFiles: ProjectSession['wholeFiles'];
+  withOwnClaim: ProjectSession['withOwnClaim'];
   writeBlocked: ProjectSession['writeBlocked'];
+  writeFailure: ProjectSession['writeFailure'];
+  writeFailures: ProjectSession['writeFailures'];
   writeJournal: ProjectSession['writeJournal'];
+  writeManifest: ProjectSession['writeManifest'];
+  writeRevision: ProjectSession['writeRevision'];
   writeRunMarker: ProjectSession['writeRunMarker'];
+  writeState: ProjectSession['writeState'];
+  written: ProjectSession['written'];
+  writtenFiles: ProjectSession['writtenFiles'];
+  wroteWhole: ProjectSession['wroteWhole'];
 };
 type Satisfies<T extends SessionHost> = T;
 type SessionHostCheck = Satisfies<SessionSees>;
-
-// ---------------------------------------------------------------------------
-// Project lock
-// ---------------------------------------------------------------------------
-
-interface LockFile {
-  pid?: number;
-  host?: string;
-  instance?: string;
-  token?: string;
-  started?: string;
-}
-interface LockSeen {
-  text: string;
-  mtimeMs: number;
-}
-
-/** An unreadable lock is most likely one being written; it is only stale once it has stayed that way this long. */
-const UNREADABLE_LOCK_STALE_MS = 10_000;
-/** How long an unlock waits for the owner's own claim before taking it as left by a crash part way through a command. */
-const OWNER_CLAIM_GRACE_MS = 5_000;
-/** The generation shown for a project with no lock at all: an unlock then only creates one, never replaces one. */
-export const NO_LOCK = 'none';
-
-/**
- * What this app has seen of locks it could not judge by its own clock, with when it first saw each unchanged
- * (on this process's monotonic clock). Another computer's clock may be minutes or hours away from this one, so its
- * lock times are never compared with this clock; only whether they change.
- */
-const sightings = new Map<string, { key: string; since: number }>();
-function unchangedFor(path: string, seen: LockSeen): number {
-  const key = `${seen.mtimeMs}\0${seen.text}`;
-  const now = performance.now();
-  const prior = sightings.get(path);
-  if (prior?.key === key) return now - prior.since;
-  sightings.set(path, { key, since: now });
-  return 0;
-}
-
-function parseLock(text: string): LockFile | null {
-  try {
-    const l = JSON.parse(text) as unknown;
-    return l && typeof l === 'object' && !Array.isArray(l) ? (l as LockFile) : null;
-  } catch {
-    return null;
-  }
-}
-
-/** The lock's content and time, read through one handle so they belong to the same file. */
-async function readLock(path: string): Promise<LockSeen | null> {
-  let handle: Awaited<ReturnType<typeof fs.open>> | undefined;
-  try {
-    handle = await fs.open(path, 'r');
-    const st = await handle.stat();
-    return { text: await handle.readFile('utf8'), mtimeMs: st.mtimeMs };
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null;
-    throw e;
-  } finally {
-    await handle?.close().catch(() => undefined);
-  }
-}
-
-const sameLock = (a: LockSeen | null, b: LockSeen) => !!a && a.text === b.text && a.mtimeMs === b.mtimeMs;
-
-async function createExclusive(path: string, body: string): Promise<boolean> {
-  let handle: Awaited<ReturnType<typeof fs.open>>;
-  try {
-    handle = await fs.open(path, 'wx');
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === 'EEXIST') return false;
-    throw e;
-  }
-  try {
-    await handle.writeFile(body);
-  } catch (e) {
-    // Never leave behind an empty file that others would take for a live lock or claim.
-    await handle.close().catch(() => undefined);
-    await fs.rm(path, { force: true }).catch(() => undefined);
-    throw e;
-  }
-  await handle.close();
-  return true;
-}
-
-/** Which acquisition of the lock this is: its token, or for a lock without one, its exact content. */
-function lockGeneration(seen: LockSeen): string {
-  const token = parseLock(seen.text)?.token;
-  return typeof token === 'string' && /^[a-f0-9]{1,64}$/.test(token) ? token : sha(seen.text).slice(0, 16);
-}
-
-/** Is a process on this computer alive? Only "no such process" says it is gone; a refusal (another user's) is alive. */
-function processAlive(pid: unknown): boolean {
-  try {
-    process.kill(Number(pid), 0);
-    return true;
-  } catch (e) {
-    return (e as NodeJS.ErrnoException).code !== 'ESRCH';
-  }
-}
-
-function judgeLock(path: string, seen: LockSeen, instanceId: string, force: boolean | string): { stale: boolean; owner: LockOwner; generation: string } {
-  const l = parseLock(seen.text);
-  const generation = lockGeneration(seen);
-  const owner: LockOwner = l
-    ? { host: l.host === hostname() ? 'this computer' : String(l.host || 'another computer'), since: l.started, token: generation }
-    : { host: 'another computer', token: generation };
-  // An unlock takes over the generation the user was shown, and nothing else: not a newer owner, not this app's own.
-  if (typeof force === 'string') return { stale: generation === force, owner, generation };
-  if (force === true) return { stale: true, owner, generation };
-  // Unreadable: possibly another opener between creating the file and writing it.
-  if (!l) return { stale: unchangedFor(path, seen) > UNREADABLE_LOCK_STALE_MS, owner, generation };
-  if (l.instance === instanceId) return { stale: true, owner, generation };
-  // A process on this computer that is gone holds nothing. Otherwise (a live process, perhaps a reused PID, or
-  // another computer, or this one under an old name) the lock is stale only once it has stopped changing for long
-  // enough on this app's own clock: lock times are never compared with it.
-  if (l.host === hostname() && !processAlive(l.pid)) return { stale: true, owner, generation };
-  return { stale: unchangedFor(path, seen) > LOCK_STALE_MS, owner, generation };
-}
-
-/**
- * Remove a lock or claim file only if it is still exactly what was seen: it is moved aside first, and anything else
- * found there (created exclusively since) goes straight back.
- */
-async function removeIfUnchanged(path: string, seen: LockSeen): Promise<boolean> {
-  const aside = `${path}.${randomBytes(4).toString('hex')}.stale`;
-  try {
-    await fs.rename(path, aside);
-  } catch {
-    return false;
-  }
-  const moved = sameLock(await readLock(aside).catch(() => null), seen);
-  if (!moved) await fs.link(aside, path).catch(() => undefined);
-  await fs.rm(aside, { force: true });
-  return moved;
-}
-
-/**
- * Claim one generation of the lock: its owner holds the claim while it writes, a taker while it takes over, and only
- * one claim can be live. Claims are numbered files (lock.json.<generation>.claim.<n>), each created exclusively; the
- * highest is the live one. A claim left by an app that stopped part way is never moved or deleted by anyone else:
- * once it is judged dead it is passed over by exclusively creating the next number, so two claimants can never both
- * win, and each claimant only ever removes its own file. `holder` is the claimant's own lock token. Waits up to
- * `waitMs` for a live claim. A claim is dead once its process is provably gone, once it has not changed for the stale
- * period, or (`ownerGone`, an unlock) once a claim the owner of that generation left has sat unchanged for longer
- * than any command takes.
- */
-async function claimLock(lockPath: string, generation: string, opts: { holder: string; waitMs?: number; ownerGone?: boolean }): Promise<string | null> {
-  const dir = dirname(lockPath);
-  const prefix = `${basename(lockPath)}.${generation}.claim.`;
-  const body = toJson({ pid: process.pid, host: hostname(), holder: opts.holder, started: new Date().toISOString() });
-  const until = performance.now() + (opts.waitMs ?? 0);
-  for (;;) {
-    const taken = (await fs.readdir(dir).catch(() => [] as string[]))
-      .filter((f) => f.startsWith(prefix))
-      .map((f) => Number(f.slice(prefix.length)))
-      .filter((n) => Number.isInteger(n) && n > 0);
-    const top = taken.length ? Math.max(...taken) : 0;
-    let next = top + 1;
-    if (top) {
-      const path = join(dir, `${prefix}${top}`);
-      const seen = await readLock(path).catch(() => null);
-      if (!seen) next = top; // released just now: that number is free again
-      else {
-        const l = parseLock(seen.text) as (LockFile & { holder?: unknown }) | null;
-        const quiet = unchangedFor(path, seen);
-        const dead = (l?.host === hostname() && !processAlive(l.pid)) || (opts.ownerGone && l?.holder === generation && quiet > OWNER_CLAIM_GRACE_MS) || quiet > LOCK_STALE_MS;
-        if (!dead) next = 0;
-      }
-    }
-    if (next && (await createExclusive(join(dir, `${prefix}${next}`), body))) return join(dir, `${prefix}${next}`);
-    if (performance.now() >= until) return null;
-    await new Promise((r) => setTimeout(r, 15));
-  }
-}
-
-/** Claims on a generation that has just been replaced are of no further use to anyone. */
-async function removeClaims(lockPath: string, generation: string) {
-  const dir = dirname(lockPath);
-  const prefix = `${basename(lockPath)}.${generation}.claim.`;
-  for (const f of await fs.readdir(dir).catch(() => [] as string[])) if (f.startsWith(prefix)) await fs.rm(join(dir, f), { force: true }).catch(() => undefined);
-}
-
-/** An attempted version named by a run marker or a conflict list: null for a removal, undefined when unusable. */
-function attemptAt(ref: unknown): Attempt | undefined {
-  if (ref === null) return { ref: null };
-  return typeof ref === 'string' && /^[a-f0-9]{64}$/.test(ref) ? { ref } : undefined;
-}
-
-/** The refusal of an interrupted save another format made: replaying it here would write that format. */
-const foreignJournal = (version: number) => new ProjectFormatError(`${formatRefusal('This project’s unfinished save', version)} Nothing was changed.`);
-
-/**
- * Refuse an interrupted AI run whose rollback would write a document of another format: the project's files can have
- * been put back from elsewhere since the run stopped, and read as current while the versions it saved are not.
- */
-async function assertKnownRollback(dir: string) {
-  const marker = await readIfExists(join(dir, LOCAL_DIR, 'sessions', 'active-run.json'));
-  let paths: unknown;
-  try {
-    paths = marker ? (JSON.parse(marker) as { paths?: unknown } | null)?.paths : undefined;
-  } catch {
-    return; // recovery discards an unreadable marker
-  }
-  if (!paths || typeof paths !== 'object') return;
-  for (const [path, d] of Object.entries(paths as Record<string, { before?: unknown } | null>)) {
-    const blob = d?.before;
-    if (typeof blob !== 'string' || !/^[a-f0-9]{64}$/.test(blob)) continue;
-    const text = await readIfExists(join(dir, LOCAL_DIR, 'history', 'blobs', `${blob}.json`));
-    // A version that is missing or damaged is held for the author by the recovery itself.
-    const version = text === null ? null : foreignFormat(path, text);
-    if (version !== null) throw new ProjectFormatError(`${formatRefusal(`This project’s unfinished AI change to ${path}`, version)} Nothing was changed.`);
-  }
-}
 
 /** Refuse a project of another format, before anything of it is recovered or written. */
 async function assertKnownFormat(dir: string, read?: DocReader) {
@@ -5680,98 +2336,13 @@ async function assertKnownFormat(dir: string, read?: DocReader) {
   if (isOtherFormat(version)) throw foreignJournal(version);
 }
 
-const COMPONENT_DOC_RE = /^siteorigin\/components\/[^/]+\/component\.json$/;
-
-/** A history file from a journal is installed only when it is well formed and in this format: undo steps hold whole documents. */
-function usableJournalHistory(h: unknown): h is HistoryFile {
-  if (!h || typeof h !== 'object') return false;
-  const { entries, cursor, schemaVersion } = h as Partial<HistoryFile>;
-  return schemaVersion === SCHEMA_VERSION && Array.isArray(entries) && Number.isInteger(cursor) && cursor! >= 0 && cursor! <= entries.length;
-}
-
 function emptyHistory(): HistoryFile {
   return { schemaVersion: SCHEMA_VERSION, entries: [], cursor: 0 };
-}
-
-/** History with these note moves pending as well, after any still pending. */
-function withNotesPending(h: HistoryFile, pending: PendingNotes[] | undefined): HistoryFile {
-  return pending?.length ? { ...h, notesPending: [...(Array.isArray(h.notesPending) ? h.notesPending : []), ...pending] } : h;
 }
 
 /** Undo steps hold whole documents, so they are only usable in the format they were written in. */
 function usableHistory(file: HistoryFile | null): HistoryFile {
   return file && file.schemaVersion === SCHEMA_VERSION ? file : emptyHistory();
-}
-
-/**
- * Note in `h` each AI step of `dropped`, which History is letting go, as standing `status` (see HistoryFile.droppedRuns).
- * A step that took an AI run back on its own (issue 164) and goes while applied leaves that run undone; one let go
- * undone took nothing back, so its run stands as its own step or note says.
- */
-function noteDropped(h: HistoryFile, dropped: Array<HistoryEntry | null | undefined>, status: DroppedRun) {
-  const runs = dropped.flatMap((e): Array<[string, DroppedRun]> => {
-    if (!e || typeof e !== 'object') return [];
-    if (typeof e.runId === 'string' && e.runId) return [[e.runId, status]];
-    return status === 'applied' && typeof e.revertsRunId === 'string' && e.revertsRunId ? [[e.revertsRunId, 'undone']] : [];
-  });
-  if (!runs.length) return;
-  const map: Record<string, DroppedRun> = { ...h.droppedRuns };
-  // In History's order, so a revert let go with the run it took back has the last word.
-  for (const [runId, standing] of runs) {
-    // The newest standing goes last, so the oldest are the first let go past the limit.
-    delete map[runId];
-    map[runId] = standing;
-  }
-  const ids = Object.keys(map);
-  for (const runId of ids.slice(0, Math.max(0, ids.length - DROPPED_RUN_LIMIT))) delete map[runId];
-  h.droppedRuns = map;
-}
-
-/** Compare disk content with the expected document, ignoring JSON formatting and treating a missing authored source as empty. */
-/** The list of saved copies, in the recovery folder beside them. */
-const SAVED_COPIES = 'copies.json';
-/** The largest version shown as text when comparing or reading a saved copy. */
-const TEXT_LIMIT = 512 * 1024;
-
-function isSavedCopy(c: unknown): c is SavedCopy {
-  const o = c as Record<string, unknown> | null;
-  return (
-    !!o &&
-    typeof o.id === 'string' &&
-    /^[0-9a-f]{16}$/.test(o.id) &&
-    typeof o.path === 'string' &&
-    (o.kind === 'canonical' || o.kind === 'generated') &&
-    (o.side === 'external' || o.side === 'builder' || o.side === 'attempted') &&
-    typeof o.savedAt === 'number' &&
-    Number.isFinite(o.savedAt) &&
-    typeof o.file === 'string' &&
-    (o.removed === undefined || o.removed === true) &&
-    // Only a file directly in the recovery folder: never a path that leads anywhere else.
-    /^\.siteorigin\/recovery\/[A-Za-z0-9._-]+$/.test(o.file) &&
-    !o.file.endsWith(`/${SAVED_COPIES}`)
-  );
-}
-
-/** A version of a file as text to show, or why it is not shown: too large, or not text (a font, an image). */
-function textOf(content: string | Buffer): FileText {
-  if (typeof content === 'string') return Buffer.byteLength(content) > TEXT_LIMIT ? { state: 'too-large' } : { state: 'text', text: content };
-  if (content.length > TEXT_LIMIT) return { state: 'too-large' };
-  const text = content.toString('utf8');
-  if (content.includes(0) || !Buffer.from(text, 'utf8').equals(content)) return { state: 'binary' };
-  return { state: 'text', text };
-}
-
-/** A file as text to show; one too large to show is never read whole. */
-async function readText(abs: string): Promise<FileText> {
-  const size = await fs.stat(abs).then(
-    (st) => st.size,
-    () => 0
-  );
-  if (size > TEXT_LIMIT) return { state: 'too-large' };
-  const read = await readFileAt(abs);
-  if (read === 'missing') return { state: 'missing' };
-  if (read === 'failed' || read === 'changed') return { state: 'unreadable' };
-  return textOf(read.bytes);
 }
 
 /** Whether two document maps hold the same documents with the same text, `except` one path. */
@@ -5796,14 +2367,6 @@ function docsCopied(prev: ProjectState, next: ProjectState): number {
     each(a?.entries, b.entries, one);
   });
   return n;
-}
-
-/** `state` with `published` as its record of exported addresses (none when it is undefined). */
-function withRecord(state: ProjectState, published: PublishedDoc | undefined): ProjectState {
-  const next = { ...state };
-  if (published) next.published = published;
-  else delete next.published;
-  return next;
 }
 
 export { readJson };

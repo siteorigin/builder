@@ -121,6 +121,8 @@ export function appMenuTemplate(platform: NodeJS.Platform, { projectOpen, remote
       { type: 'separator' },
       { id: 'view-edit', label: 'Edit', type: 'checkbox', checked: modeAvailable && editorView.mode === 'edit', enabled: modeAvailable, click: actions.view('edit') },
       { id: 'view-preview', label: 'Preview', type: 'checkbox', checked: modeAvailable && editorView.mode === 'preview', enabled: modeAvailable, click: actions.view('preview') },
+      // The live local preview in the default browser, with no export first (#3775).
+      { id: 'view-open-in-browser', label: 'Open in Browser', enabled: modeAvailable && !guestRole, click: actions.view('open-in-browser') },
       { type: 'separator' },
       ...(developer ? ([{ role: 'reload' }, { role: 'forceReload' }, { role: 'toggleDevTools' }, { type: 'separator' }] satisfies MenuItemConstructorOptions[]) : []),
       { role: 'resetZoom', label: 'Reset App Zoom' },
