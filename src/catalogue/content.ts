@@ -19,7 +19,7 @@
  * - `@collection:<key>`: a collection a site kit makes.
  * - `{siteName}` and `{pageTitle}` inside any text: the site's name and the title of the page being made.
  */
-import type { CollectionKind, GraphNode, InstanceNode, NodeTree, TokenDef } from '@shared/types';
+import type { CollectionKind, GraphNode, InstanceNode, NodeTree, SiteMotion, TokenDef } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 
 /** A placement in theme content: a component of the theme, by its ID there, with only the values the content sets. */
@@ -167,6 +167,11 @@ export interface ThemeContent {
     siteKit?: string;
     /** The entry layout a new editorial collection (a blog) starts with. */
     entryLayout?: string;
+    /**
+     * The motion style the theme was designed with: a site without one of its own (TokensDoc `motion`) takes this,
+     * and Site styles shows it as the theme's default (shared/motion.ts effectiveMotion).
+     */
+    motion?: SiteMotion;
   };
   /**
    * Themes sharing this key implement the same component contracts, so a project can move between them in place

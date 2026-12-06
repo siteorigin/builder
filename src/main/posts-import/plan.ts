@@ -165,11 +165,17 @@ export interface PlannedPage {
   draftReason?: string;
   /**
    * Its sections below the introduction, in order: each a text section, links to imported pages already going to their
-   * pages, or, holding only pictures (their assetIds media keys), a gallery (see isGallerySection).
+   * pages, or, holding only pictures (their assetIds media keys) under its heading, if any, a gallery (see
+   * isGallerySection).
    */
   sections: RichText[];
   /** A new page's Page Builder widgets, in the sections of the site's design they fill (#2154). */
   widgets?: PlannedWidget[];
+  /**
+   * Its layout opens with a hero, whose heading is the page's own (#3653): it is made without the introduction a new
+   * page takes, and Home or a starter page it goes into takes none either.
+   */
+  heroFirst?: true;
   /**
    * A page already here: for each of its sections (text alone), how many runs of pictures the source has before it, so
    * it takes the place of the text the import put between the same galleries (#2230).
@@ -1202,7 +1208,12 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
     const title = clip(p.title || 'Untitled page', PAGE_TITLE_MAX);
     if (title.cut) notes.push(`Its title was shortened to ${PAGE_TITLE_MAX} characters.`);
     const seo = p.seo ? plannedSeo(p.seo, notes) : undefined;
-    const { sections, cut, textCut, sectionsCut, widgets } = pageTexts[i];
+    const { sections, cut, textCut, sectionsCut } = pageTexts[i];
+    // A layout that opens with a hero has it for the top of the page: its heading is the page's, with no introduction
+    // above it (#3653). Below sections Home has already, it stays under them.
+    const first = pageTexts[i].widgets[0];
+    const heroFirst = first?.at === 0 && first.componentId.startsWith('hero.') && !(p === intoHome && homePage!.rootIds.length) && takesPageHeading(state, first.componentId);
+    const widgets = heroFirst ? [{ ...first, props: { ...first.props, headingLevel: 'h1' } }, ...pageTexts[i].widgets.slice(1)] : pageTexts[i].widgets;
     notes.push(...pageTexts[i].notes);
     const socialImage = sharingPicture(p, media, missing, notes);
     const draft = p.draft || cut;
@@ -1277,12 +1288,13 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
       ...(lostAddress ? { lostAddress } : {}),
       ...(liveAddress ? { liveAddress: true as const } : {}),
       ...(frontPage ? { frontPage: true as const } : {}),
-      ...(p === intoHome ? { intoHome: { importedFrom: wordpressId(p)!, ...(!homePage!.rootIds.length ? pageIntro(state, title.text) : {}) } } : {}),
-      ...(starter ? { replaces: { importedFrom: wordpressId(p)!, title: starter.title, rootIds: [...starter.rootIds], ...pageIntro(state, title.text) } } : {}),
+      ...(p === intoHome ? { intoHome: { importedFrom: wordpressId(p)!, ...(!homePage!.rootIds.length && !heroFirst ? pageIntro(state, title.text) : {}) } } : {}),
+      ...(starter ? { replaces: { importedFrom: wordpressId(p)!, title: starter.title, rootIds: [...starter.rootIds], ...(heroFirst ? {} : pageIntro(state, title.text)) } } : {}),
       draft,
       ...(draftReason ? { draftReason } : {}),
       sections,
       ...(widgets.length ? { widgets } : {}),
+      ...(heroFirst ? { heroFirst: true as const } : {}),
       ...(socialImage ? { socialImage } : {}),
       ...(seo && Object.keys(seo).length ? { seo } : {}),
       notes
@@ -1956,6 +1968,13 @@ function pageTextHeadingMax(state: ProjectState): number | null {
   return heading?.type === 'string' ? (heading.maxLength ?? DEFAULT_TEXT_MAX) : null;
 }
 
+/** Whether section `componentId` of the site's design can head a page: its heading's level can be the page's own, h1. */
+function takesPageHeading(state: ProjectState, componentId: string): boolean {
+  const def = catalogueComponent(state.site.themeId, componentId);
+  const level = def ? (state.components[def.id] ?? def).properties.headingLevel : undefined;
+  return level?.type === 'enum' && level.options.some((o) => o.value === 'h1');
+}
+
 /** The introduction a new page takes, headed by `title`, as the site's design has it; nothing when it has none. */
 function pageIntro(state: ProjectState, title: string): { intro?: Record<string, string> } {
   const def = catalogueComponent(state.site.themeId, PAGE_INTRO_SECTION);
@@ -1987,9 +2006,10 @@ function inMenuOrder(state: ProjectState, source: SourcePage[], planned: Planned
 
 /**
  * The props of the gallery an imported page's pictures go in (#2230), as the site's design has it (its own words left
- * empty), with the most pictures one holds and whether each takes a caption; or null when the design has no gallery.
+ * empty), with the most pictures one holds, whether each takes a caption, and the most characters its heading takes (0
+ * for none, #3654); or null when the design has no gallery.
  */
-function pageGalleryProps(state: ProjectState): (NonNullable<PostImportPlan['pageGallery']> & { max: number }) | null {
+function pageGalleryProps(state: ProjectState): (NonNullable<PostImportPlan['pageGallery']> & { max: number; headingMax: number }) | null {
   const def = catalogueComponent(state.site.themeId, PAGE_GALLERY_SECTION);
   const props = def ? (state.components[def.id] ?? def).properties : undefined;
   const images = props?.images;
@@ -2003,7 +2023,8 @@ function pageGalleryProps(state: ProjectState): (NonNullable<PostImportPlan['pag
     props: Object.fromEntries(['eyebrow', 'heading', 'lead'].filter((k) => Object.hasOwn(props, k) && props[k].type === 'string').map((k) => [k, ''])),
     captions: caption?.type === 'string' ? Math.min(MAX_CAPTION, caption.maxLength ?? MAX_CAPTION) : 0,
     min,
-    max
+    max,
+    headingMax: props.heading?.type === 'string' ? (props.heading.maxLength ?? DEFAULT_TEXT_MAX) : 0
   };
 }
 
@@ -2164,8 +2185,11 @@ export function widgetPictures(p: PlannedPage): string[] {
   return out;
 }
 
-/** Whether a planned page's section is a gallery: one holding only pictures (a text section holds none). */
-export const isGallerySection = (section: RichText): boolean => section.length > 0 && section.every(isImageBlock);
+/**
+ * Whether a planned page's section is a gallery: one holding only pictures (a text section holds none), under its heading
+ * when it has one (#3654), as a text section's heading is its first block.
+ */
+export const isGallerySection = (section: RichText): boolean => section.some(isImageBlock) && section.every((b, i) => isImageBlock(b) || (i === 0 && b.type === 'h2'));
 
 /** The pictures the new pages of `pages` bring, as media keys: their galleries' and the ones they are shared with. */
 function pagePictures(pages: PlannedPage[]): string[] {
@@ -2207,7 +2231,7 @@ function planPageText(
   pageIds: Map<string, string>,
   entryIds: Map<string, string>,
   notes: string[],
-  gallery: { media: Map<string, SourceMedia>; missing: PostImportPlan['missing']; max: number; min: number; captions: number } | null,
+  gallery: { media: Map<string, SourceMedia>; missing: PostImportPlan['missing']; max: number; min: number; captions: number; headingMax: number } | null,
   updating = false,
   place: WidgetPlacer | null = null,
   headingMax: number | null = null
@@ -2228,14 +2252,20 @@ function planPageText(
   let overAgain = 0;
   // Its text between its pictures and its widgets' sections, and the pictures found: pictures one after another go in
   // one gallery.
-  const runs: Array<{ pictures: ImageBlock[] } | { text: RichBlock[] } | { widgets: Array<Omit<PlannedWidget, 'at'>> }> = [];
+  // A run of pictures may take the heading above them as its first gallery's (#3654).
+  const runs: Array<{ pictures: ImageBlock[]; heading?: RichBlock } | { text: RichBlock[] } | { widgets: Array<Omit<PlannedWidget, 'at'>> }> = [];
+  /** The heading over the pictures being taken, until the first of them kept starts a run of its own under it. */
+  let held: RichBlock | null = null;
   const take = (b: RichBlock) => {
     const last = runs[runs.length - 1];
     if (isImageBlock(b)) {
       if (!pictures) unplaced++;
       const kept = pictures?.keep(b);
       if (!kept) return;
-      if (last && 'pictures' in last) last.pictures.push(kept);
+      if (held) {
+        runs.push({ pictures: [kept], heading: held });
+        held = null;
+      } else if (last && 'pictures' in last) last.pictures.push(kept);
       else runs.push({ pictures: [kept] });
       return;
     }
@@ -2275,10 +2305,28 @@ function planPageText(
       } else runs.push({ widgets: filled });
     }
   };
+  // A heading over a gallery's pictures (#3654) waits for them: none kept, it is text where it was, as nothing came between.
+  const headsGallery = new Map(gallery?.headingMax ? (p.galleryHeadings ?? []).map((g) => [g.at, g.pictures]) : []);
+  let under = 0;
+  const release = () => {
+    const h = held;
+    held = null;
+    under = 0;
+    if (h) take(h);
+  };
   p.body.forEach((b, i) => {
     widgetsBefore(i);
+    if (under && !isImageBlock(b)) release();
+    const count = headsGallery.get(i);
+    if (count && !isImageBlock(b) && pictures) {
+      held = b;
+      under = count;
+      return;
+    }
     take(b);
+    if (under && !--under) release();
   });
+  release();
   widgetsBefore(Infinity);
   place?.noted(notes);
   if (leftAsIs) notes.push(`${leftAsIs === 1 ? `Its ${p.builder ?? 'Page Builder'} section was` : `Its ${p.builder ?? 'Page Builder'} sections were`} left as ${leftAsIs === 1 ? 'it is' : 'they are'}: updating a page already here changes only its text.`);
@@ -2286,16 +2334,15 @@ function planPageText(
   // A list or paragraph longer than a section holds is parted where it can be, so the rest of the text still fits.
   let parted = 0;
   let renumbered = 0;
-  const parts = runs.map((r): (typeof runs)[number] =>
+  // A gallery's heading as the text would have it, for the text again when its pictures make no gallery.
+  const textOf = (blocks: RichBlock[]) => withoutArticleForms(blocks.map((b) => mapRuns(b, relink)), { keepSectionHeadings: headingMax !== null });
+  const parts = runs.map((r): { pictures: ImageBlock[]; heading?: RichBlock[] } | { text: RichBlock[] } | { widgets: Array<Omit<PlannedWidget, 'at'>> } =>
     'pictures' in r
-      ? r
+      ? { pictures: r.pictures, ...(r.heading ? { heading: textOf([r.heading]) } : {}) }
       : 'widgets' in r
         ? { widgets: r.widgets.map((w) => ({ ...w, props: relinkProps(w.props, relink) })) }
         : {
-          text: withoutArticleForms(
-            r.text.map((b) => mapRuns(b, relink)),
-            { keepSectionHeadings: headingMax !== null }
-          ).flatMap((b) => {
+          text: textOf(r.text).flatMap((b) => {
             const split = fitBlock(b);
             if (split.length > 1 && b.type === 'ol') renumbered++;
             else if (split.length > 1) parted++;
@@ -2343,20 +2390,35 @@ function planPageText(
   if (captioned && !updating) notes.push(`${captioned === 1 ? 'A picture’s caption was' : `${captioned} pictures’ captions were`} ${gallery!.captions ? `shortened to the ${gallery!.captions} characters the site’s gallery takes` : 'left out: the site’s gallery shows none'}.`);
   // Past the most galleries a page is given, its pictures are left out. The text either side of pictures left out goes
   // on as one.
-  const laid: Array<{ text: RichBlock[] } | { galleries: ImageBlock[][] } | { widgets: Array<Omit<PlannedWidget, 'at'>> }> = [];
+  // A gallery's heading is its first's (#3654), its words alone; with no gallery, it goes on in the text.
+  const laid: Array<{ text: RichBlock[] } | { galleries: RichText[] } | { widgets: Array<Omit<PlannedWidget, 'at'>> }> = [];
   let placed = 0;
   let over = 0;
-  for (const [at, r] of parts.entries()) {
+  let headingsShortened = 0;
+  const toText = (blocks: RichBlock[]) => {
     const last = laid[laid.length - 1];
+    if (last && 'text' in last) last.text.push(...blocks);
+    else if (blocks.length) laid.push({ text: [...blocks] });
+  };
+  for (const [at, r] of parts.entries()) {
     if ('widgets' in r) laid.push(r);
-    else if ('pictures' in r) {
+    else if ('text' in r) toText(r.text);
+    else {
       const fit = shares[at].slice(0, Math.max(0, MAX_PAGE_GALLERIES - placed));
       over += shares[at].slice(fit.length).flat().length;
       placed += fit.length;
-      if (fit.length) laid.push({ galleries: fit });
-    } else if (last && 'text' in last) last.text.push(...r.text);
-    else laid.push({ text: [...r.text] });
+      const words = r.heading?.length === 1 && 'spans' in r.heading[0] ? clip(r.heading[0].spans.map((x) => x.text).join('').replace(/\s+/g, ' ').trim(), gallery!.headingMax) : null;
+      if (!fit.length || !words?.text) toText(r.heading ?? []);
+      if (!fit.length) continue;
+      if (words?.text && words.cut) headingsShortened++;
+      const made = words?.text ? [[{ type: 'h2', spans: [{ text: words.text }] } as RichBlock, ...fit[0]], ...fit.slice(1)] : fit;
+      // Galleries one after another are one run, as a page already here counts them (see plannedPageHere).
+      const last = laid[laid.length - 1];
+      if (last && 'galleries' in last) last.galleries.push(...made);
+      else laid.push({ galleries: made });
+    }
   }
+  if (headingsShortened) notes.push(`${headingsShortened === 1 ? 'A gallery’s heading was' : `${headingsShortened} galleries’ headings were`} shortened to the ${gallery!.headingMax} characters a gallery’s heading takes.`);
   const sections: RichText[] = [];
   /** For each text section, how many runs of pictures come before it. */
   const gaps: number[] = [];
@@ -2570,7 +2632,7 @@ export function planOperations(plan: PostImportPlan, assetIds: Map<string, strin
   // once the entries it may link to are made too (#2278), each section named so a later update finds it (#2276).
   const pages = plan.pages.filter((p) => !p.existing);
   for (const p of pages) {
-    if (!p.intoHome && !p.replaces) ops.push({ type: 'page.create', pageId: p.pageId, title: p.title, route: p.route, layoutId: 'intro', ...(p.draft ? { draft: true } : {}), ...(p.liveAddress ? { liveAddress: true } : {}) } as EditOperation);
+    if (!p.intoHome && !p.replaces) ops.push({ type: 'page.create', pageId: p.pageId, title: p.title, route: p.route, ...(p.heroFirst ? {} : { layoutId: 'intro' }), ...(p.draft ? { draft: true } : {}), ...(p.liveAddress ? { liveAddress: true } : {}) } as EditOperation);
     const socialImage = p.socialImage ? assetIds.get(p.socialImage) : undefined;
     // Home has settings of its own already, so what the source resets is reset there too.
     const seo = { ...seoFields(p.seo, !!p.intoHome || !!p.replaces), ...(socialImage ? { socialImage } : {}) };
@@ -2664,19 +2726,26 @@ export function planOperations(plan: PostImportPlan, assetIds: Map<string, strin
         ops.push({ type: 'node.insert', newNodeId: importedWidgetNodeId(filled++), owner, componentId: w.componentId, props } as EditOperation);
       }
     };
+    let carried: string | null = null;
     for (const [at, body] of p.sections.entries()) {
       widgetsAt(at);
       if (!isGallerySection(body)) {
+        carried = null;
         ops.push({ type: 'node.insert', newNodeId: importedTextNodeId(texts++), owner, componentId: PAGE_TEXT_SECTION, props: textSectionProps(plan, body) } as EditOperation);
         continue;
       }
-      // A gallery whose pictures could not all be added to the library shows the rest, and none with fewer left than it shows.
+      // A gallery whose pictures could not all be added to the library shows the rest, and none with fewer left than it
+      // shows. Its heading (#3654) goes to the next of its run's galleries then, as a gallery right after it.
       const gallery = plan.pageGallery;
+      const own = sectionHeading(body).heading;
+      const heading: string | null = own ?? ((p.widgets ?? []).some((w) => w.at === at) ? null : carried);
+      carried = null;
       const images = body.flatMap((b) => {
         const id = isImageBlock(b) ? assetIds.get(b.assetId) : undefined;
         return id && isImageBlock(b) ? [{ image: { assetId: id, alt: b.alt }, ...(gallery?.captions && b.caption ? { caption: b.caption } : {}) }] : [];
       });
-      if (gallery && images.length && images.length >= gallery.min) ops.push({ type: 'node.insert', newNodeId: importedGalleryNodeId(galleries++), owner, componentId: PAGE_GALLERY_SECTION, props: { ...gallery.props, images } } as EditOperation);
+      if (gallery && images.length && images.length >= gallery.min) ops.push({ type: 'node.insert', newNodeId: importedGalleryNodeId(galleries++), owner, componentId: PAGE_GALLERY_SECTION, props: { ...gallery.props, ...(heading !== null ? { heading } : {}), images } } as EditOperation);
+      else carried = heading;
     }
     widgetsAt(p.sections.length);
   }

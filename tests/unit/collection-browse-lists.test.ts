@@ -19,6 +19,10 @@ import { queriedEntries } from '@generator/collection-query';
 import { archiveFile } from '@generator/archive';
 import { runConnectList } from '@agent/collection-lists';
 import type { ToolHost } from '@agent/tools';
+import { withoutThemeMotion } from './fixtures/packs';
+
+// What these tests check stands apart from the motion style Foundation gives a site without its own (#3510).
+withoutThemeMotion();
 
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
 const home = (s: ProjectState): OwnerRef => ({ kind: 'page', id: s.site.homePageId });

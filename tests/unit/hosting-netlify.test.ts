@@ -362,6 +362,32 @@ describe('Netlify: connecting', () => {
     expect(await failing(a.verifyToken(TOKEN))).toMatchObject({ code: 'auth-rejected', message: expect.stringMatching(/did not let this token/) });
   });
 
+  it('says an account out of credits is blocked from deploying, not that the token was refused (#3678)', async () => {
+    const net = fakeNetlify();
+    const { a } = adapter(net);
+    net.intercept = () => ({ status: 403, json: { code: 403, message: 'Account credit usage exceeded - new deploys are blocked until credits are added' } });
+    const err = await failing(a.verifyToken(TOKEN));
+    expect(err.code).toBe('failed');
+    expect(err.message).toMatch(/stopped new deploys.*credits are added.*billing/);
+    expect(err.message).not.toMatch(/token/i);
+  });
+
+  it('says it of the deployment request itself, even when the reason comes late in a long message (#3678)', async () => {
+    const net = fakeNetlify();
+    const { files } = filesOf(website);
+    net.intercept = (r) => (r.method === 'POST' && r.path.endsWith('/deploys') ? { status: 403, json: { message: `${'Team plan notice. '.repeat(20)}Account credit usage exceeded - new deploys are blocked until credits are added` } } : undefined);
+    const err = await failing(adapter(net).a.deployFiles(TOKEN, request(files)));
+    expect(err.code).toBe('failed');
+    expect(err.message).toMatch(/stopped new deploys.*billing/);
+  });
+
+  it('passes on what Netlify says when a 403 names another cause', async () => {
+    const net = fakeNetlify();
+    const { a } = adapter(net);
+    net.intercept = () => ({ status: 403, json: { message: 'Team plan does not allow this' } });
+    expect(await failing(a.verifyToken(TOKEN))).toMatchObject({ code: 'auth-rejected', message: expect.stringMatching(/did not let this token.*Netlify said: Team plan does not allow this/) });
+  });
+
   it('says Netlify was unreachable, or too slow, and stops at its signal', async () => {
     const net = fakeNetlify();
     net.intercept = () => 'lost';

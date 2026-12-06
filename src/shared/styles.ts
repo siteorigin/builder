@@ -351,7 +351,8 @@ export function partStyleControls(def: StyleControlsDef, partId: string): string
   const cropped = image ? after(fitted, ratioAt >= 0 && fitted[ratioAt + 1] === 'objectFit' ? 'objectFit' : 'aspectRatio', 'objectPosition') : fitted;
   const pictured = node?.kind === 'element' || photoSection ? after(cropped, 'background', 'backgroundImage') : cropped;
   // Parallax on a design's own cropped image or picture-backed box, which its markup frames (generator/parallax.ts);
-  // a release written in code draws its own markup, and offers it only once that markup frames the picture.
+  // code draws its own markup, and offers it only where its manifest lists it, for a part its code frames when told
+  // to (`so_px`, see the generator's codeFrameKind).
   if (node?.kind === 'image') return list.includes('aspectRatio') ? after(pictured, 'objectPosition', 'parallax') : pictured;
   return node?.kind === 'element' ? after(pictured, 'backgroundImage', 'parallax') : pictured;
 }

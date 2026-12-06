@@ -23,9 +23,10 @@ import { planReplay, summaryText } from '@shared/earlier-summary';
 export const LOCAL_OVERHEAD_TOKENS = { constrained: 4096, focused: 11_264 } as const;
 /**
  * About what a request without the page tools takes before its message: a selection's, a component's or a question's.
- * Measured on an edit of Home's first section with the small native tools (the larger kind) and rounded up.
+ * Measured on an edit of Home's first section with the small native tools (the larger kind) and rounded up, with the
+ * motion style the site takes from its theme (#3510).
  */
-export const SMALL_OVERHEAD_TOKENS = 3712;
+export const SMALL_OVERHEAD_TOKENS = 3728;
 /** The smallest reply worth asking for, as the assistant keeps it free (budget.ts MIN_OUTPUT_TOKENS). */
 const REPLY_TOKENS = 1024;
 

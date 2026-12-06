@@ -15,6 +15,10 @@ import { APPEAR_FILE, usesAppear } from '@generator/appear';
 import { IMAGE_SVELTE } from '@generator/runtime-files';
 import { staticHtmlVerdict } from '@generator/static-pages';
 import { componentDetail } from '@agent/context';
+import { withoutThemeMotion } from './fixtures/packs';
+
+// What these tests check stands apart from the motion style Foundation gives a site without its own (#3510).
+withoutThemeMotion();
 
 const runtime = `${RUNTIME_DIR}/${APPEAR_FILE}`;
 const imageFile = `${RUNTIME_DIR}/Image.svelte`;

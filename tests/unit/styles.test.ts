@@ -10,6 +10,10 @@ import { applyOperations } from '@engine/apply';
 import { makeInstance } from '@engine/install';
 import { STYLES_DIR, generateProject, generateStandaloneComponent } from '@generator/index';
 import { GRID_CLASS, placeGrid } from './fixtures/styles-designs';
+import { withoutThemeMotion } from './fixtures/packs';
+
+// What these tests check stands apart from the motion style Foundation gives a site without its own (#3510).
+withoutThemeMotion();
 
 const fresh = () => createStarterState('business', 'Test Studio', false);
 const home = (s: ProjectState) => s.pages[s.site.homePageId];

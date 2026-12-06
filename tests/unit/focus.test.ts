@@ -279,12 +279,12 @@ describe('where Image focus is offered', () => {
     const s = fresh();
     const def = (componentId: string) => Object.values(s.components).find((d) => d.componentId === componentId)!;
     expect(def('hero.split').kind).toBe('code');
-    expect(partStyleControls(def('hero.split'), 'media')).toEqual(['aspectRatio', 'objectFit', 'objectPosition', 'radius', 'shadow']);
+    expect(partStyleControls(def('hero.split'), 'media')).toEqual(['aspectRatio', 'objectFit', 'objectPosition', 'parallax', 'radius', 'shadow']);
     expect(partStyleControls(def('content.media'), 'media')).toContain('objectPosition');
     expect(partStyleControls(def('media.gallery'), 'image')).toEqual(['aspectRatio', 'objectFit', 'objectPosition', 'radius', 'scale', 'transition', 'transitionDuration', 'transitionEasing']);
     expect(partStyleControls(def('team.grid'), 'portrait')).toEqual(['aspectRatio', 'objectFit', 'objectPosition', 'radius', 'scale', 'transition', 'transitionDuration', 'transitionEasing']);
     // The inspector offers what the part does.
-    expect(placementStyleControls(def('hero.split'), 'media', true)).toEqual(['aspectRatio', 'objectFit', 'objectPosition', 'radius', 'shadow', 'hidden']);
+    expect(placementStyleControls(def('hero.split'), 'media', true)).toEqual(['aspectRatio', 'objectFit', 'objectPosition', 'parallax', 'radius', 'shadow', 'hidden']);
   });
 
   it('trusts only the release: every release part with an aspect ratio is a picture', () => {
@@ -320,7 +320,8 @@ describe('where Image focus is offered', () => {
   it('adds nothing to code a project wrote, where no tree says a part is a picture', () => {
     const s = fresh();
     const hero = Object.values(s.components).find((d) => d.componentId === 'hero.split')!;
-    expect(partStyleControls({ ...hero, owner: 'project' }, 'media')).toEqual(['aspectRatio', 'radius', 'shadow']);
+    // Parallax is listed by the manifest itself (#3504), so it stays wherever the manifest goes.
+    expect(partStyleControls({ ...hero, owner: 'project' }, 'media')).toEqual(['aspectRatio', 'parallax', 'radius', 'shadow']);
   });
 
   it('still offers a background image on a release photo section whose root also names an aspect ratio', () => {
@@ -337,7 +338,7 @@ describe('where Image focus is offered', () => {
     const copy = Object.values(made.state.components).find((d) => d.provenance?.forkedFrom === hero.definitionId)!;
     expect(copy.owner).toBe('project');
     expect(copy.kind).toBe('code');
-    expect(partStyleControls(copy, 'media')).toEqual(['aspectRatio', 'objectFit', 'objectPosition', 'radius', 'shadow']);
+    expect(partStyleControls(copy, 'media')).toEqual(['aspectRatio', 'objectFit', 'objectPosition', 'parallax', 'radius', 'shadow']);
     // The other parts keep the lists the release gave them.
     expect(partStyleControls(copy, 'heading')).toEqual(s.components[hero.definitionId].parts.heading.styleControls);
     const placed = instanceOf(made.state, 'Home', copy.componentId);

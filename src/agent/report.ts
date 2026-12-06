@@ -12,6 +12,7 @@ import { listEmptyMessage, normalizeConnection } from '@shared/collection-rows';
 import { STYLE_PROPS } from '@shared/styles';
 import { HOVER_PRESET_LABELS } from '@shared/hover-presets';
 import { catalogueComponent, findTheme, getTheme } from '@catalogue/index';
+import { effectiveMotion, themeMotion } from '@catalogue/motion';
 import { declaredTokens, styleSection } from '@engine/tokens';
 import { displayName, getTree, instancesOf } from '@engine/tree';
 import { altStillToCheck } from '@engine/alt-review';
@@ -333,8 +334,8 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
   /** Each list source as the run's earlier operations left it, so a later one is compared with that (#2870). */
   const sources = new Map<string, unknown>();
   const sourceBefore = (key: string, stored: () => unknown) => (sources.has(key) ? sources.get(key) : stored());
-  // The site's motion style as the run's operations so far have left it (token.setMotion).
-  let motionSoFar = siteMotion(before.tokens);
+  // The site's motion style as the run's operations so far have left it (token.setMotion): its own, else its theme's.
+  let motionSoFar = effectiveMotion(before);
   ops.forEach((op, i) => {
     const res = (results[i] ?? {}) as Record<string, string | undefined>;
     switch (op.type) {
@@ -656,9 +657,12 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
         const was = motionSoFar ?? { entrance: 'none', speed: 'standard' };
         const fades = op.motion?.pageTransition === 'cross-fade';
         const turned = fades !== (was.pageTransition === 'cross-fade');
-        motionSoFar = op.motion ? siteMotion({ motion: op.motion }) : undefined;
+        const theme = themeMotion(after.site.themeId);
+        motionSoFar = op.motion ? siteMotion({ motion: op.motion }) : theme;
         const sentence = !op.motion
-          ? 'Removed the site\'s motion style'
+          ? theme
+            ? 'Put the site\'s motion style back to its theme\'s default'
+            : 'Removed the site\'s motion style'
           : turned && op.motion.entrance === was.entrance && op.motion.speed === was.speed
             ? `Made the site's pages ${fades ? 'cross-fade into one another' : 'change at once'}`
             : `Set the site's default section entrance to ${op.motion.entrance === 'none' ? 'none' : MOTION_ENTRANCE_WORDS[op.motion.entrance]}, at a ${op.motion.speed} speed${fades ? ', with pages that cross-fade' : turned ? ', with pages that change at once' : ''}`;

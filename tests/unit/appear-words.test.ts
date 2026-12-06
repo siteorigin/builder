@@ -16,9 +16,12 @@ import { APPEAR_FILE, usesAppear } from '@generator/appear';
 import { staticHtmlVerdict } from '@generator/static-pages';
 import { P, prop, tok } from '@catalogue/dsl';
 import { compile } from 'svelte/compiler';
-import { projectDesign } from './fixtures/packs';
+import { projectDesign, withoutThemeMotion } from './fixtures/packs';
 import { HERO } from './fixtures/appear-designs';
 import { FEATURES } from './fixtures/wrap-designs';
+
+// What these tests check stands apart from the motion style Foundation gives a site without its own (#3510).
+withoutThemeMotion();
 
 const owner = (s: ProjectState): OwnerRef => ({ kind: 'page', id: s.site.homePageId });
 const home = (s: ProjectState) => s.pages[s.site.homePageId];

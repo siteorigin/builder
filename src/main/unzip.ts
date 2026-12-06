@@ -158,6 +158,57 @@ interface TreeNode {
   children?: Map<string, TreeNode>;
 }
 
+/**
+ * Every path in an archive, folders included, as a tree of names a case-insensitive disk would compare: each name is
+ * held once, so a hostile list of long, deep paths costs no more than its own size. `add` refuses a name that one
+ * folder cannot tell apart from another already there (different case or accents, a file where a folder must go),
+ * since the two would overwrite each other. `nodes` counts the names held.
+ */
+export class NameTree {
+  private readonly root: TreeNode = { kind: 'dir', children: new Map() };
+  nodes = 0;
+
+  add(parts: string[], directory: boolean): void {
+    let node = this.root;
+    for (let i = 0; i < parts.length; i++) {
+      const kind = i < parts.length - 1 || directory ? 'dir' : 'file';
+      const key = parts[i].normalize('NFC').toLowerCase();
+      const before = node.children!.get(key);
+      const where = () => JSON.stringify(parts.slice(0, i + 1).join('/').slice(0, 120));
+      if (before && before.kind !== kind) throw new ZipError(`That ZIP file contains ${where()} both as a file and as a folder, so it was not opened.`);
+      if (before?.kind === 'file') throw new ZipError(`That ZIP file contains two files named ${where()} (perhaps with different capital letters or accents), so it was not opened.`);
+      if (before) {
+        node = before;
+        continue;
+      }
+      const added: TreeNode = kind === 'dir' ? { kind, children: new Map() } : { kind };
+      node.children!.set(key, added);
+      this.nodes++;
+      node = added;
+    }
+  }
+}
+
+/**
+ * What a central directory entry is, from the system that made it (the high byte of "version made by"), its external
+ * attributes and its decoded name: its checked path, whether it is a folder, a link or other special file (listed, never
+ * extracted or read), and executable.
+ */
+export function entryShape(versionMadeBy: number, external: number, raw: string): { path: string; directory: boolean; special: boolean; executable: boolean } {
+  const madeBy = versionMadeBy >> 8;
+  // Unix (3) and macOS (19) archives keep file types in the top 16 bits of the external attributes; MS-DOS (0),
+  // NTFS (10) and VFAT (14) archives use backslashes as folder separators.
+  const unix = madeBy === 3 || madeBy === 19;
+  const dos = madeBy === 0 || madeBy === 10 || madeBy === 14;
+  const path = safeEntryPath(raw, dos);
+  // A trailing backslash marks a folder only where backslashes are separators; elsewhere it ends a file's name.
+  const directory = raw.endsWith('/') || (dos && raw.endsWith('\\'));
+  const unixMode = unix ? external >>> 16 : 0;
+  const type = unixMode & 0o170000;
+  const special = type !== 0 && type !== 0o100000 && !(directory && type === 0o040000);
+  return { path, directory, special, executable: (unixMode & 0o111) !== 0 };
+}
+
 /** The archive's folders as spelled, which is what a case-sensitive disk makes. */
 type Spelled = Map<string, Spelled>;
 
@@ -183,16 +234,14 @@ export async function readZipEntries(file: string): Promise<ZipEntry[]> {
     if (cdOffset + cdSize > size) throw new ZipError(DAMAGED);
     const cd = await readAt(fh, cdOffset, cdSize);
     const entries: ZipEntry[] = [];
-    // Every path, folders included, as a tree of names a case-insensitive disk would compare: each name is held once,
-    // so a hostile list of long, deep paths costs no more than its own size.
-    const tree: TreeNode = { kind: 'dir', children: new Map() };
+    const tree = new NameTree();
     const spelledTree: Spelled = new Map();
     let folders = 0;
     let total = 0;
     let p = 0;
     for (let n = 0; n < count; n++) {
       if (p + 46 > cd.length || cd.readUInt32LE(p) !== CENTRAL_HEADER) throw new ZipError(DAMAGED);
-      const madeBy = cd.readUInt16LE(p + 4) >> 8;
+      const versionMadeBy = cd.readUInt16LE(p + 4);
       const flags = cd.readUInt16LE(p + 8);
       const method = cd.readUInt16LE(p + 10);
       const crc = cd.readUInt32LE(p + 16);
@@ -207,16 +256,7 @@ export async function readZipEntries(file: string): Promise<ZipEntry[]> {
       const rawName = cd.subarray(p + 46, p + 46 + nameLength);
       const raw = decodeName(rawName, (flags & 0x800) !== 0, cd.subarray(p + 46 + nameLength, p + 46 + nameLength + extraLength));
       p += 46 + nameLength + extraLength + commentLength;
-      // Unix (3) and macOS (19) archives keep file types in the top 16 bits of the external attributes; MS-DOS (0),
-      // NTFS (10) and VFAT (14) archives use backslashes as folder separators.
-      const unix = madeBy === 3 || madeBy === 19;
-      const dos = madeBy === 0 || madeBy === 10 || madeBy === 14;
-      const path = safeEntryPath(raw, dos);
-      // A trailing backslash marks a folder only where backslashes are separators; elsewhere it ends a file's name.
-      const directory = raw.endsWith('/') || (dos && raw.endsWith('\\'));
-      const unixMode = unix ? external >>> 16 : 0;
-      const type = unixMode & 0o170000;
-      const special = type !== 0 && type !== 0o100000 && !(directory && type === 0o040000);
+      const { path, directory, special, executable } = entryShape(versionMadeBy, external, raw);
       if (flags & 0x41) throw new ZipError(`That ZIP file is password-protected. ${EXTRACT_ELSEWHERE}`);
       if (!directory && !special && method !== 0 && method !== 8) throw new ZipError(`That ZIP file uses a kind of compression SiteOrigin Builder cannot read. ${EXTRACT_ELSEWHERE}`);
       if (compressedSize === 0xffffffff || entrySize === 0xffffffff || localOffset === 0xffffffff) throw new ZipError(`That ZIP file is too large to open here. ${EXTRACT_ELSEWHERE}`);
@@ -237,25 +277,8 @@ export async function readZipEntries(file: string): Promise<ZipEntry[]> {
         }
         at = next;
       }
-      // Two names one folder cannot tell apart (different case or accents, a file where a folder must go) would
-      // overwrite each other.
-      let node = tree;
-      for (let i = 0; i < parts.length; i++) {
-        const kind = i < parts.length - 1 || directory ? 'dir' : 'file';
-        const key = parts[i].normalize('NFC').toLowerCase();
-        const before = node.children!.get(key);
-        const where = () => JSON.stringify(parts.slice(0, i + 1).join('/').slice(0, 120));
-        if (before && before.kind !== kind) throw new ZipError(`That ZIP file contains ${where()} both as a file and as a folder, so it was not opened.`);
-        if (before?.kind === 'file') throw new ZipError(`That ZIP file contains two files named ${where()} (perhaps with different capital letters or accents), so it was not opened.`);
-        if (before) {
-          node = before;
-          continue;
-        }
-        const added: TreeNode = kind === 'dir' ? { kind, children: new Map() } : { kind };
-        node.children!.set(key, added);
-        node = added;
-      }
-      entries.push({ path, directory, special, executable: (unixMode & 0o111) !== 0, method, crc, compressedSize, size: entrySize, localOffset, dataLimit: cdOffset });
+      tree.add(parts, directory);
+      entries.push({ path, directory, special, executable, method, crc, compressedSize, size: entrySize, localOffset, dataLimit: cdOffset });
     }
     // Each entry's data must end before the next entry starts: entries that share their bytes are refused when read.
     const byOffset = [...entries].sort((a, b) => a.localOffset - b.localOffset);

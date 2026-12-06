@@ -15,8 +15,11 @@ import { checkSvelteSource } from '../../src/main/codecheck';
 import { addPoints, fitting, offeredAt, quickItems, resolvePoint } from '../../src/renderer/src/lib/inline-insert';
 import { slotRefusal, slotRefuses } from '../../src/renderer/src/lib/insert-at';
 import { removeRendered, serverHtml } from './generated-site';
-import { restorePacks } from './fixtures/packs';
+import { restorePacks, withoutThemeMotion } from './fixtures/packs';
 import { registerManaged } from './fixtures/component-contract-designs';
+
+// What these tests check stands apart from the motion style Foundation gives a site without its own (#3510).
+withoutThemeMotion();
 
 /**
  * A slot can take components by name (#660): a catalogue contract ID, the same in every compatible theme, or a

@@ -48,7 +48,7 @@ import { codePartReach, type CodePartTexts } from './scope';
 import type { Diagnostic } from '@engine/validate';
 import { directDependencies } from '@engine/definitions';
 import { showsPart, SHELL_PARTS } from '@shared/page-shell';
-import { siteMotion } from '@shared/motion';
+import { resolveSiteMotion } from '@catalogue/motion';
 import { resolveEntrance } from '@engine/entrance';
 import { requiredHint } from '@shared/required';
 
@@ -485,6 +485,7 @@ export function projectSummary(state: ProjectState, revision: number) {
   const theme = getTheme(state.site.themeId);
   // The page each page is inside, by route (see shared/page-tree.ts).
   const parents = pageParents(Object.values(state.pages));
+  const motion = resolveSiteMotion(state);
   return {
     revision,
     site: {
@@ -499,8 +500,9 @@ export function projectSummary(state: ProjectState, revision: number) {
       ...(state.site.languageSelector === true ? { languageSelector: true } : {}),
       // The site's motion style (update_site_brand motionEntrance, motionSpeed, pageTransition): the entrance the
       // top-level sections of its pages and collection layouts take unless they or their designs choose one, how quickly
-      // every entrance plays, and whether pages cross-fade into one another (absent: they change at once).
-      ...(siteMotion(state.tokens) ? { motion: siteMotion(state.tokens) } : {}),
+      // every entrance plays, and whether pages cross-fade into one another (absent: they change at once); `source` says
+      // whether it is the site's own or its theme's default.
+      ...(motion ? { motion: { ...motion.motion, source: motion.source } } : {}),
       baseUrl: state.site.baseUrl ?? null,
       seo: siteSeoSummary(state),
       // Who publishes the site, as its pages tell search engines (site.update identity changes it).
