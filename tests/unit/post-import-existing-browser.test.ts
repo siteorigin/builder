@@ -7,7 +7,7 @@ import { resolve } from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import type { PostImportPreview, PostImportPreviewPage, PostImportPreviewPost } from '@shared/api';
+import type { PostImportPreview, PostImportPreviewPage, PostImportPreviewPost, PostImportSetting } from '@shared/api';
 import { createStarterState } from '@catalogue/starters';
 
 const browserInstalled = existsSync(chromium.executablePath());
@@ -126,6 +126,8 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
     await expect(page.getByRole('heading', { name: 'These posts are already in the project' }).count()).resolves.toBe(1);
     expect(await page.getByTestId('post-import-existing-count').textContent()).toBe('3 posts are already in the project, so they will be left as they are.');
     expect(await page.getByTestId('post-import-confirm').count()).toBe(0);
+    // An export knows none of the site's settings (#3705): there is nothing to choose of them.
+    expect(await page.getByTestId('post-import-settings').count()).toBe(0);
     // Updating them is the other choice: the action then says so.
     await page.getByTestId('post-import-update').check();
     expect(await page.getByTestId('post-import-confirm').textContent()).toBe('Update 3 posts');
@@ -475,6 +477,67 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
       ['refresh', 'r3', 'w1', [], undefined, true],
       ['commit', 'r3', 'w1', false, 'skip']
     ]);
+  });
+
+  it('issue 3705: lists the old site’s settings beside the project’s, keeps each choice through a read again, and imports them alone', async () => {
+    const rows = (tagline: boolean): PostImportSetting[] => [
+      { key: 'name', value: 'Riverside & Co', now: 'Test Studio', chosen: true },
+      { key: 'tagline', value: 'Bread and cakes', now: 'A studio', chosen: tagline },
+      { key: 'language', value: 'en', now: 'en', chosen: false, same: true },
+      { key: 'icon', value: 'loaf.jpg', now: '', chosen: true }
+    ];
+    const review = (id: string, tagline: boolean, content: boolean, intoHome = false): PostImportPreview =>
+      preview(content ? [post('Winter')] : [], { id, source: 'site.sql', settings: rows(tagline), content, frontPage: { title: 'Posts', into: intoHome, sections: 3, posts: true }, update: undefined });
+    await open(review('r1', true, true), 'post-import-settings');
+    const settings = page.getByRole('group', { name: 'The old site’s settings' });
+    // Each says what it would be, and what the project has now; one the project has already can't be chosen.
+    expect(await settings.getByRole('checkbox', { name: 'Site name: “Riverside & Co”' }).isChecked()).toBe(true);
+    expect(await settings.getByText('Now: “Test Studio”.').count()).toBe(1);
+    expect(await settings.getByRole('checkbox', { name: 'Language: en' }).isDisabled()).toBe(true);
+    expect(await settings.getByText('The project has this already.').count()).toBe(1);
+    expect(await settings.getByText('It becomes the favicon. Now: none.').count()).toBe(1);
+    expect(await page.getByTestId('post-import-settings-summary').textContent()).toBe('Site name · Tagline · Site icon');
+    // The old front page showed the latest posts: Home can show them.
+    expect(await page.getByText('The newest posts of Posts go at the top of Home, above its 3 sections, which all stay.').count()).toBe(1);
+    // The tagline left out, read again: focus goes back to its box.
+    await page.evaluate(`window.__refresh = ${JSON.stringify({ ok: true, preview: review('r2', false, true) })}`);
+    await settings.getByRole('checkbox', { name: 'Tagline: “Bread and cakes”' }).click();
+    await expect.poll(() => settings.getByRole('checkbox', { name: 'Tagline: “Bread and cakes”' }).isChecked()).toBe(false);
+    await page.waitForFunction('document.activeElement?.dataset?.setting === "tagline"', undefined, { timeout: 5000 });
+    // Home showing the latest posts keeps the settings chosen.
+    await page.evaluate(`window.__refresh = ${JSON.stringify({ ok: true, preview: review('r3', false, true, true) })}`);
+    await page.getByRole('radio', { name: 'Show them on Home (/)' }).click();
+    await expect.poll(() => page.getByRole('radio', { name: 'Show them on Home (/)' }).isChecked()).toBe(true);
+    // The posts and pages left out: only the settings come, and the import is named for them.
+    await page.evaluate(`window.__refresh = ${JSON.stringify({ ok: true, preview: review('r4', false, false) })}`);
+    await settings.getByRole('checkbox', { name: 'Its posts and pages' }).click();
+    await expect.poll(() => settings.getByRole('checkbox', { name: 'Its posts and pages' }).isChecked()).toBe(false);
+    expect(await page.getByTestId('post-import-confirm').textContent()).toBe('Import site settings');
+    await page.evaluate(`window.__result = ${JSON.stringify({ ok: true, imported: 0, updated: 0, importedPages: 0, updatedPages: 0, pages: [], pictureIssues: [], redirects: 0, entryId: 'h1', revision: 2 })}`);
+    await page.getByTestId('post-import-confirm').click();
+    await page.waitForFunction('window.__modal === null');
+    expect(await page.evaluate('window.__toasts')).toEqual(['Imported the old site’s settings.']);
+    expect(await page.evaluate('window.__calls')).toEqual([
+      ['refresh', 'r1', 'w1', [], undefined, false, [], undefined, { settings: ['name', 'icon'], content: true }],
+      ['refresh', 'r2', 'w1', [], undefined, true, [], undefined, { settings: ['name', 'icon'], content: true }],
+      ['refresh', 'r3', 'w1', [], undefined, true, [], undefined, { settings: ['name', 'icon'], content: false }],
+      ['commit', 'r4', 'w1', false, 'skip']
+    ]);
+  });
+
+  it('issue 3705: a review whose posts can’t come still offers the settings, which can come on their own', async () => {
+    const rows: PostImportSetting[] = [{ key: 'name', value: 'Riverside & Co', now: 'Test Studio', chosen: true }];
+    const blocked = 'The posts would go to /blog/, which is the address of Blog. Move that first, then import again.';
+    await open(preview([post('Winter')], { id: 'b1', source: 'site.sql', settings: rows, content: true, problems: [blocked], update: undefined }), 'post-import-settings');
+    expect(await page.getByTestId('post-import-problems').textContent()).toContain(blocked);
+    const content = page.getByRole('group', { name: 'The old site’s settings' }).getByRole('checkbox', { name: 'Its posts and pages' });
+    expect(await content.isDisabled()).toBe(false);
+    // The posts left out, the settings can come.
+    await page.evaluate(`window.__refresh = ${JSON.stringify({ ok: true, preview: preview([], { id: 'b2', source: 'site.sql', settings: rows, content: false, update: undefined }) })}`);
+    await content.click();
+    await expect.poll(() => page.getByTestId('post-import-confirm').textContent()).toBe('Import site settings');
+    expect(await page.getByTestId('post-import-problems').count()).toBe(0);
+    expect(await page.evaluate('window.__calls')).toEqual([['refresh', 'b1', 'w1', [], undefined, false, [], undefined, { settings: ['name'], content: false }]]);
   });
 
   it('issue 3097: chooses whether an imported page replaces an untouched starter page, keeping each choice through a read again', async () => {

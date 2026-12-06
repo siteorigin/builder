@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { CircleCheck, Download, FileDown, TriangleAlert } from 'lucide-react';
-import type { ContentImportTarget, PostImportDestination, PostImportExisting, PostImportPreview, PostImportPreviewPage, PostImportPreviewPost, PostImportResult, PostImportReviewResult, PostReadProgress, PostReadProgressEvent } from '@shared/api';
+import type { ContentImportTarget, PostImportDestination, PostImportExisting, PostImportPreview, PostImportSetting, PostImportSettingKey, PostImportPreviewPage, PostImportPreviewPost, PostImportResult, PostImportReviewResult, PostReadProgress, PostReadProgressEvent } from '@shared/api';
 import { formatCalendarDate } from '@shared/dates';
 import { RSS_HREF } from '@shared/rss-files';
 import { blogMenuLabel, blogMenuOffer, blogMenuSaid } from '../lib/page-navigation';
@@ -165,6 +165,21 @@ const updatedNames = (updated: number, pages: number) => [updated ? plural(updat
  * What importing does, in a few words: "Import 3 posts", "Update 2 posts", "Import 3 posts and update 2", "Import 3 posts
  * and 2 pages", "Import 2 pages, and update 2 posts", "Update 2 posts and a page".
  */
+/** What each of the old site's settings is called in the review (#3705). */
+const SETTING_LABELS: Record<PostImportSettingKey, string> = { name: 'Site name', tagline: 'Tagline', language: 'Language', icon: 'Site icon', logo: 'Logo' };
+const isPicture = (key: PostImportSettingKey) => key === 'icon' || key === 'logo';
+/** A setting's value as the review shows it: text in quotes, a language or a picture's file as it is. */
+const settingShown = (key: PostImportSettingKey, value: string) => (key === 'name' || key === 'tagline' ? `“${value}”` : value);
+
+/** What a setting's choice says of it, beside its box: what the project has now, or why it can't come as it is. */
+function settingNote(x: PostImportSetting, offered: boolean): string {
+  if (x.same) return 'The project has this already.';
+  if (x.problem && isPicture(x.key)) return `It was not found: ${x.problem}.${offered ? ' Download it below to bring it.' : ''}`;
+  if (x.problem) return `It can’t come: ${x.problem}`;
+  const now = x.now ? settingShown(x.key, x.now) : 'none';
+  return `${x.key === 'icon' ? 'It becomes the favicon. ' : x.key === 'logo' ? 'It becomes the publisher’s logo. ' : ''}Now: ${now}.`;
+}
+
 function importLabel(made: number, updated: number, pages = 0, updatedPages = 0): string {
   const make = made || pages ? `Import ${madeLabel(made, pages)}` : '';
   if (!updated && !updatedPages) return make;
@@ -336,7 +351,8 @@ export function PostImportReviewModal({ preview: first, opening, target }: { pre
   const startersRef = useRef<HTMLDivElement>(null);
   // Read again, the control that had focus is gone or was disabled: focus goes back to the choice made, once it can take
   // it. A starter page's choice is named by its page's key (#3097).
-  const refocus = useRef<'types' | 'front' | 'download' | `starter:${string}` | null>(null);
+  const refocus = useRef<'types' | 'front' | 'download' | `starter:${string}` | `settings:${string}` | null>(null);
+  const settingsRef = useRef<HTMLSpanElement>(null);
   const typesApplyRef = useRef<HTMLButtonElement>(null);
   // Update review was for the custom fields alone: focus goes back to them, not the post types.
   const fieldsApplied = useRef(false);
@@ -359,12 +375,18 @@ export function PostImportReviewModal({ preview: first, opening, target }: { pre
     // Moved on meanwhile (to Cancel, say): focus stays where the author put it. Still on the choice that was read for,
     // it goes to the option that stands, which a failed read leaves as it was.
     const at = document.activeElement as HTMLElement | null;
-    const own = was === 'front' ? frontRef.current : was.startsWith('starter:') ? startersRef.current : was === 'download' ? downloadRef.current : typesRef.current;
+    const own = was === 'front' ? frontRef.current : was.startsWith('starter:') ? startersRef.current : was.startsWith('settings:') ? settingsRef.current : was === 'download' ? downloadRef.current : typesRef.current;
     if (at && at !== document.body && !(at as HTMLInputElement).disabled && !own?.contains(at) && !(was === 'types' && fieldsRef.current?.contains(at)) && at !== typesApplyRef.current) return;
     if (was === 'front') return frontRef.current?.querySelector<HTMLInputElement>('input:checked')?.focus();
     // Not read again: focus goes back to the button pressed, which stays.
     if (was === 'download') return downloadRef.current?.focus();
     if (was === 'types' && typesApplyRef.current && !typesApplyRef.current.disabled) return typesApplyRef.current.focus();
+    // A setting's box, by its key (#3705), or the first box left.
+    if (was.startsWith('settings:')) {
+      const key = was.slice('settings:'.length);
+      const boxes = settingsRef.current;
+      return ([...(boxes?.querySelectorAll<HTMLInputElement>('input[data-setting]') ?? [])].find((b) => b.dataset.setting === key && !b.disabled) ?? boxes?.querySelector<HTMLInputElement>('input:enabled'))?.focus();
+    }
     if (was.startsWith('starter:')) {
       const key = was.slice('starter:'.length);
       const group = [...(startersRef.current?.querySelectorAll<HTMLElement>('[data-starter-key]') ?? [])].find((g) => g.dataset.starterKey === key);
@@ -445,8 +467,16 @@ export function PostImportReviewModal({ preview: first, opening, target }: { pre
   const heldBack = fresh.filter((p) => p.draft && (preview.kind === 'wordpress' ? p.wasLive : p.draftReason)).length;
   const problems = chosen.problems;
   const blocked = problems.length > 0;
-  // Every post and page is already here, and the posts are skipped: importing would do nothing.
-  const nothing = !blocked && !n && !updates && !pageUpdates && !newPages.length;
+  // The old site's settings (#3705): those that change something, and pictures chosen that come once downloaded.
+  const settingRows = preview.settings ?? [];
+  const settingsReady = settingRows.filter((x) => x.chosen && !x.same && !x.problem);
+  const settingsWaiting = settingRows.some((x) => x.chosen && !x.same && x.problem && isPicture(x.key));
+  // The collection's newest posts go on Home, as the old site's front page showed its latest posts.
+  const homePosts = !!preview.frontPage?.posts && preview.frontPage.into;
+  // Settings alone: nothing of the posts and pages comes, and the import is named for them.
+  const settingsOnly = !n && !updates && !pageUpdates && !newPages.length && (settingsReady.length > 0 || homePosts);
+  // Every post and page is already here, and the posts are skipped, with no setting to bring: importing would do nothing.
+  const nothing = !blocked && !n && !updates && !pageUpdates && !newPages.length && !settingsOnly;
   // A few missing pictures are listed open, since each is a loss to check; many fold behind their count.
   const missing = chosen.missing.filter((m) => !m.file);
   // The files the posts link to that are not imported (#3876): their links go to the old site's addresses.
@@ -490,8 +520,10 @@ export function PostImportReviewModal({ preview: first, opening, target }: { pre
     download,
     intoHome = !!preview.frontPage?.into,
     replaceStarter = (preview.starterPages ?? []).filter((p) => p.into).map((p) => p.key),
+    settings = settingRows.filter((x) => x.chosen).map((x) => x.key),
+    content = preview.content !== false,
     from = 'types'
-  }: { download?: PostImportExisting; intoHome?: boolean; replaceStarter?: string[]; from?: 'types' | 'front' | `starter:${string}` } = {}) => {
+  }: { download?: PostImportExisting; intoHome?: boolean; replaceStarter?: string[]; settings?: PostImportSettingKey[]; content?: boolean; from?: 'types' | 'front' | `starter:${string}` | `settings:${string}` } = {}) => {
     follow(preview.id);
     setReading(true);
     setReadingTypes(!download && from === 'types');
@@ -508,7 +540,10 @@ export function PostImportReviewModal({ preview: first, opening, target }: { pre
     try {
       // The starter pages chosen to be replaced (#3097) stay chosen through every read again.
       const replacing = replaceStarter.length > 0;
-      r = sendFields
+      // A review of the old site's settings (#3705) says every choice, those of its settings too.
+      r = preview.settings
+        ? await api.project.refreshPostImport(preview.id, opening, download ? chosenTypes(preview) : asked, download, intoHome, replaceStarter, sendFields ? fields : undefined, { settings, content })
+        : sendFields
         ? await api.project.refreshPostImport(preview.id, opening, asked, undefined, intoHome, replaceStarter, fields)
         : download
         ? replacing
@@ -577,7 +612,9 @@ export function PostImportReviewModal({ preview: first, opening, target }: { pre
     if (r.firstEntryId && (await flushOpenPost()) && getState().snapshot?.workspaceKey === opening && !chose.current)
       setState({ post: { collectionId: preview.collection.id, entryId: r.firstEntryId }, postView: 'write', postReveal: null });
     const leftOut = lostCount ? `${plural(lostCount, 'picture was', 'pictures were')} left out, as the review said.` : '';
-    if (!stays) toast([importedLabel(r.imported ?? n, r.updated ?? 0, r.importedPages ?? newPages.length, r.updatedPages ?? pageUpdates), leftOut, blogMenuSaid(r, offer)].filter(Boolean).join(' '), 'info', r.entryId && r.revision !== undefined ? undoAction({ entryId: r.entryId, revision: r.revision, workspaceKey: opening }) : undefined);
+    // Settings alone (#3705) say so, and so does an import of them that changed nothing.
+    const said = !settingsOnly ? importedLabel(r.imported ?? n, r.updated ?? 0, r.importedPages ?? newPages.length, r.updatedPages ?? pageUpdates) : r.entryId ? 'Imported the old site’s settings.' : 'Nothing was imported: the project has these settings already.';
+    if (!stays) toast([said, leftOut, blogMenuSaid(r, offer)].filter(Boolean).join(' '), 'info', r.entryId && r.revision !== undefined ? undoAction({ entryId: r.entryId, revision: r.revision, workspaceKey: opening }) : undefined);
   };
 
   if (done) {
@@ -940,7 +977,7 @@ export function PostImportReviewModal({ preview: first, opening, target }: { pre
   })();
   // The pages a choice puts the export's over: Home, and the starter's pages it replaces (#2155, #3097).
   const replaced = [
-    preview.frontPage?.into ? (preview.frontPage.sections ? `Home’s title and search settings, by those of “${preview.frontPage.title}”, whose text goes below Home’s ${plural(preview.frontPage.sections, 'section', 'sections')}` : `Home’s title, text and search settings, by those of “${preview.frontPage.title}”`) : '',
+    preview.frontPage?.into && !preview.frontPage.posts ? (preview.frontPage.sections ? `Home’s title and search settings, by those of “${preview.frontPage.title}”, whose text goes below Home’s ${plural(preview.frontPage.sections, 'section', 'sections')}` : `Home’s title, text and search settings, by those of “${preview.frontPage.title}”`) : '',
     ...(preview.starterPages ?? []).filter((sp) => sp.into).map((sp) => `The starter’s “${sp.starter}” at ${sp.route}, and its sections, by “${sp.title}”`)
   ].filter(Boolean);
   // A page choice offered, the row is there whichever is chosen, so choosing never moves the choices under it.
@@ -1006,6 +1043,38 @@ export function PostImportReviewModal({ preview: first, opening, target }: { pre
         </span>
       </div>
     ),
+    settingRows.length > 0 && (
+      // The old site's settings (#3705), each beside what the project has now, and whether its posts and pages come too:
+      // offered while the import can't go ahead too, so the settings can come on their own or the one in the way be left out.
+      <div key="settings" className="post-import-choice">
+        <h4 className="post-import-choice-title" id={`post-import-settings-title-${preview.id}`}>
+          The old site’s settings
+        </h4>
+        <span className="post-import-options" role="group" aria-labelledby={`post-import-settings-title-${preview.id}`} data-testid="post-import-settings" ref={settingsRef}>
+          {settingRows.map((x) => {
+            const choose = (on: boolean) => void reread({ settings: settingRows.filter((o) => (o.key === x.key ? on : o.chosen)).map((o) => o.key), from: `settings:${x.key}` });
+            return (
+              <Fragment key={x.key}>
+                {option(
+                  <input type="checkbox" checked={x.chosen} disabled={busy || reading || !!x.same || (!!x.problem && !isPicture(x.key))} onChange={(e) => choose(e.target.checked)} onKeyDown={(e) => enterToggles(e, () => choose(!x.chosen))} aria-describedby={`post-import-setting-${preview.id}-${x.key}`} data-setting={x.key} />,
+                  <>
+                    {SETTING_LABELS[x.key]}: <b>{settingShown(x.key, x.value)}</b>
+                  </>,
+                  settingNote(x, offered > 0),
+                  `post-import-setting-${preview.id}-${x.key}`
+                )}
+              </Fragment>
+            );
+          })}
+          {option(
+            <input type="checkbox" checked={preview.content !== false} disabled={busy || reading} onChange={(e) => void reread({ content: e.target.checked, from: 'settings:content' })} onKeyDown={(e) => enterToggles(e, () => void reread({ content: preview.content === false, from: 'settings:content' }))} aria-describedby={`post-import-setting-${preview.id}-content`} data-setting="content" data-testid="post-import-content" />,
+            'Its posts and pages',
+            preview.content !== false ? 'They come in with the settings chosen.' : 'Only the settings chosen come in.',
+            `post-import-setting-${preview.id}-content`
+          )}
+        </span>
+      </div>
+    ),
     offersTypes && (
       <div key="types" className="post-import-choice">
         <h4 className="post-import-choice-title" id={`post-import-types-title-${preview.id}`}>
@@ -1054,7 +1123,27 @@ export function PostImportReviewModal({ preview: first, opening, target }: { pre
         <span className="post-import-types-where">{`Each ticked field becomes a field of ${preview.collection.name}, filled in from each post that has it.`}</span>
       </div>
     ),
-    !blocked && preview.frontPage && (
+    !blocked && preview.frontPage?.posts && (
+      // The old site's front page showed its latest posts (#3705): Home can show the collection's newest.
+      <div key="front" className="post-import-choice">
+        <h4 className="post-import-choice-title" id={`post-import-front-title-${preview.id}`}>The old front page showed the latest posts</h4>
+        <span className="post-import-options" role="radiogroup" aria-labelledby={`post-import-front-title-${preview.id}`} data-testid="post-import-front-page" ref={frontRef}>
+          {[false, true].map((into) => (
+            <Fragment key={String(into)}>
+              {option(
+                <input type="radio" name={`post-import-front-${preview.id}`} checked={preview.frontPage!.into === into} disabled={busy || reading} onChange={() => void reread({ intoHome: into, from: 'front' })} onKeyDown={enterChooses(() => preview.frontPage!.into !== into && void reread({ intoHome: into, from: 'front' }))} aria-describedby={`post-import-front-${preview.id}-${into}`} />,
+                into ? 'Show them on Home (/)' : 'Leave Home as it is',
+                into
+                  ? `The newest posts of ${preview.frontPage!.title} go at the top of Home${preview.frontPage!.sections ? `, above its ${plural(preview.frontPage!.sections, 'section', 'sections')}, which all stay` : ''}.`
+                  : `The posts are at ${preview.collection.route}, and Home stays as it is.`,
+                `post-import-front-${preview.id}-${into}`
+              )}
+            </Fragment>
+          ))}
+        </span>
+      </div>
+    ),
+    !blocked && preview.frontPage && !preview.frontPage.posts && (
       <div key="front" className="post-import-choice">
         <h4 className="post-import-choice-title" id={`post-import-front-title-${preview.id}`}>{`The old front page, “${preview.frontPage.title}”`}</h4>
         <span className="post-import-options" role="radiogroup" aria-labelledby={`post-import-front-title-${preview.id}`} data-testid="post-import-front-page" ref={frontRef}>
@@ -1136,7 +1225,7 @@ export function PostImportReviewModal({ preview: first, opening, target }: { pre
     </span>
   );
   // The pictures the posts show that are not there: listed, and the ones the old site may still have offered to download.
-  const downloads = (offered > 0 || downloadFailed > 0 || downloaded > 0) && !blocked && !nothing;
+  const downloads = (offered > 0 || downloadFailed > 0 || downloaded > 0) && !blocked && (!nothing || settingsWaiting);
   // The files the posts link to that the import doesn't bring: their links go where they went before (#3876).
   const filesSection = filesLeft.length > 0 && (
     <section className="import-review-group post-import-files" aria-labelledby="post-import-files" data-testid="post-import-files">
@@ -1185,7 +1274,7 @@ export function PostImportReviewModal({ preview: first, opening, target }: { pre
                 : already.length === 1
                   ? 'This post is already in the project'
                   : 'These posts are already in the project'
-            : importLabel(n, updates, newPages.length, pageUpdates)
+            : importLabel(n, updates, newPages.length, pageUpdates) || 'Import site settings'
       }
       icon={blocked ? <TriangleAlert className="import-review-icon-blocked" /> : <FileDown />}
       onClose={cancel}
@@ -1222,7 +1311,7 @@ export function PostImportReviewModal({ preview: first, opening, target }: { pre
               </button>
             ) : (
               <button key="confirm" className="btn btn-primary" data-testid="post-import-confirm" onClick={() => void run()} disabled={busy || reading}>
-                {busy ? (!n && !newPages.length ? 'Updating…' : 'Importing…') : importLabel(n, updates, newPages.length, pageUpdates)}
+                {busy ? (!n && !newPages.length && !settingsOnly ? 'Updating…' : 'Importing…') : importLabel(n, updates, newPages.length, pageUpdates) || 'Import site settings'}
               </button>
             )}
             </span>
@@ -1384,17 +1473,18 @@ export function PostImportReviewModal({ preview: first, opening, target }: { pre
           [
           // Where it comes from, and what it brings along.
           ['From', sourceOf(preview)],
+          settingRows.length > 0 && ['Site settings', <span data-testid="post-import-settings-summary">{settingsReady.length ? settingsReady.map((x) => SETTING_LABELS[x.key]).join(' · ') : 'Left as they are'}</span>],
           newTerms.length > 0 && ['New categories and tags', newTerms.join(' · ')],
           // A WordPress site's SEO plugin keeps each post's and page's search title and description: the review says whether they came.
           preview.kind === 'wordpress' && (n > 0 || newPages.length > 0) && ['Search settings', <span data-testid="post-import-search-settings">{searchSettingsSaid(preview.searchSettings, preview.pageSearchSettings, n, newPages.length, fromSource)}</span>]
           ]
         )}
       >
-        {busy ? `You can undo this ${!n && !newPages.length ? 'update' : 'import'} in one step once it is done.` : typesChanged && !readingTypes ? <span className="import-summary-stale">These counts are for the post types as they were. Update the review to see the ticked ones.</span> : fieldsChanged && !readingTypes ? <span className="import-summary-stale">Update the review to bring the custom fields as ticked.</span> : blocked ? 'Nothing has been imported.' : nothing ? `Nothing new to import. ${offersTypes && preview.postTypes!.some((t) => !t.chosen && t.count) ? 'Tick another post type, or choose' : 'Choose'} to update what is already here to bring in its changes.` : `Nothing changes until you ${!n && !newPages.length ? 'update' : 'import'}, and you can undo it in one step.`}
+        {busy ? `You can undo this ${!n && !newPages.length && !settingsOnly ? 'update' : 'import'} in one step once it is done.` : typesChanged && !readingTypes ? <span className="import-summary-stale">These counts are for the post types as they were. Update the review to see the ticked ones.</span> : fieldsChanged && !readingTypes ? <span className="import-summary-stale">Update the review to bring the custom fields as ticked.</span> : blocked ? 'Nothing has been imported.' : nothing ? `Nothing new to import. ${offersTypes && preview.postTypes!.some((t) => !t.chosen && t.count) ? 'Tick another post type, or choose' : 'Choose'} to update what is already here to bring in its changes.` : `Nothing changes until you ${!n && !newPages.length && !settingsOnly ? 'update' : 'import'}, and you can undo it in one step.`}
       </ReviewSummary>
       {choices.length > 0 && (
         <section className="import-review-group post-import-choices" aria-labelledby="post-import-choices">
-          <ReviewHeading id="post-import-choices">{blocked || nothing ? 'Choices' : !n && !newPages.length ? 'Before you update' : 'Before you import'}</ReviewHeading>
+          <ReviewHeading id="post-import-choices">{blocked || nothing ? 'Choices' : !n && !newPages.length && !settingsOnly ? 'Before you update' : 'Before you import'}</ReviewHeading>
           {choices}
         </section>
       )}

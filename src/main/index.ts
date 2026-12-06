@@ -7,7 +7,8 @@ import { mkdir, open as fsOpen, rm } from 'node:fs/promises';
 // First, so the trace (src/main/perf.ts) starts before anything else this module imports is evaluated.
 import { perf } from './perf';
 import { PERF_ARG, PERF_GLOBAL } from '@shared/perf';
-import type { Appearance, ChatContext, ConflictChoice, ExportNotesConsent, ImportChoices, InspectLayoutOptions, LocalWorkspaceState, ProviderConnectResult, ProviderId, SourceManifest, SourceSettingsDraft } from '@shared/api';
+import type { Appearance, ChatContext, ConflictChoice, ExportNotesConsent, ImportChoices, InspectLayoutOptions, LocalWorkspaceState, PostImportChoices, ProviderConnectResult, ProviderId, SourceManifest, SourceSettingsDraft } from '@shared/api';
+import { POST_IMPORT_SETTING_KEYS } from '@shared/api';
 import type { LibraryFontRef } from '@catalogue/font-library';
 import { PREVIEW_NODE_ID, previewCtx, type ComponentPreviewMeasure, type ComponentPreviewResult, type ComponentPreviewStep } from '@shared/component-preview';
 import type { PreviewControlRequest, PreviewControlResult, PreviewControlSettings } from '@shared/preview-control';
@@ -877,6 +878,16 @@ controller.onSessionClosing = () => orchestrator.close();
 
 /** The editor's own origin: the dev server only in unpackaged builds, otherwise app://editor. */
 const DEV_URL = devServerUrl(app.isPackaged, process.env.ELECTRON_RENDERER_URL);
+/** A posts review's choices of the old site's settings (#3705): only the settings an import can bring, each once. */
+function postImportChoices(v: unknown): PostImportChoices {
+  if (!v || typeof v !== 'object') return {};
+  const { settings, content } = v as { settings?: unknown; content?: unknown };
+  return {
+    ...(Array.isArray(settings) ? { settings: POST_IMPORT_SETTING_KEYS.filter((k) => settings.includes(k)) } : {}),
+    ...(typeof content === 'boolean' ? { content } : {})
+  };
+}
+
 function isEditorUrl(url: string): boolean {
   try {
     const u = new URL(url);
@@ -1358,7 +1369,7 @@ function registerIpc() {
     if (!into || (!!from && Object.hasOwn(from, 'path') && Object.hasOwn(from, 'choose')) || (!path && !choose)) return { ok: false, message: 'That can’t be imported from here. Drop a file or folder from this computer, or choose one.' };
     return controller.reviewContentImport(String(opening ?? ''), { collectionId: into.collectionId as string | null, ...(into.pages === true ? { pages: true } : {}) }, path ? { path } : { choose: choose! }, typeof requestId === 'string' && requestId.length <= 100 ? requestId : undefined);
   });
-  handle('project:refreshPostImport', (id: unknown, opening: unknown, postTypes: unknown, download: unknown, intoHome: unknown, replaceStarter: unknown, customFields: unknown) =>
+  handle('project:refreshPostImport', (id: unknown, opening: unknown, postTypes: unknown, download: unknown, intoHome: unknown, replaceStarter: unknown, customFields: unknown, choices: unknown) =>
     // Post types by their WordPress keys only: the controller takes those the review offered. A download names the
     // way of importing whose offer it takes, and nothing else (#2131).
     !(Array.isArray(postTypes) && postTypes.length <= 100 && postTypes.every((t) => typeof t === 'string' && /^[a-z0-9_-]{1,20}$/.test(t)))
@@ -1376,7 +1387,8 @@ function registerIpc() {
           // page's: the plan offers no other.
           Array.isArray(replaceStarter) ? [...new Set(replaceStarter.filter((k): k is string => typeof k === 'string' && /^pg_wp[0-9a-f]{24}>[A-Za-z0-9_-]{1,64}$/.test(k)))].slice(0, 1000) : [],
           // The controller takes those the review offered. Left out, the review's own stay chosen.
-          Array.isArray(customFields) ? [...new Set(customFields as string[])] : undefined
+          Array.isArray(customFields) ? [...new Set(customFields as string[])] : undefined,
+          postImportChoices(choices)
         )
   );
   handle('project:commitPostImport', (id: unknown, opening: unknown, addToNavigation: unknown, existing: unknown) =>

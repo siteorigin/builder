@@ -15,9 +15,14 @@ import { readDumpSite, readWordPressDump } from '../../src/main/posts-import/wor
 import { DumpPrefixError } from '../../src/main/posts-import/sql-dump';
 import { readWxr } from '../../src/main/posts-import/wxr';
 import { wordpressSource } from '../../src/main/posts-import/wordpress-source';
-import { wordpressSiteKey, type WordPressSite } from '../../src/main/posts-import/wordpress-site';
+import { wordpressSiteKey, type WordPressItem, type WordPressSite } from '../../src/main/posts-import/wordpress-site';
 import { folderLookup } from '../../src/main/posts-import/pictures';
-import { knownPosts, planPostImport } from '../../src/main/posts-import/plan';
+import { checkPlan, knownPosts, planOperations, planPostImport, selectPlan, type PostImportPlan } from '../../src/main/posts-import/plan';
+import { postImportPreview } from '../../src/main/posts-import/preview';
+import { applyOperations } from '@pipeline/apply';
+import type { AssetRecord, ProjectState } from '@shared/types';
+import type { EditOperation } from '@shared/ops';
+import type { PostImportSettingKey } from '@shared/api';
 import { dropPlan, siteFolder, storePlan } from '../../src/main/posts-import/review-store';
 
 const scratch = mkdtempSync(join(tmpdir(), 'posts-import-dump-'));
@@ -405,8 +410,12 @@ describe('a WordPress database dump read into the site model (#3700)', () => {
     const dir = uploadsFolder();
     const opts = { label: 'riverside', pictures: folderLookup(dir, realpathSync(dir)), pages, withPages: true, postTypes: ['post', 'project'] };
     const fromExport = await wordpressSource(readWxr(wxrOf(at), 'export.xml'), opts);
-    const fromDump = await wordpressSource(await readDumpSite(chunks(dumpOf(at))), opts);
+    const { settings, ...fromDump } = await wordpressSource(await readDumpSite(chunks(dumpOf(at))), opts);
     expect(fromDump).toEqual(fromExport);
+    // Only the database knows the site's own settings (#3705): its icon and logo are the picture its posts show.
+    expect(fromExport.settings).toBeUndefined();
+    expect(settings).toEqual({ name: 'Riverside & Co', tagline: 'Bread and cakes', language: 'en-GB', icon: expect.any(String), logo: settings?.icon, front: 'page' });
+    expect(fromDump.media.find((m) => m.key === settings?.icon)?.path).toMatch(/[\\/]2019[\\/]03[\\/]loaf\.jpg$/);
 
     // Read for what the site holds, not as one empty source matching another.
     const paths = PATHS[at.structure];
@@ -695,5 +704,168 @@ describe('what a dump keeps private (#3700)', () => {
     await expect(readWordPressDump(file('no-options.sql', Buffer.from(noOptions)), pages)).rejects.toThrow('no-options.sql is a database dump, but not of a WordPress site: it has no WordPress posts and options tables.');
     const noPosts = mysqldump('wp_', database(SITES[0]).map((t) => (t.name === 'posts' ? { ...t, rows: [] } : t)));
     await expect(readWordPressDump(file('no-posts.sql', Buffer.from(noPosts)), pages)).rejects.toThrow('no-posts.sql is not a WordPress database that can be read: its WordPress site holds no posts or pages.');
+  });
+});
+
+// ---------------------------------------------------------------------------
+
+describe('a WordPress site’s own settings, from its database (#3705)', () => {
+  /** The dump of the site with `options` in place of its own, converted with its uploads beside it (or none). */
+  const sourceOf = async (options: Array<[string, string]> = [], uploads = true) => {
+    const dir = uploads ? uploadsFolder() : mkdtempSync(join(scratch, 'bare-'));
+    return wordpressSource(await readDumpSite(chunks(dumpOf(SITES[0], 'wp_', options))), { label: 'site.sql', pictures: folderLookup(dir, realpathSync(dir)), pages, withPages: true, postTypes: ['post'] });
+  };
+  /** `into` with plan `plan` imported, each picture a library image by its key, as checkPlan stands them in. */
+  const applied = (into: ProjectState, plan: PostImportPlan): ProjectState => {
+    const s = structuredClone(into);
+    for (const m of plan.media) s.assets.assets[m.key] = { id: m.key, name: m.key, file: `static/assets/${m.key}.png`, mime: 'image/png', bytes: 1, hash: m.key, kind: 'image', createdAt: '' } as AssetRecord;
+    return applyOperations(s, planOperations(plan, new Map(plan.media.map((m) => [m.key, m.key])), [], { site: s.site })).state;
+  };
+  const ALL: PostImportSettingKey[] = ['name', 'tagline', 'language', 'icon', 'logo'];
+
+  it('lists each setting beside what the project has now, and brings those chosen with the posts, leaving out any not chosen', async () => {
+    const source = await sourceOf();
+    const icon = source.settings!.icon!;
+    const plan = planPostImport(state, structuredClone(source));
+    expect(plan.problems).toEqual([]);
+    expect(plan.settings).toEqual([
+      { key: 'name', value: 'Riverside & Co', now: 'Riverside Bakery', chosen: true },
+      { key: 'tagline', value: 'Bread and cakes', now: state.site.description ?? '', chosen: true },
+      { key: 'language', value: 'en-GB', now: state.site.language, chosen: true },
+      { key: 'icon', value: 'loaf.jpg', now: '', chosen: true, picture: icon },
+      { key: 'logo', value: 'loaf.jpg', now: '', chosen: true, picture: icon }
+    ]);
+    // The review shows them without the keys their pictures have here, and whether the posts and pages come too.
+    const preview = postImportPreview('r', plan);
+    expect(preview.settings?.map((x) => Object.keys(x).sort().join())).toEqual(Array(5).fill('chosen,key,now,value'));
+    expect(preview.content).toBe(true);
+    const done = applied(state, selectPlan(plan, 'skip'));
+    expect([done.site.name, done.site.description, done.site.language, done.site.favicon, done.site.identity?.logo]).toEqual(['Riverside & Co', 'Bread and cakes', 'en-GB', icon, icon]);
+    expect(done.collections.posts.entries).not.toEqual({});
+
+    // Each one left out keeps the project's own.
+    const was = { name: state.site.name, tagline: state.site.description, language: state.site.language, icon: state.site.favicon, logo: state.site.identity?.logo };
+    for (const key of ALL) {
+      const without = planPostImport(state, await sourceOf(), undefined, { settings: ALL.filter((k) => k !== key) });
+      expect(without.settings!.find((x) => x.key === key)!.chosen).toBe(false);
+      const site = applied(state, without).site;
+      const now = { name: site.name, tagline: site.description, language: site.language, icon: site.favicon, logo: site.identity?.logo };
+      expect(now[key]).toEqual(was[key]);
+      for (const other of ALL.filter((k) => k !== key)) expect(now[other]).not.toEqual(was[other]);
+    }
+    // None chosen: the posts come, and the site stays as it is.
+    const none = planPostImport(state, await sourceOf(), undefined, { settings: [] });
+    expect(planOperations(none, new Map()).some((o) => o.type === 'site.update')).toBe(false);
+    // An icon not chosen is no picture the import brings, unless the posts show it too.
+    expect(planPostImport(state, await sourceOf(), undefined, { settings: ['name'], content: false }).media).toEqual([]);
+  });
+
+  it('shows a setting the project has already as the same, and one it can’t take with why, bringing neither', async () => {
+    const here = applied(state, planPostImport(state, await sourceOf(), undefined, { settings: ['name', 'tagline', 'language'], content: false }));
+    const plan = planPostImport(here, await sourceOf([['WPLANG', 'not a language']]));
+    expect(plan.settings!.slice(0, 3)).toEqual([
+      { key: 'name', value: 'Riverside & Co', now: 'Riverside & Co', chosen: false, same: true },
+      { key: 'tagline', value: 'Bread and cakes', now: 'Bread and cakes', chosen: false, same: true },
+      { key: 'language', value: 'not a language', now: 'en-GB', chosen: false, problem: 'Language must be a code such as "en" or "en-AU".' }
+    ]);
+    // Asked for anyway, neither comes.
+    const asked = planPostImport(here, await sourceOf([['WPLANG', 'not a language']]), undefined, { settings: ALL });
+    expect(asked.settings!.slice(0, 3).map((x) => x.chosen)).toEqual([true, true, false]);
+    const op = planOperations(asked, new Map(asked.media.map((m) => [m.key, m.key]))).find((o) => o.type === 'site.update');
+    expect(op).toEqual({ type: 'site.update', favicon: expect.any(String), identity: { logo: expect.any(String) } });
+    checkPlan(here, asked);
+    expect(asked.problems).toEqual([]);
+    // A code longer than a site's language can be is refused on its row, not by the whole import.
+    const long = planPostImport(here, await sourceOf([['WPLANG', 'ca_ES_valencia_formal']]), undefined, { settings: ALL });
+    expect(long.settings!.find((x) => x.key === 'language')).toMatchObject({ chosen: false, problem: 'Language must be a code of at most 20 characters.' });
+    checkPlan(here, long);
+    expect(long.problems).toEqual([]);
+    expect(applied(here, long).site.language).toBe('en-GB');
+  });
+
+  it('brings the settings on their own, with the posts and pages left out, even into a project whose Posts can’t take posts', async () => {
+    const plan = planPostImport(state, await sourceOf(), undefined, { content: false });
+    expect([plan.posts.length, plan.pages.length, plan.collection.create, plan.taxonomies, plan.content]).toEqual([0, 0, false, null, false]);
+    expect(plan.skipped[0]).toBe('4 posts and 4 pages: only the site’s settings are chosen for this import.');
+    expect(planOperations(plan, new Map(plan.media.map((m) => [m.key, m.key]))).map((o) => o.type)).toEqual(['site.update']);
+    checkPlan(state, plan);
+    expect(plan.problems).toEqual([]);
+    // Posts is a collection posts can't go into: the settings still come.
+    const bodiless = applyOperations(state, [{ type: 'collection.create', collectionId: 'posts', name: 'Posts', kind: 'editorial', route: '/blog/', hasBody: false, pages: { detail: true, archive: true } } as EditOperation]).state;
+    expect(planPostImport(bodiless, await sourceOf()).problems).not.toEqual([]);
+    const alone = planPostImport(bodiless, await sourceOf(), undefined, { content: false });
+    checkPlan(bodiless, alone);
+    expect(alone.problems).toEqual([]);
+    expect(applied(bodiless, alone).collections.posts).toEqual(bodiless.collections.posts);
+    // A source that knows no settings (an export) never leaves its content out.
+    const fromExport = await wordpressSource(readWxr(wxrOf(SITES[0]), 'export.xml'), { label: 'export.xml', pictures: folderLookup(scratch, realpathSync(scratch)), pages, withPages: true, postTypes: ['post'] });
+    const wxr = planPostImport(state, fromExport, undefined, { content: false });
+    expect([wxr.posts.length > 0, wxr.settings, postImportPreview('w', wxr).settings, postImportPreview('w', wxr).content]).toEqual([true, undefined, undefined, undefined]);
+  });
+
+  it('takes the front page the database names, and with its latest posts there shows them at the top of Home', async () => {
+    // Named by its ID, wherever its address says it is: About us, rather than the page at the site's own address.
+    const about = await sourceOf([['page_on_front', '20']]);
+    expect(about.settings?.front).toBe('page');
+    expect(about.pages?.filter((p) => p.frontPage).map((p) => p.title)).toEqual(['About us']);
+    const fixed = planPostImport(state, structuredClone(about), undefined, { frontPage: 'home' });
+    expect(fixed.frontPage).toMatchObject({ title: 'About us', into: true });
+    expect(fixed.frontPage?.posts).toBeUndefined();
+
+    // Its latest posts: no page was its front page, and Home can show the collection's newest above its sections.
+    const blank = createStarterState('blank', 'Riverside Bakery', false);
+    const latest = await sourceOf([['show_on_front', 'posts']]);
+    expect(latest.settings?.front).toBe('posts');
+    expect(latest.pages?.some((p) => p.frontPage)).toBe(false);
+    const offered = planPostImport(blank, structuredClone(latest));
+    const home = blank.pages[blank.site.homePageId];
+    expect(offered.frontPage).toEqual({ title: 'Posts', into: false, sections: home.rootIds.length, posts: true });
+    expect(planOperations(offered, new Map()).some((o) => o.type === 'node.insert' && o.owner.id === home.id)).toBe(false);
+    const chosen = planPostImport(blank, structuredClone(latest), undefined, { frontPage: 'home' });
+    expect(chosen.frontPage).toMatchObject({ into: true, posts: true });
+    checkPlan(blank, chosen);
+    expect(chosen.problems).toEqual([]);
+    // Home's Posts section goes in once every page's sections are, so none placed by its index lands among them.
+    const ops = planOperations(chosen, new Map(chosen.media.map((m) => [m.key, m.key])));
+    const inserts = ops.flatMap((o, i) => (o.type === 'node.insert' ? [i] : []));
+    expect(inserts.length).toBeGreaterThan(1);
+    expect(ops[inserts.at(-1)!]).toMatchObject({ owner: { kind: 'page', id: home.id }, index: 0, componentId: 'blog.posts' });
+    const done = applied(blank, chosen);
+    const first = done.pages[home.id].nodes[done.pages[home.id].rootIds[0]];
+    expect(first).toMatchObject({ kind: 'instance', props: { collection: 'posts' } });
+    expect(done.components[(first as { definitionId: string }).definitionId].componentId).toBe('blog.posts');
+    expect(done.pages[home.id].rootIds.slice(1)).toEqual(home.rootIds);
+    // Home shows them already: imported again, it is not offered.
+    expect(planPostImport(done, await sourceOf([['show_on_front', 'posts']])).frontPage).toBeUndefined();
+    // A section kept to one category lists only some of them: Home is offered them all again.
+    const filtered = applyOperations(done, [{ type: 'instance.setProp', owner: { kind: 'page', id: home.id }, nodeId: done.pages[home.id].rootIds[0], prop: 'category', value: 'news' } as EditOperation]).state;
+    expect(planPostImport(filtered, await sourceOf([['show_on_front', 'posts']])).frontPage).toMatchObject({ into: false, posts: true });
+    const tagged = applyOperations(done, [{ type: 'instance.setProp', owner: { kind: 'page', id: home.id }, nodeId: done.pages[home.id].rootIds[0], prop: 'tag', value: 'bread' } as EditOperation]).state;
+    expect(planPostImport(tagged, await sourceOf([['show_on_front', 'posts']])).frontPage).toMatchObject({ into: false, posts: true });
+    // With its posts left out and no Posts collection, there is nothing for Home to show.
+    expect(planPostImport(blank, await sourceOf([['show_on_front', 'posts']]), undefined, { content: false }).frontPage).toBeUndefined();
+  });
+
+  it('names an icon the database has no picture for, and offers to download one that is not beside it', async () => {
+    const lost = await sourceOf([['site_icon', '999']]);
+    expect(lost.settings?.icon).toBeUndefined();
+    expect(lost.skipped).toContain('The site icon: its picture is not in the database.');
+    expect(planPostImport(state, lost).settings?.map((x) => x.key)).toEqual(['name', 'tagline', 'language', 'logo']);
+    // An icon that is a PDF is no picture: it is named, and never comes to stand for the site.
+    const site = await readDumpSite(chunks(dumpOf(SITES[0], 'wp_', [['site_icon', '70']])));
+    const loaf = site.items.find((i) => i.id === '5')!;
+    (site.items as WordPressItem[]).push({ ...loaf, id: '70', slug: 'menu', attachmentUrl: loaf.attachmentUrl!.replace('loaf.jpg', 'menu.pdf'), mimeType: 'application/pdf', meta: new Map() });
+    const pdf = await wordpressSource(site, { label: 'site.sql', pictures: folderLookup(scratch, realpathSync(scratch)), pages, withPages: true, postTypes: ['post'] });
+    expect([pdf.settings?.icon, pdf.settings?.logo]).toEqual([undefined, expect.any(String)]);
+    expect(pdf.skipped).toContain('The site icon: its file is not a picture.');
+
+    const away = await sourceOf([], false);
+    const plan = planPostImport(state, structuredClone(away), undefined, { settings: ['icon'], content: false });
+    expect(plan.settings!.find((x) => x.key === 'icon')).toMatchObject({ chosen: true, problem: expect.any(String) });
+    expect(plan.settings!.find((x) => x.key === 'icon')!.picture).toBeUndefined();
+    expect(plan.missing).toEqual([expect.objectContaining({ post: 'Site icon', ref: expect.stringContaining('loaf.jpg'), download: 'https://riverside.example/wp-content/uploads/2019/03/loaf.jpg' })]);
+    expect(selectPlan(plan, 'skip').missing).toEqual(plan.missing);
+    // Nothing to bring until it is downloaded: the icon is left as it is.
+    expect(planOperations(plan, new Map()).some((o) => o.type === 'site.update')).toBe(false);
   });
 });

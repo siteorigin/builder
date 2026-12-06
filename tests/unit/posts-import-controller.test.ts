@@ -1377,3 +1377,124 @@ describe('the files a WordPress post links to (#3876)', { timeout: 60_000 }, () 
     expect(linksOf(posts(c)[0].body)[0]).toBe(`"link":{"type":"url","target":"${UP}/menu.pdf"}`);
   });
 });
+
+describe('a WordPress site’s own settings, from its database (#3705)', { timeout: 60_000 }, () => {
+  /** A database dump of a small site, its picture beside it: a post, a page at its front, and its settings. */
+  async function dump(options: Array<[string, string]> = []): Promise<string> {
+    const dir = temp('dump');
+    const loaf = join(dir, 'uploads/2019/03/loaf.jpg');
+    mkdirSync(join(loaf, '..'), { recursive: true });
+    writeFileSync(loaf, await sharp({ create: { width: 16, height: 16, channels: 3, background: { r: 120, g: 80, b: 60 } } }).jpeg().toBuffer());
+    const q = (v: string | number) => (typeof v === 'number' ? String(v) : `'${v.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`);
+    const table = (name: string, columns: string[], rows: Array<Array<string | number>>) =>
+      `CREATE TABLE \`wp_${name}\` (\n${columns.map((c) => `  \`${c}\` longtext NOT NULL`).join(',\n')}\n);\nINSERT INTO \`wp_${name}\` VALUES ${rows.map((r) => `(${r.map(q).join(',')})`).join(',')};\n`;
+    const post = (id: number, type: string, slug: string, title: string, content = '', mime = '') => [id, 1, '2019-03-01 10:00:00', '2019-03-01 10:00:00', content, title, '', type === 'attachment' ? 'inherit' : 'publish', '', slug, '2019-03-01 10:00:00', '2019-03-01 10:00:00', 0, `https://riverside.example/?p=${id}`, 0, type, mime];
+    const settings = new Map<string, string>([
+      ['siteurl', 'https://riverside.example'],
+      ['home', 'https://riverside.example'],
+      ['blogname', 'Riverside &amp; Co'],
+      ['blogdescription', 'Bread and cakes'],
+      ['WPLANG', 'en_GB'],
+      ['permalink_structure', '/%postname%/'],
+      ['show_on_front', 'page'],
+      ['page_on_front', '22'],
+      ['site_icon', '5'],
+      ['stylesheet', 'bakery'],
+      ['theme_mods_bakery', 'a:1:{s:11:"custom_logo";i:5;}'],
+      ...options
+    ]);
+    const sql = [
+      table('options', ['option_id', 'option_name', 'option_value', 'autoload'], [...settings].map(([k, v], i) => [i + 1, k, v, 'yes'])),
+      table('posts', ['ID', 'post_author', 'post_date', 'post_date_gmt', 'post_content', 'post_title', 'post_excerpt', 'post_status', 'post_password', 'post_name', 'post_modified', 'post_modified_gmt', 'post_parent', 'guid', 'menu_order', 'post_type', 'post_mime_type'], [
+        post(5, 'attachment', 'loaf', 'Loaf', '', 'image/jpeg'),
+        post(10, 'post', 'winter-workshop', 'Winter workshop', '<p>Join us.</p>'),
+        post(22, 'page', 'home', 'Welcome', '<p>Come and see us.</p>')
+      ]),
+      table('postmeta', ['meta_id', 'post_id', 'meta_key', 'meta_value'], [[1, 5, '_wp_attached_file', '2019/03/loaf.jpg']])
+    ].join('\n');
+    const file = join(dir, 'site.sql');
+    writeFileSync(file, sql);
+    return file;
+  }
+  /** The review Import gives for dump `path`, into Posts (#3701). */
+  const review = async (c: InstanceType<typeof Controller>, path: string): Promise<PostImportPreview> => {
+    const r = await c.reviewContentImport(c.snapshot()!.workspaceKey, { collectionId: null }, { path });
+    if (!r.ok || r.kind !== 'posts') throw new Error(('message' in r && r.message) || 'no review');
+    return r.preview;
+  };
+  const site = (c: InstanceType<typeof Controller>) => {
+    const s = c.snapshot()!.state.site;
+    return { name: s.name, description: s.description, language: s.language, favicon: s.favicon, logo: s.identity?.logo };
+  };
+
+  it('imports the settings chosen with the posts in one change, and on their own, each undone with one step', async () => {
+    const c = await open();
+    const key = () => c.snapshot()!.workspaceKey;
+    const before = site(c);
+    const file = await dump();
+    const p = await review(c, file);
+    expect(p.settings?.map((x) => [x.key, x.value, x.chosen])).toEqual([
+      ['name', 'Riverside & Co', true],
+      ['tagline', 'Bread and cakes', true],
+      ['language', 'en-GB', true],
+      ['icon', 'loaf.jpg', true],
+      ['logo', 'loaf.jpg', true]
+    ]);
+    expect([p.content, p.frontPage?.title]).toEqual([true, 'Welcome']);
+    // Leaving out the tagline, and putting the old front page on Home, from what the review read.
+    const chosen = await c.refreshPostImport(p.id, key(), ['post'], undefined, true, [], undefined, { settings: ['name', 'language', 'icon', 'logo'] });
+    if (!chosen.ok) throw new Error(chosen.message);
+    expect(chosen.preview.settings?.map((x) => x.chosen)).toEqual([true, false, true, true, true]);
+    const r = await c.commitPostImport(chosen.preview.id, key(), false);
+    expect(r).toMatchObject({ ok: true, imported: 1 });
+    const after = site(c);
+    expect(after).toMatchObject({ name: 'Riverside & Co', description: before.description, language: 'en-GB' });
+    const asset = c.snapshot()!.state.assets.assets[after.favicon!];
+    expect([asset?.originalName, after.logo]).toEqual(['loaf.jpg', after.favicon]);
+    expect(c.snapshot()!.state.pages[c.snapshot()!.state.site.homePageId].title).toBe('Welcome');
+    // One step takes the settings back with the posts and the picture.
+    expect((await c.stepHistory(r.entryId!, 'undo', { revision: r.revision }, key())).ok).toBe(true);
+    expect(site(c)).toEqual(before);
+    expect(c.snapshot()!.state.collections.posts).toBeUndefined();
+    expect(c.snapshot()!.state.assets.assets[after.favicon!]).toBeUndefined();
+
+    // The settings alone: the posts and pages are left out, and the import is named for them.
+    const again = await review(c, file);
+    const alone = await c.refreshPostImport(again.id, key(), ['post'], undefined, false, [], undefined, { content: false });
+    if (!alone.ok) throw new Error(alone.message);
+    expect([alone.preview.content, alone.preview.posts.length, alone.preview.pages.length, alone.preview.collection.create]).toEqual([false, 0, 0, false]);
+    expect(alone.preview.skipped[0]).toBe('A post and a page: only the site’s settings are chosen for this import.');
+    const only = await c.commitPostImport(alone.preview.id, key(), false);
+    expect(only).toMatchObject({ ok: true, imported: 0, importedPages: 0 });
+    expect(c.snapshot()!.history.undoLabel).toBe('Import site settings');
+    expect(site(c)).toMatchObject({ name: 'Riverside & Co', description: 'Bread and cakes', language: 'en-GB' });
+    expect(c.snapshot()!.state.collections.posts).toBeUndefined();
+    expect((await c.stepHistory(only.entryId!, 'undo', { revision: only.revision }, key())).ok).toBe(true);
+    expect(site(c)).toEqual(before);
+
+    // No setting chosen, and the posts and pages left out: importing changes nothing, and leaves no step to undo.
+    const third = await review(c, file);
+    const same = await c.refreshPostImport(third.id, key(), ['post'], undefined, false, [], undefined, { settings: [], content: false });
+    if (!same.ok) throw new Error(same.message);
+    const undoBefore = c.snapshot()!.history.undoLabel;
+    expect(await c.commitPostImport(same.preview.id, key(), false)).toMatchObject({ ok: true, imported: 0 });
+    expect(c.snapshot()!.history.undoLabel).toBe(undoBefore);
+  });
+
+  it('shows the old site’s latest posts at the top of Home when its front page did, undone with the import', async () => {
+    const c = await open();
+    const key = () => c.snapshot()!.workspaceKey;
+    const home = () => c.snapshot()!.state.pages[c.snapshot()!.state.site.homePageId];
+    const roots = home().rootIds;
+    const p = await review(c, await dump([['show_on_front', 'posts']]));
+    expect(p.frontPage).toMatchObject({ posts: true, into: false });
+    const r = await c.refreshPostImport(p.id, key(), ['post'], undefined, true, [], undefined, { settings: [] });
+    if (!r.ok) throw new Error(r.message);
+    const done = await c.commitPostImport(r.preview.id, key(), false);
+    expect(done).toMatchObject({ ok: true, imported: 1, importedPages: 1 });
+    expect(home().rootIds.slice(1)).toEqual(roots);
+    expect(home().nodes[home().rootIds[0]]).toMatchObject({ kind: 'instance', props: { collection: 'posts' } });
+    expect((await c.stepHistory(done.entryId!, 'undo', { revision: done.revision }, key())).ok).toBe(true);
+    expect(home().rootIds).toEqual(roots);
+  });
+});

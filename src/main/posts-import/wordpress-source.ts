@@ -15,7 +15,7 @@ import { BLOCK_EDITOR, gutenbergParts, gutenbergSections } from './gutenberg';
 import { MediaTable } from './media';
 import type { PictureLookup } from './pictures';
 import { pathExtension } from './file-formats';
-import { MAX_IMPORT_PAGES, MAX_IMPORT_POSTS, PICTURE_EXTENSIONS, POSTS_PER_BATCH, importedPageId, overLimit, type KnownPosts, type ParsedSource, type ReportProgress, type SourcePage, type SourcePost, type SourceTerm, type SourceWidget } from './source';
+import { MAX_IMPORT_PAGES, MAX_IMPORT_POSTS, PICTURE_EXTENSIONS, POSTS_PER_BATCH, importedPageId, overLimit, type KnownPosts, type ParsedSource, type ReportProgress, type SourcePage, type SourcePost, type SourceSettings, type SourceTerm, type SourceWidget } from './source';
 import { entryLink, importedPageLink, linkNotes, pageLink, postLink, reportNotes } from './notes';
 import { SEO_META_KEYS, wordpressSeo, wordpressSocialImages, type SeoItem } from './wordpress-seo';
 import { acfFieldOf, customFieldMeta, customFieldsOf, keptAcfField, type AcfField } from './wordpress-fields';
@@ -167,6 +167,13 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
   const categorySlugs = new Map(site.terms.filter((t) => t.taxonomy === 'category').map((t) => [t.id, decodeSlug(t.slug)]));
   const listedSlugs = new Set(categorySlugs.values());
   const language = site.language.slice(0, 40);
+  // The site's own settings (#3705): only a source that keeps its options (a database) knows them.
+  const options = site.options;
+  const option = (name: string) => options?.get(name)?.trim() ?? '';
+  const tagline = options ? decodeEntities(option('blogdescription').slice(0, FIELD_CHARS), true).replace(/\s+/g, ' ').trim() : '';
+  // WordPress shows a page there only when one is named; otherwise its latest posts.
+  const frontId = option('page_on_front');
+  const front: SourceSettings['front'] = option('show_on_front') === 'page' && /^[1-9]\d{0,19}$/.test(frontId) ? 'page' : 'posts';
   /** What the site says of `item` that its SEO plugin's placeholders can stand for. */
   const seoItem = (item: WordPressItem, title: string): SeoItem => ({
     title,
@@ -185,6 +192,8 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
   });
   /** Each attachment the site lists, by its ID, and the IDs attached to each post, in WordPress's gallery order. */
   const attachments = new Map<string, GalleryPicture>();
+  /** The attachments WordPress counts as images, the only ones a site icon or logo can be (#3705). */
+  const images = new Set<string>();
   const attachedTo = new Map<string, Array<{ id: string; order: number }>>();
   // What is left out, by kind, with each item's title so the author can tell which page it was. Revisions and menu
   // items are counted only: a site can hold thousands, and none is content the author would look for.
@@ -221,6 +230,7 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
       // Read before it is cut, so a long address in a link never takes the caption's words with it.
       const caption = htmlToPlain(item.excerpt.slice(0, 200 * FIELD_CHARS)).replace(/\s+/g, ' ').trim().slice(0, FIELD_CHARS);
       attachments.set(id, { src: item.attachmentUrl ?? '', alt: alt ? alt.trim().slice(0, FIELD_CHARS) : '', ...(caption ? { caption } : {}) });
+      if (isImageAttachment(item)) images.add(id);
       const { parent } = item;
       // A gallery that names no pictures shows the post's attached images, never its documents or sound.
       if (parent && parent !== '0' && isImageAttachment(item)) {
@@ -670,7 +680,8 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
     const oldPath = oldPathOf(ownLink, siteOrigin);
     // WordPress's static front page is at the site's own address.
     const { url } = ownUrl(item);
-    const frontPage = !!oldPath && !!url && !url.search && sitePath(url.pathname) === sitePath(`${home}/`);
+    // A database names it (#3705); an export says only where each page is.
+    const frontPage = options ? front === 'page' && item.id === frontId : !!oldPath && !!url && !url.search && sitePath(url.pathname) === sitePath(`${home}/`);
     const title = htmlToPlain(item.title.slice(0, FIELD_CHARS)) || 'Untitled page';
     const { meta } = item;
     const search = wordpressSeo(meta, seoItem(item, title), ownLink, siteOrigin);
@@ -702,9 +713,20 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
       notes: [...(failed ? [`Its text could not be read: ${read.failed}`] : read.notes), ...search.notes, ...shared.notes]
     });
   }
+  // The site's icon and its theme's logo (#3705), after every post's and page's pictures, so theirs keep their keys.
+  const settings: SourceSettings | undefined = options ? { ...(siteName ? { name: siteName } : {}), ...(tagline ? { tagline } : {}), ...(language ? { language } : {}), front } : undefined;
+  const lostPictures: string[] = [];
+  for (const [option, setting, said] of [['site_icon', 'icon', 'The site icon'], ['custom_logo', 'logo', 'The site’s logo']] as const) {
+    const id = options?.get(option)?.trim() ?? '';
+    if (!settings || !/^[1-9]\d{0,19}$/.test(id)) continue;
+    const src = attachments.get(id)?.src;
+    // WordPress takes only an image for either: any other file is never the site's picture.
+    if (src && images.has(id)) settings[setting] = media.key(src);
+    else lostPictures.push(src ? `${said}: its file is not a picture.` : `${said}: its picture is not in the database.`);
+  }
   await media.resolve(progress);
 
-  const out: string[] = [];
+  const out: string[] = [...lostPictures];
   for (const [type, titles] of skipped) {
     const n = titles.length;
     // A type the author can choose in the review is named by its key, which is all the export says of it.
@@ -725,7 +747,7 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
   if (limit.posts.overHere) out.push(overLimit(limit.posts.overHere, ['post', 'posts'], MAX_IMPORT_POSTS, again, true));
   if (limit.pages.over) out.push(overLimit(limit.pages.over, ['page', 'pages'], MAX_IMPORT_PAGES, again));
   if (limit.pages.overHere) out.push(overLimit(limit.pages.overHere, ['page', 'pages'], MAX_IMPORT_PAGES, again, true));
-  return { kind: 'wordpress', label, pictures: lookup.origin, ...(siteOrigin ? { site: siteOrigin } : {}), ...(siteKey ? { siteKey } : {}), ...(categorySlugs.size ? { categorySlugs: Object.fromEntries(categorySlugs) } : {}), posts, ...(withPages ? { pages: sourcePages } : {}), ...(typeList.length ? { postTypes: typeList } : {}), ...(dump ? { dump: true } : {}), media: media.items, skipped: out };
+  return { kind: 'wordpress', label, pictures: lookup.origin, ...(siteOrigin ? { site: siteOrigin } : {}), ...(siteKey ? { siteKey } : {}), ...(categorySlugs.size ? { categorySlugs: Object.fromEntries(categorySlugs) } : {}), posts, ...(withPages ? { pages: sourcePages } : {}), ...(typeList.length ? { postTypes: typeList } : {}), ...(dump ? { dump: true } : {}), media: media.items, skipped: out, ...(settings ? { settings } : {}) };
 }
 
 /**
@@ -754,12 +776,16 @@ function keptHome(home: string): string {
 
 /**
  * What a review keeps of `site` between its choices (#3699), without its items (keptItem keeps each): only what
- * wordpressSource reads of it. Its installation's address, its options and menus, and every term but its categories are
- * left out.
+ * wordpressSource reads of it. Its installation's address, its menus, the options it doesn't read and every term but its
+ * categories are left out.
  */
 export function keptSiteHeader(site: WordPressSite): Omit<WordPressSite, 'items'> {
-  return { home: keptHome(site.home), ...(site.siteKey !== undefined ? { siteKey: site.siteKey } : {}), name: site.name, language: site.language, terms: site.terms.filter((t) => t.taxonomy === 'category'), authors: site.authors.map((a) => ({ login: a.login, name: a.name, ...(a.slug !== undefined ? { slug: a.slug } : {}) })), ...(site.uploads ? { uploads: { url: site.uploads.url, folders: site.uploads.folders.map((f) => [...f]) } } : {}) };
+  const options = site.options ? [...site.options].filter(([name]) => SETTING_OPTIONS.has(name)) : null;
+  return { home: keptHome(site.home), ...(site.siteKey !== undefined ? { siteKey: site.siteKey } : {}), name: site.name, language: site.language, terms: site.terms.filter((t) => t.taxonomy === 'category'), authors: site.authors.map((a) => ({ login: a.login, name: a.name, ...(a.slug !== undefined ? { slug: a.slug } : {}) })), ...(site.uploads ? { uploads: { url: site.uploads.url, folders: site.uploads.folders.map((f) => [...f]) } } : {}), ...(options ? { options: new Map(options) } : {}) };
 }
+
+/** The options wordpressSource reads of a site that keeps them (#3705): its tagline, front page, icon and logo. */
+const SETTING_OPTIONS: ReadonlySet<string> = new Set(['blogdescription', 'show_on_front', 'page_on_front', 'site_icon', 'custom_logo']);
 
 /**
  * What a review keeps of `item` between its choices (#3699): what wordpressSource reads of it, whatever post types are
