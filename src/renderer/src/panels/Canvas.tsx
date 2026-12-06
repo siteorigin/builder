@@ -2777,16 +2777,6 @@ export function Canvas() {
     if (frameReady && runtime.state === 'ready' && workspaceKey) setFirstPageOf(workspaceKey);
   }, [frameReady, runtime.state, workspaceKey]);
   const firstOpening = !!workspaceKey && firstPageOf !== workspaceKey && !isRemoteOpening(workspaceKey);
-  const firstWait = {
-    pending: firstOpening && !frameError && !retrying,
-    runtime: runtime.state,
-    slow: slowWait,
-    frameShown,
-    frameReady,
-    onPage: mode === 'edit' && !templateMode && !studioView,
-    standIn: !!snapshot?.starterPage
-  };
-  const outlined = outlinesFirstPage(firstWait);
   // The page as it last rendered, kept from the project's last opening, in the outline's place (#1766): the frame it
   // would be drawn in now, as the picture was taken (the page at its address, the frame's layout size, the screen's
   // pixels per CSS pixel at this zoom, and the scheme a page opened now is shown in).
@@ -2807,6 +2797,17 @@ export function Canvas() {
   const starterPicture = useStarterPicture(workspaceKey, starterFrame, firstOpening && !snapshot?.keptPage && !!starterAt && !reducedMotion);
   const standing = snapshot?.keptPage ?? (starterAt ? starterPicture?.info : undefined);
   const standingBitmap = snapshot?.keptPage ? keptBitmap : starterAt ? (starterPicture?.bitmap ?? null) : null;
+  const firstWait = {
+    pending: firstOpening && !frameError && !retrying,
+    runtime: runtime.state,
+    slow: slowWait,
+    frameShown,
+    frameReady,
+    onPage: mode === 'edit' && !templateMode && !studioView,
+    // Only with its picture in hand: without one (none taken yet, or reduced motion), the setup keeps its card.
+    standIn: !!starterAt && !snapshot?.keptPage && !reducedMotion && !!starterPicture?.bitmap
+  };
+  const outlined = outlinesFirstPage(firstWait);
   // Pictured as this computer's setting shows the page: never in place of one shown with reduced motion (#3491).
   const keptShown = !reducedMotion && showsKeptPage(firstWait, standing, keptNow, !!standingBitmap, selection ? refKey(selection) : '');
   keptShownRef.current = keptShown;

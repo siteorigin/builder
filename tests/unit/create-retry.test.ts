@@ -1122,20 +1122,21 @@ const { KeptPageStore } = await import('../../src/main/kept-page-store');
 const { STARTER_PAGE_HEADER } = await import('../../src/main/starter-page');
 
 describe('New project whose starter’s page stands in while its preview starts (#3832)', () => {
-  type Shot = { server: string; route: string; frame: { pageId: string; route: string; width: number }; headers: Record<string, string>; status: number };
+  type Shot = { server: string; route: string; frame: { pageId: string; route: string; width: number }; headers: Record<string, string>; status: number; signal: AbortSignal };
+  type Said = { ok: true } | { ok: false; why: string };
   /** A controller that pictures pages as the app's hidden window does: each shot fetches the page it is given. */
-  function picturing(answer: (shot: Shot) => { ok: true } | { ok: false; why: string } = () => ({ ok: true })) {
+  function picturing(answer: (shot: Shot) => Said | Promise<Said> = () => ({ ok: true })) {
     const s = setup();
     const store = mkdtempSync(join(tmpdir(), 'so-kept-store-'));
     dirs.push(store);
     const shots: Shot[] = [];
     s.c.keepPages({
       store: new KeptPageStore(store),
-      shoot: async (server, route, frame, _signal, headers = {}) => {
+      shoot: async (server, route, frame, signal, headers = {}) => {
         const res = await fetch(new URL(route, server), { headers });
-        const shot = { server, route, frame, headers, status: res.status };
+        const shot = { server, route, frame, headers, status: res.status, signal: signal! };
         shots.push(shot);
-        const said = answer(shot);
+        const said = await answer(shot);
         if (!said.ok) return said;
         const picture = Buffer.from(`picture of ${route} at ${frame.width}`);
         return { ok: true, picture, format: 'png', pixelWidth: frame.width, pixelHeight: frame.height };
@@ -1218,6 +1219,74 @@ describe('New project whose starter’s page stands in while its preview starts 
     expect(await c.starterPicture(c.snapshot()!.workspaceKey, frameOf(home))).toBeNull();
     expect(c.snapshot()!.starterPage).toBeUndefined();
     expect(hooks.sent.slice(sent).some((m) => m.channel === 'project:changed' && (m.payload as { starterPage?: unknown }).starterPage === undefined)).toBe(true);
+  });
+
+  it('pictures only the last of the frames asked for while one is being taken, and none taken across an edit', async () => {
+    let let_go = () => undefined as void;
+    const held = new Promise<void>((r) => (let_go = r));
+    const { c, parent, shots } = picturing(async (shot) => (shot.frame.width === 1000 ? (await held, { ok: true }) : { ok: true }));
+    holdTools();
+    expect(await c.create(opts(parent))).toEqual({ ok: true });
+    const home = c.session!.state.site.homePageId;
+    const opening = c.snapshot()!.workspaceKey;
+    // The canvas settles through three sizes while the first is being pictured: the middle one is never taken.
+    const first = c.starterPicture(opening, frameOf(home, 1000));
+    await vi.waitFor(() => expect(shots).toHaveLength(1), { timeout: 5000 });
+    const middle = c.starterPicture(opening, frameOf(home, 1100));
+    const last = c.starterPicture(opening, frameOf(home, 1200));
+    let_go();
+    expect((await first)?.info.width).toBe(1000);
+    expect(await middle).toBeNull();
+    expect((await last)?.info.width).toBe(1200);
+    expect(shots.map((s) => s.frame.width)).toEqual([1000, 1200]);
+    expect(c.snapshot()!.starterPage).toEqual({ pageId: home, route: '/' });
+    // Asked for again, the frame passed over is taken then.
+    expect((await c.starterPicture(opening, frameOf(home, 1100)))?.info.width).toBe(1100);
+  });
+
+  it('gives no picture taken while the project changed, and calls off the shot when the project closes', async () => {
+    const gates: Array<() => void> = [];
+    const { c, parent, shots } = picturing(async () => (await new Promise<void>((r) => gates.push(r)), { ok: true }));
+    holdTools();
+    expect(await c.create(opts(parent))).toEqual({ ok: true });
+    const home = c.session!.state.site.homePageId;
+    const taking = c.starterPicture(c.snapshot()!.workspaceKey, frameOf(home));
+    await vi.waitFor(() => expect(gates).toHaveLength(1), { timeout: 5000 });
+    expect((await c.apply({ operations: [{ type: 'site.update', name: 'Meadow Light' }] }, { label: 'Rename' })).ok).toBe(true);
+    gates[0]();
+    expect(await taking).toBeNull();
+    expect(c.snapshot()!.starterPage).toBeUndefined();
+    // Closed with a shot under way: the shot is called off and the page's server closed before the close ends.
+    holdTools();
+    expect(await c.create({ ...opts(parent), name: 'Other Studio' })).toEqual({ ok: true });
+    const next = c.starterPicture(c.snapshot()!.workspaceKey, frameOf(c.session!.state.site.homePageId));
+    await vi.waitFor(() => expect(gates).toHaveLength(2), { timeout: 5000 });
+    await c.close();
+    expect(shots[1].signal.aborted).toBe(true);
+    gates[1]();
+    expect(await next).toBeNull();
+    await vi.waitFor(async () => expect(await fetch(new URL('/', shots[1].server), { headers: shots[1].headers }).then(() => 'open', () => 'closed')).toBe('closed'), { timeout: 5000 });
+  });
+
+  it('stands in no longer once a file its page read from the project changes, and not for one it never read', async () => {
+    const pictures: string[] = [];
+    const { c, parent } = picturing(async (shot) => {
+      // The page's pictures, read from the project's folder.
+      for (const file of pictures) expect((await fetch(new URL(`/${file.slice('static/'.length)}`, shot.server), { headers: shot.headers })).status).toBe(200);
+      return { ok: true };
+    });
+    holdTools();
+    expect(await c.create(opts(parent))).toEqual({ ok: true });
+    const session = c.session!;
+    const home = session.state.site.homePageId;
+    const assets = readdirSync(join(session.dir, 'static', 'assets')).filter((f) => /\.(jpe?g|png|webp|avif)$/.test(f));
+    expect(assets.length).toBeGreaterThan(0);
+    pictures.push(`static/assets/${assets[0]}`);
+    expect(await c.starterPicture(c.snapshot()!.workspaceKey, frameOf(home))).not.toBeNull();
+    session.emit('changed', { changedDocs: [], changedFiles: ['static/never-read.txt'] });
+    expect(c.snapshot()!.starterPage).toEqual({ pageId: home, route: '/' });
+    session.emit('changed', { changedDocs: [], changedFiles: [pictures[0]] });
+    expect(c.snapshot()!.starterPage).toBeUndefined();
   });
 
   it('never stands in for a Blank project, or once the project is closed', async () => {

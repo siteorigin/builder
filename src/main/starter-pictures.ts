@@ -27,6 +27,8 @@ export interface StarterStandInOptions {
   dir: string;
   /** Its instrumented files, made with the first picture asked for (generating them is not the editor's opening's to wait on). */
   files: () => ReadonlyMap<string, string>;
+  /** Whether the project is still open, and still as it was made: a picture taken otherwise is not the page. */
+  current: () => boolean;
   /** The page the editor opens first, and its address. */
   pageId: string;
   route: string;
@@ -54,6 +56,9 @@ export class StarterStandIn {
   private readonly abort = new AbortController();
   private readonly timer: ReturnType<typeof setTimeout>;
   private shots: Array<{ frame: KeptFrame; run: Promise<StarterPicture | null> }> = [];
+  /** The pictures asked for, taken one at a time: one asked for before another began is not taken (the canvas has moved on). */
+  private queue: Promise<unknown> = Promise.resolve();
+  private latest: KeptFrame | null = null;
   private released = false;
 
   constructor(private readonly opts: StarterStandInOptions) {
@@ -74,14 +79,25 @@ export class StarterStandIn {
   }
   private servedFrom: ReadonlySet<string> | null = null;
 
-  /** The page pictured as `frame` shows it, once: null when it cannot be, which ends the stand-in. */
+  /**
+   * The page pictured as `frame` shows it, once: null when it cannot be, which ends the stand-in, or when another frame
+   * was asked for before its turn came.
+   */
   picture(frame: KeptFrame): Promise<StarterPicture | null> {
     if (this.released || frame.pageId !== this.pageId || frame.route !== this.route) return Promise.resolve(null);
+    this.latest = frame;
     const known = this.shots.find((s) => sameKeptFrame(s.frame, frame));
     if (known) return known.run;
-    const run = this.take(frame);
-    this.shots = [...this.shots, { frame, run }].slice(-KEEP_FRAMES);
-    return run;
+    const entry: { frame: KeptFrame; run: Promise<StarterPicture | null> } = { frame, run: Promise.resolve(null) };
+    entry.run = this.queue.then(() => {
+      if (this.latest && sameKeptFrame(this.latest, frame)) return this.take(frame);
+      // Passed over: asked for again later, it is taken then.
+      this.shots = this.shots.filter((s) => s !== entry);
+      return null;
+    });
+    this.queue = entry.run.catch(() => undefined);
+    this.shots = [...this.shots, entry].slice(-KEEP_FRAMES);
+    return entry.run;
   }
 
   /** The page's server, started with the first picture asked for. */
@@ -102,11 +118,20 @@ export class StarterStandIn {
   }
 
   private async take(frame: KeptFrame): Promise<StarterPicture | null> {
+    if (!this.opts.current()) {
+      this.end();
+      return null;
+    }
     const server = await this.serve();
     if (!server || this.released) return null;
     this.servedFrom = server.diskReads;
     const shot = await this.opts.shoot(server.origin, this.route, frame, this.abort.signal, server.headers).catch((e: unknown): KeptShot => ({ ok: false, why: e instanceof Error ? e.message : String(e) }));
     if (this.released) return null;
+    // Something changed while it was taken: the picture may show the page from before or after it.
+    if (!this.opts.current()) {
+      this.end();
+      return null;
+    }
     if (!shot.ok) {
       this.opts.trace?.(`its page was not pictured: ${shot.why}`);
       this.end();

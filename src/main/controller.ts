@@ -3490,10 +3490,14 @@ export class Controller {
     const shoot = this.starterShoot;
     const home = session.state.pages[session.state.site.homePageId];
     if (!shoot || !home || home.route !== '/' || session.readOnly || this.remote.active) return;
+    // The project exactly as it was made: a change replaces the session's state, so the page is never pictured from one
+    // that has landed before its change is told (which then ends the stand-in).
+    const made = session.state;
     const standIn = new StarterStandIn({
       dir: session.dir,
       // Made as the preview's own files are made from the project as it was written.
-      files: () => generateProject(session.state, { instrument: true }),
+      files: () => generateProject(made, { instrument: true }),
+      current: () => this.session === session && session.state === made,
       pageId: home.id,
       route: home.route,
       shoot,
@@ -4719,6 +4723,9 @@ export class Controller {
     for (const b of this.hosting.webServerEnvRuns) b.abort();
     // The opening a picture of its page under way belongs to (#1766), until the close lets it go below.
     this.keptClosing = this.workspaceKey;
+    // A new project's page standing in goes at once (#3832): its picture under way is called off before the hidden
+    // windows close with the project.
+    this.dropStarter();
     for (const w of this.watchers) w.close();
     this.watchers = [];
     this.unwatched.clear();

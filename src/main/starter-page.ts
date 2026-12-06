@@ -24,7 +24,8 @@ import type { AddressInfo } from 'node:net';
 import { pageFile } from '@generator/index';
 import type { ProjectState } from '@shared/types';
 import { svelteCompiler } from './lazy-packages';
-import bridgeSource from '../runtime/bridge.client.js?raw';
+// The bridge with every module it imports, as one script, as the preview's server serves it (scripts/browser-bundle.ts).
+import bridgeSource from '../runtime/bridge.client.js?bundle';
 
 /** The header every request for the page must carry, with the server's secret. */
 export const STARTER_PAGE_HEADER = 'x-siteorigin-starter-page';
@@ -117,7 +118,12 @@ export function svelteImports(rt: SvelteRuntime): Record<string, string> {
   return map;
 }
 
-/** The names the project's files and the bridge import from `module`, for its stand-in to offer each of them. */
+/** Words no export may be named. */
+const RESERVED = new Set(
+  'break case catch class const continue debugger default delete do else enum export extends false finally for function if import in instanceof new null return super switch this throw true try typeof var void while with yield let static implements interface package private protected public await arguments eval'.split(' ')
+);
+
+/** The names the project's modules and the bridge import from `module`, for its stand-in to offer each of them. */
 function importedNames(sources: Iterable<string>, module: string): Set<string> {
   const names = new Set<string>();
   const from = new RegExp(`import\\s*\\{([^}]*)\\}\\s*from\\s*['"]${module.replace(/[$/]/g, (c) => `\\${c}`)}['"]`, 'g');
@@ -125,7 +131,7 @@ function importedNames(sources: Iterable<string>, module: string): Set<string> {
     for (const m of source.matchAll(from))
       for (const part of m[1].split(',')) {
         const name = part.trim().split(/\s+as\s+/)[0]?.trim();
-        if (name && /^[A-Za-z_$][\w$]*$/.test(name)) names.add(name);
+        if (name && /^[A-Za-z_$][\w$]*$/.test(name) && !RESERVED.has(name)) names.add(name);
       }
   return names;
 }
@@ -214,7 +220,7 @@ export function browserModule(path: string, code: string): string {
       const href = spec.startsWith('.') ? posix.join(posix.dirname('/' + path), spec) : spec.startsWith('$lib/') ? '/src/lib/' + spec.slice(5) : spec;
       return `${indent}import ${JSON.stringify(`${CSS}?href=${encodeURIComponent(href)}`)};`;
     })
-    .replace(/(['"])virtual:siteorigin-bridge\1/g, JSON.stringify(BRIDGE));
+    .replace(/\bimport\(\s*(['"])virtual:siteorigin-bridge\1/g, `import(${JSON.stringify(BRIDGE)}`);
 }
 
 export interface StarterPageServer {
@@ -248,14 +254,20 @@ function appFile(root: string, rel: string): string | null {
   return segs.every((seg) => seg && seg !== '.' && seg !== '..' && !seg.includes('\\') && !seg.includes(':')) ? join(root, ...segs) : null;
 }
 
-/** A file of the project inside `root` (no link out of it), or null. */
-function fileInside(root: string, rel: string): string | null {
+/** Whether `inner` is a path inside `outer`. */
+const inside = (outer: string, inner: string) => {
+  const r = relative(outer, inner);
+  return !!r && !r.startsWith('..') && !isAbsolute(r) && !r.split(sep).includes('..');
+};
+
+/** A file of the project's folder `dir` at `rel` inside its folder `root` (no link out of either), or null. */
+function fileInside(dir: string, root: string, rel: string): string | null {
   if (!rel || rel.split('/').some((seg) => seg === '..' || seg === '.' || seg === '')) return null;
   try {
-    const realRoot = realpathSync.native(root);
-    const real = realpathSync.native(join(root, ...rel.split('/')));
-    const r = relative(realRoot, real);
-    return r && !r.startsWith('..') && !isAbsolute(r) && !r.split(sep).includes('..') ? real : null;
+    const realDir = realpathSync.native(dir);
+    const realRoot = realpathSync.native(join(dir, ...root.split('/')));
+    const real = realpathSync.native(join(realRoot, ...rel.split('/')));
+    return inside(realDir, realRoot) && inside(realRoot, real) ? real : null;
   } catch {
     return null;
   }
@@ -268,7 +280,8 @@ export async function serveStarterPage(opts: StarterPageOptions): Promise<Starte
   const diskReads = new Set<string>();
   const rt = svelteRuntime();
   const imports = { ...svelteImports(rt), '$app/state': `${OWN}app/state.js`, '$app/paths': `${OWN}app/paths.js`, '$app/navigation': `${OWN}app/navigation.js`, '$app/environment': `${OWN}app/environment.js`, '$lib/': '/src/lib/' };
-  const app = appModules(route, [...files.values(), bridgeSource]);
+  // Read from the modules alone: the site's own text (its name, in its manifest) is never taken for an import.
+  const app = appModules(route, [...[...files].filter(([path]) => path.startsWith('src/') && /\.(svelte|js)$/.test(path)).map(([, source]) => source), bridgeSource]);
   const document = starterDocument(files.get('src/app.html') ?? '', imports);
   /** Each project module compiled once, the first time it is asked for. */
   const compiled = new Map<string, string>();
@@ -334,7 +347,7 @@ export async function serveStarterPage(opts: StarterPageOptions): Promise<Starte
       const code = found ? compile(found) : null;
       if (code !== null) return send(res, 200, TYPES['.js'], code);
       if (rel.startsWith(FONTS_DIR + '/')) {
-        const file = fileInside(join(dir, ...FONTS_DIR.split('/')), rel.slice(FONTS_DIR.length + 1));
+        const file = fileInside(dir, FONTS_DIR, rel.slice(FONTS_DIR.length + 1));
         if (file) diskReads.add(rel);
         if (file) return send(res, 200, TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream', await fs.readFile(file));
       }
@@ -343,7 +356,7 @@ export async function serveStarterPage(opts: StarterPageOptions): Promise<Starte
     // The site's static files: those generated with it, then those written into its folder (its pictures).
     const generated = files.get(`static/${rel}`);
     if (generated !== undefined) return send(res, 200, TYPES[extname(rel).toLowerCase()] ?? 'application/octet-stream', generated);
-    const file = fileInside(join(dir, 'static'), rel);
+    const file = fileInside(dir, 'static', rel);
     if (file) diskReads.add(`static/${rel}`);
     if (file) return send(res, 200, TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream', await fs.readFile(file));
     return send(res, 404, 'text/plain', 'Not found');

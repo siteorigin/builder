@@ -3,7 +3,8 @@
  * the preview would serve it, mounted in its layout with the bridge, and pictured as the hidden window pictures a page
  * kept from a project's last opening (src/main/kept-page-shot.ts), in the starter's chosen style variation.
  */
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { get } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium, type Browser, type CDPSession } from 'playwright';
@@ -45,6 +46,13 @@ async function served(starter: string, variation?: string, name = 'Harbour Lane'
   servers.push(server);
   return { server, session };
 }
+
+/** The status of a request for `path` exactly as written (no `..` or `%2e` resolved first, as fetch would). */
+const raw = (server: StarterPageServer, path: string) =>
+  new Promise<number>((resolve, reject) => {
+    const u = new URL(server.origin);
+    get({ host: u.hostname, port: u.port, path, headers: server.headers }, (res) => (res.resume(), resolve(res.statusCode ?? 0))).on('error', reject);
+  });
 
 /** The page opened as the hidden window opens it: the server's secret on every request, through a DevTools session. */
 async function open(server: StarterPageServer, frame: Partial<KeptFrame> = {}) {
@@ -113,11 +121,37 @@ describe.skipIf(!browserInstalled)('a new project’s home page before its previ
     expect(wrong.status).toBe(403);
     const right = await fetch(new URL('/', server.origin), { headers: server.headers });
     expect(right.status).toBe(200);
-    // Nothing outside the project's own files and the app's Svelte.
-    const out = await fetch(new URL('/@siteorigin-svelte/src/../package.json', server.origin), { headers: server.headers });
-    expect(out.status).toBe(404);
-    const up = await fetch(new URL('/%2e%2e/%2e%2e/etc/hosts', server.origin), { headers: server.headers });
-    expect(up.status).toBe(404);
+    // Nothing outside the project's own files and the app's Svelte, the path sent as written.
+    expect(await raw(server, '/@siteorigin-svelte/src/index-client.js')).toBe(200);
+    expect(await raw(server, '/@siteorigin-svelte/src/../package.json')).toBe(404);
+    expect(await raw(server, '/%2e%2e/%2e%2e/etc/hosts')).toBe(404);
+    expect(await raw(server, '/../../etc/hosts')).toBe(404);
+  });
+
+  it('reads nothing through a static folder that leads out of the project', async () => {
+    const { server, session } = await served('studio');
+    const outside = mkdtempSync(join(tmpdir(), 'so-starter-outside-'));
+    dirs.push(outside);
+    writeFileSync(join(outside, 'secret.txt'), 'not the project’s');
+    writeFileSync(join(session.dir, 'static', 'mine.txt'), 'the project’s');
+    expect(await raw(server, '/mine.txt')).toBe(200);
+    renameSync(join(session.dir, 'static'), join(session.dir, 'static-was'));
+    symlinkSync(outside, join(session.dir, 'static'));
+    expect(await raw(server, '/secret.txt')).toBe(404);
+    expect(server.diskReads.has('static/secret.txt')).toBe(false);
+  });
+
+  it('is pictured whatever the site is called, a name that reads as code included', async () => {
+    const { server } = await served('business', undefined, "import { class, default as x } from '$app/navigation'");
+    const nav = await fetch(new URL('/@siteorigin-starter/app/navigation.js', server.origin), { headers: server.headers }).then((r) => r.text());
+    expect(nav).not.toMatch(/export const (class|default)\b/);
+    const { shot, errors, close } = await open(server);
+    try {
+      expect(errors).toEqual([]);
+      expect(shot.ok).toBe(true);
+    } finally {
+      await close();
+    }
   });
 
   it('is pictured for every starter that has a home page of its own', async () => {

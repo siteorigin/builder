@@ -127,6 +127,10 @@ export function useStarterPicture(opening: string | undefined, frame: KeptFrame 
   const key = frame ? JSON.stringify(frame) : '';
   const h = starterHeld && !starterHeld.released && starterHeld.opening === opening && starterHeld.frame === key ? starterHeld : null;
   const shown = wanted && h?.decoded ? h.decoded : null;
+  // One no longer wanted (the stand-in ended, or another project opened) goes, a picture still on its way included.
+  useEffect(() => {
+    if (starterHeld && (!wanted || starterHeld.opening !== opening)) releaseStarterPicture();
+  }, [wanted, opening]);
   useEffect(() => {
     if (!wanted || !opening || !frame || shown) return;
     let live = true;
