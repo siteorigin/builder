@@ -55,17 +55,14 @@ export function startFreshSite(state: ProjectState, name: string): string | null
 }
 
 /** Where a form's destination is set on a design: a property, one field of an object property, or a field of each item of a list. */
-type Target = { prop: string; field?: string; item?: string };
+export type Target = { prop: string; field?: string; item?: string };
 const keyOf = (t: Target) => `${t.prop}\u0000${t.field ?? ''}\u0000${t.item ?? ''}`;
 
 /**
- * Empties every setting that sends a contact form's messages to someone's account (FORM_DESTINATIONS: an endpoint, a
- * Web3Forms key), and its Turnstile site key, which only works with its owner's service account, on forms and on every design that passes one on to a form inside it, however deep: the placements'
- * own values, and the defaults of the project's own designs. A form keeps its service, so Project health asks for the
- * new site's setting; a Netlify form's name sends to whichever site it is published on, and stays.
+ * Where each design sets a form's destination (FORM_DESTINATIONS) or its Turnstile site key, by design id: a form's own
+ * settings, and every property of a design that hands one on to a form inside it, however deep.
  */
-export function clearFormDestinations(state: ProjectState): void {
-  const defs = Object.values(state.components);
+export function formDestinationTargets(defs: ComponentDefinition[]): Map<string, Map<string, Target>> {
   const targets = new Map<string, Map<string, Target>>();
   const add = (id: string, t: Target): boolean => {
     const set = targets.get(id) ?? new Map<string, Target>();
@@ -103,6 +100,28 @@ export function clearFormDestinations(state: ProjectState): void {
       }
     }
   }
+  return targets;
+}
+
+const destinations = new WeakMap<object, Map<string, Map<string, Target>>>();
+/** Whether a design's property sets a form's destination or Turnstile key, itself or by handing it on (a whole value, one
+ *  field of it, or a field of each item), however deep. Worked out once per set of designs. */
+export function formDestinationProp(components: ProjectState['components'], defId: string, prop: string): boolean {
+  let targets = destinations.get(components);
+  if (!targets) destinations.set(components, (targets = formDestinationTargets(Object.values(components))));
+  for (const t of targets.get(defId)?.values() ?? []) if (t.prop === prop) return true;
+  return false;
+}
+
+/**
+ * Empties every setting that sends a contact form's messages to someone's account (FORM_DESTINATIONS: an endpoint, a
+ * Web3Forms key), and its Turnstile site key, which only works with its owner's service account, on forms and on every design that passes one on to a form inside it, however deep: the placements'
+ * own values, and the defaults of the project's own designs. A form keeps its service, so Project health asks for the
+ * new site's setting; a Netlify form's name sends to whichever site it is published on, and stays.
+ */
+export function clearFormDestinations(state: ProjectState): void {
+  const defs = Object.values(state.components);
+  const targets = formDestinationTargets(defs);
   // A theme's designs are the theme's: their defaults never name anyone's account.
   for (const d of defs) {
     if (d.owner === 'theme') continue;

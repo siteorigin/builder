@@ -303,7 +303,7 @@ export function Toolbar() {
   // failed and what to do. A failed save leads: until a save succeeds again, the screen is ahead of the disk.
   type Save = { kind: 'saved' | 'pending' | 'ai' | 'ask' | 'wait' | 'error'; icon: ReactNode; text: string; title: string };
   const ai = <Sparkles className="ai-glyph" />;
-  const failure = saveFailure ? saveFailureNotice(saveFailure) : null;
+  const failure = saveFailure ? saveFailureNotice(saveFailure, !snap.readOnly) : null;
   const save: Save = failure
     ? { kind: 'error', icon: <CircleAlert />, text: failure.text, title: failure.title }
     : conflicts
@@ -449,7 +449,7 @@ export function Toolbar() {
         { separator: true },
         { label: 'New project…', icon: <Plus />, shortcut: keys('⇧⌘N'), onSelect: () => sendCommand('new-project') },
         { label: 'Open project…', icon: <FolderOpen />, shortcut: keys('⌘O'), onSelect: () => sendCommand('open-project') },
-        { label: 'Import from WordPress…', icon: <FileDown />, disabled: !!snap.readOnly, onSelect: () => sendCommand('import-wordpress') },
+        { label: 'Import…', icon: <FileDown />, disabled: !!snap.readOnly, onSelect: () => sendCommand('import') },
         { label: 'Join live session…', icon: <Radio />, onSelect: () => sendCommand('join-live') },
         { separator: true },
         ...appSettings

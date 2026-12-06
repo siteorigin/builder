@@ -1,4 +1,5 @@
 import type { PaletteScheme } from './color-scheme';
+import type { DraftCopy } from './draft-copies';
 import type { EndpointDelete, EndpointFile, EndpointLanguage, EndpointRequest, EndpointResponse, EndpointWrite } from './endpoints';
 import type { EndpointEnvironment, EndpointVariableChange, PublicEnvResult } from './endpoint-env';
 import type { ShopifyChange, ShopifyDraft, ShopifyEndpointsChange, ShopifySaved, ShopifyStatus, ShopifyTestOutcome } from './shopify-setup';
@@ -10,7 +11,7 @@ import type { ReviewCaptureProgress, ReviewDeleteResult, ReviewEditionManifest, 
 import type { ApplyResult, EditBatch, Op } from './ops';
 import type { AltReview, AssetRecord, ComponentCategory, ElementRef, OwnerRef, ProjectState, ValuePlace } from './types';
 import type { ImageEdit } from './image-edit';
-import type { AdoptPublishingRequest, AdoptPublishingResult, DnsManager, FormerPublishingResult, HostingBindingResult, HostingCancelResult, HostingCheckLiveResult, HostingConnectResult, HostingAddDomainRequest, HostingDomainDnsResult, HostingDomainRequest, HostingDomainResult, HostingDomainsResult, HostingEnvResult, HostingRemoveDomainRequest, HostingRemoveDomainResult, HostingProductionUrlResult, HostingProgress, HostingProviderId, HostingPublishMode, HostingPublishRequest, HostingPublishResult, HostingRestartAppRequest, HostingSetEnvRequest, HostingSetBindingOptions, HostingSetEnvResult, HostingRemoveEnvRequest, HostingRemoveEnvResult, WebServerBindingRequest, WebServerBindingResult, WebServerBrowseRequest, WebServerBrowseResult, HostingSignInRequest, HostingSignInResult, HostingSiteResult, HostingSitesResult, HostingStatusResult, HostingTarget, HostingTargetKind, HostingVisitorAccessResult } from './hosting';
+import type { AdoptPublishingRequest, AdoptPublishingResult, DnsManager, FormerPublishingResult, HostingBindingResult, HostingCancelResult, HostingCheckLiveResult, HostingConnectResult, HostingAddDomainRequest, HostingDomainDnsResult, HostingDomainRequest, HostingDomainResult, HostingDomainsResult, HostingEnvResult, HostingRemoveDomainRequest, HostingRemoveDomainResult, HostingProductionUrlResult, HostingProgress, HostingProviderId, HostingPublishMode, HostingPublishRequest, HostingPublishResult, HostingRestartAppRequest, HostingRollbackRequest, HostingDeploymentsResult, HostingSetEnvRequest, HostingSetBindingOptions, HostingSetEnvResult, HostingRemoveEnvRequest, HostingRemoveEnvResult, WebServerBindingRequest, WebServerBindingResult, WebServerBrowseRequest, WebServerBrowseResult, HostingSignInRequest, HostingSignInResult, HostingSiteResult, HostingSitesResult, HostingStatusResult, HostingTarget, HostingTargetKind, HostingVisitorAccessResult } from './hosting';
 import type { GitPublicationAuthor, GitPublicationAuthorResult, GitRemoteCheckResult, GitRemoteConnectRequest, GitRemotePublishRequest, GitRemotePublishResult, GitRemoteResult, GitSetPublicationAuthorResult } from './git-publish';
 import type { ThemeUpdates } from '@engine/theme-updates';
 import type { ComponentLineage } from './component-lineage';
@@ -593,7 +594,7 @@ export interface ProjectSnapshot {
 /**
  * A save that did not reach the disk. `failed`: nothing of it was written, so the project is as it was before it and
  * the next save that succeeds clears this. `unfinished`: part of it may have been written, so nothing more is saved
- * until the project is closed and reopened, which finishes it.
+ * until Retry in Project health (#3840), or closing and reopening the project, finishes it.
  */
 export interface SaveFailure {
   kind: 'failed' | 'unfinished';
@@ -601,6 +602,32 @@ export interface SaveFailure {
   label?: string;
   /** What went wrong, in the system's words. */
   message: string;
+  /** For an unfinished save: why the last Retry of it did not finish it, in plain words, until one does. */
+  retryError?: string;
+}
+
+/**
+ * What became of Retry on a save that did not finish (#3840). `finished`: the journal of the save that stopped was
+ * finished, so what it saved is in the project now (or held in Project health, where a file changed outside the app
+ * meanwhile); otherwise there was none to finish (or it could not be read and was set aside), and an edit it held is made
+ * again. `notes`: what finishing it found to tell, as reopening the project tells of it.
+ */
+export type RetrySaveResult = { ok: true; finished: boolean; notes: string[] } | { ok: false; message: string };
+
+/** The largest draft kept (its data as JSON, in UTF-8 bytes): room for the longest text a commit takes, as rich text. */
+export const KEPT_DRAFT_BYTES = 2 * 1024 * 1024;
+
+/**
+ * Text typed in the editor and not yet in its project, as this computer keeps it (#3839): `kind` says what it is for and
+ * `data` is that kind's own record. `seq` orders versions of one draft: an older one never replaces a newer one.
+ */
+export interface KeptDraft {
+  id: string;
+  kind: string;
+  seq: number;
+  /** When it was kept (ms since the epoch). */
+  at: number;
+  data: unknown;
 }
 
 export interface LocalWorkspaceState {
@@ -2585,6 +2612,12 @@ export interface BuilderApi {
      */
     keptPicture(dir: string): Promise<{ token: string; type: string; bytes: Uint8Array } | null>;
     /**
+     * The same picture, for the newest project's card on Welcome: the site's first screen as it was last left on this
+     * computer. Null when none is kept (never opened here, let go to make room, or the folder is gone). Asking begins
+     * no check of it.
+     */
+    recentPicture(dir: string): Promise<{ token: string; type: string; bytes: Uint8Array } | null>;
+    /**
      * Call off a project ZIP file being unpacked: the open then answers { ok: false } and nothing is left behind. With
      * the `id` of a download of a project's files from a cloud drive (Downloading), call off that open instead, if it
      * is still downloading: it answers { ok: false }, and what was downloaded stays on this computer.
@@ -2622,6 +2655,11 @@ export interface BuilderApi {
      * an edit refused because its file changed on disk can be checked against what is there.
      */
     reloadFromDisk(): Promise<{ ok: boolean; message?: string }>;
+    /**
+     * Finish a save that did not finish (snapshot.saveFailure `unfinished`) as reopening the project would, without
+     * closing it, so saving goes on (#3840). `opening` is the snapshot's workspaceKey: any other refuses it.
+     */
+    retrySave(opening: string): Promise<RetrySaveResult>;
     /**
      * `opening` is the snapshot's workspaceKey of the project the change was made in: any other refuses it. `steps` saves
      * each operation as a History step of its own, in one save, with one key per operation that joins its step to the
@@ -3053,6 +3091,17 @@ export interface BuilderApi {
      */
     hostingCheckLive(bindingId: string): Promise<HostingCheckLiveResult>;
     /**
+     * The project's target's recent deployments that a rollback can put back live (#3880), newest first, and what it
+     * serves now, as its host says: for a target whose host keeps them (its capabilities' `rollback`).
+     */
+    hostingDeployments(bindingId: string): Promise<HostingDeploymentsResult>;
+    /**
+     * Put one of the target's earlier deployments back live (#3880), in place of publishing: nothing is built or sent.
+     * Only while the target serves what its history said as it was chosen. Answered as a publish is, its receipt the
+     * rollback's and its home page checked; its stages and calling it off are a publish's, by `id`.
+     */
+    hostingRollback(request: HostingRollbackRequest): Promise<HostingPublishResult>;
+    /**
      * The variables the open project's endpoints read, and whether each is set on its full site's target (`bindingId`)
      * and in its .env (#2522). Never a value.
      */
@@ -3177,6 +3226,16 @@ export interface BuilderApi {
     /** `workspaceKey` is the opening of the project the state belongs to (from its snapshot); any other is dropped. */
     saveLocalState(state: LocalWorkspaceState, workspaceKey: string): Promise<void>;
     /**
+     * Text typed and not yet in the project, kept on this computer so a crash loses none of it (#3839): the drafts kept
+     * for the project open in `opening` (its snapshot's workspaceKey), oldest first. None for another opening, a
+     * read-only one, or a live session's guest.
+     */
+    keptDrafts(opening: string): Promise<KeptDraft[]>;
+    /** Keep a draft for the project open in `opening`, replacing an older version of it: whether it was kept. */
+    keepDraft(opening: string, draft: KeptDraft): Promise<boolean>;
+    /** Drop a kept draft, up to version `upTo` (all when not given): a newer version kept since stays. */
+    dropDraft(opening: string, id: string, upTo?: number): Promise<void>;
+    /**
      * Checks a code component's source as saving it would. With `manifest`, the props the code takes are held to the
      * properties given (the editor's draft), or else those of the component `definitionId` names, and to its axes.
      */
@@ -3184,6 +3243,14 @@ export interface BuilderApi {
     /** Resolves once the writes queued for the project have finished: whether they all reached the disk, in the
      *  opening given (its snapshot's workspaceKey). */
     flush(opening?: string): Promise<boolean>;
+    /**
+     * Copies of text typed and not saved yet (#3838, @shared/draft-copies), kept for the project open in `opening` (its
+     * snapshot's workspaceKey) in the app's own data folder: the set kept, read back as the editor opens the project, and a
+     * token for the writes that follow. Null when `opening` is not the local project open now, or it is read-only.
+     */
+    draftCopies(opening: string): Promise<{ token: string; copies: DraftCopy[] } | null>;
+    /** Replace the copies kept for `opening` with `copies`; false when refused (another opening, an older token or number). */
+    keepDraftCopies(opening: string, token: string, seq: number, copies: DraftCopy[]): Promise<boolean>;
     /**
      * The code workspace (#1483), in Developer mode, in the opening `opening` (its snapshot's workspaceKey): the project's
      * own code files (see @shared/code-workspace), read and saved as an outside code editor would, never through the

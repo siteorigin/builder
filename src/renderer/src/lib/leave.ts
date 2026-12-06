@@ -1,6 +1,8 @@
-import { leavingEnded, retainRefused, savesInFlight, settle, type Settled } from './pending';
+import { appliesLanded, leavingEnded, retainRefused, savesInFlight, settle, type Settled } from './pending';
 import { api, confirmDialog, copyTextAction, editRunStatus, getConfirm, getState, keepUnsentAnswer, markDraft, pendingConfirms, setState, toast, useStore } from '../store';
 import { clearKeptDrafts, goneReport, keptDraftKey, pruneKeptDrafts } from './kept-drafts';
+import { discardDraftCopies, dropDraftCopy, resumeDraftCopies, unparkDraftCopies, writeDraftCopiesNow } from './draft-copies';
+import { dropUnsavedCanvasDrafts, refusalMark } from './canvas-drafts';
 
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
@@ -32,7 +34,7 @@ export async function saveNow() {
   const s = getState();
   // A save that failed earlier still stands (the toolbar shows it): this one saved nothing to make it untrue.
   if (s.snapshot?.saveFailure && s.snapshot.workspaceKey === opening) {
-    if (!problems.length) toast(s.snapshot.saveFailure.kind === 'unfinished' ? 'A save did not finish. Close and reopen the project to finish it.' : 'A change could not be saved. Project health says what to do.', 'error');
+    if (!problems.length) toast(s.snapshot.saveFailure.kind === 'unfinished' ? 'A save did not finish. Choose Retry in Project health to finish it.' : 'A change could not be saved. Project health says what to do.', 'error');
     return;
   }
   if (!problems.length && !s.drafting && !s.leaving && !savesInFlight() && !editRunStatus(s) && s.snapshot?.workspaceKey === opening) toast('All changes are saved on this computer.', 'success');
@@ -51,11 +53,18 @@ function holdEditing() {
 function leaveAgreed() {
   keepUnsentAnswer();
   if (holdTimer) clearTimeout(holdTimer);
-  holdTimer = setTimeout(() => setState({ leaving: false }), 60000);
+  holdTimer = setTimeout(() => {
+    // The project has not gone yet (a switch that stopped short, or a quit still waiting on other work): what was
+    // discarded stays so, and what is typed from now on is kept again.
+    unparkDraftCopies();
+    setState({ leaving: false });
+  }, 60000);
 }
 export function endEditingHold() {
   if (holdTimer) clearTimeout(holdTimer);
   holdTimer = null;
+  // Leaving was called off (Keep editing, or the close failed): fields keep copies of what they hold again.
+  resumeDraftCopies();
   if (getState().leaving) setState({ leaving: false });
 }
 
@@ -89,6 +98,9 @@ useStore.subscribe((s, prev) => {
   if (s.snapshot.state === prev.snapshot?.state && !prev.snapshot?.aiBusy) return;
   for (const [field, draft] of pruneKeptDrafts()) {
     markDraft(keptDraftKey(field), false);
+    // Offered to copy now, so its copy kept for a crash goes with it (the key is the field's place; see keptField).
+    const opening = `${s.snapshot.workspaceKey ?? ''}|`;
+    if (field.startsWith(opening)) dropDraftCopy(`field:${field.slice(opening.length)}`);
     retainRefused(keptDraftKey(field), null);
     toast(goneReport(draft.name ?? ''), 'error', copyTextAction(draft.text, draft.name ? `Edit ${draft.name}` : 'Something you typed'));
   }
@@ -123,6 +135,7 @@ export async function prepareToLeave(asking: () => void): Promise<boolean> {
   // late settle takes no hold and asks nothing, so the next project is never frozen by it.
   const closedAt = closedCount;
   const current = () => closedCount === closedAt;
+  const mark = refusalMark();
   const { problems, refused, finish } = await settleEdits(() => current() && holdEditing(), undefined, true);
   if (!current()) {
     finish();
@@ -130,6 +143,12 @@ export async function prepareToLeave(asking: () => void): Promise<boolean> {
   }
   if (!problems.length) {
     leaveAgreed();
+    // Nothing a field counts as unsaved is left. What the page still holds that no field counts (code in a dialog that
+    // keeps its form for its next opening) is written as it is, for the next opening of the project; saved text's copies
+    // go as their saves land, first.
+    await appliesLanded();
+    await wait(0);
+    await writeDraftCopiesNow();
     finish();
     return true;
   }
@@ -158,7 +177,11 @@ export async function prepareToLeave(asking: () => void): Promise<boolean> {
     return false;
   }
   if (choice === true) {
+    // Discarded for good, as the question says: text typed on the canvas and kept through a crash goes with it.
+    dropUnsavedCanvasDrafts(mark);
     leaveAgreed();
+    // Left without it: what was not saved is discarded for good, on disk too, so a quit right after never brings it back.
+    await discardDraftCopies();
     finish();
     return true;
   }

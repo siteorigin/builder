@@ -108,15 +108,18 @@ export function PrimitiveInspector({ state, owner, node, tokens, selection }: { 
         {node.kind === 'text' && !isBinding(node.text) && (
           <>
             <div data-field="text">
+              {/* The node's place, as its copy-text field has it: what is typed here is kept for a crash (#3838). */}
+              <FieldHome root={`${owner.kind}:${owner.id}:${node.id}`} alive={nodeAlive(owner, node.id)}>
               {node.rich && !isBinding(node.text) ? (
                 <Field label="Text" hint="Or double-click the text on the page to edit it there." controlId={`${node.id}-text`}>
                   <RichTextField id={`${node.id}-text`} describedBy={`${node.id}-text-note`} value={richTextToMarkdown(toRichText(node.text), state.pages)} onCommit={(v, edit) => content('text', v, edit)} pages={state.pages} />
                 </Field>
               ) : (
                 <Field label="Text" hint="Or double-click the text on the page to edit it there.">
-                  <DraftInput prose multiline rows={2} value={Array.isArray(node.text) ? richTextToMarkdown(toRichText(node.text), state.pages) : isBinding(node.text) ? '' : String(node.text)} onCommit={(v) => content('text', v)} />
+                  <DraftInput prose multiline rows={2} recover={`${owner.kind}:${owner.id}:${node.id}|text`} value={Array.isArray(node.text) ? richTextToMarkdown(toRichText(node.text), state.pages) : isBinding(node.text) ? '' : String(node.text)} onCommit={(v) => content('text', v)} />
                 </Field>
               )}
+              </FieldHome>
             </div>
           </>
         )}
@@ -133,9 +136,11 @@ export function PrimitiveInspector({ state, owner, node, tokens, selection }: { 
               <EntryBoundNote state={state} owner={owner} node={node} value={node.label} label="Label" />
             ) : (
               <div data-field="label">
-                <Field label="Label">
-                  <DraftInput prose wrap className="input input-wrap" value={String(node.label)} onCommit={(v) => content('label', v)} />
-                </Field>
+                <FieldHome root={`${owner.kind}:${owner.id}:${node.id}`} alive={nodeAlive(owner, node.id)}>
+                  <Field label="Label">
+                    <DraftInput prose wrap className="input input-wrap" recover={`${owner.kind}:${owner.id}:${node.id}|label`} value={String(node.label)} onCommit={(v) => content('label', v)} />
+                  </Field>
+                </FieldHome>
               </div>
             )}
             <EntryBoundNote state={state} owner={owner} node={node} value={node.link} label="Link" />

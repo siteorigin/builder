@@ -21,3 +21,5 @@ export const svelteCompiler = onFirstUse<typeof import('svelte/compiler')>('svel
 export const ssh2 = onFirstUse<typeof import('ssh2')>('ssh2');
 export const basicFtp = onFirstUse<typeof import('basic-ftp')>('basic-ftp');
 export const tldts = onFirstUse<typeof import('tldts')>('tldts');
+/** Only a packaged app a person launched ever loads it (app-updates.ts): nothing else checks for updates. */
+export const electronUpdater = onFirstUse<typeof import('electron-updater')>('electron-updater');

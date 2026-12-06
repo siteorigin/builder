@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   failedFolder,
+  retryFailureMessage,
   saveFailureMessage,
   written,
   type WriteFailure,
@@ -29,7 +30,7 @@ describe("the save indicator after a save fails (#753)", () => {
     expect(n.next).toMatch(/make the change again/);
   });
 
-  it("names an unfinished save, and says reopening the project finishes it", () => {
+  it("names an unfinished save, and says Retry finishes it (#3840)", () => {
     const n = saveFailureNotice({
       kind: "unfinished",
       message:
@@ -39,10 +40,11 @@ describe("the save indicator after a save fails (#753)", () => {
     expect(n.what).toBe(
       "A save did not finish, so nothing more is saved for now.",
     );
-    // Reopening finishes the save (#1435): never said to lose it.
-    // One it cannot name may have left nothing for reopening to finish: nothing is promised of it.
+    expect(n.title).toMatch(/Project health to retry it/);
+    // Retry finishes the save, as reopening does (#1435): never said to lose it.
+    // One it cannot name may have left nothing to finish: nothing is promised of it.
     expect(n.next).toBe(
-      "Check that the project folder can be written to, then close and reopen the project. Changes you make until then are not saved.",
+      "Check that the disk has room and the project folder can be written to, then choose Retry. Changes you make until then are not saved.",
     );
     const named = saveFailureNotice({
       kind: "unfinished",
@@ -51,7 +53,14 @@ describe("the save indicator after a save fails (#753)", () => {
     });
     expect(named.what).toMatch(/^Saving “Two pages” did not finish/);
     expect(named.next).toBe(
-      "Check that the project folder can be written to, then close and reopen the project to finish saving “Two pages”. Changes you make until then are not saved.",
+      "Check that the disk has room and the project folder can be written to, then choose Retry to finish saving “Two pages”. Changes you make until then are not saved.",
+    );
+    expect(named.title).toMatch(/Project health to retry it/);
+    // A project open read-only cannot retry it here: reopening finishes it.
+    const readOnly = saveFailureNotice({ kind: "unfinished", label: "Two pages", message: "" }, false);
+    expect(readOnly.title).toMatch(/Project health for what to do/);
+    expect(readOnly.next).toBe(
+      "Close and reopen the project to finish saving “Two pages”. Changes you make until then are not saved.",
     );
   });
 
@@ -133,7 +142,7 @@ describe("what the editor says about a change the project folder could not take 
     }
   });
 
-  it("says why in plain words, and whether reopening the project finishes it", () => {
+  it("says why in plain words, and whether Retry finishes it", () => {
     const tmp = join(project, "siteorigin", "pages", ".89cc97f77daa.tmp");
     expect(saveFailureMessage(fsError("EACCES", tmp), project, "failed")).toBe(
       "That change could not be saved: the folder “siteorigin/pages” cannot be written to. Check that you can save files there, then try again.",
@@ -141,7 +150,7 @@ describe("what the editor says about a change the project folder could not take 
     expect(
       saveFailureMessage(fsError("EACCES", tmp), project, "unfinished"),
     ).toBe(
-      "That change is not saved yet: the folder “siteorigin/pages” cannot be written to. Check that you can save files there, then close and reopen the project to finish saving it.",
+      "That change is not saved yet: the folder “siteorigin/pages” cannot be written to. Check that you can save files there, then choose Retry in Project health to finish saving it.",
     );
     expect(saveFailureMessage(fsError("EROFS", tmp), project, "failed")).toBe(
       "That change could not be saved: the folder “siteorigin/pages” is on a drive that cannot be written to. Move the project to a drive you can save to, then try again.",
@@ -149,13 +158,13 @@ describe("what the editor says about a change the project folder could not take 
     expect(saveFailureMessage(fsError("EPERM", tmp), project, "failed")).toBe(
       "That change could not be saved: the folder “siteorigin/pages” cannot be written to. Check that you can save files there, then try again.",
     );
-    // Its documents are in place; only the rest of the save waits on reopening.
+    // Its documents are in place; only the rest of the save waits on Retry.
     expect(saveFailureMessage(fsError("EACCES", tmp), project, "landed")).toBe(
-      "That change is saved, but saving did not finish: the folder “siteorigin/pages” cannot be written to. Check that you can save files there, then close and reopen the project to finish.",
+      "That change is saved, but saving did not finish: the folder “siteorigin/pages” cannot be written to. Check that you can save files there, then choose Retry in Project health to finish.",
     );
-    // Nothing of it written, and nothing more saved until reopening, which does not save it.
+    // Nothing of it written, and nothing more saved until Retry, which does not save it: it is saved again after.
     expect(saveFailureMessage(fsError("EACCES", tmp), project, "blocked")).toBe(
-      "That change could not be saved: the folder “siteorigin/pages” cannot be written to. Check that you can save files there, then close and reopen the project, and make the change again.",
+      "That change could not be saved: the folder “siteorigin/pages” cannot be written to. Check that you can save files there, then choose Retry in Project health, and save this change again.",
     );
     for (const code of ["ENOSPC", "EDQUOT"])
       expect(saveFailureMessage(fsError(code, tmp), project, "failed")).toBe(
@@ -197,10 +206,34 @@ describe("what the editor says about a change the project folder could not take 
       "That change could not be saved: The theme “Harbour” is not installed.",
     );
     expect(saveFailureMessage(pin, project, "unfinished")).toBe(
-      "That change is not saved yet: The theme “Harbour” is not installed. Close and reopen the project to finish saving it.",
+      "That change is not saved yet: The theme “Harbour” is not installed. Choose Retry in Project health to finish saving it.",
+    );
+    expect(saveFailureMessage(pin, project, "landed")).toBe(
+      "That change is saved, but saving did not finish: The theme “Harbour” is not installed. Choose Retry in Project health to finish.",
     );
     expect(saveFailureMessage(pin, project, "blocked")).toBe(
-      "That change could not be saved: The theme “Harbour” is not installed. Close and reopen the project, and make the change again.",
+      "That change could not be saved: The theme “Harbour” is not installed. Choose Retry in Project health, and save this change again.",
+    );
+  });
+
+  it("says why Retry did not finish a save, and what to do (#3840)", () => {
+    const tmp = join(project, "siteorigin", "pages", ".89cc97f77daa.tmp");
+    expect(retryFailureMessage(fsError("ENOSPC", tmp), project)).toBe(
+      "The save still could not be finished: there is not enough space on the disk. Free up some space, then choose Retry again.",
+    );
+    expect(retryFailureMessage(fsError("EDQUOT", tmp), project)).toBe(
+      "The save still could not be finished: there is not enough space on the disk. Free up some space, then choose Retry again.",
+    );
+    expect(retryFailureMessage(fsError("EROFS", tmp), project)).toBe(
+      "The save still could not be finished: the folder “siteorigin/pages” is on a drive that cannot be written to. Move the project to a drive you can save to, then choose Retry again.",
+    );
+    expect(retryFailureMessage(fsError("EACCES", tmp), project)).toBe(
+      "The save still could not be finished: the folder “siteorigin/pages” cannot be written to. Check that you can save files there, then choose Retry again.",
+    );
+    expect(
+      retryFailureMessage(new Error("The theme “Harbour” is not installed."), project),
+    ).toBe(
+      "The save still could not be finished: The theme “Harbour” is not installed. Choose Retry again, or close and reopen the project.",
     );
   });
 });

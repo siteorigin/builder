@@ -83,6 +83,7 @@ import { packsGeneration } from '@catalogue/index';
 import { DragGhost, type DragPoint, TAG_MAX_W, TAG_TALL, addListHolds, chromeLabel, elideAddress, kindIcon, siblings, stepKey, wrapLabel } from './canvas/SelectionChrome';
 import { clearWantedVisit, setFrameVisit, setVisitorStep, showEditedPage, siteNow, visitWanted } from './canvas/navigation';
 import { editDescKey, frameTextFocus, inlineEdit, type PendingTextEdit } from './canvas/inline-edit-state';
+import { canvasDraftBase, canvasView, releaseCanvasDrafts, restoreSeen, setLiveCanvasDrafts } from '../lib/canvas-drafts';
 import { SelectionChip } from './canvas/SelectionChrome';
 import { CanvasChrome } from './canvas/CanvasChrome';
 import { useDevicePixelRatio } from '../lib/device-pixel-ratio';
@@ -318,6 +319,8 @@ export function Canvas() {
   /** The inline edit the editor started; the preview cannot commit text on its own. */
   /** Inline text edits in progress, with the project and the AI's activity when each began. */
   const pendingEdits = useRef(new Map<string, PendingTextEdit>());
+  // Text still open on the page is not offered back: it is there to carry on with.
+  useEffect(() => setLiveCanvasDrafts(() => new Set(pendingEdits.current.keys())), []);
   /** The pages the editor asked the frame for, and which of its reports it follows (see lib/frame-nav). */
   const nav = useRef(newFrameNav());
   /** The list item the page was last asked to reveal (see syncReveal). */
@@ -948,8 +951,12 @@ export function Canvas() {
   }
   /** The inline edit is over (committed, cancelled, or its page went away): shortcuts work again. */
   function endInlineEdit(editId?: string) {
+    // Edits whose page went away (it crashed, or loaded again) without handing their text back: what was kept of it
+    // is offered back (lib/canvas-drafts).
+    const lost = editId === undefined ? [...pendingEdits.current.keys()] : [];
     if (editId === undefined) pendingEdits.current.clear();
     else pendingEdits.current.delete(editId);
+    if (lost.length) releaseCanvasDrafts(lost);
     inlineEdit.active = pendingEdits.current.size > 0;
     setEditing(inlineEdit.active);
     markTypedEdits();
@@ -959,7 +966,7 @@ export function Canvas() {
   /** Start editing an element's text on the page (a double-click, or Edit text in its menu). A double-click passes
    *  its gesture id (`hit`) so the edit starts at the word clicked. Text a code placement's author marked (`code`) is
    *  edited where `desc` finds it, while `ref` (the placement, or its part) stays selected. */
-  function beginTextEdit(ref: ElementRef, desc: BridgeDesc, hit?: string, code?: CodeTextTarget, within?: BridgeDesc) {
+  function beginTextEdit(ref: ElementRef, desc: BridgeDesc, hit?: string, code?: CodeTextTarget, within?: BridgeDesc, restore?: { id: string; seed: { text: string } | { rich: unknown } }) {
     // A Component Studio preview made before the project's latest change shows text that may be gone: typing over it
     // would put it back. The next preview is on its way.
     if (showsStudio() && studioAt.current!.revision !== getState().snapshot?.revision) {
@@ -968,15 +975,60 @@ export function Canvas() {
     }
     // Nor is text on a page a save has not reached yet (#755): it is about to be replaced.
     if (pageBehind()) return;
-    const editId = Math.random().toString(36).slice(2);
-    pendingEdits.current.set(editId, { ref, desc: editDescKey(desc), base: getState().snapshot, ai: aiActivity(), ...(code ? { code } : {}) });
+    // Kept text put back carries on as the draft it was kept as.
+    const editId = restore?.id ?? Math.random().toString(36).slice(2);
+    // Where it is typed, to keep its text through a crash (lib/canvas-drafts).
+    const kept = canvasDraftBase(getState(), { ref, desc, code, within });
+    pendingEdits.current.set(editId, { ref, desc: editDescKey(desc), base: getState().snapshot, ai: aiActivity(), ...(code ? { code } : {}), ...(kept ? { kept } : {}), ...(restore ? { restored: true } : {}) });
     inlineEdit.active = true;
     setEditing(true);
     // Marked text is edited as the text its property is: the page refuses an element that shows it otherwise.
     // The canvas zoom, so the page draws its formatting toolbar at the editor's size, and the site's pages, which its
     // link field suggests (as the Inspector's does).
-    post('beginTextEdit', { desc, editId, hit, scale: currentZoom(), pages: linkPages(), ...(code ? { rich: code.rich } : {}), ...(within ? { within } : {}), ...(copyGrant(getState().snapshot) ? { copyOnly: true } : {}) });
+    post('beginTextEdit', { desc, editId, hit, scale: currentZoom(), pages: linkPages(), ...(code ? { rich: code.rich } : {}), ...(within ? { within } : {}), ...(copyGrant(getState().snapshot) ? { copyOnly: true } : {}), ...(kept ? { keep: true } : {}), ...(restore ? { seed: restore.seed } : {}) });
   }
+  /**
+   * A kept draft being put back on its element (lib/canvas-drafts): its edit begins, with the kept words in it, once the
+   * frame shows the view it was typed in and has caught up with the project. A frame that never gets there in a while
+   * gives up, and the draft stays on offer.
+   */
+  const canvasRestore = useStore((s) => s.canvasRestore);
+  // This render's, which posts to the frame shown now: Try again may have replaced the one there when the wait began.
+  const beginTextEditNow = useRef(beginTextEdit);
+  beginTextEditNow.current = beginTextEdit;
+  useEffect(() => {
+    if (!canvasRestore) return;
+    const began = Date.now();
+    let timer: ReturnType<typeof setInterval> | undefined;
+    const finish = () => {
+      clearInterval(timer);
+      if (getState().canvasRestore === canvasRestore) setState({ canvasRestore: null });
+    };
+    const tick = () => {
+      const s = getState();
+      const o = s.canvasDrafts.find((d) => d.id === canvasRestore.id && d.opening === canvasRestore.opening);
+      if (s.canvasRestore !== canvasRestore || !o || s.snapshot?.workspaceKey !== canvasRestore.opening) return finish();
+      const shown = s.snapshot ? shownView(s.snapshot.state, s.pageId, s.templateMode) : null;
+      const there = showsStudio() || (!!shown?.route && !!frameAt.current && samePath(frameAt.current, shown.route) && !nav.current.request);
+      if (!readyNow.current || s.mode !== 'edit' || canvasView(s) !== o.draft.view || !there || pageBehind() || inlineEdit.active || canvasCovered(activeWorkspace(s))) {
+        if (Date.now() - began < 10000) return;
+        toast('That text could not be put back on the page. Copy it from its notice instead.', 'error');
+        return finish();
+      }
+      // Its element (or the pages its links go to) changed while the page caught up: the notice says how, to look at again.
+      if (restoreSeen(s, o) !== canvasRestore.seen) {
+        toast('The text there changed while yours was being put back. Check its notice, then put it back again.', 'info');
+        return finish();
+      }
+      frameRef.current?.focus();
+      // Begun before the wait ends, so the draft is never left neither on its way back nor in an edit (see restoringCanvasDraft).
+      beginTextEditNow.current(o.draft.ref, o.draft.desc, undefined, o.draft.code, o.draft.within, { id: o.id, seed: Array.isArray(o.draft.value) ? { rich: o.draft.rich } : { text: o.draft.value } });
+      finish();
+    };
+    // Not at once: the frame hears it is in Edit from an effect of this same render, which runs after this one.
+    timer = setInterval(tick, 150);
+    return () => clearInterval(timer);
+  }, [canvasRestore]); // eslint-disable-line react-hooks/exhaustive-deps
   /** The site's pages, in the editor's order, as the canvas link field suggests them. */
   function linkPages() {
     const live = getState().snapshot?.state;

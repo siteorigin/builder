@@ -6,9 +6,10 @@ import { instancesOf } from '@engine/tree';
 import { templateKindOf } from '@engine/storefront-templates';
 import { type InsertRole, inferredRole } from '@engine/insert-role';
 import { applyOps, getState, setState, type PendingEdit, applyWith } from '../../store';
-import { Field, openSection, FieldHome } from '../../components/ui';
+import { Field, openSection, FieldHome, NoDraftCopies } from '../../components/ui';
 import { countsLinks } from '@shared/link-count';
-import { CountsLinks, ScalarField } from '../PropEditors';
+import { CountsLinks, credentialProp, ScalarField } from '../PropEditors';
+import { unkeptProp } from '@shared/draft-copies';
 import { asCodeTakes } from '../../lib/richtext';
 import { definitionView } from '@shared/model';
 import { type ContentField, reachText, defaultReach, propDefaultOp } from '../../lib/design-content';
@@ -100,23 +101,25 @@ export function EverywhereScope({ state, def, aside }: { state: ProjectState; de
 }
 
 /** A property default's field: its editor, then which placements show it. `content`: the node's field it fills in. */
-export function DefaultField({ state, def, prop, field, schema, onChange, label, content }: { state: ProjectState; def: ComponentDefinition; prop: string; /** The field of an object property it is. */ field?: string; schema: ScalarPropSchema; onChange: (v: unknown, edit?: PendingEdit) => void; label?: string; content?: ContentField }) {
-  return (
+export function DefaultField({ state, def, prop, field, part = field, schema, onChange, label, content, secret }: { state: ProjectState; def: ComponentDefinition; prop: string; /** The field of an object property it is. */ field?: string; /** The field of an object property it shows, for its place alone (a node bound to that field). */ part?: string; /** It fills in a credential (a nested form's access key). */ secret?: boolean; schema: ScalarPropSchema; onChange: (v: unknown, edit?: PendingEdit) => void; label?: string; content?: ContentField }) {
+  const shown = (
     <div data-field={prop} data-content={content}>
-      <FieldHome root={`default:${def.id}:${prop}`} alive={() => Object.hasOwn(getState().snapshot?.state.components[def.id]?.properties ?? {}, prop)}>
+      <FieldHome root={`default:${def.id}:${prop}${part === undefined ? '' : `:${part}`}`} alive={() => Object.hasOwn(getState().snapshot?.state.components[def.id]?.properties ?? {}, prop)}>
         <CountsLinks.Provider value={countsLinks(def)}>
         <ScalarField schema={asCodeTakes(state, def, prop, schema, field)} value={schema.default} state={state} label={label ?? schema.label} hint={`Each placement fills this in. ${reachText(defaultReach(state, def.id, prop))}`} onChange={onChange} everywhere />
         </CountsLinks.Provider>
       </FieldHome>
     </div>
   );
+  // A default that holds a credential (a form's access key passed on) is never kept outside its field (#3838).
+  return secret || credentialProp(state.components, def.id, prop) || (part !== undefined && unkeptProp(part)) ? <NoDraftCopies>{shown}</NoDraftCopies> : shown;
 }
 
 /**
  * A nested component's input that the design fills in from one of its own properties: that property's default,
  * which every placement without its own value shows.
  */
-export function ForwardedDefault({ state, def, binding }: { state: ProjectState; def: ComponentDefinition; binding: { $prop: string; field?: string } }) {
+export function ForwardedDefault({ state, def, binding, input }: { state: ProjectState; def: ComponentDefinition; binding: { $prop: string; field?: string }; /** The nested component's input it fills in. */ input: string }) {
   const prop = binding.$prop;
   // One field of an object reads that field, with the object's default for it.
   const schema = propBindingSchema(def.properties, binding);
@@ -127,5 +130,5 @@ export function ForwardedDefault({ state, def, binding }: { state: ProjectState;
   const field = binding.field;
   const change = (v: unknown, edit?: PendingEdit) =>
     void applyWith(edit, [propDefaultOp(def.id, prop, field === undefined ? v : { [field]: v })], `Edit ${schema.label} default in the ${def.name} design`, `${def.id}:default:${prop}${field === undefined ? '' : `:${field}`}`);
-  return <DefaultField state={state} def={def} prop={prop} field={field} schema={schema} onChange={change} />;
+  return <DefaultField state={state} def={def} prop={prop} field={field} schema={schema} onChange={change} secret={unkeptProp(input)} />;
 }

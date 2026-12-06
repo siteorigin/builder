@@ -92,7 +92,7 @@ function CopyTextField({ state, owner, node }: { state: ProjectState; owner: Own
           </Field>
         ) : (
           <Field label="Text" hint="Or double-click the text on the page to edit it there.">
-            <DraftInput prose multiline rows={2} value={String(node.text)} onCommit={(v) => content(v)} />
+            <DraftInput prose multiline rows={2} recover={`${owner.kind}:${owner.id}:${node.id}|text`} value={String(node.text)} onCommit={(v) => content(v)} />
           </Field>
         )}
       </FieldHome>

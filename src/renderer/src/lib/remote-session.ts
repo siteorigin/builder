@@ -256,7 +256,7 @@ export function guestReaches(dest: EditorDestination, role: GuestRole, state: Pr
   }
 }
 /** The File menu's commands that open or act on a project of this computer's: a guest leaves the session first. */
-export const LOCAL_PROJECT_COMMANDS: ReadonlySet<string> = new Set(['new-project', 'open-project', 'open-project-folder', 'duplicate-project', 'publish', 'publish-changes', 'export', 'import-wordpress', 'join-live']);
+export const LOCAL_PROJECT_COMMANDS: ReadonlySet<string> = new Set(['new-project', 'open-project', 'open-project-folder', 'duplicate-project', 'publish', 'publish-changes', 'export', 'import', 'join-live']);
 
 /**
  * The project revision a page the canvas starts loading now will show. Locally the editor's own: its preview serves
@@ -613,11 +613,17 @@ export function remoteApi(joinId: string): RemoteApi {
       // Nothing of the host's project is saved on this computer: there is nothing to wait for.
       flush: async () => true,
       saveLocalState: async () => undefined,
+      // Text typed for the host's project is the host's: none of it is kept on this computer (#3839).
+      keptDrafts: async () => [],
+      keepDraft: async () => false,
+      dropDraft: async () => undefined,
       // An edit refused as out of date reads the host's project again, as the host has it now.
       reloadFromDisk: async () => {
         const entry = mine();
         return entry && (await refreshFrom(entry)) ? { ok: true } : { ok: false, message: 'The host’s project could not be read.' };
       },
+      // A save on the host's computer that did not finish is the host's to retry.
+      retrySave: async () => ({ ok: false as const, message: 'Only the host can finish a save on their computer.' }),
       retryPreview: async () => {
         const at = getState().remoteReload;
         setState({ remoteReload: { seq: at.seq + 1, revision: at.revision } });

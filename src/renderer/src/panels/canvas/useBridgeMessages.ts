@@ -37,6 +37,7 @@ import { perfCount, perfMark, perfOn, perfWork } from '../../lib/perf';
 import { copyEditing, copyGrant } from '../../lib/copy-only';
 import { leavingForPage, visitWanted, visitWantedReload } from './navigation';
 import { editDescKey, frameTextFocus, type PendingTextEdit } from './inline-edit-state';
+import { canvasDraftCommitted, canvasDraftRefused, dropCanvasDraft, keepCanvasDraft, takeCanvasDraftOffer, type CanvasDraft } from '../../lib/canvas-drafts';
 import { dismissTooltip, pointerInFrame } from '../../components/Tooltip';
 
 /** Whether two reports measured the same element (or both nothing). */
@@ -632,10 +633,20 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           // when editing began, checked before it is applied (held while the AI works).
           const snap = getState().snapshot;
           const typedText = typeof value === 'string' ? value : richTextToMarkdown(value, snap?.state.pages ?? {});
+          // The words handed back are kept as the edit's last draft before they go to be saved, so a crash before the
+          // save lands still finds them (lib/canvas-drafts); a save that lands drops them.
+          const opening = edit.base?.workspaceKey;
+          const kept = edit.kept && opening ? { id: editId, seq: keepCanvasDraft(opening, editId, canvasDraftOf(edit.kept, value, typedText, p.rich)) } : undefined;
           // An edit that leaves the field as it was rebuilds nothing: the page puts back the text it showed.
-          const restore = (r: 'restore' | void) => void (r === 'restore' && putBack());
+          const restore = (r: 'restore' | void) => {
+            if (kept && opening) canvasDraftCommitted(opening, editId, r);
+            if (r === 'restore') putBack();
+          };
           const commit = (base: typeof edit.base | undefined) => (edit.code ? commitCodeText(edit.code, value, base) : commitText(edit.ref, value, base));
-          if (snap?.aiBusy || aiActivity() !== edit.ai) commitDraft(edit.base, () => void commit(edit.base).then(restore), typedText, { check: true });
+          // Kept text put back on its element is saved only by the author leaving it: handed back by a re-render (the
+          // AI's work arriving, say), it waits for them to look, whatever the page showed.
+          const restoredDetached = !!edit.base && !!edit.restored && p.detached === true;
+          if (!restoredDetached && (snap?.aiBusy || aiActivity() !== edit.ai)) commitDraft(edit.base, () => void commit(edit.base).then(restore), typedText, { check: true, ...(kept ? { kept } : {}) });
           else {
             // Built from the field editing began on, and written only while it still holds what it held then (see
             // commitOps). Text handed back because an update re-rendered its element may have been typed over text
@@ -643,8 +654,8 @@ export function useBridgeMessages(ctx: BridgeContext): void {
             // Rich text has no plain baseline to compare, so a re-rendered one always waits for the author to look.
             const shown = p.detached === true && typeof p.before === 'string' ? p.before : null;
             const shows = (base: NonNullable<typeof edit.base>, words: string) => (edit.code ? showsCodeText(base, edit.code, words) : showsInlineText(base, edit.ref, words));
-            const review = !!edit.base && p.detached === true && (shown === null ? Array.isArray(value) : !shows(edit.base, shown));
-            commitDraft(edit.base, () => void commit(edit.base ?? undefined).then(restore), typedText, review ? { review, ...(shown !== null ? { shown } : {}) } : {});
+            const review = restoredDetached || (!!edit.base && p.detached === true && (shown === null ? Array.isArray(value) : !shows(edit.base, shown)));
+            commitDraft(edit.base, () => void commit(edit.base ?? undefined).then(restore), typedText, { ...(review ? { review, ...(shown !== null && !edit.restored ? { shown } : {}) } : {}), ...(kept ? { kept } : {}) });
           }
           break;
         }
@@ -655,6 +666,35 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           if (!edit || !d || editDescKey(d) !== edit.desc || typeof p.changed !== 'boolean') break;
           edit.changed = p.changed;
           markDraft(CANVAS_DRAFT, [...pendingEdits.current.values()].some((e) => e.changed));
+          break;
+        }
+        case 'textEditStarted': {
+          const edit = pendingEdits.current.get(String(p.editId));
+          if (!edit) break;
+          edit.started = true;
+          // Kept text put back is on its element now, to carry on with: it is no longer on offer.
+          if (edit.restored) takeCanvasDraftOffer(String(p.editId));
+          break;
+        }
+        case 'textDraft': {
+          // What is typed in an edit, as it is typed, kept on this computer through a crash (lib/canvas-drafts).
+          const editId = String(p.editId);
+          const edit = pendingEdits.current.get(editId);
+          const d = descOrNull(p.desc);
+          if (!edit?.kept || !edit.base || !d || editDescKey(d) !== edit.desc) break;
+          const opening = edit.base.workspaceKey;
+          if (p.unchanged === true) {
+            dropCanvasDraft(opening, editId);
+            break;
+          }
+          const dom = p.rich !== undefined ? richDom(p.rich) : null;
+          const live = getState().snapshot?.state;
+          const rich = dom ? blocksFromDom(dom, live?.pages ?? {}, undefined, live ? collectionIndexRoutes(live) : {}, live ? linkRoutes(live) : {}) : null;
+          const value = rich ? rich.blocks : p.rich === undefined && typeof p.text === 'string' ? p.text : null;
+          if (value === null) break;
+          const draft = canvasDraftOf(edit.kept, value, typeof value === 'string' ? value : richTextToMarkdown(value, live?.pages ?? {}), p.rich);
+          // Rich text too large for the page to copy whole comes as its words alone: kept to be copied, never put back.
+          keepCanvasDraft(opening, editId, p.wordsOnly === true && typeof value === 'string' ? { ...draft, wordsOnly: true } : draft);
           break;
         }
         case 'checkLink': {
@@ -677,6 +717,10 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           const edit = pendingEdits.current.get(String(p.editId));
           if (!edit) break;
           endInlineEdit(String(p.editId));
+          // Ended with nothing to save (Escape, or the text as it was): what was kept of it goes. Kept text put back
+          // whose element the page could not find stays on offer.
+          if (edit.restored && !edit.started) toast('That text could not be put back on the page. Copy it from its notice instead.', 'error');
+          else if (edit.kept && edit.base) (p.reason === 'too-large' ? canvasDraftRefused : dropCanvasDraft)(edit.base.workspaceKey, String(p.editId));
           if (p.reason === 'too-large') {
             // Said with the limit of the field the text was for, which no other panel lifts (#1447).
             const snap = getState().snapshot;
@@ -838,4 +882,9 @@ export function useBridgeMessages(ctx: BridgeContext): void {
     };
     onMessage.current = onMsg;
   }); // re-bound each render so handlers see fresh origin/session
+}
+
+/** A canvas edit's draft to keep: where it was typed, and what is typed now (`rich`, as the page copied it). */
+function canvasDraftOf(base: NonNullable<PendingTextEdit['kept']>, value: CanvasDraft['value'], text: string, rich: unknown): CanvasDraft {
+  return { ...base, value, text, ...(Array.isArray(value) && Array.isArray(rich) ? { rich } : {}) };
 }

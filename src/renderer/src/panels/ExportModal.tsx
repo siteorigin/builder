@@ -1234,7 +1234,8 @@ export function ExportModal() {
   const said = busy === 'static' ? exportStageText(stage, format === 'zip', stopping) : null;
   // Once the host has it (its finalize stage, or a Cancel publish answered too late), it is being recorded.
   // A full site's check at the host (its smoke stage) says itself: the host has it then too.
-  const publishSaid = hosting.busy ? hostingStageText(hosting.finalizing && hosting.progress?.stage !== 'smoke' ? { stage: 'finalize' } : hosting.progress, hosting.host, hosting.stopping) : null;
+  // So does a rollback (#3880) while the host is asked to put the earlier deployment back.
+  const publishSaid = hosting.busy ? hostingStageText(hosting.finalizing && hosting.progress?.stage !== 'smoke' && hosting.progress?.stage !== 'rollback' ? { stage: 'finalize' } : hosting.progress, hosting.host, hosting.stopping) : null;
   // Back to the options from a result's sample contact details: their review opens there, with its choices.
   // Opened by Publish changes at the sample details still to review (#2650): their review opens there, with its choices.
   const [contactsFirst, setContactsFirst] = useState(() => focusAsked.current === 'samples');

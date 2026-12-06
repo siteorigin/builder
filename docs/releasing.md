@@ -26,7 +26,7 @@ And after it:
 
 ## The release workflows
 
-A `vX.Y.Z` tag starts three independent workflows. Each runs the whole unit suite (with Chromium, `--retry=3`; e2e stays in the stabilize pass), builds its OS's installers, and publishes them the moment its own run is green:
+A `vX.Y.Z` tag starts three independent workflows. Each runs the whole unit suite (with Chromium, `--retry=3`; e2e stays in the stabilize pass), builds its OS's installers, and publishes them the moment its own run is green. On macOS (each architecture on its own runner, after signing and notarization) and on Windows, the build job also runs the packaged smoke test (`tests/e2e/packaged.mjs`) against the app it is about to upload: it launches with no system Node or Git, loads the bundled theme, Git and image library, and creates and previews a starter project. A failure stops that OS's upload and publish, and keeps whichever of the window's screenshot and the app's log it got to as a `packaged-smoke-*` artifact (a launch that fails before the app writes either leaves none):
 
 | Workflow | Builds | Feed |
 | --- | --- | --- |
@@ -43,7 +43,7 @@ Publishing (`.github/actions/publish-release`) uploads to the R2 bucket `siteori
 3. **Feed last.** It uploads the feed's metadata, never cached, and checks the domain serves exactly that file.
 4. **Website.** It tells the website to read the new feed, when that's set up.
 
-A `vX.Y.Z-rc.N` or `-beta.N` tag publishes to `rc-*.yml` or `beta-*.yml` instead of `latest-*`. The feed files follow electron-updater's format and naming, and every build bundles the feed's address (`resources/app-update.yml`), ready for an in-app updater.
+A `vX.Y.Z-rc.N` or `-beta.N` tag publishes to `rc-*.yml` or `beta-*.yml` instead of `latest-*`. The feed files follow electron-updater's format and naming, and every build bundles the feed's address (`resources/app-update.yml`). The installed app reads it (`src/main/app-updates.ts`): it checks the feed 30 seconds after launch and four hours after each check ends (not while a downloaded update waits), and from Check for Updates… (in the app menu on macOS, in Help elsewhere); downloads a newer version on the same channel, checked against the feed's SHA-512; and asks to restart to install it. On macOS an update put off installs at the next quit; on Windows and Linux it waits for Restart to Install Update…, and an AppImage is copied beside the running one and renamed over it under the same name, so a copy that fails leaves the old one in place, and the new one starts once the old has exited. Windows and Linux installers are checked only against the feed's SHA-512 until they are signed (#3843): whoever controls the download domain controls what they install, as with a first download. A build run from the source and every automated launch never check.
 
 ## One-time setup
 

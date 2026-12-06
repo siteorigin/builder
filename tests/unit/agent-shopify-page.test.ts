@@ -23,9 +23,12 @@ type Turn = (req: CanonicalModelRequest) => ModelEvent[];
 /** Replays scripted turns, keeping every request it was sent. */
 class FakeAdapter implements AgentModelAdapter {
   requests: CanonicalModelRequest[] = [];
-  constructor(private turns: Turn[]) {}
+  constructor(
+    private turns: Turn[],
+    private window = 100000
+  ) {}
   capabilities() {
-    return { toolCalling: 'native' as const, streaming: true, strictSchemas: false, parallelToolCalls: true, contextWindowTokens: 100000, maxOutputTokens: 32000 } as ReturnType<AgentModelAdapter['capabilities']>;
+    return { toolCalling: 'native' as const, streaming: true, strictSchemas: false, parallelToolCalls: true, contextWindowTokens: this.window, maxOutputTokens: 32000 } as ReturnType<AgentModelAdapter['capabilities']>;
   }
   async *streamTurn(req: CanonicalModelRequest): AsyncIterable<ModelEvent> {
     this.requests.push(structuredClone(req));
@@ -63,7 +66,8 @@ afterEach(async () => {
 });
 
 /** A business site selling from a live store, with Foundation's Product grid installed, and a run's turns scripted. */
-async function setup(turns: Turn[], opts: { connected?: boolean } = {}) {
+/** `small`: a small model's window, whose run asks for the shop's tools itself (#3863). */
+async function setup(turns: Turn[], opts: { connected?: boolean; small?: boolean } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'so-agent-shop-page-'));
   dirs.push(dir);
   const initial = createStarterState('business', 'Harbour Lane', false);
@@ -71,7 +75,7 @@ async function setup(turns: Turn[], opts: { connected?: boolean } = {}) {
   const grid = installComponent(initial, 'shop.product-grid');
   const session = await ProjectSession.create(dir, initial);
   sessions.push(session);
-  const adapter = new FakeAdapter(turns);
+  const adapter = new FakeAdapter(turns, opts.small ? 64_000 : 100000);
   const events: AiEvent[] = [];
   let busy = false;
   const orch = new Orchestrator({
@@ -139,6 +143,46 @@ describe('a store’s collection chosen in a run limited to one page (#3604)', (
     expect(JSON.stringify(result?.checks)).not.toContain('shows visitors nothing');
     // The page's own change: Home is as it was.
     expect(env.session.state.pages[env.home]).toEqual(env.startHome);
+  });
+
+  it('sends a small model that finished with the grid empty back to ask for the shop’s tools and choose (#3863)', async () => {
+    let offered: string[] = [];
+    let nudge = '';
+    const env = await setup(
+      [
+        (req) => {
+          offered = tools(req);
+          return [env.insert()];
+        },
+        () => finish('Added the grid.'),
+        (req) => {
+          nudge = lastUser(req);
+          return [call('t1', 'request_tools', { groups: ['shop'] })];
+        },
+        () => [call('c2', 'list_shopify_catalogue', { kind: 'collection', query: 'Footwear' })],
+        (req) => {
+          const read = JSON.parse((req.items.findLast((i) => i.kind === 'tool_result' && i.name === 'list_shopify_catalogue') as { content: string }).content) as { connectionId: string; untrustedCatalogue: Array<{ handle: string }> };
+          return [call('c3', 'bind_shopify_collection', { owner: env.owner, nodeId: env.placed()!.id, prop: 'collection', connectionId: read.connectionId, handle: read.untrustedCatalogue[0].handle })];
+        },
+        () => finish('Added the Footwear grid.')
+      ],
+      { small: true }
+    );
+    const result = await env.run(REQUEST);
+    // The store's tools are the model's to ask for, whatever the request's words.
+    expect(offered).not.toContain('bind_shopify_collection');
+    expect(nudge).toMatch(/^Call request_tools with groups \["shop"\] first/);
+    expect(nudge).toContain('no collection is chosen');
+    expect(env.placed()!.props.collection).toEqual({ kind: 'collection', connectionId: STORE.connectionId, id: FOOTWEAR.id, handle: 'footwear' });
+    expect(result?.status, JSON.stringify(result)).toBe('completed');
+  });
+
+  it('leaves a small model’s request unfinished when it never asked for the shop’s tools, its grid kept (#3863)', async () => {
+    const env = await setup([() => [env.insert()], () => finish('Added the grid.'), () => finish('Choose Footwear in the Inspector.')], { small: true });
+    const result = await env.run(REQUEST);
+    expect(env.adapter.requests.filter((r) => lastUser(r).includes('These shop sections show visitors nothing'))).toHaveLength(1);
+    expect(result?.status, JSON.stringify(result)).toBe('partial');
+    expect(result?.incomplete).toBe(true);
   });
 
   it('leaves the request unfinished when it could choose the collection and still left none, its grid kept', async () => {

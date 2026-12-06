@@ -11,7 +11,7 @@ export { ImageEditor, SiteImageField, type PlainImage } from './prop-editors/ima
 export { IconGlyph, IconPicker } from './prop-editors/icon-picker';
 export { ScalarEditor } from './prop-editors/scalar-editor';
 export { ScalarField } from './prop-editors/scalar-field';
-export { PropField } from './prop-editors/prop-field';
+export { credentialProp, PropField } from './prop-editors/prop-field';
 export { FEED_QUERY_PICKS, FeedQueryField, type FeedQueryPick } from './prop-editors/feed-query';
 export { FieldGroups } from './prop-editors/field-groups';
 export { ContactMismatch } from './prop-editors/contact-mismatch';

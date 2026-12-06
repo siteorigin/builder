@@ -269,7 +269,7 @@ export function PartInspector({ state, selection, tokens, everywhere }: { state:
                 if (!schema) return null;
                 // Filled in from a property of the design this component sits in: that property's default.
                 const forwarded = everywhere ? forwardedBinding(inst.props[b.prop]) : null;
-                if (forwarded) return <ForwardedDefault key={i} state={state} def={everywhere!} binding={forwarded} />;
+                if (forwarded) return <ForwardedDefault key={i} state={state} def={everywhere!} binding={forwarded} input={b.prop} />;
                 // Filled in from each item of a list the design repeats it over.
                 if (isBinding(inst.props[b.prop]))
                   return (

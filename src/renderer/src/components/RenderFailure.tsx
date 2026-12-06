@@ -1,5 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { FailureScreen } from './FailureScreen';
+import { freezeDraftCopies } from '../lib/draft-copies';
 
 interface Props {
   children: ReactNode;
@@ -49,6 +50,8 @@ export class RenderFailure extends Component<Props, State> {
   state: State = { error: null };
 
   static getDerivedStateFromError(error: unknown): State {
+    // The editor's fields are about to unmount with it: nothing they let go of may take its kept copy along (#3838).
+    freezeDraftCopies();
     if (error instanceof Error) return { error };
     let text = '';
     try {
@@ -101,7 +104,7 @@ export class RenderFailure extends Component<Props, State> {
       >
         {onCloseProject ? (
           <>
-            <p className="failure-safe">Your work is safe. Only text you were still typing may need to be entered again.</p>
+            <p className="failure-safe">Your work is safe. Text you were still typing in the Inspector or a code editor is offered back when the editor reloads.</p>
             <p>Reload the editor to go back to your project. If it stops again, copy the details and report the problem before you close the project.</p>
           </>
         ) : (

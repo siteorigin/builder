@@ -12,7 +12,7 @@ import type { PreviewControlResult, PreviewControlSettings } from '@shared/previ
 import type { InstanceNode, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { askDestination, Orchestrator, type RunDelegation } from '@agent/orchestrator';
-import { asksAboutStopping, asksForHistory, asksForPreview, asksToShowPage, toolsForRun } from '@agent/tools';
+import { asksAboutStopping, asksForHistory, asksForPreview, asksToShowPage, asksToStep, toolsForRun } from '@agent/tools';
 import type { AgentModelAdapter, CanonicalItem, CanonicalModelRequest, ModelCapabilities, ModelEvent } from '@agent/types';
 import { ProjectSession } from '../../src/main/project/session';
 
@@ -919,17 +919,20 @@ describe('Chat switches the preview controls (#1405)', () => {
     expect(result?.status).toBe('no-changes');
   });
 
-  it('is offered to a small model asked to open a page by part of its title, in a question or an edit request', async () => {
+  it('is reached by a small model asked to open a page by part of its title, in a question or an edit request (#3863)', async () => {
     const session = await sessionFor();
     await session.apply({ operations: [{ type: 'page.create', title: 'Team', route: '/team/' }] }, { label: 'Add Team', source: 'user' });
     await session.apply({ operations: [{ type: 'page.create', title: 'Sofia Rossi', route: '/team/sofia/' }] }, { label: 'Add Sofia', source: 'user' });
     const sofia = Object.values(session.state.pages).find((p) => p.route === '/team/sofia/')!;
     for (const mode of ['ask', 'edit'] as const) {
       const revision = session.revision;
-      const { adapter, run, editor } = runner(session, [() => [call('c1', 'set_preview', { page: '/team/sofia/' })], () => finish('Sofia Rossi is open.')]);
+      const { adapter, run, editor } = runner(session, [() => [call('t1', 'request_tools', { groups: ['preview'] })], () => [call('c1', 'set_preview', { page: '/team/sofia/' })], () => finish('Sofia Rossi is open.')]);
       (adapter as unknown as { capabilities: () => ModelCapabilities }).capabilities = () => ({ toolCalling: 'native', streaming: true, strictSchemas: false, parallelToolCalls: true, contextWindowTokens: 12_288, maxOutputTokens: 4000 }) as ModelCapabilities;
       await run('Open Sofia’s profile; do not edit.', { mode });
-      expect(adapter.requests[0].tools.map((t) => t.name), mode).toContain('set_preview');
+      // The model asks for the preview itself, whatever words the request used: it comes on the next step.
+      expect(adapter.requests[0].tools.map((t) => t.name), mode).not.toContain('set_preview');
+      expect(JSON.stringify(adapter.requests[0].tools.find((t) => t.name === 'request_tools')?.parameters), mode).toContain('"preview"');
+      expect(adapter.requests[1].tools.map((t) => t.name), mode).toContain('set_preview');
       expect(editor.asked).toEqual([{ pageId: sofia.id }]);
       expect(session.revision).toBe(revision);
     }
@@ -992,5 +995,126 @@ describe('Chat switches the preview controls (#1405)', () => {
       expect(asksForPreview(t), t).toBe(false);
       expect(asksForHistory(t), t).toBe(false);
     }
+  });
+
+  it('knows which History step the author’s own words ask for, never a quoted, mentioned or refused one (#3863)', () => {
+    for (const t of ['Undo my last change', 'Revert that', 'Go back one step', 'Take it back']) {
+      expect(asksToStep(t, 'undo'), t).toBe(true);
+      expect(asksToStep(t, 'redo'), t).toBe(false);
+    }
+    for (const t of ['redo', 'Put it back']) expect(asksToStep(t, 'redo'), t).toBe(true);
+    for (const t of ["Don't undo anything", 'Do not undo my last change, just make it blue', 'Set the heading to "Undo"', "Set the heading to 'Undo'", 'Name the button ‘Undo’', 'Ask @[Undo button](node:abc) to be blue']) expect(asksToStep(t, 'undo'), t).toBe(false);
+  });
+});
+
+describe('A small model asks for the preview and History controls itself, in any language (#3863)', () => {
+  // A small model's window, under FOCUSED_WINDOW_TOKENS, with room for the step that asks for the tool.
+  const small = (adapter: FakeAdapter) => {
+    (adapter as unknown as { capabilities: () => ModelCapabilities }).capabilities = () => ({ toolCalling: 'native', streaming: true, strictSchemas: false, parallelToolCalls: true, contextWindowTokens: 32_000, maxOutputTokens: 4000 }) as ModelCapabilities;
+  };
+  const offered = (adapter: FakeAdapter, i: number) => adapter.requests[i].tools.map((t) => t.name);
+  const menu = (adapter: FakeAdapter, i: number) => ((adapter.requests[i].tools.find((t) => t.name === 'request_tools')?.parameters.properties as { groups?: { items: { enum: string[] } } } | undefined)?.groups?.items.enum ?? []);
+  const context = (adapter: FakeAdapter, i: number) => JSON.parse(/<editor_context>\n([\s\S]*)\n<\/editor_context>/.exec((adapter.requests[i].items.find((x) => x.kind === 'user') as { text: string }).text)![1]);
+
+  it('shows a phone’s view asked for indirectly in English, as any other request: the model asks for it', async () => {
+    const session = await sessionFor();
+    const { adapter, run, editor } = runner(session, [() => [call('t1', 'request_tools', { groups: ['preview'] })], () => [call('c1', 'set_preview', { viewport: 'phone' })], () => finish('Here it is.')]);
+    small(adapter);
+    await run('What would someone on the train see, holding it in one hand?', { mode: 'ask' });
+    expect(offered(adapter, 0)).not.toContain('set_preview');
+    expect(menu(adapter, 0)).toContain('preview');
+    expect(offered(adapter, 1)).toContain('set_preview');
+    expect(editor.asked).toEqual([{ viewport: 'phone' }]);
+  });
+
+  it('shows a phone’s view asked for indirectly, in French, in a question, without a revision', async () => {
+    const session = await sessionFor();
+    const revision = session.revision;
+    const { adapter, run, editor } = runner(session, [() => [call('t1', 'request_tools', { groups: ['preview'] })], () => [call('c1', 'set_preview', { viewport: 'phone' })], () => finish('Voilà.')]);
+    small(adapter);
+    const result = await run('Montre-moi ce que verrait quelqu’un dans le métro, son téléphone à la main.', { mode: 'ask' });
+    expect(offered(adapter, 0)).not.toContain('set_preview');
+    expect(menu(adapter, 0)).toContain('preview');
+    // Only groups that would bring this question something: a site with no source gains nothing from one.
+    expect(menu(adapter, 0)).not.toContain('data_sources');
+    // A question changes nothing: Undo and Redo are never on its menu.
+    expect(menu(adapter, 0)).not.toContain('undo_redo');
+    expect(resultOf(adapter, 't1')).toMatchObject({ ok: true, opened: ['preview'], tools: ['set_preview'] });
+    expect(offered(adapter, 1)).toContain('set_preview');
+    expect(menu(adapter, 1)).not.toContain('preview');
+    expect(editor.asked).toEqual([{ viewport: 'phone' }]);
+    expect(session.revision).toBe(revision);
+    expect(result?.status).toBe('no-changes');
+  });
+
+  /** Answer the run's question (the History step it names) with `answer`, and wait for the run to end. */
+  const answering = async (session: ProjectSession, turns: Array<(req: CanonicalModelRequest) => ModelEvent[]>, text: string, answer: string) => {
+    const r = runner(session, turns);
+    small(r.adapter);
+    const home = session.state.pages[session.state.site.homePageId];
+    const sent = await r.orch.send(text, { pageId: home.id, pageTitle: home.title, selection: null, selectionLabel: null, viewport: 1280 });
+    expect(sent.ok).toBe(true);
+    const asked = () => r.events.find((e) => e.message?.questions?.length)?.message?.questions?.[0];
+    for (let i = 0; i < 300 && !asked() && r.orch.busy; i++) await new Promise((res) => setTimeout(res, 10));
+    const question = asked();
+    if (question) expect(r.orch.answer(sent.runId!, question.id!, answer)).toBe(true);
+    while (r.orch.busy) await new Promise((res) => setTimeout(res, 5));
+    return { ...r, question, result: [...r.events].reverse().find((e) => e.kind === 'message' && e.message?.result)?.message?.result };
+  };
+
+  it('undoes the change asked for in German once the author says yes to the step it names, told what Undo takes back once it has the tool', async () => {
+    const session = await sessionFor();
+    await rename(session, 'Willkommen');
+    const turns = [() => [call('t1', 'request_tools', { groups: ['undo_redo'] })], () => [call('c1', 'step_history', { direction: 'undo' })], () => finish('Rückgängig gemacht.')];
+    const { adapter, question, result } = await answering(session, turns, 'Das war ein Fehler, nimm das bitte zurück.', 'Undo');
+    // The model's own reading opened Undo, so the author confirms the step, by its History label.
+    expect(question?.text).toBe('Undo “Rename Home to Willkommen”?');
+    expect(question?.choices).toEqual(['Undo', 'Cancel']);
+    expect(offered(adapter, 0)).not.toContain('step_history');
+    expect(menu(adapter, 0)).toContain('undo_redo');
+    // What Undo would take back is told only to a run that has it, from the step it has it.
+    expect(context(adapter, 0).history).toBeUndefined();
+    expect(offered(adapter, 1)).toContain('step_history');
+    expect(context(adapter, 1).history).toEqual({ undoTakesBack: 'Rename Home to Willkommen', redoPutsBack: null });
+    expect(resultOf(adapter, 'c1')).toMatchObject({ ok: true, direction: 'undo', label: 'Rename Home to Willkommen' });
+    expect(homeTitle(session)).toBe('Home');
+    expect(result?.changes).toEqual([{ label: 'Undid "Rename Home to Willkommen"', historyStep: 'undo' }]);
+  });
+
+  it('steps nothing when the author declines, and asks nothing when their own words asked to undo', async () => {
+    const session = await sessionFor();
+    await rename(session, 'Willkommen');
+    const declined = await answering(session, [() => [call('t1', 'request_tools', { groups: ['undo_redo'] })], () => [call('c1', 'step_history', { direction: 'undo' })], () => finish('OK.')], 'Mach die Überschrift blau.', 'Cancel');
+    expect(declined.question?.text).toBe('Undo “Rename Home to Willkommen”?');
+    expect(resultOf(declined.adapter, 'c1')).toMatchObject({ ok: false, error: { code: 'CONFLICT', message: expect.stringMatching(/did not confirm undoing/) } });
+    expect(homeTitle(session)).toBe('Willkommen');
+    // "Undo my last change" asks in so many words: the step needs no question, though a small model still asks for the tool.
+    const asked = await answering(session, [() => [call('t1', 'request_tools', { groups: ['undo_redo'] })], () => [call('c1', 'step_history', { direction: 'undo' })], () => finish('OK.')], 'Undo my last change', 'Undo');
+    expect(asked.question).toBeUndefined();
+    expect(homeTitle(session)).toBe('Home');
+  });
+
+  it('asks before a Redo, or more than one step, that the author’s "undo" did not name', async () => {
+    const session = await sessionFor();
+    await rename(session, 'Willkommen');
+    const undone = await session.undo();
+    expect(undone.ok).toBe(true);
+    const redo = await answering(session, [() => [call('t1', 'request_tools', { groups: ['undo_redo'] })], () => [call('c1', 'step_history', { direction: 'redo' })], () => finish('OK.')], 'Undo my last change', 'Cancel');
+    expect(redo.question?.text).toBe('Redo “Rename Home to Willkommen”?');
+    expect(homeTitle(session)).toBe('Home');
+    await rename(session, 'Willkommen');
+    await rename(session, 'Bienvenue');
+    const two = await answering(session, [() => [call('t1', 'request_tools', { groups: ['undo_redo'] })], () => [call('c1', 'step_history', { direction: 'undo', steps: 2 })], () => finish('OK.')], 'Undo my last change', 'Undo');
+    expect(two.question?.text).toBe('Undo “Rename Home to Bienvenue” and the 1 change before it?');
+    expect(homeTitle(session)).toBe('Home');
+  });
+
+  it('is never offered a control the run cannot be given: a guest’s request has neither', async () => {
+    const session = await sessionFor();
+    const { adapter, run } = runner(session, [() => finish('OK.')]);
+    small(adapter);
+    await run('Zeig mir die Seite auf dem Handy.', { mode: 'edit', scope: 'site' }, { guestName: 'Sam', grantId: 'g_1', accept: () => null, check: () => null });
+    expect(menu(adapter, 0)).not.toContain('preview');
+    expect(menu(adapter, 0)).not.toContain('undo_redo');
   });
 });

@@ -3038,8 +3038,8 @@ export const INTERACTIONS: Interaction[] = [
     area: 'posts',
     intent: 'Bring my blog over from WordPress or a folder of Markdown',
     start: 'Business site, a WordPress export with its uploads folder and a folder of Markdown posts',
-    routes: ['panel:Posts › Import…', 'panel:Pages › Pages options', 'item:Posts:Import…', 'item:Pages:Import…', 'dialog:Import › Choose a file…', 'dialog:Import › Choose a folder…', 'dialog:Import › Drop a file or folder', 'menu:File > Import from WordPress…', 'item:Toolbar:Import from WordPress…'],
-    outcome: 'One Import dialog, from Content, Pages or the File menu, tells a WordPress export (whatever it is called) from a folder of Markdown posts by what it holds and names anything else, pointing a project’s ZIP file to Open Project; the review takes its place and says what would come, and Cancel brings nothing; importing is one change Undo and Redo take whole; pictures become library images with responsive copies, old WordPress addresses keep working, nothing unsafe arrives, and a hostile export is refused in the dialog while the editor keeps answering',
+    routes: ['panel:Posts › Import…', 'panel:Pages › Pages options', 'item:Posts:Import…', 'item:Pages:Import…', 'dialog:Import › Choose a file…', 'dialog:Import › Choose a folder…', 'dialog:Import › Drop a file or folder', 'menu:File > Import…', 'command:import', 'item:Toolbar:Import…'],
+    outcome: 'One Import dialog, from Content, Pages, the File menu or the command menu, tells a WordPress export (whatever it is called) from a folder of Markdown posts by what it holds and names anything else, pointing a project’s ZIP file to Open Project; the review takes its place and says what would come, and Cancel brings nothing; importing is one change Undo and Redo take whole; pictures become library images with responsive copies, old WordPress addresses keep working, nothing unsafe arrives, and a hostile export is refused in the dialog while the editor keeps answering',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/posts-import.mjs', kind: 'e2e', step: 'Pages’ options menu reviews the same export, and Cancel brings nothing' },
@@ -3501,6 +3501,21 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/unit/app-menu.test.ts', kind: 'unit' }
     ],
     gaps: [{ missing: 'The items are Electron roles; no test chooses them', owner: 'desktop' }]
+  },
+  {
+    id: 'desktop.updates',
+    area: 'desktop',
+    intent: 'Get the newest version of Builder without downloading an installer myself',
+    start: 'The installed app, with a newer version on the release feed',
+    routes: ['menu:SiteOrigin Builder > Check for Updates…', 'menu:Help > Check for Updates…', 'menu:SiteOrigin Builder > Restart to Install Update…', 'menu:Help > Restart to Install Update…'],
+    outcome:
+      'The installed app checks the release feed in the background and when asked; a newer version downloads, verified against the feed, with its progress in the menu item and on the Dock or taskbar icon, and once it is ready the app asks to restart to install it (Later leaves Restart to Install Update… in the menu, and macOS installs it at the next quit); Restart Now quits through the ordinary quit, which saves and closes the project first; a check the author asked for says when the app is up to date or what went wrong; a build run from the source and every automated launch never check and never ask',
+    scenario: 'welcome · none',
+    proof: [
+      { test: 'tests/unit/app-updates.test.ts', kind: 'unit' },
+      { test: 'tests/unit/app-menu.test.ts', kind: 'unit' }
+    ],
+    gaps: [{ missing: 'No test installs a real update: that needs a signed, installed app and a second version on a feed, so the check, download and restart are proven against a stand-in for electron-updater', owner: 'desktop' }]
   },
   {
     id: 'desktop.help',

@@ -794,7 +794,7 @@ export function Editor() {
     const onCmd = (e: Event) => {
       if (openDialogs.length || openMenus.count || getState().leaving) return;
       const cmd = (e as CustomEvent).detail;
-      if (openingProject.current && (cmd === 'open-project' || cmd === 'open-project-folder' || cmd === 'new-project' || cmd === 'duplicate-project' || cmd === 'import-wordpress' || cmd === 'settings')) return;
+      if (openingProject.current && (cmd === 'open-project' || cmd === 'open-project-folder' || cmd === 'new-project' || cmd === 'duplicate-project' || cmd === 'import' || cmd === 'settings')) return;
       // The host's project, as a guest in its live session (#766): nothing of this computer's opens over it, and
       // closing it is leaving the session.
       if (showsRemote()) {
@@ -818,7 +818,7 @@ export function Editor() {
         perfMark('newProject.requested', { from: 'menu' });
         setSwitching({ kind: 'new' });
       }
-      if (cmd === 'import-wordpress') void importIntoSite();
+      if (cmd === 'import') void importIntoSite();
       if (cmd === 'duplicate-project') setSwitching({ kind: 'duplicate' });
     };
     // The project behind a switch dialog has closed (the switch happened): the dialog was about it, so it goes too.

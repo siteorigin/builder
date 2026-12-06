@@ -72,6 +72,8 @@ export function SiteSearchFields({ state, onChange }: { state: ProjectState; onC
             <DraftInput
               id="site-search-endpoint"
               keep="site:search.endpoint"
+              // An address can carry a login (refused, but typed first): never kept outside the field for a crash.
+              noCopy
               value={endpoint}
               placeholder="https://search.example.com/api/search"
               limit={SEARCH_ENDPOINT_MAX}

@@ -298,12 +298,12 @@ describe('connecting to a hosting provider', () => {
     const netlify = async () => ((await c.hostingStatus()) as { connections: Array<{ provider: string; capabilities: unknown }> }).connections.find((x) => x.provider === 'netlify')!.capabilities;
     expect(c.hostingProviders.netlify?.id).toBe('netlify');
     // The app builds a full site with the host's own adapter (#2524): Netlify takes it and its variables.
-    expect(await netlify()).toEqual({ targets: { site: { modes: ['static', 'full'], env: true, domains: true } } });
+    expect(await netlify()).toEqual({ targets: { site: { modes: ['static', 'full'], env: true, domains: true, rollback: true } } });
     // No builder for a full site: static only, and no variables.
     c.hostingServerBuilder = null;
-    expect(await netlify()).toEqual({ targets: { site: { modes: ['static'], env: false, domains: true } } });
+    expect(await netlify()).toEqual({ targets: { site: { modes: ['static'], env: false, domains: true, rollback: true } } });
     c.hostingServerBuilder = fixtureServerBuilder();
-    expect(await netlify()).toEqual({ targets: { site: { modes: ['static', 'full'], env: true, domains: true } } });
+    expect(await netlify()).toEqual({ targets: { site: { modes: ['static', 'full'], env: true, domains: true, rollback: true } } });
   });
 });
 
@@ -1653,9 +1653,9 @@ describe('publishing to Cloudflare Pages through the controller (#2494)', () => 
   const CF_TOKEN = 'cfut_Q7m2Xv9Lk4Rb8Nw3Hc6Tz1Jp5Fd0Gs8Ya';
   const ACCOUNT = '9a7806061c88ada191ed06f989cc3dac';
   /** What the app offers at Cloudflare with no full-site builder (#2524): static sites in Pages projects alone. */
-  const CF_CAPABILITIES = { targets: { pages: { modes: ['static'], env: false, domains: true } } };
+  const CF_CAPABILITIES = { targets: { pages: { modes: ['static'], env: false, domains: true, rollback: true } } };
   /** With one, as the app has by default: full sites in Workers too (#2529), whose variables are the Worker's secrets, and whose own domains are Workers custom domains (#2647). */
-  const CF_FULL_CAPABILITIES = { targets: { pages: { modes: ['static'], env: false, domains: true }, worker: { modes: ['full'], env: true, domains: true } } };
+  const CF_FULL_CAPABILITIES = { targets: { pages: { modes: ['static'], env: false, domains: true, rollback: true }, worker: { modes: ['full'], env: true, domains: true } } };
 
   it('is available in a new controller, without a request to Cloudflare', async () => {
     const requests: string[] = [];
@@ -4564,5 +4564,210 @@ describe('a Cloudflare sign-in that does not allow what is asked (#2637)', () =>
     const refused = await pages.c.hostingAddDomain({ bindingId: pages.binding.id, name: 'shop.books.example' });
     expect(refused).toMatchObject({ ok: false, code: 'permission-required', permission: { feature: 'pages-dns', permissions: ['DNS Write'], connectionId: pages.connectionId } });
     expect(JSON.stringify(refused)).not.toContain(TOKEN);
+  });
+});
+
+describe('rolling back to an earlier deployment (#3880)', () => {
+  const ROLLBACK_CAPABILITIES = { targets: { site: { modes: ['static' as const, 'full' as const], env: true, domains: true, rollback: true as const } } };
+
+  /** A site published twice to a host that keeps its deployments and can roll back: dpl_1, then dpl_2 live. */
+  async function published(live = fakeLiveSite()) {
+    const dir = await siteDir();
+    const at = await open(dir, fakeHost({ capabilities: ROLLBACK_CAPABILITIES }), fixtureServerBuilder(), live);
+    expect(await at.c.hostingConnect('netlify', TOKEN)).toMatchObject({ ok: true });
+    const made = await at.c.hostingCreateSite('netlify', 'team_books', 'bookshop');
+    if (!made.ok) throw new Error(made.message);
+    const set = await at.c.hostingSetBinding(netlifySite(made.site.id, made.site.name));
+    if (!set.ok || !set.binding) throw new Error('not bound');
+    expect(await publish(at.c, 'p1')).toMatchObject({ ok: true, receipt: { deployId: 'dpl_1' } });
+    expect(await publish(at.c, 'p2', undefined, true)).toMatchObject({ ok: true, receipt: { deployId: 'dpl_2' } });
+    const key = at.host.targetKey({ accountId: 'team_books', kind: 'site', siteId: made.site.id });
+    return { ...at, binding: set.binding, key };
+  }
+  const capsOf = async (c: InstanceType<typeof Controller>) => {
+    const st = await c.hostingStatus();
+    return st.ok ? st.connections.find((x) => x.provider === 'netlify')?.capabilities.targets.site : undefined;
+  };
+  const receiptOf = async (c: InstanceType<typeof Controller>) => {
+    const b = await c.hostingBinding();
+    return b.ok ? b.binding?.receipt : undefined;
+  };
+
+  it('lists the deployments newest first, rolls back to one, checks its home page and records it as what the site serves', async () => {
+    const { c, host, binding, key, progress, live } = await published();
+    expect(await capsOf(c)).toMatchObject({ rollback: true });
+    const listed = await c.hostingDeployments(binding.id);
+    expect(listed).toMatchObject({ ok: true, bindingId: binding.id, live: { deployId: 'dpl_2' }, deployments: [{ deployId: 'dpl_2' }, { deployId: 'dpl_1' }] });
+
+    live.requests.length = 0;
+    const r = await c.hostingRollback({ bindingId: binding.id, deployId: 'dpl_1', expectedLive: 'dpl_2', id: 'r1' });
+    expect(r).toMatchObject({ ok: true, receiptSaved: true, receipt: { deployId: 'dpl_1', revision: null, forms: {}, smoke: { status: 'passed' } } });
+    expect((r as { receipt: { digest?: string } }).receipt.digest).toBeUndefined();
+    expect(host.rollbacks).toEqual(['dpl_1']);
+    expect(host.live.get(key)?.deployId).toBe('dpl_1');
+    // Only its home page was asked for, as a visitor would.
+    expect(live.requests).toEqual(['/']);
+    expect(progress.filter((p) => p.id === 'r1').map((p) => p.stage)).toEqual(['prepare', 'rollback', 'smoke', 'finalize']);
+    expect(await receiptOf(c)).toMatchObject({ deployId: 'dpl_1', revision: null });
+    // The toolbar's live status reads the rollback's receipt.
+    expect(c.snapshot()!.publishStatus?.hostTarget).toMatchObject({ bindingId: binding.id, publishedAt: (r as { receipt: { publishedAt: string } }).receipt.publishedAt });
+
+    // The project's own now: Check what's live says so, and publishing again goes over it without asking, and is sent
+    // although the website builds the same as the publish before (whose digest the rollback's receipt doesn't keep).
+    expect(await c.hostingCheckLive(binding.id)).toMatchObject({ ok: true, status: 'unchanged' });
+    const again = await publish(c, 'p3');
+    expect(again).toMatchObject({ ok: true, receipt: { deployId: 'dpl_3' } });
+    expect((again as { upToDate?: true }).upToDate).toBeUndefined();
+  });
+
+  it('refuses, sending nothing, a target changed since the list, a deployment no longer offered, or the one already live', async () => {
+    const { c, host, binding } = await published();
+    expect(await c.hostingRollback({ bindingId: binding.id, deployId: 'dpl_1', expectedLive: 'dpl_1' })).toMatchObject({ ok: false, code: 'failed', message: expect.stringContaining('has changed') });
+    expect(await c.hostingRollback({ bindingId: binding.id, deployId: 'dpl_9', expectedLive: 'dpl_2' })).toMatchObject({ ok: false, code: 'failed', message: expect.stringContaining('no longer offers') });
+    expect(await c.hostingRollback({ bindingId: binding.id, deployId: 'dpl_2', expectedLive: 'dpl_2' })).toMatchObject({ ok: false, code: 'invalid' });
+    expect(await c.hostingRollback({ bindingId: 'hb_nope', deployId: 'dpl_1', expectedLive: 'dpl_2' })).toMatchObject({ ok: false, code: 'invalid' });
+    expect(await c.hostingRollback({ bindingId: binding.id, deployId: '', expectedLive: 'dpl_2' })).toMatchObject({ ok: false, code: 'invalid' });
+    expect(host.rollbacks).toEqual([]);
+    expect(await receiptOf(c)).toMatchObject({ deployId: 'dpl_2' });
+  });
+
+  it('is not offered where the host cannot roll back, nor for a Password protected site', async () => {
+    const { c, binding } = await bound();
+    expect((await capsOf(c))?.rollback).toBeUndefined();
+    expect(await c.hostingDeployments(binding.id)).toMatchObject({ ok: false, code: 'unsupported-target' });
+    expect(await c.hostingRollback({ bindingId: binding.id, deployId: 'dpl_1', expectedLive: null })).toMatchObject({ ok: false, code: 'unsupported-target' });
+
+    const at = await published();
+    expect((await at.c.apply({ operations: [{ type: 'site.update', visibility: 'password' }] })).ok).toBe(true);
+    expect(await at.c.hostingRollback({ bindingId: at.binding.id, deployId: 'dpl_1', expectedLive: 'dpl_2' })).toMatchObject({ ok: false, code: 'invalid', message: expect.stringContaining('Password protected') });
+    expect(at.host.rollbacks).toEqual([]);
+  });
+
+  it('compares what the target serves as the list is read, so a deployment that went live meanwhile is not rolled over', async () => {
+    const { c, host, binding, key } = await published();
+    // Another deploy goes live while the list is read: the rollback chosen over dpl_2 is refused, and nothing is sent.
+    host.duringList = async () => void host.live.set(key, { ...host.live.get(key)!, deployId: 'dpl_9' });
+    expect(await c.hostingRollback({ bindingId: binding.id, deployId: 'dpl_1', expectedLive: 'dpl_2' })).toMatchObject({ ok: false, code: 'failed', message: expect.stringContaining('has changed') });
+    // Nothing was live as the deployments were listed: a target serving one since is not rolled over either.
+    host.duringList = null;
+    expect(await c.hostingRollback({ bindingId: binding.id, deployId: 'dpl_1', expectedLive: null })).toMatchObject({ ok: false, code: 'failed', message: expect.stringContaining('has changed') });
+    expect(host.rollbacks).toEqual([]);
+  });
+
+  it('sends nothing when called off, or the project made Password protected, while the deployments are read', async () => {
+    const { c, host, binding } = await published();
+    let release!: () => void;
+    host.duringList = () => new Promise<void>((r) => (release = r));
+    const going = c.hostingRollback({ bindingId: binding.id, deployId: 'dpl_1', expectedLive: 'dpl_2', id: 'r1' });
+    await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+    expect(c.hostingCancel('r1')).toBe('requested');
+    release();
+    expect(await going).toMatchObject({ ok: false, code: 'cancelled' });
+
+    host.duringList = async () => void expect((await c.apply({ operations: [{ type: 'site.update', visibility: 'password' }] })).ok).toBe(true);
+    expect(await c.hostingRollback({ bindingId: binding.id, deployId: 'dpl_1', expectedLive: 'dpl_2' })).toMatchObject({ ok: false, code: 'invalid', message: expect.stringContaining('Password protected') });
+    expect(host.rollbacks).toEqual([]);
+    expect(await receiptOf(c)).toMatchObject({ deployId: 'dpl_2' });
+  });
+
+  it('sends nothing when the project closes while the deployments are read', async () => {
+    const { c, host, binding } = await published();
+    let release!: () => void;
+    host.duringList = () => new Promise<void>((r) => (release = r));
+    const going = c.hostingRollback({ bindingId: binding.id, deployId: 'dpl_1', expectedLive: 'dpl_2', id: 'r1' });
+    await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+    const closing = c.closeProject();
+    release();
+    expect(await going).toMatchObject({ ok: false, code: 'closed' });
+    await closing;
+    expect(host.rollbacks).toEqual([]);
+  });
+
+  it('leaves a rollback the host stopped once asked to be found by Check what’s live', async () => {
+    const { c, host, binding, key } = await published();
+    host.duringRollback = async () => {
+      throw new HostingError('cancelled', 'Stopped as it was sent.');
+    };
+    expect(await c.hostingRollback({ bindingId: binding.id, deployId: 'dpl_1', expectedLive: 'dpl_2' })).toMatchObject({ ok: false, code: 'outcome-unknown', message: expect.stringContaining('may be live') });
+    // It went through after all: found, and recorded over the receipt it was asked over.
+    host.live.set(key, { ...host.live.get(key)!, deployId: 'dpl_1' });
+    expect(await c.hostingCheckLive(binding.id)).toMatchObject({ ok: true, status: 'recorded' });
+    expect(await receiptOf(c)).toMatchObject({ deployId: 'dpl_1', revision: null });
+  });
+
+  it('is called off before the host is asked, and too late to call off once it is', async () => {
+    const { c, host, binding } = await published();
+    const going = c.hostingRollback({ bindingId: binding.id, deployId: 'dpl_1', expectedLive: 'dpl_2', id: 'r1' });
+    expect(c.hostingCancel('r1')).toBe('requested');
+    expect(await going).toMatchObject({ ok: false, code: 'cancelled' });
+    expect(host.rollbacks).toEqual([]);
+
+    let cancel: string | null = null;
+    host.duringRollback = async () => void (cancel = c.hostingCancel('r2'));
+    expect(await c.hostingRollback({ bindingId: binding.id, deployId: 'dpl_1', expectedLive: 'dpl_2', id: 'r2' })).toMatchObject({ ok: true, receipt: { deployId: 'dpl_1' } });
+    expect(cancel).toBe('too-late');
+  });
+
+  it('holds the publish slot: neither starts while the other is under way', async () => {
+    const { c, host, binding } = await published();
+    let release!: () => void;
+    host.duringRollback = () => new Promise<void>((r) => (release = r));
+    const going = c.hostingRollback({ bindingId: binding.id, deployId: 'dpl_1', expectedLive: 'dpl_2', id: 'r1' });
+    await vi.waitFor(() => expect(host.rollbacks).toEqual(['dpl_1']));
+    expect(await publish(c, 'p3')).toMatchObject({ ok: false, code: 'busy' });
+    expect(await c.hostingRollback({ bindingId: binding.id, deployId: 'dpl_1', expectedLive: 'dpl_2' })).toMatchObject({ ok: false, code: 'busy' });
+    release();
+    expect(await going).toMatchObject({ ok: true });
+
+    // Nor does a rollback start while a publish is under way.
+    let sent!: () => void;
+    host.duringUpload = () => new Promise<void>((r) => (sent = r));
+    const publishing = publish(c, 'p4');
+    await vi.waitFor(() => expect(sent).toBeTypeOf('function'));
+    expect(await c.hostingRollback({ bindingId: binding.id, deployId: 'dpl_2', expectedLive: 'dpl_1' })).toMatchObject({ ok: false, code: 'busy' });
+    sent();
+    await publishing;
+    expect(host.rollbacks).toEqual(['dpl_1']);
+  });
+
+  it('keeps the receipt it had when the host refuses, and says a home page that fails its check', async () => {
+    const failingSite = fakeLiveSite(() => new Response('Down', { status: 500, headers: { 'content-type': 'text/html' } }));
+    const { c, host, binding } = await published(fakeLiveSite());
+    host.duringRollback = async () => {
+      throw new HostingError('failed', `The host refused it. ${TOKEN}`);
+    };
+    const refused = await c.hostingRollback({ bindingId: binding.id, deployId: 'dpl_1', expectedLive: 'dpl_2' });
+    expect(refused).toMatchObject({ ok: false, code: 'failed' });
+    expect(JSON.stringify(refused)).not.toContain(TOKEN);
+    expect(await receiptOf(c)).toMatchObject({ deployId: 'dpl_2' });
+
+    host.duringRollback = null;
+    c.hostingSmoke = { fetch: failingSite.fetch, budgetMs: 0, backoffMs: [0] };
+    const unverified = await c.hostingRollback({ bindingId: binding.id, deployId: 'dpl_1', expectedLive: 'dpl_2' });
+    expect(unverified).toMatchObject({ ok: false, code: 'smoke-failed', receiptSaved: true, receipt: { deployId: 'dpl_1', smoke: { status: 'failed' } } });
+    expect(await receiptOf(c)).toMatchObject({ deployId: 'dpl_1', smoke: { status: 'failed' } });
+  });
+
+  it('records a rollback whose outcome was unknown once Check what’s live finds it live, and only over the receipt it was asked over', async () => {
+    const { c, host, binding, key } = await published();
+    host.duringRollback = async () => true;
+    expect(await c.hostingRollback({ bindingId: binding.id, deployId: 'dpl_1', expectedLive: 'dpl_2' })).toMatchObject({ ok: false, code: 'outcome-unknown' });
+    expect(await receiptOf(c)).toMatchObject({ deployId: 'dpl_2' });
+    // Still the deployment before: nothing to record.
+    expect(await c.hostingCheckLive(binding.id)).toMatchObject({ ok: true, status: 'unchanged' });
+    // The host put it back after all.
+    host.live.set(key, { ...host.live.get(key)!, deployId: 'dpl_1' });
+    const checked = await c.hostingCheckLive(binding.id);
+    expect(checked).toMatchObject({ ok: true, status: 'recorded', message: expect.stringContaining('rollback went through'), binding: { receipt: { deployId: 'dpl_1', revision: null } } });
+    expect(await receiptOf(c)).toMatchObject({ deployId: 'dpl_1', revision: null });
+
+    // One whose receipt was replaced by a publish since is not recorded over it.
+    host.duringRollback = async () => true;
+    expect(await c.hostingRollback({ bindingId: binding.id, deployId: 'dpl_2', expectedLive: 'dpl_1' })).toMatchObject({ ok: false, code: 'outcome-unknown' });
+    host.duringRollback = null;
+    expect(await publish(c, 'p3')).toMatchObject({ ok: true, receipt: { deployId: 'dpl_3' } });
+    host.live.set(key, { ...host.live.get(key)!, deployId: 'dpl_2' });
+    expect(await c.hostingCheckLive(binding.id)).toMatchObject({ ok: true, status: 'other' });
+    expect(await receiptOf(c)).toMatchObject({ deployId: 'dpl_3' });
   });
 });

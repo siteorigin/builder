@@ -42,7 +42,7 @@ export function crashQuestion(projectOpen: boolean) {
     cancelId: 0,
     message: 'The editor stopped working',
     detail: projectOpen
-      ? 'Your work is safe. Only text you were still typing may need to be entered again.\n\nReload the editor to go back to your project. If this keeps happening, choose Help > Report a Problem.'
+      ? 'Your work is safe. Text you were still typing in the Inspector or a code editor is offered back when the editor reloads.\n\nReload the editor to go back to your project. If this keeps happening, choose Help > Report a Problem.'
       : 'Your projects are safe. Reload the editor to carry on. If this keeps happening, choose Help > Report a Problem.'
   };
 }

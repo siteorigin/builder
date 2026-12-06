@@ -2,6 +2,7 @@
 import type { ProjectSnapshot } from '@shared/api';
 import type { ElementRef } from '@shared/types';
 import type { BridgeDesc, CodeTextTarget } from '@shared/model';
+import type { CanvasDraftBase } from '../../lib/canvas-drafts';
 
 /** An inline text edit the editor started and the preview has not handed back yet. */
 export interface PendingTextEdit {
@@ -14,6 +15,12 @@ export interface PendingTextEdit {
   code?: CodeTextTarget;
   /** Its text differs from what it began as, as the page last said (#3768). */
   changed?: boolean;
+  /** Where it was typed, kept with its text through a crash (lib/canvas-drafts); absent when the canvas keeps none. */
+  kept?: CanvasDraftBase;
+  /** Its text is a kept draft put back on its element: a re-render that hands it back waits for the author to look. */
+  restored?: boolean;
+  /** The page has begun it (textEditStarted). */
+  started?: boolean;
 }
 
 /** True while an inline text edit is open in the preview; shortcuts must not act on the selection then. */

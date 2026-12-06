@@ -111,6 +111,7 @@ function StateGroup({ def, name }: { def: ComponentDefinition; name: string }) {
           <div className="contract-row-main">
             <DraftInput
               id={`${id}-label`}
+              recover={`state:${def.id}:${name}|label`}
               aria-describedby={`${id}-uses`}
               value={s.label}
               limit={LABEL_MAX}

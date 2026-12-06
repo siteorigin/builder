@@ -1,7 +1,7 @@
 import { createContext, useContext } from 'react';
 import { create, useStore as useStoreOf, type StoreApi } from 'zustand';
 import type { RecordTable } from '@shared/record-table';
-import type { AiEvent, AppSettings, SiteSettingsGroup, EditorOpening, BuilderApi, DamagedProject, ChatContext, ChatCopiedComponent, ChatEditScope, ChatMessage, ChatMode, ContentImportTarget, Conversation, FormRoutingPrompt, ImportReviewRow, LiveHostState, LivePresence, LocalWorkspaceState, PostImportKind, PostImportPreview, PostReadProgress, PackRefusal, ProjectSnapshot, ProviderId, ProviderStatus, SavedLayout, SettingsPatch, RemoteAi, RemotePresence, RemoteState, RunStatus, RuntimeState, SavedAltReview, SourceSettingsDraft } from '@shared/api';
+import type { AiEvent, AppSettings, SiteSettingsGroup, EditorOpening, BuilderApi, DamagedProject, ChatContext, ChatCopiedComponent, ChatEditScope, ChatMessage, ChatMode, ContentImportTarget, Conversation, FormRoutingPrompt, ImportReviewRow, LiveHostState, LivePresence, LocalWorkspaceState, PostImportKind, PostImportPreview, PostReadProgress, PackRefusal, ProjectSnapshot, ProviderId, ProviderStatus, SavedLayout, SettingsPatch, RemoteAi, RemotePresence, RemoteState, RetrySaveResult, RunStatus, RuntimeState, SavedAltReview, SourceSettingsDraft } from '@shared/api';
 import type { LiveNotes } from '@shared/live/notes';
 import type { FrameEmptyArea, FrameSpacing, SlotBox } from './lib/payload';
 import type { LiveAiContext } from '@shared/live/ai';
@@ -30,6 +30,7 @@ import type { LayerSet } from './lib/layer-set';
 import { slotTargetHolds, type SlotTarget } from '@shared/slot-target';
 import { leaveField } from './lib/leave-field';
 import type { PostRef } from './lib/posts';
+import type { CanvasDraftOffer } from './lib/canvas-drafts';
 import { asksForPanel, focusWritingShown, focusWritingTarget, type FocusWriting } from './lib/focus-writing';
 import type { ContentRequest, ContentReturn } from './lib/entry-source';
 import { perfCount, perfMark, perfOn, perfSelector } from './lib/perf';
@@ -159,9 +160,10 @@ export interface HeldEdit {
   rename?: PendingRename;
   /**
    * For "failed": its save did not reach the project's folder (#1435). `failed`: nothing of it was written, so it can be
-   * tried again. `unfinished`: its journal is on disk and reopening the project finishes it. `blocked`: nothing of it was
-   * written and nothing more is saved until the project is reopened, which does not save it: it is made again after.
-   * Neither of the last two is sent again from here (main refuses every save until then); the text is kept to copy.
+   * tried again. `unfinished`: its journal is on disk and Retry in Project health (#3840), or reopening the project,
+   * finishes it. `blocked`: nothing of it was written and nothing more is saved until Retry or a reopen finishes that
+   * earlier save, which does not save this one. Neither of the last two is sent again from here (main refuses every save
+   * until then); the text is kept to copy, and once Retry has finished the save, either not in the project is `failed`.
    */
   save?: HeldSave;
   /**
@@ -169,6 +171,14 @@ export interface HeldEdit {
    * request to end, as an edit made while the AI works does. `note` says why.
    */
   waitsForEnd?: boolean;
+  /** The draft kept of the text on this computer (#3839, lib/canvas-drafts), kept until the edit is saved or discarded. */
+  kept?: KeptDraftRef;
+}
+
+/** A draft kept on this computer of text being committed (lib/canvas-drafts): its id and the version kept. */
+export interface KeptDraftRef {
+  id: string;
+  seq: number;
 }
 
 /**
@@ -682,6 +692,10 @@ export interface State {
   heldEdits: HeldEdit[];
   /** Text a guest typed that a live session ended before the host had it (see UnsentCard): kept to copy until discarded. */
   unsentTexts: UnsentCard[];
+  /** Text typed on the canvas that a crash of the editor or its preview ended before it was saved (#3839): offered back. */
+  canvasDrafts: CanvasDraftOffer[];
+  /** A kept canvas draft being put back on its element (lib/canvas-drafts): the canvas begins its edit once it shows it. */
+  canvasRestore: { id: string; opening: string; seen: string } | null;
   aiOutcome: AiOutcome | null;
   /** How library images are listed, in Assets and in every image picker (see setAssetSort). */
   assetSort: AssetSort;
@@ -883,6 +897,8 @@ const live = create<State>((set) => ({
   inspectorFocus: null,
   heldEdits: [],
   unsentTexts: [],
+  canvasDrafts: [],
+  canvasRestore: null,
   aiOutcome: null,
   assetSort: savedAssetSort(),
   serpView: savedSerpView(),
@@ -1840,6 +1856,9 @@ interface DraftOptions {
    *  never held, toasted or counted as refused, and `refused` hears it. The field still holds the text, and sends it as
    *  it is left, when a conflict or a refusal is answered as usual. */
   tentative?: boolean;
+  /** The draft of the text kept on this computer (lib/canvas-drafts): an edit held carries it, so it is kept until the
+   *  edit is saved or discarded. */
+  kept?: KeptDraftRef;
 }
 
 /** Whether the typed edit being committed is a tentative one (see DraftOptions.tentative): its refusal is no refusal. */
@@ -1951,7 +1970,7 @@ export async function commitOps(operations: EditOperation[], label: string, coal
   const at = activeWorkspace(s);
   // A rename being committed goes with its typed edit, so whichever way that edit is held (now, when main answers
   // that the AI has just started, or because the title changed elsewhere) it carries the rename's offer.
-  const typed = draft ? { base: draft.base ?? s.snapshot, text: draft.text, seq: ++commitSeq, check: !!draft.check, shown: draft.shown, review: !!draft.review, rename: renaming, control: draft.control, refused: draft.refused, saved: draft.saved, tentative: !!draft.tentative } : null;
+  const typed = draft ? { base: draft.base ?? s.snapshot, text: draft.text, seq: ++commitSeq, check: !!draft.check, shown: draft.shown, review: !!draft.review, rename: renaming, control: draft.control, refused: draft.refused, saved: draft.saved, tentative: !!draft.tentative, kept: draft.kept } : null;
   coalesceKey ??= draft?.coalesce;
   if (typed) newestCommit.set(fieldOf(typed.base?.workspaceKey, operations), typed.seq);
   // A tentative edit that cannot be written cleanly waits for the field to be left.
@@ -1967,7 +1986,7 @@ export async function commitOps(operations: EditOperation[], label: string, coal
   }
   // Typed while the AI ran: checked against what the author saw before it is applied, never blindly.
   if (typed?.check && typed.base) {
-    const held = holdEdit(typed.base, operations, label, { text: typed.text, seq: typed.seq, rename: typed.rename });
+    const held = holdEdit(typed.base, operations, label, { text: typed.text, seq: typed.seq, rename: typed.rename, kept: typed.kept });
     if (held) {
       const id = held.id;
       if (id === null) landed({ ok: true });
@@ -2081,8 +2100,9 @@ function saveKind(error: { code: string; details?: unknown } | undefined): HeldS
   if (error?.code !== 'SAVE_FAILED') return null;
   return save === 'unfinished' || save === 'landed' || save === 'blocked' ? save : 'failed';
 }
-/** Said beside an edit main refused until the project is reopened (`why`), which never saves it. */
-const blockedNote = (why: string | undefined) => `Not saved: ${why ?? 'nothing more is saved until the project is closed and reopened.'} Copy your text before you close it, then make this change again.`;
+/** Said beside an edit main refused until an earlier save is finished (`why`): Retry in Project health, after which the
+ *  edit can be saved again from its row (#3840); a reopen never saves it. */
+const blockedNote = (why: string | undefined) => `Not saved: ${why ?? 'nothing more is saved until an earlier save is finished.'} This edit can be saved again once it is.`;
 /** A refusal's note for a held row: a refusal until reopening says what to do with the text. */
 const heldNote = (error: { code: string; message?: string } | undefined, save: HeldSave) => (save === 'blocked' && error?.code === 'CONFLICT' ? blockedNote(error.message) : (error?.message ?? 'That change could not be saved.'));
 /** Whether nothing of an edit is lost by leaving the project: saved, or left for reopening to finish (#1435). */
@@ -2095,8 +2115,8 @@ const keptOnLeave = (r: { ok: boolean; error?: { code: string; details?: unknown
  * Keep a typed edit whose save did not reach the project's folder as a held edit, with `note` saying why, so the text
  * can be copied (and tried again, unless the save is `unfinished`). Anything that is not a typed field edit is not kept.
  */
-function keepUnwritten(typed: { base: ProjectSnapshot | null; text: string | null; seq: number; rename: PendingRename | null } | null, operations: EditOperation[], label: string, note: string, save?: HeldSave): ApplyOutcome {
-  const held = typed?.base ? holdEdit(typed.base, operations, label, { text: typed.text, seq: typed.seq, cause: 'elsewhere', phase: 'failed', note, rename: typed.rename, ...(save ? { save } : {}) }) : null;
+function keepUnwritten(typed: { base: ProjectSnapshot | null; text: string | null; seq: number; rename: PendingRename | null; kept?: KeptDraftRef } | null, operations: EditOperation[], label: string, note: string, save?: HeldSave): ApplyOutcome {
+  const held = typed?.base ? holdEdit(typed.base, operations, label, { text: typed.text, seq: typed.seq, cause: 'elsewhere', phase: 'failed', note, rename: typed.rename, kept: typed.kept, ...(save ? { save } : {}) }) : null;
   // The author has committed the same field since: that commit says what became of the field, not this one.
   return held && held.id === null ? { ok: true } : { ok: false, message: note };
 }
@@ -2223,7 +2243,7 @@ function typedGuard(base: ProjectSnapshot | null, operations: EditOperation[]): 
  */
 async function writeTyped(
   guard: { base: ProjectSnapshot; before: unknown[] },
-  typed: { text: string | null; seq: number; shown?: string; review: boolean; rename: PendingRename | null; control?: object; tentative?: boolean },
+  typed: { text: string | null; seq: number; shown?: string; review: boolean; rename: PendingRename | null; control?: object; tentative?: boolean; kept?: KeptDraftRef },
   operations: EditOperation[],
   label: string,
   coalesceKey: string | undefined,
@@ -2235,7 +2255,7 @@ async function writeTyped(
   const hold = (opts: Parameters<typeof holdEdit>[3]): { held: true; outcome: ApplyOutcome } => {
     // A tentative edit is never held: the field still has it, and sends it again as it is left.
     if (typed.tentative) return { held: true, outcome: { ok: true } };
-    const held = holdEdit(base, operations, label, { text: typed.text, seq: typed.seq, cause: 'elsewhere', rename: typed.rename, ...opts });
+    const held = holdEdit(base, operations, label, { text: typed.text, seq: typed.seq, cause: 'elsewhere', rename: typed.rename, kept: typed.kept, ...opts });
     // Nothing to hold: the author has committed the same field again since.
     return { held: true, outcome: held && held.id === null ? { ok: true } : { ok: false, message: HELD_MESSAGE } };
   };
@@ -2351,8 +2371,8 @@ async function writeTyped(
       }
       continue;
     }
-    // Refused because an earlier save did not finish (kept to copy and make again once the project is reopened), or
-    // stopped part way through a save reopening finishes (kept to copy).
+    // Refused because an earlier save did not finish (kept to copy, and to save again once Retry finishes that save), or
+    // stopped part way through a save Retry or a reopen finishes (kept to copy).
     const save = saveKind(r.error);
     if (save === 'blocked' || save === 'unfinished') return hold({ phase: 'failed', note: heldNote(r.error, save), save });
     // Still refused (a file in conflict, one that cannot be read, a project that kept changing): kept, with why, so
@@ -2363,8 +2383,8 @@ async function writeTyped(
 
 /** A typed field edit is held for the author to apply once the AI stops; anything else is refused. Returns
  *  what became of it, for a save or a leave that is waiting on it. */
-function refuseWhileAiBusy(typed: { base: ProjectSnapshot | null; text: string | null; seq: number; rename: PendingRename | null } | null, operations: EditOperation[], label: string): string {
-  if (typed?.base && holdEdit(typed.base, operations, label, { text: typed.text, seq: typed.seq, rename: typed.rename })) return HELD_MESSAGE;
+function refuseWhileAiBusy(typed: { base: ProjectSnapshot | null; text: string | null; seq: number; rename: PendingRename | null; kept?: KeptDraftRef } | null, operations: EditOperation[], label: string): string {
+  if (typed?.base && holdEdit(typed.base, operations, label, { text: typed.text, seq: typed.seq, rename: typed.rename, kept: typed.kept })) return HELD_MESSAGE;
   // With AI features off (#3385) the request is already stopping, its changes being undone: nothing to stop.
   const off = getState().settings?.ai?.enabled === false;
   const message = off ? 'The AI’s last changes are being undone. Edit again in a moment.' : 'The AI is making changes. Stop it to edit manually.';
@@ -2389,7 +2409,7 @@ export function holdEdit(
   base: ProjectSnapshot,
   operations: EditOperation[],
   label: string,
-  opts: { text?: string | null; seq?: number; cause?: HeldEdit['cause']; phase?: 'changed' | 'gone' | 'failed'; current?: unknown[]; note?: string; rename?: PendingRename | null; save?: HeldSave } = {}
+  opts: { text?: string | null; seq?: number; cause?: HeldEdit['cause']; phase?: 'changed' | 'gone' | 'failed'; current?: unknown[]; note?: string; rename?: PendingRename | null; save?: HeldSave; kept?: KeptDraftRef } = {}
 ): { id: number | null } | null {
   // A reply that arrives after its project closed has nothing to be held in.
   if (getState().snapshot?.workspaceKey !== base.workspaceKey) return { id: null };
@@ -2414,7 +2434,8 @@ export function holdEdit(
     ...(opts.current ? { current: opts.current, currentText: shownField(operations[0], opts.current[0]) } : {}),
     ...(opts.note !== undefined ? { note: opts.note } : {}),
     ...(opts.save ? { save: opts.save } : {}),
-    ...(isRenameOf(operations, opts.rename) ? { rename: opts.rename } : {})
+    ...(isRenameOf(operations, opts.rename) ? { rename: opts.rename } : {}),
+    ...(opts.kept ? { kept: opts.kept } : {})
   };
   // A newer edit of the same fields replaces the older one (and any handoff still running for it).
   // One already being written cannot be called back: it stays until its save answers.
@@ -2434,6 +2455,69 @@ function patchHeld(id: number, patch: Partial<HeldEdit>, extra: Partial<State> =
 }
 const removeHeld = (id: number) => getState().heldEdits.filter((h) => h.id !== id);
 
+/** Whether two values are the same throughout: a key missing in one is the same as one left undefined in the other. */
+function sameThroughout(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (Array.isArray(a) || Array.isArray(b)) return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((x, i) => sameThroughout(x, b[i]));
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return Object.is(a, b);
+  const ao = a as Record<string, unknown>;
+  const bo = b as Record<string, unknown>;
+  return [...new Set([...Object.keys(ao), ...Object.keys(bo)])].every((k) => sameThroughout(ao[k], bo[k]));
+}
+
+/**
+ * Whether `state` already holds everything a held edit writes: applied to it, the edit would leave the project exactly
+ * as it is (an override it would set where the value is inherited, or formatting, is a change). False when that cannot
+ * be told (the engine is not loaded, or the edit no longer applies). The engine copies only what an edit changes, so
+ * what it leaves is compared by identity.
+ */
+function heldInProject(state: ProjectState, h: HeldEdit): boolean {
+  if (!applyEdits) return false;
+  try {
+    return sameThroughout(applyEdits(state, h.operations).state, state);
+  } catch {
+    return false;
+  }
+}
+
+/** Each opening's Retry still on its way (retryUnfinishedSave): pressing Retry again meanwhile waits for it. */
+const retries = new Map<string, Promise<RetrySaveResult>>();
+
+/**
+ * Retry, in Project health, of a save that did not finish (#3840): main finishes it as reopening the project would, and
+ * saving goes on. An edit held because of it (whose save stopped, or one refused meanwhile) is let go once the project
+ * holds all it writes (where a file was changed outside the app meanwhile, as SiteOrigin Builder's version Project health
+ * holds); any other can be saved again from its row, never on its own. What finishing it found to tell is told, as
+ * reopening tells of it, in the project it was asked in.
+ */
+export function retryUnfinishedSave(): Promise<RetrySaveResult> {
+  const opening = getState().snapshot?.workspaceKey;
+  if (!opening) return Promise.resolve({ ok: false, message: 'No project is open.' });
+  const running = retries.get(opening);
+  if (running) return running;
+  const done = retryNow(opening).finally(() => retries.delete(opening));
+  retries.set(opening, done);
+  return done;
+}
+
+async function retryNow(opening: string): Promise<RetrySaveResult> {
+  const r: RetrySaveResult = await api.project.retrySave(opening).catch((e: unknown) => ({ ok: false as const, message: errorText(e) }));
+  if (!r.ok) return r;
+  const snap = await api.project.snapshot().catch(() => null);
+  if (getState().snapshot?.workspaceKey !== opening) return r;
+  // The project as the Retry left it, when it can be read: without it, no held edit is taken for saved, and each can
+  // still be saved again from its row, which checks it against the project first.
+  const project = snap?.workspaceKey === opening ? snap.state : null;
+  const kept = (h: HeldEdit) => h.workspace === opening && h.phase === 'failed' && (h.save === 'unfinished' || h.save === 'blocked');
+  setState({
+    heldEdits: getState().heldEdits.flatMap((h) =>
+      !kept(h) ? [h] : project && heldInProject(project, h) ? [] : [{ ...h, save: 'failed' as const, note: 'Not saved yet: saving can go on again now, so this edit can be saved again.' }]
+    )
+  });
+  for (const note of r.notes) toast(note);
+  return r;
+}
+
 /** Discard a held edit. One whose save is already on its way cannot be called back. */
 export function discardHeld(id: number) {
   if (heldById(id)?.writing) return;
@@ -2451,7 +2535,7 @@ export function discardHeld(id: number) {
  */
 export async function applyHeld(id: number, opts: { replace?: boolean; stopRunId?: string } = {}): Promise<void> {
   const held = heldById(id);
-  // Main refuses every save until the project is reopened after one that did not finish.
+  // Main refuses every save until Retry (retryUnfinishedSave) or a reopen finishes one that did not finish.
   if (!held || held.phase === 'applying' || held.save === 'unfinished' || held.save === 'blocked' || (opts.replace && held.phase !== 'changed')) return;
   const attempt = ++attemptSeq;
   const expected = opts.replace ? held.current! : held.base;
