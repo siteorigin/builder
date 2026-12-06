@@ -239,6 +239,15 @@ export interface StarterPageOptions {
   trace?: (message: string) => void;
 }
 
+/**
+ * A file of the app's own Svelte at `rel` inside its package: named plainly, nothing to resolve (the package may be inside
+ * the app's archive, where links and real paths mean nothing).
+ */
+function appFile(root: string, rel: string): string | null {
+  const segs = rel.split('/');
+  return segs.every((seg) => seg && seg !== '.' && seg !== '..' && !seg.includes('\\') && !seg.includes(':')) ? join(root, ...segs) : null;
+}
+
 /** A file of the project inside `root` (no link out of it), or null. */
 function fileInside(root: string, rel: string): string | null {
   if (!rel || rel.split('/').some((seg) => seg === '..' || seg === '.' || seg === '')) return null;
@@ -313,8 +322,9 @@ export async function serveStarterPage(opts: StarterPageOptions): Promise<Starte
     if (path === `${OWN}clsx.js`) return send(res, 200, TYPES['.js'], await fs.readFile(rt.clsx));
     if (path.startsWith(SVELTE)) {
       const rel = path.slice(SVELTE.length);
-      const file = rel.startsWith('src/') && rel.endsWith('.js') ? fileInside(rt.dir, rel) : null;
-      return file ? send(res, 200, TYPES['.js'], await fs.readFile(file)) : send(res, 404, 'text/plain', 'Not found');
+      const file = rel.startsWith('src/') && rel.endsWith('.js') ? appFile(rt.dir, rel) : null;
+      const body = file ? await fs.readFile(file).catch(() => null) : null;
+      return body ? send(res, 200, TYPES['.js'], body) : send(res, 404, 'text/plain', 'Not found');
     }
     const rel = path.slice(1);
     if (rel.startsWith('src/')) {
