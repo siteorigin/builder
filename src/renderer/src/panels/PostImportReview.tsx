@@ -5,7 +5,7 @@ import { formatCalendarDate } from '@shared/dates';
 import { blogMenuLabel, blogMenuOffer, blogMenuSaid } from '../lib/page-navigation';
 import { api, getState, setState, toast, undoAction, useStore } from '../store';
 import { Modal, Spinner } from '../components/ui';
-import { flushOpenPost } from '../lib/post-draft';
+import { flushOpenPost, saveOpenPost } from '../lib/post-draft';
 import { postReadProgressText, withPostRead } from '../lib/post-read';
 import { selectPage, setMode } from '../lib/actions';
 import { openRedirects } from '../lib/open-destination';
@@ -395,8 +395,9 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
   }, [copied]);
   const [own] = useState(() => getState().modal);
   const resultRef = useRef<HTMLParagraphElement>(null);
-  // A place opened from the result (#3779) is the author's choice: the first post opening late never takes them back.
-  const went = useRef(false);
+  // Places opened from the result (#3779), counted: the latest is the author's choice, and neither the first post
+  // opening late nor an earlier choice still saving the writer takes them away from it.
+  const chose = useRef(0);
   // Posts imported before are skipped unless the author chooses to update them from the source (#1519).
   const [existing, setExisting] = useState<PostImportExisting>('skip');
   // The Import button that had focus is gone once the result shows: focus goes to what the result says.
@@ -565,7 +566,7 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
     else close();
     // The first imported post opens in the writer, but never over a post whose text could not be saved: that one stays,
     // with what to do about it above its text.
-    if (r.firstEntryId && (await flushOpenPost()) && getState().snapshot?.workspaceKey === opening && !went.current)
+    if (r.firstEntryId && (await flushOpenPost()) && getState().snapshot?.workspaceKey === opening && !chose.current)
       setState({ post: { collectionId: preview.collection.id, entryId: r.firstEntryId }, postView: 'write', postReveal: null });
     const leftOut = lostCount ? `${plural(lostCount, 'picture was', 'pictures were')} left out, as the review said.` : '';
     if (!stays) toast([importedLabel(r.imported ?? n, r.updated ?? 0, r.importedPages ?? newPages.length, r.updatedPages ?? pageUpdates), leftOut, blogMenuSaid(r, offer)].filter(Boolean).join(' '), 'info', r.entryId && r.revision !== undefined ? undoAction({ entryId: r.entryId, revision: r.revision, workspaceKey: opening }) : undefined);
@@ -599,21 +600,31 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
      */
     const go = async (to: PostImportDestination | 'redirects') => {
       if (getState().snapshot?.workspaceKey !== opening) return close();
-      went.current = true;
+      const postThere = () => {
+        const entries = getState().snapshot?.state.collections[preview.collection.id]?.entries;
+        return !!entries && Object.hasOwn(entries, to === 'redirects' ? '' : to.id);
+      };
       if (to === 'redirects') {
-        close();
-        return void openRedirects();
+        // Site settings may refuse (Content mode): the result then stays, with its other places and its Undo.
+        if (!openRedirects()) return;
+        chose.current++;
+        return close();
       }
       if (to.kind === 'page') {
         if (!Object.hasOwn(getState().snapshot!.state.pages, to.id)) return toast('That page is no longer on the site.', 'info');
+        chose.current++;
         close();
         if (getState().mode !== 'edit') setMode('edit');
         return selectPage(to.id, null);
       }
-      // Never over a post whose text could not be saved: that one stays, with what to do about it above its text.
-      if (!(await flushOpenPost()) || getState().snapshot?.workspaceKey !== opening) return;
-      const entries = getState().snapshot!.state.collections[preview.collection.id]?.entries;
-      if (!entries || !Object.hasOwn(entries, to.id)) return toast('That post is no longer on the site.', 'info');
+      if (!postThere()) return toast('That post is no longer on the site.', 'info');
+      const mine = ++chose.current;
+      // Never over a post whose text or fields could not be saved: that one stays, with what to do about it beside it.
+      const saved = await saveOpenPost();
+      // Another place chosen meanwhile, the result dismissed, or the project closed: this choice is let go.
+      if (mine !== chose.current || getState().modal !== own || getState().snapshot?.workspaceKey !== opening) return;
+      if (!saved) return toast('The entry you are writing has a change that is not saved yet. See the note beside it.', 'error');
+      if (!postThere()) return toast('That post is no longer on the site.', 'info');
       close();
       setState({ leftTab: 'posts', post: { collectionId: preview.collection.id, entryId: to.id }, postView: 'write', postReveal: null });
     };
@@ -730,7 +741,7 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
         )}
         {postsLacking.length > 0 && (
           <section className="import-review-group" aria-labelledby="post-import-posts-lacking">
-            <ReviewHeading id="post-import-posts-lacking">{plural(postsLacking.length, 'post shows', 'posts show')} without a picture</ReviewHeading>
+            <ReviewHeading id="post-import-posts-lacking">{plural(postsLacking.length, 'post is', 'posts are')} missing a picture from the import</ReviewHeading>
             <ul className="import-review post-import-checks post-import-places">
               {postsLacking.map((d) => (
                 <li key={d.id} className="import-review-row post-import-row post-import-place">
@@ -748,7 +759,7 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
               {donePages.map((d) => (
                 <li key={d.id} className="import-review-row post-import-row post-import-place">
                   <b>{titled(d)}</b>
-                  {lacking.has(d.id) && <span className="muted">Shows without a picture</span>}
+                  {lacking.has(d.id) && <span className="muted">Missing a picture from the import</span>}
                   {openButton(d)}
                 </li>
               ))}
@@ -759,7 +770,7 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
           <section className="import-review-group" aria-labelledby="post-import-redirects-done">
             <ReviewHeading id="post-import-redirects-done">Redirects</ReviewHeading>
             <div className="post-import-place">
-              <span>{plural(redirectCount, 'old address now sends visitors to its new one', 'old addresses now send visitors to their new ones')}.</span>
+              <span>Added {plural(redirectCount, 'redirect', 'redirects')} from the old site’s addresses.</span>
               <button className="btn" onClick={() => void go('redirects')} data-testid="post-import-review-redirects">
                 Review redirects
               </button>

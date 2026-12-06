@@ -78,6 +78,7 @@ import type { EndpointToolHost } from '@agent/endpoint-tools';
 import { staticExportEndpoints } from './project/agent-endpoints';
 import type { AgentFontLibrary, AgentImages, AgentLibrary, AuthorSave } from '@agent/orchestrator';
 import { downloadRemoteImage, remoteImageAddressProblem } from './remote-image';
+import { redirectRecords } from '@shared/redirects';
 import { checkPlan, knownPosts, planOperations, planPostImport, postImportTargetProblem, readerPages, selectPlan, widgetPictures, type PostImportPlan } from './posts-import/plan';
 import { collectionSheet, recordImportTargetProblem } from '@engine/record-import';
 import { MAX_RECORD_FILE_BYTES, RecordFileError, readRecordTable } from '@shared/record-table';
@@ -6353,6 +6354,9 @@ export class Controller {
         const updates = [updated ? (updated === 1 ? 'a post' : `${updated} posts`) : '', updatedPages ? (updatedPages === 1 ? 'a page' : `${updatedPages} pages`) : ''].filter(Boolean).join(' and ');
         const label = !updates ? `Import ${brings}` : !brings ? `Update ${updates}` : newPages || updatedPages ? `Import ${brings}, and update ${updates}` : `Import ${brings} and update ${updated}`;
         const operations = planOperations(plan, assetIds, added, { addToNavigation });
+        // The redirects Site settings lists before the import, so the result counts those it added (#3779), a page's
+        // published address it brought back included.
+        const hadRedirects = new Set(redirectRecords(s.state).map((x) => x.from));
         const r = await s.apply({ operations, expectedRevision: pending.revision }, { label, source: 'user' });
         if (!r.ok) {
           if (r.error?.code === 'STALE_REVISION') return stale;
@@ -6363,8 +6367,8 @@ export class Controller {
         const joined = made?.addedToNavigation;
         const footer = made?.addedToFooter;
         const first = plan.posts.find((p) => !p.existing) ?? plan.posts[0];
-        // The old addresses this import kept working, each now a redirect in Site settings (#3779).
-        const redirects = operations.filter((o) => o.type === 'redirect.add' || (o.type === 'entry.create' && !!(o as { redirectFrom?: string }).redirectFrom)).length;
+        // The redirects this import added to Site settings (#3779): some start working only once their post is published.
+        const redirects = redirectRecords(s.state).filter((x) => !hadRedirects.has(x.from)).length;
         return { ok: true, imported: n, updated, importedPages: newPages, updatedPages, pages: plan.pages.map(pageDestination), pictureIssues: [...pictureIssues.values()], redirects, entryId: r.entryId, revision: r.revision, firstEntryId: first?.entryId, ...(typeof joined === 'boolean' ? { addedToNavigation: joined } : {}), ...(typeof footer === 'boolean' ? { addedToFooter: footer } : {}), ...(notes.length ? { notes } : {}) };
       })
     );

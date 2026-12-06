@@ -23,6 +23,9 @@ const ENTRY = [
   "import { flushSync } from 'react-dom';",
   `import { PostImportReviewModal } from ${src('renderer/src/panels/PostImportReview')};`,
   `import { useStore } from ${src('renderer/src/store')};`,
+  `import { setOpenWriter } from ${src('renderer/src/lib/post-draft')};`,
+  // A writer whose save waits until the test lets it go, saved or not.
+  'window.holdWriter = () => { let done; const saving = new Promise((r) => (done = r)); setOpenWriter(() => saving, () => saving); window.releaseWriter = (ok) => done(ok); };',
   'window.mount = (state, preview) => {',
   "  const modal = { kind: 'post-import', opening: 'w', preview };",
   "  flushSync(() => useStore.setState({ screen: 'editor', modal, snapshot: { workspaceKey: 'w', dir: '/project', state, assetUsage: {}, missingAssets: [], revision: 1, history: { canUndo: false, canRedo: false, entries: [] }, readOnly: null } }));",
@@ -30,7 +33,7 @@ const ENTRY = [
   '};',
   'window.toasts = () => useStore.getState().toasts.map((t) => t.text);',
   'window.post = () => useStore.getState().post;',
-  'window.view = () => { const s = useStore.getState(); return { modal: s.modal?.kind ?? null, pageId: s.pageId, post: s.post, leftTab: s.leftTab, postView: s.postView }; };'
+  'window.view = () => { const s = useStore.getState(); return { modal: s.modal?.kind ?? null, pageId: s.pageId, post: s.post, leftTab: s.leftTab, postView: s.postView, siteSettingsGroup: s.siteSettingsGroup }; };'
 ].join('\n');
 
 /** The preload bridge: the import is recorded, and answered with `window.result`. */
@@ -249,7 +252,9 @@ describe.skipIf(!browserInstalled)('the header link in the post import review (#
         { type: 'collection.create', collectionId: 'posts', name: 'Posts', kind: 'editorial', hasBody: true, pages: { detail: true, archive: true }, route: '/blog/' },
         { type: 'entry.create', collectionId: 'posts', entryId: 'en_bread01', title: 'Bread', slug: 'bread' }
       ]).state;
-    const view = () => page.evaluate(() => (globalThis as unknown as { view(): { modal: string | null; pageId: string | null; post: unknown; leftTab: string | null; postView: string } }).view());
+    const view = () => page.evaluate(() => (globalThis as unknown as { view(): { modal: string | null; pageId: string | null; post: unknown; leftTab: string | null; postView: string; siteSettingsGroup: string | null } }).view());
+    const holdWriter = () => page.evaluate(() => (globalThis as unknown as { holdWriter(): void }).holdWriter());
+    const releaseWriter = (ok: boolean) => page.evaluate((ok) => (globalThis as unknown as { releaseWriter(ok: boolean): void }).releaseWriter(ok), ok);
     const about = () => Object.values(site.pages).find((x) => x.id !== site.site.homePageId)!;
     const brought = (): PostImportResult => ({ ok: true, imported: 1, importedPages: 1, pages: [{ kind: 'page', id: about().id, title: 'About us' }], pictureIssues: [{ kind: 'post', id: 'en_bread01', title: 'Bread' }], redirects: 2 });
 
@@ -262,7 +267,8 @@ describe.skipIf(!browserInstalled)('the header link in the post import review (#
       expect(await page.getByTestId('post-import-result-lead').innerText()).toBe('The import is done, but 1 missing picture was left out, so its post or page shows without it.');
       expect(await dialog.getByRole('button', { name: 'Open About us' }).count()).toBe(1);
       expect(await dialog.getByRole('button', { name: 'Open Bread' }).count()).toBe(1);
-      expect(await dialog.textContent()).toContain('2 old addresses now send visitors to their new ones.');
+      expect(await dialog.textContent()).toContain('Added 2 redirects from the old site’s addresses.');
+      expect(await dialog.textContent()).toContain('1 post is missing a picture from the import');
       // Nothing is said twice: no notice beside the result.
       expect(await toasts()).toEqual([]);
     });
@@ -285,7 +291,43 @@ describe.skipIf(!browserInstalled)('the header link in the post import review (#
       await mount(withBread(), preview(false), brought());
       await importing();
       await page.getByRole('button', { name: 'Review redirects' }).click();
-      await expect.poll(view).toMatchObject({ modal: null, leftTab: 'site' });
+      await expect.poll(view).toMatchObject({ modal: null, leftTab: 'site', siteSettingsGroup: 'redirects' });
+    });
+
+    it('stays for imported pages alone', async () => {
+      await mount(withBread(), preview(false), { ok: true, imported: 0, importedPages: 1, pages: brought().pages });
+      await importing();
+      await page.getByRole('button', { name: 'Open About us' }).waitFor();
+      expect(await toasts()).toEqual([]);
+    });
+
+    it('stays for a post missing a picture alone', async () => {
+      await mount(withBread(), preview(false), { ok: true, imported: 1, pictureIssues: brought().pictureIssues });
+      await importing();
+      await page.getByRole('button', { name: 'Open Bread' }).waitFor();
+      expect(await toasts()).toEqual([]);
+    });
+
+    it('lets a post still saving the writer go once another place is chosen', async () => {
+      await mount(withBread(), preview(false), brought());
+      await importing();
+      await holdWriter();
+      await page.getByRole('button', { name: 'Open Bread' }).click();
+      await page.getByRole('button', { name: 'Open About us' }).click();
+      await expect.poll(view).toMatchObject({ modal: null, pageId: about().id });
+      await releaseWriter(true);
+      await page.evaluate(() => new Promise((r) => setTimeout(r, 50)));
+      expect(await view()).toMatchObject({ post: null, pageId: about().id });
+    });
+
+    it('keeps the result, and says why, when the post being written could not be saved', async () => {
+      await mount(withBread(), preview(false), brought());
+      await importing();
+      await holdWriter();
+      await page.getByRole('button', { name: 'Open Bread' }).click();
+      await releaseWriter(false);
+      await expect.poll(toasts).toEqual(['The entry you are writing has a change that is not saved yet. See the note beside it.']);
+      expect(await view()).toMatchObject({ modal: 'post-import', post: null });
     });
 
     it('says a page gone since is no longer on the site, and stays', async () => {

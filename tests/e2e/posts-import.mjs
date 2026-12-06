@@ -96,7 +96,7 @@ await modal.getByTestId('post-import-result-lead').waitFor({ timeout: 60000 });
 assert.match(await modal.getByTestId('post-import-result-lead').innerText(), /^The import is done, but 1 missing picture was left out, so its post or page shows without it\. Undo import takes the whole import back\.$/);
 assert.equal(await modal.getByRole('button', { name: 'Open About us' }).count(), 1, 'the imported page is offered');
 assert.equal(await modal.getByRole('button', { name: 'Open Summer plans' }).count(), 1, 'the draft that lost its picture is offered');
-assert.match(await modal.innerText(), /5 old addresses now send visitors to their new ones\./);
+assert.match(await modal.innerText(), /(^|\n)Added 5 redirects from the old site’s addresses\./);
 assert.equal(await modal.getByRole('button', { name: 'Review redirects' }).count(), 1);
 await modal.getByRole('button', { name: 'Close' }).last().click();
 await modal.waitFor({ state: 'detached' });
