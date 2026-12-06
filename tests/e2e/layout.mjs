@@ -486,6 +486,7 @@ assert.ok(opened.ok, `the project opens again (${opened.message ?? ''})`);
 await win.waitForSelector('.editor');
 await win.frameLocator('.frame-box iframe').locator('body *').first().waitFor({ timeout: 90000 });
 l = await settled(1100);
+// Its saved 75% zoom is the author's own, which the right panel's room would not change: both panels open (#3765).
 assert.ok(l.side && l.dock, 'both panels are open');
 assert.deepEqual(await panels(), { side: 200, dock: 364 }, 'the saved widths are fitted to the small window');
 assert.equal(l.canvas.width, CANVAS_MIN, 'the reopened canvas keeps its minimum');
@@ -524,8 +525,11 @@ step('a new project starts with the default widths, not the last project’s');
 await win.evaluate(() => window.builder.projects.close());
 await win.waitForSelector('.welcome');
 await createProject(win, { name: 'Second Shelf', parentDir: join(WORK, 'sites'), starter: 'blank', sampleImages: false });
-await settled(1440);
-assert.deepEqual(await panels(), { side: 260, dock: 320 });
+l = await settled(1440);
+// A 1440px window is narrower than the one the app opens at: the sidebar at its default width shows alone, and the
+// right panel waits for the first pick (#3765).
+assert.ok(l.side && !l.dock, 'the right panel waits for a pick');
+assert.equal(l.side.width, 260, 'the sidebar at its default width');
 await eventually(async () => assert.equal(await widthField.inputValue(), '1280', 'the new project previews at the desktop width'));
 await eventually(async () => {
   assert.match(await toolbar.locator('.zoom-btn').getAttribute('aria-label'), /^Zoom: fit to window, \d+%$/, 'the new project fits the preview to the window');

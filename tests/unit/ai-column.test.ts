@@ -84,7 +84,7 @@ beforeAll(async () => {
 beforeEach(() => {
   win.innerWidth = 1728;
   focusInAi = false;
-  setState({ snapshot, pageId: home, modal: null, leaving: false, mode: 'edit', leftTab: 'pages', workspace: null, dockOpen: true, aiOpen: false, rightTab: 'inspect', selection: null, layerSet: null, definitionMode: null, templateMode: null, conversation: { id: 'c_1', messages: [] }, chatImages: {}, chatMode: 'ask', chatContextEnabled: { page: true, scope: 'selection' }, chatTargetSite: null, chatCommand: null, toasts: [] });
+  setState({ snapshot, pageId: home, modal: null, leaving: false, mode: 'edit', leftTab: 'pages', workspace: null, dockOpen: true, dockAwaitsPick: false, aiOpen: false, rightTab: 'inspect', selection: null, layerSet: null, definitionMode: null, templateMode: null, conversation: { id: 'c_1', messages: [] }, chatImages: {}, chatMode: 'ask', chatContextEnabled: { page: true, scope: 'selection' }, chatTargetSite: null, chatCommand: null, toasts: [] });
 });
 
 const panels = () => {
@@ -162,6 +162,41 @@ describe('one panel on the right (#3008)', () => {
     expect(oneRightPanel(ai, { aiOpen: true })).toEqual({ aiOpen: true });
     expect(oneRightPanel(dock, { dockOpen: true })).toEqual({ dockOpen: true });
     expect(oneRightPanel(dock, { leftTab: 'layers' })).toEqual({ leftTab: 'layers' });
+  });
+
+  it.each([1100, 1280, 1440])('keeps a right panel waiting for the first pick until anything shows or hides the right side, at %ipx (#3765)', (width) => {
+    win.innerWidth = width;
+    const waits = () => (getState() as unknown as { dockAwaitsPick: boolean }).dockAwaitsPick;
+    const arm = () => {
+      setState({ dockOpen: false, dockAwaitsPick: true });
+      expect(waits()).toBe(true);
+    };
+    arm();
+    // Armed again while it waits (a project opening after another): the update's own word stands.
+    setState({ dockOpen: false, dockAwaitsPick: true });
+    expect(waits()).toBe(true);
+    // The sidebar, the selection and the right panel's view say nothing of the right side.
+    setState({ leftTab: 'layers' });
+    setState({ selection: ref, rightTab: 'styles' });
+    expect(waits()).toBe(true);
+    // Hidden again (its shortcut pressed twice): the author's, and a pick leaves it hidden from now on.
+    setState({ dockOpen: false });
+    expect(waits()).toBe(false);
+    // The AI column brought forward, or put away: the right side is the author's too.
+    arm();
+    setState({ aiOpen: true });
+    expect(waits()).toBe(false);
+    setState({ aiOpen: false });
+    arm();
+    setState({ aiOpen: false });
+    expect(waits()).toBe(false);
+    expect(panels()).toMatchObject({ dock: false, ai: false });
+    // A double-click on another element with nothing to type into brings it forward on the Inspector, and ends the wait.
+    arm();
+    actions.selectOnPage(other, doubleClickPanel(getState()));
+    expect(getState().selection?.nodeId).toBe(otherId);
+    expect(panels()).toMatchObject({ dock: true, tab: 'inspect' });
+    expect(waits()).toBe(false);
   });
 
   it('is the right side’s one panel in the compact layout, taking the sidebar’s room as the right panel does', () => {

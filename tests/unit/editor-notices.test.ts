@@ -122,6 +122,29 @@ describe.skipIf(!browserInstalled)('notices (#827)', { timeout: 30_000 }, () => 
   const wait = (ms: number) => page.clock.runFor(ms);
   const awayFromNotices = () => page.mouse.move(2, 2);
 
+  it('says an error from an assertive alert region of its own, never one nested in the polite status (#3755)', async () => {
+    await say('Copied Gallery', 'info');
+    await say('Not a project folder');
+    expect(await page.locator('[role="status"] [role="alert"], [role="alert"] [role="status"]').count()).toBe(0);
+    expect(await page.locator('.toast-group[role="alert"][aria-live="assertive"] .toast.error').allTextContents()).toHaveLength(1);
+    expect(await page.locator('.toast-group[role="status"][aria-live="polite"] .toast.info').allTextContents()).toHaveLength(1);
+    expect(await page.locator('.toast-text[role]').count()).toBe(0);
+  });
+
+  it('dims a notice already up when a dialog opens, and not one the dialog raises (#3755)', async () => {
+    await say('Not a project folder');
+    await page.evaluate(`openModal(true)`);
+    await awayFromNotices();
+    await say('Raised by the dialog');
+    const filter = (text: string) => page.evaluate<string>(`getComputedStyle([...document.querySelectorAll('.toast')].find((n) => n.textContent.includes(${JSON.stringify(text)}))).filter`);
+    expect(await notice('Not a project folder').getAttribute('data-stale')).toBe('');
+    await expect.poll(() => filter('Not a project folder')).not.toBe('none');
+    expect(await notice('Raised by the dialog').getAttribute('data-stale')).toBeNull();
+    await expect.poll(() => filter('Raised by the dialog')).toBe('none');
+    await page.evaluate(`openModal(false)`);
+    await expect.poll(() => notice('Not a project folder').getAttribute('data-stale')).toBeNull();
+  });
+
   it('keeps an error until it is dismissed, and lets information go after four seconds', async () => {
     const long = `Could not open the project: ${'the manifest is damaged. '.repeat(12)}`;
     await say(long);
@@ -129,7 +152,8 @@ describe.skipIf(!browserInstalled)('notices (#827)', { timeout: 30_000 }, () => 
     await say('Saved', 'success');
     // The installed clock also moves with real time, so the checks leave most of a second to spare.
     await wait(3_000);
-    expect(await shown()).toEqual([long, 'Copied Gallery', 'Saved']);
+    // Errors sit in their own alert region, after the status one.
+    expect(await shown()).toEqual(['Copied Gallery', 'Saved', long]);
     await wait(1_100);
     await expect.poll(shown).toEqual([long]);
     await say('An error with an action', 'error', 'Copy text');

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { createProject, eventually, launch, scratch, step, clickPreview } from './harness.mjs';
+import { createProject, eventually, launch, scratch, step, clickPreview, MOD } from './harness.mjs';
 
 const { WORK, SHOTS: OUT, cleanup } = scratch('smoke');
 const { app, win, errors } = await launch(WORK);
@@ -66,11 +66,15 @@ assert.deepEqual(await rightRail.getByRole('button').evaluateAll((all) => all.ma
 assert.equal(await win.locator('#editor-dock [role="tab"]').count(), 0);
 /** The right panel's view the right rail presses: what the window shows. */
 const selectedTab = () => win.locator('.rail-right :is([data-rail="inspect"], [data-rail="styles"])[aria-pressed="true"]').getAttribute('data-rail');
-assert.equal(await selectedTab(), 'inspect', 'a new window opens on the Inspector');
-// A new project shows the Inspector alone. Opening the AI switches the right side to it.
+// The harness's 1440px window is narrower than the one the app opens at: a new project shows the sidebar alone, the
+// right panel waiting for the first pick on the page (#3765). Asked for, it opens on the Inspector.
 const aiToggle = win.locator('.rail-right [data-rail="ai"]');
 assert.equal(await aiToggle.getAttribute('aria-pressed'), 'false', 'a new project opens with the AI closed');
-assert.equal(await win.locator('#editor-dock').isVisible(), true, 'and the right panel showing');
+assert.equal(await win.locator('#editor-dock').isVisible(), false, 'and the right panel waiting for a pick');
+await rightRail.getByRole('button', { name: 'Inspector', exact: true }).click();
+await win.locator('#editor-dock').waitFor();
+assert.equal(await selectedTab(), 'inspect', 'the right panel opens on the Inspector');
+// A new project shows the Inspector alone. Opening the AI switches the right side to it.
 await aiToggle.click();
 await win.locator('#editor-ai').getByText('Connect an AI provider').first().waitFor();
 assert.equal(await win.locator('#editor-dock').isVisible(), false, 'the AI takes the right panel’s place in the default window');
@@ -136,6 +140,16 @@ await eventually(async () => assert.match(await chipLabel(), /heading/i, 'clicki
 await win.screenshot({ path: join(OUT, '04-selected-heading.png') });
 assert.equal(await aiToggle.getAttribute('aria-pressed'), 'false', 'and so does selecting inside the selection');
 
+/**
+ * A project reopened in the harness's 1440px window shows the sidebar alone, the right panel waiting for the first pick
+ * (#3765). Its shortcut shows it on the view it holds, which a pick would turn to the Inspector.
+ */
+const revealRightPanel = async () => {
+  assert.equal(await win.locator('#editor-dock').isVisible(), false, 'the right panel waits for a pick');
+  await win.keyboard.press(`${MOD}+Shift+Backslash`);
+  await win.locator('#editor-dock').waitFor();
+};
+
 step('a view chosen in the project is the one it reopens on, and so is the AI column hidden');
 const projectDir = (await win.evaluate(() => window.builder.project.snapshot())).dir;
 await rightRail.getByRole('button', { name: 'Site styles', exact: true }).click();
@@ -145,6 +159,7 @@ assert.ok((await win.evaluate(() => window.builder.projects.close())).ok, 'the p
 await win.waitForSelector('.welcome');
 assert.ok((await win.evaluate((d) => window.builder.projects.open(d), projectDir)).ok, 'the project reopens');
 await win.waitForSelector('.editor');
+await revealRightPanel();
 await eventually(async () => assert.equal(await selectedTab(), 'styles', 'the saved view is kept'));
 await win.locator('#dock-panel-styles').waitFor();
 assert.equal(await aiToggle.getAttribute('aria-pressed'), 'false', 'and the AI stays hidden');
@@ -157,6 +172,7 @@ for (const [saved, opens] of [['styles', 'styles'], ['project', 'inspect'], ['ou
   writeFileSync(workspaceFile, JSON.stringify({ ...JSON.parse(readFileSync(workspaceFile, 'utf8')), rightTab: saved }));
   assert.ok((await win.evaluate((d) => window.builder.projects.open(d), projectDir)).ok, 'the project reopens');
   await win.waitForSelector('.editor');
+  await revealRightPanel();
   await eventually(async () => assert.equal(await selectedTab(), opens, `a saved "${saved}" opens ${opens}`));
   await win.locator(`#dock-panel-${opens}`).waitFor();
 }

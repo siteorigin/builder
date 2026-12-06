@@ -6,7 +6,7 @@ import { clickTargetIn } from '../../lib/model';
 import type { ElementRef } from '@shared/types';
 import { refKey, sameRef } from '@shared/types';
 import { aiActivity, api, commitDraft, getOverlay, getState, setOverlay, setState, toast, type Rect } from '../../store';
-import { PROTOCOL, acceptMessage, frameShowsOrigin, staleFor, viewAfter, type BridgeMessage, type FrameView } from '../../lib/bridge';
+import { PROTOCOL, acceptMessage, frameShowsOrigin, inPage, staleFor, viewAfter, type BridgeMessage, type FrameView } from '../../lib/bridge';
 import { bindDescOf, chainOf, descOrNull, selectedTextsOf, emptyAreaOf, rectList, sameRects, slotBoxes, spacingOf, type FrameEmptyArea, type FrameSpacing, type SlotBox } from '../../lib/payload';
 import { blocksFromDom, richDom } from '../../lib/richtext';
 import { collectionIndexRoutes, linkRoutes } from '@shared/archives';
@@ -27,7 +27,7 @@ import { pointerPickOnPage } from '../../lib/inspector-focus';
 import { keyboardLeavesPage } from '../../lib/clip-keys';
 import { formSendOf, formsOf, sendSettled, type FormSend, type PracticeResult, type PreviewForm } from '../../lib/form-practice';
 import { isRemoteShell, loadedRevision, shellRole } from '../../lib/remote-session';
-import { canvasPickPanel, doubleClickPanel, rightSideKey } from '../../lib/right-rail';
+import { canvasPickPanel, clickPickPanel, doubleClickPanel, rightSideKey } from '../../lib/right-rail';
 import { contentJumpsOffered, entryTitle, openEntryFrom, sectionOf } from '../../lib/collection-jumps';
 import { codeTextEntry, entryAt } from '../../lib/entry-source';
 import { isReadOnlyCollection } from '../../lib/content';
@@ -37,6 +37,7 @@ import { perfCount, perfMark, perfOn, perfWork } from '../../lib/perf';
 import { copyEditing, copyGrant } from '../../lib/copy-only';
 import { leavingForPage, visitWanted, visitWantedReload } from './navigation';
 import { editDescKey, frameTextFocus } from './inline-edit-state';
+import { dismissTooltip, pointerInFrame } from '../../components/Tooltip';
 
 /** Whether two reports measured the same element (or both nothing). */
 const sameMeasured = (a: BridgeDesc | null, b: BridgeDesc | null) => a === b || (!!a && !!b && a.ctx === b.ctx && a.node === b.node && (a.items || '') === (b.items || '') && (a.part || '') === (b.part || '') && a.slot === b.slot);
@@ -511,7 +512,8 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           // the right side has changed since the click was made (one held for the page to catch up). Before the blur below,
           // so focus is still the page's and stays with the selection.
           const now = getState();
-          const panel = next && (!held || held.right === rightSideKey(now)) ? canvasPickPanel(now) : null;
+          // A right panel the project opened without in a narrow window comes forward for the first pick (#3765).
+          const panel = next && (!held || held.right === rightSideKey(now)) ? clickPickPanel(now) : null;
           if (panel) setState(panel);
           // A press of the pointer on the page makes the selection the keyboard's target (lib/clip-keys, #1361). Blurred
           // rather than moved, as pagePick does: the window's last input was a key, so a moved focus would draw a ring.
@@ -799,6 +801,11 @@ export function useBridgeMessages(ctx: BridgeContext): void {
       const known = viewNow();
       const m = acceptMessage(e, frameRef.current, origin, session, known);
       if (!m) return;
+      // The person is working in the page: a tooltip the editor's chrome still shows gives way, whatever the canvas does with it.
+      if (inPage(m)) {
+        if (m.type === 'hover') pointerInFrame(typeof m.payload.at === 'number' ? m.payload.at : undefined);
+        else dismissTooltip();
+      }
       // A page loaded, moved on in place or caught up with a change: what it reports from here on is about that.
       frameView.current = { session, view: viewAfter(m, known) };
       // A measurement the editor waits on, taken from a page or revision since left (or asked of one the frame had

@@ -23,6 +23,9 @@ export function windowChrome(platform: string): WindowChrome {
   return { titleBar: platform === 'win32' ? 'overlay' : 'system', menuButton: true };
 }
 
+/** The window the app first opens at, before the author has sized it: the size the editor's layout is written for. */
+export const DEFAULT_WINDOW = { width: 1480, height: 920 } as const;
+
 /** The top bar's height (--toolbar-h in styles/tokens.css), which the caption buttons fill on Windows. */
 export const TOP_BAR_HEIGHT = 52;
 

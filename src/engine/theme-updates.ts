@@ -13,7 +13,7 @@
 import type { ComponentDefinition, InstanceNode, NodeTree, ProjectState } from '@shared/types';
 import { repeatProp, isBinding, sameValueType, slotChildren, slotFallback } from '@shared/types';
 import type { Op } from '@shared/ops';
-import type { ApplyContext } from './apply';
+import type { ApplyContext } from './apply-types';
 import { getTheme, listThemes, themeLockEntry } from '@catalogue/index';
 import { definitionHash } from '@shared/definition-hash';
 import { variantOptions } from '@shared/variants';
