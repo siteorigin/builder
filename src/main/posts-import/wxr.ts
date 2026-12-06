@@ -9,7 +9,7 @@ import type { RichPages } from '@shared/richtext';
 import { XmlError, childElement, childElements, childText, parseXml, textOf, type XmlElement } from './xml';
 import { readContained } from './files';
 import { folderLookup } from './pictures';
-import { MAX_EXPORT_BYTES, type KnownPosts, type ParsedSource, type SourcePost } from './source';
+import { MAX_EXPORT_BYTES, type KnownPosts, type ParsedSource, type ReportProgress, type SourcePost } from './source';
 import { postMeta, type PostMeta } from './wordpress-meta';
 import { wordpressSiteKey, type WordPressItem, type WordPressItemTerm, type WordPressSite, type WordPressTerm } from './wordpress-site';
 import { wordpressSource } from './wordpress-source';
@@ -30,8 +30,9 @@ export function wxrPostMeta(item: XmlElement): PostMeta {
 }
 
 /** The export's text: its bytes, read as the import reads a file, are let go of once it is decoded. */
-async function exportText(realRoot: string, file: string, label: string): Promise<string> {
-  const bytes = await readContained(realRoot, file, MAX_EXPORT_BYTES).catch((e: Error) => {
+async function exportText(realRoot: string, file: string, label: string, progress?: ReportProgress): Promise<string> {
+  progress?.({ phase: 'file', done: 0 });
+  const bytes = await readContained(realRoot, file, MAX_EXPORT_BYTES, undefined, progress && ((done, total) => progress({ phase: 'file', done, total }))).catch((e: Error) => {
     throw new Error(`${label} can’t be read: ${e.message}`);
   });
   return bytes.toString('utf8');
@@ -89,12 +90,14 @@ function wxrTerms(channel: XmlElement): WordPressTerm[] {
 
 /**
  * The WordPress site export `text` (named `label`) holds. Each item's part of the export is let go of once it is read,
- * so the export is never held twice. Throws, saying why, for a file that is not a WordPress export.
+ * so the export is never held twice. Throws, saying why, for a file that is not a WordPress export. `progress` is told
+ * how far the parse has got (#3691).
  */
-export function readWxr(text: string, label: string): WordPressSite {
+export function readWxr(text: string, label: string, progress?: ReportProgress): WordPressSite {
   let doc: XmlElement;
   try {
-    doc = parseXml(text);
+    progress?.({ phase: 'parse', done: 0, total: text.length });
+    doc = parseXml(text, undefined, progress && ((done, total) => progress({ phase: 'parse', done, total })));
   } catch (e) {
     throw new Error(`${label} is not a WordPress export that can be read: ${e instanceof XmlError ? e.message : 'it is damaged.'}`);
   }
@@ -128,12 +131,13 @@ export function readWxr(text: string, label: string): WordPressSite {
 /**
  * The posts of WordPress export `file`, and with `withPages` its ordinary pages (#1847), as wordpressSource converts
  * them: `postTypes` names the post types read as posts (#2132), and with `emit` posts are handed to it in batches as
- * they are read, the source returned holding only those read after the last batch.
+ * they are read, the source returned holding only those read after the last batch. `progress` is told how far the read
+ * has got (#3691).
  */
-export async function readWordPress(file: string, pages: RichPages, emit?: (posts: SourcePost[]) => void, known?: KnownPosts, withPages = false, postTypes?: readonly string[]): Promise<ParsedSource> {
+export async function readWordPress(file: string, pages: RichPages, emit?: (posts: SourcePost[]) => void, known?: KnownPosts, withPages = false, postTypes?: readonly string[], progress?: ReportProgress): Promise<ParsedSource> {
   const root = dirname(file);
   const realRoot = await fs.realpath(root);
   const label = basename(file);
-  const site = readWxr(await exportText(realRoot, file, label), label);
-  return wordpressSource(site, { label, pictures: folderLookup(root, realRoot), pages, emit, known, withPages, postTypes, consume: true });
+  const site = readWxr(await exportText(realRoot, file, label, progress), label, progress);
+  return wordpressSource(site, { label, pictures: folderLookup(root, realRoot), pages, emit, known, withPages, postTypes, consume: true, progress });
 }

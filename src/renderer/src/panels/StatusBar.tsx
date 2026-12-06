@@ -23,6 +23,7 @@ import { goToShellPart, groupCount, liveGroup, openAsset, openOutline, pageOutOf
 import { destinationForDiagnostic, destinationLabel, diagnosticTarget } from '../lib/destinations';
 import { openEditorDestination } from '../lib/open-destination';
 import { NotesControl } from './NotesPopover';
+import { PostReadStatus } from './PostReadStatus';
 import { healthDiagnostics, sampleGroups, sampleInventory, sampleKindOf, type SampleArea, type SampleItem } from '../lib/sample-review';
 import type { SampleContactKind } from '@shared/sample-contact';
 import { diagnosticHandoff, findingHandoff, guestCanSend, type SeoHandoff } from '../lib/seoHandoff';
@@ -215,6 +216,7 @@ export function StatusBar() {
           {label}
         </span>
       )}
+      <PostReadStatus />
       {snap.readOnly && (
         <>
           <span className="status-sep" aria-hidden="true" />

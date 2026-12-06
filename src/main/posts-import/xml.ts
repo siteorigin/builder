@@ -47,8 +47,14 @@ export function decodeXmlText(s: string): string {
   });
 }
 
-/** The document's root element. Throws XmlError, saying what is wrong, for anything that is not well-formed XML. */
-export function parseXml(input: string, limits: XmlLimits = XML_LIMITS): XmlElement {
+/** How many tags and runs of text the reader takes between telling `onProgress` how far it has got. */
+const PROGRESS_EVERY = 2048;
+
+/**
+ * The document's root element. Throws XmlError, saying what is wrong, for anything that is not well-formed XML. With
+ * `onProgress`, it is told every so often how many characters of the text are behind it, out of how many (#3691).
+ */
+export function parseXml(input: string, limits: XmlLimits = XML_LIMITS, onProgress?: (done: number, total: number) => void): XmlElement {
   if (input.length > limits.maxChars) throw new XmlError(`it is larger than ${Math.round(limits.maxChars / 1_000_000)} MB.`);
   const text = input.charCodeAt(0) === 0xfeff ? input.slice(1) : input;
   const stack: XmlElement[] = [];
@@ -80,7 +86,9 @@ export function parseXml(input: string, limits: XmlLimits = XML_LIMITS): XmlElem
     return end;
   };
 
+  let steps = 0;
   while (i < text.length) {
+    if (onProgress && ++steps % PROGRESS_EVERY === 0) onProgress(i, text.length);
     const lt = text.indexOf('<', i);
     if (lt < 0) {
       pending += decodeXmlText(text.slice(i));

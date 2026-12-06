@@ -4,10 +4,14 @@
  * import from it against the open project (see plan.ts).
  */
 import { createHash } from 'node:crypto';
+import type { PostReadProgress } from '@shared/api';
 import type { RichText } from '@shared/types';
 import type { SoSection } from './siteorigin';
 
 export type SourceKind = 'wordpress' | 'markdown';
+
+/** Told how far a read has got as the reader works (#3691): the import reader sends it on, a little at a time. */
+export type ReportProgress = (progress: PostReadProgress) => void;
 
 /** A category or tag as the source names it, with the ID it had there (a WordPress nicename) when it had one. */
 export interface SourceTerm {
