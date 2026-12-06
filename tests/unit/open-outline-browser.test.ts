@@ -261,10 +261,10 @@ describe.skipIf(!browserInstalled)('opening a recent project shows one loading s
   it('draws the outline at the project’s own panel widths and page size from the click, so its snapshot moves nothing', async () => {
     await so('packsReady');
     expect((await clickAndLook('Coast Florist')).outline).toBe(true);
-    // Its saved sidebar width, and its page at half of its 768px preview width. The right panel waits for the first pick
-    // in a 1280px window (#3765).
+    // Its saved sidebar and dock widths, and its page at half of its 768px preview width: a zoom of the author's own,
+    // which the right panel's room would not change, so the panel shows in a 1280px window too (#3765).
     const clicked = await outlineSizes();
-    expect(clicked).toEqual({ side: 300, dock: null, page: 384 });
+    expect(clicked).toEqual({ side: 300, dock: 400, page: 384 });
     // Its own sidebar view too, which the editor opens on.
     expect(await so('layout')).toEqual({ leftTab: 'layers', leftWidth: 300, rightWidth: 400, viewport: 768, zoom: 0.5 });
     await expect.poll(opens).toEqual([['open', '/sites/coast', null]]);
@@ -276,7 +276,7 @@ describe.skipIf(!browserInstalled)('opening a recent project shows one loading s
     expect(await so('opening')).toBeNull();
     expect(await visible('.editor-skeleton')).toBe(true);
     expect(await outlineSizes()).toEqual(clicked);
-    expect(await so('dock')).toMatchObject({ dockOpen: false, dockAwaitsPick: true });
+    expect(await so('dock')).toMatchObject({ dockOpen: true, dockAwaitsPick: false });
   });
 
   it('draws a project left with the AI at the right side’s one width, as the editor will (#3021)', async () => {
