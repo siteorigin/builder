@@ -1102,7 +1102,8 @@ describe('a packaged build, with the starter’s tools shipped installed (#3828)
   /** The folders each check of what the tools need was asked about. */
   let checks: string[] = [];
   let realCp: typeof fsp.cp;
-  let cp: ReturnType<typeof vi.spyOn<typeof fsp, 'cp'>>;
+  const spyCp = () => vi.spyOn(fsp, 'cp');
+  let cp: ReturnType<typeof spyCp>;
   /** How many times the shipped tools were copied. */
   const copies = () => cp.mock.calls.filter(([from]) => String(from).startsWith(shippedTree())).length;
   beforeEach(() => {
@@ -1118,7 +1119,7 @@ describe('a packaged build, with the starter’s tools shipped installed (#3828)
       return { ...cacheCoverage(packages, req.caches), packages };
     });
     realCp = fsp.cp.bind(fsp);
-    cp = vi.spyOn(fsp, 'cp');
+    cp = spyCp();
     ship();
     launch();
   });
