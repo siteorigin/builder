@@ -419,8 +419,8 @@ describe('a takeover at the last moment', () => {
     // Owned through the whole snapshot, then taken over as the archive is about to be put in place. The takeover goes
     // in when delivery starts rather than at a count of ownership checks: the export's own checks change as it gains
     // steps, and background work (a history sweep, the opening's icon refresh) checks ownership in the same window.
-    const internals = c as unknown as { publish: (...args: unknown[]) => Promise<string | null> };
-    const deliver = internals.publish.bind(c);
+    const internals = (c as unknown as { exports: { publish: (...args: unknown[]) => Promise<string | null> } }).exports;
+    const deliver = internals.publish.bind(internals);
     const delivered: Array<string | null> = [];
     vi.spyOn(internals, 'publish').mockImplementation(async (...args: unknown[]) => {
       lockByAnother(dir);

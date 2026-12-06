@@ -3313,6 +3313,10 @@ function nodeSetStyle(state: ProjectState, op: Op<'node.setStyle'>): OpResult {
     const err = stateStyleError(op.property, op.state);
     if (err) fail(err);
   }
+  // Code is told which picture to frame by its own placement only (the generator's instanceFrame), so a look's Parallax on
+  // a placed component would be saved and move nothing. Clearing one is always allowed.
+  if (op.property === 'parallax' && op.value !== null && op.variant !== undefined && node.kind === 'instance')
+    fail('Parallax on a placed component is set on that placement itself, not in a look: set it on the placement, with no variant.');
   // A hex colour typed without its # is saved with one.
   if (STYLE_PROP_MAP[op.property].kind === 'color' && typeof op.value === 'string') op = { ...op, value: normalizeColorText(op.value) };
   if (isStylePropRef(op.value)) {
@@ -4099,10 +4103,12 @@ function madeDarkPalette(state: ProjectState) {
  * Every theme style back to its theme value, with a dark palette made from the light one (shown or kept while the site
  * has one palette) made again from the restored colours; colours only staged for a first one stay staged. It is one
  * step because no order of single changes is safe: a light reset can loop through the old dark palette's links, and a
- * palette made before the resets has the old colours. Only the end state is checked.
+ * palette made before the resets has the old colours. Only the end state is checked. The site's own motion style goes
+ * too, so it shows its theme's again (catalogue/motion.ts).
  */
 function tokenResetAll(state: ProjectState): OpResult {
   for (const t of getTheme(state.site.themeId).tokens) delete state.tokens.overrides[t.id];
+  delete state.tokens.motion;
   if (state.tokens.darkOverrides && !state.tokens.darkPending) state.tokens.darkOverrides = madeDarkPalette(state);
   assertNoTokenCycles(state);
   return {};
@@ -5188,10 +5194,16 @@ function withControls(node: GraphNode): { styleControls?: string[] } {
   return controls ? { styleControls: controls } : {};
 }
 
-/** A component placed at the root of a new one: the root offers what that component's own root offers. */
+/**
+ * A component placed at the root of a new one: the root offers what that component's own root offers, but Parallax,
+ * which the code that frames the picture is told of by its own placement only (the generator's codeFrameKind): the new
+ * component's placements pass nothing on to it.
+ */
 function rootControls(state: ProjectState, node: InstanceNode): { styleControls?: string[] } {
+  // A design's root keeps it: its own element is framed by its own rules, which every placement's class reaches.
   const def = own(state.components, node.definitionId);
-  const controls = def ? partStyleControls(def, 'root') : undefined;
+  const listed = def ? partStyleControls(def, 'root') : undefined;
+  const controls = def?.kind === 'code' ? listed?.filter((c) => c !== 'parallax') : listed;
   // Kept as listed, an empty list included: it offers only Hidden on a placement, never every property.
   return controls ? { styleControls: [...controls] } : {};
 }

@@ -18,8 +18,11 @@ import { makeInstance } from '@engine/install';
 import { P, item, prop } from '@catalogue/dsl';
 import { STYLES_DIR, generateProject, pageFile } from '@generator/index';
 import { appearJs } from '@generator/appear';
-import { projectDesign } from './fixtures/packs';
+import { projectDesign, withoutThemeMotion } from './fixtures/packs';
 import { renderRoute } from './fixtures/render-route';
+
+// What these tests check stands apart from the motion style Foundation gives a site without its own (#3510).
+withoutThemeMotion();
 
 const ENGINES = ([['chromium', chromium], ['webkit', webkit]] as Array<[string, BrowserType]>).filter(([, engine]) => existsSync(engine.executablePath()));
 const ORIGIN = 'http://site.test';

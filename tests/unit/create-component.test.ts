@@ -410,8 +410,11 @@ describe('a component made from a section (#173)', () => {
     const sectionDef = s.components['foundation.layout.section'];
     expect(def.parts.root.label).toBe('Section');
     expect(def.description).toBe('Project component created from Section.');
-    expect(def.parts.root.styleControls).toEqual(partStyleControls(sectionDef, 'root'));
-    expect(placementStyleControls(def, 'root', false)).toEqual([...partStyleControls(sectionDef, 'root')!, 'hidden']);
+    // All but Parallax, which only the Section's own placement can turn on (#3504).
+    const offered = partStyleControls(sectionDef, 'root')!;
+    expect(offered).toContain('parallax');
+    expect(def.parts.root.styleControls).toEqual(offered.filter((c) => c !== 'parallax'));
+    expect(placementStyleControls(def, 'root', false)).toEqual([...offered.filter((c) => c !== 'parallax'), 'hidden']);
     const r = applyOperations(named, [{ type: 'component.createFromNode', owner: page, nodeId: section, name: 'Intro band' }]);
     expect(r.state.components[r.results[0].definitionId as string].parts.root.label).toBe('Studio intro');
     expect(r.state.components[r.results[0].definitionId as string].description).toBe('Project component created from Studio intro.');

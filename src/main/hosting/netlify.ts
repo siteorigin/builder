@@ -192,7 +192,16 @@ function fieldErrors(body: unknown): string[] {
     .map((v) => v.toLowerCase());
 }
 
+/** What Netlify says in an error answer's `message` (redacted of the token at the request), null when it says nothing beyond a bare "Forbidden". */
+function refusalOf(body: unknown): string | null {
+  if (!isRecord(body)) return null;
+  const said = str(body.message)?.replace(/\s+/g, ' ').trim();
+  if (!said || /^(?:forbidden|access denied|unauthorized)\.?$/i.test(said)) return null;
+  return said;
+}
+
 const MESSAGES = {
+  outOfCredits: 'Netlify has stopped new deploys for this account until credits are added. Check the team’s billing at Netlify, then publish again.',
   unreachable: 'Netlify could not be reached. Check your internet connection, then try again.',
   slow: 'Netlify did not answer in time. Try again in a few minutes.',
   authRejected: 'Netlify refused the token: it may have been revoked or expired. Connect Netlify again with a new personal access token.',
@@ -215,7 +224,12 @@ function failure(e: unknown, notFound = MESSAGES.siteGone): HostingError {
     // The token itself refused (revoked, or a sign-in removed from the account's authorized applications): a sign-in's
     // connection says to sign in again in place of this (controller.ts, hostingAccess).
     if (e.status === 401) return new HostingError('auth-rejected', MESSAGES.authRejected, { tokenRefused: true });
-    if (e.status === 403) return new HostingError('auth-rejected', MESSAGES.forbidden);
+    if (e.status === 403) {
+      const said = refusalOf(e.body);
+      // An account out of credits: Netlify blocks new deploys, which the token cannot change, so the connection stays as it is.
+      if (said && /credit usage exceeded|credits? (?:are|is|have been) (?:used|exhausted)|out of credits/i.test(said)) return new HostingError('failed', MESSAGES.outOfCredits);
+      return new HostingError('auth-rejected', said ? `${MESSAGES.forbidden} Netlify said: ${said.length > 240 ? `${said.slice(0, 237)}...` : said}` : MESSAGES.forbidden);
+    }
     if (e.status === 404) return new HostingError('not-found', notFound);
     if (e.status === 429) return new HostingError('failed', e.retryAfterMs !== null && e.retryAfterMs > 10 * 60_000 ? `Netlify is limiting requests: it takes a few deployments a minute and up to 100 a day. Try again in about ${waitFor(e.retryAfterMs)}.` : MESSAGES.rateLimited);
     return new HostingError('failed', `Netlify could not do that (error ${e.status}). Try again in a few minutes.`);
@@ -470,7 +484,7 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
         else opts.track.refused = true;
       }
       const wait = res.status === 429 ? retryAfter(res.headers) : null;
-      const err = new NetlifyHttpError(res.status, parsed, wait);
+      const err = new NetlifyHttpError(res.status, isRecord(parsed) && typeof parsed.message === 'string' ? { ...parsed, message: redactSecrets(parsed.message, [token]) } : parsed, wait);
       const retryable = res.status === 429 ? attempt < opts.attempts || (opts.once429 && rateLimited++ === 0) : res.status >= 500 && attempt < opts.attempts;
       if (!retryable) throw err;
       const ms = res.status === 429 ? (wait ?? 2000 * attempt) : 1000 * attempt;

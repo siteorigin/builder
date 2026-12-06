@@ -704,13 +704,13 @@ describe('the loaded context window', () => {
 
   it('keeps the tools a run started with when the server reports a smaller window part way through', async () => {
     const { run } = await setup({ toolMode: 'native' }, { context: { windowTokens: 200_000 } }, true, 'local', 'blank');
-    const vllm = JSON.stringify({ code: 400, message: "This model's maximum context length is 79900 tokens. However, you requested 81592 tokens (73400 in the messages, 8192 in the completion)." });
+    const vllm = JSON.stringify({ code: 400, message: "This model's maximum context length is 95900 tokens. However, you requested 97592 tokens (89400 in the messages, 8192 in the completion)." });
     server.script({ frames: [`error: ${vllm}\n\n`] }, toolCallReply('search_assets', {}), textReply('Done.'));
     const { result } = await run('What do I have?');
     expect(result?.status).toBe('no-changes');
     const names = (i: number) => (chatPosts()[i].body.tools as Array<{ function: { name: string } }>).map((t) => t.function.name);
     expect(chatPosts().map((p) => p.body.max_tokens)).toEqual([8192, 6500, expect.any(Number)]);
-    // 79,900 is below the size where the small set takes over (FOCUSED_WINDOW_TOKENS, 80,000) and above what a code run's full set and a short read take, but the run already offered apply_operations.
+    // 95,900 is below the size where the small set takes over (FOCUSED_WINDOW_TOKENS, 96,000) and above what a code run's full set and a short read take, but the run already offered apply_operations.
     expect(names(0)).toContain('apply_operations');
     expect(names(2)).toContain('apply_operations');
   });
@@ -913,6 +913,11 @@ describe('what a constrained local run sends first (#364)', () => {
    */
   const HEADING_ENTRANCE_BYTES = 100;
   /**
+   * The motion style the site takes from its theme (#3510): the site's style with its source, and the selected section's
+   * entrance now coming from it, 55 bytes measured on the section run.
+   */
+  const THEME_MOTION_BYTES = 60;
+  /**
    * Parallax (#3494): one more style property, named in the style tool's grammar and its brief, 20 bytes measured on
    * the section run.
    */
@@ -925,7 +930,7 @@ describe('what a constrained local run sends first (#364)', () => {
     // A page run (#513) is measured against the site run it was before it had a scope of its own. It offers the page
     // tool and the few operations that remove, move or set the page's own settings, but nothing site-wide.
     page: { code: false, baseline: 42_641, budget: 31_700 + PAGE_AUDIT_BYTES + PAGE_COPY_BYTES + PAGE_SEO_BYTES + KEEP_BYTES + REFS_BYTES + WIDEN_BYTES, audit: PAGE_AUDIT_BYTES, frosted: 0, copy: PAGE_COPY_BYTES, seo: PAGE_SEO_BYTES, background: 0, theme: 0, keep: KEEP_BYTES, palette: 0, container: 0, refs: REFS_BYTES, source: 0, grid: 0, easing: 0, widen: WIDEN_BYTES, start: 0, themeCode: 0, uses: 0, choices: 0, parts: 0, tools: 0, entrance: 0, parallax: 0 },
-    section: { code: false, baseline: 12_723, budget: 9_700 + ASSET_USES_BYTES + CHOICES_BYTES + FROSTED_BYTES + COPY_BYTES + BACKGROUND_BYTES + CONTAINER_BYTES + GRID_BYTES + EASING_BYTES + START_BYTES + BUTTON_PARTS_BYTES + REQUEST_TOOLS_BYTES + HEADING_ENTRANCE_BYTES + PARALLAX_BYTES, audit: 0, frosted: FROSTED_BYTES, copy: COPY_BYTES, seo: 0, background: BACKGROUND_BYTES, theme: 0, keep: 0, palette: 0, container: CONTAINER_BYTES, refs: 0, source: 0, grid: GRID_BYTES, easing: EASING_BYTES, widen: 0, start: START_BYTES, themeCode: 0, uses: ASSET_USES_BYTES, choices: CHOICES_BYTES, parts: BUTTON_PARTS_BYTES, tools: REQUEST_TOOLS_BYTES, entrance: HEADING_ENTRANCE_BYTES, parallax: PARALLAX_BYTES },
+    section: { code: false, baseline: 12_723, budget: 9_700 + ASSET_USES_BYTES + CHOICES_BYTES + FROSTED_BYTES + COPY_BYTES + BACKGROUND_BYTES + CONTAINER_BYTES + GRID_BYTES + EASING_BYTES + START_BYTES + BUTTON_PARTS_BYTES + REQUEST_TOOLS_BYTES + HEADING_ENTRANCE_BYTES + PARALLAX_BYTES + THEME_MOTION_BYTES, audit: 0, frosted: FROSTED_BYTES, copy: COPY_BYTES, seo: 0, background: BACKGROUND_BYTES, theme: 0, keep: 0, palette: 0, container: CONTAINER_BYTES, refs: 0, source: 0, grid: GRID_BYTES, easing: EASING_BYTES, widen: 0, start: START_BYTES, themeCode: 0, uses: ASSET_USES_BYTES, choices: CHOICES_BYTES, parts: BUTTON_PARTS_BYTES, tools: REQUEST_TOOLS_BYTES, entrance: HEADING_ENTRANCE_BYTES + THEME_MOTION_BYTES, parallax: PARALLAX_BYTES },
     part: { code: false, baseline: 10_001, budget: 7_550 + CHOICES_BYTES + FROSTED_BYTES + COPY_BYTES + BACKGROUND_BYTES + CONTAINER_BYTES + GRID_BYTES + EASING_BYTES + START_BYTES + REQUEST_TOOLS_BYTES, audit: 0, frosted: FROSTED_BYTES, copy: COPY_BYTES, seo: 0, background: BACKGROUND_BYTES, theme: 0, keep: 0, palette: 0, container: CONTAINER_BYTES, refs: 0, source: 0, grid: GRID_BYTES, easing: EASING_BYTES, widen: 0, start: START_BYTES, themeCode: 0, uses: 0, choices: CHOICES_BYTES, parts: 0, tools: REQUEST_TOOLS_BYTES, entrance: 0, parallax: 0 },
     ask: { code: false, baseline: 13_138, budget: 9_600 + AUDIT_BYTES + ASK_CHECKS_BYTES, audit: AUDIT_BYTES, frosted: 0, copy: 0, seo: 0, background: 0, theme: 0, keep: 0, palette: 0, container: 0, refs: 0, source: 0, grid: 0, easing: 0, widen: 0, start: 0, themeCode: 0, uses: 0, choices: 0, parts: 0, tools: 0, entrance: 0, parallax: 0 },
     'ask (code)': { code: true, baseline: 13_736, budget: 10_100 + AUDIT_BYTES + ASK_CHECKS_BYTES, audit: AUDIT_BYTES, frosted: 0, copy: 0, seo: 0, background: 0, theme: 0, keep: 0, palette: 0, container: 0, refs: 0, source: 0, grid: 0, easing: 0, widen: 0, start: 0, themeCode: 0, uses: 0, choices: 0, parts: 0, tools: 0, entrance: 0, parallax: 0 }

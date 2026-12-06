@@ -11,6 +11,10 @@ import { repeatedPartList } from '@shared/item-styles';
 import type { InstanceNode, ProjectState } from '@shared/types';
 import { relocateSource, textOfBytes } from '../../src/main/project/edited-design';
 import { HERO, withConvertibleDesigns } from './fixtures/convert-edited-designs';
+import { withoutThemeMotion } from './fixtures/packs';
+
+// What these tests check stands apart from the motion style Foundation gives a site without its own (#3510).
+withoutThemeMotion();
 
 const FROM = 'src/lib/siteorigin/generated/hero.svelte';
 const TO = 'src/lib/siteorigin/custom/HeroCode-ab12c.svelte';

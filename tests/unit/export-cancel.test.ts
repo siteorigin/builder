@@ -286,7 +286,7 @@ describe('calling a website export off (#1891)', () => {
         c.stopExport('late');
         // Nor does its project closing call it off from here on.
         c.cancelSiteExports();
-        calledOffWhenSaving = [...(c as unknown as { siteExports: Set<{ abort: AbortController }> }).siteExports].some((e) => e.abort.signal.aborted);
+        calledOffWhenSaving = [...(c as unknown as { exports: { siteExports: Set<{ abort: AbortController }> } }).exports.siteExports].some((e) => e.abort.signal.aborted);
       }
     };
     const r = await c.buildStaticTo(dest, 'folder', undefined, 'late');

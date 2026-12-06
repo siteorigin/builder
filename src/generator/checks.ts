@@ -2675,8 +2675,11 @@ export function tagAttrs(s: string, from: number): { attrs: Map<string, TagAttr>
 /** A `sizes` the head's preload writes as it is: widths and media conditions, nothing a page escapes or reads otherwise. */
 const SIZES_TEXT = /^(?=.*\S)[\w\s().,:%+-]+$/;
 
-/** The attributes the runtime image reads or passes on without changing which picture loads, or how: any other is declined. */
-const PLAIN_IMAGE_ATTR = /^(?:image|eager|sizes|class|fallbackAlt|style|id|title|(?:data|aria)-[\w-]+|class:[\w-]+)$/;
+/**
+ * The attributes the runtime image reads or passes on without changing which picture loads, or how: any other is
+ * declined. `frame` (a picture that drifts, see generator/parallax.ts) only wraps the same <img> in a box.
+ */
+const PLAIN_IMAGE_ATTR = /^(?:image|eager|sizes|class|fallbackAlt|frame|style|id|title|(?:data|aria)-[\w-]+|class:[\w-]+)$/;
 
 /**
  * Whether the component's instance script takes `name` as a property under its own name (`let { name } = $props()`,

@@ -126,6 +126,11 @@ export interface SourcePage {
   /** What made the layout its widgets come from, as the import's notes name it: Page Builder when left out (#2491). */
   builder?: string;
   /**
+   * The headings of its text that head the gallery under them (#3654): the heading's block, and how many pictures follow
+   * it there. Each is the gallery's heading where those pictures make one, and stays in the text where they don't.
+   */
+  galleryHeadings?: Array<{ at: number; pictures: number }>;
+  /**
    * The pictures it may be shared on social media with, as media keys, most wanted first (#2230): its SEO plugin's own,
    * then its featured picture. The first found in the chosen folder is the one it is shared with.
    */

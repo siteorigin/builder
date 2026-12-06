@@ -37,8 +37,11 @@ const TEXT_ELEMENTS = new Set(['p', 'span', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 
 const CONTAINERS = new Set([...TEXT_ELEMENTS, 'section', 'header', 'footer', 'figure', 'article', 'aside', 'main', 'hgroup', 'ul', 'ol', 'dl', 'details', 'nav']);
 /** The runtime's own modules, exactly as a shipped component imports them. */
 const RUNTIME = { has: '../runtime/util.js', activeItem: '../runtime/util.js', SoImage: '../runtime/Image.svelte', SoRichText: '../runtime/RichText.svelte', SoLink: '../runtime/Link.svelte' };
-/** What else each runtime component may be given beside the property it shows: none of it changes how it shows it. */
-const HELPER_ATTRIBUTES: Record<'image' | 'rich', Set<string>> = { image: new Set(['image', 'eager', 'class', 'sizes', 'fallbackAlt']), rich: new Set(['value', 'class', 'data-so-text']) };
+/**
+ * What else each runtime component may be given beside the property it shows: none of it changes how it shows it. An
+ * image's `frame` (parallax) wraps the same picture in a box that moves it.
+ */
+const HELPER_ATTRIBUTES: Record<'image' | 'rich', Set<string>> = { image: new Set(['image', 'eager', 'class', 'sizes', 'fallbackAlt', 'frame']), rich: new Set(['value', 'class', 'data-so-text']) };
 /** Keys of the parsed source that hold no code. */
 const SKIP = new Set(['css', 'comments', 'options', 'metadata', 'loc', 'name_loc', 'start', 'end']);
 

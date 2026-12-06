@@ -320,7 +320,7 @@ describe('an open project with no window', () => {
 
   it('leaves the exported websites’ previews running with no window', async () => {
     const c = await opened();
-    const previews = (c as unknown as { previews: { stopAll(): void; stop(url: string): void } }).previews;
+    const previews = (c as unknown as { exports: { previews: { stopAll(): void; stop(url: string): void } } }).exports.previews;
     const stopAll = vi.spyOn(previews, 'stopAll');
     const stop = vi.spyOn(previews, 'stop');
     c.windowClosed();

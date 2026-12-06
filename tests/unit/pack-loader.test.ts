@@ -186,6 +186,21 @@ describe('loading a theme pack release', () => {
     expect(files.get(firstFont(dir))!.sha256).toBe(fileSource(join(dir, firstFont(dir))).sha256);
   });
 
+  it('loads the motion style a pack declares as its default, and a pack without one has none (#3510)', async () => {
+    const root = tmp();
+    const plain = await release(root);
+    expect((await loadPackDir(plain, user(root))).pack.defaults?.motion).toBeUndefined();
+    edit(plain, (m) => (m.defaults = { motion: { entrance: 'fade', speed: 'brisk' } }));
+    expect((await loadPackDir(plain, user(root))).pack.defaults).toEqual({ motion: { entrance: 'fade', speed: 'brisk' } });
+    // `none` is a style too: the theme was designed without entrances, at the speed its designs' own play.
+    edit(plain, (m) => (m.defaults = { motion: { entrance: 'none', speed: 'leisurely' } }));
+    expect((await loadPackDir(plain, user(root))).pack.defaults?.motion).toEqual({ entrance: 'none', speed: 'leisurely' });
+    for (const bad of [{ entrance: 'zoom', speed: 'standard' }, { entrance: 'lift', speed: 'slow' }, { entrance: 'lift' }, { entrance: 'lift', speed: 'standard', delay: 1 }, 'lift']) {
+      edit(plain, (m) => (m.defaults = { motion: bad as never }));
+      await expect(loadPackDir(plain, user(root)), JSON.stringify(bad)).rejects.toThrow(/malformed at defaults\.motion/);
+    }
+  });
+
   it('loads sample-content marks exactly as the author wrote them (issue #1639)', async () => {
     const root = tmp();
     const dir = await release(root, sampled());

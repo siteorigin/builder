@@ -15,7 +15,9 @@ export const estimateTokens = (text: string) => {
 
 /**
  * A window smaller than this gets the small tool set and the focused instructions, whatever the model. A whole-site run's
- * general tools and instructions take about 65,000 tokens on their own, so a smaller window could not hold them beside a
- * reply; from here they leave room for a short conversation and a full reply.
+ * general tools and instructions take about 80,000 tokens on their own (79,987 on the business starter's Home, measured
+ * after apply_operations took in Matomo #3685 and Google Ads #3687, and the collection tools and code motion #3512 grew),
+ * so a smaller window could not hold them beside a reply; from here they leave room for a short conversation and a full
+ * reply.
  */
-export const FOCUSED_WINDOW_TOKENS = 80_000;
+export const FOCUSED_WINDOW_TOKENS = 96_000;

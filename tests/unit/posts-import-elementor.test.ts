@@ -54,8 +54,8 @@ const read = (file: string, s: ProjectState) => readWordPress(file, pagesOf(s), 
 const text = (body: RichText) => body.map((b) => ('spans' in b ? `${b.type}:${b.spans.map((x) => x.text).join('')}` : 'items' in b ? `${b.type}:${b.items.map((i) => i.map((x) => x.text).join('')).join(' | ')}` : 'assetId' in b ? `[${b.alt}${b.caption ? ` / ${b.caption}` : ''}]` : '---'));
 
 let pictures = 0;
-function commit(state: ProjectState, source: ParsedSource) {
-  const plan = selectPlan(planPostImport(state, source, '2026-11-30'), 'skip');
+function commit(state: ProjectState, source: ParsedSource, existing: 'skip' | 'update' = 'skip') {
+  const plan = selectPlan(planPostImport(state, source, '2026-11-30'), existing);
   expect(plan.problems).toEqual([]);
   const assets = plan.media.filter((m) => m.path).map((m) => ({ id: `a_el${pictures}`, name: m.key, file: `static/assets/el${pictures}-1a2b3c4d.jpg`, mime: 'image/jpeg', bytes: 10, hash: `el${pictures++}`, kind: 'image' as const, createdAt: '2026-01-01T00:00:00.000Z' }));
   const byKey = new Map(plan.media.filter((m) => m.path).map((m, i) => [m.key, assets[i].id]));
@@ -271,9 +271,10 @@ describe('importing Elementor layouts from a WordPress export (#2491)', () => {
     const visit = pageAt(after, '/visit/');
     const shown = sections(after, '/home-bakery/');
     expect(JSON.stringify(shown)).not.toContain('Copy Elementor keeps');
-    expect(shown.map((x) => x.componentId)).toEqual(['intro.page', 'hero.split', 'features.grid', 'content.text', 'faq.list', 'testimonials.grid', 'tabs.showcase', 'media.video', 'media.gallery', 'features.alternating', 'cta.banner', 'content.text']);
-    const [, hero, features, questions, faq, testimonials, tabs, video, picture, boxes, cta, embed] = shown;
-    expect(hero.props).toMatchObject({ heading: 'Fresh from the oven', headingLevel: 'h2', lead: 'Every morning.', primaryLabel: 'Visit us', primaryLink: { type: 'page', target: visit.id }, image: { assetId: expect.stringMatching(/^a_el/), alt: 'The oven' } });
+    // It opens with its hero, so it has no title section above it, and the hero's heading is the page's (#3653).
+    expect(shown.map((x) => x.componentId)).toEqual(['hero.split', 'features.grid', 'faq.list', 'testimonials.grid', 'tabs.showcase', 'media.video', 'media.gallery', 'features.alternating', 'cta.banner', 'content.text']);
+    const [hero, features, faq, testimonials, tabs, video, picture, boxes, cta, embed] = shown;
+    expect(hero.props).toMatchObject({ heading: 'Fresh from the oven', headingLevel: 'h1', lead: 'Every morning.', primaryLabel: 'Visit us', primaryLink: { type: 'page', target: visit.id }, image: { assetId: expect.stringMatching(/^a_el/), alt: 'The oven' } });
     expect(features.props).toMatchObject({
       heading: '',
       items: [
@@ -282,8 +283,8 @@ describe('importing Elementor layouts from a WordPress export (#2491)', () => {
         { title: 'Fresh', description: '', linkLabel: '' }
       ]
     });
-    expect(text(questions.props.body as RichText)).toEqual(['h3:Questions']);
-    expect(faq.props).toMatchObject({ items: [{ question: 'Do you deliver?', answer: [{ type: 'p', spans: [{ text: 'Within five miles.' }] }] }], structuredData: false });
+    // The heading above its questions heads them (#3654).
+    expect(faq.props).toMatchObject({ heading: 'Questions', items: [{ question: 'Do you deliver?', answer: [{ type: 'p', spans: [{ text: 'Within five miles.' }] }] }], structuredData: false });
     expect(testimonials.props).toMatchObject({ items: [{ quote: 'Best rye in town.', name: 'Ada', role: 'Neighbour', portrait: { assetId: expect.stringMatching(/^a_el/), alt: 'Ada' } }, { quote: 'Worth the queue.', name: 'Ben', role: '' }] });
     // Each tab's text kept whole, its link to the imported page.
     const tabItems = tabs.props.tabs as Array<{ label: string; copy: RichText }>;
@@ -399,5 +400,138 @@ describe('importing Elementor layouts from a WordPress export (#2491)', () => {
     expect(body('Both')).toEqual(['h2:From Elementor']);
     expect(body('Emptied')).toEqual(['h2:Copy Elementor keeps', 'p:Plain words.']);
     expect(body('Damaged')).toEqual(['h2:Copy Elementor keeps', 'p:Plain words.']);
+  });
+});
+
+describe('a heading above a section of its own in an Elementor container (#3654)', () => {
+  const heading = (title: string, header_size = 'h2') => widget('heading', { title, header_size });
+  const GALLERY = () => widget('image-gallery', { wp_gallery: [OVEN, ADA] });
+  const VIDEO = () => widget('video', { youtube_url: 'https://www.youtube.com/watch?v=abc123def45' });
+  const QUESTIONS = (type: string) => widget(type, { tabs: [{ tab_title: 'Do you deliver?', tab_content: '<p>Within five miles.</p>' }] });
+  const TABS = () => widget('tabs', { tabs: [{ tab_title: 'Bread', tab_content: '<p>Sourdough.</p>' }, { tab_title: 'Cakes', tab_content: '<p>On Fridays.</p>' }] });
+  /** The sections a page laid out as `layout` comes in as, below its introduction. */
+  const imported = async (layout: unknown[], files = FILES) => {
+    const s = site();
+    const source = await read(wxr([entry('page', 20, 'Clinic', 'clinic', COPY, elementor(layout)), ...ATTACHMENTS], files), s);
+    const { after } = commit(s, source);
+    expect(validateState(after).filter((d) => d.severity === 'error')).toEqual([]);
+    return sections(after, '/clinic/').slice(1);
+  };
+
+  it('heads the gallery under it, never a text section of the heading alone', async () => {
+    const shown = await imported([container({}, heading('Inside the clinic'), GALLERY())]);
+    expect(shown.map((x) => x.componentId)).toEqual(['media.gallery']);
+    expect(shown[0].props).toMatchObject({ heading: 'Inside the clinic', images: [{ image: { alt: 'The oven' } }, { image: { alt: 'Ada' } }] });
+  });
+
+  it('heads the video, the questions of an accordion or a toggle, and the tabs under it', async () => {
+    const shown = await imported([
+      container({}, heading('Watch us <code>bake</code>'), VIDEO()),
+      container({}, heading('Questions', 'h3'), QUESTIONS('accordion')),
+      container({}, heading('More questions'), QUESTIONS('toggle')),
+      container({}, heading('What we make'), TABS())
+    ]);
+    expect(shown.map((x) => [x.componentId, x.props.heading])).toEqual([
+      ['media.video', 'Watch us bake'],
+      ['faq.list', 'Questions'],
+      ['faq.list', 'More questions'],
+      ['tabs.showcase', 'What we make']
+    ]);
+    // Its words head the section; the player's own title is not them.
+    expect(shown[0].props).toMatchObject({ title: '', url: { url: 'https://www.youtube.com/watch?v=abc123def45' } });
+  });
+
+  it('heads galleries one after another each with its own, and an update with the same export leaves the page as it is', async () => {
+    const s = site();
+    const layout = [
+      container({}, heading('The rooms'), GALLERY()),
+      container({}, heading('The staff'), GALLERY()),
+      container({}, widget('text-editor', { editor: '<p>Middle.</p>' })),
+      container({}, heading('The garden'), GALLERY()),
+      container({}, widget('text-editor', { editor: '<p>End.</p>' }))
+    ];
+    const file = wxr([entry('page', 20, 'Clinic', 'clinic', COPY, elementor(layout)), ...ATTACHMENTS], FILES);
+    const { after } = commit(s, await read(file, s));
+    const shown = sections(after, '/clinic/').slice(1);
+    expect(shown.map((x) => [x.componentId, x.props.heading])).toEqual([
+      ['media.gallery', 'The rooms'],
+      ['media.gallery', 'The staff'],
+      ['content.text', ''],
+      ['media.gallery', 'The garden'],
+      ['content.text', '']
+    ]);
+    const { after: again } = commit(after, await read(file, after), 'update');
+    expect(sections(again, '/clinic/')).toEqual(sections(after, '/clinic/'));
+  });
+
+  it('keeps a heading with text between it and the gallery over that text, as before', async () => {
+    const shown = await imported([container({}, heading('Inside the clinic'), widget('text-editor', { editor: '<p>Our rooms.</p>' }), GALLERY())]);
+    expect(shown.map((x) => x.componentId)).toEqual(['content.text', 'media.gallery']);
+    expect(shown[0].props.heading).toBe('Inside the clinic');
+    expect(text(shown[0].props.body as RichText)).toEqual(['p:Our rooms.']);
+    expect(shown[1].props.heading).toBe('');
+  });
+
+  it('keeps the heading in the text with a gallery whose pictures were not found, or a widget in another container', async () => {
+    expect(await imported([container({}, heading('Inside the clinic'), GALLERY())], [])).toMatchObject([{ componentId: 'content.text', props: { heading: 'Inside the clinic' } }]);
+    const shown = await imported([container({}, heading('Watch us bake')), container({}, VIDEO())]);
+    expect(shown.map((x) => [x.componentId, x.props.heading])).toEqual([
+      ['content.text', 'Watch us bake'],
+      ['media.video', '']
+    ]);
+  });
+
+  it('keeps in the text a heading that links somewhere, one with a spacer under it, and one over a video the text holds', async () => {
+    const shown = await imported([
+      container({}, widget('heading', { title: 'Inside the clinic', link: { url: 'https://old.example/clinic/' } }), GALLERY()),
+      container({}, heading('Watch us bake'), widget('spacer'), VIDEO()),
+      container({}, heading('Our clip'), widget('video', { video_type: 'hosted', insert_url: 'yes', external_url: { url: 'http://old.example/clip.mp4' } }))
+    ]);
+    expect(shown.map((x) => [x.componentId, x.props.heading])).toEqual([
+      ['content.text', 'Inside the clinic'],
+      ['media.gallery', ''],
+      ['content.text', 'Watch us bake'],
+      ['media.video', ''],
+      ['content.text', 'Our clip']
+    ]);
+    expect(text(shown[4].props.body as RichText)).toEqual(['p:http://old.example/clip.mp4']);
+  });
+
+  it('heads only a widget beside it in its own element, and never with a heading a section can’t hold', async () => {
+    const shown = await imported([
+      container({}, container({}, heading('Watch us bake')), VIDEO()),
+      container({}, widget('heading', { title: 'Watch us bake', header_size: 'p' }), VIDEO()),
+      container({}, widget('heading', { title: 'Our <img src="https://old.example/logo.png"> clinic' }), QUESTIONS('accordion'))
+    ]);
+    expect(shown.map((x) => [x.componentId, x.props.heading])).toEqual([
+      ['content.text', 'Watch us bake'],
+      ['media.video', ''],
+      ['content.text', ''],
+      ['media.video', ''],
+      // As the text has a heading with a picture in it: never the questions' heading.
+      ['content.text', 'Our'],
+      ['content.text', 'clinic'],
+      ['faq.list', '']
+    ]);
+    expect(text(shown[2].props.body as RichText)).toEqual(['p:Watch us bake']);
+  });
+
+  it('keeps the heading over a video the export has no file for, and the pictures under a heading left open', async () => {
+    const s = site();
+    const layout = [
+      container({}, heading('Our clip'), widget('video', { video_type: 'hosted', hosted_url: { id: 999 } })),
+      container({}, widget('heading', { title: 'Tour<!--' }), GALLERY()),
+      container({}, widget('heading', { title: "Tour<span title='open>" }), GALLERY())
+    ];
+    const source = await read(wxr([entry('post', 1, 'Clinic', 'clinic', COPY, elementor(layout)), ...ATTACHMENTS], FILES), s);
+    expect(text(source.posts[0].body)).toEqual(expect.arrayContaining(['h2:Our clip', '[The oven]', '[Ada]']));
+    expect(text(source.posts[0].body).filter((b) => b === '[The oven]')).toHaveLength(2);
+  });
+
+  it('keeps the heading as it was in a post’s text', async () => {
+    const s = site();
+    const layout = [container({}, heading('Inside the clinic', 'h3'), GALLERY()), container({}, heading('Questions', 'h4'), QUESTIONS('accordion')), container({}, heading('Watch us bake'), VIDEO())];
+    const source = await read(wxr([entry('post', 1, 'Clinic', 'clinic', COPY, elementor(layout)), ...ATTACHMENTS], FILES), s);
+    expect(text(source.posts[0].body).slice(0, 7)).toEqual(['h3:Inside the clinic', '[The oven]', '[Ada]', 'h4:Questions', 'h3:Do you deliver?', 'p:Within five miles.', 'h2:Watch us bake']);
   });
 });
