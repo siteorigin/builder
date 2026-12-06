@@ -52,6 +52,7 @@
   .ssv-group .site-integration { padding: 12px 0; border-radius: 0; background: none; border-top: 1px solid var(--border); }
   .ssv-group .site-integration:last-child { padding-bottom: 0; }
   .ssv-group .site-integration-head { align-items: center; }
+  .ssv-group .site-integration-group { padding: 14px 0 8px; border-top: 1px solid var(--border); }
 
   /* The not-found page's picture closes its card, after every field it shows (the search box and links among them), under
      a rule: read as the result of the fields, not as the heading of the ones after it. Not focusable, so the order the
