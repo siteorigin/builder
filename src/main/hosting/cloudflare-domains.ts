@@ -37,6 +37,7 @@ import { withArticle } from '@shared/collections';
 import { redactSecrets } from '../sources/redact';
 import { replacedRecordOk } from './binding';
 import { HostingDnsConflict, HostingError, HostingPermissionRequired, signInGrant, type DnsRecordInWay, type EnvTarget, type HostingDnsAdded, type HostingDnsTokens } from './provider';
+import { dnsManagerOf } from './dns-manager';
 import {
   busy,
   CloudflareRefused,
@@ -134,6 +135,11 @@ interface Place {
   apex: boolean;
   /** While reporting a domain in a zone on Cloudflare: whether its CNAME to the project is there (false: not yet). */
   routed?: boolean;
+  /**
+   * The zone public DNS says Cloudflare serves the name from, when no zone was found and the sign-in does not allow DNS
+   * Write (#4006): Cloudflare lists such a sign-in no zones, so the zone may be on its account, seen once it is allowed.
+   */
+  unseen?: string;
 }
 
 /** The tokens a call may find a domain's DNS with: the project's own, then the other connections' (#3352), asked for once. */
@@ -270,9 +276,10 @@ async function publicDnsApex(name: string, signal?: AbortSignal): Promise<boolea
  * The domain methods of the Pages half of the Cloudflare adapter. `projectPath` is the project's API path (and refuses
  * a name that is no project's).
  */
-export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId: string, name: string) => string, opts: Pick<CloudflareOptions, 'dnsApex'> = {}) {
+export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId: string, name: string) => string, opts: Pick<CloudflareOptions, 'dnsApex' | 'dnsManager'> = {}) {
   const { call, retried, listAll, sleep } = api;
   const dnsApex = opts.dnsApex ?? publicDnsApex;
+  const dnsManager = opts.dnsManager ?? ((name: string) => dnsManagerOf([name]));
 
   const zoneRead = (doing: string) =>
     permissionError('pages-dns', `The Cloudflare API token does not have permission to ${doing}. Edit the token in Cloudflare to give it the ${ZONE_READ_PERMISSION} permission for the domain’s zone, then try again.`);
@@ -466,6 +473,12 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
     return false;
   }
 
+  /** Whether `name` is on Cloudflare's name servers in a zone no connection finds, for a sign-in that does not allow DNS Write (unseenZone). */
+  async function unseenHere(t: Tokens, name: string, signal?: AbortSignal): Promise<boolean> {
+    const at = await locate(t, name, false, signal);
+    return !at.zone && !!(await unseenZone(name, signal));
+  }
+
   /** Whether another connection's token reaches `zone`: the one to change it where the project's sign-in may not. */
   async function othersReach(t: Tokens, zone: Zone, signal?: AbortSignal): Promise<boolean> {
     for (const token of await t.others(signal).catch(() => [])) if (token !== t.own && (await reaches(t, token, zone, signal))) return true;
@@ -514,9 +527,35 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
     }
   }
 
+  /**
+   * The zone public DNS says Cloudflare serves `name` from, for a sign-in that does not allow DNS Write (#4006): such a
+   * sign-in is listed no zones, its own account's among them, so a name on Cloudflare's name servers may be in one it
+   * would see once DNS Write is allowed. Null for a pasted token, a sign-in that allows it, and whenever DNS can't say.
+   */
+  async function unseenZone(name: string, signal?: AbortSignal): Promise<string | null> {
+    if (!signInGrant() || !permissionNeed('pages-dns')) return null;
+    let stop = () => {};
+    const found = await Promise.race([
+      dnsManager(name).catch(() => null),
+      new Promise<null>((resolve) => {
+        stop = () => resolve(null);
+        if (signal?.aborted) resolve(null);
+        signal?.addEventListener('abort', stop, { once: true });
+      })
+    ]).finally(() => signal?.removeEventListener('abort', stop));
+    if (signal?.aborted) throw new HostingError('cancelled', 'Canceled.');
+    return found && found.companies.length === 1 && found.companies[0].name === 'Cloudflare' && hostingDomainName(found.zone) === found.zone && (name === found.zone || name.endsWith(`.${found.zone}`)) ? found.zone : null;
+  }
+
   /** Where `name`'s DNS is kept (locate), and whether it is an apex: public DNS's to say when no zone has it. */
   async function place(t: Tokens, name: string, strict: boolean, signal?: AbortSignal): Promise<Place> {
     const at = await locate(t, name, strict, signal);
+    // Whatever another connection said of the name (a parent zone handing it on, a zone not active yet): the zone the
+    // sign-in would see may be its own.
+    if (!at.zone) {
+      const unseen = await unseenZone(name, signal);
+      if (unseen) return { zone: null, apex: unseen === name, unseen };
+    }
     if (at.apex !== null) return { zone: at.zone, apex: at.apex };
     let apex: boolean | null = null;
     try {
@@ -528,8 +567,13 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
     return { zone: null, apex: apex ?? name.split('.').length === 2 };
   }
 
-  /** `d` as the contract reports it, for a domain kept at `where`, whose CNAME points at `target`. */
-  function report(token: string, d: PagesDomain, where: Place, target: string): HostingDomain {
+  /**
+   * `d` as the contract reports it, for a domain kept at `where`, whose CNAME points at `target`. A domain waiting for its
+   * CNAME in Cloudflare DNS is offered what a sign-in would do about it (#4006): allowing DNS Write where it sees no zone
+   * for a name on Cloudflare's name servers, and adding the record once it allows that and the zone is found; not when
+   * `added` is false, as adding it was just refused.
+   */
+  function report(token: string, d: PagesDomain, where: Place, target: string, added = true): HostingDomain {
     const base = { name: d.name, records: [] as HostingDnsRecord[], needsManagedDns: false };
     if (d.status === 'active') return { ...base, status: 'live' };
     if (['blocked', 'deactivated', 'error'].includes(d.status)) {
@@ -543,7 +587,10 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
             : 'Cloudflare could not set up the domain.';
       return { ...base, status: 'failed', reason };
     }
-    if (!where.zone && where.apex) return { ...base, status: 'waiting-dns', needsManagedDns: true };
+    const need = where.unseen ? permissionNeed('pages-dns') : undefined;
+    // A bare domain public DNS puts on Cloudflare may be in a zone the sign-in sees once it allows DNS Write: its CNAME
+    // is said, with that offer, in place of moving its DNS (#4006).
+    if (!where.zone && where.apex && !need) return { ...base, status: 'waiting-dns', needsManagedDns: true };
     const records: HostingDnsRecord[] = [];
     // A zone on Cloudflare whose CNAME is not there (an add cut off, a token that may not add it, or the record removed
     // since) needs it still, added in that zone: the author is told which account keeps it (#3352).
@@ -554,7 +601,9 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
         records.push({ type: 'TXT', name: d.validation.txtName, value: d.validation.txtValue });
     }
     const status = records.length ? 'waiting-dns' : d.verification.status !== 'active' ? 'verifying' : 'issuing-certificate';
-    return { ...base, status, records, ...(where.zone && records.length ? { cloudflareDns: { zone: where.zone.name, account: where.zone.account } } : {}) };
+    const cname = records.some((r) => r.type === 'CNAME');
+    const dnsAction: HostingDomain['dnsAction'] = need && cname ? { kind: 'allow', permission: need } : where.zone && where.zone.token === token && where.routed === false && added && signInGrant() && !permissionNeed('pages-dns') ? { kind: 'add' } : undefined;
+    return { ...base, status, records, ...(where.zone && records.length ? { cloudflareDns: { zone: where.zone.name, account: where.zone.account } } : {}), ...(dnsAction ? { dnsAction } : {}) };
   }
 
   /** The project's domain `name` as Cloudflare has it, or null when the project has none by that name. */
@@ -597,6 +646,9 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
     const t = tokensOf(token, dns);
     const pagesHost = await pagesDev(token, path, signal);
     const where = await place(t, name, true, signal);
+    // A sign-in that does not allow DNS Write sees no zones (#4006): a name Cloudflare serves the DNS of may be in a zone
+    // on its account, where the app would add its record, so the author is asked to allow it before anything changes.
+    if (where.unseen) throw permissionError('pages-dns', '');
     // The zone's records at the name are read before anything changes: records routing elsewhere are replaced only once
     // the author agrees to these very ones, and a token that may not read them says so before the domain is attached.
     const zone = where.zone;
@@ -715,7 +767,12 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
         if (late && !replacing.length) throw new HostingError('cancelled', 'Canceled.');
         // No token that reaches the zone may add the record (#3352): the domain stays attached, and the author is given
         // the record to add in that zone's account. Records in the way are never left half replaced: that is said below.
-        if (made === false && !replacing.length && permissionRefused(e)) return report(token, domain, { ...where, routed: false }, pagesHost);
+        // Added again while attached already by a sign-in that allows DNS Write (its record asked for from its row, #4006),
+        // the refusal is said: nothing else changed to tell the author of it.
+        if (made === false && !replacing.length && permissionRefused(e)) {
+          if (!attached && signInGrant() && !permissionNeed('pages-dns')) throw dnsEdit(zone.name, ` ${name} stays attached to the project: add the CNAME record to ${pagesHost} in Cloudflare’s DNS settings, or remove the domain.`);
+          return report(token, domain, { ...where, routed: false }, pagesHost, false);
+        }
         if (made !== true) {
           const detached = !late && attached && made === false && !routed ? await undo() : false;
           const left =
@@ -1066,7 +1123,9 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
     // A sign-in that does not allow DNS changes (#2637) never takes off a domain whose DNS is on a zone only it reaches, as
     // the record made for it would be left sending visitors to an error: the author is asked to allow it first, with
     // nothing changed. Another connection that reaches the zone makes the change instead, as it would for a token.
-    if (signInGrant() && permissionNeed('pages-dns') && (await onlyOwnZone(t, name, signal))) throw permissionError('pages-dns', '');
+    // Nor one on Cloudflare's name servers in a zone no connection finds (#4006): the sign-in sees no zones until it allows
+    // DNS Write, and the zone may be on its account.
+    if (signInGrant() && permissionNeed('pages-dns') && ((await onlyOwnZone(t, name, signal)) || (await unseenHere(t, name, signal)))) throw permissionError('pages-dns', '');
     // Detached first: a domain still attached is never left without its record. One the project does not have goes on
     // too, as a detach whose reply was lost is answered that way when it is asked again.
     try {
