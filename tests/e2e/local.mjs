@@ -157,9 +157,8 @@ try {
     await scopeChip.click();
     await win.getByRole('menuitemradio', { name }).click();
   };
-  assert.doesNotMatch(await scopeChip.getAttribute('aria-label'), /Whole site/, 'an edit starts on the open page');
-  await chooseScope(/^Whole site/);
-  await eventually(async () => assert.match(await scopeChip.getAttribute('aria-label'), /Whole site/));
+  // A site still as its starter made it starts from the whole site, with nothing chosen (#3842).
+  await eventually(async () => assert.match(await scopeChip.getAttribute('aria-label'), /Whole site/, 'a new starter’s edit starts from the whole site'));
   /** What a request told the model about where it was sent from. */
   const sentContext = (body) => JSON.parse(/<editor_context>\n([\s\S]*)\n<\/editor_context>/.exec(body.messages.at(-1).content)[1]);
   const tested = posts().length;
@@ -178,6 +177,12 @@ try {
   // The whole site, starting from the open page's sections, so nothing had to be read first.
   assert.equal(sentContext(edits[0].body).allowedScope, 'whole site');
   assert.ok(sentContext(edits[0].body).currentPage.sections.length > 0, "the open page's sections went with the request");
+  assert.equal(sentContext(edits[0].body).selection ?? null, null, 'with nothing selected');
+  assert.equal(await win.locator('.question-card').count(), 0, 'and no question about how far it may reach');
+  // Once the site is edited, an edit keeps to the open page until the whole site is chosen (#513).
+  await eventually(async () => assert.match(await scopeChip.getAttribute('aria-label'), /^What the AI may change: Home/, 'an edit starts on the open page'));
+  await chooseScope(/^Whole site/);
+  await eventually(async () => assert.match(await scopeChip.getAttribute('aria-label'), /Whole site/));
   // Each turn names its model, as a screen reader reads it too.
   const said = (texts) => texts.map((t) => t.replace(/\s+/g, ' ').trim());
   const turnModels = async () => {

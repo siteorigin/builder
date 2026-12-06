@@ -145,7 +145,7 @@ try {
   await new Promise((r) => setTimeout(r, 700)); // Clear of a double click.
   const headingAfterFirst = await settled({ role: 'heading', name: HEADING, scope: 'preview' });
   await click(headingAfterFirst.ref);
-  await eventually(async () => assert.equal((await snapshot({ maxNodes: 20 })).context.selection?.toolbar, 'Container actions', 'the second click steps into the code section'));
+  await eventually(async () => assert.equal((await snapshot({ maxNodes: 20 })).context.selection?.toolbar, 'Heading actions', 'the second click steps into the code section, past its Container to the heading'));
   const before = await applied();
   await new Promise((r) => setTimeout(r, 700));
   const headingAfterSelection = await settled({ role: 'heading', name: HEADING, scope: 'preview' });

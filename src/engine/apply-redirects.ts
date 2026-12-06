@@ -5,6 +5,7 @@ import { normalizeRoute, normalizeFileAddress } from '@shared/routes';
 import { publicUrl } from '@shared/public-url';
 import { siteEntries, findEntry, collectionRouteOwner, archiveRouteOwner } from '@shared/collections';
 import { isExternalRedirect, externalRedirectProblem, normalizeExternalRedirect, splitRedirectTarget, redirectTargetProblem, resolveRedirects, loopText, redirectSourceProblem, libraryFileAt, redirectTargetKey } from '@shared/redirects';
+import { RSS_HREF } from '@shared/rss-files';
 import { keptOwnerAt } from '@shared/published';
 import { isArchiveAddressOf, type EntryAddress } from './collections';
 import { fail } from './tree';
@@ -63,7 +64,8 @@ function redirectTarget(state: ProjectState, op: Op<'redirect.add'> | Op<'redire
   }
   if (/^[a-z][a-z0-9+.-]*:/i.test(typed)) fail(`${typed}: Another site’s address must start with https://, such as https://shop.example.com/.`);
   const { path, query, hash } = splitRedirectTarget(typed);
-  const route = typedSitePath(path, 'Where it goes');
+  // The site's feed is a file, kept as it is spelled rather than as a page's folder (#3660).
+  const route = path.toLowerCase() === RSS_HREF ? RSS_HREF : typedSitePath(path, 'Where it goes');
   const to = route + query + hash;
   const err = redirectTargetProblem(to);
   if (err) fail(`${to}: ${err}`);

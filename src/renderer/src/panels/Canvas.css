@@ -61,9 +61,11 @@
   .editor.defining .ov-hover { --hover-c: var(--select); }
   .ov-selected { box-shadow: inset 0 0 0 1px #101828, inset 0 0 0 3px var(--select), inset 0 0 0 4px #fff; }
   .ov-selected.dim { box-shadow: inset 0 0 0 1px #101828, inset 0 0 0 4px #fff; outline: 1.5px dashed var(--select); outline-offset: -2.5px; }
-  /* Text being edited on the page: the selection gains a second, outer ring (white, its colour, ink), so "typing
-     here" reads apart from "selected" on any page, without covering the words. */
-  .ov-selected.editing { box-shadow: inset 0 0 0 1px #101828, inset 0 0 0 3px var(--select), inset 0 0 0 4px #fff, 0 0 0 1px #fff, 0 0 0 3px var(--select), 0 0 0 4px #101828; }
+  /* Text being edited on the page: a heavier band of the selection colour, so "typing here" reads apart from
+     "selected" on any page. Drawn inside the box, like the selection, in a box exactly as wide as the ring around the
+     words being typed (Canvas.tsx): it covers neither them nor the caret, and reaches no further onto the text beside,
+     such as an eyebrow right above a heading (#3768). */
+  .ov-selected.editing { box-shadow: inset 0 0 0 1px #101828, inset 0 0 0 4px var(--select), inset 0 0 0 5px #fff; }
   /* An element just inserted (issue #509): its outline arrives with a wash and a thicker ring that settle into the
      ordinary one, so the insertion is seen to land wherever it went on the page. Without motion, the same, held still. */
   .ov-selected.arriving { animation: ov-arrive 1.2s ease-out 1; }

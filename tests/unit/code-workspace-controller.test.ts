@@ -30,6 +30,7 @@ const { sha } = await import('../../src/main/project/fsutil');
 const { createStarterState } = await import('@catalogue/starters');
 const { applyOperations } = await import('@engine/apply');
 const { defFile } = await import('@generator/index');
+const { NO_TEST_FILES } = await import('../../src/main/runtime/project-tests');
 
 const dirs: string[] = [];
 const controllers: Array<InstanceType<typeof Controller>> = [];
@@ -296,31 +297,27 @@ describe('the code workspace in the controller', () => {
     expect(runs).toBe(0);
   });
 
-  it('runs the test file the workspace suggests in a project made from the starter, as it is made (#2232)', async () => {
+  it('makes a project from the starter without Vitest, and runs nothing until it has a test (#2232, #3821)', async () => {
     const starter = join(process.cwd(), 'templates', 'sveltekit-brochure', 'files');
     const pkg = readFileSync(join(starter, 'package.json'), 'utf8');
     const lock = readFileSync(join(starter, 'package-lock.json'), 'utf8');
-    const { c, dir, opening, sent } = await opened({ 'package.json': pkg, 'package-lock.json': lock });
-    expect(await c.createCodeFile(opening, 'src/lib/helpers.test.ts')).toEqual({ ok: true, path: 'src/lib/helpers.test.ts' });
-    // The test file imports Vitest, which the starter installs at the version its lock holds.
-    expect(readFileSync(join(dir, 'src/lib/helpers.test.ts'), 'utf8')).toContain("from 'vitest'");
+    const { c, opening, sent } = await opened({ 'package.json': pkg, 'package-lock.json': lock });
     const manifest = JSON.parse(pkg) as { scripts: Record<string, string>; devDependencies: Record<string, string> };
-    expect(manifest.scripts.test).toBe('vitest run');
-    const wanted = manifest.devDependencies.vitest;
-    expect(wanted).toBeTruthy();
-    expect((JSON.parse(lock) as { packages: Record<string, { version?: string }> }).packages['node_modules/vitest']?.version).toBe(wanted);
+    expect(manifest.scripts.test).toBeUndefined();
+    expect(manifest.devDependencies.vitest).toBeUndefined();
+    expect((JSON.parse(lock) as { packages: Record<string, unknown> }).packages['node_modules/vitest']).toBeUndefined();
     let runs = 0;
-    c.projectTestRunner = async (opts) => (runs++, expect(opts.dir).toBe(dir), { status: 'passed', exitCode: 0, summary: 'The tests passed.' });
+    c.projectTestRunner = async () => (runs++, { status: 'passed', exitCode: 0, summary: 'The tests passed.' });
     const started = await c.runProjectCheck(opening, 'test');
-    expect(await ended(sent, started.ok ? started.run.runId : '')).toMatchObject({ status: 'passed', exitCode: 0 });
-    expect(runs).toBe(1);
+    expect(await ended(sent, started.ok ? started.run.runId : '')).toMatchObject({ status: 'not-started', summary: NO_TEST_FILES });
+    expect(runs).toBe(0);
   });
 
-  it('runs no tests the project does not declare', async () => {
-    const { c, opening, sent } = await opened({ 'package.json': JSON.stringify({ name: 'site', scripts: { dev: 'vite dev' } }) });
+  it('runs no tests the project does not declare, and has none of', async () => {
+    const { c, opening, sent } = await opened({ 'package.json': JSON.stringify({ name: 'site', scripts: { dev: 'vite dev' } }), 'node_modules/x/a.test.js': '', 'build/b.test.js': '', '.svelte-kit/c.test.js': '' });
     const started = await c.runProjectCheck(opening, 'test');
     const run = await ended(sent, started.ok ? started.run.runId : '');
-    expect(run).toMatchObject({ status: 'not-started', summary: expect.stringContaining('no test script') });
+    expect(run).toMatchObject({ status: 'not-started', summary: NO_TEST_FILES });
   });
 });
 

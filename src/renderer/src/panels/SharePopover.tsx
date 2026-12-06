@@ -280,6 +280,7 @@ function StartView() {
   return (
     <div className="share-body">
       <p className="share-lead">Invite people to watch this project live in their browser, or to help edit it. They join from a link, and you admit each one.</p>
+      <p className="share-hint">The link works only while SiteOrigin Builder stays open on this computer.</p>
       <div className="share-field">
         <span className="share-label" id={labelId}>
           Session length

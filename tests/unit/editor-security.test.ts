@@ -1,0 +1,179 @@
+/**
+ * #3873: the editor's window refuses a <webview> before it attaches, its session answers permission checks as it
+ * answers requests (only the editor page's clipboard write and its reach to the preview server), and the built editor carries its content security policy as a header,
+ * without the development server's localhost allowances.
+ */
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { describe, expect, it, vi } from 'vitest';
+import { createServer } from 'vite';
+import react from '@vitejs/plugin-react';
+import { editorCsp, editorCspPlugin, withEditorCsp } from '../../src/shared/editor-csp';
+import { blockWebviews, editorPermissionAllowed, hardenEditorSession, withEditorHeaders, type PermissionAsker } from '../../src/main/editor-security';
+
+type Handler = (...args: never[]) => unknown;
+
+function fakeSession() {
+  const on: Record<string, Handler> = {};
+  let request: Handler | undefined;
+  let check: Handler | undefined;
+  const ses = {
+    setPermissionRequestHandler: (h: Handler | null) => void (request = h ?? undefined),
+    setPermissionCheckHandler: (h: Handler | null) => void (check = h ?? undefined),
+    on: (event: string, h: Handler) => void (on[event] = h)
+  };
+  return { ses, on, request: () => request, check: () => check };
+}
+
+const directive = (csp: string, name: string) => csp.split(';').map((d) => d.trim()).find((d) => d.startsWith(`${name} `)) ?? '';
+
+const isEditor = (url: string) => url.startsWith('app://editor/');
+const EDITOR = { requestingUrl: 'app://editor/index.html', isMainFrame: true };
+const PREVIEW = { requestingUrl: 'http://127.0.0.1:5173/about', isMainFrame: false };
+const PLAYER = { requestingUrl: 'https://www.youtube-nocookie.com/embed/abc', isMainFrame: false };
+const STARTING = { requestingUrl: '', isMainFrame: false };
+
+type Check = (wc: unknown, permission: string, origin: string, details: unknown) => boolean;
+type Request = (wc: unknown, permission: string, done: (granted: boolean) => void, details: unknown) => void;
+
+describe("the editor's session", () => {
+  it('answers permission checks, not only requests, and refuses everything the editor does not need', () => {
+    const f = fakeSession();
+    hardenEditorSession(f.ses as never, isEditor);
+    const check = f.check() as Check;
+    expect(check, 'a permission check handler is registered').toBeTypeOf('function');
+    for (const asker of [EDITOR, PREVIEW, PLAYER, STARTING])
+      for (const p of ['media', 'geolocation', 'notifications', 'clipboard-read', 'midi', 'hid', 'serial', 'usb', 'fullscreen', 'storage-access', 'openExternal', 'local-network'])
+        expect(check(null, p, '', asker), `${p} for ${asker.requestingUrl}`).toBe(false);
+  });
+
+  it("grants the clipboard write to the editor's own page alone", () => {
+    expect(editorPermissionAllowed('clipboard-sanitized-write', EDITOR, isEditor)).toBe(true);
+    for (const asker of [PREVIEW, PLAYER, STARTING, { requestingUrl: 'app://editor/index.html', isMainFrame: false }, { requestingUrl: 'https://example.com/', isMainFrame: true }, {}])
+      expect(editorPermissionAllowed('clipboard-sanitized-write', asker, isEditor), JSON.stringify(asker)).toBe(false);
+  });
+
+  it("lets the editor's own page alone reach this computer's preview server", () => {
+    // A check handler that said no here would stop app://editor loading the preview from 127.0.0.1 (Local Network Access).
+    expect(editorPermissionAllowed('loopback-network', EDITOR, isEditor)).toBe(true);
+    // Not a player in the preview, a frame or a worker naming no page (a public site's service worker), or a page that
+    // is not the editor's, and never the local network beyond this computer, under either name.
+    for (const asker of [PREVIEW, PLAYER, STARTING, { requestingUrl: 'about:blank', isMainFrame: false }, {}, { isMainFrame: true }, { requestingUrl: 'app://editor/index.html' }, { requestingUrl: 'app://editor/index.html', isMainFrame: false }, { requestingUrl: 'https://example.com/', isMainFrame: true }, { requestingUrl: 'http://127.0.0.1:5173/', isMainFrame: true }])
+      expect(editorPermissionAllowed('loopback-network', asker, isEditor), JSON.stringify(asker)).toBe(false);
+    for (const p of ['local-network', 'local-network-access']) expect(editorPermissionAllowed(p, EDITOR, isEditor), p).toBe(false);
+  });
+
+  it('answers a check and a request for the same permission alike', () => {
+    const f = fakeSession();
+    hardenEditorSession(f.ses as never, isEditor);
+    for (const asker of [EDITOR, PREVIEW, PLAYER, STARTING, {} as PermissionAsker])
+      for (const p of ['clipboard-sanitized-write', 'clipboard-read', 'media', 'pointerLock', 'loopback-network', 'local-network', 'local-network-access']) {
+        let granted: boolean | undefined;
+        (f.request() as Request)(null, p, (g) => (granted = g), asker);
+        expect((f.check() as Check)(null, p, '', asker), `${p} for ${asker.requestingUrl}`).toBe(granted);
+        expect(editorPermissionAllowed(p, asker, isEditor)).toBe(granted);
+      }
+  });
+
+  it('cancels every download', () => {
+    const f = fakeSession();
+    hardenEditorSession(f.ses as never, isEditor);
+    const e = { preventDefault: vi.fn() };
+    (f.on['will-download'] as (e: unknown) => void)(e);
+    expect(e.preventDefault).toHaveBeenCalledOnce();
+  });
+});
+
+describe("the editor's window", () => {
+  it('refuses a <webview> on will-attach-webview, before it attaches', () => {
+    const on: Record<string, Handler> = {};
+    blockWebviews({ on: (event: string, h: Handler) => void (on[event] = h) } as never);
+    expect(Object.keys(on)).toEqual(['will-attach-webview']);
+    const e = { preventDefault: vi.fn() };
+    (on['will-attach-webview'] as (e: unknown) => void)(e);
+    expect(e.preventDefault).toHaveBeenCalledOnce();
+  });
+
+  it('no longer relies on did-attach-webview, which cannot be cancelled', () => {
+    const main = readFileSync(resolve('src/main/index.ts'), 'utf8');
+    expect(main).not.toMatch(/did-attach-webview/);
+    expect(main).toMatch(/blockWebviews\(win\.webContents\)/);
+    expect(main).toMatch(/hardenEditorSession\(electronSession\.defaultSession, isEditorUrl\)/);
+  });
+});
+
+describe("the editor's content security policy", () => {
+  it('is exactly the policy the editor needs', () => {
+    expect(editorCsp(false).split('; ')).toEqual([
+      "default-src 'self'",
+      "script-src 'self'",
+      "style-src 'self' 'unsafe-inline'",
+      "img-src 'self' data: blob: http://127.0.0.1:* https://cdn.shopify.com",
+      'media-src http://127.0.0.1:*',
+      'frame-src http://127.0.0.1:*',
+      "connect-src 'self'",
+      "font-src 'self' data:"
+    ]);
+  });
+
+  it('allows the development server only in development', () => {
+    expect(directive(editorCsp(false), 'connect-src')).toBe("connect-src 'self'");
+    expect(editorCsp(false)).not.toMatch(/localhost/);
+    expect(directive(editorCsp(true), 'connect-src')).toBe("connect-src 'self' ws://localhost:* http://localhost:*");
+    for (const name of ['default-src', 'script-src', 'style-src', 'img-src', 'media-src', 'frame-src', 'font-src']) expect(directive(editorCsp(true), name)).toBe(directive(editorCsp(false), name));
+    expect(directive(editorCsp(false), 'script-src')).toBe("script-src 'self'");
+  });
+
+  it("is sent as a header with each page of the built editor, keeping the page's own headers", async () => {
+    const res = withEditorHeaders(new Response('<!doctype html><title>x</title>', { status: 203, statusText: 'Kept', headers: { 'Content-Type': 'text/html; charset=utf-8', 'X-Kept': 'yes', 'Content-Security-Policy': 'connect-src *' } }), '/out/renderer/index.html');
+    expect(res).toMatchObject({ status: 203, statusText: 'Kept' });
+    expect(res.headers.get('content-type')).toBe('text/html; charset=utf-8');
+    expect(res.headers.get('x-kept')).toBe('yes');
+    expect(res.headers.get('content-security-policy')).toBe(editorCsp(false));
+    expect(await res.text()).toBe('<!doctype html><title>x</title>');
+    for (const path of ['/out/renderer/other.HTML', '/out/renderer/old.htm']) expect(withEditorHeaders(new Response('<p>'), path).headers.get('content-security-policy'), path).toBe(editorCsp(false));
+  });
+
+  it('leaves every other file exactly as it was fetched', () => {
+    const script = new Response('export {}', { headers: { 'Content-Type': 'text/javascript' } });
+    expect(withEditorHeaders(script, '/out/renderer/assets/index-a1.js')).toBe(script);
+    expect(withEditorHeaders(script, '/out/renderer/assets/page.html.js')).toBe(script);
+  });
+
+  it("is put first in the page's head, by the build, not written into index.html", () => {
+    const page = readFileSync(resolve('src/renderer/index.html'), 'utf8');
+    expect(page).not.toMatch(/http-equiv="Content-Security-Policy"/);
+    const built = withEditorCsp(page, false);
+    const metas = [...built.matchAll(/<meta http-equiv="Content-Security-Policy" content="([^"]*)" \/>/g)].map((m) => m[1]);
+    expect(metas).toEqual([editorCsp(false)]);
+    expect(built.indexOf('http-equiv="Content-Security-Policy"')).toBeLessThan(built.indexOf('<style>'));
+    expect(built.indexOf('http-equiv="Content-Security-Policy"')).toBeLessThan(built.indexOf('<script'));
+    expect(withEditorCsp(page, true)).toContain(editorCsp(true));
+    expect(() => withEditorCsp('<html><body></body></html>', false)).toThrow(/no <head>/);
+  });
+
+  it("gives a build the built editor's policy and the development server its own", () => {
+    const page = readFileSync(resolve('src/renderer/index.html'), 'utf8');
+    const { handler } = editorCspPlugin().transformIndexHtml;
+    expect(handler(page, {})).toContain(`content="${editorCsp(false)}"`);
+    expect(handler(page, {})).not.toMatch(/localhost/);
+    expect(handler(page, { server: {} })).toContain(`content="${editorCsp(true)}"`);
+    expect(readFileSync(resolve('electron.vite.config.ts'), 'utf8')).toMatch(/^\s*plugins: \[react\(\), editorCspPlugin\(\)/m);
+  });
+
+  it("in development, comes after React's hot-reload preamble, so the policy never blocks it", async () => {
+    // Vite's own pipeline, with the editor's plugins in their order: the preamble is an inline script, which
+    // script-src 'self' would refuse were the policy ahead of it.
+    const server = await createServer({ configFile: false, root: resolve('src/renderer'), logLevel: 'silent', appType: 'custom', server: { middlewareMode: true, ws: false }, plugins: [react(), editorCspPlugin()] });
+    try {
+      const html = await server.transformIndexHtml('/index.html', readFileSync(resolve('src/renderer/index.html'), 'utf8'));
+      const metas = [...html.matchAll(/http-equiv="Content-Security-Policy" content="([^"]*)"/g)].map((m) => m[1]);
+      expect(metas).toEqual([editorCsp(true)]);
+      const preamble = html.search(/<script type="module">[^<]*react-refresh/);
+      expect(preamble, 'the preamble is in the page').toBeGreaterThanOrEqual(0);
+      expect(preamble).toBeLessThan(html.indexOf('http-equiv="Content-Security-Policy"'));
+    } finally {
+      await server.close();
+    }
+  });
+});

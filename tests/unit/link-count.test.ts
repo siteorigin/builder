@@ -8,7 +8,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { dirname, join, resolve } from 'node:path';
 import { compile } from 'svelte/compiler';
 import { render } from 'svelte/server';
-import type { Component } from 'svelte';
+import { createRawSnippet, type Component } from 'svelte';
 import { afterAll, describe, expect, it } from 'vitest';
 import type { AssetRecord, LinkValue, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
@@ -28,6 +28,7 @@ import { CONSENT_TEMPLATE_ID } from '@generator/privacy-consent';
 import { linkAt, pasteEdit, setLink, typedLink } from '../../src/renderer/src/lib/richtext-commands';
 import { richDom } from '../../src/renderer/src/lib/richtext';
 import { articleLinks } from '../../src/renderer/src/lib/article-links';
+import { removeRendered, serverHtml } from './generated-site';
 
 const fresh = () => createStarterState('business', 'Test Studio', false);
 const blank = () => createStarterState('blank', 'Riverside Studio', false);
@@ -36,6 +37,33 @@ const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops
 const SHOP = 'https://shop.example/';
 const PDF: AssetRecord = { id: 'a_menu', name: 'Menu', file: 'static/assets/menu-1a2b3c4d.pdf', mime: 'application/pdf', bytes: 10, hash: 'h3', kind: 'document', createdAt: '2026-01-01T00:00:00.000Z' };
 const LAYOUT = 'src/routes/+layout.svelte';
+afterAll(removeRendered);
+
+/** Home with a placed code component that draws its own anchors, without the attribute that counts a click. */
+function ownAnchors() {
+  const source = `<script>\n\tlet { cta, links = [] } = $props();\n</script>\n\n<nav>\n\t<a href={cta?.href}>Go</a>\n\t{#each links as item (item.id)}<a href={item.link?.href}>{item.label}</a>{/each}\n</nav>\n`;
+  const none = { type: 'none', target: '' };
+  const properties = {
+    cta: { type: 'link', label: 'Action link', default: none },
+    links: {
+      type: 'list',
+      label: 'Links',
+      itemLabel: 'Link',
+      fields: { label: { type: 'string', label: 'Label', default: 'Page' }, link: { type: 'link', label: 'Destination', default: none } },
+      default: [
+        { label: 'Home', link: { type: 'url', target: 'https://home.example/' } },
+        { label: 'Blog', link: { type: 'url', target: 'https://blog.example/' } }
+      ]
+    }
+  };
+  const s = blank();
+  const owner = { kind: 'page' as const, id: s.site.homePageId };
+  const made = applyOperations(s, [{ type: 'component.createCode', name: 'Own anchors', source, properties } as EditOperation]);
+  const placed = applyOperations(made.state, [{ type: 'node.insert', owner, parentId: null, index: 0, definitionId: made.results[0].definitionId } as EditOperation]);
+  const node = placed.results[0].nodeId as string;
+  const rows = (placed.state.pages[owner.id].nodes[node] as unknown as { props: { links: Array<{ id: string }> } }).props.links;
+  return { s: placed.state, owner, node, rows };
+}
 
 describe('a link’s count as an edit sends it', () => {
   const s = fresh();
@@ -87,26 +115,62 @@ describe('a link’s count as an edit sends it', () => {
     expect(() => run(state, { type: 'instance.setProp', owner, nodeId: node.id, prop: 'items', itemId: item.id, field: 'link', value: { ...long, count: { event: 'y'.repeat(LINK_EVENT_MAX + 1) } } } as EditOperation)).toThrow(/at most 50 characters/);
   });
 
-  it('is refused on a link the component draws itself, which carries no name to count, until it does', () => {
+  it('is refused on a link a component draws itself, which carries no name to count', () => {
+    const { s: placed, owner, node, rows } = ownAnchors();
+    let state = placed;
+    const set = (prop: string, value: unknown, extra: object = {}) => applyOperations(state, [{ type: 'instance.setProp', owner, nodeId: node, prop, value, ...extra } as EditOperation]);
+    expect(() => set('cta', { type: 'url', target: SHOP, count: {} })).toThrow(/draws its own links, so a click on one cannot be counted yet/);
+    expect(() => set('links', { type: 'url', target: SHOP, count: { event: 'Menu' } }, { itemId: rows[0].id, field: 'link' })).toThrow(/cannot be counted yet/);
+    expect(() => applyOperations(state, [{ type: 'instance.listInsert', owner, nodeId: node, prop: 'links', item: { label: 'Shop', link: { type: 'url', target: SHOP, count: {} } } } as EditOperation])).toThrow(/cannot be counted yet/);
+    // The same link without a count is fine.
+    state = set('cta', { type: 'url', target: SHOP }).state;
+    expect((state.pages[owner.id].nodes[node] as unknown as { props: { cta: unknown } }).props.cta).toEqual({ type: 'url', target: SHOP });
+    // One a hand edit left stays through an edit of the list, wherever its row goes, and another row never takes it.
+    const counted = { type: 'url' as const, target: SHOP, count: { event: 'Menu' } };
+    const list = (state.pages[owner.id].nodes[node] as unknown as { props: { links: Array<{ id: string; label: string; link: unknown }> } }).props.links;
+    list[0].link = counted;
+    const moved = [...list.slice(1), list[0]];
+    const after = (set('links', moved).state.pages[owner.id].nodes[node] as unknown as { props: { links: Array<{ id: string; link: unknown }> } }).props.links;
+    expect([after.at(-1)!.id, after.at(-1)!.link]).toEqual([list[0].id, counted]);
+    expect(() => set('links', [...list, { ...list[0], id: 'i_copyrow1', label: 'Copy' }])).toThrow(/cannot be counted yet/);
+  });
+
+  it('is kept on the Foundation header’s action, notice and menu links, and its published anchors carry it', async () => {
     let state = fresh();
     const owner = { kind: 'shell' as const, id: 'header' };
     const header = Object.values(state.site.shell.header.nodes).find((n) => n.kind === 'instance')!;
     expect(header).toMatchObject({ definitionId: 'foundation.shell.header' });
-    const set = (prop: string, value: unknown, extra: object = {}) => applyOperations(state, [{ type: 'instance.setProp', owner, nodeId: header.id, prop, value, ...extra } as EditOperation]);
-    expect(() => set('ctaLink', { type: 'url', target: SHOP, count: {} })).toThrow(/draws its own links, so a click on one cannot be counted yet/);
-    const links = (header.props as { links: Array<{ id: string }> }).links;
-    expect(() => set('links', { type: 'url', target: SHOP, count: { event: 'Menu' } }, { itemId: links[0].id, field: 'link' })).toThrow(/cannot be counted yet/);
-    expect(() => applyOperations(state, [{ type: 'instance.listInsert', owner, nodeId: header.id, prop: 'links', item: { label: 'Shop', link: { type: 'url', target: SHOP, count: {} } } } as EditOperation])).toThrow(/cannot be counted yet/);
-    // The same link without a count is fine.
-    state = set('ctaLink', { type: 'url', target: SHOP }).state;
-    expect((state.site.shell.header.nodes[header.id] as unknown as { props: { ctaLink: unknown } }).props.ctaLink).toEqual({ type: 'url', target: SHOP });
-    // One a hand edit left stays through an edit of the list, wherever its row goes, and another row never takes it.
-    const counted = { type: 'url' as const, target: SHOP, count: { event: 'Menu' } };
-    const rows = (state.site.shell.header.nodes[header.id] as unknown as { props: { links: Array<{ id: string; label: string; link: unknown; sub?: boolean }> } }).props.links;
-    rows[0].link = counted;
-    const moved = [...rows.slice(1), rows[0]];
-    expect(() => set('links', moved)).not.toThrow();
-    expect(() => set('links', [...rows, { ...rows[0], id: 'i_copyrow1', label: 'Copy' }])).toThrow(/cannot be counted yet/);
+    const rows = (header.props as { links: Array<{ id: string }> }).links;
+    const set = (prop: string, value: unknown, extra: object = {}) => ({ type: 'instance.setProp', owner, nodeId: header.id, prop, value, ...extra }) as EditOperation;
+    state = run(
+      state,
+      set('ctaLabel', 'Book'),
+      set('ctaLink', { type: 'url', target: 'https://book.example/', count: { event: 'Book a call' } }),
+      set('notice', 'Spring sale on now'),
+      set('noticeLabel', 'Shop the sale'),
+      set('noticeLink', { type: 'url', target: SHOP, count: {} }),
+      set('links', { type: 'url', target: 'https://menu.example/', count: { event: 'Menu' } }, { itemId: rows[0].id, field: 'link' }),
+      // A submenu link, under the first.
+      { type: 'instance.listInsert', owner, nodeId: header.id, prop: 'links', index: 1, item: { label: 'Deep', link: { type: 'url', target: 'https://deep.example/', count: {} }, sub: true } } as EditOperation
+    );
+    const props = (state.site.shell.header.nodes[header.id] as unknown as { props: Record<string, unknown> & { links: Array<{ link: unknown; sub?: boolean }> } }).props;
+    expect(props.links[1].sub).toBe(true);
+    expect([props.ctaLink, props.noticeLink, props.links[0].link, props.links[1].link]).toEqual([
+      { type: 'url', target: 'https://book.example/', count: { event: 'Book a call' } },
+      { type: 'url', target: SHOP, count: {} },
+      { type: 'url', target: 'https://menu.example/', count: { event: 'Menu' } },
+      { type: 'url', target: 'https://deep.example/', count: {} }
+    ]);
+    const layout = await serverHtml(generateProject(state), 'link-count-header-', LAYOUT, false, { children: createRawSnippet(() => ({ render: () => '<main></main>' })) });
+    const anchor = (href: string) => {
+      const found = layout.match(new RegExp(`<a [^>]*href="${href.replace(/[.?/]/g, '\\$&')}"[^>]*>`, 'g')) ?? [];
+      expect(found, href).toHaveLength(1);
+      return found[0]!.match(/data-siteorigin-event="([^"]*)"/)?.[1] ?? null;
+    };
+    expect([anchor('https://book.example/'), anchor(SHOP), anchor('https://menu.example/'), anchor('https://deep.example/')]).toEqual(['Book a call', '', 'Menu', '']);
+    // A link that is not counted carries no mark.
+    expect(layout).toMatch(/<a [^>]*class="[^"]*so-header__link/);
+    expect(layout.match(/data-siteorigin-event=/g)).toHaveLength(4);
   });
 
   it('is refused on a form’s redirect, which is no link on the page, and kept in the words beside it', () => {
@@ -214,7 +278,7 @@ describe('the stored count', () => {
 });
 
 describe('which components offer a count for their links', () => {
-  it('is every one built in the editor, and code that draws its links with the site’s Link or the attribute, never the Foundation header’s own anchors', () => {
+  it('is every one built in the editor, and code that draws its links with the site’s Link or the attribute, the Foundation header’s own anchors among them', () => {
     expect(countsLinks({})).toBe(true);
     expect(countsLinks({ source: `<script>import SoLink from '../runtime/Link.svelte';</script>` })).toBe(true);
     expect(countsLinks({ source: '<a href={link.href} data-siteorigin-event={link.event}>Go</a>' })).toBe(true);
@@ -223,12 +287,13 @@ describe('which components offer a count for their links', () => {
     const prose = { source: `<script>import SoRichText from '../runtime/RichText.svelte';</script><a href={cta.href}>Go</a>` };
     expect([countsLinks(prose), countsLinks(prose, true)]).toEqual([false, true]);
     const pack = JSON.parse(readFileSync(resolve('resources/packs/foundation/pack.json'), 'utf8')) as { components: Array<{ id: string; source?: string; properties: unknown }> };
-    // Every Foundation section draws its links with the site's Link, but for the header and a form's redirect, which
-    // is no link on the page; all of their rich text does.
+    // Every Foundation section draws its links with the site's Link, and the header writes the attribute on its own
+    // anchors, but for a form's redirect, which is no link on the page; all of their rich text does.
     const has = (type: string) => pack.components.filter((c) => JSON.stringify(c.properties).includes(`"type":"${type}"`));
     expect([has('link').length, has('richtext').length]).toEqual([expect.any(Number), expect.any(Number)]);
     expect(has('link').length + has('richtext').length).toBeGreaterThan(20);
-    expect(has('link').filter((c) => !countsLinks(c)).map((c) => c.id)).toEqual(['foundation.shell.header', 'foundation.contact.form', 'foundation.block.signup']);
+    expect(has('link').filter((c) => !countsLinks(c)).map((c) => c.id)).toEqual(['foundation.contact.form', 'foundation.block.signup']);
+    expect(countsLinks(pack.components.find((c) => c.id === 'foundation.shell.header')!)).toBe(true);
     expect(has('richtext').filter((c) => !countsLinks(c, true)).map((c) => c.id)).toEqual([]);
   });
 });

@@ -1,7 +1,8 @@
 /**
  * The status bar's controls are named by the app's tooltip (#2961), not a native `title` (#2967): Project health says
  * what it opens, and the read-only badge says why the project is read-only. The preview's line says the preview is on
- * its way while the first page is outlined (#3767). The real status bar and store run in a real browser.
+ * its way while the first page is outlined (#3767). A brand-new site's placeholders read as a calm "Review before
+ * publishing", never as warnings (#3763). The real status bar and store run in a real browser.
  */
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -9,6 +10,7 @@ import { chromium, type Browser, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
+import { validateState } from '@engine/validate';
 import { hoverTip, hoverTipOpen } from './app-tip';
 
 const browserInstalled = existsSync(chromium.executablePath());
@@ -133,5 +135,35 @@ describe.skipIf(!browserInstalled)('Status bar tooltips (#2967)', { timeout: 60_
     expect(await page.locator('.status-bar button.preview-status').count()).toBe(0);
     await set({ openingPage: false, runtime: { state: 'ready', url: 'http://127.0.0.1:5173/' }, frameReady: true });
     expect(await status.innerText()).toBe('Preview ready');
+  });
+
+  it('opens a brand-new site with its placeholders to review before publishing, never as warnings (#3763)', async () => {
+    const health = page.locator('.status-bar .problems');
+    const open = async (state: ReturnType<typeof createStarterState>, extra: Record<string, unknown> = {}) => {
+      await snapshot({ state: JSON.parse(JSON.stringify(state)), diagnostics: validateState(state), ...extra });
+      return (await health.textContent())?.trim();
+    };
+    // Business: the starter's sample copy and photos, and its three sample contact details.
+    expect(await open(createStarterState('business', 'Test Studio', true))).toBe('Review before publishing');
+    expect(await page.locator('.status-bar .problems .tally.warn').count()).toBe(0);
+    expect(await health.getAttribute('class')).toBe('problems');
+    // Blank: its one empty Home page.
+    const blank = createStarterState('blank', 'Test Studio', false);
+    expect(await open(blank)).toBe('Review before publishing');
+    expect(await page.locator('.status-bar .problems .tally.warn').count()).toBe(0);
+    // The same empty page on a website that has gone out is a warning, and said as one.
+    const live = { state: 'live', by: 'host', host: 'Netlify', site: 'example', address: 'https://example.netlify.app' };
+    // Project health's own announcement, the live region after its button (the posts import's read has one too).
+    const said = page.locator('.status-bar .problems ~ [role="status"]');
+    expect(await open(blank, { publishStatus: live })).toBe('1 warning');
+    expect(await health.getAttribute('class')).toBe('problems warn');
+    await expect.poll(async () => (await said.textContent())?.trim()).toBe('1 warning in this project');
+    // Back to a site that has never gone out: the review is said, never "No problems".
+    expect(await open(blank, { publishStatus: null })).toBe('Review before publishing');
+    await expect.poll(async () => (await said.textContent())?.trim()).toBe('Review before publishing');
+    // Out, the Business starter's sample contact details are warnings beside its sample content to review.
+    expect(await open(createStarterState('business', 'Test Studio', true), { publishStatus: live })).toBe('3 warnings, Review before publishing');
+    expect(await page.locator('.status-bar .problems .tally.warn').count()).toBe(1);
+    expect(await page.locator('.status-bar .problems .tally.sample').count()).toBe(1);
   });
 });

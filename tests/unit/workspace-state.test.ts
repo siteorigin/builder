@@ -74,6 +74,14 @@ async function create(c: InstanceType<typeof Controller>, parent: string, name: 
 /** The opening of the project the editor is showing, as its saves name it. */
 const opening = (c: InstanceType<typeof Controller>) => c.snapshot()!.workspaceKey;
 
+/** Workspace state without the project's Get started record, which a new Blank site starts with (#3768): what these
+ *  tests compare is what was saved since, and that nothing of another project's state comes with it. */
+const own = (state: unknown) => {
+  const { firstSteps, ...rest } = (state ?? {}) as Record<string, unknown>;
+  void firstSteps;
+  return rest;
+};
+
 const workspaceFile = (dir: string) => join(dir, '.siteorigin', 'workspace.json');
 const onDisk = (dir: string) => (existsSync(workspaceFile(dir)) ? JSON.parse(readFileSync(workspaceFile(dir), 'utf8')) : {});
 
@@ -86,12 +94,14 @@ describe('workspace state per project', () => {
 
     const b = await create(c, parent, '灯台');
     expect(b).not.toBe(a);
-    expect(c.snapshot()!.localState).toEqual({});
+    expect(own(c.snapshot()!.localState)).toEqual({});
+    // Its Get started list is its own, measured against its own home page.
+    expect(c.snapshot()!.localState.firstSteps?.start.pages).toEqual(c.snapshot()!.state.site.pageOrder);
     // The first save in the new project writes only that project's state.
     c.saveLocalState({ pageId: 'p_home' }, opening(c));
     await c.flushLocalState();
-    expect(onDisk(b)).toEqual({ pageId: 'p_home' });
-    expect(onDisk(a)).toEqual({ chatDrafts: { c_kloof: 'Calm and understated' }, rightTab: 'styles' });
+    expect(own(onDisk(b))).toEqual({ pageId: 'p_home' });
+    expect(own(onDisk(a))).toEqual({ chatDrafts: { c_kloof: 'Calm and understated' }, rightTab: 'styles' });
   });
 
   it('writes a draft typed just before closing, before the lock is released, and reopening restores each project’s own state', async () => {
@@ -107,7 +117,7 @@ describe('workspace state per project', () => {
       return release();
     };
     const b = await create(c, parent, 'Beta');
-    expect(atRelease).toEqual({ chatDrafts: { c_alpha: 'Alpha draft' } });
+    expect(own(atRelease)).toEqual({ chatDrafts: { c_alpha: 'Alpha draft' } });
     c.saveLocalState({ chatDrafts: { c_beta: 'Beta draft' } }, opening(c));
 
     await c.close();
@@ -132,22 +142,22 @@ describe('workspace state per project', () => {
     c.saveLocalState({ chatDrafts: { c_alpha: 'Typed while closing' } }, alpha);
     await closing;
     const b = await create(c, parent, 'Beta');
-    expect(c.snapshot()!.localState).toEqual({});
+    expect(own(c.snapshot()!.localState)).toEqual({});
 
     // A late save from the previous project arrives after the switch.
     c.saveLocalState({ chatDrafts: { c_alpha: 'Typed just before switching' } }, alpha);
     c.saveLocalState({ chatDrafts: { c_alpha: 'Named by folder' } }, a);
     c.saveLocalState({ pageId: 'p_named_by_folder' }, b);
-    expect(c.snapshot()!.localState).toEqual({});
+    expect(own(c.snapshot()!.localState)).toEqual({});
     await c.flushLocalState();
-    expect(onDisk(b)).toEqual({});
+    expect(own(onDisk(b))).toEqual({});
     expect(onDisk(a).chatDrafts).toEqual({ c_alpha: 'Alpha draft' });
 
     // With no project open at all, a late save is dropped too, and never reaches the next project.
     await c.close();
     c.saveLocalState({ chatDrafts: { c_alpha: 'Typed after closing' } }, alpha);
     expect(await c.open(b)).toEqual({ ok: true });
-    expect(c.snapshot()!.localState).toEqual({});
+    expect(own(c.snapshot()!.localState)).toEqual({});
     expect(await c.open(a)).toEqual({ ok: true });
     expect(c.snapshot()!.localState.chatDrafts).toEqual({ c_alpha: 'Alpha draft' });
   }, 60_000);
@@ -424,7 +434,7 @@ describe('a deleted conversation’s workspace state (#235)', () => {
     c.forgetConversation('c_gone', key);
     // Closing straight after still writes the state without it.
     await c.close();
-    expect(onDisk(dir)).toEqual({ chatDrafts: { c_kept: 'Warmer hero' }, chatImages: { c_kept: ['a_2'] }, chatSiteGrants: { c_kept: true }, rightTab: 'styles' });
+    expect(own(onDisk(dir))).toEqual({ chatDrafts: { c_kept: 'Warmer hero' }, chatImages: { c_kept: ['a_2'] }, chatSiteGrants: { c_kept: true }, rightTab: 'styles' });
   });
 
   it('puts everything back for a delete that failed, and drops a remembered place or images held alone', async () => {

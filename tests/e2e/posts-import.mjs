@@ -74,7 +74,7 @@ await chooseImport(/WordPress export/, { dialog: 'open', paths: [join(wp, 'expor
 // The export's page comes with its posts (#1847): the starter's About page has its old address, so it goes beside it.
 await modal.getByRole('heading', { name: 'Import 3 posts and 1 page' }).waitFor({ timeout: 30000 });
 const summary = await modal.locator('.import-summary').innerText();
-for (const fact of [/Posts\s+2 published · 1 draft/, /Pictures\s+3 found · 1 missing/, /Into\s+Posts, a new collection at \/blog\//, /From\s+export\.xml \(https:\/\/riverside\.example\)/, /Old addresses\s+5 keep working · 1 can’t/, /Categories: News, Workshops · Tag: Bread/, /Pages\s+1 published/]) assert.match(summary, fact, summary);
+for (const fact of [/Posts\s+2 published · 1 draft/, /Pictures\s+3 found\s·\s1 missing/, /Into\s+Posts, a new collection at \/blog\//, /From\s+export\.xml \(https:\/\/riverside\.example\)/, /Old addresses\s+5 keep working · 1 can’t/, /Categories: News, Workshops · Tag: Bread/, /Pages\s+1 published/]) assert.match(summary, fact, summary);
 assert.doesNotMatch(summary, /only posts are imported/, summary);
 assert.match(await modal.getByTestId('post-import-page-row').innerText(), /About us[^]*\/about-2\/[^]*Its old address \(\/about\/\) can’t keep working, because it is the address of the page “[^”]+”\./);
 assert.equal(await modal.getByTestId('post-import-row').count(), 3);
@@ -91,7 +91,15 @@ assert.equal((await snapshot()).state.collections.posts, undefined, 'no blog was
 step('importing makes one change: the posts, their pictures with responsive copies, terms and old addresses');
 await chooseImport(/WordPress export/, { dialog: 'open', paths: [join(wp, 'export.xml')] });
 await modal.getByTestId('post-import-confirm').click();
-await modal.waitFor({ state: 'detached', timeout: 60000 });
+// The result stays, with where to go next (#3779): the page, the draft that lost its picture, and the redirects.
+await modal.getByTestId('post-import-result-lead').waitFor({ timeout: 60000 });
+assert.match(await modal.getByTestId('post-import-result-lead').innerText(), /^The import is done, but 1 missing picture was left out, so its post or page shows without it\. Undo import takes the whole import back\.$/);
+assert.equal(await modal.getByRole('button', { name: 'Open About us' }).count(), 1, 'the imported page is offered');
+assert.equal(await modal.getByRole('button', { name: 'Open Summer plans' }).count(), 1, 'the draft that lost its picture is offered');
+assert.match(await modal.innerText(), /(^|\n)Added 5 redirects from the old site’s addresses\./);
+assert.equal(await modal.getByRole('button', { name: 'Review redirects' }).count(), 1);
+await modal.getByRole('button', { name: 'Close' }).last().click();
+await modal.waitFor({ state: 'detached' });
 await eventually(async () => assert.equal((await posts()).length, 3, 'three posts are in the project'));
 const s1 = await snapshot();
 const entries = Object.values(s1.state.collections.posts.entries);
@@ -117,7 +125,8 @@ assert.deepEqual(s1.state.site.redirects, [
   { from: '/2019/04/spring-menu/', entryId: spring.id },
   { from: '/category/news/', custom: true, to: '/blog/category/news/', archiveOf: 'posts' },
   { from: '/category/workshops/', custom: true, to: '/blog/category/workshops/', archiveOf: 'posts' },
-  { from: '/tag/bread/', custom: true, to: '/blog/tag/bread/', archiveOf: 'posts' }
+  { from: '/tag/bread/', custom: true, to: '/blog/tag/bread/', archiveOf: 'posts' },
+  { from: '/feed/', custom: true, to: '/rss.xml' }
 ]);
 assert.ok(JSON.stringify(spring.body).includes(`"target":"${winter.id}"`), 'a link between imported posts goes to the entry');
 const applied = s1.history.entries.filter((e) => e.applied).map((e) => e.label);
@@ -127,7 +136,6 @@ assert.equal(aboutPage?.title, 'About us', 'the export’s page is a page of the
 assert.match(JSON.stringify(aboutPage.nodes), /We bake\./, 'the page keeps its text');
 await win.locator('.post-body').waitFor();
 assert.match(await win.locator('.post-body').innerText(), /Join us for a bread-making workshop/, 'the first post opens in the writer');
-assert.match(await win.locator('.toast').filter({ hasText: 'Imported 3 posts' }).innerText(), /Imported 3 posts and 1 page/);
 
 step('Undo takes the whole import back, and Redo brings it again');
 const undo = await win.evaluate(() => window.builder.project.undo());

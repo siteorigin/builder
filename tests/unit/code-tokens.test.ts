@@ -12,7 +12,7 @@ import { createStarterState } from '@catalogue/starters';
 import { createPack } from '@catalogue/dsl';
 import { builtinFont } from '@catalogue/builtin-fonts';
 import { findTheme, listThemes, registerPacks } from '@catalogue/index';
-import type { ThemePack } from '@catalogue/pack';
+import { BUNDLED_PACK_IDS, type ThemePack } from '@catalogue/pack';
 import { CORE_TOKEN_VARS, slipOf, tokenReadProblems } from '@catalogue/token-reads';
 import { buildPack, packTokenProblems } from '../../src/main/packs/build';
 import { checkSvelteSource, projectTokenVars } from '../../src/main/codecheck';
@@ -184,7 +184,7 @@ function studio(read: string): ThemePack {
 describe('theme packs', () => {
   it('bundled ones read CSS variables as the theme contract says', () => {
     // The committed releases, as the app loads them (tests/unit/setup.ts).
-    expect(listThemes().map((p) => p.id)).toEqual(['foundation', 'foundation-alt']);
+    expect(listThemes().map((p) => p.id)).toEqual(BUNDLED_PACK_IDS);
     for (const pack of listThemes()) expect(packTokenProblems(pack), pack.id).toEqual([]);
   });
 

@@ -162,8 +162,13 @@
   /* Either starter's option takes the same height, so switching never moves the buttons. The switch stays within the
      first starter's width, beside its words rather than across the dialog. */
   .np-option { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; min-height: 42px; }
-  .np-variation { display: flex; align-items: center; gap: 8px; }
-  .np-variation .select { min-width: 160px; }
+  .np-variation { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; }
+  .np-style { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 9px 0 6px; border: 1px solid var(--border); border-radius: 13px; background: var(--raised); color: var(--text-2); font: inherit; font-size: 12px; cursor: pointer; }
+  @media (forced-colors: active) { .np-style[data-on] { background: Highlight; color: HighlightText; forced-color-adjust: none; } }
+  .np-style[data-on] { border-color: var(--accent, var(--text)); color: var(--text); box-shadow: 0 0 0 1px var(--accent, var(--text)); }
+  .np-swatches { display: inline-flex; flex: none; }
+  .np-swatches i { width: 16px; height: 16px; border-radius: 50%; box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 25%, transparent); }
+  .np-swatches i + i { margin-left: -4px; }
   @media (max-height: 740px) { .np-option { min-height: 36px; } }
   .np-option > .switch-row { flex: 0 1 auto; min-width: 0; justify-content: flex-start; gap: 12px; }
   .np-option-note { margin: 0; font-size: 12px; color: var(--text-3); }
@@ -195,7 +200,6 @@
   /* A step still to come is a quiet ring: lighter than the running step's spinner, so the eye stays on that one. */
   .progress-step .dot { width: 20px; height: 20px; display: grid; place-items: center; border-radius: 50%; background: var(--panel); box-shadow: inset 0 0 0 1.5px var(--border-strong); }
   .progress-step .dot svg { width: 12px; height: 12px; stroke-width: 2.5; }
-  .progress-step.warn .dot svg { width: 13px; height: 13px; stroke-width: 2; }
   /* A step being stopped keeps its ring, with a stop mark in it. */
   .setup.stopping .progress-step.active .dot { box-shadow: inset 0 0 0 1.5px var(--border-control); }
   .progress-step .dot .stop { width: 6px; height: 6px; border-radius: 1px; background: var(--text-2); }
@@ -206,13 +210,10 @@
   /* Finished steps recede, so the eye stays on the one running. */
   .progress-step.done { color: var(--text-2); }
   .progress-step.done .dot { background: var(--green-soft); box-shadow: none; color: var(--green); }
-  .progress-step.warn { color: var(--text); }
-  .progress-step.warn .dot { background: var(--amber-soft); box-shadow: none; color: var(--amber); }
   .setup.stopping .progress-step.active { color: var(--text-2); }
   .progress-step .elapsed, .unpack-count .elapsed, .foot-note .elapsed { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--text-3); }
   /* What the current step is doing, under that step. Real install output can be long, so it gets two lines. */
-  .progress-detail, .progress-hint { grid-column: 2 / -1; margin-top: 3px; font-size: 12px; line-height: 1.4; color: var(--text-2); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-  .progress-hint { margin-top: 4px; color: var(--text-3); }
+  .progress-detail { grid-column: 2 / -1; margin-top: 3px; font-size: 12px; line-height: 1.4; color: var(--text-2); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .foot-note { display: flex; align-items: center; gap: 6px; min-width: 0; margin-right: auto; font-size: 12px; color: var(--text-2); }
   .foot-note svg { width: 14px; height: 14px; flex: none; color: var(--text-3); }
   /* Keeps its width when the label becomes Canceling…, so the button does not jump under the pointer. */

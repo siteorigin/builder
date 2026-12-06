@@ -25,6 +25,9 @@
   .web-server-row { display: flex; align-items: flex-start; gap: 8px; }
   .web-server-grow { flex: 1; min-width: 0; }
   .web-server-port { flex: none; width: 76px; }
+  /* Password sign-in: User name and Password side by side, so the form fits above the fold; hints and errors keep a full row. */
+  .web-server-group.is-paired { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; gap: 10px 8px; }
+  .web-server-group.is-paired > :not(.web-server-half) { grid-column: 1 / -1; }
   .web-server-actions { display: flex; flex-wrap: wrap; gap: 8px; }
   .web-server-actions > .btn { display: inline-flex; align-items: center; gap: 4px; }
   /* What Test and connect does, said quietly beside it before it runs. */

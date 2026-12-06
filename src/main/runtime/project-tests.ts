@@ -18,6 +18,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { LineTail } from './line-tail';
+import { endTree } from './process-tree';
 
 export type TestOutcome = { status: 'passed' | 'failed' | 'cancelled' | 'timed-out'; exitCode: number | null; summary: string } | { status: 'not-started'; exitCode: null; summary: string };
 
@@ -53,6 +54,59 @@ export function declaredTestScript(packageJson: string | null): string | null {
   }
 }
 
+/**
+ * Vitest, the test runner a project is given with its first test (#3821). A new project is made without it, since a
+ * website has no tests until its author writes one. This version runs on the starter's Vite.
+ */
+export const VITEST = { name: 'vitest', version: '5.1.1', script: 'vitest run' } as const;
+
+/** A path Vitest runs as a test file by default (`**\/*.{test,spec}.?(c|m)[jt]s?(x)`). */
+export const isTestFile = (path: string): boolean => /(?:^|\/)[^/]+\.(?:test|spec)\.[cm]?[jt]sx?$/.test(path);
+
+/** How many folder entries a search for a test file reads before it gives up. */
+const TEST_SEARCH_LIMIT = 20_000;
+
+/**
+ * The path (with `/`) of a test file in the project in `dir`, or null when none is found. Looked for as the starter's
+ * Vitest looks: never in packages, hidden folders (.svelte-kit, .siteorigin) or the site's build and static files.
+ * Links are not followed.
+ */
+export async function findTestFile(dir: string, signal?: AbortSignal): Promise<string | null> {
+  const folders = [''];
+  let read = 0;
+  for (let at = 0; at < folders.length; at++) {
+    if (signal?.aborted) return null;
+    const rel = folders[at];
+    const entries = await fs.readdir(rel ? join(dir, rel) : dir, { withFileTypes: true }).catch(() => []);
+    for (const e of entries) {
+      if (++read > TEST_SEARCH_LIMIT) return null;
+      const path = rel ? `${rel}/${e.name}` : e.name;
+      if (e.isFile() && isTestFile(path)) return path;
+      if (e.isDirectory() && !e.name.startsWith('.') && e.name !== 'node_modules' && !(!rel && (e.name === 'build' || e.name === 'static'))) folders.push(path);
+    }
+  }
+  return null;
+}
+
+/**
+ * `packageJson` with the `test` script that runs Vitest, in the indentation it was written with, or null when it can't
+ * be read as a package.json.
+ */
+export function withVitestScript(packageJson: string): string | null {
+  let pkg: unknown;
+  try {
+    pkg = JSON.parse(packageJson);
+  } catch {
+    return null;
+  }
+  if (!pkg || typeof pkg !== 'object' || Array.isArray(pkg)) return null;
+  const scripts = (pkg as { scripts?: unknown }).scripts;
+  if (scripts !== undefined && (!scripts || typeof scripts !== 'object' || Array.isArray(scripts))) return null;
+  const indent = /^[ \t]+(?=")/m.exec(packageJson)?.[0] ?? '\t';
+  const out = JSON.stringify({ ...pkg, scripts: { ...(scripts as Record<string, unknown> | undefined), test: VITEST.script } }, null, indent);
+  return packageJson.endsWith('\n') ? `${out}\n` : out;
+}
+
 /** How long output may still arrive after npm exits, from something it started that still holds its output. */
 const DRAIN_MS = 1500;
 
@@ -79,33 +133,6 @@ async function nodeShim(execPath: string, platform: NodeJS.Platform): Promise<st
     throw e;
   }
   return dir;
-}
-
-/** End a run's whole tree of processes: its group on macOS and Linux, its tree through taskkill on Windows. */
-function endTree(child: ChildProcess, platform: NodeJS.Platform, signal: NodeJS.Signals, spawn: NonNullable<ProjectTestOptions['spawn']>) {
-  const pid = child.pid;
-  if (pid === undefined) return;
-  if (platform === 'win32') {
-    try {
-      const killer = spawn(join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'taskkill.exe'), ['/pid', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
-      // taskkill that could not end the tree ends the process itself at least.
-      killer.on('error', () => child.kill());
-      killer.on('exit', (code) => code !== 0 && child.kill());
-    } catch {
-      child.kill();
-    }
-    return;
-  }
-  try {
-    process.kill(-pid, signal);
-  } catch {
-    // The group is gone already, or the process never led one: the process itself, then.
-    try {
-      child.kill(signal);
-    } catch {
-      /* gone */
-    }
-  }
 }
 
 /** Run the project's `npm test` once, to its end, a stop (`signal`) or its deadline. Never rejects. */

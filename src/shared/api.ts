@@ -806,7 +806,8 @@ export interface ProjectPackages {
 export type PackageChange = { add: string } | { remove: string };
 
 export interface ProgressEvent {
-  step: 'files' | 'dependencies' | 'preview' | 'done' | 'error';
+  /** `preview`: the project opening in the editor, its website tools then set up behind it (#3830). */
+  step: 'files' | 'preview' | 'done' | 'error';
   message: string;
   detail?: string;
   /** The attempt this is about, as its create call named it. */
@@ -2010,11 +2011,16 @@ export interface PostImportDownloads {
   failed: number;
 }
 
-/** The old site's category and tag archive addresses an import keeps working (see PostImportPreview.archiveRedirects). */
+/**
+ * The old site's category and tag archive addresses an import keeps working (see PostImportPreview.archiveRedirects),
+ * and its feed's (#3660): `feed` is the old feed address the import sends to the website's feed, and one that can't
+ * keep working is among the `lost`.
+ */
 export interface PostImportArchiveRedirects {
   kept: number;
   pending: number;
   lost: Array<{ from: string; reason: string }>;
+  feed?: string;
 }
 
 /** What importing does with posts already in the project: leaves them as they are, or updates each from the source. */
@@ -2034,6 +2040,13 @@ export interface CollectionCsvResult {
   message?: string;
 }
 
+/** A post (an entry of the import's collection) or page an import made or updated, to open from its result (#3779). */
+export interface PostImportDestination {
+  kind: 'post' | 'page';
+  id: string;
+  title: string;
+}
+
 /** Posts imported (see commitPostImport), with the history entry that undoes them. */
 export interface PostImportResult {
   ok: boolean;
@@ -2050,6 +2063,12 @@ export interface PostImportResult {
   revision?: number;
   /** The first imported post's entry, to open it. */
   firstEntryId?: string;
+  /** The pages the import made or updated, Home or a starter page it filled included (#3779). */
+  pages?: PostImportDestination[];
+  /** The posts and pages that show without a picture: missing at the review, or one that could not be added (#3779). */
+  pictureIssues?: PostImportDestination[];
+  /** How many old addresses the import kept working as redirects in Site settings (#3779). */
+  redirects?: number;
   /** Whether the new blog's link joined the header menu; absent when none was asked for. */
   addedToNavigation?: boolean;
   /** Whether it joined the footer's links (#1882); absent when none was asked for. */

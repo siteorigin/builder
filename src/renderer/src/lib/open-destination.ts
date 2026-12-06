@@ -203,8 +203,8 @@ export function openChangeView(view: ChatChangeView, opening: string) {
  * Redirects in Site settings, as the command menu opens it (#1809): its section expanded, at a redirect being written,
  * else at Add redirect, which a site with none still has. For Chat (#1937).
  */
-export function openRedirects() {
-  openSiteSettings(null, { section: 'site-redirects', control: '.so-redirect-form input, #site-redirects-add' });
+export function openRedirects(): boolean {
+  return openSiteSettings(null, { section: 'site-redirects', control: '.so-redirect-form input, #site-redirects-add' });
 }
 
 /** Site settings' API endpoints, at their environment variables, read again (#3062). For Chat. */

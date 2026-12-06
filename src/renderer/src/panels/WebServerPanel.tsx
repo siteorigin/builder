@@ -551,22 +551,8 @@ export function WebServerPanel({ binding, bindings, mode, disabled, refresh, hol
               </p>
             )}
           </fieldset>
-          <fieldset className="web-server-group">
+          <fieldset className={`web-server-group${draft.auth === 'password' ? ' is-paired' : ''}`}>
             <legend className="web-server-legend">Sign in</legend>
-            <div className="field">
-              <label htmlFor={`${ids}-user`}>User name</label>
-              <input ref={userRef} id={`${ids}-user`} className="input" autoComplete="off" spellCheck={false} value={draft.username} readOnly={off} aria-invalid={refused || fieldProblem?.field === 'username' || undefined} aria-describedby={described(refused && `${ids}-refused`, fieldProblem?.field === 'username' && `${ids}-user-problem`, draft.protocol === 'ftps' && `${ids}-user-hint`)} onChange={(e) => set('username', e.target.value)} />
-              {fieldProblem?.field === 'username' && (
-                <p className="field-error" id={`${ids}-user-problem`} role="alert">
-                  {fieldProblem.message}
-                </p>
-              )}
-              {draft.protocol === 'ftps' && (
-                <span className="field-hint" id={`${ids}-user-hint`}>
-                  Your cPanel user name, or a cPanel FTP account’s full name, such as name@example.com.
-                </span>
-              )}
-            </div>
             {draft.protocol === 'sftp' && (
               <div className="field">
                 <span className="field-label" id={`${ids}-auth`}>
@@ -584,8 +570,17 @@ export function WebServerPanel({ binding, bindings, mode, disabled, refresh, hol
                 />
               </div>
             )}
+            <div className="field web-server-half">
+              <label htmlFor={`${ids}-user`}>User name</label>
+              <input ref={userRef} id={`${ids}-user`} className="input" autoComplete="off" spellCheck={false} value={draft.username} readOnly={off} aria-invalid={refused || fieldProblem?.field === 'username' || undefined} aria-describedby={described(refused && `${ids}-refused`, fieldProblem?.field === 'username' && `${ids}-user-problem`, draft.protocol === 'ftps' && `${ids}-user-hint`)} onChange={(e) => set('username', e.target.value)} />
+              {fieldProblem?.field === 'username' && (
+                <p className="field-error" id={`${ids}-user-problem`} role="alert">
+                  {fieldProblem.message}
+                </p>
+              )}
+            </div>
             {draft.auth === 'password' ? (
-              <div className="field">
+              <div className="field web-server-half">
                 <label htmlFor={`${ids}-password`}>Password</label>
                 <input ref={credentialRef} id={`${ids}-password`} className="input" type="password" autoComplete="off" spellCheck={false} value={draft.password} readOnly={off} placeholder={keepsCredential && !refused ? 'Saved: leave empty to keep it' : ''} aria-invalid={refused || fieldProblem?.field === 'credential' || undefined} aria-describedby={described(refused && `${ids}-refused`, fieldProblem?.field === 'credential' && `${ids}-credential-problem`, `${ids}-kept`)} onChange={(e) => set('password', e.target.value)} />
                 {refused && (
@@ -626,6 +621,12 @@ export function WebServerPanel({ binding, bindings, mode, disabled, refresh, hol
                   </span>
                 </div>
               </>
+            )}
+            {/* Outside the field, so after the pair it keeps a full row instead of making the User name column tall. */}
+            {draft.protocol === 'ftps' && (
+              <span className="field-hint" id={`${ids}-user-hint`}>
+                Your cPanel user name, or a cPanel FTP account’s full name, such as name@example.com.
+              </span>
             )}
             <span className={`field-hint web-server-kept${draft.auth === 'password' ? ' is-tight' : ''}`} id={`${ids}-kept`}>
               {TOKEN_KEPT}

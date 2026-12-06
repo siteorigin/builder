@@ -1441,6 +1441,10 @@ let pageOpener: ((pageId: string) => void) | null = null;
 export function setPageOpener(open: (pageId: string) => void) {
   pageOpener = open;
 }
+/** Open page `pageId` in the editor as choosing it in Pages does, from a module the editor's actions don't load with them. */
+export function openPage(pageId: string) {
+  pageOpener?.(pageId);
+}
 
 /**
  * How Chat opens an entry, a section or an editor view the author asked for (#1406): lib/actions openFromChat, handed

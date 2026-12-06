@@ -5,7 +5,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { grantsWider, type ChatContext, type ChatMessage } from '@shared/api';
 import type { ElementRef, InstanceNode, ProjectState } from '@shared/types';
-import { chatContextFor, codeDesign, composerScope, editScope, requestTarget, retryView, seoChatView, seoViewName, targetKey, targetOf, grantedScope, withGrant } from '../../src/renderer/src/lib/chatTarget';
+import { chatContextFor, codeDesign, composerScope, editScope, requestTarget, retryView, seoChatView, seoViewName, targetKey, targetOf, grantedScope, starterScope, untouchedSite, withGrant } from '../../src/renderer/src/lib/chatTarget';
 import { NEW_STUDIO } from '../../src/renderer/src/lib/studio';
 import { continueContext } from '../../src/renderer/src/lib/result';
 import { makeInstance } from '@engine/install';
@@ -268,6 +268,44 @@ describe('trying a request about a component again (#191)', () => {
     const { state: noHeading } = applyOperations(state, [{ type: 'node.remove', owner: { kind: 'component', id: hero }, nodeId: 'heading' }]);
     expect(continueContext(user('u', { ...ctx, selection: older.selection, selectionLabel: 'Heading' }), noHeading, 1280)).toEqual({ error: 'Heading is no longer in the site. Choose what to change, then send "Continue".' });
     expect(continueContext(user('u', { ...ctx, assetIds: ['a_missing'] }), state, 1280)).toMatchObject({ error: expect.stringMatching(/no longer in Assets/) });
+  });
+});
+
+describe('the composer on a site still as its starter made it (#3842)', () => {
+  it('starts an edit with nothing selected from the whole site, until the site is edited or something is selected', () => {
+    for (const starter of ['business', 'blank'] as const) {
+      const state = createStarterState(starter, 'Test', false);
+      const home = state.site.homePageId;
+      expect([starter, untouchedSite(state)]).toEqual([starter, true]);
+      const nothing = composerScope(state, { pageId: home, selection: null, definitionMode: null });
+      const fresh = starterScope(nothing, 'selection', untouchedSite(state));
+      expect(fresh).toBe('site');
+      // Sent as the whole site, with nothing selected: the run is never told to ask before reaching past the page.
+      expect(chatContextFor(state, nothing, { enabled: { page: true, scope: fresh }, viewport: 1280 })).toMatchObject({ pageId: home, selection: null, scope: 'site' });
+      // This page chosen by hand stays the page.
+      expect(starterScope(nothing, 'page', true)).toBe('page');
+      // Once anything is edited, the page as before, and a wider change is asked for.
+      const edited = applyOperations(state, [{ type: 'page.update', pageId: home, title: 'Welcome' }]).state;
+      expect(untouchedSite(edited)).toBe(false);
+      expect(editScope(nothing, starterScope(nothing, 'selection', untouchedSite(edited)))).toBe('page');
+    }
+    // Something selected is what the author points at, even on an untouched site.
+    const state = createStarterState('business', 'Test', false);
+    const home = state.site.homePageId;
+    const sel: ElementRef = { owner: { kind: 'page', id: home }, instancePath: [], nodeId: state.pages[home].rootIds[0] };
+    const picked = composerScope(state, { pageId: home, selection: sel, definitionMode: null });
+    expect(starterScope(picked, 'selection', untouchedSite(state))).toBe('selection');
+    // A component edited everywhere, a post or a layout keeps its own target.
+    const homePage = { id: home, title: 'Home' };
+    expect(starterScope({ page: homePage, selection: null, component: { id: 'c', name: 'Hero' } }, 'selection', true)).toBe('selection');
+    expect(starterScope({ page: homePage, selection: null, component: null, post: { collectionId: 'posts', entryId: 'en_1', title: 'Spring' } }, 'selection', true)).toBe('selection');
+    expect(starterScope({ page: homePage, selection: null, component: null, template: { collectionId: 'posts', name: 'Posts' } }, 'selection', true)).toBe('selection');
+  });
+
+  it('is never known for a project without the starter’s mark', () => {
+    const state = createStarterState('business', 'Test', false);
+    delete state.manifest.starterSite;
+    expect(untouchedSite(state)).toBe(false);
   });
 });
 

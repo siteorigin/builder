@@ -24,6 +24,7 @@ import { linkNotes, type LinkNotes } from './notes';
 import { parentFirstOrder } from '@shared/page-tree';
 import { PAGE_LINK_PREFIX, POST_LINK_PREFIX, importedPageId, type KnownPosts, type ParsedSource, type SourceMedia, type SourcePage, type SourcePost, type SourceSeo, type SourceTerm, type SourceWidget } from './source';
 import { redirectRecords, redirectSourceProblem, redirectTargetKey } from '@shared/redirects';
+import { RSS_HREF } from '@shared/rss-files';
 import { siteMount } from '@shared/crawler-policy';
 import { isDroppedAddress } from '@shared/published';
 import { isUntouchedStarterPage } from '@catalogue/starters';
@@ -272,6 +273,13 @@ export interface PostImportPlan {
   /** The old site's category and tag archive addresses that can't keep working, each with the archive it would have gone to and why. */
   archiveRedirectsLost: Array<{ from: string; to: string; reason: string }>;
   /**
+   * The old WordPress site's feed (`/feed/` under its installation, #3660), kept working by sending it to the website's
+   * (RSS_HREF), which the website does while it has its feed: `from` as the website's route, or with `lost` as the old
+   * site spelled it, with why it can't be. Absent for a Markdown folder, an import that brings no post, and an address
+   * already sent to the feed. `skipped` is the route it is kept at when skipping the posts already here frees it.
+   */
+  feedRedirect?: { from: string; lost?: string; skipped?: string };
+  /**
    * Each of those addresses (kept or lost) by its spelling in lowercase: the posts that bring its term, which importing
    * must bring for it to be kept, and whether its archive waits for a published post once the posts already here are
    * updated too (`pending` says so for skipping them).
@@ -492,7 +500,7 @@ export function readerPages(state: ProjectState): RichPages {
  * two collections is linked to in this one.
  */
 export function knownPosts(state: ProjectState, collectionId: string | null = null): KnownPosts {
-  const out: KnownPosts = { ids: {}, paths: {}, mount: siteMount(state.site) };
+  const out: KnownPosts = { ids: {}, paths: {}, mount: siteMount(state.site), here: { posts: {}, files: {} } };
   const origin = (e: EntryDoc | undefined) => (e?.imported?.kind === 'wordpress' && typeof e.imported.site === 'string' && typeof e.imported.postId === 'string' ? e.imported : undefined);
   const into = collectionId ?? POSTS_COLLECTION_ID;
   const collections = Object.values(state.collections)
@@ -513,6 +521,13 @@ export function knownPosts(state: ProjectState, collectionId: string | null = nu
       const from = r.entryId !== undefined && Object.hasOwn(c.entries, r.entryId) ? origin(c.entries[r.entryId]) : undefined;
       if (from && !Object.hasOwn(out.paths, lower(r.from))) out.paths[lower(r.from)] = { entryId: out.ids[from.site]?.[from.postId] ?? r.entryId!, site: from.site };
     }
+  // What the collection imported into holds of each source, known again as alreadyImported knows it (#3652).
+  const target = Object.hasOwn(state.collections, into) ? state.collections[into] : undefined;
+  for (const e of Object.values(target?.entries ?? {})) {
+    const i = e.imported;
+    if (i?.kind === 'wordpress' && typeof i.site === 'string' && typeof i.postId === 'string') (Object.hasOwn(out.here.posts, i.site) ? out.here.posts[i.site] : (out.here.posts[i.site] = [])).push(i.postId);
+    else if (i?.kind === 'markdown' && typeof i.folder === 'string' && typeof i.file === 'string') (Object.hasOwn(out.here.files, i.folder) ? out.here.files[i.folder] : (out.here.files[i.folder] = [])).push(i.file);
+  }
   return out;
 }
 
@@ -600,6 +615,8 @@ export function selectPlan(plan: PostImportPlan, existing: ExistingPosts): PostI
     oldSiteLinks,
     archiveRedirects,
     archiveRedirectsLost,
+    // The feed lists the posts: an import that brings none keeps no feed address for them.
+    feedRedirect: !posts.length ? undefined : existing === 'skip' && plan.feedRedirect?.skipped ? { from: plan.feedRedirect.skipped } : plan.feedRedirect,
     ...termLinksFor(plan, posts, pages, existing),
     problems: existing === 'update' ? [...plan.problems, ...plan.updateProblems] : [...plan.problems],
     updateProblems: []
@@ -1423,6 +1440,7 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
   const archiveSources: PostImportPlan['archiveSources'] = {};
   const archiveLostSources: PostImportPlan['archiveLostSources'] = {};
   const archiveTermsLive: PostImportPlan['archiveTermsLive'] = { skip: [], update: [] };
+  let feedRedirect: PostImportPlan['feedRedirect'];
   // The old site's own installation: a Markdown folder names none, so it has no archive addresses to keep.
   const home = source.kind === 'wordpress' && source.siteKey ? homeOf(source.siteKey) : null;
   if (home !== null) {
@@ -1562,6 +1580,45 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
     for (let i = oldSiteLinks.length - 1; i >= 0; i--) if (local.get(oldSiteLinks[i].url) && !sectionUrls.has(oldSiteLinks[i].url)) oldSiteLinks.splice(i, 1);
     archiveTermsLive.skip = [...live.skip];
     archiveTermsLive.update = [...live.update];
+    // The old site's feed goes to the website's (#3660): readers and email services keep its address. Its comments' and
+    // categories' feeds have nothing to go to, since the website has none.
+    if (withPosts && !target) {
+      const address = `${home}/feed/`;
+      const from = websiteRoute(mount, address);
+      const k = from === null ? '' : lower(from);
+      const was = from === null ? undefined : kept.get(k);
+      // Followed through any other old addresses it leads on through, as the website follows them.
+      let end = was;
+      for (let hops = 0; typeof end?.to === 'string' && kept.has(redirectTargetKey(end.to)) && hops < 20; hops++) end = kept.get(redirectTargetKey(end.to))!;
+      const holder = from === null ? undefined : (taken.get(k) ?? archiveRouteOwner(state, from, collectionId));
+      // A post's old address the import keeps: a new post's always, one already here only when it is updated.
+      const claims = (p: PlannedPost) => [p.redirectFrom, ...(p.addressRedirects ?? [])].some((a) => typeof a === 'string' && lower(a) === k);
+      const lost =
+        from === null
+          ? outside(mount)
+          : (redirectSourceProblem(from)?.replace(/\.$/, '') ??
+            (redirects.has(k) || planned.has(k) || posts.some((p) => !p.existing && claims(p))
+              ? 'it is the address of an imported post'
+              : pageRoutes.has(k) || pageRedirects.has(k)
+                ? 'it is the address of an imported page'
+                : archiveRedirects.some((r) => lower(r.from) === k)
+                  ? 'it is the old address of a category’s or tag’s archive the import keeps'
+                  : was
+                    ? typeof end?.to === 'string' && redirectTargetKey(end.to) === RSS_HREF
+                      ? null
+                      : 'it already sends visitors somewhere else'
+                    : holder
+                      ? heldBy(holder)
+                      : // The collection's own address and its archive folders, which the engine keeps for its archive.
+                        withPosts && archived && (lower(from) === lower(route) || underArchiveFolder(route, from, folders))
+                        ? `it is the address of the ${name} collection's archive pages`
+                        : null));
+      // An address a post or page already here now has goes to it only when it is updated: skipping, it is free.
+      const here = !lost && !was && (aliases.has(k) || posts.some((p) => !!p.existing && claims(p)));
+      if (lost) feedRedirect = { from: address, lost };
+      else if (here) feedRedirect = { from: address, lost: 'it is the old address of a post or page already here, which updating it keeps', skipped: from! };
+      else if (!was) feedRedirect = { from: from! };
+    }
   }
   // An old category's or tag's address a post or page already here now has (its permalink changed to it) goes on to
   // the term's archive, which the posts bring whichever way the import goes: the post or page doesn't keep it.
@@ -1595,6 +1652,7 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
     postAddresses,
     archiveRedirects,
     archiveRedirectsLost,
+    ...(feedRedirect ? { feedRedirect } : {}),
     archiveSources,
     archiveLostSources,
     archiveTermsLive,
@@ -2793,5 +2851,7 @@ export function planOperations(plan: PostImportPlan, assetIds: Map<string, strin
   for (const p of pagesHere) if (p.redirectFrom) ops.push({ type: 'redirect.add', from: p.redirectFrom, pageId: p.pageId } as EditOperation);
   // Each the collection's own, so it follows the collection's moves, even before its archive is there.
   for (const r of plan.archiveRedirects) ops.push({ type: 'redirect.add', from: r.from, to: r.to, archiveOf: c.id } as EditOperation);
+  // The old site's feed, to the website's: left out of the website until it has its feed (see resolveRedirects).
+  if (plan.feedRedirect && !plan.feedRedirect.lost) ops.push({ type: 'redirect.add', from: plan.feedRedirect.from, to: RSS_HREF } as EditOperation);
   return ops;
 }

@@ -16,20 +16,23 @@ import type { ProjectState, RichText } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
-import { publishedHead } from '@generator/index';
+import { generateProject, publishedHead } from '@generator/index';
 import { linkEventsScript } from '@generator/link-events';
 import { CONSENT_BANNER, CONSENT_CSS, CONSENT_SETTINGS } from '@generator/privacy-consent';
 import { builtInVisitorText } from '@shared/visitor-text';
+import { createRawSnippet } from 'svelte';
+import { removeRendered, serverHtml } from './generated-site';
 
 const browserInstalled = existsSync(chromium.executablePath());
+afterAll(removeRendered);
 const SITE = 'http://events.test';
 const AWAY = 'https://away.test';
 const GA_ID = 'G-AB12CD34EF';
 
 /** A site with every service that records events, asking visitors first when `consent`. */
-function site(consent = false): ProjectState {
+function site(consent = false, starter: Parameters<typeof createStarterState>[0] = 'blank'): ProjectState {
   const op = { type: 'site.update', integrations: { fathom: { siteId: 'ABCDEFGH' }, plausible: { site: 'events.test' }, umami: { websiteId: '6f2b8c1e-3d4a-4b5c-9e7f-0a1b2c3d4e5f' }, googleAnalytics: { measurementId: GA_ID } }, ...(consent ? { privacyConsent: true } : {}) };
-  return applyOperations(createStarterState('blank', 'Riverside Studio', false), [op as EditOperation]).state;
+  return applyOperations(createStarterState(starter, 'Riverside Studio', false), [op as EditOperation]).state;
 }
 
 const words = builtInVisitorText('en') as Record<string, string>;
@@ -55,8 +58,8 @@ const LINKS = `<p><a id="named" href="${AWAY}/book" data-siteorigin-event="Book 
 <p><a id="routed" href="${AWAY}/routed" data-siteorigin-event="Routed">Routed</a></p>
 <script>document.getElementById('routed').addEventListener('click', (e) => e.preventDefault());</script>`;
 
-const page = (head: string, consent: boolean) =>
-  `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Home</title>${consent ? `<style>${CONSENT_CSS}</style>` : ''}\n${head}</head><body>${consent ? plain(CONSENT_BANNER) : ''}<main id="main">${LINKS}</main>${consent ? plain(CONSENT_SETTINGS) : ''}</body></html>`;
+const page = (head: string, consent: boolean, body = `<main id="main">${LINKS}</main>`) =>
+  `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Home</title>${consent ? `<style>${CONSENT_CSS}</style>` : ''}\n${head}</head><body>${consent ? plain(CONSENT_BANNER) : ''}${body}${consent ? plain(CONSENT_SETTINGS) : ''}</body></html>`;
 
 /** Each service's script, as the page loads it, reporting what it is asked to record (and counting itself ready). */
 const STUBS: Record<string, string> = {
@@ -92,13 +95,13 @@ describe.skipIf(!browserInstalled)('counted links on the published website', { t
    * The page of `state`'s site. `away` answers the links' own site: a page to go to, or nothing (204, so the tab stays
    * where it is). `scripts` answers the services': at once, slowly, or not at all.
    */
-  const open = async (state: ProjectState, options: { away?: 'page' | 'stay'; scripts?: 'ready' | 'slow' | 'blocked'; head?: string; stubs?: Record<string, string> } = {}) => {
+  const open = async (state: ProjectState, options: { away?: 'page' | 'stay'; scripts?: 'ready' | 'slow' | 'blocked'; head?: string; body?: string; stubs?: Record<string, string> } = {}) => {
     context = await browser.newContext({ viewport: { width: 800, height: 900 } });
     context.setDefaultTimeout(5_000);
     await context.exposeBinding('soSent', (_source, ...args: unknown[]) => void sent.push(args));
     tab = await context.newPage();
     tab.on('pageerror', (e) => errors.push(e.message));
-    await context.route(`${SITE}/**`, (route) => route.fulfill({ contentType: 'text/html; charset=utf-8', body: page(options.head ?? publishedHead(state), !!state.site.privacyConsent) }));
+    await context.route(`${SITE}/**`, (route) => route.fulfill({ contentType: 'text/html; charset=utf-8', body: page(options.head ?? publishedHead(state), !!state.site.privacyConsent, options.body) }));
     await context.route(`${AWAY}/**`, (route) => (options.away === 'page' ? route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Away</title><p>Away</p>' }) : route.fulfill({ status: 204 })));
     for (const [origin, body] of Object.entries({ ...STUBS, ...options.stubs }))
       await context.route(`${origin}**`, async (route) => {
@@ -197,6 +200,63 @@ describe.skipIf(!browserInstalled)('counted links on the published website', { t
     expect(named().length).toBe(before + 1);
     // Every service, once each time.
     expect([named('plausible').length, named('umami').length, named('ga').length]).toEqual([before + 1, before + 1, before + 1]);
+  });
+
+  it('records a click on the Foundation header’s own counted links, its action, notice and menus, and none on the others', async () => {
+    let state = site(false, 'business');
+    const owner = { kind: 'shell' as const, id: 'header' };
+    const header = Object.values(state.site.shell.header.nodes).find((n) => n.kind === 'instance')!;
+    const rows = (header.props as { links: Array<{ id: string }> }).links;
+    const set = (prop: string, value: unknown, extra: object = {}) => ({ type: 'instance.setProp', owner, nodeId: header.id, prop, value, ...extra }) as EditOperation;
+    state = applyOperations(state, [
+      set('ctaLabel', 'Book'),
+      set('ctaLink', { type: 'url', target: `${AWAY}/book`, count: { event: 'Book a call' } }),
+      set('notice', 'Spring sale on now'),
+      set('noticeLabel', 'Shop the sale'),
+      set('noticeLink', { type: 'url', target: `${AWAY}/sale`, count: {} }),
+      set('links', { type: 'url', target: `${AWAY}/menu`, count: { event: 'Menu' } }, { itemId: rows[0].id, field: 'link' }),
+      { type: 'instance.listInsert', owner, nodeId: header.id, prop: 'links', index: 1, item: { label: 'Deep dive', link: { type: 'url', target: `${AWAY}/deep`, count: {} }, sub: true } } as EditOperation,
+      { type: 'instance.listInsert', owner, nodeId: header.id, prop: 'links', index: 2, item: { label: 'Shop', link: { type: 'url', target: `${AWAY}/shop`, count: { event: 'Shop' } } } } as EditOperation,
+      { type: 'instance.listInsert', owner, nodeId: header.id, prop: 'links', index: 3, item: { label: 'Plain', link: { type: 'url', target: `${AWAY}/plain` } } } as EditOperation
+    ]).state;
+    // The published layout as the site renders it, its head and styles too, around an empty page.
+    const body = await serverHtml(generateProject(state), 'link-events-header-', 'src/routes/+layout.svelte', true, { children: createRawSnippet(() => ({ render: () => '<p>Home</p>' })) });
+    expect(body).toContain('so-link-events');
+    await open(state, { head: '', body });
+    await ready();
+    const at = (path: string) => `a[href="${AWAY}${path}"]`;
+    expect(await tab.$eval(at('/deep'), (a) => !!a.closest('li')?.parentElement?.closest('li')?.querySelector(':scope > a[href$="/menu"]'))).toBe(true);
+    expect(await tab.$eval(at('/shop'), (a) => !a.closest('li')?.parentElement?.closest('li'))).toBe(true);
+    expect(await tab.getAttribute(at('/plain'), 'data-siteorigin-event')).toBeNull();
+    /** Every service's record of one click, or Enter, on the header's link to `path`, once each. */
+    const each = async (path: string, how: 'click' | 'key' | 'submenu' = 'click') => {
+      const before = sent.length;
+      // Away from a submenu the last choice left open.
+      await tab.mouse.move(1, 899);
+      await tab.evaluate('document.activeElement?.blur()');
+      if (how === 'click') await tab.click(at(path));
+      else {
+        // A submenu opens while focus is on its parent.
+        if (how === 'submenu') await tab.focus(at('/menu'));
+        await tab.focus(at(path));
+        await tab.keyboard.press('Enter');
+      }
+      await expect.poll(() => sent.length).toBe(before + 4);
+      return sent.slice(before).sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+    };
+    const records = (name: string, path: string) => [['fathom', name], ['ga', name.replace(/ /g, '_'), `${AWAY}${path}`, GA_ID], ['plausible', name, `${AWAY}${path}`], ['umami', name, `${AWAY}${path}`]];
+    expect(await each('/book')).toEqual(records('Book a call', '/book'));
+    // Named by its words as a visitor reads them: the word joiner before the notice's arrow is no word.
+    expect(await each('/sale')).toEqual(records('Shop the sale', '/sale'));
+    // The menu's links chosen from the keyboard: until the header's script starts, a submenu opens under the pointer
+    // over its parent, over the links beside it.
+    expect(await each('/menu', 'key')).toEqual(records('Menu', '/menu'));
+    expect(await each('/deep', 'submenu')).toEqual(records('Deep dive', '/deep'));
+    expect(await each('/shop')).toEqual(records('Shop', '/shop'));
+    const before = sent.length;
+    await tab.click(at('/plain'));
+    await tab.waitForTimeout(300);
+    expect(sent.length).toBe(before);
   });
 
   it('follows the link at once when the services’ scripts are slow or never load, and nothing fails', async () => {

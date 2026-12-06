@@ -2120,6 +2120,21 @@ function treeOwners(state: ProjectState): Array<{ owner: OwnerRef; tree: NodeTre
   return out;
 }
 
+/**
+ * A page shorter than the window still fills it, so the shared footer sits at the foot of the window rather than
+ * halfway up it with empty page below (#3768): the page is a column, and <main> takes the room left over. Only while a
+ * footer (a <footer>, or what says it is one with role="contentinfo") follows <main>, straight after it or inside what
+ * comes after (the display: contents wrappers a footer in another language, and the editor's preview, give it, or a
+ * shell's own markup): a page without one (hidden on it, none in its language, a holding page) flows as it always has.
+ * A taller page flows as before too. On screen only, and with no specificity, so the site's own CSS wins wherever it
+ * says otherwise. <main>'s share does nothing while the page is not a column.
+ */
+export const LAYOUT_FILL_CSS = `/* A short page with a footer fills the window: the footer sits at its foot. */
+@media screen {
+  :where(body:has(> div > main#main ~ :is(footer, [role='contentinfo']), > div > main#main ~ * :is(footer, [role='contentinfo']))) { display: flex; flex-direction: column; min-block-size: 100vh; min-block-size: 100dvh; }
+  :where(body > div > main#main) { flex: 1 0 auto; }
+}`;
+
 export function generateSiteCss(state: ProjectState): string {
   const rules = newRules();
   const lookups = new Map<string, (nodeId: string) => string | null>();
@@ -2184,8 +2199,8 @@ export function generateSiteCss(state: ProjectState): string {
   const selector = usesLanguageSelector(state) ? `\n${LANGUAGE_SELECTOR_CSS}` : '';
   // The buyer's cart, its header button and drawer, while the site sells from a Shopify store.
   const cart = sellsOnline(state) ? `\n${SHOPIFY_CART_CSS}${SHOPIFY_MARKET_CSS}` : '';
-  // The draft keeper's note, which every site has with the keeper (see DRAFTS_JS).
-  return withScrimProperty(`/* Page content styles and instance overrides. Generated from siteorigin/pages and siteorigin/site.json. */\n${emitRules(rules)}\n${appear}${pageFade}${parallax}${toggle}${consent}${selector}${cart}\n${DRAFT_NOTE_CSS}`);
+  // The draft keeper's note, which every site has with the keeper (see DRAFTS_JS), and the page filling the window.
+  return withScrimProperty(`/* Page content styles and instance overrides. Generated from siteorigin/pages and siteorigin/site.json. */\n${emitRules(rules)}\n${appear}${pageFade}${parallax}${toggle}${consent}${selector}${cart}\n${DRAFT_NOTE_CSS}\n${LAYOUT_FILL_CSS}\n`);
 }
 
 /** The cards that must render as their plain container, in a stable order so an unchanged answer compares equal. */
