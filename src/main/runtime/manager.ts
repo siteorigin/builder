@@ -1513,7 +1513,10 @@ export class DevServer {
     proc.stderr?.on('data', (d) => this.log('error', String(d)));
     /** Reached ready: what it does from here is the running server's, not the start's. */
     let ready = false;
-    /** When it first said it was ready: how long it has run since decides whether its restart budget has recovered. */
+    /**
+     * When it first said it was ready (monotonic, so a clock change neither refills nor holds back the restart budget):
+     * how long it has run since decides whether that budget has recovered.
+     */
     let readyAt = 0;
     /** The first error it reported while starting without the start failing (a plugin's stray rejection), and its line. */
     let reported: { stack: string; seq: number } | null = null;
@@ -1646,7 +1649,7 @@ export class DevServer {
           ready = true;
           settle();
           const at = Date.now();
-          if (first) readyAt = at;
+          if (first) readyAt = performance.now();
           // A slow start that worked leaves its timings where a person reporting it later will find them (#3416).
           if (first && at - steps[0].at >= SLOW_START_MS) {
             const line = slowStartLine(steps, at, parts);
@@ -1693,7 +1696,7 @@ export class DevServer {
         }
         // Once running, it stopped: started again once. Only a run that stayed up a while earns the budget back
         // (#3834): one that serves its first page and then dies would otherwise be started again without end.
-        if (Date.now() - readyAt >= PREVIEW_HEALTHY_MS) this.restarts = 0;
+        if (performance.now() - readyAt >= PREVIEW_HEALTHY_MS) this.restarts = 0;
         const head = `The preview process ${exited}.`;
         const failed = () => this.reportExit(proc, 'The preview process stopped unexpectedly.', () => [head, ...this.tail(since)].join('\n'));
         if (this.restarts < 1) {

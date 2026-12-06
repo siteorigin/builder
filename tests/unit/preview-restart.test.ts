@@ -91,7 +91,7 @@ describe('a preview that keeps crashing after it starts (#3834)', () => {
     await dev.stop();
   });
 
-  it('starts again on Try again after the loop was stopped', async () => {
+  it('still starts when asked to again after the loop was stopped', async () => {
     vi.useFakeTimers();
     const dev = new DevServer('/project');
     const started = dev.start();
@@ -101,7 +101,7 @@ describe('a preview that keeps crashing after it starts (#3834)', () => {
     ready(2);
     await crash();
     expect(dev.status).toMatchObject({ state: 'error' });
-    // Try again starts it (on a server of its own in the app; on this one alike).
+    // A start asked for (the app's Try again starts a server of its own; this one starts alike).
     const again = dev.start();
     expect(workers).toHaveLength(3);
     ready(3);
