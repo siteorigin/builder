@@ -23,20 +23,32 @@ function sourceOf(from: string, spec: string): string | null {
   const alias = Object.keys(ALIASES).find((a) => spec === a || spec.startsWith(`${a}/`));
   const base = alias ? resolve(ALIASES[alias] + spec.slice(alias.length)) : spec.startsWith('.') ? resolve(dirname(from), spec) : null;
   if (!base) return null;
-  for (const file of [base, `${base}.ts`, `${base}.tsx`, join(base, 'index.ts')]) if (/\.tsx?$/.test(file) && existsSync(file)) return file;
+  const bare = base.replace(/\.[cm]?js$/, '');
+  for (const file of [base, `${bare}.ts`, `${bare}.tsx`, join(base, 'index.ts')]) if (/\.tsx?$/.test(file) && existsSync(file)) return file;
   return null;
 }
 
-/** Every source file `entry` imports or re-exports from, types included, followed all the way, with how each is reached. */
+/** Every module `source` names: imports and re-exports, types included, `import('…')` types and dynamic imports. */
+function specifiers(source: ts.SourceFile): string[] {
+  const out: string[] = [];
+  (function walk(node: ts.Node) {
+    if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) out.push(node.moduleSpecifier.text);
+    else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument) && ts.isStringLiteral(node.argument.literal)) out.push(node.argument.literal.text);
+    else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword && node.arguments[0] && ts.isStringLiteral(node.arguments[0])) out.push(node.arguments[0].text);
+    ts.forEachChild(node, walk);
+  })(source);
+  return out;
+}
+
+/** Every source file `entry` names, followed all the way, with how each is reached. */
 function reached(entry: string): Map<string, string> {
   const via = new Map<string, string>([[resolve(entry), entry]]);
   const queue = [resolve(entry)];
   while (queue.length) {
     const file = queue.pop()!;
-    const source = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, false, file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
-    for (const node of source.statements) {
-      const spec = (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier) ? node.moduleSpecifier.text : null;
-      const next = spec && sourceOf(file, spec);
+    const source = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true, file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+    for (const spec of specifiers(source)) {
+      const next = sourceOf(file, spec);
       if (!next || via.has(next)) continue;
       via.set(next, `${via.get(file)} → ${relative(process.cwd(), next).split(sep).join('/')}`);
       queue.push(next);
@@ -53,6 +65,11 @@ describe('the modules ProjectSession delegates to', () => {
       expect(via.size, entry).toBeGreaterThan(1);
       expect(via.get(resolve(SESSION)), entry).toBeUndefined();
     }
+    // And follows them all the way: the shared leaf reaches the project's types only through session-types.ts.
+    expect(reached('src/main/project/session-shared.ts').get(resolve('src/shared/types.ts'))).toMatch(/session-types\.ts → src\/shared\/types\.ts$/);
+    // Even a type named through import('…') counts.
+    const named = specifiers(ts.createSourceFile('x.ts', "let s: import('./session').ProjectSession; void import('./session.js');", ts.ScriptTarget.Latest, true));
+    expect(named.map((spec) => sourceOf(resolve('src/main/project/x.ts'), spec))).toEqual([resolve(SESSION), resolve(SESSION)]);
   });
 
   it('are each reached from session.ts', () => {
@@ -65,9 +82,28 @@ describe('the modules ProjectSession delegates to', () => {
     expect(exported.length).toBeGreaterThan(70);
     const proto = session.ProjectSession.prototype as unknown as Record<string, unknown>;
     expect(exported.filter((name) => typeof proto[name] !== 'function')).toEqual([]);
+    // Each is a delegate that hands the session to the module's function of the same name.
+    const sessionSource = readFileSync(SESSION, 'utf8');
+    expect(exported.filter((name) => !new RegExp(`^  (private )?${name}\\(.*\\{\\n    return (savedVersions|aiRuns|externalChanges)\\.${name}\\(this\\.host[,)]`, 'm').test(sessionSource))).toEqual([]);
+    // And none of the modules calls one of those functions itself: always through the session, where a spy sees it.
+    for (const entry of MODULES.slice(0, 3)) {
+      const text = readFileSync(entry, 'utf8');
+      expect(exported.filter((name) => new RegExp(`(?<![.\\w])${name}\\(`).test(text.replace(new RegExp(`function ${name}\\(`, 'g'), '')))).toEqual([]);
+    }
   });
 
   it('leave session.ts exporting what it did, as the very same values', () => {
+    // Every name it exported before the move, values and types alike.
+    const before = ['readJson', 'statTrusted', 'DiskConflictError', 'ProjectLockedError', 'ProjectSession', 'ThemeUnavailableError', 'BEFORE_THEME', 'CLEAN_HASHES', 'LOCAL_DIR', 'LOCK_HEARTBEAT_MS', 'LOCK_STALE_MS', 'NO_LOCK', 'ORIGINAL_HANDOVER', 'SOURCE_DRAFTS', 'STARTING_VERSION', 'browserGlobalDiagnostics', 'missingCodeMessage', 'sameContent'];
+    const types = ['AiTurnCommitted', 'CommitOptions', 'Conflict', 'ConvertOptions', 'ExportedVersion', 'HistoryEntry', 'LockOwner', 'OpenOptions', 'PendingNotes', 'ReadOnlyInfo', 'SessionEvent'];
+    expect(before.filter((name) => !(name in session))).toEqual([]);
+    const source = ts.createSourceFile(SESSION, readFileSync(SESSION, 'utf8'), ts.ScriptTarget.Latest, true);
+    const exportedTypes = new Set<string>();
+    for (const node of source.statements) {
+      if ((ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node)) && node.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword)) exportedTypes.add(node.name.text);
+      if (ts.isExportDeclaration(node) && node.exportClause && ts.isNamedExports(node.exportClause)) for (const el of node.exportClause.elements) exportedTypes.add(el.name.text);
+    }
+    expect(types.filter((name) => !exportedTypes.has(name))).toEqual([]);
     expect(session.STARTING_VERSION).toBe(savedVersions.STARTING_VERSION);
     expect(session.ORIGINAL_HANDOVER).toBe(savedVersions.ORIGINAL_HANDOVER);
     expect(session.BEFORE_THEME).toBe(savedVersions.BEFORE_THEME);

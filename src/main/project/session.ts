@@ -5022,7 +5022,7 @@ export class ProjectSession extends EventEmitter {
   private versionMediaPaths(docs: Map<string, string>): Promise<string[]> {
     return savedVersions.versionMediaPaths(this.host, docs);
   }
-  private captureVersion(name: string, opts?: CaptureOptions): Promise<SavedVersion> {
+  private captureVersion(name: string, opts: CaptureOptions = {}): Promise<SavedVersion> {
     return savedVersions.captureVersion(this.host, name, opts);
   }
   private captureGitVersion(git: VersionsGit, name: string, opts: CaptureOptions): Promise<SavedVersion> {
@@ -5037,7 +5037,7 @@ export class ProjectSession extends EventEmitter {
   private storeVersion(name: string, why: string | null, stopped?: () => boolean): Promise<{ ok: boolean; message?: string; id?: string; name?: string; missing?: string[] }> {
     return savedVersions.storeVersion(this.host, name, why, stopped);
   }
-  private captureAuto(name: string, opts?: Omit<CaptureOptions, 'auto' | 'plain'>): Promise<SavedVersion> {
+  private captureAuto(name: string, opts: Omit<CaptureOptions, 'auto' | 'plain'> = {}): Promise<SavedVersion> {
     return savedVersions.captureAuto(this.host, name, opts);
   }
   private listAuto(v: SavedVersion, name?: string, stop?: () => boolean): Promise<SavedVersion> {
@@ -5121,7 +5121,7 @@ export class ProjectSession extends EventEmitter {
   restoreVersionForRun(runId: string, id: string, expectedRevision: number, reviewed: { files: string[]; replaced: string[]; others?: string[] }, stopped?: () => boolean): Promise<RestoreVersionResult> {
     return savedVersions.restoreVersionForRun(this.host, runId, id, expectedRevision, reviewed, stopped);
   }
-  private restoreNow(id: string, expectedRevision: number, reviewed?: { files: string[]; replaced: string[]; others?: string[] }, stopped?: () => boolean, forRun?: boolean): Promise<RestoreVersionResult> {
+  private restoreNow(id: string, expectedRevision: number, reviewed?: { files: string[]; replaced: string[]; others?: string[] }, stopped?: () => boolean, forRun = false): Promise<RestoreVersionResult> {
     return savedVersions.restoreNow(this.host, id, expectedRevision, reviewed, stopped, forRun);
   }
   private putFilesBack(written: Array<{ path: string; hash: string; prior: string | null }>, aside: string): Promise<boolean> {
@@ -5163,13 +5163,13 @@ export class ProjectSession extends EventEmitter {
   redo(): Promise<ApplyResult> {
     return savedVersions.redo(this.host);
   }
-  stepTo(entryId: string, direction: 'undo' | 'redo', expected?: { revision?: number; count?: number }): Promise<ApplyResult> {
+  stepTo(entryId: string, direction: 'undo' | 'redo', expected: { revision?: number; count?: number } = {}): Promise<ApplyResult> {
     return savedVersions.stepTo(this.host, entryId, direction, expected);
   }
   undoGroup(runId: string): Promise<ApplyResult> {
     return savedVersions.undoGroup(this.host, runId);
   }
-  stepHistoryForRun(runId: string, direction: 'undo' | 'redo', steps?: number): Promise<ApplyResult> {
+  stepHistoryForRun(runId: string, direction: 'undo' | 'redo', steps = 1): Promise<ApplyResult> {
     return savedVersions.stepHistoryForRun(this.host, runId, direction, steps);
   }
   undoEntry(entryId: string): Promise<ApplyResult> {
@@ -5184,7 +5184,7 @@ export class ProjectSession extends EventEmitter {
   reviewAiEntry(entryId: string): Promise<{ ok: boolean; message?: string; review?: AiTurnReview }> {
     return savedVersions.reviewAiEntry(this.host, entryId);
   }
-  revertAiEntry(entryId: string, expected?: { revision?: number; history?: string }): Promise<ApplyResult> {
+  revertAiEntry(entryId: string, expected: { revision?: number; history?: string } = {}): Promise<ApplyResult> {
     return savedVersions.revertAiEntry(this.host, entryId, expected);
   }
   private stepVersions(entry: HistoryEntry): Promise<DocVersions[] | null> {
@@ -5207,7 +5207,7 @@ export class ProjectSession extends EventEmitter {
   private runCheckpoint(runId: string): ActiveRunInfo {
     return aiRuns.runCheckpoint(this.host, runId);
   }
-  private writeRunMarker(docs?: Map<string, string>) {
+  private writeRunMarker(docs: Map<string, string> = this.docs) {
     return aiRuns.writeRunMarker(this.host, docs);
   }
   private runMarker(before: Map<string, string>, docs: Map<string, string>): Promise<{ marker: RunMarker; written: ActiveRunInfo['written'] }> {
@@ -5240,16 +5240,16 @@ export class ProjectSession extends EventEmitter {
   runChanged(): boolean {
     return aiRuns.runChanged(this.host);
   }
-  writeRunFiles(runId: string, changes: Array<{ path: string; expected: string | null; next: string | null }>, allowed?: () => boolean, refused?: () => Promise<string | null>): Promise<{ ok: true } | { ok: false; message: string; conflict?: string; written?: string[] }> {
+  writeRunFiles(runId: string, changes: Array<{ path: string; expected: string | null; next: string | null }>, allowed: () => boolean = () => true, refused?: () => Promise<string | null>): Promise<{ ok: true } | { ok: false; message: string; conflict?: string; written?: string[] }> {
     return aiRuns.writeRunFiles(this.host, runId, changes, allowed, refused);
   }
-  completeRun(label: string, guest?: { name: string; grant: string }, stillWanted?: () => boolean, notes?: NoteChange[]): Promise<boolean> {
+  completeRun(label: string, guest?: { name: string; grant: string }, stillWanted?: () => boolean, notes: NoteChange[] = []): Promise<boolean> {
     return aiRuns.completeRun(this.host, label, guest, stillWanted, notes);
   }
-  completeRunWithVersions(label: string, names: string[], stillWanted?: () => boolean, stopped?: () => boolean, notes?: NoteChange[]): Promise<{ committed: boolean; versions: Array<{ name: string; ok: boolean; message?: string; id?: string; missing?: string[] }> }> {
+  completeRunWithVersions(label: string, names: string[], stillWanted?: () => boolean, stopped?: () => boolean, notes: NoteChange[] = []): Promise<{ committed: boolean; versions: Array<{ name: string; ok: boolean; message?: string; id?: string; missing?: string[] }> }> {
     return aiRuns.completeRunWithVersions(this.host, label, names, stillWanted, stopped, notes);
   }
-  private commitRun(label: string, guest?: { name: string; grant: string }, stillWanted?: () => boolean, notes?: NoteChange[]): Promise<boolean> {
+  private commitRun(label: string, guest?: { name: string; grant: string }, stillWanted?: () => boolean, notes: NoteChange[] = []): Promise<boolean> {
     return aiRuns.commitRun(this.host, label, guest, stillWanted, notes);
   }
   abortRun(): Promise<{ restored: boolean; conflict?: string; kept?: string[] }> {
@@ -5258,7 +5258,7 @@ export class ProjectSession extends EventEmitter {
   private otherAtRoute(path: string, leaving: ReadonlySet<string>): Promise<string | null> {
     return aiRuns.otherAtRoute(this.host, path, leaving);
   }
-  private routeTaken(path: string, leaving?: ReadonlySet<string>): Promise<string | null> {
+  private routeTaken(path: string, leaving: ReadonlySet<string> = new Set()): Promise<string | null> {
     return aiRuns.routeTaken(this.host, path, leaving);
   }
   private restoreRunFiles(files: ActiveRunInfo['files']): Promise<string[]> {
@@ -5296,7 +5296,7 @@ export class ProjectSession extends EventEmitter {
   private refuseSources(sources: EditedSource[], why: string, result: { ok: false; message: string }) {
     return externalChanges.refuseSources(this.host, sources, why, result);
   }
-  private setRefusedSources(standing: Map<string, RefusedSource>, opts?: { quiet?: boolean }) {
+  private setRefusedSources(standing: Map<string, RefusedSource>, opts: { quiet?: boolean } = {}) {
     return externalChanges.setRefusedSources(this.host, standing, opts);
   }
   refusedSourceDiagnostics(): Diagnostic[] {
