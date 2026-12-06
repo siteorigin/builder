@@ -35,7 +35,7 @@ vi.mock('electron', () => ({
   utilityProcess: { fork: () => new InlineMediaWorker() }
 }));
 
-const { importSamples, imageLibrary, sampleKey } = await import('../../src/main/project/starter-samples');
+const { importSamples, imageLibrary, sampleKey, seedSamples, bundledSampleBuild } = await import('../../src/main/project/starter-samples');
 const { importAsset, stopMediaWorker } = await import('../../src/main/project/assets');
 const { themeSamples } = await import('@catalogue/starters');
 const { getTheme } = await import('@catalogue/index');
@@ -277,4 +277,73 @@ describe('a theme’s sample pictures', () => {
     await importSamples(temp('own2'), SAMPLES, cache('new build'));
     expect(readdirSync(cacheDir).sort()).toEqual([entries()[0], 'notes.txt'].sort());
   }, 240_000);
+});
+
+describe('the sample pictures an app is packaged with (#3833)', () => {
+  const BUILD = bundledSampleBuild('1.0.0', 'abc1234567');
+  /** The entries packaging writes, made once for these tests as the packaging script makes them. */
+  let bundledDir = '';
+  const withBundled = (build = BUILD, dir = bundledDir) => ({ ...cache(), bundled: { dir, build } });
+  /** What importing each of these photos in turn writes and records, as creation did before any cache. */
+  async function referenceFor(samples: typeof SAMPLES) {
+    const dir = temp('reference');
+    const records = [];
+    for (const s of samples) records.push((await importAsset(dir, s.path, [])).record);
+    return { files: files(dir), records };
+  }
+
+  beforeEach(async () => {
+    if (bundledDir && existsSync(bundledDir)) return;
+    bundledDir = realpathSync(mkdtempSync(join(tmpdir(), 'so-samples-bundled-')));
+    expect(await seedSamples(bundledDir, BUILD, SAMPLES)).toBe(SAMPLES.length);
+  }, 180_000);
+  afterAll(() => {
+    if (bundledDir) rmSync(bundledDir, { recursive: true, force: true });
+  });
+
+  it('are one entry for each photo, so a first project given any of a theme’s photos copies them and encodes nothing', async () => {
+    expect(readdirSync(bundledDir).filter((n) => n.endsWith('.bin'))).toHaveLength(SAMPLES.length);
+    for (const samples of [SAMPLES, [SAMPLES[4], SAMPLES[1], SAMPLES[7]]]) {
+      const reference = await referenceFor(samples);
+      const project = temp('bundled');
+      worker.requests = 0;
+      const encoding: number[] = [];
+      const made = await importSamples(project, samples, withBundled(), () => encoding.push(1));
+      expect(worker.requests).toBe(0);
+      expect(encoding).toEqual([]);
+      // The same files, byte for byte, and the same records but for each one's own ID and the time it was added.
+      expect(made.map((s) => s.asset.id)).toEqual(samples.map((s) => s.asset.id));
+      expect(files(project)).toEqual(reference.files);
+      expect(made.map((s) => stable(s.record))).toEqual(reference.records.map(stable));
+      expect(made.map((s) => Object.keys(s.record))).toEqual(reference.records.map((r) => Object.keys(r)));
+      // The app's own cache is neither needed nor written.
+      expect(entries()).toEqual([]);
+    }
+  }, 240_000);
+
+  it('are passed over for another build, or when a photo has none, and the photos are encoded and kept as before', async () => {
+    worker.requests = 0;
+    await importSamples(temp('other-build'), SAMPLES, withBundled(bundledSampleBuild('1.0.0', 'fedcba9876')));
+    expect(worker.requests).toBeGreaterThan(0);
+    expect(entries()).toHaveLength(1);
+
+    // A photo the packaged entries do not have (a theme installed later, or a photo changed): every photo is imported.
+    rmSync(cacheDir, { recursive: true, force: true });
+    const changed = temp('changed');
+    writeFileSync(join(changed, fileOf(2)), Buffer.concat([readFileSync(SAMPLES[2].path), Buffer.from([0])]));
+    const samples = SAMPLES.map((s, i) => (i === 2 ? { ...s, path: join(changed, fileOf(2)) } : s));
+    worker.requests = 0;
+    await importSamples(temp('missing-one'), samples, withBundled());
+    expect(worker.requests).toBeGreaterThan(0);
+    expect(entries()).toHaveLength(1);
+    // The packaged entries are only read.
+    expect(readdirSync(bundledDir).filter((n) => n.endsWith('.bin'))).toHaveLength(SAMPLES.length);
+  }, 240_000);
+
+  it('are never made from an import missing copies', async () => {
+    worker.fail = true;
+    const dir = temp('failed-seed');
+    await expect(seedSamples(dir, BUILD, SAMPLES)).rejects.toThrow(/Not every copy/);
+    worker.fail = false;
+  }, 180_000);
 });

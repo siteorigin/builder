@@ -11,6 +11,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, promises as fs, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { StarterAsset } from '@catalogue/starters';
 import { newId } from '@shared/ids';
@@ -23,7 +24,15 @@ import { openRegularFile, readAtMost } from '../regular-file';
 export interface SampleCache {
   dir: string;
   build: string;
+  /**
+   * The entries the app was packaged with (#3833, scripts/build-samples.ts): one for each photo of a theme it ships,
+   * named by `build` (bundledSampleBuild), only ever read. A creation whose photos all have one encodes nothing.
+   */
+  bundled?: { dir: string; build: string } | null;
 }
+
+/** What the entries an app is packaged with are named by: its version and commit, all the packaging step can know of the build. */
+export const bundledSampleBuild = (version: string, commit: string) => `bundled ${version} ${commit}`;
 
 /** A sample photo imported into a project: its library record as the importer makes it, for the caller to finish. */
 export interface ImportedSample {
@@ -120,10 +129,10 @@ export function sampleKey(build: string, sources: ReadonlyArray<{ asset: Starter
   return createHash('sha256').update(JSON.stringify(named)).digest('hex');
 }
 
-const entryPath = (cache: SampleCache, key: string) => join(cache.dir, `${key}.bin`);
+const entryPath = (cache: Pick<SampleCache, 'dir'>, key: string) => join(cache.dir, `${key}.bin`);
 
 /** The cache folder when it is a folder of its own, not a link elsewhere (a profile copied or restored oddly). */
-async function cacheFolder(cache: SampleCache, make: boolean): Promise<boolean> {
+async function cacheFolder(cache: Pick<SampleCache, 'dir'>, make: boolean): Promise<boolean> {
   const st = await fs.lstat(cache.dir).catch(() => null);
   if (st) return st.isDirectory();
   if (!make) return false;
@@ -137,7 +146,7 @@ async function cacheFolder(cache: SampleCache, make: boolean): Promise<boolean> 
  * entry, its layout, the files each record names and their names, each file's digest, and each original against the
  * photo it was made from.
  */
-export async function readSamples(cache: SampleCache, key: string, sources: ReadonlyArray<{ asset: StarterAsset; bytes: Buffer }>): Promise<Kept[] | null> {
+export async function readSamples(cache: Pick<SampleCache, 'dir'>, key: string, sources: ReadonlyArray<{ asset: StarterAsset; bytes: Buffer }>): Promise<Kept[] | null> {
   let buf: Buffer | null;
   try {
     if (!(await cacheFolder(cache, false))) return null;
@@ -196,8 +205,11 @@ function complete(record: AssetRecord): boolean {
   return typeof record.width === 'number' && (record.mime === 'image/webp' || full('.webp')) && full('.avif');
 }
 
-/** Keep these imports as the entry for `key`, written whole or not at all, in place of any other build's. */
-async function keepSamples(cache: SampleCache, key: string, samples: Kept[]): Promise<void> {
+/**
+ * Keep these imports as the entry for `key`, written whole or not at all, in place of any other build's (with `prune`,
+ * as the app's own cache keeps one build's entry at a time; the entries made at packaging stand beside each other).
+ */
+async function keepSamples(cache: Pick<SampleCache, 'dir'>, key: string, samples: Kept[], prune = true): Promise<void> {
   const payloads: Buffer[] = [];
   let offset = 0;
   const header: Header = {
@@ -228,6 +240,7 @@ async function keepSamples(cache: SampleCache, key: string, samples: Kept[]): Pr
     await fs.rm(tmp, { force: true }).catch(() => undefined);
     throw e;
   }
+  if (!prune) return;
   // One build's entry at a time: those of earlier builds, and fills that never finished, go. Nothing else is touched.
   for (const name of await fs.readdir(cache.dir).catch(() => [] as string[])) {
     if (name === `${key}.bin`) continue;
@@ -238,6 +251,51 @@ async function keepSamples(cache: SampleCache, key: string, samples: Kept[]): Pr
       if (st?.isFile() && Date.now() - st.mtimeMs > STALE_FILL_MS) await fs.rm(at, { force: true }).catch(() => undefined);
     }
   }
+}
+
+/**
+ * The entries the app was packaged with for these photos, one for each, when every photo has one that checks and no two
+ * of them name the same file; null otherwise, and the app's own cache is looked in as before.
+ */
+async function readBundled(bundled: SampleCache['bundled'], sources: ReadonlyArray<{ asset: StarterAsset; bytes: Buffer }>, encoder: string): Promise<Kept[] | null> {
+  if (!bundled) return null;
+  const out: Kept[] = [];
+  const seen = new Set<string>();
+  for (const s of sources) {
+    const one = await readSamples(bundled, sampleKey(bundled.build, [s], encoder), [s]);
+    if (!one || one[0].files.some((f) => seen.has(f.rel))) return null;
+    for (const f of one[0].files) seen.add(f.rel);
+    out.push(one[0]);
+  }
+  return out;
+}
+
+/**
+ * Make the entries an app is packaged with (#3833): each of these photos imported as a creation imports it, and kept in
+ * `dir` as an entry of its own named by `build` (bundledSampleBuild), so a creation given any of a theme's photos finds
+ * them there and encodes nothing. Throws when a photo cannot be read or an import did not make every copy: a build
+ * whose encoder fails would fail its first projects too. A photo that is not there is left out, as a creation leaves it.
+ * Returns how many entries were written.
+ */
+export async function seedSamples(dir: string, build: string, samples: readonly SampleSource[]): Promise<number> {
+  const encoder = imageLibrary();
+  if (!encoder) throw new Error('The image library\'s version could not be told.');
+  const sources = await readSources(samples, true);
+  const work = await fs.mkdtemp(join(tmpdir(), 'so-sample-seed-'));
+  try {
+    // Each photo in a project folder of its own, as nothing a creation imports beside it changes what it writes.
+    await eachAtMost(IMPORTS_AT_ONCE, sources, async (s) => {
+      if (!s.bytes) throw new Error(`The sample photo ${s.path} could not be read.`);
+      const project = await fs.mkdtemp(join(work, 'p-'));
+      await ensureParents(project, [`${ASSETS_FOLDER}/.`]);
+      const { record, files } = await importAsset(project, s.path, [], undefined, { keepFiles: true, fingerprint: sha(s.bytes) });
+      if (!files || !complete(record)) throw new Error(`Not every copy of the sample photo ${s.path} was made.`);
+      await keepSamples({ dir }, sampleKey(build, [{ asset: s.asset, bytes: s.bytes }], encoder), [{ asset: s.asset, record, files }], false);
+    });
+  } finally {
+    await fs.rm(work, { recursive: true, force: true });
+  }
+  return sources.length;
 }
 
 /**
@@ -262,7 +320,7 @@ export async function importSamples(projectDir: string, samples: readonly Sample
   const read = sources.every((s) => s.bytes) ? (sources as Array<Source & { bytes: Buffer }>) : null;
   const encoder = cache && read ? imageLibrary() : null;
   const key = cache && read && encoder ? sampleKey(cache.build, read, encoder) : null;
-  const kept = cache && read && key ? await readSamples(cache, key, read) : null;
+  const kept = cache && read && encoder ? ((await readBundled(cache.bundled, read, encoder)) ?? (key ? await readSamples(cache, key, read) : null)) : null;
   if (kept) {
     // Each file durably, as the importer writes it, a few at a time, into the folder made first: one flush need not
     // wait for the one before. Each path is checked to be in the project as it is written.

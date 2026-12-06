@@ -100,7 +100,7 @@ import { acquireFamily, fontsourceListing, FontLibraryError, previewFamily } fro
 import { FONTSOURCE_ID_RE, libraryFamily, type FontsourceListing, type LibraryFontRef } from '@catalogue/font-library';
 import { LibraryImageReader } from './project/library-image';
 import { watchTree, type FolderWatch } from './folder-watch';
-import { importSamples, type SampleCache } from './project/starter-samples';
+import { bundledSampleBuild, importSamples, type SampleCache } from './project/starter-samples';
 import { cloudFiles, downloadCloudOnly, removeConflictCopies } from './runtime/cloud-files';
 import {
   DevServer,
@@ -452,7 +452,9 @@ export interface LibraryFontResult {
 function sampleCache(): SampleCache | null {
   if (typeof __BUILD_DATE__ !== 'string' || (!app.isPackaged && process.env.ELECTRON_RENDERER_URL)) return null;
   const commit = typeof __BUILD_COMMIT__ === 'string' ? __BUILD_COMMIT__ : '';
-  return { dir: join(app.getPath('userData'), 'starter-samples'), build: `${app.getVersion()} ${commit} ${__BUILD_DATE__}` };
+  // A packaged app also has the photos of the themes it ships made when it was packaged (#3833, build/after-pack.cjs).
+  const bundled = app.isPackaged && commit ? { dir: join(process.resourcesPath, 'starter-samples'), build: bundledSampleBuild(app.getVersion(), commit) } : null;
+  return { dir: join(app.getPath('userData'), 'starter-samples'), build: `${app.getVersion()} ${commit} ${__BUILD_DATE__}`, bundled };
 }
 
 
