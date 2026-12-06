@@ -92,6 +92,12 @@ export interface HistoryFile {
   droppedRuns?: Record<string, DroppedRun>;
   /** Note changes History moves made that the notes may not have yet (PendingNotes), oldest first. */
   notesPending?: PendingNotes[];
+  /**
+   * The project's revision as this file was written (#3841). A save that records History records its revision here
+   * rather than in `.siteorigin/state.json` as well, one write fewer; opening takes the later of the two. Only on disk:
+   * the session's own History never carries it.
+   */
+  revision?: number;
 }
 
 /** Where an AI run's step stood when History let it go: still in the site, or undone. */
