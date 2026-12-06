@@ -16,8 +16,12 @@ export function postReadProgressText(p: PostReadProgress | null, kind: PostImpor
   switch (p.phase) {
     case 'file':
       return `Opening the file${share(p)}`;
+    case 'archive':
+      return `Looking through the backup${share(p)}`;
     case 'parse':
       return `Reading the export${share(p)}`;
+    case 'database':
+      return `Reading the site’s database${share(p)}`;
     case 'keep':
       return `Keeping what was read for the review${share(p)}`;
     case 'items':

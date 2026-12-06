@@ -54,7 +54,7 @@ const EXPORT_OR_SHARE = /\b(?:export|publish|download)\s+(?:my|the|this|our)\s+(
  * or JSON file (#3695), asked for in so many words: Import opens for the author to choose the file. Importing a
  * component, a font or pictures is something else.
  */
-const IMPORT_POSTS = /\bimport(?:ing)?\b[^.?!\n]{0,60}?\b(?:posts?|blog|articles?|wordpress|markdown|wxr|spreadsheet|csv|json|records|sql|(?:database\s+)?dumps?)\b/iu;
+const IMPORT_POSTS = /\bimport(?:ing)?\b[^.?!\n]{0,60}?(?:\b(?:posts?|blog|articles?|wordpress|markdown|wxr|wpress|spreadsheet|csv|json|records|sql|(?:database\s+)?dumps?)\b|\.wpress\b)/iu;
 /** "Open Import": the dialog, named alone right after opening it. */
 const OPEN_IMPORT = /\b(?:open|show)\s+(?:me\s+)?(?:the\s+)?import(?:\s+dialog)?\s*(?:$|[.,!?;:])/iu;
 /** Importing as what something asked for does ("add a button to import a CSV"): something to build, not a file to bring. */
@@ -69,7 +69,7 @@ const importAsked = (text: string) => !IMPORT_AS_FEATURE.test(text) && (IMPORT_P
 export const asksToImportPosts = (text: string): boolean => stepsOf(text).some(importAsked);
 /** Importing posts, or importing them again, in either order ("re-import my WordPress export", "a second Markdown import"). */
 const IMPORT_WORD = String.raw`\b(?:re-?)?import(?:s|ed|ing)?\b`;
-const POSTS_WORD = String.raw`\b(?:posts?|blog|articles?|wordpress|markdown|wxr|exports?|folders?|sql|(?:database\s+)?dumps?)\b`;
+const POSTS_WORD = String.raw`(?:\b(?:posts?|blog|articles?|wordpress|markdown|wxr|wpress|exports?|folders?|sql|(?:database\s+)?dumps?)\b|\.wpress\b)`;
 const ABOUT_IMPORT = new RegExp(String.raw`${IMPORT_WORD}[^.?!\n]{0,60}?${POSTS_WORD}|${POSTS_WORD}[^.?!\n]{0,60}?${IMPORT_WORD}`, 'iu');
 /**
  * Whether a request is about importing posts from a WordPress export or a folder of Markdown posts at all, a question

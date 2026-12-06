@@ -1083,6 +1083,16 @@ describe('the import reader process', () => {
     expect(spawned).toEqual([{ killed: true }]);
   });
 
+  it('tells the reader a WordPress site is an All-in-One WP Migration backup, and which very file, only when it is one (#3703)', async () => {
+    const sent: ReadRequest[] = [];
+    const { spawn } = fakeWorker((m, w) => (sent.push(m), w.reply({ id: m.id, ok: true, source })));
+    const backup = { format: 'wpress' as const, stamp: '1:2:3:4:5' };
+    const reader = createSourceReader(spawn);
+    await reader.read('wordpress', '/x/site.wpress', {}, undefined, true, undefined, { backup });
+    await reader.read('wordpress', '/x/export.xml', {});
+    expect(sent.map((m) => m.backup)).toEqual([backup, undefined]);
+  });
+
   it('says why when the reader fails, crashes or stops making progress, and ends it', async () => {
     const failing = fakeWorker((m, w) => w.reply({ id: m.id, ok: false, error: 'export.xml is damaged.' }));
     await expect(createSourceReader(failing.spawn).read('wordpress', '/x/export.xml', {})).rejects.toThrow('export.xml is damaged.');
@@ -4922,7 +4932,7 @@ describe('how far a read has got (#3691)', () => {
       { phase: 'items', done: 0, total: 2 }
     ]);
     // The steps' one order: sorting out comes before the posts, and the pictures after them.
-    expect(POST_READ_PHASES).toEqual(['file', 'folder', 'parse', 'keep', 'files', 'index', 'items', 'pictures']);
+    expect(POST_READ_PHASES).toEqual(['file', 'archive', 'folder', 'parse', 'database', 'keep', 'files', 'index', 'items', 'pictures']);
     // A quarter of a second, unless told otherwise.
     const byDefault: ReadProgress[] = [];
     const clock = { t: 0 };

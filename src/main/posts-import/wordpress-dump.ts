@@ -209,6 +209,11 @@ export interface DumpSiteOptions {
   prefix?: string;
   /** The database the site's tables are in, for a dump of several. */
   schema?: string;
+  /**
+   * The site's addresses as what holds the dump says them (a backup's own record of them, #3703), for a site whose
+   * options name none: its options' always come first, since they are what its content's addresses were made from.
+   */
+  addresses?: { home?: string; siteurl?: string };
   signal?: AbortSignal;
   /** Every file must end with its end marker, as each of Duplicator's files of a table does: one without was cut short. */
   ended?: boolean;
@@ -220,7 +225,7 @@ export interface DumpSiteOptions {
  * Throws a DumpError (a DumpPrefixError naming the sites found when the dump holds more than one) for a dump that can't
  * be read or holds no WordPress site, never quoting what a row held.
  */
-export async function readDumpSite(open: () => DumpFiles, { prefix, schema, signal, ended = false }: DumpSiteOptions = {}): Promise<WordPressSite> {
+export async function readDumpSite(open: () => DumpFiles, { prefix, schema, addresses, signal, ended = false }: DumpSiteOptions = {}): Promise<WordPressSite> {
   // Both reads find the site's tables alike, from the same bytes.
   const at = { ...(prefix !== undefined ? { prefix } : {}), ...(schema !== undefined ? { schema } : {}), ...(signal ? { signal } : {}) };
   // First, which items are kept: their IDs alone. An ID any dropped row has (an order written over a post) is never
@@ -244,7 +249,7 @@ export async function readDumpSite(open: () => DumpFiles, { prefix, schema, sign
   if (!kept.options.size) throw new DumpPrefixError('it holds no WordPress posts and options tables.', []);
   if (!items.size && !dropped.size) throw new DumpError('its WordPress site holds no posts or pages.');
   // Rows stand only once the whole dump has been read: a damaged one fails above, with nothing of it put together.
-  return assemble(kept);
+  return assemble(kept, addresses);
 }
 
 /** Numeric IDs in order, however long: `9` before `10`. */
@@ -256,11 +261,16 @@ const byName = (a: WordPressTerm, b: WordPressTerm) => NAMES.compare(a.name, b.n
 const untrailed = (s: string) => s.replace(/\/+$/, '');
 
 /** The site the kept rows make, with WordPress's addresses and names as its code would give them. */
-function assemble(kept: Kept): WordPressSite {
+function assemble(kept: Kept, addresses: DumpSiteOptions['addresses'] = {}): WordPressSite {
   const option = (name: string) => (kept.options.get(name) ?? '').trim();
-  const siteUrl = untrailed(option('siteurl'));
+  const usable = (url: string | undefined) => (typeof url === 'string' && /^https?:\/\/[^/\s]/i.test(url.trim()) && URL.canParse(url.trim()) ? untrailed(url.trim()) : '');
+  // Each address as the site's options name it; what holds the dump gives one (#3703) only where its option names no
+  // web address (left empty, or `localhost`), so the site still has the address its posts are known by.
+  const own = (name: string) => untrailed(option(name));
+  const pick = (name: 'siteurl' | 'home') => usable(own(name)) || usable(addresses[name]) || own(name);
+  const siteUrl = pick('siteurl');
   // A site that names no address of its own is at WordPress's, as WordPress reads it.
-  const home = untrailed(option('home')) || siteUrl;
+  const home = pick('home') || siteUrl;
   const siteKey = wordpressSiteKey(home);
 
   // Terms, each by its term taxonomy ID too, which is what an item is filed by.

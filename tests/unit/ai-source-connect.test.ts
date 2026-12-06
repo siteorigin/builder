@@ -610,7 +610,7 @@ describe('what a model is offered', () => {
     const host = (delegated = false) => ({ state: () => p.s.state, revision: () => p.s.revision, delegated: () => delegated }) as unknown as Parameters<typeof executeTool>[2];
     const open = (args: unknown, delegated = false) => executeTool('open_in_editor', JSON.stringify(args), host(delegated), 'call_open');
     const posts = await open({ view: 'import' });
-    expect(posts).toMatchObject({ ok: true, openEditor: { kind: 'import' }, content: { note: expect.stringMatching(/Import is open for Posts: the author drops or chooses a WordPress export or database dump, or a folder of Markdown posts/) } });
+    expect(posts).toMatchObject({ ok: true, openEditor: { kind: 'import' }, content: { note: expect.stringMatching(/Import is open for Posts: the author drops or chooses a WordPress export, database dump or backup \(Duplicator, or All-in-One WP Migration’s \.wpress\), or a folder of Markdown posts/) } });
     expect((posts as { openEditor?: unknown }).openEditor).toEqual({ kind: 'import' });
     // Team holds records: Import opens for it, where a spreadsheet or JSON file goes.
     const records = await open({ view: 'import', collection: 'Team' });
@@ -652,6 +652,9 @@ describe('what a model is offered', () => {
       expect(open(asked).description).toMatch(/import only opens/);
     }
     expect(asksToImportPosts('Import a folder of Markdown posts')).toBe(true);
+    // An All-in-One WP Migration backup, by its file's name (#3703).
+    expect(asksToImportPosts('Import riverside.wpress')).toBe(true);
+    expect(asksToImportPosts('import a .wpress backup')).toBe(true);
     expect(asksToImportPosts('Import this spreadsheet of courses into Courses')).toBe(true);
     expect(asksToImportPosts('Import the CSV of our team')).toBe(true);
     expect(asksToImportPosts('Import a font for the headings')).toBe(false);

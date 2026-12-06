@@ -1,0 +1,201 @@
+/**
+ * An All-in-One WP Migration backup imported in a real browser (#3703): dropped on the real Import dialog, it is read
+ * by the real controller and import reader (in this process, over a stand-in for the preload bridge), its review shows
+ * what the backup holds, and Import brings in its posts, pages and pictures. A backup the import doesn't cover is
+ * refused in the dialog, saying why.
+ */
+import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
+import { build, type Rolldown } from 'vite';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const env = vi.hoisted(() => ({ userData: '' }));
+vi.mock('electron', () => ({
+  app: { isPackaged: false, getPath: () => env.userData, getVersion: () => '0.0.0', getAppPath: () => process.cwd() },
+  BrowserWindow: class {},
+  shell: { showItemInFolder: () => undefined },
+  nativeImage: { createFromPath: () => ({ isEmpty: () => true }) },
+  dialog: { showOpenDialog: async () => ({ canceled: true, filePaths: [] }), showSaveDialog: async () => ({ canceled: true }) },
+  utilityProcess: { fork: () => undefined }
+}));
+// The import reader, read here rather than in its own process, as worker.ts dispatches a backup.
+vi.mock('../../src/main/posts-import/process', async () => {
+  const { readWordPress } = await import('../../src/main/posts-import/wxr');
+  const { readWpressBackup } = await import('../../src/main/posts-import/wpress-backup');
+  type Options = import('../../src/main/posts-import/client').ReadOptions;
+  const read = async (_kind: string, file: string, pages: never, known: never, withPages?: boolean, postTypes?: string[], opts: Options = {}) =>
+    structuredClone(opts.backup?.format === 'wpress' ? await readWpressBackup(file, pages, undefined, known, withPages, postTypes, opts.onProgress, opts.keeping, opts.backup.stamp, opts.signal) : await readWordPress(file, pages, undefined, known, withPages, postTypes, opts.onProgress, opts.keeping));
+  return { postReader: { read, stop: () => undefined }, stopPostReads: () => undefined };
+});
+
+const { Controller } = await import('../../src/main/controller');
+const { ProjectSession } = await import('../../src/main/project/session');
+const { createStarterState } = await import('@catalogue/starters');
+const sharp = (await import('sharp')).default;
+const { siteFiles, wpress } = await import('./fixtures/wpress');
+
+const browserInstalled = existsSync(chromium.executablePath());
+const SITE = 'http://wpress-import.test';
+const src = (path: string) => JSON.stringify(resolve('src', path));
+
+const ENTRY = [
+  "import { createElement as h } from 'react';",
+  "import { createRoot } from 'react-dom/client';",
+  "import { flushSync } from 'react-dom';",
+  `import { ImportDialog, openImport } from ${src('renderer/src/panels/ImportDialog')};`,
+  `import { PostImportReviewModal } from ${src('renderer/src/panels/PostImportReview')};`,
+  `import { ConfirmHost } from ${src('renderer/src/components/ConfirmDialog')};`,
+  `import { useStore } from ${src('renderer/src/store')};`,
+  // The editor's own dialogs (Editor.tsx), over a project as the controller has it, with Import opened from Posts.
+  'window.mount = (snapshot) => {',
+  "  flushSync(() => useStore.setState({ screen: 'editor', snapshot, pageId: snapshot.state.site.homePageId, leftTab: 'posts' }));",
+  '  const Host = () => { const m = useStore((s) => s.modal); return m && m.kind === "import" ? h(ImportDialog, { key: m.id, id: m.id, opening: m.opening, target: m.target, opener: m.opener }) : m && m.kind === "post-import" ? h(PostImportReviewModal, { key: m.preview.id, preview: m.preview, opening: m.opening, target: m.target }) : null; };',
+  "  flushSync(() => createRoot(document.getElementById('root')).render(h('div', null, h(Host), h(ConfirmHost))));",
+  '  openImport({ collectionId: null }, snapshot.workspaceKey, null);',
+  '};',
+  'window.so = {',
+  '  modal: () => { const m = useStore.getState().modal; return m ? m.kind : null; },',
+  '  toasts: () => useStore.getState().toasts.map((t) => t.text),',
+  // A file dropped on Import, which the bridge gives the path on this computer of.
+  '  drop: (name) => { const dt = new DataTransfer(); dt.items.add(new File(["x"], name)); const el = document.querySelector("[data-testid=import-drop]"); for (const type of ["dragenter", "dragover", "drop"]) el.dispatchEvent(new DragEvent(type, { dataTransfer: dt, bubbles: true, cancelable: true })); }',
+  '};'
+].join('\n');
+
+/** The preload bridge: the import's calls go to the controller in the test's process (`main`); anything else is a no-op. */
+const BRIDGE = `
+  const forwarded = new Set(['project.reviewContentImport', 'project.commitPostImport', 'project.cancelPostImport', 'project.refreshPostImport', 'project.snapshot']);
+  const any = (path) => new Proxy(function () {}, {
+    get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(path ? path + '.' + key : key)),
+    apply: (_, __, args) => (forwarded.has(path) ? window.main(path, JSON.stringify(args)).then((r) => (r === undefined ? undefined : JSON.parse(r))) : path === 'pathForFile' ? window.dropped[args[0].name] ?? '' : path === 'on' ? () => {} : Promise.resolve(undefined))
+  });
+  window.builder = any('');
+`;
+
+async function bundle(): Promise<string> {
+  const out = (await build({
+    configFile: false,
+    logLevel: 'silent',
+    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    define: { 'process.env.NODE_ENV': '"development"' },
+    plugins: [
+      {
+        name: 'wpress-import',
+        enforce: 'pre',
+        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
+      }
+    ],
+    build: { write: false, minify: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+  })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
+  const chunk = (Array.isArray(out) ? out[0] : out).output.find((o) => o.type === 'chunk');
+  if (!chunk || chunk.type !== 'chunk') throw new Error('The dialogs did not bundle');
+  return chunk.code;
+}
+
+const dirs: string[] = [];
+const temp = (name: string) => {
+  const d = realpathSync(mkdtempSync(join(tmpdir(), `so-wpress-browser-${name}-`)));
+  dirs.push(d);
+  return d;
+};
+const jpeg = (r: number) => sharp({ create: { width: 16, height: 16, channels: 3, background: { r, g: 80, b: 60 } } }).jpeg().toBuffer();
+
+describe.skipIf(!browserInstalled)('importing an All-in-One WP Migration backup in the Import dialog (#3703)', { timeout: 60_000 }, () => {
+  let browser: Browser;
+  let script: string;
+  let context: BrowserContext;
+  let page: Page;
+  let errors: string[];
+  let c: InstanceType<typeof Controller>;
+
+  beforeAll(async () => {
+    [script, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
+  }, 120_000);
+  afterAll(async () => {
+    await browser?.close();
+  }, 60_000);
+
+  beforeEach(async () => {
+    env.userData = temp('userdata');
+    const dir = temp('project');
+    await (await ProjectSession.create(dir, createStarterState('blank', 'Riverside Bakery', false))).close();
+    c = new Controller(() => null);
+    c.send = () => undefined;
+    c.startRuntime = async () => undefined;
+    expect((await c.trustAndOpen(dir)).ok).toBe(true);
+    await vi.waitFor(() => expect(c.snapshot()).not.toBeNull());
+
+    context = await browser.newContext({ viewport: { width: 1200, height: 900 } });
+    context.setDefaultTimeout(15_000);
+    page = await context.newPage();
+    errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    // The bridge's calls, answered by the controller as main answers them over IPC.
+    const calls: Record<string, (a: never) => unknown> = {
+      'project.reviewContentImport': (a: Parameters<typeof c.reviewContentImport>) => c.reviewContentImport(...a),
+      'project.commitPostImport': (a: Parameters<typeof c.commitPostImport>) => c.commitPostImport(...a),
+      'project.cancelPostImport': (a: Parameters<typeof c.cancelPostImport>) => c.cancelPostImport(...a),
+      'project.refreshPostImport': (a: Parameters<typeof c.refreshPostImport>) => c.refreshPostImport(...a),
+      'project.snapshot': () => c.snapshot()
+    };
+    await page.exposeFunction('main', async (path: string, args: string) => {
+      const r = await calls[path](JSON.parse(args) as never);
+      return r === undefined ? undefined : JSON.stringify(r);
+    });
+    await page.route(`${SITE}/**`, (route) =>
+      new URL(route.request().url()).pathname === '/app.js'
+        ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
+        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>` })
+    );
+    await page.goto(`${SITE}/`);
+  });
+  afterEach(async () => {
+    await context?.close();
+    await c?.close();
+    dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }));
+    expect(errors).toEqual([]);
+  });
+
+  /** Open Import from Posts over the project as it is, and drop file `name` (`bytes`) on it, from this computer. */
+  const drop = async (name: string, bytes: Buffer) => {
+    const file = join(temp('drops'), name);
+    writeFileSync(file, bytes);
+    await page.evaluate(([name, file]) => {
+      const w = globalThis as unknown as { dropped?: Record<string, string> };
+      w.dropped = { ...w.dropped, [name]: file };
+    }, [name, file] as const);
+    await page.evaluate((snapshot) => (globalThis as unknown as { mount(s: unknown): void }).mount(snapshot), JSON.parse(JSON.stringify(c.snapshot())) as unknown);
+    await page.getByRole('dialog', { name: 'Import', exact: true }).waitFor();
+    await page.evaluate((name) => (globalThis as unknown as { so: { drop(n: string): void } }).so.drop(name), name);
+  };
+
+  it('reviews a dropped backup as the WordPress site it holds, and imports its posts, pages and pictures', async () => {
+    const backup = wpress(siteFiles({ '2019/03/loaf.jpg': await jpeg(120), '2019/03/snow.jpg': await jpeg(40) }));
+    await drop('riverside-20240101-120000-abc123.wpress', backup);
+    // The review takes the dialog's place, with the backup's posts and pages.
+    await page.getByTestId('post-import-confirm').waitFor();
+    expect(await page.getByTestId('post-import-row').allTextContents()).toEqual([expect.stringContaining('Winter workshop'), expect.stringContaining('Spring menu')]);
+    expect(await page.getByTestId('post-import-page-row').allTextContents()).toEqual([expect.stringContaining('About us'), expect.stringContaining('Team')]);
+    await page.getByTestId('post-import-confirm').click();
+    await page.getByTestId('post-import-result-lead').waitFor();
+    expect(await page.getByTestId('post-import-result-lead').textContent()).toMatch(/^The import is done\./);
+
+    const state = c.snapshot()!.state;
+    const entries = Object.values(state.collections.posts.entries);
+    expect(entries.map((e) => e.title).sort()).toEqual(['Spring menu', 'Winter workshop']);
+    const assets = Object.values(state.assets.assets);
+    expect(assets.map((a) => a.originalName).sort()).toEqual(['loaf.jpg', 'snow.jpg']);
+    expect(entries.find((e) => e.title === 'Winter workshop')!.featuredImage).toBe(assets.find((a) => a.originalName === 'snow.jpg')!.id);
+    expect(Object.values(state.pages).map((p) => p.route)).toEqual(expect.arrayContaining(['/about/', '/about/team/']));
+  });
+
+  it('says in the dialog why a backup it doesn’t cover can’t be imported, and stays for another', async () => {
+    await drop('locked.wpress', wpress(siteFiles({}, {}, { Encrypted: true, EncryptedSignature: 'x' })));
+    const dialog = page.getByRole('dialog', { name: 'Import', exact: true });
+    await expect.poll(() => dialog.textContent()).toContain('locked.wpress is protected by a password, and Import can’t open an encrypted backup yet.');
+    expect(await page.evaluate(() => (globalThis as unknown as { so: { modal(): string | null } }).so.modal())).toBe('import');
+    expect(c.snapshot()!.state.collections.posts).toBeUndefined();
+  });
+});

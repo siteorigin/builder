@@ -1,6 +1,7 @@
 /**
  * Where an import's pictures come from (#3692): the folder the chosen file is in, or the members of the ZIP file it
- * came in (#3702) or of a backup of the whole site (#3704), read in place. The import reader looks each picture up there (PictureLookup, in its own process), and the review records
+ * came in (#3702) or of a backup of the whole site (Duplicator's, #3704, or All-in-One WP Migration's, #3703), read in
+ * place. The import reader looks each picture up there (PictureLookup, in its own process), and the review records
  * where each was found (SourceMedia.path, .stamp) and where the pictures are (ParsedSource.pictures). When the author
  * clicks Import, that record is opened again (openPictures), each picture read from it only when it is the very file
  * the review found, and closed once the import has read them. A review holds nothing open, so letting go of one leaves
@@ -11,7 +12,8 @@ import { basename } from 'node:path';
 import { openRegularFile } from '../regular-file';
 import { isSystemClutter } from '../unzip';
 import { readZipArchive, type IndexProgress, type ZipArchive, type ZipMember } from '../zip-members';
-import { containedFile, fileStamp, oversizeFile, readContained } from './files';
+import { fileSource, readWpressMember, wpressMemberAt, type WpressMember } from '../wpress';
+import { archiveStamp, containedFile, fileStamp, oversizeFile, readContained } from './files';
 import type { PictureOrigin } from './source';
 
 /** How the review speaks of where pictures were looked for. */
@@ -204,6 +206,70 @@ export async function zipReader(origin: ZipOrigin): Promise<PictureReader> {
   };
 }
 
+type WpressOrigin = Extract<PictureOrigin, { kind: 'wpress' }>;
+
+/** What a `.wpress` backup's member was when the review found it: where its header is, its size and its CRC-32. */
+const wpressMemberStamp = (m: WpressMember) => `${m.offset}:${m.size}:${m.crc ?? ''}`;
+
+/**
+ * Pictures looked for among an All-in-One WP Migration backup's members under `uploads/` (#3703), indexed by their paths
+ * as the reader walked the backup: nothing is read until the import reads it.
+ */
+export function wpressLookup(members: ReadonlyMap<string, WpressMember>, origin: WpressOrigin): PictureLookup {
+  const member = (segments: string[]) => (segments[0] === 'uploads' ? members.get(segments.join('/')) : undefined);
+  return {
+    ...BACKUP_WORDING,
+    origin,
+    find: async (segments, maxBytes) => {
+      const m = member(segments);
+      return m && m.size <= maxBytes ? { path: m.name, stamp: wpressMemberStamp(m) } : null;
+    },
+    oversize: async (segments, maxBytes) => {
+      const m = member(segments);
+      return m && m.size > maxBytes ? m.size : null;
+    }
+  };
+}
+
+/**
+ * An All-in-One WP Migration backup's pictures (#3703), from the very backup the review read (its stamp), each only the
+ * member the review found at the place it found it, and checked against its CRC-32 as it is read.
+ */
+export async function wpressReader(origin: WpressOrigin): Promise<PictureReader> {
+  const { handle } = await openRegularFile(origin.file).catch(() => {
+    throw new Error('the backup can no longer be opened.');
+  });
+  const changed = async () => archiveStamp(await handle.stat({ bigint: true })) !== origin.stamp;
+  let size: number;
+  try {
+    // Its size as the stamp says it, from the one look at the file the stamp is checked by.
+    const st = await handle.stat({ bigint: true });
+    if (archiveStamp(st) !== origin.stamp) throw new Error('the backup changed after the review.');
+    size = Number(st.size);
+  } catch (e) {
+    await handle.close().catch(() => undefined);
+    throw e;
+  }
+  const source = fileSource(handle, size);
+  const notFound = () => new Error('it is not the picture the review found in the backup.');
+  return {
+    async read(path, stamp, maxBytes) {
+      const at = /^(\d{1,15}):(\d{1,15}):([0-9]*)$/.exec(stamp ?? '');
+      if (!at || !path.startsWith('uploads/')) throw notFound();
+      const [offset, size, crc] = [Number(at[1]), Number(at[2]), at[3] === '' ? null : Number(at[3])];
+      if (size > maxBytes) throw new Error(`it is larger than ${Math.round(maxBytes / (1024 * 1024))} MB.`);
+      const member = await wpressMemberAt(source, offset).catch(() => null);
+      if (!member || member.name !== path || member.size !== size || member.crc !== crc) throw notFound();
+      const bytes = await readWpressMember(source, member, { maxBytes }).catch(() => {
+        throw new Error('it is damaged in the backup.');
+      });
+      if (await changed()) throw new Error('the backup changed after the review.');
+      return { bytes, name: basename(path) };
+    },
+    close: () => handle.close()
+  };
+}
+
 /** Open the pictures `origin` records, for an import to read. */
 export async function openPictures(origin: PictureOrigin): Promise<PictureReader> {
   switch (origin.kind) {
@@ -211,5 +277,7 @@ export async function openPictures(origin: PictureOrigin): Promise<PictureReader
       return folderReader(origin.realRoot);
     case 'zip':
       return zipReader(origin);
+    case 'wpress':
+      return wpressReader(origin);
   }
 }

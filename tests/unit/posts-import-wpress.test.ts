@@ -1,0 +1,285 @@
+/**
+ * An All-in-One WP Migration backup (`.wpress`, #3703) read for the import: the site in its database comes in as a
+ * WordPress export of it would (posts, pages, a Page Builder layout, search settings, old addresses), its pictures are
+ * found among its `uploads/` members wherever the site served them from, and read in place, only from the very backup
+ * the review read. A backup the import doesn't cover is refused, saying why, before its database is read; and nothing
+ * private in it gets out.
+ */
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
+import { mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { open as openFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createStarterState } from '@catalogue/starters';
+import type { PostReadProgress } from '@shared/api';
+import type { ReadReply, ReadRequest } from '../../src/main/posts-import/client';
+import { readWpressBackup } from '../../src/main/posts-import/wpress-backup';
+import { openPictures } from '../../src/main/posts-import/pictures';
+import type { ParsedSource, WordPressBackup } from '../../src/main/posts-import/source';
+import { archiveStamp } from '../../src/main/posts-import/files';
+import { siteFolder } from '../../src/main/posts-import/review-store';
+import { WPRESS_HEADER, scanWpress, type WpressMember } from '../../src/main/wpress';
+import { PRIVATE, ai1wmDump, siteFiles, siteTables, wpress, type SiteShape, type WpressFile } from './fixtures/wpress';
+
+const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'posts-import-wpress-')));
+afterAll(() => rmSync(scratch, { recursive: true, force: true }));
+
+const state = createStarterState('business', 'Riverside Bakery', false);
+const pages = Object.fromEntries(Object.values(state.pages).map((p) => [p.id, { id: p.id, route: p.route }]));
+
+/** Each picture's bytes: anything, named as a picture is. */
+const PICTURES = { '2019/03/loaf.jpg': Buffer.from('loaf'), '2019/03/snow.jpg': Buffer.from('snow') };
+
+let made = 0;
+/** A backup of `files` in a file of its own. */
+function backup(files: WpressFile[], name = `site-${++made}.wpress`): string {
+  const file = join(scratch, name);
+  writeFileSync(file, wpress(files));
+  return file;
+}
+
+/** Read `file` as the import reader does, with what it reported of how far it got. */
+async function read(file: string, opts: { keep?: string; from?: { file: string; bytes: number; sha256: string }; stamp?: string; signal?: AbortSignal; withPages?: boolean } = {}) {
+  const progress: PostReadProgress[] = [];
+  const keeping = opts.keep ? { keep: opts.keep } : opts.from ? { from: opts.from } : undefined;
+  const source = await readWpressBackup(file, pages, undefined, undefined, opts.withPages ?? true, undefined, (p) => progress.push(p), keeping, opts.stamp, opts.signal);
+  return { source, progress };
+}
+
+const byTitle = (s: ParsedSource, title: string) => s.posts.find((p) => p.title === title) ?? s.pages?.find((p) => p.title === title);
+
+/** Each member of `bytes` (a backup), where its header is. */
+async function members(bytes: Buffer): Promise<WpressMember[]> {
+  const out: WpressMember[] = [];
+  const source = { size: bytes.length, read: async (buf: Buffer, at: number) => bytes.copy(buf, 0, at, Math.min(bytes.length, at + buf.length)) };
+  for await (const m of scanWpress(source)) out.push(m);
+  return out;
+}
+
+/** Every stretch of a file any FileHandle read while `run` ran, as [from, to). */
+async function readsDuring(run: () => Promise<unknown>): Promise<Array<[number, number]>> {
+  const probe = await openFile(__filename);
+  const proto = Object.getPrototypeOf(probe) as { read: (...a: unknown[]) => Promise<{ bytesRead: number }> };
+  await probe.close();
+  const reads: Array<[number, number]> = [];
+  const real = proto.read;
+  const spy = vi.spyOn(proto, 'read').mockImplementation(async function (this: unknown, ...a: unknown[]) {
+    const r = await real.apply(this, a);
+    if (typeof a[3] === 'number') reads.push([a[3], a[3] + r.bytesRead]);
+    return r;
+  });
+  try {
+    // What `run` asserts stands: a refusal for any other reason fails the test.
+    await run();
+  } finally {
+    spy.mockRestore();
+  }
+  return reads;
+}
+afterEach(() => vi.restoreAllMocks());
+
+describe('an All-in-One WP Migration backup, read for the import (#3703)', () => {
+  it('reads the site in its database: posts, pages, a Page Builder layout, search settings and old addresses', async () => {
+    const { source } = await read(backup(siteFiles(PICTURES)));
+    expect(source).toMatchObject({ kind: 'wordpress', site: 'https://riverside.example', siteKey: 'https://riverside.example', pictures: { kind: 'wpress', place: 'the backup' } });
+    expect(source.posts.map((p) => [p.title, p.oldPath])).toEqual([
+      ['Winter workshop', '/2019/03/winter-workshop/'],
+      ['Spring menu', '/2019/04/spring-menu/']
+    ]);
+    const winter = source.posts[0];
+    expect(winter).toMatchObject({ postId: '10', seo: { title: 'Bread workshop', description: 'Learn to bake bread with us.' }, categories: [{ label: 'News', slug: 'news' }], tags: [{ label: 'Bread', slug: 'bread' }] });
+    expect(source.pages?.map((p) => [p.title, p.oldPath, p.parent ?? null])).toEqual([
+      ['About us', '/about/', null],
+      ['Team', '/about/team/', 'wp:20']
+    ]);
+    // About us is its Page Builder layout, not the copy of its text WordPress kept.
+    const about = JSON.stringify(byTitle(source, 'About us')?.body);
+    expect(about).toContain('Baking since 1990.');
+    expect(about).not.toContain('Copy the builder keeps of its text.');
+    // The revision is never a post.
+    expect(source.posts.some((p) => p.title === 'Winter')).toBe(false);
+  });
+
+  it('finds the featured picture and a resized one among the backup’s uploads, the original first, read only on import', async () => {
+    const file = backup(siteFiles(PICTURES));
+    const { source } = await read(file);
+    const winter = source.posts[0];
+    const media = (key: string | undefined) => source.media.find((m) => m.key === key);
+    expect(media(winter.featured)).toMatchObject({ path: 'uploads/2019/03/snow.jpg' });
+    const inline = winter.body.find((b) => b.type === 'image') as { assetId: string } | undefined;
+    // The post shows loaf-300x200.jpg: its original is in the backup, so that is the picture.
+    expect(media(inline?.assetId)).toMatchObject({ ref: 'https://riverside.example/wp-content/uploads/2019/03/loaf-300x200.jpg', path: 'uploads/2019/03/loaf.jpg' });
+    const reader = await openPictures(source.pictures);
+    try {
+      const m = media(inline?.assetId)!;
+      expect(await reader.read(m.path!, m.stamp, 1024)).toEqual({ bytes: PICTURES['2019/03/loaf.jpg'], name: 'loaf.jpg' });
+      // Only the member the review found where it found it.
+      await expect(reader.read('uploads/2019/03/snow.jpg', m.stamp, 1024)).rejects.toThrow('it is not the picture the review found in the backup.');
+      await expect(reader.read(m.path!, undefined, 1024)).rejects.toThrow('it is not the picture the review found in the backup.');
+    } finally {
+      await reader.close();
+    }
+  });
+
+  it('finds a picture that only its resized copy is in the backup for', async () => {
+    const { source } = await read(backup(siteFiles({ '2019/03/loaf-300x200.jpg': Buffer.from('small'), '2019/03/snow.jpg': Buffer.from('snow') })));
+    const inline = source.posts[0].body.find((b) => b.type === 'image') as { assetId: string };
+    expect(source.media.find((m) => m.key === inline.assetId)).toMatchObject({ path: 'uploads/2019/03/loaf-300x200.jpg' });
+  });
+
+  it.each<[string, SiteShape, string]>([
+    ['its own folder', { uploadPath: 'files' }, 'https://riverside.example/files/2019/03/loaf-300x200.jpg'],
+    ['a CDN', { uploadUrl: 'https://cdn.example.net/riverside/media' }, 'https://cdn.example.net/riverside/media/2019/03/loaf-300x200.jpg']
+  ])('finds the pictures of a site that served its uploads from %s, under the backup’s uploads/', async (_, shape, ref) => {
+    const { source } = await read(backup(siteFiles(PICTURES, shape)));
+    const winter = source.posts[0];
+    const inline = winter.body.find((b) => b.type === 'image') as { assetId: string };
+    expect(source.media.find((m) => m.key === inline.assetId)).toMatchObject({ ref, path: 'uploads/2019/03/loaf.jpg' });
+    expect(source.media.find((m) => m.key === winter.featured)).toMatchObject({ path: 'uploads/2019/03/snow.jpg' });
+    expect(source.media.every((m) => m.path && !m.problem)).toBe(true);
+  });
+
+  it('says a picture missing from the backup is not in it, offering its old address', async () => {
+    const { source } = await read(backup(siteFiles({ '2019/03/loaf.jpg': Buffer.from('loaf') })));
+    const missing = source.media.find((m) => m.key === source.posts[0].featured)!;
+    expect(missing).toMatchObject({ problem: 'it is not in the backup', notFound: true, download: 'https://riverside.example/wp-content/uploads/2019/03/snow.jpg' });
+    expect([missing.path, missing.stamp]).toEqual([undefined, undefined]);
+  });
+
+  it('finds the pictures of a site that served its uploads from an address written from its root', async () => {
+    const { source } = await read(backup(siteFiles(PICTURES, { uploadUrl: '/media' })));
+    const inline = source.posts[0].body.find((b) => b.type === 'image') as { assetId: string };
+    expect(source.media.find((m) => m.key === inline.assetId)).toMatchObject({ ref: '/media/2019/03/loaf-300x200.jpg', path: 'uploads/2019/03/loaf.jpg' });
+    expect(source.media.every((m) => m.path && !m.problem)).toBe(true);
+  });
+
+  it.each(['localhost', 'https://['])('takes the backup’s own address for a site whose database names none it can use (%s), so a later import still knows its posts', async (bad) => {
+    const tables = siteTables({ uploadUrl: 'https://cdn.example.net/riverside/media' });
+    for (const row of tables.find((t) => t.name === 'options')!.rows) if (row[1] === 'home' || row[1] === 'siteurl') row[2] = bad;
+    const files = siteFiles(PICTURES, { uploadUrl: 'https://cdn.example.net/riverside/media' }).map((f) => (f.name === 'database.sql' ? { ...f, bytes: ai1wmDump(tables) } : f));
+    const { source } = await read(backup(files));
+    expect([source.site, source.siteKey]).toEqual(['https://riverside.example', 'https://riverside.example']);
+    // Its pictures are still found where the site served them from.
+    expect(source.media.every((m) => m.path && !m.problem)).toBe(true);
+  });
+
+  it('reports walking the backup, then reading its database twice, never going back', async () => {
+    const file = backup(siteFiles(PICTURES));
+    const { progress } = await read(file);
+    const phases = [...new Set(progress.map((p) => p.phase))];
+    expect(phases).toEqual(['archive', 'database', 'index', 'items', 'pictures']);
+    for (const phase of phases) {
+      const done = progress.filter((p) => p.phase === phase).map((p) => p.done);
+      expect(done).toEqual([...done].sort((a, b) => a - b));
+    }
+    const database = progress.filter((p) => p.phase === 'database');
+    expect(database.at(-1)!.done).toBe(database.at(-1)!.total);
+  });
+
+  describe('refuses a backup it doesn’t cover, saying why, before reading its database or any picture', () => {
+    const refused = async (files: WpressFile[], message: string) => {
+      const progress: PostReadProgress[] = [];
+      const file = backup(files, 'refused.wpress');
+      const bytes = wpress(files);
+      const reads = await readsDuring(() => expect(readWpressBackup(file, pages, undefined, undefined, true, undefined, (p) => progress.push(p))).rejects.toThrow(message));
+      expect(progress.some((p) => p.phase === 'database')).toBe(false);
+      // Not a byte of the database's or of a picture's: only headers, and what tells whether it can be imported.
+      const payloads = (await members(bytes)).filter((m) => m.name === 'database.sql' || m.name.startsWith('uploads/')).map((m) => [m.offset + WPRESS_HEADER, m.offset + WPRESS_HEADER + m.size]);
+      expect(reads.length).toBeGreaterThan(0);
+      expect(reads.filter(([a, b]) => payloads.some(([from, to]) => a < to && b > from))).toEqual([]);
+    };
+
+    it('encrypted', () => refused(siteFiles(PICTURES, {}, { Encrypted: true, EncryptedSignature: 'x' }), 'refused.wpress is protected by a password, and Import can’t open an encrypted backup yet.'));
+    it('compressed', () => refused(siteFiles(PICTURES, {}, { Compression: { Enabled: true, Type: 'gzip' } }), 'refused.wpress is compressed, and Import can’t open a compressed backup yet.'));
+    // Its multisite.json after its database and pictures: they are walked past, never read.
+    it('of a WordPress network', () => refused([...siteFiles(PICTURES), { name: 'multisite.json', bytes: '{"Network":true}' }], 'refused.wpress is a backup of a WordPress network (multisite), and Import can’t take one yet.'));
+    const sqlite = 'refused.wpress is a backup of a WordPress site that keeps its content in SQLite (as WordPress Playground does), which Import can’t read.';
+    it('of a site on SQLite, by its plugin', () => refused(siteFiles(PICTURES, {}, { Plugins: ['sqlite-database-integration/load.php'] }), sqlite));
+    it('of a site on SQLite, by WordPress Playground’s', () => refused([...siteFiles(PICTURES), { name: 'mu-plugins/0-sqlite.php', bytes: '<?php' }], sqlite));
+    it('of a site on SQLite, by its drop-in', () => refused([...siteFiles(PICTURES), { name: 'db.php', bytes: "<?php\n/**\n * Plugin Name: SQLite integration (Drop-in)\n */\ndefine( 'DB_ENGINE', 'sqlite' );" }], sqlite));
+    it('with no database', () => refused(siteFiles(PICTURES).filter((f) => f.name !== 'database.sql'), 'refused.wpress holds no database, so it has none of the site’s posts or pages.'));
+    it('made without its database', () => refused(siteFiles(PICTURES, {}, { NoDatabase: true }), 'refused.wpress holds no database, so it has none of the site’s posts or pages.'));
+    // A drop-in larger than SQLite's is still read from its start.
+    it('of a site on SQLite, by a large drop-in', () => refused([...siteFiles(PICTURES), { name: 'db.php', bytes: `<?php\ndefine( 'DB_ENGINE', 'sqlite' );\n${'//\n'.repeat(200_000)}` }], sqlite));
+    it('that is not one', () => refused([{ name: 'package.json', bytes: 'not json' }], 'refused.wpress isn’t an All-in-One WP Migration backup that can be read: its package.json is damaged.'));
+    it('that is cut short', async () => {
+      const file = join(scratch, 'short.wpress');
+      const whole = wpress(siteFiles(PICTURES));
+      writeFileSync(file, whole.subarray(0, whole.length - 100));
+      await expect(read(file)).rejects.toThrow('short.wpress can’t be read: it is damaged or incomplete. Download or copy it again, then try again.');
+    });
+  });
+
+  it('says its database can’t be read, and why, without quoting what it holds', async () => {
+    const files = siteFiles(PICTURES).map((f) => (f.name === 'database.sql' ? { ...f, bytes: `INSERT INTO \`SERVMASK_PREFIX_options\` VALUES (1,'${PRIVATE.option}'` } : f));
+    const err = await read(backup(files, 'cut-db.wpress')).catch((e: Error) => e);
+    expect((err as Error).message).toMatch(/^cut-db\.wpress can’t be read: its database can’t be read, because it ends before /);
+    expect((err as Error).message).not.toContain(PRIVATE.option);
+  });
+
+  it('reads a site whose db.php is some other drop-in', async () => {
+    const { source } = await read(backup([...siteFiles(PICTURES), { name: 'db.php', bytes: '<?php // Query Monitor database class' }]));
+    expect(source.posts).toHaveLength(2);
+  });
+
+  it('keeps nothing private the backup holds', async () => {
+    const file = backup(siteFiles(PICTURES));
+    const dir = await siteFolder(join(scratch, 'kept'));
+    const { source } = await read(file, { keep: dir.file });
+    const text = JSON.stringify(source) + (await import('node:fs')).readFileSync(dir.file, 'latin1');
+    for (const value of Object.values(PRIVATE)) expect(text).not.toContain(value);
+    expect(text).not.toContain('/var/www/html');
+  });
+
+  it('reads a review again from the site it kept, finding its pictures in the very backup read first', async () => {
+    const file = backup(siteFiles(PICTURES, { uploadPath: 'files' }));
+    const dir = await siteFolder(join(scratch, 'again'));
+    const first = await read(file, { keep: dir.file });
+    const from = { file: dir.file, bytes: first.source.kept!.bytes, sha256: first.source.kept!.sha256 };
+    const stamp = first.source.pictures.kind === 'wpress' ? first.source.pictures.stamp : '';
+    const again = await read(file, { from, stamp });
+    const { kept: _, ...fresh } = first.source;
+    expect(again.source).toEqual(fresh);
+    // The database is not read again: the backup is walked only for its pictures.
+    expect([...new Set(again.progress.map((p) => p.phase))]).toEqual(['file', 'archive', 'index', 'items', 'pictures']);
+    // Another backup in its place is not the one read.
+    writeFileSync(file, wpress(siteFiles(PICTURES, { uploadPath: 'files', winterTitle: 'Changed' })));
+    await expect(read(file, { from, stamp })).rejects.toThrow(/changed after it was read/);
+  });
+
+  it('reads no picture from a backup changed after the review', async () => {
+    const file = backup(siteFiles(PICTURES));
+    const { source } = await read(file);
+    writeFileSync(file, wpress(siteFiles({ '2019/03/loaf.jpg': Buffer.from('LOAF'), '2019/03/snow.jpg': Buffer.from('SNOW') })));
+    await expect(openPictures(source.pictures)).rejects.toThrow('the backup changed after the review.');
+  });
+
+  it('is what the import reader reads for a request naming a backup, and only then', async () => {
+    type Port = { on: (e: 'message', cb: (ev: { data: ReadRequest }) => void) => void; postMessage: (m: ReadReply) => void };
+    let deliver!: (ev: { data: ReadRequest }) => void;
+    const replies: ReadReply[] = [];
+    const host = process as unknown as { parentPort?: Port };
+    host.parentPort = { on: (_e, cb) => void (deliver = cb), postMessage: (m) => void replies.push(m) };
+    try {
+      await import('../../src/main/posts-import/worker');
+      const file = backup(siteFiles(PICTURES));
+      const answer = async (id: number, backup?: WordPressBackup) => {
+        deliver({ data: { id, kind: 'wordpress', path: file, pages, withPages: true, ...(backup ? { backup } : {}) } });
+        await vi.waitFor(() => expect(replies.some((r) => r.id === id && 'ok' in r)).toBe(true), { timeout: 10_000 });
+        return replies.find((r) => r.id === id && 'ok' in r) as Extract<ReadReply, { ok: boolean }>;
+      };
+      const read = await answer(1, { format: 'wpress', stamp: archiveStamp(statSync(file, { bigint: true })) });
+      expect(read.ok && read.source.pictures).toMatchObject({ kind: 'wpress', file });
+      // The same file, not said to be a backup, is read as an export, which it is not.
+      expect(await answer(2)).toMatchObject({ ok: false });
+    } finally {
+      delete host.parentPort;
+    }
+  });
+
+  it('stops walking the backup once the read is stopped', async () => {
+    const abort = new AbortController();
+    abort.abort();
+    await expect(read(backup(siteFiles(PICTURES)), { signal: abort.signal })).rejects.toBe(abort.signal.reason);
+  });
+});

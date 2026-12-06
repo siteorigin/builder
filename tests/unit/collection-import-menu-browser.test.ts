@@ -197,18 +197,19 @@ describe.skipIf(!browserInstalled)('the imports each collection offers (#1917)',
     await mount(site(), 'notices');
     const names = await items('notices');
     // One Import, whatever the file: never one item for each format.
-    expect(names.filter((t) => /^Import/.test(t))).toEqual(['Import…A WordPress export or database dump, or a folder of Markdown posts']);
+    expect(names.filter((t) => /^Import/.test(t))).toEqual(['Import…A WordPress export, database dump or backup, or a folder of Markdown posts']);
     // Articles are not records: no spreadsheet export.
     expect(names.some((t) => /spreadsheet/i.test(t))).toBe(false);
     await (await options('notices')).getByRole('menuitem', { name: /^Import…/ }).click();
     const dialog = page.getByRole('dialog', { name: 'Import', exact: true });
     await dialog.waitFor();
     expect(await dialog.getByText('Into Notices').count()).toBe(1);
-    expect(await dialog.locator('.import-dialog-formats b').allTextContents()).toEqual(['A WordPress export or database dump', 'A folder of Markdown posts']);
+    expect(await dialog.locator('.import-dialog-formats b').allTextContents()).toEqual(['A WordPress export, database dump or backup', 'A folder of Markdown posts']);
     // A WordPress site's database dump is offered beside its export (#3701).
     expect(await dialog.locator('.import-dialog-formats').textContent()).toContain('or the site’s database dump (.sql or .sql.gz) from its host or a backup plugin');
-    // A Duplicator backup is chosen as an export is, and needs no uploads folder beside it (#3704).
-    expect(await dialog.locator('.import-dialog-formats li').first().textContent()).toContain('or an export and its uploads in one ZIP file; or choose a Duplicator backup (.zip) instead.');
+    // A backup is chosen as an export is, and needs no uploads folder beside it: Duplicator's (#3704) or All-in-One WP
+    // Migration's (#3703).
+    expect(await dialog.locator('.import-dialog-formats li').first().textContent()).toContain('or an export and its uploads in one ZIP file; or choose a backup that holds them instead: Duplicator’s (.zip) or All-in-One WP Migration’s (.wpress).');
     // Nothing is read until a file or folder is chosen or dropped.
     expect(await so('asked')).toEqual([]);
     await dialog.getByRole('button', { name: 'Choose a file…' }).click();

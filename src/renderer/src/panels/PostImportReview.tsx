@@ -824,7 +824,7 @@ export function PostImportReviewModal({ preview: first, opening, target }: { pre
   const skippedLong = preview.skipped.join(' ').length > 240;
   const missingLabel = `${plural(lostCount, 'picture', 'pictures')} ${blocked ? 'would be' : 'will be'} left out`;
   const unread = already.filter((p) => p.unread).length;
-  const fromSource = preview.kind === 'markdown' ? 'the folder' : preview.dump ? 'the database dump' : 'the export';
+  const fromSource = preview.kind === 'markdown' ? 'the folder' : preview.dump ? 'the database dump' : preview.backup ? 'the backup' : 'the export';
   const here = `${plural(already.length, 'post is', 'posts are')} already in the project`;
   const leftAs = (k: number) => `left as ${k === 1 ? 'it is' : 'they are'}`;
   // The posts and pages already here go the same way (#2276).

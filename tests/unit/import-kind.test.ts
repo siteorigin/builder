@@ -7,9 +7,12 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSyn
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { zipDirectory, zipEntries } from '../../src/main/zip';
 import { identifyImport, SNIFF_BYTES } from '../../src/main/import-kind';
+import { siteFiles, wpress } from './fixtures/wpress';
+import { WPRESS_HEADER } from '../../src/main/wpress';
+import { promises as fsp } from 'node:fs';
 
 const FIXTURES = resolve('tests/unit/fixtures/posts-import');
 let dir: string;
@@ -225,6 +228,39 @@ describe('identifyImport (#3695)', () => {
       expect(await identifyImport(await zip('clutter.zip', [['.DS_Store', 'x'], ['posts/', '']]))).toEqual({ kind: 'other', looks: '“clutter.zip” holds no files.', instead: TAKES });
       expect(await identifyImport(write('empty.zip', await zipEntries([])))).toEqual({ kind: 'other', looks: '“empty.zip” is an empty ZIP file.', instead: TAKES });
     });
+  });
+
+  it('knows an All-in-One WP Migration backup by its first member, whatever it is called (#3703)', async () => {
+    // What the very file was when it was looked at, for its reads to read only that one.
+    const WPRESS = { kind: 'wordpress', backup: { format: 'wpress', stamp: expect.stringMatching(/^\d+:\d+:\d+:\d+:\d+$/) } };
+    const backup = wpress(siteFiles({ '2019/03/loaf.jpg': Buffer.from('loaf') }));
+    expect(await identifyImport(write('riverside-20240101-120000-abc123.wpress', backup))).toEqual(WPRESS);
+    expect(await identifyImport(write('site-backup.bin', backup))).toEqual(WPRESS);
+    // Cut short or encrypted, it is still one: its reader says what is wrong with it.
+    expect(await identifyImport(write('cut.wpress', backup.subarray(0, 5000)))).toEqual(WPRESS);
+    // An encrypted one too: its reader says it can't be imported, and why.
+    const encrypted = wpress(siteFiles({}, {}, { Encrypted: true, EncryptedSignature: 'x' }));
+    expect(await identifyImport(write('locked.bin', encrypted))).toEqual(WPRESS);
+    // Told by its first header alone: nothing after it is read.
+    const probe = await fsp.open(at('locked.bin'));
+    const proto = Object.getPrototypeOf(probe) as { read: (...a: unknown[]) => Promise<{ bytesRead: number }> };
+    await probe.close();
+    const real = proto.read;
+    let furthest = 0;
+    const spy = vi.spyOn(proto, 'read').mockImplementation(async function (this: unknown, ...a: unknown[]) {
+      const r = await real.apply(this, a);
+      furthest = Math.max(furthest, Number(a[3] ?? 0) + r.bytesRead);
+      return r;
+    });
+    try {
+      expect(await identifyImport(at('locked.bin'))).toEqual(WPRESS);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(furthest).toBe(WPRESS_HEADER);
+    // Not one: a backup's header that doesn't start with its package.json, or a file of NULs.
+    expect((await identifyImport(write('other.wpress', wpress([{ name: 'index.php', bytes: '<?php' }])))).kind).toBe('other');
+    expect((await identifyImport(write('zeros.wpress', Buffer.alloc(8192)))).kind).toBe('other');
   });
 
   it('says what anything else looks like', async () => {
