@@ -2756,6 +2756,15 @@ export function Toasts() {
   const savedRetired = useStore((s) => s.savedRetired);
   const historyRetired = useStore((s) => s.historyRetired);
   const times = useActionTimes(toasts, dialogOpen, savedRetired, historyRetired);
+  // Notices already on screen when a dialog opens yield to it (dimmed, until looked at), so a stale error never floats
+  // over the dialog at full strength; one the dialog raises itself arrives after and stays as it is.
+  const [stale, setStale] = useState<ReadonlySet<number>>(new Set());
+  const wasDialog = useRef(false);
+  useEffect(() => {
+    if (dialogOpen && !wasDialog.current) setStale(new Set(useStore.getState().toasts.map((t) => t.id)));
+    else if (!dialogOpen && wasDialog.current) setStale(new Set());
+    wasDialog.current = dialogOpen;
+  }, [dialogOpen]);
   // Crowded and scrolled to its foot: how many notices are out of sight above, and whether one is an error.
   const [aboveCount, setAboveCount] = useState(0);
   const [aboveError, setAboveError] = useState(false);
@@ -2905,6 +2914,71 @@ export function Toasts() {
     if (back?.isConnected && reachable(back) && (!dialog || dialog.contains(back))) back.focus();
     else if (dialog) (tabStops(dialog)[0] ?? dialog).focus();
   };
+  const renderToast = (t: ToastItem) => (
+          <div
+            key={times.key(t)}
+            className={`toast ${t.kind}`}
+            data-notice={t.id}
+            data-stale={stale.has(t.id) && dialogOpen ? '' : undefined}
+            // The two regions are display: contents, so each notice keeps its place by arrival, above the decisions.
+            style={{ order: shownToasts.indexOf(t) - shownToasts.length }}
+            onMouseEnter={() => times.engage(t, 'hover', true)}
+            onMouseLeave={() => times.engage(t, 'hover', false)}
+            onFocus={() => times.engage(t, 'focus', true)}
+            onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && times.engage(t, 'focus', false)}
+          >
+            {t.kind === 'error' ? <CircleAlert /> : t.kind === 'success' ? <CircleCheck /> : <Info />}
+            {/* An error sits in the alert region, not the status one. */}
+            {actionable(t) && t.action!.copies ? (
+              <CopyOffer t={t} text={t.action!.copies.text} />
+            ) : (
+              <span className="grow toast-body">
+                <span className="toast-text" id={`toast-text-${t.id}`}>
+                  {t.text}
+                </span>
+                {actionable(t) && <span className="notice-later">{t.action!.label} once this dialog is closed.</span>}
+              </span>
+            )}
+            {/* An Undo whose change has been undone some other way, or whose project has closed, is withdrawn. */}
+            {actionable(t) &&
+              !t.action!.copies && (
+                <button
+                  className="btn btn-sm btn-ghost"
+                  onClick={() => {
+                    times.forget(t);
+                    t.action!.run();
+                    dismissToast(t.id);
+                  }}
+                >
+                  {t.action!.label}
+                </button>
+              )}
+            <Tooltip label="Dismiss">
+              <button
+                type="button"
+                className="toast-dismiss"
+                aria-label="Dismiss notice"
+                aria-describedby={`toast-text-${t.id}`}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={(e) => dismiss(t, e.currentTarget)}
+                // Enter dismisses as it is let go, as Space does: dismissing moves focus, and a held key's repeats
+                // would then press whatever took it, which in a dialog can be the button that deletes.
+                onKeyDown={(e) => {
+                  if (e.key !== 'Enter') return;
+                  e.preventDefault();
+                  if (!e.repeat) pressed.current = e.currentTarget;
+                }}
+                onKeyUp={(e) => {
+                  if (e.key !== 'Enter' || pressed.current !== e.currentTarget) return;
+                  pressed.current = null;
+                  e.currentTarget.click();
+                }}
+              >
+                <X />
+              </button>
+            </Tooltip>
+          </div>
+        );
   // Rendered outside the app root, so toasts stay readable (and actionable) while a dialog makes the root inert.
   return createPortal(
     <div
@@ -2950,68 +3024,11 @@ export function Toasts() {
           a notice arriving or going never moves a button the author is reaching for. Not atomic: only what arrives is
           read out, never again every notice that is still waiting to be dismissed. */}
       <div className="toast-group" role="status" aria-live="polite" aria-atomic="false">
-        {shownToasts.map((t) => (
-          <div
-            key={times.key(t)}
-            className={`toast ${t.kind}`}
-            data-notice={t.id}
-            onMouseEnter={() => times.engage(t, 'hover', true)}
-            onMouseLeave={() => times.engage(t, 'hover', false)}
-            onFocus={() => times.engage(t, 'focus', true)}
-            onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && times.engage(t, 'focus', false)}
-          >
-            {t.kind === 'error' ? <CircleAlert /> : t.kind === 'success' ? <CircleCheck /> : <Info />}
-            {/* An error is said at once; its text alone is the alert, never its buttons. */}
-            {actionable(t) && t.action!.copies ? (
-              <CopyOffer t={t} text={t.action!.copies.text} />
-            ) : (
-              <span className="grow toast-body">
-                <span className="toast-text" id={`toast-text-${t.id}`} role={t.kind === 'error' ? 'alert' : undefined}>
-                  {t.text}
-                </span>
-                {actionable(t) && <span className="notice-later">{t.action!.label} once this dialog is closed.</span>}
-              </span>
-            )}
-            {/* An Undo whose change has been undone some other way, or whose project has closed, is withdrawn. */}
-            {actionable(t) &&
-              !t.action!.copies && (
-                <button
-                  className="btn btn-sm btn-ghost"
-                  onClick={() => {
-                    times.forget(t);
-                    t.action!.run();
-                    dismissToast(t.id);
-                  }}
-                >
-                  {t.action!.label}
-                </button>
-              )}
-            <Tooltip label="Dismiss">
-              <button
-                type="button"
-                className="toast-dismiss"
-                aria-label="Dismiss notice"
-                aria-describedby={`toast-text-${t.id}`}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={(e) => dismiss(t, e.currentTarget)}
-                // Enter dismisses as it is let go, as Space does: dismissing moves focus, and a held key's repeats
-                // would then press whatever took it, which in a dialog can be the button that deletes.
-                onKeyDown={(e) => {
-                  if (e.key !== 'Enter') return;
-                  e.preventDefault();
-                  if (!e.repeat) pressed.current = e.currentTarget;
-                }}
-                onKeyUp={(e) => {
-                  if (e.key !== 'Enter' || pressed.current !== e.currentTarget) return;
-                  pressed.current = null;
-                  e.currentTarget.click();
-                }}
-              >
-                <X />
-              </button>
-            </Tooltip>
-          </div>
-        ))}
+        {shownToasts.filter((t) => t.kind !== 'error').map(renderToast)}
+      </div>
+      {/* Errors are said at once, from a region of their own: an assertive alert never nests inside the polite status. */}
+      <div className="toast-group" role="alert" aria-live="assertive" aria-atomic="false">
+        {shownToasts.filter((t) => t.kind === 'error').map(renderToast)}
       </div>
       <RenameOffer />
       <JoinRequests />
