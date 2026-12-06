@@ -20,6 +20,7 @@ import { layerLabel } from './layers';
 import { keepTemplateValid, type TemplateMode } from './template-view';
 import type { DefinitionMode } from './studio';
 import { codeTextField, codeTextValue, parseCodeText } from '@shared/code-text';
+import { codePartIsLink } from '@generator/checks';
 
 export interface BridgeDesc {
   ctx: string;
@@ -584,14 +585,28 @@ function selectable(state: ProjectState, ref: ElementRef): boolean {
   return false;
 }
 
+/** Whether a code component's part is a link of its own, read from its source once per definition (a hover asks too). */
+const linkParts = new WeakMap<ComponentDefinition, Map<string, boolean>>();
+function codeLinkPart(def: ComponentDefinition, partId: string): boolean {
+  let parts = linkParts.get(def);
+  if (!parts) linkParts.set(def, (parts = new Map()));
+  let is = parts.get(partId);
+  if (is === undefined) parts.set(partId, (is = codePartIsLink(def, partId)));
+  return is;
+}
+
 /** Whether a reference is a part of a placed component's design that only lays out other parts: an element
  *  that is neither the design's root nor one repeated item of a list. Containers on the page itself are the
- *  author's own structure and never count. A code placement has no design to read: any part its code marks other than
- *  one shown per item of a list counts, since a click selects it only when it is the innermost part under the
- *  pointer (a hero's Container and Actions around its button, #3761). */
+ *  author's own structure and never count. A code placement has no design to read: any part its code marks counts
+ *  (a hero's Container and Actions around its button, #3761) except one shown per item of a list and one that is a
+ *  link of its own (a card's link around its picture), since a click selects it only when it is the innermost part
+ *  under the pointer. */
 function layoutPart(state: ProjectState, ref: ElementRef): boolean {
   if (!ref.instancePath.length || !ref.partId) return false;
-  if (isCodePart(state, ref)) return !repeatedPartList(resolveRef(state, ref).def!, ref.partId);
+  if (isCodePart(state, ref)) {
+    const def = resolveRef(state, ref).def!;
+    return !repeatedPartList(def, ref.partId) && !codeLinkPart(def, ref.partId);
+  }
   const { tree, node } = resolveRef(state, ref);
   if (!tree || node?.kind !== 'element' || tree.rootIds[0] === node.id) return false;
   const parentId = findParent(tree, node.id)?.parentId;

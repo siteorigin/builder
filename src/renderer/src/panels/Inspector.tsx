@@ -76,7 +76,7 @@ import type { EditOperation } from '@shared/ops';
 import { isCarouselTrack } from '@generator/card-links';
 import { effectiveTokens, isDraftPage } from '@generator/index';
 import { staticHtmlReason, staticHtmlVerdict, staticPageModule } from '@generator/static-pages';
-import { codePartImage, type UnlinkedButton } from '@generator/checks';
+import { codePartImage, codePartImageProps, codePartLinkProps, type UnlinkedButton } from '@generator/checks';
 import { catalogueComponent } from '@catalogue/index';
 import { TURNSTILE_PROP, formFieldSettingsHidden, siteKeyTooLong, formFieldsAsSent, formKeyNote, formServiceSetup, isFormDefinition, namesFormFields, offersFormChoices, type FormServiceSetup } from '@shared/form-contract';
 import { CHOICE_SOURCE_TYPES, takesChoiceSources } from '@shared/form-choice-sources';
@@ -106,7 +106,7 @@ import { itemStylesOf, liveItemStyles, placementItems, repeatedPartList } from '
 import { itemReachKey, reachByItem, showReach } from '../lib/item-reach';
 import { designGridRef, isGridChild } from '../lib/grid-child';
 import { TagField } from './TagField';
-import { codePartLinkProps, codePartTextProps } from '../../../shared/code-text';
+import { codePartTextProps } from '../../../shared/code-text';
 import { countsLinks } from '@shared/link-count';
 import { ContactMismatch, CountsLinks, FEED_QUERY_PICKS, FeedQueryField, FieldGroups, groupFields, ImageEditor, LinkEditor, PropField, ScalarField, IconPicker, useRevealedItem, type FeedQueryPick, type ListFill, type ListItemNote, type ListOp } from './PropEditors';
 import { asCodeTakes } from '../lib/richtext';
@@ -2715,10 +2715,23 @@ function CodePartInspector({ state, selection, tokens }: { state: ProjectState; 
     return schema && types.includes(schema.type) && !isBinding(placed) && !isEntryBinding(placed) ? [{ prop, schema }] : [];
   };
   const textProps = (def.source ? codePartTextProps(def.source, partId) : []).flatMap((prop) => ownProp(prop, ['string', 'richtext']));
-  // A picture that is a whole property of the placement's; one of a group's or a list item's fields is set in Content.
-  const imageProps = partImage && '$prop' in partImage && partImage.field === undefined ? ownProp(partImage.$prop, ['image']) : [];
-  const linkProps = (def.source ? codePartLinkProps(def.source, partId) : []).flatMap((prop) => ownProp(prop, ['link']));
+  // A picture the part's one SoImage shows as the placement holds it: a whole property, passed as it is, so its
+  // description is the one visitors get. One of a group's or a list item's fields, or a copy the code changes
+  // (`{ ...photo, alt: '…' }`), is set in Content.
+  const imageProps = partImage && '$prop' in partImage && partImage.field === undefined && codePartImageProps(def, partId).includes(partImage.$prop) ? ownProp(partImage.$prop, ['image']) : [];
+  const linkProps = codePartLinkProps(def, partId).flatMap((prop) => ownProp(prop, ['link']));
   const contentProps = [...imageProps, ...textProps, ...linkProps];
+  // A button whose link is set here and goes nowhere: said under its link, as in the placement's Content.
+  const unlinked = linkProps.length ? unlinkedAt(state, owner, inst.id) : [];
+  const unlinkedOf = (prop: string) => {
+    const found = unlinkedField(unlinked, prop);
+    if (!found) return {};
+    const own = hideAt(found);
+    return {
+      error: unlinkedNote({ hide: own?.hide }),
+      action: own ? { label: 'Hide button', run: () => void applyOps([hideButtonOp(owner, inst.id, own.hide!)], `Hide ${own.label ? `“${own.label}” ` : ''}button in ${subjectWords(state, here)}`) } : undefined
+    };
+  };
   const siblings = Object.keys(def.parts).filter((p) => p !== 'root');
   // A part repeated over the same list stays on the same item, so moving from one card's title to its price never
   // widens the edit to every card.
@@ -2770,24 +2783,29 @@ function CodePartInspector({ state, selection, tokens }: { state: ProjectState; 
       )}
       {contentProps.length > 0 && (
         <Section {...(imageProps.length || linkProps.length ? { title: 'Content', id: 'part-content' } : { title: 'Text', id: 'part-text' })} level={LEVEL}>
-          {contentProps.map(({ prop, schema }) => (
-            <div key={prop} data-field={prop}>
-              <CountsLinks.Provider value={countsLinks(def)}>
-              <PropField
-                name={prop}
-                schema={asCodeTakes(state, def, prop, schema)}
-                tooLong={prop === TURNSTILE_PROP ? (text) => siteKeyTooLong(def, prop, text) : undefined}
-                value={inst.props[prop] ?? schema.default}
-                state={state}
-                onChange={(v, edit) => void applyWith(edit, [{ type: 'instance.setProp', owner, nodeId: inst.id, prop, value: v }], fieldLabel(state, schema.label, here), `${inst.id}:${prop}`)}
-                onList={() => undefined}
-                onTable={() => Promise.resolve(false)}
-                read={() => readProp(owner, inst.id, prop)}
-                alive={propAlive(owner, inst.id, prop)}
-              />
-              </CountsLinks.Provider>
-            </div>
-          ))}
+          {/* The placement's own fields: text kept in one (a description too long to save) is found again in its Content. */}
+          <FieldHome root={`${owner.kind}:${owner.id}:${inst.id}`} alive={nodeAlive(owner, inst.id)}>
+            {contentProps.map(({ prop, schema }) => (
+              <div key={prop} data-field={prop}>
+                <CountsLinks.Provider value={countsLinks(def)}>
+                  <PropField
+                    name={prop}
+                    schema={asCodeTakes(state, def, prop, schema)}
+                    tooLong={prop === TURNSTILE_PROP ? (text) => siteKeyTooLong(def, prop, text) : undefined}
+                    value={inst.props[prop] ?? schema.default}
+                    state={state}
+                    onChange={(v, edit) => void applyWith(edit, [{ type: 'instance.setProp', owner, nodeId: inst.id, prop, value: v }], fieldLabel(state, schema.label, here), `${inst.id}:${prop}`)}
+                    onList={() => undefined}
+                    onTable={() => Promise.resolve(false)}
+                    read={() => readProp(owner, inst.id, prop)}
+                    alive={propAlive(owner, inst.id, prop)}
+                    typedAt={parent}
+                    {...(schema.type === 'link' ? unlinkedOf(prop) : {})}
+                  />
+                </CountsLinks.Provider>
+              </div>
+            ))}
+          </FieldHome>
         </Section>
       )}
       <Section title="Style" id="part-style" level={LEVEL} scope={[listSchema ? styleReach.charAt(0).toUpperCase() + styleReach.slice(1) : '', overrides ? changes(overrides) : ''].filter(Boolean).join(' · ') || undefined}>

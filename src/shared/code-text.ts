@@ -93,11 +93,11 @@ function textOf(schema: PropSchema, what: string): CodeTextField | { problem: st
  * The opening tags of a code component's source that are its part `partId`: written `data-so-part="id"`, or taking the
  * part's class (`so_o?.id`) with no written marker naming another part. Comments are left out.
  */
-function partTags(source: string, partId: string): string[] {
+export function codePartTags(source: string, partId: string): string[] {
   const out: string[] = [];
   source = source.replace(/<!--[\s\S]*?-->/g, (c) => ' '.repeat(c.length));
   const esc = partId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const isPart = new RegExp(`data-so-part\\s*=\\s*["']${esc}["']|\\bso_o\\??\\.${esc}\\b|\\bso_o\\??\\.\\[\\s*["']${esc}["']\\s*\\]`);
+  const isPart = new RegExp(`\\sdata-so-part\\s*=\\s*["']${esc}["']|\\bso_o\\??\\.${esc}\\b|\\bso_o\\??\\.\\[\\s*["']${esc}["']\\s*\\]`);
   for (let i = 0; i < source.length; i++) {
     if (source[i] !== '<' || !/[A-Za-z]/.test(source[i + 1] ?? '')) continue;
     // The opening tag ends at the first `>` outside braces and quotes.
@@ -116,7 +116,7 @@ function partTags(source: string, partId: string): string[] {
     const tag = source.slice(i, j + 1);
     i = j;
     // A written-out part marker names the tag's part, whatever class it also takes.
-    const written = /data-so-part\s*=\s*["']([^"']*)["']/.exec(tag);
+    const written = /\sdata-so-part\s*=\s*["']([^"']*)["']/.exec(tag);
     if (written ? written[1] === partId : isPart.test(tag)) out.push(tag);
   }
   return out;
@@ -131,27 +131,7 @@ function partTags(source: string, partId: string): string[] {
  */
 export function codePartTextProps(source: string, partId: string): string[] {
   const out: string[] = [];
-  for (const tag of partTags(source, partId))
+  for (const tag of codePartTags(source, partId))
     for (const m of tag.matchAll(/data-so-text\s*=\s*\{\s*so_text\?\.\(\s*(['"])([A-Za-z][A-Za-z0-9_]*)\1\s*\)\s*\}/g)) if (!out.includes(m[2])) out.push(m[2]);
-  return out;
-}
-
-/**
- * The properties a code component's marked part links to, read from its source alone, so the Inspector can offer a
- * button's link where its label is (#3761): a component tag that is the part (a `SoLink`) and passes a property
- * whole as its `link` (`link={primaryLink}`, or `{link}`). Never a name the markup gives a value of its own (a loop's
- * item, a `{@const}`, a snippet's parameter), which may be anything. Empty when the source has none.
- */
-export function codePartLinkProps(source: string, partId: string): string[] {
-  const out: string[] = [];
-  const own = (name: string) => {
-    const n = name.replace(/\$/g, '\\$');
-    return new RegExp(`\\{#each\\b[^}]*\\bas\\s+(?:[^}]*[\\s,{[(])?${n}\\b|\\{@const\\s+${n}\\b|\\{#snippet\\s+[\\w$]+\\s*\\([^)]*\\b${n}\\b`).test(source);
-  };
-  for (const tag of partTags(source, partId)) {
-    if (!/^<[A-Z]/.test(tag)) continue;
-    const m = /\slink\s*=\s*\{\s*([A-Za-z_$][\w$]*)\s*\}/.exec(tag) ?? /\s\{\s*(link)\s*\}/.exec(tag);
-    if (m && !own(m[1]) && !out.includes(m[1])) out.push(m[1]);
-  }
   return out;
 }

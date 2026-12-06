@@ -40,7 +40,7 @@ import { entryNeighbours, materializeTemplate, showsBody } from './entry-templat
 import { connectedListItems, type LoopRows } from './collection-loops';
 import { selectedVariants, selectedVariantStyles, startingVariants } from '@shared/variants';
 import { itemStylesOf, liveItemStyles, repeatedPartList } from '@shared/item-styles';
-import { CODE_TEXT_ATTR, codeTextField, parseCodeTextPath } from '@shared/code-text';
+import { CODE_TEXT_ATTR, codePartTags, codeTextField, parseCodeTextPath } from '@shared/code-text';
 import { findTheme } from '@catalogue/index';
 import { rendersAsShipped, shippedAsIs, shippedOnceSlots } from '@engine/shipped-copy';
 import { isMenuSection, menuSection } from './menu-section';
@@ -2593,6 +2593,68 @@ export function codePartImage(def: ComponentDefinition, partId: string): Binding
     }
   }
   return found.length === 1 ? found[0] : null;
+}
+
+/**
+ * Whether code markup gives `name` a value of its own anywhere, so the name there may be anything: an `{#each}` item
+ * (or its index, or a name its pattern takes apart), a `{@const}`, a snippet's parameter. Read wide: a name only near
+ * one (a loop's key) counts too, and so does markup that can't be read, so a property is never taken for a local.
+ */
+function boundInMarkup(source: string, name: string): boolean {
+  const s = source.replace(/<!--[\s\S]*?-->/g, (c) => ' '.repeat(c.length));
+  const word = new RegExp(`(?<![\\w$])${name.replace(/\$/g, '\\$')}(?![\\w$])`);
+  for (const m of s.matchAll(/\{\s*(#each|@const|#snippet)(?![\w$])/g)) {
+    const end = braceEnd(s, m.index);
+    if (end < 0) return true;
+    const inner = s.slice(m.index + m[0].length, end - 1);
+    const names = m[1] === '#each' ? inner.split(/(?<![\w$.])as(?![\w$])/).slice(1).join(' ') : m[1] === '@const' ? inner.split('=')[0] : inner;
+    if (word.test(names)) return true;
+  }
+  return false;
+}
+
+/**
+ * The properties a code component's part passes whole to a component as `attr`: a component tag that is the part
+ * (`<SoLink>`, `<SoImage>`), written `attr={prop}` or `{prop}` for a property named `attr`, with nothing spread into it
+ * that could pass another. Never a name the markup gives a value of its own (see boundInMarkup).
+ */
+function codePartPassed(def: ComponentDefinition, partId: string, attr: string): string[] {
+  const source = def.source;
+  if (def.kind !== 'code' || !source || partId === 'root' || !Object.hasOwn(def.parts, partId) || unreadable(source)) return [];
+  const out: string[] = [];
+  for (const tag of codePartTags(source, partId)) {
+    const name = /^<[A-Z][\w$]*/.exec(tag);
+    const read = name ? tagAttrs(tag, name[0].length) : null;
+    const value = read?.attrs.get(attr);
+    const prop = value && 'expr' in value ? value.expr.trim() : '';
+    if (/^[A-Za-z_$][\w$]*$/.test(prop) && !boundInMarkup(source, prop) && !out.includes(prop)) out.push(prop);
+  }
+  return out;
+}
+
+/** The properties a code component's part links to (`<SoLink link={primaryLink}>`), so a button's part offers its link beside its label (#3761). */
+export function codePartLinkProps(def: ComponentDefinition, partId: string): string[] {
+  return codePartPassed(def, partId, 'link');
+}
+
+/** The properties a code component's part shows as pictures exactly as held (`<SoImage image={photo}>`, `<SoImage {image}>`), never a copy the code changes (#3761). */
+export function codePartImageProps(def: ComponentDefinition, partId: string): string[] {
+  return codePartPassed(def, partId, 'image');
+}
+
+/**
+ * Whether a code component's part is a link of its own: a component tag that is the part takes a `link`, whatever it
+ * is (`<SoLink link={item.link} card="div">` around a card's picture), or may through a spread. A click inside it
+ * reaches it as a step of its own (see layoutPart).
+ */
+export function codePartIsLink(def: ComponentDefinition, partId: string): boolean {
+  if (def.kind !== 'code' || !def.source || partId === 'root' || !Object.hasOwn(def.parts, partId)) return false;
+  return codePartTags(def.source, partId).some((tag) => {
+    const name = /^<[A-Z][\w$]*/.exec(tag);
+    if (!name) return false;
+    const read = tagAttrs(tag, name[0].length);
+    return read ? read.attrs.has('link') : /[\s{]link(?![\w$])/.test(tag);
+  });
 }
 
 /** The end of a `{...}` expression that opens at `from` (just past its end), past nested braces, strings and comments; -1 if it never closes. */
