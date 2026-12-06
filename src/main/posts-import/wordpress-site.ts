@@ -69,6 +69,21 @@ export interface WordPressAuthor {
   login: string;
   /** The name the site shows for them. */
   name: string;
+  /** What their archive's address spells (`/author/<slug>/`): WordPress's nicename, which an export gives as the login's own spelling. */
+  slug?: string;
+}
+
+/** The slug WordPress makes of a login for the address of its author's archive (sanitize_title): lowercase, accents folded, dots, slashes and spaces dashes, other characters gone. */
+export function authorSlug(login: string): string {
+  return login
+    .normalize('NFKD')
+    .replace(/\p{M}+/gu, '')
+    .toLowerCase()
+    .replace(/[./]/g, '-')
+    .replace(/[^a-z0-9\s_-]/g, '')
+    .replace(/\s+/g, '-')
+    .replace(/-{2,}/g, '-')
+    .replace(/^-+|-+$/g, '');
 }
 
 /**

@@ -70,6 +70,8 @@ export interface SourcePost {
   /** A WordPress post published on the old site, with or without a password: the review says so of those kept as drafts. */
   wasLive?: true;
   author?: string;
+  /** A WordPress author's slug, which their archive's address (`/author/<slug>/`) spells. */
+  authorSlug?: string;
   /** YYYY-MM-DD it was last revised, when the source says. */
   updatedAt?: string;
   excerpt?: string;

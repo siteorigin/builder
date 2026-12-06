@@ -63,7 +63,7 @@ function riverside(): WordPressSite {
     siteKey: wordpressSiteKey(home),
     name: 'Riverside Bakery',
     language: 'en-US',
-    authors: [{ login: 'sam', name: 'Sam Baker' }],
+    authors: [{ login: 'sam', name: 'Sam Baker', slug: 'sam' }],
     terms: [{ id: '2', taxonomy: 'category', slug: 'news', name: 'News' }],
     items: [
       item({ id: '7', type: 'attachment', status: 'inherit', title: 'Snow day', link: `${home}/snow/`, attachmentUrl: `${home}/wp-content/uploads/2019/03/snow.jpg`, menuOrder: Number('') }),

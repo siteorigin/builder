@@ -354,8 +354,8 @@ describe('importing a WordPress export again (#1519)', { timeout: 60_000 }, () =
     expect(p.missing.map((m) => m.post)).toEqual(['Summer plans']);
     expect(r.pictureIssues).toEqual([{ kind: 'post', id: summer.id, title: 'Summer plans' }]);
     expect(r.redirects).toBe((c.snapshot()!.state.site.redirects?.length ?? 0) - redirectsBefore);
-    // Two posts' old addresses, three category and tag archives, and the old site's /feed/ to the website's feed (#3660).
-    expect(r.redirects).toBe(6);
+    // Two posts' old addresses, three category and tag archives, the old author archive, and the old site's /feed/ to the website's feed (#3660).
+    expect(r.redirects).toBe(7);
     expect(c.snapshot()!.state.site.redirects?.find((x) => x.from === '/feed/')).toMatchObject({ to: '/rss.xml' });
     expect(c.snapshot()!.history.undoLabel).toBe('Import 3 posts and a page');
     // Named, Posts brings them too: this one is already here.

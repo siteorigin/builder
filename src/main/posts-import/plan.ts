@@ -272,8 +272,8 @@ export interface PostImportPlan {
    */
   postAddresses: Record<string, { to: string; pending?: true; entryId: string }>;
   /**
-   * The old site's category and tag archive addresses (`/category/<slug>/`, `/tag/<slug>/`, and any other the posts
-   * link to), kept working by sending visitors to the new archive: `pending` while no published post is filed under
+   * The old site's category, tag and author archive addresses (`/category/<slug>/`, `/tag/<slug>/`, `/author/<slug>/`, and
+   * any other the posts link to), kept working by sending visitors to the new archive (an author's to the collection's index): `pending` while no published post is filed under
    * it, so its archive is not there yet.
    */
   archiveRedirects: Array<{ from: string; to: string; pending?: true }>;
@@ -1488,17 +1488,30 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
     const listed = (p: PlannedPost, tax: TaxonomyId, id: string) => !p.draft && !!p.terms[tax]?.includes(id);
     const liveSkipping = (tax: TaxonomyId, id: string) => posts.some((p) => !p.existing && listed(p, tax, id)) || filed.some((e) => hasTerm(e, tax, id));
     const liveUpdating = (tax: TaxonomyId, id: string) => posts.some((p) => (!p.existing || !p.existing.unread) && listed(p, tax, id)) || filed.some((e) => !updated.has(e.id) && hasTerm(e, tax, id));
+    // Whether the collection has an index page for an author's archive address to go to.
+    const indexed = existing ? Object.hasOwn(collectionIndexRoutes(state), collectionId) : withPosts && archived && route !== '/';
+    // Each author the posts are by, by the slug their archive's address spells, with the posts that bring them.
+    const byAuthor = new Map<string, { id: string; keys: string[] }>();
+    source.posts.forEach((sp, i) => {
+      if (!sp.authorSlug || sp.authorSlug.includes('/') || !posts[i]) return;
+      const slug = normalizeRoute(`/${sp.authorSlug}/`, { oldAddress: true });
+      const found = byAuthor.get(slug) ?? { id: sp.authorSlug, keys: [] };
+      if (!found.keys.includes(sp.key)) found.keys.push(sp.key);
+      byAuthor.set(slug, found);
+    });
     const kept = new Map((Array.isArray(state.site.redirects) ? state.site.redirects : []).flatMap((r) => (typeof r?.from === 'string' ? [[lower(r.from), r] as const] : [])));
     // Each old address once, by where it sends visitors (null: it can't be kept, or needs nothing).
     const sent = new Map<string, string | null>();
     // `address` is the old site's, as it spelled it from its host's root.
-    const keep = (address: string, tax: TaxonomyId, term: { id: string; keys: string[] }): string | null => {
+    // `tax` is null for an author's archive, which goes to the collection's index (an author has no archive page here)
+    // and needs no published post, as the index is there whatever it lists.
+    const keep = (address: string, tax: TaxonomyId | null, term: { id: string; keys: string[] }): string | null => {
       const from = websiteRoute(mount, address);
       // Once by the website's route; one outside the folder (matched as it is spelled) by its own spelling.
       const asked = from === null ? `\0${address}` : lower(from);
       if (sent.has(asked)) return sent.get(asked)!;
       sent.set(asked, null);
-      const to = archiveRoute(route, { taxonomy: tax, id: term.id }, 1);
+      const to = tax ? archiveRoute(route, { taxonomy: tax, id: term.id }, 1) : route;
       // The review names it as the old site spelled it.
       const lose = (reason: string) => {
         archiveRedirectsLost.push({ from: address, to, reason });
@@ -1515,7 +1528,7 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
       // Every part of it is a folder of the website, which some systems can't make with a device's name.
       const device = from.slice(1, -1).split('/').find(isDeviceName);
       if (device) return lose(`“${device}” can’t be the name of a folder on every computer`);
-      if (!termsOn) return lose(`the ${name} collection has no category and tag pages`);
+      if (tax ? !termsOn : !indexed) return lose(tax ? `the ${name} collection has no category and tag pages` : `the ${name} collection has no index page`);
       // One kept already that leads there (by an earlier import, or by hand) needs nothing; one leading elsewhere stays so.
       const was = kept.get(k);
       if (was) {
@@ -1527,18 +1540,21 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
         return lose(holder ? heldBy(holder) : 'it already sends visitors somewhere else');
       }
       if (planned.has(k)) return lose('it is the address of an imported post');
+      if (!tax && aliases.has(k)) return lose('it is the address of a post or page already here');
       if (lower(to) === k) return null;
       const reserved = underArchiveFolder(route, from, folders) && archivePathTail(route, from, folders) !== null;
       const holder = taken.get(k) ?? archiveRouteOwner(state, from, collectionId);
       if (!holder && reserved) return lose(`it is the address of the ${name} collection's archive pages`);
       if (holder) return lose(heldBy(holder));
       sent.set(asked, to);
-      archiveRedirects.push({ from, to, ...(liveSkipping(tax, term.id) ? {} : { pending: true as const }) });
-      archiveSources[k] = { keys: term.keys, ...(liveUpdating(tax, term.id) ? {} : { updatePending: true as const }) };
+      archiveRedirects.push({ from, to, ...(tax && !liveSkipping(tax, term.id) ? { pending: true as const } : {}) });
+      archiveSources[k] = { keys: term.keys, ...(tax && !liveUpdating(tax, term.id) ? { updatePending: true as const } : {}) };
       return to;
     };
     // Every category's and tag's own archive on the old site, under its installation.
     for (const tax of taxes) for (const [slug, term] of bySlug[tax]) keep(`${home}/${tax === 'categories' ? 'category' : 'tag'}${slug}`, tax, term);
+    // And each author's, which goes to the collection's index.
+    for (const [slug, author] of byAuthor) keep(`${home}/author${slug}`, null, author);
     // Then any other archive address the posts link to (a category under another: `/category/farming/soil/`).
     for (const row of oldSiteLinks) {
       const old = oldTermAddress(row.url, home, mount);
@@ -1554,7 +1570,6 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
     // published (#2278): to the term's own archive when it is there however the posts already here are imported, else
     // to the collection's index. Only while the website has that index; otherwise they stay the old site's.
     // Each chosen way (skipping the posts already here or updating them) narrows those to its own: see selectPlan.
-    const indexed = existing ? Object.hasOwn(collectionIndexRoutes(state), collectionId) : withPosts && archived && route !== '/';
     const local = new Map<string, LinkValue | null>();
     const live = { skip: new Set<string>(), update: new Set<string>() };
     // The term an earlier import of this very site sends this address to, while a post it brought is filed under it
