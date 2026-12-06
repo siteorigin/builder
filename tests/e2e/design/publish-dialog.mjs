@@ -196,9 +196,10 @@ if (await picker.count()) {
   await host('Cloudflare').click();
   await pause(200);
   await picker.click();
-  await win.getByRole('listbox').waitFor();
+  // The list is in the body, over the dialog (#3774).
+  await win.getByTestId('publish-destination-list').waitFor();
   await pause(300);
-  await shot('picker-open', '.modal [role="listbox"]', BOTH);
+  await shot('picker-open', '[data-testid="publish-destination-list"]', BOTH);
   await win.keyboard.press('Escape');
   await pause(200);
 }
