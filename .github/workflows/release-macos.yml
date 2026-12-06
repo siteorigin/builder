@@ -207,8 +207,10 @@ jobs:
         timeout-minutes: 20
         env:
           WORK: ${{ runner.temp }}/so-packaged
+          # electron-builder's folder for each architecture, whatever Node runs the test.
+          APP_BIN: dist/${{ matrix.arch == 'arm64' && 'mac-arm64' || 'mac' }}/SiteOrigin Builder.app/Contents/MacOS/SiteOrigin Builder
         run: npm run test:packaged
-      # The window as it failed and the app's own log, for the diagnosis.
+      # The window as it failed and the app's own log, whichever of them exist.
       - name: Keep the smoke test's evidence
         if: failure() && steps.smoke.outcome == 'failure'
         uses: actions/upload-artifact@v7
@@ -217,6 +219,7 @@ jobs:
           path: |
             ${{ runner.temp }}/so-packaged/packaged-*.png
             ${{ runner.temp }}/so-packaged/u/logs/main.log
+            ${{ runner.temp }}/so-packaged/u-shipped/logs/main.log
           if-no-files-found: ignore
           retention-days: 7
           overwrite: true

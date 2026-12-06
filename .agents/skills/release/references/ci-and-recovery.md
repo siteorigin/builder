@@ -46,7 +46,7 @@ It works while the run is still going. For each job of the latest attempt that f
 - **Unit jobs:** the vitest failure blocks and summary, and the slowest test files. A summary showing every test passed in a job that hit its timeout means the job ran out of time, not that a test failed.
 - **Anything else** (a build, signing, notarization, verification or publish step), and a unit job that failed before vitest ran: the 40 log lines before the error. For a notarization rejection, the log holds Apple's JSON report with every rejected file's path and reason, for the app (electron-builder prints it) and for the DMG (the workflow fetches it with `notarytool log`).
 - **A run that failed to start** (`startup_failure`, no jobs): the workflow file itself is broken; lint it.
-- **A `Smoke-test the packaged app` failure** (macOS and Windows `build`): the assertion that failed is in the step's log, and the run's `packaged-smoke-<os>[-<arch>]` artifact holds the window's screenshot and the app's `main.log`. On a Mac, `npm run pack && npm run test:packaged` reproduces it locally. A packaging failure is real; a project create that failed on an npm registry network error is infrastructure (below).
+- **A `Smoke-test the packaged app` failure** (macOS and Windows `build`): the assertion that failed is in the step's log, and the run's `packaged-smoke-<os>[-<arch>]` artifact holds whichever of the window's screenshot and the app's `main.log` exist (none when the app failed to launch). On a Mac, `npm run pack && npm run test:packaged` reproduces it locally. A packaging failure is real; a project create that failed on an npm registry network error is infrastructure (below).
 
 `--job <id>` analyses one job whatever its outcome, for the slowest files of a green unit job.
 

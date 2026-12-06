@@ -111,8 +111,10 @@ const need = (why, which = OSES) => {
 };
 
 // A dry run counts only when it ran the whole pipeline: on macOS both
-// architectures built and verified and the assemble job wrote the feed; on
-// Linux and Windows the build (which writes the feed) succeeded. Every
+// architectures built, verified and passed the packaged smoke test and the
+// assemble job wrote the feed; on Linux and Windows the build (which writes the
+// feed) succeeded, and on Windows its packaged smoke test passed. A run from
+// before the smoke test existed never counts, whatever files it shares. Every
 // qualifying run is kept: a file is proven by any of them that built it.
 const dryRuns = {};
 for (const os of OSES) {
@@ -123,9 +125,11 @@ for (const os of OSES) {
     if (!haveCommit(r.headSha)) return false;
     const jobs = gh("run", "view", String(r.databaseId), "--json", "jobs").jobs;
     const ok = (name) => jobs.find((j) => j.name === name)?.conclusion === "success";
-    if (os !== "macos") return ok("Build (x64)");
-    const verified = (name) =>
-      jobs.find((j) => j.name === name)?.steps?.some((st) => /Verify the signature and notarization/.test(st.name) && st.conclusion === "success");
+    const passed = (name, step) => jobs.find((j) => j.name === name)?.steps?.some((st) => step.test(st.name) && st.conclusion === "success");
+    const smoked = (name) => passed(name, /^Smoke-test the packaged app$/);
+    if (os === "linux") return ok("Build (x64)");
+    if (os === "windows") return ok("Build (x64)") && smoked("Build (x64)");
+    const verified = (name) => passed(name, /Verify the signature and notarization/) && smoked(name);
     return verified("Build (arm64)") && verified("Build (x64)") && ok("Assemble the macOS release");
   });
 }

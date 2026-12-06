@@ -17,7 +17,7 @@ import { BUNDLED_PACKS } from '../../src/catalogue/pack.ts';
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
-import { chooseMenu, copiesMade, desktopCursor, desktopIntents } from './harness.mjs';
+import { chooseMenu, copiesMade, desktopCursor, desktopIntents, withTimeout } from './harness.mjs';
 import { assertHardened, inspectableCopy, startShipped } from './packaged-app.mjs';
 
 /** The preview may be framed by the packaged editor's origin only, never by a loopback dev server. */
@@ -208,10 +208,16 @@ try {
   assert.equal(readFileSync(join(gitProject, '.siteorigin', 'versions.git', 'refs', 'heads', 'siteorigin-versions'), 'utf8'), `${bundledGit.commit}\n`, 'the branch is on the disk');
 
   const progress = [];
-  await win.exposeFunction('__progress', (p) => progress.push(p));
+  // Each step is printed as it comes, so a create that hangs still shows in the log how far it got.
+  await win.exposeFunction('__progress', (p) => (progress.push(p), console.log('create:', p)));
   await win.evaluate(() => window.builder.on('create:progress', (p) => window.__progress(p.detail ?? p.message)));
   const t0 = Date.now();
-  const r = await win.evaluate((dir) => window.builder.projects.create({ name: 'Packaged Test', parentDir: dir, starter: 'business', sampleImages: true }), join(WORK, 's'));
+  // Its own deadline, inside the release step's, so a hang fails here with a screenshot rather than at the step's timeout.
+  const r = await withTimeout(
+    win.evaluate((dir) => window.builder.projects.create({ name: 'Packaged Test', parentDir: dir, starter: 'business', sampleImages: true }), join(WORK, 's')),
+    10 * 60000,
+    'creating the project'
+  );
   console.log('create', JSON.stringify(r), Date.now() - t0, 'ms');
   assert.ok(r.ok, `the packaged app creates a project: ${JSON.stringify(r)}\n${progress.join('\n')}`);
   {
@@ -260,10 +266,10 @@ try {
     );
     const freshPath = join(WORK, 'packaged-photo.jpg');
     writeFileSync(freshPath, fresh);
-    const imported = await win.evaluate((p) => window.builder.project.importAssets([p]), freshPath);
+    const imported = await withTimeout(win.evaluate((p) => window.builder.project.importAssets([p]), freshPath), 60000, 'importing the photo');
     assert.equal(imported.ok, true, `the photo imports: ${imported.message}`);
     const freshId = imported.assetIds[0];
-    const freshAsset = (await copiesMade(win, [freshId])).state.assets.assets[freshId];
+    const freshAsset = (await withTimeout(copiesMade(win, [freshId]), 150000, 'making the photo’s copies')).state.assets.assets[freshId];
     const formats = [...new Set((freshAsset.variants ?? []).map((v) => v.file.split('.').pop()))].sort();
     console.log('imported photo copies', (freshAsset.variants ?? []).map((v) => `${v.width}.${v.file.split('.').pop()}`).join(' '));
     assert.ok(formats.includes('jpg') && formats.includes('webp'), `the imported photo gets JPEG and WebP copies from the packaged image library (${formats.join(', ') || 'none'})`);
@@ -275,7 +281,32 @@ try {
   await win?.screenshot({ path: join(WORK, `packaged-${process.platform}-failure.png`), timeout: 10000 }).catch(() => undefined);
   throw e;
 } finally {
-  // A quit that hangs must not hold the run (or a release job) until its timeout, nor hide the failure above.
-  const closed = await Promise.race([app.close().then(() => true, () => false), new Promise((r) => setTimeout(() => r(false), 30000))]);
-  if (!closed) app.process().kill('SIGKILL');
+  // A quit that hangs must not hold the run (or a release job) until its timeout, nor hide the failure above, and it
+  // is a failure of its own: the app and everything it started are killed and the run fails.
+  let timer;
+  const closed = await Promise.race([app.close().then(() => true, () => false), new Promise((r) => (timer = setTimeout(() => r(false), 30000)))]);
+  clearTimeout(timer);
+  if (!closed) {
+    killTree(app.process().pid);
+    console.error('the packaged app did not quit within 30s');
+    process.exitCode = 1;
+  }
+}
+
+/**
+ * The launched process and everything under it. On Windows Playwright starts the app through a shell, so killing the
+ * shell alone would leave the app; elsewhere it starts its own process group.
+ */
+function killTree(pid) {
+  if (!pid) return;
+  try {
+    if (process.platform === 'win32') execFileSync('taskkill', ['/pid', String(pid), '/T', '/F'], { stdio: 'ignore' });
+    else process.kill(-pid, 'SIGKILL');
+  } catch {
+    try {
+      process.kill(pid, 'SIGKILL');
+    } catch {
+      // Already gone.
+    }
+  }
 }
