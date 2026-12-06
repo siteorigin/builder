@@ -408,10 +408,12 @@ export function ComponentsPanel() {
       <div className="panel-head">
         <h3>Components</h3>
         {copied && (
-          <span className="cmp-copied" role="status" data-copied title={`Copied: ${copied}. Paste it on any page with ⌘V.`}>
-            <ClipboardCopy aria-hidden="true" />
-            <span className="cmp-copied-name">Copied: {copied}</span>
-          </span>
+          <Tooltip label={`Copied: ${copied}`} state="Paste it on any page with ⌘V." clipped>
+            <span className="cmp-copied" role="status" data-copied>
+              <ClipboardCopy aria-hidden="true" />
+              <span className="cmp-copied-name">Copied: {copied}</span>
+            </span>
+          </Tooltip>
         )}
       </div>
       <div className="search cmp-search">
