@@ -3247,6 +3247,8 @@ describe('page scope (#513)', () => {
     const create = { type: 'component.createCode', name: 'Countdown', source: '<p>Soon</p>\n' };
     // How code draws a table (#3444) is only a large model's: a focused run has no room for it in its window.
     const drawsTables = (req: CanonicalModelRequest) => req.system.includes('Table.svelte') || JSON.stringify(req.tools).includes('Table.svelte');
+    // A small model asks for the component tools once it may make one (#3863): Svelte, named, is code whatever the language.
+    const asksForTools = !!capabilities && !/svelte/i.test(asks);
     for (const answer of ['yes', 'no'] as const) {
       const seen: Array<{ offered: boolean; runes: boolean; table: boolean; motion: boolean }> = [];
       // How code moves (#3512) comes with the code it may write, in brief for a small model.
@@ -3258,6 +3260,14 @@ describe('page scope (#513)', () => {
             note(req);
             return [call('w1', 'request_clarification', { question: 'A new component reaches beyond this page. Allow it?', widenScope: true })];
           },
+          ...(asksForTools && answer === 'yes'
+            ? [
+                (req: CanonicalModelRequest) => {
+                  expect(createsCode(req)).toBe(false);
+                  return [call('t1', 'request_tools', { groups: ['components'] })];
+                }
+              ]
+            : []),
           (req) => {
             note(req);
             return [call('c1', 'apply_operations', { expectedRevision: 0, operations: [create] })];
@@ -3283,18 +3293,21 @@ describe('page scope (#513)', () => {
 
 
   it('keeps Shopify sections available to a small model when the author asks for them', async () => {
-    const runWith = async (request: string) => {
-      const env = await setup([() => finish('Done.')], { capabilities: { contextWindowTokens: 27_500 } });
-      await env.run(request);
-      return env.adapter.requests[0];
-    };
     const pageTool = (request: CanonicalModelRequest) => JSON.stringify(request.tools.find((t) => t.name === 'upsert_page_with_sections')?.parameters);
-    const ordinary = await runWith('Add a section that welcomes visitors.');
-    expect(pageTool(ordinary)).toContain('"intro.page"');
-    expect(pageTool(ordinary)).not.toContain('"shop.product-grid"');
-    const shop = await runWith('Add a Shopify product grid for the shop.');
-    expect(pageTool(shop)).toContain('"shop.product-grid"');
-    expect(shop.items.find((item) => item.kind === 'user')?.text).toContain('"shop.product-grid"');
+    const ordinary = await setup([() => finish('Done.')], { capabilities: { contextWindowTokens: 27_500 } });
+    await ordinary.run('Add a section that welcomes visitors.');
+    expect(pageTool(ordinary.adapter.requests[0])).toContain('"intro.page"');
+    expect(pageTool(ordinary.adapter.requests[0])).not.toContain('"shop.product-grid"');
+    // The model asks for the shop (#3863), in whatever words the author used: its sections, and their worked examples, come next.
+    for (const request of ['Add a Shopify product grid for the shop.', 'Ajoute une grille de produits de la boutique.']) {
+      const shop = await setup([() => [call('t', 'request_tools', { groups: ['shop'] })], () => finish('Done.')], { capabilities: { contextWindowTokens: 27_500 } });
+      await shop.run(request);
+      expect(pageTool(shop.adapter.requests[0]), request).not.toContain('"shop.product-grid"');
+      expect(JSON.parse((shop.adapter.requests[1].items.at(-1) as { content: string }).content), request).toMatchObject({ ok: true, opened: ['shop'], tools: ['upsert_page_with_sections'] });
+      expect(pageTool(shop.adapter.requests[1]), request).toContain('"shop.product-grid"');
+      // The worked examples, found by the request's words, show a shop's section once it may place one.
+      if (request.startsWith('Add')) expect(shop.adapter.requests[1].items.find((item) => item.kind === 'user')?.text, request).toContain('"shop.product-grid"');
+    }
   });
 
   it('offers no single page when the request creates pages, names a new address, or reaches the navigation (#2905)', () => {
@@ -5773,10 +5786,12 @@ describe('building a new component from Create component (#172)', () => {
     // request itself has left the history the model is shown.
     for (let i = 0; i < 7; i++) await env.run('continue');
     for (const req of seen.slice(1)) expect(req.tools.map((t) => t.name).sort()).toEqual(names);
-    // The same request typed straight into the chat keeps the small site tools, which build a component whole too.
+    // The same request typed straight into the chat keeps the small site tools, with the one that builds a component
+    // whole for the model to ask for (#3863).
     await env.run('Create a component called "Price tag".');
     expect(seen[8].tools.map((t) => t.name)).toContain('upsert_page_with_sections');
-    expect(seen[8].tools.map((t) => t.name)).toContain('upsert_managed_component');
+    expect(seen[8].tools.map((t) => t.name)).not.toContain('upsert_managed_component');
+    expect(JSON.stringify(seen[8].tools.find((t) => t.name === 'request_tools')?.parameters)).toContain('"components"');
     expect(seen[8].tools.map((t) => t.name)).not.toContain('apply_operations');
   });
 
@@ -10832,6 +10847,163 @@ describe('tools a request asks for in any language (#2342)', () => {
     await env.run('Change rien');
     expect(offered(env.adapter, 2)).not.toContain('open_page');
     expect(menu(env.adapter, 2)).toContain('open_page');
+  });
+});
+
+describe('the tools a small model chooses for itself, in any language (#3863)', () => {
+  // A small model's window (under FOCUSED_WINDOW_TOKENS) with room for a collection's tools beside the business starter's context.
+  const SMALL = { contextWindowTokens: 64_000 };
+  const offered = (adapter: FakeAdapter, i = 0) => adapter.requests[i].tools.map((t) => t.name);
+  const menu = (adapter: FakeAdapter, i = 0) => ((adapter.requests[i].tools.find((t) => t.name === 'request_tools')?.parameters.properties as { groups: { items: { enum: string[] } } } | undefined)?.groups.items.enum ?? []);
+  const resultOf = (adapter: FakeAdapter, callId: string) => JSON.parse((adapter.requests.flatMap((r) => r.items).find((i) => i.kind === 'tool_result' && i.callId === callId) as { content: string }).content);
+  const pageTool = (adapter: FakeAdapter, i = 0) => JSON.stringify(adapter.requests[i].tools.find((t) => t.name === 'upsert_page_with_sections')?.parameters);
+  const ctxOf = (session: ProjectSession): ChatContext => ({ pageId: session.state.site.homePageId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280 });
+  const COLLECTION_TOOLS = ['define_collection', 'connect_collection_list', 'edit_collection_layout'];
+
+  it('makes a collection asked for in French, as it would one asked for in English: the model asks for the tools, its words never do', async () => {
+    for (const request of ['Crée un répertoire de nos ateliers, chacun avec sa propre fiche.', 'Add a collection of our workshops, each with its own page.']) {
+      const env = await setup(
+        [
+          () => [call('t', 'request_tools', { groups: ['collections'] })],
+          () => [call('c', 'define_collection', { action: 'create', collectionId: 'ateliers', name: 'Ateliers', kind: 'structured' })],
+          () => [call('e', 'upsert_collection_entry', { collectionId: 'ateliers', title: 'Tournage' })],
+          () => finish('OK.')
+        ],
+        { capabilities: SMALL }
+      );
+      await env.run(request);
+      // The same first step whatever the language: none of the collection tools, and the group on the menu.
+      for (const name of COLLECTION_TOOLS) expect(offered(env.adapter), `${request}: ${name}`).not.toContain(name);
+      expect(menu(env.adapter), request).toContain('collections');
+      expect(resultOf(env.adapter, 't'), request).toMatchObject({ ok: true, opened: ['collections'], tools: expect.arrayContaining(['define_collection', 'upsert_collection_entry']) });
+      for (const name of COLLECTION_TOOLS) expect(offered(env.adapter, 1), `${request}: ${name}`).toContain(name);
+      expect(menu(env.adapter, 1), request).not.toContain('collections');
+      expect(resultOf(env.adapter, 'c'), request).toMatchObject({ ok: true });
+      expect(resultOf(env.adapter, 'e'), request).toMatchObject({ ok: true });
+      expect(Object.values(env.session.state.collections.ateliers.entries).map((e) => e.title), request).toEqual(['Tournage']);
+    }
+  });
+
+  it('opens collections and web images in one call for a request in Japanese, and sets the site’s sharing image with the image it brought in', async () => {
+    const LOGO = 'https://kiln.example/img/logo.png';
+    const fetched: string[] = [];
+    const images = (session: ProjectSession): AgentImages => ({
+      problem: () => null,
+      add: async (runId, image) => {
+        fetched.push(image.url);
+        const asset: AssetRecord = { id: 'a_web1', name: 'Logo', file: 'static/assets/logo.png', mime: 'image/png', bytes: 10, width: 640, height: 480, hash: 'logo', kind: 'image', createdAt: '2026-12-01T00:00:00.000Z' };
+        const ops: EditOperation[] = [{ type: 'asset.add', asset }];
+        const r = await session.apply({ operations: ops }, { label: 'Import image', source: 'ai', runId, history: false });
+        return r.ok ? { ok: true, asset, existing: false, ops } : { ok: false, message: r.error!.message };
+      }
+    });
+    const env = await setup(
+      [
+        () => [call('t', 'request_tools', { groups: ['collections', 'import_images'] })],
+        () => [calls(['c', 'define_collection', { action: 'create', collectionId: 'workshops', name: 'Workshops', kind: 'structured' }], ['i', 'import_remote_image', { url: LOGO, alt: 'Kiln logo' }])],
+        () => [call('s', 'update_site_seo', { socialImage: 'a_web1' })],
+        () => finish('完了しました。')
+      ],
+      { capabilities: SMALL, images }
+    );
+    const r = await env.orch.send('https://kiln.example のロゴを取り込んで、サイトの共有画像にしてください。それから工房のコレクションを作ってください。', ctxOf(env.session));
+    const asked = () => env.events.find((e) => e.message?.questions?.length)?.message?.questions?.[0];
+    for (let i = 0; i < 300 && !asked(); i++) await new Promise((res) => setTimeout(res, 10));
+    // An address the author did not write in full is shown to them first, however the tool was reached.
+    expect(env.orch.answer(r.runId!, asked()!.id!, 'Download this image')).toBe(true);
+    while (env.orch.busy) await new Promise((res) => setTimeout(res, 10));
+    // The site's settings and the library's images are a small site run's from its first step; the rest is asked for.
+    for (const name of ['update_site_seo', 'update_site_brand', 'search_assets']) expect(offered(env.adapter), name).toContain(name);
+    expect(menu(env.adapter)).toEqual(expect.arrayContaining(['collections', 'import_images']));
+    expect(offered(env.adapter)).not.toContain('import_remote_image');
+    expect(resultOf(env.adapter, 't')).toMatchObject({ ok: true, opened: ['collections', 'import_images'] });
+    expect(resultOf(env.adapter, 't').tools).toEqual(expect.arrayContaining(['define_collection', 'import_remote_image']));
+    // Only what was asked for: no other domain's tools come with them.
+    expect(offered(env.adapter, 1)).toEqual(expect.arrayContaining(['define_collection', 'import_remote_image', 'update_site_seo']));
+    for (const name of ['upsert_managed_component', 'search_site_content', 'set_preview']) expect(offered(env.adapter, 1), name).not.toContain(name);
+    expect(pageTool(env.adapter, 1)).toBe(pageTool(env.adapter, 0));
+    expect(fetched).toEqual([LOGO]);
+    expect(resultOf(env.adapter, 's')).toMatchObject({ ok: true });
+    expect(env.session.state.site.socialImage).toBe('a_web1');
+    expect(env.session.state.collections.workshops).toBeDefined();
+  });
+
+  it('types the page tool with the blocks a section’s slots take only once the model asks, whatever words the request uses', async () => {
+    const first = async (request: string) => {
+      const env = await setup([() => finish('OK.')], { capabilities: SMALL });
+      await env.run(request, { scope: 'page' });
+      return env.adapter;
+    };
+    // Words that would have read as a request for blocks ("videos") ask for nothing: the page tool is as it always is.
+    const plain = await first('Set the hero heading to “Watch our videos”');
+    expect(pageTool(await first('Set the hero heading to “Welcome”'))).toBe(pageTool(plain));
+    expect(menu(plain)).toContain('section_blocks');
+    const env = await setup([() => [call('t', 'request_tools', { groups: ['section_blocks'] })], () => finish('OK.')], { capabilities: SMALL });
+    await env.run('Mets une vidéo et deux boutons dans la section d’accueil.', { scope: 'page' });
+    expect(resultOf(env.adapter, 't')).toMatchObject({ ok: true, opened: ['section_blocks'], tools: ['upsert_page_with_sections'] });
+    expect(pageTool(env.adapter, 1)).not.toBe(pageTool(env.adapter, 0));
+    expect(pageTool(env.adapter, 1)).toContain('"slots"');
+    expect(pageTool(env.adapter, 0)).not.toContain('"slots"');
+    expect(menu(env.adapter, 1)).not.toContain('section_blocks');
+  });
+
+  it('repeats the request a "continue" carries on once it has left the conversation the model hears in full', async () => {
+    const env = await setup([() => [call('a', 'apply_operations', { expectedRevision: 0, operations: [{ type: 'page.create', title: 'Notes' }, { type: 'node.insert', owner: { kind: 'page', id: '/notes/' }, componentId: 'cta.banner' }] })], ...Array.from({ length: 40 }, () => () => finish('Not yet.'))]);
+    const first = await env.run('Add a blank Notes page');
+    expect(first.result).toMatchObject({ incomplete: true });
+    /** The editor context of the request the last run sent. */
+    const carried = () => {
+      const item = env.adapter.requests.at(-1)!.items.findLast((i) => i.kind === 'user' && i.text.startsWith('Continue')) as { text: string };
+      return JSON.parse(/<editor_context>\n([\s\S]*)\n<\/editor_context>/.exec(item.text)![1]).continuesRequest;
+    };
+    await env.run('Continue');
+    // Still in the conversation the model hears: not repeated.
+    expect(carried()).toBeUndefined();
+    for (let i = 0; i < 6; i++) await env.run('Continue');
+    expect(carried()).toBe('Add a blank Notes page');
+  });
+
+  it('repeats the request a "continue" carries on once fitting a small window summarises it away', async () => {
+    // Room for the pasted copy at first.
+    const caps: Partial<ReturnType<AgentModelAdapter['capabilities']>> = { contextWindowTokens: 1_000_000 };
+    const env = await setup([() => [call('a', 'apply_operations', { expectedRevision: 0, operations: [{ type: 'page.create', title: 'Notes' }, { type: 'node.insert', owner: { kind: 'page', id: '/notes/' }, componentId: 'cta.banner' }] })], ...Array.from({ length: 40 }, () => () => finish('Not yet.'))], { capabilities: caps });
+    const pasted = 'y'.repeat(200_000);
+    expect((await env.run(`Add a blank Notes page. The copy: ${pasted}`)).result).toMatchObject({ incomplete: true });
+    // Room for a request and a reply, not for the pasted request (about 50,000 tokens) replayed in full: it is summarised.
+    Object.assign(caps, { contextWindowTokens: 40_000, maxOutputTokens: 1024, contextWindowKnown: true });
+    await env.run('Continue');
+    const sent = env.adapter.requests.at(-1)!.items.map((it) => (it.kind === 'tool_result' ? '' : it.text));
+    expect(sent[0]).toMatch(/^\[Summary of the earlier conversation/);
+    expect(sent.join('\n')).not.toContain('y'.repeat(2000));
+    const item = sent.findLast((t) => t.startsWith('Continue\n'))!;
+    const carried = JSON.parse(/<editor_context>\n([\s\S]*)\n<\/editor_context>/.exec(item)![1]).continuesRequest as string;
+    expect(carried).toMatch(/^Add a blank Notes page\. The copy/);
+    expect(carried.length).toBeLessThanOrEqual(1501);
+  });
+
+  it('keeps a larger model’s English shortcut, and lets it ask for the same tools in any other language', async () => {
+    const english = await setup([() => finish('OK.')]);
+    await english.run('Replace “Studio” with “Atelier” everywhere on the site');
+    expect(offered(english.adapter)).toContain('replace_site_text');
+    const french = await setup([() => [call('t', 'request_tools', { groups: ['find_replace'] })], () => finish('OK.')]);
+    await french.run('Remplace « Studio » par « Atelier » partout sur le site.');
+    expect(offered(french.adapter)).not.toContain('replace_site_text');
+    expect(menu(french.adapter)).toContain('find_replace');
+    expect(resultOf(french.adapter, 't')).toMatchObject({ ok: true, opened: ['find_replace'], tools: ['search_site_content', 'replace_site_text'] });
+    expect(offered(french.adapter, 1)).toContain('replace_site_text');
+  });
+
+  it('offers a live-session guest’s request the domains it could be given, never the host’s preview, History, sources or speed', async () => {
+    const env = await setup([() => [call('t', 'request_tools', { groups: ['collections'] })], () => finish('OK.')], { capabilities: SMALL });
+    const delegation: RunDelegation = { guestName: 'Sam', grantId: 'g_1', accept: () => null, check: () => null };
+    expect(await env.orch.send('Crée une collection pour nos ateliers.', { ...ctxOf(env.session), mode: 'edit', scope: 'site' }, undefined, undefined, delegation)).toMatchObject({ ok: true });
+    while (env.orch.busy) await new Promise((res) => setTimeout(res, 10));
+    expect(menu(env.adapter)).toEqual(expect.arrayContaining(['collections', 'find_replace']));
+    // Nor a component's design, which a guest never changes.
+    for (const g of ['preview', 'undo_redo', 'data_sources', 'performance', 'api_endpoints', 'open_page', 'import_images', 'components']) expect(menu(env.adapter), g).not.toContain(g);
+    // What it is offered, it gets.
+    expect(resultOf(env.adapter, 't')).toMatchObject({ ok: true, opened: ['collections'] });
+    expect(offered(env.adapter, 1)).toContain('define_collection');
   });
 });
 

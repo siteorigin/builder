@@ -1,6 +1,6 @@
 /**
  * A blog asked of the assistant is the app's own blog (#1423): the ready-made "posts" collection, its posts written as
- * entries, never a /blog/ page with a page for each post under it. A small model is offered the tool that makes it, a
+ * entries, never a /blog/ page with a page for each post under it. A small model asks for the tool that makes it, a
  * run limited to one page asks to widen first, and a question says where the author writes a post.
  */
 import { afterEach, describe, expect, it } from 'vitest';
@@ -77,6 +77,9 @@ async function run(start: ProjectState, text: string, ctx: Partial<ChatContext>,
   return { adapter, session };
 }
 
+/** A grammar-constrained (small) model asks for the collection tools first (#3863): its next request has them. */
+const asksForCollections = (toolCalling?: 'constrained-json') => (toolCalling ? { turns: [() => [call('t1', 'request_tools', { groups: ['collections'] })]] } : {});
+
 const toolText = (req: CanonicalModelRequest, name: string) => {
   const t = req.tools.find((x) => x.name === name);
   return t ? `${t.description}\n${JSON.stringify(t.parameters)}` : '';
@@ -96,8 +99,9 @@ describe('a request for a blog (#1423)', () => {
     ['a native model', undefined],
     ['a grammar-constrained model', 'constrained-json' as const]
   ])('tells %s on the whole site that a blog is the posts collection, never article pages', async (_, toolCalling) => {
-    const { adapter } = await run(blank(), REQUEST, { scope: 'site' }, { toolCalling });
-    const req = adapter.requests[0];
+    const { adapter } = await run(blank(), REQUEST, { scope: 'site' }, { toolCalling, ...asksForCollections(toolCalling) });
+    if (toolCalling) expect(adapter.requests[0].tools.map((t) => t.name)).not.toContain('define_collection');
+    const req = adapter.requests[toolCalling ? 1 : 0];
     expect(req.tools.map((t) => t.name)).toContain('define_collection');
     // One instruction line names the posts collection, how define_collection makes it, and that a blog is never pages.
     expect(req.system).toMatch(/^(?=[^\n]*\bblog\b)(?=[^\n]*define_collection)(?=[^\n]*"posts")(?=[^\n]*never[^\n]*pages)[^\n]*$/im);
@@ -206,8 +210,8 @@ describe('a request for news or announcements (#2318)', () => {
     ['a grammar-constrained model', 'constrained-json' as const]
   ])('tells %s that news and announcements are posts, never pages, and offers no article starter', async (_, toolCalling) => {
     for (const start of [blank(), withPosts(blank())]) {
-      const { adapter } = await run(start, NEWS, { scope: 'site' }, { toolCalling });
-      const req = adapter.requests[0];
+      const { adapter } = await run(start, NEWS, { scope: 'site' }, { toolCalling, ...asksForCollections(toolCalling) });
+      const req = adapter.requests[toolCalling ? 1 : 0];
       expect(req.system).toMatch(/^(?=[^\n]*\bnews\b)(?=[^\n]*announcements?)(?=[^\n]*"posts")(?=[^\n]*never[^\n]*pages)[^\n]*$/im);
       expect(toolText(req, 'upsert_page_with_sections')).toMatch(/news[^\n]*entries of the "posts" collection/i);
       expect(toolText(req, 'upsert_page_with_sections')).not.toMatch(/articleDate|newsHidden/);

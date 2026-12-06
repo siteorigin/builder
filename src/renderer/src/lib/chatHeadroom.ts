@@ -18,11 +18,11 @@ import { planReplay, summaryText } from '@shared/earlier-summary';
  * About what the instructions, page tools and editor context take before the messages, by the tools a local model
  * gets: grammar-constrained JSON, or the small native set (a window under FOCUSED_WINDOW_TOKENS). From there up the full
  * native set takes about 17,000 tokens, under half the window, so the half is what counts. Measured on the business
- * starter's Home page and rounded up (tests/unit/chat-headroom.test.ts keeps them honest). `compactPage`: a This page
- * request with the small native set in a window of COMPACT_PAGE_TOOL_WINDOW_TOKENS or less, whose page tool takes its
- * compact form (#3862).
+ * starter's Home page and rounded up (tests/unit/chat-headroom.test.ts keeps them honest): the constrained one past 4,096
+ * once its menu named the domains a small model asks for itself (#3863). `compactPage`: a This page request with the
+ * small native set in a window of COMPACT_PAGE_TOOL_WINDOW_TOKENS or less, whose page tool takes its compact form (#3862).
  */
-export const LOCAL_OVERHEAD_TOKENS = { constrained: 4096, focused: 11_264, compactPage: 9216 } as const;
+export const LOCAL_OVERHEAD_TOKENS = { constrained: 4608, focused: 11_264, compactPage: 9216 } as const;
 /**
  * About what a request without the page tools takes before its message: a selection's, a component's or a question's.
  * Measured on an edit of Home's first section with the small native tools (the larger kind) and rounded up, with the
