@@ -106,7 +106,7 @@ import { itemStylesOf, liveItemStyles, placementItems, repeatedPartList } from '
 import { itemReachKey, reachByItem, showReach } from '../lib/item-reach';
 import { designGridRef, isGridChild } from '../lib/grid-child';
 import { TagField } from './TagField';
-import { codePartTextProps } from '../../../shared/code-text';
+import { codePartLinkProps, codePartTextProps } from '../../../shared/code-text';
 import { countsLinks } from '@shared/link-count';
 import { ContactMismatch, CountsLinks, FEED_QUERY_PICKS, FeedQueryField, FieldGroups, groupFields, ImageEditor, LinkEditor, PropField, ScalarField, IconPicker, useRevealedItem, type FeedQueryPick, type ListFill, type ListItemNote, type ListOp } from './PropEditors';
 import { asCodeTakes } from '../lib/richtext';
@@ -2690,7 +2690,8 @@ function CodePartInspector({ state, selection, tokens }: { state: ProjectState; 
   // pictures to a shape of its own, which the canvas measures (see FocusImage.codeBox).
   // Only a release's code (or a Make unique copy of it, which keeps its pack) is known to crop its pictures that way.
   const devUrl = useDevUrl();
-  const pictureOf = def.owner === 'theme' || def.provenance?.pack ? codePartImage(def, partId) : null;
+  const partImage = codePartImage(def, partId);
+  const pictureOf = def.owner === 'theme' || def.provenance?.pack ? partImage : null;
   const codeImage = (below: FocusImage['below'], note?: string): FocusImage | undefined =>
     pictureOf
       ? {
@@ -2704,12 +2705,20 @@ function CodePartInspector({ state, selection, tokens }: { state: ProjectState; 
   // Style reach, worded as a managed part's is.
   const styleReach = oneItem ? `this ${partName} only` : n === 1 ? `the 1 ${partName}` : `all ${n} ${partName}s`;
   const overrides = countStyles(oneItem ? ownItemStyles : inst.overrides?.[partId]);
-  // The text the part shows, so it can be typed back in when the code leaves the part out while it is empty (#2145).
-  const textProps = (def.source ? codePartTextProps(def.source, partId) : []).flatMap((prop) => {
-    const schema = def.properties[prop];
+  // The properties the part shows, each set here as in the placement's Content and only where this placement keeps its
+  // own value (not one an entry or a collection gives it): the text, so it can be typed back in when the code leaves
+  // the part out while it is empty (#2145), and a picture's image or a button's link, which a click on the part reaches
+  // first (#3761).
+  const ownProp = (prop: string, types: readonly PropSchema['type'][]) => {
+    const schema = Object.hasOwn(def.properties, prop) ? def.properties[prop] : undefined;
     const placed = Object.hasOwn(inst.props ?? {}, prop) ? inst.props[prop] : undefined;
-    return schema && (schema.type === 'string' || schema.type === 'richtext') && !isBinding(placed) && !isEntryBinding(placed) ? [{ prop, schema }] : [];
-  });
+    return schema && types.includes(schema.type) && !isBinding(placed) && !isEntryBinding(placed) ? [{ prop, schema }] : [];
+  };
+  const textProps = (def.source ? codePartTextProps(def.source, partId) : []).flatMap((prop) => ownProp(prop, ['string', 'richtext']));
+  // A picture that is a whole property of the placement's; one of a group's or a list item's fields is set in Content.
+  const imageProps = partImage && '$prop' in partImage && partImage.field === undefined ? ownProp(partImage.$prop, ['image']) : [];
+  const linkProps = (def.source ? codePartLinkProps(def.source, partId) : []).flatMap((prop) => ownProp(prop, ['link']));
+  const contentProps = [...imageProps, ...textProps, ...linkProps];
   const siblings = Object.keys(def.parts).filter((p) => p !== 'root');
   // A part repeated over the same list stays on the same item, so moving from one card's title to its price never
   // widens the edit to every card.
@@ -2759,9 +2768,9 @@ function CodePartInspector({ state, selection, tokens }: { state: ProjectState; 
           <EntrySourceNote state={state} selection={selection} />
         </Section>
       )}
-      {textProps.length > 0 && (
-        <Section title="Text" id="part-text" level={LEVEL}>
-          {textProps.map(({ prop, schema }) => (
+      {contentProps.length > 0 && (
+        <Section {...(imageProps.length || linkProps.length ? { title: 'Content', id: 'part-content' } : { title: 'Text', id: 'part-text' })} level={LEVEL}>
+          {contentProps.map(({ prop, schema }) => (
             <div key={prop} data-field={prop}>
               <CountsLinks.Provider value={countsLinks(def)}>
               <PropField
