@@ -137,10 +137,14 @@ describe('contact form service settings', () => {
       expect(note({ type: 'url', target: 'http://studio.example/thanks/' }, 'https://example.com')).toBe(WEB3FORMS_REDIRECT_NOTES.insecure);
       expect(note({ type: 'url', target: 'https://studio.example/thanks/' })).toBeUndefined();
       // Nowhere to go, a bound value, or a service that reaches the page another way.
-      expect(note({ type: 'none', target: '' })).toBeUndefined();
+      expect(note({ type: 'none', target: 'about' })).toBeUndefined();
       expect(note({ type: 'page', target: '' })).toBeUndefined();
       expect(note({ type: 'email', target: 'a@b.example' })).toBeUndefined();
-      expect(note({ $prop: 'thanks' })).toBeUndefined();
+      expect(note({ type: 'tel', target: '+44 20 7946 0000' })).toBeUndefined();
+      expect(note({ type: 'anchor', target: 'top' })).toBeUndefined();
+      expect(note({ $prop: 'thanks', type: 'page', target: 'about' })).toBeUndefined();
+      // The other links to the site's own pages.
+      for (const type of ['collection', 'feed', 'storefront', 'document']) expect(note({ type, target: 'x' }), type).toBe(WEB3FORMS_REDIRECT_NOTES.unset);
       expect(note(page, undefined, 'netlify')).toBeUndefined();
       expect(note(page, undefined, 'endpoint')).toBeUndefined();
     }
@@ -148,6 +152,13 @@ describe('contact form service settings', () => {
     const unaware = { ...contactForm, source: contactForm.source!.replace(SITE_ADDRESS_IMPORT, '') };
     expect(contactForm.source).toContain(SITE_ADDRESS_IMPORT);
     expect(formServiceSetup(unaware, { provider: 'web3forms', accessKey: 'k', redirect: page })?.redirect).toBeUndefined();
+    // One that reads it however its import is spelled can.
+    const respelled = { ...contactForm, source: contactForm.source!.replace(SITE_ADDRESS_IMPORT, 'import {siteAddress} from "../runtime/site-address.js";') };
+    expect(formServiceSetup(respelled, { provider: 'web3forms', accessKey: 'k', redirect: page })?.redirect).toBe(WEB3FORMS_REDIRECT_NOTES.unset);
+    // The note follows the schema's default when the placement stores none.
+    const thanks = { ...contactForm, properties: { ...contactForm.properties, redirect: { ...contactForm.properties.redirect, default: page } } } as ComponentDefinition;
+    expect(formServiceSetup(thanks, { provider: 'web3forms', accessKey: 'k' })?.redirect).toBe(WEB3FORMS_REDIRECT_NOTES.unset);
+    expect(formServiceSetup(thanks, { provider: 'web3forms', accessKey: 'k', redirect: null })?.redirect).toBe(WEB3FORMS_REDIRECT_NOTES.unset);
   });
 
   it('shows every setting when the settings cannot be sorted by service', () => {

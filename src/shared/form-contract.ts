@@ -371,13 +371,15 @@ export interface FormServiceSetup {
  * address on a private network.
  */
 export const WEB3FORMS_REDIRECT_NOTES = {
-  unset: 'Visitors without JavaScript stay on Web3Forms’ own page after sending: Web3Forms goes on only to a full https:// address, and this site has no Public URL yet. Set one in Site settings to send them here too.',
+  unset: 'Visitors without JavaScript stay on Web3Forms’ own page after sending: Web3Forms goes on only to a full https:// address, and this site has no full https:// address yet. Set its Public URL in Site settings to send them here too.',
   http: 'Visitors without JavaScript stay on Web3Forms’ own page after sending: Web3Forms goes on only to an https:// address, and the site’s Public URL starts with http://.',
   insecure: 'Visitors without JavaScript stay on Web3Forms’ own page after sending: Web3Forms goes on only to an https:// address.'
 };
 
-/** How a form's code reads the site's address (generator/site-address.ts): without it, no Public URL helps. */
+/** How the theme's forms read the site's address (generator/site-address.ts): without it, no Public URL helps. */
 export const SITE_ADDRESS_IMPORT = "import { siteAddress } from '../runtime/site-address.js';";
+/** The same import however a copy of the form spells it (quotes, spaces, line breaks). */
+const READS_SITE_ADDRESS = /\bimport\s*\{\s*siteAddress\s*\}\s*from\s*(['"])\.\.\/runtime\/site-address\.js\1/;
 
 /** Links that go nowhere after sending, which the form ignores. Every other kind but a web address is a page of the site. */
 const NOWHERE_LINKS: ReadonlySet<unknown> = new Set(['none', 'email', 'tel', 'anchor']);
@@ -391,7 +393,7 @@ function redirectNote(def: ComponentDefinition, props: Record<string, unknown>, 
   if (typeof target !== 'string' || !target.trim() || NOWHERE_LINKS.has(type)) return undefined;
   if (type === 'url') return /^http:\/\//i.test(target.trim()) ? WEB3FORMS_REDIRECT_NOTES.insecure : undefined;
   // Code that never reads the site's address gives Web3Forms no page of the site, whatever the site's address is.
-  if (!def.source?.includes(SITE_ADDRESS_IMPORT)) return undefined;
+  if (!READS_SITE_ADDRESS.test(def.source ?? '')) return undefined;
   const address = publicUrl(site);
   return !address ? WEB3FORMS_REDIRECT_NOTES.unset : /^http:/i.test(address) ? WEB3FORMS_REDIRECT_NOTES.http : undefined;
 }
