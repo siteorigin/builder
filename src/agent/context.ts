@@ -25,7 +25,7 @@ import { effectiveTokens, isDraftPage, notFoundLanguageSections, publishedState 
 import { staticHtmlReason, staticHtmlVerdict } from '@generator/static-pages';
 import { hasDarkPalette } from '@shared/color-scheme';
 import { familyUses, projectFontFamilies } from '@shared/fonts';
-import { catalogueEntries, getTheme } from '@catalogue/index';
+import { catalogueEntries, findTheme, getTheme } from '@catalogue/index';
 import { hasCollections } from '@shared/entry-feed';
 import { collectionHasBody, collectionKind, hasArchivePages, hasDetailPages, inSiteFeed, isDraftEntry, isSyncedCollection, keptPublishedAddresses, pagesPrefix, siteEntries } from '@shared/collections';
 import { libraryFileAt, loopText, redirectRecord, VIA_SHOWN, redirectSourceProblem, redirectTargetKey, resolveRedirects, type RedirectProblem } from '@shared/redirects';
@@ -1224,9 +1224,11 @@ export function componentStructure(state: ProjectState, def: ComponentDefinition
   const order = documentOrder(tree);
   const partsOf = new Map<string, string[]>();
   for (const [pid, p] of Object.entries(def.parts)) partsOf.set(p.nodeId, [...(partsOf.get(p.nodeId) ?? []), pid]);
+  // A design read from the catalogue places other theme components the project may not have installed yet: from the
+  // theme the design comes from first, which may be another installed theme than the site's (#3800).
+  const own = def.provenance?.pack && def.provenance.pack !== state.site.themeId ? (findTheme(def.provenance.pack)?.components ?? []) : [];
   const theme = getTheme(state.site.themeId).components;
-  // A design read from the catalogue places other theme components the project may not have installed yet.
-  const nested = (id: string) => (Object.hasOwn(state.components, id) ? state.components[id] : theme.find((c) => c.id === id));
+  const nested = (id: string) => (Object.hasOwn(state.components, id) ? state.components[id] : (own.find((c) => c.id === id) ?? theme.find((c) => c.id === id)));
   // The first read also says what holds for the whole design, and its nodes share what room that leaves.
   const whole = offset > 0 ? null : designSummary(state, def, nested);
   const budget = Math.min(STRUCTURE_CHARS, room - (whole ? JSON.stringify(whole).length : 0));
