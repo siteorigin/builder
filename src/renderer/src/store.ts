@@ -3,6 +3,7 @@ import { create, useStore as useStoreOf, type StoreApi } from 'zustand';
 import type { RecordTable } from '@shared/record-table';
 import type { AiEvent, AppSettings, SiteSettingsGroup, EditorOpening, BuilderApi, DamagedProject, ChatContext, ChatCopiedComponent, ChatEditScope, ChatMessage, ChatMode, Conversation, FormRoutingPrompt, ImportReviewRow, LiveHostState, LivePresence, LocalWorkspaceState, PostImportKind, PostImportPreview, PostReadProgress, PackRefusal, ProjectSnapshot, ProviderId, ProviderStatus, SavedLayout, SettingsPatch, RemoteAi, RemotePresence, RemoteState, RunStatus, RuntimeState, SavedAltReview, SourceSettingsDraft } from '@shared/api';
 import type { LiveNotes } from '@shared/live/notes';
+import type { FrameEmptyArea, FrameSpacing, SlotBox } from './lib/payload';
 import type { LiveAiContext } from '@shared/live/ai';
 import type { ApplyResult, EditOperation } from '@shared/ops';
 import type { FirstStepsRecord } from '@shared/first-steps';
@@ -895,8 +896,18 @@ export interface OverlayState {
   /** `revealed`: the list item open in the inspector, outlined on the page (see revealedItem). `headers`: the shared
    *  header, which the canvas's Add buttons keep off. */
   rects: { selected: Rect[]; hovered: Rect[]; revealed: Rect[]; headers: Rect[] };
+  /** What else the page measures with its outlines, each kept only when it changes (the page reports every frame while
+   *  it scrolls): the selected element's padding, border, margin and layout, for its spacing handles; the boxes of the
+   *  selected placement's empty slots, for their Add buttons (#657); each of the others' marks in a live session, by key
+   *  (#768); and where an empty page keeps room for its first step. */
+  spacing: FrameSpacing | null;
+  slots: SlotBox[];
+  marks: Record<string, Rect>;
+  empty: FrameEmptyArea | null;
 }
-const overlay = create<OverlayState>(() => ({ hover: null, rects: { selected: [], hovered: [], revealed: [], headers: [] } }));
+/** What the page measures besides its outlines, as it is before the page says anything. */
+export const NO_MEASURES: Pick<OverlayState, 'spacing' | 'slots' | 'marks' | 'empty'> = { spacing: null, slots: [], marks: {}, empty: null };
+const overlay = create<OverlayState>(() => ({ hover: null, rects: { selected: [], hovered: [], revealed: [], headers: [] }, ...NO_MEASURES }));
 export const getOverlay = overlay.getState;
 export const setOverlay = (p: Partial<OverlayState>) => overlay.setState(p);
 /** The shape of the selection's first box on the canvas (its width over its height), or null with none to measure: what

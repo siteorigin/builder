@@ -11,6 +11,7 @@ import { dirname, resolve } from 'node:path';
 import { chromium, type Browser, type BrowserContext, type Frame, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { listThemes } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
 import type { ElementRef } from '@shared/types';
 
@@ -25,8 +26,11 @@ const ENTRY = [
   "import { flushSync } from 'react-dom';",
   `import { Canvas } from ${src('renderer/src/panels/Canvas')};`,
   `import { setOverlay, useStore } from ${src('renderer/src/store')};`,
+  `import { registerPacks } from ${src('catalogue/index')};`,
   'let root = null;',
-  'window.mount = (state) => {',
+  'window.mount = (state, packs) => {',
+  // The theme packs, as the editor has them loaded (the spacing handles read the site's sizes from them).
+  '  registerPacks(packs);',
   '  flushSync(() => useStore.setState({',
   `    screen: 'editor', mode: 'edit', zoom: 1, viewport: 900, runtime: { state: 'ready', url: ${JSON.stringify(PREVIEW)} }, pageId: state.site.homePageId,`,
   "    snapshot: { workspaceKey: 'w', dir: '/project', state, assetUsage: {}, missingAssets: [], conflicts: [], diagnostics: [], revision: 1, history: { canUndo: false, canRedo: false, entries: [] }, readOnly: null }",
@@ -130,7 +134,7 @@ describe.skipIf(!browserInstalled)('the canvas on hover and scroll frames (#3885
     const home = state.pages[state.site.homePageId];
     refs = home.rootIds.slice(0, 3).map((nodeId) => ({ owner: { kind: 'page', id: home.id }, instancePath: [], nodeId }));
     expect(refs.length).toBe(3);
-    await page.evaluate((s) => (globalThis as unknown as { mount(s: unknown): void }).mount(s), state as unknown);
+    await page.evaluate(([s, packs]) => (globalThis as unknown as { mount(s: unknown, p: unknown): void }).mount(s, packs), [state, listThemes()] as unknown[]);
     await page.locator('iframe[title="Website preview"]').waitFor({ state: 'attached' });
     await expect.poll(() => page.frames().find((f) => f.url().startsWith(PREVIEW)) !== undefined).toBe(true);
     frame = page.frames().find((f) => f.url().startsWith(PREVIEW))!;
@@ -165,7 +169,7 @@ describe.skipIf(!browserInstalled)('the canvas on hover and scroll frames (#3885
     expect(desc).not.toBeNull();
     return desc!;
   };
-  const rects = (report: { hovered?: Box[]; hoveredDesc?: Desc | null; selected?: Box[]; selectedDesc?: Desc | null; ghost?: string }) =>
+  const rects = (report: { hovered?: Box[]; hoveredDesc?: Desc | null; selected?: Box[]; selectedDesc?: Desc | null; ghost?: string; spacing?: Record<string, unknown> }) =>
     send('rects', { hovered: [], selected: [], revealed: [], headers: [], hoveredDesc: null, selectedDesc: null, ...report });
   const hoverBox = () => page.locator('.ov-hover').first();
   const topOf = (locator: ReturnType<Page['locator']>) => locator.evaluate((el) => (el as HTMLElement).style.top);
@@ -203,20 +207,27 @@ describe.skipIf(!browserInstalled)('the canvas on hover and scroll frames (#3885
     const seen = (await tracks()).length;
     await select(refs[1]);
     const desc = await tracked('selected', seen);
-    await rects({ selected: [{ x: 20, y: 200, width: 500, height: 120 }], selectedDesc: desc });
+    // The selection's padding, border and margin come with each report, its layout's box where it is now: it moves as the
+    // page scrolls.
+    const sides = { top: 8, right: 8, bottom: 8, left: 8 };
+    const spacing = (y: number) => ({ padding: sides, border: { top: 0, right: 0, bottom: 0, left: 0 }, margin: sides, ctx: desc.ctx, node: desc.node, items: desc.items ?? '', layout: { box: { x: 20, y, width: 500, height: 120 }, kind: 'block', rowGap: 0, columnGap: 0, items: [] } });
+    await rects({ selected: [{ x: 20, y: 200, width: 500, height: 120 }], selectedDesc: desc, spacing: spacing(200) });
     const box = page.locator('.ov-selected').first();
     await expect.poll(() => topOf(box)).toBe('200px');
+    // Its spacing handles are drawn on it.
+    await page.locator('.ov-space-group').waitFor({ state: 'attached' });
     // The page is asked to draw the selection's plain outline of its own as it scrolls.
     let ghost: string | null = null;
     await expect.poll(async () => (ghost = ((await got()).filter((m) => m.type === 'outlineGhost').at(-1)?.payload.spec as { key?: string } | null)?.key ?? null)).not.toBeNull();
     // The page says it draws it: the editor's own steps aside (a render of the canvas, once).
-    await rects({ selected: [{ x: 20, y: 200, width: 500, height: 120 }], selectedDesc: desc, ghost: ghost! });
+    await rects({ selected: [{ x: 20, y: 200, width: 500, height: 120 }], selectedDesc: desc, ghost: ghost!, spacing: spacing(200) });
     await page.locator('.overlay-layer.paged').waitFor();
     const before = { renders: await renders(), listens: await listens(), ghosts: (await got()).filter((m) => m.type === 'outlineGhost').length };
     for (let y = 180; y >= 0; y -= 20) {
-      await rects({ selected: [{ x: 20, y, width: 500, height: 120 }], selectedDesc: desc, ghost: ghost! });
+      await rects({ selected: [{ x: 20, y, width: 500, height: 120 }], selectedDesc: desc, ghost: ghost!, spacing: spacing(y) });
       await expect.poll(() => topOf(box)).toBe(`${y}px`);
     }
+    expect(await page.locator('.ov-space-group').count()).toBe(1);
     expect(await page.locator('.overlay-layer.paged').count()).toBe(1);
     expect((await renders()) - before.renders).toBe(0);
     // The page's own outline was asked for once, not again on each frame.

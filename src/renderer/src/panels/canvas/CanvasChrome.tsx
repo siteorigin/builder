@@ -5,13 +5,12 @@
  * the canvas that reads them, and the canvas itself is not drawn again for them (#3885).
  */
 import { useEffect, useLayoutEffect, type ReactNode } from 'react';
-import type { ElementRef } from '@shared/types';
 import { useOverlay, type OverlayState } from '../../store';
 
 export interface CanvasChromeProps {
-  /** Draws the chrome for the hover and the page's outlines, from the canvas's latest render; with the outline the page
-   *  is asked to draw of its own as it scrolls (`ghost`: null for none). */
-  render: (hover: ElementRef | null, rects: OverlayState['rects']) => { ghost: string | null; node: ReactNode };
+  /** Draws the chrome for the hover and what the page measures, from the canvas's latest render; with the outline the
+   *  page is asked to draw of its own as it scrolls (`ghost`: null for none). */
+  render: (overlay: OverlayState) => { ghost: string | null; node: ReactNode };
   /** The frame's session: a new frame is asked for its outline afresh. */
   session: string;
   /** The page's own outline changed, or the frame did. */
@@ -21,9 +20,7 @@ export interface CanvasChromeProps {
 }
 
 export function CanvasChrome({ render, session, onGhost, onCommit }: CanvasChromeProps) {
-  const hover = useOverlay((s) => s.hover);
-  const rects = useOverlay((s) => s.rects);
-  const { ghost, node } = render(hover, rects);
+  const { ghost, node } = render(useOverlay((s) => s));
   useEffect(() => onGhost(), [ghost, session]); // eslint-disable-line react-hooks/exhaustive-deps
   useLayoutEffect(() => onCommit());
   return node;

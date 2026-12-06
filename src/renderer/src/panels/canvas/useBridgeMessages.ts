@@ -5,9 +5,9 @@ import { reportRefused } from '../../lib/pending';
 import { clickTargetIn } from '../../lib/model';
 import type { ElementRef } from '@shared/types';
 import { refKey, sameRef } from '@shared/types';
-import { aiActivity, api, commitDraft, getOverlay, getState, setOverlay, setState, toast, type Rect } from '../../store';
+import { aiActivity, api, commitDraft, getOverlay, getState, setOverlay, setState, toast, type OverlayState, type Rect } from '../../store';
 import { PROTOCOL, acceptMessage, frameShowsOrigin, inPage, staleFor, viewAfter, type BridgeMessage, type FrameView } from '../../lib/bridge';
-import { bindDescOf, chainOf, descOrNull, selectedTextsOf, emptyAreaOf, rectList, sameRects, slotBoxes, spacingOf, type FrameEmptyArea, type FrameSpacing, type SlotBox } from '../../lib/payload';
+import { bindDescOf, chainOf, descOrNull, selectedTextsOf, emptyAreaOf, rectList, sameRects, slotBoxes, spacingOf } from '../../lib/payload';
 import { blocksFromDom, richDom } from '../../lib/richtext';
 import { collectionIndexRoutes, linkRoutes } from '@shared/archives';
 import { gatedPick, type PageGate } from '../../lib/page-gate';
@@ -102,17 +102,13 @@ export interface BridgeContext {
   // The canvas's state setters.
   setApplied: Dispatch<SetStateAction<number>>;
   setArrival: Dispatch<SetStateAction<{ key: string; n: number } | null>>;
-  setEmptyArea: Dispatch<SetStateAction<FrameEmptyArea | null>>;
   setForms: Dispatch<SetStateAction<PreviewForm[]>>;
   setFormsView: Dispatch<SetStateAction<number>>;
   setLastSend: Dispatch<SetStateAction<FormSend | null>>;
-  setMarkBoxes: Dispatch<SetStateAction<Record<string, Rect>>>;
   setPaged: (paged: string | null) => void;
   setReady: Dispatch<SetStateAction<boolean>>;
   setRetrying: Dispatch<SetStateAction<boolean>>;
   setSelTexts: Dispatch<SetStateAction<{ desc: string; texts: ReturnType<typeof selectedTextsOf> }>>;
-  setSlotRects: Dispatch<SetStateAction<SlotBox[]>>;
-  setSpacing: Dispatch<SetStateAction<FrameSpacing | null>>;
   setTagHidden: (hidden: boolean) => void;
   // The canvas's own steps the handler takes, bound for this render.
   arrivalScroll: (desc: BridgeDesc) => { desc: BridgeDesc; show: true } | { desc: BridgeDesc; show?: undefined };
@@ -168,7 +164,7 @@ export function useBridgeMessages(ctx: BridgeContext): void {
     return () => window.removeEventListener('message', onMsg);
   }, []);
   useLayoutEffect(() => {
-    const { origin, practice, ready, session, view, arrivals, assetDrag, errorAt, frameApplied, frameAt, frameLoadFailed, frameRef, frameRevision, frameView, gate, ghostKey, heldHover, hoverChain, hoverTimed, journeyRef, keptShownRef, lastReport, liveRequestRef, markBoxesSeen, measureWaiters, nav, overTag, pageMessage, pendingEdits, placeAsked, readySession, recoverySeq, rectsFor, selTextsAt, sentReveal, sentTyped, shownRevision, slotRectsSeen, spacingSeen, studioAt, studioLoads, studioPending, studioSwap, stylePort, timedOut, setApplied, setArrival, setEmptyArea, setForms, setFormsView, setLastSend, setMarkBoxes, setPaged, setReady, setRetrying, setSelTexts, setSlotRects, setSpacing, setTagHidden, arrivalScroll, backToShownPage, beginTextEdit, currentZoom, descFor, endInlineEdit, endKeptHold, holdForFirstScreen, keyboardAt, markTimedOut, noteIssue, notePageWorking, notePostPreviewAt, noteSitePreviewAt, openContextMenu, openShownPage, pageBehind, pagePick, pick, post, recoverRoute, resolveHover, setFrameError, setJourney, setLiveRequest, showsStudio, studioClicked, studioDefName, swapStudio, syncForcedState, syncGhost, syncPage, syncReveal, syncTrack, syncTypedText, viewNow, visit, visitorAt } = ctx;
+    const { origin, practice, ready, session, view, arrivals, assetDrag, errorAt, frameApplied, frameAt, frameLoadFailed, frameRef, frameRevision, frameView, gate, ghostKey, heldHover, hoverChain, hoverTimed, journeyRef, keptShownRef, lastReport, liveRequestRef, markBoxesSeen, measureWaiters, nav, overTag, pageMessage, pendingEdits, placeAsked, readySession, recoverySeq, rectsFor, selTextsAt, sentReveal, sentTyped, shownRevision, slotRectsSeen, spacingSeen, studioAt, studioLoads, studioPending, studioSwap, stylePort, timedOut, setApplied, setArrival, setForms, setFormsView, setLastSend, setPaged, setReady, setRetrying, setSelTexts, setTagHidden, arrivalScroll, backToShownPage, beginTextEdit, currentZoom, descFor, endInlineEdit, endKeptHold, holdForFirstScreen, keyboardAt, markTimedOut, noteIssue, notePageWorking, notePostPreviewAt, noteSitePreviewAt, openContextMenu, openShownPage, pageBehind, pagePick, pick, post, recoverRoute, resolveHover, setFrameError, setJourney, setLiveRequest, showsStudio, studioClicked, studioDefName, swapStudio, syncForcedState, syncGhost, syncPage, syncReveal, syncTrack, syncTypedText, viewNow, visit, visitorAt } = ctx;
     const handle = (m: BridgeMessage, unmeasured: boolean, held?: HeldPick) => {
       const s = getState();
       const st = s.snapshot?.state;
@@ -464,20 +460,23 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           const was = getOverlay().rects;
           const next = { selected: sameRects(selected, was.selected), hovered: kept ? was.hovered : sameRects(hovered, was.hovered), revealed: sameRects(rectList(p.revealed), was.revealed), headers: sameRects(rectList(p.headers), was.headers) };
           const remeasured = !sameMeasured(measuredBefore.selected, rectsFor.current.selected) || !sameMeasured(measuredBefore.hovered, rectsFor.current.hovered);
-          if (remeasured || next.selected !== was.selected || next.hovered !== was.hovered || next.revealed !== was.revealed || next.headers !== was.headers) setOverlay({ rects: next });
+          // What changed of what the page measures goes to the overlay in one update, for the chrome that draws it alone:
+          // the canvas is not drawn again for it (#3885).
+          const measured: Partial<OverlayState> = {};
+          if (remeasured || next.selected !== was.selected || next.hovered !== was.hovered || next.revealed !== was.revealed || next.headers !== was.headers) measured.rects = next;
           // The others' marks: kept only when they move, as the slots' are.
           const peerBoxes: Record<string, Rect> = {};
           if (Array.isArray(p.marks)) for (const m of p.marks.slice(0, 32)) if (m && typeof m.key === 'string') for (const r of rectList([m.box])) peerBoxes[m.key] = r;
           const peerSeen = JSON.stringify(peerBoxes);
           if (peerSeen !== markBoxesSeen.current) {
             markBoxesSeen.current = peerSeen;
-            setMarkBoxes(peerBoxes);
+            measured.marks = peerBoxes;
           }
           const slots = slotBoxes(p.slots);
           const slotsSeen = JSON.stringify(slots);
           if (slotsSeen !== slotRectsSeen.current) {
             slotRectsSeen.current = slotsSeen;
-            setSlotRects(slots);
+            measured.slots = slots;
           }
           // An element just inserted now shows in view (mounted, and scrolled to): its outline arrives with a brief
           // highlight. Only for a report measured for it, on its own page, while its outline is drawn (editing, the
@@ -487,14 +486,15 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           const own = drawn && shownPage && samePath(shownPage.route, frameAt.current) ? descFor(s.selection) : null;
           if (takeArrival(s.selection, arrivalShown(descOrNull(p.selectedDesc), own, selected[0], p.viewport)) && s.selection) setArrival({ key: refKey(s.selection), n: ++arrivals.current });
           const area = emptyAreaOf(p.empty);
-          setEmptyArea((was) => (JSON.stringify(was) === JSON.stringify(area) ? was : area));
+          if (JSON.stringify(area) !== JSON.stringify(getOverlay().empty)) measured.empty = area;
           // Kept only when it changes: the page reports every frame while it scrolls.
           const sp = spacingOf(p.spacing);
           const seen = JSON.stringify(sp);
           if (seen !== spacingSeen.current) {
             spacingSeen.current = seen;
-            setSpacing(sp);
+            measured.spacing = sp;
           }
+          if (Object.keys(measured).length) setOverlay(measured);
           // Kept only when it changes, with the selection it was found in.
           const texts = { desc: JSON.stringify(p.selectedDesc ?? null), texts: selectedTextsOf(p.selectedTexts) };
           if (JSON.stringify(texts) !== JSON.stringify(selTextsAt.current)) {

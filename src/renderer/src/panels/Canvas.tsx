@@ -16,10 +16,10 @@ import { openInsertSearch } from '../lib/insert-focus';
 import { editLabel } from '../lib/edit-label';
 import type { ElementRef, OwnerRef } from '@shared/types';
 import { isContainerScope, refKey, sameRef } from '@shared/types';
-import { aiActivity, api, errorText, getOverlay, getState, markDraft, openRunThread, overlayView, questionShownInChat, saveLocal, setOverlay, setState, setViewport, stepHistory, toast, useStore, type OverlayState, type Rect } from '../store';
+import { aiActivity, api, errorText, getOverlay, getState, markDraft, NO_MEASURES, openRunThread, overlayView, questionShownInChat, saveLocal, setOverlay, setState, setViewport, stepHistory, toast, useStore, type OverlayState, type Rect } from '../store';
 import { appliedSteps, errorComponent, revertStep, stillNewest } from '../lib/preview-error';
 import { newSessionId, postToFrame, type BridgeMessage, type FrameView } from '../lib/bridge';
-import { selectedTextsOf, measuredRects, pointedAt, spaceSizes, type FrameEmptyArea, type FrameSpacing, type SlotBox } from '../lib/payload';
+import { selectedTextsOf, measuredRects, pointedAt, spaceSizes } from '../lib/payload';
 import { dropLineBox, edgeSpeed, type EdgeView } from '../lib/edge-scroll';
 import { createPageGate, failedWithRevision, PAGE_CATCH_UP_MS, type PageGate, type SeenFailure } from '../lib/page-gate';
 import { insertOps, insertRole, whereText, type InsertAt, type Where } from '../lib/insert-at';
@@ -323,8 +323,8 @@ export function Canvas() {
   /** The frame session whose page has said it is ready at least once. */
   const readySession = useRef<string | null>(null);
   const measureWaiters = useRef(new Map<string, (rects: unknown) => void>());
-  /** The selected element's padding, border and margin as the page last reported them, for its spacing handles. */
-  const [spacing, setSpacing] = useState<FrameSpacing | null>(null);
+  /** The selected element's padding, border and margin as the page last reported them (the overlay's `spacing`, for its
+   *  spacing handles), as JSON: a report that says the same again changes nothing. */
   const spacingSeen = useRef('null');
   /** The marked text the page last reported for the selection it measured (`desc`, as JSON), which Edit text from the
    *  chip and menu begins on for a code placement or its part (#2263). Kept in a ref too, for an edit begun a moment later. */
@@ -401,15 +401,18 @@ export function Canvas() {
   const lastReport = useRef('');
   const hoverTimed = useRef<{ key: string; at: number } | null>(null);
   /** The boxes of the empty slots a selected placement shows several of, each with what it was measured for, for their
-   *  Add buttons (#657); kept only when they change, since the page reports every frame while it scrolls. */
-  const [slotRects, setSlotRects] = useState<SlotBox[]>([]);
+   *  Add buttons (the overlay's `slots`, #657), as JSON: kept only when they change, since the page reports every frame
+   *  while it scrolls. */
   const slotRectsSeen = useRef('[]');
   /** The others in a live session on this page (#768), and each one's box as the page last measured it, by key. */
   const peerMarks = useCanvasMarks();
   // What the page is asked to measure, so the page is asked again whenever any of it changes.
   const peerMarksKey = JSON.stringify(peerMarks.marks.map((m) => [m.key, m.ref, m.point]));
-  const [markBoxes, setMarkBoxes] = useState<Record<string, Rect>>({});
+  /** Each one's box as the page last measured it, by key (the overlay's `marks`), as JSON. */
   const markBoxesSeen = useRef('{}');
+  // What the page last measured is the overlay's, which outlives the canvas: a canvas that opens starts from nothing
+  // measured, as what it keeps of the reports does.
+  useEffect(() => setOverlay(NO_MEASURES), []);
   /**
    * The Add button whose list is open (#387): its place, its button, where the button was drawn (in the overlay) and
    * its box on screen as it opened, what it offers, and the project, page and revision it was opened on (any change
@@ -711,9 +714,9 @@ export function Canvas() {
   /** A page with only its title (see titleOnlyPage): the strip offers the same first steps as an empty page. A project
    *  open read-only takes none of them. */
   const titleOnly = mode === 'edit' && !definitionMode && !templateMode && !!page && !!state && !snapshot?.readOnly && titleOnlyPage(state, page);
-  const [emptyArea, setEmptyArea] = useState<FrameEmptyArea | null>(null);
-  // Cleared only when the page changes or stops being empty, so the card does not blink while the frame is resized.
-  useEffect(() => setEmptyArea(null), [session, pageId, emptyPage]);
+  // Where the page keeps its room (the overlay's `empty`) is cleared only when the page changes or stops being empty, so
+  // the card does not blink while the frame is resized.
+  useEffect(() => setOverlay({ empty: null }), [session, pageId, emptyPage]);
   /** The card's height as last drawn (its actions wrap in a narrow page); until then, its height on one row. */
   const emptyCardRef = useRef<HTMLDivElement>(null);
   const [emptyCardH, setEmptyCardH] = useState(186);
@@ -1123,7 +1126,7 @@ export function Canvas() {
   };
 
   // Bridge messages
-  useBridgeMessages({ origin, practice, ready, session, view, arrivals, assetDrag, errorAt, frameApplied, frameAt, frameLoadFailed, frameRef, frameRevision, frameView, gate, ghostKey, heldHover, hoverChain, hoverTimed, journeyRef, keptShownRef, lastReport, liveRequestRef, markBoxesSeen, measureWaiters, nav, overTag, pageMessage, pendingEdits, placeAsked, readySession, recoverySeq, rectsFor, selTextsAt, sentReveal, sentTyped, shownRevision, slotRectsSeen, spacingSeen, studioAt, studioLoads, studioPending, studioSwap, stylePort, timedOut, setApplied, setArrival, setEmptyArea, setForms, setFormsView, setLastSend, setMarkBoxes, setPaged, setReady, setRetrying, setSelTexts, setSlotRects, setSpacing, setTagHidden, arrivalScroll, backToShownPage, beginTextEdit, currentZoom, descFor, endInlineEdit, endKeptHold, holdForFirstScreen, keyboardAt, markTimedOut, noteIssue, notePageWorking, notePostPreviewAt, noteSitePreviewAt, openContextMenu, openShownPage, pageBehind, pagePick, pick, post, recoverRoute, resolveHover, setFrameError, setJourney, setLiveRequest, showsStudio, studioClicked, studioDefName, swapStudio, syncForcedState, syncGhost, syncPage, syncReveal, syncTrack, syncTypedText, viewNow, visit, visitorAt });
+  useBridgeMessages({ origin, practice, ready, session, view, arrivals, assetDrag, errorAt, frameApplied, frameAt, frameLoadFailed, frameRef, frameRevision, frameView, gate, ghostKey, heldHover, hoverChain, hoverTimed, journeyRef, keptShownRef, lastReport, liveRequestRef, markBoxesSeen, measureWaiters, nav, overTag, pageMessage, pendingEdits, placeAsked, readySession, recoverySeq, rectsFor, selTextsAt, sentReveal, sentTyped, shownRevision, slotRectsSeen, spacingSeen, studioAt, studioLoads, studioPending, studioSwap, stylePort, timedOut, setApplied, setArrival, setForms, setFormsView, setLastSend, setPaged, setReady, setRetrying, setSelTexts, setTagHidden, arrivalScroll, backToShownPage, beginTextEdit, currentZoom, descFor, endInlineEdit, endKeptHold, holdForFirstScreen, keyboardAt, markTimedOut, noteIssue, notePageWorking, notePostPreviewAt, noteSitePreviewAt, openContextMenu, openShownPage, pageBehind, pagePick, pick, post, recoverRoute, resolveHover, setFrameError, setJourney, setLiveRequest, showsStudio, studioClicked, studioDefName, swapStudio, syncForcedState, syncGhost, syncPage, syncReveal, syncTrack, syncTypedText, viewNow, visit, visitorAt });
 
   /**
    * While a post is previewed, the address the frame is now on, for the toolbar and the Inspector to name (lib/posts
@@ -2936,9 +2939,6 @@ export function Canvas() {
   // Spacing handles sit on the selected box itself (not its outline's breathing room), while editing and not while
   // text is being typed, a block moved, the page resized or a component's design edited everywhere.
   const spaceDesc = selection ? descFor(selection) : null;
-  // The page's report must be for this selection: one from before it changed measured something else.
-  // A code component's marked part has no spacing handles: a report for its placement is never one for the part.
-  const spaceFor = !!spacing && !!spaceDesc && !spaceDesc.part && spaceDesc.slot === undefined && spacing.desc.ctx === spaceDesc.ctx && spacing.desc.node === spaceDesc.node && spacing.desc.items === spaceDesc.items;
   // The canvas's Add buttons (#387), on the box of the selection and of what is hovered, each only on a box the page
   // measured for it (one copy: a repeated item's place would be every item's). Below one section and above the next
   // are one place, drawn once, the selection's first. While a list is open, only its own button is drawn, where it was.
@@ -2954,8 +2954,6 @@ export function Canvas() {
   // Content mode (#2403) adds nothing to a page: how it is arranged is protected.
   const addReady = mode === 'edit' && !!state && !!addOwner && frameReady && !staleFrame && !stylesOpen && !definitionMode && !editing && !reorder && !resizing && !insertDrop && !dragging && !snapshot?.readOnly && !snapshot?.aiBusy && !menu.isOpen && !contentMode(snapshot);
   const measuredFor = (a: BridgeDesc | null, b: BridgeDesc | null) => !!a && !!b && a.ctx === b.ctx && a.node === b.node && (a.items || '') === (b.items || '') && (a.part || '') === (b.part || '') && a.slot === b.slot;
-  // The selection's own writing direction, from the page's report for it: its inside + goes in the trailing corner.
-  const selRtl = spaceFor && !!spacing?.rtl;
   const device = viewport < 768 ? 'Phone' : viewport < 1024 ? 'Tablet' : 'Desktop';
   const scalePct = Math.round(z * 100);
   const customWidth = viewport !== VIEWPORT_PRESETS.desktop && viewport !== VIEWPORT_PRESETS.tablet && viewport !== VIEWPORT_PRESETS.phone;
@@ -2972,13 +2970,6 @@ export function Canvas() {
     </>
   );
   const noteLabel = <>{device}</>;
-  // Where the card goes, in page pixels: at the top of the empty page's room, below a header that covers its start.
-  // Where the room or the frame is too short for it (scrolled away, a low window), the strip says it instead.
-  const emptyAt = emptyArea && emptyArea.key === pageId ? Math.max(emptyArea.top, emptyArea.headerBottom) : null;
-  // The room counts as the size asked for until the page reports it, so a change of zoom never swaps the card (and
-  // the focus on its buttons) for the strip while the page catches up.
-  const emptyEnd = emptyArea ? emptyArea.top + Math.max(emptyArea.height, emptyRoom) : 0;
-  const emptyFits = emptyAt !== null && emptyAt * z + 24 + emptyCardH <= frameH * z && 24 + emptyCardH <= (emptyEnd - emptyAt) * z + 1;
   // While the AI works, the page's copy waits: a question it asks would take over the message box, and the copy would
   // become the answer. A project open read-only takes no AI edits.
   const aiWorking = !!runStatus || turnOpen;
@@ -3053,7 +3044,19 @@ export function Canvas() {
    * again for each change without the rest of the canvas (#3885). Bound again on each render of the canvas, so it
    * reads that render's state.
    */
-  const chrome = (hover: ElementRef | null, rects: OverlayState['rects']) => {
+  const chrome = ({ hover, rects, spacing, slots: slotRects, marks: markBoxes, empty: emptyArea }: OverlayState) => {
+    // The page's report must be for this selection: one from before it changed measured something else.
+    // A code component's marked part has no spacing handles: a report for its placement is never one for the part.
+    const spaceFor = !!spacing && !!spaceDesc && !spaceDesc.part && spaceDesc.slot === undefined && spacing.desc.ctx === spaceDesc.ctx && spacing.desc.node === spaceDesc.node && spacing.desc.items === spaceDesc.items;
+    // The selection's own writing direction, from the page's report for it: its inside + goes in the trailing corner.
+    const selRtl = spaceFor && !!spacing?.rtl;
+    // Where the card goes, in page pixels: at the top of the empty page's room, below a header that covers its start.
+    // Where the room or the frame is too short for it (scrolled away, a low window), the strip says it instead.
+    const emptyAt = emptyArea && emptyArea.key === pageId ? Math.max(emptyArea.top, emptyArea.headerBottom) : null;
+    // The room counts as the size asked for until the page reports it, so a change of zoom never swaps the card (and
+    // the focus on its buttons) for the strip while the page catches up.
+    const emptyEnd = emptyArea ? emptyArea.top + Math.max(emptyArea.height, emptyRoom) : 0;
+    const emptyFits = emptyAt !== null && emptyAt * z + 24 + emptyCardH <= frameH * z && 24 + emptyCardH <= (emptyEnd - emptyAt) * z + 1;
     // While another page opens, what is outlined belongs to the page that is leaving: nothing is drawn on it.
     const selBoxes = mode === 'edit' && !stylesOpen && !staleFrame ? rects.selected.map(toBox).map((b) => ({ left: b.left - pad, top: b.top - pad, width: b.width + pad * 2, height: b.height + pad * 2 })) : [];
     // A hovered part gets the same room as a selected one, so its outline does not jump when it is clicked.
