@@ -1121,7 +1121,7 @@ export function PostImportReviewModal({ preview: first, opening, target }: { pre
   const status = busy
     ? `${!n && !newPages.length ? 'Updating' : 'Importing'}… This can take a minute with many pictures.`
     : downloading && (readDone || !readProgress)
-      ? `Downloading the pictures from ${hosts.join(', ')}…`
+      ? `Downloading the ${offeredFiles ? (offeredFiles === offered ? 'files' : 'pictures and files') : 'pictures'} from ${hosts.join(', ')}…`
       : reading
         ? readProgress
           ? `Updating the review: ${postReadProgressText(readProgress, preview.kind)}…`

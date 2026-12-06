@@ -256,7 +256,7 @@ function playerSources(srcs: string[]): string[] {
 }
 
 /** A player's file as its address names it, WordPress's `?_=1` aside. */
-const playerSource = (raw: string) => raw.trim().replace(/[?&]_=\d+$/, '');
+const playerSource = (raw: string) => raw.trim().replace(/[?&]_=\d+(?=#|$)/, '');
 
 /** The most files one player is read as: a browser plays the first it can, so a long list names nothing more. */
 const MAX_PLAYER_FILES = 8;
@@ -372,7 +372,8 @@ function parseHtml(html: string, report: HtmlReport, scan?: PostScan, post = fal
   /** The player read, as its links; one that names no file is dropped, as every other player is. */
   const endPlayer = () => {
     if (!player) return;
-    const files = playerSources(player.srcs);
+    // Read as each came, each once.
+    const files = player.srcs;
     if (!files.length) noteEmbed(report, '');
     player.el.children = files.flatMap((f, k): HNode[] => [...(k ? [' '] : []), { tag: 'a', attrs: { href: f }, children: [fileLabel(f)] }]);
     player = null;

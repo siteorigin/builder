@@ -100,6 +100,12 @@ describe('reading the files a WordPress post links to (#3876)', () => {
       ['a.ogv', { type: 'url', target: `${UP}/a.ogv` }]
     ]);
     expect(links(htmlToRichText(`<p><audio controls><a href="${UP}/b.mp3">b</a></audio></p>`, opts))).toEqual([['b.mp3', { type: 'url', target: `${UP}/b.mp3` }]]);
+    // WordPress's own `?_=N` names no other file, before a fragment too; many repeats never crowd out another file.
+    const repeats = Array.from({ length: 20 }, (_, i) => `<source src="${UP}/c.mp3?_=${i}#t=5">`).join('');
+    expect(links(htmlToRichText(`<p><audio src="${UP}/c.mp3?_=1#t=5">${repeats}<source src="${UP}/c.ogg"></audio></p>`, opts))).toEqual([
+      ['c.mp3', { type: 'url', target: `${UP}/c.mp3#t=5` }],
+      ['c.ogg', { type: 'url', target: `${UP}/c.ogg` }]
+    ]);
     // Outside a WordPress post (a Markdown folder's), a player is left out as it always was.
     expect(links(htmlToRichText(`<p><video src="${UP}/a.webm"></video></p>`, { image: () => null, link: opts.link }))).toEqual([]);
   });
@@ -118,6 +124,13 @@ describe('which links are to the site’s own uploads (#3876)', () => {
     ]);
     expect(source.media[2].download).toBe(`${UP}/guide.pdf`);
     expect(links(source.posts[0].body).map(([, l]) => l.type)).toEqual(['document', 'document', 'document']);
+  });
+
+  it('never keeps a user name or password an upload’s address was written with', async () => {
+    const source = await readWordPress(exportWith('<p><a href="https://ann:secret@riverside.example/wp-content/uploads/2024/05/price-list.pdf">prices</a></p>'), {});
+    expect(source.media.map((m) => [m.ref, m.fallback])).toEqual([[`${UP}/price-list.pdf`, `${UP}/price-list.pdf`]]);
+    const { state } = applyOperations(site(), planOperations(planPostImport(site(), source, '2026-11-24'), new Map(), []));
+    expect(JSON.stringify(Object.values(state.collections.posts.entries)[0].body)).not.toContain('secret');
   });
 
   it('never takes another host named without a scheme for the site, when the export names no address', async () => {
@@ -176,6 +189,14 @@ describe('planning and importing the files a post links to (#3876)', () => {
     expect(validateState(state).filter((d) => d.code === 'LINK_BROKEN')).toEqual([]);
     // The site downloads the PDF from its own folder, under the name it was imported with.
     expect(resolveLink({ type: 'document', target: 'a_menu' }, { state } as Parameters<typeof resolveLink>[1])).toMatchObject({ href: '/assets/menu-1a2b3c4d.pdf', download: 'menu.pdf' });
+    // A recording's and a video's the same way; a picture's never.
+    const files = structuredClone(state);
+    files.assets.assets.a_talk = { id: 'a_talk', name: 'talk', file: 'static/assets/talk-1a2b3c4d.mp3', mime: 'audio/mpeg', bytes: 10, hash: 'h3', kind: 'audio', originalName: 'talk.mp3', createdAt: '' } as AssetRecord;
+    files.assets.assets.a_tour = { id: 'a_tour', name: 'tour', file: 'static/assets/tour-1a2b3c4d.mp4', mime: 'video/mp4', bytes: 10, hash: 'h4', kind: 'video', originalName: 'tour.mp4', createdAt: '' } as AssetRecord;
+    const ctx = { state: files } as Parameters<typeof resolveLink>[1];
+    expect(resolveLink({ type: 'document', target: 'a_talk' }, ctx)).toMatchObject({ href: '/assets/talk-1a2b3c4d.mp3', download: 'talk.mp3' });
+    expect(resolveLink({ type: 'document', target: 'a_tour' }, ctx)).toMatchObject({ href: '/assets/tour-1a2b3c4d.mp4', download: 'tour.mp4' });
+    expect(resolveLink({ type: 'document', target: 'a_logo' }, ctx)).toBeNull();
   });
 
   it('keeps a link whose file could not be added at its old address, and a relative one with none as its words', async () => {

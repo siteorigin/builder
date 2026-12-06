@@ -412,8 +412,11 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
       if ((onSite || uploadsHere) && (url.protocol !== 'relative:' || url.host === 'site') && isUploadsFile(url)) {
         if (url.protocol === 'relative:') return { type: 'document', target: media.fileKey(`${url.pathname}${url.search}`), ...(newTab ? { newTab: true } : {}) };
         // Its own address with only the scheme changed, a `#page=3` and all: the download leaves the fragment out.
+        // A user name or password in it is never shown in the review or kept in a link.
         const own = new URL(url.href);
         if (uploadsHere) own.protocol = 'https:';
+        own.username = '';
+        own.password = '';
         return { type: 'document', target: media.fileKey(own.href, own.href), ...(newTab ? { newTab: true } : {}) };
       }
       // What the post said about another site (a sponsored link) stays with it; a link to this site says nothing.
