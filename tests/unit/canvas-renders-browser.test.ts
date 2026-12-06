@@ -138,7 +138,7 @@ describe.skipIf(!browserInstalled)('the canvas on hover and scroll frames (#3885
     await page.locator('iframe[title="Website preview"]').waitFor({ state: 'attached' });
     await expect.poll(() => page.frames().find((f) => f.url().startsWith(PREVIEW)) !== undefined).toBe(true);
     frame = page.frames().find((f) => f.url().startsWith(PREVIEW))!;
-    await frame.waitForFunction(() => typeof (window as unknown as { send?: unknown }).send === 'function');
+    await frame.waitForFunction("typeof window.send === 'function'");
     // The page is ready: the canvas takes it as shown and starts drawing on it.
     await send('ready', { path: home.route, title: 'Home' });
     await page.locator('main.canvas[data-frame="ready"]').waitFor();
@@ -151,7 +151,7 @@ describe.skipIf(!browserInstalled)('the canvas on hover and scroll frames (#3885
     expect(errors).toEqual([]);
   });
 
-  const send = (type: string, payload: Record<string, unknown>) => frame.evaluate(([t, p]) => (window as unknown as { send(t: string, p: unknown): void }).send(t as string, p), [type, payload] as const);
+  const send = (type: string, payload: Record<string, unknown>) => frame.evaluate(([t, p]) => (globalThis as unknown as { send(t: string, p: unknown): void }).send(t as string, p), [type, payload] as const);
   const got = () => frame.evaluate<Command[]>('window.got');
   const renders = () => page.evaluate<number>('so.renders()');
   const settled = async () => {
@@ -172,7 +172,7 @@ describe.skipIf(!browserInstalled)('the canvas on hover and scroll frames (#3885
   const rects = (report: { hovered?: Box[]; hoveredDesc?: Desc | null; selected?: Box[]; selectedDesc?: Desc | null; ghost?: string; spacing?: Record<string, unknown> }) =>
     send('rects', { hovered: [], selected: [], revealed: [], headers: [], hoveredDesc: null, selectedDesc: null, ...report });
   const hoverBox = () => page.locator('.ov-hover').first();
-  const topOf = (locator: ReturnType<Page['locator']>) => locator.evaluate((el) => (el as HTMLElement).style.top);
+  const topOf = (locator: ReturnType<Page['locator']>) => locator.evaluate((el) => (el as unknown as { style: { top: string } }).style.top);
 
   it('draws the hover and its moves without rendering the canvas or attaching its listener again', async () => {
     const before = { renders: await renders(), listens: await listens() };
