@@ -5,7 +5,7 @@
  * however it was started. Everything that comes back is checked against the project and the run it was asked for: an
  * answer for a project closed meanwhile, or for an earlier run, changes nothing.
  */
-import { connectedAccount, HOSTING_CANCELLED, hostingCan, hostWithAccount, type HostingAccount, type HostingBinding, type HostingCheckLiveResult, type HostingPermissionNeed, type HostingConnection, type HostingFormPage, type HostingFormTest, type HostingLiveDeployment, type HostingProgress, type HostingProviderId, type HostingPublishMode, type HostingPublishRequest, type HostingPublishResult, type HostingReceipt, type HostingSite, type WebServerBackup, type WebServerIdentityShown } from '@shared/hosting';
+import { connectedAccount, HOSTING_CANCELLED, hostingCan, hostWithAccount, type HostingAccount, type HostingBinding, type HostingCheckLiveResult, type HostingPermissionNeed, type HostingConnection, type HostingFormPage, type HostingFormTest, type HostingLiveDeployment, type HostingProgress, type HostingPreview, type HostingProviderId, type HostingPublishIntent, type HostingPublishMode, type HostingPublishOutcome, type HostingPublishRequest, type HostingPublishResult, type HostingReceipt, type HostingSite, type WebServerBackup, type WebServerIdentityShown } from '@shared/hosting';
 import { runsOnNode } from '@shared/deploy-target';
 import type { ExportNote } from '@shared/api';
 import { api, getState, setState } from '../store';
@@ -26,7 +26,9 @@ export type PublishOutcome =
   /** A web server folder that holds a website already: the author tries a subfolder, or replaces it (#2659). */
   | { kind: 'existing-site'; found: string[]; message: string; bindingId: string; mode?: HostingPublishMode; backup?: WebServerBackup }
   | { kind: 'cancelled'; message: string; mode?: HostingPublishMode }
-  | { kind: 'replace'; live: HostingLiveDeployment; siteName: string; message: string; bindingId: string; mode?: HostingPublishMode }
+  | { kind: 'replace'; live: HostingLiveDeployment; siteName: string; message: string; bindingId: string; mode?: HostingPublishMode; /** A preview being published live (#3882): replacing what's live publishes that preview, and nothing else. */ intent?: HostingPublishIntent }
+  /** A preview published (#3882): the host has it at its own address, and the live site is as it was. */
+  | { kind: 'preview'; preview: HostingPreview; previewSaved: boolean; host: string; siteName: string; warnings: string[]; notes: ExportNote[]; laterEdits: boolean; mode: HostingPublishMode; bindingId: string }
   | { kind: 'checked'; status: Extract<HostingCheckLiveResult, { ok: true }>['status']; message: string; live: HostingLiveDeployment | null; bindingId: string; mode?: HostingPublishMode };
 
 /** What a first publish shows once it is live (#2657): its steps, with the forms to send a test inquiry from. */
@@ -52,6 +54,8 @@ export interface HostingRunView {
   site?: string;
   /** The binding it publishes with, once its target is read: what a post's status checks the run against. */
   bindingId?: string;
+  /** A preview (#3882): nothing of it goes to the live site, so it publishes no post there. */
+  preview?: true;
   /** Under way, from saving its edits to its result. */
   busy: boolean;
   progress: HostingProgress | null;
@@ -189,6 +193,8 @@ export interface RunOptions {
   replaceLive?: string;
   /** Publish anyway (HostingPublishRequest.force, #2651): sent even when the host already serves the website as it builds. */
   force?: boolean;
+  /** A preview, or a preview published live (HostingPublishRequest.intent, #3882). */
+  intent?: HostingPublishIntent;
   /** The author confirmed the host's own password protection is on (HostingPublishRequest.hostProtected, #2620). */
   hostProtected?: boolean;
   /** The author confirmed replacing the website in the web server folder, backed up first (HostingPublishRequest.replaceSite, #2659). */
@@ -213,7 +219,7 @@ export interface RunOptions {
 }
 
 /** How a run ended: never started (another is under way), let go, stopped before building, or the main process's answer. */
-export type RunEnd = { kind: 'busy' } | { kind: 'gone' } | ({ kind: 'stopped' } & RunStop) | { kind: 'done'; binding: HostingBinding; result: HostingPublishResult };
+export type RunEnd = { kind: 'busy' } | { kind: 'gone' } | ({ kind: 'stopped' } & RunStop) | { kind: 'done'; binding: HostingBinding; result: HostingPublishOutcome };
 
 /** Publish to the project's host, as the dialog and Publish changes both do. Held at once, so a second start finds it busy. */
 export async function startHostingRun(o: RunOptions): Promise<RunEnd> {
@@ -224,7 +230,7 @@ export async function startHostingRun(o: RunOptions): Promise<RunEnd> {
   job = j;
   // A restart (#3340) or a rollback (#3880) says so from the start: nothing of the website is prepared.
   const asIs = !!o.restart || !!o.rollback;
-  setState({ hostingRun: { id: j.id, opening: j.opening, source: j.source, provider: null, host: o.host, busy: true, progress: o.restart ? { id: j.id, stage: 'restart' } : o.rollback ? { id: j.id, stage: 'rollback' } : null, stopping: false, finalizing: false, outcome: null } });
+  setState({ hostingRun: { id: j.id, opening: j.opening, source: j.source, ...(o.intent?.kind === 'preview' ? { preview: true as const } : {}), provider: null, host: o.host, busy: true, progress: o.restart ? { id: j.id, stage: 'restart' } : o.rollback ? { id: j.id, stage: 'rollback' } : null, stopping: false, finalizing: false, outcome: null } });
   kept = null;
   // Only this publish's stages: one that has ended, or another editor's, says nothing here.
   const off = api.on('hosting:progress', (p: HostingProgress) => {
@@ -260,7 +266,7 @@ export async function startHostingRun(o: RunOptions): Promise<RunEnd> {
     // A restart (#3340) sends nothing of the project: what is still being typed has nothing to do with it.
     const started = await afterEditsSettle(
       () => (asIs ? Promise.resolve({ problems: [], refused: null, finish: () => undefined }) : settleEdits()),
-      async (): Promise<HostingPublishResult | RunStop | null> => {
+      async (): Promise<HostingPublishOutcome | RunStop | null> => {
         if (!current()) return null;
         if (j.stopAsked) return cancelled();
         const go = await o.ready(() => j.stopAsked);
@@ -275,7 +281,7 @@ export async function startHostingRun(o: RunOptions): Promise<RunEnd> {
         if (o.restart) return await api.project.hostingRestartApp({ bindingId: binding.id, id: j.id });
         if (o.rollback) return await api.project.hostingRollback({ bindingId: binding.id, deployId: o.rollback.deployId, expectedLive: o.rollback.expectedLive, id: j.id });
         const checked = o.checked?.();
-        return await api.project.hostingPublish({ bindingId: binding.id, mode: j.mode, id: j.id, published: o.published(), ...(checked !== undefined ? { checked } : {}), ...(o.replaceLive ? { replaceLive: o.replaceLive } : {}), ...(o.force ? { force: true } : {}), ...(o.replaceSite ? { replaceSite: true as const } : {}), ...(o.hostProtected ? { hostProtected: true } : {}), ...(go === true ? {} : go) });
+        return await api.project.hostingPublish({ bindingId: binding.id, mode: j.mode, id: j.id, published: o.published(), ...(checked !== undefined ? { checked } : {}), ...(o.replaceLive ? { replaceLive: o.replaceLive } : {}), ...(o.force ? { force: true } : {}), ...(o.replaceSite ? { replaceSite: true as const } : {}), ...(o.hostProtected ? { hostProtected: true } : {}), ...(o.intent ? { intent: o.intent } : {}), ...(go === true ? {} : go) });
       }
     );
     if (!started.ok) {
@@ -286,6 +292,11 @@ export async function startHostingRun(o: RunOptions): Promise<RunEnd> {
     const r = started.value;
     if (!r) return { kind: 'gone' };
     if ('stop' in r) return { kind: 'stopped', ...(stopped = r) };
+    // A preview (#3882): nothing went live, so nothing is said to be online.
+    if (r.ok && 'preview' in r) {
+      say({ kind: 'preview', preview: r.preview, previewSaved: r.previewSaved, host: label, siteName: binding.siteName, warnings: r.warnings, notes: r.notes, laterEdits: !!r.laterEdits, mode: j.mode, bindingId: binding.id });
+      return current() ? { kind: 'done', binding, result: r } : { kind: 'gone' };
+    }
     // Live is online, whether or not anything is still there to say so. Not one that didn't answer visitors as it should
     // when checked (#2815): it may be private to the host's team.
     if (r.ok) noteSiteOnline(j.opening);
@@ -295,7 +306,7 @@ export async function startHostingRun(o: RunOptions): Promise<RunEnd> {
     else if (r.code === 'smoke-failed') say({ ...receiptOutcome(r), unverified: r.message, ...(r.upToDate ? { upToDate: true as const } : {}) });
     else if (r.code === 'cancelled') say({ kind: 'cancelled', message: r.message || HOSTING_CANCELLED });
     // The site serves what this project did not put there: the author is asked before it is replaced (#2656).
-    else if (r.code === 'live-changed' || r.code === 'live-elsewhere') say({ kind: 'replace', live: r.live, siteName: r.siteName, message: r.message, bindingId: binding.id });
+    else if (r.code === 'live-changed' || r.code === 'live-elsewhere') say({ kind: 'replace', live: r.live, siteName: r.siteName, message: r.message, bindingId: binding.id, ...(o.intent ? { intent: o.intent } : {}) });
     // A web server asks first: its identity to accept, or what to do about the website in its folder (#2659).
     else if (r.code === 'untrusted-server' && 'identity' in r) say({ kind: 'trust', identity: r.identity, message: r.message, bindingId: binding.id, ...(r.backup ? { backup: r.backup } : {}), ...(o.restart ? { restart: o.firstPublish ? { firstPublish: o.firstPublish } : {} } : {}) });
     else if (r.code === 'existing-site' && 'found' in r) say({ kind: 'existing-site', found: r.found, message: r.message, bindingId: binding.id, ...(r.backup ? { backup: r.backup } : {}) });
@@ -398,7 +409,7 @@ export const keptRefusal = (opening: string | undefined): { provider: HostingPro
   kept && kept.opening === opening && kept.provider && kept.provider !== 'web-server' && kept.outcome.kind === 'failed' && kept.outcome.code === 'auth-rejected' ? { provider: kept.provider, report: kept.outcome.report, ...(kept.outcome.mode ? { mode: kept.outcome.mode } : {}) } : null;
 
 /** What the banner says a publish is doing: the stage the main process last said, or that it is being called off. */
-export function hostingStageText(progress: Pick<HostingProgress, 'stage' | 'done' | 'total'> | null, host: string, stopping: boolean): { title: string; hint: string; count?: string } {
+export function hostingStageText(progress: Pick<HostingProgress, 'stage' | 'done' | 'total'> | null, host: string, stopping: boolean, /** A preview (#3882), which never goes live. */ preview = false): { title: string; hint: string; count?: string } {
   if (progress?.stage === 'finalize') return { title: 'Recording the new version…', hint: `${host} has it. It can no longer be canceled.` };
   // A full site, live at the host, asked for as a visitor would (#2524): it can no longer be called off either.
   if (progress?.stage === 'smoke') return { title: 'Checking the live website…', hint: `${host} has it, so it can no longer be canceled. A few of its pages and endpoints are opened as a visitor would.` };
@@ -419,7 +430,7 @@ export function hostingStageText(progress: Pick<HostingProgress, 'stage' | 'done
     case 'restart':
       return { title: 'Restarting the app…', hint: 'Nothing is built or sent: the app is asked to restart, then checked once it runs the new version.' };
     case 'upload':
-      return { title: 'Uploading files…', hint: 'It goes live once the host has every file and confirms it.', ...(progress.total !== undefined ? { count: `${progress.done ?? 0} of ${progress.total} ${progress.total === 1 ? 'file' : 'files'} sent` } : {}) };
+      return { title: 'Uploading files…', hint: preview ? 'The preview gets an address of its own once the host has every file. The live site stays as it is.' : 'It goes live once the host has every file and confirms it.', ...(progress.total !== undefined ? { count: `${progress.done ?? 0} of ${progress.total} ${progress.total === 1 ? 'file' : 'files'} sent` } : {}) };
     default:
       return { title: 'Preparing your website…', hint: 'Copying the project and its images to build from. This can take a few minutes for a large site.' };
   }

@@ -18,7 +18,7 @@ import type { ImageEdit } from '@shared/image-edit';
 import type { Oid } from './git/protocol';
 import type { DeploymentStatus, PushPublicationResult, RemoteResult } from './remote/binding';
 import type { GitPublicationAuthorResult, GitRemoteCheckResult, GitRemotePublishResult, GitRemotePullResult, GitRemoteResult, GitSetPublicationAuthorResult } from '@shared/git-publish';
-import type { HostingEnvResult, HostingSetEnvResult, HostingRemoveEnvResult, HostingBinding, HostingBindingResult, HostingProductionUrlResult, HostingVisitorAccessResult, AdoptPublishingResult, FormerPublishingResult, HostingCancelResult, HostingCheckLiveResult, HostingDeploymentsResult, HostingConnectResult, DnsManager, HostingDomainDnsResult, HostingDomainResult, HostingDomainsResult, HostingRemoveDomainResult, HostingFailure, HostingPublishResult, HostingSignInResult, HostingSiteResult, HostingSitesResult, HostingStatusResult, WebServerBindingResult, WebServerBrowseResult, HostingProviderId } from '@shared/hosting';
+import type { HostingEnvResult, HostingSetEnvResult, HostingRemoveEnvResult, HostingBinding, HostingBindingResult, HostingProductionUrlResult, HostingVisitorAccessResult, AdoptPublishingResult, FormerPublishingResult, HostingCancelResult, HostingCheckLiveResult, HostingDeploymentsResult, HostingConnectResult, DnsManager, HostingDomainDnsResult, HostingDomainResult, HostingDomainsResult, HostingRemoveDomainResult, HostingFailure, HostingDiscardPreviewResult, HostingPublishOutcome, HostingPublishRequest, HostingPublishResult, HostingSignInResult, HostingSiteResult, HostingSitesResult, HostingStatusResult, WebServerBindingResult, WebServerBrowseResult, HostingProviderId } from '@shared/hosting';
 import type { PreparedPublication, PublicationStatus } from './publication';
 import type { SourceSampleResult, SourceSyncResult } from './sources/sync';
 import type { SourceToolHost } from '@agent/source-tools';
@@ -1691,8 +1691,15 @@ export class Controller {
     return this.hosting.publishingAdopt(request);
   }
 
-  hostingPublish(request: unknown): Promise<HostingPublishResult> {
+  /** Without an intent, a publish to the live site; with one, or unread (#3882), a preview may be what it comes to. */
+  hostingPublish(request: HostingPublishRequest & { intent?: undefined }): Promise<HostingPublishResult>;
+  hostingPublish(request: unknown): Promise<HostingPublishOutcome>;
+  hostingPublish(request: unknown): Promise<HostingPublishOutcome> {
     return this.hosting.hostingPublish(request);
+  }
+
+  hostingDiscardPreview(request: unknown): Promise<HostingDiscardPreviewResult> {
+    return this.hosting.hostingDiscardPreview(request);
   }
 
   hostingCheckLive(bindingId: unknown): Promise<HostingCheckLiveResult> {

@@ -75,6 +75,13 @@ export interface DeployRequest {
   netlifyForms?: true;
   /** Said with the publish's outcome, whatever it is: something the author has to do at the host. */
   warn?(message: string): void;
+  /**
+   * A preview (#3882): a deployment of its own at an address of its own, which changes nothing the live site serves or
+   * how the target is set up (no form detection turned on, no production branch or alias moved). Confirmed once the host
+   * says it is ready, and its outcome is that deployment and its own address. An adapter that can't make one so refuses
+   * before anything is sent. Only for a static site, to a kind of target whose capabilities say `previews`.
+   */
+  preview?: true;
 }
 
 /**
@@ -192,6 +199,12 @@ export interface HostingProviderAdapter {
   rollbackDeployment?(token: string, target: EnvTarget, deployId: string, signal: AbortSignal): Promise<AdapterLiveDeployment>;
   /** Deploy a static site's files to the site, and wait until the provider confirms the deployment went live. */
   deployFiles(token: string, request: DeployRequest): Promise<DeployOutcome>;
+  /**
+   * Remove a preview `deployFiles` made of the target (#3882), by its ID: only when the host still says it is a preview
+   * of that target, never what the live site serves. One the host no longer has is removed already. Throws a
+   * HostingError when it was not removed (or may not have been).
+   */
+  discardPreview?(token: string, target: EnvTarget, deployId: string, signal?: AbortSignal): Promise<void>;
   /** Deploy a full site's build to the target, as deployFiles does a static site's: the same errors, cancelling and progress. */
   deployServer?(token: string, request: ServerDeployRequest): Promise<DeployOutcome>;
   /**

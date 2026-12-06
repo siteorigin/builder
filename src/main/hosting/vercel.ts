@@ -254,6 +254,8 @@ interface Deployment {
   aliasAssigned: boolean;
   aliasError: string | null;
   errorMessage: string | null;
+  /** `production` for one made for the live site; a preview's has none (#3882). */
+  target: string | null;
 }
 
 /** A deployment's state, as `readyState`, or `state` or `status` as some of Vercel's answers say it. */
@@ -268,7 +270,8 @@ function deploymentOf(v: unknown): Deployment | null {
     alias: v.alias,
     aliasAssigned: v.aliasAssigned === true || (typeof v.aliasAssigned === 'number' && v.aliasAssigned > 0),
     aliasError,
-    errorMessage: str(v.errorMessage)
+    errorMessage: str(v.errorMessage),
+    target: str(v.target)
   };
 }
 
@@ -450,7 +453,7 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
   return {
     id: 'vercel',
     // A project takes either: a static site's files, or a full site's build with its production variables (#2527).
-    capabilities: { targets: { site: { modes: ['static', 'full'], env: true, domains: true } } },
+    capabilities: { targets: { site: { modes: ['static', 'full'], env: true, domains: true, previews: true } } },
     // Signing in through the browser (vercel-oauth.ts, #3886), only where a client is registered: its tokens are renewed
     // and revoked with Vercel directly, as a public client.
     ...createVercelOAuth(options.oauth ?? VERCEL_OAUTH, { fetch: (input, init) => doFetch(String(input), init ?? {}), now: options.now }),
@@ -736,6 +739,51 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
       return deploy(token, request, { full: false, pathOf: (f) => deployedPath(f.path) });
     },
 
+    // A preview (#3882) is a deployment of the project made for no target: removed by its ID once Vercel says it is
+    // still that, of this project, and not what the project's live site serves.
+    async discardPreview(token, target, deployId, signal) {
+      if (target.kind !== 'site') throw new HostingError('not-found', MESSAGES.projectGone);
+      try {
+        const scope = await scopeOf(token, target.accountId, signal);
+        const path = withScope(`/v13/deployments/${encodeURIComponent(deployId)}`, scope);
+        let got: unknown;
+        try {
+          got = await api(token, path, signal);
+        } catch (e) {
+          // Gone already: removed by an earlier try whose answer was lost, or at Vercel.
+          if (e instanceof VercelHttpError && e.status === 404) return;
+          throw e;
+        }
+        const d = deploymentOf(got);
+        if (!d || d.id !== deployId || !isRecord(got)) throw new HostingError('failed', MESSAGES.unreadable);
+        if (str(got.projectId) !== target.siteId) throw new HostingError('failed', 'Vercel says that deployment is another project’s, so it wasn’t removed.');
+        if (d.target === 'production') throw new HostingError('failed', 'Vercel made that deployment for the live site, so it wasn’t removed.');
+        const project = await api(token, withScope(`/v9/projects/${encodeURIComponent(target.siteId)}`, scope), signal);
+        const production = isRecord(project) && isRecord(project.targets) && isRecord(project.targets.production) ? project.targets.production : null;
+        // Removed only when both domain lists can be read: one missing could hide a live domain the deployment serves.
+        if (!production || typeof production.id !== 'string' || !Array.isArray(production.alias) || !Array.isArray(d.alias)) throw new HostingError('failed', MESSAGES.unreadable);
+        // What the live site serves, or one given one of its domains by hand at Vercel since, is never removed.
+        const domains = (v: unknown[]) => new Set(v.filter((d): d is string => typeof d === 'string').map((d) => d.toLowerCase()));
+        const live = domains(production.alias);
+        if (production.id === deployId || [...domains(d.alias)].some((a) => live.has(a))) throw new HostingError('failed', 'Vercel serves that deployment as the live site now, so it wasn’t removed.');
+        // What points at it now, which the deployment's own record may not say: a domain of the author's pointed at it
+        // by hand at Vercel since serves visitors from it, so it stays.
+        const assigned = await api(token, withScope(`/v2/deployments/${encodeURIComponent(deployId)}/aliases`, scope), signal);
+        const names = isRecord(assigned) && Array.isArray(assigned.aliases) ? assigned.aliases.map((a) => (isRecord(a) && typeof a.alias === 'string' ? a.alias.toLowerCase() : null)) : null;
+        if (!names || names.some((n) => n === null)) throw new HostingError('failed', MESSAGES.unreadable);
+        if ((names as string[]).some((n) => live.has(n))) throw new HostingError('failed', 'Vercel serves that deployment as the live site now, so it wasn’t removed.');
+        if ((names as string[]).some((n) => !isVercelAddress(n))) throw new HostingError('failed', 'A domain of yours points at that deployment at Vercel, so it wasn’t removed.');
+        try {
+          await api(token, path, signal, { method: 'DELETE', attempts: 2 });
+        } catch (e) {
+          if (e instanceof VercelHttpError && e.status === 404) return;
+          throw e;
+        }
+      } catch (e) {
+        throw failure(e, token);
+      }
+    },
+
     async deployServer(token, request) {
       if (request.signal.aborted) throw new HostingError('cancelled', CALLED_OFF);
       if (request.kind !== 'site') throw new HostingError('unsupported-target', 'A Vercel project is the only kind of target a site with a server goes to.');
@@ -950,6 +998,9 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
         // The project the author chose, in the account they chose it in: never another one Vercel found by that name.
         if (got.id !== request.siteId || (str(got.accountId) && got.accountId !== request.accountId)) throw new HostingError('not-found', MESSAGES.projectGone);
         project = { id: got.id as string, name: got.name as string };
+        // Vercel makes a project's first deployment its live site whatever it is asked for: a preview (#3882) goes only
+        // to a project that already has one.
+        if (request.preview && !(isRecord(got.targets) && isRecord(got.targets.production) && str(got.targets.production.id))) throw new HostingError('failed', PREVIEW_FIRST);
       } catch (e) {
         // Nothing was sent that could go live: called off is called off, whatever else stopped it.
         if (caller.aborted) throw new HostingError('cancelled', CALLED_OFF);
@@ -963,7 +1014,8 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
       const body = {
         name: project.name,
         project: project.id,
-        target: 'production',
+        // A preview (#3882) names no target: Vercel makes it at its own address, and moves none of the project's domains.
+        ...(request.preview ? {} : { target: 'production' }),
         // A link (a full site's function under a second name) as Vercel's CLI sends one: its mode says so.
         // A full site's program a function runs keeps the right to be run.
         files: files.map((f) => ({ file: how.pathOf(f), sha: f.sha1, size: f.size, ...(f.link ? { mode: LINK_MODE } : how.full && f.executable ? { mode: RUN_MODE } : {}) })),
@@ -973,7 +1025,8 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
       };
       // A full site is always a new deployment, never one Vercel already has of the same files: its functions read the
       // project's variables as they are when it is made, and one set since must reach them. So is one published anyway.
-      const create = how.full ? '/v13/deployments?skipAutoDetectionConfirmation=1&prebuilt=1&forceNew=1' : request.force ? '/v13/deployments?skipAutoDetectionConfirmation=1&forceNew=1' : '/v13/deployments?skipAutoDetectionConfirmation=1';
+      // A preview too (#3882): one of its own, which discarding it never takes from another.
+      const create = how.full ? '/v13/deployments?skipAutoDetectionConfirmation=1&prebuilt=1&forceNew=1' : request.force || request.preview ? '/v13/deployments?skipAutoDetectionConfirmation=1&forceNew=1' : '/v13/deployments?skipAutoDetectionConfirmation=1';
       const total = files.length;
       const uploaded = new Set<string>();
       let deployment: Deployment | null = null;
@@ -1004,7 +1057,7 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
 
       // 3. Follow it until it is ready and its production domains point at it.
       const made = deployment!;
-      return await follow(token, scope, project.name, made, base, caller, how.full).catch((e: unknown) => {
+      return await follow(token, scope, project.name, made, base, caller, how.full, request.preview === true).catch((e: unknown) => {
         throw withDeployment(e, made.id);
       });
     } finally {
@@ -1162,7 +1215,7 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
   }
 
   /** A deployment Vercel has, followed until it is live, or called off when it is stopped first. */
-  async function follow(token: string, scope: string, projectName: string, first: Deployment, base: Run, caller: AbortSignal, full: boolean): Promise<DeployOutcome> {
+  async function follow(token: string, scope: string, projectName: string, first: Deployment, base: Run, caller: AbortSignal, full: boolean, preview = false): Promise<DeployOutcome> {
     const deployId = first.id;
     const path = withScope(`/v13/deployments/${encodeURIComponent(deployId)}`, scope);
     let current = first;
@@ -1171,6 +1224,8 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
         if (failedState(current.readyState))
           throw new Final('failed', full ? `Vercel could not set up the website’s server functions, so the new version did not go live.${said(current.errorMessage, token)} Its deployment’s logs at Vercel say more.` : `Vercel could not publish the new version.${said(current.errorMessage, token)}`);
         if (current.readyState === 'CANCELED') throw new Final('failed', 'Vercel called the deployment off before it went live. Try publishing again.');
+        // A preview (#3882) is made once it is ready, at its own address; one Vercel made for production is the live site.
+        if (current.readyState === 'READY' && preview) break;
         if (current.readyState === 'READY') {
           if (current.aliasAssigned) {
             const url = await liveUrl(token, scope, projectName, current, AbortSignal.timeout(cleanupMs));
@@ -1189,8 +1244,17 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
       }
     } catch (e) {
       if (e instanceof Final) throw new HostingError(e.code, e.message);
-      return await settle(token, scope, projectName, deployId, e, caller);
+      return await settle(token, scope, projectName, deployId, e, caller, preview);
     }
+    return previewOutcome(current);
+  }
+
+  /** A preview Vercel says is ready (#3882): its own address, never one made for the live site. */
+  function previewOutcome(d: Deployment): DeployOutcome {
+    if (d.target === 'production') throw new HostingError('failed', PREVIEW_PUBLISHED, { live: true });
+    const url = domainUrl(d.url);
+    if (!url) throw new HostingError('failed', 'Vercel made the preview, but did not say its address. Find it among the project’s deployments at Vercel.');
+    return { deployId: d.id, url };
   }
 
   /**
@@ -1215,8 +1279,9 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
    * definite failure it is when Vercel says it called it off, and as `outcome-unknown` otherwise. Returned after all
    * when Vercel says it went live meanwhile.
    */
-  async function settle(token: string, scope: string, projectName: string, deployId: string, e: unknown, caller: AbortSignal): Promise<DeployOutcome> {
+  async function settle(token: string, scope: string, projectName: string, deployId: string, e: unknown, caller: AbortSignal, preview = false): Promise<DeployOutcome> {
     let calledOff = false;
+    let ready: Deployment | null = null;
     // One budget for calling it off and looking it up after: the caller is not kept waiting long.
     const budget = AbortSignal.timeout(cleanupMs * 2);
     try {
@@ -1227,7 +1292,8 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
       if (err instanceof VercelHttpError && err.status === 400) {
         try {
           const d = deploymentOf(await call(token, withScope(`/v13/deployments/${encodeURIComponent(deployId)}`, scope), { signal: budget, timeoutMs: cleanupMs, attempts: 1 }));
-          const url = d && d.id === deployId && d.readyState === 'READY' && d.aliasAssigned ? await liveUrl(token, scope, projectName, d, budget) : null;
+          if (preview && d && d.id === deployId && d.readyState === 'READY') ready = d;
+          const url = !preview && d && d.id === deployId && d.readyState === 'READY' && d.aliasAssigned ? await liveUrl(token, scope, projectName, d, budget) : null;
           if (url) return { deployId, url };
           calledOff = !!d && d.id === deployId && (d.readyState === 'CANCELED' || failedState(d.readyState));
         } catch {
@@ -1236,6 +1302,7 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
       }
       // Otherwise best effort: a call-off that fails decides nothing.
     }
+    if (ready) return previewOutcome(ready);
     if (!calledOff) throw unknownOutcome();
     if (caller.aborted) throw new HostingError('cancelled', CALLED_OFF);
     // Stopped by the deadline (its reason), or by Vercel's refusal or silence while it was followed.
@@ -1270,6 +1337,12 @@ const BUILD_SETTINGS = ['outputDirectory', 'buildCommand', 'installCommand', 'de
 export const deployedPath = (path: string) => (path === VERCEL_CONFIG ? path : `${VERCEL_OUTPUT_DIR}/${path}`);
 
 const CALLED_OFF = 'Called off before Vercel published anything.';
+
+/** A preview (#3882) to a project with nothing live yet, which Vercel would make its live site. */
+export const PREVIEW_FIRST = 'Vercel makes a project’s first deployment its live site, so a preview can’t be the first. Publish the website to the live site once, then publish previews.';
+
+/** A preview (#3882) Vercel says it made for the live site. */
+const PREVIEW_PUBLISHED = 'Vercel made the preview for the live site, though it was sent as a preview. Check the project’s deployments at Vercel.';
 
 const ENV_UNKNOWN = 'Vercel stopped answering while the variable was set, so it may or may not have the new value. Check it in the project’s settings at Vercel, or set it again.';
 

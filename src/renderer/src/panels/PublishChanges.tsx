@@ -23,7 +23,8 @@ import '../components/PasswordHostGuides.css';
 import { formTestLine } from '../lib/form-tests';
 
 /** The publish under way for the shown project, or the last one's outcome, whoever started it. */
-const shownRun = (s: Pick<State, 'hostingRun' | 'snapshot'>): HostingRunView | null => (s.hostingRun && s.hostingRun.opening === s.snapshot?.workspaceKey ? s.hostingRun : null);
+// A preview's result (#3882) is the Publish dialog's alone: the toolbar speaks of the live site.
+const shownRun = (s: Pick<State, 'hostingRun' | 'snapshot'>): HostingRunView | null => (s.hostingRun && s.hostingRun.opening === s.snapshot?.workspaceKey && !(s.hostingRun.preview && !s.hostingRun.busy) ? s.hostingRun : null);
 
 /**
  * What the popover shows, if it shows: a publish under way or what it came to, or, asked for from the state or from
@@ -184,7 +185,7 @@ export function PublishControls({ keys, unpublished, unpublishedNote, compact }:
  */
 function PublishAnnouncer({ quiet }: { /** The Publish dialog is open and says the run itself. */ quiet: boolean }) {
   const run = useStore(shownRun);
-  const said = run?.busy ? hostingStageText(run.finalizing && run.progress?.stage !== 'smoke' ? { stage: 'finalize' } : run.progress, run.host, run.stopping).title : '';
+  const said = run?.busy ? hostingStageText(run.finalizing && run.progress?.stage !== 'smoke' ? { stage: 'finalize' } : run.progress, run.host, run.stopping, !!run.preview).title : '';
   const outcome = run && !run.busy ? run.outcome : null;
   const status = quiet ? '' : outcome?.kind === 'live' && !outcome.unverified ? (outcome.upToDate ? `The live site on ${outcome.host} is already up to date.` : `Your changes are live on ${outcome.host}.`) : outcome?.kind === 'cancelled' || outcome?.kind === 'replace' || outcome?.kind === 'trust' || outcome?.kind === 'existing-site' ? outcome.message : said;
   const alert = quiet ? '' : outcome?.kind === 'live' && outcome.unverified ? `Published to ${outcome.host}, but a check found a problem. ${outcome.unverified}` : outcome?.kind === 'failed' ? outcome.message : '';
@@ -311,7 +312,7 @@ function PublishPopover({ id, trigger, triggers, opener, openedByKey }: { id: st
   const review = useMemo(() => (busy || !project ? [] : worthChecking(publishStopsNow(getState(), provider))), [busy, project, kept, syncs, provider]); // eslint-disable-line react-hooks/exhaustive-deps
   const target = status?.hostTarget;
   if (!run && !target) return null;
-  const said = run?.busy ? hostingStageText(run.finalizing && run.progress?.stage !== 'smoke' ? { stage: 'finalize' } : run.progress, run.host, run.stopping) : null;
+  const said = run?.busy ? hostingStageText(run.finalizing && run.progress?.stage !== 'smoke' ? { stage: 'finalize' } : run.progress, run.host, run.stopping, !!run.preview) : null;
   const outcome = run && !run.busy ? run.outcome : null;
   const details = () => {
     keepOutcome(opening, outcome, run?.provider ?? null);

@@ -50,6 +50,8 @@ export interface FakeProject {
   subdomain: string;
   /** Whether the project serves its files without its Worker once the account's requests run out: Cloudflare's default. */
   failOpen?: boolean;
+  /** The branch whose deployments are the live site: `main` unless a test says otherwise (#3882). */
+  productionBranch?: string;
 }
 
 /** One moment of a Pages custom domain, as Cloudflare reports it. */
@@ -124,12 +126,14 @@ export function fakeCloudflare(opts: { token: string; now?: () => number }) {
     pageCap: 50,
     /** Assets kept, by key: their bytes and type. */
     assets: new Map<string, { bytes: Buffer; contentType: string }>(),
-    deployments: [] as { id: string; project: string; manifest: Record<string, string>; parts: Record<string, string>; fields: string[]; worker?: { metadata: Record<string, unknown>; modules: Record<string, { type: string; text: string }> } }[],
+    deployments: [] as { id: string; project: string; manifest: Record<string, string>; parts: Record<string, string>; fields: string[]; /** The branch it was sent on, when one was: a preview's (#3882) unless the production branch. */ branch?: string; worker?: { metadata: Record<string, unknown>; modules: Record<string, { type: string; text: string }> } }[],
     /** A project's deployment rolled back to, by its name, in place of its last (#2656). */
     canonical: new Map<string, string>(),
     /** The stages each deployment is said to be at, the first as it is made and one more each time it is asked after. */
     stages: [{ name: 'deploy', status: 'success' }] as { name: string; status: string }[],
     environment: 'production',
+    /** What Cloudflare says a deployment on another branch is (#3882): a preview, unless a test says otherwise. */
+    previewEnvironment: 'preview',
     skipped: false,
     /** The upload tokens given, and how long each is good for (seconds). */
     jwts: [] as string[],
@@ -237,13 +241,13 @@ export function fakeCloudflare(opts: { token: string; now?: () => number }) {
   };
   const project = (p: FakeProject) => {
     // The deployment the project serves (#2656): its last one, unless a test rolled it back to another.
-    const last = cf.canonical.get(p.name) ?? cf.deployments.filter((d) => d.project === p.name).at(-1)?.id ?? null;
+    const last = cf.canonical.get(p.name) ?? cf.deployments.filter((d) => d.project === p.name && !isPreview(d)).at(-1)?.id ?? null;
     return {
       id: `id-${p.name}`,
       name: p.name,
       subdomain: p.subdomain,
       domains: [p.subdomain, `www.${p.name}.example`],
-      production_branch: 'main',
+      production_branch: p.productionBranch ?? 'main',
       source: null,
       created_on: '2026-11-01T00:00:00Z',
       deployment_configs: { preview: { fail_open: true }, production: { fail_open: p.failOpen ?? true } },
@@ -251,10 +255,15 @@ export function fakeCloudflare(opts: { token: string; now?: () => number }) {
     };
   };
   const polled = new Map<string, number>();
+  /** Pages deployments made, so one removed (#3882) never lends its ID to the next. */
+  let pagesMade = 0;
+  /** Sent on a branch other than the production branch (#3882): a preview, at its own address only. */
+  const isPreview = (d: { branch?: string; project?: string }) => d.branch !== undefined && d.branch !== ([...cf.projects.values()].flat().find((p) => p.name === d.project)?.productionBranch ?? 'main');
   const deployment = (id: string, stage: number) => ({
     id,
     url: `https://${id.slice(0, 8)}.preview.pages.dev`,
-    environment: cf.environment,
+    project_name: cf.deployments.find((d) => d.id === id)?.project,
+    environment: isPreview(cf.deployments.find((d) => d.id === id) ?? {}) ? cf.previewEnvironment : cf.environment,
     is_skipped: cf.skipped,
     latest_stage: cf.stages[Math.min(stage, cf.stages.length - 1)],
     aliases: null
@@ -647,12 +656,21 @@ export function fakeCloudflare(opts: { token: string; now?: () => number }) {
           if (!metadata || !main || main.type !== 'application/javascript+module') return refusal(400, 8000000, 'The Worker bundle could not be read.');
           worker = { metadata, modules };
         }
-        const id = `0b5c9e2a-1f3d-4e6a-8b7c-${String(cf.deployments.length + 1).padStart(12, '0')}`;
-        cf.deployments.push({ id, project: found.name, manifest, parts, fields, ...(worker ? { worker } : {}) });
+        const id = `0b5c9e2a-1f3d-4e6a-8b7c-${String(++pagesMade).padStart(12, '0')}`;
+        const branch = form.get('branch');
+        cf.deployments.push({ id, project: found.name, manifest, parts, fields, ...(typeof branch === 'string' ? { branch } : {}), ...(worker ? { worker } : {}) });
         polled.set(id, 0);
         return envelope(deployment(id, 0));
       }
       const dm = rest.match(/^\/deployments\/([^/]+)$/);
+      // A deployment removed (#3882): never the one the live site serves, which Cloudflare refuses.
+      if (dm && req.method === 'DELETE' && polled.has(dm[1])) {
+        const canonical = project(found).canonical_deployment;
+        if (canonical && canonical.id === dm[1]) return refusal(400, 8000034, 'You cannot delete the latest production deployment.');
+        cf.deployments.splice(cf.deployments.findIndex((d) => d.id === dm[1]), 1);
+        polled.delete(dm[1]);
+        return envelope(null);
+      }
       if (dm && polled.has(dm[1])) {
         const n = polled.get(dm[1])! + 1;
         polled.set(dm[1], n);

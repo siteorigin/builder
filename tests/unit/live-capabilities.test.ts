@@ -158,6 +158,8 @@ const HOST_ONLY_METHODS = [
   // A target's earlier deployments, and rolling back to one (#3880).
   'project.hostingDeployments',
   'project.hostingRollback',
+  // Discarding a static site's preview at its host (#3882).
+  'project.hostingDiscardPreview',
   // Keeping a moved project's targets (#2654).
   'project.publishingFormer',
   'project.publishingAdopt',

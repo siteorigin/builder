@@ -393,7 +393,10 @@ export default defineConfig(async ({ command, mode, isPreview }) => {
 	// The project's tests (npm test, which runs Vitest in its own "test" mode; SiteOrigin Builder adds Vitest with a
 	// project's first test) keep SvelteKit's generated files apart from the preview's, which may be running at the same time.
 	const testing = mode === 'test';
-	const day = buildDay();
+	// A publish may name the day to build for (SITEORIGIN_BUILD_DAY): a preview's, so publishing it live builds the very
+	// website previewed, whatever day that is (#3882).
+	const pinned = process.env.SITEORIGIN_BUILD_DAY;
+	const day = pinned && /^\d{4}-\d{2}-\d{2}$/.test(pinned) ? pinned : buildDay();
 	const catalog = command === 'build' ? await storeCatalog(settings) : { products: [], collections: [], market: null, digest: '' };
 	return {
 		// Vite's cache is the project's own, beside SvelteKit's generated files, wherever its packages are installed.

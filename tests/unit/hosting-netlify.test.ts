@@ -60,6 +60,8 @@ function fakeNetlify() {
       async: boolean;
       /** Whether the site had form detection on when the deployment was made (#2991). */
       formDetection?: boolean;
+      /** A draft (#3882): made ready at its own address, and never published. */
+      draft?: boolean;
     }
   >();
   /** The variables set on site_1 (team acc_books), as Netlify keeps them. */
@@ -134,7 +136,7 @@ function fakeNetlify() {
       d.polls = 0;
     } else if (d.state === 'processing' && ++d.polls > net.processPolls) {
       d.state = 'ready';
-      if (!net.locked && !net.publishLate) d.published_at = '2026-11-30T10:00:00Z';
+      if (!net.locked && !net.publishLate && !d.draft) d.published_at = '2026-11-30T10:00:00Z';
     }
   };
   let siteAsks = 0;
@@ -164,7 +166,7 @@ function fakeNetlify() {
     if (req.method === 'GET' && siteGet) {
       const site = sites.find((s) => s.id === siteGet[1]);
       if (!site) return { status: 404 };
-      const published = [...deploys.values()].filter((d) => d.siteId === site.id && (d.published_at || (d.state === 'ready' && net.publishLate && ++siteAsks >= net.publishLate))).pop();
+      const published = [...deploys.values()].filter((d) => d.siteId === site.id && (d.published_at || (d.state === 'ready' && !d.draft && net.publishLate && ++siteAsks >= net.publishLate))).pop();
       const other = { id: 'dpl_before', locked: net.locked };
       return { status: 200, json: { ...site, published_deploy: published && !net.locked ? { id: published.id, locked: false } : other } };
     }
@@ -193,6 +195,7 @@ function fakeNetlify() {
         polls: 0,
         published_at: null,
         async: body.async,
+        draft: body.draft === true,
         formDetection: (sites.find((s) => s.id === create[1])?.processing_settings as { ignore_html_forms?: boolean } | undefined)?.ignore_html_forms === false
       };
       deploys.set(id, d);
@@ -209,6 +212,14 @@ function fakeNetlify() {
       }
       advance(d);
       return { status: 200, json: deployJson(d) };
+    }
+    // A deploy removed (#3882): never the one the site publishes, which Netlify refuses.
+    if (req.method === 'DELETE' && deployGet) {
+      const d = deploys.get(deployGet[2]!);
+      if (!d || d.siteId !== deployGet[1]) return { status: 404, json: { message: 'Not Found' } };
+      if (d.published_at) return { status: 400, json: { message: 'Cannot delete the published deploy' } };
+      deploys.delete(d.id);
+      return { status: 204 };
     }
     const upload = /^\/deploys\/([^/]+)\/files\/(.+)$/.exec(p);
     if (req.method === 'PUT' && upload) {
@@ -1402,7 +1413,7 @@ describe('Netlify: form detection for Netlify Forms (#2991)', () => {
 
 describe('Netlify: full sites', () => {
   it('says it takes a full site and the site’s variables', () => {
-    expect(adapter(fakeNetlify()).a.capabilities).toEqual({ targets: { site: { modes: ['static', 'full'], env: true, domains: true, rollback: true } } });
+    expect(adapter(fakeNetlify()).a.capabilities).toEqual({ targets: { site: { modes: ['static', 'full'], env: true, domains: true, rollback: true, previews: true } } });
   });
 
   it('sends the files and the function with its routes, uploads only the files and functions Netlify needs, and waits until it is live', async () => {
@@ -1968,5 +1979,63 @@ describe('Netlify: a built website published end to end', () => {
     // Counted as the adapter counts it: the publish folder's files and the function.
     expect(stages.find(([s]) => s === 'upload')).toEqual(['upload', undefined, undefined]);
     expect(stages.at(-1)).toEqual(['upload', 7, 7]);
+  });
+});
+
+describe('Netlify: previews (#3882)', () => {
+  it('makes a draft at its own address, which leaves what the site publishes, and its form detection, as they were', async () => {
+    const net = fakeNetlify();
+    const { a } = adapter(net);
+    const live = await a.deployFiles(TOKEN, request(filesOf({ 'index.html': '<h1>Live</h1>' }).files));
+    expect(live).toEqual({ deployId: 'dpl_1', url: 'https://books.example/' });
+    const before = JSON.stringify(net.sites);
+    const made = await a.deployFiles(TOKEN, request(filesOf({ 'index.html': '<h1>Next</h1>', 'contact/index.html': '<form data-netlify="true"></form>' }).files, { preview: true, netlifyForms: true }));
+    expect(made).toEqual({ deployId: 'dpl_2', url: 'https://dpl_2--bookshop.netlify.app/' });
+    const create = net.requests.filter((r) => r.method === 'POST' && r.path === '/sites/site_1/deploys');
+    expect(create.map((r) => (r.json as { draft: boolean }).draft)).toEqual([false, true]);
+    // Nothing of the site was changed: no form detection turned on for a preview.
+    expect(net.requests.some((r) => r.method === 'PATCH')).toBe(false);
+    expect(JSON.stringify(net.sites)).toBe(before);
+    expect(net.deploys.get('dpl_2')!.published_at).toBeNull();
+    expect(await a.liveDeployment(TOKEN, { accountId: 'acc_books', kind: 'site', siteId: 'site_1' })).toMatchObject({ deployId: 'dpl_1' });
+  });
+
+  it('says a draft Netlify published after all is live, never a preview', async () => {
+    const net = fakeNetlify();
+    net.intercept = (req) => {
+      const got = /^\/sites\/site_1\/deploys\/(dpl_\d+)$/.exec(req.path);
+      if (req.method === 'GET' && got) {
+        const d = net.deploys.get(got[1]!)!;
+        d.published_at = '2026-12-01T00:00:00Z';
+      }
+      return undefined;
+    };
+    const e = await failing(adapter(net).a.deployFiles(TOKEN, request(filesOf({ 'index.html': 'x' }).files, { preview: true })));
+    expect(e.code).toBe('failed');
+    expect(e.live).toBe(true);
+  });
+
+  it('removes a preview by its ID as the site’s deploy, once, and never the deploy the site publishes', async () => {
+    const net = fakeNetlify();
+    const { a } = adapter(net);
+    await a.deployFiles(TOKEN, request(filesOf({ 'index.html': '<h1>Live</h1>' }).files));
+    await a.deployFiles(TOKEN, request(filesOf({ 'index.html': '<h1>Next</h1>' }).files, { preview: true }));
+    const target = { accountId: 'acc_books', kind: 'site' as const, siteId: 'site_1' };
+    await a.discardPreview!(TOKEN, target, 'dpl_2');
+    expect(net.requests.filter((r) => r.method === 'DELETE').map((r) => r.path)).toEqual(['/sites/site_1/deploys/dpl_2']);
+    expect(net.deploys.has('dpl_2')).toBe(false);
+    // Gone already: done, as a retry after a lost answer finds it.
+    await a.discardPreview!(TOKEN, target, 'dpl_2');
+    // What the site publishes is never removed.
+    const e = await failing(a.discardPreview!(TOKEN, target, 'dpl_1'));
+    expect(e.code).toBe('failed');
+    // Refused before Netlify is asked to remove it.
+    expect(net.requests.filter((r) => r.method === 'DELETE' && r.path.endsWith('/dpl_1'))).toEqual([]);
+    expect(net.deploys.has('dpl_1')).toBe(true);
+    expect(await a.liveDeployment(TOKEN, target)).toMatchObject({ deployId: 'dpl_1' });
+  });
+
+  it('says it can make previews of a site', () => {
+    expect(adapter(fakeNetlify()).a.capabilities.targets.site?.previews).toBe(true);
   });
 });

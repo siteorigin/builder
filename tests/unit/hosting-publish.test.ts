@@ -81,7 +81,7 @@ const { HOSTING_CREDENTIALS_FILE, HostingRenewalRefused } = await import('../../
 const { DEPLOY_STATE_FILE } = await import('../../src/main/hosting/binding');
 const { readProjectZip, unpackProject } = await import('../../src/main/unzip');
 const { readDeployBinding, writeDeployBinding } = await import('../../src/main/hosting/binding');
-const { deployBuilt, deployDigest, secretInFile } = await import('../../src/main/hosting/publish');
+const { deployBuilt, deployDigest, PREVIEW_CHANGED, secretInFile } = await import('../../src/main/hosting/publish');
 const { applyOperations } = await import('@engine/apply');
 const { hostRulesStop } = await import('../../src/main/export');
 /** What a Cloudflare sign-in allows in these tests: publishing either way (#2637). */
@@ -286,12 +286,12 @@ describe('connecting to a hosting provider', () => {
     const c = new Controller(() => null);
     expect(c.hostingProviders.vercel?.id).toBe('vercel');
     // The app builds a full site with the host's own adapter (#2524): Vercel takes it and its variables (#2527).
-    expect(await c.hostingStatus()).toMatchObject({ ok: true, connections: expect.arrayContaining([{ provider: 'vercel', available: true, connected: false, accounts: [], capabilities: { targets: { site: { modes: ['static', 'full'], env: true, domains: true } } } }]) });
+    expect(await c.hostingStatus()).toMatchObject({ ok: true, connections: expect.arrayContaining([{ provider: 'vercel', available: true, connected: false, accounts: [], capabilities: { targets: { site: { modes: ['static', 'full'], env: true, domains: true, previews: true } } } }]) });
     // No builder for a full site: static only, and no variables.
     c.hostingServerBuilder = null;
-    expect(await c.hostingStatus()).toMatchObject({ ok: true, connections: expect.arrayContaining([{ provider: 'vercel', available: true, connected: false, accounts: [], capabilities: { targets: { site: { modes: ['static'], env: false, domains: true } } } }]) });
+    expect(await c.hostingStatus()).toMatchObject({ ok: true, connections: expect.arrayContaining([{ provider: 'vercel', available: true, connected: false, accounts: [], capabilities: { targets: { site: { modes: ['static'], env: false, domains: true, previews: true } } } }]) });
     c.hostingServerBuilder = fixtureServerBuilder();
-    expect(await c.hostingStatus()).toMatchObject({ ok: true, connections: expect.arrayContaining([{ provider: 'vercel', available: true, connected: false, accounts: [], capabilities: { targets: { site: { modes: ['static', 'full'], env: true, domains: true } } } }]) });
+    expect(await c.hostingStatus()).toMatchObject({ ok: true, connections: expect.arrayContaining([{ provider: 'vercel', available: true, connected: false, accounts: [], capabilities: { targets: { site: { modes: ['static', 'full'], env: true, domains: true, previews: true } } } }]) });
   });
 
   it('has Netlify’s own adapter, which takes a full site and its variables when the app can build one', async () => {
@@ -299,12 +299,12 @@ describe('connecting to a hosting provider', () => {
     const netlify = async () => ((await c.hostingStatus()) as { connections: Array<{ provider: string; capabilities: unknown }> }).connections.find((x) => x.provider === 'netlify')!.capabilities;
     expect(c.hostingProviders.netlify?.id).toBe('netlify');
     // The app builds a full site with the host's own adapter (#2524): Netlify takes it and its variables.
-    expect(await netlify()).toEqual({ targets: { site: { modes: ['static', 'full'], env: true, domains: true, rollback: true } } });
+    expect(await netlify()).toEqual({ targets: { site: { modes: ['static', 'full'], env: true, domains: true, rollback: true, previews: true } } });
     // No builder for a full site: static only, and no variables.
     c.hostingServerBuilder = null;
-    expect(await netlify()).toEqual({ targets: { site: { modes: ['static'], env: false, domains: true, rollback: true } } });
+    expect(await netlify()).toEqual({ targets: { site: { modes: ['static'], env: false, domains: true, rollback: true, previews: true } } });
     c.hostingServerBuilder = fixtureServerBuilder();
-    expect(await netlify()).toEqual({ targets: { site: { modes: ['static', 'full'], env: true, domains: true, rollback: true } } });
+    expect(await netlify()).toEqual({ targets: { site: { modes: ['static', 'full'], env: true, domains: true, rollback: true, previews: true } } });
   });
 });
 
@@ -1654,9 +1654,9 @@ describe('publishing to Cloudflare Pages through the controller (#2494)', () => 
   const CF_TOKEN = 'cfut_Q7m2Xv9Lk4Rb8Nw3Hc6Tz1Jp5Fd0Gs8Ya';
   const ACCOUNT = '9a7806061c88ada191ed06f989cc3dac';
   /** What the app offers at Cloudflare with no full-site builder (#2524): static sites in Pages projects alone. */
-  const CF_CAPABILITIES = { targets: { pages: { modes: ['static'], env: false, domains: true, rollback: true } } };
+  const CF_CAPABILITIES = { targets: { pages: { modes: ['static'], env: false, domains: true, rollback: true, previews: true } } };
   /** With one, as the app has by default: full sites in Workers too (#2529), whose variables are the Worker's secrets, and whose own domains are Workers custom domains (#2647). */
-  const CF_FULL_CAPABILITIES = { targets: { pages: { modes: ['static'], env: false, domains: true, rollback: true }, worker: { modes: ['full'], env: true, domains: true } } };
+  const CF_FULL_CAPABILITIES = { targets: { pages: { modes: ['static'], env: false, domains: true, rollback: true, previews: true }, worker: { modes: ['full'], env: true, domains: true } } };
 
   it('is available in a new controller, without a request to Cloudflare', async () => {
     const requests: string[] = [];
@@ -4770,5 +4770,220 @@ describe('rolling back to an earlier deployment (#3880)', () => {
     host.live.set(key, { ...host.live.get(key)!, deployId: 'dpl_2' });
     expect(await c.hostingCheckLive(binding.id)).toMatchObject({ ok: true, status: 'other' });
     expect(await receiptOf(c)).toMatchObject({ deployId: 'dpl_3' });
+  });
+});
+
+describe('a preview before the live site (#3882)', () => {
+  /** Connected to a host that makes previews, with a site chosen for the static site. */
+  async function previewing(opts: { password?: string } = {}) {
+    const dir = temp('project');
+    let state = createStarterState('business', 'Bookshop', false);
+    state.site.baseUrl = 'https://books.example';
+    if (opts.password) state = applyOperations(state, [{ type: 'site.update', visibility: 'password', password: await hashSitePassword(opts.password) }]).state;
+    await (await ProjectSession.create(dir, state)).close();
+    const at = await open(dir, fakeHost({ previews: true }));
+    expect(await at.c.hostingConnect('netlify', TOKEN)).toMatchObject({ ok: true });
+    const made = await at.c.hostingCreateSite('netlify', 'team_books', 'bookshop');
+    if (!made.ok) throw new Error(made.message);
+    const set = await at.c.hostingSetBinding(netlifySite(made.site.id, made.site.name));
+    if (!set.ok || !set.binding) throw new Error('not bound');
+    return { ...at, binding: set.binding };
+  }
+  const preview = (c: InstanceType<typeof Controller>, bindingId: string, id = 'pv1') => c.hostingPublish({ bindingId, mode: 'static', id, intent: { kind: 'preview' } });
+  const promote = (c: InstanceType<typeof Controller>, bindingId: string, deployId: string, id = 'pr1') => c.hostingPublish({ bindingId, mode: 'static', id, intent: { kind: 'promote', deployId } });
+  const kept = (dir: string) => JSON.parse(readFileSync(join(dir, DEPLOY_STATE_FILE), 'utf8')).bindings.static;
+
+  it('is offered only for a static site at a host that makes previews and can discard them', async () => {
+    const { c } = await previewing();
+    const status = await c.hostingStatus();
+    if (!status.ok) throw new Error('no status');
+    expect(status.connections.find((x) => x.provider === 'netlify')!.capabilities.targets.site).toMatchObject({ modes: ['static', 'full'], previews: true });
+    // A host that says it makes them, but can't discard them, offers none.
+    const { c: other } = await bound();
+    other.hostingProviders.netlify = { ...other.hostingProviders.netlify!, capabilities: { targets: { site: { modes: ['static'], env: false, domains: false, previews: true } } } };
+    const said = await other.hostingStatus();
+    if (!said.ok) throw new Error('no status');
+    expect(said.connections.find((x) => x.provider === 'netlify')!.capabilities.targets.site?.previews).toBeUndefined();
+  });
+
+  it('publishes the website at an address of its own, keeps it with the target, and leaves the live site and its receipt alone', async () => {
+    const { c, dir, host, binding } = await previewing();
+    const live = await publish(c, 'p1');
+    if (!live.ok) throw new Error(live.message);
+    const served = new Map(host.live);
+    mkdirSync(join(dir, 'static'), { recursive: true });
+    writeFileSync(join(dir, 'static/opening-hours.txt'), 'Monday to Saturday, 9 to 5.\n');
+    const startedOn = new Date();
+    const made = await preview(c, binding.id);
+    if (!made.ok || !('preview' in made)) throw new Error(JSON.stringify(made));
+    expect(made).toMatchObject({ ok: true, previewSaved: true, preview: { deployId: 'dpl_2', url: 'https://dpl_2--preview.example/', digest: expect.stringMatching(/^[0-9a-f]{64}$/), createdAt: expect.any(String), day: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) } });
+    // Built for the day it is kept with, which a publish to the live site isn't pinned to.
+    expect(env.asked.at(-1)).toMatchObject({ buildDay: made.preview.day });
+    // The day where the author is, as the starter's own build reads it, not UTC's.
+    const local = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    expect([local(startedOn), local(new Date())]).toContain(made.preview.day);
+    expect(env.asked.at(-2)).not.toHaveProperty('buildDay');
+    expect(made.preview.digest).not.toBe(live.receipt.digest);
+    expect(host.deploys.map((d) => !!d.preview)).toEqual([false, true]);
+    // What the host serves, and what the project says went live, are as they were.
+    expect(host.live).toEqual(served);
+    expect(await c.hostingBinding()).toEqual({ ok: true, binding: { ...binding, receipt: live.receipt, preview: made.preview } });
+    expect(kept(dir)).toMatchObject({ receipt: { deployId: live.receipt.deployId }, preview: made.preview });
+  });
+
+  it('publishes the preview live as a new deployment only while the website builds the same as it, then lets the preview go', async () => {
+    const { c, dir, host, binding } = await previewing();
+    const made = await preview(c, binding.id);
+    if (!made.ok || !('preview' in made)) throw new Error(JSON.stringify(made));
+    // A preview no longer kept is refused before anything is built.
+    const builds = env.builds;
+    expect(await promote(c, binding.id, 'dpl_other')).toMatchObject({ ok: false, code: 'failed', message: expect.stringContaining('replaced or discarded') });
+    expect(env.builds).toBe(builds);
+
+    // Changed since: nothing goes live, and the preview stays to publish again or replace.
+    mkdirSync(join(dir, 'static'), { recursive: true });
+    writeFileSync(join(dir, 'static/opening-hours.txt'), 'Monday to Saturday, 9 to 5.\n');
+    expect(await promote(c, binding.id, made.preview.deployId, 'pr2')).toMatchObject({ ok: false, code: 'failed', message: PREVIEW_CHANGED });
+    expect(host.deploys).toHaveLength(1);
+    expect(kept(dir).preview).toEqual(made.preview);
+
+    // The same again: published live, recorded as the receipt, and the preview let go in the same write.
+    rmSync(join(dir, 'static/opening-hours.txt'));
+    // Built for the preview's own day, whatever day it is published live on.
+    const before = JSON.parse(readFileSync(join(dir, DEPLOY_STATE_FILE), 'utf8'));
+    before.bindings.static.preview.day = '2026-01-15';
+    writeFileSync(join(dir, DEPLOY_STATE_FILE), JSON.stringify(before));
+    const went = await promote(c, binding.id, made.preview.deployId, 'pr3');
+    if (!went.ok || 'preview' in went) throw new Error(JSON.stringify(went));
+    expect(env.asked.at(-1)).toMatchObject({ buildDay: '2026-01-15' });
+    expect(went.receipt).toMatchObject({ deployId: 'dpl_2', digest: made.preview.digest });
+    expect(host.deploys.map((d) => !!d.preview)).toEqual([true, false]);
+    expect(await c.hostingBinding()).toMatchObject({ ok: true, binding: { receipt: went.receipt } });
+    expect(kept(dir).preview).toBeUndefined();
+  });
+
+  it('lets the preview go when the live site already serves it', async () => {
+    const { c, dir, host, binding } = await previewing();
+    const live = await publish(c, 'p1');
+    if (!live.ok) throw new Error(live.message);
+    const made = await preview(c, binding.id);
+    if (!made.ok || !('preview' in made)) throw new Error(JSON.stringify(made));
+    const went = await promote(c, binding.id, made.preview.deployId);
+    expect(went).toMatchObject({ ok: true, upToDate: true });
+    expect(host.deploys).toHaveLength(2);
+    expect(kept(dir).preview).toBeUndefined();
+  });
+
+  it('lets the preview go once Check what’s live finds the publish of it live, after its answer was lost', async () => {
+    const { c, dir, host, binding } = await previewing();
+    const made = await preview(c, binding.id);
+    if (!made.ok || !('preview' in made)) throw new Error(JSON.stringify(made));
+    host.afterLive = async (deployId) => {
+      throw Object.assign(new HostingError('outcome-unknown', 'The connection dropped.'), { deployId });
+    };
+    expect(await promote(c, binding.id, made.preview.deployId)).toMatchObject({ ok: false, code: 'outcome-unknown' });
+    host.afterLive = null;
+    // Not known to be live: still offered.
+    expect(kept(dir).preview).toEqual(made.preview);
+    const checked = await c.hostingCheckLive(binding.id);
+    expect(checked).toMatchObject({ ok: true, status: 'recorded', binding: { receipt: { deployId: 'dpl_2' } } });
+    expect(kept(dir).preview).toBeUndefined();
+    expect((checked as { binding: { preview?: unknown } }).binding.preview).toBeUndefined();
+  });
+
+  it('replaces the preview before with a new one, and discards the one before at the host', async () => {
+    const { c, dir, host, binding } = await previewing();
+    const first = await preview(c, binding.id, 'pv1');
+    const second = await preview(c, binding.id, 'pv2');
+    if (!first.ok || !('preview' in first) || !second.ok || !('preview' in second)) throw new Error('no preview');
+    expect(kept(dir).preview).toEqual(second.preview);
+    expect(host.discarded).toEqual([first.preview.deployId]);
+    expect([...host.previews.keys()]).toEqual([second.preview.deployId]);
+    // One the host won't remove is said, and stays there; the new one is kept all the same.
+    host.duringDiscard = async () => {
+      throw new HostingError('failed', 'The host could not remove it.');
+    };
+    const third = await preview(c, binding.id, 'pv3');
+    if (!third.ok || !('preview' in third)) throw new Error(JSON.stringify(third));
+    expect(third.warnings.join(' ')).toContain('earlier preview is still at Netlify');
+    expect([...host.previews.keys()]).toEqual([second.preview.deployId, third.preview.deployId]);
+    expect(kept(dir).preview).toEqual(third.preview);
+  });
+
+  it('discards the preview at the host, then no longer keeps it; one replaced meanwhile is left alone', async () => {
+    const { c, dir, host, binding } = await previewing();
+    const made = await preview(c, binding.id);
+    if (!made.ok || !('preview' in made)) throw new Error(JSON.stringify(made));
+    // Another preview's ID: the one kept is not the one asked about, so the host is never asked.
+    expect(await c.hostingDiscardPreview({ bindingId: binding.id, deployId: 'dpl_other' })).toMatchObject({ ok: true, binding: { preview: made.preview } });
+    expect(host.discarded).toEqual([]);
+    // Refused at the host: kept, to try again.
+    host.duringDiscard = async () => {
+      throw new HostingError('failed', 'The host could not remove it.');
+    };
+    expect(await c.hostingDiscardPreview({ bindingId: binding.id, deployId: made.preview.deployId })).toMatchObject({ ok: false, code: 'failed' });
+    expect(kept(dir).preview).toEqual(made.preview);
+    // Nothing is rolled back at the host while it is asked to remove one (#3880).
+    let rolled: unknown;
+    host.duringDiscard = async () => {
+      rolled = await c.hostingRollback({ bindingId: binding.id, deployId: 'dpl_1', expectedLive: null });
+      throw new HostingError('failed', 'The host could not remove it.');
+    };
+    await c.hostingDiscardPreview({ bindingId: binding.id, deployId: made.preview.deployId });
+    expect(rolled).toMatchObject({ ok: false, code: 'busy', message: expect.stringContaining('preview is being discarded') });
+    host.duringDiscard = null;
+    const gone = await c.hostingDiscardPreview({ bindingId: binding.id, deployId: made.preview.deployId });
+    expect(gone).toMatchObject({ ok: true, binding: { id: binding.id } });
+    expect((gone as { binding: { preview?: unknown } }).binding.preview).toBeUndefined();
+    expect(kept(dir).preview).toBeUndefined();
+    expect([...host.previews.keys()]).toEqual([]);
+    expect(await c.hostingDiscardPreview({ bindingId: binding.id, deployId: 42 })).toMatchObject({ ok: false, code: 'invalid' });
+  });
+
+  it('is never made of a Password protected website', async () => {
+    const { c, host, binding } = await previewing({ password: 'open sesame' });
+    const builds = env.builds;
+    // With the host's own protection confirmed, as a publish to the live site would go ahead.
+    expect(await c.hostingPublish({ bindingId: binding.id, mode: 'static', id: 'pv1', hostProtected: true, intent: { kind: 'preview' } })).toMatchObject({ ok: false, code: 'unsupported-target', message: expect.stringContaining('can’t be published as a preview') });
+    expect(env.builds).toBe(builds);
+    expect(host.deploys).toEqual([]);
+  });
+
+  it('is never asked for with Publish anyway, a live site replaced or an intent it doesn’t know', async () => {
+    const { c, host, binding } = await previewing();
+    const builds = env.builds;
+    for (const extra of [{ force: true }, { replaceLive: 'dpl_theirs' }, { replaceSite: true }])
+      expect(await c.hostingPublish({ bindingId: binding.id, mode: 'static', id: 'pv', ...extra, intent: { kind: 'preview' } }), JSON.stringify(extra)).toMatchObject({ ok: false, code: 'invalid' });
+    expect(await c.hostingPublish({ bindingId: binding.id, mode: 'static', id: 'pv3', intent: { kind: 'later' } } as never)).toMatchObject({ ok: false, code: 'invalid' });
+    expect(env.builds).toBe(builds);
+    expect(host.deploys).toEqual([]);
+  });
+
+  it('is made though the live site serves a deployment this project didn’t put there, which it leaves alone', async () => {
+    const { c, host, binding } = await previewing();
+    const live = await publish(c, 'p1');
+    if (!live.ok) throw new Error(live.message);
+    const theirs = host.deployElsewhere(binding.siteId);
+    const made = await preview(c, binding.id);
+    expect(made).toMatchObject({ ok: true, preview: { deployId: expect.any(String) } });
+    expect([...host.live.values()].map((l) => l.deployId)).toEqual([theirs]);
+    // Published live, the guard asks first, as any publish to the live site does.
+    if (!made.ok || !('preview' in made)) throw new Error('no preview');
+    expect(await promote(c, binding.id, made.preview.deployId)).toMatchObject({ ok: false, code: 'live-changed' });
+  });
+
+  it('is never asked for of a site with a server', async () => {
+    const { c, host } = await bound({ node: true });
+    const now = await c.hostingBinding();
+    if (!now.ok || !now.binding) throw new Error('not bound');
+    expect(await c.hostingPublish({ bindingId: now.binding.id, mode: 'full', id: 'pv', intent: { kind: 'preview' } })).toMatchObject({ ok: false });
+    expect(host.deploys).toEqual([]);
+    expect(host.servers).toEqual([]);
+  });
+
+  it('is never made at a host that makes none', async () => {
+    const { c, host, binding } = await bound();
+    expect(await preview(c, binding.id)).toMatchObject({ ok: false, code: 'unsupported-target' });
+    expect(host.deploys).toEqual([]);
   });
 });

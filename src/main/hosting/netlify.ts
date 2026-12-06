@@ -271,6 +271,8 @@ interface Deploy {
   requiredFunctions: unknown;
   publishedAt: string | null;
   sslUrl: string | null;
+  /** The address of this deployment alone (`{id}--{site}.netlify.app`): a preview's, to share (#3882). */
+  deployUrl: string | null;
   /** The site's own netlify.app address, from the site's name, which serves it whatever its domain. */
   defaultUrl: string | null;
   errorMessage: string | null;
@@ -285,6 +287,7 @@ const deployOf = (v: unknown): Deploy | null => {
     requiredFunctions: v.required_functions,
     publishedAt: typeof v.published_at === 'string' && !Number.isNaN(Date.parse(v.published_at)) ? v.published_at : null,
     sslUrl: httpsUrl(v.ssl_url) ?? httpsUrl(v.url),
+    deployUrl: httpsUrl(v.deploy_ssl_url),
     defaultUrl: typeof v.name === 'string' && NETLIFY_SITE_NAME_RE.test(v.name) ? `https://${v.name}.netlify.app/` : null,
     errorMessage: str(v.error_message)
   };
@@ -605,10 +608,26 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
 
   return {
     id: 'netlify',
-    capabilities: { targets: { site: { modes: ['static', 'full'], env: true, domains: true, rollback: true } } },
+    capabilities: { targets: { site: { modes: ['static', 'full'], env: true, domains: true, rollback: true, previews: true } } },
     // Signing in through the browser via the sign-in Worker (netlify-oauth.ts, #2633), only where it is switched on.
     // A Netlify sign-in's token does not expire and cannot be revoked by the app, so there is no renew or revoke.
     ...createNetlifyOAuth(options.oauth ?? NETLIFY_OAUTH, { fetch: (input, init) => doFetch(String(input), init ?? {}) }),
+
+    // A preview (#3882) is a draft deploy of the site: removed by its ID, as the site's, never the one it publishes.
+    async discardPreview(token, target, deployId, signal) {
+      if (target.kind !== 'site') throw new HostingError('unsupported-target', 'Netlify makes previews of a site.');
+      const site = await api(token, sitePath(target.siteId), signal).catch((e: unknown) => {
+        throw failure(e);
+      });
+      if (isRecord(site) && isRecord(site.published_deploy) && site.published_deploy.id === deployId) throw new HostingError('failed', 'Netlify serves this preview as the live site now, so it wasn’t removed.');
+      try {
+        await api(token, `${sitePath(target.siteId)}/deploys/${encodeURIComponent(deployId)}`, signal, { method: 'DELETE', statusOnly: true, attempts: 2 });
+      } catch (e) {
+        // Gone already: removed by an earlier try whose answer was lost, or at Netlify.
+        if (e instanceof NetlifyHttpError && e.status === 404) return;
+        throw failure(e);
+      }
+    },
 
     async addDomain(token, target, name, signal) {
       const siteId = domainTarget(target);
@@ -1150,7 +1169,8 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
       // Netlify finds a website's forms only while it processes a deployment, and only with form detection on, which is
       // off for a new site (#2991): turned on first, once the target is known to be what it was, so a publish the author
       // would be asked about changes nothing at Netlify. The target is asked about again below, after it.
-      if (request.netlifyForms) {
+      // Not for a preview (#3882): turning it on changes the site itself, which a preview leaves as it is.
+      if (request.netlifyForms && !request.preview) {
         await request.beforeLive?.();
         let on: boolean;
         try {
@@ -1170,7 +1190,8 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
         const made = await call(token, `/sites/${encodeURIComponent(request.siteId)}/deploys`, {
           ...base,
           method: 'POST',
-          json: { files: digests, ...withFunctions, draft: false, async: files.length + functions.length > NETLIFY_ASYNC_OVER },
+          // A preview is a draft (#3882): Netlify makes it, at an address of its own, and never publishes it.
+          json: { files: digests, ...withFunctions, draft: request.preview === true, async: files.length + functions.length > NETLIFY_ASYNC_OVER },
           attempts: 1,
           once429: true,
           track,
@@ -1233,8 +1254,13 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
     /** Each content (`file:` and its SHA1) and function bundle (`fn:` and its SHA256) Netlify asked for, and whether it may have it now. Filled in once it said. */
     const needed = new Map<string, Track & { done: boolean }>();
     let diffed = false;
-    /** Live, as Netlify said of it: returned whatever stopped the run meanwhile. */
-    const confirmed = (d: Deploy) => d.state === 'ready' && !!d.publishedAt;
+    const preview = request.preview === true;
+    /**
+     * Live, as Netlify said of it: returned whatever stopped the run meanwhile. A preview (#3882) once it is ready at its
+     * own address, never published.
+     */
+    const confirmed = (d: Deploy) => d.state === 'ready' && (preview ? !d.publishedAt && !!d.deployUrl : !!d.publishedAt);
+    const outcome = async (d: Deploy): Promise<DeployOutcome> => (preview ? { deployId, url: d.deployUrl! } : { deployId, url: await liveUrl(token, siteId, d) });
     const poll = async (): Promise<Deploy> => {
       await sleep(pollMs, base.signal);
       const d = deployOf(await call(token, deployPath, base));
@@ -1342,6 +1368,14 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
         current = await poll();
         if (current.state === 'error') throw new Final('failed', deployFailed(current, token));
       }
+      if (preview) {
+        // A draft Netlify published after all is the live site now, which nothing here may say it is not.
+        if (current.publishedAt) throw new Final('failed', PREVIEW_PUBLISHED, { live: true });
+        if (!current.deployUrl) current = await poll();
+        if (current.publishedAt) throw new Final('failed', PREVIEW_PUBLISHED, { live: true });
+        if (!current.deployUrl) throw new Final('failed', 'Netlify made the preview, but did not say its address. Find it among the site’s deploys at Netlify.');
+        return outcome(current);
+      }
       for (;;) {
         if (current.publishedAt) return { deployId, url: await liveUrl(token, siteId, current) };
         const site = await call(token, `/sites/${siteId}`, base);
@@ -1352,12 +1386,12 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
         current = await poll();
       }
     } catch (e) {
-      if (e instanceof Final) throw new HostingError(e.code, e.message);
+      if (e instanceof Final) throw new HostingError(e.code, e.message, { live: e.live });
       // Confirmed live before it was stopped: kept, with the site's address asked for apart from the stopped run.
-      if (confirmed(current)) return { deployId, url: await liveUrl(token, siteId, current) };
+      if (confirmed(current)) return await outcome(current);
       // What stopped it first: the deadline, or the author.
       const by = e instanceof Stopped ? e.by : base.signal.aborted ? stoppedBy(base.signal) : null;
-      return await settle(token, siteId, deployId, e, diffed && [...needed.values()].some((t) => !t.done && !t.ambiguous), by);
+      return await settle(token, siteId, deployId, e, diffed && [...needed.values()].some((t) => !t.done && !t.ambiguous), by, preview);
     }
   }
 
@@ -1380,17 +1414,18 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
    * was refused outright) or Netlify says it called it off, and as `outcome-unknown` otherwise. Returned after all when
    * Netlify says it went live meanwhile.
    */
-  async function settle(token: string, siteId: string, deployId: string, e: unknown, cannotGoLive: boolean, by: 'caller' | 'deadline' | null): Promise<DeployOutcome> {
+  async function settle(token: string, siteId: string, deployId: string, e: unknown, cannotGoLive: boolean, by: 'caller' | 'deadline' | null, preview = false): Promise<DeployOutcome> {
     let calledOff = false;
     let live: Deploy | null = null;
     try {
       const d = deployOf(await call(token, `/deploys/${encodeURIComponent(deployId)}/cancel`, { method: 'POST', timeoutMs: cleanupMs, attempts: 1 }));
-      if (d && d.id === deployId && d.state === 'ready' && d.publishedAt) live = d;
+      // A preview (#3882) that was ready at its own address is made, whatever stopped the run.
+      if (d && d.id === deployId && d.state === 'ready' && (preview ? !d.publishedAt && d.deployUrl : d.publishedAt)) live = d;
       calledOff = !!d && d.id === deployId && CALLED_OFF_STATES.has(d.state) && !d.publishedAt;
     } catch {
       // Best effort: a call-off that fails decides nothing.
     }
-    if (live) return { deployId, url: await liveUrl(token, siteId, live) };
+    if (live) return preview ? { deployId, url: live.deployUrl! } : { deployId, url: await liveUrl(token, siteId, live) };
     if (!cannotGoLive && !calledOff) throw unknownOutcome();
     if (by === 'caller') throw new HostingError('cancelled', CALLED_OFF);
     if (by === 'deadline') throw new HostingError('failed', MESSAGES.deployTooLong);
@@ -1405,6 +1440,9 @@ type Run = CallOptions & { signal: AbortSignal };
 class Final extends HostingError {}
 
 const CALLED_OFF = 'Called off before Netlify published anything.';
+
+/** A preview (#3882) that Netlify says it published as the live site, as a draft never is. */
+const PREVIEW_PUBLISHED = 'Netlify published the preview as the live site, though it was sent as a draft. Check the site’s deploys at Netlify.';
 
 /** Said with a publish whose website has a form for Netlify Forms when its site's form detection could not be turned on (#2991). */
 export const FORM_DETECTION_OFF =

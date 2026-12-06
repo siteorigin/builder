@@ -204,6 +204,9 @@ export function deployDigest(build: { files: readonly DeployFile[] } | { artifac
   return h.digest('hex');
 }
 
+/** What publishing a preview live says when the project no longer builds the website that was previewed (#3882). */
+export const PREVIEW_CHANGED = 'The website builds differently from the preview now, so the preview wasn’t published live and the live site is unchanged. Publish a new preview to check the changes, or publish to the live site.';
+
 /** The longest a host is asked which deployment it serves before a publish sends the website rather than wait (#2651). */
 export const LIVE_LOOKUP_MS = 15_000;
 
@@ -457,6 +460,13 @@ export interface DeployBuiltOptions {
   unchanged?: { kind: HostingTargetKind; last(): Promise<{ digest: string; deployId: string } | null> };
   /** Publish anyway (#2651): sent whatever the host serves, as a new deployment (DeployRequest.force). */
   force?: boolean;
+  /** Published as a preview (DeployRequest.preview, #3882): a deployment of its own that leaves the live site as it is. */
+  preview?: boolean;
+  /**
+   * The digest the website must build to (#3882): a preview's, being published live. One that builds to another stops
+   * before anything is compared with the host or sent.
+   */
+  expectDigest?: string;
   /**
    * Asked once the files are listed and searched, before beforeUpload, for the token to upload with in place of
    * `token`: a sign-in that would expire during the upload, the polling and the cleanup is renewed first (#2629). A
@@ -542,6 +552,8 @@ export async function deployBuilt(opts: DeployBuiltOptions): Promise<DeployBuilt
     if (failed) return failed;
   }
   const digest = deployDigest(artifact ? { artifact } : { files }, opts.packaging ?? '');
+  // Publishing a preview live (#3882): only the very website that was previewed.
+  if (opts.expectDigest !== undefined && digest !== opts.expectDigest) return { ok: false, code: 'failed', message: PREVIEW_CHANGED };
   // Asked before anything is sent, with the token the upload would go with: on Netlify, before the deployment is made,
   // which counts even with no file to upload.
   const comparing = perf.span('hosting.unchanged');
@@ -591,6 +603,7 @@ export async function deployBuilt(opts: DeployBuiltOptions): Promise<DeployBuilt
     siteId: opts.siteId,
     signal: opts.signal,
     ...(opts.force ? { force: true as const } : {}),
+    ...(opts.preview ? { preview: true as const } : {}),
     ...(opts.beforeLive ? { beforeLive: opts.beforeLive } : {}),
     ...(opts.passwordGate ? { passwordGate: true as const } : {}),
     ...(opts.beforeRetry ? { beforeRetry: opts.beforeRetry } : {}),

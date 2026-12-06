@@ -790,6 +790,41 @@ describe('the project’s deployment target', () => {
     expect(await readDeployBindings(dir, owner)).toEqual({ static: replacing, full: null });
   });
 
+  it('keeps a static site’s preview with its target, as the app writes one, and refuses one it would not (#3882)', async () => {
+    const dir = temp('project');
+    const owner = { projectId: 'prj_books', dir };
+    const preview = { deployId: 'dpl_preview', url: 'https://dpl-preview--bookshop.netlify.app/', digest: 'b'.repeat(64), revision: 3, createdAt: '2026-12-01T09:00:00.000Z', day: '2026-12-01' };
+    const withPreview: HostingBinding = { ...binding, preview };
+    await writeDeployBinding(dir, owner, withPreview);
+    expect(await readDeployBinding(dir, owner, 'static')).toEqual(withPreview);
+    // Only a preview's own fields are written.
+    await writeDeployBinding(dir, owner, { ...binding, preview: { ...preview, token: VERCEL } } as HostingBinding);
+    expect(readFileSync(join(dir, DEPLOY_STATE_FILE), 'utf8')).not.toContain(VERCEL);
+    expect(await readDeployBinding(dir, owner, 'static')).toEqual(withPreview);
+    const pages: HostingBinding = { ...binding, provider: 'cloudflare', kind: 'pages', preview };
+    await writeDeployBinding(dir, owner, pages);
+    expect(await readDeployBinding(dir, owner, 'static')).toEqual(pages);
+    for (const bad of [
+      { ...binding, preview: { ...preview, url: 'http://dpl-preview--bookshop.netlify.app/' } },
+      { ...binding, preview: { ...preview, digest: 'nope' } },
+      { ...binding, preview: { ...preview, digest: 'g'.repeat(64) } },
+      { ...binding, preview: { ...preview, revision: -1 } },
+      { ...binding, preview: { ...preview, revision: 1.5 } },
+      { ...binding, preview: { ...preview, day: '2026-13-01' } },
+      { ...binding, preview: { ...preview, day: '2026-12-32' } },
+      { ...binding, preview: { ...preview, day: undefined } },
+      { ...binding, preview: { ...preview, createdAt: 'yesterday' } },
+      { ...binding, preview: { ...preview, deployId: '' } },
+      { ...binding, preview: null },
+      // Only a static site's, at a kind of target that makes them.
+      { ...binding, mode: 'full', preview },
+      { ...binding, id: 'hb_eeeeeeeeeeeeeeeeeeeeeeee', provider: 'cloudflare', kind: 'worker', mode: 'full', preview }
+    ])
+      await expect(writeDeployBinding(dir, owner, bad as HostingBinding), JSON.stringify(bad)).rejects.toThrow(/not a deployment target/);
+    writeFileSync(join(dir, DEPLOY_STATE_FILE), JSON.stringify({ owner, bindings: { static: { ...binding, preview: { ...preview, digest: 'x' } } } }));
+    await expect(readDeployBinding(dir, owner, 'static')).rejects.toThrow(/could not be read/);
+  });
+
   it('reads as none for another project or folder: a copy made outside the app never publishes over the original', async () => {
     const dir = temp('project');
     await writeDeployBinding(dir, { projectId: 'prj_books', dir }, binding);

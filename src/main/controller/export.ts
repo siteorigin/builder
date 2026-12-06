@@ -248,6 +248,8 @@ interface DeployRun {
   checked?: number;
   /** The author confirmed the host's own password protection is on (HostingPublishRequest.hostProtected, #2620). */
   hostProtected?: boolean;
+  /** The day a static website is built for (YYYY-MM-DD), in place of today: a preview's, and its own when published live (#3882). */
+  buildDay?: string;
 }
 
 /** What a static website's export says of the public variables it was built without (#3041). */
@@ -1638,7 +1640,7 @@ export class ExportCoordinator {
     const build =
       host && serverBuilder
         ? await timed('export.serverBuild', () => serverBuilder({ projectDir: project, provider: host, signal: job?.signal ?? new AbortController().signal }).catch((e: unknown): BuildOutcome => ({ ok: false, error: e instanceof Error ? e.message : String(e), logs: [], exited: true })), (b) => ({ ok: b?.ok ?? false }))()
-        : await timed('export.build', () => buildProject(project, job?.signal, { publicEnv: publicEnv.values }), (b) => ({ ok: b?.ok ?? false, ...(b?.cancelled ? { cancelled: true } : {}) }))();
+        : await timed('export.build', () => buildProject(project, job?.signal, { publicEnv: publicEnv.values, ...(opts.deploy?.buildDay ? { buildDay: opts.deploy.buildDay } : {}) }), (b) => ({ ok: b?.ok ?? false, ...(b?.cancelled ? { cancelled: true } : {}) }))();
     // Kept for the next export only once the build's worker is gone, so nothing it ran is still writing in the copy. A
     // Node.js server keeps them until its pages have been opened: the packages its server code imports at run time
     // (the project's own dependencies, which adapter-node leaves out of its bundle) are loaded from them. A host's

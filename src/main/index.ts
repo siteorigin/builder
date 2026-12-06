@@ -1540,6 +1540,7 @@ function registerIpc() {
   handle('project:hostingConfirmWebServerApp', (bindingId: unknown, setup: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingConfirmWebServerApp(bindingId, setup)));
   handle('project:hostingPublish', (request: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason(), warnings: [] } : controller.hostingPublish(request)));
   handle('project:hostingCancel', (id: unknown) => controller.hostingCancel(id));
+  handle('project:hostingDiscardPreview', (request: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingDiscardPreview(request)));
   // A web server's Node.js app that didn't answer as the release published (#3340): restarted, and checked again.
   handle('project:hostingRestartApp', (request: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason(), warnings: [] } : controller.hostingRestartApp(request)));
   // A target's earlier deployments (#3880), and one put back live in place of what it serves: checked, and recorded.

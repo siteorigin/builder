@@ -256,7 +256,8 @@ useStore.subscribe((s) => {
  */
 export function carriedByRun(s: State, collectionId: string, entryId: string, entry: unknown): boolean {
   const r = s.hostingRun;
-  if (!r?.busy || runPin?.run !== r.id || r.opening !== s.snapshot?.workspaceKey) return false;
+  // A preview (#3882) puts nothing live.
+  if (!r?.busy || r.preview || runPin?.run !== r.id || r.opening !== s.snapshot?.workspaceKey) return false;
   const target = s.snapshot.publishStatus?.hostTarget;
   // To the binding the status speaks of, once the run has read its target (a second site at the same host is another).
   if (!target || r.bindingId !== target.bindingId) return false;
@@ -269,7 +270,8 @@ useStore.subscribe((s) => {
   if (!s.toasts.some((t) => t.id === offer.toast)) return void (liveOffer = null);
   const target = s.snapshot?.workspaceKey === offer.opening ? liveUpdateTarget(s) : null;
   // A publish of the project started since: the toolbar shows it, and this change goes with it.
-  const publishing = !!s.hostingRun?.busy && s.hostingRun.opening === offer.opening && s.hostingRun.id !== offer.run;
+  // Not a preview (#3882): nothing of it goes live, so the change still waits to be offered.
+  const publishing = !!s.hostingRun?.busy && !s.hostingRun.preview && s.hostingRun.opening === offer.opening && s.hostingRun.id !== offer.run;
   // Published since (from here, the toolbar or the dialog): up to date once it says so, having said otherwise. Up to
   // date when it was offered is the status from before the change, not yet sent.
   const published = target?.state === 'live' && offer.state !== 'live';

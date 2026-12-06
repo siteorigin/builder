@@ -69,10 +69,12 @@ const servedAt = (provider: HostingProviderId, kind: HostingTargetKind, name: st
  * take one has none, and `domains: false` the domain methods. `apexDns` is how it takes an apex (FakeApexDns). Every
  * call refuses any token but FAKE_HOST_TOKEN, and a deployment, variable or domain on a target it has none of.
  */
-export function fakeHost(opts: { provider?: HostingProviderId; capabilities?: HostingCapabilities; full?: boolean; domains?: boolean; apexDns?: FakeApexDns } = {}) {
+export function fakeHost(opts: { provider?: HostingProviderId; capabilities?: HostingCapabilities; full?: boolean; domains?: boolean; apexDns?: FakeApexDns; /** Makes previews of a static site (#3882), and discards them. */ previews?: boolean } = {}) {
   const provider = opts.provider ?? 'netlify';
   const sites: HostingSite[] = [];
-  const deploys: Array<{ token: string; accountId: string; siteId: string; files: FakeHostFile[]; force?: true }> = [];
+  const deploys: Array<{ token: string; accountId: string; siteId: string; files: FakeHostFile[]; force?: true; preview?: true }> = [];
+  /** Previews the host has (#3882), by deployment ID, with the site each is of: never live. */
+  const previews = new Map<string, string>();
   const servers: FakeServerDeploy[] = [];
   /** Each target's variables, by `accountId/kind/siteId`: what the host keeps, values and all. */
   const variables = new Map<string, Map<string, string>>();
@@ -112,9 +114,15 @@ export function fakeHost(opts: { provider?: HostingProviderId; capabilities?: Ho
   /** What a test sets on the host for #2656, kept apart so the adapter's methods need not read the host itself. */
   const liveReads: string[] = [];
   const hooks: { duringLive: null | ((key: string) => Promise<void>); afterLive: null | ((deployId: string) => Promise<void>) } = { duringLive: null, afterLive: null };
+  const caps = opts.capabilities ?? (provider === 'cloudflare' ? CLOUDFLARE_CAPABILITIES : FULL_SITE_CAPABILITIES);
   const host = {
     sites,
     deploys,
+    previews,
+    /** Each preview the host was asked to discard, by ID, in order (#3882). */
+    discarded: [] as string[],
+    /** Runs as a preview is discarded, before the host removes it: a test fails or holds it here. */
+    duringDiscard: null as null | ((deployId: string) => Promise<void>),
     servers,
     variables,
     domains,
@@ -189,7 +197,7 @@ export function fakeHost(opts: { provider?: HostingProviderId; capabilities?: Ho
     },
     adapter: {
       id: provider,
-      capabilities: opts.capabilities ?? (provider === 'cloudflare' ? CLOUDFLARE_CAPABILITIES : FULL_SITE_CAPABILITIES),
+      capabilities: opts.previews ? { targets: Object.fromEntries(Object.entries(caps.targets).map(([kind, t]) => [kind, t && t.modes.includes('static') ? { ...t, previews: true as const } : t])) } : caps,
       async verifyToken(token) {
         host.verified.push(token);
         if (token !== FAKE_HOST_TOKEN) throw new HostingError('auth-rejected', `Netlify refused the token ${token}.`);
@@ -220,12 +228,29 @@ export function fakeHost(opts: { provider?: HostingProviderId; capabilities?: Ho
         let done = 0;
         const files = await read(request.files, request.signal, () => request.onProgress?.(++done, request.files.length));
         await request.beforeLive?.();
-        deploys.push({ token, accountId: request.accountId, siteId: request.siteId, files, ...(request.force ? { force: true as const } : {}) });
+        deploys.push({ token, accountId: request.accountId, siteId: request.siteId, files, ...(request.force ? { force: true as const } : {}), ...(request.preview ? { preview: true as const } : {}) });
         const deployId = `dpl_${deploys.length + servers.length}`;
+        // A preview (#3882) is at its own address, and the site serves what it did.
+        if (request.preview) {
+          previews.set(deployId, request.siteId);
+          return { deployId, url: `https://${deployId}--preview.example/` };
+        }
         goLive(request, site, deployId);
         await hooks.afterLive?.(deployId);
         return { deployId, url: site.url! };
       },
+      ...(opts.previews
+        ? {
+            async discardPreview(token: string, target: { accountId: string; kind: HostingTargetKind; siteId: string }, deployId: string) {
+              authorized(token);
+              targetOf(target, target.kind);
+              host.discarded.push(deployId);
+              await host.duringDiscard?.(deployId);
+              if ([...live.values()].some((l) => l.deployId === deployId)) throw new HostingError('failed', 'That deployment is the live site’s.');
+              previews.delete(deployId);
+            }
+          }
+        : {}),
       async liveDeployment(token, target) {
         authorized(token);
         const key = targetKey(target);

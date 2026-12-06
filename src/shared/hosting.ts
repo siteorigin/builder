@@ -194,13 +194,28 @@ export const hostingKindNoun = (kind: HostingTargetKind): string => (kind === 'a
 export interface HostingCapabilities {
   /**
    * `rollback`: the host keeps the target's earlier deployments, and the app can list them and put one back live in
-   * place of what it serves (#3880).
+   * place of what it serves (#3880). `previews` (#3882): a static site can be published to the target as a preview
+   * first, at an address of its own, without changing the live site, then published live or discarded.
    */
-  targets: Partial<Record<HostingTargetKind, { modes: HostingPublishMode[]; env: boolean; domains: boolean; rollback?: true }>>;
+  targets: Partial<Record<HostingTargetKind, { modes: HostingPublishMode[]; env: boolean; domains: boolean; rollback?: true; previews?: true }>>;
 }
 
 /** Whether `caps` lets a target of `kind` take `mode`. */
 export const hostingCan = (caps: HostingCapabilities | undefined, kind: HostingTargetKind, mode: HostingPublishMode): boolean => !!caps?.targets[kind]?.modes.includes(mode);
+
+/**
+ * The kinds of target, by provider, a static site can be published to as a preview first (#3882): a Cloudflare Pages
+ * project, a Netlify site, a Vercel project. Never a web server's folder, which has one address only.
+ */
+export const HOSTING_PREVIEW_KINDS: Record<HostingProviderId, readonly HostingTargetKind[]> = {
+  vercel: ['site'],
+  netlify: ['site'],
+  cloudflare: ['pages'],
+  'web-server': []
+};
+
+/** Whether `caps` lets a static site be published to a target of `kind` as a preview first (#3882). */
+export const hostingCanPreview = (caps: HostingCapabilities | undefined, kind: HostingTargetKind, mode: HostingPublishMode): boolean => mode === 'static' && hostingCan(caps, kind, mode) && caps?.targets[kind]?.previews === true;
 
 /** Where each provider's own domain settings are, for a target the app cannot attach domains to itself. */
 export const HOSTING_DOMAIN_SETTINGS: Record<CloudHostingProviderId, string> = {
@@ -791,7 +806,38 @@ export interface HostingBinding extends HostingTarget {
    * domains, so they go with the target.
    */
   replacedDns?: Record<string, HostingReplacedDns>;
+  /**
+   * The preview last published to the target (#3882), which its live site does not serve: until it is published live
+   * (which uses it up) or discarded. Only a static site's target at a host that makes previews has one.
+   */
+  preview?: HostingPreview;
 }
+
+/**
+ * A static site published to a target as a preview (#3882): a deployment of its own at the host, at an address of its
+ * own, that leaves the live site as it was. Publishing it live builds the project again, and goes ahead only when that
+ * build is the same website (`digest`, as a receipt's), so what goes live is exactly what was previewed.
+ */
+export interface HostingPreview {
+  /** The host's own name for the deployment. */
+  deployId: string;
+  /** The address of this deployment alone, to share. */
+  url: string;
+  /** Everything the publish handed the host (main/hosting/publish.ts, deployDigest). */
+  digest: string;
+  /** The project revision it was built from. */
+  revision: number;
+  /** When the host confirmed it (ISO 8601). */
+  createdAt: string;
+  /**
+   * The day it was built for (YYYY-MM-DD, the building computer's calendar), which dated lists of entries are built as
+   * of: publishing it live builds for the same day, so the website goes live as it was previewed.
+   */
+  day: string;
+}
+
+/** What a preview's request asks for (#3882): a preview of the website (`preview`), or one preview published live (`promote`). */
+export type HostingPublishIntent = { kind: 'preview' } | { kind: 'promote'; deployId: string };
 
 /**
  * The deployment a target serves now, as its host says (#2656): its ID (the same name a receipt keeps), when it went
@@ -1172,6 +1218,23 @@ export type HostingPublishResult =
   | ((WebServerTrustFailure | WebServerExistingSiteFailure) & { warnings: string[]; backup?: WebServerBackup });
 
 /**
+ * A preview published (#3882): the host has it at its own address, and the live site is as it was. `previewSaved`:
+ * false when the project could not keep it, so it can't be published live or discarded from here.
+ */
+export interface HostingPreviewPublished {
+  ok: true;
+  preview: HostingPreview;
+  previewSaved: boolean;
+  warnings: string[];
+  notes: ExportNote[];
+  browserCheck?: ExportBrowserCheck;
+  laterEdits?: true;
+}
+
+/** What a publish with an intent comes to (#3882): a preview's is a preview published, or the failures a publish has. */
+export type HostingPublishOutcome = HostingPublishResult | HostingPreviewPublished;
+
+/**
  * Restart the Node.js app a site with a server was last published to on a web server, and check it again (#3340): the
  * target the author confirmed (its binding's ID), and as a publish's, `id` for its stages and for calling it off.
  */
@@ -1249,7 +1312,22 @@ export interface HostingPublishRequest {
    * it would replace, and its `.htaccess`, are backed up first, then the publish goes ahead. For this publish alone.
    */
   replaceSite?: true;
+  /**
+   * A static site's preview (#3882): `preview` publishes the website as a preview, which changes nothing of the live
+   * site or what the project records of it; `promote` publishes the target's preview with that deployment ID live, only
+   * when the project still builds the same website. Left out: an ordinary publish to the live site.
+   */
+  intent?: HostingPublishIntent;
 }
+
+/** Discard the target's preview (#3882): the binding's ID and the preview's deployment, so an older one is never what goes. */
+export interface HostingDiscardPreviewRequest {
+  bindingId: string;
+  deployId: string;
+}
+
+/** What discarding a preview came to: the target as it is kept now, without it. */
+export type HostingDiscardPreviewResult = { ok: true; binding: HostingBinding | null } | HostingFailure;
 
 /** Choosing a target (BuilderApi.project.hostingSetBinding): `replaceLive` as a publish's, for what it serves now. */
 export interface HostingSetBindingOptions {

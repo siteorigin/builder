@@ -1964,10 +1964,10 @@ export function publicBuildEnv(values: Readonly<Record<string, unknown>> | undef
  * `bundlePackages`: a Node.js server holds the packages its server code imports, so nothing is installed where it runs,
  * and one that can't be bundled fails the build (runtime/bundle-packages.ts).
  */
-export function buildProject(dir: string, signal?: AbortSignal, options: { host?: ServerHost; publicEnv?: Readonly<Record<string, string>>; bundlePackages?: boolean } = {}): Promise<BuildOutcome> {
+export function buildProject(dir: string, signal?: AbortSignal, options: { host?: ServerHost; publicEnv?: Readonly<Record<string, string>>; bundlePackages?: boolean; /** The day (YYYY-MM-DD) a static website is built for, in place of today: a preview's (#3882). */ buildDay?: string } = {}): Promise<BuildOutcome> {
   return new Promise((resolve) => {
     if (signal?.aborted) return resolve({ ok: false, cancelled: true, error: 'The build was called off.', logs: [], exited: true });
-    const env = projectEnv({ ...publicBuildEnv(options.publicEnv), ...BUILD_ENV, ...(options.host ? { [SERVER_HOST_VARIABLE]: options.host } : {}) });
+    const env = projectEnv({ ...publicBuildEnv(options.publicEnv), ...BUILD_ENV, ...(options.host ? { [SERVER_HOST_VARIABLE]: options.host } : {}), ...(options.buildDay ? { SITEORIGIN_BUILD_DAY: options.buildDay } : {}) });
     const proc = utilityProcess.fork(workerPath(), [], { cwd: dir, env, execArgv: [`--js-flags=${BUILD_V8_FLAGS.join(' ')}`], serviceName: 'SiteOrigin project build', stdio: 'pipe' });
     let done = false;
     let exited = false;
