@@ -3941,7 +3941,7 @@ function DefinitionNodeInspector({ state, def, node, tokens }: { state: ProjectS
               layers={lookLayers}
               wideColumns
               tokens={tokens}
-              allowed={node.kind === 'instance' ? (placedDef?.parts.root?.styleControls ?? styleSetFor(node)) : styleSetFor(node)}
+              allowed={node.kind === 'instance' ? (placedDef?.parts.root?.styleControls ?? styleSetFor(node))?.filter((c) => c !== 'parallax') : styleSetFor(node)}
               gridChild={gridChild}
               grouped={inGroupAt(state, owner, node.id)}
               properties={followable}

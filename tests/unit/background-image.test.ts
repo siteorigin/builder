@@ -233,11 +233,15 @@ describe('the backgroundImage value', () => {
       // A part inside the code may be anything, even one that lets its background change.
       const inner = { nodeId: 'inner', label: 'Inner', styleControls: ['background'] };
       expect(partStyleControls({ ...def, parts: { ...def.parts, inner } }, 'inner')).toEqual(['background']);
-      // A copy in the project may have had its code rewritten, and a design's root says by its tree whether it is a box.
-      expect(partStyleControls({ ...def, owner: 'project' }, 'root')).not.toContain('backgroundImage');
-      expect(partStyleControls({ ...def, kind: 'managed' }, 'root')).not.toContain('backgroundImage');
+      // A copy in the project may have had its code rewritten, and a design's root says by its tree whether it is a box:
+      // only the release's own manifest, which lists it (#3504), or the release itself, offers it.
+      expect(def.parts.root.styleControls).toContain('backgroundImage');
+      const unlisted = { ...def, parts: { ...def.parts, root: { ...def.parts.root, styleControls: def.parts.root.styleControls!.filter((c) => c !== 'backgroundImage') } } };
+      expect(partStyleControls(unlisted, 'root')).toContain('backgroundImage');
+      expect(partStyleControls({ ...unlisted, owner: 'project' }, 'root')).not.toContain('backgroundImage');
+      expect(partStyleControls({ ...unlisted, kind: 'managed' }, 'root')).not.toContain('backgroundImage');
       // Another section written in code is not one of the two.
-      expect(partStyleControls({ ...def, componentId: 'cta.banner' }, 'root')).not.toContain('backgroundImage');
+      expect(partStyleControls({ ...unlisted, componentId: 'cta.banner' }, 'root')).not.toContain('backgroundImage');
     }
   });
 });
