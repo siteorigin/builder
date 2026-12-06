@@ -221,7 +221,7 @@ describe.skipIf(!browserInstalled)('Site settings’ destinations (#2894)', { ti
     await landed('site-identity-logo');
     const field = page.locator('#site-identity-logo');
     await expect.poll(() => field.getByRole('group', { name: 'Publisher logo' }).count()).toBe(1);
-    expect(await page.locator('#site-identity-logo-hint').textContent()).toMatch(/search engines.*Not the header’s logo/);
+    expect(await page.locator('#site-identity-logo-hint').textContent()).toMatch(/search engines who publishes the site, and shows on its holding pages\. Not the header’s logo\./);
     // A person's is a photo, as their publisher.
     await page.evaluate("window.__store.setState((s) => ({ snapshot: { ...s.snapshot, state: { ...s.snapshot.state, site: { ...s.snapshot.state.site, identity: { kind: 'Person' } } } } }))");
     await expect.poll(() => field.getByRole('group', { name: 'Publisher photo' }).count()).toBe(1);

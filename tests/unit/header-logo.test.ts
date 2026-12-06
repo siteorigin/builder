@@ -43,6 +43,11 @@ describe('headerLogo', () => {
     shell.nodes.sponsor = { ...structuredClone(header), id: 'sponsor', definitionId: 'cmp_sponsor' };
     shell.rootIds = ['sponsor', ...shell.rootIds];
     expect(headerLogo(s)?.id).toBe(header.id);
+    // So does a copy of the shared header made unique, known by where it came from.
+    const own = s.components[header.definitionId];
+    own.provenance = { ...own.provenance, componentId: 'shell.header' };
+    own.componentId = 'site.my-header';
+    expect(headerLogo(s)?.id).toBe(header.id);
     // A header made of other components still has its logo found.
     shell.rootIds = ['sponsor'];
     expect(headerLogo(s)?.id).toBe('sponsor');
