@@ -584,13 +584,15 @@ describe('planning an import', () => {
     // Links between imported posts go to their entries, each way.
     expect(JSON.stringify(winter.body)).toContain(`{"type":"entry","target":"${spring.id}"}`);
     expect(JSON.stringify(spring.body)).toContain(`{"type":"entry","target":"${winter.id}"}`);
-    // The posts' old addresses, then their categories' and tag's old archives, each sent to its new one.
+    // The posts' old addresses, then their categories' and tag's old archives, each sent to its new one, and the old
+    // site's feed to the website's (#3660).
     expect(after.site.redirects).toEqual([
       { from: '/2019/03/winter-workshop/', entryId: winter.id },
       { from: '/2019/04/spring-menu/', entryId: spring.id },
       { from: '/category/news/', custom: true, to: '/blog/category/news/', archiveOf: 'posts' },
       { from: '/category/workshops/', custom: true, to: '/blog/category/workshops/', archiveOf: 'posts' },
-      { from: '/tag/bread/', custom: true, to: '/blog/tag/bread/', archiveOf: 'posts' }
+      { from: '/tag/bread/', custom: true, to: '/blog/tag/bread/', archiveOf: 'posts' },
+      { from: '/feed/', custom: true, to: '/rss.xml' }
     ]);
     expect(resolveRedirects(after, 'website').live.flatMap((r) => ('to' in r.rule ? [[r.from, r.to]] : []))).toEqual([
       ['/category/news/', '/blog/category/news/'],
@@ -909,8 +911,8 @@ describe('planning an import', () => {
     expect(autumn.imported).toEqual({ kind: 'wordpress', site: 'https://riverside.example', postId: '20', address: '/2019/09/autumn/' });
     expect(JSON.stringify(autumn.body)).toContain(`{"type":"entry","target":"${winter.id}"}`);
     expect(skipped.plan.newTerms).toEqual({ categories: ['Harvest'], tags: [] });
-    // The new post's old address alone: the old archive addresses kept the first time are kept once.
-    expect(skipped.after.site.redirects).toHaveLength(6);
+    // The new post's old address alone: the old archive and feed addresses kept the first time are kept once.
+    expect(skipped.after.site.redirects).toHaveLength(7);
     expect(skipped.plan.archiveRedirects).toEqual([]);
     expect(validateState(skipped.after).filter((d) => d.severity === 'error')).toEqual([]);
 
@@ -923,7 +925,7 @@ describe('planning an import', () => {
     expect(w.featuredImage).toBeDefined();
     expect(posts.entries[spring.id].slug).toBe(spring.slug);
     expect(posts.entries[summer.id].draft).toBe(true);
-    expect(updated.after.site.redirects).toHaveLength(6);
+    expect(updated.after.site.redirects).toHaveLength(7);
     expect(validateState(updated.after).filter((d) => d.severity === 'error')).toEqual([]);
   });
 
@@ -1621,7 +1623,8 @@ describe('reading a WordPress export: statuses, dates and links', () => {
     expect(after.site.redirects?.filter((r) => 'to' in r)).toEqual([
       { from: '/category/soil-science/', custom: true, to: '/blog/category/soil-science/', archiveOf: 'posts' },
       { from: '/category/page/', custom: true, to: '/blog/category/page/', archiveOf: 'posts' },
-      { from: '/category/clay/', custom: true, to: '/blog/category/clay/', archiveOf: 'posts' }
+      { from: '/category/clay/', custom: true, to: '/blog/category/clay/', archiveOf: 'posts' },
+      { from: '/feed/', custom: true, to: '/rss.xml' }
     ]);
     expect(resolveRedirects(after, 'website').live.flatMap((r) => ('to' in r.rule ? [[r.from, r.to]] : []))).toEqual([
       ['/category/soil-science/', '/blog/category/soil-science/'],
@@ -1699,6 +1702,7 @@ describe('reading a WordPress export: statuses, dates and links', () => {
     // (The first import kept the old address of its own category, soil.)
     expect(commit(first, again).after.site.redirects?.filter((r) => 'to' in r)).toEqual([
       { from: '/category/soil/', custom: true, to: '/blog/category/soil/', archiveOf: 'posts' },
+      { from: '/feed/', custom: true, to: '/rss.xml' },
       { from: '/category/clay/', custom: true, to: '/blog/category/clay/', archiveOf: 'posts' }
     ]);
     expect(
@@ -1706,7 +1710,7 @@ describe('reading a WordPress export: statuses, dates and links', () => {
         .after.site.redirects?.filter((r) => 'to' in r)
         .map((r) => r.from)
         .sort()
-    ).toEqual(['/category/clay/', '/category/rain/', '/category/soil/']);
+    ).toEqual(['/category/clay/', '/category/rain/', '/category/soil/', '/feed/']);
   });
 
   it('reports an old tag address with letters it can’t keep, rather than spelling them out (#2210)', async () => {

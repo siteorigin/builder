@@ -464,6 +464,18 @@ describe.skipIf(!browserInstalled)('the header link in the post import review (#
     await page.getByText(/^2 keep working$/).waitFor();
   });
 
+  it('says the old feed goes to the website’s (#3660)', async () => {
+    await mount(site, preview(true, { kind: 'wordpress', redirects: 2, archiveRedirects: { kept: 0, pending: 0, lost: [], feed: '/feed/' } }));
+    await page.getByText(/^2 keep working(?!\s·)/).waitFor();
+    expect(await page.getByTestId('post-import-feed').textContent()).toBe('The old feed, /feed/, goes to the website’s feed (/rss.xml) whenever the website has one: it needs a public URL and a published post.');
+  });
+
+  it('says nothing of none kept when the old feed is the only old address kept (#3660)', async () => {
+    await mount(site, preview(true, { kind: 'wordpress', archiveRedirects: { kept: 0, pending: 0, lost: [], feed: '/feed/' } }));
+    await page.getByTestId('post-import-feed').waitFor();
+    expect(await page.getByText('None keep working').count()).toBe(0);
+  });
+
   it('says when no old address can be kept (#1501)', async () => {
     await mount(site, preview(true, { redirectsLost: 2 }));
     await page.getByText(/^2 can’t keep working$/).waitFor();
