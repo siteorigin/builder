@@ -242,19 +242,19 @@ describe('downloading the pictures the author asked for', () => {
 
   it('says why each picture could not be downloaded: an error answer, the wrong type, damaged bytes, an address refused', async () => {
     const s = await store();
-    const svg = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"/>');
+    const bmp = new TextEncoder().encode('BM');
     const cut = (await jpeg()).slice(0, 40);
     const { fetchImage } = fakeFetch({
-      'https://riverside.example/b.svg': { mime: 'image/svg+xml', bytes: svg },
+      'https://riverside.example/b.bmp': { mime: 'image/bmp', bytes: bmp },
       'https://riverside.example/c.jpg': { mime: 'image/jpeg', bytes: cut },
       'https://riverside.example/d.png': { mime: 'image/png', bytes: new TextEncoder().encode('<html>not found</html>') },
       'https://riverside.example/e.jpg': new AdapterError('too-large', 'its pictures are too large to sync')
     });
-    const urls = ['https://riverside.example/a.jpg', 'https://riverside.example/b.svg', 'https://riverside.example/c.jpg', 'https://riverside.example/d.png', 'https://riverside.example/e.jpg', 'http://riverside.example/f.jpg'];
+    const urls = ['https://riverside.example/a.jpg', 'https://riverside.example/b.bmp', 'https://riverside.example/c.jpg', 'https://riverside.example/d.png', 'https://riverside.example/e.jpg', 'http://riverside.example/f.jpg'];
     await downloadPictures(s, urls, { signal: new AbortController().signal, fetchImage });
     expect(urls.map((u) => s.outcomes.get(u))).toEqual([
       { problem: 'riverside.example answered 404' },
-      { problem: 'it is not a JPEG, PNG, WebP, GIF or AVIF picture' },
+      { problem: 'it is not a JPEG, PNG, WebP, GIF, AVIF or SVG picture' },
       { problem: 'it arrived incomplete' },
       { problem: 'it is damaged, or not the picture its type says' },
       { problem: 'it is larger than 25 MB' },

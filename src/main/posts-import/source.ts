@@ -304,5 +304,5 @@ export const MAX_EXPORT_BYTES = 64 * 1024 * 1024;
 export const MAX_MARKDOWN_FILE_BYTES = 2 * 1024 * 1024;
 /** The largest picture imported, as the library takes them. */
 export const MAX_PICTURE_BYTES = 25 * 1024 * 1024;
-/** Pictures an import brings. SVG drawings are added in Assets, where each is cleaned and checked on its own. */
+/** Pictures an import brings as they are. An SVG drawing is brought too, rebuilt as Assets rebuilds one (media.ts). */
 export const PICTURE_EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp', 'gif', 'avif'];
