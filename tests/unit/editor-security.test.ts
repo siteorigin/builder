@@ -58,7 +58,7 @@ describe("the editor's session", () => {
     expect(editorPermissionAllowed('loopback-network', EDITOR, isEditor)).toBe(true);
     // Not a player in the preview, a frame or a worker naming no page (a public site's service worker), or a page that
     // is not the editor's, and never the local network beyond this computer, under either name.
-    for (const asker of [PREVIEW, PLAYER, STARTING, { requestingUrl: 'about:blank', isMainFrame: false }, {}, { isMainFrame: true }, { requestingUrl: 'app://editor/index.html', isMainFrame: false }, { requestingUrl: 'https://example.com/', isMainFrame: true }, { requestingUrl: 'http://127.0.0.1:5173/', isMainFrame: true }])
+    for (const asker of [PREVIEW, PLAYER, STARTING, { requestingUrl: 'about:blank', isMainFrame: false }, {}, { isMainFrame: true }, { requestingUrl: 'app://editor/index.html' }, { requestingUrl: 'app://editor/index.html', isMainFrame: false }, { requestingUrl: 'https://example.com/', isMainFrame: true }, { requestingUrl: 'http://127.0.0.1:5173/', isMainFrame: true }])
       expect(editorPermissionAllowed('loopback-network', asker, isEditor), JSON.stringify(asker)).toBe(false);
     for (const p of ['local-network', 'local-network-access']) expect(editorPermissionAllowed(p, EDITOR, isEditor), p).toBe(false);
   });
@@ -66,7 +66,7 @@ describe("the editor's session", () => {
   it('answers a check and a request for the same permission alike', () => {
     const f = fakeSession();
     hardenEditorSession(f.ses as never, isEditor);
-    for (const asker of [EDITOR, PREVIEW, PLAYER, STARTING])
+    for (const asker of [EDITOR, PREVIEW, PLAYER, STARTING, {}])
       for (const p of ['clipboard-sanitized-write', 'clipboard-read', 'media', 'pointerLock', 'loopback-network', 'local-network', 'local-network-access']) {
         let granted: boolean | undefined;
         (f.request() as Request)(null, p, (g) => (granted = g), asker);
@@ -137,6 +137,7 @@ describe("the editor's content security policy", () => {
   it('leaves every other file exactly as it was fetched', () => {
     const script = new Response('export {}', { headers: { 'Content-Type': 'text/javascript' } });
     expect(withEditorHeaders(script, '/out/renderer/assets/index-a1.js')).toBe(script);
+    expect(withEditorHeaders(script, '/out/renderer/assets/page.html.js')).toBe(script);
   });
 
   it("is put first in the page's head, by the build, not written into index.html", () => {
