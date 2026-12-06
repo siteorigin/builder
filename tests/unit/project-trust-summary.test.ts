@@ -67,7 +67,7 @@ describe('trustSummary', () => {
   it('counts no host’s build tools SiteOrigin Builder added as packages the project brings (#3823)', async () => {
     const dir = plainProject();
     const pkg = JSON.parse(STARTER_PKG);
-    write(dir, 'package.json', json({ ...pkg, devDependencies: { ...pkg.devDependencies, '@sveltejs/adapter-cloudflare': '9.0.1', wrangler: '4.168.0', '@sveltejs/adapter-vercel': '7.0.5', zod: '4.1.0' } }));
+    write(dir, 'package.json', json({ ...pkg, devDependencies: { ...pkg.devDependencies, '@sveltejs/adapter-cloudflare': '9.0.1', wrangler: '4.168.0', '@sveltejs/adapter-vercel': '7.0.5', '@sveltejs/adapter-netlify': '7.1.0', zod: '4.1.0' } }));
     expect((await trustSummary(dir)).packages).toBe(1);
   });
 

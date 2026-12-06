@@ -155,8 +155,9 @@ describe('the adapter the starter builds with', () => {
   it('names no host’s adapter where Vite looks for it while loading the config: a new project has none (#3823)', async () => {
     const { readFileSync } = await vi.importActual<typeof import('node:fs')>('node:fs');
     const text = readFileSync(new URL(starterConfig), 'utf8');
-    expect(text).not.toMatch(/import\s*\(\s*['"`]@sveltejs\/adapter-(vercel|netlify|cloudflare)['"`]\s*\)/);
-    expect(text).not.toMatch(/from\s+['"]@sveltejs\/adapter-(vercel|netlify|cloudflare)['"]/);
+    // Not by its whole name anywhere: an import, a side-effect import or a require.
+    expect(text).not.toMatch(/['"`]@sveltejs\/adapter-(vercel|netlify|cloudflare)['"`]/);
+    expect(text).not.toMatch(/['"`]wrangler['"`]/);
   });
 
   it('refuses a host it does not know, naming the ones it does', async () => {

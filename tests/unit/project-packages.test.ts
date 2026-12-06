@@ -123,9 +123,9 @@ describe('what a change to the packages asks of npm (#1480)', () => {
     expect([...WEBSITE_TOOL_PACKAGES].sort()).toEqual([...STARTER_PACKAGES, ...hostTools].sort());
     // Added for Cloudflare: listed among the website's tools, and refused by name like the starter's.
     const pkg = JSON.parse(STARTER_PKG);
-    const added = JSON.stringify({ ...pkg, devDependencies: { ...pkg.devDependencies, '@sveltejs/adapter-cloudflare': '9.0.1', wrangler: '4.168.0' } });
+    const added = JSON.stringify({ ...pkg, devDependencies: { ...pkg.devDependencies, '@sveltejs/adapter-cloudflare': '9.0.1', wrangler: '4.168.0', '@sveltejs/adapter-vercel': '7.0.5', '@sveltejs/adapter-netlify': '7.1.0' } });
     const list = await listPackages(join(root, 'none'), added);
-    expect(list.filter((p) => p.tool).map((p) => p.name)).toEqual(['@sveltejs/adapter-cloudflare', '@sveltejs/adapter-node', '@sveltejs/adapter-static', '@sveltejs/kit', '@sveltejs/vite-plugin-svelte', 'rolldown', 'svelte', 'vite', 'wrangler']);
+    expect(list.filter((p) => p.tool).map((p) => p.name)).toEqual(['@sveltejs/adapter-cloudflare', '@sveltejs/adapter-netlify', '@sveltejs/adapter-node', '@sveltejs/adapter-static', '@sveltejs/adapter-vercel', '@sveltejs/kit', '@sveltejs/vite-plugin-svelte', 'rolldown', 'svelte', 'vite', 'wrangler']);
     for (const name of hostTools) {
       expect(packageRequest({ remove: name }, added)).toMatchObject({ ok: false, message: expect.stringMatching(/first time the site is published to its host/) });
       expect(packageRequest({ add: name }, STARTER_PKG)).toMatchObject({ ok: false, message: expect.stringMatching(/one of the website’s own tools/) });

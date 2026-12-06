@@ -72,12 +72,19 @@ describe('a host’s build tools (#3820)', () => {
     const kept = JSON.parse(seededHostToolsLock(JSON.stringify(mine), reference)).packages;
     expect(kept['node_modules/@cloudflare/vite-plugin']).toEqual(mine.packages['node_modules/@cloudflare/vite-plugin']);
     expect(kept['node_modules/wrangler']).toEqual(ref['node_modules/wrangler']);
-    if (nested) {
-      const parent = nested.slice(0, nested.lastIndexOf('/node_modules/'));
-      const other = JSON.parse(starterLock);
-      other.packages[parent] = { version: '0.0.1', resolved: 'https://registry.npmjs.org/x/-/x-0.0.1.tgz', integrity: 'sha512-other' };
-      expect(JSON.parse(seededHostToolsLock(JSON.stringify(other), reference)).packages[nested]).toBeUndefined();
-    }
+    expect(nested).toBeDefined();
+    const parent = nested!.slice(0, nested!.lastIndexOf('/node_modules/'));
+    const other = JSON.parse(starterLock);
+    other.packages[parent] = { version: '0.0.1', resolved: 'https://registry.npmjs.org/x/-/x-0.0.1.tgz', integrity: 'sha512-other' };
+    expect(JSON.parse(seededHostToolsLock(JSON.stringify(other), reference)).packages[nested!]).toBeUndefined();
+    // The same version from another place, or with another checksum, is another package too.
+    const elsewhere = JSON.parse(starterLock);
+    elsewhere.packages[parent] = { ...(ref[parent] as object), integrity: 'sha512-another' };
+    expect(JSON.parse(seededHostToolsLock(JSON.stringify(elsewhere), reference)).packages[nested!]).toBeUndefined();
+    // The reference's own, at the same place: what sits under it is seeded.
+    const same = JSON.parse(starterLock);
+    same.packages[parent] = ref[parent];
+    expect(JSON.parse(seededHostToolsLock(JSON.stringify(same), reference)).packages[nested!]).toEqual(ref[nested!]);
     // What can't be read, or holds no list of its packages, is left as it is.
     for (const lock of ['', 'not json', JSON.stringify({ lockfileVersion: 1, dependencies: {} })]) expect(seededHostToolsLock(lock, reference)).toBe(lock);
     expect(seededHostToolsLock(starterLock, 'not json')).toBe(starterLock);
