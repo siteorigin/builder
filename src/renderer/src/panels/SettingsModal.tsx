@@ -4,7 +4,7 @@ import { TriangleAlert, Check, CircleAlert, CircleDashed, Cloud, ExternalLink, E
 import type { AppSettings, CredentialProtection, GitRuntimeInfo, SettingsPatch, ProviderConnectResult, ProviderId, ProviderTestResult } from '@shared/api';
 import { PROVIDER_BILLING_URLS } from '@shared/links';
 import { api, getState, setState, toast, useStore, confirmDialog, refreshProviders, saveSettings, setProviders } from '../store';
-import { keyKnownBroken, LOCAL_REASON, localProblem, modelPickerRows, providerToActivate, type LocalListing, type ModelPickerRow } from '../lib/modelPicker';
+import { keyKnownBroken, LOCAL_REASON, localProblem, modelPickerRows, providerToActivate, setUpRows, type LocalListing, type ModelPickerRow } from '../lib/modelPicker';
 import { defaultChatModel, sameChatModel } from '../lib/chatModel';
 import { Modal, Segmented, Spinner, SwitchRow, Tabs } from '../components/ui';
 import { DisclosureMark } from '../components/Disclosure';
@@ -12,6 +12,7 @@ import { aiFeaturesOn } from '../lib/ai-features';
 import { setAiFeatures as switchAiFeatures } from '../lib/ai-switch';
 import { Tooltip } from '../components/Tooltip';
 import { InlineRow, LocalModelSettings, StackedRow, type LocalServerStatus } from './LocalModelSettings';
+import { serviceStatus, SiteOriginAiSettings } from './SiteOriginAiSettings';
 import { checkLocalBaseURL, keyDoubt, localKeyProblem, localModelName } from '@shared/local';
 import { PROVIDER_LABELS } from '@shared/turn-model';
 import { MyThemes } from './MyThemes';
@@ -112,7 +113,7 @@ export function SettingsModal() {
   const [askedFor] = useState(viewed);
   const [tab, setTab] = useState<string>(modal?.kind === 'settings' && modal.tab ? modal.tab : 'general');
   const [showKey, setShowKey] = useState(false);
-  const [keys, setKeys] = useState<Record<ProviderId, string>>({ openai: '', anthropic: '', local: '' });
+  const [keys, setKeys] = useState<Record<ProviderId, string>>({ siteorigin: '', openai: '', anthropic: '', local: '' });
   const [testing, setTesting] = useState<ProviderId | null>(null);
   // What the running test was started with, so editing the key or model mid-test shows the new draft as untested.
   const [testingWith, setTestingWith] = useState('');
@@ -123,10 +124,10 @@ export function SettingsModal() {
   // Each provider's last test result, kept while another provider's row is open (#3393).
   const [tests, setTests] = useState<Partial<Record<ProviderId, TestResult>>>({});
   // Bumped when a provider's own key is saved or removed: a test result is only ever for the key it used.
-  const [keyRevisions, setKeyRevisions] = useState<Record<ProviderId, number>>({ openai: 0, anthropic: 0, local: 0 });
+  const [keyRevisions, setKeyRevisions] = useState<Record<ProviderId, number>>({ siteorigin: 0, openai: 0, anthropic: 0, local: 0 });
   // Counts edits to each provider's typed key, so a test result never outlives the text it tested (the key itself
   // is not kept), and the edit count at which each provider's typed key last failed a test.
-  const [keyEdits, setKeyEdits] = useState<Record<ProviderId, number>>({ openai: 0, anthropic: 0, local: 0 });
+  const [keyEdits, setKeyEdits] = useState<Record<ProviderId, number>>({ siteorigin: 0, openai: 0, anthropic: 0, local: 0 });
   const [failedDrafts, setFailedDrafts] = useState<Partial<Record<ProviderId, number>>>({});
   // Bumped when the provider or model changes, so a result is never shown again for a setup it no longer describes
   // and a test still running for the old one is dropped when it answers.
@@ -134,14 +135,14 @@ export function SettingsModal() {
   // A provider's models, and for a local server its address and saved key, are its setup. Opening another provider's
   // row changes none of them, so a result stays with the provider it describes.
   const setupOf = (p: ProviderId) => [settings?.ai.models[p] ?? '', p === 'local' ? `${settings?.ai.local.baseURL}\n${keyRevisions.local}` : ''].join('\n');
-  const testedSetup = JSON.stringify((['openai', 'anthropic', 'local'] as const).map(setupOf));
+  const testedSetup = JSON.stringify((['siteorigin', 'openai', 'anthropic', 'local'] as const).map(setupOf));
   const lastSetup = useRef(testedSetup);
   useEffect(() => {
     if (lastSetup.current === testedSetup) return;
     const before = JSON.parse(lastSetup.current) as string[];
     lastSetup.current = testedSetup;
     // Only the providers whose setup changed lose their result.
-    const changed = (['openai', 'anthropic', 'local'] as const).filter((p, i) => before[i] !== setupOf(p));
+    const changed = (['siteorigin', 'openai', 'anthropic', 'local'] as const).filter((p, i) => before[i] !== setupOf(p));
     testRun.current += 1;
     setTests((all) => Object.fromEntries(Object.entries(all).filter(([p]) => !changed.includes(p as ProviderId))));
     setTesting(null);
@@ -224,7 +225,7 @@ export function SettingsModal() {
     if (providers.some((p) => p.keysProblem)) return;
     if (localConfigured && (localListing.state !== 'listed' || listingAnswered.current !== listingAsked.current)) return;
     landed.current = true;
-    if (!modelPickerRows(providers, settings.ai, localListing).some((r) => r.kind === 'model')) setViewed(defaultChatModel(settings.ai).provider);
+    if (!setUpRows(modelPickerRows(providers, settings.ai, localListing), settings.ai.provider).length) setViewed(defaultChatModel(settings.ai).provider);
   }, [settings, tab, providers, localConfigured, localListing]);
   // A test still running when Settings closes describes nothing on screen, and must not switch Chat when it answers.
   useEffect(
@@ -353,7 +354,7 @@ export function SettingsModal() {
   const isLocal = provider === 'local';
   /** Saves a local server's typed key (Advanced server options). A hosted provider's key is saved by Connect. */
   const saveKey = async () => {
-    if (keyWrite.current) return;
+    if (keyWrite.current || provider === 'siteorigin') return;
     const submitted = keys[provider].trim();
     keyWrite.current = true;
     setKeyBusy(true);
@@ -402,7 +403,7 @@ export function SettingsModal() {
    */
   const connectKey = async () => {
     const p = provider;
-    if (p === 'local' || keyWrite.current) return;
+    if (p === 'local' || p === 'siteorigin' || keyWrite.current) return;
     const submitted = keys[p].trim();
     if (!submitted || status?.keysProblem) return;
     const edits = keyEdits[p];
@@ -462,7 +463,7 @@ export function SettingsModal() {
    */
   const saveAnyway = async () => {
     const p = provider;
-    if (keyWrite.current) return;
+    if (keyWrite.current || p === 'siteorigin') return;
     const submitted = keys[p].trim();
     if (!submitted) return;
     const edits = keyEdits[p];
@@ -539,7 +540,7 @@ export function SettingsModal() {
       tone: 'danger',
       icon: 'key'
     });
-    if (!ok || keyWrite.current) return;
+    if (!ok || keyWrite.current || provider === 'siteorigin') return;
     keyWrite.current = true;
     setKeyBusy(true);
     if (!isLocal) dropSavedCheck();
@@ -893,7 +894,9 @@ export function SettingsModal() {
     <div className="settings-provider-note settings-provider-destination">
       <Shield aria-hidden="true" />
       <span>
-        {!isLocal ? (
+        {provider === 'siteorigin' ? (
+          'Your requests and the relevant page text go to SiteOrigin, over the internet.'
+        ) : !isLocal ? (
           `Your requests and the relevant page text go to ${label}.`
         ) : localRemoteHost ? (
           <>
@@ -909,7 +912,7 @@ export function SettingsModal() {
     <div className="settings-provider-note" id="settings-provider-note">
       <Info aria-hidden="true" />
       <span>
-        {!isLocal && `${label} bills your account for usage. `}
+        {provider === 'siteorigin' ? 'Free, within its usage limits: nothing is billed. ' : !isLocal && `${label} bills your account for usage. `}
         {AI_TEXT_FILE_PRIVACY} {AI_IMAGE_PRIVACY}
       </span>
     </div>
@@ -947,8 +950,9 @@ export function SettingsModal() {
   // A local default can't take a message while its server is down or empty, or no longer lists the model: said here
   // as the composer would find it. While the server is still being asked, nothing is claimed either way.
   const problem = localProblem(localListing);
-  // Nothing set up yet, the Default model row follows the providers (#3772); otherwise it leads them.
-  const firstVisit = !pickerRows.length;
+  // Nothing set up yet, the Default model row follows the providers (#3772); otherwise it leads them. The free tier is
+  // offered to everyone, so it alone isn't a provider set up (#3865).
+  const firstVisit = !setUpRows(pickerRows, settings.ai.provider).length;
   const where = firstVisit ? 'above' : 'below';
   const localDown = defaultModel.provider === 'local' && defaultStatus?.configured && localListing.state === 'listed'
     ? problem === 'auth'
@@ -976,16 +980,17 @@ export function SettingsModal() {
   const defaultBroken = !defaultStatus?.configured || !!localDown || !!keyTrouble;
   const groups = providers.map((p) => ({ provider: p, rows: pickerRows.filter((r) => r.provider === p.id) })).filter((g) => g.rows.length || unlistedDefault?.provider === g.provider.id);
   // Nothing set up yet is a first visit, not a fault: the default is named, and the next step is in the providers.
-  const noneReady = firstVisit;
+  // No model to choose at all: the menu waits for one. The free tier is always there to choose, so this is rare.
+  const noneReady = !pickerRows.length;
   const setUpWord = (p: ProviderId) => (p === 'local' ? `once ${nameOf(p)} is set up` : `once ${nameOf(p)} has a key`);
   const defaultName = unlistedDefault?.label ?? pickerRows.find((r) => sameChatModel({ provider: r.provider, id: r.id }, defaultModel))?.label;
   const defaultHint =
-    noneReady && !localDown
-      ? `New chats start with ${defaultName ?? 'this model'} ${setUpWord(defaultModel.provider)}. ${defaultModel.provider === 'local' ? 'Set it up' : 'Add one'} ${where}, or set up another provider.`
+    firstVisit && !localDown
+      ? `New chats start with ${defaultName ?? 'this model'} ${setUpWord(defaultModel.provider)}. ${defaultModel.provider === 'local' ? 'Set it up' : 'Add one'} ${where}, choose the free SiteOrigin AI here, or set up another provider.`
       : defaultModel.provider === 'local' && !defaultModel.id && firstLocal
         ? `New chats start with the local server’s first model, now ${localModelName(firstLocal)}. Any chat can switch in its own model menu.`
         : 'New chats start with this model. Any chat can switch in its own model menu.';
-  const defaultError = !defaultBroken ? null : localDown ?? keyTrouble ?? (noneReady ? null : `${nameOf(defaultModel.provider)} isn’t set up, so new chats can’t start. Choose another model, or set ${nameOf(defaultModel.provider)} up below.`);
+  const defaultError = !defaultBroken ? null : localDown ?? keyTrouble ?? (firstVisit ? null : `${nameOf(defaultModel.provider)} isn’t set up, so new chats can’t start. Choose another model, or set ${nameOf(defaultModel.provider)} up below.`);
   const chooseDefault = (key: string) => {
     const row = pickerRows.find((r) => optionKey(r) === key);
     if (row) void update(row.patch).catch((e: unknown) => toast(`The default model couldn’t be changed: ${errorText(e)}`, 'error'));
@@ -1032,6 +1037,11 @@ export function SettingsModal() {
    * while it can't take a message, Edit once it can.
    */
   const providerState = (p: (typeof providers)[number]): { text: string; problem?: boolean; action: 'Add key' | 'Set up' | 'Edit' } => {
+    // The free tier needs nothing set up: what it showed last, a fault only while the default needs it (#3865).
+    if (p.id === 'siteorigin') {
+      const said = serviceStatus(p.serviceCheck);
+      return { text: p.serviceCheck ? said.title : 'Free · no key', problem: said.tone === 'problem' && chosen === 'siteorigin', action: 'Edit' };
+    }
     if (p.id === 'local') {
       if (!p.configured) return { text: 'Not set up', action: 'Set up' };
       if (localListing.state === 'loading') return { text: 'Checking server…', action: 'Edit' };
@@ -1061,7 +1071,9 @@ export function SettingsModal() {
     if (viewed !== p) revealProvider(p);
   };
   const providerBody = (p: ProviderId) =>
-    p === 'local' ? (
+    p === 'siteorigin' ? (
+      <SiteOriginAiSettings status={providers.find((x) => x.id === 'siteorigin')} />
+    ) : p === 'local' ? (
       <LocalModelSettings settings={settings} update={update} keyRevision={keyRevisions.local} keySaved={keySaved} revealKey={(keyNotice?.provider === 'local' && keyNotice.kind === 'failed') || !!keys.local.trim()} status={connection} keyField={keyField} onBlocked={setLocalBlocked} onStatus={onLocalStatus} />
     ) : (
       hostedCard
@@ -1084,7 +1096,7 @@ export function SettingsModal() {
             <button type="button" className="settings-provider-toggle" id={`settings-provider-${p.id}-toggle`} data-autofocus={askedFor === p.id ? '' : undefined} aria-expanded={open} aria-controls={`settings-provider-${p.id}`} onClick={() => toggleProvider(p.id)}>
               <DisclosureMark />
               <span className="settings-provider-icon" aria-hidden="true">
-                {p.id === 'local' ? <Laptop /> : <Cloud />}
+                {p.id === 'local' ? <Laptop /> : p.id === 'siteorigin' ? <Sparkles /> : <Cloud />}
               </span>
               <span className="settings-provider-name">{p.label}</span>
               <span className={`badge settings-provider-state${state.problem ? ' red' : ''}`}>
@@ -1142,7 +1154,7 @@ export function SettingsModal() {
   const keyHint = status?.keyHint;
   const checkingSaved = !isLocal && savedChecking === provider;
   const openKeys = () => void api.app.openExternal(keyUrl);
-  const billingUrl = provider === 'local' ? null : PROVIDER_BILLING_URLS[provider];
+  const billingUrl = provider === 'local' || provider === 'siteorigin' ? null : PROVIDER_BILLING_URLS[provider];
   const external = (text: string, url: string | null, { small = true, primary = false } = {}) => (
     <Tooltip state="Opens in your browser">
       <button type="button" className={`btn${small ? ' btn-sm' : ''}${primary ? ' btn-primary' : ''}`} onClick={() => url && void api.app.openExternal(url)}>
@@ -1568,12 +1580,12 @@ export function SettingsModal() {
                     <>
                       {/* Nothing set up yet, there is no model to choose: the providers come first (#3772). The list
                           keeps its place either way, so connecting one leaves its open setup where it is. */}
-                      {!noneReady && <div className="settings-group">{defaultRow}</div>}
+                      {!firstVisit && <div className="settings-group">{defaultRow}</div>}
                       <h3 className="settings-group-title" id="settings-providers-title">
                         Providers
                       </h3>
                       {providersList()}
-                      {noneReady && <div className="settings-group">{defaultRow}</div>}
+                      {firstVisit && <div className="settings-group">{defaultRow}</div>}
                     </>
                   )}
                 </>

@@ -79,7 +79,7 @@ export function ResultCard({
   const repair = latest ? r.repair : undefined;
   // A rejected key, or an account with no credit, is the failed turn's provider's, whatever is chosen now.
   const failedProvider = turnRecipient(m)?.provider;
-  const billingUrl = repair === 'billing' && failedProvider && failedProvider !== 'local' ? PROVIDER_BILLING_URLS[failedProvider] : undefined;
+  const billingUrl = repair === 'billing' && (failedProvider === 'openai' || failedProvider === 'anthropic') ? PROVIDER_BILLING_URLS[failedProvider] : undefined;
   const openAiSettings = () => setState({ modal: { kind: 'settings', tab: 'ai', ...(failedProvider ? { provider: failedProvider } : {}) } });
   const { issues, unverified, passes } = checksOf(r);
   const locations = storedLocations(r.locations);

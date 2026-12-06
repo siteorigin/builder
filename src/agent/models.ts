@@ -1,11 +1,15 @@
 import type { ProviderId } from '@shared/api';
 import { localModelName } from '@shared/local';
 import { localModelProfile } from '@shared/local-models';
+import { SITEORIGIN_AI_MODEL } from '@shared/siteorigin-ai';
+import type { PromptProfile, ToolSelection } from './types';
 
 export { DEFAULT_LOCAL_PROFILE, LOCAL_MODEL_PROFILES, localModelProfile, type LocalModelProfile } from '@shared/local-models';
 
 /** Tested model list. The settings screen also accepts a custom model ID. */
 export const PROVIDER_MODELS: Record<ProviderId, Array<{ id: string; label: string; note?: string; contextWindow: number; maxOutput: number }>> = {
+  // The free tier serves one model, and takes no other (#3865).
+  siteorigin: [{ id: SITEORIGIN_AI_MODEL.id, label: SITEORIGIN_AI_MODEL.label, note: SITEORIGIN_AI_MODEL.note, contextWindow: SITEORIGIN_AI_MODEL.contextWindow, maxOutput: SITEORIGIN_AI_MODEL.maxOutput }],
   openai: [
     { id: 'gpt-6.2-sol', label: 'GPT-6.2 Sol', note: 'Recommended for everyday writing and edits', contextWindow: 400000, maxOutput: 32000 },
     { id: 'gpt-6.2-astra', label: 'GPT-6.2 Astra', note: 'For complex edits with several requirements', contextWindow: 400000, maxOutput: 32000 },
@@ -33,9 +37,19 @@ export function modelInfo(provider: ProviderId, id: string) {
 }
 
 /**
- * Whether a model takes a picture beside a tool's result and can see it (#3273): every model the app lists for a
- * hosted provider does. A custom model ID, and a local model, are taken not to: a tool gives them its text alone.
+ * Whether a model takes a picture beside a tool's result and can see it (#3273): every model the app lists for OpenAI and
+ * Anthropic does. A custom model ID, a local model, and the free SiteOrigin tier's text-only model are taken not to: a
+ * tool gives them its text alone.
  */
 export function modelSees(provider: ProviderId, id: string): boolean {
-  return provider !== 'local' && PROVIDER_MODELS[provider].some((m) => m.id === id);
+  return (provider === 'openai' || provider === 'anthropic') && PROVIDER_MODELS[provider].some((m) => m.id === id);
+}
+
+/**
+ * How a provider's model was trained to be asked (#3861): the free SiteOrigin tier is fine-tuned for a minimal system
+ * message and a short list of the tools relevant to each turn; the frontier providers take the whole prompt and every
+ * tool. The prompt profile (#3862), tool selection (#3863) and routing between tiers (#3866) read this.
+ */
+export function modelProfile(provider: ProviderId): { promptProfile: PromptProfile; toolSelection: ToolSelection } {
+  return provider === 'siteorigin' ? { promptProfile: 'lean', toolSelection: 'intelligent' } : { promptProfile: 'full', toolSelection: 'all' };
 }

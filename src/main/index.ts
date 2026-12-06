@@ -34,7 +34,9 @@ import { captureMainErrors, createMainLog } from './main-log';
 import { startTrace, stopTrace, trace, traced, tracing } from './trace';
 import { writingMenuTemplate } from './writing-menu';
 import { credentialProtection, credentialWritesBusy, credentialWritesSettled, CredentialsLockedError, MOCK_KEYCHAIN, osCredentialKeys, resumeCredentialProtection, setCredentialProtection, useCredentialKeys } from './credential-protection';
-import { currentShortcuts, loadSettings, localCheckEpoch, localCheckRecorder, localEndpoint, pinRecent, providerStatuses, recents, recordKeyCheck, removeRecent, setKey, settingsPatch, updateSettings, getKey } from './settings';
+import { currentShortcuts, loadSettings, localCheckEpoch, localCheckRecorder, localEndpoint, pinRecent, providerStatuses, recents, recordKeyCheck, recordSiteOriginCheck, removeRecent, setKey, settingsPatch, siteOriginOrigin, siteOriginSession, updateSettings, getKey } from './settings';
+import { SiteOriginAdapter, testSiteOrigin } from '@agent/siteorigin';
+import { SITEORIGIN_AI_MODEL } from '@shared/siteorigin-ai';
 import { localServerKey } from '@shared/local';
 import type { Recipient } from '@shared/turn-model';
 import { Orchestrator, type RunDelegation } from '@agent/orchestrator';
@@ -524,6 +526,18 @@ function admitAi(work: Set<AbortController>): AbortController | null {
 /** OpenAI and Anthropic, each loaded with its SDK the first time it is used (cloud-providers.ts). */
 const cloudProviders = createCloudProviders();
 
+/**
+ * The free SiteOrigin AI tier's options (#3865): the app's one session, and a fetch that sends nothing once AI features
+ * are off, whatever was under way, so a session renewed meanwhile is never followed by a request. `signal` stops a
+ * connection test's requests with it.
+ */
+const siteOriginOptions = (signal?: AbortSignal) => {
+  const send = deadlineFetch ?? fetch;
+  const gated: typeof fetch = (input, init) =>
+    !aiFeaturesOn || signal?.aborted ? Promise.reject(Object.assign(new Error(AI_OFF), { name: 'AbortError' })) : send(input, signal ? { ...init, signal: init?.signal ? AbortSignal.any([init.signal, signal]) : signal } : init);
+  return { origin: siteOriginOrigin(), auth: siteOriginSession().auth, fetch: gated, onCheck: recordSiteOriginCheck };
+};
+
 async function orchestratorAdapter(signal?: AbortSignal) {
   return orchestratorDeps.adapter(signal);
 }
@@ -536,6 +550,8 @@ const orchestratorDeps = {
     // The conversation's own model (#3393), or the default model for a request that names none.
     const provider = want?.provider ?? s.provider;
     if (!provider) return { error: 'Choose an AI provider in Settings to use the assistant.', repair: 'settings' };
+    // The free tier needs no key: its session is asked for by the first request, not here.
+    if (provider === 'siteorigin') return { adapter: new SiteOriginAdapter(siteOriginOptions()), model: SITEORIGIN_AI_MODEL.id, provider };
     if (provider === 'local') {
       const epoch = localCheckEpoch();
       // The same reading of Settings as the provider: a model chosen meanwhile is the next request's. With none
@@ -975,6 +991,8 @@ function registerIpc() {
     if (aiOff) {
       aiFeaturesOn = false;
       for (const test of cloudTestAborts) test.abort();
+      // A SiteOrigin AI session being issued stops, and the token in memory is forgotten.
+      siteOriginSession().reset();
       // A guest's own request on the host's AI stops with it: nothing more is asked of a provider on its behalf.
       controller.remote.stopOwnAi();
     }
@@ -1576,10 +1594,24 @@ function registerIpc() {
   });
   // Tests the key and model as typed in Settings when given, so an unsaved key can be checked before saving.
   handle('ai:test', async (p: ProviderId, typedKey?: unknown, typedModel?: unknown) => {
-    if (p !== 'openai' && p !== 'anthropic' && p !== 'local') return { ok: false, message: 'Unknown provider.' };
+    if (p !== 'openai' && p !== 'anthropic' && p !== 'local' && p !== 'siteorigin') return { ok: false, message: 'Unknown provider.' };
     const typed = typeof typedKey === 'string' ? typedKey.trim() : '';
     const custom = typeof typedModel === 'string' ? typedModel.trim() : '';
     if (typed.length > 1000 || custom.length > 200) return { ok: false, message: 'That key or model ID is too long.' };
+    if (p === 'siteorigin') {
+      // The free tier has no key and one model: a test sends one short message, with no project content.
+      if (typed || (custom && custom !== SITEORIGIN_AI_MODEL.id)) return { ok: false, message: 'SiteOrigin AI needs no key and serves one model.' };
+      const abort = admitAi(cloudTestAborts);
+      if (!abort) return { ok: false, message: AI_OFF };
+      try {
+        if (await aiFeaturesOff()) return { ok: false, message: AI_OFF };
+        if (aiJournal && !aiJournal.admit()) return { ok: false, message: AI_TURNS_SPENT };
+        const r = await testSiteOrigin(siteOriginOptions(abort.signal), abort.signal);
+        return abort.signal.aborted ? { ok: false, message: AI_OFF } : r;
+      } finally {
+        cloudTestAborts.delete(abort);
+      }
+    }
     if (p === 'local') {
       // Registered before the saved setup is read, so remote access withdrawn or AI features turned off meanwhile stops it too.
       const abort = admitAi(testAborts);

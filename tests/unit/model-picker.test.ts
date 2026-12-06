@@ -2,13 +2,13 @@ import { describe, expect, it } from 'vitest';
 import type { ProviderStatus } from '@shared/api';
 import { modelPickerRows, providerToActivate, type LocalListing, type ModelPickerRow } from '../../src/renderer/src/lib/modelPicker';
 
-const status = (id: ProviderStatus['id'], configured: boolean, models: ProviderStatus['models'] = []): ProviderStatus => ({ id, label: { openai: 'OpenAI', anthropic: 'Anthropic', local: 'Local model' }[id], configured, source: configured ? 'stored' : null, storage: 'local-file', models });
+const status = (id: ProviderStatus['id'], configured: boolean, models: ProviderStatus['models'] = []): ProviderStatus => ({ id, label: { siteorigin: 'SiteOrigin AI', openai: 'OpenAI', anthropic: 'Anthropic', local: 'Local model' }[id], configured, source: configured ? 'stored' : null, storage: 'local-file', models });
 const OPENAI = [
   { id: 'gpt-a', label: 'GPT A', note: 'Recommended for most edits' },
   { id: 'gpt-b', label: 'GPT B' }
 ];
 const ANTHROPIC = [{ id: 'claude-a', label: 'Claude A' }];
-const ai = (provider: 'openai' | 'anthropic' | 'local', models: Partial<Record<'openai' | 'anthropic' | 'local', string>> = {}) => ({ provider, models: { openai: 'gpt-a', anthropic: 'claude-a', local: '', ...models } });
+const ai = (provider: 'openai' | 'anthropic' | 'local', models: Partial<Record<'openai' | 'anthropic' | 'local', string>> = {}) => ({ provider, models: { siteorigin: 'siteorigin-qwen4-35b-a4b', openai: 'gpt-a', anthropic: 'claude-a', local: '', ...models } });
 const shape = (rows: ModelPickerRow[]) => rows.map((r) => (r.kind === 'heading' ? `# ${r.label}` : r.kind === 'model' ? `${r.checked ? '✓' : ' '} ${r.provider}:${r.id ?? 'auto'} ${r.label}` : r.kind === 'setup' ? `${r.provider} [${r.action}]` : `${r.provider} (${r.label})`));
 
 describe('the composer’s model menu (#954)', () => {

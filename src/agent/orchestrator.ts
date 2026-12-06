@@ -72,7 +72,7 @@ import { modelInfo } from './models';
 import { asksAboutTasks, ticksOff, TASK_RUN_LABEL, taskWriteIntent, tasksOnly, updateTasksTool, withoutTaskAsks } from './task-tools';
 import { MAX_REPLAYED_ANSWER, readRecipient, turnModelTexts } from '@shared/turn-model';
 import { planReplay, replayStart, summarizeEarlier, summaryText, type EarlierSummary } from '@shared/earlier-summary';
-import { type ActiveRun, type AuthorSave, CONTINUE, LIMITS, NO_SPAN, OVERLAPPING_TOOLS, QUESTION_TOOLS, REUSABILITY_CHECKS, type RunDelegation, type RunSession, type RunTranscript, type RunUsage, addUsage, endpointGuidance, guestRunLabel, plainFailure, repeatedFailureSummary, sleep, typedAnswer } from './orchestrator-shared';
+import { type ActiveRun, type AuthorSave, CONTINUE, LIMITS, NO_SPAN, OVERLAPPING_TOOLS, QUESTION_TOOLS, REUSABILITY_CHECKS, RETRY_WAIT_CAP_MS, type RunDelegation, type RunSession, type RunTranscript, type RunUsage, addUsage, endpointGuidance, guestRunLabel, plainFailure, repeatedFailureSummary, sleep, typedAnswer } from './orchestrator-shared';
 import { ASK_LOCATE_NUDGE, ASK_REPEAT_NUDGE, HELD_AFTER_DECLINE, IMAGE_YES, type ImageImport, LIBRARY_YES, NOTE_WRITES, OFF_SITE_WRITES, READ_ONLY_REFUSAL, REPEATED_READ, RERUN_READS, REVIEW_YES, STOPPED_ANSWER, UNAPPLIED_EDIT, UNAPPLIED_EDIT_CHECK, UNAPPLIED_EDIT_NUDGE, UNCHANGED, VERSION_YES, WRITE_NO, askDestination, attachedImages, batchChecks, claimsEdit, codeDesignIn, editingComponent, hasPrivateContext, mutatingCall, placedOnPage, pointsThroughEditor, readableComponent, readableSelection, savedImages, sentence, snapshotReadKey, systemPrompt, systemSplit, tasksReadOutside, viewOutside, withAttachments } from './orchestrator-prompts';
 import { ConversationStore, privateFolder } from './orchestrator-conversations';
 export { repeatedFailureSummary, plainFailure, LIMITS, addUsage, endpointGuidance, guestRunLabel } from './orchestrator-shared';
@@ -2774,8 +2774,11 @@ export class Orchestrator extends ConversationStore {
             if (done) break;
             if (expired) break;
             if (!err || err.code === 'cancelled') throw new Error('Canceled');
-            if (['rate_limit', 'overloaded', 'network'].includes(err.code) && attempt < LIMITS.providerRetries) {
-              const wait = Math.min(err.retryAfterMs ?? 1000 * 3 ** attempt, 20000);
+            // The free SiteOrigin tier's wait is the service's own (#3865): asking again sooner only meets another refusal,
+            // so a wait longer than a retry takes is said rather than cut short.
+            const longWait = ad.provider === 'siteorigin' && (err.retryAfterMs ?? 0) > RETRY_WAIT_CAP_MS;
+            if (['rate_limit', 'overloaded', 'network'].includes(err.code) && attempt < LIMITS.providerRetries && !longWait) {
+              const wait = Math.min(err.retryAfterMs ?? 1000 * 3 ** attempt, RETRY_WAIT_CAP_MS);
               const a = addActivity(`${err.message} Retrying…`, 'provider');
               await sleep(wait, turn.signal);
               if (signal.aborted) throw new Error('Canceled');
@@ -2880,8 +2883,12 @@ export class Orchestrator extends ConversationStore {
           }
           // A rejected key, or a server or model that is not usable as set up, is fixed in AI settings; an account with
           // no credit, on the provider's billing page.
-          const repair = failed.billing ? 'billing' : failed.code === 'auth' ? 'key' : failed.setup ? 'settings' : undefined;
-          await revertAndFinish('failed', failed.code === 'auth' ? 'The AI provider rejected the API key. Update it in Settings.' : `The AI request failed: ${failed.message}`, failed.message, repair);
+          // The free SiteOrigin tier has no key: a refused session is tested in Settings, and a used-up allowance waits
+          // for its reset or another provider, neither on a billing page (#3865).
+          const free = ad.provider === 'siteorigin';
+          const repair = failed.billing && !free ? 'billing' : failed.code === 'auth' ? (free ? 'settings' : 'key') : failed.setup || failed.code === 'quota_exhausted' ? 'settings' : undefined;
+          const said = failed.code === 'auth' && !free ? 'The AI provider rejected the API key. Update it in Settings.' : `The AI request failed: ${failed.message}`;
+          await revertAndFinish('failed', said, failed.message, repair);
           return;
         }
         if (!done) throw new Error('Canceled');

@@ -14,7 +14,20 @@ export interface ModelCapabilities {
   sharedSchemas?: boolean;
   /** The model takes a picture beside a tool's result and can see it (#3273): a tool asks for none otherwise. */
   vision?: boolean;
+  /**
+   * The instructions the model was trained for (#3861): `full`, the whole frontier system prompt; `lean`, a minimal
+   * system message for a model fine-tuned on Builder's work (#3862). Unset: `full`.
+   */
+  promptProfile?: PromptProfile;
+  /**
+   * How the tools offered on a turn are chosen (#3861): `all`, every tool the request may use; `intelligent`, only the
+   * ones relevant to the turn, for a fine-tuned model that expects a short list (#3863). Unset: `all`.
+   */
+  toolSelection?: ToolSelection;
 }
+
+export type PromptProfile = 'full' | 'lean';
+export type ToolSelection = 'all' | 'intelligent';
 
 /**
  * A picture a tool's result carries for a model that can see it (#3273): a small JPEG of a website inspect_website
@@ -86,8 +99,11 @@ export interface ContextOverflow {
   retried?: boolean;
 }
 
-/** `unreachable`: nothing answered at the server's address, so retrying at once will not help. */
-export type ModelErrorCode = 'auth' | 'rate_limit' | 'overloaded' | 'network' | 'unreachable' | 'invalid_request' | 'cancelled' | 'unknown';
+/**
+ * `unreachable`: nothing answered at the server's address, so retrying at once will not help. `quota_exhausted`: a free
+ * allowance is used up until it resets (the SiteOrigin AI tier), so retrying before then will not help either.
+ */
+export type ModelErrorCode = 'auth' | 'rate_limit' | 'quota_exhausted' | 'overloaded' | 'network' | 'unreachable' | 'invalid_request' | 'cancelled' | 'unknown';
 
 export type ModelEvent =
   | { type: 'text'; delta: string }
@@ -95,7 +111,8 @@ export type ModelEvent =
   | { type: 'done'; stopReason: StopReason; text: string; toolCalls: ToolCall[]; providerData?: unknown; usage?: TokenUsage }
   /** `setup`: the server or model is not usable as set up (not this request's fault), so the fix is in AI settings. */
   /** `billing`: the provider account has no credit or quota left, so the fix is on the provider's billing page. */
-  | { type: 'error'; code: ModelErrorCode; message: string; retryAfterMs?: number; context?: ContextOverflow; setup?: 'server' | 'chat'; billing?: true };
+  /** `resetAt`: with `quota_exhausted`, when the allowance resets (an ISO 8601 time), when the service said. */
+  | { type: 'error'; code: ModelErrorCode; message: string; retryAfterMs?: number; context?: ContextOverflow; setup?: 'server' | 'chat'; billing?: true; resetAt?: string };
 
 /**
  * Something an adapter did within one request that its events do not show (#1566): the request sent to the server

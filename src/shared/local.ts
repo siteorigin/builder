@@ -126,9 +126,10 @@ export function localKeyProblem(key: string | null | undefined): string | null {
  * A reason to question a key before it is saved for a hosted provider, or null when it looks right. Judged by
  * shape alone, with no network call: it is a question, never a refusal, because key formats change.
  */
-export function keyDoubt(provider: 'openai' | 'anthropic' | 'local', key: string): string | null {
+export function keyDoubt(provider: 'siteorigin' | 'openai' | 'anthropic' | 'local', key: string): string | null {
   const k = key.trim();
-  if (provider === 'local' || !k) return null;
+  // A local server's key can be anything, and the free SiteOrigin tier takes none.
+  if (provider === 'local' || provider === 'siteorigin' || !k) return null;
   const anthropic = /^sk-ant-\S{16,}$/.test(k);
   if (provider === 'anthropic') {
     if (anthropic) return null;

@@ -29,7 +29,7 @@ export type ModelPickerRow =
   /** A fact in place of rows, such as the local server still being asked. */
   | { kind: 'info'; provider: ProviderId; label: string };
 
-const ORDER: ProviderId[] = ['openai', 'anthropic', 'local'];
+const ORDER: ProviderId[] = ['siteorigin', 'openai', 'anthropic', 'local'];
 
 /** Why a local server can't take a message, in a few words: the Providers list's badge and the chat menu's note. */
 export const LOCAL_REASON: Record<'auth' | 'offline' | 'empty' | 'other', string> = { auth: 'Key refused', offline: 'Not answering', empty: 'No models loaded', other: 'Can’t list models' };
@@ -93,6 +93,14 @@ export function modelPickerRows(providers: readonly ProviderStatus[], ai: Pick<A
     if (saved && !local.models.includes(saved)) rows.push({ kind: 'model', provider: id, id: saved, label: name(saved), description: 'Not listed by the server now', checked: active, patch: choose(saved) });
   }
   return rows;
+}
+
+/**
+ * The rows of models the author has set up: the free SiteOrigin tier is offered to everyone (#3865), so its row counts
+ * only once it is the provider in use. Settings' first visit (#3772) goes by these.
+ */
+export function setUpRows<T extends ModelPickerRow>(rows: readonly T[], provider: ProviderId): T[] {
+  return rows.filter((r) => r.kind === 'model' && (r.provider !== 'siteorigin' || provider === 'siteorigin'));
 }
 
 /**

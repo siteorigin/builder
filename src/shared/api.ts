@@ -28,6 +28,7 @@ import type { ThemePack } from '@catalogue/pack';
 import type { FontsourceListing, LibraryFontRef } from '@catalogue/font-library';
 import type { FontCoverage } from './font-scripts';
 import type { Recipient, TurnModel } from './turn-model';
+import type { ServiceCheck } from './siteorigin-ai';
 import type { EarlierSummary } from './earlier-summary';
 import type { SessionDuration } from './live/expiry';
 import type { GuestRole } from './live/limits';
@@ -38,7 +39,10 @@ import type { LiveAiAccess, LiveAiContext, LiveAiTurn } from './live/ai';
 import type { LiveNoteResult, LiveNotes, NoteDraft } from './live/notes';
 
 export type Appearance = 'system' | 'light' | 'dark';
-export type ProviderId = 'openai' | 'anthropic' | 'local';
+/** `siteorigin`: the free tier SiteOrigin hosts (#3865), used without a key (shared/siteorigin-ai.ts). */
+export type ProviderId = 'siteorigin' | 'openai' | 'anthropic' | 'local';
+/** The providers a key can be saved for: the free SiteOrigin tier needs none. */
+export type KeyProviderId = Exclude<ProviderId, 'siteorigin'>;
 
 /** What a page measurement in the preview is limited to. */
 export interface InspectLayoutOptions {
@@ -197,6 +201,14 @@ export interface ProviderStatus {
   check?: LocalCheck;
   /** Hosted only: the last four characters of the key in use, so it can be told apart without being shown. */
   keyHint?: string;
+  /**
+   * SiteOrigin AI only: what this app session last learned from the service, from a connection test or a chat request
+   * (#3865). Absent until something has asked it: the tier is offered to everyone, so `configured` only says it can be
+   * chosen, not that it has answered.
+   */
+  serviceCheck?: ServiceCheck;
+  /** Shown wherever the provider can be chosen: what it receives, and what it keeps (SiteOrigin AI). */
+  disclosure?: string;
   /**
    * Hosted only: what this app session's last check of the key in use found, with the model in use (Connect, or a
    * test of the saved key). Absent until one has run, and cleared when the key or the model changes (#3387).
@@ -3126,7 +3138,7 @@ export interface BuilderApi {
   };
   ai: {
     providers(): Promise<ProviderStatus[]>;
-    setKey(provider: ProviderId, key: string | null): Promise<ProviderStatus[]>;
+    setKey(provider: KeyProviderId, key: string | null): Promise<ProviderStatus[]>;
     /**
      * Connect a hosted provider (#3387): check the typed key by sending the model (the typed one when given) one short
      * message, and save the key only if that passes. Nothing is saved on a failure.

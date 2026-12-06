@@ -73,6 +73,9 @@ export const LIMITS = {
   truncationRetries: 2
 };
 
+/** The longest a run waits before asking a provider again after a rate limit or an overload. */
+export const RETRY_WAIT_CAP_MS = 20_000;
+
 /** How many places in components that are not reusable yet the result card names; the rest are counted. */
 export const REUSABILITY_CHECKS = 5;
 

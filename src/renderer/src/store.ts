@@ -2940,8 +2940,10 @@ export function applyAiEvent(e: AiEvent) {
         ? { runStatus: null, activeRunId: null, runMode: null, runConversationId: null, runSaveable: false, runCapturing: false, ...ended, ...(ask || detached ? {} : { aiOutcome: { run: e.status!, runId: e.runId } }) }
         : { runStatus: e.status!, activeRunId: e.runId, runMode: ask ? 'ask' : 'edit', runConversationId: detached ? '' : e.conversationId, runSaveable: !ask && e.status === 'awaiting-input' && !!e.saveable, runCapturing: !ask && !!e.capturing, ...(stopped !== s.chatQueue ? { chatQueue: stopped } : {}) }
     );
-    // What the request learned about a local server (it answered, or it is down) is what Chat shows next.
-    if (terminal && getState().settings?.ai.provider === 'local') void refreshProviders();
+    // What the request learned about a local server (it answered, or it is down), or about the free SiteOrigin tier (it
+    // answered, or its allowance is used up), is what Chat shows next.
+    const used = getState();
+    if (terminal && (used.settings?.ai.provider === 'local' || used.settings?.ai.provider === 'siteorigin' || Object.values(used.chatModels).some((m) => m.provider === 'siteorigin'))) void refreshProviders();
     return;
   }
   const conv = s.conversation;

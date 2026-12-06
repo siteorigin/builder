@@ -1,0 +1,114 @@
+/**
+ * The real orchestrator, session and tools driven by the free SiteOrigin AI tier's adapter (#3865), with the service
+ * played by an injected fetch: tool calls run and their results go back under the service's IDs, and the tier's own
+ * failures (a used-up allowance, a refused session, a long rate limit) end a run the way the tier needs.
+ */
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { AiEvent, ChatContext } from '@shared/api';
+import { createStarterState } from '@catalogue/starters';
+import { Orchestrator } from '@agent/orchestrator';
+import { SiteOriginAdapter, type SiteOriginAuth } from '@agent/siteorigin';
+import { SITEORIGIN_AI_MODEL } from '@shared/siteorigin-ai';
+import { ProjectSession } from '../../src/main/project/session';
+
+const dirs: string[] = [];
+afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));
+
+const enc = new TextEncoder();
+const frame = (v: unknown) => `data: ${JSON.stringify(v)}\n\n`;
+const sse = (...frames: string[]) => new Response(new ReadableStream({ start: (c) => (frames.forEach((f) => c.enqueue(enc.encode(f))), c.close()) }), { status: 200, headers: { 'content-type': 'text/event-stream' } });
+const toolCall = (id: string, name: string, args: unknown) => sse(frame({ choices: [{ delta: { tool_calls: [{ index: 0, id, type: 'function', function: { name, arguments: JSON.stringify(args) } }] }, finish_reason: null }] }), frame({ choices: [{ delta: {}, finish_reason: 'tool_calls' }] }), 'data: [DONE]\n\n');
+const text = (t: string) => sse(frame({ choices: [{ delta: { content: t }, finish_reason: 'stop' }] }), 'data: [DONE]\n\n');
+const refusal = (status: number, code: string, extra: Record<string, unknown> = {}, headers: Record<string, string> = {}) => new Response(JSON.stringify({ error: { code, ...extra } }), { status, headers: { 'content-type': 'application/json', ...headers } });
+
+const auth = (): SiteOriginAuth => ({ token: async () => 'tok-orchestrator-0000', rejected: () => undefined });
+
+async function setup(replies: Response[]) {
+  const dir = mkdtempSync(join(tmpdir(), 'so-hosted-'));
+  dirs.push(dir);
+  const session = await ProjectSession.create(dir, createStarterState('business', 'Test', false));
+  const fetch = vi.fn(async (_url: unknown, init?: RequestInit) => {
+    void init;
+    const next = replies.shift();
+    if (!next) throw new Error('No reply scripted.');
+    return next;
+  });
+  const adapter = new SiteOriginAdapter({ origin: 'http://127.0.0.1:9999', auth: auth(), fetch });
+  const events: AiEvent[] = [];
+  let busy = false;
+  const orch = new Orchestrator({
+    session: () => session,
+    adapter: async () => ({ adapter, model: SITEORIGIN_AI_MODEL.id, provider: 'siteorigin' }),
+    emit: (e) => events.push(e),
+    compileAll: async () => [],
+    inspectLayout: async () => ({ issues: [] }),
+    onBusyChange: (b) => (busy = b),
+    codeEnabled: async () => true
+  });
+  const header = session.state.site.shell.header.rootIds[0];
+  const run = async (message: string) => {
+    const ctx: ChatContext = { pageId: session.state.site.homePageId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280 };
+    const r = await orch.send(message, ctx);
+    expect(r.ok).toBe(true);
+    await expect.poll(() => orch.busy || busy, { timeout: 15_000, interval: 5 }).toBe(false);
+    const msg = [...events].reverse().find((e) => e.kind === 'message' && e.message?.result)?.message;
+    return { result: msg?.result, turn: msg?.model };
+  };
+  const sent = () => fetch.mock.calls.map((c) => JSON.parse(String((c[1] as RequestInit).body)));
+  return { session, header, run, sent, fetch };
+}
+
+const headerName = (session: ProjectSession, header: string) => (session.state.site.shell.header.nodes[header] as { props: Record<string, unknown> }).props.siteName;
+
+describe('the orchestrator on the free SiteOrigin AI tier (#3865)', () => {
+  it('runs a streamed tool call, sends its result back under the service’s ID, and finishes', async () => {
+    const { session, header, run, sent } = await setup([toolCall('call_svc_1', 'update_site_brand', { siteName: 'Harbor Coffee' }), text('Renamed the site.')]);
+    const { result, turn } = await run('Rename the site to Harbor Coffee');
+    expect(result).toMatchObject({ status: 'completed', summary: 'Renamed the site.' });
+    expect(headerName(session, header)).toBe('Harbor Coffee');
+    expect(turn).toMatchObject({ provider: 'siteorigin', id: SITEORIGIN_AI_MODEL.id, label: SITEORIGIN_AI_MODEL.label });
+    const [first, second] = sent();
+    expect(first.model).toBe(SITEORIGIN_AI_MODEL.id);
+    const assistant = second.messages.find((m: { role: string }) => m.role === 'assistant');
+    expect(assistant.tool_calls[0]).toMatchObject({ id: 'call_svc_1', function: { name: 'update_site_brand' } });
+    expect(second.messages.find((m: { role: string }) => m.role === 'tool')).toMatchObject({ tool_call_id: 'call_svc_1' });
+  });
+
+  it('ends at a used-up allowance after one request, pointing at Settings rather than a billing page', async () => {
+    const { session, header, run, fetch } = await setup([refusal(429, 'quota_exhausted', { reset_at: '2026-12-07T00:00:00Z' }, { 'retry-after': '43200' })]);
+    const before = headerName(session, header);
+    const { result } = await run('Rename the site to Harbor Coffee');
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(result).toMatchObject({ status: 'failed', repair: 'settings' });
+    expect(result?.summary).toMatch(/Your free SiteOrigin AI allowance is used up until/);
+    expect(headerName(session, header)).toBe(before);
+  });
+
+  it('says a refused session is the tier’s, never an API key to update', async () => {
+    const { run, fetch } = await setup([refusal(401, 'unauthenticated'), refusal(401, 'unauthenticated')]);
+    const { result } = await run('Rename the site to Harbor Coffee');
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(result).toMatchObject({ status: 'failed', repair: 'settings' });
+    expect(result?.summary).not.toMatch(/API key/);
+    expect(result?.summary).toMatch(/SiteOrigin AI could not start a session/);
+  });
+
+  it('doesn’t ask again sooner than a long rate limit allows', async () => {
+    const { run, fetch } = await setup([refusal(429, 'rate_limited', {}, { 'retry-after': '120' })]);
+    const { result } = await run('Rename the site to Harbor Coffee');
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(result).toMatchObject({ status: 'failed' });
+    expect(result?.summary).toMatch(/rate limiting/);
+  });
+
+  it('retries a short rate limit as it would any provider', async () => {
+    const { session, header, run, fetch } = await setup([refusal(429, 'rate_limited', {}, { 'retry-after': '0' }), toolCall('c1', 'update_site_brand', { siteName: 'Harbor Coffee' }), text('Renamed.')]);
+    const { result } = await run('Rename the site to Harbor Coffee');
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(result).toMatchObject({ status: 'completed' });
+    expect(headerName(session, header)).toBe('Harbor Coffee');
+  });
+});

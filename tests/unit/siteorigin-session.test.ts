@@ -1,0 +1,164 @@
+import { describe, expect, it, vi } from 'vitest';
+import { SiteOriginAuthError } from '@agent/siteorigin';
+import { createSiteOriginSession, RENEW_BEFORE_MS } from '../../src/main/siteorigin-session';
+
+const ORIGIN = 'http://127.0.0.1:9999';
+const FILE = '/userData/siteorigin-ai-session.json';
+const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+const issued = (token: string, expiresIn = 900) => json(200, { access_token: token, token_type: 'Bearer', expires_in: expiresIn });
+
+/** A credential file in memory, written the way the real one is: whole, each time. */
+function disk(initial: string | null = null) {
+  const store = { text: initial, writes: 0 };
+  return {
+    store,
+    read: vi.fn(async () => store.text),
+    write: vi.fn(async (_: string, text: string) => {
+      store.text = text;
+      store.writes++;
+    })
+  };
+}
+
+const signal = () => new AbortController().signal;
+const deferred = <T,>() => {
+  let resolve!: (v: T) => void;
+  const promise = new Promise<T>((r) => (resolve = r));
+  return { promise, resolve };
+};
+
+describe('the SiteOrigin AI session (#3865)', () => {
+  it('makes and keeps an installation secret on first use, and trades it for a token it reuses until near expiry', async () => {
+    let now = 1_000_000;
+    const d = disk();
+    const fetch = vi.fn().mockResolvedValueOnce(issued('tok-first-0000000000')).mockResolvedValueOnce(issued('tok-second-000000000'));
+    const s = createSiteOriginSession({ origin: ORIGIN, file: FILE, fetch, now: () => now, read: d.read, write: d.write });
+    expect(await s.auth.token(signal())).toBe('tok-first-0000000000');
+    const [url, init] = fetch.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe(`${ORIGIN}/v1/sessions`);
+    expect(init.redirect).toBe('error');
+    const secret = JSON.parse(d.store.text!).installations[ORIGIN];
+    expect(secret).toMatch(/^sid_[A-Za-z0-9_-]{43}$/);
+    expect((init.headers as Record<string, string>).authorization).toBe(`Device ${secret}`);
+    // Fresh: no second session.
+    now += 900_000 - RENEW_BEFORE_MS - 1;
+    expect(await s.auth.token(signal())).toBe('tok-first-0000000000');
+    expect(fetch).toHaveBeenCalledTimes(1);
+    // About to expire: renewed, with the same secret.
+    now += 2;
+    expect(await s.auth.token(signal())).toBe('tok-second-000000000');
+    expect(((fetch.mock.calls[1] as [string, RequestInit])[1].headers as Record<string, string>).authorization).toBe(`Device ${secret}`);
+    expect(d.store.writes).toBe(1);
+
+    // Another launch reads the same secret: the same allowance, not a new one.
+    const again = vi.fn(async () => issued('tok-third-0000000000'));
+    const s2 = createSiteOriginSession({ origin: ORIGIN, file: FILE, fetch: again, read: d.read, write: d.write });
+    await s2.auth.token(signal());
+    expect(((again.mock.calls[0] as unknown as [string, RequestInit])[1].headers as Record<string, string>).authorization).toBe(`Device ${secret}`);
+    expect(d.store.writes).toBe(1);
+  });
+
+  it('keeps one secret per origin, so a test server never learns the production one', async () => {
+    const d = disk(JSON.stringify({ installations: { 'https://ai.siteorigin.com': 'sid_production-secret-000000000000' } }));
+    const s = createSiteOriginSession({ origin: ORIGIN, file: FILE, fetch: vi.fn(async () => issued('tok-local-0000000000')), read: d.read, write: d.write });
+    await s.auth.token(signal());
+    const saved = JSON.parse(d.store.text!).installations;
+    expect(saved['https://ai.siteorigin.com']).toBe('sid_production-secret-000000000000');
+    expect(saved[ORIGIN]).not.toBe(saved['https://ai.siteorigin.com']);
+  });
+
+  it('issues one session for requests that ask at the same time', async () => {
+    const answer = deferred<Response>();
+    const fetch = vi.fn(() => answer.promise);
+    const d = disk();
+    const s = createSiteOriginSession({ origin: ORIGIN, file: FILE, fetch, read: d.read, write: d.write });
+    const both = Promise.all([s.auth.token(signal()), s.auth.token(signal())]);
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    answer.resolve(issued('tok-shared-000000000'));
+    expect(await both).toEqual(['tok-shared-000000000', 'tok-shared-000000000']);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('forgets a refused token, but not a newer one a late refusal names an older token of', async () => {
+    const fetch = vi.fn().mockResolvedValueOnce(issued('tok-one-000000000000')).mockResolvedValueOnce(issued('tok-two-000000000000'));
+    const d = disk();
+    const s = createSiteOriginSession({ origin: ORIGIN, file: FILE, fetch, read: d.read, write: d.write });
+    const one = await s.auth.token(signal());
+    s.auth.rejected(one);
+    const two = await s.auth.token(signal());
+    expect(two).toBe('tok-two-000000000000');
+    // A request still holding the first token is refused late: the second stays.
+    s.auth.rejected(one);
+    expect(await s.auth.token(signal())).toBe('tok-two-000000000000');
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('goes on issuing for a request still waiting when another stops, and stops once none is', async () => {
+    const answer = deferred<Response>();
+    let sent: AbortSignal | undefined;
+    const fetch = vi.fn((_: unknown, init?: RequestInit) => {
+      sent = init?.signal ?? undefined;
+      return answer.promise;
+    });
+    const d = disk();
+    const s = createSiteOriginSession({ origin: ORIGIN, file: FILE, fetch, read: d.read, write: d.write });
+    const first = new AbortController();
+    const second = new AbortController();
+    const a = s.auth.token(first.signal);
+    const b = s.auth.token(second.signal);
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    first.abort();
+    await expect(a).rejects.toMatchObject({ name: 'AbortError' });
+    expect(sent?.aborted).toBe(false);
+    second.abort();
+    await expect(b).rejects.toMatchObject({ name: 'AbortError' });
+    expect(sent?.aborted).toBe(true);
+  });
+
+  it('keeps no token issued while AI features were turned off, and starts afresh after', async () => {
+    const answer = deferred<Response>();
+    const fetch = vi.fn().mockImplementationOnce(() => answer.promise).mockResolvedValueOnce(issued('tok-after-0000000000'));
+    const d = disk();
+    const s = createSiteOriginSession({ origin: ORIGIN, file: FILE, fetch, read: d.read, write: d.write });
+    const waiting = s.auth.token(signal());
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    s.reset();
+    answer.resolve(issued('tok-before-000000000'));
+    await expect(waiting).rejects.toMatchObject({ name: 'AbortError' });
+    expect(await s.secrets()).not.toContain('tok-before-000000000');
+    expect(await s.auth.token(signal())).toBe('tok-after-0000000000');
+  });
+
+  it('reports a refused or unreadable session in the contract’s terms', async () => {
+    const d = disk();
+    const refused = createSiteOriginSession({ origin: ORIGIN, file: FILE, fetch: vi.fn(async () => json(401, { error: { code: 'unauthenticated' } })), read: d.read, write: d.write });
+    await expect(refused.auth.token(signal())).rejects.toBeInstanceOf(SiteOriginAuthError);
+    await expect(refused.auth.token(signal())).rejects.toMatchObject({ failure: { code: 'auth' } });
+    const quota = createSiteOriginSession({ origin: ORIGIN, file: FILE, fetch: vi.fn(async () => json(429, { error: { code: 'quota_exhausted', reset_at: '2026-12-07T00:00:00Z' } })), read: d.read, write: d.write });
+    await expect(quota.auth.token(signal())).rejects.toMatchObject({ failure: { code: 'quota_exhausted', resetAt: '2026-12-07T00:00:00.000Z' } });
+    const garbled = createSiteOriginSession({ origin: ORIGIN, file: FILE, fetch: vi.fn(async () => json(200, { access_token: 'short', token_type: 'Bearer', expires_in: 900 })), read: d.read, write: d.write });
+    await expect(garbled.auth.token(signal())).rejects.toMatchObject({ failure: { code: 'unknown' } });
+  });
+
+  it('never writes over a session file it can’t read, and sends nothing', async () => {
+    const fetch = vi.fn();
+    const write = vi.fn();
+    const s = createSiteOriginSession({ origin: ORIGIN, file: FILE, fetch, read: async () => Promise.reject(new Error('locked')), write });
+    await expect(s.auth.token(signal())).rejects.toMatchObject({ failure: { code: 'auth' } });
+    expect(write).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+    await expect(s.secrets()).rejects.toThrow('locked');
+  });
+
+  it('lists its secrets for a publication’s leak check without ever starting a session', async () => {
+    const fetch = vi.fn(async () => issued('tok-listed-000000000'));
+    const d = disk();
+    const s = createSiteOriginSession({ origin: ORIGIN, file: FILE, fetch, read: d.read, write: d.write });
+    expect(await s.secrets()).toEqual([]);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(d.write).not.toHaveBeenCalled();
+    await s.auth.token(signal());
+    const secret = JSON.parse(d.store.text!).installations[ORIGIN];
+    expect(await s.secrets()).toEqual([secret, 'tok-listed-000000000']);
+  });
+});

@@ -609,6 +609,8 @@
   /* The way to work without AI, under the way to connect: a quiet line of its own, never a second button. */
   .chat-unconfigured-info { flex-basis: 100%; display: flex; flex-direction: column; gap: 6px; text-align: left; }
   .chat-examples-label, .chat-byok-note { margin: 0; font-size: 12px; line-height: 16px; color: var(--text-3); }
+  /* What the free tier receives, said under its button before it is chosen (#3865). */
+  .chat-free-tier-note { flex-basis: 100%; margin: 0; font-size: 12px; line-height: 16px; color: var(--text-2); text-align: left; text-wrap: pretty; }
   .chat-examples { overflow-wrap: anywhere; margin: 0; padding: 0 0 0 16px; font-size: 12px; line-height: 16px; color: var(--text-3); }
   .chat-off-choice { flex-basis: 100%; margin: 4px 0 0; font-size: 12px; line-height: 16px; color: var(--text-2); }
   .chat-off-choice .link-btn { font-size: inherit; }

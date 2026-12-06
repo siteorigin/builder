@@ -2,7 +2,9 @@ import { app } from 'electron';
 import { createHash } from 'node:crypto';
 import { promises as fs, statSync } from 'node:fs';
 import { join } from 'node:path';
-import type { AppSettings, KeyCheck, LocalCheck, SettingsPatch, ProviderId, ProviderStatus, ProviderTestResult, RecentProject, SavedLayout } from '@shared/api';
+import type { AppSettings, KeyCheck, KeyProviderId, LocalCheck, SettingsPatch, ProviderId, ProviderStatus, ProviderTestResult, RecentProject, SavedLayout } from '@shared/api';
+import { SITEORIGIN_AI_DISCLOSURE, SITEORIGIN_AI_MODEL, SITEORIGIN_AI_ORIGIN, serviceOrigin, type ServiceCheck } from '@shared/siteorigin-ai';
+import { createSiteOriginSession, type SiteOriginSession } from './siteorigin-session';
 import { PROVIDER_LABELS } from '@shared/turn-model';
 import { BRIEF_FILE, storedBriefDescription } from '@shared/brief';
 import { APPLE_TOUCH_ICON } from '@shared/site-icons';
@@ -42,7 +44,7 @@ const DEFAULTS: SettingsFile = {
       enabled: true,
       provider: 'openai',
       // No local model is preselected: the running server says what it offers.
-      models: { openai: PROVIDER_MODELS.openai[0].id, anthropic: PROVIDER_MODELS.anthropic[0].id, local: '' },
+      models: { siteorigin: SITEORIGIN_AI_MODEL.id, openai: PROVIDER_MODELS.openai[0].id, anthropic: PROVIDER_MODELS.anthropic[0].id, local: '' },
       local: DEFAULT_LOCAL_SETTINGS,
       sendOnEnter: true,
       setupAcknowledged: false
@@ -74,14 +76,14 @@ const localChecks = new Map<string, { check: LocalCheck; resolved: string }>();
  * digest of the key it sent, so it is shown only while both are still the ones in use. Kept in memory only: the next
  * start checks nothing until asked.
  */
-const keyChecks = new Map<ProviderId, { check: KeyCheck; model: string; digest: string }>();
+const keyChecks = new Map<KeyProviderId, { check: KeyCheck; model: string; digest: string }>();
 const keyDigest = (key: string) => createHash('sha256').update(key).digest('hex');
 
 /**
  * Keeps what a check of `key` with `model` found, for Settings: a key Connect has just saved, or the saved one. A
  * check of a key that has since been replaced or removed is dropped, so it can't stand in for the key now in use.
  */
-export async function recordKeyCheck(provider: ProviderId, model: string, key: string, r: ProviderTestResult) {
+export async function recordKeyCheck(provider: KeyProviderId, model: string, key: string, r: ProviderTestResult) {
   const now = await getKey(provider).catch(() => null);
   if (now?.key !== key) return;
   const check: KeyCheck = r.ok ? { ok: true, message: r.message } : { ok: false, message: r.message, ...(r.billing ? { billing: true as const } : {}), ...(r.reason ? { reason: r.reason } : {}) };
@@ -110,10 +112,11 @@ function modelMap(value: unknown): Record<string, string> {
 
 /**
  * The local model in `ai.models.local` is always the one chosen for the saved server, read from the per-server
- * choices, so everything that reads it (chat, the connection test, the composer) follows a change of server.
+ * choices, so everything that reads it (chat, the connection test, the composer) follows a change of server. The free
+ * SiteOrigin tier serves one model, whatever a settings file or a patch says (#3865).
  */
 function withLocalModel(ai: AppSettings['ai']): AppSettings['ai'] {
-  return { ...ai, models: { ...ai.models, local: localModelFor(ai.local) } };
+  return { ...ai, models: { ...ai.models, siteorigin: SITEORIGIN_AI_MODEL.id, local: localModelFor(ai.local) } };
 }
 
 /** The shortcuts as read from disk: a binding a hand-edited file spoils, or one now taken, goes back to the default. */
@@ -643,9 +646,12 @@ const credFile = () => join(app.getPath('userData'), 'api-keys.json');
 // A cloud provider's key is never sent to a local server, so the local provider has no environment fallback.
 const ENV_KEYS: Partial<Record<ProviderId, string>> = { openai: 'OPENAI_API_KEY', anthropic: 'ANTHROPIC_API_KEY' };
 
-/** The providers a key can be saved for: any other name the editor window sends is refused, never stored. */
-const PROVIDERS: readonly ProviderId[] = ['openai', 'anthropic', 'local'];
+/** Every provider chat can use. */
+const PROVIDERS: readonly ProviderId[] = ['siteorigin', 'openai', 'anthropic', 'local'];
 export const isProviderId = (v: unknown): v is ProviderId => typeof v === 'string' && (PROVIDERS as readonly string[]).includes(v);
+/** The providers a key can be saved for: any other name the editor window sends is refused, never stored. */
+const KEY_PROVIDERS: readonly KeyProviderId[] = ['openai', 'anthropic', 'local'];
+export const isKeyProviderId = (v: unknown): v is KeyProviderId => typeof v === 'string' && (KEY_PROVIDERS as readonly string[]).includes(v);
 
 /**
  * The saved key of each known provider: anything else in the file (another name, a value that is not a key) is left out,
@@ -661,7 +667,7 @@ async function readStoredKeys(): Promise<Partial<Record<ProviderId, string>>> {
   }
   const keys: Partial<Record<ProviderId, string>> = {};
   if (!isRecord(stored)) return keys;
-  for (const provider of PROVIDERS) {
+  for (const provider of KEY_PROVIDERS) {
     const key = Object.hasOwn(stored, provider) ? stored[provider] : undefined;
     if (typeof key === 'string' && key) keys[provider] = key;
   }
@@ -688,6 +694,8 @@ export async function keyValues(): Promise<string[]> {
     const env = envKey(provider);
     if (env) values.push(env);
   }
+  // The SiteOrigin AI session's secrets too; reading them never starts a session.
+  values.push(...(await siteOriginSession().secrets().catch((e: unknown) => Promise.reject(new Error(`${unreadableCredentials('Your SiteOrigin AI session', e)} The website could not be checked for it.`, { cause: e })))));
   return values;
 }
 
@@ -696,7 +704,7 @@ let keySaves: Promise<unknown> = Promise.resolve();
 
 export async function setKey(provider: unknown, key: unknown) {
   // Checked before anything is read or written, so a refused key leaves the saved one as it was.
-  if (!isProviderId(provider)) throw new Error('Unknown provider.');
+  if (!isKeyProviderId(provider)) throw new Error(provider === 'siteorigin' ? 'SiteOrigin AI needs no key.' : 'Unknown provider.');
   if (key !== null && typeof key !== 'string') throw new Error('An API key is text, or nothing to remove the saved one.');
   const trimmed = key?.trim() ?? '';
   const problem = provider === 'local' && trimmed ? localKeyProblem(trimmed) : null;
@@ -725,7 +733,7 @@ function envKey(provider: ProviderId): string | undefined {
 }
 
 /** The key requests to `provider` use, or null when there is none. Rejects when the saved keys are locked or unreadable. */
-export async function getKey(provider: ProviderId): Promise<{ key: string; source: ProviderStatus['source'] } | null> {
+export async function getKey(provider: KeyProviderId): Promise<{ key: string; source: ProviderStatus['source'] } | null> {
   return keyFrom(await readStoredKeys(), provider);
 }
 
@@ -749,7 +757,19 @@ export async function providerStatuses(): Promise<ProviderStatus[]> {
   }
   const locked = keysProblem ? { keysProblem } : {};
   const { local, models } = (await loadSettings()).settings.ai;
-  for (const id of ['openai', 'anthropic'] as ProviderId[]) {
+  // The free tier needs no key, so saved keys that can't be read say nothing about it. It can always be chosen; what
+  // it last showed (a test, a chat request) says whether it answered.
+  out.push({
+    id: 'siteorigin',
+    label: PROVIDER_LABELS.siteorigin,
+    configured: true,
+    source: null,
+    storage: 'local-file',
+    models: PROVIDER_MODELS.siteorigin,
+    disclosure: SITEORIGIN_AI_DISCLOSURE,
+    ...(siteOriginCheck ? { serviceCheck: siteOriginCheck } : {})
+  });
+  for (const id of ['openai', 'anthropic'] as KeyProviderId[]) {
     // Nor is a development build's from the environment: a request asks for the saved keys first (getKey).
     const k = keysProblem ? null : keyFrom(saved, id);
     const checked = k ? keyChecks.get(id) : undefined;
@@ -790,6 +810,31 @@ export async function providerStatuses(): Promise<ProviderStatus[]> {
 export async function localEndpoint(ai?: AppSettings['ai']): Promise<LocalEndpoint> {
   const { local } = ai ?? (await loadSettings()).settings.ai;
   return { baseURL: local.baseURL, allowRemote: local.allowRemote, toolMode: local.toolMode, contextWindow: local.contextWindow, model: localModelFor(local), apiKey: (await getKey('local').catch(() => null))?.key ?? null };
+}
+
+// ---------------------------------------------------------------------------
+// The free SiteOrigin AI tier (#3865): one session for the app, and what the service last showed.
+// ---------------------------------------------------------------------------
+
+let siteOriginCheck: ServiceCheck | undefined;
+let session: SiteOriginSession | null = null;
+
+/**
+ * Where the tier is served: the production origin, or in a development build `SITEORIGIN_HOSTED_AI_URL` (an https
+ * origin, or http on a loopback address for a fake server), as a test or a staging service needs.
+ */
+export function siteOriginOrigin(): string {
+  return (!app.isPackaged && serviceOrigin(process.env.SITEORIGIN_HOSTED_AI_URL)) || SITEORIGIN_AI_ORIGIN;
+}
+
+/** The app's session with the tier, made the first time it is needed; it asks the service for nothing until a request. */
+export function siteOriginSession(): SiteOriginSession {
+  return (session ??= createSiteOriginSession({ origin: siteOriginOrigin(), file: join(app.getPath('userData'), 'siteorigin-ai-session.json') }));
+}
+
+/** What a request to the tier showed, for Settings and Chat, until the next one. */
+export function recordSiteOriginCheck(check: ServiceCheck): void {
+  siteOriginCheck = check;
 }
 
 /** Taken before the saved key is read, so a request made with a key replaced meanwhile records nothing. */

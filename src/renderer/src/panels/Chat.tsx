@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowDown, ArrowUp, ChevronDown, CircleAlert, CircleHelp, Clock, Component, Cpu, FileText, Globe, History, ImagePlus, Info, KeyRound, LayoutTemplate, MessageCircleQuestionMark, MousePointerClick, PanelBottom, PanelTop, Paperclip, Pencil, Plus, Search, Settings2, Square, Trash2, TriangleAlert } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronDown, CircleAlert, CircleHelp, Clock, Component, Cpu, FileText, Globe, History, ImagePlus, Info, KeyRound, LayoutTemplate, MessageCircleQuestionMark, MousePointerClick, PanelBottom, PanelTop, Paperclip, Pencil, Plus, Search, Settings2, Sparkles, Square, Trash2, TriangleAlert } from 'lucide-react';
 import { choiceDescription, codeModeOff, turnQuestions, grantsWider, type ChatContext, type ChatEditScope, type ChatImageRef, type ChatMessage, type ConversationSummary, type ProviderId } from '@shared/api';
 import { NEW_CONVERSATION, storedTitle } from '@shared/conversations';
 import { type ProjectState } from '@shared/types';
@@ -11,6 +11,7 @@ import { afterSendMessage, afterSendTextFiles, attachableRef, attachImage, draft
 import { importAnswerImage, importIntoChat, importPastedAnswerImage, importPastedIntoChat, isFileDrag, pastedImageFiles, retargetDrops } from '../lib/chat-drop';
 import { modelLines, nextRecipient, recipientText, sameRecipient, switchNotice, switchNoticeText, turnRecipient } from '../lib/chatRecipient';
 import { fullModelId, providerLabel, remoteServerHost, turnModelText } from '@shared/turn-model';
+import { SITEORIGIN_AI_DISCLOSURE, SITEORIGIN_AI_MODEL } from '@shared/siteorigin-ai';
 import { localServerKey } from '@shared/local';
 import { modelPickerRows, type LocalListing, type ModelPickerRow } from '../lib/modelPicker';
 import { carryPick, chatAi, chatModelFor, defaultChatModel, defaultPatch, pickFor, sameChatModel, storedPick, storePick, type ChatModel } from '../lib/chatModel';
@@ -215,8 +216,12 @@ export function Chat() {
   const chatSettings = useMemo(() => (settings && chatModel ? chatAi(settings.ai, chatModel) : undefined), [settings, chatModel?.provider, chatModel?.id]);
   const provider = providers.find((p) => p.id === chatSettings?.provider);
   const configured = !!provider?.configured;
-  /** A local address is available to try. Only a successful check makes it a connected alternative. */
-  const anyConnected = providers.some((p) => p.configured && (p.id !== 'local' || p.check?.ok));
+  /**
+   * A local address is available to try. Only a successful check makes it a connected alternative, and the free
+   * SiteOrigin tier, offered to everyone, counts only once it has answered (#3865): until then it is offered itself.
+   */
+  const anyConnected = providers.some((p) => p.configured && (p.id === 'local' ? p.check?.ok : p.id === 'siteorigin' ? p.serviceCheck?.ok : true));
+  const freeTier = providers.find((p) => p.id === 'siteorigin');
   // The local server or model failed the last time anything asked it: Chat says so instead of offering starters.
   const notReady = configured && provider?.id === 'local' && provider.check && !provider.check.ok ? provider.check : null;
   const msgs = conversation?.messages ?? [];
@@ -986,6 +991,23 @@ export function Chat() {
       setServerModel({ baseURL: now.settings.ai.local.baseURL, id: first });
     }
   };
+  /**
+   * The empty chat's free choice (#3865): SiteOrigin AI becomes this chat's model and the one new chats start with, as
+   * setting up a provider in Settings would make it, so the next chat doesn't ask again. Nothing is sent until a message.
+   */
+  const useFreeTier = async () => {
+    const now = getState();
+    if (!now.conversation || !now.settings) return;
+    const pick: ChatModel = { provider: 'siteorigin', id: SITEORIGIN_AI_MODEL.id };
+    setState({ chatModels: { ...now.chatModels, [now.conversation.id]: pick } });
+    storePick(now.conversation.id, pick);
+    try {
+      await saveSettings(defaultPatch(pick, now.settings.ai));
+    } catch (e) {
+      toast(`New chats couldn’t be set to start with SiteOrigin AI: ${e instanceof Error ? e.message : 'try again'}.`, 'error');
+    }
+    focusComposer();
+  };
   /** Make this conversation's model the one new chats start with. */
   const makeDefault = async (m: ChatModel, label: string) => {
     const ai = getState().settings?.ai;
@@ -1752,7 +1774,9 @@ export function Chat() {
         : remoteHost
           ? `Page text and structure go to the server at ${remoteHost}, which is not this computer.`
           : 'Page text and structure go to your local model, on this computer.'
-      : `Page text and structure go to ${configured && provider ? provider.label : 'the provider you choose'}.`;
+      : provider?.id === 'siteorigin' && configured
+        ? 'Page text and structure go to SiteOrigin AI, which keeps none of it for training.'
+        : `Page text and structure go to ${configured && provider ? provider.label : 'the provider you choose'}.`;
 
   const runStrip = runHere ? (
     // Two rows: what the AI is doing now has the whole first row, and what it may change sits under it with Stop at
@@ -1893,6 +1917,19 @@ export function Chat() {
                       <KeyRound /> Connect a provider
                     </button>
                   </>
+                ) : freeTier ? (
+                  // The free tier needs nothing set up, so it leads, with what it receives said before it is chosen (#3865).
+                  <>
+                    <button className="btn btn-primary" aria-describedby="chat-free-tier-note" onClick={() => void useFreeTier()}>
+                      <Sparkles /> Use free SiteOrigin AI
+                    </button>
+                    <button className="btn" onClick={openSettings}>
+                      <KeyRound /> Connect a provider
+                    </button>
+                    <p className="chat-free-tier-note" id="chat-free-tier-note">
+                      {freeTier.disclosure ?? SITEORIGIN_AI_DISCLOSURE}
+                    </p>
+                  </>
                 ) : (
                   <button className="btn btn-primary" onClick={openSettings}>
                     <KeyRound /> Connect a provider
@@ -1914,7 +1951,7 @@ export function Chat() {
                       </>
                     )}
                     <p className="chat-byok-note">
-                      Use your own OpenAI or Anthropic key, or a free model that runs on this computer. Hosted providers bill your account for what you use, not SiteOrigin. Every change the AI makes can be undone in one click.
+                      {freeTier ? 'Or use your own OpenAI or Anthropic key, or a model that runs on this computer. OpenAI and Anthropic bill your account for what you use, not SiteOrigin.' : 'Use your own OpenAI or Anthropic key, or a free model that runs on this computer. Hosted providers bill your account for what you use, not SiteOrigin.'} Every change the AI makes can be undone in one click.
                     </p>
                   </div>
                 )}
