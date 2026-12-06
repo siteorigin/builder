@@ -261,6 +261,8 @@ describe('the receipt’s test inquiry', () => {
     expect(formTestLine([signup('Home (/)'), contact('Contact (/contact/)')])).toBe('Send a test inquiry from Contact (/contact/) and a test signup from Home (/) on the live site, and check that each reaches you.');
     // A kind from several pages: a comma before the next kind, so its "and" doesn't read as one more page.
     expect(formTestLine([signup('Home (/)'), contact('Contact (/contact/)'), signup('News (/news/)')], true)).toBe('Once the live site answers, send a test inquiry from Contact (/contact/), and a test signup from Home (/) and News (/news/) on the live site, and check that each reaches you.');
+    // Pages kept in the website's order, not sorted, with the comma whichever kind lists several.
+    expect(formTestLine([contact('Quote (/quote/)'), signup('Home (/)'), contact('Contact (/contact/)')])).toBe('Send a test inquiry from Quote (/quote/) and Contact (/contact/), and a test signup from Home (/) on the live site, and check that each reaches you.');
     // One page with both kinds: a test of each from it.
     expect(formTestLine([contact('Contact (/contact/)'), signup('Contact (/contact/)')])).toBe('Send a test inquiry from Contact (/contact/) and a test signup from Contact (/contact/) on the live site, and check that each reaches you.');
   });

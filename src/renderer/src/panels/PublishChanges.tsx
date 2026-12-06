@@ -462,7 +462,7 @@ function PublishPopover({ id, trigger, triggers, opener, openedByKey }: { id: st
             {/* The forms new or changed in it (#2657): a test sent from them, as the dialog's receipt asks. */}
             {live.formTests.length > 0 && (
               <span className="publish-popover-line" data-testid="publish-form-tests">
-                {formTestLine(live.formTests, !!live.unverified)}
+                {formTestLine(live.formTests)}
               </span>
             )}
             {/* What a publish to a web server replaced was backed up first (#2659): shown, with Show backup, in the dialog. */}

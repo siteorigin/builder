@@ -3531,7 +3531,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await open();
     await publishButton().click();
     await expect.poll(() => page.evaluate('window.__publishes.length')).toBeGreaterThan(0);
-    await page.evaluate(`window.__settlePublish(${JSON.stringify({ ok: false, code: 'smoke-failed', message: 'The live site answered HTTP 500 at /.', receipt: RECEIPT, receiptSaved: true, warnings: [], notes: [], firstPublish: true, formTests: [{ page: 'News (/news/)', form: 'contact' }], formPage: { form: 'signup', title: 'News', url: 'https://test-studio.netlify.app/news/' } })})`);
+    await page.evaluate(`window.__settlePublish(${JSON.stringify({ ok: false, code: 'smoke-failed', message: 'The live site answered HTTP 500 at /.', receipt: RECEIPT, receiptSaved: true, warnings: [], notes: [], firstPublish: true, formTests: [{ page: 'News (/news/)', form: 'signup' }], formPage: { form: 'signup', title: 'News', url: 'https://test-studio.netlify.app/news/' } })})`);
     await expect.poll(() => page.getByTestId('publish-next').count()).toBe(1);
     expect(await page.getByTestId('publish-next-form').innerText()).toBe('Test your signup form\nOpen the News page\nOnce the live site answers, sign up and check that it reaches you.');
     await page.getByTestId('publish-next-form').getByRole('button', { name: 'Open the News page' }).click();
@@ -4124,9 +4124,11 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await publishButton().click();
     await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
     const message = 'The new version is live at the host, but it does not answer as it should: /about/ answered HTTP 500 instead of the page. Check the site at the host, then publish again.';
-    await page.evaluate(`window.__settlePublish({ ok: false, code: 'smoke-failed', message: ${JSON.stringify(message)}, receipt: ${JSON.stringify(RECEIPT)}, receiptSaved: true, firstPublish: false, warnings: [], notes: [] })`);
+    await page.evaluate(`window.__settlePublish({ ok: false, code: 'smoke-failed', message: ${JSON.stringify(message)}, receipt: ${JSON.stringify(RECEIPT)}, receiptSaved: true, firstPublish: false, warnings: [], notes: [], formTests: [{ page: 'Home (/)', form: 'signup' }, { page: 'Contact (/contact/)', form: 'contact' }] })`);
     const outcome = page.getByTestId('publish-outcome');
     await expect.poll(() => outcome.getAttribute('data-outcome')).toBe('smoke-failed');
+    // The forms' tests wait for the site to answer, each called by its own kind (#3679).
+    expect(await outcome.getByTestId('publish-form-test').innerText()).toBe('Once the live site answers, send a test inquiry from Contact (/contact/) and a test signup from Home (/) on the live site, and check that each reaches you.');
     // Why it failed its check is said at once, as an alert, not announced as a plain success.
     await expect.poll(() => alerted()).toContain('/about/ answered HTTP 500');
     expect(await announced()).toBe('');
