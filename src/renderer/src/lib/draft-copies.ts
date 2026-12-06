@@ -227,8 +227,9 @@ export function dropDraftCopyLater(key: string, landed: Promise<unknown>): void 
 /** Text a field that has gone still holds the project has not taken (refused as the field went, or after): it waits for
  *  the field's next showing, unless that showing already holds text of its own there. */
 export function orphanDraftCopy(opening: string, key: string, c: CopyText): void {
-  if (frozen || parked || !current || opening !== current.opening || live.has(key)) return;
+  if (frozen || parked || !current || opening !== current.opening || (live.has(key) && live.get(key)!.text !== c.text)) return;
   bump(key);
+  live.delete(key); // The field's own copy, still to go once its save landed: this one, waiting now.
   // One read back there, not taken up, stays to look at beside it.
   const r = recovered.get(key);
   if (r && r.copy.text !== c.text) {

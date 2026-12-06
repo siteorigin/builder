@@ -341,6 +341,22 @@ describe('leaving the project', () => {
     expect(recoveredDraftCopy('field:c')).toBeUndefined();
   });
 
+  it('keeps refused text a gone field sent, though its own copy was still to go once the save landed', async () => {
+    open();
+    keepDraftCopy(OPENING, 'field:a', { label: 'A', text: 'refused', base: 'saved', revision: 3 });
+    let land!: () => void;
+    dropDraftCopyLater('field:a', new Promise<void>((r) => (land = r)));
+    orphanDraftCopy(OPENING, 'field:a', { label: 'A', text: 'refused', base: 'saved', revision: 3 });
+    land();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(recoveredDraftCopy('field:a')).toMatchObject({ copy: { text: 'refused' }, state: 'waiting' });
+    expect(liveDraftCopy('field:a')).toBeUndefined();
+    vi.advanceTimersByTime(COPY_IDLE_MS);
+    expect(texts()).toEqual({ 'field:a': 'refused' });
+    expect(recoveredDraftCopy('field:c')).toBeUndefined();
+  });
+
   it('waits for nothing when a project keeps no copies (open read-only)', async () => {
     beginDraftCopies(OPENING);
     noDraftCopies(OPENING);
