@@ -2,13 +2,46 @@ import type { ToolDefinition } from './types';
 
 /**
  * Tools a run is offered only when the author's request needs them (#2342): going to a page or an editor view, saved
- * versions, client review editions, a file to save and the personal library. The app recognises some English requests
- * for them by their words, which opens them from the first step; any other request, in any language, reaches them
- * through request_tools, which the model calls once it reads that the author asked for one. The menu lists only the
- * groups the run could be given and has not been, so a run that needs none of them carries one small tool.
+ * versions, client review editions, a file to save and the personal library; and the domains a small model's set leaves
+ * out to keep its window (#3863): collections, external sources, the site's API endpoints, the shop, the preview,
+ * Undo and Redo, components, speed, words across the site and blocks in a section's slots. The model chooses them:
+ * request_tools, which it calls once it reads that the author asked for one, in any language or words, opens a group
+ * from its next step. The app also recognises some plain English requests by their words, which only opens a group a
+ * step sooner: no group depends on them. The menu lists only the groups the run could be given and has not been, so a
+ * run that needs none of them carries one small tool.
  */
-export const TOOL_GROUPS = ['open_page', 'editor_views', 'import_posts', 'versions', 'restore_version', 'save_version', 'review_editions', 'capture_review_edition', 'download', 'save_to_library', 'use_library', 'import_images'] as const;
+export const TOOL_GROUPS = [
+  'open_page',
+  'editor_views',
+  'import_posts',
+  'versions',
+  'restore_version',
+  'save_version',
+  'review_editions',
+  'capture_review_edition',
+  'download',
+  'save_to_library',
+  'use_library',
+  'import_images',
+  'collections',
+  'data_sources',
+  'remove_source',
+  'api_endpoints',
+  'shop',
+  'preview',
+  'undo_redo',
+  'components',
+  'performance',
+  'find_replace',
+  'section_blocks'
+] as const;
 export type ToolGroup = (typeof TOOL_GROUPS)[number];
+
+/**
+ * The domain groups (#3863): what a small model's set leaves out to keep its window, and endpoints and the shop for
+ * every model. A live-session guest's run may be offered those it could be given at all.
+ */
+export const DOMAIN_GROUPS: ReadonlySet<ToolGroup> = new Set<ToolGroup>(['collections', 'data_sources', 'remove_source', 'api_endpoints', 'shop', 'preview', 'undo_redo', 'components', 'performance', 'find_replace', 'section_blocks']);
 
 /** The tools each group brings. import_posts brings open_in_editor's import and source views, told apart by its schema. */
 export const GROUP_TOOLS: Record<ToolGroup, readonly string[]> = {
@@ -23,8 +56,46 @@ export const GROUP_TOOLS: Record<ToolGroup, readonly string[]> = {
   download: ['create_download'],
   save_to_library: ['save_component_to_library'],
   use_library: ['insert_saved_component'],
-  import_images: ['import_remote_image']
+  import_images: ['import_remote_image'],
+  // Collections' tools, and the open schemas of the entry tools a run already has for the collections it holds.
+  collections: ['define_collection', 'connect_collection_list', 'read_layout', 'edit_collection_layout', 'list_collection_entries', 'read_collection_entry', 'upsert_collection_entry', 'reorder_collection_entries', 'update_collection_term'],
+  // A source's tools, and open_in_editor's source settings and import views.
+  data_sources: ['inspect_source_sample', 'write_source_converter', 'connect_external_source', 'sync_external_source', 'open_in_editor'],
+  remove_source: ['remove_external_source'],
+  api_endpoints: ['list_endpoints', 'read_endpoint', 'create_endpoint', 'update_endpoint', 'delete_endpoint', 'declare_endpoint_variables', 'test_endpoint'],
+  // The store's tools, and the page tool's shop sections.
+  shop: ['connect_shopify_demo', 'list_shopify_catalogue', 'inspect_unresolved_shopify_bindings', 'bind_shopify_product', 'bind_shopify_collection', 'install_shopify_endpoints', 'upsert_page_with_sections'],
+  preview: ['set_preview'],
+  undo_redo: ['step_history'],
+  // The managed component tool, and the one code operation a small run widened from a page writes one with.
+  components: ['upsert_managed_component', 'apply_operations'],
+  performance: ['audit_performance'],
+  find_replace: ['search_site_content', 'replace_site_text'],
+  // The page tool, typed with the blocks each slot takes.
+  section_blocks: ['upsert_page_with_sections']
 };
+
+/**
+ * Groups that change the schema of a tool the run may already have (the page tool, open_in_editor, the entry tools), so
+ * the menu compares each tool's parameters, not only its name, with that group alone opened.
+ */
+export const SCHEMA_GROUPS: ReadonlySet<ToolGroup> = new Set<ToolGroup>(['import_posts', 'collections', 'data_sources', 'shop', 'section_blocks']);
+
+const params = (tools: { tools: readonly ToolDefinition[] }, name: string): string | undefined => {
+  const tool = tools.tools.find((t) => t.name === name);
+  return tool ? JSON.stringify(tool.parameters) : undefined;
+};
+
+/** Whether `after` has any of `names` that `before` lacks. */
+export const addsTools = (before: { tools: readonly ToolDefinition[] }, after: { tools: readonly ToolDefinition[] }, names: readonly string[]): boolean =>
+  names.some((name) => after.tools.some((t) => t.name === name) && !before.tools.some((t) => t.name === name));
+
+/** Whether `after` has any of `names` that `before` lacks, or with other parameters. */
+export const changesTools = (before: { tools: readonly ToolDefinition[] }, after: { tools: readonly ToolDefinition[] }, names: readonly string[]): boolean =>
+  names.some((name) => {
+    const now = params(after, name);
+    return now !== undefined && now !== params(before, name);
+  });
 
 /** What each group is for, as the model reads the menu: a few words, as the menu is sent on every step that has one. */
 const GROUP_TEXT: Record<ToolGroup, string> = {
@@ -39,7 +110,18 @@ const GROUP_TEXT: Record<ToolGroup, string> = {
   download: 'make a file to download (CSV, JSON, text…)',
   save_to_library: 'save a component to the personal library',
   use_library: 'insert a component from the personal library',
-  import_images: 'bring images from the web into the library by their address'
+  import_images: 'bring images from the web into the library by their address',
+  collections: 'make a collection (blog, team, projects…), write its entries, list them on a page or change its layouts',
+  data_sources: 'connect, read, map or sync an external data source',
+  remove_source: 'remove an external data source',
+  api_endpoints: 'the site’s own API endpoints, their code and variables',
+  shop: 'a Shopify store: its products, collections, cart or shop sections',
+  preview: 'show the preview another way: a device or width, light or dark, Edit or Preview, sample content',
+  undo_redo: 'undo or redo a change',
+  components: 'make a reusable component',
+  performance: 'measure the website’s speed',
+  find_replace: 'find words, or change them everywhere they are',
+  section_blocks: 'put blocks inside a section’s slots'
 };
 
 /**
@@ -53,7 +135,8 @@ export const CONFIRMED_GROUPS: ReadonlySet<ToolGroup> = new Set<ToolGroup>(['sav
 export const GROUP_IMPLIES: Partial<Record<ToolGroup, readonly ToolGroup[]>> = {
   restore_version: ['versions'],
   capture_review_edition: ['review_editions'],
-  import_posts: ['editor_views']
+  import_posts: ['editor_views'],
+  remove_source: ['data_sources']
 };
 
 export const REQUEST_TOOLS_DESCRIPTION =

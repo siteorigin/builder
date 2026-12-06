@@ -29,7 +29,7 @@ import { NoteStage, noteChangeLabels, noteOutside, notesAsked, notesNamed, noteT
 import { activityLabel } from './activity-label';
 import { VERSION_NAME_MAX, versionNameKey } from '@shared/version-review';
 import { asksAboutVersions, asksForReviewEdition, asksToCaptureReviewEdition, asksForThisPage, asksToSaveToLibrary, asksToUseLibrary, asksToImportImages, addressesIn, withoutFragment, asksAboutImportingPosts, asksToImportPosts, asksToOpenInEditor, asksToRestoreVersion, asksToSaveVersion } from './editor-nav';
-import { CONFIRMED_GROUPS, GROUP_IMPLIES, GROUP_TOOLS, offeredGroups, requestToolsTool, TOOL_GROUPS, type ToolGroup } from './tool-groups';
+import { addsTools, changesTools, CONFIRMED_GROUPS, DOMAIN_GROUPS, GROUP_IMPLIES, GROUP_TOOLS, offeredGroups, requestToolsTool, SCHEMA_GROUPS, TOOL_GROUPS, type ToolGroup } from './tool-groups';
 import { missingPictureWords, REVIEW_CAPTURE_STEP, reviewMissingPictures, type ReviewEditionResult, type ReviewPage, type ReviewWidth } from '@shared/review-edition';
 import { openingInSite } from '@shared/editor-opening';
 import { attachedComponentTool, importImageTool, libraryAttachment, libraryTools, tasksReadTool, wireOrder, asksForBlocks, asksForCollection, asksToFindText, asksForComponent, asksForEndpoint, asksForShopify, asksForHistory, asksForPerformance, asksForPreview, asksForSource, asksAboutStopping, asksToOpenPage, asksToShowPage, asksToRemoveSource, opensSourceViews, CODE_OPERATIONS, decodedArguments, executeTool, imageAnswer, imageLabel, imageRef, libraryImage, ownImageAnswer, measurePage, MUTATING_TOOLS, REVISION_BOUND_TOOLS, toolsForRun, CONTENT_MODE_DETAILS, contentModeBatchRefusal, contentModeRun, contentModeToolRefusal, refusedByContentMode, type EditorTools, type RemoteImageRequest, type RunTools, type ToolHost , REBUILD_TOOLS, type ToolName } from './tools';
@@ -920,9 +920,6 @@ export class Orchestrator extends ConversationStore {
     const contentAsked = asksToFindText(gateText) || (CONTINUE.test(gateText) && !!requestGate && asksToFindText(requestGate));
     /** The author asks for blocks in a section's slots (#2033): only then does the page tool type the blocks each slot takes. */
     const blockAsked = asksForBlocks(gateText, session.state) || (CONTINUE.test(gateText) && !!requestGate && asksForBlocks(requestGate, session.state));
-    // Shop section schemas take room in a small model's request. New stores can still ask for them directly.
-    const shopWords = /\b(?:shop(?:ify)?|storefront|products?|cart|checkout|online store|collection filters)\b/i;
-    const shopAsked = shopWords.test(gateText) || (CONTINUE.test(gateText) && !!requestGate && shopWords.test(requestGate));
     /** A request about the site's own API endpoints (#1974): only then is a run offered their tools. */
     const endpointAsked = asksForEndpoint(gateText) || (CONTINUE.test(gateText) && !!requestGate && asksForEndpoint(requestGate));
     /** A request about the site's shop (#3222): only then is a run offered the Shopify tools. */
@@ -947,7 +944,8 @@ export class Orchestrator extends ConversationStore {
      * open read-only, whose conversations are never written, makes no file and imports nothing.
      */
     const groupPossible = (g: ToolGroup): boolean => {
-      if (run.delegation) return false;
+      // A guest's request is offered only the domains it could be given (#3863): never the host's editor, files or library.
+      if (run.delegation && !DOMAIN_GROUPS.has(g)) return false;
       switch (g) {
         case 'open_page':
         case 'editor_views':
@@ -970,6 +968,28 @@ export class Orchestrator extends ConversationStore {
           return !ask && !!library;
         case 'import_images':
           return !ask && !session.readOnly && !!imageLibrary;
+        // The domains a small model's set leaves out to keep its window, and endpoints and the shop for every model
+        // (#3863): each only where the run could be given its tools. A guest's run reaches no source, endpoint, store,
+        // preview, History or export measurement of the host's.
+        case 'collections':
+        case 'components':
+        case 'section_blocks':
+          return !ask;
+        case 'find_replace':
+        case 'shop':
+          return true;
+        case 'data_sources':
+          return !run.delegation;
+        case 'remove_source':
+          return !ask && !run.delegation;
+        case 'api_endpoints':
+          return !!endpointHost;
+        case 'preview':
+          return !run.delegation && !!this.deps.controlPreview;
+        case 'undo_redo':
+          return !run.delegation && !ask && !!session.stepHistoryForRun && !CONTINUE.test(gateText);
+        case 'performance':
+          return !run.delegation;
       }
     };
     /** The request as the gates read it: an item the message names with `@` (#1999) is read as its kind alone. */
@@ -997,11 +1017,31 @@ export class Orchestrator extends ConversationStore {
       save_to_library: libraryAsked(asksToSaveToLibrary),
       use_library: libraryAsked(asksToUseLibrary),
       // A conversation about rebuilding a site goes on offering it: "now do the pricing page".
-      import_images: asksToImportImages(masked) || authorTexts.some((t) => asksToImportImages(maskMentions(t)))
+      import_images: asksToImportImages(masked) || authorTexts.some((t) => asksToImportImages(maskMentions(t))),
+      // The domains (#3863), a step sooner for a larger model's plain English request (see smallRun).
+      collections: collectionAsked,
+      data_sources: sourceAsked,
+      remove_source: sourceAsked && asksToRemoveSource(gateText, session.state),
+      api_endpoints: endpointAsked,
+      shop: shopifyAsked,
+      preview: asksForPreview(gateText) || asksToShowPage(gateText, session.state),
+      undo_redo: asksForHistory(gateText),
+      components: componentAsked,
+      performance: performanceAsked,
+      find_replace: contentAsked,
+      section_blocks: blockAsked
     };
     /** The groups the model opened with request_tools in this run, with those they bring: never carried to the next request. */
     const requested = new Set<ToolGroup>();
-    const groupOpen = (g: ToolGroup): boolean => groupPossible(g) && (groupAsked[g] || requested.has(g));
+    /**
+     * A small model's run (#3863): it chooses its domains itself, through request_tools, so its first step's tools never
+     * hang on the words a request happens to use, in English or any other language ("Watch our videos" asks for no
+     * blocks). A larger model's run keeps the shortcut, as its tools for them cost its window little.
+     */
+    const smallRun = () => onlyFocused || constrainedJson || capabilities.contextWindowTokens < FOCUSED_WINDOW_TOKENS;
+    /** The groups the author's words open from the first step. */
+    const wordsOpen = (g: ToolGroup): boolean => groupAsked[g] && !(DOMAIN_GROUPS.has(g) && smallRun());
+    const groupOpen = (g: ToolGroup): boolean => groupPossible(g) && (wordsOpen(g) || requested.has(g));
     /** A write opened only by the model's reading of the request asks the author first, each time (CONFIRMED_GROUPS). */
     const confirmsWrite = (g: ToolGroup): boolean => CONFIRMED_GROUPS.has(g) && requested.has(g) && !groupAsked[g];
     /**
@@ -1208,7 +1248,8 @@ export class Orchestrator extends ConversationStore {
       ...(webPageAsked ? { webPageAsked } : {}),
       ...(importAsked || (open('import_posts') && !groupAsked.import_posts) ? { importAsked: true } : {}),
       ...toolsForRun({
-        editor,
+        // A small model is offered the preview and History controls only when the request asks for them (#3863).
+        editor: delegation ? editor : { ...editor, asked: { preview: open('preview'), history: open('undo_redo') } },
         state: session.state,
         selection: authority.kind === 'selection' && !authority.others?.length ? selected : null,
         // Layers selected together are each named by their ID (#2064).
@@ -1228,19 +1269,20 @@ export class Orchestrator extends ConversationStore {
         definitionTarget: definitionTarget(authority),
         ...(componentTask ? { task: 'component' as const } : rebuild ? { task: 'rebuild' as const } : {}),
         // A small site run sent with a post or layout open, or a component's design, is about it, whatever its words (#1961).
-        ...(componentAsked || (authority.kind === 'site' && !!userMsg.context?.component) ? { componentRequest: true } : {}),
+        ...(open('components') || (authority.kind === 'site' && !!userMsg.context?.component) ? { componentRequest: true } : {}),
         ...(svelteAsked ? { svelteRequest: true } : {}),
-        ...(collectionAsked || (authority.kind === 'site' && (!!shownLayout || !!userMsg.context?.post)) ? { collectionRequest: true } : {}),
-        ...(sourceAsked ? { sourceRequest: true } : {}),
-        ...(sourceAsked && asksToRemoveSource(gateText, session.state) ? { sourceRemoval: true } : {}),
-        ...(performanceAsked ? { performanceRequest: true } : {}),
-        ...(contentAsked ? { contentRequest: true } : {}),
-        ...(blockAsked ? { blockRequest: true } : {}),
-        ...(shopAsked ? { shopRequest: true } : {}),
+        ...(open('collections') || (authority.kind === 'site' && (!!shownLayout || !!userMsg.context?.post)) ? { collectionRequest: true } : {}),
+        ...(open('data_sources') ? { sourceRequest: true } : {}),
+        ...(open('remove_source') ? { sourceRemoval: true } : {}),
+        ...(open('performance') ? { performanceRequest: true } : {}),
+        ...(open('find_replace') ? { contentRequest: true } : {}),
+        ...(open('section_blocks') ? { blockRequest: true } : {}),
+        // Shop section schemas take room in a small model's request: it asks for them with the shop (#3863).
+        ...(open('shop') ? { shopRequest: true } : {}),
         ...(endpointHost ? { endpoints: true } : {}),
-        ...(endpointAsked ? { endpointRequest: true } : {}),
+        ...(open('api_endpoints') ? { endpointRequest: true } : {}),
         ...(shopifyHost ? { shopify: true } : {}),
-        ...(shopifyAsked ? { shopifyRequest: true } : {}),
+        ...(open('shop') ? { shopifyRequest: true } : {}),
         ...(delegation ? { delegated: true } : {}),
         ...(open('open_page') ? { pageRequest: true } : {}),
         ...(open('editor_views') ? { openRequest: true } : {}),
@@ -1272,8 +1314,14 @@ export class Orchestrator extends ConversationStore {
       const closed = TOOL_GROUPS.filter((g) => groupPossible(g) && !groupOpen(g));
       if (!closed.length) return [];
       const probe = buildTools(groupPossible);
-      const has = (r: RunTools, name: string) => r.tools.some((t) => t.name === name);
-      return closed.filter((g) => (g === 'import_posts' ? opensSourceViews(probe) && !opensSourceViews(actual) : GROUP_TOOLS[g].some((name) => has(probe, name) && !has(actual, name))));
+      // A group that changes a tool the run has (its schema, as the page tool's blocks or open_in_editor's import views)
+      // is told by that tool's parameters, with that group alone opened: another group may change the same tool.
+      return closed.filter((g) => {
+        if (!changesTools(actual, probe, GROUP_TOOLS[g])) return false;
+        if (!SCHEMA_GROUPS.has(g)) return addsTools(actual, probe, GROUP_TOOLS[g]);
+        const alone = new Set<ToolGroup>([g, ...(GROUP_IMPLIES[g] ?? [])]);
+        return changesTools(actual, buildTools((x) => groupOpen(x) || (alone.has(x) && groupPossible(x))), GROUP_TOOLS[g]);
+      });
     };
     /** Re-chosen each turn, because the user can widen a selection run to the whole site part way through, and the model can ask for more. */
     const runTools = (): RunTools => {
@@ -1368,7 +1416,7 @@ export class Orchestrator extends ConversationStore {
     const mentioned = !!ctx?.mentions?.length;
     // A grammar-constrained edit with the selection's own tools is not told how operations it does not have would do it.
     const selection = ctx ? describeSelection(readState(), ctx.selection, { operations: !(constrainedJson && current.focused && !ask), texts: partTexts }) : null;
-    const offerShop = !current.focused || shopAsked || !!session.state.site.shopify;
+    const offerShop = !current.focused || groupOpen('shop') || !!session.state.site.shopify;
     const examples = authority.kind === 'site' && !ask && !minimal ? retrieveExamples(session.state, userMsg.text, 3, current.focused, offerShop).map(exampleSection) : [];
     // A component request, with the tool that builds one whole, starts from a worked call or two of that tool.
     const blueprints = !minimal && current.tools.some((t) => t.name === 'upsert_managed_component') && (componentTask || asksForComponent(requestText)) ? retrieveBlueprints(session.state, requestText).map(blueprintSection) : [];
@@ -1511,6 +1559,8 @@ export class Orchestrator extends ConversationStore {
         indent
       ).replace(/<\/editor_context\b/gi, '\\u003c/editor_context')}\n</editor_context>`;
     const requestItem: Extract<CanonicalItem, { kind: 'user' }> = { kind: 'user', text: requestMessage() };
+    /** Whether the request's context names what Undo and Redo would step: only once the run is offered them. */
+    let historyShown = current.tools.some((t) => t.name === 'step_history');
     items.push(requestItem);
 
     let mutated = false;
@@ -1981,8 +2031,10 @@ export class Orchestrator extends ConversationStore {
         if (unknown.length) return { ok: false, message: `${unknown.map((g) => `"${g}"`).join(', ')} ${unknown.length === 1 ? 'is' : 'are'} not offered to this request.${offered.length ? ` It can ask for: ${offered.join(', ')}.` : ''}` };
         const groups = [...new Set(asked as ToolGroup[])];
         for (const g of groups) for (const opened of [g, ...(GROUP_IMPLIES[g] ?? [])]) requested.add(opened);
+        const before = current;
         const next = runTools();
-        const tools = [...new Set(groups.flatMap((g) => [g, ...(GROUP_IMPLIES[g] ?? [])]).flatMap((g) => GROUP_TOOLS[g]))].filter((name) => next.tools.some((t) => t.name === name));
+        // The tools it brings or changes: a group that types a tool the run has names that tool.
+        const tools = [...new Set(groups.flatMap((g) => [g, ...(GROUP_IMPLIES[g] ?? [])]).flatMap((g) => GROUP_TOOLS[g]))].filter((name) => changesTools(before, next, [name]));
         return { ok: true, opened: groups, tools };
       },
       // The page on screen when the request was sent, for a section it asks to go to; never the model's to read (#1406).
@@ -2808,6 +2860,11 @@ export class Orchestrator extends ConversationStore {
           return;
         }
         current = runTools();
+        // Undo and Redo opened part way through the run (#3863): the request's context names what each would step now.
+        if (!historyShown && current.tools.some((t) => t.name === 'step_history')) {
+          historyShown = true;
+          requestItem.text = requestMessage();
+        }
         // In the order the provider is sent them, the tools that stay as they are first (#2072): what is measured
         // against the window is what goes out, as a small model's tool list names a shared note beside its first use.
         let { tools, stableTools } = wireTools(current);
