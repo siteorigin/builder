@@ -574,7 +574,19 @@ async function compileAndApply(raw: unknown, host: ToolHost, callId: string, mem
     }
     return fieldError(rows, NOTHING_APPLIED);
   }
-  const compiled = compile(state, parsed.data);
+  // Make it my own (#3478): one new component, recording the theme component it rebuilds, placed nowhere; after it is
+  // built, only it changes.
+  const pin = host.rebuild;
+  if (pin) {
+    const a = parsed.data;
+    const refused: FieldIssue[] = [];
+    if (a.placeOnPage) refused.push({ field: 'placeOnPage', message: 'Make it my own places nothing: leave placeOnPage out. The author places the new design when they choose' });
+    if (a.definitionId !== undefined && a.definitionId !== pin.made) refused.push({ field: 'definitionId', message: pin.made ? `this request changes only the component it built, "${pin.made}"` : 'Make it my own builds one new component: leave definitionId out' });
+    if (a.definitionId === undefined && pin.made) refused.push({ field: 'definitionId', message: `this request already built "${pin.made}": change it with definitionId "${pin.made}"` });
+    if (refused.length) return fieldError(refused, 'Nothing was applied.');
+  }
+  // Every call, the new design and each repair of it, is held to what a rebuild may place (never the original).
+  const compiled = compile(state, parsed.data, pin ? pin.sourceId : undefined);
   if ('issues' in compiled) return fieldError(compiled.issues.slice(0, MAX_ISSUES), NOTHING_APPLIED);
   const { op, place, index } = compiled;
   const ops: EditOperation[] = place ? [op, place] : [op];
@@ -617,6 +629,7 @@ async function compileAndApply(raw: unknown, host: ToolHost, callId: string, mem
   const made = (res.results?.[0] ?? {}) as { definitionId?: string; rootNodeId?: string };
   const placed = place ? ((res.results?.[1] ?? {}) as { nodeId?: string }) : null;
   const definitionId = made.definitionId ?? op.definitionId ?? op.newDefinitionId;
+  if (pin && op.definitionId === undefined && definitionId) pin.made = definitionId;
   const after = host.state();
   const unshown = unshownTables(after, definitionId);
   return {
@@ -693,7 +706,8 @@ function pageFor(state: ProjectState, ref: string): string | null {
   return Object.values(state.pages).find((p) => p.route === route)?.id ?? null;
 }
 
-function compile(state: ProjectState, args: ManagedComponentArgs): Compiled {
+/** `rebuiltFrom`: the theme component the design is the author's own rebuild of (#3478), recorded on a new one. */
+function compile(state: ProjectState, args: ManagedComponentArgs, rebuiltFrom?: string): Compiled {
   const issues: FieldIssue[] = [];
   const nodes = args.nodes ?? [];
   if (!nodes.length) issues.push({ field: 'nodes', message: 'a component needs its design: at least one node, its root' });
@@ -972,6 +986,7 @@ function compile(state: ProjectState, args: ManagedComponentArgs): Compiled {
   const op: Op<'component.upsert'> = {
     type: 'component.upsert',
     ...(args.definitionId !== undefined ? { definitionId: args.definitionId } : { newDefinitionId: definitionId }),
+    ...(rebuiltFrom !== undefined ? { rebuiltFrom } : {}),
     name: args.name,
     ...(args.description !== undefined ? { description: args.description } : {}),
     ...(args.category !== undefined ? { category: args.category } : {}),

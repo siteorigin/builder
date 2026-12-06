@@ -52,7 +52,7 @@ import { Rail } from './panels/Rail';
 import { FindReplaceModal } from './panels/FindReplace';
 import './panels/PropSchemaEditor.css';
 import './panels/CodeWorkspace.css';
-import { CreateComponentModal, DeletePageModal, DuplicateComponentModal, EditDefinitionModal, HistoryModal, MakeUniqueModal, NewComponentModal, RenameComponentModal, RenameSavedModal, SetHomeModal, SwapComponentModal } from './panels/Dialogs';
+import { CreateComponentModal, DeletePageModal, DuplicateComponentModal, EditDefinitionModal, HistoryModal, MakeUniqueModal, NewComponentModal, RebuildComponentModal, RenameComponentModal, RenameSavedModal, SetHomeModal, SwapComponentModal } from './panels/Dialogs';
 import { RemovalReviewModal } from './panels/RemovalReview';
 import { RepeatAsListModal } from './panels/RepeatAsList';
 import { TurnIntoSlotModal } from './panels/TurnIntoSlot';
@@ -1298,6 +1298,7 @@ export function Editor() {
       {modal?.kind === 'rename-component' && <RenameComponentModal definitionId={modal.definitionId} />}
       {modal?.kind === 'rename-saved' && <RenameSavedModal entry={modal} />}
       {modal?.kind === 'duplicate-component' && <DuplicateComponentModal definitionId={modal.definitionId} openedIn={modal.workspaceKey} />}
+      {modal?.kind === 'rebuild-component' && <RebuildComponentModal definitionId={modal.definitionId} openedIn={modal.workspaceKey} change={modal.change} />}
       {modal?.kind === 'delete-page' && <DeletePageModal pageId={modal.pageId} />}
       {modal?.kind === 'set-home' && <SetHomeModal pageId={modal.pageId} />}
       {modal?.kind === 'edit-definition' && <EditDefinitionModal target={modal.ref} />}

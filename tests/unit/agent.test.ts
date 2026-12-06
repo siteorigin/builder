@@ -11,7 +11,7 @@ import { ProjectSession } from '../../src/main/project/session';
 import { compileProject } from '../../src/main/compile';
 import { ASK_REPEAT_NUDGE, claimsEdit, LIMITS, plainFailure, repeatedFailureSummary, snapshotReadKey, pointsThroughEditor, UNAPPLIED_EDIT, UNAPPLIED_EDIT_CHECK } from '@agent/orchestrator';
 import { restoreQuestion } from '@agent/version-tools';
-import { asksToOpenPage, copiesCode, imageRef, libraryImage, toolDefinitions, toolsForRun } from '@agent/tools';
+import { asksToOpenPage, copiesCode, imageRef, libraryImage, REBUILD_TOOLS, toolDefinitions, toolsForRun } from '@agent/tools';
 import { asksAboutImportingPosts, asksAboutVersions, asksForReviewEdition, asksToCaptureReviewEdition, addressesIn, asksToImportImages, asksToSaveToLibrary, asksToUseLibrary, asksToOpenInEditor, asksToRestoreVersion, asksToSaveVersion, findComponentToOpen, findSectionToOpen } from '@agent/editor-nav';
 import { openingInSite } from '@shared/editor-opening';
 import { answerOnly } from '../../src/renderer/src/lib/result';
@@ -46,6 +46,11 @@ import { TEXT_LIMITS } from '@shared/text-limits';
 import { runSeoAudit } from '@engine/seo-audit';
 import { findingHandoff } from '../../src/renderer/src/lib/seoHandoff';
 import { managedStarter } from './fixtures/agent-designs';
+import { GRID_REBUILD, HERO_REBUILD } from './fixtures/rebuild-designs';
+import { catalogueComponent } from '@catalogue/index';
+import { rebuildRefusal } from '@shared/theme-rebuild';
+import { installComponent } from '@engine/install';
+import { versionsOf } from '@shared/component-lineage';
 import { pagePerformance, PERFORMANCE_BUDGETS, PERFORMANCE_VIEWPORT, type PageSample, type PerformanceReport, type PerformanceStatus } from '@shared/performance';
 
 type Turn = (req: CanonicalModelRequest) => ModelEvent[] | Promise<ModelEvent[]>;
@@ -108,6 +113,8 @@ interface SetupOptions {
   images?: (session: ProjectSession) => AgentImages;
   /** The preview check of a changed code component's motion, as the main process runs it in a hidden window (#3512). */
   checkMotion?: ConstructorParameters<typeof Orchestrator>[0]['checkMotion'];
+  /** A component shown on its own in the isolated preview, as the main process measures it (#3478). */
+  inspectComponent?: ConstructorParameters<typeof Orchestrator>[0]['inspectComponent'];
 }
 
 async function setup(turns: Turn[], opts: SetupOptions = {}) {
@@ -131,7 +138,8 @@ async function setup(turns: Turn[], opts: SetupOptions = {}) {
     ...opts.review,
     ...(opts.library ? { library: () => opts.library! } : {}),
     ...(opts.images ? { images: () => opts.images!(session) } : {}),
-    ...(opts.checkMotion ? { checkMotion: opts.checkMotion } : {})
+    ...(opts.checkMotion ? { checkMotion: opts.checkMotion } : {}),
+    ...(opts.inspectComponent ? { inspectComponent: opts.inspectComponent } : {})
   });
   const ctx: ChatContext = { pageId: session.state.site.homePageId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280 };
   const run = async (text: string, extra: Partial<ChatContext> = {}) => {
@@ -11523,5 +11531,328 @@ describe('a Turnstile secret key the assistant sets as the site key (#3683)', ()
     expect(JSON.stringify(reply)).not.toContain(SECRET.slice(10));
     expect(session.revision).toBe(revision);
     expect((session.state.pages[owner().id].nodes[form] as InstanceNode).props.turnstileSiteKey ?? '').toBe('');
+  });
+});
+
+describe('Make it my own (#3478)', () => {
+  /** A theme section of the starter's theme, as the Components tab offers it. */
+  const original = (s: ProjectState, componentId: string) => catalogueComponent(s.site.themeId, componentId)!;
+  const rebuildContext = (def: { id: string; name: string }): Partial<ChatContext> => ({ task: 'rebuild', rebuild: { definitionId: def.id, name: def.name } });
+  /** The isolated preview as it measures a component that shows: in the requested widths, with nothing wrong. */
+  const shows = (issues: (width: number, definitionId?: string) => unknown[] = () => []) => {
+    const asked: Array<{ definitionId?: string; width: number }> = [];
+    const inspect = async (steps: Parameters<NonNullable<SetupOptions['inspectComponent']>>[0]) => {
+      for (const s of steps) asked.push({ definitionId: s.spec.definitionId, width: s.width });
+      return steps.map((s) => ({ state: 'ready' as const, definitionId: s.spec.definitionId, width: s.width, bounds: { x: 0, y: 0, width: s.width, height: 480 }, text: 'Shown', report: { issues: issues(s.width, s.spec.definitionId), runtimeErrors: [] } }));
+    };
+    return { asked, inspect };
+  };
+  const made = (s: ProjectState, from: string) => Object.values(s.components).filter((d) => d.owner === 'project' && d.provenance?.forkedFrom === from);
+
+  for (const [componentId, design, change] of [
+    ['hero.centered', HERO_REBUILD, 'Make it dark'],
+    ['features.grid', GRID_REBUILD, 'Two columns instead of three']
+  ] as const) {
+    it(`rebuilds ${componentId} as a managed design that records it, checked at phone and desktop widths and kept as one step`, async () => {
+      const preview = shows();
+      let request: CanonicalModelRequest | undefined;
+      const env = await setup(
+        [
+          (req) => {
+            request = req;
+            return [call('u1', 'upsert_managed_component', design)];
+          },
+          () => finish(`Built “${design.name}” from the original.`)
+        ],
+        { codeEnabled: false, inspectComponent: preview.inspect }
+      );
+      const { session } = env;
+      const source = original(session.state, componentId);
+      expect(rebuildRefusal(source)).toBeNull();
+      const pages = JSON.stringify(session.state.pages);
+      const installed = Object.hasOwn(session.state.components, source.id) ? JSON.stringify(session.state.components[source.id]) : null;
+      const { result } = await env.run(change, rebuildContext(source));
+      expect(result?.status, result?.summary).toBe('completed');
+      // The model has the original before it builds, and only the tools the task needs.
+      expect(request!.system).toContain('<original>');
+      expect(request!.system).toContain(`"${componentId}"`);
+      expect(request!.tools.map((t) => t.name).sort()).toEqual([...REBUILD_TOOLS].sort());
+      // A managed design of the author's own, made by the run, that says where it came from.
+      const [def] = made(session.state, source.id);
+      expect(def).toMatchObject({ kind: 'managed', owner: 'project', name: design.name, provenance: { createdBy: 'ai', forkedFrom: source.id } });
+      expect(versionsOf(session.state.components, source.id).map((d) => d.id)).toContain(def.id);
+      expect(Object.keys(def.properties)).toEqual(design.properties.map((p) => p.name));
+      expect(validateState(session.state).filter((d) => d.severity === 'error')).toEqual([]);
+      // Shown on its own at both widths before it was kept.
+      expect(preview.asked).toEqual([
+        { definitionId: def.id, width: 390 },
+        { definitionId: def.id, width: 1280 }
+      ]);
+      expect(result?.checks).toContainEqual({ status: 'pass', text: `Shown on its own at phone and desktop widths: “${design.name}”.` });
+      // Its card can compare the two, and offers nothing to continue.
+      expect(result?.rebuilt).toEqual({ from: source.id, definitionId: def.id });
+      expect(result?.incomplete).toBeUndefined();
+      // Nothing else changed: no page, and not the original.
+      expect(JSON.stringify(session.state.pages)).toBe(pages);
+      expect(Object.hasOwn(session.state.components, source.id) ? JSON.stringify(session.state.components[source.id]) : null).toBe(installed);
+      // One undo takes it away.
+      expect(result?.canUndo).toBe(true);
+      await session.undo();
+      expect(made(session.state, source.id)).toEqual([]);
+    });
+  }
+
+  it('sends what the preview finds back to the model, and keeps the fix once both widths show it', async () => {
+    // Too wide on a phone for as long as the stored design is the one first built: only a changed design passes.
+    const FITTED = { ...HERO_REBUILD, name: 'Centered hero, dark, fitted' };
+    const preview = shows((width, id) => (width === 390 && env.session.state.components[id!]?.name === HERO_REBUILD.name ? [{ kind: 'horizontal-overflow', message: 'The page is 620px wide.' }] : []));
+    let told = '';
+    const env = await setup(
+      [
+        () => [call('u1', 'upsert_managed_component', HERO_REBUILD)],
+        () => finish('Built it.'),
+        (req) => {
+          told = JSON.stringify(req.items.at(-1));
+          const id = made(env.session.state, original(env.session.state, 'hero.centered').id)[0].id;
+          return [call('u2', 'upsert_managed_component', { ...FITTED, definitionId: id })];
+        },
+        () => finish('Fixed the phone width.')
+      ],
+      { codeEnabled: false, inspectComponent: preview.inspect }
+    );
+    const source = original(env.session.state, 'hero.centered');
+    const { result } = await env.run('Make it dark', rebuildContext(source));
+    expect(result?.status, result?.summary).toBe('completed');
+    expect(told).toContain('wider than the screen at phone width (390px)');
+    expect(made(env.session.state, source.id).map((d) => d.name)).toEqual([FITTED.name]);
+    expect(preview.asked.map((a) => a.width)).toEqual([390, 1280, 390, 1280]);
+    expect(env.adapter.requests).toHaveLength(4);
+  });
+
+  it('keeps nothing that still does not show once the repair passes are spent, or that the preview could not check', async () => {
+    const wide = shows((width) => (width === 390 ? [{ kind: 'horizontal-overflow', message: 'The page is 620px wide.' }] : []));
+    let session: ProjectSession | undefined;
+    // Each repair pass rebuilds it, and it is still too wide on a phone.
+    const fixAgain: Turn = () => [call(`u${Math.random()}`, 'upsert_managed_component', { ...HERO_REBUILD, definitionId: made(session!.state, original(session!.state, 'hero.centered').id)[0].id })];
+    const turns: Turn[] = [() => [call('u1', 'upsert_managed_component', HERO_REBUILD)], () => finish('Built it.')];
+    for (let i = 0; i < LIMITS.repairPasses; i++) turns.push(fixAgain, () => finish('Fixed it.'));
+    const failing = await setup(turns, { codeEnabled: false, inspectComponent: wide.inspect });
+    session = failing.session;
+    const source = original(failing.session.state, 'hero.centered');
+    const pages = JSON.stringify(failing.session.state.pages);
+    const { result } = await failing.run('Make it dark', rebuildContext(source));
+    expect(result?.status).toBe('failed');
+    expect(result?.summary).toContain('nothing was kept');
+    // The first build and each repair pass, each ending its turn: no more, no fewer.
+    expect(failing.adapter.requests).toHaveLength(2 + 2 * LIMITS.repairPasses);
+    expect(wide.asked).toHaveLength(2 * (1 + LIMITS.repairPasses));
+    expect(made(failing.session.state, source.id)).toEqual([]);
+    expect(JSON.stringify(failing.session.state.pages)).toBe(pages);
+
+    // No isolated preview to show it in: never kept unchecked, and never sent back to the model to fix.
+    const unchecked = await setup([() => [call('u1', 'upsert_managed_component', HERO_REBUILD)], () => finish('Built it.')], { codeEnabled: false });
+    const { result: none } = await unchecked.run('Make it dark', rebuildContext(source));
+    expect(none?.status).toBe('failed');
+    expect(none?.summary).toContain('could not be checked at phone and desktop widths');
+    expect(none?.summary).toContain('can’t show a component on its own here');
+    expect(unchecked.adapter.requests).toHaveLength(2);
+    expect(made(unchecked.session.state, source.id)).toEqual([]);
+  });
+
+  it('refuses to place it, to build a second component, or to wrap the original, and builds only one', async () => {
+    const preview = shows();
+    const answers: Array<{ ok?: boolean; error?: unknown }> = [];
+    const read = (req: CanonicalModelRequest) => answers.push(JSON.parse((req.items.at(-1) as { content: string }).content));
+    let sourceId = '';
+    const env = await setup(
+      [
+        (req) => {
+          sourceId = (req.system.match(/definitionId "([^"]+)"/) ?? [])[1] ?? '';
+          return [call('u1', 'upsert_managed_component', { ...HERO_REBUILD, placeOnPage: { pageId: env.session.state.site.homePageId } })];
+        },
+        (req) => {
+          read(req);
+          // The original inside a section of its own, by its componentId and by its definition.
+          return [
+            call('u2', 'upsert_managed_component', {
+              ...HERO_REBUILD,
+              nodes: [
+                { kind: 'element', id: 'root', tag: 'section', children: ['original'] },
+                { kind: 'instance', id: 'original', componentId: 'hero.centered' }
+              ],
+              parts: []
+            })
+          ];
+        },
+        (req) => {
+          read(req);
+          return [call('u3', 'upsert_managed_component', { ...HERO_REBUILD, nodes: [{ kind: 'element', id: 'root', tag: 'section', children: ['original'] }, { kind: 'instance', id: 'original', definitionId: sourceId }], parts: [] })];
+        },
+        (req) => {
+          read(req);
+          return [call('u4', 'upsert_managed_component', HERO_REBUILD)];
+        },
+        (req) => {
+          read(req);
+          // A change to the design it built is held to the same rule: never the original inside it.
+          const id = made(env.session.state, sourceId).find((d) => d.name === HERO_REBUILD.name)!.id;
+          return [call('u4b', 'upsert_managed_component', { ...HERO_REBUILD, definitionId: id, nodes: [{ kind: 'element', id: 'root', tag: 'section', children: ['original'] }, { kind: 'instance', id: 'original', componentId: 'hero.centered' }], parts: [] })];
+        },
+        (req) => {
+          read(req);
+          // Nor does it change any other component: not another design made from the same original, which the engine
+          // alone would allow.
+          const sibling = made(env.session.state, sourceId).find((d) => d.name === 'An earlier one')!.id;
+          return [call('u4c', 'upsert_managed_component', { ...HERO_REBUILD, definitionId: sibling })];
+        },
+        (req) => {
+          read(req);
+          return [call('u5', 'upsert_managed_component', { ...HERO_REBUILD, name: 'A second one' })];
+        },
+        (req) => {
+          read(req);
+          return finish('Built it.');
+        }
+      ],
+      // Installed, so the original can be named by its definition too, with a design made from it before.
+      {
+        codeEnabled: false,
+        inspectComponent: preview.inspect,
+        prepare: (s) => {
+          const heroId = installComponent(s, 'hero.centered');
+          const earlier = applyOperations(s, [{ type: 'component.upsert', name: 'An earlier one', rebuiltFrom: heroId, properties: {}, nodes: [{ kind: 'element', id: 'root', tag: 'section' }] } as EditOperation]);
+          const id = earlier.results[0].definitionId as string;
+          s.components[id] = earlier.state.components[id];
+        }
+      }
+    );
+    const source = original(env.session.state, 'hero.centered');
+    const { result } = await env.run('Make it dark', rebuildContext(source));
+    expect(result?.status, result?.summary).toBe('completed');
+    expect(answers.map((a) => a.ok === true)).toEqual([false, false, false, true, false, false, false]);
+    expect(JSON.stringify(answers[0])).toContain('placeOnPage');
+    expect(JSON.stringify(answers[1])).toContain(`places “${source.name}” itself`);
+    expect(JSON.stringify(answers[2])).toContain(`places “${source.name}” itself`);
+    expect(JSON.stringify(answers[4])).toContain(`places “${source.name}” itself`);
+    expect(JSON.stringify(answers[5])).toContain('changes only the component it built');
+    expect(JSON.stringify(answers[6])).toContain('already built');
+    // The design as it was built, and the original as it was.
+    const kept = made(env.session.state, source.id).find((d) => d.name !== 'An earlier one')!;
+    expect(kept.name).toBe(HERO_REBUILD.name);
+    expect(made(env.session.state, source.id).find((d) => d.name === 'An earlier one')!.tree!.rootIds).toHaveLength(1);
+    expect(Object.keys(kept.tree!.nodes).length).toBeGreaterThan(3);
+    expect(Object.values(kept.tree!.nodes).map((n) => n.kind)).not.toContain('instance');
+    expect(made(env.session.state, source.id).map((d) => d.name).sort()).toEqual(['An earlier one', HERO_REBUILD.name]);
+    expect(Object.values(env.session.state.pages[env.session.state.site.homePageId].nodes).some((n) => n.kind === 'instance' && made(env.session.state, source.id).some((d) => d.id === n.definitionId))).toBe(false);
+  });
+
+  it('refuses a component a design of its own cannot reproduce with its reason, before any model is asked', async () => {
+    const env = await setup([], { codeEnabled: false, inspectComponent: shows().inspect });
+    const { session, orch, adapter } = env;
+    const ctx: ChatContext = { pageId: session.state.site.homePageId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280 };
+    for (const [componentId, why] of [
+      ['shell.header', 'shared header'],
+      ['logos.strip', 'ticker'],
+      ['site.search', 'searches the site']
+    ]) {
+      const def = original(session.state, componentId);
+      const sent = await orch.send('Make it mine', { ...ctx, ...rebuildContext(def) });
+      expect(sent.ok, componentId).toBe(false);
+      expect(sent.message, componentId).toContain(why);
+      expect(sent.message).toBe(rebuildRefusal(def));
+    }
+    // Neither a component the site's theme doesn't have, nor a request that also names something else.
+    expect((await orch.send('Make it mine', { ...ctx, ...rebuildContext({ id: 'theme.nope', name: 'Nope' }) })).message).toContain('no longer in the site');
+    const hero = original(session.state, 'hero.centered');
+    expect((await orch.send('Make it mine', { ...ctx, ...rebuildContext(hero), scope: 'page' })).ok).toBe(false);
+    expect((await orch.send('Make it mine', { ...ctx, ...rebuildContext(hero), mode: 'ask' })).ok).toBe(false);
+    expect((await orch.send('Make it mine', { ...ctx, ...rebuildContext(hero), mode: 'source' as ChatContext['mode'] })).ok).toBe(false);
+    expect(adapter.requests).toHaveLength(0);
+    // Content mode protects the design.
+    const locked = await setup([], { codeEnabled: false, inspectComponent: shows().inspect, prepare: (s) => void (s.manifest.editingMode = 'content') });
+    expect((await locked.orch.send('Make it mine', { ...ctx, pageId: locked.session.state.site.homePageId, ...rebuildContext(hero) })).message).toContain('Content mode is on');
+    expect(locked.adapter.requests).toHaveLength(0);
+  });
+
+  it('keeps a checked design at a limit without offering to continue, and turns a later “continue” away', async () => {
+    const preview = shows();
+    const looks = Array.from({ length: LIMITS.toolCalls + 5 }, (_, i): [string, string, unknown] => [`s${i}`, 'search_components', { query: 'hero' }]);
+    const env = await setup([() => [call('u1', 'upsert_managed_component', HERO_REBUILD)], () => [calls(...looks)]], { codeEnabled: false, inspectComponent: preview.inspect });
+    const source = original(env.session.state, 'hero.centered');
+    const { result } = await env.run('Make it dark', rebuildContext(source));
+    const [def] = made(env.session.state, source.id);
+    expect(result).toMatchObject({ status: 'partial', error: 'tool limit', canUndo: true, rebuilt: { from: source.id, definitionId: def.id } });
+    expect(result?.incomplete).toBeUndefined();
+    expect(result?.summary).toContain(`“${HERO_REBUILD.name}” is built`);
+    expect(result?.summary).not.toMatch(/continue/i);
+    expect(result?.checks).toContainEqual({ status: 'pass', text: `Shown on its own at phone and desktop widths: “${HERO_REBUILD.name}”.` });
+    // Carried on, it would run as an ordinary request with its words: it is refused, with what to do instead.
+    const requests = env.adapter.requests.length;
+    const again = await env.orch.send('continue', { pageId: env.session.state.site.homePageId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280 });
+    expect(again.ok).toBe(false);
+    expect(again.message).toContain('isn’t continued');
+    // Nor as the request itself, as an old card's Continue would send it.
+    const asked = await env.orch.send('continue', { pageId: env.session.state.site.homePageId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280, ...rebuildContext(source) });
+    expect(asked.ok).toBe(false);
+    expect(asked.message).toContain('isn’t continued');
+    expect(env.adapter.requests).toHaveLength(requests);
+    expect(made(env.session.state, source.id)).toHaveLength(1);
+  });
+
+  it('leaves no page unfinished, whatever page its words name', async () => {
+    const env = await setup([() => [call('u1', 'upsert_managed_component', HERO_REBUILD)], () => finish('Built it.')], {
+      codeEnabled: false,
+      inspectComponent: shows().inspect,
+      // A page with nothing on it yet, which an ordinary request that names it would be told to build.
+      prepare: (s) => {
+        const r = applyOperations(s, [{ type: 'page.create', title: 'Pricing' } as EditOperation]);
+        s.pages = r.state.pages;
+        s.site = r.state.site;
+      }
+    });
+    const source = original(env.session.state, 'hero.centered');
+    const { result } = await env.run('Build a tighter hero for the Pricing page', rebuildContext(source));
+    expect(result?.status, result?.summary).toBe('completed');
+    expect(result?.incomplete).toBeUndefined();
+    expect(result?.unfinished).toBeUndefined();
+    expect(env.adapter.requests).toHaveLength(2);
+  });
+
+  it('tells a run that finished without building anything to build it, once', async () => {
+    const env = await setup([() => finish('Here is what I would change.'), () => [call('u1', 'upsert_managed_component', HERO_REBUILD)], () => finish('Built it.')], { codeEnabled: false, inspectComponent: shows().inspect });
+    const source = original(env.session.state, 'hero.centered');
+    const { result } = await env.run('Make it dark', rebuildContext(source));
+    expect(result?.status, result?.summary).toBe('completed');
+    expect(JSON.stringify(env.adapter.requests[1].items.at(-1))).toContain('Nothing has been built yet');
+    expect(made(env.session.state, source.id)).toHaveLength(1);
+    // Told once: a run that still builds nothing ends there.
+    const idle = await setup([() => finish('Here is what I would change.'), () => finish('Still nothing.'), () => finish('Unreachable.')], { codeEnabled: false, inspectComponent: shows().inspect });
+    await idle.run('Make it dark', rebuildContext(source));
+    expect(idle.adapter.requests).toHaveLength(2);
+    expect(made(idle.session.state, source.id)).toEqual([]);
+  });
+
+  it('turns away “continue” sent as a Make it my own request, in a conversation with nothing before it', async () => {
+    const env = await setup([], { codeEnabled: false, inspectComponent: shows().inspect });
+    const source = original(env.session.state, 'hero.centered');
+    const sent = await env.orch.send('continue', { pageId: env.session.state.site.homePageId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280, ...rebuildContext(source) });
+    expect(sent.ok).toBe(false);
+    expect(sent.message).toContain('isn’t continued');
+    expect(env.adapter.requests).toHaveLength(0);
+  });
+
+  it('keeps nothing when Stop comes as the design is being kept', async () => {
+    const env = await setup([() => [call('u1', 'upsert_managed_component', HERO_REBUILD)], () => finish('Built it.')], { codeEnabled: false, inspectComponent: shows().inspect });
+    const { session, orch } = env;
+    const keep = session.completeRun.bind(session);
+    session.completeRun = (label, guest, stillWanted, notes) => {
+      orch.stop();
+      return keep(label, guest, stillWanted, notes);
+    };
+    const source = original(session.state, 'hero.centered');
+    const { result } = await env.run('Make it dark', rebuildContext(source));
+    expect(result?.status).toBe('cancelled');
+    expect(result?.rebuilt).toBeUndefined();
+    expect(made(session.state, source.id)).toEqual([]);
   });
 });

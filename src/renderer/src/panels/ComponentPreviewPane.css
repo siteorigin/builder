@@ -16,6 +16,7 @@
   .cmp-preview-note:empty { display: none; }
   .cmp-preview-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 16px; min-height: 26px; font-size: 12px; line-height: 16px; color: var(--text-2); }
   .cmp-preview-axis { display: inline-flex; align-items: center; gap: 6px; }
+  .cmp-preview-axis > span { white-space: nowrap; }
   .cmp-preview-where { min-width: 0; overflow-wrap: anywhere; }
   .cmp-preview-size { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; }
   .cmp-preview-size .select { width: auto; }
@@ -25,7 +26,10 @@
   .cmp-preview-head > .cmp-preview-close + .cmp-preview-title { padding-left: 12px; border-left: 1px solid var(--border); }
   /* Centred in the room when smaller than it; from the top left, and scrolling, when it is larger. */
   .cmp-preview-body { flex: 1; min-height: 0; display: flex; justify-content: safe center; align-items: safe center; overflow: auto; }
-  .cmp-preview-sheet { flex: none; }
+  .cmp-preview-sheets { flex: none; display: flex; align-items: flex-start; }
+  .cmp-preview-sheet { flex: none; margin: 0; }
+  /* Which is which, when a design of the author's own is shown beside the original (#3478). */
+  .cmp-preview-caption { height: 24px; display: flex; align-items: center; font-size: 12px; font-weight: 500; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .cmp-preview-frame { position: relative; overflow: hidden; border-radius: 6px; background: white; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.06), var(--shadow-md); transition: height 160ms ease-out; }
   @media (prefers-reduced-motion: reduce) { .cmp-preview-frame { transition: none; } }
   :where(:root[data-appearance='dark']) { .cmp-preview-frame { box-shadow: 0 0 0 1px rgb(255 255 255 / 0.14), var(--shadow-md); } }

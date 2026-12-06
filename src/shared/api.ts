@@ -1223,8 +1223,14 @@ export interface ChatContext {
   copiedComponent?: ChatCopiedComponent;
   /** Absent in messages sent before questions existed, which were all edits. */
   mode?: ChatMode;
-  /** What the request is for, when the editor says: "component" builds a new project component (Create component). */
-  task?: 'component';
+  /**
+   * What the request is for, when the editor says: "component" builds a new project component (Create component);
+   * "rebuild" builds a managed design of the author's own from the theme component `rebuild` names (Make it my own,
+   * #3478), and changes nothing else.
+   */
+  task?: 'component' | 'rebuild';
+  /** With task "rebuild": the theme code component it rebuilds, by its definition ID and the name it had when asked. */
+  rebuild?: { definitionId: string; name: string };
 }
 
 /** What the AI can point an author to while answering a question: a site setting, a colour, a page's setting, an entry's field, or a placement's content field. */
@@ -1414,6 +1420,8 @@ export interface ChatMessage {
      * (`needs`) is not set: it waits on the setting, not on another pass (#2049).
      */
     incomplete?: boolean;
+    /** Make it my own (#3478): the design the request kept, and the theme component it was made from, to compare them. */
+    rebuilt?: { from: string; definitionId: string };
     /**
      * Pages the request tried to create that still do not exist; a "continue" request checks for them again.
      * `existing` lists pages that already had the title, which do not count as the one that was wanted.

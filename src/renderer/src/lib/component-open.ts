@@ -89,6 +89,15 @@ export function previewVariants(def: Pick<ComponentDefinition, 'variantAxes'>, v
   return kept.length ? Object.fromEntries(kept) : undefined;
 }
 
+/**
+ * The options a design compared with `def` (#3478) is shown with: those `def` is shown with, its defaults included,
+ * where the design has the same ones. A design whose own default differs then still shows what `def` shows.
+ */
+export function comparedVariants(def: Pick<ComponentDefinition, 'variantAxes'>, other: Pick<ComponentDefinition, 'variantAxes'>, variants: Record<string, string> | undefined): Record<string, string> | undefined {
+  const chosen = previewVariants(def, variants) ?? {};
+  return previewVariants(other, Object.fromEntries(axesOf(def).map(([axis, a]) => [axis, chosen[axis] ?? a.default])));
+}
+
 /** The isolated preview of the subject with those options: an installed one by its definition, the catalogue's by its component ID. */
 export function subjectSpec(subject: { def: ComponentDefinition; installed: boolean }, variants?: Record<string, string>): ComponentPreviewSpec & InsertSpec {
   const v = previewVariants(subject.def, variants);
