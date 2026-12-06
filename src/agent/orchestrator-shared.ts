@@ -14,6 +14,7 @@ import type { PreviewControlResult, PreviewControlSettings } from '@shared/previ
 import { type TurnHistory } from '@shared/turns';
 import { type Diagnostic } from '@engine/validate';
 import type { AgentModelAdapter } from './types';
+import type { RouteOptions } from './routing';
 import type { BriefWriteGrant } from '@shared/brief';
 import type { TaskWriteGrant } from '@shared/tasks';
 import type { ShopifyWriteGrant } from '@shared/shopify-setup';
@@ -233,6 +234,16 @@ export interface AgentImages {
   add(runId: string, image: RemoteImageRequest, signal: AbortSignal): Promise<{ ok: true; asset: AssetRecord; existing: boolean; ops: EditOperation[] } | { ok: false; message: string }>;
 }
 
+/** An adapter ready for a request, and where it sends. */
+export interface OpenedAdapter {
+  adapter: AgentModelAdapter;
+  model: string;
+  provider: ProviderId;
+  auto?: boolean;
+  /** Local only: the server it sends to (`localServerKey`). */
+  localServer?: string;
+}
+
 export interface OrchestratorDeps {
   /** Starts a timing span (src/main/perf.ts) while timing marks are on; absent otherwise. */
   perfSpan?: (name: string) => () => void;
@@ -243,7 +254,12 @@ export interface OrchestratorDeps {
    * `model` is the one the server offered first. `want`: the model the conversation chose (#3393), sent to instead of the
    * default model in Settings; without one (a guest's request, a code fix) the default is used.
    */
-  adapter(signal?: AbortSignal, want?: Recipient | null): Promise<{ adapter: AgentModelAdapter; model: string; provider: ProviderId; auto?: boolean; /** Local only: the server it sends to (`localServerKey`). */ localServer?: string } | { error: string; repair?: 'settings' | 'key' }>;
+  adapter(signal?: AbortSignal, want?: Recipient | null): Promise<OpenedAdapter | { error: string; repair?: 'settings' | 'key' }>;
+  /**
+   * The tiers automatic routing may send a request to now (#3866), each as the recipient `adapter` opens it with. Absent:
+   * no routing, and a chat that asks for it sends to its own model.
+   */
+  routes?(): Promise<RouteOptions>;
   emit(e: AiEvent): void;
   compileAll(): Promise<Diagnostic[]>;
   /** `targets`: measure only these elements of the page and what is inside them; `focus`: list only the findings on these elements (validate_project narrowed to them). */
@@ -368,6 +384,8 @@ export interface ActiveRun {
   reached: boolean;
   /** The model the composer named for this message; a run that would go to another one sends nothing. */
   recipient: Recipient | null;
+  /** The chat routes automatically (#3866): each attempt goes to the tier routing chose, never to `recipient`. */
+  routed: boolean;
   /** Where the run's turn is saved when it ends, however it ends: taken when it was admitted (see RunTranscript). */
   transcript: RunTranscript;
   /**

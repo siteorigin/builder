@@ -6,6 +6,7 @@ import type { AppSettings, KeyCheck, KeyProviderId, LocalCheck, SettingsPatch, P
 import { SITEORIGIN_AI_DISCLOSURE, SITEORIGIN_AI_MODEL, SITEORIGIN_AI_ORIGIN, serviceOrigin, type ServiceCheck } from '@shared/siteorigin-ai';
 import { createSiteOriginSession, type SiteOriginSession } from './siteorigin-session';
 import { PROVIDER_LABELS } from '@shared/turn-model';
+import { isFrontierProvider, type AiRouting } from '@shared/ai-routing';
 import { BRIEF_FILE, storedBriefDescription } from '@shared/brief';
 import { APPLE_TOUCH_ICON } from '@shared/site-icons';
 import { CredentialsLockedError, readCredentialFile, unreadableCredentials, writeCredentialFile } from './credential-protection';
@@ -46,6 +47,10 @@ const DEFAULTS: SettingsFile = {
       // No local model is preselected: the running server says what it offers.
       models: { siteorigin: SITEORIGIN_AI_MODEL.id, openai: PROVIDER_MODELS.openai[0].id, anthropic: PROVIDER_MODELS.anthropic[0].id, local: '' },
       local: DEFAULT_LOCAL_SETTINGS,
+      // Nothing changes until the author turns automatic routing on, and no request goes to a paid frontier model on its
+      // own until they choose one for it (#3866).
+      routing: 'fixed',
+      frontier: null,
       sendOnEnter: true,
       setupAcknowledged: false
     }
@@ -153,6 +158,9 @@ export async function loadSettings(): Promise<SettingsFile> {
     savedShortcuts = cache.settings.shortcuts;
     // A hand-edited file can hold any value; one that is not a usable size means automatic.
     cache.settings.ai.local.contextWindow = localContextWindow(cache.settings.ai.local.contextWindow);
+    // Routing that is not one of its values is the default; a frontier that is not a frontier provider is none (#3866).
+    if (!isRouting(cache.settings.ai.routing)) cache.settings.ai.routing = DEFAULTS.settings.ai.routing;
+    if (!isFrontierProvider(cache.settings.ai.frontier)) cache.settings.ai.frontier = null;
     // A relay address that is not text is none. Text that is not a usable address is kept, so starting a live session
     // reports it rather than quietly using the production relay.
     if (typeof cache.settings.liveRelayUrl !== 'string' || !cache.settings.liveRelayUrl.trim()) cache.settings.liveRelayUrl = null;
@@ -222,6 +230,8 @@ export function settingsPatch(raw: unknown): SettingsPatch {
     const ai: Record<string, unknown> = {};
     take(raw.ai, ai, 'enabled', bool);
     take(raw.ai, ai, 'provider', isProviderId);
+    take(raw.ai, ai, 'routing', isRouting);
+    take(raw.ai, ai, 'frontier', (v) => v === null || isFrontierProvider(v));
     take(raw.ai, ai, 'sendOnEnter', bool);
     take(raw.ai, ai, 'setupAcknowledged', bool);
     if (isRecord(raw.ai.models)) {
@@ -649,6 +659,7 @@ const ENV_KEYS: Partial<Record<ProviderId, string>> = { openai: 'OPENAI_API_KEY'
 /** Every provider chat can use. */
 const PROVIDERS: readonly ProviderId[] = ['siteorigin', 'openai', 'anthropic', 'local'];
 export const isProviderId = (v: unknown): v is ProviderId => typeof v === 'string' && (PROVIDERS as readonly string[]).includes(v);
+const isRouting = (v: unknown): v is AiRouting => v === 'automatic' || v === 'fixed';
 /** The providers a key can be saved for: any other name the editor window sends is refused, never stored. */
 const KEY_PROVIDERS: readonly KeyProviderId[] = ['openai', 'anthropic', 'local'];
 export const isKeyProviderId = (v: unknown): v is KeyProviderId => typeof v === 'string' && (KEY_PROVIDERS as readonly string[]).includes(v);

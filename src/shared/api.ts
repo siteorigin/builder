@@ -1,3 +1,4 @@
+import type { AiRouting, FrontierProvider } from './ai-routing';
 import type { PaletteScheme } from './color-scheme';
 import type { DraftCopy } from './draft-copies';
 import type { EndpointDelete, EndpointFile, EndpointLanguage, EndpointRequest, EndpointResponse, EndpointWrite } from './endpoints';
@@ -148,6 +149,17 @@ export interface AppSettings {
     /** The provider chat uses while AI features are on. */
     provider: ProviderId;
     models: Record<ProviderId, string>;
+    /**
+     * How a chat with no model of its own picked chooses one (#3866): `automatic` sends each request to the tier that
+     * suits it (a fine-tuned local model, the free SiteOrigin AI tier or the frontier model below) and escalates a
+     * failing attempt; `fixed` sends every request to the default model. A chat can pick either for itself.
+     */
+    routing: AiRouting;
+    /**
+     * The frontier model automatic routing may send a request to, whole-site, component and code work first and a lower
+     * tier's failing attempt after it: this provider's model in `models`. Null: never a frontier model automatically.
+     */
+    frontier: FrontierProvider | null;
     local: LocalProviderSettings;
     sendOnEnter: boolean;
     setupAcknowledged: boolean;

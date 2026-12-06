@@ -106,7 +106,7 @@ async function localhostProblem(url: string, lookup: LocalAdapterOptions['lookup
 }
 
 /** `setup`: the server or model is not usable as set up, rather than this request failing (see `setupStage`). */
-type LocalError = { code: ModelErrorCode; message: string; retryAfterMs?: number; context?: ReturnType<typeof contextOverflow>; setup?: 'server' | 'chat' };
+type LocalError = { code: ModelErrorCode; message: string; retryAfterMs?: number; context?: ReturnType<typeof contextOverflow>; setup?: 'server' | 'chat'; stalled?: true };
 type TurnResult =
   | { kind: 'done'; event: Extract<ModelEvent, { type: 'done' }> }
   /** `streamed`: part of the reply had already arrived, so asking again would show it twice. */
@@ -899,8 +899,8 @@ export class LocalAdapter implements AgentModelAdapter {
       }
     } catch (e) {
       if (signal.aborted) return { kind: 'error', error: CANCELLED };
-      if (expired === 'first') return { kind: 'error', error: { code: 'unknown', message: `The local model did not start responding within ${Math.round(firstMs / 1000)} seconds. It may still be loading, or be too large for this computer.` } };
-      if (expired === 'idle') return { kind: 'error', error: { code: 'unknown', message: `The local model stopped responding for ${Math.round(idleMs / 1000)} seconds in the middle of a reply.` } };
+      if (expired === 'first') return { kind: 'error', error: { code: 'unknown', message: `The local model did not start responding within ${Math.round(firstMs / 1000)} seconds. It may still be loading, or be too large for this computer.`, stalled: true } };
+      if (expired === 'idle') return { kind: 'error', error: { code: 'unknown', message: `The local model stopped responding for ${Math.round(idleMs / 1000)} seconds in the middle of a reply.`, stalled: true } };
       if (expired !== 'grace') return { kind: 'error', error: connectionError(e, this.url.ok ? this.url.url : url) };
     } finally {
       clearTimeout(timer);
