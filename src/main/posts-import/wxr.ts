@@ -7,7 +7,7 @@ import { promises as fs } from 'node:fs';
 import { basename, dirname } from 'node:path';
 import type { LinkValue, RichText } from '@shared/types';
 import { isCalendarDate } from '@shared/dates';
-import { linkFromTarget, type RichPages } from '@shared/richtext';
+import { isImageBlock, linkFromTarget, type RichPages } from '@shared/richtext';
 import { XmlError, childElement, childElements, childText, parseXml, textOf, type XmlElement } from './xml';
 import { decodeEntities } from '@shared/html-entities';
 import { MAX_POST_GALLERY_PICTURES, autop, emptyReport, htmlToPlain, htmlToRichText, wordpressHtml, type GalleryPicture, type ReadHtmlOptions } from './html';
@@ -332,7 +332,7 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
    * sections of the site's design where they can (#2154, #2491); a post's go into its text. `builder` names the one that
    * made its layout.
    */
-  const readText = (item: XmlElement, itemMeta: PostMeta, asPage = false): { body: RichText; widgets?: SourceWidget[]; builder?: string; notes: string[] } | { failed: string } => {
+  const readText = (item: XmlElement, itemMeta: PostMeta, asPage = false): { body: RichText; widgets?: SourceWidget[]; builder?: string; galleryHeadings?: SourcePage['galleryHeadings']; notes: string[] } | { failed: string } => {
     const report = emptyReport();
     const footnotes = footnotesOf(itemMeta);
     // A relative address is read from the item's own address, as a browser on the old site read it.
@@ -403,6 +403,7 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
     const meta = (key: string) => itemMeta.get(key);
     let body: RichText;
     let widgets: SourceWidget[] = [];
+    const galleryHeadings: NonNullable<SourcePage['galleryHeadings']> = [];
     const layoutNotes: string[] = [];
     // Built with Elementor (#2491): its layout, which its text is only a plain copy of, whatever Page Builder kept too.
     // One that can't be read leaves that copy, said to be all the import could read.
@@ -479,6 +480,19 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
               continue;
             }
             for (const w of p.widgets) {
+              if (w.kind === 'gallery') {
+                // The heading above a gallery (#3654), where it is among the text, and the pictures under it.
+                flush();
+                const at = body.length;
+                pending = asHtml({ kind: 'text', title: '', html: w.heading, autop: false });
+                flush();
+                const headingRead = body.length === at + 1 && /^h[2-4]$/.test(body[at].type);
+                pending = asHtml({ ...w, heading: '' });
+                flush();
+                const pictures = body.length - at - 1;
+                if (headingRead && pictures && body.slice(at + 1).every(isImageBlock)) galleryHeadings.push({ at, pictures });
+                continue;
+              }
               const sections = widgetSections(w, reader);
               if (!sections) {
                 pending += `${asHtml(w)}\n`;
@@ -505,7 +519,7 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
       return { failed: (e as Error).message };
     }
     report.droppedLinks = Math.max(0, report.droppedLinks - namedLost);
-    return { body, ...(widgets.length ? { widgets, ...(builder !== 'Page Builder' ? { builder } : {}) } : {}), notes: [...reportNotes(report), ...links.list(), ...layoutNotes] };
+    return { body, ...(widgets.length ? { widgets, ...(builder !== 'Page Builder' ? { builder } : {}) } : {}), ...(galleryHeadings.length ? { galleryHeadings } : {}), notes: [...reportNotes(report), ...links.list(), ...layoutNotes] };
   };
 
   /**
@@ -602,6 +616,7 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
       ...(status.reason ? { draftReason: status.reason } : failed ? { draftReason: 'its text could not be read' } : {}),
       body: failed ? [] : read.body,
       ...(!failed && read.widgets ? { widgets: read.widgets, ...(read.builder ? { builder: read.builder } : {}) } : {}),
+      ...(!failed && read.galleryHeadings ? { galleryHeadings: read.galleryHeadings } : {}),
       ...shared.keys,
       ...(oldPath ? { oldPath } : {}),
       ...(frontPage ? { frontPage: true } : {}),
