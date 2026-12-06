@@ -119,11 +119,22 @@ const shippedUnmarked = new WeakMap<ComponentDefinition, string>();
 export function bundledRendering(def: ComponentDefinition): ComponentDefinition | undefined {
   const shipped = bundledCode(def);
   if (!shipped) return undefined;
-  if (sameAs(def, shipped)) return shipped;
-  if (typeof shipped.source !== 'string') return undefined;
+  // Each walk reads every placement's definition: compared once per definition object and the release it claims.
+  const known = renderings.get(def);
+  if (known?.shipped === shipped && known.source === def.source) return known.renders ? shipped : undefined;
+  const renders = rendersAs(def, shipped);
+  renderings.set(def, { shipped, source: def.source, renders });
+  return renders ? shipped : undefined;
+}
+const renderings = new WeakMap<ComponentDefinition, { shipped: ComponentDefinition; source: string | undefined; renders: boolean }>();
+
+/** Whether `def` is exactly `shipped`, or `shipped` with the editor's markers and text hook taken out of its code and nothing else changed. */
+function rendersAs(def: ComponentDefinition, shipped: ComponentDefinition): boolean {
+  if (sameAs(def, shipped)) return true;
+  if (typeof shipped.source !== 'string') return false;
   let json = shippedUnmarked.get(shipped);
   if (json === undefined) shippedUnmarked.set(shipped, (json = JSON.stringify({ ...shipped, source: unmarkedSource(shipped.source) })));
-  return JSON.stringify(def) === json ? shipped : undefined;
+  return JSON.stringify(def) === json;
 }
 
 /**

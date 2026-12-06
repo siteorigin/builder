@@ -2,7 +2,7 @@
  * Checks on what a page will actually show, evaluated with the same rules the generated components use.
  */
 import { hasBackgroundImage } from '@shared/background-image';
-import type { Binding, Collection, CollectionDoc, ComponentDefinition, EntryDoc, GraphNode, ImageValue, InstanceNode, LinkValue, NodeTree, OwnerRef, PageDoc, ProjectState, PropSchema, ResponsiveStyles } from '@shared/types';
+import type { Binding, Collection, CollectionDoc, ComponentDefinition, EntryDoc, GraphNode, ImageValue, InstanceNode, LinkValue, NodeTree, OwnerRef, PageDoc, ProjectState, PropSchema, ResponsiveStyles, TextShownWhen } from '@shared/types';
 import { propBindingSchema, propBindingValue } from '@shared/bindings';
 import { repeatProp, CONTAINER_SCOPES, TEXT_TAGS, conditionHolds, conditionRef, isBinding, isBindingRef, isComparison, isEntryBinding, isStateRef, slotChildren, slotFallback, stateInitial, type Condition } from '@shared/types';
 import { isRichBlock, isTextBlock, richTextToPlain, sameRichText, spanRuns, toRichText, type RichSpan, type RichText } from '@shared/richtext';
@@ -48,7 +48,7 @@ import { selectedVariants, selectedVariantStyles, startingVariants } from '@shar
 import { itemStylesOf, liveItemStyles, repeatedPartList } from '@shared/item-styles';
 import { CODE_TEXT_ATTR, codePartTags, codeTextField, parseCodeTextPath } from '@shared/code-text';
 import { findTheme } from '@catalogue/index';
-import { rendersAsShipped, shippedAsIs, shippedOnceSlots } from '@engine/shipped-copy';
+import { bundledRendering, rendersAsShipped, shippedAsIs, shippedOnceSlots } from '@engine/shipped-copy';
 import { isMenuSection, menuSection } from './menu-section';
 import { headingInMarkdownOnly, itemHeadingTag, shippedButtonsOutline, shippedOutline, shownWhenChosen } from './shipped-outlines';
 import { labelKeyFor } from '@shared/component-props';
@@ -1179,6 +1179,70 @@ const sameBinding = (a: unknown, b: unknown) =>
 const hidesWhileEmpty = (n: GraphNode & { kind: 'image' }) => !!n.when && !n.unless && !isComparison(n.when) && sameBinding(n.when, n.image);
 
 /**
+ * The option a code placement shows on a variant axis: chosen, or bound to a field the placement has (its default
+ * unless that names an option, as the generator writes it). Undefined when it may be any: bound to UI state, which
+ * changes while the page is open, or to a field the item lacks, which the generated site reads as nothing, not as a
+ * default.
+ */
+function codeVariant(def: ComponentDefinition, n: InstanceNode, scope: Scope): (axis: string) => string | undefined {
+  return (axis) => {
+    const v = selectedVariants(def, n.variants)[axis];
+    if (typeof v === 'string') return v;
+    if (isStateRef(v) || ('$item' in v && !Object.hasOwn(scope.item ?? {}, v.$item))) return undefined;
+    const chosen = evaluate(v, scope);
+    const a = def.variantAxes?.[axis];
+    return typeof chosen === 'string' && a && Object.hasOwn(a.options, chosen) ? chosen : a?.default;
+  };
+}
+
+/**
+ * The buttons another bundled theme's section shows with words and nowhere to go (Foundation's are read through the
+ * designs that stand for them, shippedButtonsOutline): each label its markup marks beside a link of its own
+ * (labelKeyFor), which the release's source shows only as that button's words (tests/unit/marked-text-source.test.ts),
+ * while it has words, its link goes nowhere, and the release's `shownWhen` says the markup renders it. Each found by
+ * the placement's link field when the placement holds it.
+ */
+function bundledButtons(state: ProjectState, tree: NodeTree, def: ComponentDefinition, props: Record<string, unknown>, reportId: string, n: InstanceNode, scope: Scope, inDef: boolean): UnlinkedButton[] {
+  if (FOUNDATION_PACKS.includes(def.provenance?.pack ?? '') || shippedCode(state, def)) return [];
+  const marked = markedText(def);
+  if (!marked) return [];
+  const out: UnlinkedButton[] = [];
+  const variant = codeVariant(def, n, scope);
+  const hidden = (parts: readonly string[], itemId?: string) => codePartsHidden(def, n, parts, itemId);
+  const handed = (prop: string) => inDef && isBinding(n.props[prop]);
+  const linkFor = (schemas: Record<string, PropSchema>, label: string) => Object.keys(schemas).find((k) => schemas[k].type === 'link' && labelKeyFor(k) === label);
+  const valueOf = (schemas: Record<string, PropSchema>, values: Record<string, unknown>, k: string) => (Object.hasOwn(values, k) ? values[k] : (schemas[k] as { default?: unknown } | undefined)?.default);
+  const check = (path: string, schemas: Record<string, PropSchema>, values: Record<string, unknown>, label: string, link: string, field: PlacementField | undefined) => {
+    const words = valueOf(schemas, values, label);
+    if (typeof words !== 'string' || !words.trim() || resolveLink(valueOf(schemas, values, link) as LinkValue | undefined, { state })) return;
+    if (!marked.gate(path, { state, props, item: values, variant, hidden, handed })) return;
+    out.push({ nodeId: reportId, label: words.trim(), ...(field ? { link: field } : {}) });
+  };
+  const fedList = (key: string) => Object.hasOwn(n.listSources ?? {}, key) || (inDef && fromRow(n.props[key], scope));
+  for (const path of marked.paths) {
+    const [head, field] = path.split('.');
+    const schema = Object.hasOwn(def.properties, head) ? def.properties[head] : undefined;
+    if (field === undefined) {
+      const link = schema?.type === 'string' ? linkFor(def.properties, head) : undefined;
+      const to = link ? (inDef ? placementField(n.props[link], scope) : { prop: link }) : undefined;
+      // The field a design hands the link from, an object's or an item's included, as long as it is a link to choose.
+      if (link) check(path, def.properties, props, head, link, to && !fromRow(n.props[link], scope) && fieldSchema(state, tree, reportId, to)?.type === 'link' ? to : undefined);
+      continue;
+    }
+    if (schema?.type !== 'list' || schema.fields[field]?.type !== 'string' || fedList(head)) continue;
+    const link = linkFor(schema.fields, field);
+    if (!link) continue;
+    const whole = inDef ? placementField(n.props[head], scope) : { prop: head };
+    for (const item of Array.isArray(props[head]) ? (props[head] as Array<Record<string, unknown>>) : []) {
+      if (!item || typeof item !== 'object') continue;
+      const itemId = typeof item.id === 'string' && item.id ? item.id : undefined;
+      check(path, schema.fields, item, field, link, whole && !whole.itemId && whole.field === undefined && itemId ? { prop: whole.prop, itemId, field: link } : undefined);
+    }
+  }
+  return out;
+}
+
+/**
  * Buttons that will render with a label but no destination. The site leaves them out, which is easy to miss in
  * the editor, so they are reported as diagnostics, flagged in the Inspector and listed when the site is exported.
  */
@@ -1194,6 +1258,13 @@ export function unlinkedButtons(state: ProjectState, tree: NodeTree): UnlinkedBu
   walkRendered(state, tree, {
     // Foundation's sections are code: read through the designs that stand for the buttons their markup shows.
     outline: (def) => shippedButtonsOutline(state, def),
+    // Another bundled theme's section is code the walk does not read: its markers say where its buttons are.
+    code: (def, props, reportId, _placement, n, scope, inDef) => {
+      for (const found of bundledButtons(state, tree, def, props, reportId, n, scope, inDef)) {
+        if (scope.slots?.length) through.set(found, scope.slots);
+        out.push(found);
+      }
+    },
     again: (slot) => void shownAgain.add(slot),
     node: (n, scope, reportId, inDef) => {
       if (!inDef) return;
@@ -1763,27 +1834,44 @@ export const FOUNDATION_OBJECT_TEXT: Readonly<Record<string, readonly string[]>>
   'pricing.compare': ['planOne', 'planTwo', 'planThree'].flatMap((plan) => ['name', 'price', 'period', 'actionLabel'].map((f) => `${plan}.${f}`))
 };
 
-/**
- * The text a Foundation code section shows, as its markup marks it for typing over on the canvas (src/shared/code-text.ts):
- * property names, `object.field` for its objects' fields, and `list.field` for its lists' items. Read from the section
- * as the pack ships it, never the project's copy, which a publication takes the markers out of; each path must still
- * name text among the project's properties. With them, the object text Builder vouches for (FOUNDATION_OBJECT_TEXT).
- * Undefined for any other code, a copy made unique included: what that shows is up to its own markup.
- */
-function foundationText(def: ComponentDefinition): Set<string> | undefined {
-  const pack = def.owner === 'theme' && def.kind === 'code' && FOUNDATION_PACKS.includes(def.provenance?.pack ?? '') ? findTheme(def.provenance!.pack!) : undefined;
-  const shipped = pack?.components.find((c) => c.componentId === def.componentId && c.kind === 'code');
-  if (!shipped?.source) return undefined;
+/** A text marker's paths in a bundled definition's own code, read once per definition the app loaded. */
+function markerPaths(shipped: ComponentDefinition): string[] {
   let paths = markedPaths.get(shipped);
-  if (!paths) markedPaths.set(shipped, (paths = [...new Set([...shipped.source.matchAll(CODE_TEXT_MARKER)].map((m) => m[2]))]));
-  const vouched = Object.hasOwn(FOUNDATION_OBJECT_TEXT, def.componentId) && rendersAsShipped(def) ? FOUNDATION_OBJECT_TEXT[def.componentId] : [];
+  if (!paths) markedPaths.set(shipped, (paths = [...new Set([...(shipped.source ?? '').matchAll(CODE_TEXT_MARKER)].map((m) => m[2]))]));
+  return paths;
+}
+
+/**
+ * The text a bundled theme's code section shows, as its markup marks it for typing over on the canvas
+ * (src/shared/code-text.ts): property names, `object.field` for its objects' fields, and `list.field` for its lists'
+ * items, and when each shows where having words is not enough (`gate`). Read from the section as the app bundles it,
+ * never the project's copy, which a publication takes the markers out of; each path must still name text among the
+ * project's properties. Undefined for any other code, a copy made unique included: what that shows is up to its own
+ * markup.
+ *
+ * Foundation's sections are read as they always have been: from the release's section of the same component ID, with
+ * the object text Builder vouches for (FOUNDATION_OBJECT_TEXT) and its gates (FOUNDATION_GATES). Any other bundled
+ * theme's only while the section renders exactly as the app ships it (bundledRendering, as its copy is, #3805), and
+ * with the gates its release declares (`shownWhen`, docs/themes.md).
+ */
+function markedText(def: ComponentDefinition): { paths: Set<string>; gate: (path: string, c: GateContext) => boolean } | undefined {
+  if (def.owner !== 'theme' || def.kind !== 'code') return undefined;
+  const foundation = FOUNDATION_PACKS.includes(def.provenance?.pack ?? '');
+  const shipped = foundation ? findTheme(def.provenance!.pack!)?.components.find((c) => c.componentId === def.componentId && c.kind === 'code') : bundledRendering(def);
+  if (!shipped?.source) return undefined;
+  let paths = markerPaths(shipped);
+  const vouched = foundation && Object.hasOwn(FOUNDATION_OBJECT_TEXT, def.componentId) && rendersAsShipped(def) ? FOUNDATION_OBJECT_TEXT[def.componentId] : [];
   if (vouched.length) paths = [...new Set([...paths, ...vouched])];
-  return new Set(
-    paths.filter((p) => {
-      const path = parseCodeTextPath(p);
-      return !!path && !('problem' in codeTextField(def.properties, path));
-    })
-  );
+  const gates = foundation ? (Object.hasOwn(FOUNDATION_GATES, def.componentId) ? FOUNDATION_GATES[def.componentId] : {}) : declaredGates(shipped);
+  return {
+    paths: new Set(
+      paths.filter((p) => {
+        const path = parseCodeTextPath(p);
+        return !!path && !('problem' in codeTextField(def.properties, path));
+      })
+    ),
+    gate: (path, c) => !Object.hasOwn(gates, path) || gates[path](c)
+  };
 }
 
 /**
@@ -1795,8 +1883,10 @@ type GateContext = {
   props: Record<string, unknown>;
   item: Record<string, unknown>;
   variant: (axis: string) => string | undefined;
-  /** Whether the placement hides these parts (outermost first) at every size. */
-  hidden: (parts: readonly string[]) => boolean;
+  /** Whether the placement hides these parts (outermost first) at every size, or for one list item (`itemId`) its own styles do. */
+  hidden: (parts: readonly string[], itemId?: string) => boolean;
+  /** Whether a design hands the code this property whole, as it holds it: then the code is given no defaults for its fields. */
+  handed?: (prop: string) => boolean;
 };
 
 /** Whether the comparison shows its third plan: only while it has a name. */
@@ -1846,6 +1936,45 @@ const FOUNDATION_GATES: Record<string, Record<string, (c: GateContext) => boolea
   },
   'block.testimonial': { initials: ({ state, props }) => !shown(props.portrait, state) }
 };
+
+const declaredGateCache = new WeakMap<ComponentDefinition, Record<string, (c: GateContext) => boolean>>();
+
+/**
+ * The gates a bundled theme's section declares on its marked text (`shownWhen`, docs/themes.md), by marked path: each
+ * shows while one of its sets of conditions holds, all of whose conditions do. A path inside a list (`list.field`) is
+ * read on the item that shows the marked text; any other on the placement.
+ */
+function declaredGates(shipped: ComponentDefinition): Record<string, (c: GateContext) => boolean> {
+  let gates = declaredGateCache.get(shipped);
+  if (gates) return gates;
+  gates = {};
+  for (const [marked, declared] of Object.entries(shipped.shownWhen ?? {})) {
+    const list = marked.includes('.') && shipped.properties[marked.split('.')[0]]?.type === 'list' ? marked.split('.')[0] : undefined;
+    const alternatives = Array.isArray(declared) ? declared : [declared];
+    // As the code is given it: an item's or an object's field it has no value for is its schema's default.
+    const value = (path: string, c: GateContext): unknown => {
+      const { props, item } = c;
+      const [head, field] = path.split('.');
+      if (field === undefined) return props[head];
+      const schema = shipped.properties[head];
+      const fields = schema?.type === 'list' || schema?.type === 'object' ? schema.fields : {};
+      const values = head === list ? item : props[head];
+      const own = values && typeof values === 'object' && !Array.isArray(values) && Object.hasOwn(values, field) ? (values as Record<string, unknown>)[field] : undefined;
+      return own !== undefined || c.handed?.(head) ? own : (fields[field] as { default?: unknown } | undefined)?.default;
+    };
+    const holds = (w: TextShownWhen, c: GateContext) =>
+      Object.entries(w.variant ?? {}).every(([axis, options]) => {
+        const v = c.variant(axis);
+        return v === undefined || options.includes(v);
+      }) &&
+      (w.has ?? []).every((p) => shown(value(p, c), c.state)) &&
+      (w.lacks ?? []).every((p) => !shown(value(p, c), c.state)) &&
+      (w.parts ?? []).every((parts) => !c.hidden(parts, list && typeof c.item.id === 'string' ? c.item.id : undefined));
+    gates[marked] = (c) => alternatives.some((w) => holds(w, c));
+  }
+  declaredGateCache.set(shipped, gates);
+  return gates;
+}
 
 /**
  * The shipped code component a definition is, or a header copied from it (Make unique keeps its code and
@@ -2074,8 +2203,8 @@ export function renderedContentKnown(state: ProjectState, tree: NodeTree): { con
     code: (def, props, reportId, placement, n, scope, inDef) => {
       const which = shippedCode(state, def);
       const shows = which ? shippedCodeShows(state, which, props) : undefined;
-      // Any other Foundation section: the text its markup marks, which the canvas types over, is its words too.
-      const marked = shows ? undefined : foundationText(def);
+      // Any other bundled theme's section: the text its markup marks, which the canvas types over, is its words too.
+      const marked = shows ? undefined : markedText(def);
       // The placement's own field each property is: directly, or through the binding a design hands it.
       const fieldOf = (key: string): PlacementField | undefined => (inDef ? placementField(n.props[key], scope) : { prop: key });
       // A form's fields handed in by a design are edited on that design's list, where their submission keys are not kept.
@@ -2084,33 +2213,24 @@ export function renderedContentKnown(state: ProjectState, tree: NodeTree): { con
       // value a design hands on from one of them: nothing in them is a field of the placement.
       const fromRows = (key: string) => Object.hasOwn(n.listSources ?? {}, key) || (inDef && fromRow(n.props[key], scope));
       /**
-       * What a Foundation section's markup says of one of its fields (`list` is the list it is a field of): text it
+       * What a bundled section's markup says of one of its fields (`list` is the list it is a field of): text it
        * marks, or the link a marked label names, is `shown`. A marked label beside its own link is a button's, which
-       * the site leaves out while it goes nowhere, and some marked text shows only in some states (FOUNDATION_GATES):
-       * `hidden`, then. Anything else is up to its code.
+       * the site leaves out while it goes nowhere, and some marked text shows only in some states (FOUNDATION_GATES,
+       * or the release's `shownWhen`): `hidden`, then. Anything else is up to its code.
        */
       // The option shown on an axis: chosen, or bound to a field the placement has (its default unless that names an
       // option, as the generator writes it). Undefined when it may be any: bound to UI state, which changes while the
       // page is open, or to a field the item lacks, which the generated site reads as nothing, not as a default.
-      const variant = (axis: string): string | undefined => {
-        const v = selectedVariants(def, n.variants)[axis];
-        if (typeof v === 'string') return v;
-        if (isStateRef(v) || ('$item' in v && !Object.hasOwn(scope.item ?? {}, v.$item))) return undefined;
-        const chosen = evaluate(v, scope);
-        const a = def.variantAxes?.[axis];
-        return typeof chosen === 'string' && a && Object.hasOwn(a.options, chosen) ? chosen : a?.default;
-      };
+      const variant = codeVariant(def, n, scope);
+      const handed = (prop: string) => inDef && isBinding(n.props[prop]);
       const known = (schemas: Record<string, PropSchema>, values: Record<string, unknown>, key: string, list?: string): 'shown' | 'hidden' | undefined => {
         const path = (k: string) => (list ? `${list}.${k}` : k);
         const value = (k: string) => (Object.hasOwn(values, k) ? values[k] : (schemas[k] as { default?: unknown } | undefined)?.default);
         if (!marked) return undefined;
-        const gated = (k: string) => {
-          const gate = FOUNDATION_GATES[def.componentId]?.[path(k)];
-          return !gate || gate({ state, props, item: values, variant, hidden: (parts) => codePartsHidden(def, n, parts) });
-        };
+        const gated = (k: string) => marked.gate(path(k), { state, props, item: values, variant, hidden: (parts, itemId) => codePartsHidden(def, n, parts, itemId), handed });
         // A link shows with the marked label that names it, in the states that label shows in.
-        if (schemas[key].type === 'link') return marked.has(path(labelKeyFor(key))) ? (gated(labelKeyFor(key)) ? 'shown' : 'hidden') : undefined;
-        if (!marked.has(path(key))) return undefined;
+        if (schemas[key].type === 'link') return marked.paths.has(path(labelKeyFor(key))) ? (gated(labelKeyFor(key)) ? 'shown' : 'hidden') : undefined;
+        if (!marked.paths.has(path(key))) return undefined;
         const link = Object.keys(schemas).find((k) => schemas[k].type === 'link' && labelKeyFor(k) === key);
         if (link && !resolveLink(value(link) as LinkValue | undefined, { state })) return 'hidden';
         return gated(key) ? 'shown' : 'hidden';

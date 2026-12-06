@@ -448,6 +448,7 @@ describe('loading a theme pack release', () => {
       (def.tree!.nodes.caption as { overlay?: string }).overlay = 'dialog';
     }), /node "caption" shows over the page as a dialog or drawer, which only a container can/],
     ['copy declared by a managed design, which marks its properties copyEditable instead (#3805)', (d) => edit(d, (m) => (m.components.find((c) => c.componentId === 'hero.centered')!.copyFields = ['heading'])), /only a code component declares copyFields/],
+    ['when text shows declared by a managed design, whose own conditions say it (#3808)', (d) => edit(d, (m) => (m.components.find((c) => c.componentId === 'hero.centered')!.shownWhen = { heading: { has: ['lead'] } })), /only a code component declares shownWhen/],
     ['a sample-content mark not true (issue #1639)', (d) => editSampled(d, (props) => {
       props.sampleHeadline.sampleDefault = 'yes';
     }), /the property "sampleHeadline" is marked wrongly: sampleDefault must be true, or left out/],
