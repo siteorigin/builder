@@ -18,7 +18,7 @@ import { patternsOffered } from '../lib/theme-content';
 import { canDuplicate } from '../lib/duplicate-component';
 import { catalogueRole, elementWhere, listPlace, nodeLabel, sectionWhere, slotRefusal, slotWhere, whereFor, type InsertAt, type InsertRole } from '@shared/insert-at';
 import { BASICS, basicHay, basicSpec, searchItems } from '@shared/insert-search';
-import { ALL_VIEW, BLOCKS, insertThemes, settledView, SITE_VIEW, themeComponentItems, viewShows, type ThemeView } from '../lib/insert-themes';
+import { ALL_VIEW, BLOCKS, foreignRootRefusal, insertThemes, settledView, SITE_VIEW, themeComponentItems, viewShows, type ThemeView } from '../lib/insert-themes';
 import { forkFamilies, insertableOwn, insertableSaved, usedTimes, type ComponentUsage } from '../lib/component-library';
 import { SLOT_NO_PLACE, unplacedSlots } from '../lib/slot-contract';
 import { carriesAcross, exportComponentFile, exportSavedFile, insertSaved, removeFromLibrary, saveToLibrary, updateInLibrary } from '../lib/saved-components';
@@ -1271,7 +1271,8 @@ export function InsertPanel() {
   const sections: Item[] = allSections.filter((it) => viewShows(view, it.theme!.id, st.site.themeId));
   const otherThemes = offered.filter((p) => p.id !== st.site.themeId);
   // Each installed theme's patterns: the site's own theme first, then any other's, whose components come with them.
-  const patternItems: Item[] = patternsOffered(st).flatMap((o) =>
+  // A guest is offered the site theme's alone, as with its components: placing another theme's is left to the host.
+  const patternItems: Item[] = patternsOffered(st).filter((o) => !guest || o.own).flatMap((o) =>
     o.items.map((p): Item => {
       const first = p.tree.rootIds.map((id) => p.tree.nodes[id]).find((n) => n?.kind === 'instance');
       return {
@@ -1416,7 +1417,7 @@ export function InsertPanel() {
   // The tile stays, since it can still be dragged somewhere else.
   const refusals = new Map<string, string | null>();
   const refusalOf = (it: Item): string | null => {
-    if (!refusals.has(it.key)) refusals.set(it.key, it.saved || it.pattern ? null : slotRefusal(st, planOf(it).at, it.spec));
+    if (!refusals.has(it.key)) refusals.set(it.key, it.saved || it.pattern ? null : (foreignRootRefusal(it.spec, planOf(it)) ?? slotRefusal(st, planOf(it).at, it.spec)));
     return refusals.get(it.key)!;
   };
   // Components as a group go to one place only when each of them does.
@@ -1869,18 +1870,20 @@ export function InsertPanel() {
 
   // Each theme's groups together, the site's first; a theme's blocks lead its groups, right after the column layouts
   // they are made to fill.
+  // Keyed by theme as well as name: two installed themes may share a name, and their groups stay apart.
   const groups = new Map<string, Item[]>();
+  const groupKey = (it: Item) => `${it.theme?.id ?? it.pattern?.packId ?? ''}\u0000${it.group}`;
   let groupsOf: string | undefined;
   for (const it of sections) {
     if (it.theme?.id !== groupsOf) {
       groupsOf = it.theme?.id;
       const block = sections.find((b) => b.theme?.id === groupsOf && b.kind === 'block');
-      if (block) groups.set(block.group, []);
+      if (block) groups.set(groupKey(block), []);
     }
-    groups.set(it.group, [...(groups.get(it.group) ?? []), it]);
+    groups.set(groupKey(it), [...(groups.get(groupKey(it)) ?? []), it]);
   }
   // The themes' patterns after the sections they are made of.
-  for (const it of patternItems) groups.set(it.group, [...(groups.get(it.group) ?? []), it]);
+  for (const it of patternItems) groups.set(groupKey(it), [...(groups.get(groupKey(it)) ?? []), it]);
   // In Variants each section's options sit together, under the section's name.
   const bandsOf = (list: Item[]) => {
     const bands: Array<{ key: string; label: string; items: Item[] }> = [];
@@ -1892,6 +1895,8 @@ export function InsertPanel() {
     }
     return bands;
   };
+  // In search, where every theme's components are listed together, the site theme's are named by it too.
+  const groupLine = (it: Item) => (it.theme?.own && otherThemes.length ? `${it.group} · ${it.theme.name}` : it.group);
   const found = query ? (results.length ? `${results.length} result${results.length === 1 ? '' : 's'} for ${q.trim()}` : `No matches for ${q.trim()}`) : '';
   const confirmed = added ? `Added ${added.name} ${added.where?.lead ?? ''} ${added.where ? placeText(added.where) : ''}` : '';
 
@@ -2413,10 +2418,10 @@ export function InsertPanel() {
                     <small>
                       {fromTheme(it)
                         ? it.variant
-                          ? `${it.group} · ${it.variant.axis}`
+                          ? `${groupLine(it)} · ${it.variant.axis}`
                           : showVariants && it.defaults
-                            ? `${it.group} · ${it.defaults}`
-                            : it.group
+                            ? `${groupLine(it)} · ${it.defaults}`
+                            : groupLine(it)
                         : it.kind === 'element'
                           ? 'Basic element'
                           : it.kind === 'saved'
@@ -2454,7 +2459,7 @@ export function InsertPanel() {
             {[...groups.entries()].map(([group, list], gi) => (
               <section key={group} className="insert-group" data-kind={list[0].kind} data-group={list[0].kind === 'block' ? 'blocks' : undefined} aria-labelledby={`${id}-g${gi}`}>
                 <h4 className="insert-head" id={`${id}-g${gi}`}>
-                  {group}
+                  {list[0].group}
                 </h4>
                 <TileGrid
                   {...(showVariants ? { bands: bandsOf(list) } : { items: list })}

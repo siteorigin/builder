@@ -148,7 +148,8 @@ describe.skipIf(!browserInstalled)('components from every installed theme in Ins
     await show();
     await panel().getByRole('combobox', { name: 'Search items to add' }).fill(hero);
     const rows = panel().locator('[role="option"]', { hasText: hero });
-    await expect.poll(() => rows.allTextContents()).toEqual(expect.arrayContaining([expect.stringContaining('Heroes & intros from Aurora'), expect.not.stringContaining('Aurora')]));
+    // Each named by its theme: the other's in its group, the site's beside its group.
+    await expect.poll(() => rows.allTextContents()).toEqual(expect.arrayContaining([expect.stringContaining('Heroes & intros from Aurora'), expect.stringContaining('Heroes & intros · Foundation')]));
     // The theme choice gives way to search, which reaches every theme.
     expect(await picker().count()).toBe(0);
     await rows.filter({ hasText: 'from Aurora' }).first().click();

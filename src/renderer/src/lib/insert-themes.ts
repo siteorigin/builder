@@ -12,6 +12,7 @@ import { catalogueRole } from '@engine/insert-role';
 import { axesOf } from '@shared/variants';
 import { offeredThemes } from './theme-content';
 import type { InsertSpec } from '@shared/insert-search';
+import type { InsertAt, InsertRole } from '@shared/insert-at';
 
 /** The theme's blocks: compact components for a column, a grid cell or a slot, offered beside the column layouts. */
 export const BLOCKS = 'Blocks';
@@ -58,6 +59,17 @@ export function settledView(view: ThemeView, packs: ThemePack[], siteThemeId: st
   return packs.some((p) => p.id === view) ? view : SITE_VIEW;
 }
 
+/**
+ * Why another theme's block can't go where a click would put it: the engine places one only inside a section or a slot
+ * (#3796), and only a page wraps an element at its top level in a new Section (insertOps), so the top level of a
+ * collection's layout, or of the shared header or footer, refuses it. Said on the tile before it is tried.
+ */
+export function foreignRootRefusal(spec: InsertSpec, plan: { role: InsertRole; at: InsertAt | null }): string | null {
+  const { role, at } = plan;
+  if (!spec.packId || role !== 'element' || !at || at.parentId) return null;
+  return at.owner.kind === 'page' || at.owner.kind === 'component' ? null : 'A block from another theme goes inside a section or a slot here.';
+}
+
 /** Whether a theme's components show while browsing in `view`. */
 export const viewShows = (view: ThemeView, packId: string, siteThemeId: string): boolean => (view === ALL_VIEW ? true : view === SITE_VIEW ? packId === siteThemeId : packId === view);
 
@@ -89,7 +101,8 @@ function componentItems(state: ProjectState, pack: ThemePack, c: ComponentDefini
     kind: block ? 'block' : 'section',
     name: c.name,
     description: c.description,
-    hay: `${c.name} ${c.description} ${c.tags.join(' ')} ${CATEGORY_LABELS[c.category] ?? c.category} ${block ? 'block' : 'section'}${theme.own ? '' : ` ${pack.name} theme`}`.toLowerCase(),
+    // Found by its theme's name too, the site's own as well as another's ("aurora hero").
+    hay: `${c.name} ${c.description} ${c.tags.join(' ')} ${CATEGORY_LABELS[c.category] ?? c.category} ${block ? 'block' : 'section'} ${pack.name} theme`.toLowerCase(),
     group: theme.own ? category : `${category} from ${pack.name}`,
     spec,
     theme,

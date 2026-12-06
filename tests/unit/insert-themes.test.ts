@@ -10,7 +10,7 @@ import { findTheme, listThemes, registerPacks } from '@catalogue/index';
 import type { ThemePack } from '@catalogue/pack';
 import { applyOperations } from '@engine/apply';
 import { catalogueRole } from '@engine/insert-role';
-import { ALL_VIEW, insertThemes, settledView, SITE_VIEW, themeComponentItems, viewShows } from '../../src/renderer/src/lib/insert-themes';
+import { ALL_VIEW, foreignRootRefusal, insertThemes, settledView, SITE_VIEW, themeComponentItems, viewShows } from '../../src/renderer/src/lib/insert-themes';
 import { searchItems } from '@shared/insert-search';
 import { insertOps, insertRole, slotRefusal, type InsertAt } from '@shared/insert-at';
 import { incomingOrder } from '../../src/renderer/src/lib/insert-drop';
@@ -47,9 +47,12 @@ describe('the themes Insert offers', () => {
     expect(insertThemes(s).map((p) => p.id)).toEqual(['foundation', ALT]);
     // A live session's guest is offered the site's theme alone: another theme's install is the host's.
     expect(insertThemes(s, true).map((p) => p.id)).toEqual(['foundation']);
-    registerPacks(fixture);
     try {
+      // The site's theme leads, wherever the registry has it.
+      registerPacks([...fixture.filter((p) => p.id === ALT).map(aurora), ...fixture.filter((p) => p.id !== ALT)]);
+      expect(insertThemes(s).map((p) => p.id)).toEqual(['foundation', ALT]);
       // As shipped, the fixture is a development one: never offered.
+      registerPacks(fixture);
       expect(insertThemes(s).map((p) => p.id)).toEqual(['foundation']);
       expect(themeComponentItems(s, insertThemes(s), false).some((it) => it.theme.id === ALT)).toBe(false);
     } finally {
@@ -82,8 +85,8 @@ describe('another theme’s components in Insert', () => {
     expect(own).toMatchObject({ kind: 'section', group: 'Heroes & intros', spec: { componentId: 'hero.split' }, theme: { id: 'foundation', own: true } });
     expect(own.spec).not.toHaveProperty('packId');
     expect(other).toMatchObject({ kind: 'block', group: 'Blocks from Aurora', spec: { componentId: 'hero.split', packId: ALT }, theme: { id: ALT, name: 'Aurora', own: false } });
-    expect(own.preview?.pack).toBe('foundation');
-    expect(other.preview?.pack).toBe(ALT);
+    expect(own.preview).toEqual({ pack: 'foundation', file: findTheme('foundation')!.previews!['hero.split'].default });
+    expect(other.preview).toEqual({ pack: ALT, file: findTheme(ALT)!.previews!['hero.split'].default });
     // No shell from either theme, and every key once.
     expect(items.some((it) => it.spec.componentId?.startsWith('shell.'))).toBe(false);
     expect(new Set(items.map((it) => it.key)).size).toBe(items.length);
@@ -96,6 +99,7 @@ describe('another theme’s components in Insert', () => {
     const shown = (it: (typeof items)[number]) => it.name;
     expect(searchItems(items, name, shown).map((it) => it.key)).toEqual(expect.arrayContaining(['s:hero.split', `s:${ALT}:hero.split`]));
     expect(searchItems(items, `aurora ${name}`, shown)[0].key).toBe(`s:${ALT}:hero.split`);
+    expect(searchItems(items, `foundation ${name}`, shown)[0].key).toBe('s:hero.split');
   });
 
   it('lists another theme’s variants with its own thumbnails, each placing that theme’s design in that option', () => {
@@ -127,7 +131,7 @@ describe('another theme’s components in Insert', () => {
 });
 
 describe('placing another theme’s component from Insert', () => {
-  it('reads its role, slot rules and CSS order from its own theme, not the site theme’s design of the same ID', () => {
+  it('reads its role and CSS order from its own theme, not the site theme’s design of the same ID', () => {
     const s = blank();
     const own = { componentId: 'hero.split' };
     const other = { componentId: 'hero.split', packId: ALT };
@@ -142,12 +146,29 @@ describe('placing another theme’s component from Insert', () => {
     const at: InsertAt = { owner: page(s), parentId: null };
     const ops = insertOps(at, spec, insertRole(s, spec));
     expect(ops.map((o) => (o.type === 'node.insert' ? (o.componentId ?? o.primitive) : o.type))).toEqual(['layout.section', 'hero.split']);
+    expect(ops[1]).toMatchObject({ type: 'node.insert', slot: 'content', packId: ALT });
     const r = applyOperations(s, ops);
     const home = r.state.pages[s.site.homePageId];
     const block = home.nodes[r.results[1].nodeId as string] as InstanceNode;
     expect(block.definitionId).toBe(`${ALT}.hero.split`);
     expect(home.rootIds).not.toContain(block.id);
     expect(r.state.components[`${ALT}.hero.split`]).toMatchObject({ provenance: { pack: ALT } });
+    // Inside a section it goes in as it is, with no Section of its own.
+    const inside = insertOps({ owner: page(s), parentId: home.rootIds.at(-1)!, slot: 'content' }, spec, 'element');
+    expect(inside).toEqual([expect.objectContaining({ type: 'node.insert', componentId: 'hero.split', packId: ALT, parentId: home.rootIds.at(-1) })]);
+  });
+
+  it('is refused on its tile at the top level of a layout, the header or the footer, where nothing wraps it', () => {
+    const spec = { componentId: 'hero.split', packId: ALT };
+    const root = (kind: 'page' | 'template' | 'shell' | 'component'): InsertAt => ({ owner: { kind, id: 'x' } as OwnerRef, parentId: null });
+    expect(foreignRootRefusal(spec, { role: 'element', at: root('template') })).toMatch(/inside a section or a slot/);
+    expect(foreignRootRefusal(spec, { role: 'element', at: root('shell') })).toMatch(/inside a section or a slot/);
+    // A page wraps it in a Section; inside a section, or as a section, it goes in.
+    expect(foreignRootRefusal(spec, { role: 'element', at: root('page') })).toBeNull();
+    expect(foreignRootRefusal(spec, { role: 'element', at: { ...root('template'), parentId: 'n' } })).toBeNull();
+    expect(foreignRootRefusal(spec, { role: 'section', at: root('template') })).toBeNull();
+    // The site theme's own blocks keep what they did.
+    expect(foreignRootRefusal({ componentId: 'hero.split' }, { role: 'element', at: root('template') })).toBeNull();
   });
 
   it('says a slot refuses another theme’s block by that theme’s design', () => {
@@ -162,5 +183,16 @@ describe('placing another theme’s component from Insert', () => {
     const at: InsertAt = { owner: page(s), parentId: placed.results[0].nodeId as string, slot: 'body' };
     expect(slotRefusal(st, at, { componentId: 'hero.split' })).toBeNull();
     expect(slotRefusal(st, at, { componentId: 'hero.split', packId: ALT })).toMatch(/slot of “Section holder” takes/);
+  });
+
+  it('says a slot takes another theme’s block by that theme’s design, where it refuses the site theme’s', () => {
+    const s = blank();
+    const r = applyOperations(s, [
+      { type: 'component.upsert', name: 'Content holder', insertAs: 'section', properties: {}, slots: { body: { label: 'Body', categories: ['content'] } }, nodes: [{ kind: 'element', id: 'root', tag: 'section', children: ['s'] }, { kind: 'slot', id: 's', slot: 'body' }] }
+    ]);
+    const placed = applyOperations(r.state, [{ type: 'node.insert', owner: page(s), parentId: null, definitionId: r.results[0].definitionId as string }]);
+    const at: InsertAt = { owner: page(s), parentId: placed.results[0].nodeId as string, slot: 'body' };
+    expect(slotRefusal(placed.state, at, { componentId: 'hero.split', packId: ALT })).toBeNull();
+    expect(slotRefusal(placed.state, at, { componentId: 'hero.split' })).toMatch(/slot of “Content holder” takes/);
   });
 });
