@@ -304,7 +304,7 @@ describe('importing an encrypted All-in-One WP Migration backup (#3709)', { time
 
   it('opens a backup of a WordPress network with its password, then reads the site chosen with it', async () => {
     const c = await open();
-    const files = networkFiles({ '2019/03/loaf.jpg': await jpeg(120) }, { '2019/03/loaf.jpg': await jpeg(200) }).map((f) => (f.name === 'package.json' ? { ...f, bytes: JSON.stringify({ ...JSON.parse(String(f.bytes)), ...encryptedPackage(PASSWORD) }) } : f));
+    const files = networkFiles({ '2019/03/loaf.jpg': await jpeg(120) }, { '2019/03/loaf.jpg': await jpeg(200), '2019/03/snow.jpg': await jpeg(60) }).map((f) => (f.name === 'package.json' ? { ...f, bytes: JSON.stringify({ ...JSON.parse(String(f.bytes)), ...encryptedPackage(PASSWORD) }) } : f));
     const file = join(temp('network'), 'network.wpress');
     writeFileSync(file, wpress(files, { password: PASSWORD }));
     const asked = await c.reviewContentImport(key(c), { collectionId: null }, { path: file });
@@ -316,13 +316,15 @@ describe('importing an encrypted All-in-One WP Migration backup (#3709)', { time
     // The site chosen is read with the password the backup was opened with, never asked for again.
     const chosen = await c.chooseImportSite(key(c), offered.choice.id, '2');
     if (!chosen.ok || chosen.kind !== 'posts') throw new Error(`not reviewed: ${JSON.stringify(chosen)}`);
-    expect([chosen.preview.pictures, chosen.preview.missing]).toEqual([1, []]);
+    expect([chosen.preview.pictures, chosen.preview.missing]).toEqual([2, []]);
     for (const [name, bytes] of filesIn(env.userData)) expect(holds(bytes, PASSWORD), `${name} holds the password`).toBe(false);
     const r = await c.commitPostImport(chosen.preview.id, key(c), false);
     expect(r).toMatchObject({ ok: true });
     expect(r.notes).toBeUndefined();
     const assets = Object.values(c.snapshot()!.state.assets.assets);
-    expect(assets.map((a) => a.originalName)).toEqual(['loaf.jpg']);
+    expect(assets.map((a) => a.originalName).sort()).toEqual(['loaf.jpg', 'snow.jpg']);
+    // The site's own pictures: its loaf, not the main site's.
+    expect(await red(c, assets.find((a) => a.originalName === 'loaf.jpg')!)).toBeGreaterThan(160);
     expect(JSON.stringify([asked, offered, chosen, r])).not.toContain(PASSWORD);
   });
 

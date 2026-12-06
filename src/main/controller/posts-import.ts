@@ -334,7 +334,7 @@ export class PostsImport {
     // From Pages, a WordPress export's pages become the site's, and its posts (or a Markdown folder's) go into Posts.
     // With `requestId`, its read's progress comes as `posts:readProgress` events, and stopPostRead cancels it (#3691).
     const read = { kind: kind.kind, collectionId: target.pages ? null : target.collectionId, path, ...(kind.kind === 'wordpress' && kind.zip ? { zip: kind.zip } : {}), dump: kind.kind === 'wordpress' && !!kind.dump, backup: kind.kind === 'wordpress' ? kind.backup : undefined };
-    const r = await this.reviewPostImport(read.kind, opening, read.collectionId, path, requestId, read.zip, read.dump, read.backup);
+    const r = await this.readForReview(read.kind, opening, read.collectionId, path, requestId, read.zip, read.dump, read.backup);
     // Read while the project closed or became read-only: a review that could never be imported is let go of.
     const lost = gone();
     if (lost) {
@@ -373,7 +373,7 @@ export class PostsImport {
     asked.trying = true;
     let r: PostImportReviewResult | SitesToChoose | Locked;
     try {
-      r = await this.reviewPostImport(asked.kind, opening, asked.collectionId, asked.path, requestId, asked.zip, asked.dump, asked.backup, password);
+      r = await this.readForReview(asked.kind, opening, asked.collectionId, asked.path, requestId, asked.zip, asked.dump, asked.backup, password);
     } finally {
       asked.trying = false;
     }
@@ -448,10 +448,23 @@ export class PostsImport {
    * earlier one. `requestId` names the read's progress events and its cancel (#3691). With `zip`, `path` is a ZIP file
    * holding a WordPress export (that member) and its uploads, read in place (#3702). With `dump`, `path` is a WordPress
    * database dump, imported as its export would be (#3701). With `backup`, `path` is a backup of the whole WordPress site,
-   * as Import recognised it (#3704): a backup of a WordPress network with no site chosen gives its sites to choose from
-   * instead (#3710).
+   * as Import recognised it (#3704). A network's backup has its site chosen in Import (reviewContentImport, #3710), and
+   * a backup's password is asked for there (#3709), so here either is said so, and nothing of it kept.
    */
-  async reviewPostImport(kind: PostImportKind, opening: string, collectionId: string | null, path: string, requestId?: string, zip?: ZipExport, dump = false, backup?: WordPressBackup, password?: string): Promise<PostImportReviewResult | SitesToChoose | Locked> {
+  async reviewPostImport(kind: PostImportKind, opening: string, collectionId: string | null, path: string, requestId?: string, zip?: ZipExport, dump = false, backup?: WordPressBackup): Promise<PostImportReviewResult> {
+    const r = await this.readForReview(kind, opening, collectionId, path, requestId, zip, dump, backup);
+    if (isLocked(r)) return { ok: false, message: `${basename(path)} is protected by a password. Choose Import… to open it with its password.` };
+    if (!('choice' in r)) return r;
+    this.cancelPostImport(r.choice.id);
+    return { ok: false, message: `${r.choice.source} is a backup of a WordPress network. Choose Import… to choose which of its sites to import.` };
+  }
+
+  /**
+   * reviewPostImport's read, for Import: a backup of a WordPress network with no site chosen gives its sites to choose
+   * from instead (#3710), and a backup protected by a password read without its own says so (`locked`, #3709).
+   * `password`: the one the author gave for the backup.
+   */
+  async readForReview(kind: PostImportKind, opening: string, collectionId: string | null, path: string, requestId?: string, zip?: ZipExport, dump = false, backup?: WordPressBackup, password?: string): Promise<PostImportReviewResult | SitesToChoose | Locked> {
     const s = this.context.session;
     const closed = { ok: false as const, message: 'The project was closed before the posts could be read.' };
     if (!s || opening !== this.peers.lifecycle.workspaceKey || this.peers.lifecycle.closing) return closed;

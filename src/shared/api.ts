@@ -2996,6 +2996,7 @@ export interface BuilderApi {
      * the read's progress comes as `posts:readProgress` events carrying it, and stopPostRead(requestId) cancels it.
      */
     chooseImportSite(opening: string, choiceId: string, siteId: string, requestId?: string): Promise<ContentImportResult>;
+    /**
      * Read the backup reviewContentImport asked a password for (`id`, #3709) with `password`, as it would have been read,
      * for the same project and destination. A wrong one asks again (`password.wrong`), for the same backup. The password
      * is held, in memory alone, for the review this makes, and forgotten when the review closes. `requestId` names the

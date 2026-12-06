@@ -280,10 +280,10 @@ describe('Import tells what it is given from what it holds (#3695)', () => {
     spyRecords.mockRestore();
     c.session!.readOnly = null;
     // Or while an export is reviewed: its review is let go of, and can't be imported.
-    const posts = partOf<{ reviewPostImport: typeof c.reviewPostImport }>(c, 'posts');
-    const review = posts.reviewPostImport.bind(posts);
+    const posts = partOf<{ readForReview: typeof c.reviewPostImport }>(c, 'posts');
+    const review = posts.readForReview.bind(posts);
     const ids: string[] = [];
-    const spyPosts = vi.spyOn(posts, 'reviewPostImport').mockImplementation(async (...a: Parameters<typeof c.reviewPostImport>) => {
+    const spyPosts = vi.spyOn(posts, 'readForReview').mockImplementation(async (...a: Parameters<typeof c.reviewPostImport>) => {
       const r = await review(...a);
       if (r.ok) ids.push(r.preview.id);
       c.session!.readOnly = locked;

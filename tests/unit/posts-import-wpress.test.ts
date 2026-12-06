@@ -669,7 +669,7 @@ describe('an encrypted All-in-One WP Migration backup, read for the import (#370
       expect(await answer(1)).toEqual({ id: 1, ok: false, error: 'The backup is protected by a password.', locked: 'required' });
       expect(await answer(2, 'WRONG-sentinel-password')).toEqual({ id: 2, ok: false, error: 'That password isn’t the backup’s.', locked: 'incorrect' });
       const read = await answer(3, PASSWORD);
-      expect(read.ok && read.source.pictures).toMatchObject({ kind: 'wpress', file, encrypted: true });
+      expect(read.ok && 'source' in read && read.source.pictures).toMatchObject({ kind: 'wpress', file, encrypted: true });
       // Nothing it sent back holds either password.
       const said = JSON.stringify(replies);
       expect(said).not.toContain(PASSWORD);

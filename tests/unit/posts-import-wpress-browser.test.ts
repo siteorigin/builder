@@ -321,7 +321,7 @@ describe.skipIf(!browserInstalled)('importing an All-in-One WP Migration backup 
       expect(await prompt.textContent()).toContain('“locked.wpress” is protected by a password.');
       // A password field, with focus, and nothing to open until something is typed.
       expect(await field().getAttribute('type')).toBe('password');
-      await expect.poll(() => field().evaluate((el) => el === document.activeElement)).toBe(true);
+      await expect.poll(() => field().evaluate((el) => el === (globalThis as unknown as { document: { activeElement: unknown } }).document.activeElement)).toBe(true);
       expect(await page.getByRole('button', { name: 'Open', exact: true }).isDisabled()).toBe(true);
       // A wrong one: said, the field emptied, and asked again with focus back in it.
       await field().fill(WRONG);
@@ -330,7 +330,7 @@ describe.skipIf(!browserInstalled)('importing an All-in-One WP Migration backup 
       expect(await page.getByRole('alert').first().textContent()).toBe('That isn’t the backup’s password. Check it, then try again.');
       expect(await field().inputValue()).toBe('');
       expect(await field().getAttribute('aria-invalid')).toBe('true');
-      await expect.poll(() => field().evaluate((el) => el === document.activeElement)).toBe(true);
+      await expect.poll(() => field().evaluate((el) => el === (globalThis as unknown as { document: { activeElement: unknown } }).document.activeElement)).toBe(true);
       // The right one, sent with Return: the review takes the dialog's place, and nothing else is chosen.
       await field().fill(PASSWORD);
       await field().press('Enter');
