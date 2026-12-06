@@ -90,7 +90,7 @@ describe('where a project’s tools are', () => {
     for (const spec of ['file:../shared', 'link:../shared', './vendor/lib', '../lib.tgz', '/abs/lib', '~/lib', 'C:\\lib', 'file:vendor/lib-1.0.0.tgz'])
       expect(privateInstall(JSON.stringify({ name: 'site', dependencies: { lib: spec } }), starterLock), spec).toBe('local-packages');
     // Registry, Git and remote packages could be installed anywhere.
-    for (const spec of ['^1.2.3', 'latest', 'npm:other@1', 'github:owner/repo', 'https://example.com/lib.tgz'])
+    for (const spec of ['^1.2.3', '~1.2.3', 'latest', 'npm:other@1', 'github:owner/repo', 'https://example.com/lib.tgz'])
       expect(privateInstall(JSON.stringify({ name: 'site', dependencies: { lib: spec } }), starterLock), spec).toBeNull();
     // The lock says so too, for a package only it names.
     expect(privateInstall(starterPackage, lockWith({ 'node_modules/lib': { resolved: 'packages/lib', link: true }, 'packages/lib': { version: '1.0.0' } }))).toBe('local-packages');

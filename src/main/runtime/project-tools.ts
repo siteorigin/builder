@@ -119,8 +119,8 @@ export function toolsIdentity(lock: string | null | undefined, platform: string 
 export type PrivateInstall = 'workspaces' | 'local-packages';
 
 const DEPENDENCY_SECTIONS = ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'] as const;
-/** A package spec npm takes from a folder or file on this computer: `file:`, `link:`, or a path. */
-const LOCAL_SPEC = /^(file:|link:|\.\.?([/\\]|$)|[/\\~]|[a-z]:[/\\])/i;
+/** A package spec npm takes from a folder or file on this computer: `file:`, `link:`, or a path (`~/` too; a bare `~` is a range). */
+const LOCAL_SPEC = /^(file:|link:|\.\.?([/\\]|$)|~?[/\\]|[a-z]:[/\\])/i;
 
 /**
  * Whether the project with `packageJson` and `lock` must keep a private install in its own folder, and why: workspaces,
