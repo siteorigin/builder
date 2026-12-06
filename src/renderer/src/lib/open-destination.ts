@@ -59,7 +59,8 @@ export const SHOW_COLORS_EVENT = 'site-styles-show-colors';
  * A contact form is selected where it is (its page, a page showing the shared header or footer, its collection's
  * layout, or its component in Component Studio) with Content open and the setting it needs focused; a site setting
  * opens Site settings at its group, with its section expanded and its field focused, and a colour pair Site styles' Colors, in its palette. A form that has gone since is said, and nothing
- * moves. An element or a field shows its row in Layers, unless `sidebar` keeps the Pages view it was opened from.
+ * moves. An element or a field shows its row in Layers, unless `sidebar` keeps the view it was opened from (Pages,
+ * Components).
  */
 export function openEditorDestination(dest: EditorDestination, sidebar: DestinationSidebar = 'layers') {
   const s = getState();
@@ -161,8 +162,8 @@ async function openSiteSection(section: Extract<EditorDestination, { kind: 'site
   openSiteSettings(null, { section, ...(section === 'site-deployment' ? { control: SITE_TYPE_CONTROL } : {}) });
 }
 
-/** The sidebar view shown beside a selected element. */
-type DestinationSidebar = 'layers' | 'pages';
+/** The sidebar view a jump leaves open: Layers, with the element's row shown, or the list it was made from. */
+export type DestinationSidebar = 'layers' | 'pages' | 'components';
 
 /** The control a style's row is reached by in each section of Site styles (as its jumpToToken has it). */
 const STYLE_FOCUS: Partial<Record<SiteStylesSection, string>> = {

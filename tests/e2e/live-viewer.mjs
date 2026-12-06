@@ -175,6 +175,10 @@ try {
   assert.equal(ann?.status, 'admitted');
   assert.equal(ann.role, 'viewer');
   assert.equal((await frame.textContent('h1'))?.trim(), home.heading, 'the live site loads with the host’s Home');
+  // A browser viewer watches the live site alone: the editor's Components tab, browsed read-only, is a guest app's
+  // (live-collaborator.mjs covers it as a collaborator and as a viewer, #3472), and nothing here changes a component.
+  assert.equal(await tab.locator('.rail, .components-panel, .cmp-card').count(), 0, 'the browser viewer has no component library or definition actions');
+  assert.equal(await tab.getByRole('button', { name: /components/i }).count(), 0, 'nor any control for one');
   // The site runs sandboxed: it may not navigate the viewer away.
   const sandbox = await tab.getAttribute('iframe', 'sandbox');
   assert.ok(sandbox !== null, 'the preview frame is sandboxed');

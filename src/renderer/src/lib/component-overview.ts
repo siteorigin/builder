@@ -1,14 +1,17 @@
 /**
  * Component Studio's overview of the component it shows (#3462), with nothing inside it selected: where it is used
- * (each place, a way to go there), and where it came from. Only reads the project: going to a placement changes
- * the editor's view, never the project.
+ * (each place, a way to go there), and where it came from. The Components tab lists the same places under the card
+ * selected (#3472), for a live session's guest too, which goes only to those on the host's pages. Only reads the
+ * project: going to a placement changes the editor's view, never the project.
  */
 import type { ComponentDefinition, ProjectState } from '@shared/types';
 import { hasArchivePages } from '@shared/collections';
 import { getState, toast } from '../store';
-import { openEditorDestination } from './open-destination';
+import { openEditorDestination, type DestinationSidebar } from './open-destination';
 import { treeFor } from './model';
 import { placementRows, type PlacementRow } from './removal-review';
+import { isRemoteOpening } from './remote-snapshot';
+import { guestReachesOwner } from './remote-session';
 import { dependentsOf } from '@engine/definitions';
 
 /** One place the component is used, as the overview lists it: where it is, and why it can't be gone to when it can't. */
@@ -20,15 +23,31 @@ export interface OverviewPlace {
   label: string;
   /** How many placements of the component the place holds. */
   count: number;
-  /** Why the editor has nowhere to show it now (an archive layout whose archive pages are off). */
+  /**
+   * Why the editor has nowhere to show it now: an archive layout whose archive pages are off, or for a live session's
+   * guest, a place that is the host's to open (placeRefusal).
+   */
   unavailable?: string;
+}
+
+/**
+ * Why a guest of a live session can't go to a placement in the host's project, or undefined when it can: one on a
+ * page, or in the shared header or footer while a page shows that placement (guestReachesOwner). A collection's layout
+ * and another component's design are the host's to open, and the editor never opens them for a guest.
+ */
+export function placeRefusal(state: ProjectState, place: Pick<PlacementRow, 'owner' | 'nodeId'>): string | undefined {
+  const { owner } = place;
+  if (owner.kind === 'page' || owner.kind === 'shell') return guestReachesOwner(state, owner, place.nodeId) ? undefined : owner.kind === 'shell' ? 'No page shows this placement, so it can’t be viewed in a live session.' : 'That page is no longer on the site.';
+  if (owner.kind === 'component') return 'Component designs are the host’s to open in a live session.';
+  return 'Collection layouts are the host’s to open in a live session.';
 }
 
 /**
  * Each place `def` is used, one row per place, in site order (the shared header and footer, pages in the site's order,
  * collection layouts, then other components' designs), each named where it is and going to its first placement there.
+ * For a live session's `guest`, each place the guest can't go to says why (placeRefusal).
  */
-export function overviewPlaces(state: ProjectState, def: Pick<ComponentDefinition, 'id'>): OverviewPlace[] {
+export function overviewPlaces(state: ProjectState, def: Pick<ComponentDefinition, 'id'>, guest = false): OverviewPlace[] {
   const out: OverviewPlace[] = [];
   // placementRows lists the placements of one place together, in the order they appear there.
   for (const r of placementRows(state, def.id)) {
@@ -40,10 +59,17 @@ export function overviewPlaces(state: ProjectState, def: Pick<ComponentDefinitio
       last.label = `${r.place} · ${last.count} placements`;
       continue;
     }
-    const settings = r.owner.kind === 'archive' && Object.hasOwn(state.collections ?? {}, r.owner.id) ? state.collections[r.owner.id].settings : undefined;
-    out.push({ owner: r.owner, nodeId: r.nodeId, label: r.owner.kind === 'shell' && r.where ? `${r.place} · ${r.where}` : r.place, count: 1, ...(r.owner.kind === 'archive' && !(settings && hasArchivePages(settings)) ? { unavailable: 'Archive pages are off, so no page shows this layout.' } : {}) });
+    const unavailable = guest ? placeRefusal(state, r) : archiveRefusal(state, r.owner);
+    out.push({ owner: r.owner, nodeId: r.nodeId, label: r.owner.kind === 'shell' && r.where ? `${r.place} · ${r.where}` : r.place, count: 1, ...(unavailable ? { unavailable } : {}) });
   }
   return out;
+}
+
+/** Why an archive layout can't be shown: its collection's archive pages are off, so no page shows it. */
+function archiveRefusal(state: ProjectState, owner: PlacementRow['owner']): string | undefined {
+  if (owner.kind !== 'archive') return undefined;
+  const settings = Object.hasOwn(state.collections ?? {}, owner.id) ? state.collections[owner.id].settings : undefined;
+  return settings && hasArchivePages(settings) ? undefined : 'Archive pages are off, so no page shows this layout.';
 }
 
 /**
@@ -81,14 +107,19 @@ export function importedNote(def: Pick<ComponentDefinition, 'provenance'>): stri
 }
 
 /**
- * Go to a placement listed in the overview, as the project is now: an Undo or the AI may have removed it since the
- * list was shown, which is said, and nothing moves. False when it was not gone to.
+ * Go to a placement listed in the overview or the Components tab, as the project is now: an Undo or the AI may have
+ * removed it since the list was shown, or the host's project moved it out of a guest's reach (a page's footer turned
+ * off), which is said, and nothing moves. `sidebar` is the view left open beside it. False when it was not gone to.
  */
-export function showOverviewPlace(definitionId: string, place: Pick<PlacementRow, 'owner' | 'nodeId'>): boolean {
-  const st = getState().snapshot?.state;
+export function showOverviewPlace(definitionId: string, place: Pick<PlacementRow, 'owner' | 'nodeId'>, sidebar?: DestinationSidebar): boolean {
+  const snap = getState().snapshot;
+  const st = snap?.state;
   const tree = st ? treeFor(st, place.owner) : undefined;
   const node = tree && Object.hasOwn(tree.nodes, place.nodeId) ? tree.nodes[place.nodeId] : undefined;
-  if (node?.kind !== 'instance' || node.definitionId !== definitionId) return void toast('That placement has been removed since the list was shown.', 'info'), false;
-  openEditorDestination({ kind: 'element', owner: { kind: place.owner.kind, id: place.owner.id }, nodeId: place.nodeId });
+  if (!st || node?.kind !== 'instance' || node.definitionId !== definitionId) return void toast('That placement has been removed since the list was shown.', 'info'), false;
+  // Asked again here, of the project the guest has now, whatever the list said when it was drawn.
+  const refused = isRemoteOpening(snap?.workspaceKey) ? placeRefusal(st, place) : archiveRefusal(st, place.owner);
+  if (refused) return void toast(refused, 'info'), false;
+  openEditorDestination({ kind: 'element', owner: { kind: place.owner.kind, id: place.owner.id }, nodeId: place.nodeId }, sidebar);
   return true;
 }

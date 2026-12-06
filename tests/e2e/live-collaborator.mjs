@@ -4,8 +4,10 @@
 // it in and makes it a Collaborator. Its selection shows as an outline on the host's canvas; a visual edit it makes in
 // its Inspector is written to the host's project on disk, shows in the host's History as the collaborator's, and
 // reaches a viewer in the same room (played over the relay's own socket, as a browser would join); it resolves a note
-// that viewer pinned; a code edit it sends is refused by the host, and its remote shell refuses an export, which never
-// reaches the host; and once the host makes it a Viewer, its next edit is refused at once.
+// that viewer pinned; it browses the site's components read-only, with no way to change a definition, and View on page
+// takes it from About to the Split hero on Home (#3472); a code edit it sends is refused by the host, and its remote
+// shell refuses an export, which never reaches the host; once the host makes it a Viewer, its next edit is refused at
+// once, while it keeps browsing components; and made a Copy editor, the Components tab goes.
 //
 // Both apps run headless (no window shown, no focus taken) with no AI provider keys, so no paid AI call can be made.
 //
@@ -94,6 +96,56 @@ try {
   const hostState = () => hw.evaluate(() => window.builder.live.state());
   const roster = async () => (await hostState()).participants ?? [];
   const remoteState = () => gw.evaluate(() => window.builder.remote.state());
+
+  // The second app's Components tab (#3472), and the way to the Split hero's placement on Home from it.
+  const aboutTitle = Object.values(first.state.pages).find((p) => p.route === '/about/')?.title;
+  assert.ok(aboutTitle, 'the Business starter has an About page');
+  const railTab = (label) => gw.locator(`.rail [aria-label="${label}"]`);
+  const onPage = () => gw.locator('.toolbar .toolbar-page').innerText();
+  const components = () => gw.locator('.side-panel-view:not([hidden]) .components-panel');
+  const heroCard = () => components().locator('.cmp-card', { has: gw.locator('strong', { hasText: /^Split hero$/ }) });
+  const heroPlaces = () => components().getByRole('group', { name: 'Where Split hero is used', exact: true });
+  /** What makes or changes a component's definition: none of it is a guest's. */
+  const DEFINITION_ACTIONS = /^(New component|Ask the AI to build one|Copy|Copy component|Edit with AI|Edit .+ with AI…|Make an editable copy…?|Rename…?|Delete component…?|Duplicate…)$/;
+  const toAbout = async () => {
+    if ((await railTab('Pages').getAttribute('aria-pressed')) !== 'true') await railTab('Pages').click();
+    await gw.locator('.side-panel-view:not([hidden]) .pages-list [data-page]', { hasText: aboutTitle }).first().click();
+    await eventually(async () => assert.match(await onPage(), new RegExp(aboutTitle)));
+  };
+  // Another of Home's sections, selected there before each jump, so Home's remembered selection is never the answer.
+  const otherId = homePage.rootIds.find((id) => id !== heroId && homePage.nodes[id].kind === 'instance');
+  const otherName = first.state.components[homePage.nodes[otherId]?.definitionId]?.name;
+  assert.ok(otherName, 'Home has another section to select');
+  const selectedRef = async () => JSON.parse((await gw.locator('.canvas').getAttribute('data-selected-ref')) ?? 'null');
+  /** From About, the Split hero's card in Components, and View on page to its placement on Home, the tab left open. */
+  const viewHeroOnHome = async (who) => {
+    // Home left with another section selected.
+    if ((await railTab('Pages').getAttribute('aria-pressed')) !== 'true') await railTab('Pages').click();
+    await gw.locator('.side-panel-view:not([hidden]) .pages-list [data-page]', { hasText: homePage.title }).first().click();
+    await eventually(async () => assert.match(await onPage(), new RegExp(homePage.title)));
+    await railTab('Layers').click();
+    await gw.locator('.side-panel-view:not([hidden]) .list-item', { hasText: otherName }).first().click();
+    await eventually(async () => assert.ok((await selectedRef()) && (await selectedRef()).nodeId !== heroId, `${who}: Home has something other than the Split hero selected`));
+    await toAbout();
+    await railTab('Components').click();
+    await heroCard().waitFor();
+    if ((await heroCard().getAttribute('aria-pressed')) !== 'true') await heroCard().click();
+    const home = heroPlaces().getByRole('button', { name: homePage.title, exact: true });
+    await home.waitFor();
+    assert.equal(await home.getAttribute('aria-description'), 'View on page', `${who}: the Home row is a way to the placement`);
+    assert.match(await onPage(), new RegExp(aboutTitle), `${who}: selecting the card leaves the page as it was`);
+    await home.click();
+    await eventually(async () => assert.match(await onPage(), new RegExp(homePage.title), `${who}: View on page goes to Home`));
+    await eventually(async () => {
+      const ref = await selectedRef();
+      assert.deepEqual([ref?.owner, ref?.nodeId, ref?.instancePath], [{ kind: 'page', id: homeId }, heroId, []], `${who}: the Split hero on Home is selected`);
+    });
+    // And the canvas shows Home, with the hero's heading as the host has it now.
+    await gw.frameLocator('.frame-box iframe').locator('h1', { hasText: savedHeading() }).first().waitFor({ timeout: 30000 });
+    assert.equal(await railTab('Components').getAttribute('aria-pressed'), 'true', `${who}: the Components tab stays open`);
+    assert.equal(await heroCard().getAttribute('aria-pressed'), 'true', `${who}: with its card selected`);
+    assert.equal(await components().getByRole('button', { name: DEFINITION_ACTIONS }).count(), 0, `${who}: no definition actions in Components`);
+  };
 
   const share = () => hw.locator('.toolbar .share-btn');
   const popover = () => hw.locator('.share-popover');
@@ -250,6 +302,28 @@ try {
   await gw.keyboard.press('Escape');
   await eventually(async () => assert.equal(await gw.locator('.status-bar .notes-btn').getAttribute('aria-expanded'), 'false'));
 
+  step('the collaborator browses the site’s components read-only, and View on page goes to the Split hero on Home');
+  // A component of the project's own, made by the host and placed nowhere, for the guest to see sketched.
+  const made_ = await hw.evaluate(() => window.builder.project.apply({ operations: [{ type: 'component.upsert', name: 'Offer card', insertAs: 'element', properties: {}, nodes: [{ kind: 'element', id: 'root', tag: 'article', children: [] }] }] }, { label: 'Offer card' }));
+  assert.equal(made_.ok, true, made_.error?.message);
+  const browsedAt = (await hostSnap()).revision;
+  await toAbout();
+  await railTab('Components').click();
+  await components().getByRole('heading', { name: 'Components', exact: true }).waitFor();
+  await components().locator('.cmp-card[data-source="own"]', { hasText: 'Offer card' }).waitFor({ timeout: 15000 });
+  const groups = await components().locator('.cmp-group h4').allTextContents();
+  assert.ok(groups.includes('Theme components') && groups.includes('Header and footer'), `the host’s components are listed: ${groups.join(', ')}`);
+  // A theme component's picture is this computer's own copy of the theme's preview.
+  await eventually(async () => assert.equal(await heroCard().locator('.component-thumb').getAttribute('data-thumb'), 'ready', 'the Split hero shows its pack’s preview'), 15000);
+  // The project's own components are sketched: their thumbnails are the host's preview's.
+  const ownThumbs = await components().locator('.cmp-card[data-source="own"] .component-thumb').all();
+  assert.ok(ownThumbs.length > 0, 'the project has a component of its own to show');
+  for (const thumb of ownThumbs) assert.equal(await thumb.getAttribute('data-thumb'), 'sketch');
+  assert.equal(await components().getByRole('button', { name: DEFINITION_ACTIONS }).count(), 0, 'nothing in Components makes or changes a definition');
+  await viewHeroOnHome('the collaborator');
+  await gw.screenshot({ path: join(SHOTS, 'live-collaborator-components.png') });
+  assert.equal((await hostSnap()).revision, browsedAt, 'browsing changed nothing in the host’s project');
+
   step('the host refuses the collaborator’s code edit, and the remote shell blocks Export');
   const untouched = await hostSnap();
   // Sent through the second app's own route to the host, past what its editor offers: the relay passes on project.apply,
@@ -300,6 +374,22 @@ try {
   assert.equal(savedHeading(), marker, 'the host’s page file keeps the collaborator’s heading');
   const last = await hostSnap();
   assert.equal(last.revision, after.revision, 'no edit landed after the demotion');
+  await closeShare();
+
+  step('made a Viewer, it keeps browsing components, and View on page still goes to the Split hero');
+  // The editor itself shows the guest as a viewer now, and the tab, still open from before, stays with its card selected.
+  await eventually(async () => assert.match(await gw.locator('.toolbar .remote-pill').innerText(), /Viewer/, 'the second app shows it is a viewer'), 15000);
+  assert.equal(await railTab('Components').getAttribute('aria-pressed'), 'true', 'the viewer keeps the Components tab open');
+  assert.equal(await heroCard().getAttribute('aria-pressed'), 'true', 'with the Split hero’s card selected');
+  await viewHeroOnHome('the viewer');
+  assert.equal((await hostSnap()).revision, after.revision, 'the viewer’s browsing changed nothing');
+
+  step('made a Copy editor, the Components tab goes and the sidebar shows Pages');
+  dialog = await openShare();
+  await dialog.getByLabel('Role for Ann').selectOption('copy-editor');
+  await eventually(async () => assert.equal((await remoteState()).role, 'copy-editor', 'the second app hears it is a copy editor'), 15000);
+  await eventually(async () => assert.equal(await railTab('Components').count(), 0, 'a copy editor has no Components tab'));
+  await eventually(async () => assert.equal(await railTab('Pages').getAttribute('aria-pressed'), 'true', 'the sidebar is back on Pages'));
   await closeShare();
 
   step('both apps stayed headless, with no uncaught errors');

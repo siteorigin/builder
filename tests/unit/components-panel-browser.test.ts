@@ -1,6 +1,7 @@
 /**
  * The Components tab (#3469), in a real browser with the editor's stylesheets: its four groups, search, each filter
- * (Code only in Developer mode), both empty states, and selecting a card, which selects nothing on the page.
+ * (Code only in Developer mode), both empty states, and selecting a card, which selects nothing on the page but lists
+ * where it is used, each a way there. A live session's guest browses it read-only (#3472).
  */
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -26,7 +27,7 @@ const ENTRY = [
   `import { useStore } from ${renderer('store')};`,
   `import { registerPacks } from ${JSON.stringify(resolve('src/catalogue/index'))};`,
   'registerPacks(window.__packs);',
-  "const snapshot = { state: window.__project, revision: 1, workspaceKey: 'w1', conflicts: [], recentExports: [], savedCopies: [], assetUsage: {}, diagnostics: [], readOnly: null };",
+  "const snapshot = { state: window.__project, revision: 1, workspaceKey: window.__key, conflicts: [], recentExports: [], savedCopies: [], assetUsage: {}, diagnostics: [], readOnly: window.__readOnly };",
   "flushSync(() => useStore.setState({ screen: 'editor', snapshot, pageId: window.__project.site.homePageId, leftTab: 'components', modal: null, selection: null, settings: { ...(useStore.getState().settings ?? {}), developerMode: window.__dev, ai: { enabled: true } } }));",
   'window.store = useStore;',
   "flushSync(() => createRoot(document.getElementById('root')).render(h('div', { className: 'side-panel', style: { width: '320px', height: '100vh', display: 'flex' } }, h(ComponentsPanel))));"
@@ -95,7 +96,8 @@ describe.skipIf(!browserInstalled)('the Components tab (#3469)', { timeout: 60_0
     expect(errors).toEqual([]);
   });
 
-  const load = async (state: ProjectState, { dev = false, saved = SAVED }: { dev?: boolean; saved?: SavedComponent[] } = {}) => {
+  /** `guest`: the host's project as a live session's guest is shown it, a viewer's read-only. */
+  const load = async (state: ProjectState, { dev = false, saved = SAVED, guest }: { dev?: boolean; saved?: SavedComponent[]; guest?: 'viewer' | 'collaborator' } = {}) => {
     page = await (await browser.newContext({ viewport: { width: 1200, height: 900 }, reducedMotion: 'reduce' })).newPage();
     errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
@@ -105,7 +107,7 @@ describe.skipIf(!browserInstalled)('the Components tab (#3469)', { timeout: 60_0
       if (path === '/app.css') return route.fulfill({ contentType: 'text/css; charset=utf-8', body: built.styles });
       return route.fulfill({
         contentType: 'text/html; charset=utf-8',
-        body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}window.__project = ${json(state)}; window.__packs = ${json(listThemes())}; window.__saved = ${json(saved)}; window.__dev = ${json(dev)};</script><script src="/app.js"></script>`
+        body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}window.__project = ${json(state)}; window.__packs = ${json(listThemes())}; window.__saved = ${json(saved)}; window.__dev = ${json(dev)}; window.__key = ${json(guest ? 'remote:join-1' : 'w1')}; window.__readOnly = ${json(guest === 'viewer' ? { reason: 'The host has made you a viewer.' } : null)};</script><script src="/app.js"></script>`
       });
     });
     await page.goto(`${SITE}/`);
@@ -231,6 +233,108 @@ describe.skipIf(!browserInstalled)('the Components tab (#3469)', { timeout: 60_0
     await themeToggle().click();
     await expect.poll(() => themeToggle().getAttribute('aria-pressed')).toBe('true');
     expect(await empty.isVisible()).toBe(true);
+  });
+
+  /**
+   * The business site with the Promo also in the Notes archive layout and needed by the Badge's code: places the host
+   * opens and a guest can't.
+   */
+  function withLayout(): ProjectState {
+    const s = withComponents();
+    const promo = Object.values(s.components).find((d) => d.name === 'Promo')!.id;
+    let r = applyOperations(s, [{ type: 'collection.create', collectionId: 'notes', name: 'Notes', kind: 'editorial', route: '/notes/', pages: { detail: true, archive: true } }, { type: 'collection.update', collectionId: 'notes', archiveTemplate: 'start' }]);
+    r = applyOperations(r.state, [{ type: 'node.insert', owner: { kind: 'archive', id: 'notes' }, parentId: null, definitionId: promo }]);
+    const out = structuredClone(r.state);
+    Object.values(out.components).find((d) => d.name === 'Badge')!.dependencies = [promo];
+    return out;
+  }
+  const promoCard = () => page.locator('.cmp-card[data-source="own"]', { hasText: 'Promo' });
+  const places = (name: string) => page.getByRole('group', { name: `Where ${name} is used`, exact: true });
+  const LAYOUT = 'Collection layouts are the host’s to open in a live session.';
+  const STUDIO = 'Component Studio is the host’s in a live session.';
+
+  it.each([
+    ['the host', undefined],
+    ['a collaborator', 'collaborator'],
+    ['a viewer', 'viewer']
+  ] as const)('lists where the selected card is used for %s, and View on page goes there with the tab left open (#3472)', async (_who, guest) => {
+    const state = withLayout();
+    await load(state, { guest, saved: [] });
+    // Nothing listed until a card is selected.
+    expect(await page.locator('[data-cmp-places]').count()).toBe(0);
+    await promoCard().click();
+    const home = places('Promo').getByRole('button', { name: 'Home', exact: true });
+    await home.waitFor();
+    expect(await home.getAttribute('aria-description')).toBe('View on page');
+    expect(await home.getAttribute('aria-disabled')).toBeNull();
+    // The layout is the host's to open: a guest sees it listed, and why it can't go there.
+    const layout = places('Promo').getByRole('button', { name: 'Notes archive layout', exact: true });
+    expect(await layout.getAttribute('aria-description')).toBe(guest ? LAYOUT : 'Open the layout');
+    expect(await layout.getAttribute('aria-disabled')).toBe(guest ? 'true' : null);
+    // So is the code that places it, which opens in Component Studio.
+    const code = places('Promo').getByRole('button', { name: 'In the code of Badge', exact: true });
+    expect(await code.getAttribute('aria-description')).toBe(guest ? STUDIO : 'Open Badge in Component Studio');
+    expect(await code.getAttribute('aria-disabled')).toBe(guest ? 'true' : null);
+    // The selected card's row holds the card and its places, and nothing else to act on.
+    const row = page.locator('.cmp-row', { has: promoCard() });
+    expect(await row.getByRole('button').count()).toBe(1 + (await places('Promo').getByRole('button').count()));
+    expect(await places('Promo').getByRole('button').count()).toBe(3);
+    if (guest) {
+      // Still reached from the keyboard, to hear why.
+      for (const [row, why] of [
+        [layout, LAYOUT],
+        [code, STUDIO]
+      ] as const) {
+        await row.focus();
+        await page.keyboard.press('Enter');
+        await expect.poll(() => page.evaluate('window.store.getState().toasts.at(-1)?.text')).toBe(why);
+      }
+      expect(await page.evaluate('window.store.getState().selection')).toBeNull();
+      expect(await page.evaluate('window.store.getState().definitionMode')).toBeNull();
+    }
+    // View on page selects the placement on its page, and the tab stays open with its card selected.
+    await page.evaluate('window.store.setState({ pageId: "elsewhere" })');
+    await home.click();
+    const homeId = state.site.homePageId;
+    const placed = state.pages[homeId].rootIds.find((id) => state.pages[homeId].nodes[id].kind === 'instance' && (state.pages[homeId].nodes[id] as { definitionId: string }).definitionId === Object.values(state.components).find((d) => d.name === 'Promo')!.id);
+    await expect.poll(() => page.evaluate('window.store.getState().pageId')).toBe(homeId);
+    expect(await page.evaluate('window.store.getState().selection')).toEqual({ owner: { kind: 'page', id: homeId }, instancePath: [], nodeId: placed });
+    expect(await page.evaluate('window.store.getState().leftTab')).toBe('components');
+    expect(await promoCard().getAttribute('aria-pressed')).toBe('true');
+    // A component placed nowhere says so.
+    await page.locator('.cmp-card[data-source="own"]', { hasText: 'Hero band' }).click();
+    await expect.poll(() => places('Hero band').textContent()).toBe('Not placed anywhere yet.');
+    expect(await page.locator('[data-cmp-places]').count()).toBe(1);
+  });
+
+  it.each(['viewer', 'collaborator'] as const)('lets a %s browse the site’s components read-only, each of its own sketched (#3472)', async (guest) => {
+    await load(withComponents(), { guest, saved: [] });
+    // The personal library is this computer's own, not the host's: the remote shell lists none.
+    await expect.poll(groupNames).toEqual(['Your components', 'Header and footer', 'Theme components']);
+    expect(await cards('Your components')).toEqual(['Badge', 'Hero band', 'Promo']);
+    expect(await cards('Header and footer')).toEqual(['Footer', 'Header']);
+    expect((await cards('Theme components')).length).toBeGreaterThan(5);
+    // Badges and reach as the host has them.
+    const card = (name: string) => page.locator('.cmp-card', { has: page.locator('strong', { hasText: new RegExp(`^${name}$`) }) });
+    await expect.poll(() => card('Promo').locator('.cmp-reach').textContent()).toBe('1 placement on 1 page');
+    expect(await card('Hero band').locator('.badge').allTextContents()).toEqual(['Made with AI']);
+    // The project's own are sketched, never asked of the host's preview; the theme's keep their pictures.
+    for (const name of ['Badge', 'Hero band', 'Promo']) expect(await card(name).locator('.component-thumb').getAttribute('data-thumb')).toBe('sketch');
+    expect(await page.getByRole('list', { name: 'Theme components' }).locator('.component-thumb').count()).toBeGreaterThan(0);
+    // Search and filters work as they do for the host.
+    await filter('In use').click();
+    await expect.poll(() => cards('Your components')).toEqual(['Promo']);
+    await filter('All').click();
+    // Nothing that makes or changes a definition.
+    expect(await page.locator('.components-panel').getByRole('button', { name: /^(New component|Ask the AI to build one|Copy|Copy component|Edit with AI|Edit .+ with AI…|Make an editable copy…?|Rename…?|Delete component…?|Duplicate…)$/ }).count()).toBe(0);
+  });
+
+  it('tells a guest the site has none of its own, and offers nothing to make one (#3472)', async () => {
+    await load(createStarterState('business', 'Acme', false), { guest: 'collaborator', saved: [] });
+    const empty = page.locator('.cmp-group[data-group="own"] .cmp-empty');
+    await expect.poll(() => empty.textContent()).toBe('This site has no components of its own yet.');
+    expect(await empty.getByRole('button').count()).toBe(0);
+    expect(await page.locator('.components-panel').getByRole('button', { name: /New component|Ask the AI/ }).count()).toBe(0);
   });
 
   it('says when a search finds nothing, and Clear brings everything back', async () => {

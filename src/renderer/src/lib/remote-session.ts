@@ -63,16 +63,20 @@ export const admittedRemote = (s: Pick<State, 'remote'>): AdmittedRemote | null 
 export const isRemoteShell = (s: Pick<State, 'remote' | 'snapshot'>) => s.remote.phase === 'admitted' && s.snapshot?.workspaceKey === remoteOpening(s.remote.joinId);
 
 /**
- * The sidebar views a guest has: the host's pages, their layers, what can be inserted from the host's project, and Site
- * settings (#2894), whose Site details a viewer and a collaborator had in Site styles before.
+ * The sidebar views a guest has: the host's pages, their layers, what can be inserted from the host's project, the
+ * site's components to browse read-only (#3472), and Site settings (#2894), whose Site details a viewer and a
+ * collaborator had in Site styles before.
  */
-export const REMOTE_LEFT_TABS: ReadonlySet<string> = new Set(['pages', 'layers', 'insert', 'site']);
+export const REMOTE_LEFT_TABS: ReadonlySet<string> = new Set(['pages', 'layers', 'insert', 'components', 'site']);
 /**
  * A collaborator also writes the host's collections' entries, in the Content view, and pages' and entries' search
  * text, in the SEO view (#2187). A viewer has neither.
  */
 export const COLLABORATOR_LEFT_TABS: ReadonlySet<string> = new Set([...REMOTE_LEFT_TABS, 'posts', 'seo']);
-/** A copy editor (#1318) inserts nothing: it has the pages and their layers, and the Content and SEO views (#2187). */
+/**
+ * A copy editor (#1318) inserts nothing: it has the pages and their layers, and the Content and SEO views (#2187). The
+ * site's design views are not its own, as Content mode leaves them out (Insert and Components, DESIGN_TABS).
+ */
 export const COPY_EDITOR_LEFT_TABS: ReadonlySet<string> = new Set(['pages', 'posts', 'layers', 'seo']);
 /** The sidebar views a guest holding `role` has. */
 export const remoteLeftTabs = (role: GuestRole | null | undefined): ReadonlySet<string> => (role === 'copy-editor' ? COPY_EDITOR_LEFT_TABS : role === 'collaborator' ? COLLABORATOR_LEFT_TABS : REMOTE_LEFT_TABS);
@@ -215,11 +219,12 @@ export const guestInsertsOn = (owner: { kind: string } | null): boolean => owner
 /**
  * Whether a guest reaches the shared header or footer, or a page's element, on one of the host's pages: the editor
  * never opens a collection's layout or a component for a guest to edit (Editor), so a part only a post's page shows
- * is out of reach.
+ * is out of reach. With `nodeId`, the shared part's element itself: one in another language's version of it is
+ * reached only while a page shows that version.
  */
-export function guestReachesOwner(state: ProjectState, owner: { kind: string; id: string }): boolean {
+export function guestReachesOwner(state: ProjectState, owner: { kind: string; id: string }, nodeId?: string): boolean {
   if (owner.kind === 'page') return Object.hasOwn(state.pages, owner.id);
-  return owner.kind === 'shell' && pageShowing(state, owner.id) !== undefined;
+  return owner.kind === 'shell' && pageShowing(state, owner.id, undefined, nodeId) !== undefined;
 }
 /**
  * Whether a guest holding `role` reaches where Project health, an SEO finding or the Command Menu would take it to

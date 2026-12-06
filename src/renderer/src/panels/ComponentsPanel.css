@@ -23,4 +23,15 @@
   .cmp-empty { margin: 4px 6px 0; font-size: 12px; line-height: 16px; color: var(--text-2); }
   .cmp-empty p { margin: 0 0 8px; }
   .cmp-empty-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+  /* The selected card's places (#3472), under it at the card's text: each a small link-like button to a placement. */
+  .cmp-places { margin: 2px 0 6px 56px; }
+  .cmp-places .cmp-note { margin: 0; }
+  .cmp-place-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; }
+  .cmp-place-list > li { max-width: 100%; }
+  .cmp-place { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; min-height: 24px; padding: 2px 6px; border: 0; border-radius: var(--r-sm); background: none; color: var(--accent-text); font-size: 12px; font-weight: 500; text-align: left; }
+  .cmp-place span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cmp-place svg { flex: none; width: 12px; height: 12px; }
+  .cmp-place:hover { background: var(--accent-soft); }
+  .cmp-place[aria-disabled='true'] { color: var(--text-3); }
+  .cmp-place[aria-disabled='true']:hover { background: var(--hover); }
 }

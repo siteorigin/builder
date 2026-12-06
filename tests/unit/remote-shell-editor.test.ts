@@ -939,8 +939,14 @@ describe('the host’s AI (#769)', () => {
     // details they had in Site styles (#2894); a copy editor never had it.
     expect([...session.remoteRightTabs('copy-editor')]).toEqual(['inspect']);
     expect([...session.remoteLeftTabs('copy-editor')].sort()).toEqual(['layers', 'pages', 'posts', 'seo']);
-    expect([...session.remoteLeftTabs('collaborator')].sort()).toEqual(['insert', 'layers', 'pages', 'posts', 'seo', 'site']);
-    expect([...session.remoteLeftTabs('viewer')].sort()).toEqual(['insert', 'layers', 'pages', 'site']);
+    // A viewer and a collaborator browse Components read-only (#3472); a copy editor, like Content mode, has no design view.
+    expect([...session.remoteLeftTabs('collaborator')].sort()).toEqual(['components', 'insert', 'layers', 'pages', 'posts', 'seo', 'site']);
+    expect([...session.remoteLeftTabs('viewer')].sort()).toEqual(['components', 'insert', 'layers', 'pages', 'site']);
+  });
+
+  it('keeps Components open for a guest made a viewer or a collaborator, and takes it from one made a copy editor (#3472)', () => {
+    const at = { leftTab: 'components', workspace: null };
+    expect(['collaborator', 'viewer', 'copy-editor'].map((r) => session.guestViewRefused(at, r))).toEqual([false, false, true]);
   });
 
   it('lets a guest open the Command Menu and Project health, and still none of the host’s own dialogs (#1853)', () => {
@@ -952,12 +958,12 @@ describe('the host’s AI (#769)', () => {
     const offered = (role: string, writable: boolean, ids: string[]) => ids.filter((id) => session.guestCommand(id, role, writable));
     const ALL = ['page:p_home', 'find', 'preview', 'edit', 'desktop', 'tablet', 'phone', 'outline', 'sidebar', 'dock', 'settings', 'health', 'close', 'styles', 'redirects', 'ai', 'newpage', 'ins:e:heading', 'panel:pages', 'panel:layers', 'panel:insert', 'panel:components', 'panel:posts', 'panel:assets', 'panel:seo', 'undo', 'redo', 'copy', 'paste', 'export', 'history', 'save-version', 'brief', 'newcomponent', 'studio:c1', 'newproject', 'openproject', 'getstarted', 'code-workspace', 'client-review', 'share'];
     const EVERY_GUEST = ['page:p_home', 'find', 'preview', 'edit', 'desktop', 'tablet', 'phone', 'outline', 'sidebar', 'dock', 'settings', 'health', 'close'];
-    expect(offered('collaborator', true, ALL)).toEqual([...EVERY_GUEST, 'styles', 'redirects', 'ai', 'newpage', 'ins:e:heading', 'panel:pages', 'panel:layers', 'panel:insert', 'panel:posts', 'panel:seo']);
+    expect(offered('collaborator', true, ALL)).toEqual([...EVERY_GUEST, 'styles', 'redirects', 'ai', 'newpage', 'ins:e:heading', 'panel:pages', 'panel:layers', 'panel:insert', 'panel:components', 'panel:posts', 'panel:seo']);
     // Site styles' site sections go where Site styles goes (#1858).
     expect(offered('collaborator', true, ['site-languages', 'site-code', 'settings-ai'])).toEqual(['site-languages', 'site-code', 'settings-ai']);
     // Paused, a collaborator adds and inserts nothing, but keeps its views.
-    expect(offered('collaborator', false, ALL)).toEqual([...EVERY_GUEST, 'styles', 'redirects', 'ai', 'panel:pages', 'panel:layers', 'panel:insert', 'panel:posts', 'panel:seo']);
-    expect(offered('viewer', false, ALL)).toEqual([...EVERY_GUEST, 'styles', 'redirects', 'panel:pages', 'panel:layers', 'panel:insert']);
+    expect(offered('collaborator', false, ALL)).toEqual([...EVERY_GUEST, 'styles', 'redirects', 'ai', 'panel:pages', 'panel:layers', 'panel:insert', 'panel:components', 'panel:posts', 'panel:seo']);
+    expect(offered('viewer', false, ALL)).toEqual([...EVERY_GUEST, 'styles', 'redirects', 'panel:pages', 'panel:layers', 'panel:insert', 'panel:components']);
     expect(offered('copy-editor', false, ALL)).toEqual([...EVERY_GUEST, 'panel:pages', 'panel:layers', 'panel:posts', 'panel:seo']);
   });
 
@@ -998,6 +1004,7 @@ describe('the host’s AI (#769)', () => {
     const noFooter = structuredClone(state);
     for (const p of Object.values(noFooter.pages) as Array<{ showFooter?: boolean }>) p.showFooter = false;
     expect(session.guestReachesOwner(noFooter, footer)).toBe(false);
+    expect(session.guestReachesOwner(noFooter, footer, 'n1')).toBe(false);
     expect(reaches({ kind: 'element', owner: footer, nodeId: 'n1' }, 'collaborator', noFooter)).toBe(false);
     expect(session.guestReachesOwner(state, footer)).toBe(true);
     expect(session.guestReachesOwner(state, page)).toBe(true);

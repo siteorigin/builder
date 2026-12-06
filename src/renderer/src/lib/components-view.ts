@@ -7,6 +7,15 @@ import type { ProjectState } from '@shared/types';
 import { CATEGORY_LABELS } from '@catalogue/index';
 import { matchesWords } from './page-switch';
 import { forkFamilies, type LibraryEntry, type LibraryRow } from './component-library';
+import { isRemoteOpening } from './remote-snapshot';
+
+/**
+ * Whether the tab offers what makes or changes a component's definition (#3472): creating one, and the card actions
+ * to come (Copy, Edit with AI, Make an editable copy, rename, delete). Only over this computer's own project: a live
+ * session's guest browses the host's components read-only, whatever its role, and each action still answers to the
+ * project's own state (a read-only project).
+ */
+export const definitionActionsOffered = (snapshot: { workspaceKey: string } | null | undefined): boolean => !!snapshot && !isRemoteOpening(snapshot.workspaceKey);
 
 /** The tab's groups, in its order. The theme's group holds both its installed components and the rest of its catalogue. */
 export type ComponentsGroupId = 'own' | 'shell' | 'theme' | 'saved';

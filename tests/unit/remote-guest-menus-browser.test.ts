@@ -129,8 +129,8 @@ describe.skipIf(!browserInstalled)('the Command Menu and Project health for a li
   };
 
   it.each([
-    ['collaborator', ['Leave live session…', 'Preview at phone width', 'AI chat', 'Site styles', 'Redirects', 'Add page…', 'Project health…', 'App settings…', 'Find and replace…', 'Show the page outline'], ['Show the Pages panel', 'Show the Content panel', 'Show the Layers panel', 'Show the Insert panel', 'Show the SEO panel']],
-    ['viewer', ['Leave live session…', 'Preview at phone width', 'Site styles', 'Redirects', 'Project health…', 'App settings…', 'Find and replace…', 'Show the page outline'], ['Show the Pages panel', 'Show the Layers panel', 'Show the Insert panel']],
+    ['collaborator', ['Leave live session…', 'Preview at phone width', 'AI chat', 'Site styles', 'Redirects', 'Add page…', 'Project health…', 'App settings…', 'Find and replace…', 'Show the page outline'], ['Show the Pages panel', 'Show the Content panel', 'Show the Layers panel', 'Show the Insert panel', 'Show the Components panel', 'Show the SEO panel']],
+    ['viewer', ['Leave live session…', 'Preview at phone width', 'Site styles', 'Redirects', 'Project health…', 'App settings…', 'Find and replace…', 'Show the page outline'], ['Show the Pages panel', 'Show the Layers panel', 'Show the Insert panel', 'Show the Components panel']],
     ['copy-editor', ['Leave live session…', 'Preview at phone width', 'Project health…', 'App settings…', 'Find and replace…', 'Show the page outline'], ['Show the Pages panel', 'Show the Content panel', 'Show the Layers panel', 'Show the SEO panel']]
   ] as const)('opens for a %s with only the commands and panels its role reaches', async (role, commands, panels) => {
     await load(role);

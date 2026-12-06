@@ -156,11 +156,12 @@ describe.skipIf(!browserInstalled)('the left rail', () => {
   });
 
   it.each([
-    ['a viewer', 'viewer', false, ['Pages', 'Layers', 'Insert'], ['Site settings']],
-    ['a collaborator', 'collaborator', false, ['Pages', 'Layers', 'Insert'], WORKSPACES],
+    // A viewer and a collaborator browse Components read-only (#3472); a copy editor has no design view.
+    ['a viewer', 'viewer', false, ['Pages', 'Layers', 'Insert', 'Components'], ['Site settings']],
+    ['a collaborator', 'collaborator', false, ['Pages', 'Layers', 'Insert', 'Components'], WORKSPACES],
     ['a copy editor', 'copy-editor', false, ['Pages', 'Layers'], ['Content', 'SEO']],
     // Site settings stays in Content mode, with only its Project group (#2897).
-    // Components (#3469) is the host's alone, and a design view Content mode leaves out with Insert.
+    // Components (#3469) is a design view Content mode leaves out with Insert.
     ['Content mode', null, true, ['Pages', 'Layers', 'Assets'], WORKSPACES]
   ] as const)('keeps what %s has today, in its group', async (_who, role, contentOn, tools, spaces) => {
     await offer(role, contentOn);
