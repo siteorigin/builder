@@ -633,6 +633,14 @@ export class PostsImport {
         // Its pictures are where what was read keeps them: an All-in-One WP Migration backup's members, of the file read
         // and no other (#3703), or wherever an export's or another backup's are.
         if (backup?.format === 'wpress' ? got.pictures?.kind !== 'wpress' || got.pictures.file !== file || ![null, 'gzip', 'bzip2'].includes(got.pictures.compression) || typeof got.pictures.encrypted !== 'boolean' || (got.pictures.encrypted && password === undefined) : got.pictures?.kind === 'wpress') throw new Error(`${basename(file)} could not be read.`);
+        // A Duplicator backup's: that very backup's, as Import stamped it, protected by a password (#3711) exactly when
+        // it was read with one, as only one that asked for it is. Another source's are never protected.
+        if (
+          backup?.format === 'duplicator'
+            ? got.pictures?.kind !== 'zip' || got.pictures.file !== file || got.pictures.stamp !== backup.stamp || (got.pictures.encrypted !== undefined && got.pictures.encrypted !== true) || !!got.pictures.encrypted !== (password !== undefined)
+            : got.pictures?.kind === 'zip' && got.pictures.encrypted !== undefined
+        )
+          throw new Error(`${basename(file)} could not be read.`);
         if (ownSite) {
           // What the reader says it wrote, taken only as a size and a digest: the file is the one made here.
           const { kept } = got;
@@ -742,7 +750,7 @@ export class PostsImport {
       }
       // Pictures are read later from where the reader found them (the very folder it checked them in, never one moved
       // into its place), each only when it is the very file found.
-      this.setPostImport({ id, session: s, opening, revision, stored, problems, pictures: source.pictures, read: { kind, file, collectionId, ...(zip ? { zip } : {}), ...(dump ? { dump } : {}), ...(backup ? { backup } : {}), postTypes: (source.postTypes ?? []).map((t) => t.type), customFields: (preview.customFields ?? []).map((f) => f.key), chosenFields: customFields }, site, downloads, offer, menus, ...(password !== undefined && source.pictures.kind === 'wpress' && source.pictures.encrypted ? { password } : {}) });
+      this.setPostImport({ id, session: s, opening, revision, stored, problems, pictures: source.pictures, read: { kind, file, collectionId, ...(zip ? { zip } : {}), ...(dump ? { dump } : {}), ...(backup ? { backup } : {}), postTypes: (source.postTypes ?? []).map((t) => t.type), customFields: (preview.customFields ?? []).map((f) => f.key), chosenFields: customFields }, site, downloads, offer, menus, ...(password !== undefined && (source.pictures.kind === 'wpress' || source.pictures.kind === 'zip') && source.pictures.encrypted ? { password } : {}) });
       ownSite = null;
       return { ok: true, preview };
     } finally {

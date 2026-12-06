@@ -11,7 +11,10 @@ import { createStarterState } from '@catalogue/starters';
 import { identifyImport } from '../../src/main/import-kind';
 import { readDuplicator } from '../../src/main/posts-import/duplicator-read';
 import { readDescription } from '../../src/main/posts-import/duplicator';
+import { BackupLocked } from '../../src/main/posts-import/source';
 import { zipEntries } from '../../src/main/zip';
+import { ArchivePasswordWrong } from '../../src/main/zip-members';
+import { pbkdf2Sync } from 'node:crypto';
 import { openImportZip, openPictures } from '../../src/main/posts-import/pictures';
 import { wordpressStart } from '../../src/main/wordpress-start';
 import type { WordPressBackup } from '../../src/main/posts-import/source';
@@ -23,6 +26,8 @@ afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 const state = createStarterState('business', 'Riverside Bakery', false);
 const pages = Object.fromEntries(Object.values(state.pages).map((p) => [p.id, { id: p.id, route: p.route }]));
 
+/** The password a protected backup (#3711) was made with. */
+const PASSWORD = 'Rye-sentinel-pässword✓';
 const LOAF = Buffer.from('loaf-picture-bytes');
 const SNOW = Buffer.from('snow-picture-bytes');
 const PICTURES = { 'wp-content/uploads/2026/03/loaf.jpg': LOAF, 'wp-content/uploads/2026/03/snow.jpg': SNOW };
@@ -42,17 +47,20 @@ async function recognised(file: string): Promise<WordPressBackup> {
   return kind.backup;
 }
 
-/** The backup at `file` read as Import reads it, with its pages, for site `opts.site` of a network's (#3710), every progress report kept. */
-async function readAny(file: string, opts: { keep?: string; from?: { file: string; bytes: number; sha256: string }; site?: string } = {}) {
+/**
+ * The backup at `file` read as Import reads it, with its pages, for site `opts.site` of a network's (#3710), with
+ * `opts.password` for one protected by one (#3711), every progress report kept.
+ */
+async function readAny(file: string, opts: { keep?: string; from?: { file: string; bytes: number; sha256: string }; site?: string; password?: string } = {}) {
   const { stamp } = await recognised(file);
   const reports: Array<{ phase: string; done: number; total?: number }> = [];
   const keeping = opts.from ? { from: opts.from } : opts.keep ? { keep: opts.keep } : undefined;
-  const source = await readDuplicator(file, pages, undefined, undefined, true, undefined, (p) => reports.push(p), keeping, stamp, opts.site);
+  const source = await readDuplicator(file, pages, undefined, undefined, true, undefined, (p) => reports.push(p), keeping, stamp, opts.site, opts.password);
   return { source, reports };
 }
 
 /** The backup at `file` read as Import reads it, for a site's posts. */
-async function read(file: string, opts: { keep?: string; from?: { file: string; bytes: number; sha256: string }; site?: string } = {}) {
+async function read(file: string, opts: { keep?: string; from?: { file: string; bytes: number; sha256: string }; site?: string; password?: string } = {}) {
   const { source, reports } = await readAny(file, opts);
   if ('sites' in source) throw new Error('read for its sites, not a site');
   return { source, reports };
@@ -77,15 +85,17 @@ describe('telling a Duplicator backup by its files', () => {
 
   it('refuses a backup it can’t take, saying why, before anything in it is read', async () => {
     const name = (file: string) => `“${file.slice(file.lastIndexOf('/') + 1)}”`;
-    // Its description or its database encrypted, each alone, or everything.
+    // Its description or its database encrypted other than as Duplicator encrypts it (the old ZIP scheme), each alone, or everything.
     for (const encrypted of [true, (p: string) => p.endsWith('.txt'), (p: string) => /\.sql(\.gz)?$/.test(p)]) {
       const file = await backup({ layout: 'foldered', perTable: true, encrypted });
       expect(await identifyImport(file)).toEqual({
         kind: 'other',
-        looks: `${name(file)} is a Duplicator backup protected by a password.`,
-        instead: 'Import can’t open a password-protected backup yet. In Duplicator, make the backup again without archive encryption, then import its ZIP file.'
+        looks: `${name(file)} is a Duplicator backup protected by a password in a way Import can’t open.`,
+        instead: 'In Duplicator, make the backup again, with or without its archive encryption, then import its ZIP file as Duplicator saved it.'
       });
     }
+    // As Duplicator's archive encryption protects it (WinZip AES, #3711), it is a backup, whose read asks for its password.
+    expect(await recognised(await backup({ layout: 'foldered', perTable: true, password: PASSWORD }))).toEqual({ format: 'duplicator', stamp: expect.any(String) });
     const noDump = await backup({ noDump: true });
     expect(await identifyImport(noDump)).toEqual({ kind: 'other', looks: `${name(noDump)} is a Duplicator backup without the site’s database.`, instead: 'In Duplicator, make the backup again with its database, then import its ZIP file.' });
     // A database of another backup is not this one's.
@@ -106,17 +116,13 @@ describe('telling a Duplicator backup by its files', () => {
       writeFileSync(join(scratch, file), duplicatorDaf({ layout: 'foldered', perTable: true }));
       expect(await identifyImport(join(scratch, file)), file).toEqual({ kind: 'wordpress', backup: { format: 'duplicator', stamp: expect.stringMatching(/^\d+:\d+:\d+:\d+$/) } });
     }
+    // One protected by a password is a backup too, whose read asks for it (#3711); one whose hash isn't Duplicator's is damaged.
     const locked = join(scratch, 'locked.daf');
-    writeFileSync(locked, duplicatorDaf({}, { passwordHash: '$6$rounds=50000$abcdefgh$hash' }));
-    expect(await identifyImport(locked)).toEqual({
-      kind: 'other',
-      looks: '“locked.daf” is a Duplicator backup protected by a password.',
-      instead: 'Import can’t open a password-protected backup yet. In Duplicator, make the backup again without archive encryption, then import its .daf file.'
-    });
-    // A password's hash alone says so, whatever its flags say.
+    writeFileSync(locked, duplicatorDaf({}, { password: PASSWORD }));
+    expect(await identifyImport(locked)).toEqual({ kind: 'wordpress', backup: { format: 'duplicator', stamp: expect.any(String) } });
     const hashed = join(scratch, 'hashed.daf');
-    writeFileSync(hashed, Buffer.from(duplicatorDaf({}, { passwordHash: '$6$rounds=50000$abcdefgh$hash' }).toString('latin1').replace('<X>\u0003\u0000</X>', '<X>\u0001\u0000</X>'), 'latin1'));
-    expect(await identifyImport(hashed)).toMatchObject({ kind: 'other', looks: '“hashed.daf” is a Duplicator backup protected by a password.' });
+    writeFileSync(hashed, duplicatorDaf({}, { passwordHash: '$6$rounds=50000$abcdefgh$hash' }));
+    expect(await identifyImport(hashed)).toEqual({ kind: 'other', looks: '“hashed.daf” is a Duplicator backup that is damaged, so it can’t be read.', instead: 'Download or copy the backup again, then try again.' });
     const garbled = join(scratch, 'garbled.daf');
     writeFileSync(garbled, '<A><V>5.0.0</V><X>\u0000</X><P></P></A>');
     expect(await identifyImport(garbled)).toEqual({ kind: 'other', looks: '“garbled.daf” is a Duplicator backup that is damaged, so it can’t be read.', instead: 'Download or copy the backup again, then try again.' });
@@ -342,9 +348,10 @@ describe('reading a Duplicator backup saved as a DupArchive (#3707)', () => {
     await expect(read(daf({ noDump: true }))).rejects.toThrow(/is a Duplicator backup without the site’s database\. In Duplicator, make the backup again with its database, then import its \.daf file\.$/);
     const last = perTableDump().at(-1)!.name.slice(0, -'.sql'.length);
     await expect(read(daf({ layout: 'foldered', perTable: true, leaveOut: last }))).rejects.toThrow(/holds only part of the site’s database\. In Duplicator, make a full backup of the site, then import its \.daf file\.$/);
-    // Its description or database encrypted by their own flags, though the archive's header has no password.
+    // Its description or database flagged encrypted, though the archive's header has no password and its globs are not
+    // an encrypted glob's IV and whole blocks: no archive Duplicator writes.
     for (const encrypted of [(p: string) => p.endsWith('.txt'), (p: string) => p.endsWith('.sql')])
-      await expect(read(daf({ layout: 'hashed' }, { fileFlags: (p) => (encrypted(p) ? 3 : undefined) }))).rejects.toThrow(/is a Duplicator backup protected by a password\. .* then import its \.daf file\.$/);
+      await expect(read(daf({ layout: 'hashed' }, { fileFlags: (p) => (encrypted(p) ? 3 : undefined) }))).rejects.toThrow(/can’t be read: the backup is damaged or incomplete, so it was not opened\./);
     await expect(read(daf({ network: { subsites: [] } }))).rejects.toThrow(/is a Duplicator backup of a WordPress multisite network that doesn’t list its sites in a way Import can read\./);
     const unique = (files: Array<{ name: string; data: Buffer }>) => [...new Map(files.map((f) => [f.name, f])).values()];
     const two = join(scratch, 'two-backups.daf');
@@ -399,6 +406,136 @@ describe('reading a Duplicator backup saved as a DupArchive (#3707)', () => {
     const { archive } = await openImportZip(file, { dupArchive: 'index' });
     expect(archive.format).toBe('daf');
     await archive.close();
+  });
+});
+
+describe('a Duplicator backup protected by a password (#3711)', () => {
+  const daf = (f: DuplicatorFixture = {}, o: DafOptions = {}) => {
+    const file = join(scratch, `${++n}-riverside_archive.daf`);
+    writeFileSync(file, duplicatorDaf({ pictures: PICTURES, ...f }, { password: PASSWORD, ...o }));
+    return file;
+  };
+  const locked = async (reading: Promise<unknown>, wrong: boolean) => {
+    const e = await reading.then(
+      () => null,
+      (x: unknown) => x
+    );
+    expect(e).toBeInstanceOf(BackupLocked);
+    expect((e as BackupLocked).wrong).toBe(wrong);
+  };
+
+  it('reads a protected ZIP file with its password as one without, its pictures with it too', async () => {
+    for (const aes of [{}, { version: 1 as const, bits: 128 as const }]) {
+      const file = await backup({ layout: 'foldered', perTable: true, password: PASSWORD, aes });
+      const { source } = await read(file, { password: PASSWORD });
+      expect(source.posts.map((p) => p.title).sort(), JSON.stringify(aes)).toEqual(['Gone', 'Summer loaf']);
+      expect(source.pictures).toMatchObject({ kind: 'zip', encrypted: true });
+      expect(secretsIn(JSON.stringify(source))).toEqual([]);
+      expect(JSON.stringify(source)).not.toContain(PASSWORD);
+      const loaf = source.media.find((m) => m.path === 'wp-content/uploads/2026/03/loaf.jpg')!;
+      // Its pictures are opened again only with the password.
+      await expect(openPictures(source.pictures)).rejects.toThrow('the backup’s password is no longer known. Choose Import… again.');
+      const reader = await openPictures(source.pictures, PASSWORD);
+      try {
+        expect(await reader.read(loaf.path!, loaf.stamp, 1024 * 1024)).toEqual({ bytes: LOAF, name: 'loaf.jpg' });
+      } finally {
+        await reader.close();
+      }
+    }
+  });
+
+  it('reads a protected .daf file with its password as one without, in either version of its key', async () => {
+    for (const o of [{}, { compress: false }, { version: '5.0.0' }] as DafOptions[]) {
+      const file = daf({ layout: 'foldered', perTable: true }, o);
+      const { source } = await read(file, { password: PASSWORD });
+      expect(source.posts.map((p) => p.title).sort(), JSON.stringify(o)).toEqual(['Gone', 'Summer loaf']);
+      expect(source.pictures).toMatchObject({ kind: 'zip', encrypted: true });
+      const snow = source.media.find((m) => m.path === 'wp-content/uploads/2026/03/snow.jpg')!;
+      const reader = await openPictures(source.pictures, PASSWORD);
+      try {
+        expect(await reader.read(snow.path!, snow.stamp, 1024 * 1024)).toEqual({ bytes: SNOW, name: 'snow.jpg' });
+      } finally {
+        await reader.close();
+      }
+      await expect(openPictures(source.pictures, 'wrong')).rejects.toBeInstanceOf(ArchivePasswordWrong);
+    }
+  });
+
+  it('asks for the password with none, and again with another, before anything of the backup is read', async () => {
+    const zip = await backup({ layout: 'foldered', perTable: true, password: PASSWORD });
+    await locked(read(zip), false);
+    await locked(read(zip, { password: 'wrong' }), true);
+    const file = daf();
+    await locked(read(file), false);
+    await locked(read(file, { password: 'wrong' }), true);
+    // A description left as it is and its database encrypted: the database's file tells the password, before the
+    // description is read.
+    const plainDescription = await backup({ layout: 'foldered', perTable: true, password: PASSWORD, aes: { plain: (p) => !p.includes('/db_dumps/') } });
+    await locked(read(plainDescription), false);
+    await locked(read(plainDescription, { password: 'wrong' }), true);
+    expect((await read(plainDescription, { password: PASSWORD })).source.posts).toHaveLength(2);
+    // Only its pictures encrypted: its password is still asked for, since they can't be read without it.
+    const picturesOnly = await backup({ password: PASSWORD, aes: { plain: (p) => !p.includes('/uploads/') } });
+    await locked(read(picturesOnly), false);
+    await locked(read(picturesOnly, { password: 'wrong' }), true);
+    const { source } = await read(picturesOnly, { password: PASSWORD });
+    expect(source.pictures).toMatchObject({ encrypted: true });
+    const snow = source.media.find((m) => m.path === 'wp-content/uploads/2026/03/snow.jpg')!;
+    const reader = await openPictures(source.pictures, PASSWORD);
+    try {
+      expect(await reader.read(snow.path!, snow.stamp, 1024 * 1024)).toEqual({ bytes: SNOW, name: 'snow.jpg' });
+    } finally {
+      await reader.close();
+    }
+  });
+
+  it('asks again for a wrong password that one file’s verifier lets through, by the next files’, and passes over a damaged picture', async () => {
+    // Every file's salt the same, so the verifier the wrong password makes is known; given to the description and the
+    // database, as one password in 65,536 finds it.
+    const salt = Buffer.alloc(16, 9);
+    const verifier = pbkdf2Sync('wrong', salt, 1000, 66, 'sha1').subarray(64);
+    const collide = (p: string, stored: Buffer) => (p.endsWith('.txt') || p.endsWith('.sql') ? Buffer.concat([stored.subarray(0, 16), verifier, stored.subarray(18)]) : stored);
+    const file = await backup({ layout: 'hashed', password: PASSWORD, aes: { salt, damage: collide } });
+    await locked(read(file, { password: 'wrong' }), true);
+    // A picture whose local header is damaged is no reason to refuse the backup: it is passed over, and named when read.
+    // Only the backup's own files and its pictures encrypted, so a picture is the third file asked.
+    const pictureHeader = await backup({ layout: 'hashed', password: PASSWORD, aes: { plain: (p) => !/\.(txt|sql)$|\/uploads\//.test(p) } });
+    const bytes = readFileSync(pictureHeader);
+    const at = bytes.indexOf(Buffer.from('wp-content/uploads/2026/03/loaf.jpg'));
+    // Its local header's AES extra field, after its name: another key strength.
+    const local = bytes.lastIndexOf(Buffer.from([0x50, 0x4b, 0x03, 0x04]), at);
+    bytes[local + 30 + bytes.readUInt16LE(local + 26) + 8] = 1;
+    writeFileSync(pictureHeader, bytes);
+    const { source } = await read(pictureHeader, { password: PASSWORD });
+    expect(source.posts.map((p) => p.title).sort()).toEqual(['Gone', 'Summer loaf']);
+  });
+
+  it('refuses a protected ZIP file whose database was changed, by its authentication code', async () => {
+    // A byte of its authentication code changed: what it encrypts is whole, but not what was protected.
+    const file = await backup({ password: PASSWORD, aes: { damage: (p, stored) => (/\.sql$/.test(p) ? Buffer.concat([stored.subarray(0, -1), Buffer.from([stored.at(-1)! ^ 0xff])]) : stored) } });
+    await expect(read(file, { password: PASSWORD })).rejects.toThrow(/can’t be read: .*in the backup is damaged/);
+  });
+
+  it('reads a review of a protected backup again from what it kept, with the password', async () => {
+    for (const file of [await backup({ password: PASSWORD }), daf()]) {
+      const keep = join(scratch, `${++n}-kept`);
+      const first = await read(file, { keep, password: PASSWORD });
+      await locked(read(file, { from: { file: keep, ...first.source.kept! } }), false);
+      const again = await read(file, { from: { file: keep, ...first.source.kept! }, password: PASSWORD });
+      expect(again.source.posts).toHaveLength(2);
+    }
+  });
+
+  it('opens a protected backup of a network with its password, offering its sites, then reading the one chosen', async () => {
+    const file = await backup({ network: {}, password: PASSWORD });
+    await locked(readAny(file), false);
+    const offered = (await readAny(file, { password: PASSWORD })).source;
+    if (!('sites' in offered)) throw new Error('no sites offered');
+    expect(offered.sites.map((s) => s.id)).toEqual(['1', '2']);
+    const { source } = await read(file, { site: '2', password: PASSWORD });
+    // The site chosen, not the main one.
+    expect(source.posts.map((p) => p.title)).toContain('Soup of the day');
+    expect(source.posts.map((p) => p.title)).not.toContain('Summer loaf');
   });
 });
 

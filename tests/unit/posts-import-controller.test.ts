@@ -3,7 +3,7 @@
  * project, skipping them changes nothing, and the author's choice to update them reaches the import, as one change.
  * An import into Posts brings the export's pages too (#1847).
  */
-import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
@@ -22,6 +22,8 @@ const env = vi.hoisted(() => ({
   hold: undefined as undefined | (() => Promise<void>),
   /** A read that is not of a folder (#3692): what the reader answers in place of reading the file. */
   source: undefined as undefined | (() => Promise<unknown>),
+  /** What a Duplicator backup's read answers, changed from what it read (#3711). */
+  forge: undefined as undefined | ((read: { pictures?: Record<string, unknown> }) => unknown),
   /**
    * The test source's members, each with its version now, and how the import used them: how often it was opened and
    * closed, what it read, and a read a test holds until it lets it go.
@@ -65,7 +67,10 @@ vi.mock('../../src/main/posts-import/process', async () => {
     if (kind === 'markdown') return readMarkdownFolder(file, pages, undefined, undefined, known);
     // A WordPress database dump (#3701), or a backup of the whole site (#3704), read by its own reader as the reader's process does.
     const kept = from ?? (keeping && 'keep' in keeping ? keeping : undefined);
-    if (opts.backup) return structuredClone(await readDuplicator(file, pages, undefined, known, withPages, postTypes, undefined, kept, opts.backup.stamp, opts.backup.site));
+    if (opts.backup) {
+      const read = structuredClone(await readDuplicator(file, pages, undefined, known, withPages, postTypes, undefined, kept, opts.backup.stamp, opts.backup.site, opts.password));
+      return env.forge ? env.forge(read as { pictures?: Record<string, unknown> }) : read;
+    }
     if (opts.dump) return structuredClone(await readWordPressDump(file, pages, undefined, known, withPages, postTypes, undefined, kept));
     return structuredClone(await readWordPress(file, pages, undefined, known, withPages, postTypes, undefined, kept, opts.zip));
   };
@@ -75,8 +80,8 @@ vi.mock('../../src/main/posts-import/process', async () => {
 // The import opens a test source's pictures from its members; a folder's as the app does.
 vi.mock('../../src/main/posts-import/pictures', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../src/main/posts-import/pictures')>();
-  const openPictures: typeof real.openPictures = async (origin) => {
-    if ((origin.kind as string) !== 'test') return real.openPictures(origin);
+  const openPictures: typeof real.openPictures = async (origin, password) => {
+    if ((origin.kind as string) !== 'test') return real.openPictures(origin, password);
     const o = env.opened!;
     o.opens++;
     return {
@@ -117,6 +122,7 @@ beforeEach(() => {
   env.exportReads = 0;
   env.fresh = false;
   env.hold = undefined;
+  env.forge = undefined;
   env.source = undefined;
   env.opened = undefined;
 });
@@ -233,7 +239,7 @@ describe('importing a Duplicator backup (#3704)', { timeout: 60_000 }, () => {
       message: '“network_archive.zip” is a Duplicator backup of a WordPress multisite network that doesn’t list its sites in a way Import can read. Make the backup again with the latest Duplicator, or in WordPress choose Tools → Export on the site to import, then import the file it saves.'
     });
     writeFileSync(file, await duplicatorZip({ encrypted: true }));
-    expect(await c.reviewContentImport(key(), { collectionId: null }, { path: file })).toMatchObject({ ok: false, message: expect.stringMatching(/^“network_archive\.zip” is a Duplicator backup protected by a password\./) });
+    expect(await c.reviewContentImport(key(), { collectionId: null }, { path: file })).toMatchObject({ ok: false, message: expect.stringMatching(/^“network_archive\.zip” is a Duplicator backup protected by a password in a way Import can’t open\./) });
 
     writeFileSync(file, await duplicatorZip({ pictures: { 'wp-content/uploads/2026/03/loaf.jpg': await jpeg(120) } }));
     const r = await c.reviewContentImport(key(), { collectionId: null }, { path: file });
@@ -246,17 +252,17 @@ describe('importing a Duplicator backup (#3704)', { timeout: 60_000 }, () => {
     expect(JSON.stringify(done)).toContain('the backup changed after the review.');
   });
 
-  it('refuses a .daf file protected by a password or holding no backup, and imports one without a damaged picture (#3707)', async () => {
+  it('asks for the password of a protected .daf file, refuses one holding no backup, and imports one without a damaged picture (#3707)', async () => {
     const c = await open();
     const key = () => c.snapshot()!.workspaceKey;
     const { dupArchive, duplicatorDaf } = await import('./duplicator-fixture');
     const dir = temp('backup');
     const file = join(dir, 'riverside.daf');
+    writeFileSync(file, duplicatorDaf({}, { password: 'Rye' }));
+    expect(await c.reviewContentImport(key(), { collectionId: null }, { path: file })).toEqual({ ok: false, password: { id: expect.any(String), name: 'riverside.daf', wrong: false } });
+    // One whose password's hash isn't one Duplicator writes is damaged.
     writeFileSync(file, duplicatorDaf({}, { passwordHash: '$6$rounds=50000$abcdefgh$hash' }));
-    expect(await c.reviewContentImport(key(), { collectionId: null }, { path: file })).toEqual({
-      ok: false,
-      message: '“riverside.daf” is a Duplicator backup protected by a password. Import can’t open a password-protected backup yet. In Duplicator, make the backup again without archive encryption, then import its .daf file.'
-    });
+    expect(await c.reviewContentImport(key(), { collectionId: null }, { path: file })).toEqual({ ok: false, message: '“riverside.daf” is a Duplicator backup that is damaged, so it can’t be read. Download or copy the backup again, then try again.' });
     writeFileSync(file, dupArchive([{ name: 'notes/readme.txt', data: Buffer.from('notes') }]));
     expect(await c.reviewContentImport(key(), { collectionId: null }, { path: file })).toMatchObject({ ok: false, message: expect.stringMatching(/^“riverside\.daf” is an archive in Duplicator’s own format \(\.daf\) that holds no backup of a WordPress site\./) });
 
@@ -288,6 +294,126 @@ describe('importing a Duplicator backup (#3704)', { timeout: 60_000 }, () => {
     expect(replaced).toMatchObject({ ok: true, imported: 2 });
     expect(Object.values(other.snapshot()!.state.assets.assets)).toEqual([]);
     expect(JSON.stringify(replaced)).toContain('the backup changed after the review.');
+  });
+});
+
+describe('importing a Duplicator backup protected by a password (#3711)', { timeout: 60_000 }, () => {
+  const PASSWORD = 'PW-sentinel-Rye✓';
+  const WRONG = 'WRONG-sentinel-pw';
+  const jpeg = (r: number) => sharp({ create: { width: 16, height: 16, channels: 3, background: { r, g: 80, b: 60 } } }).jpeg().toBuffer();
+  /** Every file under `dir`, and what it holds. */
+  const filesIn = (dir: string): Array<[string, Buffer]> =>
+    !existsSync(dir) ? [] : readdirSync(dir, { recursive: true, encoding: 'utf8' }).flatMap((f) => (statSync(join(dir, f)).isFile() ? [[f, readFileSync(join(dir, f))] as [string, Buffer]] : []));
+  const holds = (bytes: Buffer, secret: string) => bytes.includes(Buffer.from(secret, 'utf8')) || bytes.includes(Buffer.from(secret, 'utf16le'));
+
+  /** The backup, protected by PASSWORD, as Duplicator saves it: its ZIP file (WinZip AES-256) or its DupArchive. */
+  const protectedBackup = async (format: 'zip' | 'daf', f: import('./duplicator-fixture').DuplicatorFixture = {}) => {
+    const { duplicatorDaf, duplicatorZip } = await import('./duplicator-fixture');
+    const pictures = { 'wp-content/uploads/2026/03/loaf.jpg': await jpeg(120), 'wp-content/uploads/2026/03/snow.jpg': await jpeg(40) };
+    const file = join(temp('backup'), `riverside_archive.${format}`);
+    writeFileSync(file, format === 'zip' ? await duplicatorZip({ layout: 'foldered', perTable: true, pictures, password: PASSWORD, ...f }) : duplicatorDaf({ layout: 'foldered', perTable: true, pictures, ...f }, { password: PASSWORD }));
+    return file;
+  };
+
+  for (const format of ['zip', 'daf'] as const)
+    it(`asks for a protected ${format === 'zip' ? 'ZIP file' : '.daf file'}’s password, again after a wrong one, then reviews and imports it with its pictures, keeping the password nowhere`, async () => {
+      const c = await open();
+      const key = () => c.snapshot()!.workspaceKey;
+      const said: unknown[] = [];
+      for (const level of ['log', 'info', 'warn', 'error', 'debug'] as const) vi.spyOn(console, level).mockImplementation((...a: unknown[]) => void said.push(a));
+      try {
+        const file = await protectedBackup(format);
+        const name = `riverside_archive.${format}`;
+        const revision = c.snapshot()!.revision;
+        const asked = await c.reviewContentImport(key(), { collectionId: null }, { path: file });
+        if (asked.ok || !asked.password) throw new Error(`no password asked: ${JSON.stringify(asked)}`);
+        expect(asked).toEqual({ ok: false, password: { id: expect.any(String), name, wrong: false } });
+        const { id } = asked.password;
+        const wrong = await c.unlockBackup(key(), id, WRONG);
+        expect(wrong).toEqual({ ok: false, password: { id, name, wrong: true } });
+        expect(c.snapshot()!.revision).toBe(revision);
+        const right = await c.unlockBackup(key(), id, PASSWORD);
+        if (!right.ok || right.kind !== 'posts') throw new Error(`not reviewed: ${JSON.stringify(right)}`);
+        expect(right.preview).toMatchObject({ kind: 'wordpress', pictures: 2 });
+        // Read again for other choices: with the password its review holds, never asked again.
+        const again = await c.refreshPostImport(right.preview.id, key(), ['post']);
+        if (!again.ok) throw new Error(again.message);
+        expect(again.preview).toMatchObject({ kind: 'wordpress', pictures: 2 });
+        const done = await c.commitPostImport(again.preview.id, key(), false);
+        expect(done).toMatchObject({ ok: true, imported: 2, importedPages: 1 });
+        const assets = Object.values(c.snapshot()!.state.assets.assets);
+        expect(assets.map((a) => a.originalName).sort()).toEqual(['loaf.jpg', 'snow.jpg']);
+        const loaf = posts(c).find((e) => e.title === 'Summer loaf')!;
+        expect(loaf.featuredImage).toBe(assets.find((a) => a.originalName === 'snow.jpg')!.id);
+        // Nothing it answered or logged holds either password, and nothing in the app's data or the project does.
+        const answered = JSON.stringify([asked, wrong, right, again, done, c.snapshot()]);
+        for (const secret of [PASSWORD, WRONG]) {
+          expect(answered).not.toContain(secret);
+          expect(JSON.stringify(said)).not.toContain(secret);
+          for (const [f, bytes] of [...filesIn(env.userData), ...filesIn(c.snapshot()!.dir)]) expect(holds(bytes, secret), `${f} holds ${secret}`).toBe(false);
+        }
+      } finally {
+        vi.restoreAllMocks();
+      }
+    });
+
+  it('refuses a read of a Duplicator backup whose pictures are not that backup’s as Import opened it', async () => {
+    const c = await open();
+    const key = () => c.snapshot()!.workspaceKey;
+    const { duplicatorZip } = await import('./duplicator-fixture');
+    const plain = join(temp('backup'), 'plain_archive.zip');
+    writeFileSync(plain, await duplicatorZip({ layout: 'foldered', perTable: true }));
+    const forged: Array<(p: Record<string, unknown>) => Record<string, unknown>> = [
+      (p) => ({ ...p, stamp: 'another' }),
+      (p) => ({ ...p, file: join(temp('elsewhere'), 'other.zip') }),
+      (p) => ({ ...p, kind: 'wpress' }),
+      (p) => ({ ...p, encrypted: true })
+    ];
+    for (const forge of forged) {
+      env.forge = (read) => ({ ...read, pictures: forge(read.pictures!) });
+      expect(await c.reviewContentImport(key(), { collectionId: null }, { path: plain })).toEqual({ ok: false, message: expect.stringMatching(/could not be read\.$/) });
+    }
+    // A protected backup's, read with its password, without saying it is protected: its pictures would be read without it.
+    const file = await protectedBackup('zip');
+    env.forge = (read) => ({ ...read, pictures: Object.fromEntries(Object.entries(read.pictures!).filter(([k]) => k !== 'encrypted')) });
+    const asked = await c.reviewContentImport(key(), { collectionId: null }, { path: file });
+    if (asked.ok || !asked.password) throw new Error('no password asked');
+    expect(await c.unlockBackup(key(), asked.password.id, PASSWORD)).toEqual({ ok: false, message: expect.stringMatching(/could not be read\.$/) });
+    env.forge = undefined;
+    expect(await c.reviewContentImport(key(), { collectionId: null }, { path: plain })).toMatchObject({ ok: true, kind: 'posts' });
+  });
+
+  it('lets go of a protected backup’s password with its review: its pictures are not read after', async () => {
+    const c = await open();
+    const key = () => c.snapshot()!.workspaceKey;
+    const asked = await c.reviewContentImport(key(), { collectionId: null }, { path: await protectedBackup('zip') });
+    if (asked.ok || !asked.password) throw new Error('no password asked');
+    const right = await c.unlockBackup(key(), asked.password.id, PASSWORD);
+    if (!right.ok || right.kind !== 'posts') throw new Error('not reviewed');
+    // The editor that showed it gone: the review read with the password goes with it.
+    c.dropBackupPasswords();
+    expect(await c.commitPostImport(right.preview.id, key(), false)).toMatchObject({ ok: false });
+    expect(Object.values(c.snapshot()!.state.assets.assets)).toEqual([]);
+    // A review of an unprotected backup has no password to let go of, and is imported as ever.
+    const { duplicatorZip } = await import('./duplicator-fixture');
+    const plain = join(temp('backup'), 'plain_archive.zip');
+    writeFileSync(plain, await duplicatorZip({ layout: 'foldered', perTable: true, pictures: { 'wp-content/uploads/2026/03/loaf.jpg': await jpeg(120), 'wp-content/uploads/2026/03/snow.jpg': await jpeg(40) } }));
+    const open2 = await c.reviewContentImport(key(), { collectionId: null }, { path: plain });
+    if (!open2.ok || open2.kind !== 'posts') throw new Error(`not reviewed: ${JSON.stringify(open2)}`);
+    c.dropBackupPasswords();
+    expect(await c.commitPostImport(open2.preview.id, key(), false)).toMatchObject({ ok: true, imported: 2 });
+  });
+
+  it('opens a protected backup of a WordPress network with its password, then reads the site chosen with it', async () => {
+    const c = await open();
+    const key = () => c.snapshot()!.workspaceKey;
+    const asked = await c.reviewContentImport(key(), { collectionId: null }, { path: await protectedBackup('zip', { layout: 'hashed', perTable: false, network: {} }) });
+    if (asked.ok || !asked.password) throw new Error(`no password asked: ${JSON.stringify(asked)}`);
+    const sites = await c.unlockBackup(key(), asked.password.id, PASSWORD);
+    if (!sites.ok || sites.kind !== 'sites') throw new Error(`no sites offered: ${JSON.stringify(sites)}`);
+    const chosen = await c.chooseImportSite(key(), sites.choice.id, '2');
+    if (!chosen.ok || chosen.kind !== 'posts') throw new Error(`not reviewed: ${JSON.stringify(chosen)}`);
+    expect(await c.commitPostImport(chosen.preview.id, key(), false)).toMatchObject({ ok: true });
   });
 });
 

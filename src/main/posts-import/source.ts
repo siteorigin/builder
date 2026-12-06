@@ -226,6 +226,11 @@ export type PictureOrigin =
       stamp: string;
       /** The folder inside it its uploads are in ("" at its top, or "site/"), ending in a slash. */
       prefix: string;
+      /**
+       * A Duplicator backup protected by a password (#3711), its ZIP file or DupArchive: it is then opened again only
+       * with the password the review was read with, which the review holds in memory alone and never here.
+       */
+      encrypted?: true;
     }
   | {
       /** An All-in-One WP Migration backup (#3703): its pictures are its members under `uploads/`, read in place. */
