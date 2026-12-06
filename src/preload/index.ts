@@ -175,6 +175,7 @@ const api: BuilderApi = {
     hostingConfirmWebServerApp: invoke('project:hostingConfirmWebServerApp'),
     hostingPublish: invoke('project:hostingPublish'),
     hostingCancel: invoke('project:hostingCancel'),
+    hostingDiscardPreview: invoke('project:hostingDiscardPreview'),
     hostingRestartApp: invoke('project:hostingRestartApp'),
     hostingCheckLive: invoke('project:hostingCheckLive'),
     hostingDeployments: invoke('project:hostingDeployments'),

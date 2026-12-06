@@ -11,7 +11,7 @@ import type { ReviewCaptureProgress, ReviewDeleteResult, ReviewEditionManifest, 
 import type { ApplyResult, EditBatch, Op } from './ops';
 import type { AltReview, AssetRecord, ComponentCategory, ElementRef, OwnerRef, ProjectState, ValuePlace } from './types';
 import type { ImageEdit } from './image-edit';
-import type { AdoptPublishingRequest, AdoptPublishingResult, DnsManager, FormerPublishingResult, HostingBindingResult, HostingCancelResult, HostingCheckLiveResult, HostingConnectResult, HostingAddDomainRequest, HostingDomainDnsResult, HostingDomainRequest, HostingDomainResult, HostingDomainsResult, HostingEnvResult, HostingRemoveDomainRequest, HostingRemoveDomainResult, HostingProductionUrlResult, HostingProgress, HostingProviderId, HostingPublishMode, HostingPublishRequest, HostingPublishResult, HostingRestartAppRequest, HostingRollbackRequest, HostingDeploymentsResult, HostingSetEnvRequest, HostingSetBindingOptions, HostingSetEnvResult, HostingRemoveEnvRequest, HostingRemoveEnvResult, WebServerBindingRequest, WebServerBindingResult, WebServerBrowseRequest, WebServerBrowseResult, HostingSignInRequest, HostingSignInResult, HostingSiteResult, HostingSitesResult, HostingStatusResult, HostingTarget, HostingTargetKind, HostingVisitorAccessResult } from './hosting';
+import type { AdoptPublishingRequest, AdoptPublishingResult, DnsManager, FormerPublishingResult, HostingBindingResult, HostingCancelResult, HostingCheckLiveResult, HostingConnectResult, HostingDiscardPreviewRequest, HostingDiscardPreviewResult, HostingAddDomainRequest, HostingDomainDnsResult, HostingDomainRequest, HostingDomainResult, HostingDomainsResult, HostingEnvResult, HostingRemoveDomainRequest, HostingRemoveDomainResult, HostingProductionUrlResult, HostingProgress, HostingProviderId, HostingPublishMode, HostingPublishRequest, HostingPublishResult, HostingRestartAppRequest, HostingRollbackRequest, HostingDeploymentsResult, HostingSetEnvRequest, HostingSetBindingOptions, HostingSetEnvResult, HostingRemoveEnvRequest, HostingRemoveEnvResult, WebServerBindingRequest, WebServerBindingResult, WebServerBrowseRequest, WebServerBrowseResult, HostingSignInRequest, HostingSignInResult, HostingSiteResult, HostingSitesResult, HostingStatusResult, HostingTarget, HostingTargetKind, HostingVisitorAccessResult } from './hosting';
 import type { GitPublicationAuthor, GitPublicationAuthorResult, GitRemoteCheckResult, GitRemoteConnectRequest, GitRemotePublishRequest, GitRemotePublishResult, GitRemotePullRequest, GitRemotePullResult, GitRemoteResult, GitSetPublicationAuthorResult } from './git-publish';
 import type { ThemeUpdates } from '@engine/theme-updates';
 import type { ComponentLineage } from './component-lineage';
@@ -3123,6 +3123,11 @@ export interface BuilderApi {
     hostingPublish(request: HostingPublishRequest): Promise<HostingPublishResult>;
     /** Call off the publish asked for with `id`, unless the provider already confirmed it. */
     hostingCancel(id: string): Promise<HostingCancelResult>;
+    /**
+     * Discard the static site target's preview (#3882), the one with `deployId`: removed at the host, then no longer kept.
+     * One replaced or discarded already is not asked about: the target is said as it is. The live site never changes.
+     */
+    hostingDiscardPreview(request: HostingDiscardPreviewRequest): Promise<HostingDiscardPreviewResult>;
     /**
      * Restart the Node.js app the site with a server was last published to on a web server, and check it again (#3340):
      * for a receipt whose app didn't answer as the release that publish put there. Nothing is built or sent. Answered as

@@ -115,10 +115,14 @@ const UPLOAD_TOKEN_CODES = new Set([8000013]);
 interface PagesProject {
   name: string;
   subdomain: string | null;
+  /** The branch whose deployments are the live site. */
+  productionBranch: string | null;
 }
 
 interface PagesDeployment {
   id: string;
+  /** This deployment's own address (`https://<hash>.<project>.pages.dev`): a preview's, to share (#3882). */
+  url: string | null;
   environment: string | null;
   skipped: boolean;
   stage: { name: string; status: string } | null;
@@ -126,14 +130,35 @@ interface PagesDeployment {
 
 const projectOf = (v: unknown): PagesProject | null => {
   if (!isObject(v) || typeof v.name !== 'string' || !PAGES_NAME_RE.test(v.name)) return null;
-  return { name: v.name, subdomain: typeof v.subdomain === 'string' ? v.subdomain : null };
+  return { name: v.name, subdomain: typeof v.subdomain === 'string' ? v.subdomain : null, productionBranch: typeof v.production_branch === 'string' && v.production_branch ? v.production_branch : null };
 };
+
+/** A deployment's own HTTPS address as Cloudflare says it, with nothing but its host and path. */
+function ownUrl(v: unknown): string | null {
+  if (typeof v !== 'string') return null;
+  try {
+    const u = new URL(v);
+    return u.protocol === 'https:' && !u.username && !u.password && !u.search && !u.hash ? u.href : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The branch a preview (#3882) is deployed on: never the project's production branch, so Cloudflare makes a preview
+ * deployment, at an address of its own, and leaves the live site as it is.
+ */
+export const PAGES_PREVIEW_BRANCH = 'siteorigin-preview';
+
+/** A preview (#3882) that Cloudflare put up as the live site. */
+const PREVIEW_PUBLISHED = 'Cloudflare put the preview up as the live site. Check the project’s production branch at Cloudflare.';
 
 const deploymentOf = (v: unknown): PagesDeployment | null => {
   if (!isObject(v) || typeof v.id !== 'string' || !/^[A-Za-z0-9-]{1,64}$/.test(v.id)) return null;
   const s = isObject(v.latest_stage) ? v.latest_stage : null;
   return {
     id: v.id,
+    url: ownUrl(v.url),
     environment: typeof v.environment === 'string' ? v.environment : null,
     skipped: v.is_skipped === true,
     stage: s && typeof s.name === 'string' && typeof s.status === 'string' ? { name: s.name, status: s.status } : null
@@ -371,6 +396,10 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
       const p = projectOf(raw);
       if (!p || p.name !== request.siteId) throw new HostingError('failed', 'Cloudflare’s reply about the project could not be read, so nothing was uploaded. Try again.');
       project = p;
+      // A preview (#3882) goes up on a branch of its own, which must not be the one the live site is deployed from. A
+      // password check is never part of one: its project's settings are the live site's.
+      if (request.preview && (request.passwordGate || !p.productionBranch || p.productionBranch === PAGES_PREVIEW_BRANCH))
+        throw new HostingError('unsupported-target', request.passwordGate ? 'A Password protected website can’t be published as a preview.' : 'Cloudflare didn’t say which branch is this project’s live site, so a preview wasn’t made. Check the project’s production branch at Cloudflare.');
 
       // 2. Each file's key, from its bytes as they are now (read refuses bytes other than those searched).
       const owner = new Map<string, { sha256: string; ext: string }>();
@@ -515,6 +544,8 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
       const manifest: Record<string, string> = {};
       for (const a of assets) manifest[`/${a.file.path}`] = a.key;
       form.append('manifest', JSON.stringify(manifest));
+      // Left out, the deployment is on the production branch: the live site.
+      if (request.preview) form.append('branch', PAGES_PREVIEW_BRANCH);
       for (const r of rules) {
         if (signal.aborted) throw new Stopped();
         form.append(r.path, new Blob([new Uint8Array(await bytesOf(r))]), r.path);
@@ -552,14 +583,14 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
     if (!deployment) throw new HostingError('outcome-unknown', MAY_BE_LIVE);
     progress(total);
     try {
-      return await follow(token, path, project, deployment, signal);
+      return await follow(token, path, project, deployment, signal, request.preview === true);
     } catch (e) {
       throw withDeployment(e, deployment.id);
     }
   }
 
   /** A deployment Cloudflare made, followed until it says it is live, or that it is not. */
-  async function follow(token: string, path: string, project: PagesProject, made: PagesDeployment, signal: AbortSignal): Promise<DeployOutcome> {
+  async function follow(token: string, path: string, project: PagesProject, made: PagesDeployment, signal: AbortSignal, preview = false): Promise<DeployOutcome> {
     let deployment = made;
     // 5. Followed until Cloudflare says it is live, or that it is not.
     const deadline = now() + DEPLOY_WAIT_MS;
@@ -589,12 +620,46 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
       }
     }
 
+    // A preview (#3882) is served at its own address, and nowhere visitors go.
+    if (preview) {
+      if (deployment.environment === 'production') throw new HostingError('failed', PREVIEW_PUBLISHED, { live: true });
+      if (deployment.environment !== 'preview' || !deployment.url) throw new HostingError('failed', 'Cloudflare made the preview, but did not say its address. Find it among the project’s deployments at Cloudflare.');
+      return { deployId: deployment.id, url: deployment.url };
+    }
     // Live on the production branch is live at the project's address; anything else is not the site visitors see.
     if (deployment.environment !== null && deployment.environment !== 'production')
       throw new HostingError('failed', 'Cloudflare put the new version up as a preview, not as the live site. Check the project’s production branch at Cloudflare, then publish again.');
     const url = siteUrl(project.subdomain);
     if (!url) throw new HostingError('outcome-unknown', 'Cloudflare put the new version live, but did not say at what address. Check the site at Cloudflare.');
     return { deployId: deployment.id, url };
+  }
+
+  /**
+   * A preview (#3882) removed by its ID, once Cloudflare says it is still one of the project's, and not what the live
+   * site serves. `force`: removed with the preview branch's address too, when it leads there.
+   */
+  async function discardPreview(token: string, target: EnvTarget, deployId: string, signal?: AbortSignal): Promise<void> {
+    if (target.kind !== 'pages') throw new HostingError('not-found', 'That is not a Cloudflare Pages project.');
+    if (!/^[A-Za-z0-9-]{1,64}$/.test(deployId)) throw new HostingError('invalid', 'That is not a Cloudflare Pages deployment.');
+    const notFound = 'Cloudflare has no such Pages project in this account. It may have been deleted.';
+    const path = `${projectPath(target.accountId, target.siteId)}/deployments/${deployId}`;
+    let raw: unknown;
+    try {
+      raw = (await retried<unknown>(path, { auth: token, ...(signal ? { signal } : {}) })).result;
+    } catch (e) {
+      // Gone already: removed by an earlier try whose answer was lost, or at Cloudflare.
+      if (e instanceof CloudflareRefused && e.status === 404) return;
+      throw hostingErrorOf(e, 'read Cloudflare Pages deployments', notFound);
+    }
+    const d = deploymentOf(raw);
+    if (!d || d.id !== deployId || (isObject(raw) && typeof raw.project_name === 'string' && raw.project_name !== target.siteId)) throw new HostingError('failed', 'Cloudflare’s reply about the preview could not be read, so it wasn’t removed. Try again.');
+    if (d.environment !== 'preview') throw new HostingError('failed', 'Cloudflare says that deployment is the live site’s, so it wasn’t removed.');
+    try {
+      await call<unknown>(`${path}?force=true`, { auth: token, method: 'DELETE', ...(signal ? { signal } : {}) });
+    } catch (e) {
+      if (e instanceof CloudflareRefused && e.status === 404) return;
+      throw hostingErrorOf(e, 'remove Cloudflare Pages deployments', notFound);
+    }
   }
 
   /**
@@ -686,7 +751,7 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
     // alone; full sites in Workers with static assets, whose endpoints' variables are the Worker's secrets.
     // Custom domains on both: a Pages project's attached to it (cloudflare-domains.ts, #2646); a Worker's as Workers
     // custom domains (cloudflare-worker-domains.ts, #2647).
-    capabilities: { targets: { pages: { modes: ['static'], env: false, domains: true, rollback: true }, worker: { modes: ['full'], env: true, domains: true } } },
+    capabilities: { targets: { pages: { modes: ['static'], env: false, domains: true, rollback: true, previews: true }, worker: { modes: ['full'], env: true, domains: true } } },
     verifyToken,
     listSites,
     createSite,
@@ -694,6 +759,7 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
     listDeployments,
     rollbackDeployment,
     deployFiles,
+    discardPreview,
     deployServer: workers.deployServer,
     readProductionUrl,
     listEnv: workers.listEnv,

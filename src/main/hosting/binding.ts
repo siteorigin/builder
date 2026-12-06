@@ -17,7 +17,7 @@ import { isIPv4, isIPv6 } from 'node:net';
 import { dirname, isAbsolute } from 'node:path';
 import { atomicWrite, safeJoin } from '../project/fsutil';
 import { opaqueOk } from '../remote/binding';
-import { HOSTING_CONNECTION_ID_RE, HOSTING_PUBLISH_MODES, HOSTING_RECEIPT_FORMS, HOSTING_REPLACED_DOMAINS_MAX, HOSTING_REPLACED_RECORDS_MAX, HOSTING_SMOKE_KINDS, hostingDomainName, hostingKindTakes, isHostingProvider, isHostingPublishMode, isHostingTargetKind, webServerAccountId, webServerFolderOk, webServerSiteName, type HostingBinding, type HostingBindings, type HostingProviderId, type HostingPublishMode, type HostingReceipt, type HostingReplacedDns, type HostingReplacedDnsRecord, type HostingSmoke, type HostingSmokeAsks, type WebServerFolder } from '@shared/hosting';
+import { HOSTING_CONNECTION_ID_RE, HOSTING_PREVIEW_KINDS, HOSTING_PUBLISH_MODES, HOSTING_RECEIPT_FORMS, HOSTING_REPLACED_DOMAINS_MAX, HOSTING_REPLACED_RECORDS_MAX, HOSTING_SMOKE_KINDS, hostingDomainName, hostingKindTakes, isHostingProvider, isHostingPublishMode, isHostingTargetKind, webServerAccountId, webServerFolderOk, webServerSiteName, type HostingBinding, type HostingBindings, type HostingPreview, type HostingProviderId, type HostingPublishMode, type HostingReceipt, type HostingReplacedDns, type HostingReplacedDnsRecord, type HostingSmoke, type HostingSmokeAsks, type WebServerFolder } from '@shared/hosting';
 import { webServerAppAddress, webServerNodeAppOk, type WebServerNodeApp } from '@shared/web-server-app';
 
 /** The file, relative to the project's folder. */
@@ -140,6 +140,23 @@ export function receiptOk(r: unknown): r is HostingReceipt {
   );
 }
 
+/** Whether `v` is a preview (#3882) as the app writes it: the host's name for it, its own address, and what it was built from. */
+export function previewOk(v: unknown): v is HostingPreview {
+  return (
+    isRecord(v) &&
+    opaqueOk(v.deployId) &&
+    publicHttpsUrl(v.url) &&
+    typeof v.digest === 'string' &&
+    /^[0-9a-f]{64}$/.test(v.digest) &&
+    Number.isSafeInteger(v.revision) &&
+    (v.revision as number) >= 0 &&
+    isTime(v.createdAt)
+  );
+}
+
+/** Only the fields a preview has. */
+const plainPreview = (p: HostingPreview): HostingPreview => ({ deployId: p.deployId, url: p.url, digest: p.digest, revision: p.revision, createdAt: p.createdAt });
+
 /** Only the fields a check has: what it expected, and what is still to ask (#3340) as it can be kept. */
 const plainSmoke = (s: HostingSmoke): HostingSmoke => {
   const asks = s.asks && keptSmokeAsks(s.asks);
@@ -219,7 +236,9 @@ export function bindingOk(v: unknown): v is HostingBinding {
     // connection sees it, and mounted at an address cPanel can mount one at. A static site's target has none.
     (v.kind === 'app' ? webServerNodeAppOk(v.app) && v.siteId === v.app.root && webServerAppAddress((v.server as WebServerFolder).publicUrl) !== null : v.app === undefined && (!v.server || v.siteId === (v.server as WebServerFolder).folder)) &&
     // The records the author's own domains replaced (#3327): only a Cloudflare Pages project's domains replace any.
-    (v.replacedDns === undefined || (v.provider === 'cloudflare' && v.kind === 'pages' && replacedDnsOk(v.replacedDns)))
+    (v.replacedDns === undefined || (v.provider === 'cloudflare' && v.kind === 'pages' && replacedDnsOk(v.replacedDns))) &&
+    // A static site's preview (#3882), only at a host and kind of target that makes them.
+    (v.preview === undefined || (v.mode === 'static' && HOSTING_PREVIEW_KINDS[v.provider].includes(v.kind) && previewOk(v.preview)))
   );
 }
 
@@ -244,6 +263,7 @@ const plain = (b: HostingBinding): HostingBinding => ({
   ...(b.server ? { server: plainServer(b.server) } : {}),
   ...(b.app ? { app: plainApp(b.app) } : {}),
   ...(b.replacedDns && Object.keys(b.replacedDns).length ? { replacedDns: plainReplaced(b.replacedDns) } : {}),
+  ...(b.preview ? { preview: plainPreview(b.preview) } : {}),
   receipt: b.receipt && { url: b.receipt.url, revision: b.receipt.revision, publishedAt: b.receipt.publishedAt, deployId: b.receipt.deployId, ...(b.receipt.envDeployId ? { envDeployId: b.receipt.envDeployId } : {}), ...(b.receipt.digest ? { digest: b.receipt.digest } : {}), kind: b.receipt.kind, mode: b.receipt.mode, ...(b.receipt.smoke ? { smoke: plainSmoke(b.receipt.smoke) } : {}), ...(b.receipt.hostProtected ? { hostProtected: true as const } : {}), forms: { ...b.receipt.forms } }
 });
 
