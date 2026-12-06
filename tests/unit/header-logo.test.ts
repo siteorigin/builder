@@ -32,6 +32,22 @@ describe('headerLogo', () => {
     expect(headerLogo(s, 'de')?.id).toBe(english.id);
   });
 
+  it('takes the shared header’s own logo over another component’s placed before it in the header', () => {
+    const s = fresh();
+    const header = headerLogo(s)!;
+    const shell = s.site.shell.header;
+    // A sponsor's logo, a component of its own with a top-level Logo picture, put first in the header.
+    const sponsor = { ...structuredClone(s.components[header.definitionId]), id: 'cmp_sponsor', componentId: 'acme.sponsor' };
+    delete sponsor.provenance;
+    s.components.cmp_sponsor = sponsor;
+    shell.nodes.sponsor = { ...structuredClone(header), id: 'sponsor', definitionId: 'cmp_sponsor' };
+    shell.rootIds = ['sponsor', ...shell.rootIds];
+    expect(headerLogo(s)?.id).toBe(header.id);
+    // A header made of other components still has its logo found.
+    shell.rootIds = ['sponsor'];
+    expect(headerLogo(s)?.id).toBe('sponsor');
+  });
+
   it('finds none in a header whose components have no Logo picture', () => {
     const s = fresh();
     const node = headerLogo(s)!;

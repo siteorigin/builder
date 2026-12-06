@@ -221,7 +221,10 @@ describe.skipIf(!browserInstalled)('Site settings’ destinations (#2894)', { ti
     await landed('site-identity-logo');
     const field = page.locator('#site-identity-logo');
     await expect.poll(() => field.getByRole('group', { name: 'Publisher logo' }).count()).toBe(1);
-    expect(await page.locator('#site-identity-logo-hint').textContent()).toMatch(/search results/);
+    expect(await page.locator('#site-identity-logo-hint').textContent()).toMatch(/search engines.*Not the header’s logo/);
+    // A person's is a photo, as their publisher.
+    await page.evaluate("window.__store.setState((s) => ({ snapshot: { ...s.snapshot, state: { ...s.snapshot.state, site: { ...s.snapshot.state.site, identity: { kind: 'Person' } } } } }))");
+    await expect.poll(() => field.getByRole('group', { name: 'Publisher photo' }).count()).toBe(1);
   });
 
   it('links Site details to the header logo, on the canvas with its Logo field asked for (#3777)', async () => {
@@ -259,6 +262,19 @@ describe.skipIf(!browserInstalled)('Site settings’ destinations (#2894)', { ti
     await page.evaluate("window.__store.setState((s) => { const state = structuredClone(s.snapshot.state); for (const d of Object.values(state.components)) delete d.properties.logo; return { snapshot: { ...s.snapshot, readOnly: undefined, state } }; })");
     await expect.poll(() => page.locator('#site-open-styles').count()).toBe(1);
     expect(await page.locator('#site-edit-header-logo').count()).toBe(0);
+  });
+
+  it('leaves the header logo link out where no page shows the header, and for a live session’s guest (#3777)', async () => {
+    await page.evaluate("window.open('favicon')");
+    await landed('site-favicon');
+    await expect.poll(() => page.locator('#site-edit-header-logo').count()).toBe(1);
+    await page.evaluate("window.__store.setState((s) => { const state = structuredClone(s.snapshot.state); for (const p of Object.values(state.pages)) p.showHeader = false; return { snapshot: { ...s.snapshot, state } }; })");
+    await expect.poll(() => page.locator('#site-edit-header-logo').count()).toBe(0);
+    await page.evaluate("window.__store.setState((s) => { const state = structuredClone(s.snapshot.state); for (const p of Object.values(state.pages)) delete p.showHeader; return { snapshot: { ...s.snapshot, state } }; })");
+    await expect.poll(() => page.locator('#site-edit-header-logo').count()).toBe(1);
+    await page.evaluate("window.guest('collaborator')");
+    await expect.poll(() => page.locator('#site-edit-header-logo').count()).toBe(0);
+    expect(await page.locator('#site-open-styles').count()).toBe(1);
   });
 
   // The Project group's fields (#2897), and the element each lands on.

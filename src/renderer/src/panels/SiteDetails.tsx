@@ -10,6 +10,7 @@ import { applyOps, useStore } from '../store';
 import { openSiteSettings } from '../lib/site-settings';
 import { editHeaderLogo, shownHeaderLogo } from '../lib/edit-header-logo';
 import { offeredRightTabs } from '../lib/right-rail';
+import { isRemoteShell } from '../lib/remote-session';
 import { openSiteStyles } from '../lib/actions';
 import { ChoiceField, DraftInput, Field, SwitchRow, type DraftHandle, type DraftProblem } from '../components/ui';
 import { TEXT_LIMITS } from '@shared/text-limits';
@@ -191,7 +192,7 @@ function IdentityFields({ state, workspaceKey, onPatch }: { state: ProjectState;
         state={state}
         value={textOf(identity.logo) || null}
         onChange={(id) => onPatch({ logo: id })}
-        hint={kind === 'Person' ? 'Shown beside your name in search results. Not shown on the site.' : 'Square, shown beside the name in search results. The header’s logo is set in the header.'}
+        hint={kind === 'Person' ? 'Tells search engines who publishes the site, and shows on its holding pages. Not the header’s logo.' : 'Square. Tells search engines who publishes the site, and shows on its holding pages. Not the header’s logo.'}
       />
       <CheckedField
         key={key('profiles')}
@@ -355,11 +356,12 @@ function LocalizedSiteFields({ state, onPatch }: { state: ProjectState; onPatch:
 
 /**
  * Where the rest of the site's look is set (#3777): the logo visitors see is the shared header's, and the theme, colours
- * and fonts are Site styles'. Each link shows only where it leads somewhere here: a header with a logo, in a project
- * that can be edited, and Site styles where this view offers it.
+ * and fonts are Site styles'. Each link shows only where it leads somewhere here: a header with a logo a page shows, in
+ * a project this computer can edit, and Site styles where this view offers it.
  */
 function BrandingLinks() {
-  const logo = useStore((s) => !!s.snapshot && !s.snapshot.readOnly && !!shownHeaderLogo(s.snapshot.state, s.pageId));
+  // A live session's guest is left out: the host's header can be locked, or out of a guest's reach.
+  const logo = useStore((s) => !!s.snapshot && !s.snapshot.readOnly && !isRemoteShell(s) && !!shownHeaderLogo(s.snapshot.state, s.pageId));
   const styles = useStore((s) => offeredRightTabs(s).includes('styles'));
   if (!logo && !styles) return null;
   return (
