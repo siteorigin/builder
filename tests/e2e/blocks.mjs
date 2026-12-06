@@ -158,11 +158,11 @@ const blockNames = [
   'Compact video', 'Compact audio', 'Compact map', 'Compact embed',
   'Collection filters', 'Product gallery', 'Variant selector', 'Product price', 'Add to cart'
 ];
-step('Insert lists the theme blocks in a Blocks group, right after the column layouts');
+step('Insert lists the theme blocks in a Blocks group, first, before the column layouts');
 await openInsert();
 await blocksGroup.waitFor();
 const groups = await panel.locator('.insert-group').evaluateAll((els) => els.map((g) => g.dataset.group ?? g.dataset.kind));
-assert.equal(groups[groups.indexOf('columns') + 1], 'blocks', `the blocks follow the column layouts (${groups.join(', ')})`);
+assert.ok(groups.indexOf('blocks') >= 0 && groups.indexOf('blocks') < groups.indexOf('columns'), `the blocks come before the column layouts (${groups.join(', ')})`);
 assert.equal(await blocksGroup.locator('.insert-head').innerText(), 'Blocks');
 assert.deepEqual(
   await blocksGroup.locator('.insert-tile strong').allInnerTexts(),

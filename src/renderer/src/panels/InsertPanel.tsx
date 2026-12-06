@@ -1449,7 +1449,8 @@ export function InsertPanel() {
   // Your components, and the saved ones beside them, lead the panel once there is any (or code can be written).
   // An empty library waits after the palette, its way in beside it, whatever else there is.
   const lead = mine.length > 0;
-  // The first group shown speaks for the panel at rest: the library that leads, else the column layouts.
+  // The first group shown speaks for the panel at rest: the library that leads, else the theme's sections (or, with
+  // none, the column layouts).
   const topKind: Kind = mine.length ? 'component' : savedItems.length ? 'saved' : 'element';
 
   // One insert at a time: a second click or Enter before the first has landed would read the same insertion point
@@ -1912,7 +1913,7 @@ export function InsertPanel() {
   const aim = query ? (current?.key ?? null) : (pointed ?? focused);
   const aimItem = aim && aim !== 'new' && aim !== 'new-component' && aim !== 'import' ? byKey.get(aim) : undefined;
   const next = !!added;
-  const fallback: Kind = next ? added.kind : query ? 'section' : (scrolled ?? topKind);
+  const fallback: Kind = next ? added.kind : query ? 'section' : (scrolled ?? (mine.length || savedItems.length ? topKind : ([...groups.values()].find((l) => l.length)?.[0].kind ?? topKind)));
   // The next one of what was just added goes where that item now goes, from the new selection.
   const addedItem = added ? byKey.get(added.key) : undefined;
   const nextTo = next ? (aimItem ? whereOf(aimItem) : addedItem ? whereOf(addedItem) : where[added.kind]) : null;

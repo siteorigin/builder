@@ -63,10 +63,10 @@ const clickMiddle = async (locator) => {
 const undo = () => win.locator('.toolbar').getByRole('button', { name: /^Undo\b/ }).click();
 
 try {
-  step('Insert offers the column layouts above the theme’s sections, beside the Row and the Grid');
+  step('Insert offers the column layouts below the theme’s sections, beside the Row and the Grid');
   await openInsert();
   const groups = await panel.locator('.insert-group').evaluateAll((els) => els.map((g) => g.dataset.group ?? g.dataset.kind));
-  assert.ok(groups.indexOf('columns') >= 0 && groups.indexOf('columns') < groups.indexOf('section'), `the column layouts come before the sections: ${groups}`);
+  assert.ok(groups.indexOf('columns') >= 0 && groups.indexOf('columns') > groups.lastIndexOf('section'), `the column layouts come after the sections: ${groups}`);
   const columnTiles = await panel.locator('.insert-group[data-group="columns"] .insert-tile strong').allInnerTexts();
   assert.deepEqual(columnTiles, ['2 columns', '3 columns', 'Bento grid', 'Sidebar + main', 'Asymmetric split', 'Row', 'Grid']);
   await panel.locator('.insert-group[data-group="columns"]').screenshot({ path: join(OUT, 'column-layouts.png') });
