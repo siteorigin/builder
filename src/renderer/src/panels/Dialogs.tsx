@@ -22,13 +22,13 @@ import { Tooltip, untruncated } from '../components/Tooltip';
 import { BlockedNote, BlockedStatus, aiRunning, projectBlock, readOnlyBlock, useProjectBlock, type Blocked } from '../components/BlockedNote';
 import { isImeComposing } from '../lib/ime';
 import { configuredThemeSection, createComponentTarget, resolveRef, treeFor } from '../lib/model';
-import { aiFeaturesOn } from '../lib/ai-features';
+import { aiFeaturesOn, aiUnconnected, NO_PROVIDER_NOTE } from '../lib/ai-features';
 import { goToShellPart, insertionPoint, openComponentStudio, selectPage, setMode } from '../lib/actions';
 import { duplicateName, duplicateOperation } from '../lib/duplicate-component';
 import { copyNeedsDeveloperMode, copySource, isThemeCode, openCodeCopy, openDeveloperMode } from '../lib/editable-copy';
 import { editReach, reachOf } from '../lib/component-reach';
 import { contentMode } from '../lib/content-mode';
-import { isRemoteShell } from '../lib/remote-session';
+import { isRemoteShell, shellRole } from '../lib/remote-session';
 import { componentRequest, componentRequestContext, newComponentPlace, startBlankOps } from '../lib/new-component';
 import { NEW_HOME, planPageRemoval, reviewPageRemoval, withoutCards, type PageReplacement } from '../lib/page-removal';
 import { SECTION_NODE, sectionOptions } from '../lib/sections';
@@ -390,6 +390,7 @@ export function NewComponentModal() {
   const nameError = touched && !name.trim() ? 'Enter a name for this component.' : undefined;
   // Build with AI only while AI features are on (#3385).
   const builds = useStore(aiFeaturesOn);
+  const noProvider = useStore((s) => shellRole(s) === null && aiUnconnected(s.providers));
   // Opened to build one with the AI, Build with AI is the main action and Start blank the other.
   const aiFirst = builds && own?.kind === 'new-component' && !!own.build;
   const canBuild = builds && !readOnly && !aiBusy && !busy && !running && !waiting && !!(name.trim() || description.trim());
@@ -464,6 +465,7 @@ export function NewComponentModal() {
   const details: Detail[] = [
     { kind: 'change', icon: <Component />, text: pageTitle ? `Start blank adds it to ${pageTitle} and opens its design, ready for elements.` : 'Start blank adds it to Your components and opens its design, ready for elements.' },
     ...(builds ? [{ kind: 'note' as const, icon: <Sparkles />, text: 'Build with AI sends the name and description to the AI, which builds it from the components your site already has.' }] : []),
+    ...(builds && noProvider ? [{ kind: 'note' as const, icon: <Sparkles />, text: `${NO_PROVIDER_NOTE} Start blank works without one.` }] : []),
     { kind: 'keep', icon: <Undo2 />, text: 'Either way, one Undo takes it back.' }
   ];
   return (
