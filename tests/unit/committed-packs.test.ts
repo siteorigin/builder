@@ -204,7 +204,8 @@ describe('the committed theme releases', () => {
     const root = committedCopy();
     repin(root, 'foundation', (m) => {
       const grid = m.components.find((c) => c.componentId === 'features.grid')!;
-      grid.source = grid.source!.replace('</style>', ':global(.x) { color: var(--so-color-brnd, red); }\n</style>');
+      // Another theme's token read with a fallback is fine; a misspelt core token behind one is not.
+      grid.source = grid.source!.replace('</style>', ':global(.x) { color: var(--so-color-sparkle, red); background: var(--so-color-brnd, red); }\n</style>');
     });
     const problems = await committedReleaseProblems(root);
     expect(problems).toHaveLength(1);

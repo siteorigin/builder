@@ -60,8 +60,8 @@ export function nearestVar(name: string, known: Iterable<string>): string | null
 
 const DIGIT = /\d/;
 
-/** A step of a size scale, as one part of a name: `xs`, `sm`, `md`, `lg`, `xl`, `2xs`, `3xl`, `xxl`. */
-const SIZE_STEP = /^(?:\d*x*[sl]|sm|md|lg)$/;
+/** A step of a size scale, as one part of a name: `sm`, `md`, `lg`, `xs`, `xl`, `xxs`, `2xs`, `3xl`. */
+const SIZE_STEP = /^(?:sm|md|lg|\d*x+[sl])$/;
 
 /** The part of a name, between hyphens, that holds the character at `i`. */
 const partAt = (name: string, i: number): string => name.slice(name.lastIndexOf('-', i - 1) + 1, (name.indexOf('-', i) + 1 || name.length + 1) - 1);
@@ -86,12 +86,14 @@ export function slipOf(name: string, known: string): boolean {
     if (long.slice(i + 1) !== short.slice(i) || DIGIT.test(long[i])) return false;
     slip = true;
   }
-  return slip && !(SIZE_STEP.test(partAt(name, i)) && SIZE_STEP.test(partAt(known, i)));
+  // A hyphen added or dropped (`--so-space-lg-`, `--so-space-s-m`) is a slip, whatever the parts around it.
+  const sameParts = name.split('-').length === known.split('-').length;
+  return slip && !(sameParts && SIZE_STEP.test(partAt(name, i)) && SIZE_STEP.test(partAt(known, i)));
 }
 
-/** The core token a name is one slip from, if any. */
-const coreSlip = (name: string): string | null => {
-  for (const k of CORE_TOKEN_VARS) if (slipOf(name, k)) return k;
+/** The first of `known` a name is one slip from, if any. */
+const slipFrom = (name: string, known: Iterable<string>): string | null => {
+  for (const k of known) if (slipOf(name, k)) return k;
   return null;
 };
 
@@ -106,8 +108,9 @@ export interface TokenReadProblem {
  * Every `var(--so-…)` in a component's source (styles, inline styles and script strings alike, comments aside) that the
  * theme contract refuses, checked against the variables `vars` the theme defines (its tokens and base stylesheet,
  * themeTokenVars; the core tokens when not given). `portable` is for a theme's component, which may sit on a site of
- * any theme: everything outside the core then needs a fallback, even what `vars` defines. A project's own component
- * (`portable: false`) may read what its site's theme defines without one.
+ * any theme: everything outside the core then needs a fallback, even what `vars` defines, and only a slip of a core
+ * token is a misspelling. A project's own component (`portable: false`) sits on its site alone: it may read what the
+ * site's theme defines without a fallback, and a slip of one of those is a misspelling too.
  */
 export function tokenReadProblems(source: string, opts: { vars?: ReadonlySet<string>; portable?: boolean } = {}): TokenReadProblem[] {
   const vars = opts.vars ?? CORE_TOKEN_VARS;
@@ -115,23 +118,25 @@ export function tokenReadProblems(source: string, opts: { vars?: ReadonlySet<str
   const text = withoutComments(source);
   // A variable the component sets itself (`--so-gap: 1rem`, `style:--so-gap`, `setProperty('--so-gap', …)`) is its own to read.
   const own = new Set<string>();
-  for (const m of text.matchAll(/(?:^|[^\w-])(--so-[\w-]+)\s*:|style:(--so-[\w-]+)|setProperty\(\s*['"`](--so-[\w-]+)/g)) own.add(m[1] ?? m[2] ?? m[3]);
-  const bareOk = (name: string) => (portable ? CORE_TOKEN_VARS.has(name) && vars.has(name) : vars.has(name));
+  for (const m of text.matchAll(/(?:^|[^\w-])(--so-[\w-]+)\s*:|style:(--so-[\w-]+)|setProperty\s*\(\s*['"`](--so-[\w-]+)['"`]/g)) own.add(m[1] ?? m[2] ?? m[3]);
+  // What may be read without a fallback, and what a misspelling would have meant.
+  const bare: ReadonlySet<string> = portable ? CORE_TOKEN_VARS : vars;
+  const meant = portable ? CORE_TOKEN_VARS : new Set([...CORE_TOKEN_VARS, ...vars]);
   const out: TokenReadProblem[] = [];
-  // Matched only up to the comma or the closing parenthesis, so a var() nested in a fallback is read on its own.
-  for (const m of text.matchAll(/(?<![\w-])var\(\s*(--so-[\w-]+)\s*(,)?/gi)) {
-    const [, name, comma] = m;
-    if (own.has(name) || RUNTIME_VARS.test(name) || bareOk(name)) continue;
+  // Matched only up to the comma or the closing parenthesis, so a var() nested in a fallback is read on its own. A name
+  // followed by anything else (`var(--so-space-${step})`) is put together as the code runs, and is not judged here.
+  for (const m of text.matchAll(/(?<![\w-])var\(\s*(--so-[\w-]+)\s*([,)])/gi)) {
+    const [, name, next] = m;
+    if (own.has(name) || RUNTIME_VARS.test(name) || bare.has(name)) continue;
     const offset = m.index ?? 0;
     const at = { offset, line: text.slice(0, offset).split('\n').length };
-    // A name the theme defines is no slip (a project's own token `color.brands`), unless the component may sit on
-    // another theme's site, where the same name is read as a misspelling.
-    const slip = CORE_TOKEN_VARS.has(name) || (!portable && vars.has(name)) ? null : coreSlip(name);
-    if (slip) out.push({ ...at, message: `${name} is not a token of this theme. Did you mean ${slip}?` });
-    else if (comma) continue;
+    const slip = CORE_TOKEN_VARS.has(name) ? null : slipFrom(name, meant);
+    if (slip && vars.has(name)) out.push({ ...at, message: `${name} is one slip from the core token ${slip}, so it reads as a misspelling of it. Did you mean ${slip}? Otherwise name the token so that it is not.` });
+    else if (slip) out.push({ ...at, message: `${name} is not a token of this theme. Did you mean ${slip}?` });
+    else if (next === ',') continue;
     else if (vars.has(name)) out.push({ ...at, message: `${name} is not a core token, so a site of another theme may lack it. Read it with a fallback: var(${name}, …).` });
     else {
-      const near = nearestVar(name, [...vars, ...own]);
+      const near = nearestVar(name, [...bare, ...own]);
       out.push({ ...at, message: `${name} is not a token of this theme.${near ? ` Did you mean ${near}?` : ''} A token only some themes define is read with a fallback: var(${name}, …).` });
     }
   }
