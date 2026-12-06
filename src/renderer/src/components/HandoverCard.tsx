@@ -11,7 +11,7 @@ import { handoverNote, handoverPublication } from '@shared/handover-note';
 import { HOSTING_KIND_LABELS, HOSTING_PROVIDER_LABELS } from '@shared/hosting';
 import { getState, setState, useStore } from '../store';
 import { handoverCardOnOpen, markHandoverDocSeen } from '../lib/handover-seen';
-import { isRemoteOpening } from '../lib/remote-snapshot';
+import { isRemoteOpening } from '@shared/remote-snapshot';
 import { openProjectSettings } from '../lib/site-settings';
 import { Modal } from './ui';
 import { Tooltip } from './Tooltip';

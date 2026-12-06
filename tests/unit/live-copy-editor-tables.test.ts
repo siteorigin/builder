@@ -13,8 +13,8 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { copyEditableLookup, copyEditableProps, copyEditorBatchProblem } from '@engine/copy-editor';
 import { copyBatchProblem, copyEditablePropsOf, copyEditableTablesOf } from '../../src/renderer/src/lib/copy-only';
-import { checkHeld, readFields } from '../../src/renderer/src/lib/held';
-import { contentTarget, findContent, planReplace } from '../../src/renderer/src/lib/find-content';
+import { checkHeld, readFields } from '@shared/held';
+import { contentTarget, findContent, planReplace } from '@shared/find-content';
 import { COPY_LINKS, HOST_ONLY, guestBatchProblem, guestMatches } from '../../src/renderer/src/lib/find-guest';
 
 const BLOCK = 'foundation.block.table';

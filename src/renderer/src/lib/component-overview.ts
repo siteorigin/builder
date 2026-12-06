@@ -8,9 +8,9 @@ import type { ComponentDefinition, ProjectState } from '@shared/types';
 import { hasArchivePages } from '@shared/collections';
 import { getState, toast } from '../store';
 import { openEditorDestination, type DestinationSidebar } from './open-destination';
-import { treeFor } from './model';
+import { treeFor } from '@shared/model';
 import { placementRows, type PlacementRow } from './removal-review';
-import { isRemoteOpening } from './remote-snapshot';
+import { isRemoteOpening } from '@shared/remote-snapshot';
 import { guestReachesOwner } from './remote-session';
 import { dependentsOf } from '@engine/definitions';
 

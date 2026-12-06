@@ -29,7 +29,7 @@ const { previewFsPolicy } = await import('../../src/runtime/policy');
 const { publicationState } = await import('../../src/main/publication');
 const { liveSnapshot } = await import('../../src/shared/live/snapshot');
 const { canEditOperation, checkEditBatch } = await import('../../src/shared/live/capabilities');
-const { checkHeld, heldSummary, placeOf, readFields, shownField, typedText } = await import('../../src/renderer/src/lib/held');
+const { checkHeld, heldSummary, placeOf, readFields, shownField, typedText } = await import('@shared/held');
 const { describeReview } = await import('../../src/renderer/src/lib/versions');
 
 const dirs: string[] = [];

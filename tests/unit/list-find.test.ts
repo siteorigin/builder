@@ -1,6 +1,6 @@
 // The sidebar lists' find (Pages, Posts): text folded once for finding and marking, and the letters a find marks.
 import { describe, expect, it } from 'vitest';
-import { fold, folded } from '../../src/renderer/src/lib/fold';
+import { fold, folded } from '@shared/fold';
 // @ts-expect-error TS6142: the Node type-check project sets no --jsx; Vitest compiles the component itself.
 import { found } from '../../src/renderer/src/components/ListText';
 

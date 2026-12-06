@@ -27,7 +27,7 @@ const ENTRY = [
   `import { PostWriter } from ${src('renderer/src/panels/PostWriter')};`,
   `import { useStore } from ${src('renderer/src/store')};`,
   `import { countSeoOverviews } from ${src('renderer/src/lib/seo-overview')};`,
-  `import { countChatStarters } from ${src('renderer/src/lib/chatSuggestions')};`,
+  `import { countChatStarters } from ${src('shared/chatSuggestions')};`,
   'window.work = { overviews: 0, starters: 0 };',
   'countSeoOverviews(() => window.work.overviews++);',
   'countChatStarters(() => window.work.starters++);',

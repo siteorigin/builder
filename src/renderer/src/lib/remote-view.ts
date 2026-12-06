@@ -2,8 +2,8 @@ import type { RemotePresence } from '@shared/api';
 import type { Presence } from '@shared/live/messages';
 import type { ProjectState } from '@shared/types';
 import { ROLE_LABELS, formatSpan, spanWords } from './live-session';
-import { refLabel } from './model';
-import type { AdmittedRemote } from './remote-snapshot';
+import { refLabel } from '@shared/model';
+import type { AdmittedRemote } from '@shared/remote-snapshot';
 
 /**
  * What the remote shell's toolbar says about the live session this app is a guest in (#766): its pill, the time

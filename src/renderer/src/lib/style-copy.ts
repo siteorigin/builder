@@ -16,7 +16,7 @@ import { itemStylesOf, liveItemStyles, placementItems, repeatedPartList } from '
 import { isBackgroundImageValue, isPictureAsset } from '@shared/background-image';
 import { effectiveTokens, scrimColorVars } from '@generator/index';
 import { resolveFontStack } from '@catalogue/fonts';
-import { boundaryOf, ownerLabel, pagesUsingShell, refLabel, treeFor } from './model';
+import { boundaryOf, ownerLabel, pagesUsingShell, refLabel, treeFor } from '@shared/model';
 import { itemReachKey } from './item-reach';
 
 export const STYLE_SCOPES: ResponsiveScope[] = ['base', 'phone', 'tablet', 'desktop'];

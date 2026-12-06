@@ -8,7 +8,7 @@ import { archivePages } from '@shared/archives';
 import { siteEntries } from '@shared/collections';
 import { utf8Length } from '@shared/live/messages';
 import { applyNoteChanges, MAX_NOTES, MAX_NOTES_BYTES, normalizeNoteText, NOTE_TEXT_MAX, NOTE_SCHEMA, type LiveNote, type NoteAuthorRole, type NoteChange, type NoteDraft, type NotePlace } from '@shared/live/notes';
-import { noteTargetShown } from '../../renderer/src/lib/noteHandoff';
+import { noteTargetShown } from '@shared/noteHandoff';
 import { readRegularFile } from '../packs/files';
 import { atomicWrite, toJson } from './fsutil';
 

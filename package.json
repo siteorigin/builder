@@ -14,7 +14,7 @@
     "pack:sopack": "tsx --tsconfig tsconfig.node.json scripts/packs/sopack.ts",
     "fonts:library": "tsx --tsconfig tsconfig.node.json scripts/font-library.ts",
     "start": "electron-vite preview",
-    "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json && tsc --noEmit -p relay/tsconfig.json && tsc --noEmit -p signin/tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tests/tsconfig.json && tsc --noEmit -p tsconfig.web.json && tsc --noEmit -p relay/tsconfig.json && tsc --noEmit -p signin/tsconfig.json",
     "typecheck:changed": "npm run typecheck",
     "test": "node scripts/test-unit.mjs",
     "relay:dev": "wrangler dev --config relay/wrangler.toml --local --ip 127.0.0.1 --port 8787 --persist-to .tmp/relay-dev",

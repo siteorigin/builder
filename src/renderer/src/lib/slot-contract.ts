@@ -10,7 +10,7 @@ import { instancesOf } from '@engine/tree';
 import { restrictsKinds } from '@engine/slots';
 import { toCodeName } from './prop-schema';
 import { freeName, validPropName } from './component-contract';
-import { insertOps, type InsertAt } from './insert-at';
+import { insertOps, type InsertAt } from '@shared/insert-at';
 
 /** The longest a slot's label and description can be, and its highest limit (see component.setSlot). */
 export const SLOT_LABEL_MAX = 60;

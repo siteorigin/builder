@@ -20,7 +20,7 @@ import type { PaletteScheme } from '@shared/color-scheme';
 import { api } from '../store';
 import { acceptMessage, newSessionId, postToFrame, viewAfter, type FrameView } from '../lib/bridge';
 import { MEASURING_SESSION_PREFIX } from '../lib/measuring-frame';
-import { STUDIO_SETTLE_MS, StudioLoads } from '../lib/studio';
+import { STUDIO_SETTLE_MS, StudioLoads } from '@shared/studio';
 import { Spinner } from './ui';
 
 /** How long a frame's preview gets to be prepared before it says it could not be. */

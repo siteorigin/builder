@@ -11,9 +11,9 @@ import { isSampleFinding, samplePlace } from '@engine/sample-content';
 import { expiredHeaderNotices } from '@generator/checks';
 import { isDraftPage } from '@generator/index';
 import { todayDate } from '@shared/dates';
-import { sameSurroundings, sampleContactMatches, sampleScan, type ContentField, type SampleContactGroup } from './find-content';
-import { breadcrumb, treeFor } from './model';
-import { walkTimed } from './perf-walks';
+import { sameSurroundings, sampleContactMatches, sampleScan, type ContentField, type SampleContactGroup } from '@shared/find-content';
+import { breadcrumb, treeFor } from '@shared/model';
+import { walkTimed } from '@shared/perf-walks';
 
 /** "Contact", "Contact and the shared footer": where a sample detail is, by page or shared part, in reading order. */
 export function placesOf(fields: ContentField[]): string {

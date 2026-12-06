@@ -28,8 +28,8 @@ import { FOUNDATION_AUTHOR } from './fixtures/packs';
 import { executeTool, type ToolHost } from '@agent/tools';
 import { newMacroMemory } from '@agent/macros';
 import { conditionSources, describeConditions } from '../../src/renderer/src/lib/conditions';
-import { actionWords, addStateOp, clickChoices, itemStatePositions, newStateProblem } from '../../src/renderer/src/lib/ui-state';
-import { studioSpec, studioStates } from '../../src/renderer/src/lib/studio';
+import { actionWords, addStateOp, clickChoices, itemStatePositions, newStateProblem } from '@shared/ui-state';
+import { studioSpec, studioStates } from '@shared/studio';
 import { previewSpec } from '../../src/main/runtime/component-preview';
 import { ProjectSession } from '../../src/main/project/session';
 

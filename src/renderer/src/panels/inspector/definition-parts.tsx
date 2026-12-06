@@ -10,7 +10,7 @@ import { Field, openSection, FieldHome } from '../../components/ui';
 import { countsLinks } from '@shared/link-count';
 import { CountsLinks, ScalarField } from '../PropEditors';
 import { asCodeTakes } from '../../lib/richtext';
-import { definitionView } from '../../lib/model';
+import { definitionView } from '@shared/model';
 import { type ContentField, reachText, defaultReach, propDefaultOp } from '../../lib/design-content';
 import { DefaultTableField } from '../DefaultTableField';
 import { styleVariant } from '../ContractControls';

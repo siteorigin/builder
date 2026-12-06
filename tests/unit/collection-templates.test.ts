@@ -18,8 +18,8 @@ import { entryMetadata } from '@generator/seo-metadata';
 import { entryFieldSchema, entryFieldSchemas, entryFieldValue, readingMinutes } from '@shared/entry-fields';
 import { rowFieldSchemas, rowFieldValue } from '@shared/collection-rows';
 import { generatedWithSources, publicationState } from '../../src/main/publication';
-import { keepTemplateValid, sampleEntries, shownView, viewAt } from '../../src/renderer/src/lib/template-view';
-import { keepViewValid, parseCtx, treeFor } from '../../src/renderer/src/lib/model';
+import { keepTemplateValid, sampleEntries, shownView, viewAt } from '@shared/template-view';
+import { keepViewValid, parseCtx, treeFor } from '@shared/model';
 import { removeRendered, serverHtml } from './generated-site';
 
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;

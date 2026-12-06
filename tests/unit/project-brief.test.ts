@@ -26,7 +26,7 @@ const { copyProjectSource, isProjectBrief } = await import('../../src/main/expor
 const { createPreviewStage, removePreviewStage, syncPreviewStage } = await import('../../src/main/runtime/stage');
 const { previewFsPolicy } = await import('../../src/runtime/policy');
 const { matchesFilter, recentGroups } = await import('../../src/renderer/src/lib/recent-places');
-const { checkHeld, heldPrompt, placeOf, readFields, shownField, typedText } = await import('../../src/renderer/src/lib/held');
+const { checkHeld, heldPrompt, placeOf, readFields, shownField, typedText } = await import('@shared/held');
 
 const dirs: string[] = [];
 const temp = (name: string) => {

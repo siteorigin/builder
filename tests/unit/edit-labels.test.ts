@@ -14,7 +14,7 @@ import { P } from '@catalogue/dsl';
 import { makeInstance } from '@engine/install';
 import { ProjectSession } from '../../src/main/project/session';
 import { contentLabel, editLabel, fieldLabel, forLabel, partName, placeWords, refTo, styleLabel, subjectWords } from '../../src/renderer/src/lib/edit-label';
-import { codeTextTarget, treeFor, type CodeTextTarget } from '../../src/renderer/src/lib/model';
+import { codeTextTarget, treeFor, type CodeTextTarget } from '@shared/model';
 import { projectDesign } from './fixtures/packs';
 
 let session: ProjectSession;

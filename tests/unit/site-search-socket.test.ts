@@ -18,7 +18,7 @@ import { checkSearchEndpoint, checkSearchPathPrefix, searchService, SEARCHSOCKET
 import type { EditOperation } from '@shared/ops';
 import type { ProjectState } from '@shared/types';
 import { P, prop } from '@catalogue/dsl';
-import { fieldKey, readField } from '../../src/renderer/src/lib/held';
+import { fieldKey, readField } from '@shared/held';
 import { projectDesign } from './fixtures/packs';
 
 const HELPER = `${RUNTIME_DIR}/${SEARCH_HELPER_FILE}`;

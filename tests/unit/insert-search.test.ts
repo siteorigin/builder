@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { catalogueEntries, CATEGORY_LABELS, getTheme } from '@catalogue/index';
-import { BASICS, basicHay, basicSpec, searchItems } from '../../src/renderer/src/lib/insert-search';
+import { BASICS, basicHay, basicSpec, searchItems } from '@shared/insert-search';
 
 /** What the Insert panel searches: every section of the starter theme (as it reads them), then the basic elements. */
 const offered = () => [

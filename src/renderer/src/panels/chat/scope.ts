@@ -1,7 +1,7 @@
 import { type ChatContext, type ChatMessage, type ChatQuestion } from '@shared/api';
 import { entryLabel, postEntryNoun } from '@shared/collections';
 import { type ElementRef, type ProjectState } from '@shared/types';
-import { refLabel, resolveRef } from '../../lib/model';
+import { refLabel, resolveRef } from '@shared/model';
 import { selectsWholePlacement } from '@shared/part-selection';
 import { layoutName, seoViewName, targetOf } from '../../lib/chatTarget';
 

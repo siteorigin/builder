@@ -7,7 +7,7 @@ import { createStarterState } from '@catalogue/starters';
 import { SCHEMA_VERSION } from '@shared/types';
 import { ProjectSession } from '../../src/main/project/session';
 import type { EditOperation } from '@shared/ops';
-import { readFields } from '../../src/renderer/src/lib/held';
+import { readFields } from '@shared/held';
 
 /** Where History keeps each version of a document, as the paths written there spell it on this system. */
 const BLOBS = `${sep}history${sep}blobs${sep}`;

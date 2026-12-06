@@ -495,7 +495,7 @@ describe('what else reads a page’s place', () => {
   });
 
   it('holds a new address against the pages inside the page as well as its own address', async () => {
-    const { checkHeld, readFields } = await import('../../src/renderer/src/lib/held');
+    const { checkHeld, readFields } = await import('@shared/held');
     const s = lookbook();
     const ops = [{ type: 'page.update' as const, pageId: 'pg_lookbook', route: '/work/lookbook/' }];
     const base = readFields(s, ops)!.map((r) => (r.found ? r.value : undefined));

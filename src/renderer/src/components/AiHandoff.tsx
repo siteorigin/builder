@@ -2,7 +2,7 @@ import { useRef } from 'react';
 import { Sparkles } from 'lucide-react';
 import { useStore } from '../store';
 import { openSeoChat } from '../lib/actions';
-import type { SeoHandoff } from '../lib/seoHandoff';
+import type { SeoHandoff } from '@shared/seoHandoff';
 import { aiRunning } from '../lib/blocked';
 import { Tooltip } from './Tooltip';
 import { aiHandoffOffered, guestAiWaits } from '../lib/remote-session';

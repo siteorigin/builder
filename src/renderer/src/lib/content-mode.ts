@@ -8,7 +8,7 @@
 import type { ProjectSnapshot } from '@shared/api';
 import { contentModeOn } from '@shared/content-mode';
 import { api, confirmDialog, getState, toast } from '../store';
-import { isRemoteOpening } from './remote-snapshot';
+import { isRemoteOpening } from '@shared/remote-snapshot';
 
 type Snap = Pick<ProjectSnapshot, 'state' | 'workspaceKey'> | null | undefined;
 

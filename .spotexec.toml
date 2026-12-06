@@ -61,7 +61,7 @@ run = "npm test"
 exclusive = true
 timeout = "60m"
 
-# tsconfig.node.json's program peaks around 4.5 GB, past Node's default heap
+# tsconfig.node.json's and tests/tsconfig.json's programs peak around 4.5 GB, past Node's default heap
 # on these VMs, so tsc gets 8 GB; six of them at once still fit 32 GiB.
 [tasks.typecheck]
 run = "NODE_OPTIONS=--max-old-space-size=8192 npm run typecheck"

@@ -10,7 +10,7 @@ import { applyOperations } from '@engine/apply';
 import { makeInstance } from '@engine/install';
 import type { InspectionRef } from '@shared/inspection';
 import { placementItems } from '@shared/item-styles';
-import { inspectionRef } from '../../src/renderer/src/lib/model';
+import { inspectionRef } from '@shared/model';
 import { attributeFindings } from '../../src/renderer/src/lib/inspect-check';
 import { FOUNDATION_AUTHOR } from './fixtures/packs';
 import { ctaBanner, placeOnHome, servicesGrid } from './fixtures/inspection-ref-designs';

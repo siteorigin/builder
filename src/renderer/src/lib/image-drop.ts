@@ -9,8 +9,8 @@ import type { ElementRef, NodeTree, OwnerRef, ProjectState } from '@shared/types
 import { partsShown } from '@shared/page-shell';
 import { findParent } from '@engine/tree';
 import { renderedImages, repeatsAbove, type ImageField } from '@generator/checks';
-import { descOf, encodeItemId, parseCtx, resolveRef, type BridgeDesc } from './model';
-import { insertOps, type InsertAt } from './insert-at';
+import { descOf, encodeItemId, parseCtx, resolveRef, type BridgeDesc } from '@shared/model';
+import { insertOps, type InsertAt } from '@shared/insert-at';
 import type { InsertAim } from './insert-drop';
 import type { Box } from './reorder';
 

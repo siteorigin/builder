@@ -15,7 +15,7 @@ import { contentModeRefusal } from '@engine/content-mode';
 import { imageUses } from '@engine/image-uses';
 import { parseRichText } from '@shared/richtext';
 import { ProjectSession } from '../../src/main/project/session';
-import { findContent, planReplace } from '../../src/renderer/src/lib/find-content';
+import { findContent, planReplace } from '@shared/find-content';
 import { blockState } from '../../src/renderer/src/lib/richtext-commands';
 
 const dirs: string[] = [];

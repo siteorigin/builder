@@ -406,6 +406,32 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
     ]);
   });
 
+  it('issue 3879: offers the posts’ custom fields unticked, and reads the export again with those ticked', async () => {
+    const fields = [
+      { key: 'capacity', name: 'capacity', label: 'Capacity', type: 'number' as const, count: 2, chosen: false },
+      { key: 'venue_url', name: 'venueUrl', label: 'Venue website', type: 'link' as const, count: 1, chosen: false, existing: true as const }
+    ];
+    await open(preview([post('Open day'), post('Night walk')], { customFields: fields }), 'post-import-fields');
+    expect(await page.getByTestId('post-import-fields').textContent()).toBe(' Capacity Number · 2 Venue website Link, fills its field · 1');
+    expect(await page.getByTestId('post-import-confirm').textContent()).toBe('Import 2 posts');
+    // Ticked, the review is read again before anything imports.
+    await page.getByRole('checkbox', { name: 'Capacity' }).check();
+    expect(await page.getByTestId('post-import-confirm').count()).toBe(0);
+    expect(await page.getByText('Update the review to bring the custom fields as ticked.').count()).toBe(1);
+    await page.evaluate(`window.__refresh = ${JSON.stringify({ ok: true, preview: preview([post('Open day'), post('Night walk')], { id: 'r2', customFields: fields.map((f) => ({ ...f, chosen: f.key === 'capacity' })) }) })}`);
+    await page.getByTestId('post-import-types-apply').click();
+    await page.getByTestId('post-import-types-apply').waitFor({ state: 'detached' });
+    await page.waitForFunction('document.activeElement?.closest("[data-testid=post-import-fields]") != null', undefined, { timeout: 5000 });
+    expect(await page.getByRole('checkbox', { name: 'Capacity' }).isChecked()).toBe(true);
+    expect(await page.getByRole('checkbox', { name: 'Venue website' }).isChecked()).toBe(false);
+    await page.getByTestId('post-import-confirm').click();
+    await page.waitForFunction('window.__modal === null');
+    expect(await page.evaluate('window.__calls')).toEqual([
+      ['refresh', 'r1', 'w1', [], undefined, false, [], ['capacity']],
+      ['commit', 'r2', 'w1', false, 'skip']
+    ]);
+  });
+
   it('issue 2155: chooses whether the old front page goes on Home, reading the export again for it', async () => {
     const welcome = (into: boolean, id: string): PostImportPreview =>
       preview([], { id, pages: [{ title: 'Welcome', from: 'Welcome', route: into ? '/' : '/home/', draft: false, notes: [] }], frontPage: { title: 'Welcome', into, sections: 3 } });

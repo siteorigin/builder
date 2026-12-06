@@ -5,7 +5,7 @@
 import type { ElementRef, OwnerRef, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { layoutOutline, pageHeadings, type HeadingReview, type OutlineHeading } from '@generator/checks';
-import { isCodePart, partIdFor, treeFor } from './model';
+import { isCodePart, partIdFor, treeFor } from '@shared/model';
 
 /** One row of the outline. */
 export interface OutlineRow {

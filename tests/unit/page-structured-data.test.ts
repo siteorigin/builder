@@ -18,7 +18,7 @@ import { generateProject } from '@generator/index';
 import { documentGraph } from '@generator/structured-data';
 import type { GraphNode, SeoGraph } from '@generator/seo-graph';
 import { checkCurrency, checkEventDate, checkPrice, endsBeforeStart, inspectPageStructuredData, PAGE_STRUCTURED_TYPES, patchPageStructuredData } from '@shared/page-structured-data';
-import { fieldKey, readField, shownField, typedText } from '../../src/renderer/src/lib/held';
+import { fieldKey, readField, shownField, typedText } from '@shared/held';
 import { checkAuthority } from '../../src/agent/scope';
 import { STRUCTURED_DATA_DESCRIPTION, UPSERT_ARGS, UPSERT_BRIEF, UPSERT_DESCRIPTION } from '../../src/agent/macros';
 import { PAGE_SEO_ARGS, PAGE_SEO_BRIEF, PAGE_SEO_DESCRIPTION } from '../../src/agent/seo-tools';

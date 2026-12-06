@@ -15,7 +15,7 @@ import { POSTS_COLLECTION_ID, collectionHasBody, entryNoun, entryNounLower, coll
 import { numberedSlug, slugify, suggestRoute } from '@shared/routes';
 import { canReplaceEntry, entryReferenceUses } from '@engine/collections';
 import { checkPropName } from '@engine/schema';
-import { optionValueFor } from './ui-state';
+import { optionValueFor } from '@shared/ui-state';
 
 export type CollectionFieldType = (typeof COLLECTION_FIELD_TYPES)[number];
 

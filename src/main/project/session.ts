@@ -45,7 +45,7 @@ import { ensureDir, type Looked, readIfExists, readJson, sha, type StagedWrite }
 import { ASSETS_DOC, DOC_DIR, type DocReader, foreignDocument, MANIFEST_FILE, ProjectFormatError, readProject, stateToDocs } from './documents';
 import { perf, timed } from '../perf';
 import { svelteCompiler } from '../lazy-packages';
-import { checkHeld, readFields, sameValue } from '../../renderer/src/lib/held';
+import { checkHeld, readFields, sameValue } from '@shared/held';
 import { hashFileAt, lookAt, readTextAt, stampOf, statTrusted } from './stable-read';
 import { type PendingOutcome, type SavedVersion, VersionStore } from './versions';
 import type { VersionsGit } from './versions-git';

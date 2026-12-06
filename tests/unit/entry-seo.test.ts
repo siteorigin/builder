@@ -20,7 +20,7 @@ import { buildSeoGraph } from '@generator/seo-graph';
 import { GenerationCache } from '@generator/cache';
 import { generateEntry, generatePage, generateProject, generateSitemap } from '@generator/index';
 import { buildSearchIndex } from '@generator/search';
-import { checkHeld, readFields, shownField, typedText } from '../../src/renderer/src/lib/held';
+import { checkHeld, readFields, shownField, typedText } from '@shared/held';
 import { duplicatePostOps } from '../../src/renderer/src/lib/posts';
 import { pageDetail } from '@agent/context';
 import { ProjectSession } from '../../src/main/project/session';

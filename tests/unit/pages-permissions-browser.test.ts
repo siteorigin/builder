@@ -13,7 +13,7 @@ import { listThemes } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { checkEditBatch } from '@shared/live/capabilities';
-import { remoteReadOnly, type AdmittedRemote } from '../../src/renderer/src/lib/remote-snapshot';
+import { remoteReadOnly, type AdmittedRemote } from '@shared/remote-snapshot';
 import type { LiveProjectSnapshot } from '@shared/live/snapshot';
 
 const browserInstalled = existsSync(chromium.executablePath());

@@ -6,8 +6,8 @@ import { VIEWPORT_LIMITS } from './layout';
 import { selectPage, setMode } from './actions';
 import { hostPresenceOf } from './live-host';
 import { admittedRemote, isRemoteShell } from './remote-session';
-import { noteTargetShown as targetShown } from './noteHandoff';
-export { notePlaceLabel } from './noteHandoff';
+import { noteTargetShown as targetShown } from '@shared/noteHandoff';
+export { notePlaceLabel } from '@shared/noteHandoff';
 import { dayAndTime } from './when';
 
 /**

@@ -6,7 +6,7 @@
 import type { Collection } from '@shared/types';
 import { POSTS_COLLECTION_ID } from '@shared/collections';
 import { postCounts, postRows, type PostRow, type PostSort, type PostStatus } from './posts';
-import { entriesCount, entryNounLower, isArticleCollection, isReadOnlyCollection, pluralNoun } from './content';
+import { entriesCount, entryNounLower, isArticleCollection, isReadOnlyCollection, pluralNoun } from '@shared/content';
 
 /** What the list shows for a find and a status filter. */
 export interface EntryListView {

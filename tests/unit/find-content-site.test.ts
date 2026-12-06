@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { InstanceNode, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
-import { contentFields, contentTarget, entryTarget, findContent, planReplace, type ContentMatch } from '../../src/renderer/src/lib/find-content';
+import { contentFields, contentTarget, entryTarget, findContent, planReplace, type ContentMatch } from '@shared/find-content';
 
 const NAME = 'Quill Harbour';
 const starter = () => createStarterState('business', NAME, false);

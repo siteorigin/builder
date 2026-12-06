@@ -12,8 +12,8 @@ import { applyOperations } from '@engine/apply';
 import { validateState } from '@engine/validate';
 import { STYLES_DIR, generateProject, pageFile } from '@generator/index';
 import { layerSlots } from '../../src/renderer/src/lib/layer-drop';
-import { shownSlots } from '../../src/renderer/src/lib/slot-target';
-import { insertAt, insertOps } from '../../src/renderer/src/lib/insert-at';
+import { shownSlots } from '@shared/slot-target';
+import { insertAt, insertOps } from '@shared/insert-at';
 
 /**
  * Foundation's Split layout (#669): two named slots side by side, whose proportions, tone, divider and pinned Secondary

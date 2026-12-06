@@ -17,8 +17,9 @@ import type { PictureLookup } from './pictures';
 import { MAX_IMPORT_PAGES, MAX_IMPORT_POSTS, PICTURE_EXTENSIONS, POSTS_PER_BATCH, importedPageId, overLimit, type KnownPosts, type ParsedSource, type ReportProgress, type SourcePage, type SourcePost, type SourceTerm, type SourceWidget } from './source';
 import { entryLink, importedPageLink, linkNotes, pageLink, postLink, reportNotes } from './notes';
 import { SEO_META_KEYS, wordpressSeo, wordpressSocialImages, type SeoItem } from './wordpress-seo';
+import { acfFieldOf, customFieldMeta, customFieldsOf, keptAcfField, type AcfField } from './wordpress-fields';
 import { footnotesOf, postMeta, type PostMeta } from './wordpress-meta';
-import { wordpressSiteKey, type WordPressItem, type WordPressItemTerm, type WordPressSite } from './wordpress-site';
+import { authorSlug, wordpressSiteKey, type WordPressItem, type WordPressItemTerm, type WordPressSite } from './wordpress-site';
 
 /** The calendar day a WordPress date (`2019-03-01 10:00:00`) or an RSS date (`Fri, 01 Mar 2019 10:00:00 +0000`) names. */
 /** The longest title, name or label read: the plan shortens what it keeps, and says so. */
@@ -154,6 +155,10 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
   // Plain text, as WordPress keeps it: never read as HTML.
   const siteName = decodeEntities(site.name.slice(0, FIELD_CHARS), true).replace(/\s+/g, ' ').trim();
   const authors = new Map(site.authors.map((a) => [a.login, a.name]));
+  // Two logins that make one slug can't both have it (WordPress numbers the second), so neither is guessed at.
+  const slugCounts = new Map<string, number>();
+  for (const a of site.authors) slugCounts.set(a.slug || authorSlug(a.login), (slugCounts.get(a.slug || authorSlug(a.login)) ?? 0) + 1);
+  const authorSlugs = new Map(site.authors.map((a) => [a.login, (slugCounts.get(a.slug || authorSlug(a.login)) ?? 0) > 1 ? '' : a.slug || authorSlug(a.login)]));
   const categorySlugs = new Map(site.terms.filter((t) => t.taxonomy === 'category').map((t) => [t.id, decodeSlug(t.slug)]));
   const listedSlugs = new Set(categorySlugs.values());
   const language = site.language.slice(0, 40);
@@ -184,8 +189,13 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
   // The types an import can bring as posts, with how many of each are there to bring (none in the trash), in the
   // site's order: `post` first. The author chooses among them in the review (#2132).
   const available = new Map<string, number>();
+  // The export's ACF fields (#3879), which say what the posts' custom fields hold: by post ID first, since a field
+  // inside another (a repeater's) has that one as its parent.
+  const acfIds = new Set<string>();
+  const acf = new Map<string, AcfField>();
   for (const item of site.items) {
     const { type } = item;
+    if (type === 'acf-field' && item.id) acfIds.add(item.id);
     if (type !== 'post' && !isCustomPostType(type)) continue;
     const live = statusDraft(item.status, item.password) ? 1 : 0;
     available.set(type, (available.get(type) ?? 0) + live);
@@ -197,6 +207,8 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
   for (const [n, item] of site.items.entries()) {
     progress?.({ phase: 'index', done: n, total: site.items.length });
     const { type } = item;
+    const field = type === 'acf-field' ? acfFieldOf(item, acfIds) : null;
+    if (field) acf.set(...field);
     if (type === 'attachment') {
       const { id } = item;
       const alt = item.meta.get('_wp_attachment_image_alt');
@@ -585,9 +597,12 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
     // Its SEO plugin's picture alone (#3645): without one, a post is shared with its featured picture as it is.
     const shared = sharing(wordpressSocialImages(meta));
     const read = readText(item, meta);
+    // Its own custom fields (#3879), which the author may choose to bring.
+    const customFields = customFieldsOf(meta, acf);
+    const custom = customFields ? { customFields } : {};
     if ('failed' in read) {
       const failed = failedPost(item, key, read.failed, oldPath);
-      add({ ...failed, ...(status.live ? { wasLive: true as const } : {}), ...shared.keys, ...(search.seo ? { seo: search.seo } : {}), notes: [...failed.notes, ...search.notes, ...shared.notes] });
+      add({ ...failed, ...(status.live ? { wasLive: true as const } : {}), ...shared.keys, ...custom, ...(search.seo ? { seo: search.seo } : {}), notes: [...failed.notes, ...search.notes, ...shared.notes] });
       continue;
     }
     const thumbId = meta.get('_thumbnail_id')?.trim() ?? '';
@@ -609,6 +624,7 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
       ...(status.reason ? { draftReason: status.reason } : !date && !status.draft ? { draftReason: 'it has no publication date' } : {}),
       ...(status.live ? { wasLive: true as const } : {}),
       ...(login ? { author: (authors.get(login) || login).slice(0, FIELD_CHARS) } : {}),
+      ...(login && (authorSlugs.has(login) ? authorSlugs.get(login) : authorSlug(login)) ? { authorSlug: authorSlugs.has(login) ? authorSlugs.get(login) : authorSlug(login) } : {}),
       ...(() => {
         // The entry's excerpt may be the teaser; a placeholder takes only the one the author wrote.
         const shown = about.excerpt || teaser(item.content);
@@ -620,6 +636,7 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
       ...shared.keys,
       ...(oldPath ? { oldPath } : {}),
       ...(search.seo ? { seo: search.seo } : {}),
+      ...custom,
       notes
     });
   }
@@ -692,7 +709,8 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
 
 /**
  * The meta keys wordpressSource reads: an attachment's alternative text, a post's featured picture, its footnotes, its
- * Elementor and Page Builder layouts, and its SEO plugins' settings. A review keeps only these (keptItem).
+ * Elementor and Page Builder layouts, and its SEO plugins' settings. A review keeps only these (keptItem), and what a
+ * post's custom fields may be (#3879, customFieldMeta).
  */
 const KEPT_META: ReadonlySet<string> = new Set(['_wp_attachment_image_alt', '_thumbnail_id', 'footnotes', '_elementor_edit_mode', '_elementor_data', 'panels_data', ...SEO_META_KEYS]);
 const NO_META: PostMeta = postMeta([]);
@@ -719,18 +737,19 @@ function keptHome(home: string): string {
  * left out.
  */
 export function keptSiteHeader(site: WordPressSite): Omit<WordPressSite, 'items'> {
-  return { home: keptHome(site.home), ...(site.siteKey !== undefined ? { siteKey: site.siteKey } : {}), name: site.name, language: site.language, terms: site.terms.filter((t) => t.taxonomy === 'category'), authors: site.authors.map((a) => ({ login: a.login, name: a.name })) };
+  return { home: keptHome(site.home), ...(site.siteKey !== undefined ? { siteKey: site.siteKey } : {}), name: site.name, language: site.language, terms: site.terms.filter((t) => t.taxonomy === 'category'), authors: site.authors.map((a) => ({ login: a.login, name: a.name, ...(a.slug !== undefined ? { slug: a.slug } : {}) })) };
 }
 
 /**
  * What a review keeps of `item` between its choices (#3699): what wordpressSource reads of it, whatever post types are
  * chosen, so converting the items kept gives what converting the items read does. A post, page or custom type's item
- * that can be imported keeps its fields and the meta read of them; an attachment, what its picture is; anything else (a
+ * that can be imported keeps its fields and the meta read of them; an attachment, what its picture is; an ACF field,
+ * what it says of the custom fields that keep its values (#3879); anything else (a
  * revision, a menu item, a form entry, an order, an item in the trash) only what the report names it by.
  */
 export function keptItem(item: WordPressItem): WordPressItem {
-  const meta = (keep: (key: string) => boolean) => {
-    const kept = [...item.meta].filter(([key]) => keep(key));
+  const meta = (keep: (key: string, value: string) => boolean) => {
+    const kept = [...item.meta].filter(([key, value]) => keep(key, value));
     return kept.length ? postMeta(kept) : NO_META;
   };
   const { type } = item;
@@ -740,8 +759,10 @@ export function keptItem(item: WordPressItem): WordPressItem {
   }
   const content = type === 'post' || type === 'page' || isCustomPostType(type);
   if (content && statusDraft(item.status, item.password)) {
-    return { ...item, terms: item.terms.map((t) => ({ taxonomy: t.taxonomy, slug: t.slug, name: t.name })), meta: meta((k) => KEPT_META.has(k)) };
+    return { ...item, terms: item.terms.map((t) => ({ taxonomy: t.taxonomy, slug: t.slug, name: t.name })), meta: meta((k, v) => KEPT_META.has(k) || (type !== 'page' && customFieldMeta(k, v))) };
   }
+  // An ACF field: what it says of the custom fields that hold its values (#3879).
+  if (type === 'acf-field') return { ...bare, status: item.status, password: item.password, ...keptAcfField(item) };
   // Counted, and named by its title unless it is one of the many a site holds (revisions, menu items).
   return { ...bare, status: item.status, password: item.password, title: UNNAMED_KINDS.has(type || 'other') ? '' : item.title };
 }

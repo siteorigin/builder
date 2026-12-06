@@ -15,9 +15,9 @@ import { applyOperations } from '@engine/apply';
 import { BUSINESS_DETAILS, DETAIL_NAMES, detailTexts, says } from '@engine/business-details';
 import { normalizeImage, normalizeLink } from '@engine/values';
 import { childLists, displayName, itemLinkPairs } from '@engine/tree';
-import { partIdFor } from './model';
-import { fold, foldedRanges } from './fold';
-import { columnTitle, readTable, rowTitle } from './table-editor';
+import { partIdFor } from '@shared/model';
+import { fold, foldedRanges } from '@shared/fold';
+import { columnTitle, readTable, rowTitle } from '@shared/table-editor';
 import { pageShowing, pagesShowing } from '@shared/page-shell';
 import { SAMPLE_CONTACT, SAMPLE_CONTACT_VALUES, SAMPLE_PATTERNS, type SampleContactKind } from '@shared/sample-contact';
 import { dialString } from '@shared/contact-links';
@@ -26,7 +26,7 @@ import { collectionHasBody, entryRoute, findEntry, hasArchivePages, hasDetailPag
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { brandLabel, brandPlacements, followsSiteName, siteNameText, BRAND_PROP } from '@shared/site-name';
 import { patchIdentity, type IdentityPatch } from '@shared/site-identity';
-import { walkCount } from './perf-walks';
+import { walkCount } from '@shared/perf-walks';
 import { generationDay } from '@generator/collection-query';
 
 /** A collection entry, as the owner of its title, excerpt and text: `id` is the entry's. */

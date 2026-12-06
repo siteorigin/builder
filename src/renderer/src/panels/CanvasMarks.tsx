@@ -6,7 +6,7 @@ import { getState, useStore, type Rect, type State } from '../store';
 import { selectPage } from '../lib/actions';
 import { presenceOf } from '../lib/live-host';
 import { canvasMarks, livePeers, peerColor, type CanvasMark, type SpotlightAway } from '../lib/live-marks';
-import { descOf, type BridgeDesc } from '../lib/model';
+import { descOf, type BridgeDesc } from '@shared/model';
 import { activeWorkspace, canvasCovered } from '../lib/workspace';
 
 /**

@@ -19,7 +19,7 @@ import { colorSchemeMode, deriveDarkPalette, withDarkPalette } from '@shared/col
 import { evaluatePairs, type ContrastPair } from '@shared/contrast';
 import { parseColor, rgbToOklab } from '@shared/color';
 import { tokensSummary } from '../../src/agent/context';
-import { fieldKey } from '../../src/renderer/src/lib/held';
+import { fieldKey } from '@shared/held';
 
 const fresh = () => createStarterState('business', 'Palette Studio', false);
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;

@@ -1,7 +1,7 @@
 /** What the canvas knows of text being typed in the preview, for the shortcuts and the bridge to read. */
 import type { ProjectSnapshot } from '@shared/api';
 import type { ElementRef } from '@shared/types';
-import type { BridgeDesc, CodeTextTarget } from '../../lib/model';
+import type { BridgeDesc, CodeTextTarget } from '@shared/model';
 
 /** An inline text edit the editor started and the preview has not handed back yet. */
 export interface PendingTextEdit {

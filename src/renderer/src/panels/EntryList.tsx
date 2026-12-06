@@ -13,7 +13,7 @@ import { Picture } from '../components/AssetPicture';
 import { SyncTime } from './SourceSyncNote';
 import { isImeComposing } from '../lib/ime';
 import { POST_STATUSES, postSummaries, type PostRow, type PostStatus } from '../lib/posts';
-import { entryNounLower, isArticleCollection, isReadOnlyCollection, pluralNoun } from '../lib/content';
+import { entryNounLower, isArticleCollection, isReadOnlyCollection, pluralNoun } from '@shared/content';
 import { emptyCollectionNote, emptyCollectionTitle, entryListAnnouncement, entryListCountLine, entryListNoMatch, entryListView, firstEntryLabel } from '../lib/entry-list';
 import { syncSourceNow } from '../lib/source-sync';
 import { askNewEntry } from '../lib/collection-jumps';

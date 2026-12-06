@@ -13,7 +13,7 @@ import { repeatedPartList } from '@shared/item-styles';
 import { loopCollection, queryCollectionOf } from '@engine/collection-sources';
 import { parentMap } from '@engine/locks';
 import { connectedListItems, loopEntries, type LoopPlace } from '@generator/collection-loops';
-import { parseCtx, refExists, resolveRef, treeFor, type BridgeDesc } from './model';
+import { parseCtx, refExists, resolveRef, treeFor, type BridgeDesc } from '@shared/model';
 
 /**
  * Where a jump from a section to Content began, for Content's Back (#3018): the page, or the collection's layout and

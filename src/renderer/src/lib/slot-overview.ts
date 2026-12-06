@@ -11,7 +11,7 @@ import { definitionRole } from '@engine/insert-role';
 import { slotAccepts, slotDeclProblem, slotFill } from '@engine/slots';
 import { shownSlots } from '@engine/theme-updates';
 import { childLists, findParent } from '@engine/tree';
-import { treeFor } from './model';
+import { treeFor } from '@shared/model';
 import { slotLimitWords } from './slot-contract';
 
 export interface SlotOverview {

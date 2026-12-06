@@ -7,7 +7,7 @@
 import { z } from 'zod';
 import type { EditOperation } from '@shared/ops';
 import type { OwnerRef } from '@shared/types';
-import { findContent, planReplace, type ContentChange, type ContentField, type ContentMatch } from '../renderer/src/lib/find-content';
+import { findContent, planReplace, type ContentChange, type ContentField, type ContentMatch } from '@shared/find-content';
 import { applyFailure, toolError, type ToolOutcome } from './result';
 import type { ToolHost } from './tools';
 

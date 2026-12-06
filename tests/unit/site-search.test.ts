@@ -16,7 +16,7 @@ import { GenerationCache } from '@generator/cache';
 import { archiveMetadata } from '@generator/seo-metadata';
 import { archivePages } from '@shared/archives';
 import { SEARCH_HELPER_FILE, SEARCH_INDEX_FILE, SEARCH_JS, buildSearchIndex, pageText, usesSiteSearch, type SearchEntry } from '@generator/search';
-import { readField } from '../../src/renderer/src/lib/held';
+import { readField } from '@shared/held';
 import { describeOps } from '@agent/report';
 import type { EditOperation } from '@shared/ops';
 import type { GraphNode, InstanceNode, ProjectState, ResponsiveStyles } from '@shared/types';

@@ -10,7 +10,7 @@ import { aiActivity, api, applyHeld, commitDraft, copyTextAction, discardHeld, d
 import { useTransitionAnnouncement } from '../lib/announce';
 import { afterLanding, isLeaving, isSettling, registerUnsent, reportRefused, retainRefused, type Refocusable } from '../lib/pending';
 import { fieldLabel } from '../lib/edit-label';
-import { heldHeading, heldPrompt, type HeldAction } from '../lib/held';
+import { heldHeading, heldPrompt, type HeldAction } from '@shared/held';
 import { dropKeptDraft, goneReport, grouped as groupedCount, keepDraft, keptDraft, keptDraftKey, keptField, keptOnLeave, keptRefusal, limitNote, notSentReport, tooLongReport, unsavedReport } from '../lib/kept-drafts';
 import { runPhase } from '../lib/savestate';
 import { POST_SAVE_DELAY, POST_SAVE_MAX_WAIT } from '../lib/post-draft';

@@ -13,7 +13,7 @@ import { applyOperations } from '@engine/apply';
 import { themeUpdates } from '@engine/theme-updates';
 import { definitionHash } from '@shared/definition-hash';
 import { componentLibrary, filterLibrary, forkFamilies, insertableOwn, insertableSaved, LIBRARY_SOURCES, type InstalledEntry, type LibraryEntry } from '../../src/renderer/src/lib/component-library';
-import { projectInsertDefinitions } from '../../src/renderer/src/lib/insert-search';
+import { projectInsertDefinitions } from '@shared/insert-search';
 
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops);
 const page = (id: string): OwnerRef => ({ kind: 'page', id });

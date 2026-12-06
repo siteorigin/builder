@@ -494,7 +494,7 @@ export const switchProject: Scenario = {
       const win = typeof id === 'number' ? BrowserWindow.fromId(id) : null;
       const item = Menu.getApplicationMenu()?.getMenuItemById('open-project');
       if (!win || !item || !item.enabled || item.label !== 'Open Project…') return false;
-      item.click({ triggeredByAccelerator: false, shiftKey: false, ctrlKey: false, altKey: false, metaKey: false } as unknown as KeyboardEvent, win, win.webContents);
+      item.click({ triggeredByAccelerator: false, shiftKey: false, ctrlKey: false, altKey: false, metaKey: false } as unknown as Electron.KeyboardEvent, win, win.webContents);
       return true;
     });
     expect(chosen, 'File > Open Project… is not there to choose, or is disabled');

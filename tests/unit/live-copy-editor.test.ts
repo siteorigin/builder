@@ -12,7 +12,7 @@ import { P } from '@catalogue/dsl';
 import { applyOperations } from '@engine/apply';
 import { copyEditableLookup, copyEditableProps, copyEditorBatchProblem } from '@engine/copy-editor';
 import { copyBatchProblem, copyEditableCode, copyEditableListsOf, copyEditablePropsOf, copyEditableText } from '../../src/renderer/src/lib/copy-only';
-import { remoteSnapshot } from '../../src/renderer/src/lib/remote-snapshot';
+import { remoteSnapshot } from '@shared/remote-snapshot';
 import { liveSnapshot, type LiveProjectSnapshot } from '@shared/live/snapshot';
 import { makeInstance } from '@engine/install';
 import { SHIPPED_COPY, shippedHashes } from '@engine/shipped-copy';

@@ -12,7 +12,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { generateProject, publishedState } from '@generator/index';
 import { entryRuleOps, readEntryRule } from '../../src/renderer/src/lib/entry-conditions';
-import { checkHeld, readFields } from '../../src/renderer/src/lib/held';
+import { checkHeld, readFields } from '@shared/held';
 
 /** Renderer code, outside the Node type-check project: loaded by path at run time. */
 const PANEL_PATH = '../../src/renderer/src/panels/EntryFields';

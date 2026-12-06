@@ -5,7 +5,7 @@ import { columnName } from '@shared/record-table';
 import { fieldsLeftOut, planRecordImport, recordTargets, suggestMapping, targetLabel, type ExistingRecords, type NewRecordStatus, type RecordMapping, type RecordTarget } from '@engine/record-import';
 import { api, commitOps, getState, setState, toast, undoAction, useStore } from '../store';
 import { Modal } from '../components/ui';
-import { entryNounLower, pluralNoun, withArticle } from '../lib/content';
+import { entryNounLower, pluralNoun, withArticle } from '@shared/content';
 import { ReviewHeading, ReviewSummary } from './ImportReview';
 import './ImportReview.css';
 

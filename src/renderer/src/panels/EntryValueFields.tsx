@@ -21,7 +21,7 @@ import { listFieldProp, listFieldRows } from '@shared/list-field';
 import { editGallery, nextBase, type GalleryEdit, type GallerySending } from '../lib/gallery-value';
 import { changeList, type ListEdit } from '../lib/list-value';
 import { getState, type PendingEdit } from '../store';
-import { inSentence } from '../lib/content';
+import { inSentence } from '@shared/content';
 
 /** The value an entry shows for a field: its own, else the field's default. */
 export function entryValue(entry: EntryDoc, name: string, schema: CollectionFieldSchema): unknown {

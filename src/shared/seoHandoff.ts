@@ -20,10 +20,10 @@ import { isRichBlock, richTextToPlain } from '@shared/richtext';
 import { SEO_DESCRIPTION_RANGE, SEO_TITLE_RANGE } from '@engine/seo-rules';
 import { samplePlace } from '@engine/sample-content';
 import { headingQuote } from '@engine/validate';
-import { pageName, quoted } from './chatSuggestions';
-import { entryNounLower, isReadOnlyCollection } from './content';
-import { pageOutline, type OutlineRow } from './outline';
-import { refLabel } from './model';
+import { pageName, quoted } from '@shared/chatSuggestions';
+import { entryNounLower, isReadOnlyCollection } from '@shared/content';
+import { pageOutline, type OutlineRow } from '@shared/outline';
+import { refLabel } from '@shared/model';
 
 export type SeoHandoff =
   /** An edit of one page: its own sections and settings, on the canvas when the chat opens. */

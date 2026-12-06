@@ -18,7 +18,7 @@ import { projectDesign } from './fixtures/packs';
 import { applyOperations } from '@engine/apply';
 import { slotAccepts } from '@engine/slots';
 import { blocksSaving, validateState } from '@engine/validate';
-import { nodeLabel, slotInsertAt } from '../../src/renderer/src/lib/insert-at';
+import { nodeLabel, slotInsertAt } from '@shared/insert-at';
 import {
   createSlotOps,
   editSlotOp,

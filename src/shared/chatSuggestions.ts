@@ -6,7 +6,7 @@ import { collectionHasBody, isSyncedCollection, keptPublishedAddresses } from '@
 import { isRichBlock, richTextToPlain } from '@shared/richtext';
 import { cellWords } from '@shared/table-cells';
 import { childLists, headerMenuRoom } from '@engine/tree';
-import { listPropFor, refLabel, resolveRef } from './model';
+import { listPropFor, refLabel, resolveRef } from '@shared/model';
 
 /**
  * The starters offered in an empty AI conversation. Each is chosen from what the project holds right now (the page

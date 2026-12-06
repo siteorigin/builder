@@ -3,7 +3,7 @@ import type { ElementRef, ProjectState, ResponsiveScope, StyleValue, TokenGroup 
 import { isContainerScope } from '@shared/types';
 import { gridTemplateShares, scopeForWidth } from '@shared/styles';
 import { api, commitOps, getState, useStore } from '../store';
-import type { BridgeDesc } from '../lib/model';
+import type { BridgeDesc } from '@shared/model';
 import type { FrameRect, FrameSpacing } from '../lib/payload';
 import { trackApply } from '../lib/pending';
 import { forLabel, partName, refTo } from '../lib/edit-label';

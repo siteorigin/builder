@@ -22,7 +22,7 @@ import { DefaultTableField } from './DefaultTableField';
 import { isImeComposing } from '../lib/ime';
 import { designContent, type DesignContent } from '../lib/design-content';
 import { planSlotRemoval } from '../lib/removal-review';
-import { nodeLabel, slotInsertAt, type InsertAt } from '../lib/insert-at';
+import { nodeLabel, slotInsertAt, type InsertAt } from '@shared/insert-at';
 import {
   SLOT_CATEGORY_LABELS,
   SLOT_DESCRIPTION_MAX,

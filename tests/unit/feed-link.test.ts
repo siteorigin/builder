@@ -13,7 +13,7 @@ import { hasSiteFeed, siteFeedGap } from '@generator/rss';
 import { generateProject, publishedState, resolveLink } from '@generator/index';
 import { siteLinks } from '@generator/checks';
 import { articleLinks } from '../../src/renderer/src/lib/article-links';
-import { describeLink } from '../../src/renderer/src/lib/find-content';
+import { describeLink } from '@shared/find-content';
 import { run, seoSite } from './fixtures/seo-site';
 
 const FEED = { type: 'feed', target: '/rss.xml' } as const;
@@ -86,7 +86,7 @@ describe('a link to the site’s RSS feed', () => {
 
 describe('Collection settings', () => {
   it('say the feed is not made while the site has no Public URL, for a collection listed in it', async () => {
-    const { draftFeedNote, schemaDraftOf } = await import('../../src/renderer/src/lib/content');
+    const { draftFeedNote, schemaDraftOf } = await import('@shared/content');
     const { state } = seoSite();
     const draft = schemaDraftOf(state.collections.posts);
     expect(draftFeedNote(draft, state.site)).toBeNull();

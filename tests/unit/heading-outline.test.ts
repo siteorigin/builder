@@ -16,7 +16,7 @@ import { themeUpdates } from '@engine/theme-updates';
 import { definitionHash } from '@shared/definition-hash';
 import { headingOutline, pageHeadings } from '@generator/checks';
 import { generateProject } from '@generator/index';
-import { headingLevelOps, headingTarget, levelField, pageOutline } from '../../src/renderer/src/lib/outline';
+import { headingLevelOps, headingTarget, levelField, pageOutline } from '@shared/outline';
 import { removeRendered, serverHtml } from './generated-site';
 import { destinationForDiagnostic } from '../../src/renderer/src/lib/destinations';
 

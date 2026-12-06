@@ -5,7 +5,7 @@
  * Insert goes into that slot.
  */
 import type { OwnerRef, ProjectState } from '@shared/types';
-import { treeFor } from './model';
+import { treeFor } from '@shared/model';
 
 export type SlotTarget = { owner: OwnerRef; parentId: string; slot: string };
 

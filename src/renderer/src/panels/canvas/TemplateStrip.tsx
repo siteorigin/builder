@@ -9,8 +9,8 @@ import { Spinner } from '../../components/ui';
 import { Tooltip } from '../../components/Tooltip';
 import { StatusCard, openLayers } from '../PreviewStatus';
 import { newPostOps } from '../../lib/posts';
-import { entryNounLower } from '../../lib/content';
-import { sampleEntries, type TemplateMode } from '../../lib/template-view';
+import { entryNounLower } from '@shared/content';
+import { sampleEntries, type TemplateMode } from '@shared/template-view';
 
 /** What a collection's layout is called on the canvas: "Journal layout", "Journal index layout". */
 export const layoutTitle = (state: ProjectState, mode: TemplateMode) => `${state.collections[mode.collectionId]?.settings.name ?? 'Collection'} ${mode.archive ? 'index layout' : 'layout'}`;

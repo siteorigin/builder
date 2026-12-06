@@ -14,7 +14,7 @@ import { instancesOf, placementContent, type PlacementContent, type PlacementRef
 import { resolveInstanceProps } from '@generator/index';
 import type { ComponentPreviewSpec } from '@shared/component-preview';
 import { axesOf } from '@shared/variants';
-import { STUDIO_SAMPLES, isStudioSample, sampleChanges, studioSampleProps, type StudioSample } from './studio-samples';
+import { STUDIO_SAMPLES, isStudioSample, sampleChanges, studioSampleProps, type StudioSample } from '@shared/studio-samples';
 
 /** What the studio shows the component with. Kept in the view only: never in the project, its history or the chat. */
 export interface StudioView {

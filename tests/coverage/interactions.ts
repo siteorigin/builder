@@ -1581,6 +1581,23 @@ export const INTERACTIONS: Interaction[] = [
     gaps: [{ missing: 'No e2e script makes an editable copy of a theme code component', owner: 'components' }]
   },
   {
+    id: 'components.make-it-my-own',
+    area: 'components',
+    intent: 'Make a theme section my own: the AI rebuilds it as a design I can edit without Developer mode, with the change I ask for (#3478)',
+    start: 'Business site, Components › a theme section’s preview, or the Inspector of a placed theme section',
+    routes: ['item:Inspector:Make it my own…'],
+    outcome:
+      'A managed design of the author’s own that records the theme section it was made from, kept only once it shows on its own at phone and desktop widths, with nothing placed on the site moved and the original left as it is; one Undo takes it back; its card compares it with the original, and Edit and try again reopens its dialog with the change asked for; a section a design can’t reproduce (the header and footer, store, form, block, feed, media player and the reviewed Foundation exceptions) is shown disabled with why, and refused before any model is asked; the original’s preview compares it with the new design side by side',
+    scenario: 'Business starter · fake model and isolated preview',
+    proof: [
+      { test: 'tests/unit/agent.test.ts', kind: 'unit' },
+      { test: 'tests/unit/theme-rebuild.test.ts', kind: 'unit' },
+      { test: 'tests/unit/theme-rebuild-offer.test.ts', kind: 'unit' },
+      { test: 'tests/unit/theme-rebuild-browser.test.ts', kind: 'unit' }
+    ],
+    gaps: [{ missing: 'No e2e script makes a theme section the author’s own or compares the two in the preview', owner: 'components' }]
+  },
+  {
     id: 'components.variant',
     area: 'components',
     intent: 'Make one placement its own component, or swap it for another design',

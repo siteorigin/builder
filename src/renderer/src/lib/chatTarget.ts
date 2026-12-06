@@ -8,10 +8,10 @@
 import { CHAT_EDIT_SCOPES, type ChatContext, type ChatCopiedComponent, type ChatEditScope, type ChatMention, type ChatMessage, type ChatSeoView, type ChatTextFile } from '@shared/api';
 import { entryNoun, inSentence, postEntryNoun } from '@shared/collections';
 import type { ElementRef, ProjectState } from '@shared/types';
-import { inDefinition, placementsOn, refExists, refLabel, studioRef, withoutSlot } from './model';
-import { NEW_STUDIO, type DefinitionMode } from './studio';
+import { inDefinition, placementsOn, refExists, refLabel, studioRef, withoutSlot } from '@shared/model';
+import { NEW_STUDIO, type DefinitionMode } from '@shared/studio';
 import { postAt, type PostRef } from './posts';
-import { keepTemplateValid, type TemplateMode } from './template-view';
+import { keepTemplateValid, type TemplateMode } from '@shared/template-view';
 import type { SeoDocument, SeoViewSubject } from './seo-view';
 import { groupOf, type LayerSet } from './layer-set';
 import { getTree } from '@engine/tree';

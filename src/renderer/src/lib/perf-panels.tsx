@@ -15,10 +15,10 @@ import { useStore as useStoreOf } from 'zustand';
 import { countTreeWalks } from '@engine/tree';
 import { countSiteEntryWalks } from '@shared/collections';
 import { countSeoOverviews } from './seo-overview';
-import { countChatStarters } from './chatSuggestions';
+import { countChatStarters } from '@shared/chatSuggestions';
 import { overlayView, StoreViewContext, useStore, type OverlayState, type State } from '../store';
 import { perfCount, perfOn, perfPanel, perfTimed, setPerfPanelTypes } from './perf';
-import { PERF_WALKS, countWalks } from './perf-walks';
+import { PERF_WALKS, countWalks } from '@shared/perf-walks';
 
 const now = () => performance.now();
 /** When each panel's probe before it rendered, in the render under way. */

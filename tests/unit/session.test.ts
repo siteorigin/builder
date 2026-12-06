@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { InstanceNode, ProjectState, TextNode } from '@shared/types';
-import { listPropFor, shownValue } from '../../src/renderer/src/lib/model';
+import { listPropFor, shownValue } from '@shared/model';
 import { createStarterState } from '@catalogue/starters';
 import { P } from '@catalogue/dsl';
 import { makeInstance } from '@engine/install';

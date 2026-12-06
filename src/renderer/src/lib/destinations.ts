@@ -14,7 +14,7 @@ import { findEntry, hasArchivePages } from '@shared/collections';
 import { liveRedirects, publishedState } from '@generator/index';
 import { showsSiteSearch } from '@generator/webmcp';
 import { HEADER_NOTICE_EXPIRED, netlifyFormClashes } from '@generator/checks';
-import { treeFor } from './model';
+import { treeFor } from '@shared/model';
 import { requiredSite } from '@engine/required';
 import { CONTRAST_CODE, contrastPlaceOf } from '@engine/accessibility';
 import { getTheme } from '@catalogue/index';

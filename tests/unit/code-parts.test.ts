@@ -14,7 +14,7 @@ import { generateProject } from '@generator/index';
 import { checkSvelteSource, codeContractNames, withoutCodeMarkers, type CodeContract } from '../../src/main/codecheck';
 import { declareCodeNames } from '@engine/definitions';
 import { carriesCodeMarker } from '../../src/main/export';
-import { descOf, isCodePart, selectionFromChain } from '../../src/renderer/src/lib/model';
+import { descOf, isCodePart, selectionFromChain } from '@shared/model';
 
 const SOURCE = `<script>
 \tlet { title = 'Total', class: className = '', so_o = undefined, slot_content = undefined } = $props();

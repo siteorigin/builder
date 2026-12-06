@@ -1336,6 +1336,7 @@ export const OPERATION_SCHEMAS = {
       type: z.literal('component.upsert'),
       definitionId: z.string().optional().describe('A managed project component to rebuild. Omit to create a new one.'),
       newDefinitionId: z.string().optional().describe('Internal: lets one batch create a component and place it. Not offered to the model.'),
+      rebuiltFrom: z.string().optional().describe("Internal: the theme code component a new design is the author's own rebuild of (Make it my own, #3478), recorded as where it came from. Not offered to the model."),
       name: z.string().min(1).max(60),
       description: z.string().max(300).optional(),
       category: z.enum(COMPONENT_CATEGORIES.filter((c) => c !== 'shell') as unknown as [string, ...string[]]).optional(),

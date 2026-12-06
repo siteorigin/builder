@@ -584,20 +584,22 @@ describe('planning an import', () => {
     // Links between imported posts go to their entries, each way.
     expect(JSON.stringify(winter.body)).toContain(`{"type":"entry","target":"${spring.id}"}`);
     expect(JSON.stringify(spring.body)).toContain(`{"type":"entry","target":"${winter.id}"}`);
-    // The posts' old addresses, then their categories' and tag's old archives, each sent to its new one, and the old
-    // site's feed to the website's (#3660).
+    // The posts' old addresses, then their categories', tag's and author's old archives, each sent to its new one, and
+    // the old site's feed to the website's (#3660).
     expect(after.site.redirects).toEqual([
       { from: '/2019/03/winter-workshop/', entryId: winter.id },
       { from: '/2019/04/spring-menu/', entryId: spring.id },
       { from: '/category/news/', custom: true, to: '/blog/category/news/', archiveOf: 'posts' },
       { from: '/category/workshops/', custom: true, to: '/blog/category/workshops/', archiveOf: 'posts' },
       { from: '/tag/bread/', custom: true, to: '/blog/tag/bread/', archiveOf: 'posts' },
+      { from: '/author/sam/', custom: true, to: '/blog/', archiveOf: 'posts' },
       { from: '/feed/', custom: true, to: '/rss.xml' }
     ]);
     expect(resolveRedirects(after, 'website').live.flatMap((r) => ('to' in r.rule ? [[r.from, r.to]] : []))).toEqual([
       ['/category/news/', '/blog/category/news/'],
       ['/category/workshops/', '/blog/category/workshops/'],
-      ['/tag/bread/', '/blog/tag/bread/']
+      ['/tag/bread/', '/blog/tag/bread/'],
+      ['/author/sam/', '/blog/']
     ]);
     expect(validateState(after).filter((d) => d.severity === 'error')).toEqual([]);
     // The draft's missing picture is left out and said.
@@ -605,7 +607,7 @@ describe('planning an import', () => {
     const preview = postImportPreview('r1', plan);
     // Offered for downloading, from the old site alone (#2131).
     expect(preview.downloads).toEqual({ offered: 1, hosts: ['riverside.example'], from: 'posts', downloaded: 0, failed: 0 });
-    expect(preview).toMatchObject({ id: 'r1', kind: 'wordpress', source: 'export.xml', pictures: 3, redirects: 2, archiveRedirects: { kept: 3, pending: 0, lost: [] }, newTerms: { categories: ['News', 'Workshops'], tags: ['Bread'] }, problems: [] });
+    expect(preview).toMatchObject({ id: 'r1', kind: 'wordpress', source: 'export.xml', pictures: 3, redirects: 2, archiveRedirects: { kept: 4, pending: 0, lost: [] }, newTerms: { categories: ['News', 'Workshops'], tags: ['Bread'] }, problems: [] });
     expect(preview.posts[0]).toMatchObject({ title: 'Winter workshop & tasting', route: '/blog/winter-workshop/', redirectFrom: '/2019/03/winter-workshop/', pictures: 2, categories: ['News', 'Workshops'], tags: ['Bread'] });
     expect(preview.posts[2].notes).toContain('A picture it shows was not found in the chosen folder, so it was left out.');
   });
@@ -912,7 +914,7 @@ describe('planning an import', () => {
     expect(JSON.stringify(autumn.body)).toContain(`{"type":"entry","target":"${winter.id}"}`);
     expect(skipped.plan.newTerms).toEqual({ categories: ['Harvest'], tags: [] });
     // The new post's old address alone: the old archive and feed addresses kept the first time are kept once.
-    expect(skipped.after.site.redirects).toHaveLength(7);
+    expect(skipped.after.site.redirects).toHaveLength(8);
     expect(skipped.plan.archiveRedirects).toEqual([]);
     expect(validateState(skipped.after).filter((d) => d.severity === 'error')).toEqual([]);
 
@@ -925,7 +927,7 @@ describe('planning an import', () => {
     expect(w.featuredImage).toBeDefined();
     expect(posts.entries[spring.id].slug).toBe(spring.slug);
     expect(posts.entries[summer.id].draft).toBe(true);
-    expect(updated.after.site.redirects).toHaveLength(7);
+    expect(updated.after.site.redirects).toHaveLength(8);
     expect(validateState(updated.after).filter((d) => d.severity === 'error')).toEqual([]);
   });
 
@@ -1721,6 +1723,47 @@ describe('reading a WordPress export: statuses, dates and links', () => {
     // The real /tag/oeuvres/ goes to its own tag (numbered, "Œuvres" having taken the plain ID), and the other is lost.
     expect(plan.archiveRedirects).toEqual([{ from: '/tag/oeuvres/', to: '/blog/tag/oeuvres-2/' }]);
     expect(plan.archiveRedirectsLost.map((l) => l.from)).toEqual(['/tag/œuvres/']);
+  });
+
+  it('issue 3881: keeps each author’s name and archive slug, and sends the old /author/<slug>/ addresses to the collection’s index', async () => {
+    const s = site();
+    const author = (login: string, name: string) => `<wp:author><wp:author_login><![CDATA[${login}]]></wp:author_login><wp:author_display_name><![CDATA[${name}]]></wp:author_display_name></wp:author>`;
+    const post = (id: number, title: string, creator: string, status = 'publish') => item(id, { title, link: `https://old.example/2020/${id}/`, 'wp:status': status, 'wp:post_date': `2020-01-0${id} 00:00:00`, 'dc:creator': creator }, '<p>Text.</p>');
+    const source = await readWordPress(
+      wxr([post(1, 'First', 'Jane.Doe'), post(2, 'Second', 'jane.doe'), post(3, 'Third', 'sam_o'), post(4, 'Draft only', 'Lee Quinn', 'draft'), post(5, 'No author', '')], author('Jane.Doe', 'Jane Doe') + author('sam_o', 'Sam O’Neil') + author('Lee Quinn', 'Lee Quinn')),
+      pages(s)
+    );
+    expect(source.posts.map((p) => [p.author, p.authorSlug])).toEqual([
+      ['Jane Doe', 'jane-doe'],
+      ['jane.doe', 'jane-doe'],
+      ['Sam O’Neil', 'sam_o'],
+      ['Lee Quinn', 'lee-quinn'],
+      [undefined, undefined]
+    ]);
+    // WordPress strips an "@", and numbers the second of two logins that make one slug, so those are not guessed at.
+    const odd = await readWordPress(
+      wxr([post(1, 'A', 'ada@studio'), post(2, 'B', 'x.y'), post(3, 'C', 'x-y')], author('ada@studio', 'Ada') + author('x.y', 'X Dot') + author('x-y', 'X Dash')),
+      pages(s)
+    );
+    expect(odd.posts.map((p) => p.authorSlug)).toEqual(['adastudio', undefined, undefined]);
+    expect(planPostImport(s, odd, '2026-11-24').archiveRedirects.map((r) => r.from)).toEqual(['/author/adastudio/']);
+    const plan = planPostImport(s, source, '2026-11-24');
+    expect(plan.posts.map((p) => p.author)).toEqual(['Jane Doe', 'jane.doe', 'Sam O’Neil', 'Lee Quinn', undefined]);
+    // Each author's archive once, to the collection's index.
+    expect(plan.archiveRedirects).toEqual([
+      { from: '/author/jane-doe/', to: '/blog/' },
+      { from: '/author/lee-quinn/', to: '/blog/' }
+    ]);
+    // An address a route can't spell (WordPress keeps the underscore) is named in the review rather than kept.
+    expect(plan.archiveRedirectsLost.map((l) => [l.from, l.to])).toEqual([['/author/sam_o/', '/blog/']]);
+    expect(postImportPreview('r', plan).archiveRedirects).toMatchObject({ kept: 2, pending: 0 });
+    expect(postImportPreview('r', plan).archiveRedirects.lost.map((l) => l.from)).toEqual(['/author/sam_o/']);
+    // A collection without archive pages has no index to send visitors to.
+    const flat = applyOperations(s, [{ type: 'collection.create', collectionId: 'posts' }]).state;
+    flat.collections.posts.settings.pages = { detail: true, archive: false };
+    const noIndex = planPostImport(flat, source, '2026-11-24');
+    expect(noIndex.archiveRedirects.filter((r) => r.from.startsWith('/author/'))).toEqual([]);
+    expect(noIndex.archiveRedirectsLost.filter((r) => r.from === '/author/jane-doe/').map((r) => r.reason)).toEqual(['the Posts collection has no index page']);
   });
 
   it('issue 1512: keeps every category’s and tag’s old archive address working, counted with the posts’ own', async () => {

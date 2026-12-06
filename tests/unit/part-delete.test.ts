@@ -44,7 +44,7 @@ interface EditorState {
 const load = (path: string) => import(/* @vite-ignore */ path);
 const store = (await load('../../src/renderer/src/store')) as { getState: () => EditorState; setState: (p: Partial<EditorState>) => void };
 const actions = (await load('../../src/renderer/src/lib/actions')) as { deleteLayers: () => Promise<void>; deletePart: (ref: ElementRef, seen?: string | null) => Promise<void> };
-const remote = (await load('../../src/renderer/src/lib/remote-snapshot')) as { remoteOpening: (joinId: string) => string };
+const remote = (await load('@shared/remote-snapshot')) as { remoteOpening: (joinId: string) => string };
 const parts = (await load('../../src/renderer/src/lib/part-delete')) as { partDeletable: (s: EditorState, ref: ElementRef) => string | null; partDelete: (s: EditorState, ref: ElementRef) => { why?: string } | null };
 
 function refresh<T>(r: T): T {

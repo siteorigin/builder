@@ -13,7 +13,7 @@ import { ProjectSession } from '../../src/main/project/session';
 import { P, item, prop } from '@catalogue/dsl';
 import { makeInstance } from '@engine/install';
 import { foundationDesign, projectDesign } from './fixtures/packs';
-import { boundaryOf, configuredThemeSection, createComponentTarget, descOf, designCtx, selectionFromChain } from '../../src/renderer/src/lib/model';
+import { boundaryOf, configuredThemeSection, createComponentTarget, descOf, designCtx, selectionFromChain } from '@shared/model';
 import { getTheme } from '@catalogue/index';
 import { developerModeRefusal } from '@engine/developer-mode';
 import { repeatedPartList } from '@shared/item-styles';

@@ -1,0 +1,5 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": { "noEmit": true, "allowImportingTsExtensions": true, "types": ["node"], "lib": ["ES2023"] },
+  "include": [".", "../src/main/build-constants.d.ts", "../src/runtime/raw.d.ts"]
+}

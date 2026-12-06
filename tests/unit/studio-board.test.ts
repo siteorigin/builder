@@ -2,7 +2,7 @@
 // preview request at that option, capped, and choosing one returns to editing it.
 import { describe, expect, it } from 'vitest';
 import type { ComponentDefinition } from '@shared/types';
-import { NEW_STUDIO, STUDIO_BOARD_MAX, studioBoard, studioBoardChoice, studioSpec } from '../../src/renderer/src/lib/studio';
+import { NEW_STUDIO, STUDIO_BOARD_MAX, studioBoard, studioBoardChoice, studioSpec } from '@shared/studio';
 import { servicesGrid } from './fixtures/component-studio-designs';
 
 /** The services grid with a Tone axis of `n` options (the first the default) and a second, Size, axis. */

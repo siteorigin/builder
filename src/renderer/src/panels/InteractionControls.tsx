@@ -39,7 +39,7 @@ import {
   renameOptionOp,
   renameStateOp,
   stateUseWords
-} from '../lib/ui-state';
+} from '@shared/ui-state';
 
 /** The longest labels the operations take: a state's, and one option's. */
 const LABEL_MAX = 80;

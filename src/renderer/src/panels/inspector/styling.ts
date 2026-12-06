@@ -9,7 +9,7 @@ import type { HoverPresetsAt } from '../HoverPresets';
 import { placementRole } from '@engine/insert-role';
 import { useStore } from '../../store';
 import type { FocusImage } from '../FocusEditor';
-import { treeFor, shownOrDefault, assetUrl } from '../../lib/model';
+import { treeFor, shownOrDefault, assetUrl } from '@shared/model';
 import { enclosingGroup, withoutGroupStates } from '@shared/interaction-groups';
 
 /**

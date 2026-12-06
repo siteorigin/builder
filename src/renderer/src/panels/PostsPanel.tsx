@@ -21,7 +21,7 @@ import { detachOps, sourceOfCollection } from '../lib/sources';
 import { syncSourceNow } from '../lib/source-sync';
 import { boundSite } from '../lib/publish-changes';
 import { sourceFingerprint } from '@shared/sources';
-import { contentRows, entryNoun, entryNounLower, isReadOnlyCollection, previewShowingNote, withArticle, pluralNoun, isArticleCollection } from '../lib/content';
+import { contentRows, entryNoun, entryNounLower, isReadOnlyCollection, previewShowingNote, withArticle, pluralNoun, isArticleCollection } from '@shared/content';
 import { contentChoiceCount, noteContentChoice, openLayout, openSeoChat, showContentIndex } from '../lib/actions';
 import type { EditOperation } from '@shared/ops';
 import { POSTS_COLLECTION_ID, collectionHasBody, collectionKind, hasDetailPages } from '@shared/collections';

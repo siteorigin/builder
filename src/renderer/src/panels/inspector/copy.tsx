@@ -11,7 +11,7 @@ import { copyEditablePropsOf, copyEditableTablesOf, copyEditableListsOf, copyEdi
 import { countsLinks } from '@shared/link-count';
 import { CountsLinks, PropField, ScalarField } from '../PropEditors';
 import { asCodeTakes } from '../../lib/richtext';
-import { resolveRef, refLabel } from '../../lib/model';
+import { resolveRef, refLabel } from '@shared/model';
 import { searchSummary } from '../../lib/sharing';
 import { pageUpdater } from '../../lib/page-settings';
 import { EntrySourceNote, SectionSources } from '../CollectionListControls';

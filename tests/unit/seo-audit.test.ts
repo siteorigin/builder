@@ -10,7 +10,7 @@ import type { SeoFinding } from '@shared/seo';
 import { runSeoAudit, type SeoAuditRule } from '@engine/seo-audit';
 import { BASELINE_SEO_RULES, linkWords, SEO_DESCRIPTION_RANGE, SEO_TITLE_RANGE } from '@engine/seo-rules';
 import { diagnosticKey, validateState } from '@engine/validate';
-import { treeFor } from '../../src/renderer/src/lib/model';
+import { treeFor } from '@shared/model';
 import { destinationLabel, noteState } from '../../src/renderer/src/lib/destinations';
 import { needsFixing } from '../../src/renderer/src/lib/seo-health';
 import { auditSite, copy, POST_BODY, run } from './fixtures/seo-site';

@@ -5,7 +5,7 @@ import { isScrim, linkOf, scrimVars, tokenVar } from '@shared/styles';
 import { ColorPick } from '../components/ColorPick';
 import { ColorTextInput } from '../components/ColorTextInput';
 import { normalizeColorText } from '@shared/color-names';
-import { assetUrl } from '../lib/model';
+import { assetUrl } from '@shared/model';
 import { selectedRatio, useOverlay, useStore } from '../store';
 import { DraftInput } from '../components/ui';
 import { FocusEditor } from './FocusEditor';

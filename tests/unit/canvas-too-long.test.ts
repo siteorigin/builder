@@ -14,7 +14,7 @@ import type { ProjectSnapshot } from '@shared/api';
 import { createStarterState } from '@catalogue/starters';
 import { P } from '@catalogue/dsl';
 import { ProjectSession } from '../../src/main/project/session';
-import { codeTextTarget, type CodeTextTarget } from '../../src/renderer/src/lib/model';
+import { codeTextTarget, type CodeTextTarget } from '@shared/model';
 import { richDom } from '../../src/renderer/src/lib/richtext';
 import { projectDesign } from './fixtures/packs';
 

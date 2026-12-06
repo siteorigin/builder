@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 import type { PostReadProgress } from '@shared/api';
 import type { RichText } from '@shared/types';
 import type { SoSection } from './siteorigin';
+import type { SourceFields } from './wordpress-fields';
 
 export type SourceKind = 'wordpress' | 'markdown';
 
@@ -70,6 +71,8 @@ export interface SourcePost {
   /** A WordPress post published on the old site, with or without a password: the review says so of those kept as drafts. */
   wasLive?: true;
   author?: string;
+  /** A WordPress author's slug, which their archive's address (`/author/<slug>/`) spells. */
+  authorSlug?: string;
   /** YYYY-MM-DD it was last revised, when the source says. */
   updatedAt?: string;
   excerpt?: string;
@@ -99,6 +102,8 @@ export interface SourcePost {
   unfitAddresses?: number;
   /** Its search settings, when the source gives any. */
   seo?: SourceSeo;
+  /** A WordPress post's own custom fields (#3879), by meta key: what the review offers to make fields of the collection. */
+  customFields?: SourceFields;
   /** What reading it left out or changed, in plain words. */
   notes: string[];
 }

@@ -27,8 +27,8 @@ import { selectionTools } from '@agent/selection';
 import { agentProps, compactNode, catalogueIndex } from '@agent/context';
 import { OP_REACH } from '@agent/scope';
 import { describeOps } from '@agent/report';
-import { checkHeld, fieldKey, readField, savedRowName, shownField, tableRowNameEdit, typedText } from '../../src/renderer/src/lib/held';
-import { ALIGN_OPTIONS, addColumnNote, addRowNote, cellSource, cellText, columnAlignment, focusAfterRemove, readTable, removeColumnNote, rowTitle, tableCount, tableMoveAnnouncement, tableMoveFocus } from '../../src/renderer/src/lib/table-editor';
+import { checkHeld, fieldKey, readField, savedRowName, shownField, tableRowNameEdit, typedText } from '@shared/held';
+import { ALIGN_OPTIONS, addColumnNote, addRowNote, cellSource, cellText, columnAlignment, focusAfterRemove, readTable, removeColumnNote, rowTitle, tableCount, tableMoveAnnouncement, tableMoveFocus } from '@shared/table-editor';
 import { checkSvelteSource } from '../../src/main/codecheck';
 import { ProjectSession } from '../../src/main/project/session';
 

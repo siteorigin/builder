@@ -8,7 +8,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { HOSTING_PROVIDER_LABELS, type FormerPublishing } from '@shared/hosting';
 import { api, confirmDialog, getState, setState, toast, useStore, withdrawConfirm, type ConfirmRequest } from '../store';
-import { isRemoteOpening } from './remote-snapshot';
+import { isRemoteOpening } from '@shared/remote-snapshot';
 
 const KEY = 'publishing-recovery';
 

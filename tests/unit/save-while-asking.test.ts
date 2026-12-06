@@ -6,7 +6,7 @@ import { createStarterState } from '@catalogue/starters';
 import type { EditOperation } from '@shared/ops';
 import type { ProjectState } from '@shared/types';
 import { ProjectSession } from '../../src/main/project/session';
-import { readFields } from '../../src/renderer/src/lib/held';
+import { readFields } from '@shared/held';
 import { applyOperations } from '@engine/apply';
 import { brandPlacements } from '@shared/site-name';
 import { stateToDocs } from '../../src/main/project/documents';

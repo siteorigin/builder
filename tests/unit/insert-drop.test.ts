@@ -8,7 +8,7 @@ import { applyOperations } from '@engine/apply';
 import type { AssetRecord, InstanceNode } from '@shared/types';
 import { dropListSpecs, dropRefusal, dropTarget, incomingOrder, insertDestination, insertIndex, INSIDE_ITSELF, measuredLists, measureIds, MOVE_TOP, MOVE_UNSHOWN, moveDestination, savingProblems, slotKey, slotOfKey, type Measured } from '../../src/renderer/src/lib/insert-drop';
 import { imageInsertOps } from '../../src/renderer/src/lib/image-drop';
-import { insertOps, nodeLabel, type InsertAt } from '../../src/renderer/src/lib/insert-at';
+import { insertOps, nodeLabel, type InsertAt } from '@shared/insert-at';
 
 /**
  * Dragging an Insert tile onto the page (#52): the lists a drop can go into, and the list and gap under the pointer.

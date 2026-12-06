@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ImgHTMLAttributes } from 'react';
 import type { AssetRecord } from '@shared/types';
-import { assetUrl } from '../lib/model';
+import { assetUrl } from '@shared/model';
 import { coverWidth, previewFile } from '../lib/thumbs';
 import { useDevicePixelRatio } from '../lib/device-pixel-ratio';
 

@@ -7,12 +7,13 @@ import { retryView, seoViewName } from '../../lib/chatTarget';
 import { readTextFile } from '@shared/chat-text-files';
 import { openPost } from '../../lib/actions';
 import { postWorkspace } from '../../lib/posts';
-import { entryNounLower } from '../../lib/content';
+import { entryNounLower } from '@shared/content';
 import { activeWorkspace } from '../../lib/workspace';
 import { seoDocument } from '../../lib/seo-view';
 import { compactSidePanels } from '../../lib/layout';
 import { attachedCopyFor, withAttachedCopy } from '../../lib/chatCopiedComponent';
 import { sizeToFit } from './layout';
+import { openRebuild, rebuildChangeOf } from '../../lib/theme-rebuild';
 
 /** Attaches of a copied component waiting on the app to take its Copy (#3476): the message they are for waits too. */
 let attachingCopy = 0;
@@ -32,6 +33,13 @@ export async function putBackRequest(conversationId: string, request: Pick<ChatM
   if (attachingCopy) return (toast(ATTACHING_COPY, 'info'), false);
   const conv = getState().conversation;
   if (!conv || conv.id !== conversationId) return false;
+  // Make it my own (#3478) goes back to its own dialog, with the change it asked for: from the box it would be sent as an
+  // ordinary request, without what keeps it to one new design.
+  const rebuild = request?.context?.task === 'rebuild' ? request.context.rebuild : undefined;
+  if (rebuild && typeof rebuild.definitionId === 'string' && typeof rebuild.name === 'string') {
+    openRebuild({ id: rebuild.definitionId }, rebuildChangeOf(request?.text ?? '', rebuild.name));
+    return true;
+  }
   const typed = draftFor(getState().chatDrafts, conv.id).trim();
   const original = request?.text;
   // The request's images come back with it, whether or not they are still in Assets: a missing one is shown so.

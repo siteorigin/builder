@@ -10,11 +10,11 @@ import { CONTAINER_SCOPES } from '@shared/types';
 import { applyOperations } from '@engine/apply';
 import { childLists, findParent, subtreeIds } from '@engine/tree';
 import { blocksSaving, introducedDiagnostics, validateState, type Diagnostic } from '@engine/validate';
-import type { InsertSpec } from './insert-search';
+import type { InsertSpec } from '@shared/insert-search';
 import { dropAt, dropReaches, moveIndex, shownOrder, type Box } from './reorder';
-import { whereFor, type InsertAt, type InsertRole, type Where } from './insert-at';
-import { treeFor } from './model';
-import { shownSlots } from './slot-target';
+import { whereFor, type InsertAt, type InsertRole, type Where } from '@shared/insert-at';
+import { treeFor } from '@shared/model';
+import { shownSlots } from '@shared/slot-target';
 import { catalogueComponent } from '@catalogue/index';
 
 /** A list a drop can go into, before it is measured: the page's top level (`parentId` null), an element's children,

@@ -2,7 +2,7 @@
  * Shape checks for what the preview frame sends. The previewed site runs project code (custom components
  * included), so its messages are read as untrusted input: anything malformed is dropped, never thrown on.
  */
-import type { BridgeDesc } from './model';
+import type { BridgeDesc } from '@shared/model';
 
 export interface FrameRect {
   x: number;
