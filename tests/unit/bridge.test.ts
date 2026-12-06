@@ -144,4 +144,34 @@ describe('postToFrame', () => {
     postToFrame(frame, ORIGIN, SESSION, 'mode', { mode: 'edit' });
     expect(frameWindow.postMessage).toHaveBeenLastCalledWith({ protocolVersion: 1, sessionId: SESSION, navigationId: '', revision: 0, type: 'mode', payload: { mode: 'edit' } }, ORIGIN);
   });
+
+  it('sends nothing to a frame still showing its first blank document, which is the editor\'s own origin (#3767)', () => {
+    // A new frame holds about:blank, inheriting the editor's origin, until the preview's page arrives: a post for the
+    // preview's origin is dropped there, with a console warning on every project opened.
+    // The packaged editor's origin, the dev server's, and an opaque one.
+    for (const origin of ['app://editor', 'http://localhost:5173', 'null']) {
+      const blank = { postMessage: vi.fn(), location: { origin } };
+      postToFrame({ contentWindow: blank }, ORIGIN, SESSION, 'mode', { mode: 'edit' });
+      expect(blank.postMessage, origin).not.toHaveBeenCalled();
+    }
+  });
+
+  it('sends to a frame whose document the editor cannot read: another origin, as the preview page is', () => {
+    const preview = {
+      postMessage: vi.fn(),
+      get location(): { origin: string } {
+        return {
+          get origin(): string {
+            throw new DOMException('Blocked a frame from accessing a cross-origin frame.', 'SecurityError');
+          }
+        };
+      }
+    };
+    postToFrame({ contentWindow: preview }, ORIGIN, SESSION, 'mode', { mode: 'edit' });
+    expect(preview.postMessage).toHaveBeenCalledTimes(1);
+    // And to one the editor can read that is the preview's own origin.
+    const same = { postMessage: vi.fn(), location: { origin: ORIGIN } };
+    postToFrame({ contentWindow: same }, ORIGIN, SESSION, 'mode', { mode: 'edit' });
+    expect(same.postMessage).toHaveBeenCalledTimes(1);
+  });
 });
