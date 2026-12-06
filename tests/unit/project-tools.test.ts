@@ -185,6 +185,7 @@ describe('where a project’s tools are', () => {
       expect(resolveFrom('/C:/tools/node_modules/@sveltejs/kit/error.svelte', undefined)).toEqual({ id: 'C:/tools/node_modules/@sveltejs/kit/error.svelte' });
       expect(resolveFrom('/C:/tools/node_modules/@sveltejs/kit/layout.svelte', 'D:\\site\\index.html')).toEqual({ id: 'C:/tools/node_modules/@sveltejs/kit/layout.svelte' });
       expect(resolveFrom('/C:/tools/node_modules/@sveltejs/kit/layout.svelte', 'd:/site/index.html')).toEqual({ id: 'C:/tools/node_modules/@sveltejs/kit/layout.svelte' });
+      expect(resolveFrom('/C:/tools/node_modules/@sveltejs/kit/layout.svelte', 'D:/site/web/index.html')).toEqual({ id: 'C:/tools/node_modules/@sveltejs/kit/layout.svelte' });
       expect(resolveFrom('/C:/config.js', 'D:/site/src/routes/+page.svelte')).toBeNull();
       expect(resolveIt('./D:/generated/config.js')).toBeNull();
       expect(resolveIt('./nodes/0.js')).toBeNull();

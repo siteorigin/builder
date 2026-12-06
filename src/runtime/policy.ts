@@ -162,14 +162,13 @@ const RAW_TYPES: Record<string, string> = {
  */
 export function crossDrivePlugin(dir: string, allowed: ((config: ResolvedConfig, file: string) => boolean) | null, platform: NodeJS.Platform = process.platform): Plugin {
   const windows = platform === 'win32';
-  const entry = `${dir.replaceAll('\\', '/').replace(/\/$/, '')}/index.html`.toLowerCase();
   return {
     name: 'siteorigin-cross-drive',
     enforce: 'pre',
     resolveId(id, importer, options) {
       // The server's form (`/C:/…`) is only ever SvelteKit's own load of a component, which no module imports: Vite
-      // gives such a load the project's index.html as its importer.
-      const loaded = !importer || importer.replaceAll('\\', '/').toLowerCase() === entry;
+      // gives such a load the index.html of its root (the project's, unless its config says otherwise) as its importer.
+      const loaded = !importer || /[\\/]index\.html$/i.test(importer);
       const file = windows && (loaded || !id.startsWith('/')) ? crossDriveImport(id, dir) : null;
       return file ? this.resolve(file, importer, { ...options, skipSelf: true }) : null;
     },
