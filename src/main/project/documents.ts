@@ -14,6 +14,7 @@ import { inBatches, readIfExists, safeJoin, toJson } from './fsutil';
 import { perf } from '../perf';
 import { isFrozenThrough } from '@engine/draft';
 import { sameValue } from '@shared/same';
+import type { CloudCopy } from '@shared/api';
 
 export const MANIFEST_FILE = 'siteorigin.project.json';
 export const DOC_DIR = 'siteorigin';
@@ -375,15 +376,30 @@ export interface ReadProject {
   state: ProjectState;
   /** The exact text each document was parsed from, by project-relative path. */
   raw: Map<string, string>;
+  /** The cloud drives' conflict copies found beside the documents (#3836): left where they are, and read as none. */
+  cloudCopies: CloudCopy[];
+}
+
+/**
+ * What a cloud drive puts after a name for its conflict copy of a file or folder: iCloud's number from 2 (`home 2`),
+ * Google Drive's number in brackets (`home (1)`), Dropbox's note (`home (conflicted copy)`, `home (Greg's conflicted
+ * copy 2026-12-01)`) and OneDrive's computer name (`home-LAPTOP`).
+ */
+const CLOUD_COPY_SUFFIX = /^(?: (?:[2-9]|[1-9][0-9]+)| \([1-9][0-9]*\)| \([^()]*conflicted copy[^()]*\)|-[A-Za-z0-9][A-Za-z0-9-]*)$/i;
+
+/** Whether `name` (a file's without `.json`, or a folder's) is a cloud drive's conflict copy of the document `id`. */
+export function isCloudCopyName(name: string, id: unknown): boolean {
+  return typeof id === 'string' && id.length > 0 && name.length > id.length && name.startsWith(id) && CLOUD_COPY_SUFFIX.test(name.slice(id.length));
 }
 
 /** The project's documents. A document of any other format stops the read: none is converted. */
 export async function readProject(dir: string, opts: ReadOptions = {}): Promise<ReadProject> {
   const raw = new Map<string, string>();
-  return { state: await readStoredState(dir, opts, raw), raw };
+  const cloudCopies: CloudCopy[] = [];
+  return { state: await readStoredState(dir, opts, raw, cloudCopies), raw, cloudCopies };
 }
 
-async function readStoredState(dir: string, opts: ReadOptions, raw: Map<string, string>): Promise<ProjectState> {
+async function readStoredState(dir: string, opts: ReadOptions, raw: Map<string, string>, cloudCopies: CloudCopy[]): Promise<ProjectState> {
   const only = opts.only;
   // Reading only given documents, every other document counts as absent, whatever the folder holds.
   const overlay: Map<string, string | null> = only ?? opts.overlay ?? new Map<string, string | null>();
@@ -436,6 +452,24 @@ async function readStoredState(dir: string, opts: ReadOptions, raw: Map<string, 
     else refuseOtherFormat(rel, doc);
     return doc as T;
   };
+  /** The ID a document stores, or null when its file holds no document with one: never a reason to stop the read. */
+  const storedId = async (rel: string): Promise<unknown> => {
+    try {
+      const doc: unknown = JSON.parse((await text(rel)) ?? 'null');
+      return isDocument(doc) ? (doc as { id?: unknown }).id : null;
+    } catch {
+      return null;
+    }
+  };
+  /**
+   * A cloud drive's conflict copy (#3836): a file or folder named for the document whose ID it stores, plus what the
+   * drive adds to a copy's name, beside that document. Left where it is and read as no document, so the project opens
+   * with the original. Anything else that does not match its ID still stops the read.
+   */
+  const cloudCopy = (path: string, original: string, kind: CloudCopy['kind'], read: string[]) => {
+    for (const rel of read) raw.delete(rel);
+    cloudCopies.push({ path, original, kind });
+  };
   const site = siteDoc(await load<SiteDoc>(`${DOC_DIR}/site.json`));
   const tokens = await load<TokensDoc>(`${DOC_DIR}/tokens.json`);
   const assets = await load<AssetsDoc>(`${DOC_DIR}/assets.json`);
@@ -443,20 +477,30 @@ async function readStoredState(dir: string, opts: ReadOptions, raw: Map<string, 
     ? await load<ThemeLock>(`${DOC_DIR}/theme-lock.json`)
     : { schemaVersion: SCHEMA_VERSION, theme: { id: site.themeId, version: '0.0.0' }, components: {} };
   const pages: Record<string, PageDoc> = {};
-  for (const f of await list(`${DOC_DIR}/pages`, (p) => p.match(/^siteorigin\/pages\/([^/]+\.json)$/)?.[1] ?? null)) {
+  const pageFiles = await list(`${DOC_DIR}/pages`, (p) => p.match(/^siteorigin\/pages\/([^/]+\.json)$/)?.[1] ?? null);
+  for (const f of pageFiles) {
     if (!f.endsWith('.json') || !exists(`${DOC_DIR}/pages/${f}`)) continue;
     const p = await load<PageDoc>(`${DOC_DIR}/pages/${f}`);
+    if (p.id !== f.slice(0, -5) && /^[A-Za-z0-9_-]+$/.test(String(p.id)) && isCloudCopyName(f.slice(0, -5), p.id) && pageFiles.includes(`${p.id}.json`) && exists(`${DOC_DIR}/pages/${p.id}.json`)) {
+      cloudCopy(`${DOC_DIR}/pages/${f}`, `${DOC_DIR}/pages/${p.id}.json`, 'page', [`${DOC_DIR}/pages/${f}`]);
+      continue;
+    }
     if (!isDocument(p.nodes) || !Array.isArray(p.rootIds)) throw unreadable(`${DOC_DIR}/pages/${f}`, 'its page content is missing or damaged');
     if (!/^[A-Za-z0-9_-]+$/.test(String(p.id)) || p.id !== f.slice(0, -5)) throw damagedFile(`${DOC_DIR}/pages/${f}`, `${DOC_DIR}/pages/${f} has a mismatched id "${p.id}".`);
     pages[p.id] = p;
   }
   const components: Record<string, ComponentDefinition> = {};
   const sourcePaths = new Set<string>();
-  for (const d of await list(`${DOC_DIR}/components`, (p) => p.match(/^siteorigin\/components\/([^/]+)\/component\.json$/)?.[1] ?? null)) {
+  const componentFolders = await list(`${DOC_DIR}/components`, (p) => p.match(/^siteorigin\/components\/([^/]+)\/component\.json$/)?.[1] ?? null);
+  for (const d of componentFolders) {
     if (d.startsWith('.')) continue;
     // A folder left behind by an interrupted delete is not a component.
     if (!exists(`${DOC_DIR}/components/${d}/component.json`)) continue;
     const def = await load<ComponentDefinition>(`${DOC_DIR}/components/${d}/component.json`);
+    if (def.id !== d && isSafeId(def.id) && isCloudCopyName(d, def.id) && componentFolders.includes(def.id) && exists(componentDocPath(def.id))) {
+      cloudCopy(`${DOC_DIR}/components/${d}`, `${DOC_DIR}/components/${def.id}`, 'component', [`${DOC_DIR}/components/${d}/component.json`]);
+      continue;
+    }
     if (!isSafeId(def.id) || def.id !== d) throw damagedFile(`${DOC_DIR}/components/${d}/component.json`, `${DOC_DIR}/components/${d} has a mismatched id "${def.id}".`);
     if (def.sourcePath !== undefined) {
       if (def.kind !== 'code' || def.owner !== 'project' || !CUSTOM_SOURCE_RE.test(def.sourcePath) || sourcePaths.has(def.sourcePath))
@@ -473,7 +517,17 @@ async function readStoredState(dir: string, opts: ReadOptions, raw: Map<string, 
   for (const c of folders) {
     if (c.startsWith('.')) continue;
     const dir = `${DOC_DIR}/collections/${c}`;
+    // A copy of a whole collection's folder, settings and entries together, is judged by its settings before its entries.
+    const copyOf = (id: unknown) => id !== c && isCollectionId(id) && isCloudCopyName(c, id) && folders.includes(id as string) && exists(collectionDocPath(id as string));
     if (!isCollectionId(c)) {
+      if (exists(`${dir}/collection.json`)) {
+        const id = await storedId(`${dir}/collection.json`);
+        if (copyOf(id)) {
+          cloudCopy(dir, `${DOC_DIR}/collections/${id}`, 'collection', [`${dir}/collection.json`]);
+          continue;
+        }
+        raw.delete(`${dir}/collection.json`);
+      }
       // Anything else in the folder (a note, a stray file) is not the project's; settings under a name no collection
       // can have would be lost without a word, so they stop the read instead.
       if (exists(`${dir}/collection.json`)) throw new ProjectFormatError(`${dir} is not a valid collection folder name (use lowercase letters, numbers and single hyphens).`);
@@ -486,6 +540,10 @@ async function readStoredState(dir: string, opts: ReadOptions, raw: Map<string, 
     // A folder left behind by an interrupted delete holds neither.
     if (exists(collectionDocPath(c))) {
       const settings = await load<CollectionDoc>(collectionDocPath(c));
+      if (copyOf(settings.id)) {
+        cloudCopy(dir, `${DOC_DIR}/collections/${settings.id}`, 'collection', [collectionDocPath(c)]);
+        continue;
+      }
       if (settings.id !== c) throw damagedFile(collectionDocPath(c), `${collectionDocPath(c)} has a mismatched id "${settings.id}".`);
       collectionDocs.push([collectionDocPath(c), settings]);
     }
@@ -493,6 +551,14 @@ async function readStoredState(dir: string, opts: ReadOptions, raw: Map<string, 
       if (f.startsWith('.') || !f.endsWith('.json')) continue;
       const eid = f.slice(0, -5);
       const path = `${dir}/entries/${f}`;
+      if (!isEntryId(eid) && exists(path)) {
+        const id = await storedId(path);
+        if (isEntryId(id) && isCloudCopyName(eid, id) && entryFiles.includes(`${id}.json`) && exists(entryDocPath(c, id as string))) {
+          cloudCopy(path, entryDocPath(c, id as string), 'entry', [path]);
+          continue;
+        }
+        raw.delete(path);
+      }
       if (!isEntryId(eid)) throw damagedFile(path, `${path} is not named like an entry (en_ followed by letters and numbers).`);
       if (!exists(path)) continue;
       const entry = await load<EntryDoc>(path);
