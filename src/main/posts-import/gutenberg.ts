@@ -13,6 +13,7 @@
 import { decodeEntities } from '@shared/html-entities';
 import type { RichText } from '@shared/types';
 import { MAX_LAYOUT_WIDGETS, attachment, plain, type SectionReader, type SoButton, type SoPart, type SoPicture, type SoSection } from './siteorigin';
+import { MAX_PAGE_SECTIONS, MAX_PAGE_WIDGETS } from './source';
 
 /** What the import notes call the editor a page's layouts come from (see wordpress-source.ts). */
 export const BLOCK_EDITOR = 'block editor';
@@ -63,6 +64,8 @@ export function parseBlocks(text: string): Array<string | Block> | null {
     if (!m) continue;
     const name = m[2].startsWith('core/') ? m[2].slice(5) : m[2];
     if (m[1]) {
+      // A closer holds its name alone: one with more is no block's.
+      if (text.slice(open + 4 + m[0].length, close).trim()) continue;
       let i = stack.length - 1;
       while (i > 0 && stack[i].name !== name) i--;
       if (i <= 0) continue;
@@ -83,7 +86,9 @@ export function parseBlocks(text: string): Array<string | Block> | null {
     if (lone) raw = raw.slice(0, -1).trim();
     addHtml(open);
     html = at;
-    const block: Block = { name, attrs: settings(raw), inner: [], start: open, end: at };
+    const attrs = settings(raw);
+    // Settings that can't be read leave the block to be read as its HTML.
+    const block: Block = { name, attrs: attrs ?? {}, inner: [], start: open, end: at, ...(attrs ? {} : { damaged: true as const }) };
     top().inner.push(block);
     if (lone) continue;
     if (stack.length > MAX_DEPTH) return null;
@@ -97,14 +102,15 @@ export function parseBlocks(text: string): Array<string | Block> | null {
   return root.inner;
 }
 
-/** A block's settings: a JSON object, or none. */
-function settings(raw: string): Record<string, unknown> {
-  if (!raw.startsWith('{') || raw.length > MAX_SETTINGS_CHARS) return {};
+/** A block's settings: a JSON object, none when it has none, or null when they can't be read. */
+function settings(raw: string): Record<string, unknown> | null {
+  if (!raw) return {};
+  if (!raw.startsWith('{') || raw.length > MAX_SETTINGS_CHARS) return null;
   try {
     const v = JSON.parse(raw) as unknown;
-    return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+    return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
   } catch {
-    return {};
+    return null;
   }
 }
 
@@ -136,35 +142,50 @@ const tags = (html: string, name: string) => [...html.matchAll(new RegExp(`<${na
 
 /** Words and the marks around them, as a section's plain field takes them: never a link, a picture or a block. */
 const WORDS = /^(?:[^<]|<\/?(?:strong|b|em|i|span|mark|br)\b(?:[^<>"']|"[^"<>]*"|'[^'<>]*')*>)*$/i;
-/** The words of HTML that holds only them, or null. */
-const wordsOnly = (html: string) => (WORDS.test(html) && html.replace(/<[^<>]*>/g, '').trim() ? html.trim() : null);
 /** The most a plain field of a section takes before its block is read as text: words it would otherwise cut. */
 const PLAIN_CHARS = 600;
+/**
+ * The words of HTML that holds only them, or null. Never a shortcode's brackets, whose gallery or embed only the page's
+ * text reads (see readShortcodes), nor more than a section's field takes.
+ */
+const wordsOnly = (html: string) => (html.length <= PLAIN_CHARS * 4 && !html.includes('[') && WORDS.test(html) && html.replace(/<[^<>]*>/g, '').trim() ? html.trim() : null);
+/** Visible words outside the tags of a block's own HTML: a layout made of its inner blocks alone would leave them out. */
+const ownWords = (b: Block) => !!decodeEntities(ownHtml(b).replace(/<[^<>]*>/g, ''), true).trim();
 
 /** A heading block's words, as HTML, or null when it holds more than words. */
 function headingOf(b: Block): string | null {
   if (b.name !== 'heading' || innerBlocks(b).length) return null;
-  const m = /^\s*<h([1-6])\b[^<>]*>([\s\S]*)<\/h\1>\s*$/i.exec(ownHtml(b));
-  return m && m[2].length <= PLAIN_CHARS * 4 ? wordsOnly(m[2]) : null;
+  const html = ownHtml(b);
+  const m = html.length <= PLAIN_CHARS * 8 ? /^\s*<h([1-6])\b[^<>]*>([\s\S]*)<\/h\1>\s*$/i.exec(html) : null;
+  return m ? wordsOnly(m[2]) : null;
 }
 
 /** A paragraph block's words, as HTML, or null when it holds more than words. */
 function paragraphOf(b: Block): string | null {
   if (b.name !== 'paragraph' || innerBlocks(b).length) return null;
-  const m = /^\s*<p\b[^<>]*>([\s\S]*)<\/p>\s*$/i.exec(ownHtml(b));
-  return m && m[1].length <= PLAIN_CHARS * 4 ? wordsOnly(m[1]) : null;
+  const html = ownHtml(b);
+  const m = html.length <= PLAIN_CHARS * 8 ? /^\s*<p\b[^<>]*>([\s\S]*)<\/p>\s*$/i.exec(html) : null;
+  return m ? wordsOnly(m[1]) : null;
 }
 
-/** A button block's link, or null for one that holds anything else. */
+/** The longest a button's label is: one longer is the text's. */
+const LABEL_CHARS = 200;
+
+/**
+ * A button block's link, or null for one that holds anything else, or links nowhere: a section shows no button without
+ * a destination, where the text shows its words.
+ */
 function buttonOf(b: Block): SoButton | null {
   if (b.name !== 'button' || innerBlocks(b).length) return null;
   const html = ownHtml(b);
-  const anchors = [...html.matchAll(/<a\b[^<>]*>([\s\S]*?)<\/a>/gi)];
-  if (anchors.length !== 1 || /<img\b/i.test(html)) return null;
-  const words = wordsOnly(anchors[0][1]);
-  if (!words) return null;
-  const a = tagAttrs(anchors[0][0].slice(0, anchors[0][0].indexOf('>') + 1));
-  return { label: plain(words.replace(/<[^<>]*>/g, ''), 200), href: (a.href ?? '').trim(), newTab: a.target === '_blank' };
+  if (html.length > PLAIN_CHARS * 8 || (html.match(/<a\b/gi) ?? []).length !== 1 || /<img\b/i.test(html) || ownWords({ ...b, inner: [html.replace(/<a\b[\s\S]*<\/a>/i, '')] })) return null;
+  const anchor = /<a\b[^<>]*>([\s\S]*?)<\/a>/i.exec(html);
+  const words = anchor ? wordsOnly(anchor[1]) : null;
+  if (!anchor || !words) return null;
+  const a = tagAttrs(anchor[0].slice(0, anchor[0].indexOf('>') + 1));
+  const label = decodeEntities(words.replace(/<br\b[^<>]*>/gi, ' ').replace(/<[^<>]*>/g, ''), true).replace(/\s+/g, ' ').trim();
+  const href = (a.href ?? '').trim();
+  return label && href && label.length <= LABEL_CHARS ? { label, href, newTab: a.target === '_blank' } : null;
 }
 
 /** A row of buttons' links: one or two, or null for any other. A single button block of an older editor is a row of one. */
@@ -176,13 +197,14 @@ function buttonsOf(b: Block): SoButton[] | null {
   if (b.name !== 'buttons') return null;
   const inner = innerBlocks(b);
   const buttons = inner.map(buttonOf);
-  return inner.length >= 1 && inner.length <= 2 && buttons.every((x): x is SoButton => !!x && !!x.label) ? buttons : null;
+  return inner.length >= 1 && inner.length <= 2 && !ownWords(b) && buttons.every((x): x is SoButton => !!x) ? buttons : null;
 }
 
 /** A picture in `html`: its address and description, and its attachment from the `wp-image-N` class WordPress gives it. */
 function pictureIn(html: string, id: unknown): SoPicture | null {
   const imgs = tags(html, 'img');
-  if (imgs.length !== 1) return null;
+  // One a tag's quoted `<` or `>` hides from the reading of tags is a second picture still.
+  if (imgs.length !== 1 || (html.match(/<img\b/gi) ?? []).length !== 1) return null;
   const img = imgs[0];
   const own = /(?:^|\s)wp-image-(\d{1,20})(?:\s|$)/.exec(img.class ?? '');
   const url = (img.src ?? '').trim();
@@ -194,7 +216,7 @@ function pictureIn(html: string, id: unknown): SoPicture | null {
 function imageOf(b: Block): SoPicture | null {
   if (b.name !== 'image' || innerBlocks(b).length) return null;
   const html = ownHtml(b);
-  if (/<a\b|<figcaption\b/i.test(html)) return null;
+  if (/<a\b|<figcaption\b/i.test(html) || ownWords(b)) return null;
   return pictureIn(html, b.attrs.id);
 }
 
@@ -239,7 +261,7 @@ function coverOf(b: Block): GutenbergLayout | null {
   const a = b.attrs;
   if (a.backgroundType !== undefined && a.backgroundType !== 'image') return null;
   const content = headed(innerBlocks(b), false);
-  if (!content) return null;
+  if (!content || ownWords(b)) return null;
   // Its picture: the one its markup shows, else the one its settings name (an older cover's background).
   const own = ownHtml(b);
   if (/<video\b/i.test(own)) return null;
@@ -252,13 +274,13 @@ function coverOf(b: Block): GutenbergLayout | null {
 /** A group of a heading, a line or two and a row of buttons, as a call to action. */
 function groupCtaOf(b: Block): GutenbergLayout | null {
   const content = headed(innerBlocks(b), true);
-  return content ? { type: 'cta', ...content } : null;
+  return content && !ownWords(b) ? { type: 'cta', ...content } : null;
 }
 
 /** Columns of cards, two to four alike: each a picture or none, a heading, a line or two, and a button or none. */
 function columnsOf(b: Block): GutenbergLayout | null {
   const columns = innerBlocks(b);
-  if (columns.length < 2 || columns.length > 4 || columns.some((c) => c.name !== 'column')) return null;
+  if (columns.length < 2 || columns.length > 4 || ownWords(b) || columns.some((c) => c.name !== 'column' || ownWords(c))) return null;
   // Columns of their own widths are a layout of their own, never a grid of alike cards.
   const widths = new Set(columns.map((c) => (typeof c.attrs.width === 'string' || typeof c.attrs.width === 'number' ? String(c.attrs.width) : '')));
   if (widths.size > 1) return null;
@@ -282,7 +304,7 @@ function mediaTextOf(text: string, b: Block): GutenbergLayout | null {
   if (a.mediaType !== undefined && a.mediaType !== 'image') return null;
   const own = ownHtml(b);
   // A picture that links somewhere, or one shown as the side's backdrop, is more than a section's picture.
-  if (/<a\b|<video\b/i.test(own) || a.imageFill === true || (typeof a.href === 'string' && a.href.trim())) return null;
+  if (/<a\b|<video\b|<figcaption\b/i.test(own) || ownWords(b) || a.imageFill === true || (typeof a.href === 'string' && a.href.trim())) return null;
   const picture = pictureIn(own, a.mediaId);
   if (!picture) return null;
   let bs = shown(innerBlocks(b));
@@ -323,36 +345,62 @@ function layoutOf(text: string, b: Block): GutenbergLayout | null {
 /**
  * A page's block-editor text as its parts (see SoPart): each layout block a section holds whole as a widget of it,
  * whose HTML is the block's own; the rest as the HTML it was. A group that is no layout of its own is read block by
- * block. Null when the text holds no such layout.
+ * block. Only as many layouts, from the top, as leave the page within the sections it is given (see planPageText): each
+ * parts its text, and text past the most sections a page takes would be left out, where read as one it fits. Null when
+ * the text holds no such layout.
  */
 export function gutenbergParts(text: string): SoPart[] | null {
   const blocks = parseBlocks(text);
   if (!blocks) return null;
-  const parts: SoPart[] = [];
-  let widgets = 0;
-  const html = (h: string) => {
-    const last = parts[parts.length - 1];
-    if (last && 'html' in last) last.html += h;
-    else parts.push({ html: h });
-  };
+  // The page's pieces in order: its HTML, and each layout with the HTML it is when it is not one.
+  const pieces: Array<string | { layout: GutenbergLayout; html: string }> = [];
   const read = (items: Array<string | Block>) => {
     for (const x of items) {
-      if (typeof x === 'string') {
-        html(x);
-        continue;
+      if (typeof x === 'string') pieces.push(x);
+      else {
+        const layout = layoutOf(text, x);
+        if (layout) pieces.push({ layout, html: blockHtml(text, x) });
+        // Its own HTML is its wrappers, around the blocks it holds, each read in turn.
+        else if (x.name === 'group' && !damaged(x)) read(x.inner);
+        else pieces.push(blockHtml(text, x));
       }
-      const layout = widgets < MAX_LAYOUT_WIDGETS ? layoutOf(text, x) : null;
-      if (layout) {
-        widgets++;
-        parts.push({ widgets: [{ kind: 'gutenberg', layout, html: blockHtml(text, x) }] });
-      }
-      // Its own HTML is its wrappers, around the blocks it holds, each read in turn.
-      else if (x.name === 'group' && !damaged(x)) read(x.inner);
-      else html(blockHtml(text, x));
     }
   };
   read(blocks);
-  return widgets ? parts.filter((p) => !('html' in p) || p.html.trim()) : null;
+  const layouts = pieces.filter((p) => typeof p !== 'string').length;
+  /** The parts with the first `n` layouts as sections, and how many runs of text between them those part. */
+  const assemble = (n: number) => {
+    const parts: SoPart[] = [];
+    let taken = 0;
+    let texts = 0;
+    let html = '';
+    const flush = () => {
+      if (!html.trim()) return;
+      parts.push({ html });
+      if (/\S/.test(html.replace(/<!--[\s\S]*?-->|<[^<>]*>/g, ''))) texts++;
+      html = '';
+    };
+    for (const p of pieces) {
+      if (typeof p === 'string') html += p;
+      else if (taken < n) {
+        taken++;
+        flush();
+        parts.push({ widgets: [{ kind: 'gutenberg', layout: p.layout, html: p.html }] });
+      } else html += p.html;
+    }
+    flush();
+    return { parts, texts };
+  };
+  const fits = (n: number) => n <= Math.min(MAX_PAGE_WIDGETS, MAX_LAYOUT_WIDGETS) && assemble(n).texts <= MAX_PAGE_SECTIONS;
+  // Each layout taken parts the text further: the most that fit, found by halves.
+  let lo = 0;
+  let hi = layouts;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (fits(mid)) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo ? assemble(lo).parts : null;
 }
 
 // ---------------------------------------------------------------------------

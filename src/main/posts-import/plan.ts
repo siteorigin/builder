@@ -22,7 +22,7 @@ import { catalogueComponent } from '@catalogue/index';
 import { pageIds } from '@generator/checks';
 import { linkNotes, type LinkNotes } from './notes';
 import { parentFirstOrder } from '@shared/page-tree';
-import { PAGE_LINK_PREFIX, POST_LINK_PREFIX, importedPageId, type KnownPosts, type ParsedSource, type SourceMedia, type SourcePage, type SourcePost, type SourceSeo, type SourceTerm, type SourceWidget } from './source';
+import { MAX_PAGE_SECTIONS, MAX_PAGE_WIDGETS, PAGE_LINK_PREFIX, POST_LINK_PREFIX, importedPageId, type KnownPosts, type ParsedSource, type SourceMedia, type SourcePage, type SourcePost, type SourceSeo, type SourceTerm, type SourceWidget } from './source';
 import { redirectRecords, redirectSourceProblem, redirectTargetKey } from '@shared/redirects';
 import { RSS_HREF } from '@shared/rss-files';
 import { siteMount } from '@shared/crawler-policy';
@@ -39,8 +39,6 @@ const MAX_ASSIGNED = 50;
 const PRESET_ROUTE = '/blog/';
 /** The longest title a new page takes. */
 const PAGE_TITLE_MAX = 80;
-/** The most text sections an imported page's text fills, each within what one holds: a long read, as a post has room for. */
-const MAX_PAGE_SECTIONS = 8;
 /** The node an imported page's `i`th text section is, so updating the page finds the sections the import made (#2276). */
 const importedTextNodeId = (i: number) => `n_wptext${i + 1}`;
 /** The node an imported page's `i`th gallery is (#2230), so updating the page knows where its text was parted. */
@@ -48,16 +46,17 @@ const importedGalleryNodeId = (i: number) => `n_wpgallery${i + 1}`;
 /** The theme's section an imported page's text goes in, under the page's introduction with its title. */
 const PAGE_TEXT_SECTION = 'content.text';
 const PAGE_INTRO_SECTION = 'intro.page';
-/** A text, gallery or Page Builder section a posts import named, which updating its page takes for its own. */
-const IMPORTED_NODE = /^n_wp(text|gallery|so)\d+$/;
+/** A text, gallery, Page Builder or block-editor section a posts import named, which updating its page takes for its own. */
+const IMPORTED_NODE = /^n_wp(text|gallery|so|gb)\d+$/;
 /** The theme's section an imported page's pictures go in, between its text (#2230). */
 const PAGE_GALLERY_SECTION = 'media.gallery';
 /** The most galleries an imported page's pictures fill, beside its text sections. */
 const MAX_PAGE_GALLERIES = 8;
-/** The most sections an imported page's Page Builder widgets fill (#2154), beside its text sections and galleries. */
-const MAX_PAGE_WIDGETS = 24;
-/** The node an imported page's `i`th Page Builder section is (#2154). */
-const importedWidgetNodeId = (i: number) => `n_wpso${i + 1}`;
+/**
+ * The node an imported page's `i`th Page Builder section is (#2154), or its `i`th block-editor section (#3874): numbered
+ * apart, so a page with both finds each one's again when the other's change.
+ */
+const importedWidgetNodeId = (i: number, blocks = false) => `n_wp${blocks ? 'gb' : 'so'}${i + 1}`;
 
 /**
  * A section of the site's design a Page Builder widget of a new page fills (#2154), placed before the page's text or
@@ -68,6 +67,8 @@ export interface PlannedWidget {
   at: number;
   componentId: string;
   props: Record<string, unknown>;
+  /** One of a block-editor layout (#3874), numbered apart from Page Builder's (see importedWidgetNodeId). */
+  blocks?: true;
   /** Its options by axis (#3874), each one the design has. */
   variants?: Record<string, string>;
 }
@@ -1694,7 +1695,7 @@ function plannedPageHere(state: ProjectState, p: SourcePage, pageId: string, tex
       if (previous === 'gallery') galleries[galleries.length - 1].push(id);
       else galleries.push([id]);
       previous = 'gallery';
-    } else if (/^n_wpso\d+$/.test(id)) previous = null; // A Page Builder section (#2154) parts the galleries either side.
+    } else if (/^n_wp(?:so|gb)\d+$/.test(id)) previous = null; // A Page Builder or block-editor section parts the galleries either side.
   }
   // Names for more of them, none any node of the page has: as many as the source's text has more of between two runs.
   const wanted = (sections: number[], gap: number) => sections.filter((g) => Math.min(g, galleries.length) === gap).length;
@@ -2144,7 +2145,7 @@ function widgetPlacer(state: ProjectState, p: SourcePage, media: Map<string, Sou
       }
       // Its options the design has: one it lacks leaves the design's own.
       const variants = Object.fromEntries(Object.entries(section.variants ?? {}).filter(([axis, option]) => !!def.variantAxes && Object.hasOwn(def.variantAxes, axis) && Object.hasOwn(def.variantAxes[axis].options, option)));
-      out.push({ componentId, props: whole, ...(Object.keys(variants).length ? { variants } : {}) });
+      out.push({ componentId, props: whole, ...(Object.keys(variants).length ? { variants } : {}), ...(w.blocks ? { blocks: true as const } : {}) });
     }
     if (record && out.length) {
       missing.push(...lost);
@@ -2159,13 +2160,16 @@ function widgetPlacer(state: ProjectState, p: SourcePage, media: Map<string, Sou
   // turn, so each widget's are found by their names. One whose sections the page no longer has at all came as text, or
   // its sections were removed: its words come as text.
   let made = 0;
+  const numbered = { so: 0, gb: 0 };
   // One past the most sections a page is given was left out then, and is again (see planPageText).
   const keep = (w: SourceWidget): 'kept' | 'text' | 'over' => {
     const would = place(w, false);
     if (!would) return 'text';
     if (made + would.length > MAX_PAGE_WIDGETS) return 'over';
-    const ids = would.map((_, i) => importedWidgetNodeId(made + i));
+    const from = numbered[w.blocks ? 'gb' : 'so'];
+    const ids = would.map((_, i) => importedWidgetNodeId(from + i, !!w.blocks));
     made += would.length;
+    numbered[w.blocks ? 'gb' : 'so'] += would.length;
     return here && ids.some((id) => here.rootIds.includes(id) && Object.hasOwn(here.nodes, id)) ? 'kept' : 'text';
   };
   return { place, keep, noted };
@@ -2781,12 +2785,12 @@ export function planOperations(plan: PostImportPlan, assetIds: Map<string, strin
     let texts = 0;
     let galleries = 0;
     // Its Page Builder sections (#2154) where they are among them, each picture the library's, or none when it could not be added.
-    let filled = 0;
+    const filled = { so: 0, gb: 0 };
     const widgetsAt = (at: number) => {
       for (const w of p.widgets ?? []) {
         if (w.at !== at) continue;
         const props = mapPropValues(w.props, { image: (img) => ({ assetId: assetIds.get(img.assetId) ?? null, alt: assetIds.has(img.assetId) ? img.alt : '' }) });
-        ops.push({ type: 'node.insert', newNodeId: importedWidgetNodeId(filled++), owner, componentId: w.componentId, props, ...(w.variants ? { variants: w.variants } : {}) } as EditOperation);
+        ops.push({ type: 'node.insert', newNodeId: importedWidgetNodeId(w.blocks ? filled.gb++ : filled.so++, !!w.blocks), owner, componentId: w.componentId, props, ...(w.variants ? { variants: w.variants } : {}) } as EditOperation);
       }
     };
     let carried: string | null = null;

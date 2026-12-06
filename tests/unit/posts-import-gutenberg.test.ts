@@ -43,8 +43,8 @@ const read = (file: string, s: ProjectState) => readWordPress(file, pagesOf(s), 
 const text = (body: RichText) => body.map((b) => ('spans' in b ? `${b.type}:${b.spans.map((x) => x.text).join('')}` : 'items' in b ? `${b.type}:${b.items.map((i) => i.map((x) => x.text).join('')).join(' | ')}` : 'assetId' in b ? `[${b.alt}]` : '---'));
 
 let pictures = 0;
-function commit(state: ProjectState, source: ParsedSource) {
-  const plan = selectPlan(planPostImport(state, source, '2026-12-06'), 'skip');
+function commit(state: ProjectState, source: ParsedSource, existing: 'skip' | 'update' = 'skip') {
+  const plan = selectPlan(planPostImport(state, source, '2026-12-06'), existing);
   expect(plan.problems).toEqual([]);
   const assets = plan.media.filter((m) => m.path).map((m) => ({ id: `a_gb${pictures}`, name: m.key, file: `static/assets/gb${pictures}-1a2b3c4d.jpg`, mime: 'image/jpeg', bytes: 10, hash: `gb${pictures++}`, kind: 'image' as const, createdAt: '2026-01-01T00:00:00.000Z' }));
   const byKey = new Map(plan.media.filter((m) => m.path).map((m, i) => [m.key, assets[i].id]));
@@ -110,6 +110,12 @@ const HOME = [
   buttons(button('Contact us', 'mailto:hello@bakery.example'))
 ].join('\n\n');
 
+/** A Page Builder layout block holding SiteOrigin call-to-action widgets, each its title and a button. */
+const ctaLayout = (...titles: string[]) =>
+  `<!-- wp:siteorigin-panels/layout-block ${JSON.stringify({ panelsData: { widgets: titles.map((title, cell) => ({ title, button: { text: 'Go', url: 'https://shop.example/' }, panels_info: { class: 'SiteOrigin_Widget_Cta_Widget', grid: 0, cell } })) } })} /-->`;
+/** Every word a page shows, section by section: headings, labels, leads and text. */
+const words = (s: ProjectState, route: string) => JSON.stringify(sections(s, route).map((x) => x.props));
+
 const named = (xs: Array<string | Block>): unknown[] => xs.filter((x): x is Block => typeof x !== 'string').map((b) => [b.name, ...named(b.inner)]);
 
 describe('reading block-editor blocks', () => {
@@ -134,11 +140,17 @@ describe('reading block-editor blocks', () => {
     // A block of another name, left open: the paragraph inside it ends with the group, as it does.
     const [ish] = g.inner.filter((x): x is Block => typeof x !== 'string');
     expect([ish.name, ish.damaged, ish.inner.filter((x): x is Block => typeof x !== 'string').map((x) => [x.name, x.damaged])]).toEqual(['groupish', true, [['paragraph', true]]]);
-    // A layout left open is read as the HTML it was.
-    expect(gutenbergParts(`${buttons(button('Go', '/go/'))}<!-- wp:buttons --><div><a href="/x">X</a>`)).toEqual([
-      { widgets: [{ kind: 'gutenberg', layout: { type: 'cta', heading: '', lead: '', buttons: [{ label: 'Go', href: '/go/', newTab: false }] }, html: buttons(button('Go', '/go/')) }] },
-      { html: '<!-- wp:buttons --><div><a href="/x">X</a>' }
-    ]);
+    // A layout left open, its button whole, is read as the HTML it was; so is one a closer with more than its name ends.
+    const go = buttons(button('Go', '/go/'));
+    const open = `<!-- wp:buttons --><div class="wp-block-buttons">${button('X', '/x/')}</div>`;
+    expect(gutenbergParts(`${go}${open}`)).toEqual([{ widgets: [{ kind: 'gutenberg', layout: { type: 'cta', heading: '', lead: '', buttons: [{ label: 'Go', href: '/go/', newTab: false }] }, html: go }] }, { html: open }]);
+    expect(named(parseBlocks('<!-- wp:group --><p>A</p><!-- /wp:group junk --><!-- a note on wp:group --><!-- /wp:group -->')!)).toEqual([['group']]);
+    const junk = '<!-- wp:group --><p>A</p><!-- /wp:group junk --><!-- /wp:group -->';
+    expect(parseBlocks(junk)![0]).toMatchObject({ end: junk.length });
+    expect((parseBlocks(junk)![0] as Block).damaged).toBeUndefined();
+    // Settings that can't be read leave a layout as its HTML.
+    expect(gutenbergParts(`<!-- wp:buttons {"a": -->${button('Go', '/go/')}<!-- /wp:buttons -->`)).toBeNull();
+    expect(gutenbergParts(`<!-- wp:buttons {"a":"${'x'.repeat(20_000)}"} -->${button('Go', '/go/')}<!-- /wp:buttons -->`)).toBeNull();
   });
 
   it('reads hostile nesting and settings in time, as HTML past the most it follows', () => {
@@ -150,7 +162,11 @@ describe('reading block-editor blocks', () => {
     parseBlocks(`<!-- wp:group ${' '.repeat(200_000)}x -->`.repeat(5));
     parseBlocks(`<!-- wp:paragraph {"a":"${'}'.repeat(100_000)}" -->`);
     expect(performance.now() - start).toBeLessThan(2000);
-    expect((parseBlocks('<!-- wp:paragraph {"a":1, -->x<!-- /wp:paragraph -->')![0] as Block).attrs).toEqual({});
+    expect(parseBlocks('<!-- wp:paragraph {"a":1, -->x<!-- /wp:paragraph -->')![0]).toMatchObject({ attrs: {}, damaged: true });
+    // A button left without its closing tag, many times over, is read in time.
+    const t = performance.now();
+    expect(gutenbergParts(buttons(block('button', null, `<div class="wp-block-button">${'<a href="/x">'.repeat(100_000)}</div>`)))).toBeNull();
+    expect(performance.now() - t).toBeLessThan(2000);
   });
 });
 
@@ -176,7 +192,9 @@ describe('importing block-editor layouts from a WordPress export (#3874)', () =>
     });
     // Its picture on the end side, as on the old site; its text whole, its link to the imported page.
     expect(media.variants).toEqual({ layout: 'media-end' });
-    expect(media.props).toMatchObject({ heading: 'Meet Ada', image: { alt: 'Ada' }, actionLabel: 'Visit', actionLink: { type: 'page', target: visit.id }, linkLabel: '' });
+    const ada = (cards.props.items as Array<{ image: { assetId: string } }>)[1].image.assetId;
+    expect(ada).not.toBe(oven);
+    expect(media.props).toMatchObject({ heading: 'Meet Ada', image: { assetId: ada, alt: 'Ada' }, actionLabel: 'Visit', actionLink: { type: 'page', target: visit.id }, linkLabel: '' });
     const body = media.props.body as RichText;
     expect(text(body)).toEqual(['p:Ada has baked here since 1990. Read her story.', 'ul:Rye | Spelt']);
     expect((body[0] as { spans: unknown[] }).spans).toEqual([{ text: 'Ada has baked here ' }, { text: 'since 1990', em: true }, { text: '. Read ' }, { text: 'her story', link: { type: 'page', target: visit.id } }, { text: '.' }]);
@@ -246,7 +264,7 @@ describe('importing block-editor layouts from a WordPress export (#3874)', () =>
     const s = site();
     const panels = `<!-- wp:siteorigin-panels/layout-block ${JSON.stringify({ panelsData: { widgets: [{ text: '<p>From Page Builder</p>', panels_info: { class: 'SiteOrigin_Widget_Editor_Widget', grid: 0, cell: 0 } }] } })} /-->`;
     const source = await read(wxr([entry('post', 1, 'News', 'news', HOME), entry('page', 20, 'Both', 'both', [cover(null, heading('Welcome')), panels, group(heading('Call'), buttons(button('Ring', 'tel:123')))].join('\n'))]), s);
-    expect(text(source.posts[0].body).slice(0, 3)).toEqual(['[The oven]', 'h2:Fresh every morning', 'p:Bread baked before dawn.']);
+    expect(text(source.posts[0].body)).toEqual(['[The oven]', 'h2:Fresh every morning', 'p:Bread baked before dawn.', 'p:About us', 'p:Order', '[The oven]', 'h3:Wood fired', 'p:Our oven runs on oak.', 'p:How', '[Ada]', 'h3:Hand made', 'p:Shaped by Ada.', 'h3:Local', 'h2:Meet Ada', 'p:Ada has baked here since 1990. Read her story.', 'ul:Rye | Spelt', 'p:Visit', '[Ada]', 'h2:Hungry?', 'p:Order before noon.', 'p:Order now', 'p:Questions? We are happy to help.', 'p:Contact us']);
     const page = source.pages!.find((p) => p.title === 'Both')!;
     expect(page.builder).toBeUndefined();
     const { after } = commit(s, source);
@@ -254,5 +272,58 @@ describe('importing block-editor layouts from a WordPress export (#3874)', () =>
     expect(shown.map((x) => x.componentId)).toEqual(['hero.centered', 'content.text', 'cta.banner']);
     expect(text(shown[1].props.body as RichText)).toEqual(['p:From Page Builder']);
     expect(shown[2].props).toMatchObject({ heading: 'Call', primaryLabel: 'Ring', primaryLink: { type: 'tel', target: '123' } });
+  });
+
+  it('keeps a button that links nowhere, a shortcode in a heading’s line, and words beside a group’s blocks in the page’s text', async () => {
+    const s = site();
+    const blocks = [
+      buttons(block('button', null, '<div class="wp-block-button"><a class="wp-block-button__link">Coming soon</a></div>')),
+      cover(null, heading('Our breads'), paragraph('[gallery ids="50"]')),
+      group(heading('Visit'), '<p>Stray words</p>', buttons(button('Map', 'https://maps.example/')))
+    ].join('\n');
+    const source = await read(wxr([entry('page', 20, 'Odd', 'odd', blocks), ...ATTACHMENTS], FILES), s);
+    const { after } = commit(s, source);
+    // The group is no call to action with words beside its blocks: read block by block, its own row of buttons one.
+    expect(sections(after, '/odd/').map((x) => x.componentId)).toEqual(['content.text', 'content.text', 'media.gallery', 'content.text', 'cta.banner']);
+    const shown = words(after, '/odd/');
+    for (const w of ['Coming soon', 'Our breads', 'The oven', 'Stray words', 'Map']) expect(shown).toContain(w);
+  });
+
+  it('takes only as many layouts as leave a page within the sections it is given, the rest as its text', async () => {
+    const s = site();
+    const body = Array.from({ length: 12 }, (_, i) => `${paragraph(`Line ${i + 1}.`)}\n${buttons(button(`Button ${i + 1}`, 'https://shop.example/'))}`).join('\n');
+    const source = await read(wxr([entry('page', 20, 'Long', 'long', body)]), s);
+    const { plan, after } = commit(s, source);
+    expect(plan.pages[0].draft).toBe(false);
+    const shown = sections(after, '/long/');
+    expect(shown.filter((x) => x.componentId === 'content.text').length).toBeLessThanOrEqual(8);
+    expect(shown.some((x) => x.componentId === 'cta.banner')).toBe(true);
+    const all = words(after, '/long/');
+    for (let i = 1; i <= 12; i++) {
+      expect(all).toContain(`Line ${i}.`);
+      expect(all).toContain(`Button ${i}`);
+    }
+  });
+
+  it('reads a page with footnotes whole, its footnotes under its text as before', async () => {
+    const s = site();
+    const body = `${paragraph('Baked daily<sup data-fn="fn1" class="fn"><a href="#fn1" id="fn1-link">1</a></sup>.')}\n${buttons(button('Order', 'https://shop.example/'))}\n<!-- wp:footnotes /-->`;
+    const source = await read(wxr([entry('page', 20, 'Notes', 'notes', body)]), s);
+    expect(source.pages![0].widgets).toBeUndefined();
+    expect(source.pages![0].builder).toBeUndefined();
+  });
+
+  it('numbers block-editor sections apart from Page Builder’s, so updating a page with both finds each again', async () => {
+    const s = site();
+    const page = (...ctas: string[]) => entry('page', 20, 'Both', 'both', [ctaLayout(...ctas), cover(null, heading('Welcome'))].join('\n'));
+    const { after: first } = commit(s, await read(wxr([page('Book')]), s));
+    const before = pageAt(first, '/both/');
+    expect(before.rootIds.filter((id) => /^n_wp(so|gb)/.test(id))).toEqual(['n_wpso1', 'n_wpgb1']);
+    // A second call to action in the Page Builder layout: no section of the import's to take, so its words come as text.
+    const { after } = commit(first, await read(wxr([page('Book', 'Call')]), first), 'update');
+    const shown = sections(after, '/both/');
+    expect(shown.filter((x) => x.componentId === 'hero.centered').map((x) => x.props.heading)).toEqual(['Welcome']);
+    expect(shown.filter((x) => x.componentId === 'content.text').flatMap((x) => text(x.props.body as RichText))).not.toContain('h2:Welcome');
+    expect(words(after, '/both/')).toContain('Call');
   });
 });
