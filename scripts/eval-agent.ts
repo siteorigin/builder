@@ -35,7 +35,7 @@ import { OpenAIAdapter } from '@agent/openai';
 import { EVAL_CASES, SUITE_VERSION } from './eval/cases';
 import { resolveLocalRun } from './eval/local';
 import { estimateCostUsd, runSuite, ScriptedAdapter, scriptedAdapter, tracesToJsonl, type EvalCase, type EvalReport, type RunOptions } from './eval/harness';
-import { formatComparison, inferTier, parseTier, readSummary, tierSummary } from './eval/summary';
+import { formatComparison, inferTier, parseTier, readSummary, tierSummary, type SavedReport } from './eval/summary';
 
 const ASSUMED_PRICES = { inputPerMillion: 5, outputPerMillion: 25 };
 
@@ -147,9 +147,12 @@ async function main(): Promise<number> {
 
   const out = resolve(values.out ?? join('.tmp', 'eval', `agent-${report.generatedAt.replace(/[:.]/g, '-')}.json`));
   mkdirSync(dirname(out), { recursive: true });
-  writeFileSync(out, `${JSON.stringify({ suiteVersion: SUITE_VERSION, ...report }, null, 2)}\n`);
+  const runTier = tier ?? inferTier(values.live ? values.provider : undefined, remote);
+  const label = values.label || runTier;
+  const saved: SavedReport = { suiteVersion: SUITE_VERSION, tier: runTier, label, ...report };
+  writeFileSync(out, `${JSON.stringify(saved, null, 2)}\n`);
   console.log(`Report: ${out}`);
-  const summary = tierSummary(report, { tier: tier ?? inferTier(values.live ? values.provider : undefined, remote), label: values.label, suiteVersion: SUITE_VERSION });
+  const summary = tierSummary(report, { tier: runTier, label, suiteVersion: SUITE_VERSION });
   const summaryFile = resolve(values.summary ?? out.replace(/\.json$/, '') + '.summary.json');
   mkdirSync(dirname(summaryFile), { recursive: true });
   writeFileSync(summaryFile, `${JSON.stringify(summary, null, 2)}\n`);

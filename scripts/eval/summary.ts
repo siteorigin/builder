@@ -40,6 +40,8 @@ export interface TierSummary {
   outputTokens: number;
   /** The provider reported no usage for at least one case, so its tokens are estimated from the request size. */
   tokensEstimated: boolean;
+  /** The cases run, as `id@version`, sorted: two runs compare only over the same set. */
+  caseSet: string[];
   failed: string[];
 }
 
@@ -86,21 +88,21 @@ export function tierSummary(report: EvalReport, opts: { tier: Tier; label?: stri
     inputTokens: s.inputTokens,
     outputTokens: s.outputTokens,
     tokensEstimated: report.cases.some((c) => c.tokensEstimated),
+    caseSet: report.cases.map((c) => `${c.id}@${c.version}`).sort(),
     failed: report.cases.filter((c) => !c.pass).map((c) => c.id)
   };
 }
 
-/**
- * A summary from a file `eval:agent` wrote: its summary as it is, or a full report, whose tier is inferred from its
- * adapter (a full report does not record whether a local server was on this computer, so it reads as `local`).
- */
+/** What `eval:agent` writes as its full report: the graded report, with the suite and the run's tier and label. */
+export type SavedReport = EvalReport & { suiteVersion: number; tier: Tier; label: string };
+
+/** A summary from a file `eval:agent` wrote: its summary as it is, or a full report, summarized as it was run. */
 export function readSummary(json: unknown, file = 'input'): TierSummary {
-  const o = json as Partial<TierSummary> & Partial<EvalReport> & { suiteVersion?: number; tier?: unknown; summary?: unknown };
-  if (o && typeof o === 'object' && typeof o.tier === 'string' && typeof o.passRate === 'number' && o.latencyMs && typeof o.latencyMs === 'object') return o as TierSummary;
-  if (o && typeof o === 'object' && o.adapter && o.summary && Array.isArray(o.cases)) {
-    const report = o as EvalReport;
-    const provider = report.adapter.name === 'scripted-fake' ? undefined : report.adapter.name;
-    return tierSummary(report, { tier: inferTier(provider, false), suiteVersion: typeof o.suiteVersion === 'number' ? o.suiteVersion : 0 });
+  const o = (json && typeof json === 'object' ? json : {}) as Record<string, unknown>;
+  if (o.schemaVersion === SUMMARY_SCHEMA_VERSION && typeof o.tier === 'string' && Array.isArray(o.caseSet)) return o as unknown as TierSummary;
+  if (o.adapter && o.summary && Array.isArray(o.cases) && typeof o.tier === 'string' && typeof o.suiteVersion === 'number') {
+    const report = o as unknown as SavedReport;
+    return tierSummary(report, { tier: parseTier(report.tier), label: report.label, suiteVersion: report.suiteVersion });
   }
   throw new Error(`${file} is neither an eval:agent summary nor a report.`);
 }
@@ -118,7 +120,11 @@ export function formatComparison(rows: TierSummary[]): string {
   const widths = head.map((h, i) => Math.max(h.length, ...body.map((b) => b[i].length)));
   const line = (cells: string[]) => cells.map((c, i) => c.padEnd(widths[i])).join('  ').trimEnd();
   const out = [line(head), line(widths.map((w) => '-'.repeat(w))), ...body.map(line)];
-  const versions = [...new Set(rows.map((r) => r.suiteVersion))];
-  if (versions.length > 1) out.push('', `Note: these runs used different suite versions (${versions.join(', ')}), so their cases differ.`);
+  const sets = [...new Set(rows.map((r) => r.caseSet.join(',')))];
+  if (sets.length > 1) {
+    const versions = [...new Set(rows.map((r) => r.suiteVersion))];
+    const why = versions.length > 1 ? `different suite versions (${versions.join(', ')})` : 'different cases';
+    out.push('', `Note: these runs used ${why}, so their pass rates do not compare directly.`);
+  }
   return out.join('\n');
 }

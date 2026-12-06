@@ -112,6 +112,45 @@ describe('eval:agent --provider local', () => {
     expect(JSON.parse(readFileSync(out, 'utf8')).adapter).toMatchObject({ name: 'local', model: 'first-model' });
   }, 90000);
 
+  it('runs a fine-tuned model lean in a small window, and writes a tier summary beside the report (#3867)', async () => {
+    server.script(...Array.from({ length: 4 }, () => envelopeReply('finish', { message: 'Nothing changed.' })));
+    const out = join(dir, 'lean.json');
+    const r = await cli(['--live', '--provider', 'local', '--base-url', server.baseURL, '--model', 'builder-2b', '--prompt', 'minimal', '--context-window', '12288', '--tier', 'hosted', '--label', 'qwen-35b-a4b', '--cases', 'copy-edit-hero-heading', '--out', out]);
+    // The mock changes nothing, so the case fails; the summary is written all the same.
+    expect(r.code).toBe(1);
+    const first = server.requests.find((q) => q.method === 'POST')!;
+    expect(first.body.messages[0].content).toMatch(/^You are SiteOrigin Builder's assistant\./);
+    const summaryFile = join(dir, 'lean.summary.json');
+    expect(r.stdout).toContain(`Summary: ${summaryFile}`);
+    const summary = JSON.parse(readFileSync(summaryFile, 'utf8'));
+    expect(summary).toMatchObject({ tier: 'hosted', label: 'qwen-35b-a4b', model: 'builder-2b', prompt: 'minimal', toolCalling: 'constrained-json', contextWindowTokens: 12_288, cases: 1, passed: 0, passRate: 0, invalidOps: 0, scopeViolations: 0, caseSet: ['copy-edit-hero-heading@1'], failed: ['copy-edit-hero-heading'] });
+    expect(summary.latencyMs.total).toBeGreaterThan(0);
+    expect(JSON.parse(readFileSync(out, 'utf8'))).toMatchObject({ tier: 'hosted', label: 'qwen-35b-a4b', suiteVersion: expect.any(Number) });
+    // The report and its summary read back as the same row.
+    const compared = await cli(['--compare', summaryFile, out, '--json']);
+    expect(compared.code).toBe(0);
+    const rows = JSON.parse(compared.stdout);
+    expect(rows).toHaveLength(2);
+    expect(rows[1]).toEqual(rows[0]);
+    const table = await cli(['--compare', summaryFile]);
+    expect(table.stdout).toMatch(/qwen-35b-a4b\s+hosted\s+builder-2b\s+minimal\s+constrained-json\s+12288\s+0\/1\s+0%/);
+  }, 90000);
+
+  it('refuses lean-profile flags off the local provider, and a bad tier, window or prompt', async () => {
+    const bad = async (args: string[], message: RegExp) => {
+      const r = await cli([...args, '--cases', 'copy-edit-hero-heading', '--out', join(dir, 'x.json')]);
+      expect(r.code).toBe(2);
+      expect(r.stderr).toMatch(message);
+    };
+    await bad(['--prompt', 'minimal'], /apply only to --live --provider local/);
+    await bad(['--live', '--provider', 'openai', '--model', 'gpt-6.2-sol', '--prompt', 'minimal'], /apply only to --provider local/);
+    await bad(['--tier', 'cloud'], /--tier "cloud"/);
+    await bad(['--live', '--provider', 'local', '--base-url', server.baseURL, '--model', 'm', '--context-window', '512'], /--context-window must be a whole number of tokens from 1024/);
+    await bad(['--live', '--provider', 'local', '--base-url', server.baseURL, '--model', 'm', '--prompt', 'tiny'], /--prompt "tiny"/);
+    await bad(['--compare'], /--compare needs/);
+    expect(server.requests.filter((q) => q.method === 'POST')).toHaveLength(0);
+  }, 90000);
+
   it('honors the tool mode flag', async () => {
     server.script(...Array.from({ length: 4 }, () => envelopeReply('finish', { message: 'Nothing changed.' })));
     await cli(['--live', '--provider', 'local', '--base-url', server.baseURL, '--model', 'test-model', '--tool-mode', 'native', '--cases', 'copy-edit-hero-heading', '--out', join(dir, 'native.json')]);
