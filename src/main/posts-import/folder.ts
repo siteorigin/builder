@@ -16,6 +16,7 @@ import { checkCanonicalUrl } from '@shared/seo';
 import { linkFromTarget, type RichPages } from '@shared/richtext';
 import { emptyReport, htmlToPlain, htmlToRichText } from './html';
 import { markdownToHtml } from '@shared/markdown-html';
+import { isLanguageCode } from '@shared/languages';
 import { isFileAddress, normalizeFileAddress, normalizeRoute, validateSegment } from '@shared/routes';
 import { readMdx } from './mdx';
 import { readFrontmatter, type FrontValue, type Frontmatter } from './markdown';
@@ -27,6 +28,31 @@ import { readTemplates, templateNotes } from './templates';
 
 const MARKDOWN = /\.(md|markdown|mdx)$/i;
 const INDEX = /^index\.(md|markdown|mdx)$/i;
+/**
+ * Hugo's name for a translation of the post in the file beside it: `winter.fr.md` of `winter.md`, `index.ja.md` of a
+ * page bundle's `index.md`. Its language is a code such as `ja`, `pt-br` or `zh-hant-tw`.
+ */
+const TRANSLATION = /^(.+)\.([^.]+)\.(md|markdown|mdx)$/i;
+const LANGUAGES = new Intl.DisplayNames(['en'], { type: 'language', fallback: 'none' });
+/**
+ * A language's code, as a translation's file name gives it: a known language with a two-letter code (`ja`, `fr`,
+ * `zh-hant-tw`), not a word (`old`, `v2`), nor a three-letter one that is also one (`new`, `bak`, `min`).
+ */
+function languageCode(code: string): boolean {
+  if (!isLanguageCode(code) || !/^[a-z]{2}(-|$)/i.test(code)) return false;
+  try {
+    // The whole code must be well formed (`fr-v2` is not), and its language known (`sl-rozaj` is Slovenian).
+    LANGUAGES.of(code);
+    return LANGUAGES.of(code.slice(0, 2)) !== undefined;
+  } catch {
+    return false;
+  }
+}
+/** The name of the file `name` is a translation of, by its own name (`winter` of `winter.fr.md`). */
+const translationOf = (name: string): string | undefined => {
+  const m = TRANSLATION.exec(name);
+  return m && languageCode(m[2]) ? m[1] : undefined;
+};
 /** Jekyll names a post's file after its date: `2019-03-01-winter-workshop.md`. */
 const DATED_NAME = /^(\d{4}-\d{2}-\d{2})-(.+)$/;
 
@@ -154,6 +180,35 @@ async function findPostsIn(root: string, at: string[], skipped: string[], walk: 
     const index = INDEX.test(name) && segs.length > at.length;
     add({ rel: [...segs, name].join('/'), dir: segs, stem: index ? segs[segs.length - 1] : name.replace(MARKDOWN, '') });
   };
+  /**
+   * The post `name` (a file among `entries`, in the folder `segs`) is a translation of, said in `skipped`: Hugo's
+   * `<name>.<language>.md` beside `<name>.md`. An import brings each post in one language, the one its own file is in.
+   */
+  const stems = new WeakMap<object, Map<string, string>>();
+  /** The Markdown files among `entries` by their names without the extension, and lowercased as Hugo reads them. */
+  const stemsOf = (entries: Awaited<ReturnType<typeof list>>): Map<string, string> => {
+    let known = stems.get(entries);
+    if (!known) {
+      known = new Map();
+      const files = entries.filter((o) => o.isFile() && MARKDOWN.test(o.name));
+      // Each name as it is first, so a lowercase one never stands for another file of that exact name.
+      for (const o of files) if (!known.has(o.name.replace(MARKDOWN, ''))) known.set(o.name.replace(MARKDOWN, ''), o.name);
+      for (const o of files) if (!known.has(o.name.replace(MARKDOWN, '').toLowerCase())) known.set(o.name.replace(MARKDOWN, '').toLowerCase(), o.name);
+      stems.set(entries, known);
+    }
+    return known;
+  };
+  const translated = (segs: string[], name: string, entries: Awaited<ReturnType<typeof list>>): boolean => {
+    const stem = translationOf(name);
+    if (stem === undefined) return false;
+    const known = stemsOf(entries);
+    const of = known.get(stem) ?? known.get(stem.toLowerCase());
+    if (!of) return false;
+    const rel = (n: string) => [...segs, n].join('/');
+    // A shallow walk only looks for the folder's own posts, and the walk that brings them says so.
+    if (walk.deep) skipped.push(`${rel(name)}: it is a translation of ${rel(of)}, and an import brings each post in one language.`);
+    return true;
+  };
   const visit = async (path: string, segs: string[], entries: Awaited<ReturnType<typeof list>>): Promise<void> => {
     for (const e of entries) {
       if (/^[._]/.test(e.name)) continue;
@@ -162,7 +217,7 @@ async function findPostsIn(root: string, at: string[], skipped: string[], walk: 
         return;
       }
       if (e.isFile()) {
-        if (MARKDOWN.test(e.name) && !/^readme\./i.test(e.name)) post(segs, e.name);
+        if (MARKDOWN.test(e.name) && !/^readme\./i.test(e.name) && !translated(segs, e.name, entries)) post(segs, e.name);
         continue;
       }
       const inner = [...segs, e.name];
@@ -179,8 +234,11 @@ async function findPostsIn(root: string, at: string[], skipped: string[], walk: 
         continue;
       }
       const index = children.find((c) => c.isFile() && INDEX.test(c.name));
-      if (index && (walk.bundles || !walk.deep)) post(inner, index.name);
-      else if (walk.deep) await visit(join(path, e.name), inner, children);
+      if (index && (walk.bundles || !walk.deep)) {
+        post(inner, index.name);
+        // The bundle's other files are its own, but its translations are said to be left out.
+        for (const c of children) if (c.isFile() && INDEX.test(c.name.replace(/\.[^.]+(?=\.[^.]+$)/, ''))) translated(inner, c.name, children);
+      } else if (walk.deep) await visit(join(path, e.name), inner, children);
     }
   };
   await visit(dir, at, await list(dir));
