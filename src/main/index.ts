@@ -2552,10 +2552,11 @@ app.whenReady().then(async () => {
     const rel = relative(root, file);
     if (rel.startsWith('..') || isAbsolute(rel)) return new Response('Not found', { status: 404 });
     // The policy comes as a header too, so the page's own meta tag is never the only thing enforcing it.
-    return net.fetch(pathToFileURL(file).toString()).then(withEditorHeaders);
+    return net.fetch(pathToFileURL(file).toString()).then((res) => withEditorHeaders(res, file));
   });
-  // Deny every permission request and check (camera, notifications, etc.) but the clipboard write, and every download.
-  hardenEditorSession(electronSession.defaultSession);
+  // Deny every permission request and check (camera, notifications, etc.) but the few the editor needs (its clipboard
+  // writes, and reaching the preview server on this computer), and every download.
+  hardenEditorSession(electronSession.defaultSession, isEditorUrl);
   // The website's icons are drawn in the media worker, from before any project opens.
   // Named by this build on this system: icons it drew for a project are taken as they are when that project is opened
   // again. The record of them is the app's own, in its profile.
