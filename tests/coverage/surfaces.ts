@@ -12,7 +12,7 @@
  * - `command:find`, `command:page:*`: a command menu command by its id, or a family of commands made from data.
  * - `tab:pages`: a view of the left sidebar (its rail button and its command).
  * - `key:z`, `key:Escape`: a key the editor's global shortcut handler acts on, with whatever modifiers it checks.
- * - `item:Canvas:Edit text`, `item:Layers:Select *`: an item of a menu the editor draws, by the file that builds it and
+ * - `item:context-menu:Edit text`, `item:Layers:Select *`: an item of a menu the editor draws, by the file that builds it and
  *   its label (`*` stands for the part made from data); `item:Chat:<data>` stands for the items a file labels wholly
  *   from data (a list of pages, conversations or choices), so a new such menu in a new file needs a row too.
  *

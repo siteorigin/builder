@@ -1,0 +1,466 @@
+/** The canvas's selection and drag chrome: the selection chip, what a drag carries, and the labels and glyphs they share. */
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Lock, ArrowDown, ArrowUp, Box, Check, ChevronLeft, ChevronRight, LocateFixed, Component, Copy, Ellipsis, GripVertical, Image, Link2, PanelRight, Pencil, Rows3, Sparkles, Type, Users } from 'lucide-react';
+import { findParent } from '@engine/tree';
+import { treeFor } from '../../lib/model';
+import type { ElementRef, ProjectState } from '@shared/types';
+import { refKey } from '@shared/types';
+import { getState, setState, useStore } from '../../store';
+import { boundaryOf, itemStep, refLabel, resolveRef, stepItem } from '../../lib/model';
+import { CHIP_H, chipLeft } from '../../lib/chip-place';
+import { askAiAbout, duplicateLayers, heldByLock, liveGroup, structuralTarget } from '../../lib/actions';
+import { lockCommand, selectionLock } from '../../lib/locks';
+import type { MenuTriggerProps } from '../../components/ui';
+import { Tooltip } from '../../components/Tooltip';
+import { focusInspector } from '../../lib/inspector-focus';
+import { editWithAiOffered, structureOffered } from '../../lib/remote-session';
+import { aiAimedAtSelection } from '../../lib/right-rail';
+import { shownView } from '../../lib/template-view';
+import { ariaKeys, keys } from './shortcut-text';
+
+/** The width of `text` in the type of the canvas's labels (12px semibold, the app's font), measured once per string. */
+const labelWidths = new Map<string, number>();
+let labelContext: CanvasRenderingContext2D | null | undefined;
+function labelWidth(text: string): number {
+  const known = labelWidths.get(text);
+  if (known !== undefined) return known;
+  if (labelContext === undefined) {
+    labelContext = document.createElement('canvas').getContext('2d');
+    if (labelContext) labelContext.font = `600 12px ${getComputedStyle(document.body).fontFamily}`;
+  }
+  // Where nothing can measure it, about 6.6px a character.
+  const width = labelContext ? labelContext.measureText(text).width : text.length * 6.6;
+  if (labelWidths.size > 400) labelWidths.clear();
+  labelWidths.set(text, width);
+  return width;
+}
+
+/** The lines `text` breaks into between words at `width`, in the canvas's label type, and how wide the widest is. */
+export function wrapLabel(text: string, width: number): { lines: number; widest: number } {
+  let lines = 1;
+  let widest = 0;
+  let line = '';
+  for (const word of text.split(' ')) {
+    const next = line ? `${line} ${word}` : word;
+    if (line && labelWidth(next) > width) {
+      widest = Math.max(widest, labelWidth(line));
+      lines++;
+      line = word;
+    } else line = next;
+  }
+  return { lines, widest: Math.min(width, Math.max(widest, labelWidth(line))) };
+}
+
+/** Where a drag's pointer is, and what moves with it (DragGhost's own placing, while it is shown). */
+export interface DragPoint {
+  x: number;
+  y: number;
+  moved: (() => void) | null;
+}
+
+/** What a drag carries, 14 px right of and 12 px below the pointer, placed on every move of it (`point.moved`) without
+ *  a render: a pointer move that changes nothing else the drag shows renders nothing. */
+export function DragGhost({ point, className, children }: { point: React.MutableRefObject<DragPoint>; className: string; children: React.ReactNode }) {
+  const el = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const p = point.current;
+    const place = () => {
+      if (!el.current) return;
+      el.current.style.left = `${p.x + 14}px`;
+      el.current.style.top = `${p.y + 12}px`;
+    };
+    place();
+    p.moved = place;
+    return () => {
+      if (p.moved === place) p.moved = null;
+    };
+  }, [point]);
+  return (
+    <div ref={el} className={className} aria-hidden="true">
+      {children}
+    </div>
+  );
+}
+
+/** An address too long for its slot with the middle taken out, keeping more of the end, which tells pages apart. */
+export function elideAddress(address: string, fit: number): string | null {
+  if (address.length <= fit) return null;
+  const tail = Math.ceil((fit - 1) * 0.6);
+  return `${address.slice(0, fit - 1 - tail)}…${address.slice(-tail)}`;
+}
+
+/** Where a structural target sits among its siblings, for the move controls and the drag handle. */
+export function siblings(state: ProjectState, t: ElementRef | null): { index: number; count: number } | null {
+  if (!t) return null;
+  const tree = treeFor(state, t.owner);
+  const info = tree && findParent(tree, t.nodeId);
+  return info ? { index: info.index, count: info.list.length } : null;
+}
+
+/** Whether an Add list opened on `list` (its project, revision and page) still stands for the editor as `s` has it:
+ *  editing that page, outside Component Studio, with the project writable and the AI not working. */
+export function addListHolds(list: { opening: string; revision: number; view: string }, s: ReturnType<typeof getState>): boolean {
+  const snap = s.snapshot;
+  const shown = snap ? shownView(snap.state, s.pageId, s.templateMode) : null;
+  return !!snap && s.mode === 'edit' && !s.definitionMode && !snap.aiBusy && !snap.readOnly && snap.workspaceKey === list.opening && snap.revision === list.revision && shown?.key === list.view;
+}
+
+/** The name the canvas chrome uses: the shared header and footer say so, since the green alone cannot. */
+export function chromeLabel(state: ProjectState, ref: ElementRef): string {
+  if (ref.owner.kind === 'shell' && !ref.instancePath.length && ref.slot === undefined && boundaryOf(state, ref).nodeId === ref.nodeId) return ref.owner.id === 'header' ? 'Shared header' : 'Shared footer';
+  return refLabel(state, ref);
+}
+
+/** Tags whose element is a run of text, a link or a button, for a code component's part's glyph. */
+const TEXT_TAGS = new Set(['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'a', 'button', 'li', 'blockquote', 'figcaption', 'label', 'span', 'small', 'strong', 'em', 'cite', 'q', 'time', 'dt', 'dd', 'address']);
+/** Tags whose element is a picture. */
+const IMAGE_TAGS = new Set(['img', 'picture', 'svg', 'video']);
+/** The longest the hover label grows before its name is cut with an ellipsis, and the height below which a container
+ *  is too short to carry its name inside without covering what it holds (the label's own height is header-clip's). */
+export const TAG_MAX_W = 220;
+export const TAG_TALL = 80;
+
+/** The same glyphs Layers uses for each kind of part. `tag`: the element's tag as the page reports it, which tells a
+ *  code component's part (that has no node of its own) by its kind. */
+export function kindIcon(state: ProjectState, ref: ElementRef, tag?: string) {
+  if (ref.slot !== undefined) return <Box />;
+  if (ref.owner.kind === 'shell' && !ref.instancePath.length) return <Users />;
+  const node = resolveRef(state, ref).node;
+  if (!node && tag) {
+    if (IMAGE_TAGS.has(tag)) return <Image />;
+    if (tag === 'a' || tag === 'button') return <Link2 />;
+    if (TEXT_TAGS.has(tag)) return <Type />;
+  }
+  switch (node?.kind) {
+    case 'instance':
+      return <Component />;
+    case 'text':
+      return <Type />;
+    case 'image':
+      return <Image />;
+    case 'link':
+      return <Link2 />;
+    case 'element':
+      return <Rows3 />;
+    default:
+      return <Box />;
+  }
+}
+
+/** What a step of the selection chip is taken from: the selection, the project, and what the page shows. */
+
+export function stepKey(s: ReturnType<typeof getState>): string {
+  return JSON.stringify([s.selection ? refKey(s.selection) : null, s.snapshot?.revision ?? null, s.pageId, s.templateMode ?? null, s.definitionMode?.definitionId ?? null, s.viewport]);
+}
+
+/**
+ * The selection chip: a toolbar of the selection's name and actions. It is parked in the strip above the page frame,
+ * lined up with the selection (see chipLeft), so it never covers the page. One Tab stop: Left/Right/Home/End move between its buttons
+ * (WAI-ARIA APG toolbar); the drag handle is pointer-only, with Move up and Move down as its keyboard
+ * equivalent. Delete is not here: it lives at the end of More actions, in red, and on the Delete key.
+ */
+export function SelectionChip({ box, frameWidth, view, name, icon, parent, repeats, repeatsLabel, item, sib, canMove, editing, onMore, more, onGrip, onWidth, onLostFocus, onDone, onMove, onStep, stepBlocked, onEditText, onReveal }: { box: { left: number; top: number; width: number; height: number }; frameWidth: number; view: { left: number; right: number } | null; name: string; icon: React.ReactNode; parent: string | null; repeats: number; repeatsLabel: string; item: ReturnType<typeof itemStep>; sib: { index: number; count: number } | null; canMove: boolean; editing: boolean; onMore: (el: HTMLElement, focusLast?: boolean) => void; more: MenuTriggerProps; onGrip: (e: React.PointerEvent) => void; onWidth: (w: number) => void; onLostFocus: () => void; onDone: () => void; onMove: (dir: -1 | 1) => void; onStep: (dir: -1 | 1) => void; stepBlocked: { prev: boolean; next: boolean } | null; onEditText: (() => void) | null; onReveal: (() => void) | null }) {
+  const selection = useStore((s) => s.selection);
+  const layerSet = useStore((s) => s.layerSet);
+  // With the inspector out of sight (dock closed, or AI / Site styles showing), the chip offers the way back.
+  const inspectorHidden = useStore((s) => !s.dockOpen || s.rightTab !== 'inspect');
+  // A live session's viewer or copy editor moves, drags and duplicates nothing, and has no Edit with AI (#2778).
+  const structure = useStore(structureOffered);
+  // Edit with AI aims the AI at the selection: with the AI column showing aimed at it already, it has nothing to add (#3357).
+  const askOffered = useStore((s) => editWithAiOffered(s) && !aiAimedAtSelection(s));
+  const ref = useRef<HTMLDivElement>(null);
+  const current = useRef(0);
+  /** Whether focus is in the chip, so a control that disappears under it (the parent link, after its
+   *  click) hands focus to a neighbour rather than dropping it on the page body. */
+  const focusIn = useRef(false);
+  const lastFocused = useRef<HTMLElement | null>(null);
+  /** Focus fell to the page body because the chip control holding it was removed (not because it was blurred). */
+  const orphaned = () => focusIn.current && !!lastFocused.current && !lastFocused.current.isConnected && (!document.activeElement || document.activeElement === document.body);
+  const [w, setW] = useState(200);
+  const buttons = () => [...(ref.current?.querySelectorAll<HTMLElement>('button') ?? [])];
+  // A new selection starts the toolbar's Tab stop at its first control.
+  const key = selection ? refKey(selection) : '';
+  useLayoutEffect(() => {
+    current.current = 0;
+  }, [key]);
+  /** Too narrow for everything (a phone frame, many actions), the selection's name is the last thing to give way.
+   *  First Edit with AI and Edit text, which More actions also offers, step out and the labelled buttons keep only their
+   *  icon; if the name is still cut, the parent link goes too (Escape still selects the parent). */
+  const [compact, setCompact] = useState(0);
+  useLayoutEffect(() => setCompact(0), [key, frameWidth, editing, !!onReveal, inspectorHidden, !!onEditText, name, parent, layerSet, structure, askOffered]); // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => {
+    const width = ref.current?.offsetWidth ?? 0;
+    if (width && width !== w) (setW(width), onWidth(width));
+    // Pressure is the name, or its parent, cut short of its own cap (a long name at its cap is not short of room). The
+    // parent link counts only at the first step: the second takes it away.
+    const cut = (text: HTMLElement | null | undefined, box = text) => !!text && !!box && text.scrollWidth > text.clientWidth + 1 && box.clientWidth < parseFloat(getComputedStyle(box).maxWidth) - 1;
+    const label = ref.current?.querySelector<HTMLElement>('.name .label');
+    const link = ref.current?.querySelector<HTMLElement>('.name .of.link');
+    if (compact < 2 && (cut(label) || (compact < 1 && cut(link?.querySelector<HTMLElement>('.ellipsis'), link)))) setCompact(compact + 1);
+    // Roving tab stop: exactly one button is in the Tab order, the last one used. A control that keeps focus while
+    // the selection changes under it (Previous or Next item) keeps the Tab stop, wherever the chip's controls now are.
+    const list = buttons();
+    const focused = list.indexOf(document.activeElement as HTMLElement);
+    if (focused >= 0) current.current = focused;
+    const keep = Math.min(current.current, list.length - 1);
+    list.forEach((b, i) => (b.tabIndex = i === keep ? 0 : -1));
+    if (orphaned()) list[keep]?.focus();
+  });
+  // When the chip itself goes (the selection was deleted or cleared) while it had focus, the canvas keeps it.
+  useEffect(
+    () => () => {
+      if (focusIn.current) requestAnimationFrame(() => orphaned() && onLostFocus());
+    },
+    [] // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  const t = structuralTarget(selection);
+  const snapState = useStore((s) => s.snapshot?.state);
+  // Locked, or inside a locked section (#2404): the chip says so, and offers its Unlock.
+  const lockCmd = snapState && selection ? lockCommand(snapState, selection) : null;
+  const lock = lockCmd?.locked ? lockCmd : null;
+  // Locked where it can't be unlocked from here (read-only, Content mode, a guest): said all the same.
+  const lockedOnly = !lock && !!snapState && !!selectionLock(snapState, selection);
+  const top = -CHIP_H - 6;
+  const left = chipLeft(box.left, w, frameWidth, view);
+  const parentRef = selection?.instancePath.length ? { owner: selection.owner, instancePath: selection.instancePath.slice(0, -1), nodeId: selection.instancePath[selection.instancePath.length - 1] } : null;
+  const structural = structure && !!t && !selection?.instancePath.length;
+  // Not inside a locked layer (#2404), which takes no copy.
+  const canEdit = structural && t!.owner.kind !== 'shell' && !(snapState && selectionLock(snapState, t)?.own === false);
+  // With layers selected together in Layers, the chip's commands (like their shortcuts) move and duplicate them all.
+  const group = layerSet ? liveGroup() : null;
+  // Locked (#2404), inside a locked layer or holding one: not moved (a Duplicate is the author's own copy).
+  // With layers selected together, one such layer among them holds them all where they are.
+  const fixed = !!snapState && heldByLock(snapState, t, group);
+  const canReorder = structural && !fixed && !!sib && sib.count > 1;
+  // A drag takes it among its siblings, or (a lone card in a column too) to another place on the page.
+  const canGrip = canReorder || (structural && !fixed && canMove);
+  const canUp = group ? group.indexes[0] > 0 : !!sib && sib.index > 0;
+  const canDown = group ? group.indexes[group.indexes.length - 1] < group.list.length - 1 : !!sib && sib.index < sib.count - 1;
+  const canPrev = !!item && !stepBlocked?.prev && !!stepItem(item.parts, item.n, -1);
+  const canNext = !!item && !stepBlocked?.next && !!stepItem(item.parts, item.n, 1);
+  // An unavailable control says why, in its tooltip (its state line, which is also its description).
+  const prevWhy = item?.n === 1 ? 'This is the first item' : 'No earlier item shows this part';
+  const nextWhy = item && item.n === item.count ? 'This is the last item' : 'No later item shows this part';
+  // Layers selected together are held back by whichever of them is at the end, not always the one named.
+  const upWhy = group ? 'One of these is already first' : 'Already first';
+  const downWhy = group ? 'One of these is already last' : 'Already last';
+  // Layers selected together: the chip names the one picked and counts the rest, which its moves and Duplicate act on too.
+  const others = group ? group.indexes.length - 1 : 0;
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const list = buttons();
+    const i = list.indexOf(document.activeElement as HTMLElement);
+    if (i < 0) return;
+    const n = e.key === 'ArrowRight' ? (i + 1) % list.length : e.key === 'ArrowLeft' ? (i - 1 + list.length) % list.length : e.key === 'Home' ? 0 : e.key === 'End' ? list.length - 1 : null;
+    if (n === null) return;
+    e.preventDefault();
+    e.stopPropagation();
+    current.current = n;
+    list.forEach((b, j) => (b.tabIndex = j === n ? 0 : -1));
+    list[n].focus();
+  };
+  // A disabled move stays focusable (APG toolbar), so it is marked aria-disabled and ignores the press.
+  const guard = (ok: boolean, fn: () => void) => () => ok && fn();
+  const trackFocus = (e: React.FocusEvent) => {
+    focusIn.current = true;
+    lastFocused.current = e.target as HTMLElement;
+    const list = buttons();
+    const i = list.indexOf(e.target as HTMLElement);
+    if (i < 0) return;
+    // A press or a programmatic focus moves the toolbar's one Tab stop too, as the arrow keys do.
+    current.current = i;
+    list.forEach((b, j) => (b.tabIndex = j === i ? 0 : -1));
+  };
+  // Focus moving to nothing may mean its control was removed; orphaned() tells that from a plain blur.
+  const trackBlur = (e: React.FocusEvent) => {
+    if (e.relatedTarget && !ref.current?.contains(e.relatedTarget as Node)) focusIn.current = false;
+  };
+  // While its text is being edited on the page, the chip says so and offers the way out: Done keeps the change
+  // (as a click anywhere else does), Escape on the page puts the text back.
+  if (editing) {
+    const what = /^[A-Z][a-z]/.test(name) ? name[0].toLowerCase() + name.slice(1) : name;
+    // Over a narrow frame (Phone at a small zoom) the hints give their room to what the edit is and to Done: Esc to
+    // cancel is left to the chip's description and Done's ⌘↩ to its key shortcut, rather than squeezing "Editing
+    // text" to a letter.
+    const hint = (view ? Math.min(frameWidth, view.right - view.left) : frameWidth) >= 300;
+    return (
+      <div ref={ref} className="ov-chip strip editing" style={{ left, top, maxWidth: view ? Math.min(frameWidth, view.right - view.left) : frameWidth }} role="toolbar" aria-label={`Editing ${what}`} aria-description={hint ? undefined : 'Esc to cancel'} onKeyDown={onKeyDown} onFocus={trackFocus} onBlur={trackBlur}>
+        <span className="name">
+          <Pencil />
+          <span className="label">Editing {what}</span>
+          {hint && (
+            <>
+              <span className="dot" aria-hidden="true">
+                ·
+              </span>
+              <span className="of">Esc to cancel</span>
+            </>
+          )}
+        </span>
+        <button className="chip-text raised" aria-keyshortcuts={ariaKeys('Meta+Enter')} onClick={onDone}>
+          <Check /> Done {hint && <kbd>{keys('⌘↩')}</kbd>}
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div
+      ref={ref}
+      className="ov-chip strip"
+      style={{ left, top, maxWidth: view ? Math.min(frameWidth, view.right - view.left) : frameWidth }}
+      role="toolbar"
+      // Which of a repeated part it acts on (one card, or every card) is part of what the toolbar is for.
+      aria-label={`${name}${others > 0 ? ` and ${others} more` : item ? `, ${item.n} of ${item.count}` : repeats > 1 ? `, all ${repeats} ${repeatsLabel}` : ''} actions`}
+      onKeyDown={onKeyDown}
+      onFocus={trackFocus}
+      onBlur={trackBlur}
+    >
+      {canGrip && !group && (
+        // Pointer-only, so it is hidden from assistive tech: Move up and Move down are its equivalent. A drag moves one
+        // element, so it is not offered while layers are selected together (the arrows move them all).
+        <Tooltip label="Drag to move">
+          <span className="icon-btn grip" aria-hidden="true" onPointerDown={onGrip}>
+            <GripVertical />
+          </span>
+        </Tooltip>
+      )}
+      <span className="name">
+        {icon}
+        <span className="label">{name}</span>
+        {parent && parentRef && compact < 2 && (
+          <Tooltip label={`Select ${parent}`} shortcut="stepOut">
+            <button className="of link" aria-label={`in ${parent}: select it`} onClick={() => setState({ selection: parentRef })}>
+              <span className="ellipsis">in {parent}</span>
+            </button>
+          </Tooltip>
+        )}
+        {/* The part in every card (picked in Layers): say so. One card picked on the page says which, beside it. */}
+        {!item && repeats > 1 && <span className="of">· all {repeats} {repeatsLabel}</span>}
+        {others > 0 && <span className="of">and {others} more</span>}
+      </span>
+      {item && (
+        // The same part in the card before or after: the selection moves, the list never changes. Outside the name,
+        // which gives way first, so the steps are never clipped while they can be focused.
+        <>
+          <span className="chip-sep" aria-hidden="true" />
+          <span className="chip-step">
+            <Tooltip label="Previous item" state={canPrev ? undefined : prevWhy}>
+              <button className="icon-btn step" aria-label="Previous item" aria-disabled={!canPrev || undefined} onClick={guard(canPrev, () => onStep(-1))}>
+                <ChevronLeft />
+              </button>
+            </Tooltip>
+            <span className="of" data-testid="chip-item-pos">
+              {item.n} of {item.count}
+            </span>
+            <Tooltip label="Next item" state={canNext ? undefined : nextWhy}>
+              <button className="icon-btn step" aria-label="Next item" aria-disabled={!canNext || undefined} onClick={guard(canNext, () => onStep(1))}>
+                <ChevronRight />
+              </button>
+            </Tooltip>
+          </span>
+        </>
+      )}
+      {lock && (
+        // Locked (#2404): said beside its name, with the one change it takes a click away.
+        <>
+          <span className="chip-sep" aria-hidden="true" />
+          <Tooltip label={lock.label} state="Locked against changes">
+            <button className={`chip-text locked${compact ? ' icon-only' : ''}`} aria-label={`Locked. ${lock.label}`} data-testid="chip-unlock" onClick={() => void lock.run()}>
+              <Lock />
+              {!compact && 'Unlock'}
+            </button>
+          </Tooltip>
+        </>
+      )}
+      {lockedOnly && (
+        <Tooltip label="Locked against changes">
+          <span className="chip-text locked" role="img" aria-label="Locked">
+            <Lock />
+          </span>
+        </Tooltip>
+      )}
+      {((!compact && (askOffered || onEditText)) || onReveal || inspectorHidden) && <span className="chip-sep" aria-hidden="true" />}
+      {!compact && askOffered && (
+        <Tooltip label="Edit with AI…" shortcut="askAi">
+          <button className="icon-btn" aria-label="Edit with AI…" onClick={() => askAiAbout(selection, true)}>
+            <Sparkles />
+          </button>
+        </Tooltip>
+      )}
+      {onEditText && !compact && (
+        <Tooltip label="Edit text" state="Double-clicking it works too">
+          <button className="icon-btn" aria-label="Edit text" onClick={onEditText}>
+            <Pencil />
+          </button>
+        </Tooltip>
+      )}
+      {/* Scrolled right out of view, the selection has no outline on the page: this brings it back. */}
+      {onReveal && (
+        <Tooltip label={compact ? 'Show on the page' : undefined} state="Scrolls the page back to it">
+          <button className={`chip-text${compact ? ' icon-only' : ''}`} aria-label="Show on the page" onClick={onReveal}>
+            <LocateFixed />
+            {!compact && 'Show'}
+          </button>
+        </Tooltip>
+      )}
+      {inspectorHidden && (
+        <Tooltip label={compact ? 'Inspect' : undefined} state="Shows this in the inspector">
+          <button
+            className={`chip-text${compact ? ' icon-only' : ''}`}
+            aria-label="Inspect"
+            onClick={() => {
+              setState({ dockOpen: true, rightTab: 'inspect' });
+              // Focus follows into the inspector, landing on the selection's first control.
+              focusInspector();
+            }}
+          >
+            <PanelRight />
+            {!compact && 'Inspect'}
+          </button>
+        </Tooltip>
+      )}
+      {(canReorder || canEdit) && <span className="chip-sep" aria-hidden="true" />}
+      {canReorder && (
+        <>
+          <Tooltip label="Move up" shortcut="moveUp" state={canUp ? undefined : upWhy}>
+            <button className="icon-btn" aria-label="Move up" aria-disabled={!canUp || undefined} onClick={guard(canUp, () => onMove(-1))}>
+              <ArrowUp />
+            </button>
+          </Tooltip>
+          <Tooltip label="Move down" shortcut="moveDown" state={canDown ? undefined : downWhy}>
+            <button className="icon-btn" aria-label="Move down" aria-disabled={!canDown || undefined} onClick={guard(canDown, () => onMove(1))}>
+              <ArrowDown />
+            </button>
+          </Tooltip>
+        </>
+      )}
+      {canEdit && (
+        <Tooltip label={others > 0 ? `Duplicate all ${others + 1}` : 'Duplicate'} shortcut="duplicate">
+          <button className="icon-btn" aria-label={others > 0 ? `Duplicate all ${others + 1}` : 'Duplicate'} onClick={() => void duplicateLayers()}>
+            <Copy />
+          </button>
+        </Tooltip>
+      )}
+      <span className="chip-sep" aria-hidden="true" />
+      <Tooltip label={others > 0 ? `More actions for ${name}` : 'More actions'}>
+        <button
+          className="icon-btn more"
+          // With layers selected together, its menu acts on the one named, not on the group the moves and Duplicate take.
+          aria-label={others > 0 ? `More actions for ${name}` : 'More actions'}
+          {...more}
+          onClick={(e) => onMore(e.currentTarget)}
+          onKeyDown={(e) => {
+            // APG menu button: Down opens on the first item, Up on the last. Modified arrows stay shortcuts
+            // (⇧⌘↑/↓ moves the section).
+            if ((e.key !== 'ArrowDown' && e.key !== 'ArrowUp') || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+            e.preventDefault();
+            e.stopPropagation();
+            onMore(e.currentTarget, e.key === 'ArrowUp');
+          }}
+        >
+          <Ellipsis />
+        </button>
+      </Tooltip>
+    </div>
+  );
+}

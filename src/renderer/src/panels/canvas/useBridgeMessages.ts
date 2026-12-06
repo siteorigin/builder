@@ -1,0 +1,815 @@
+/** The canvas's side of the preview bridge: every message the frame sends, taken for the canvas showing it. */
+import { useEffect, type Dispatch, type RefObject, type SetStateAction } from 'react';
+import { activeWorkspace, canvasCovered } from '../../lib/workspace';
+import { reportRefused } from '../../lib/pending';
+import { clickTargetIn } from '../../lib/model';
+import type { ElementRef } from '@shared/types';
+import { refKey, sameRef } from '@shared/types';
+import { aiActivity, api, commitDraft, getOverlay, getState, setOverlay, setState, toast, type Rect } from '../../store';
+import { PROTOCOL, acceptMessage, staleFor, viewAfter, type BridgeMessage, type FrameView } from '../../lib/bridge';
+import { bindDescOf, chainOf, descOrNull, selectedTextsOf, emptyAreaOf, rectList, sameRects, slotBoxes, spacingOf, type FrameEmptyArea, type FrameSpacing, type SlotBox } from '../../lib/payload';
+import { blocksFromDom, richDom } from '../../lib/richtext';
+import { collectionIndexRoutes, linkRoutes } from '@shared/archives';
+import { gatedPick, type PageGate } from '../../lib/page-gate';
+import { followed, followReport, samePath, type FrameNav } from '../../lib/frame-nav';
+import { inlineLinkProblem } from '../../lib/link-problems';
+import type { RevealTarget } from '../../lib/reveal';
+import { arrivalShown, takeArrival } from '../../lib/arrival';
+import { externalLink } from '@shared/links';
+import { confirmOpenExternal } from '../../lib/open-external';
+import { richTextToMarkdown } from '@shared/richtext';
+import { hasDarkPalette } from '@shared/color-scheme';
+import { codeTextTarget, computedAt, inDefinition, resolveRef, type BridgeDesc, type CodeTextTarget } from '../../lib/model';
+import type { StudioLoads } from '../../lib/studio';
+import { canvasTextLimit, canvasTooLargeReport, canInlineEdit, canInlineEditCode, commitCodeText, commitText, showsCodeText, showsInlineText, selectOnPage } from '../../lib/actions';
+import type { KeptFrame } from '@shared/kept-page';
+import { pointerPickOnPage } from '../../lib/inspector-focus';
+import { keyboardLeavesPage } from '../../lib/clip-keys';
+import { formSendOf, formsOf, sendSettled, type FormSend, type PracticeResult, type PreviewForm } from '../../lib/form-practice';
+import { isRemoteShell, loadedRevision, shellRole } from '../../lib/remote-session';
+import { canvasPickPanel, doubleClickPanel, rightSideKey } from '../../lib/right-rail';
+import { contentJumpsOffered, entryTitle, openEntryFrom, sectionOf } from '../../lib/collection-jumps';
+import { codeTextEntry, entryAt } from '../../lib/entry-source';
+import { isReadOnlyCollection } from '../../lib/content';
+import { shownView, viewKey, type ShownView } from '../../lib/template-view';
+import { addressPath, frameEntry, observe, type FrameEntry, type VisitorHistory } from '../../lib/preview-history';
+import { perfCount, perfMark, perfOn, perfWork } from '../../lib/perf';
+import { copyEditing, copyGrant } from '../../lib/copy-only';
+import { leavingForPage, visitWanted, visitWantedReload } from './navigation';
+import { editDescKey, frameTextFocus } from './inline-edit-state';
+
+/** Whether two reports measured the same element (or both nothing). */
+const sameMeasured = (a: BridgeDesc | null, b: BridgeDesc | null) => a === b || (!!a && !!b && a.ctx === b.ctx && a.node === b.node && (a.items || '') === (b.items || '') && (a.part || '') === (b.part || '') && a.slot === b.slot);
+
+/** Where a click the page gate held was made: the frame, the view and way of editing it, and what was selected then. */
+/** A click held for the page to catch up, with what the editor showed when it was made (`right`: lib/right-rail rightSideKey). */
+export type HeldPick = { session: string; scene: string; selection: string | null; right: string; madeAt: number };
+const selectionKey = (s: ReturnType<typeof getState>): string | null => (s.selection ? refKey(s.selection) : null);
+const sceneKey = (s: ReturnType<typeof getState>): string => JSON.stringify([viewKey(s), s.mode, s.definitionMode?.definitionId ?? null, !!s.definitionMode?.studio, s.definitionMode?.studio?.board ?? null]);
+/**
+ * Everything a bridge message handler reaches in the canvas, gathered on every render (the handler is bound again
+ * each render, so it sees that render's frame, session and page).
+ */
+export interface BridgeContext {
+  // What this render of the canvas shows, as it was when the handler was bound.
+  origin: string | null;
+  practice: PracticeResult;
+  ready: boolean;
+  session: string;
+  view: ShownView | null;
+  // The canvas's refs, read and written in place by the handler.
+  arrivals: RefObject<number>;
+  assetDrag: RefObject<{ end: (commit: boolean) => void; remeasure: () => void } | null>;
+  errorAt: RefObject<number | null>;
+  frameApplied: RefObject<number | null>;
+  frameAt: RefObject<string | null>;
+  frameLoadFailed: RefObject<boolean>;
+  frameRef: RefObject<HTMLIFrameElement | null>;
+  frameRevision: RefObject<{ session: string; revision: number } | null>;
+  frameView: RefObject<{ session: string; view: FrameView | null }>;
+  gate: RefObject<PageGate | null>;
+  ghostKey: RefObject<string | null>;
+  heldHover: RefObject<boolean>;
+  hoverChain: RefObject<BridgeDesc[] | null>;
+  hoverTimed: RefObject<{ key: string; at: number } | null>;
+  journeyRef: RefObject<VisitorHistory>;
+  keptShownRef: RefObject<boolean>;
+  lastReport: RefObject<string>;
+  liveRequestRef: RefObject<string | null>;
+  markBoxesSeen: RefObject<string>;
+  measureWaiters: RefObject<Map<string, (rects: unknown) => void>>;
+  nav: RefObject<FrameNav>;
+  overTag: RefObject<boolean>;
+  pageMessage: RefObject<((m: BridgeMessage, unmeasured: boolean, held?: HeldPick) => void) | null>;
+  pendingEdits: RefObject<Map<string, { ref: ElementRef; desc: string; base: ReturnType<typeof getState>['snapshot']; ai: number; code?: CodeTextTarget }>>;
+  placeAsked: RefObject<{ opening: string; frame: KeptFrame; key: string } | null>;
+  readySession: RefObject<string | null>;
+  recoverySeq: RefObject<number>;
+  rectsFor: RefObject<{ selected: BridgeDesc | null; hovered: BridgeDesc | null }>;
+  selTextsAt: RefObject<{ desc: string; texts: ReturnType<typeof selectedTextsOf> }>;
+  sentReveal: RefObject<RevealTarget | null>;
+  sentTyped: RefObject<string>;
+  shownRevision: RefObject<number>;
+  slotRectsSeen: RefObject<string>;
+  spacingSeen: RefObject<string>;
+  studioAt: RefObject<{ url: string; path: string; revision: number | undefined; definitionId: string } | null>;
+  studioLoads: RefObject<StudioLoads | null>;
+  studioPending: RefObject<boolean>;
+  studioSwap: RefObject<{ revision: number; show: () => void } | null>;
+  stylePort: RefObject<MessagePort | null>;
+  timedOut: RefObject<boolean>;
+  // The canvas's state setters.
+  setApplied: Dispatch<SetStateAction<number>>;
+  setArrival: Dispatch<SetStateAction<{ key: string; n: number } | null>>;
+  setEmptyArea: Dispatch<SetStateAction<FrameEmptyArea | null>>;
+  setForms: Dispatch<SetStateAction<PreviewForm[]>>;
+  setFormsView: Dispatch<SetStateAction<number>>;
+  setLastSend: Dispatch<SetStateAction<FormSend | null>>;
+  setMarkBoxes: Dispatch<SetStateAction<Record<string, Rect>>>;
+  setPaged: Dispatch<SetStateAction<string | null>>;
+  setReady: Dispatch<SetStateAction<boolean>>;
+  setRetrying: Dispatch<SetStateAction<boolean>>;
+  setSelTexts: Dispatch<SetStateAction<{ desc: string; texts: ReturnType<typeof selectedTextsOf> }>>;
+  setSlotRects: Dispatch<SetStateAction<SlotBox[]>>;
+  setSpacing: Dispatch<SetStateAction<FrameSpacing | null>>;
+  setTagHidden: Dispatch<SetStateAction<boolean>>;
+  // The canvas's own steps the handler takes, bound for this render.
+  arrivalScroll: (desc: BridgeDesc) => { desc: BridgeDesc; show: true } | { desc: BridgeDesc; show?: undefined };
+  backToShownPage: (path: string) => void;
+  beginTextEdit: (ref: ElementRef, desc: BridgeDesc, hit?: string, code?: CodeTextTarget, within?: BridgeDesc) => void;
+  currentZoom: () => number;
+  descFor: (ref: ElementRef | null, via?: ElementRef | null) => BridgeDesc | null;
+  endInlineEdit: (editId?: string) => void;
+  endKeptHold: (ready: boolean) => void;
+  holdForFirstScreen: (path: string) => void;
+  keyboardAt: (s: ReturnType<typeof getState>) => { frameFocused: boolean; mode: "preview" | "edit"; inlineEdit: boolean };
+  markTimedOut: (on: boolean) => void;
+  noteIssue: (message: string, texts: Array<string | undefined>, revision: number | null, studio?: { definitionId: string; revision: number | undefined }) => void;
+  notePageWorking: (revision?: number) => void;
+  notePostPreviewAt: (path: string) => void;
+  noteSitePreviewAt: (path: string) => void;
+  openContextMenu: (x: number, y: number, ref: ElementRef | null, trigger?: HTMLElement, focusLast?: boolean) => void;
+  openShownPage: () => undefined;
+  pageBehind: () => boolean;
+  pagePick: () => void;
+  pick: (chain: BridgeDesc[], deep: boolean, hovering?: boolean) => ElementRef | null;
+  post: (type: string, payload?: unknown) => void;
+  recoverRoute: (route: string, revision: number, openingSession: string) => void;
+  resolveHover: () => void;
+  setFrameError: (m: string | null) => void;
+  setJourney: (h: VisitorHistory) => void;
+  setLiveRequest: (id: string | null) => void;
+  showsStudio: () => boolean;
+  studioClicked: (chain: BridgeDesc[], ref: ElementRef) => BridgeDesc | null;
+  studioDefName: () => string | undefined;
+  swapStudio: () => void;
+  syncForcedState: () => void;
+  syncGhost: (force?: boolean) => void;
+  syncPage: (path: string) => void;
+  syncReveal: () => void;
+  syncTrack: () => void;
+  syncTypedText: () => void;
+  viewNow: () => FrameView | null;
+  visit: (path: string, fullReload?: boolean) => boolean;
+  visitorAt: (at: FrameEntry) => void;
+}
+
+/** Takes the preview frame's bridge messages for the canvas, bound again on every render. */
+export function useBridgeMessages(ctx: BridgeContext): void {
+  useEffect(() => {
+    const { origin, practice, ready, session, view, arrivals, assetDrag, errorAt, frameApplied, frameAt, frameLoadFailed, frameRef, frameRevision, frameView, gate, ghostKey, heldHover, hoverChain, hoverTimed, journeyRef, keptShownRef, lastReport, liveRequestRef, markBoxesSeen, measureWaiters, nav, overTag, pageMessage, pendingEdits, placeAsked, readySession, recoverySeq, rectsFor, selTextsAt, sentReveal, sentTyped, shownRevision, slotRectsSeen, spacingSeen, studioAt, studioLoads, studioPending, studioSwap, stylePort, timedOut, setApplied, setArrival, setEmptyArea, setForms, setFormsView, setLastSend, setMarkBoxes, setPaged, setReady, setRetrying, setSelTexts, setSlotRects, setSpacing, setTagHidden, arrivalScroll, backToShownPage, beginTextEdit, currentZoom, descFor, endInlineEdit, endKeptHold, holdForFirstScreen, keyboardAt, markTimedOut, noteIssue, notePageWorking, notePostPreviewAt, noteSitePreviewAt, openContextMenu, openShownPage, pageBehind, pagePick, pick, post, recoverRoute, resolveHover, setFrameError, setJourney, setLiveRequest, showsStudio, studioClicked, studioDefName, swapStudio, syncForcedState, syncGhost, syncPage, syncReveal, syncTrack, syncTypedText, viewNow, visit, visitorAt } = ctx;
+    const handle = (m: BridgeMessage, unmeasured: boolean, held?: HeldPick) => {
+      const s = getState();
+      const st = s.snapshot?.state;
+      const p = m.payload as Record<string, unknown>;
+      // A click held for the page to catch up is taken only on the frame, the navigation, the page and the way of
+      // editing it was made in, while nothing else has been selected since (in Layers, say), and only when the element clicked is still in
+      // the project, inside what the page showed around it.
+      if (held && (held.session !== session || m.navigationId !== viewNow()?.navigationId || held.scene !== sceneKey(s) || held.selection !== selectionKey(s) || !st || !clickTargetIn(st, chainOf(p.chain)))) return;
+      // While a save is publishing, a pick waits for the page to show it (#755): a click is taken again
+      // once the page catches up, resolved against the project as it is then; a double-click or menu is dropped, and so
+      // is any pick the canvas would not take anyway (one from a page that is leaving).
+      const gated = gatedPick(m.type, s.mode);
+      // Component Studio's board covers the frame: a pick it sends meanwhile (one made just before the board opened)
+      // is dropped, never acted on out of sight.
+      if (gated && s.definitionMode?.studio?.board) return;
+      if (gated && pageBehind()) {
+        if (gated === 'hold' && st && s.frameReady && !leavingForPage() && !canvasCovered(activeWorkspace(s))) {
+          // When the click was made is kept through every wait, for the Inspector focus it may set aside (#1476).
+          const at: HeldPick = { session, scene: sceneKey(s), selection: selectionKey(s), right: held?.right ?? rightSideKey(s), madeAt: held?.madeAt ?? performance.now() };
+          // Taken after whatever opened the gate (a page's `ready`) has finished with the frame.
+          gate.current!.hold(() => setTimeout(() => pageMessage.current?.(m, false, at)));
+        }
+        return;
+      }
+      switch (m.type) {
+        // Its first screen is drawn under the picture kept of it: the page takes the picture's place (#1766).
+        case 'firstScreen':
+          endKeptHold(true);
+          break;
+        // Whether the element the next opening selects again shows on the page's first screen (#1766).
+        case 'placeAtTop': {
+          const asked = placeAsked.current;
+          if (!asked || asked.key !== p.key || typeof p.fits !== 'boolean') break;
+          placeAsked.current = null;
+          void api.project.keepPlace(asked.opening, asked.frame, { key: asked.key, fits: p.fits }).catch(() => undefined);
+          break;
+        }
+        case 'ready': {
+          const path = String(p.path);
+          const intended = s.snapshot ? shownView(s.snapshot.state, s.pageId, s.templateMode) : null;
+          if (intended?.route && samePath(intended.route, path) && typeof p.title === 'string' && /^Error (404|500)$/.test(p.title)) {
+            frameLoadFailed.current = true;
+            frameAt.current = null;
+            // The frame is back on the editor's page, failed: it is no longer where a visitor's link went.
+            setState({ frameReady: false, ...(s.sitePreviewAt !== null ? { sitePreviewAt: null } : {}) });
+            recoverRoute(intended.route, s.snapshot!.revision, session);
+            break;
+          }
+          // A component preview reports whether the component is on the page; only the one the frame was last given counts.
+          const studio = showsStudio();
+          // A preview of a component the author has since moved on from is set up, but takes no picks until they come
+          // back to it (or the next preview replaces it).
+          let elsewhere = false;
+          if (studio) {
+            const shown = p.preview as { key?: unknown; mounted?: unknown; error?: unknown } | undefined;
+            if (!studioLoads.current!.shows(shown?.key)) break;
+            elsewhere = studioAt.current!.definitionId !== s.definitionMode?.definitionId;
+            if (shown?.mounted !== true) {
+              // Another component's failure is not this one's to report.
+              if (elsewhere) break;
+              const name = studioDefName() ?? 'The component';
+              const failed = `${name} couldn’t be shown${typeof shown?.error === 'string' && shown.error ? `: ${shown.error.slice(0, 300)}` : '.'}`;
+              // The component shown is the one that failed, and the change that failed it can be reverted.
+              noteIssue(failed, [], null, studioAt.current!);
+              setFrameError(failed);
+              setRetrying(false);
+              markTimedOut(false);
+              break;
+            }
+            if (!elsewhere) studioPending.current = false;
+          }
+          // A page loaded in full inside the same frame while previewing (a visitor's Back across documents) is
+          // followed, so the editor and the frame agree on the page.
+          // A page loaded again while an image from Assets is dragged over it will answer nothing the drag asked: it ends.
+          assetDrag.current?.end(false);
+          // The page shows the project as the preview served it: the editor's revision locally, and for the host's
+          // project in a live session, the revision its host last said its preview serves (#766).
+          shownRevision.current = isRemoteShell(s) && frameRevision.current?.session === session ? frameRevision.current.revision : loadedRevision(s);
+          gate.current!.shown(shownRevision.current);
+          const sameFrame = readySession.current === session;
+          const reloaded = sameFrame && s.mode === 'preview';
+          readySession.current = session;
+          // The page's bridge is ready for the author to work on it (src/shared/perf.ts).
+          perfMark('canvas.ready', { revision: shownRevision.current, path, mode: s.mode, studio });
+          // The visitor left the page they were on.
+          if (reloaded && !studio && s.previewReturn) setState({ previewReturn: null });
+          setReady(true);
+          frameLoadFailed.current = false;
+          // A page that arrives after Component Studio was opened, before its first preview, takes no picks either. One
+          // arriving under the picture kept of it takes its place once its first screen is drawn (#1766).
+          const takesPicks = !elsewhere && (studio || !studioPending.current);
+          setState({ frameStudio: studio });
+          if (takesPicks && !studio && keptShownRef.current) holdForFirstScreen(path);
+          else setState({ frameReady: takesPicks });
+          // What is reported about the preview on its way (it could not be prepared) stays until that one arrives.
+          if (!elsewhere) {
+            setFrameError(null);
+            setRetrying(false);
+            markTimedOut(false);
+            errorAt.current = null;
+          }
+          frameAt.current = path;
+          // A visitor may open another page while an earlier editor route's recovery timer is waiting. That timer
+          // belongs to the page it asked for and must never send the visitor back after this page has loaded.
+          if (s.mode === 'preview' && !nav.current.request) recoverySeq.current++;
+          // Scheduled once the frame's page is known, which the baseline belongs to.
+          if (!elsewhere) notePageWorking();
+          // A page loaded in full while the frame was already up (Try again, a load that could not go in place) shows the
+          // selection, as an arrival in place does (`navigated`); the first load scrolls to it once the frame is ready.
+          if ((studio || ready || nav.current.request) && getState().mode !== 'preview' && (studio || (view?.route && samePath(view.route, path)))) {
+            const desc = descFor(getState().selection);
+            if (desc) post('scrollTo', arrivalScroll(desc));
+          }
+          frameTextFocus.active = false;
+          endInlineEdit();
+          post('mode', { mode: !studio && studioPending.current ? 'edit' : getState().mode, canvas: true });
+          // Each document gets its own way for a style shown before its save (lib/style-preview).
+          stylePort.current?.close();
+          stylePort.current = null;
+          if (!studio && frameRef.current?.contentWindow && origin) {
+            // A port's messages pass straight between the editor and the frame, where a window message between them
+            // waits for the main process, which a save keeps busy.
+            const channel = new MessageChannel();
+            frameRef.current.contentWindow.postMessage({ protocolVersion: PROTOCOL, sessionId: session, navigationId: '', revision: 0, type: 'stylePort', payload: {} }, origin, [channel.port2]);
+            stylePort.current = channel.port1;
+          }
+          // A new page load knows nothing of the last one's forms or sends.
+          setForms([]);
+          setLastSend(null);
+          setLiveRequest(null);
+          setFormsView((v) => v + 1);
+          post('formPractice', { result: practice });
+          syncTrack();
+          // A new page load draws no outline of its own until it scrolls.
+          setPaged(null);
+          syncGhost(true);
+          // A new page starts with nothing revealed.
+          sentReveal.current = null;
+          syncReveal();
+          sentTyped.current = 'null';
+          syncTypedText();
+          syncForcedState();
+          // A component preview has no address of its own to go to: the frame stays on it.
+          if (studio) break;
+          const request = nav.current.request;
+          if (!sameFrame) {
+            // A new frame (another server, Try again) opened the page shown when it was made, and a request sent
+            // while it loaded never reached it: it is asked for the page shown now. Try again keeps the preview
+            // ready, so the navigate effect does not run for it.
+            nav.current.request = null;
+            // An address visitAddress opened (a post previewed) is opened again in the new frame.
+            if (visitWanted) visit(visitWanted, visitWantedReload);
+            else if (viewKey(s)) openShownPage();
+            else {
+              syncPage(path);
+              followed(nav.current, viewKey(getState()));
+            }
+          } else if (request) {
+            // A new document loaded while the editor's request was on its way (the request's own fallback, or a
+            // visitor's link): the request still stands, and goes to the new document if it is not there already.
+            if (samePath(path, request.path)) {
+              nav.current.request = null;
+              noteSitePreviewAt(path);
+            } else {
+              frameAt.current = null;
+              post('navigate', { path: request.path, navId: request.id });
+            }
+          }
+          // A page chosen in the editor that the frame has not been asked for yet wins: the navigate effect opens it.
+          else if (reloaded && viewKey(s) === nav.current.asked) {
+            syncPage(path);
+            followed(nav.current, viewKey(getState()));
+          }
+          // A document a visitor opened in full that loads after Edit began goes back to the editor's page.
+          else if (sameFrame) backToShownPage(path);
+          notePostPreviewAt(path);
+          break;
+        }
+        case 'history': {
+          if (showsStudio() || s.definitionMode?.studio) break;
+          const at = frameEntry(p);
+          if (at && getState().mode === 'preview') visitorAt(at);
+          if (at) setJourney(observe(journeyRef.current, at, getState().mode === 'preview'));
+          break;
+        }
+        case 'motion':
+          // Whether the canvas shows reduced motion: the Inspector's Replay says why it is off.
+          if (typeof p.reduce === 'boolean' && p.reduce !== getState().canvasReducedMotion) setState({ canvasReducedMotion: p.reduce });
+          break;
+        case 'colorScheme':
+          // The site's Light/Dark switch, pressed in the preview: the canvas previews that palette, as its own control would.
+          if ((p.scheme === 'light' || p.scheme === 'dark') && hasDarkPalette(st?.tokens)) setState({ previewScheme: p.scheme });
+          break;
+        case 'navigated': {
+          if (showsStudio() || s.definitionMode?.studio) break;
+          // Only the report for the page the editor last asked for counts while that request is on its way: a late
+          // report for an earlier one must not switch back to a page the author has since left. In Preview, a
+          // visitor's own link clicks then move the editor along with them; while editing, the page goes
+          // nowhere the editor did not send it.
+          const path = String(p.path);
+          if (!followReport(nav.current, path, typeof p.navId === 'number' ? p.navId : null, viewKey(getState()), getState().mode === 'preview')) {
+            // A visitor's own step that lands after Edit began goes back to the editor's page.
+            if (typeof p.navId !== 'number') backToShownPage(path);
+            break;
+          }
+          // The page the frame is showing, so following it below does not send the frame back there (which would
+          // drop a #section the visitor's link went to, and its scroll position).
+          frameAt.current = path;
+          if (getState().mode === 'preview' && typeof p.navId !== 'number') recoverySeq.current++;
+          notePostPreviewAt(path);
+          // The page arrived: it counts as working once it has gone a moment without an error.
+          if (!getState().previewIssue) notePageWorking();
+          // In Preview the page the frame is on is a visit, also when the editor opened it (the page picker).
+          const at = journeyRef.current.at;
+          if (getState().mode === 'preview' && at && samePath(addressPath(at.address), path)) setJourney(observe(journeyRef.current, at, true));
+          // An open edit is not ended here: one in the shared header outlives the page change, and the page
+          // ends any other (its element goes away) with its own cancel.
+          setState({ frameReady: !studioPending.current });
+          // A page that arrived after the canvas reported it as too slow is no longer a problem.
+          if (timedOut.current) {
+            markTimedOut(false);
+            setFrameError(null);
+            setRetrying(false);
+          }
+          syncPage(path);
+          followed(nav.current, viewKey(getState()));
+          // A visitor's step followed in Edit (the frame was never asked for a page, so any address is followed) that
+          // left the editor's page goes back to it.
+          if (typeof p.navId !== 'number') backToShownPage(path);
+          // What is outlined may be shown through a different placement on this page.
+          syncTrack();
+          // What the panel said about the last page's sends is not about this one, and nor is a live test's answer.
+          setLastSend(null);
+          setLiveRequest(null);
+          setFormsView((v) => v + 1);
+          // A selection made with the page change (a usage list showing a placement on another page) asked to be
+          // scrolled to before this page was there: now it is.
+          if (getState().mode !== 'preview') {
+            const desc = descFor(getState().selection);
+            if (desc) post('scrollTo', arrivalScroll(desc));
+          }
+          break;
+        }
+        case 'hover': {
+          const chain = chainOf(p.chain);
+          // The pointer left the page for the name of what it was over, or for its Add button: the hover stays (WCAG 1.4.13).
+          if (!chain.length && overTag.current) {
+            heldHover.current = true;
+            break;
+          }
+          // Back on the page after a kept hover: the page dropped what it outlined when the pointer left, so it is told
+          // again even when the hover is the same.
+          const held = heldHover.current;
+          heldHover.current = false;
+          hoverChain.current = chain;
+          const was = perfOn ? getOverlay().hover : null;
+          resolveHover();
+          if (held) syncTrack();
+          // The pointer reached another element: its outline is timed from the move in the page to the frame that
+          // paints it (the `canvas` scenario).
+          if (perfOn) {
+            perfCount('canvas.hoverReports');
+            const now = getOverlay().hover;
+            if (now && !sameRef(now, was)) hoverTimed.current = { key: refKey(now), at: typeof p.at === 'number' ? p.at : NaN };
+          }
+          break;
+        }
+        case 'rects': {
+          if (perfOn) {
+            perfCount('canvas.rectReports');
+            // The page's own time measuring is not part of what it reports.
+            const { measureMs: _measureMs, ...report } = p;
+            const seen = JSON.stringify(report);
+            if (seen === lastReport.current) perfCount('canvas.rectReportsSame');
+            lastReport.current = seen;
+          }
+          const hovered = rectList(p.hovered);
+          const selected = rectList(p.selected);
+          // The page drawing the selection's outline as it scrolls, as the editor would draw it now (the key it was drawn
+          // for: the room, the zoom, the colour), for the selection the editor has: its own steps aside.
+          const sel = s.selection;
+          setPaged(typeof p.ghost === 'string' && p.ghost === ghostKey.current && sel && JSON.stringify(descFor(sel)) === JSON.stringify(p.selectedDesc ?? null) ? JSON.stringify([refKey(sel), p.ghost]) : null);
+          // The pointer is on the name of what it was over (or its Add button): that element keeps its outline while it
+          // rests there.
+          const kept = !hovered.length && overTag.current;
+          const measuredBefore = rectsFor.current;
+          rectsFor.current = { selected: descOrNull(p.selectedDesc), hovered: kept ? rectsFor.current.hovered : descOrNull(p.hoveredDesc) };
+          // A list that did not move keeps the one drawn, and a report where nothing moved changes nothing: the canvas is
+          // not drawn again for it (the page reports every frame while anything moves). One measured for something else
+          // is drawn, even with the same boxes: two elements can share a box, and what is drawn on it (an Add button)
+          // belongs to the one it was measured for.
+          const was = getOverlay().rects;
+          const next = { selected: sameRects(selected, was.selected), hovered: kept ? was.hovered : sameRects(hovered, was.hovered), revealed: sameRects(rectList(p.revealed), was.revealed), headers: sameRects(rectList(p.headers), was.headers) };
+          const remeasured = !sameMeasured(measuredBefore.selected, rectsFor.current.selected) || !sameMeasured(measuredBefore.hovered, rectsFor.current.hovered);
+          if (remeasured || next.selected !== was.selected || next.hovered !== was.hovered || next.revealed !== was.revealed || next.headers !== was.headers) setOverlay({ rects: next });
+          // The others' marks: kept only when they move, as the slots' are.
+          const peerBoxes: Record<string, Rect> = {};
+          if (Array.isArray(p.marks)) for (const m of p.marks.slice(0, 32)) if (m && typeof m.key === 'string') for (const r of rectList([m.box])) peerBoxes[m.key] = r;
+          const peerSeen = JSON.stringify(peerBoxes);
+          if (peerSeen !== markBoxesSeen.current) {
+            markBoxesSeen.current = peerSeen;
+            setMarkBoxes(peerBoxes);
+          }
+          const slots = slotBoxes(p.slots);
+          const slotsSeen = JSON.stringify(slots);
+          if (slotsSeen !== slotRectsSeen.current) {
+            slotRectsSeen.current = slotsSeen;
+            setSlotRects(slots);
+          }
+          // An element just inserted now shows in view (mounted, and scrolled to): its outline arrives with a brief
+          // highlight. Only for a report measured for it, on its own page, while its outline is drawn (editing, the
+          // frame showing the page the editor has, Site styles closed).
+          const shownPage = st && s.pageId ? st.pages[s.pageId] : null;
+          const drawn = s.mode === 'edit' && s.frameReady && !(s.rightTab === 'styles' && s.dockOpen);
+          const own = drawn && shownPage && samePath(shownPage.route, frameAt.current) ? descFor(s.selection) : null;
+          if (takeArrival(s.selection, arrivalShown(descOrNull(p.selectedDesc), own, selected[0], p.viewport)) && s.selection) setArrival({ key: refKey(s.selection), n: ++arrivals.current });
+          const area = emptyAreaOf(p.empty);
+          setEmptyArea((was) => (JSON.stringify(was) === JSON.stringify(area) ? was : area));
+          // Kept only when it changes: the page reports every frame while it scrolls.
+          const sp = spacingOf(p.spacing);
+          const seen = JSON.stringify(sp);
+          if (seen !== spacingSeen.current) {
+            spacingSeen.current = seen;
+            setSpacing(sp);
+          }
+          // Kept only when it changes, with the selection it was found in.
+          const texts = { desc: JSON.stringify(p.selectedDesc ?? null), texts: selectedTextsOf(p.selectedTexts) };
+          if (JSON.stringify(texts) !== JSON.stringify(selTextsAt.current)) {
+            selTextsAt.current = texts;
+            setSelTexts(texts);
+          }
+          break;
+        }
+        case 'select': {
+          // A pick on a page the editor has not yet confirmed (one leaving) selects nothing: also one made while another
+          // page chosen in Pages a moment ago waits to open, which then opens. Nor does one that arrives once a workspace
+          // covers the canvas (#700): the page is out of sight. One on a page a save has not reached yet waits for it
+          // (#735, #755: see the gate above the switch).
+          if (!st || !s.frameReady || leavingForPage() || canvasCovered(activeWorkspace(s))) return;
+          perfMark('canvas.select');
+          pagePick();
+          const chain = chainOf(p.chain);
+          const next = pick(chain, !!p.alt || !!p.meta);
+          const before = JSON.stringify(s.selection ?? null);
+          selectOnPage(next);
+          // A pick the pointer made on the page leaves no focus ring in the Inspector (#1476). Compared whole, as the
+          // Inspector keys its content (a part named in Component Studio is a new panel).
+          if (p.pointer === true) pointerPickOnPage({ changed: JSON.stringify(getState().selection ?? null) !== before, madeAt: held?.madeAt });
+          // The element picked shows in the Inspector, in the AI column's place where the AI shows (lib/right-rail), unless
+          // the right side has changed since the click was made (one held for the page to catch up). Before the blur below,
+          // so focus is still the page's and stays with the selection.
+          const now = getState();
+          const panel = next && (!held || held.right === rightSideKey(now)) ? canvasPickPanel(now) : null;
+          if (panel) setState(panel);
+          // A press of the pointer on the page makes the selection the keyboard's target (lib/clip-keys, #1361). Blurred
+          // rather than moved, as pagePick does: the window's last input was a key, so a moved focus would draw a ring.
+          if (keyboardLeavesPage(keyboardAt(s), { pointer: p.pointer, picked: !!next, held: !!held })) frameRef.current?.blur();
+          break;
+        }
+        case 'dblclick': {
+          if (!st || !s.frameReady || leavingForPage() || canvasCovered(activeWorkspace(s))) return;
+          const chain = chainOf(p.chain);
+          const ref = pick(chain, true);
+          // Text a code placement's author marked as showing one of its properties, or a list item's field: typed
+          // over where it shows, with what the double-click selects (the placement, or its part) selected.
+          const bound = bindDescOf(p.bind);
+          const marked = bound;
+          const code = bound && ref && !s.definitionMode ? codeTextTarget(st, bound) : null;
+          if (ref && bound && canInlineEditCode(code)) {
+            selectOnPage(ref);
+            const hit = typeof p.hit === 'string' && p.hit.length <= 20 ? p.hit : undefined;
+            beginTextEdit(ref, bound, hit, code);
+            break;
+          }
+          // In Component Studio the element double-clicked is the one edited, as the preview names it: a list's item
+          // the selection leaves out (one only a sample has, or one inside another list's item) is still that item.
+          const clicked = ref && s.definitionMode?.studio ? studioClicked(chain, ref) : null;
+          const desc = ref && canInlineEdit(ref) ? (clicked ?? descFor(ref)) : null;
+          if (ref && desc) {
+            selectOnPage(ref);
+            // The double-click it answers, so the edit starts at the word clicked (and not after a newer one).
+            const hit = typeof p.hit === 'string' && p.hit.length <= 20 ? p.hit : undefined;
+            beginTextEdit(ref, desc, hit);
+          } else if (ref) {
+            // Nothing here to type into: the double-click asks for the element's Inspector (lib/right-rail).
+            selectOnPage(ref, doubleClickPanel(s));
+            const r = resolveRef(st, ref);
+            const bound = r.node?.kind === 'text' ? r.node.text : r.node?.kind === 'link' ? r.node.label : undefined;
+            // Words shown for one entry of a collection: a connected list's card or a loop's row, a code component's included.
+            const sample = s.templateMode && !s.templateMode.archive ? s.templateMode.entryId : null;
+            // Text a code component marks in a connected list's item is that entry's too, with or without a part to select.
+            const shownEntry = (r.node?.kind === 'text' || r.node?.kind === 'link' || (!r.node && !!ref.partId) ? entryAt(st, ref, sample) : null) ?? (marked && !s.definitionMode ? codeTextEntry(st, marked, sample) : null);
+            // A copy editor (#1318) types here only into a page's own text and the copy the host lets it change (#2191),
+            // and only while editing is not paused: a section's other words say where to go instead of doing nothing.
+            // A live session's viewer types nothing on the host's page (#2778): its role says so.
+            if (shellRole(s) === 'viewer') {
+              if (r.node?.kind === 'text' || r.node?.kind === 'link' || code || ref.instancePath.length || r.node?.kind === 'instance') toast(s.snapshot?.readOnly?.reason ?? 'Only the host can change this text.', 'info');
+            } else if (shownEntry) {
+              // A card or row showing one entry of a collection shows that entry's words, changed only in Content's writer (#3018).
+              const title = entryTitle(shownEntry);
+              const synced = isReadOnlyCollection(shownEntry.collection);
+              toast(
+                `This shows “${title}” from ${shownEntry.collection.settings.name}${synced ? ', which is synced from its source' : ''}, so it is changed in the entry.`,
+                'info',
+                contentJumpsOffered(s) ? { label: `${synced ? 'View' : 'Edit'} ${title}`, run: () => void openEntryFrom(shownEntry, { section: sectionOf(st, ref), item: ref }) } : undefined
+              );
+            } else if (copyGrant(s.snapshot) && (r.node?.kind === 'text' || r.node?.kind === 'link' || code))
+              toast(copyEditing(s.snapshot) ? 'Only the host can change this text. What you can change here is in the Inspector.' : s.snapshot!.readOnly!.reason, 'info');
+            // Words a section shows without marking them (a tab's label) are changed in the Inspector, when they may be.
+            else if (copyGrant(s.snapshot) && (ref.instancePath.length || r.node?.kind === 'instance')) toast(copyEditing(s.snapshot) ? 'What you can change in this section is in the Inspector.' : s.snapshot!.readOnly!.reason, 'info');
+            // A computed list's card shows an entry's own words, changed in that entry.
+            else if (computedAt(st, ref, bound)) toast('This comes from an entry the list shows. Change it in that entry, under Content.', 'info');
+            else if (ref.owner.kind === 'template' && (r.node?.kind === 'text' || r.node?.kind === 'link'))
+              toast('This shows each entry’s own words, so it is edited in the entry. Choose what it shows in the Inspector.', 'info');
+            else if (r.node?.kind === 'text' || r.node?.kind === 'link')
+              toast(
+                s.definitionMode && inDefinition(ref, s.definitionMode.definitionId)
+                  ? 'Each placement fills in this text. Change its default in the Inspector, or click Done editing to change it on a page.'
+                  : 'This text is part of the component design. Use Edit everywhere or Make unique to change it.'
+              );
+          }
+          break;
+        }
+        case 'textCommit': {
+          const editId = String(p.editId);
+          const edit = pendingEdits.current.get(editId);
+          if (!edit) break;
+          endInlineEdit(editId);
+          const d = descOrNull(p.desc);
+          // Accept only the commit for an edit the editor started, on that exact element. Text whose element changed
+          // or went away while it was typed (the page was updated from somewhere else) is still committed, against
+          // the element as it was: it is checked before it is applied and kept for the author if it cannot be.
+          if (!d || editDescKey(d) !== edit.desc) break;
+          // Text the editor keeps nothing of goes back to what the page showed, so it never looks saved.
+          const putBack = () => post('restoreText', { editId });
+          if (!edit.base && !(edit.code ? canInlineEditCode(edit.code) : canInlineEdit(edit.ref))) {
+            putBack();
+            break;
+          }
+          // Rich text arrives as a copy of its structure (marks, lists and links included), plain text as a string.
+          const dom = p.rich !== undefined ? richDom(p.rich) : null;
+          const live = getState().snapshot?.state;
+          // Links to entries' pages and terms' archives read back as what they were stored as (#2278).
+          const rich = dom ? blocksFromDom(dom, live?.pages ?? {}, undefined, live ? collectionIndexRoutes(live) : {}, live ? linkRoutes(live) : {}) : null;
+          // Plain text of any length the page could send is held to its field's own limit when it is saved (#1447).
+          const value = rich ? rich.blocks : p.rich === undefined && typeof p.text === 'string' ? p.text : null;
+          if (rich?.droppedLinks) {
+            toast('A link pointed to something that is not a page, web address, email or phone number, so it was removed.', 'error');
+            reportRefused('A link pointed to something that is not a page, web address, email or phone number, so it was removed.');
+          }
+          // Rich text with more blocks than a field takes goes on to be refused there, with its text offered back.
+          if (value === null) {
+            toast('That text change could not be saved.', 'error');
+            reportRefused('That text change could not be saved.');
+            putBack();
+            break;
+          }
+          // Typed on the page, like any typed edit: if the AI ran meanwhile, it is the edit of the text as it was
+          // when editing began, checked before it is applied (held while the AI works).
+          const snap = getState().snapshot;
+          const typedText = typeof value === 'string' ? value : richTextToMarkdown(value, snap?.state.pages ?? {});
+          // An edit that leaves the field as it was rebuilds nothing: the page puts back the text it showed.
+          const restore = (r: 'restore' | void) => void (r === 'restore' && putBack());
+          const commit = (base: typeof edit.base | undefined) => (edit.code ? commitCodeText(edit.code, value, base) : commitText(edit.ref, value, base));
+          if (snap?.aiBusy || aiActivity() !== edit.ai) commitDraft(edit.base, () => void commit(edit.base).then(restore), typedText, { check: true });
+          else {
+            // Built from the field editing began on, and written only while it still holds what it held then (see
+            // commitOps). Text handed back because an update re-rendered its element may have been typed over text
+            // the page showed before it caught up with the project: then it waits for the author to look.
+            // Rich text has no plain baseline to compare, so a re-rendered one always waits for the author to look.
+            const shown = p.detached === true && typeof p.before === 'string' ? p.before : null;
+            const shows = (base: NonNullable<typeof edit.base>, words: string) => (edit.code ? showsCodeText(base, edit.code, words) : showsInlineText(base, edit.ref, words));
+            const review = !!edit.base && p.detached === true && (shown === null ? Array.isArray(value) : !shows(edit.base, shown));
+            commitDraft(edit.base, () => void commit(edit.base ?? undefined).then(restore), typedText, review ? { review, ...(shown !== null ? { shown } : {}) } : {});
+          }
+          break;
+        }
+        case 'checkLink': {
+          // A destination typed in the page's link field, checked against the site's pages before the words are
+          // linked: the field keeps it, and says what is wrong, until it names somewhere the site can link to.
+          if (!pendingEdits.current.has(String(p.editId)) || typeof p.href !== 'string') break;
+          const live = getState().snapshot?.state;
+          const problem = inlineLinkProblem(p.href.slice(0, 2000), live?.pages ?? {}, live ? collectionIndexRoutes(live) : {}, live ? linkRoutes(live) : {});
+          post('linkChecked', { check: p.check, ...(problem ? { problem } : {}) });
+          break;
+        }
+        case 'linkDropped':
+          // Saving or leaving handed back the text without the link still being typed there.
+          if (pendingEdits.current.has(String(p.editId))) {
+            toast('The link you were typing on the page was not applied, so it was left out.', 'error');
+            reportRefused('The link you were typing on the page was not applied, so it was left out.');
+          }
+          break;
+        case 'textCancel': {
+          const edit = pendingEdits.current.get(String(p.editId));
+          if (!edit) break;
+          endInlineEdit(String(p.editId));
+          if (p.reason === 'too-large') {
+            // Said with the limit of the field the text was for, which no other panel lifts (#1447).
+            const snap = getState().snapshot;
+            const message = canvasTooLargeReport(p, snap ? canvasTextLimit(snap, edit) : null);
+            toast(message, 'error');
+            reportRefused(message);
+          }
+          break;
+        }
+        case 'key':
+          // Shortcuts are taken from trusted keyboard input (see App), never from the page. Escape only hides the
+          // hover name (WCAG 1.4.13), which changes nothing in the project, so the page's report of it counts.
+          if (p.key === 'Escape' && getOverlay().hover) setTagHidden(true);
+          break;
+        case 'textFocus':
+          frameTextFocus.active = p.on === true;
+          break;
+        case 'editLeftByKey':
+          // Enter or Escape ended an edit of the page's text, which keeps the focus: it comes back for the selection.
+          if (keyboardLeavesPage(keyboardAt(s))) frameRef.current?.blur();
+          break;
+        case 'contextmenu': {
+          if (!st || !s.frameReady || leavingForPage() || canvasCovered(activeWorkspace(s))) return;
+          pagePick();
+          const chain = chainOf(p.chain);
+          const ref = pick(chain, false);
+          if (!ref && s.definitionMode) {
+            setState({ selection: null });
+            break;
+          }
+          if (ref) selectOnPage(ref, canvasPickPanel(s) ?? {});
+          const fr = frameRef.current!.getBoundingClientRect();
+          const z = currentZoom();
+          const at = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+          openContextMenu(fr.left + at(p.x) * z, fr.top + at(p.y) * z, ref);
+          break;
+        }
+        case 'download': {
+          // Previewing: a link to one of the site's documents. Visitors download it; the preview does not.
+          const name = typeof p.name === 'string' && p.name.trim() ? p.name.trim() : 'the document';
+          toast(`Visitors download ${name} from this link. The preview doesn’t download files; export the website to try it.`, 'info');
+          break;
+        }
+        case 'feed': {
+          // Previewing: a link to one of the site's RSS feeds (#3139), which feed readers read: the preview shows pages.
+          const path = typeof p.path === 'string' ? p.path.slice(0, 100) : '/rss.xml';
+          toast(`Visitors open the site’s RSS feed (${path}) from this link, or add it to their feed reader. The preview shows pages, so it stays here.`, 'info');
+          break;
+        }
+        case 'componentLeave': {
+          // Previewing in Component Studio: a link or form that would leave the component stays.
+          if (!showsStudio()) break;
+          const to = typeof p.to === 'string' ? p.to.slice(0, 300) : '';
+          toast(to ? `Visitors go to ${to} from this link. Component Studio shows the component on its own, so it stays here.` : 'This form opens another address. Component Studio shows the component on its own, so it stays here.', 'info');
+          break;
+        }
+        case 'externalLink': {
+          // Previewing: a link that leaves the site opens outside the app, after the visitor's-eye check here.
+          const link = externalLink(p.href);
+          if (!link) {
+            toast('This link can’t be opened from the preview.', 'error');
+            break;
+          }
+          confirmOpenExternal(link);
+          break;
+        }
+        case 'runtimeError': {
+          const message = String(p.message).slice(0, 400);
+          const text = (v: unknown) => (typeof v === 'string' ? v : undefined);
+          noteIssue(message, [text(p.file), text(p.stack), message], typeof p.revision === 'number' && Number.isSafeInteger(p.revision) ? p.revision : null);
+          markTimedOut(false);
+          setFrameError(message);
+          setRetrying(false);
+          // A page waiting for a save's update that failed to build will not show it: picks work again, on the page as
+          // it is. Any other error on the page (a script of the site's own) says nothing about the update.
+          if (p.build === true) gate.current!.failed();
+          break;
+        }
+        case 'revisionApplied': {
+          const at = typeof p.revision === 'number' && Number.isSafeInteger(p.revision) ? p.revision : undefined;
+          // The page shows that revision now (src/shared/perf.ts).
+          perfMark('canvas.revisionApplied', { revision: at ?? null });
+          if (at !== undefined) {
+            shownRevision.current = at;
+            gate.current!.shown(at);
+            // The frame has told the preview server too (src/runtime/bridge.client.js): a preview waiting for it goes in.
+            frameApplied.current = Math.max(frameApplied.current ?? at, at);
+            if (studioSwap.current && at >= studioSwap.current.revision) swapStudio();
+          }
+          // A change shown by the page clears its own error, not the canvas's report that a page never arrived, and not
+          // an error the page had while showing this same change (the change that broke it, shown a moment later).
+          const sameChange = at !== undefined && errorAt.current !== null && at <= errorAt.current;
+          if (!timedOut.current && !sameChange) {
+            setFrameError(null);
+            errorAt.current = null;
+            notePageWorking(at);
+          }
+          // The page now shows the latest change (a last section deleted): what is measured on it is measured again.
+          setApplied((n) => n + 1);
+          break;
+        }
+        case 'forms':
+          setForms(formsOf(p.forms));
+          break;
+        case 'formResult': {
+          const send = formSendOf(p);
+          // A live test's reports count only for the test the editor asked for.
+          if (!send || (send.kind === 'live' && send.requestId !== liveRequestRef.current)) break;
+          if (send.kind === 'live' && sendSettled(send)) setLiveRequest(null);
+          setLastSend(send);
+          break;
+        }
+        case 'measured': {
+          const w = measureWaiters.current.get(String(p.requestId));
+          if (w) {
+            measureWaiters.current.delete(String(p.requestId));
+            w(unmeasured ? null : p.rects);
+          }
+          break;
+        }
+        case 'spaceMeasured': {
+          const w = measureWaiters.current.get(String(p.requestId));
+          if (w) {
+            measureWaiters.current.delete(String(p.requestId));
+            w(unmeasured ? null : p.px);
+          }
+          break;
+        }
+        case 'pointed': {
+          const w = measureWaiters.current.get(String(p.requestId));
+          if (w) {
+            measureWaiters.current.delete(String(p.requestId));
+            w(unmeasured ? null : p);
+          }
+          break;
+        }
+      }
+    };
+    pageMessage.current = handle;
+    const onMsg = (e: MessageEvent) => {
+      const known = viewNow();
+      const m = acceptMessage(e, frameRef.current, origin, session, known);
+      if (!m) return;
+      // A page loaded, moved on in place or caught up with a change: what it reports from here on is about that.
+      frameView.current = { session, view: viewAfter(m, known) };
+      // A measurement the editor waits on, taken from a page or revision since left (or asked of one the frame had
+      // left when it got the request), answers as nothing measured.
+      const unmeasured = staleFor(m, frameView.current.view) || m.payload.unmeasured === true;
+      // The page's reports of what moved under the pointer and where its outlines are, timed with the render and
+      // commit each sets off (the `canvas` scenario).
+      // A report of where the outlines are says how long the page spent measuring them (`pageMs`).
+      if (perfOn && (m.type === 'rects' || m.type === 'hover')) perfWork(`canvas.${m.type}`, () => handle(m, unmeasured), typeof m.payload.measureMs === 'number' ? { pageMs: m.payload.measureMs } : undefined);
+      else handle(m, unmeasured);
+    };
+    window.addEventListener('message', onMsg);
+    return () => window.removeEventListener('message', onMsg);
+  }); // re-bind each render so handlers see fresh origin/session
+}
