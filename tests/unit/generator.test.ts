@@ -6,7 +6,7 @@ import { installComponent, makeInstance } from '@engine/install';
 import { validateState } from '@engine/validate';
 import { MEDIA_QUERIES, validateStyleValue } from '@shared/styles';
 import { applyOperations } from '@engine/apply';
-import { GEN_ROOT, RUNTIME_DIR, STYLES_DIR, defFile, generateManagedComponent, generateProject, js, packFileCopies, propLocals, publishedState, resolveLink } from '@generator/index';
+import { GEN_ROOT, RUNTIME_DIR, STYLES_DIR, defFile, defKey, generateManagedComponent, generateProject, js, packFileCopies, propLocals, publishedState, resolveLink } from '@generator/index';
 import { catalogueEntries, getTheme } from '@catalogue/index';
 import { externalLink } from '@shared/links';
 import { GenerationCache } from '@generator/cache';
@@ -393,10 +393,10 @@ describe('responsive overrides', () => {
     const r = applyOperations(s, [{ type: 'component.convertToCode', owner: { kind: 'shell', id: 'footer' }, nodeId: footer.id }]);
     const code = r.state.components[r.results[0].definitionId as string];
     const source = code.source!;
-    const cls = (node: string) => `so-${code.id.replace(/[^a-zA-Z0-9]/g, '-')}__${node}`;
+    const cls = (node: string) => `so-${defKey(code.id)}__${node}`;
     const esc = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const mark = `so-shown--${code.id.replace(/[^a-zA-Z0-9]/g, '-')}`;
-    const gated = (node: string, size: 'phone' | 'tablet' | 'desktop') => `:global(.${cls(node)}:not(:where(.${mark}, .${mark}-${size}))) {`;
+    const mark = `so-shown--${defKey(code.id)}`;
+    const gated = (node: string, size: 'phone' | 'tablet' | 'desktop') => `:global(.${cls(node)}:not(:where(.${mark}, .${mark}--${size}))) {`;
     // The design's hides stay in the code, each written for an element not marked shown at that size, and in no
     // other form: the node's own rule no longer hides it outright.
     const own = source.match(new RegExp(`:global\\(\\.${esc(cls('brand-name'))}\\) \\{[^}]*\\}`))![0];
@@ -417,7 +417,7 @@ describe('responsive overrides', () => {
     // Shown on phones only, it marks that size; with the override gone it marks nothing and stays hidden.
     const phone = structuredClone(r.state);
     (Object.values(phone.site.shell.footer.nodes)[0] as InstanceNode).overrides = { brand: { phone: { hidden: false } } };
-    expect(placed(phone)).toContain(`-brand ${mark}-phone"`);
+    expect(placed(phone)).toContain(`-brand ${mark}--phone"`);
     const plain = structuredClone(r.state);
     delete (Object.values(plain.site.shell.footer.nodes)[0] as InstanceNode).overrides;
     expect(placed(plain)).not.toMatch(/"brand":"[^"]*so-shown/);
@@ -435,7 +435,7 @@ describe('responsive overrides', () => {
     hero.variants = { tone: 'brand' };
     const files = generateProject(s);
     const components = files.get(`${STYLES_DIR}/components.css`)!;
-    const rule = components.match(/\.so-foundation-project-hero-split--tone-brand\.so-foundation-project-hero-split__primary \{[^}]*\}/)![0];
+    const rule = components.match(/\.so-foundation-project-hero_split--tone-brand\.so-foundation-project-hero_split__primary \{[^}]*\}/)![0];
     expect(rule).toContain('--so-btn-bg: var(--so-color-on-brand)');
     expect(rule).toContain('--so-btn-bg-hover: initial');
     expect(rule).toContain('--so-btn-fg: var(--so-color-brand-strong)');
@@ -901,7 +901,7 @@ describe('SEO and performance', () => {
     const s = fresh();
     s.site.themeId = 'foundation-alt';
     addToHome(s, 'hero.split');
-    const hero = [...generateProject(s).entries()].find(([p]) => p.endsWith('foundation-alt-hero-split.svelte'))![1];
+    const hero = [...generateProject(s).entries()].find(([p]) => p.endsWith('foundation-alt-hero_split.svelte'))![1];
     expect(hero.match(/<SoImage[^>]*\ssizes="[^"]*"/g)).toEqual(['<SoImage {image} eager={so_eager} sizes="(min-width: 1024px) 59vw, 100vw"']);
   });
 

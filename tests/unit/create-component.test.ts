@@ -7,7 +7,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { anchorCapable, entranceCapable, instancesOf } from '@engine/tree';
 import { validateState } from '@engine/validate';
-import { generateProject } from '@generator/index';
+import { defKey, generateProject } from '@generator/index';
 import { partStyleControls, placementStyleControls } from '@shared/styles';
 import { ProjectSession } from '../../src/main/project/session';
 import { P, item, prop } from '@catalogue/dsl';
@@ -88,7 +88,7 @@ describe('Create component from a composed Section (#173)', () => {
     const files = generateProject(s.state);
     const visit = files.get(`src/routes${s.state.pages[otherPage].route}+page.svelte`)!;
     expect(visit).toBeDefined();
-    const svelte = [...files].find(([p]) => p.includes(defId.replace(/\./g, '-')))?.[1] ?? '';
+    const svelte = [...files].find(([p]) => p.includes(defKey(defId)))?.[1] ?? '';
     expect(svelte).toContain('Welcome to Expo');
     expect(svelte).toContain('slot_content');
     // Each copy's copy is its own: a heading changed on the other page shows there, and only there.
@@ -360,7 +360,7 @@ describe('a theme section set up on a page (#2148)', () => {
     const again = applyOperations(s, [{ type: 'node.insert', owner: visit, parentId: null, definitionId: def.id }]);
     s = again.state;
     expect(validateState(s).filter((d) => d.severity === 'error')).toEqual([]);
-    const design = (files: Map<string, string>) => [...files].find(([p]) => p.includes(def.id.replace(/\./g, '-')))?.[1] ?? '';
+    const design = (files: Map<string, string>) => [...files].find(([p]) => p.includes(defKey(def.id)))?.[1] ?? '';
     expect(design(generateProject(s))).toContain('Book a studio tour');
     s = applyOperations(s, [{ type: 'instance.setProp', owner: { kind: 'component', id: def.id }, nodeId: root.id, prop: 'heading', value: 'Tours every Saturday' }]).state;
     const shared = design(generateProject(s));
@@ -541,13 +541,13 @@ describe('a component made from a section (#173)', () => {
     const conv = applyOperations(s, [{ type: 'component.convertToCode', owner: page, nodeId: cta }]);
     s = conv.state;
     const code = s.components[conv.results[0].definitionId as string];
-    const mark = `so-shown--${code.id.replace(/[^a-zA-Z0-9]/g, '-')}`;
+    const mark = `so-shown--${defKey(code.id)}`;
     expect(code.source).toContain(mark);
     const sec = applyOperations(s, [{ type: 'node.insert', owner: page, parentId: null, index: 0, componentId: 'layout.section' }]);
     s = applyOperations(sec.state, [{ type: 'node.move', owner: page, nodeId: cta, parentId: sec.results[0].nodeId as string, slot: 'content', index: 0 }]).state;
     const made = applyOperations(s, [{ type: 'component.createFromNode', owner: page, nodeId: sec.results[0].nodeId as string, name: 'Band' }]);
     const def = made.state.components[made.results[0].definitionId as string];
-    const svelte = [...generateProject(made.state)].find(([p]) => p.includes(def.id.replace(/\./g, '-')))![1];
+    const svelte = [...generateProject(made.state)].find(([p]) => p.includes(defKey(def.id)))![1];
     expect(svelte).toMatch(new RegExp(`"panel":"[^"]*${mark}"`));
   });
 });
