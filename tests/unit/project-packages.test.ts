@@ -104,7 +104,7 @@ describe('what a change to the packages asks of npm (#1480)', () => {
     for (const add of ['demo@ .', 'demo@ ./x', 'github:sveltejs/svelte', 'file:../secrets', '../x', '/etc', 'https://example.com/x.tgz', 'zod@npm:evil@1', 'git+ssh://git@github.com/a/b.git', 'a b', '@scope', 'node:fs', '-g', `${'a'.repeat(300)}`])
       expect(packageRequest({ add }, pkg)).toMatchObject({ ok: false, message: expect.stringMatching(/isn’t a package from npm/) });
     for (const blank of ['', '   ']) expect(packageRequest({ add: blank }, pkg)).toEqual({ ok: false, message: 'Type the name of a package, such as zod or zod@4.1.0.' });
-    for (const name of ['svelte', 'vite', 'vitest', '@sveltejs/kit', '@sveltejs/adapter-static', '@sveltejs/adapter-node', '@sveltejs/adapter-vercel', '@sveltejs/adapter-netlify', '@sveltejs/adapter-cloudflare', 'wrangler', '@sveltejs/vite-plugin-svelte']) {
+    for (const name of ['svelte', 'vite', '@sveltejs/kit', '@sveltejs/adapter-static', '@sveltejs/adapter-node', '@sveltejs/adapter-vercel', '@sveltejs/adapter-netlify', '@sveltejs/adapter-cloudflare', 'wrangler', '@sveltejs/vite-plugin-svelte']) {
       expect(packageRequest({ add: `${name}@latest` }, pkg)).toMatchObject({ ok: false, message: expect.stringMatching(/one of the website’s own tools/) });
       expect(packageRequest({ remove: name }, pkg)).toMatchObject({ ok: false, message: expect.stringMatching(/one of the website’s own tools/) });
     }
@@ -115,6 +115,17 @@ describe('what a change to the packages asks of npm (#1480)', () => {
 
   it('keeps the website’s own tools the starter is made with', () => {
     expect([...STARTER_PACKAGES].sort()).toEqual(Object.keys(JSON.parse(STARTER_PKG).devDependencies).sort());
+  });
+
+  it('makes a new project without Vitest, which its first test brings as one of its own packages (#3821)', () => {
+    const pkg = JSON.parse(STARTER_PKG) as { scripts: Record<string, string>; devDependencies: Record<string, string> };
+    expect(pkg.scripts.test).toBeUndefined();
+    expect(pkg.devDependencies.vitest).toBeUndefined();
+    const lock = JSON.parse(readFileSync(join(starter, 'package-lock.json'), 'utf8')) as { packages: Record<string, unknown> };
+    expect(Object.keys(lock.packages).filter((p) => /(^|\/)node_modules\/(vitest|@vitest\/)/.test(p))).toEqual([]);
+    expect(STARTER_PACKAGES.has('vitest')).toBe(false);
+    // Once added, it is the project's to update or remove.
+    expect(packageRequest({ add: 'vitest@5.1.1' }, pkgWith({ devDependencies: { ...JSON.parse(STARTER_PKG).devDependencies, vitest: '5.1.1' } }))).toMatchObject({ ok: true, verb: 'update' });
   });
 
   it('says what npm refused in the author’s terms', () => {
@@ -156,11 +167,10 @@ describe('the Packages list (#1480)', () => {
       ['rolldown', true, null],
       ['svelte', true, '5.59.1'],
       ['vite', true, null],
-      ['vitest', true, null],
       ['wrangler', true, null]
     ]);
     expect(await listPackages(dir, 'not json')).toEqual([]);
-    expect(await listPackages(dir, pkgWith({ dependencies: { '../../etc': '1' } }))).toHaveLength(12);
+    expect(await listPackages(dir, pkgWith({ dependencies: { '../../etc': '1' } }))).toHaveLength(11);
     expect(declaredVersion(pkg, 'leaflet')).toBe('1.9.4');
     expect(declaredVersion(pkg, 'lodash')).toBeNull();
   });

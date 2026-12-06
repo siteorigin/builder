@@ -390,8 +390,8 @@ async function adapter(settings, build) {
 
 export default defineConfig(async ({ command, mode, isPreview }) => {
 	const settings = command === 'build' || isPreview ? published() : {};
-	// The project's tests (npm test, which runs Vitest in its own "test" mode) keep SvelteKit's generated files apart
-	// from the preview's, which may be running at the same time.
+	// The project's tests (npm test, which runs Vitest in its own "test" mode; SiteOrigin Builder adds Vitest with a
+	// project's first test) keep SvelteKit's generated files apart from the preview's, which may be running at the same time.
 	const testing = mode === 'test';
 	const day = buildDay();
 	const catalog = command === 'build' ? await storeCatalog(settings) : { products: [], collections: [], market: null, digest: '' };
