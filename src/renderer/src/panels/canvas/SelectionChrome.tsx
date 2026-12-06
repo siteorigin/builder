@@ -99,10 +99,11 @@ export function siblings(state: ProjectState, t: ElementRef | null): { index: nu
 
 /** Whether an Add list opened on `list` (its project, revision and page) still stands for the editor as `s` has it:
  *  editing that page, outside Component Studio, with the project writable and the AI not working. */
-export function addListHolds(list: { opening: string; revision: number; view: string }, s: ReturnType<typeof getState>): boolean {
+export function addListHolds(list: { opening: string; revision: number; view: string; packs: object }, s: ReturnType<typeof getState>): boolean {
   const snap = s.snapshot;
   const shown = snap ? shownView(snap.state, s.pageId, s.templateMode) : null;
-  return !!snap && s.mode === 'edit' && !s.definitionMode && !snap.aiBusy && !snap.readOnly && snap.workspaceKey === list.opening && snap.revision === list.revision && shown?.key === list.view;
+  // The themes reloaded (#3781) change what the list offers at the same revision.
+  return !!snap && s.mode === 'edit' && !s.definitionMode && !snap.aiBusy && !snap.readOnly && snap.workspaceKey === list.opening && snap.revision === list.revision && shown?.key === list.view && s.packs === list.packs;
 }
 
 /** The name the canvas chrome uses: the shared header and footer say so, since the green alone cannot. */

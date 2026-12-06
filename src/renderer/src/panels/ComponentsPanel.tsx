@@ -151,7 +151,9 @@ export function ComponentsPanel() {
   const picked = useStore((s) => s.componentsPicked);
   const st = snap?.state;
   const updates = snap?.themeUpdates;
-  const library = useMemo(() => (st ? componentLibrary(st, { saved, updates }) : []), [st, saved, updates]);
+  // The theme catalogue, which a reload of development themes (#3781) replaces at the same project revision.
+  const loadedPacks = useStore((s) => s.packs);
+  const library = useMemo(() => (st ? componentLibrary(st, { saved, updates }) : []), [st, saved, updates, loadedPacks]); // eslint-disable-line react-hooks/exhaustive-deps
   const filters = componentsFilters(dev);
   // Code leaves the filters with Developer mode: its filter then narrows nothing, and All is the one shown chosen.
   const shownFilter = filters.some((f) => f.id === filter) ? filter : 'all';

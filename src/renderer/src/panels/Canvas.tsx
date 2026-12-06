@@ -79,6 +79,7 @@ import { copyGrant } from '../lib/copy-only';
 import { contentMode } from '../lib/content-mode';
 import { traceEditor } from '../lib/trace';
 import { TemplateNoEntries, TemplateStrip, layoutScope, layoutTitle } from './canvas/TemplateStrip';
+import { packsGeneration } from '@catalogue/index';
 import { DragGhost, type DragPoint, TAG_MAX_W, TAG_TALL, addListHolds, chromeLabel, elideAddress, kindIcon, siblings, stepKey, wrapLabel } from './canvas/SelectionChrome';
 import { clearWantedVisit, setFrameVisit, setVisitorStep, showEditedPage, siteNow, visitWanted } from './canvas/navigation';
 import { editDescKey, frameTextFocus, inlineEdit, type PendingTextEdit } from './canvas/inline-edit-state';
@@ -137,6 +138,8 @@ export function Canvas() {
   const reviewing = useRoutingReviewShown();
   const devMode = useStore((s) => !!s.settings?.developerMode);
   const definitionMode = useStore((s) => s.definitionMode);
+  // The theme catalogue, which a reload of development themes (#3781) replaces at the same project revision.
+  const loadedPacks = useStore((s) => s.packs);
   // While Site styles is open, edits are site-wide; the element selection steps back.
   const stylesOpen = useStore((s) => s.rightTab === 'styles' && s.dockOpen);
   const styleScope = useStore((s) => s.styleScope);
@@ -413,7 +416,7 @@ export function Canvas() {
    * puts it away). `empty`: why nothing fits, when its place is a slot that is full or takes nothing. `refused`: why the
    * last choice can't go there.
    */
-  const [adding, setAdding] = useState<{ point: AddPoint; trigger: HTMLElement; at: { left: number; top: number }; box: AddBox; anchor: { left: number; top: number; width: number; height: number }; items: QuickItem[]; empty: string | null; opening: string; view: string; revision: number; refused: string | null } | null>(null);
+  const [adding, setAdding] = useState<{ point: AddPoint; trigger: HTMLElement; at: { left: number; top: number }; box: AddBox; anchor: { left: number; top: number; width: number; height: number }; items: QuickItem[]; empty: string | null; opening: string; view: string; revision: number; packs: object; refused: string | null } | null>(null);
   /** Set while a choice from it is being added, so a second Enter adds nothing more. */
   const choosing = useRef(false);
   /** An Add button has keyboard focus. One that goes away with it (its hover moved on, its section scrolled out of
@@ -1017,7 +1020,7 @@ export function Canvas() {
     if (!studioRequest || !url || editing) return void loads.supersede();
     const revision = getState().snapshot?.revision;
     // The preview shown already (an inline edit cancelled, say, changes nothing) is kept, with what the author opened in it.
-    const from = JSON.stringify([studioRequest, revision, url, workspaceKey, studioRetry]);
+    const from = JSON.stringify([studioRequest, revision, url, workspaceKey, studioRetry, packsGeneration()]);
     if (from === studioFrom.current && showsStudio()) {
       // Back to what is shown (Long copy, then Starting content again, before it arrived): what was on its way is
       // dropped, and the preview on screen takes picks again.
@@ -1082,7 +1085,7 @@ export function Canvas() {
       wait
     );
     return () => clearTimeout(timer);
-  }, [studioRequest, snapshot?.revision, url, workspaceKey, editing, studioRetry]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [studioRequest, snapshot?.revision, url, workspaceKey, editing, studioRetry, loadedPacks]); // eslint-disable-line react-hooks/exhaustive-deps
   // Revisions start again with another preview server.
   useEffect(() => void (frameApplied.current = null), [url]);
   // The studio's frame says it shows the component, as of the revision its preview was prepared from (scripts/perf:
@@ -2270,7 +2273,7 @@ export function Canvas() {
     // Nothing fits a placed component's slot that is full or takes nothing: the list says so, as the Inspector does.
     const parent = !items.length && to.parentId && to.slot !== undefined ? treeFor(snap.state, to.owner)?.nodes[to.parentId] : undefined;
     const empty = parent?.kind === 'instance' ? (slotOverviews(snap.state, to.owner, parent).find((o) => o.slot === to.slot)?.closed ?? null) : null;
-    setAdding({ point: p, trigger, at, box, anchor: { left: r.left, top: r.top, width: r.width, height: r.height }, items, empty, opening: snap.workspaceKey, view: view.key, revision: snap.revision, refused: null });
+    setAdding({ point: p, trigger, at, box, anchor: { left: r.left, top: r.top, width: r.width, height: r.height }, items, empty, opening: snap.workspaceKey, view: view.key, revision: snap.revision, packs: s.packs, refused: null });
   }
   /** Put the list away; `back` hands focus back to its button (or the canvas, once the button has gone). */
   function closeAdd(back: boolean) {
@@ -2317,7 +2320,7 @@ export function Canvas() {
       const a = document.activeElement;
       if (!a || a === document.body) canvasRef.current?.focus({ preventScroll: true });
     });
-  }, [adding, mode, snapshot?.workspaceKey, snapshot?.revision, snapshot?.aiBusy, snapshot?.readOnly, view?.key, definitionMode]);
+  }, [adding, mode, snapshot?.workspaceKey, snapshot?.revision, snapshot?.aiBusy, snapshot?.readOnly, view?.key, definitionMode, loadedPacks]);
   // The page now shows a newer version: what a drag measured on it is measured again.
   useEffect(() => insertDrag.current?.remeasure(), [applied]);
 

@@ -17,7 +17,7 @@ import { VIDEO_LARGE_BYTES, largeVideoMessage, videoFormat } from '@shared/video
 import { declaredDirection, declaredLanguage, pageDirection, pageLanguage, sameLanguage, siteLanguage } from '@shared/languages';
 import { checkSiteUrl, publicUrl } from '@shared/public-url';
 import { themeSamples } from '@catalogue/starters';
-import { findTheme, getTheme, installedThemeRequirement, listThemes } from '@catalogue/index';
+import { findTheme, getTheme, installedThemeRequirement, listThemes, notShipped } from '@catalogue/index';
 import { codeNeeds } from '@engine/definitions';
 import { definitionsRenderedBy, formNameClashMessage, runtimeFontDiagnostics, validateState, pixelLimitMessage, largeFileMessage } from '@engine/validate';
 import { overPixelLimit } from '@shared/picture-formats';
@@ -2159,7 +2159,8 @@ async function writeSyncTheme(dest: string, state: ProjectState | null) {
   // A file of the author's own at that name stays theirs: the sync then makes no pages with an installed theme, and says so.
   if (there !== null && note !== SYNC_THEME_NOTE) return;
   const pack = state?.site ? findTheme(state.site.themeId) : undefined;
-  if (pack?.source === 'user') {
+  // A theme the sync script does not ship with: installed, or a development release of a theme of its own (#3781).
+  if (notShipped(pack)) {
     const { previews: _previews, ...theme } = pack;
     void _previews;
     await fs.writeFile(file, toJson({ note: SYNC_THEME_NOTE, theme }));

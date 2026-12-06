@@ -14,7 +14,7 @@ import type { AppSettings, ComponentCopy, ThemeOrigin, DamagedProject, NearbyPro
 import { componentCopy, type ComponentCapture } from './app-clipboard';
 import { ProjectFeed, type ProjectChange } from '@shared/project-feed';
 import { createStarterState, markStarterPictures, startersFor, starterProblem, starterTakesSamples } from '@catalogue/starters';
-import { findTheme } from '@catalogue/index';
+import { findTheme, packsGeneration } from '@catalogue/index';
 import { slugify } from '@shared/routes';
 import { sourceHash } from '@engine/apply';
 import type { Diagnostic } from '@engine/validate';
@@ -1018,7 +1018,7 @@ export class Controller {
   private notesStore: { session: ProjectSession; store: NotesStore } | null = null;
   /** The snapshot guests were last given, and what it was made from (guestSnapshot): a copy of the whole project, let
    *  go as soon as the live session ends and when the project closes (#1039). */
-  private shared: (LiveSnapshotSource & { kept: object; snapshot: LiveProjectSnapshot }) | null = null;
+  private shared: (LiveSnapshotSource & { kept: object; packs: number; snapshot: LiveProjectSnapshot }) | null = null;
   /**
    * Each open project's documents as of its last change that finished, with that change's revision. A save installs
    * its documents before its files have all landed and its revision moves on, so guests are given these instead:
@@ -1346,16 +1346,19 @@ export class Controller {
     const source = { state: settled.state, revision: settled.revision, readOnly: !!s.readOnly, aiBusy: this.aiBusy(), runtime: this.runtimeStatus().state };
     // Sample content the author keeps as it is leaves the guests' Project health too, at the same revision.
     const kept = s.samplesKept;
+    // What is worked out from the documents and the themes: the themes loaded again (#3781) change it at the same revision.
+    const packs = packsGeneration();
     const last = this.shared;
-    if (last && last.state === source.state && last.revision === source.revision && last.readOnly === source.readOnly && last.aiBusy === source.aiBusy && last.runtime === source.runtime && last.kept === kept) return last.snapshot;
+    if (last && last.packs === packs && last.state === source.state && last.revision === source.revision && last.readOnly === source.readOnly && last.aiBusy === source.aiBusy && last.runtime === source.runtime && last.kept === kept) return last.snapshot;
+    const same = !!last && last.state === source.state && last.packs === packs;
     // What a copy editor may change is worked out from the same documents the guests are sent, once for each.
-    const copyEditable = last && last.state === source.state ? last.copyEditable : copyEditableProps(source.state);
+    const copyEditable = same ? last.copyEditable : copyEditableProps(source.state);
     // Which of them are as the app bundles them, code and all: guests are sent no code to tell (#2184).
-    const shipped = last && last.state === source.state ? last.shipped : shippedHashes(source.state);
+    const shipped = same ? last.shipped : shippedHashes(source.state);
     // Project health of the documents the guests are sent (#1797), which may be a revision behind this session's own.
-    const diagnostics = last && last.state === source.state && last.kept === kept ? last.diagnostics : s.documentDiagnostics(source.state);
+    const diagnostics = same && last.kept === kept ? last.diagnostics : s.documentDiagnostics(source.state);
     const snapshot = liveSnapshot({ ...source, copyEditable, shipped, diagnostics } satisfies LiveSnapshotSource, [s.dir, homedir()]);
-    this.shared = { ...source, copyEditable, shipped, diagnostics, kept, snapshot };
+    this.shared = { ...source, copyEditable, shipped, diagnostics, kept, packs, snapshot };
     return snapshot;
   }
 
@@ -5576,6 +5579,34 @@ export class Controller {
   /** The theme the open project uses, if a project is open. */
   openThemeId(): string | null {
     return this.session?.state.site.themeId ?? null;
+  }
+
+  /**
+   * Run `fn` while no edit of the open project is being made (ProjectSession.exclusive), or at once when none is open:
+   * a reload of development themes (#3781) looks at the themes the project needs and swaps them in one turn.
+   */
+  whileProjectQuiet<T>(fn: () => Promise<T>): Promise<T> {
+    const session = this.session;
+    return session ? session.exclusive(fn) : fn();
+  }
+
+  /** The themes the open project needs (ProjectSession.themeIdsInUse): none when no project is open. */
+  themeIdsInUse(): string[] {
+    return this.session?.themeIdsInUse() ?? [];
+  }
+
+  /**
+   * The theme packs were loaded again with a development release rebuilt (#3781): the open project's files follow its
+   * theme as it now is (ProjectSession.themesReloaded), and the editor is sent its theme updates worked out afresh.
+   */
+  async themesReloaded(): Promise<void> {
+    const session = this.session;
+    if (!session) return;
+    const made = await session.themesReloaded().catch((e: Error) => {
+      console.warn(`The open project's files were not made again after the themes were reloaded: ${e.message}`);
+      return false;
+    });
+    if (!made && this.session === session) this.broadcast();
   }
 
   /**

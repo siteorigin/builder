@@ -911,7 +911,8 @@ function NewProjectForm({ onClose, redesign }: { onClose: () => void; redesign?:
   useEffect(() => void api.app.info().then((i) => setDev(i.dev)), []);
   // Every theme that can start a site: development fixtures are only for switching. The theme is chosen first, and
   // its site kits are the starting points, its default kit first.
-  const themes = useMemo(() => listThemes().filter((t) => !t.devOnly), []);
+  const packs = useStore((s) => s.packs);
+  const themes = useMemo(() => listThemes().filter((t) => !t.devOnly), [packs]); // eslint-disable-line react-hooks/exhaustive-deps
   // A redesign starts on another theme than the site's own: the same theme is the same design.
   const [themeId, setThemeId] = useState(() => (redesign ? (themes.find((t) => t.id !== openTheme)?.id ?? defaultTheme().id) : defaultTheme().id));
   const theme = themes.find((t) => t.id === themeId) ?? themes[0] ?? getTheme(themeId);
@@ -928,13 +929,13 @@ function NewProjectForm({ onClose, redesign }: { onClose: () => void; redesign?:
     return () => {
       current = false;
     };
-  }, [theme.id]);
+  }, [theme.id, packs]); // eslint-disable-line react-hooks/exhaustive-deps
   const STARTERS = useMemo(
     () =>
       startersFor(theme.id)
         .filter((s) => (!s.devOnly || dev) && !(refused?.themeId === theme.id && refused.ids.has(s.id)))
         .map((s) => ({ ...s, blurb: starterBlurb(s) })),
-    [theme.id, dev, refused]
+    [theme.id, dev, refused, packs] // eslint-disable-line react-hooks/exhaustive-deps
   );
   const [chosen, setStarter] = useState<StarterId | null>(null);
   // A starter the chosen theme does not have shows its first.

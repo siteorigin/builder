@@ -1,5 +1,5 @@
 import type { ComponentDefinition } from '@shared/types';
-import { comparePackVersions, PACK_VERSION_RE, type ThemePack } from './pack';
+import { BUNDLED_PACK_IDS, comparePackVersions, PACK_VERSION_RE, type ThemePack } from './pack';
 import type { CollectionLayout } from './content';
 
 export type { ThemePack } from './pack';
@@ -73,7 +73,11 @@ export function entryLayoutFor(themeId: string): { pack: ThemePack; layout: Coll
   return undefined;
 }
 
-/** What a project's theme lock records for this pack: an installed pack is pinned to its exact release. */
+/**
+ * What a project's theme lock records for this pack: an installed pack is pinned to its exact release. A development
+ * release (#3781) is not: it is rebuilt under the same version, and a project made with one opens with the release it
+ * stands in for once that ships.
+ */
 export function themeLockEntry(theme: ThemePack): { id: string; version: string; digest?: string } {
   return { id: theme.id, version: theme.version, ...(theme.source === 'user' && theme.digest ? { digest: theme.digest } : {}) };
 }
@@ -91,6 +95,9 @@ export function themePinProblem(state: { site: { themeId: string }; themeLock?: 
   // An installed pack is only used with the exact release the project recorded (theme.apply records it).
   if (pack.source === 'user' && !lock?.digest)
     return `This project uses the installed theme "${id}", but its theme lock does not record which copy. Switch to the theme again in a version of the project that records it, or restore siteorigin/theme-lock.json.`;
+  // A development release (#3781) loaded under the ID of the installed theme a project was made with is not that copy.
+  if (lock?.digest && pack.source === 'dev')
+    return `This project uses the installed theme "${id}" ${lock.version}, but a development release with that ID is loaded in its place. Start SiteOrigin Builder without the development folder that has it, with the theme installed, to edit the project.`;
   // A project made with an installed pack whose ID a theme that ships with the app now has: the built-in theme is
   // another design under the same name, so it never stands in for the installed one.
   if (lock?.digest && pack.source !== 'user')
@@ -108,12 +115,23 @@ export function themePinProblem(state: { site: { themeId: string }; themeLock?: 
 }
 
 /**
+ * Whether a loaded pack is one the app does not ship, so an exported sync script carries it (export.ts writeSyncTheme):
+ * an installed pack, or a development release (#3781) of a theme of its own. A development release of a theme the app
+ * ships stands in for that theme, which the script has.
+ */
+export function notShipped(pack: ThemePack | undefined): pack is ThemePack {
+  return pack?.source === 'user' || (pack?.source === 'dev' && !BUNDLED_PACK_IDS.includes(pack.id));
+}
+
+/**
  * The installed theme someone needs before they can edit this project in SiteOrigin Builder (#1477): its name, ID
  * and the release the project's theme lock records. Null for a theme that ships with the app, which every copy of
  * SiteOrigin Builder has.
  */
 export function installedThemeRequirement(state: { site: { themeId: string }; themeLock?: { theme?: { id: string; version: string } } }): { id: string; name: string; version: string } | null {
   const pack = findTheme(state.site.themeId);
+  // A development release (#3781) is pinned by no digest, so installing a release of it would not open the project:
+  // the README and the export name only installed themes.
   if (pack?.source !== 'user') return null;
   const lock = state.themeLock?.theme?.id === pack.id ? state.themeLock.theme : undefined;
   // On one line, as the README's section reads it back (isGeneratedReadme).

@@ -305,7 +305,8 @@ export interface State {
   keptPageShown: boolean;
   /** Whether the theme catalogue has arrived and is registered; theme packs found at startup but refused, and where a
    *  person installs packs. */
-  packs: { ready: boolean; refused: PackRefusal[]; userDir: string };
+  /** The theme catalogue's state: loaded, what was refused, where themes are installed, and the development folders (#3781). */
+  packs: { ready: boolean; refused: PackRefusal[]; userDir: string; devDirs: string[] };
   snapshot: ProjectSnapshot | null;
   runtime: RuntimeState;
   settings: AppSettings | null;
@@ -752,7 +753,7 @@ const live = create<State>((set) => ({
   openingSince: null,
   openingPage: false,
   keptPageShown: false,
-  packs: { ready: false, refused: [], userDir: '' },
+  packs: { ready: false, refused: [], userDir: '', devDirs: [] },
   snapshot: null,
   runtime: { state: 'idle' },
   settings: null,

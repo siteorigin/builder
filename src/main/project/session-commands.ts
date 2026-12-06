@@ -13,6 +13,7 @@ import type { ApplyResult, EditOperation } from '@shared/ops';
 import type { MissingAssetFiles } from '@shared/api';
 import { assetUsages as assetUsagesOf, captureClipboard, type Clipboard } from '@engine/apply';
 import { EngineError } from '@engine/tree';
+import { packsGeneration } from '@catalogue/index';
 import type { FormRoutingGrant } from '@engine/form-routing';
 import type { FormRoutingGrants } from './form-routing-grants';
 import { adviceValidation, blocksSaving, coreValidation, type CoreValidation, type Diagnostic, introducedDiagnostics, joinValidation } from '@engine/validate';
@@ -52,7 +53,7 @@ export interface CommandsHost {
   checksOf: (state: ProjectState) => { core?: CoreValidation; diagnostics?: Diagnostic[]; saving?: Diagnostic[]; usages?: Record<string, number>; updates?: ThemeUpdates };
   clipboards: Clipboard[];
   coreOf: (state: ProjectState) => CoreValidation;
-  readonly derived: WeakMap<ProjectState, { core?: CoreValidation; diagnostics?: Diagnostic[]; saving?: Diagnostic[]; usages?: Record<string, number>; updates?: ThemeUpdates }>;
+  readonly derived: WeakMap<ProjectState, { packs: number; core?: CoreValidation; diagnostics?: Diagnostic[]; saving?: Diagnostic[]; usages?: Record<string, number>; updates?: ThemeUpdates }>;
   readonly dir: string;
   diskConflict: (e: DiskConflictError) => NonNullable<ApplyResult['error']>;
   documentDiagnostics: (state: ProjectState) => Diagnostic[];
@@ -329,10 +330,11 @@ export function introducedProblems(session: CommandsHost, next: ProjectState): D
  * What a committed state keeps of the checks of the state it replaced. Its theme updates, while there were none and
  * the commit changed only pages, collection entries, the site document and the manifest (which a site rename keeps
  * in step, #2755), naming the same theme: with none, theme updates read only the installed theme components, the
- * site's theme and the packs, which load once while the app runs.
+ * site's theme and the packs, under the same packs (checksOf).
  */
 export function carryChecks(session: CommandsHost, from: ProjectState, to: ProjectState, changed: readonly string[]) {
-  const updates = session.derived.get(from)?.updates;
+  const had = session.derived.get(from);
+  const updates = had?.packs === packsGeneration() ? had.updates : undefined;
   if (!updates || updates.available.length || updates.kept.length || from.site.themeId !== to.site.themeId) return;
   if (!changed.every((path) => path === SITE_DOC || path === MANIFEST_FILE || PAGE_DOC.test(path) || collectionPathOf(path)?.entryId !== undefined)) return;
   session.checksOf(to).updates ??= updates;
@@ -340,6 +342,8 @@ export function carryChecks(session: CommandsHost, from: ProjectState, to: Proje
 
 export function checksOf(session: CommandsHost, state: ProjectState) {
   let checks = session.derived.get(state);
-  if (!checks) session.derived.set(state, (checks = {}));
+  // Worked out under the packs as they were: once they are loaded again (a theme installed, or a development release
+  // reloaded, #3781), the theme's components and what is checked against them may have changed.
+  if (checks?.packs !== packsGeneration()) session.derived.set(state, (checks = { packs: packsGeneration() }));
   return checks;
 }
