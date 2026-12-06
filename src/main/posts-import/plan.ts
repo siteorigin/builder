@@ -26,13 +26,16 @@ import { fieldValue } from '@engine/collections';
 import { parentFirstOrder } from '@shared/page-tree';
 import { extname } from 'node:path';
 import { formatOfExtension, linkedFileFormat } from './file-formats';
-import { PAGE_LINK_PREFIX, POST_LINK_PREFIX, importedPageId, type KnownPosts, type ParsedSource, type SourceMedia, type SourcePage, type SourcePost, type SourceSeo, type SourceTerm, type SourceWidget } from './source';
+import { PAGE_LINK_PREFIX, POST_LINK_PREFIX, importedPageId, type KnownPosts, type ParsedSource, type SourceMedia, type SourcePage, type SourcePost, type SourceSeo, type SourceSettings, type SourceTerm, type SourceWidget } from './source';
 import { redirectRecords, redirectSourceProblem, redirectTargetKey } from '@shared/redirects';
 import { RSS_HREF } from '@shared/rss-files';
 import { siteMount } from '@shared/crawler-policy';
 import { isDroppedAddress } from '@shared/published';
 import { isUntouchedStarterPage } from '@catalogue/starters';
 import { pageLinkUses } from '@engine/page-links';
+import { siteLanguageProblem } from '@shared/languages';
+import { POSTS_COMPONENT_ID } from '@shared/posts-section';
+import type { PostImportFrontPage, PostImportSetting, PostImportSettingKey } from '@shared/api';
 
 /** Groupings an import fills, with the labels a new one gets. */
 const TAXONOMIES = { categories: 'Categories', tags: 'Tags' } as const;
@@ -222,6 +225,9 @@ export interface PlannedPage {
   notes: string[];
 }
 
+/** A setting of the old site an import can bring (#3705), with the key among the plan's `media` of a picture found. */
+export type PlannedSetting = PostImportSetting & { picture?: string };
+
 /** What importing does with the posts already in the project: leaves them as they are, or puts each one's source over it. */
 export type ExistingPosts = 'skip' | 'update';
 
@@ -249,7 +255,19 @@ export interface PostImportPlan {
    * The old site's front page, when the import can put it on the Home page: whether this plan does, and how many
    * sections Home has already, which stay.
    */
-  frontPage?: { title: string; into: boolean; sections: number };
+  frontPage?: PostImportFrontPage;
+  /**
+   * The Home page, when this plan puts the collection's newest posts at its top (#3705): the old site's front page showed
+   * its latest posts (frontPage.posts).
+   */
+  homePosts?: { pageId: string };
+  /**
+   * The old site's settings the import can bring, when its source knows them (#3705), each with whether this plan
+   * brings it. A picture found is named by its key among `media` (`picture`).
+   */
+  settings?: PlannedSetting[];
+  /** With `settings`: whether the source's posts and pages come too, or only its settings. */
+  content?: boolean;
   /**
    * The imported pages that can take the place of a page the starter made, untouched since, at their old address
    * (#3097): each by `key` (the ID the page is imported as), its `title`, that `route`, the starter page's title and
@@ -571,6 +589,8 @@ export function selectPlan(plan: PostImportPlan, existing: ExistingPosts): PostI
   // The new pages' pictures come in whichever way the posts go, and the files every page's text links to.
   for (const k of pagePictures(pages)) used.add(k);
   for (const p of pages) for (const k of pageFileLinks(p)) used.add(k);
+  // The settings' pictures too (#3705).
+  for (const k of settingPictures(plan)) used.add(k);
   const pageKeys = new Set(pages.map((p) => p.key));
   let { taxonomies, newTerms, newTermIds } = plan;
   if (taxonomies && plan.posts.some((p) => !keys.has(p.key))) {
@@ -675,8 +695,11 @@ const FIELD_KINDS: Record<CustomFieldOffer['type'], string> = { string: 'text', 
  * read's posts and their plan are never both held whole. With `check: false`, what the engine would refuse is left
  * for checkPlan to find, against the same state.
  */
-export function planPostImport(state: ProjectState, source: ParsedSource, today = todayDate(), opts: { consume?: boolean; check?: boolean; collectionId?: string | null; frontPage?: 'home'; replaceStarter?: readonly string[]; customFields?: readonly string[] } = {}): PostImportPlan {
+export function planPostImport(state: ProjectState, source: ParsedSource, today = todayDate(), opts: { consume?: boolean; check?: boolean; collectionId?: string | null; frontPage?: 'home'; replaceStarter?: readonly string[]; customFields?: readonly string[]; settings?: readonly PostImportSettingKey[]; content?: boolean } = {}): PostImportPlan {
   const problems: string[] = [];
+  // A source that knows its site's settings can bring them alone (#3705): its posts and pages are then left out.
+  const content = !source.settings || opts.content !== false;
+  if (!content) source = withoutContent(source);
   const collectionId = opts.collectionId ?? POSTS_COLLECTION_ID;
   const existing = Object.hasOwn(state.collections, collectionId) ? state.collections[collectionId] : undefined;
   const route = existing?.settings.route ?? PRESET_ROUTE;
@@ -693,7 +716,7 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
   // An export of pages alone makes no collection, and needs none (#1847): only posts need one they can go into.
   const withPosts = source.posts.length > 0;
   const pagesIn = source.pages ?? [];
-  if (target && (withPosts || !pagesIn.length)) problems.push(target);
+  if (target && (withPosts || (!pagesIn.length && !source.settings))) problems.push(target);
   if (!existing && !target && withPosts) {
     const holder = taken.get(lower(route))?.label ?? owners.find((o) => underArchiveFolder(route, o.route, folders))?.label ?? archiveRouteOwner(state, route)?.label;
     if (holder) problems.push(`The posts would go to ${route}, which is the address of ${holder}. Move that first, then import again.`);
@@ -821,6 +844,10 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
       : undefined;
   const intoHome = opts.frontPage === 'home' ? front : undefined;
   if (intoHome) pageIds.set(intoHome.key, homePage!.id);
+  // The old site's front page showed its latest posts (#3705): Home can show the collection's newest at its top, once
+  // the collection is there, unless it shows them already.
+  const postsHome = !front && source.settings?.front === 'posts' && homePage && !target && (existing || withPosts) && homeShowsPosts(state, collectionId) === false;
+  const homePosts = postsHome && opts.frontPage === 'home' ? { pageId: homePage.id } : undefined;
   // A new page whose old address is that of a page the starter made, untouched since, can take its place (#3097): its
   // ID, so the menus and buttons linking to it lead to the import, at the same address. Only a page that is published
   // there and the only one of the export with that address, and never over Home or a page anyone has changed.
@@ -1279,7 +1306,8 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
     const n = Object.keys(taxonomies[tax]?.terms ?? {}).length + over[tax].size;
     (overNew[tax] ? problems : updateProblems).push(`The posts bring ${newTerms[tax].length + over[tax].size} new ${tax}, which would give the collection ${n}: it can have at most ${MAX_TERMS}.`);
   }
-  if (!source.posts.length && !sourcePages.length)
+  // A source that knows its site's settings can bring those alone (#3705).
+  if (!source.posts.length && !sourcePages.length && !source.settings)
     // The post types it has are there to choose from in the review (#2132).
     problems.push(source.postTypes?.some((t) => t.count && !t.chosen) ? `Choose the post types to import from ${source.label}.` : `${source.label} has no posts${source.pages ? ' or pages' : ''} to import.`);
 
@@ -1720,8 +1748,12 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
     target.notes.push(`Its old address (${target.oldPath}) can’t keep working, because it is the old address of a category’s or tag’s archive the import keeps.`);
     if (owner!.post) delete postAddresses[lower(r.from)];
   }
+  // The old site's settings (#3705), and the pictures of those chosen.
+  const settings = source.settings ? planSettings(state, source.settings, media, used, missing, opts.settings) : undefined;
   const plan: PostImportPlan = {
-    ...(front ? { frontPage: { title: clip(front.title || 'Untitled page', PAGE_TITLE_MAX).text, into: !!intoHome, sections: homePage!.rootIds.length } } : {}),
+    ...(front ? { frontPage: { title: clip(front.title || 'Untitled page', PAGE_TITLE_MAX).text, into: !!intoHome, sections: homePage!.rootIds.length } } : postsHome ? { frontPage: { title: name, into: !!homePosts, sections: homePage.rootIds.length, posts: true } } : {}),
+    ...(homePosts ? { homePosts } : {}),
+    ...(settings ? { settings, content } : {}),
     ...(starterOffers.length ? { starterPages: starterOffers.map((o) => ({ key: o.key, title: clip(o.p.title || 'Untitled page', PAGE_TITLE_MAX).text, route: o.starter.route, starter: o.starter.title, into: replacing.has(o.p.key) })) } : {}),
     source: { kind: source.kind, label: source.label, ...(source.site ? { site: source.site } : {}), ...(source.siteKey ? { siteKey: source.siteKey } : {}), ...(source.dump ? { dump: true as const } : {}), ...(source.postTypes ? { postTypes: source.postTypes } : {}) },
     collection: { id: collectionId, name, route, create: !existing && withPosts },
@@ -1981,6 +2013,102 @@ const MAX_REASONS_NOTED = 3;
 type ImageBlock = Extract<RichBlock, { type: 'image' }>;
 
 /** The row for the picture `id` that post or page `item` goes without, `m` what was read of it. */
+/** Source `source` with its posts and pages left out, said in what it skips: only its site's settings come (#3705). */
+function withoutContent(source: ParsedSource): ParsedSource {
+  const posts = source.posts.length;
+  const pages = source.pages?.length ?? 0;
+  const left = [posts ? (posts === 1 ? 'A post' : `${posts} posts`) : '', pages ? (pages === 1 ? 'a page' : `${pages} pages`) : ''].filter(Boolean).join(' and ');
+  return { ...source, posts: [], ...(source.pages ? { pages: [] } : {}), skipped: [...(left ? [`${left.charAt(0).toUpperCase()}${left.slice(1)}: only the site’s settings are chosen for this import.`] : []), ...source.skipped] };
+}
+
+/**
+ * Whether Home shows collection `collectionId`'s posts already: a Posts section of the site's design listing them.
+ * Null when Home can't: the design has no Posts section.
+ */
+function homeShowsPosts(state: ProjectState, collectionId: string): boolean | null {
+  const def = catalogueComponent(state.site.themeId, POSTS_COMPONENT_ID);
+  const home = state.pages[state.site.homePageId];
+  if (!def || !home) return null;
+  // A section naming no collection lists Posts'; one kept to a category or tag lists only some of them.
+  return Object.values(home.nodes).some((n) => n.kind === 'instance' && n.definitionId === def.id && ((n.props.collection as string | undefined) || POSTS_COLLECTION_ID) === collectionId && !String(n.props.category ?? '').trim() && !String(n.props.tag ?? '').trim());
+}
+
+/** The pictures of the settings a plan brings (#3705), by their keys among its media. */
+function settingPictures(plan: PostImportPlan): string[] {
+  return (plan.settings ?? []).flatMap((x) => (x.chosen && x.picture ? [x.picture] : []));
+}
+
+/** The longest language code a site takes (`site.update`). */
+const SITE_LANGUAGE_CHARS = 20;
+
+/** The words a row names the setting by, in the pictures left out. */
+const SETTING_LABELS: Record<PostImportSettingKey, string> = { name: 'Site name', tagline: 'Tagline', language: 'Language', icon: 'Site icon', logo: 'Logo' };
+
+/**
+ * The old site's settings `settings` beside the project's (#3705), each chosen as `chosen` says (absent: those that
+ * change something and can). A picture found is used (`used`); one not found is named in `missing`, which can offer to
+ * download it, and comes once it is there.
+ */
+function planSettings(state: ProjectState, settings: SourceSettings, media: Map<string, SourceMedia>, used: Set<string>, missing: PostImportPlan['missing'], chosen: readonly PostImportSettingKey[] | undefined): PlannedSetting[] {
+  const site = state.site;
+  const rows: PlannedSetting[] = [];
+  /** A setting that can't come as it is is never brought. */
+  const text = (key: PostImportSettingKey, value: string, now: string, problem?: string | null) => {
+    const same = value === now;
+    rows.push({ key, value, now, chosen: !problem && (chosen ? chosen.includes(key) : !same), ...(same ? { same: true as const } : {}), ...(problem ? { problem } : {}) });
+  };
+  if (settings.name) {
+    text('name', clip(settings.name, TEXT_LIMITS.siteName).text, site.name);
+  }
+  if (settings.tagline) {
+    text('tagline', clip(settings.tagline, TEXT_LIMITS.siteDescription).text, site.description ?? '');
+  }
+  if (settings.language) {
+    // As the project spells it when it is the same: `en-us` is `en-US`.
+    const now = site.language ?? '';
+    const value = lower(settings.language) === lower(now) ? now : settings.language;
+    text('language', value, now, value === now ? null : value.length > SITE_LANGUAGE_CHARS ? `Language must be a code of at most ${SITE_LANGUAGE_CHARS} characters.` : siteLanguageProblem(state, value));
+  }
+  for (const key of ['icon', 'logo'] as const) {
+    const k = settings[key];
+    if (!k) continue;
+    const m = media.get(k);
+    const nowId = key === 'icon' ? site.favicon : site.identity?.logo;
+    const now = nowId ? (state.assets.assets[nowId]?.name ?? '') : '';
+    const file = (m?.path ?? m?.ref ?? k).split(/[\\/]/).pop() || k;
+    // A picture not found is still brought, once it is downloaded.
+    const brings = chosen ? chosen.includes(key) : true;
+    const problem = m?.path ? undefined : (m?.problem ?? 'it was not found');
+    rows.push({ key, value: file, now, chosen: brings, ...(problem ? { problem } : { picture: k }) });
+    if (!brings) continue;
+    if (!problem) used.add(k);
+    else missing.push({ post: SETTING_LABELS[key], picture: m?.picture ?? k, ref: m?.ref ?? k, problem, ...(m?.notFound ? { notFound: true as const } : {}), ...(m?.download ? { download: m.download } : {}), ...(m?.downloadFailed ? { downloadFailed: true as const } : {}) });
+  }
+  return rows;
+}
+
+/**
+ * The site.update bringing the settings plan `plan` chooses (#3705), with each picture's library ID (`assetIds`): a
+ * picture that did not come in leaves the project's own, and so does one that is already the project's (`now`, the
+ * site as it is). Null when it brings none.
+ */
+export function settingsUpdate(plan: PostImportPlan, assetIds: Map<string, string>, now?: ProjectState['site']): EditOperation | null {
+  const op: Record<string, unknown> = {};
+  for (const x of plan.settings ?? []) {
+    if (!x.chosen || x.same) continue;
+    if (x.key === 'name') op.name = x.value;
+    else if (x.key === 'tagline') op.description = x.value;
+    else if (x.key === 'language') op.language = x.value;
+    else {
+      const id = x.picture ? assetIds.get(x.picture) : undefined;
+      if (!id || id === (x.key === 'icon' ? now?.favicon : now?.identity?.logo)) continue;
+      if (x.key === 'icon') op.favicon = id;
+      else op.identity = { logo: id };
+    }
+  }
+  return Object.keys(op).length ? ({ type: 'site.update', ...op } as EditOperation) : null;
+}
+
 function missingRow(item: { title: string; key: string }, id: string, m: SourceMedia | undefined): PostImportPlan['missing'][number] {
   return { post: item.title, key: item.key, picture: m?.picture ?? id, ref: m?.ref ?? id, problem: m?.problem ?? 'it was not found', ...(m?.notFound ? { notFound: true as const } : {}), ...(m?.download ? { download: m.download } : {}), ...(m?.downloadFailed ? { downloadFailed: true as const } : {}), ...(m?.file ? { file: true as const } : {}) };
 }
@@ -2805,7 +2933,7 @@ function fitBlock(b: RichBlock): RichBlock[] {
  * picture's key to its library image; one missing is left out. With `addToNavigation`, a blog the import makes asks
  * for its link in the header menu, as the starter card's does.
  */
-export function planOperations(plan: PostImportPlan, assetIds: Map<string, string>, assets: AssetRecord[] = [], { addToNavigation = false }: { addToNavigation?: boolean } = {}): EditOperation[] {
+export function planOperations(plan: PostImportPlan, assetIds: Map<string, string>, assets: AssetRecord[] = [], { addToNavigation = false, site: now }: { addToNavigation?: boolean; site?: ProjectState['site'] } = {}): EditOperation[] {
   const ops: EditOperation[] = assets.map((asset) => ({ type: 'asset.add', asset }) as EditOperation);
   // A link to a file (#3876) downloads it from the library; one the import could not add goes where it went before, to
   // the old site, or is its words alone when it had no address there.
@@ -2820,6 +2948,9 @@ export function planOperations(plan: PostImportPlan, assetIds: Map<string, strin
   // Every text is rebuilt only when the import has a file to link to.
   const anyFile = plan.media.some((m) => m.file);
   const files = <T>(v: T): T => (anyFile ? (mapPropValues(v, { link: fileLink }) as T) : v);
+  // The old site's settings chosen (#3705), once their pictures are in the library.
+  const site = settingsUpdate(plan, assetIds, now);
+  if (site) ops.push(site);
   const c = plan.collection;
   // The custom fields the author chose that a post brings a value for (#3879), beside the collection's own.
   const added = (plan.customFields?.offers ?? []).filter((o) => o.chosen && !o.existing && plan.posts.some((p) => p.values && Object.hasOwn(p.values, o.name)));
@@ -2985,6 +3116,9 @@ export function planOperations(plan: PostImportPlan, assetIds: Map<string, strin
       }
     }
   }
+  // Home shows the collection's newest posts at its top, as the old site's front page did (#3705): once every page's
+  // sections are in, so none of them, placed by its index, lands among the others.
+  if (plan.homePosts) ops.push({ type: 'node.insert', owner: { kind: 'page', id: plan.homePosts.pageId }, index: 0, componentId: POSTS_COMPONENT_ID, props: { collection: c.id } } as EditOperation);
   for (const p of pages) if (p.redirectFrom) ops.push({ type: 'redirect.add', from: p.redirectFrom, pageId: p.pageId } as EditOperation);
   for (const p of plan.posts) for (const from of p.addressRedirects ?? []) ops.push({ type: 'redirect.add', from, entryId: p.entryId } as EditOperation);
   // The address a post or page already here has at the source now, which nothing sent on to it before.

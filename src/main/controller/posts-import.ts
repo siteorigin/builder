@@ -6,7 +6,7 @@ import { app, dialog } from 'electron';
 import { basename, extname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { WordPressStart } from '@shared/api';
-import type { ContentImportResult, ContentImportSource, ContentImportTarget, PostImportDestination, PostImportExisting, PostImportKind, PostImportPreview, PostImportResult, PostImportReviewResult, PostReadProgress, PostReadProgressEvent } from '@shared/api';
+import type { ContentImportResult, ContentImportSource, ContentImportTarget, PostImportChoices, PostImportDestination, PostImportExisting, PostImportKind, PostImportPreview, PostImportResult, PostImportReviewResult, PostReadProgress, PostReadProgressEvent } from '@shared/api';
 import type { AssetRecord } from '@shared/types';
 import { ProjectSession } from '../project/session';
 import { importFileBytes, importPackageImage, libraryFileKind, originalNameOf, pictureMime } from '../project/assets';
@@ -14,7 +14,7 @@ import { postReader } from '../posts-import/process';
 import { ReadStopped } from '../posts-import/client';
 import type { SiteKeeping } from '../posts-import/wxr';
 import { redirectRecords } from '@shared/redirects';
-import { checkPlan, fileLinks, knownPosts, pageFileLinks, planOperations, planPostImport, postImportTargetProblem, readerPages, selectPlan, widgetPictures, type PostImportPlan } from '../posts-import/plan';
+import { checkPlan, fileLinks, knownPosts, pageFileLinks, planOperations, planPostImport, postImportTargetProblem, readerPages, selectPlan, settingsUpdate, widgetPictures, type PostImportPlan } from '../posts-import/plan';
 import { offeredDownloads, postImportPreview } from '../posts-import/preview';
 import { applyDownloads, createDownloadStore, downloadPictures, dropDownloads, type DownloadStore } from '../posts-import/download';
 import type { ImageFetcher } from '../sources/run';
@@ -305,7 +305,7 @@ export class PostsImport {
    * `id` is still the one under review: one that can't be planned leaves it so, and one canceled or replaced meanwhile
    * is no one's.
    */
-  async refreshPostImport(id: string, opening: string, postTypes: string[], download?: PostImportExisting, intoHome = false, replaceStarter: string[] = [], customFields?: string[]): Promise<PostImportReviewResult> {
+  async refreshPostImport(id: string, opening: string, postTypes: string[], download?: PostImportExisting, intoHome = false, replaceStarter: string[] = [], customFields?: string[], choices: PostImportChoices = {}): Promise<PostImportReviewResult> {
     const s = this.context.session;
     const pending = this.postImport;
     if (!pending || pending.id !== id) return { ok: false, message: 'This import was already finished or canceled. Choose Import… again.' };
@@ -330,7 +330,7 @@ export class PostsImport {
     const generation = this.postReviews;
     // Read again, it is never imported as it was: the author is choosing other types (#2132).
     pending.refreshing = true;
-    const planned = this.planReview(s, opening, pending.read, postTypes, () => generation === this.postReviews && this.postImport === pending, { from: pending, ...(urls ? { download: urls } : {}) }, intoHome, replaceStarter, id, fields);
+    const planned = this.planReview(s, opening, pending.read, postTypes, () => generation === this.postReviews && this.postImport === pending, { from: pending, ...(urls ? { download: urls } : {}) }, intoHome, replaceStarter, id, fields, choices);
     pending.reading = planned;
     try {
       return await planned;
@@ -361,7 +361,9 @@ export class PostsImport {
     /** Names the read's progress events and its cancel (#3691). */
     requestId?: string,
     /** The custom fields the posts bring (#3879), by meta key. */
-    customFields: string[] = []
+    customFields: string[] = [],
+    /** The old site's settings it brings, and whether its posts and pages come too (#3705): the plan's defaults when left out. */
+    choices: PostImportChoices = {}
   ): Promise<PostImportReviewResult> {
     const closed = { ok: false as const, message: 'The project was closed before the posts could be read.' };
     // Another review began while the chooser was open: this one is no one's, and its reader never starts.
@@ -480,7 +482,7 @@ export class PostsImport {
       // The read is this review's alone: its posts' text goes as the plan takes it in. A plan that can be imported
       // waits on disk, not in memory, and is put there before the engine checks it, so the copy kept and the engine's
       // copies of every post are never in memory at once; one that can't needs only its reason.
-      const plan = planPostImport(s.state, source, undefined, { consume: true, check: false, collectionId, ...(intoHome ? { frontPage: 'home' as const } : {}), ...(replaceStarter.length ? { replaceStarter } : {}), ...(customFields.length ? { customFields } : {}) });
+      const plan = planPostImport(s.state, source, undefined, { consume: true, check: false, collectionId, ...(intoHome ? { frontPage: 'home' as const } : {}), ...(replaceStarter.length ? { replaceStarter } : {}), ...(customFields.length ? { customFields } : {}), ...(choices.settings ? { settings: choices.settings } : {}), ...(choices.content === false ? { content: false } : {}) });
       const id = randomUUID();
       let stored: StoredPlan | null = null;
       if (!plan.problems.length) {
@@ -595,7 +597,12 @@ export class PostsImport {
     // Every post and page was already in the project, and they are skipped: there is nothing to do, still for the review it was.
     const newPages = plan.pages.filter((p) => !p.existing).length;
     const updatedPages = plan.pages.length - newPages;
-    if (!plan.posts.length && !plan.pages.length) return !open() ? closed : s.revision !== pending.revision ? stale : { ok: true, imported: 0, updated: 0, importedPages: 0, updatedPages: 0, pages: [], pictureIssues: [], redirects: 0 };
+    // The old site's settings and its latest posts on Home come on their own too (#3705).
+    const nothing = (assetIds: Map<string, string>) => !plan.posts.length && !plan.pages.length && !plan.homePosts && !settingsUpdate(plan, assetIds, s.state.site);
+    const none = (): PostImportResult => (!open() ? closed : s.revision !== pending.revision ? stale : { ok: true, imported: 0, updated: 0, importedPages: 0, updatedPages: 0, pages: [], pictureIssues: [], redirects: 0 });
+    // Every picture a setting chose standing in for the one it would bring, by a name no asset has: whether anything
+    // could come at all.
+    if (nothing(new Map(plan.media.map((m) => [m.key, `\0${m.key}`])))) return none();
     // The pictures are written before their records exist, so the session holds off sweeping meanwhile.
     return this.peers.assets.serialImport(() =>
       s.withImport(async (): Promise<PostImportResult> => {
@@ -719,8 +726,10 @@ export class PostsImport {
         // As the review's button says it: "Import 3 posts and update 2", "Update a post", "Import 2 posts and 3 pages".
         const brings = [n ? (n === 1 ? 'a post' : `${n} posts`) : '', newPages ? (newPages === 1 ? 'a page' : `${newPages} pages`) : ''].filter(Boolean).join(' and ');
         const updates = [updated ? (updated === 1 ? 'a post' : `${updated} posts`) : '', updatedPages ? (updatedPages === 1 ? 'a page' : `${updatedPages} pages`) : ''].filter(Boolean).join(' and ');
-        const label = !updates ? `Import ${brings}` : !brings ? `Update ${updates}` : newPages || updatedPages ? `Import ${brings}, and update ${updates}` : `Import ${brings} and update ${updated}`;
-        const operations = planOperations(plan, assetIds, added, { addToNavigation });
+        // Settings alone (#3705), when no picture they would bring came in either: nothing changes.
+        if (nothing(assetIds) && !added.length) return { ...none(), ...(notes.length ? { notes } : {}) };
+        const label = !brings && !updates ? 'Import site settings' : !updates ? `Import ${brings}` : !brings ? `Update ${updates}` : newPages || updatedPages ? `Import ${brings}, and update ${updates}` : `Import ${brings} and update ${updated}`;
+        const operations = planOperations(plan, assetIds, added, { addToNavigation, site: s.state.site });
         // The redirects Site settings lists before the import, so the result counts those it added (#3779), a page's
         // published address it brought back included.
         const hadRedirects = new Set(redirectRecords(s.state).map((x) => x.from));

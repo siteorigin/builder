@@ -485,8 +485,8 @@ const ADDRESSED = new Set(['publish', 'private']);
  * Each item's address on the old site as WordPress's `get_permalink` gives it from the site's permalink structure
  * (#3700): a post's from its date, slug and category, a page's from its parents' slugs, an attachment's from what it is
  * attached to. A custom post type's is the one WordPress gives a type registered as most are: its name under the
- * structure's front (`/project/bridge/`). An author's slug is never read, so a structure naming `%author%` addresses
- * posts by their ID.
+ * structure's front (`/project/bridge/`). An author's slug spells no address here, so a structure naming `%author%`
+ * addresses posts by their ID.
  */
 class Permalinks {
   private readonly structure: string;

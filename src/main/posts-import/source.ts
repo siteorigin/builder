@@ -291,6 +291,25 @@ export interface SourcePostType {
   chosen: boolean;
 }
 
+/**
+ * The settings of the site a WordPress database names (#3705), which an export leaves out: each absent when it names
+ * none. Text is plain, as the site shows it. `icon` and `logo` are pictures among the source's `media`, by key.
+ */
+export interface SourceSettings {
+  /** Its name (`blogname`). */
+  name?: string;
+  /** Its tagline (`blogdescription`). */
+  tagline?: string;
+  /** Its language (`WPLANG`), as a code (`de-DE`). */
+  language?: string;
+  /** Its site icon (`site_icon`). */
+  icon?: string;
+  /** Its theme's custom logo. */
+  logo?: string;
+  /** What its front page showed: one of its pages (which its `frontPage` marks), or its latest posts. */
+  front?: 'page' | 'posts';
+}
+
 export interface ParsedSource {
   kind: SourceKind;
   /** The chosen file or folder, as the author sees it named. */
@@ -318,6 +337,8 @@ export interface ParsedSource {
   media: SourceMedia[];
   /** What was not imported at all, in plain words ("3 menu items: only posts and pages are imported"). */
   skipped: string[];
+  /** The site's own settings, when the source knows them: a database's, never an export's (#3705). */
+  settings?: SourceSettings;
 }
 
 /** The same file of the import's pictures, or of the review's downloads, as two references naming it share it. */

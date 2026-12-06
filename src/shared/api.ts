@@ -2010,6 +2010,24 @@ export interface PostImportOldSiteLink {
   pending?: true;
 }
 
+/** A setting of the old site an import can bring (#3705): its name, tagline, language, site icon and logo. */
+export type PostImportSettingKey = 'name' | 'tagline' | 'language' | 'icon' | 'logo';
+export const POST_IMPORT_SETTING_KEYS: readonly PostImportSettingKey[] = ['name', 'tagline', 'language', 'icon', 'logo'];
+
+/**
+ * A setting of the old site the import can bring (#3705): what it would be (`value`; a picture by its file's name) and
+ * what the project has now (`now`; empty for none), and whether this review brings it. `same`: the project has it
+ * already. `problem`: why it can't come as it is (a picture not found says why, and comes once it is downloaded).
+ */
+export interface PostImportSetting {
+  key: PostImportSettingKey;
+  value: string;
+  now: string;
+  chosen: boolean;
+  same?: true;
+  problem?: string;
+}
+
 /** What importing the chosen posts would do: shown to the author, who imports them or not (see commitPostImport). */
 /** A custom field a WordPress import offers to bring (#3879): see PostImportPreview.customFields. */
 export interface PostImportCustomField {
@@ -2055,13 +2073,23 @@ export interface PostImportPreview {
    * The old site's front page, when it can fill the Home page rather than be a page of its own (#2155): whether this
    * review does, and how many sections Home has already, which stay. The author chooses with refreshPostImport.
    */
-  frontPage?: { title: string; into: boolean; sections: number };
+  frontPage?: PostImportFrontPage;
   /**
    * The imported pages that can take the place of a page the starter made, untouched since, at their old address
    * (#3097): each by `key`, its `title`, that `route`, the starter page's title (`starter`), and whether this review
    * puts it there (`into`) rather than at an address of its own. The author chooses with refreshPostImport.
    */
   starterPages?: Array<{ key: string; title: string; route: string; starter: string; into: boolean }>;
+  /**
+   * The old site's settings the import can bring, when its source knows them (a database, never an export, #3705), each
+   * beside what the project has now. The author chooses with refreshPostImport.
+   */
+  settings?: PostImportSetting[];
+  /**
+   * With `settings`: whether the posts and pages come too (they are read either way), or only the settings. The author
+   * chooses with refreshPostImport.
+   */
+  content?: boolean;
   /**
    * The new pages' old addresses: how many keep working (at the page itself, or sending visitors to it), of those how
    * many only once their page is published, and how many can't (each page's note says why).
@@ -2117,6 +2145,18 @@ export interface PostImportPreview {
 }
 
 /**
+ * The old site's front page, when the import can put it on the Home page (#2155): its `title`, whether this review does
+ * (`into`), and how many sections Home has already, which stay. `posts`: the old site's front page showed its latest
+ * posts (#3705), and Home can show the collection's newest posts above its sections, `title` being the collection's.
+ */
+export interface PostImportFrontPage {
+  title: string;
+  into: boolean;
+  sections: number;
+  posts?: true;
+}
+
+/**
  * A WordPress export's pictures that are not in the chosen folder but are on the web (#2131): `offered` of them can be
  * downloaded from `hosts` (most pictures first) when the author asks, which nothing does until then; `downloaded` were,
  * and are found pictures now; `failed` could not be, and are among the pictures left out, each with why.
@@ -2146,6 +2186,16 @@ export interface PostImportArchiveRedirects {
 
 /** What importing does with posts already in the project: leaves them as they are, or updates each from the source. */
 export type PostImportExisting = 'skip' | 'update';
+
+/**
+ * What a review of a source that knows its site's settings brings (#3705): the settings chosen, and whether its posts and
+ * pages come too. Each is read afresh: one left out is its default (every setting that changes something, and the
+ * posts and pages too), so a refresh says them all.
+ */
+export interface PostImportChoices {
+  settings?: PostImportSettingKey[];
+  content?: boolean;
+}
 
 /** A review of posts to import, or why there is none. Neither: the chooser was closed. */
 export type PostImportReviewResult = { ok: true; preview: PostImportPreview } | { ok: false; message?: string };
@@ -2871,7 +2921,7 @@ export interface BuilderApi {
      * `customFields` are the custom fields to bring by meta key (#3879), among those review `id` offers; left out,
      * those it brings.
      */
-    refreshPostImport(id: string, opening: string, postTypes: string[], download?: PostImportExisting, intoHome?: boolean, replaceStarter?: string[], customFields?: string[]): Promise<PostImportReviewResult>;
+    refreshPostImport(id: string, opening: string, postTypes: string[], download?: PostImportExisting, intoHome?: boolean, replaceStarter?: string[], customFields?: string[], choices?: PostImportChoices): Promise<PostImportReviewResult>;
     /** Import the posts of review `id`, as one change, while the project is still as it was reviewed. */
     commitPostImport(id: string, opening: string, addToNavigation: boolean, existing?: PostImportExisting): Promise<PostImportResult>;
     /** Forget review `id`: nothing of it is imported, and a read of it again in progress is stopped. */

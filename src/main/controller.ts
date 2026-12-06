@@ -3,7 +3,7 @@ import { PREVIEW_PROJECT_STYLES, PREVIEW_SITE_STYLES } from '@shared/component-p
 import { existsSync, promises as fs } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join, relative } from 'node:path';
-import type { AiTurnCaptures, AiTurnReview, CollectionCsvResult, ContentImportResult, ContentImportSource, ContentImportTarget, RecordFileResult, ComponentExportResult, ConflictChoice, ComponentImportResult, SavedComponent, SavedInsertPlace, SavedInsertResult, SavedRenameResult, SaveToLibraryResult, PostImportExisting, PostImportKind, PostImportResult, PostImportReviewResult, CreateProjectOptions, DuplicateProjectOptions, DuplicateProjectResult, ExportFormat, ExportNotesChoice, ExportNotesConsent, ExportResult, StaticExportOptions, FileText, FontFileData, ImportChoices, ImportReview, LocalWorkspaceState, ProjectSnapshot, RecheckExportResult, RestoreVersionResult, RetrySaveResult, StorageInfo, VersionReview, WebCopyPlan, WebsiteTools, ProjectPackages, AppSettings, ComponentCopy, DamagedProject, RepairProjectResult, SavedCopy, ShopifyCatalogueCount, ShopifyCatalogueResult, SourceReply, SourceSettingsDraft, WordPressStart } from '@shared/api';
+import type { AiTurnCaptures, AiTurnReview, CollectionCsvResult, ContentImportResult, ContentImportSource, ContentImportTarget, RecordFileResult, ComponentExportResult, ConflictChoice, ComponentImportResult, SavedComponent, SavedInsertPlace, SavedInsertResult, SavedRenameResult, SaveToLibraryResult, PostImportChoices, PostImportExisting, PostImportKind, PostImportResult, PostImportReviewResult, CreateProjectOptions, DuplicateProjectOptions, DuplicateProjectResult, ExportFormat, ExportNotesChoice, ExportNotesConsent, ExportResult, StaticExportOptions, FileText, FontFileData, ImportChoices, ImportReview, LocalWorkspaceState, ProjectSnapshot, RecheckExportResult, RestoreVersionResult, RetrySaveResult, StorageInfo, VersionReview, WebCopyPlan, WebsiteTools, ProjectPackages, AppSettings, ComponentCopy, DamagedProject, RepairProjectResult, SavedCopy, ShopifyCatalogueCount, ShopifyCatalogueResult, SourceReply, SourceSettingsDraft, WordPressStart } from '@shared/api';
 import type { ApplyResult, EditBatch, EditOperation } from '@shared/ops';
 import type { AltReview, AssetRecord, ElementRef } from '@shared/types';
 import type { ComponentCapture } from './app-clipboard';
@@ -1054,8 +1054,8 @@ export class Controller {
     return this.posts.reviewPostImport(kind, opening, collectionId, path, requestId, zip, dump, backup);
   }
 
-  refreshPostImport(id: string, opening: string, postTypes: string[], download?: PostImportExisting, intoHome = false, replaceStarter: string[] = [], customFields?: string[]): Promise<PostImportReviewResult> {
-    return this.posts.refreshPostImport(id, opening, postTypes, download, intoHome, replaceStarter, customFields);
+  refreshPostImport(id: string, opening: string, postTypes: string[], download?: PostImportExisting, intoHome = false, replaceStarter: string[] = [], customFields?: string[], choices: PostImportChoices = {}): Promise<PostImportReviewResult> {
+    return this.posts.refreshPostImport(id, opening, postTypes, download, intoHome, replaceStarter, customFields, choices);
   }
 
   stopPostRead(requestId: string): void {

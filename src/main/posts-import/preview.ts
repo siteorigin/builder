@@ -124,6 +124,8 @@ export function postImportPreview(id: string, plan: PostImportPlan): PostImportP
     })),
     ...(plan.frontPage ? { frontPage: plan.frontPage } : {}),
     ...(plan.starterPages ? { starterPages: plan.starterPages } : {}),
+    // The old site's settings (#3705), without the keys their pictures have here.
+    ...(plan.settings ? { settings: plan.settings.map(({ key, value, now, chosen, same, problem }) => ({ key, value, now, chosen, ...(same ? { same } : {}), ...(problem ? { problem } : {}) })), content: plan.content !== false } : {}),
     pageAddresses: pageAddresses(plan),
     existing,
     pictures: pictures(skip),
