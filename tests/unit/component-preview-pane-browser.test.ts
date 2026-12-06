@@ -142,6 +142,9 @@ describe.skipIf(!browserInstalled)('a theme component opened from the Components
       .catch((e: Error) => {
         throw new Error(`${e.message}\n${errors.join('\n')}`);
       });
+    // The theme's catalogue lists a category at a time, closed until opened: open them all, so every card is there.
+    const closed = page.locator('.cmp-section-toggle[aria-expanded="false"]');
+    while ((await closed.count()) > 0) await closed.first().click();
   };
 
   const card = (key: string) => page.locator(`.cmp-card[data-key="${key}"]`);
