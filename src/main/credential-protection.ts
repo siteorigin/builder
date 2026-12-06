@@ -32,6 +32,20 @@ export interface CredentialKeys {
 
 /** Saved credentials that are there, but encrypted and not readable now. The message says why, in the author's words. */
 export class CredentialsLockedError extends Error {}
+/** What to do when the key didn't unlock `files`, however many there are. */
+const keyAdvice = (files: string[]): string => {
+  const names = files.length > 1 ? `${files.slice(0, -1).join(', ')} and ${files.at(-1)}` : files[0];
+  return `They are encrypted with a key kept by ${keyPlace}, which didn’t unlock them. Quit SiteOrigin Builder, open it again, and allow access if you’re asked. If that key is gone for good, remove ${names} from the app’s data folder to start again.`;
+};
+/** Encrypted, and the key kept by the system did not unlock it: `file` is what to remove when that key is gone for good. */
+class KeyDidNotUnlockError extends CredentialsLockedError {
+  constructor(
+    readonly file: string,
+    options?: ErrorOptions
+  ) {
+    super(keyAdvice([file]), options);
+  }
+}
 
 const KEY_PLACES: Partial<Record<NodeJS.Platform, string>> = { darwin: 'the macOS Keychain', win32: 'Windows data protection' };
 /** Where this computer keeps the key. */
@@ -103,10 +117,7 @@ async function unlock(file: string, data: Buffer): Promise<Buffer> {
   try {
     return unpack(await keys.decrypt(data));
   } catch (e) {
-    throw new CredentialsLockedError(
-      `They are encrypted with a key kept by ${keyPlace}, which didn’t unlock them. Quit SiteOrigin Builder, open it again, and allow access if you’re asked. If that key is gone for good, remove ${basename(file)} from the app’s data folder to start again.`,
-      { cause: e }
-    );
+    throw new KeyDidNotUnlockError(basename(file), { cause: e });
   }
 }
 
@@ -253,17 +264,17 @@ async function alone<T>(f: () => Promise<T>): Promise<T> {
 }
 
 /** What keeps `bytes`, the file read, from being readable, or encrypted though protection is `on`, or null. No key is reached while it is off. */
-async function problemWith(file: string, label: string, bytes: Buffer | Error | null, on: boolean): Promise<string | null> {
+async function problemWith(file: string, label: string, bytes: Buffer | Error | null, on: boolean): Promise<{ text: string; lost?: string } | null> {
   try {
     if (bytes instanceof Error) throw bytes;
     const data = bytes && sealed(bytes);
     if (data && !on) throw new CredentialsLockedError(ENCRYPTED_WHILE_OFF);
     if (data) await unlock(file, data);
     // What a crash during a change left, where the launch after it could not finish (resumeCredentialProtection).
-    else if (on && bytes?.length) return `${label} are not encrypted yet. Quit SiteOrigin Builder, open it again, and allow access if you’re asked.`;
+    else if (on && bytes?.length) return { text: `${label} are not encrypted yet. Quit SiteOrigin Builder, open it again, and allow access if you’re asked.` };
     return null;
   } catch (e) {
-    return unreadableCredentials(label, e);
+    return { text: unreadableCredentials(label, e), ...(e instanceof KeyDidNotUnlockError ? { lost: e.file } : {}) };
   }
 }
 
@@ -281,7 +292,18 @@ export async function credentialProtection(dir: string): Promise<CredentialProte
       stray: keys ? await strayStages(dir).catch(() => null) : []
     }));
     let problem: string | null = null;
-    for (const { file, label, bytes } of files) if ((problem = await problemWith(file, label, bytes, on))) break;
+    // Every file is checked, so one message names all that are locked rather than one per launch.
+    const found: { text: string; lost?: string }[] = [];
+    for (const { file, label, bytes } of files) {
+      const p = await problemWith(file, label, bytes, on);
+      if (p) found.push(p);
+    }
+    const lost = found.flatMap((p) => (p.lost ? [p.lost] : []));
+    // One message for everything found: the files the key didn't unlock together, then anything else.
+    const texts = found.filter((p) => !p.lost).map((p) => p.text);
+    if (lost.length > 1) texts.unshift(`Your saved credentials are locked. ${keyAdvice(lost)}`);
+    else if (lost.length) texts.unshift(found.find((p) => p.lost)!.text);
+    problem = texts.join(' ') || null;
     if (!problem && on && !stray) problem = 'SiteOrigin Builder couldn’t check for temporary copies of your saved credentials.';
     if (!problem && on && stray?.length) problem = `A temporary copy of your saved credentials could not be removed. Quit SiteOrigin Builder and delete ${basename(stray[0]!)} from the app’s data folder.`;
     return { on, available: !!keys, problem };
