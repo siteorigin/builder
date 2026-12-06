@@ -87,7 +87,13 @@ describe('a host’s build tools (#3820)', () => {
     after.devDependencies['@sveltejs/adapter-vercel'] = JSON.parse(starter).devDependencies['@sveltejs/adapter-vercel'];
     const spec = [`@sveltejs/adapter-vercel@${after.devDependencies['@sveltejs/adapter-vercel']}`];
     expect(hostToolsResolvedProblem(JSON.stringify(light), JSON.stringify(after), spec)).toBeNull();
-    // Dropped while the optional declaration differs, or went too: a change.
+    // npm's own rule: an optional declaration wins over a dependency of another range, which it drops.
+    const ranged = JSON.parse(JSON.stringify(light));
+    ranged.optionalDependencies.sharp = '^0.34.0';
+    const rangedAfter = JSON.parse(JSON.stringify(after));
+    rangedAfter.optionalDependencies.sharp = '^0.34.0';
+    expect(hostToolsResolvedProblem(JSON.stringify(ranged), JSON.stringify(rangedAfter), spec)).toBeNull();
+    // Dropped while the optional declaration changed too: a change.
     after.optionalDependencies.sharp = '0.35.0';
     expect(hostToolsResolvedProblem(JSON.stringify(light), JSON.stringify(after), spec)).toMatch(/would also change “sharp”/);
   });
@@ -103,6 +109,8 @@ describe('a host’s build tools (#3820)', () => {
     expect(hostToolsLockProblem('vercel', before, lock({ 'node_modules/@sveltejs/kit': kit, 'node_modules/@sveltejs/adapter-vercel': { ...adapter, integrity: undefined } }))).toMatch(/other than the public npm registry/);
     // A package the project had, moved to another registry by the change, counts too; one left as it was does not.
     expect(hostToolsLockProblem('vercel', before, lock({ 'node_modules/@sveltejs/kit': { ...kit, resolved: 'https://npm.example.com/kit.tgz' }, 'node_modules/@sveltejs/adapter-vercel': adapter }))).toMatch(/get @sveltejs\/kit from somewhere other/);
+    // A lock with no list of its packages (lockfileVersion 1) can't be checked.
+    expect(hostToolsLockProblem('vercel', before, JSON.stringify({ lockfileVersion: 1, dependencies: { '@sveltejs/adapter-vercel': { version: '7.0.5', resolved: 'https://npm.example.com/a.tgz' } } }))).toMatch(/older kind, which can’t be checked/);
     const mirrored = lock({ 'node_modules/@sveltejs/kit': { ...kit, resolved: 'https://npm.example.com/kit.tgz' } });
     expect(hostToolsLockProblem('vercel', mirrored, lock({ 'node_modules/@sveltejs/kit': { ...kit, resolved: 'https://npm.example.com/kit.tgz' }, 'node_modules/@sveltejs/adapter-vercel': adapter }))).toBeNull();
   });

@@ -4174,7 +4174,7 @@ export class Controller {
       try {
         try {
           specs = hostToolSpecs(missing, await fs.readFile(join(templateFiles(), 'package.json'), 'utf8'));
-          // The project's own npm settings (its registry) decide what npm finds: settings it can't read are never taken for none.
+          // Read to see it unchanged when the files are written: npm settings that can't be read are never taken for none.
           npmrc = await readNpmrc(s.dir);
         } catch (e) {
           return `The build tools for ${host} couldn’t be added to the project: ${(e as Error).message}`;
@@ -4182,7 +4182,8 @@ export class Controller {
         const halted = stopped();
         if (halted) return halted;
         try {
-          files = await resolvePackageFiles({ 'package.json': before['package.json'], 'package-lock.json': before['package-lock.json'] ?? '', '.npmrc': npmrc }, 'install', ['--save-dev', '--save-exact'], specs, abort.signal);
+          // Worked out from the public registry alone, whatever any npm settings say: the lock is trusted unreviewed.
+          files = await resolvePackageFiles({ 'package.json': before['package.json'], 'package-lock.json': before['package-lock.json'] ?? '' }, 'install', ['--save-dev', '--save-exact'], specs, abort.signal, { publicRegistry: true });
         } catch (e) {
           return stopped() ?? (abort.signal.aborted ? readOnlyReason() : hostToolsFailure(provider, e));
         }

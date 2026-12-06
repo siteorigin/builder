@@ -7,6 +7,7 @@
 import { HOSTING_PROVIDER_LABELS, type HostingProviderId } from '@shared/hosting';
 import { NETWORK_CODES } from './availability';
 import { declaredVersion } from './packages';
+import { PUBLIC_NPM_REGISTRY as PUBLIC_REGISTRY } from './manager';
 
 /** The packages each host's build of a site with a server needs: Cloudflare's adapter has Wrangler as its peer. */
 const HOST_TOOLS: Partial<Record<HostingProviderId, readonly string[]>> = {
@@ -71,16 +72,14 @@ export function hostToolsResolvedProblem(before: string, after: string, specs: r
     const is = entries(now, section);
     for (const name of new Set([...Object.keys(was), ...Object.keys(is)])) {
       if (section === 'devDependencies' && added.has(name) && !Object.hasOwn(was, name)) continue;
-      // npm drops a dependency also declared, alike, as an optional one: the optional declaration still installs it.
-      if (section === 'dependencies' && !Object.hasOwn(is, name) && Object.hasOwn(entries(had, 'optionalDependencies'), name) && JSON.stringify(entries(had, 'optionalDependencies')[name]) === JSON.stringify(was[name]) && JSON.stringify(entries(now, 'optionalDependencies')[name]) === JSON.stringify(was[name])) continue;
+      // npm drops a dependency also declared as an optional one, which wins (npm's own rule): it still installs as before.
+      if (section === 'dependencies' && !Object.hasOwn(is, name) && Object.hasOwn(entries(had, 'optionalDependencies'), name) && JSON.stringify(entries(now, 'optionalDependencies')[name]) === JSON.stringify(entries(had, 'optionalDependencies')[name])) continue;
       if (JSON.stringify(was[name]) !== JSON.stringify(is[name])) return `npm would also change “${name}”, so nothing was changed. Check the project’s npm settings (.npmrc).`;
     }
   }
   return null;
 }
 
-/** Where the app's starter's packages come from: every package a host's tools add must come from there too. */
-const PUBLIC_REGISTRY = 'https://registry.npmjs.org/';
 
 /**
  * Why npm's lock for adding `provider`'s build tools can't be trusted as written, or null. The lock is trusted without
@@ -92,6 +91,8 @@ export function hostToolsLockProblem(provider: HostingProviderId, before: string
   const had = entries(parsed(before) ?? {}, 'packages');
   const now = parsed(after);
   if (!now) return 'npm’s package-lock.json can’t be read.';
+  // A lock with no list of its packages (lockfileVersion 1) can't be checked, so it is never trusted unreviewed.
+  if (typeof now.lockfileVersion !== 'number' || now.lockfileVersion < 2 || !now.packages || typeof now.packages !== 'object') return `npm wrote a package-lock.json of an older kind, which can’t be checked, so the build tools for ${HOSTING_PROVIDER_LABELS[provider]} weren’t added automatically. Add ${hostToolsOf(provider).join(' and ')} to package.json yourself (npm install --save-dev), then review and trust the change when SiteOrigin Builder asks.`;
   for (const [path, entry] of Object.entries(entries(now, 'packages'))) {
     if (!path) continue;
     const e = (entry && typeof entry === 'object' ? entry : {}) as Record<string, unknown>;

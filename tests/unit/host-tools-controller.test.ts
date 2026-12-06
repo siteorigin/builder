@@ -32,7 +32,7 @@ vi.mock('../../src/main/settings', () => ({
 
 type Files = { 'package.json': string; 'package-lock.json': string };
 const npm = vi.hoisted(() => ({
-  runs: [] as Array<{ command: string; options: string[]; spec: string | readonly string[]; files: Record<string, unknown> }>,
+  runs: [] as Array<{ command: string; options: string[]; spec: string | readonly string[]; files: Record<string, unknown>; publicRegistry?: boolean }>,
   answer: null as null | ((files: Files, spec: string | readonly string[]) => Files),
   fail: null as null | (Error & { code?: string }),
   /** The next installs fail with this, one each. */
@@ -72,8 +72,8 @@ vi.mock('../../src/main/runtime/manager', async () => {
       mkdirSync(join(dir, '.siteorigin', 'cache'), { recursive: true });
       writeFileSync(marker(dir), JSON.stringify({ lockHash: lockHash(dir) }));
     },
-    resolvePackageFiles: async (files: Files & Record<string, unknown>, command: string, options: string[], spec: string | readonly string[], signal?: AbortSignal) => {
-      npm.runs.push({ command, options, spec, files });
+    resolvePackageFiles: async (files: Files & Record<string, unknown>, command: string, options: string[], spec: string | readonly string[], signal?: AbortSignal, opts?: { publicRegistry?: boolean }) => {
+      npm.runs.push({ command, options, spec, files, publicRegistry: opts?.publicRegistry });
       if (npm.hold) await Promise.race([npm.hold, new Promise((stop) => signal?.addEventListener('abort', stop))]);
       if (signal?.aborted) throw new Error('Canceled');
       if (npm.fail) throw npm.fail;
@@ -205,7 +205,8 @@ describe('adding a host’s build tools before its first build (#3820)', () => {
     expect(await c.ensureHostTools(s, 'cloudflare', { onSetup: () => setups++ })).toBeNull();
     expect(setups).toBe(1);
     expect(npm.runs).toHaveLength(1);
-    expect(npm.runs[0]).toMatchObject({ command: 'install', options: ['--save-dev', '--save-exact'], spec: [`@sveltejs/adapter-cloudflare@${pinned['@sveltejs/adapter-cloudflare']}`, `wrangler@${pinned.wrangler}`], files: { 'package.json': before.pkg, 'package-lock.json': before.lock, '.npmrc': null } });
+    // From the public registry alone: no npm settings, the project's .npmrc included, are given to npm.
+    expect(npm.runs[0]).toEqual({ command: 'install', options: ['--save-dev', '--save-exact'], spec: [`@sveltejs/adapter-cloudflare@${pinned['@sveltejs/adapter-cloudflare']}`, `wrangler@${pinned.wrangler}`], files: { 'package.json': before.pkg, 'package-lock.json': before.lock }, publicRegistry: true });
     const expected = addAll({ 'package.json': before.pkg, 'package-lock.json': before.lock }, npm.runs[0].spec);
     expect(read('package.json')).toBe(expected['package.json']);
     expect(read('package-lock.json')).toBe(expected['package-lock.json']);

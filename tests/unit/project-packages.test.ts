@@ -193,6 +193,21 @@ describe('working a change out away from the project (#1480)', () => {
     expect(args.indexOf('--save-prod')).toBeLessThan(args.indexOf('--'));
   });
 
+  it('reads no npm settings at all for a host’s build tools, which are worked out from the public registry (#3820)', async () => {
+    npm.write = () => undefined;
+    await resolvePackageFiles(files(), 'install', ['--save-dev', '--save-exact'], ['@sveltejs/adapter-cloudflare@9.0.1', 'wrangler@4.168.0'], undefined, { publicRegistry: true });
+    const run = npm.runs[0];
+    // The project's .npmrc is left behind, and this computer's user and global settings are replaced by an empty file.
+    expect(run.found['.npmrc']).toBeNull();
+    const args = run.args.slice(1);
+    const none = args.find((a) => a.startsWith('--userconfig='))!.slice('--userconfig='.length);
+    expect(none.startsWith(run.cwd)).toBe(true);
+    expect(args).toContain(`--globalconfig=${none}`);
+    expect(args).toContain('--registry=https://registry.npmjs.org/');
+    expect(args.indexOf('--registry=https://registry.npmjs.org/')).toBeLessThan(args.indexOf('--'));
+    expect(args.slice(-3)).toEqual(['--', '@sveltejs/adapter-cloudflare@9.0.1', 'wrangler@4.168.0']);
+  });
+
   it('passes npm’s refusal on with its code, and leaves no copy behind', async () => {
     npm.result = { code: 1, stderr: 'npm error code E404\nnpm error 404 Not Found - GET https://registry.npmjs.org/zodd\n' };
     const failed = await resolvePackageFiles(files(), 'install', [], 'zodd').catch((e: Error & { code?: string }) => e);
