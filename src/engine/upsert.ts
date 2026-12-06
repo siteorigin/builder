@@ -22,7 +22,7 @@ import { EngineError, RESERVED_ANCHORS, enclosingRepeatProp, fail, getTree, inst
 import { clone, installComponent, makeInstance } from './install';
 import { formDefaults, settleFormKeys } from './form-keys';
 import { namesFormFields } from '@shared/form-contract';
-import { iconProblem, normalizeImage, normalizeLink, normalizeProp, normalizeRichText } from './values';
+import { iconProblem, normalizeImage, normalizeLink, normalizePlacedProp, normalizeProp, normalizeRichText } from './values';
 import { tagKindProblem } from './semantic-tags';
 import { slotDeclProblem } from './slots';
 import {
@@ -623,7 +623,7 @@ function placedComponent(state: ProjectState, s: Extract<DesignNode, { kind: 'in
     if (isProtoKey(prop)) refuse(`"${prop}" cannot be a property name.`);
     const schema = own(def.properties, prop) ?? refuse(`${quoted(def.name)} has no property "${prop}". Properties: ${Object.keys(def.properties).join(', ') || 'none'}.`);
     try {
-      node.props[prop] = bound(v) ? clone(v) : normalizeProp(schema, v, state, `${def.name} → ${schema.label}`, own(kept?.props, prop));
+      node.props[prop] = bound(v) ? clone(v) : normalizePlacedProp(def, prop, schema, v, state, `${def.name} → ${schema.label}`, own(kept?.props, prop));
     } catch (e) {
       // Named by the node, so the call that sent it can point at the row.
       if (e instanceof EngineError) refuse(e.message);

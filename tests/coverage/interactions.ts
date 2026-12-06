@@ -810,7 +810,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'layers',
     intent: 'Pick an element on the page or in Layers, or the one around it',
     start: 'Business site open, nothing selected',
-    routes: ['canvas:click', 'canvas:double-click', 'item:Canvas:Select *', 'item:Canvas:Inspect', 'item:Layers:Inspect', 'item:Inspector:Select *', 'key:Escape', 'tab:layers', 'panel:Layers › row', 'item:Inspector:<data>', 'item:StatusBar:<data>'],
+    routes: ['canvas:click', 'canvas:double-click', 'item:context-menu:Select *', 'item:context-menu:Inspect', 'item:Layers:Inspect', 'item:Inspector:Select *', 'key:Escape', 'tab:layers', 'panel:Layers › row', 'item:Inspector:<data>', 'item:StatusBar:<data>'],
     outcome: 'A first click picks the section and the next the card or heading inside it; the editor’s selection is the element clicked; a code component’s placement, then its marked part, are picked in turn; a section picked in Layers is selected and scrolled into view, and picking it again brings it back after the page has scrolled away',
     scenario: 'Business starter · none',
     proof: [
@@ -865,7 +865,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'layers',
     intent: 'Move elements up, down, into a container or to another page, without dragging',
     start: 'Business site, one element or several layers selected',
-    routes: ['key:ArrowUp', 'key:ArrowDown', 'item:Layers:Move up', 'item:Layers:Move down', 'item:Canvas:Move up', 'item:Canvas:Move down', 'item:Layers:Move into…', 'item:Layers:Move within…', 'item:Layers:Before *', 'item:Layers:To the end', 'item:Layers:Move to page…', 'item:Layers:<data>'],
+    routes: ['key:ArrowUp', 'key:ArrowDown', 'item:Layers:Move up', 'item:Layers:Move down', 'item:context-menu:Move up', 'item:context-menu:Move down', 'item:Layers:Move into…', 'item:Layers:Move within…', 'item:Layers:Before *', 'item:Layers:To the end', 'item:Layers:Move to page…', 'item:Layers:<data>'],
     outcome: 'Shift+Cmd/Ctrl+↓ on a Layers row moves it one place as one change named in History; several layers move as a block, into a container in their order, and two sections move to the end of another page as one change',
     scenario: 'Business starter · none',
     proof: [
@@ -882,7 +882,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'layers',
     intent: 'Lock a section or element so nothing changes or deletes it by accident, and unlock it again',
     start: 'Business site, a section selected',
-    routes: ['item:Canvas:<data>', 'item:Inspector:Lock', 'item:Layers:<data>'],
+    routes: ['item:context-menu:<data>', 'item:Inspector:Lock', 'item:Layers:<data>'],
     outcome: 'Lock and Unlock are each one change Undo takes back; a locked section or element, and what it holds, refuses deleting, duplicating, moving and typing on the page, saying why, and the assistant is told of it and refused a change to it; a read-only project offers neither',
     scenario: 'Business starter · none',
     proof: [
@@ -898,7 +898,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'layers',
     intent: 'Duplicate or delete an element',
     start: 'Business site, a Layers row selected',
-    routes: ['key:d', 'item:Layers:Duplicate', 'item:Canvas:Duplicate', 'item:Inspector:Duplicate', 'item:Inspector:Duplicate *', 'key:Delete', 'key:Backspace', 'item:Layers:Delete', 'item:Canvas:Delete', 'item:Inspector:Delete', 'item:Inspector:Delete *'],
+    routes: ['key:d', 'item:Layers:Duplicate', 'item:context-menu:Duplicate', 'item:Inspector:Duplicate', 'item:Inspector:Duplicate *', 'key:Delete', 'key:Backspace', 'item:Layers:Delete', 'item:context-menu:Delete', 'item:Inspector:Delete', 'item:Inspector:Delete *'],
     outcome: 'Cmd/Ctrl+D puts a copy right after the original and Delete removes it, each one change listed in History by what it did and where; several layers are copied or deleted together; a deleted section can be pasted back on another page',
     scenario: 'Business starter · none',
     proof: [
@@ -1022,7 +1022,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'inspector',
     intent: 'Change the words on the page, with bold, links, subheadings, quotes and lists',
     start: 'Business site Home, the hero heading or a paragraph selected',
-    routes: ['canvas:double-click text', 'item:Canvas:Edit text', 'inspector:Content › Heading', 'canvas:rich text toolbar', 'inspector:Content › rich text toolbar'],
+    routes: ['canvas:double-click text', 'item:context-menu:Edit text', 'inspector:Content › Heading', 'canvas:rich text toolbar', 'inspector:Content › rich text toolbar'],
     outcome: 'Typed text is committed to the page document and shown in the Inspector; bold, italic, a page link, line breaks and lists are saved as the field’s rich text, from buttons alone too, and the Inspector’s buttons also make Heading 3, Heading 4 and Quote blocks where the text can show them; rich text the project refuses goes back to what was saved',
     scenario: 'Business starter · none',
     proof: [
@@ -1407,7 +1407,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'components',
     intent: 'Make a reusable component, blank or from a section on the page',
     start: 'Blank site, a section or heading selected in Layers',
-    routes: ['item:Layers:Create component…', 'item:Canvas:Create component…', 'item:Inspector:Create component…', 'command:newcomponent', 'panel:Insert › Create component', 'item:Insert:Create component'],
+    routes: ['item:Layers:Create component…', 'item:context-menu:Create component…', 'item:Inspector:Create component…', 'command:newcomponent', 'panel:Insert › Create component', 'item:Insert:Create component'],
     outcome: 'A blank component is made without Developer mode and opens its design, one Undo taking it back; a Section holding content becomes a component from its Layers row and a copy shows that content',
     scenario: 'Blank starter · none',
     proof: [
@@ -1585,7 +1585,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'components',
     intent: 'Turn a placed component into plain elements I can change freely',
     start: 'Blank site with Pricing and a dark call to action placed in a section',
-    routes: ['item:Inspector:Detach component', 'item:Canvas:Detach component', 'item:Layers:Detach component'],
+    routes: ['item:Inspector:Detach component', 'item:context-menu:Detach component', 'item:Layers:Detach component'],
     outcome: 'The elements that replace each placement look the same at phone, tablet and desktop widths, including its tone, repeated cards, button colours and slot content; the library gains nothing; one Undo brings the placement back',
     scenario: 'Blank starter · none',
     proof: [
@@ -1600,7 +1600,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'components',
     intent: 'Turn a static card into a list of cards',
     start: 'Blank site, a component’s grid holding one static card, edited everywhere',
-    routes: ['item:Inspector:Repeat as list…', 'item:Canvas:Repeat as list…', 'item:Layers:Repeat as list…'],
+    routes: ['item:Inspector:Repeat as list…', 'item:context-menu:Repeat as list…', 'item:Layers:Repeat as list…'],
     outcome: 'Cancel changes nothing; from Layers the card becomes a list of three in every placement as one change that one Undo takes back and Redo makes again; one placement then edits its second card alone',
     scenario: 'Blank starter · none',
     proof: [
@@ -1615,7 +1615,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'components',
     intent: 'Use a component I made in another project, or send it as a file',
     start: 'Project A with a component, then project B',
-    routes: ['item:Insert:Save to personal library', 'item:Inspector:Save to personal library', 'item:Canvas:Save to personal library', 'item:Layers:Save to personal library', 'panel:Insert › Saved across projects', 'item:Insert:Insert here', 'item:Insert:Remove from library', 'item:Insert:Update in library', 'item:Insert:Export component…', 'item:Inspector:Export component…', 'item:Canvas:Export component…', 'item:Layers:Export component…', 'panel:Insert › Import component…', 'item:Insert:Import component…'],
+    routes: ['item:Insert:Save to personal library', 'item:Inspector:Save to personal library', 'item:context-menu:Save to personal library', 'item:Layers:Save to personal library', 'panel:Insert › Saved across projects', 'item:Insert:Insert here', 'item:Insert:Remove from library', 'item:Insert:Update in library', 'item:Insert:Export component…', 'item:Inspector:Export component…', 'item:context-menu:Export component…', 'item:Layers:Export component…', 'panel:Insert › Import component…', 'item:Insert:Import component…'],
     outcome: 'Saved from project A, it shows under Saved across projects in B, where one click imports and places it as one change; saved code shows only in Developer mode and asks first; each saved row shows the picture taken when it was saved, can be renamed, exported as a file, or updated from the project it came from without inserting it; Remove from library leaves the copies; Export component… writes a file through the save chooser and Import component… brings one in without placing it',
     scenario: 'Blank starter · none',
     proof: [
@@ -2564,7 +2564,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'assistant',
     intent: 'Ask the assistant to change the element I have selected',
     start: 'Business site, the Split hero selected, a scripted model connected',
-    routes: ['chat:Message', 'command:ai', 'key:askAi', 'menu:View > AI Assistant', 'item:Canvas:Edit with AI…', 'item:Layers:Edit with AI…', 'item:Layers:Edit * with AI…'],
+    routes: ['chat:Message', 'command:ai', 'key:askAi', 'menu:View > AI Assistant', 'item:context-menu:Edit with AI…', 'item:Layers:Edit with AI…', 'item:Layers:Edit * with AI…'],
     outcome: 'The composer names the selection; the edit lands on the element that was selected when the message was sent, even if the selection changes mid-run, and is saved in the page document and shown in the preview',
     scenario: 'business-v1 · scripted',
     proof: [
@@ -3133,7 +3133,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'posts',
     intent: 'Go from a section that shows a collection to that collection or one of its entries in Content, and back (#3018)',
     start: 'Business starter, a Team collection shown on Home by the Team grid',
-    routes: ['item:Canvas:* *', 'inspector:Content › Open ‹collection›', 'inspector:Content › Add ‹entry›', 'inspector:Content › an entry the list shows', 'inspector:Entry › Edit ‹entry›', 'canvas:double-click text', 'panel:Content › Back to ‹page›'],
+    routes: ['item:context-menu:* *', 'inspector:Content › Open ‹collection›', 'inspector:Content › Add ‹entry›', 'inspector:Content › an entry the list shows', 'inspector:Entry › Edit ‹entry›', 'canvas:double-click text', 'panel:Content › Back to ‹page›'],
     outcome: 'The section offers its collection and each entry it shows; its card names its entry with Edit, which opens the writer; Back to Home saves the entry and selects the same card, updated and in view, or the section once the card no longer shows the entry; a double-click on a card’s words types nothing and offers Edit',
     scenario: 'Business starter · none',
     proof: [

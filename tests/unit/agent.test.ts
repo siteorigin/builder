@@ -11496,3 +11496,32 @@ describe('the AI sequencing a hero’s entrances (#3509)', () => {
     expect(Object.keys(env.session.state.components)).toHaveLength(before);
   });
 });
+
+describe('a Turnstile secret key the assistant sets as the site key (#3683)', () => {
+  const resultOf = (req: CanonicalModelRequest) => JSON.parse((req.items.at(-1) as { content: string }).content);
+  /** 60 characters a secret key could be: too long for a site key, and never to be shortened onto the website. */
+  const SECRET = `0x4AAAAAAA${'Bq7_k-'.repeat(8)}xy`;
+
+  it('is refused with what it most likely is, never told to be shortened, and nothing is saved', async () => {
+    let session: ProjectSession;
+    let form = '';
+    const owner = () => ({ kind: 'page' as const, id: session.state.site.homePageId });
+    const env = await setup([
+      () => [call('t1', 'apply_operations', { expectedRevision: session.revision, scope: { kind: 'site' }, operations: [{ type: 'instance.setProp', owner: owner(), nodeId: form, prop: 'turnstileSiteKey', value: SECRET }] })],
+      () => finish('That key could not be saved.')
+    ]);
+    session = env.session;
+    expect(SECRET).toHaveLength(60);
+    const placed = await session.apply({ operations: [{ type: 'node.insert', owner: owner(), index: 0, componentId: 'contact.form', props: { endpoint: 'https://formspree.io/f/abc123' } }] }, { label: 'Form', source: 'user' });
+    expect(placed.ok).toBe(true);
+    form = (placed.results![0] as { nodeId: string }).nodeId;
+    const revision = session.revision;
+    await env.run('Turn on Turnstile with this key');
+    const reply = resultOf(env.adapter.requests[1]);
+    expect(reply).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT', message: expect.stringMatching(/This is too long for a site key\. If it is the secret key, take it out: it belongs only in the form service’s settings\./) } });
+    expect(reply.error.message).not.toMatch(/shorten|longer than/i);
+    expect(JSON.stringify(reply)).not.toContain(SECRET.slice(10));
+    expect(session.revision).toBe(revision);
+    expect((session.state.pages[owner().id].nodes[form] as InstanceNode).props.turnstileSiteKey ?? '').toBe('');
+  });
+});

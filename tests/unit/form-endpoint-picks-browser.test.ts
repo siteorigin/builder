@@ -237,6 +237,26 @@ describe.skipIf(!browserInstalled)('picking one of the site’s endpoints for a 
     await page.getByRole('group', { name: 'After sending, go to' }).getByText('Open in a new tab').waitFor();
   });
 
+  it('says a value too long for the Turnstile site key may be the secret key, rather than to shorten it, and saves nothing (#3683)', async () => {
+    const secret = `0x4AAAAAAA${'Bq7_k-'.repeat(8)}xy`;
+    expect(secret).toHaveLength(60);
+    const { s, node } = project('static', { provider: 'endpoint', endpoint: 'https://formspree.io/f/abc123', turnstileSiteKey: '0x4AAAAAAADnPIDROrmt1Wwj' });
+    await show(s, node.id);
+    const field = page.getByLabel('Cloudflare Turnstile site key', { exact: true });
+    await field.click();
+    await field.press('ControlOrMeta+a');
+    await page.keyboard.insertText(secret);
+    await field.press('Enter');
+    const note = page.locator('.field-count.field-error');
+    await note.waitFor();
+    expect(await note.innerText()).toBe('Not saved: This is too long for a site key. If it is the secret key, take it out: it belongs only in the form service’s settings.');
+    expect(await field.inputValue()).toBe(secret);
+    expect(await field.getAttribute('aria-invalid')).toBe('true');
+    // Nothing went to the project for the key: not the secret, nor any part of it.
+    const calls = await page.evaluate(() => (globalThis as unknown as { calls: Array<{ path: string; args: string }> }).calls);
+    expect(calls.filter((c) => c.args.includes('turnstileSiteKey') || c.args.includes(secret.slice(0, 20)))).toEqual([]);
+  });
+
   it('says nothing to search engines about a web address a form goes to after sending, which no link leads to (#2326)', async () => {
     const { s, node } = project();
     (s.pages[s.site.homePageId].nodes[node.id] as InstanceNode).props.redirect = { type: 'url', target: 'https://example.com/thanks', rel: ['nofollow'] };

@@ -27,7 +27,7 @@ import { lockedAt, lockedInside } from '@engine/locks';
 import { definitionRole } from '@engine/insert-role';
 import { slotAccepts, slotDeclProblem, takesComponent } from '@engine/slots';
 import { followText, joinedLines } from '@shared/contact-links';
-import { normalizeProp, normalizeScalar } from '@engine/values';
+import { normalizePlacedProp, normalizeProp, normalizeScalar } from '@engine/values';
 import { compactPropsSchema, IMAGE_SCHEMA, REQUIRED_IMAGE_SCHEMA, type JsonSchema } from './propschema';
 import type { ToolHost, ToolOutcome } from './tools';
 import { applyFailure, replayed, stamp, toolError, type ResultOutcome, type ToolResult } from './result';
@@ -537,7 +537,7 @@ export function checkProps(
     }
     const keptValue = storedIfUnchanged(schema, v, storedProp(k), state);
     out[k] = keptValue !== undefined ? keptValue : v;
-    checkValue(() => normalizeProp(schema, out[k], state, schema.label, storedProp(k)), `${path}.${k}`, issues);
+    checkValue(() => normalizePlacedProp(def, k, schema, out[k], state, schema.label, storedProp(k)), `${path}.${k}`, issues);
   }
   return { props: out, deferred };
 }

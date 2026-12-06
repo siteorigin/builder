@@ -78,7 +78,7 @@ import { effectiveTokens, isDraftPage } from '@generator/index';
 import { staticHtmlReason, staticHtmlVerdict, staticPageModule } from '@generator/static-pages';
 import { codePartImage, type UnlinkedButton } from '@generator/checks';
 import { catalogueComponent } from '@catalogue/index';
-import { TURNSTILE_PROP, formFieldSettingsHidden, formFieldsAsSent, formKeyNote, formServiceSetup, isFormDefinition, namesFormFields, offersFormChoices, type FormServiceSetup } from '@shared/form-contract';
+import { TURNSTILE_PROP, formFieldSettingsHidden, siteKeyTooLong, formFieldsAsSent, formKeyNote, formServiceSetup, isFormDefinition, namesFormFields, offersFormChoices, type FormServiceSetup } from '@shared/form-contract';
 import { CHOICE_SOURCE_TYPES, takesChoiceSources } from '@shared/form-choice-sources';
 import { FormChoiceSource } from './FormChoiceSource';
 import { anchorCapable, codeImportantProps, displayName, entranceCapable, codeTakesOverrides, enclosingRepeatProp, getTree, instancesOf, itemLinkPairs, shellMenus } from '@engine/tree';
@@ -1864,6 +1864,7 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
                   name={key}
                   schema={asCodeTakes(state, def, key, isHeadingLevel(schema) ? { ...schema, description: HEADING_LEVEL_HINT } : schema)}
                   label={label}
+                  tooLong={key === TURNSTILE_PROP ? (text) => siteKeyTooLong(def, key, text) : undefined}
                   hint={hostWarning && key === 'provider' ? <span className="field-warning">{hostWarning}</span> : service && key === service.prop ? formServiceHint(service, node.props[key] ?? schema.default, readOnly ? undefined : (route) => void claim(key, {}, () => set(key, route))) : service?.turnstile && key === TURNSTILE_PROP ? turnstileHint(service.turnstile) : service?.redirect && key === 'redirect' ? redirectHint(schema.description, service.redirect) : (fieldHint(fieldNote(key)) ?? siteNameHint(state, node, key, () => void applyOps([{ type: 'instance.setProp', owner, nodeId: node.id, prop: key, value: state.site.name }], `Use the site name in ${subjectWords(state, here)}`)) ?? detailHint(key))}
                   value={node.props[key] ?? schema.default}
                   onChange={(v, edit) => claim(key, {}, () => mapPlace(key, v, edit, false) ?? set(key, v, edit))}
@@ -2776,6 +2777,7 @@ function CodePartInspector({ state, selection, tokens }: { state: ProjectState; 
               <PropField
                 name={prop}
                 schema={asCodeTakes(state, def, prop, schema)}
+                tooLong={prop === TURNSTILE_PROP ? (text) => siteKeyTooLong(def, prop, text) : undefined}
                 value={inst.props[prop] ?? schema.default}
                 state={state}
                 onChange={(v, edit) => void applyWith(edit, [{ type: 'instance.setProp', owner, nodeId: inst.id, prop, value: v }], fieldLabel(state, schema.label, here), `${inst.id}:${prop}`)}
@@ -3607,6 +3609,7 @@ function NestedInputs({ state, def, node, placedDef }: { state: ProjectState; de
                 name={key}
                 schema={asCodeTakes(state, placedDef, key, schema)}
                 label={label}
+                tooLong={key === TURNSTILE_PROP ? (text) => siteKeyTooLong(placedDef, key, text) : undefined}
                 hint={hostWarning && key === 'provider' ? <span className="field-warning">{hostWarning}</span> : redirectNote && key === 'redirect' ? redirectHint(schema.description, redirectNote) : undefined}
                 value={raw ?? schema.default}
                 onChange={(v, edit) => void claim(key, {}, () => applyWith(edit, [{ type: 'instance.setProp', owner, nodeId: node.id, prop: key, value: v }], fieldLabel(state, schema.label, refTo(owner, node.id)), `${def.id}:${node.id}:${key}`))}
