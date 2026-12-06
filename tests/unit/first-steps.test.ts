@@ -23,6 +23,22 @@ describe('Get started', () => {
     expect(FIRST_STEPS).toHaveLength(5);
   });
 
+  it('starts a Blank site with a heading to add, ticked once a section with one leads its home page (#3768)', () => {
+    const blank = createStarterState('blank', 'Harbour Lane Studio', false);
+    const record = recordOf(blank);
+    expect(record.start.heading).toBeUndefined();
+    expect(record.start.headings).toEqual([]);
+    expect(headingTarget(blank)).toBeUndefined();
+    expect(Object.values(firstStepsDone(blank, record)).some(Boolean)).toBe(false);
+    // A hero placed on the empty home page, with the heading its design starts with: the page has a main heading now.
+    const business = fresh();
+    const h = recordOf(business).start.heading!;
+    const node = business.pages[h.pageId].nodes[h.nodeId];
+    const home = blank.pages[blank.site.homePageId];
+    const placed = { ...blank, components: { ...business.components, ...blank.components }, pages: { ...blank.pages, [home.id]: { ...home, rootIds: [h.nodeId], nodes: { ...home.nodes, [h.nodeId]: node } } } };
+    expect(firstStepsDone(placed, record).heading).toBe(true);
+  });
+
   it('ticks the heading once it reads differently, and not for an edit elsewhere or a heading cleared', () => {
     const s = fresh();
     const record = recordOf(s);
