@@ -5,7 +5,7 @@
  * however it was started. Everything that comes back is checked against the project and the run it was asked for: an
  * answer for a project closed meanwhile, or for an earlier run, changes nothing.
  */
-import { connectedAccount, HOSTING_CANCELLED, hostingCan, hostWithAccount, type HostingAccount, type HostingBinding, type HostingCheckLiveResult, type HostingPermissionNeed, type HostingConnection, type HostingFormPage, type HostingLiveDeployment, type HostingProgress, type HostingProviderId, type HostingPublishMode, type HostingPublishRequest, type HostingPublishResult, type HostingReceipt, type HostingSite, type WebServerBackup, type WebServerIdentityShown } from '@shared/hosting';
+import { connectedAccount, HOSTING_CANCELLED, hostingCan, hostWithAccount, type HostingAccount, type HostingBinding, type HostingCheckLiveResult, type HostingPermissionNeed, type HostingConnection, type HostingFormPage, type HostingFormTest, type HostingLiveDeployment, type HostingProgress, type HostingProviderId, type HostingPublishMode, type HostingPublishRequest, type HostingPublishResult, type HostingReceipt, type HostingSite, type WebServerBackup, type WebServerIdentityShown } from '@shared/hosting';
 import { runsOnNode } from '@shared/deploy-target';
 import type { ExportNote } from '@shared/api';
 import { api, getState, setState } from '../store';
@@ -19,7 +19,7 @@ import { noteSiteOnline } from '../panels/FirstSteps';
  * asked whether to replace it (#2656); `checked`: what Check what's live found after an upload whose outcome was unknown.
  */
 export type PublishOutcome =
-  | { kind: 'live'; receipt: HostingReceipt; host: string; siteName: string; warnings: string[]; notes: ExportNote[]; firstPublish: boolean; form: 'contact' | 'signup' | null; laterEdits: boolean; unverified?: string; /** Nothing was sent: the host already serves the website as it builds (#2651). */ upToDate?: true; /** The pages to send a test inquiry from: those of the forms new or changed since the last publish (#2657). */ formTests: string[]; /** The page of one of them a first publish's steps open (#3526). */ formPage: HostingFormPage | null; /** The way it went out, and the target it went to: shown only while that way is chosen. */ mode: HostingPublishMode; bindingId: string; /** What a first publish to a web server replaced, backed up first (#2659). */ backup?: WebServerBackup }
+  | { kind: 'live'; receipt: HostingReceipt; host: string; siteName: string; warnings: string[]; notes: ExportNote[]; firstPublish: boolean; laterEdits: boolean; unverified?: string; /** Nothing was sent: the host already serves the website as it builds (#2651). */ upToDate?: true; /** The pages to send a test from, each with its kind of form: those of the forms new or changed since the last publish (#2657). */ formTests: HostingFormTest[]; /** The page of one of them a first publish's steps open (#3526). */ formPage: HostingFormPage | null; /** The way it went out, and the target it went to: shown only while that way is chosen. */ mode: HostingPublishMode; bindingId: string; /** What a first publish to a web server replaced, backed up first (#2659). */ backup?: WebServerBackup }
   | { kind: 'failed'; code: string; message: string; warnings: string[]; details?: string; bindingId?: string; mode?: HostingPublishMode; backup?: WebServerBackup; /** What a browser sign-in lacks to publish there (#2637). */ permission?: HostingPermissionNeed }
   /** A web server whose identity needs the author's word before anything is sent to it (#2659). */
   | { kind: 'trust'; identity: WebServerIdentityShown; message: string; bindingId: string; mode?: HostingPublishMode; backup?: WebServerBackup; /** Asked as the app was restarted (#3340): once trusted, it is restarted again, never published, with a first publish's steps still to show. */ restart?: { firstPublish?: FirstPublishGuide } }
@@ -31,8 +31,7 @@ export type PublishOutcome =
 
 /** What a first publish shows once it is live (#2657): its steps, with the forms to send a test inquiry from. */
 export interface FirstPublishGuide {
-  form: 'contact' | 'signup' | null;
-  formTests: string[];
+  formTests: HostingFormTest[];
   formPage: HostingFormPage | null;
 }
 
@@ -280,7 +279,7 @@ export async function startHostingRun(o: RunOptions): Promise<RunEnd> {
     // Live is online, whether or not anything is still there to say so. Not one that didn't answer visitors as it should
     // when checked (#2815): it may be private to the host's team.
     if (r.ok) noteSiteOnline(j.opening);
-    const receiptOutcome = (l: Extract<HostingPublishResult, { receipt: HostingReceipt }>) => ({ kind: 'live' as const, receipt: l.receipt, host: label, siteName: binding.siteName, warnings: l.warnings, notes: l.notes, firstPublish: l.firstPublish || !!o.firstPublish, form: o.firstPublish?.form ?? l.form, formTests: o.firstPublish?.formTests ?? l.formTests ?? [], formPage: o.firstPublish ? o.firstPublish.formPage : (l.formPage ?? null), laterEdits: !!l.laterEdits, mode: j.mode, bindingId: binding.id, ...('backup' in l && l.backup ? { backup: l.backup } : {}) });
+    const receiptOutcome = (l: Extract<HostingPublishResult, { receipt: HostingReceipt }>) => ({ kind: 'live' as const, receipt: l.receipt, host: label, siteName: binding.siteName, warnings: l.warnings, notes: l.notes, firstPublish: l.firstPublish || !!o.firstPublish, formTests: o.firstPublish?.formTests ?? l.formTests ?? [], formPage: o.firstPublish ? o.firstPublish.formPage : (l.formPage ?? null), laterEdits: !!l.laterEdits, mode: j.mode, bindingId: binding.id, ...('backup' in l && l.backup ? { backup: l.backup } : {}) });
     if (r.ok) say({ ...receiptOutcome(r), ...(r.upToDate ? { upToDate: true as const } : {}) });
     // Live at the host and recorded, but it did not answer as it should when checked there (#2524): its receipt, and why.
     else if (r.code === 'smoke-failed') say({ ...receiptOutcome(r), unverified: r.message, ...(r.upToDate ? { upToDate: true as const } : {}) });

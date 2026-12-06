@@ -40,7 +40,7 @@ import { showsSiteSearch } from '@generator/webmcp';
 import { checkSearchEndpoint, SEARCH_SERVICE_NAME, searchService } from '@shared/site-search';
 import { declaredTokens, findTokenCycle, forEachTokenPropRef } from './tokens';
 import { darkValue } from '@shared/color-scheme';
-import { siteShowsCode, blankPages, describeDraftLink, emptySectionMessage, emptySections, layoutPinProblems, missingSectionLinks, netlifyFormClashes, layoutOutline, pageHeadings, publicationPlan, shownArchiveLayouts, unfilledImages, unlinkedButtons, unlinkedMenuLinks, type CheckParts, type HeadingReview, type OutlineHeading, type DraftLink, type FormNameClash } from '@generator/checks';
+import { blankPages, describeDraftLink, emptySectionMessage, emptySections, layoutPinProblems, missingSectionLinks, netlifyFormClashes, layoutOutline, pageHeadings, publicationPlan, shownArchiveLayouts, unfilledImages, unlinkedButtons, unlinkedMenuLinks, type CheckParts, type HeadingReview, type OutlineHeading, type DraftLink, type FormNameClash } from '@generator/checks';
 import { collectionIndexRoutes, archivePages } from '@shared/archives';
 import { choosesFontAtRunTime, declaresFonts, fontFamilies, installedFonts, siteHasFamily, usedPackFonts } from '@catalogue/fonts';
 import { fontStacksIn, projectFontFamilies } from '@shared/fonts';
@@ -1326,12 +1326,6 @@ export function formNameNotes(state: ProjectState): ExportNote[] {
     });
     return { message: formNameClashMessage(state, clash), ...(at ? { destination: { kind: 'form' as const, owner: at.owner, nodeId: at.nodeId, setting: 'formName' as const } } : {}) };
   });
-}
-
-/** The form the website shows, wherever it is placed: a contact form before a signup form, or null with neither. */
-export function websiteForm(state: ProjectState): 'contact' | 'signup' | null {
-  const shows = (noun: string) => siteShowsCode(state, (def) => isFormDefinition(def) && formNoun(def) === noun, { throughCode: true });
-  return shows('contact form') ? 'contact' : shows('signup form') ? 'signup' : null;
 }
 
 /**
