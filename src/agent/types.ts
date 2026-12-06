@@ -109,7 +109,11 @@ export type ModelEvent =
   /** `setup`: the server or model is not usable as set up (not this request's fault), so the fix is in AI settings. */
   /** `billing`: the provider account has no credit or quota left, so the fix is on the provider's billing page. */
   /** `resetAt`: with `quota_exhausted`, when the allowance resets (an ISO 8601 time), when the service said. */
-  | { type: 'error'; code: ModelErrorCode; message: string; retryAfterMs?: number; context?: ContextOverflow; setup?: 'server' | 'chat'; billing?: true; resetAt?: string };
+  /**
+   * `stalled`: the model stopped answering (no first token, or a long gap in the reply); `malformed`: its replies were
+   * not actions the app could use, however it was corrected. Either is the model's, which a stronger tier may not do (#3866).
+   */
+  | { type: 'error'; code: ModelErrorCode; message: string; retryAfterMs?: number; context?: ContextOverflow; setup?: 'server' | 'chat'; billing?: true; resetAt?: string; stalled?: true; malformed?: true };
 
 /**
  * Something an adapter did within one request that its events do not show (#1566): the request sent to the server

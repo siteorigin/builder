@@ -2979,12 +2979,13 @@ export async function saveSettings(patch: SettingsPatch): Promise<AppSettings> {
     for (const saved of settingsSavedListeners) saved();
     return settings;
   } catch (e) {
-    // Only the provider, model and local server are taken from it, which the composer names to main, and whether AI
-    // features are on, which main admits requests by (#3385): the switch never shows other than what main holds. The
+    // Only the provider, model and local server are taken from it, which the composer names to main, whether AI
+    // features are on, which main admits requests by (#3385), and automatic routing and its frontier model, which
+    // decide whether a paid provider may be sent a request (#3866): those never show other than what main holds. The
     // rest shows what is saved.
     const held = await api.app.getSettings().catch(() => null);
     const shown = getState().settings;
-    if (held && shown) setState({ settings: { ...shown, ai: { ...shown.ai, enabled: held.ai.enabled, provider: held.ai.provider, models: held.ai.models, local: { ...shown.ai.local, baseURL: held.ai.local.baseURL } } } });
+    if (held && shown) setState({ settings: { ...shown, ai: { ...shown.ai, enabled: held.ai.enabled, provider: held.ai.provider, models: held.ai.models, routing: held.ai.routing, frontier: held.ai.frontier, local: { ...shown.ai.local, baseURL: held.ai.local.baseURL } } } });
     throw e;
   } finally {
     setState({ settingsSaving: getState().settingsSaving - 1 });

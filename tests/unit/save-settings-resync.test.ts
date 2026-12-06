@@ -5,7 +5,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 const shownLocal = { baseURL: 'http://127.0.0.1:8080/v1', allowRemote: true, toolMode: 'auto', contextWindow: null, modelsByServer: {} };
-const held = { ai: { provider: 'local', models: { openai: 'gpt-6.2-sol', anthropic: 'claude-sonnet-5-5', local: 'qwen' }, local: { ...shownLocal, baseURL: 'http://10.0.0.5:8080/v1' } } };
+const held = { ai: { provider: 'local', models: { openai: 'gpt-6.2-sol', anthropic: 'claude-sonnet-5-5', local: 'qwen' }, routing: 'automatic', frontier: 'anthropic', local: { ...shownLocal, baseURL: 'http://10.0.0.5:8080/v1' } } };
 vi.stubGlobal('window', {
   builder: {
     platform: 'test',
@@ -17,17 +17,19 @@ vi.stubGlobal('window', {
 const load = (path: string) => import(/* @vite-ignore */ path);
 const store = (await load('../../src/renderer/src/store')) as {
   saveSettings: (patch: object) => Promise<unknown>;
-  getState: () => { settings: { ai: { provider: string; local: typeof shownLocal } } };
+  getState: () => { settings: { ai: { provider: string; routing: string; frontier: string | null; local: typeof shownLocal } } };
   setState: (s: object) => void;
 };
 
 describe('a settings save that fails', () => {
   it('takes the local server main holds, along with the provider and model', async () => {
-    store.setState({ settings: { ai: { provider: 'openai', models: { openai: 'gpt-6.2-sol', anthropic: 'claude-sonnet-5-5', local: '' }, local: shownLocal } } });
+    store.setState({ settings: { ai: { provider: 'openai', models: { openai: 'gpt-6.2-sol', anthropic: 'claude-sonnet-5-5', local: '' }, routing: 'fixed', frontier: null, local: shownLocal } } });
     await expect(store.saveSettings({ ai: { local: { baseURL: 'http://10.0.0.5:8080/v1' } } })).rejects.toThrow('disk full');
     const { ai } = store.getState().settings;
     expect(ai.provider).toBe('local');
     expect(ai.local.baseURL).toBe('http://10.0.0.5:8080/v1');
+    // Whether a request may go to a paid frontier model is what main holds too (#3866).
+    expect(ai).toMatchObject({ routing: 'automatic', frontier: 'anthropic' });
     // The rest still shows what Settings showed.
     expect(ai.local.allowRemote).toBe(true);
   });

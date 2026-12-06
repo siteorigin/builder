@@ -167,6 +167,32 @@ describe.skipIf(!browserInstalled)('the composer’s model menu (#954)', { timeo
     expect(await page.evaluate('so.provider()')).toBe('openai');
   });
 
+  it('routes this chat automatically from the menu, sending no one model, and makes that the default (#3866)', async () => {
+    const free: ProviderStatus = { id: 'siteorigin', label: 'SiteOrigin AI', configured: true, source: null, storage: 'local-file', models: [{ id: 'siteorigin-qwen4-35b-a4b', label: 'Qwen 4 35B-A4B' }] };
+    await mount([free, hosted('openai', true), hosted('anthropic', true)], 'openai');
+    await modelButton('GPT A, OpenAI').click();
+    // No frontier model is chosen in Settings, so Automatic says every request stays on the free tier.
+    const automatic = page.getByRole('menuitemradio', { name: 'Automatic: Free models for every request. Choose a frontier model in Settings for bigger work', exact: true });
+    expect(await automatic.getAttribute('aria-checked')).toBe('false');
+    await automatic.click();
+    await modelButton('Automatic').waitFor();
+    // While the chat routes, no one model is ticked in its menu.
+    await modelButton('Automatic').click();
+    expect(await automatic.getAttribute('aria-checked')).toBe('true');
+    expect(await page.getByRole('menuitemradio', { name: 'Qwen 4 35B-A4B, SiteOrigin AI', exact: true }).getAttribute('aria-checked')).toBe('false');
+    await page.keyboard.press('Escape');
+    // The chat routes on its own pick, with Settings still routing nothing: none are written.
+    const box = page.getByRole('textbox', { name: 'Message', exact: true });
+    await box.press('Enter');
+    await expect.poll(async () => (await calls('ai.send')).length).toBe(1);
+    expect((await calls('ai.send'))[0][3]).toEqual({ provider: 'siteorigin', model: 'siteorigin-qwen4-35b-a4b', routed: true });
+    expect(await calls('app.setSettings')).toEqual([]);
+    await modelButton('Automatic').click();
+    await page.getByRole('menuitem', { name: /^Make Automatic the default/ }).click();
+    expect(await calls('app.setSettings')).toEqual([[{ ai: { routing: 'automatic' } }]]);
+    await page.evaluate('bridge.release()');
+  });
+
   it('makes this chat’s model the default, and goes by what main holds when that could not be saved', async () => {
     await mount([hosted('openai', true), hosted('anthropic', true), local(true)], 'openai');
     await modelButton('GPT A, OpenAI').click();

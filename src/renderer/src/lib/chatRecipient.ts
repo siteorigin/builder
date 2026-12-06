@@ -61,7 +61,8 @@ export function sameRecipient(turn: TurnModel, next: NextRecipient): boolean {
  * The assistant turns whose model is said under them, by message ID. A thread usually stays with one model, which the
  * composer already names for the next message, so it is said only where the thread moves to another model: on its first
  * turn when that is not the composer's model, on a turn that went elsewhere than the one before, and on a turn that never
- * got an answer. Every turn keeps its model in its details.
+ * got an answer. A turn automatic routing sent (#3866) always says its model and tier, since the next may go elsewhere.
+ * Every turn keeps its model in its details.
  */
 export function modelLines(messages: readonly ChatMessage[], next: NextRecipient | null): Set<string> {
   const shown = new Set<string>();
@@ -70,7 +71,7 @@ export function modelLines(messages: readonly ChatMessage[], next: NextRecipient
     const model = turnRecipient(m);
     if (!model) continue;
     const moved = last ? !sameServer(model, last) || model.id !== last.id : !next || !sameRecipient(model, next);
-    if (moved || model.unanswered) shown.add(m.id);
+    if (moved || model.unanswered || model.tier) shown.add(m.id);
     if (!model.unanswered) last = model;
   }
   return shown;
@@ -88,6 +89,8 @@ export interface SwitchNotice {
    * been for a server on this computer or for no model yet.
    */
   leavesComputer: boolean;
+  /** The chat routes automatically (#3866): the next message may go to any hosted tier, not to `next` alone. */
+  routed?: true;
 }
 
 /**
@@ -117,6 +120,17 @@ export function switchNotice(messages: readonly ChatMessage[], next: NextRecipie
   return { next, earlier, unknown, leavesComputer: leavesComputer(next) && (unknown || earlier.some((t) => !leavesComputer(t))) };
 }
 
+/**
+ * The notice for a chat's next message. A chat that routes automatically (#3866) sends each request to the tier that
+ * suits it, so a model it has not used lately is no news in itself; recent messages a model on this computer handled
+ * that may now go to a hosted one still are, and are said.
+ */
+export function chatNotice(messages: readonly ChatMessage[], next: NextRecipient | null, routed: boolean): SwitchNotice | null {
+  const n = switchNotice(messages, next);
+  if (!routed) return n;
+  return n?.leavesComputer ? { ...n, routed: true } : null;
+}
+
 /** The author's own messages, kept as one array per conversation so the composer's replay plan stays cached. */
 const authored = new WeakMap<readonly ChatMessage[], readonly ChatMessage[]>();
 function authorMessages(messages: readonly ChatMessage[]): readonly ChatMessage[] {
@@ -134,6 +148,7 @@ function names(list: string[]): string {
 /** The notice in plain words: who gets what, and which models the conversation was with until now. */
 export function switchNoticeText(n: SwitchNotice): string {
   const [to, ...from] = turnModelTexts([n.next, ...n.earlier]);
+  if (n.routed) return `Automatic routing may send your next message to a hosted model with recent messages from your conversation${n.earlier.length ? ` with ${names(from)}` : ''}. Those messages leave this computer.`;
   const withWhom = n.earlier.length ? ` with ${names(from)}` : '';
   const leaves = n.leavesComputer ? ' Those messages leave this computer.' : '';
   return `Your next message goes to ${to} with recent messages from your conversation${withWhom}.${leaves}`;

@@ -42,6 +42,7 @@ import { SiteOriginAdapter, testSiteOrigin } from '@agent/siteorigin';
 import { SITEORIGIN_AI_MODEL } from '@shared/siteorigin-ai';
 import { localServerKey } from '@shared/local';
 import type { Recipient } from '@shared/turn-model';
+import { offeredTiers, type RouteOptions } from '@agent/routing';
 import { Orchestrator, type RunDelegation } from '@agent/orchestrator';
 import { createWebPageHost } from './web-page/host';
 import { liveHostAi } from './live/host-ai';
@@ -642,6 +643,19 @@ const orchestratorDeps = {
 } as { adapter: (signal?: AbortSignal, want?: Recipient | null) => Promise<{ adapter: import('@agent/types').AgentModelAdapter; model: string; provider: ProviderId; auto?: boolean; localServer?: string } | { error: string; repair?: 'settings' | 'key' }> };
 
 /**
+ * The tiers automatic routing may send a request to now (#3866): the free SiteOrigin AI tier while AI features are on;
+ * a local model fine-tuned for Builder (its profile asks for the lean prompt) chosen for a server on this computer; and
+ * the frontier model Settings name for routing, once its provider has a key. Nothing is asked of any server here.
+ */
+async function routeOptions(): Promise<RouteOptions> {
+  const s = (await loadSettings()).settings.ai;
+  if (!aiFeaturesOn || !s.enabled) return offeredTiers({ on: false, local: { model: null, server: null }, frontier: { provider: null, model: null, key: false } });
+  const endpoint = await localEndpoint(s);
+  const key = s.frontier ? await getKey(s.frontier).catch(() => null) : null;
+  return offeredTiers({ on: true, local: { model: endpoint.model, server: localServerKey(endpoint.baseURL) }, frontier: { provider: s.frontier, model: s.frontier ? s.models[s.frontier] : null, key: !!key } });
+}
+
+/**
  * The adapter a request uses, with `ai.adapterReady` once it is prepared and `ai.modelRequest` as each model turn is
  * asked for, while marks are on (scripts/perf/README.md, the `aiEdit` scenario); the adapter itself when they are off.
  */
@@ -730,6 +744,7 @@ const orchestrator = new Orchestrator({
   learning: () => learning,
   ...(perf.on ? { perfSpan: (name: string) => perf.span(name) } : {}),
   adapter: markedAdapter(orchestratorDeps.adapter),
+  routes: routeOptions,
   emit: (e) => {
     aiJournal?.record(e);
     controller.send('ai:event', e);

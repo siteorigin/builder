@@ -18,6 +18,11 @@ export function localProblem(listing: LocalListing): 'auth' | 'offline' | 'empty
 
 /** One row of the composer's model menu, before it becomes a menu item. */
 export type ModelPickerRow =
+  /**
+   * Automatic routing for this chat (#3866): each request goes to the tier that suits it. `description` says which
+   * models that is.
+   */
+  | { kind: 'routing'; label: string; description: string; checked: boolean }
   | { kind: 'heading'; provider: ProviderId; label: string }
   /** A model to send the next message to. `id` is null for the local server's own first model (Automatic). */
   | { kind: 'model'; provider: ProviderId; id: string | null; label: string; description?: string; checked: boolean; patch: SettingsPatch }
@@ -40,8 +45,16 @@ export const LOCAL_REASON: Record<'auth' | 'offline' | 'empty' | 'other', string
  * provider with no key, or a local server that is not set up or not answering, keeps its place as one row that opens
  * its setup.
  */
-export function modelPickerRows(providers: readonly ProviderStatus[], ai: Pick<AppSettings['ai'], 'provider' | 'models'> & { local?: Pick<AppSettings['ai']['local'], 'baseURL'> }, listing: LocalListing): ModelPickerRow[] {
+export function modelPickerRows(
+  providers: readonly ProviderStatus[],
+  ai: Pick<AppSettings['ai'], 'provider' | 'models'> & Partial<Pick<AppSettings['ai'], 'frontier'>> & { local?: Pick<AppSettings['ai']['local'], 'baseURL'> },
+  listing: LocalListing,
+  /** The chat routes automatically (#3866): Automatic is ticked, and no one model. */
+  routed = false
+): ModelPickerRow[] {
   const rows: ModelPickerRow[] = [];
+  // Automatic first, while the free tier that routing always has is offered (#3866).
+  if (providers.some((p) => p.id === 'siteorigin')) rows.push({ kind: 'routing', label: 'Automatic', description: routingDescription(providers, ai), checked: routed });
   // A list from a server other than the saved one (the address changed since it was asked) is not offered: a model
   // chosen from it would be kept for that other server, and the next message would not go to it.
   const savedServer = ai.local ? localServerKey(ai.local.baseURL) : null;
@@ -52,7 +65,7 @@ export function modelPickerRows(providers: readonly ProviderStatus[], ai: Pick<A
     // A local provider whose server is on another machine is named as that server, not as a local model.
     const label = id === 'local' && remoteServerHost(savedServer) ? providerLabel(id, savedServer) : status.label || providerLabel(id);
     rows.push({ kind: 'heading', provider: id, label });
-    const active = ai.provider === id;
+    const active = !routed && ai.provider === id;
     if (id !== 'local') {
       if (!status.configured) {
         // A key file that can't be read blocks adding one: its setup says how to fix it, as Settings' row does.
@@ -93,6 +106,18 @@ export function modelPickerRows(providers: readonly ProviderStatus[], ai: Pick<A
     if (saved && !local.models.includes(saved)) rows.push({ kind: 'model', provider: id, id: saved, label: name(saved), description: 'Not listed by the server now', checked: active, patch: choose(saved) });
   }
   return rows;
+}
+
+/**
+ * Which models Automatic routing sends to (#3866): the free ones (SiteOrigin AI, and a fine-tuned local model) for
+ * routine edits, and the frontier model Settings choose for bigger or failing ones, once its provider has a key.
+ */
+export function routingDescription(providers: readonly ProviderStatus[], ai: Pick<AppSettings['ai'], 'models'> & Partial<Pick<AppSettings['ai'], 'frontier'>>): string {
+  const frontier = ai.frontier ? providers.find((p) => p.id === ai.frontier) : undefined;
+  if (!frontier?.configured) return 'Free models for every request. Choose a frontier model in Settings for bigger work';
+  const id = ai.models[frontier.id]?.trim();
+  const label = frontier.models.find((m) => m.id === id)?.label ?? id ?? frontier.label;
+  return `Free models for routine edits, ${label} for bigger or failing ones`;
 }
 
 /**

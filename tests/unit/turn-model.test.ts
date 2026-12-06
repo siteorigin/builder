@@ -11,7 +11,7 @@ import { createStarterState } from '@catalogue/starters';
 import { Orchestrator } from '@agent/orchestrator';
 import type { AgentModelAdapter, CanonicalModelRequest, ModelEvent } from '@agent/types';
 import { ProjectSession } from '../../src/main/project/session';
-import { readTurnModel, replayedHistory, REPLAYED_MESSAGES, turnModelText } from '@shared/turn-model';
+import { readRecipient, readTurnModel, replayedHistory, REPLAYED_MESSAGES, turnModelText, turnTierText } from '@shared/turn-model';
 
 /** Answers each request with `reply`, after `gate` opens when one is set: a reply held while Settings change. */
 class HeldAdapter implements AgentModelAdapter {
@@ -376,6 +376,31 @@ describe('readTurnModel', () => {
     expect(readTurnModel({ provider: 'local', id: 'studio-a', localServer: 7 })?.localServer).toBeUndefined();
     expect(readTurnModel({ provider: 'openai', id: 'gpt-6.2-sol', localServer: 'http://10.0.0.5:8080/v1' })?.localServer).toBeUndefined();
     for (const bad of [undefined, null, 'studio-a', {}, { provider: 'gemini', id: 'x' }, { provider: 'toString', id: 'x' }, { provider: 'local', id: '' }, { provider: 'local', id: '   ' }, { provider: 'local', id: 7 }]) expect(readTurnModel(bad)).toBeNull();
+  });
+
+  it('reads the tier automatic routing chose, and the one an escalated turn was tried on first (#3866)', () => {
+    const from = { provider: 'siteorigin', id: 'siteorigin-qwen4-35b-a4b', label: 'Qwen 4 35B-A4B', tier: 'hosted', reason: 'validation' };
+    expect(readTurnModel({ provider: 'openai', id: 'gpt-6.2-sol', label: 'GPT-6.2 Sol', tier: 'frontier', escalatedFrom: from })).toEqual({ provider: 'openai', id: 'gpt-6.2-sol', label: 'GPT-6.2 Sol', tier: 'frontier', escalatedFrom: from });
+    // A tier that is not one, or an escalation without a tier, a reason or a model, reads as none.
+    expect(readTurnModel({ provider: 'openai', id: 'gpt-6.2-sol', tier: 'premium' })?.tier).toBeUndefined();
+    expect(readTurnModel({ provider: 'openai', id: 'gpt-6.2-sol', escalatedFrom: from })?.escalatedFrom).toBeUndefined();
+    for (const bad of [{ ...from, reason: 'bored' }, { ...from, tier: 'x' }, { ...from, provider: 'gemini' }, { ...from, id: '' }, 'hosted'])
+      expect(readTurnModel({ provider: 'openai', id: 'gpt-6.2-sol', tier: 'frontier', escalatedFrom: bad })).toEqual({ provider: 'openai', id: 'gpt-6.2-sol', label: 'gpt-6.2-sol', tier: 'frontier' });
+    // A local model it escalated from keeps its server, as a turn does.
+    expect(readTurnModel({ provider: 'openai', id: 'gpt-6.2-sol', tier: 'frontier', escalatedFrom: { provider: 'local', id: 'builder-2b', tier: 'local', reason: 'stalled', localServer: 'http://127.0.0.1:8080/v1' } })?.escalatedFrom).toEqual({ provider: 'local', id: 'builder-2b', label: 'builder-2b', tier: 'local', reason: 'stalled', localServer: 'http://127.0.0.1:8080/v1' });
+  });
+
+  it('says a routed turn’s tier, and what an escalated one was handed on from (#3866)', () => {
+    expect(turnTierText({})).toBeNull();
+    expect(turnTierText({ tier: 'hosted' })).toBe('Free hosted tier');
+    expect(turnTierText({ tier: 'frontier', escalatedFrom: { provider: 'siteorigin', id: 'm', label: 'Qwen 4 35B-A4B', tier: 'hosted', reason: 'validation' } })).toBe(
+      'Frontier tier, escalated from SiteOrigin AI · Qwen 4 35B-A4B (Free hosted tier) after its changes failed their checks'
+    );
+  });
+
+  it('reads a routed recipient, which names no one model to check (#3866)', () => {
+    expect(readRecipient({ provider: 'siteorigin', model: 'siteorigin-qwen4-35b-a4b', routed: true })).toEqual({ provider: 'siteorigin', model: 'siteorigin-qwen4-35b-a4b', routed: true });
+    expect(readRecipient({ provider: 'siteorigin', model: 'siteorigin-qwen4-35b-a4b', routed: 'yes' })).toEqual({ provider: 'siteorigin', model: 'siteorigin-qwen4-35b-a4b' });
   });
 
   it('shares the replay window with the orchestrator', () => {

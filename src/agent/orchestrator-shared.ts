@@ -14,6 +14,7 @@ import type { PreviewControlResult, PreviewControlSettings } from '@shared/previ
 import { type TurnHistory } from '@shared/turns';
 import { type Diagnostic } from '@pipeline/validate';
 import type { AgentModelAdapter } from './types';
+import type { RouteOptions } from './routing';
 import type { BriefWriteGrant } from '@shared/brief';
 import type { TaskWriteGrant } from '@shared/tasks';
 import type { ShopifyWriteGrant } from '@shared/shopify-setup';
@@ -151,8 +152,11 @@ export interface RunSession {
    * before the run is decided; false throws a cancellation with the run still open, for it to be rolled back.
    */
   completeRun(label: string, guest?: { name: string; grant: string }, stillWanted?: () => boolean, notes?: NoteChange[]): Promise<boolean>;
-  /** `kept`: project files the run wrote besides its documents (#1974) that changed outside it since, left as they are. */
-  abortRun(): Promise<{ restored: boolean; conflict?: string; kept?: string[] }>;
+  /**
+   * `kept`: project files the run wrote besides its documents (#1974) that changed outside it since, left as they are.
+   * `restart`: take a fresh checkpoint for a handed-off attempt in the same step, once everything is restored (#3866).
+   */
+  abortRun(restart?: string): Promise<{ restored: boolean; conflict?: string; kept?: string[]; restarted?: true }>;
   /** Keep a source the run wrote or tried to write in the recovery folder; its project-relative path, or null. */
   keepSourceDraft(runId: string, definitionId: string, source: string, kind: 'rejected' | 'applied'): Promise<string | null>;
   /** Let go of the kept sources of patches that landed, once the run that made them is kept. */
@@ -233,6 +237,16 @@ export interface AgentImages {
   add(runId: string, image: RemoteImageRequest, signal: AbortSignal): Promise<{ ok: true; asset: AssetRecord; existing: boolean; ops: EditOperation[] } | { ok: false; message: string }>;
 }
 
+/** An adapter ready for a request, and where it sends. */
+export interface OpenedAdapter {
+  adapter: AgentModelAdapter;
+  model: string;
+  provider: ProviderId;
+  auto?: boolean;
+  /** Local only: the server it sends to (`localServerKey`). */
+  localServer?: string;
+}
+
 export interface OrchestratorDeps {
   /** Starts a timing span (src/main/perf.ts) while timing marks are on; absent otherwise. */
   perfSpan?: (name: string) => () => void;
@@ -243,7 +257,12 @@ export interface OrchestratorDeps {
    * `model` is the one the server offered first. `want`: the model the conversation chose (#3393), sent to instead of the
    * default model in Settings; without one (a guest's request, a code fix) the default is used.
    */
-  adapter(signal?: AbortSignal, want?: Recipient | null): Promise<{ adapter: AgentModelAdapter; model: string; provider: ProviderId; auto?: boolean; /** Local only: the server it sends to (`localServerKey`). */ localServer?: string } | { error: string; repair?: 'settings' | 'key' }>;
+  adapter(signal?: AbortSignal, want?: Recipient | null): Promise<OpenedAdapter | { error: string; repair?: 'settings' | 'key' }>;
+  /**
+   * The tiers automatic routing may send a request to now (#3866), each as the recipient `adapter` opens it with. Absent:
+   * no routing, and a chat that asks for it sends to its own model.
+   */
+  routes?(): Promise<RouteOptions>;
   emit(e: AiEvent): void;
   compileAll(): Promise<Diagnostic[]>;
   /** `targets`: measure only these elements of the page and what is inside them; `focus`: list only the findings on these elements (validate_project narrowed to them). */
@@ -368,6 +387,8 @@ export interface ActiveRun {
   reached: boolean;
   /** The model the composer named for this message; a run that would go to another one sends nothing. */
   recipient: Recipient | null;
+  /** The chat routes automatically (#3866): each attempt goes to the tier routing chose, never to `recipient`. */
+  routed: boolean;
   /** Where the run's turn is saved when it ends, however it ends: taken when it was admitted (see RunTranscript). */
   transcript: RunTranscript;
   /**

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ProviderStatus } from '@shared/api';
-import { modelPickerRows, providerToActivate, type LocalListing, type ModelPickerRow } from '../../src/renderer/src/lib/modelPicker';
+import { modelPickerRows, providerToActivate, routingDescription, type LocalListing, type ModelPickerRow } from '../../src/renderer/src/lib/modelPicker';
 
 const status = (id: ProviderStatus['id'], configured: boolean, models: ProviderStatus['models'] = []): ProviderStatus => ({ id, label: { siteorigin: 'SiteOrigin AI', openai: 'OpenAI', anthropic: 'Anthropic', local: 'Local model' }[id], configured, source: configured ? 'stored' : null, storage: 'local-file', models });
 const OPENAI = [
@@ -9,7 +9,7 @@ const OPENAI = [
 ];
 const ANTHROPIC = [{ id: 'claude-a', label: 'Claude A' }];
 const ai = (provider: 'openai' | 'anthropic' | 'local', models: Partial<Record<'openai' | 'anthropic' | 'local', string>> = {}) => ({ provider, models: { siteorigin: 'siteorigin-qwen4-35b-a4b', openai: 'gpt-a', anthropic: 'claude-a', local: '', ...models } });
-const shape = (rows: ModelPickerRow[]) => rows.map((r) => (r.kind === 'heading' ? `# ${r.label}` : r.kind === 'model' ? `${r.checked ? '✓' : ' '} ${r.provider}:${r.id ?? 'auto'} ${r.label}` : r.kind === 'setup' ? `${r.provider} [${r.action}]` : `${r.provider} (${r.label})`));
+const shape = (rows: ModelPickerRow[]) => rows.map((r) => (r.kind === 'routing' ? `${r.checked ? '✓' : ' '} ${r.label}` : r.kind === 'heading' ? `# ${r.label}` : r.kind === 'model' ? `${r.checked ? '✓' : ' '} ${r.provider}:${r.id ?? 'auto'} ${r.label}` : r.kind === 'setup' ? `${r.provider} [${r.action}]` : `${r.provider} (${r.label})`));
 
 describe('the composer’s model menu (#954)', () => {
   it('lists every provider’s models under its name, with one tick on the next message’s model', () => {
@@ -32,7 +32,7 @@ describe('the composer’s model menu (#954)', () => {
   it('lists the free SiteOrigin AI tier first, choosable with nothing set up, switching provider and model at once (#3865)', () => {
     const FREE = [{ id: 'siteorigin-qwen4-35b-a4b', label: 'Qwen 4 35B-A4B' }];
     const rows = modelPickerRows([status('openai', false, OPENAI), status('siteorigin', true, FREE), status('anthropic', true, ANTHROPIC), status('local', false)], ai('anthropic'), { state: 'loading' });
-    expect(shape(rows).slice(0, 2)).toEqual(['# SiteOrigin AI', '  siteorigin:siteorigin-qwen4-35b-a4b Qwen 4 35B-A4B']);
+    expect(shape(rows).slice(0, 3)).toEqual(['  Automatic', '# SiteOrigin AI', '  siteorigin:siteorigin-qwen4-35b-a4b Qwen 4 35B-A4B']);
     expect(rows.find((r) => r.kind === 'model' && r.provider === 'siteorigin')).toMatchObject({ patch: { ai: { provider: 'siteorigin', models: { siteorigin: 'siteorigin-qwen4-35b-a4b' } } } });
   });
 
@@ -118,5 +118,31 @@ describe('the provider a setup in Settings switches Chat to (#1855)', () => {
     expect(providerToActivate([status('openai', false), status('anthropic', true), status('local', true)], null, 'anthropic')).toBe('anthropic');
     // Before the statuses load, nothing is known to be set up.
     expect(providerToActivate([], 'openai', 'anthropic')).toBeNull();
+  });
+});
+
+describe('Automatic routing in the model menu (#3866)', () => {
+  const FREE = [{ id: 'siteorigin-qwen4-35b-a4b', label: 'Qwen 4 35B-A4B' }];
+  const providers = [status('siteorigin', true, FREE), status('openai', true, OPENAI), status('anthropic', false, ANTHROPIC)];
+
+  it('offers Automatic first, ticked for a chat that routes, and then no one model', () => {
+    const fixed = modelPickerRows(providers, { ...ai('openai'), frontier: 'openai' }, { state: 'loading' });
+    expect(shape(fixed).slice(0, 2)).toEqual(['  Automatic', '# SiteOrigin AI']);
+    expect(shape(fixed)).toContain('✓ openai:gpt-a GPT A');
+    // A routed chat reads as the free tier, which must not be ticked as its model.
+    const routed = modelPickerRows(providers, { ...ai('openai'), provider: 'siteorigin' as const, frontier: 'openai' }, { state: 'loading' }, true);
+    expect(shape(routed)[0]).toBe('✓ Automatic');
+    expect(routed.filter((r) => r.kind === 'model' && r.checked)).toHaveLength(0);
+  });
+
+  it('is not offered without the free tier, which routing always has to send to', () => {
+    expect(modelPickerRows([status('openai', true, OPENAI)], ai('openai'), { state: 'loading' }).some((r) => r.kind === 'routing')).toBe(false);
+  });
+
+  it('names the frontier model routing may use, once its provider has a key', () => {
+    expect(routingDescription(providers, { ...ai('openai', { openai: 'gpt-b' }), frontier: 'openai' })).toBe('Free models for routine edits, GPT B for bigger or failing ones');
+    // Anthropic has no key: routing will not use it, and says where to choose one.
+    expect(routingDescription(providers, { ...ai('openai'), frontier: 'anthropic' })).toBe('Free models for every request. Choose a frontier model in Settings for bigger work');
+    expect(routingDescription(providers, { ...ai('openai'), frontier: null })).toBe('Free models for every request. Choose a frontier model in Settings for bigger work');
   });
 });

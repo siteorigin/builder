@@ -72,10 +72,12 @@ import { completenessNudge, describePage, findStubPages, missingPages, pageCreat
 import { blueprintSection, exampleSection, retrieveBlueprints, retrieveExamples } from './examples';
 import { changedComponents, introducedReusability, reusabilityNudge } from './reusability';
 import { modelInfo } from './models';
+import { chooseRoute, routeFacts, type Route, type RouteTarget } from './routing';
+import { ESCALATION_TEXT, type EscalationReason } from '@shared/ai-routing';
 import { asksAboutTasks, ticksOff, TASK_RUN_LABEL, taskWriteIntent, tasksOnly, updateTasksTool, withoutTaskAsks } from './task-tools';
-import { MAX_REPLAYED_ANSWER, readRecipient, turnModelTexts } from '@shared/turn-model';
+import { MAX_REPLAYED_ANSWER, readRecipient, readTurnModel, turnModelText, turnModelTexts, type EscalatedFrom } from '@shared/turn-model';
 import { planReplay, replayStart, summarizeEarlier, summaryText, type EarlierSummary } from '@shared/earlier-summary';
-import { type ActiveRun, type AuthorSave, CONTINUE, LIMITS, NO_SPAN, OVERLAPPING_TOOLS, QUESTION_TOOLS, REUSABILITY_CHECKS, type RunDelegation, type RunSession, type RunTranscript, type RunUsage, addUsage, endpointGuidance, guestRunLabel, plainFailure, repeatedFailureSummary, sleep, typedAnswer } from './orchestrator-shared';
+import { type ActiveRun, type AuthorSave, CONTINUE, LIMITS, NO_SPAN, type OpenedAdapter, OVERLAPPING_TOOLS, QUESTION_TOOLS, REUSABILITY_CHECKS, type RunDelegation, type RunSession, type RunTranscript, type RunUsage, addUsage, endpointGuidance, guestRunLabel, plainFailure, repeatedFailureSummary, sleep, typedAnswer } from './orchestrator-shared';
 import { ASK_LOCATE_NUDGE, ASK_REPEAT_NUDGE, REBUILD_NUDGE, HELD_AFTER_DECLINE, HISTORY_REDO_YES, HISTORY_UNDO_YES, IMAGE_YES, type ImageImport, LIBRARY_YES, NOTE_WRITES, OFF_SITE_WRITES, READ_ONLY_REFUSAL, REPEATED_READ, RERUN_READS, REVIEW_YES, STOPPED_ANSWER, UNAPPLIED_EDIT, UNAPPLIED_EDIT_CHECK, UNAPPLIED_EDIT_NUDGE, UNCHANGED, VERSION_YES, WRITE_NO, askDestination, attachedImages, batchChecks, claimsEdit, codeDesignIn, editingComponent, hasPrivateContext, mutatingCall, placedOnPage, pointsThroughEditor, readableComponent, readableSelection, savedImages, sentence, snapshotReadKey, systemPrompt, systemSplit, tasksReadOutside, viewOutside, withAttachments } from './orchestrator-prompts';
 import { RETRY_WAIT_CAP_MS } from './orchestrator-shared';
 import { ConversationStore, privateFolder } from './orchestrator-conversations';
@@ -460,7 +462,12 @@ export class Orchestrator extends ConversationStore {
           }
         }
       : null;
-    const active: ActiveRun = { id: runId, delegation: delegation ?? null, mode: context?.mode === 'ask' ? 'ask' : 'edit', abort: new AbortController(), status: 'preparing', pendingQuestion: null, authorEdits: [], message: assistant, conversationId: conv.id, reached: false, recipient: intended, transcript, learn };
+    // A chat that routes automatically (#3866): routing chooses each attempt's recipient. Without a route (a
+    // collaborator's request, no tiers to choose from, or the tiers could not be read) it goes to the free tier the
+    // composer showed, never to whatever model Settings name.
+    const routed = !!intended?.routed && !delegation && !!this.deps.routes;
+    const named = !intended ? null : intended.routed ? { provider: intended.provider, model: intended.model } : intended;
+    const active: ActiveRun = { id: runId, delegation: delegation ?? null, mode: context?.mode === 'ask' ? 'ask' : 'edit', abort: new AbortController(), status: 'preparing', pendingQuestion: null, authorEdits: [], message: assistant, conversationId: conv.id, reached: false, recipient: named, routed, transcript, learn };
     learn?.({ type: 'user', mode: active.mode, project: session.dir, message: userMsg });
     this.run = active;
     this.deps.onBusyChange(true);
@@ -589,6 +596,80 @@ export class Orchestrator extends ConversationStore {
    * window; the rest are replayed in full unless the model's window needs more of them summarised.
    */
   private async execute(runId: string, userMsg: ChatMessage, msg: ChatMessage, earlier: ChatMessage[], summary: EarlierSummary | null, request?: string, requestTask?: 'component') {
+    const run = this.run!;
+    // Routed (#3866): the tier that suits the request, and where a failing attempt may hand it on.
+    const route = run.routed ? await this.planRoute(run, userMsg, earlier) : null;
+    if (route) run.learn?.({ type: 'route', tier: route.start.tier, reason: route.reason, ...(route.escalate ? { escalate: route.escalate.tier } : {}) });
+    let carried: Handoff | null = null;
+    /** The project the run holds: a handoff's checkpoint is only ever given back to it. */
+    const session = this.deps.session();
+    /** Give back a checkpoint a handoff took (#3866); a run that has already let go is left as it is. */
+    const release = async () => {
+      if (session && run.mode !== 'ask') await session.abortRun().catch(() => undefined);
+    };
+    // One turn, whatever happens: at most two attempts, the second on a stronger tier, from the project as it was.
+    for (;;) {
+      const ctl: AttemptControl = { target: carried ? carried.to : (route?.start ?? null), next: carried ? null : (route?.escalate ?? null), carried, handedOff: null };
+      try {
+        await this.attempt(runId, userMsg, msg, earlier, summary, request, requestTask, ctl);
+      } finally {
+        // A handed-off attempt starts holding the checkpoint its rollback took: however it ends, the project is never
+        // left held (an attempt that ended cleanly has let go already, and this does nothing).
+        if (carried) await release();
+      }
+      const handoff: Handoff | null = ctl.handedOff;
+      if (!handoff) return;
+      carried = handoff;
+      try {
+        run.learn?.({ type: 'escalate', from: handoff.from.tier, to: handoff.to.tier, reason: handoff.from.reason });
+        // What the smaller model said and did went with its changes: the turn says so, and starts again.
+        const to = turnModelText({ provider: handoff.adapter.provider, label: modelInfo(handoff.adapter.provider, handoff.adapter.model).label, localServer: handoff.adapter.localServer });
+        msg.text = '';
+        msg.activities = [{ id: newId('act'), label: `${turnModelText(handoff.from)} could not finish: ${ESCALATION_TEXT[handoff.from.reason]}. Its changes were undone, and the request went to ${to}.`, status: 'done', tool: 'route' }];
+        this.setStatus('preparing');
+        this.emitMessage(msg, runId);
+      } catch (e) {
+        // The checkpoint the rollback took is not left held by a turn that ends here.
+        await release();
+        throw e;
+      }
+    }
+  }
+
+  /**
+   * The tier routing sends this request to (#3866), and where it may escalate, from the tiers the main process offers
+   * now and what the editor sent: never from the request's words. Null when routing can offer none: the request goes to
+   * the default model, which says what is missing.
+   */
+  private async planRoute(run: ActiveRun, userMsg: ChatMessage, earlier: ChatMessage[]): Promise<Route | null> {
+    const session = this.deps.session();
+    const options = await this.deps.routes?.().catch(() => null);
+    if (!session || !options) return null;
+    const context = userMsg.context;
+    // A project code component's design is changed through its source, which takes Developer mode (#1410).
+    const def = context?.component && Object.hasOwn(session.state.components, context.component.id) ? session.state.components[context.component.id] : undefined;
+    const codeComponent = run.mode === 'edit' && def?.kind === 'code' && def.owner === 'project' && ((await this.deps.codeEnabled?.()) ?? true);
+    // "Continue" after a lower tier's turn that failed, stopped short or left work unfinished goes to the frontier, not
+    // round again.
+    const last = [...earlier].reverse().find((m) => m.role === 'assistant' && !m.guest);
+    const lastTier = last ? readTurnModel(last.model)?.tier : undefined;
+    const unfinished = last?.result?.status === 'failed' || last?.result?.status === 'partial' || last?.result?.incomplete === true;
+    const continuesLowerTier = CONTINUE.test(userMsg.text) && !!lastTier && lastTier !== 'frontier' && unfinished;
+    return chooseRoute(routeFacts(context, { codeComponent, continuesLowerTier }), options);
+  }
+
+  /** Whether routing still offers `target` as it was chosen: the same tier, provider and model (#3866). */
+  private async offeredNow(target: RouteTarget): Promise<boolean> {
+    const now = await this.deps.routes?.().catch(() => null);
+    const offered = now?.[target.tier];
+    return !!offered && offered.provider === target.recipient.provider && offered.model === target.recipient.model;
+  }
+
+  /**
+   * One attempt at the request, on the run's model or the tier `ctl` names. An attempt that hands the request on sets
+   * `ctl.handedOff`, its changes undone, and ends with no result: the next attempt gives the turn its result.
+   */
+  private async attempt(runId: string, userMsg: ChatMessage, msg: ChatMessage, earlier: ChatMessage[], summary: EarlierSummary | null, request: string | undefined, requestTask: 'component' | undefined, ctl: AttemptControl) {
     /** The copied component the author attached to the request (#3476), if any: the only one a run ever hears of. */
     const attachedCopy = readCopiedComponent(userMsg.context?.copiedComponent) ?? null;
     const run = this.run!;
@@ -609,7 +690,24 @@ export class Orchestrator extends ConversationStore {
      * ones that landed, kept until the run is either kept (and they let go) or undone (and they are named with the rest).
      * `lost`: a source that could not be kept, said on the result.
      */
-    const drafts = { rejected: [] as SourceDraft[], applied: [] as SourceDraft[], reverted: false, lost: [] as string[] };
+    // An earlier attempt's copies are named on this turn's card too: their code was undone with that attempt (#3866).
+    const drafts = { rejected: [...(ctl.carried?.sourceDrafts ?? [])] as SourceDraft[], applied: [] as SourceDraft[], reverted: false, lost: [...(ctl.carried?.lost ?? [])] as string[] };
+    const carriedDrafts = new Set((ctl.carried?.sourceDrafts ?? []).map((d) => d.path));
+    /** What this turn has opened in the editor, across a handoff (#3866): each opens once. */
+    const opened = new Set(ctl.carried?.opened ?? []);
+    const firstOpening = (what: unknown) => {
+      const key = JSON.stringify(what);
+      if (opened.has(key)) return false;
+      opened.add(key);
+      return true;
+    };
+    /**
+     * What the session keeps each change under, so a tool call sent again is not applied twice: an escalated attempt's
+     * own (#3866), since its model may number its calls as the attempt before did, whose changes are gone.
+     */
+    const applyKey = ctl.carried ? `${runId}:${ctl.carried.to.tier}` : runId;
+    /** Something the run did that no rollback takes back (a component saved to the personal library). */
+    let keptOutside = false;
     /** The run's span, from here to its result (scripts/perf: the ai scenario). */
     const perf = this.deps.perf?.on ? this.deps.perf : null;
     const endRun = perf ? perf.span('ai.run', { mode: run.mode }) : NO_SPAN;
@@ -699,6 +797,8 @@ export class Orchestrator extends ConversationStore {
     let rebuild: RebuildBrief | null = null;
     let rebuildPin: { sourceId: string; made?: string } | null = null;
     const finish = async (status: RunStatus, summary: string, extra: Partial<NonNullable<ChatMessage['result']>> = {}) => {
+      // A handed-off attempt that ends before counting its own use still reports what the earlier one used (#3866).
+      if (!extra.usage && ctl.carried) extra = { ...extra, usage: ctl.carried.usage };
       // A question whose label check is cut off or fails still has the answer it gave before the check; one stopped
       // stays stopped (a live session's host withholds it when it takes the AI away) and says that answer. A failure
       // the AI setup must fix keeps its error and its way to Settings.
@@ -711,7 +811,8 @@ export class Orchestrator extends ConversationStore {
       if (!drafts.reverted && drafts.applied.length) {
         // The run's changes are kept: the project holds what those copies hold. A copy that cannot be removed is
         // left in the recovery folder, which costs nothing but space.
-        await session.discardAppliedDrafts(runId, drafts.applied.map((d) => d.path)).catch(() => undefined);
+        // A copy an earlier attempt made of the same code (the same path) stays: that attempt's card names it.
+        await session.discardAppliedDrafts(runId, drafts.applied.map((d) => d.path).filter((p) => !carriedDrafts.has(p))).catch(() => undefined);
         drafts.applied = [];
       }
       const sourceDrafts = [...drafts.rejected, ...drafts.applied];
@@ -756,15 +857,29 @@ export class Orchestrator extends ConversationStore {
       this.emitMessage(msg, runId);
     };
 
-    const ad = await this.deps.adapter(signal, run.recipient);
+    // Routed (#3866): the tier routing chose, or the one an earlier attempt opened before handing the request to it.
+    const ad = ctl.carried?.adapter ?? (await this.deps.adapter(signal, ctl.target?.recipient ?? run.recipient));
+    // A handed-off attempt already holds the checkpoint the rollback took for it (#3866): one that ends before its work
+    // gives the project back (nothing was changed under it, so nothing is undone), and says so if it cannot.
+    const endBeforeWork = async (status: RunStatus, summary: string, extra: Partial<NonNullable<ChatMessage['result']>> = {}) => {
+      if (ctl.carried && !ask) {
+        try {
+          await session.abortRun();
+        } catch (e) {
+          const why = (e as Error).message;
+          return finish('failed', `${summary} The request could not let go of the project (${why}). Reopen the project before going on.`, { ...extra, error: why });
+        }
+      }
+      return finish(status, summary, extra);
+    };
     // Stopped while the adapter was prepared (a local server is asked about its model first): nothing is locked yet.
     if (signal.aborted) {
-      await finish('cancelled', 'Stopped.');
+      await endBeforeWork('cancelled', 'Stopped.');
       return;
     }
     if ('error' in ad) {
       // Nothing was started, let alone changed; a question could never change anything, so it does not say so.
-      await finish('failed', ask ? ad.error : `${ad.error} ${UNCHANGED}`, { error: ad.error, ...(ad.repair ? { repair: ad.repair } : {}) });
+      await endBeforeWork('failed', ask ? ad.error : `${ad.error} ${UNCHANGED}`, { error: ad.error, ...(ad.repair ? { repair: ad.repair } : {}) });
       return;
     }
     const label = modelInfo(ad.provider, ad.model).label;
@@ -772,7 +887,7 @@ export class Orchestrator extends ConversationStore {
     // its address may have changed since: then nothing is sent, and the composer shows where the next one goes.
     // A local server counts as part of the recipient: two servers can offer the same model ID, and one may be on
     // another machine.
-    const intended = run.recipient;
+    const intended = ctl.target?.recipient ?? run.recipient;
     const server = ad.provider === 'local' ? (ad.localServer ?? null) : null;
     if (intended && (intended.provider !== ad.provider || (intended.model !== null && intended.model !== ad.model) || (intended.provider === 'local' && (intended.localServer ?? null) !== server))) {
       const [meant, now] = turnModelTexts([
@@ -780,19 +895,23 @@ export class Orchestrator extends ConversationStore {
         { provider: ad.provider, id: ad.model, label, localServer: server }
       ]);
       const why = `Nothing was sent. This message was for ${meant}, but it would now go to ${now}. Check where your next message goes, then send it again.`;
-      await finish('failed', why, { error: 'recipient changed' });
+      await endBeforeWork('failed', why, { error: 'recipient changed' });
       return;
     }
     // The turn names the model it goes to, fixed now: Settings may choose another model for the next message while
     // this one runs, and the transcript keeps saying which model each turn was for.
-    msg.model = { provider: ad.provider, id: ad.model, label, ...(ad.auto ? { auto: true } : {}), ...(server ? { localServer: server } : {}) };
+    // A routed turn says its tier, and an escalated one the tier that tried first (#3866). Until this model is named,
+    // the turn is still the earlier one's, which had answered.
+    msg.model = { provider: ad.provider, id: ad.model, label, ...(ad.auto ? { auto: true } : {}), ...(server ? { localServer: server } : {}), ...(ctl.target ? { tier: ctl.target.tier } : {}), ...(ctl.carried ? { escalatedFrom: ctl.carried.from } : {}) };
+    run.reached = false;
     // Where this request goes, for a question about it (#2910): fixed for the run, as the recipient is.
     const destination = askDestination({ provider: ad.provider, localServer: server }, !!run.delegation);
     this.emitMessage(msg, runId);
     /** Working time the run may use, not counting time spent waiting for the user's answers. */
     const limitMs = ad.provider === 'local' ? LIMITS.localActiveMs : LIMITS.activeMs;
     const timeLimit = `the ${Math.round(limitMs / 60_000)}-minute time limit`;
-    const lockErr = ask ? null : await session.beginRun(runId);
+    // A handed-off attempt already holds the checkpoint its rollback took (#3866).
+    const lockErr = ask || ctl.carried ? null : await session.beginRun(runId);
     if (lockErr) {
       await finish('failed', lockErr, { error: lockErr });
       return;
@@ -1490,6 +1609,9 @@ export class Orchestrator extends ConversationStore {
     /** This request's own message: what a new conversation would still have to send. */
     const requestMessage = () => `${userMsg.text}\n\n<editor_context>\n${JSON.stringify(
         {
+          // A request handed on from a smaller model (#3866): what stopped it, so this attempt does not repeat it. The
+          // app says it; nothing that model wrote is replayed.
+          ...(ctl.carried ? { earlierAttempt: earlierAttemptNote(ctl.carried) } : {}),
           // A post open in the Posts workspace is what the request is about, not the page under the writer.
           ...(ctx?.post
             ? (() => {
@@ -1628,7 +1750,10 @@ export class Orchestrator extends ConversationStore {
     };
     let turns = 0;
     /** The run's requests to the model, counted from 1, for learning mode: a step asked again (`continue outer`) keeps its step. */
-    let requests = 0;
+    // Counted across a handoff (#3866), so learning mode never records two requests with one index in a turn.
+    let requests = ctl.carried?.requests ?? 0;
+    /** The frontier tier was confirmed still offered as its first request went out (#3866). */
+    let frontierCleared = false;
     let toolCalls = 0;
     let repairs = 0;
     let activeMs = 0;
@@ -1650,7 +1775,8 @@ export class Orchestrator extends ConversationStore {
     /** How often each design change Content mode refused (#2407) was asked for, by the same key as failures. */
     const designRefusals = new Map<string, number>();
     /** The run's tokens, and each model turn's as the provider reported them (#977). */
-    let usage: RunUsage = { inputTokens: 0, outputTokens: 0, turns: [] };
+    // An escalated attempt's usage adds to what the attempt before it used (#3866): the turn paid for both.
+    let usage: RunUsage = ctl.carried ? structuredClone(ctl.carried.usage) : { inputTokens: 0, outputTokens: 0, turns: [] };
     let finalText = '';
     let truncations = 0;
     let nudged = false;
@@ -1986,7 +2112,11 @@ export class Orchestrator extends ConversationStore {
               const name = (Object.hasOwn(session.state.components, definitionId) ? session.state.components[definitionId]?.name : undefined) ?? definitionId;
               const refused = await confirmWrite('save_to_library', `Save the component “${name}” to your personal library, for your other projects? If you saved it before, this replaces that copy.`, LIBRARY_YES, `saving "${name}" to the library`);
               if (refused) return { ok: false, message: sentence(refused) };
-              return signal.aborted ? { ok: false, message: 'Canceled' } : library!.save(definitionId, () => !signal.aborted);
+              if (signal.aborted) return { ok: false, message: 'Canceled' };
+              const saved = await library!.save(definitionId, () => !signal.aborted);
+              // In the library, the component outlives any rollback of the run: the request is not handed on (#3866).
+              if (saved.ok) keptOutside = true;
+              return saved;
             }
           }
         : {}),
@@ -2316,7 +2446,7 @@ export class Orchestrator extends ConversationStore {
           const send = (formRouting?: FormRoutingGrant) =>
             session.apply(
               { operations, expectedRevision },
-              { label, source: 'ai', runId, history: false, idempotencyKey: `${runId}:${key}`, ...(collectionWrite ? { collectionWrite } : {}), ...(grants?.sourceWrite ? { sourceWrite: grants.sourceWrite } : {}), ...(grants?.sourceConnect ? { sourceConnect: grants.sourceConnect } : {}), ...(grants?.sourceRemove ? { sourceRemove: grants.sourceRemove } : {}), ...(grants?.briefWrite ? { briefWrite: grants.briefWrite } : {}), ...(grants?.taskWrite ? { taskWrite: grants.taskWrite } : {}), ...(grants?.shopifyWrite ? { shopifyWrite: grants.shopifyWrite } : {}), ...(formRouting ? { formRouting } : {}), ...(guard ? { guard } : {}) }
+              { label, source: 'ai', runId, history: false, idempotencyKey: `${applyKey}:${key}`, ...(collectionWrite ? { collectionWrite } : {}), ...(grants?.sourceWrite ? { sourceWrite: grants.sourceWrite } : {}), ...(grants?.sourceConnect ? { sourceConnect: grants.sourceConnect } : {}), ...(grants?.sourceRemove ? { sourceRemove: grants.sourceRemove } : {}), ...(grants?.briefWrite ? { briefWrite: grants.briefWrite } : {}), ...(grants?.taskWrite ? { taskWrite: grants.taskWrite } : {}), ...(grants?.shopifyWrite ? { shopifyWrite: grants.shopifyWrite } : {}), ...(formRouting ? { formRouting } : {}), ...(guard ? { guard } : {}) }
             );
           res = await send();
           // Asked once: a batch refused again, with the user's say, changes something they were not shown. Never asked of
@@ -2473,8 +2603,32 @@ export class Orchestrator extends ConversationStore {
     const leftWaiting = (route: string) =>
       `Links to ${route} on other pages are still waiting, because this request may change only ${authority.kind === 'page' ? authority.label : 'one page'}. To connect them, choose Whole site and reply "continue".`;
 
-    /** `repair`: the AI setup failed, not the request, and the card offers the way to fix it and send it again. */
-    const revertAndFinish = async (status: RunStatus, summary: string, error?: string, repair?: NonNullable<ChatMessage['result']>['repair'], evidence: ChatCheck[] = []) => {
+    /**
+     * Whether this attempt may hand the request to a stronger tier (#3866): an edit routed automatically, with a tier to
+     * go to, that has done nothing a rollback cannot take back (a History step, a version saved or restored, a component
+     * saved to the library) and asked the author nothing, whose answer belongs to this exchange.
+     */
+    const mayHandOff = () => !!ctl.next && !ask && !delegation && !signal.aborted && !stepped && !restored && !savedVersions.size && !keptOutside && !msg.questions?.length;
+    /** The next tier's adapter, opened before anything is undone, so a tier that cannot be opened leaves the attempt as it is. */
+    let nextAdapter: OpenedAdapter | null | undefined;
+    const readyToHandOff = async (): Promise<boolean> => {
+      if (!mayHandOff()) return false;
+      if (nextAdapter === undefined) {
+        // Settings may have changed since the route was chosen: a frontier model turned off, or its key removed, is
+        // never called, so the tier is asked for again as it is offered now.
+        const opened = (await this.offeredNow(ctl.next!)) ? await this.deps.adapter(signal, ctl.next!.recipient).catch(() => null) : null;
+        nextAdapter = opened && !('error' in opened) ? opened : null;
+      }
+      return !!nextAdapter && !signal.aborted;
+    };
+
+    /**
+     * `repair`: the AI setup failed, not the request, and the card offers the way to fix it and send it again.
+     * `escalate`: why a routed attempt failed, when a stronger tier may succeed (#3866): once its changes are undone and
+     * the project is exactly as it was, the request goes to that tier instead of ending here.
+     */
+    const revertAndFinish = async (status: RunStatus, summary: string, error?: string, repair?: NonNullable<ChatMessage['result']>['repair'], evidence: ChatCheck[] = [], escalate?: EscalationReason) => {
+      const handOff = escalate && status === 'failed' && (await readyToHandOff()) ? escalate : null;
       // A question holds nothing and changed nothing, so it just ends.
       if (ask) {
         await finish(status, summary, { error, usage, repair });
@@ -2520,12 +2674,31 @@ export class Orchestrator extends ConversationStore {
       // Whatever the rollback does, the code the run wrote is not what the project keeps: its copies are named.
       drafts.reverted = true;
       try {
-        r = await session.abortRun();
+        // A handoff takes the next attempt's checkpoint in the same step, so nothing reaches the project between them.
+        r = await session.abortRun(handOff ? runId : undefined);
       } catch (e) {
         // The rollback itself failed: never reported as stopped or as a clean failure, whatever ended the run.
         const why = (e as Error).message;
         await finish('failed', `${summary} Its changes could not all be undone (${why}). Check the project before going on.`, { error: why, usage });
         return;
+      }
+      // Routed (#3866): with every change undone and nothing changed outside the app meanwhile, the next tier takes the
+      // request from the project exactly as it was. Anything less ends the run here, as it would have ended unrouted.
+      if (handOff && r.restarted && r.restored && !signal.aborted && nextAdapter && msg.model && ctl.target && ctl.next) {
+        const from: EscalatedFrom = { provider: msg.model.provider, id: msg.model.id, label: msg.model.label, tier: ctl.target.tier, ...(msg.model.localServer ? { localServer: msg.model.localServer } : {}), reason: handOff };
+        ctl.handedOff = { to: ctl.next, adapter: nextAdapter, from, usage, sourceDrafts: [...drafts.rejected, ...drafts.applied], lost: drafts.lost, opened: [...opened], requests, detail: failureDetail(error, evidence) };
+        endRun({ status: 'escalated' });
+        return;
+      }
+      // Stopped while the rollback took the next checkpoint: the project is restored, and is given back as it is.
+      if (r.restarted) {
+        try {
+          await session.abortRun();
+        } catch (e) {
+          const why = (e as Error).message;
+          await finish('failed', `${summary} The project was restored, but the request could not let go of it (${why}). Reopen the project before going on.`, { error: why, usage });
+          return;
+        }
       }
       // An endpoint file it wrote that was changed outside it since (#1974) is the author's now, and is left as it is.
       const keptFiles = (r.kept ?? []).map((p): ChatCheck => ({ status: 'issue', text: `${p} was changed outside this request after it wrote it, so it was left as it is now.` }));
@@ -2687,6 +2860,13 @@ export class Orchestrator extends ConversationStore {
         await finish('failed', `Stopped after ${what} before answering.`, { error, usage });
         return;
       }
+      // Routed (#3866): a lower tier that ran out of steps, time or context hands the request on with its work undone,
+      // rather than keeping part of it for the author to continue.
+      const stall = STALLS[error];
+      if (stall && (await readyToHandOff())) {
+        await revertAndFinish('failed', `Stopped after ${what}.`, error, undefined, [], stall);
+        return;
+      }
       if (!session.runChanged()) {
         // A History step the run took is a change, which the card names (see revertAndFinish).
         await revertAndFinish('failed', stepped || restored ? `Stopped after ${what}.` : `Stopped after ${what} without making any changes.`, error);
@@ -2793,7 +2973,7 @@ export class Orchestrator extends ConversationStore {
               ? `The model's ${size} filled up while it worked on this request${stepped || restored ? '' : ', before anything changed'}. Try a smaller request, or load the model with a larger context.`
               : `The request is too long for this model's context. If this conversation is long, start a new one. If a new conversation fails too, the model needs a larger context: ${needs} ${help}`;
       // A model loaded with too small a context is the setup's, fixed where the server and its size are set.
-      await revertAndFinish('failed', summary, error, v.kind === 'setup' && ad.provider === 'local' ? 'settings' : undefined);
+      await revertAndFinish('failed', summary, error, v.kind === 'setup' && ad.provider === 'local' ? 'settings' : undefined, [], 'context');
     };
 
     /**
@@ -3008,6 +3188,17 @@ export class Orchestrator extends ConversationStore {
           else await failForContext(system, tools, 'context limit');
           return;
         }
+        // The frontier is asked once more as its first request goes out (#3866), whether routing chose it or handed the
+        // request to it: one turned off, given another model or left without a key since is never sent the request.
+        if (!frontierCleared && ctl.target?.tier === 'frontier') {
+          if (!(await this.offeredNow(ctl.target))) {
+            await revertAndFinish('failed', `Automatic routing no longer offers ${turnModelText({ provider: ad.provider, label })}, so the request was not sent to it. ${UNCHANGED}`, 'tier withdrawn');
+            return;
+          }
+          // A Stop pressed while Settings were read is not missed: nothing is sent after it.
+          if (signal.aborted) throw new Error('Canceled');
+          frontierCleared = true;
+        }
         // Stream one model turn with bounded retries for temporary provider errors. The time limit also ends a
         // reply in progress, so a server that keeps streaming cannot outlast it; Stop still means Stop.
         let done: Extract<ModelEvent, { type: 'done' }> | null = null;
@@ -3168,7 +3359,10 @@ export class Orchestrator extends ConversationStore {
           const free = ad.provider === 'siteorigin';
           const repair = failed.billing && !free ? 'billing' : failed.code === 'auth' ? (free ? 'settings' : 'key') : failed.setup || failed.code === 'quota_exhausted' ? 'settings' : undefined;
           const said = failed.code === 'auth' && !free ? 'The AI provider rejected the API key. Update it in Settings.' : `The AI request failed: ${failed.message}`;
-          await revertAndFinish('failed', said, failed.message, repair);
+          // A lower tier that stopped answering, answered with nothing usable, could not fit the request, or whose service
+          // could not take it, hands it on (#3866).
+          const escalate: EscalationReason | undefined = failed.stalled ? 'stalled' : failed.malformed ? 'malformed' : tooLong ? 'context' : UNAVAILABLE.has(failed.code) ? 'unavailable' : undefined;
+          await revertAndFinish('failed', said, failed.message, repair, [], escalate);
           return;
         }
         if (!done) throw new Error('Canceled');
@@ -3177,7 +3371,7 @@ export class Orchestrator extends ConversationStore {
           // A cut-off turn is dropped from the history (an empty assistant message is invalid for some
           // providers) and the model is asked to redo it in smaller steps.
           if (++truncations > LIMITS.truncationRetries) {
-            await revertAndFinish('failed', 'The model response was cut off before it finished, even in smaller steps.', 'truncated');
+            await revertAndFinish('failed', 'The model response was cut off before it finished, even in smaller steps.', 'truncated', undefined, [], 'stalled');
             return;
           }
           msg.text = finalText;
@@ -3255,7 +3449,7 @@ export class Orchestrator extends ConversationStore {
               v.status = 'error';
               v.detail = fresh.map((d) => d.message).join(' ');
               if (repairs >= LIMITS.repairPasses) {
-                await revertAndFinish('failed', 'The changes introduced errors that could not be repaired.', v.detail);
+                await revertAndFinish('failed', 'The changes introduced errors that could not be repaired.', v.detail, undefined, [], 'validation');
                 return;
               }
               repairs++;
@@ -3332,7 +3526,7 @@ export class Orchestrator extends ConversationStore {
               if (repairs >= LIMITS.repairPasses) {
                 // What the run brought in is shown with the rollback: the changes it describes are gone.
                 const evidence = broke.map((b): ChatCheck => ({ status: 'issue', text: b.card }));
-                await revertAndFinish('failed', 'The changes caused problems in the preview that could not be repaired.', broke.map((b) => b.problems).join(' '), undefined, evidence);
+                await revertAndFinish('failed', 'The changes caused problems in the preview that could not be repaired.', broke.map((b) => b.problems).join(' '), undefined, evidence, 'validation');
                 return;
               }
               repairs++;
@@ -3346,12 +3540,12 @@ export class Orchestrator extends ConversationStore {
             // on the repair budget; a check that cannot run, or problems left once it is spent, keep nothing.
             const rebuilt = await rebuildCheck();
             if (rebuilt?.unchecked) {
-              await revertAndFinish('failed', `The new design could not be checked at phone and desktop widths, so nothing was kept. ${rebuilt.unchecked}`, rebuilt.unchecked, undefined, [rebuilt.row]);
+              await revertAndFinish('failed', `The new design could not be checked at phone and desktop widths, so nothing was kept. ${rebuilt.unchecked}`, rebuilt.unchecked, undefined, [rebuilt.row], 'validation');
               return;
             }
             if (rebuilt?.problems.length) {
               if (repairs >= LIMITS.repairPasses) {
-                await revertAndFinish('failed', 'The new design did not show properly on its own at phone and desktop widths, so nothing was kept.', rebuilt.problems.join(' '), undefined, [rebuilt.row]);
+                await revertAndFinish('failed', 'The new design did not show properly on its own at phone and desktop widths, so nothing was kept.', rebuilt.problems.join(' '), undefined, [rebuilt.row], 'validation');
                 return;
               }
               repairs++;
@@ -3698,11 +3892,12 @@ export class Orchestrator extends ConversationStore {
           if (signal.aborted) throw new Error('Canceled');
           activity.status = outcome.ok ? 'done' : 'error';
           // A page the author asked to go to opens now. The editor moves, the site does not: nothing is recorded as a change.
-          if (outcome.ok && outcome.openPage) {
+          // An attempt handed on (#3866) opens nothing the one before it already opened: the author may have moved since.
+          if (outcome.ok && outcome.openPage && firstOpening({ page: outcome.openPage })) {
             this.deps.emit({ runId, conversationId: this.eventConversation(runId), kind: 'open-page', pageId: outcome.openPage });
           }
           // So does an entry, a section or an editor view it asked to open (#1406).
-          if (outcome.ok && outcome.openEditor) {
+          if (outcome.ok && outcome.openEditor && firstOpening({ editor: outcome.openEditor })) {
             this.deps.emit({ runId, conversationId: this.eventConversation(runId), kind: 'open-editor', opening: outcome.openEditor });
           }
           if (call.name === 'locate_field') lookedUp = true;
@@ -3752,7 +3947,9 @@ export class Orchestrator extends ConversationStore {
               }
             }
             if (n >= LIMITS.repeatedFailures) {
-              await revertAndFinish('failed', repeatedFailureSummary(activity.detail), activity.detail);
+              // A change the model kept getting wrong may be one a stronger tier gets right (#3866); one the project or
+              // the request's reach refuses is refused whoever asks.
+              await revertAndFinish('failed', repeatedFailureSummary(activity.detail), activity.detail, undefined, [], !outcome.content.ok && MODEL_MISTAKES.has(outcome.content.error.code) ? 'validation' : undefined);
               return;
             }
           }
@@ -3816,6 +4013,54 @@ async function withCodePartTexts(session: RunSession, authority: Authority): Pro
 /** How a History step a request took is named: its entry's label, or how many it took. */
 /** What the card says of a change a request tried after its History step and never made (#2012). */
 const FOLLOW_UP_REFUSED = 'A change this request tried after that step was not made. Ask for it again in a new message.';
+/** The limits a routed lower tier hands the request on at (#3866), and why. */
+const STALLS: Partial<Record<string, EscalationReason>> = { 'turn limit': 'stalled', 'tool limit': 'stalled', 'time limit': 'stalled', 'context limit': 'context' };
+/** Model errors that say the tier could not take the request (after its retries), not that the request is wrong. */
+const UNAVAILABLE = new Set<string>(['network', 'overloaded', 'rate_limit', 'unreachable', 'quota_exhausted']);
+/** Tool errors that are the model's own mistakes, which a stronger model may not make. */
+const MODEL_MISTAKES = new Set<string>(['INVALID_ARGUMENT', 'VALIDATION_FAILED']);
+
+/** Where an attempt goes (#3866), and what an earlier one left it. */
+interface AttemptControl {
+  /** The tier routing chose for this attempt, or null: the run's own recipient. */
+  target: RouteTarget | null;
+  /** Where a failing attempt may hand the request, or null. */
+  next: RouteTarget | null;
+  /** What the attempt before this one handed on, or null for the first. */
+  carried: Handoff | null;
+  /** Set when this attempt hands the request on, its changes undone. */
+  handedOff: Handoff | null;
+}
+
+/** A request handed from one tier to the next (#3866), with what the turn keeps of the attempt that handed it on. */
+interface Handoff {
+  to: RouteTarget;
+  /** The next tier's adapter, opened before the attempt's changes were undone. */
+  adapter: OpenedAdapter;
+  from: EscalatedFrom;
+  usage: RunUsage;
+  sourceDrafts: SourceDraft[];
+  lost: string[];
+  /** What the attempt opened in the editor, which the next one does not open again. */
+  opened: string[];
+  /** Model requests the turn has made so far, for learning mode's request index. */
+  requests: number;
+  /** What failed, in the app's words (the error and the checks that failed), for the next attempt's editor context. */
+  detail: string;
+}
+
+/** The app's account of a failed attempt: the error and the checks that failed. */
+const failureDetail = (error: string | undefined, evidence: readonly ChatCheck[]) => [error, ...evidence.filter((c) => c.status === 'issue').map((c) => c.text)].filter((t): t is string => !!t?.trim()).join(' ');
+
+/**
+ * What the escalated model is told of the attempt before it (#3866), at most 800 characters in all. The checks may
+ * name things only the undone changes had, and it is told so.
+ */
+const earlierAttemptNote = (h: Pick<Handoff, 'from' | 'detail'>) => {
+  const note = `A smaller model tried this request first and could not finish: ${ESCALATION_TEXT[h.from.reason]}. Its changes were undone, so the project is as it was before the request.${h.detail ? ` What failed (it may name things only those changes had): ${h.detail}` : ''}`;
+  return note.length > 800 ? `${note.slice(0, 799)}…` : note;
+};
+
 const steppedName = (s: { steps: number; label?: string }) => (s.label ? `"${s.label}"` : `${s.steps} changes`);
 /** The step, said on the result card (#1405). */
 const steppedText = (s: { direction: 'undo' | 'redo'; steps: number; label?: string }) => `${s.direction === 'undo' ? 'Undid' : 'Redid'} ${steppedName(s)}`;

@@ -1,4 +1,5 @@
 import type { ProviderId } from './api';
+import { ESCALATION_REASONS, ESCALATION_TEXT, TIER_LABELS, type AiTier, type EscalationReason } from './ai-routing';
 import { checkLocalBaseURL, localModelName, localModelNames, localServerKey } from './local';
 
 /**
@@ -20,6 +21,23 @@ export interface TurnModel {
    * model, which may not have its messages. Absent while the turn runs and once the model has answered.
    */
   unanswered?: true;
+  /** Automatic routing chose this model (#3866), as this tier. Absent for a turn sent to the chat's own model. */
+  tier?: AiTier;
+  /**
+   * The lower tier that tried the request first and handed it on (#3866): its model, and why. Its changes were undone
+   * before this model was sent anything.
+   */
+  escalatedFrom?: EscalatedFrom;
+}
+
+/** The model an escalated turn was tried on first, and why it was handed on. */
+export interface EscalatedFrom {
+  provider: ProviderId;
+  id: string;
+  label: string;
+  tier: AiTier;
+  localServer?: string;
+  reason: EscalationReason;
 }
 
 /**
@@ -34,6 +52,11 @@ export interface Recipient {
   localServer?: string | null;
   /** Local only: the conversation leaves the model to the server (Automatic), and `model` is the one it offered first. */
   auto?: true;
+  /**
+   * The chat routes automatically (#3866): each request goes to the tier that suits it, so `provider` and `model` name
+   * only the free tier the composer shows, and no single recipient is checked.
+   */
+  routed?: true;
 }
 
 /** A recipient from the renderer, or null when it cannot be read. */
@@ -42,6 +65,7 @@ export function readRecipient(raw: unknown): Recipient | null {
   const r = raw as Partial<Record<keyof Recipient, unknown>>;
   if (typeof r.provider !== 'string' || !Object.hasOwn(PROVIDER_LABELS, r.provider)) return null;
   if (r.model !== null && (typeof r.model !== 'string' || !r.model.trim())) return null;
+  if (r.routed === true) return { provider: r.provider as ProviderId, model: r.model, routed: true };
   if (r.provider !== 'local') return { provider: r.provider as ProviderId, model: r.model };
   if (r.localServer !== undefined && r.localServer !== null && !readLocalServer(r.localServer)) return null;
   return { provider: 'local', model: r.model, localServer: readLocalServer(r.localServer), ...(r.auto === true ? { auto: true as const } : {}) };
@@ -92,7 +116,43 @@ export function readTurnModel(raw: unknown): TurnModel | null {
   if (typeof m.id !== 'string' || !m.id.trim()) return null;
   const label = typeof m.label === 'string' && m.label.trim() ? m.label : m.provider === 'local' ? localModelName(m.id) : m.id;
   const localServer = m.provider === 'local' ? readLocalServer(m.localServer) : null;
-  return { provider: m.provider as ProviderId, id: m.id, label, ...(m.auto === true && m.provider === 'local' ? { auto: true as const } : {}), ...(localServer ? { localServer } : {}), ...(m.unanswered === true ? { unanswered: true as const } : {}) };
+  const tier = readTier(m.tier);
+  const escalatedFrom = tier ? readEscalatedFrom(m.escalatedFrom) : null;
+  return {
+    provider: m.provider as ProviderId,
+    id: m.id,
+    label,
+    ...(m.auto === true && m.provider === 'local' ? { auto: true as const } : {}),
+    ...(localServer ? { localServer } : {}),
+    ...(m.unanswered === true ? { unanswered: true as const } : {}),
+    ...(tier ? { tier } : {}),
+    ...(escalatedFrom ? { escalatedFrom } : {})
+  };
+}
+
+const readTier = (v: unknown): AiTier | null => (typeof v === 'string' && Object.hasOwn(TIER_LABELS, v) ? (v as AiTier) : null);
+
+function readEscalatedFrom(raw: unknown): EscalatedFrom | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const e = raw as Partial<Record<keyof EscalatedFrom, unknown>>;
+  const tier = readTier(e.tier);
+  if (!tier || typeof e.provider !== 'string' || !Object.hasOwn(PROVIDER_LABELS, e.provider) || typeof e.id !== 'string' || !e.id.trim()) return null;
+  if (typeof e.reason !== 'string' || !(ESCALATION_REASONS as readonly string[]).includes(e.reason)) return null;
+  const label = typeof e.label === 'string' && e.label.trim() ? e.label : e.provider === 'local' ? localModelName(e.id) : e.id;
+  const localServer = e.provider === 'local' ? readLocalServer(e.localServer) : null;
+  return { provider: e.provider as ProviderId, id: e.id, label, tier, ...(localServer ? { localServer } : {}), reason: e.reason as EscalationReason };
+}
+
+/**
+ * What a routed turn says of its tier (#3866), or null for a turn sent to the chat's own model: "Frontier tier", or
+ * "Frontier tier, escalated from SiteOrigin AI · … (Free hosted tier) after its changes failed their checks".
+ */
+export function turnTierText(t: Pick<TurnModel, 'tier' | 'escalatedFrom'>): string | null {
+  if (!t.tier) return null;
+  const tier = `${TIER_LABELS[t.tier]} tier`;
+  const from = t.escalatedFrom;
+  if (!from) return tier;
+  return `${tier}, escalated from ${turnModelText(from)} (${TIER_LABELS[from.tier]} tier) after ${ESCALATION_TEXT[from.reason]}`;
 }
 
 /** "Local model · studio-a" or "Remote server (10.0.0.5:8080) · studio-a": where the request went, then the model. */

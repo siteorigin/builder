@@ -7,7 +7,7 @@ import type { ChatMessage, ProviderStatus } from '@shared/api';
 import type { TurnModel } from '@shared/turn-model';
 import { REPLAYED_MESSAGES } from '@shared/turn-model';
 import { SUMMARY_TURNS } from '@shared/earlier-summary';
-import { modelLines, nextRecipient, recipientText, sameRecipient, switchNotice, switchNoticeText, turnRecipient } from '../../src/renderer/src/lib/chatRecipient';
+import { chatNotice, modelLines, nextRecipient, recipientText, sameRecipient, switchNotice, switchNoticeText, turnRecipient } from '../../src/renderer/src/lib/chatRecipient';
 
 const t = '2026-11-24T09:00:00.000Z';
 const A: TurnModel = { provider: 'local', id: 'studio-a', label: 'studio-a' };
@@ -227,6 +227,23 @@ describe('the notice before a message goes to another model', () => {
   });
 });
 
+describe('the notice in a chat that routes automatically (#3866)', () => {
+  const free = nextRecipient({ id: 'siteorigin', models: [{ id: 'siteorigin-qwen4-35b-a4b', label: 'Qwen 4 35B-A4B' }] }, { ...models({}), siteorigin: 'siteorigin-qwen4-35b-a4b' } as never)!;
+  const onHere: TurnModel = { provider: 'local', id: 'builder-2b', label: 'builder-2b', localServer: 'http://127.0.0.1:8080/v1', tier: 'local' };
+
+  it('says nothing of a model it has not used lately, which routing may send any request to', () => {
+    expect(chatNotice([...exchange({ ...SOL, tier: 'frontier' })], free, true)).toBeNull();
+    // Unrouted, the same thread names the switch.
+    expect(chatNotice([...exchange({ ...SOL, tier: 'frontier' })], free, false)).not.toBeNull();
+  });
+
+  it('still says when recent messages a model on this computer handled may leave it', () => {
+    const n = chatNotice([...exchange(onHere)], free, true);
+    expect(n).toMatchObject({ routed: true, leavesComputer: true });
+    expect(switchNoticeText(n!)).toBe('Automatic routing may send your next message to a hosted model with recent messages from your conversation with Local model · builder-2b. Those messages leave this computer.');
+  });
+});
+
 describe('where a turn says its model under it', () => {
   const next = nextRecipient(openai, models({}), null);
 
@@ -250,6 +267,13 @@ describe('where a turn says its model under it', () => {
     const msgs = [...exchange(), ...exchange(SOL), ...exchange(SOL)];
     const ids = msgs.filter((m) => m.role === 'assistant').map((m) => m.id);
     expect(modelLines(msgs, null)).toEqual(new Set([ids[1]]));
+  });
+
+  it('always says it on a turn automatic routing sent, since the next may go to another tier (#3866)', () => {
+    const msgs = [...exchange(SOL), ...exchange({ ...SOL, tier: 'frontier' }), ...exchange({ ...SOL, tier: 'hosted' }), ...exchange({ ...A, tier: 'local' })];
+    const ids = msgs.filter((m) => m.role === 'assistant').map((m) => m.id);
+    // The first turn went to the composer's model unrouted, and says nothing.
+    expect(modelLines(msgs, next)).toEqual(new Set(ids.slice(1)));
   });
 });
 
