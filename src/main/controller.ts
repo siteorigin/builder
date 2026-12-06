@@ -4087,16 +4087,16 @@ export class Controller {
    * website tools up for them, showing its progress as for any install. `changed` says the package files were changed,
    * and `message` then how. A stop (`signal`) before they are written leaves the project as it was.
    */
-  private async setUpVitest(s: ProjectSession, opening: string, signal?: AbortSignal): Promise<{ ok: boolean; changed?: boolean; message?: string }> {
+  private async setUpVitest(s: ProjectSession, opening: string, signal?: AbortSignal): Promise<{ ok: boolean; changed?: boolean; message?: string; warning?: string }> {
     if (this.session !== s || this.workspaceKey !== opening || this.closing) return { ok: false, message: PACKAGES_CLOSED };
-    let result: { ok: boolean; changed?: boolean; message?: string } = { ok: false, message: PACKAGES_CLOSED };
+    let result: { ok: boolean; changed?: boolean; message?: string; warning?: string } = { ok: false, message: PACKAGES_CLOSED };
     await this.enqueue(async () => {
       result = await this.setUpVitestNow(s, opening, signal);
     });
     return result;
   }
 
-  private async setUpVitestNow(s: ProjectSession, opening: string, signal?: AbortSignal): Promise<{ ok: boolean; changed?: boolean; message?: string }> {
+  private async setUpVitestNow(s: ProjectSession, opening: string, signal?: AbortSignal): Promise<{ ok: boolean; changed?: boolean; message?: string; warning?: string }> {
     const closed = { ok: false, message: PACKAGES_CLOSED };
     // A close or takeover stops npm (prepareAbort), as it stops an install; so does a stop of whatever asked.
     const abort = new AbortController();
@@ -4154,7 +4154,10 @@ export class Controller {
     // npm says it succeeded: what it wrote must say so too (an `.npmrc` of the author's can tell it to change nothing).
     if (declaredVersion(files['package.json'], VITEST.name) === null || !declaredTestScript(files['package.json'])) return cannot('npm didn’t add it to the project’s package files. Check the project’s npm settings (.npmrc).');
     const result = await this.commitPackageFiles(s, opening, before, npmrc, files, async () => (signal?.aborted ? 'Stopped before Vitest was set up.' : null));
-    return result.ok ? { ok: true, changed: true, message: added } : result;
+    if (!result.ok) return result;
+    // The package files changed; the website tools may not have been set up for them (npm couldn't download Vitest).
+    if (gone() || (await dependenciesReady(s.dir))) return { ok: true, changed: true, message: added };
+    return { ok: true, changed: true, message: added, warning: 'Vitest was added, but the website tools couldn’t be set up for it yet: Project health says why.' };
   }
 
   /** The website tools in the project's folder are being changed until the function returned is called (toolsWork). */

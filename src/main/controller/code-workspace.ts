@@ -11,6 +11,7 @@ import { ProjectSession } from '../project/session';
 import { readIfExists } from '../project/fsutil';
 import { dependenciesReady, npmCliPath, projectEnv } from '../runtime/manager';
 import { declaredTestScript, findTestFile, isTestFile, NO_TEST_FILES, runProjectTests } from '../runtime/project-tests';
+import { declaredVersion } from '../runtime/packages';
 import { codeFilePath, createCodeFile, deleteCodeFile, listCodeFiles, projectFile, readCodeFile, renameCodeFile, saveCodeFile, type CodeChangeOptions } from '../project/code-files';
 import { shapesGeneration } from '../project/page-module';
 import { checkEditorApp, desktopHandOff, openInEditor } from '../external-editor';
@@ -131,14 +132,29 @@ export class CodeWorkspace {
     const readOnly = this.codeReadOnly(at.session);
     if (readOnly) return { ok: false, reason: 'read-only', message: readOnly };
     const change = this.codeChange(at.session, opening, [path]);
-    const made = change.finish(await createCodeFile(at.session.dir, path, change.opts));
-    // A project's first test is given Vitest to run it (#3821), before the file opens: Create stays busy meanwhile,
-    // and the preview shows the website tools being set up for it.
-    if (!made.ok || typeof path !== 'string' || !isTestFile(path)) return made;
-    const set = await this.context.setUpVitest(at.session, opening as string);
-    if (set.ok) return made;
-    const warning = `${path} was made, but it can’t be run yet. ${set.message ?? ''}`.trim();
-    return { ...made, warning: made.warning ? `${made.warning} ${warning}` : warning };
+    const test = typeof path === 'string' && isTestFile(path);
+    const made = change.finish(await createCodeFile(at.session.dir, path, { ...change.opts, ownTestRunner: test && (await this.ownTestRunner(at.session)) }));
+    return test ? this.firstTest(at.session, opening as string, path as string, made) : made;
+  }
+
+  /** Whether project `s` runs its tests with a runner of its own: a test script, and no Vitest in its package.json. */
+  private async ownTestRunner(s: ProjectSession): Promise<boolean> {
+    const manifest = await projectFile(s.dir, 'package.json');
+    const pkg = manifest.ok ? await readIfExists(manifest.abs).catch(() => null) : null;
+    return !!declaredTestScript(pkg) && declaredVersion(pkg, 'vitest') === null;
+  }
+
+  /**
+   * After a test file was made at `path` (or a file renamed to one) in project `s`: a project's first test is given
+   * Vitest to run it (#3821), before the file opens. Create stays busy meanwhile, and the preview shows the website
+   * tools being set up for it. What could not be done is said as the change's warning.
+   */
+  private async firstTest(s: ProjectSession, opening: string, path: string, made: CodeFileChange): Promise<CodeFileChange> {
+    if (!made.ok) return made;
+    const set = await this.context.setUpVitest(s, opening);
+    const problem = set.ok ? set.warning : `${path} can’t be run yet. ${set.message ?? ''}`.trim();
+    if (!problem) return made;
+    return { ...made, warning: made.warning ? `${made.warning} ${problem}` : problem };
   }
 
   /** Rename one of the project's own code files, only while it holds what was read (see code-files' renameCodeFile). */
@@ -148,7 +164,9 @@ export class CodeWorkspace {
     const readOnly = this.codeReadOnly(at.session);
     if (readOnly) return { ok: false, reason: 'read-only', message: readOnly };
     const change = this.codeChange(at.session, opening, [from, to]);
-    return change.finish(await renameCodeFile(at.session.dir, from, to, expectedHash, change.opts));
+    const renamed = change.finish(await renameCodeFile(at.session.dir, from, to, expectedHash, change.opts));
+    // A file renamed into a test (helpers.ts to helpers.test.ts) may be the project's first.
+    return typeof to === 'string' && isTestFile(to) && !(typeof from === 'string' && isTestFile(from)) ? this.firstTest(at.session, opening as string, to, renamed) : renamed;
   }
 
   /** Move one of the project's own code files to the Trash, only while it holds what was read (see code-files' deleteCodeFile). */
@@ -333,11 +351,14 @@ export class CodeWorkspace {
       if (signal.aborted) return stopped();
       setup = ['Setting up Vitest to run the project’s tests…'];
       update({ lines: setup });
-      const set = await this.context.setUpVitest(s, opening, signal);
-      if (signal.aborted) return stopped();
+      // A stop ends the run at once; setting Vitest up stops before it writes anything, or ends as it would have.
+      const aborted = new Promise<null>((r) => signal.addEventListener('abort', () => r(null), { once: true }));
+      const set = await Promise.race([this.context.setUpVitest(s, opening, signal), aborted]);
+      if (!set || signal.aborted) return stopped();
       if (!set.ok) return notStarted(set.message ?? 'Vitest, which runs the project’s tests, couldn’t be set up.');
       if (set.changed && set.message) setup = [...setup, set.message, ''];
       update({ lines: setup });
+      if (set.warning) return notStarted(set.warning);
     }
     if (signal.aborted) return stopped();
     if (!(await isTrusted(s.dir, await configHash(s.dir)))) return notStarted(TRUST_CHANGED);

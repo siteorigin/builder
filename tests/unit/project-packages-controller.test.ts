@@ -6,6 +6,7 @@
  * changed outside the app, for a package code still imports, and once the project it was asked in has closed.
  */
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -42,7 +43,9 @@ const npm = vi.hoisted(() => ({
   aborted: 0,
   installs: 0,
   /** Runs while the tools are being set up, as the author can edit files meanwhile. */
-  duringInstall: null as null | ((dir: string) => void)
+  duringInstall: null as null | ((dir: string) => void),
+  /** Setting the tools up fails (a download npm couldn't make), leaving them unset for the files. */
+  installFails: false
 }));
 vi.mock('../../src/main/runtime/manager', async () => {
   const { existsSync, mkdirSync, readFileSync, writeFileSync } = await import('node:fs');
@@ -61,6 +64,7 @@ vi.mock('../../src/main/runtime/manager', async () => {
     prepareDependencies: async (dir: string) => {
       npm.installs++;
       npm.duringInstall?.(dir);
+      if (npm.installFails) throw new Error('npm error network: the package could not be downloaded');
       mkdirSync(join(dir, '.siteorigin', 'cache'), { recursive: true });
       writeFileSync(marker(dir), JSON.stringify({ lockHash: lockHash(dir) }));
     },
@@ -129,7 +133,7 @@ afterEach(async () => {
   dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }));
   settings.trusted.clear();
   Object.assign(settings, { developerMode: true, trusts: 0 });
-  Object.assign(npm, { runs: [], answer: null, fail: null, hold: null, aborted: 0, installs: 0, duringInstall: null });
+  Object.assign(npm, { runs: [], answer: null, fail: null, hold: null, aborted: 0, installs: 0, duringInstall: null, installFails: false });
 });
 
 const until = async (what: () => boolean) => {
@@ -485,6 +489,8 @@ describe('Vitest, given to a project with its first test (#3821)', () => {
     const ownPkg = own.read('package.json');
     expect(await own.c.createCodeFile(own.opening, 'src/lib/a.test.js')).toEqual({ ok: true, path: 'src/lib/a.test.js' });
     expect(own.read('package.json')).toBe(ownPkg);
+    // Its runner is not Vitest: the new test starts empty rather than importing a package the project doesn't have.
+    expect(own.read('src/lib/a.test.js')).toBe('');
     await own.c.close();
     // Vitest at the version the author chose: only the script that runs it is added.
     const chosen = await opened({ pkg: (m) => void (m.devDependencies.vitest = '^5.0.0') });
@@ -494,6 +500,7 @@ describe('Vitest, given to a project with its first test (#3821)', () => {
     expect(pkg.scripts.test).toBe('vitest run');
     expect(pkg.devDependencies.vitest).toBe('^5.0.0');
     expect(chosen.read('package-lock.json')).toBe(lock);
+    expect(chosen.read('src/lib/a.test.ts')).toContain("from 'vitest'");
     expect(npm.runs).toEqual([]);
   });
 
@@ -512,7 +519,7 @@ describe('Vitest, given to a project with its first test (#3821)', () => {
   it('writes nothing when the test run is stopped while npm works Vitest in, or the project closes', async () => {
     const { c, dir, opening, read } = await opened();
     writeFileSync(join(dir, 'src', 'a.test.ts'), "import { it } from 'vitest';\nit('runs', () => {});\n");
-    const before = read('package.json');
+    const before = { pkg: read('package.json'), lock: read('package-lock.json') };
     npm.answer = addVitest;
     let release = () => {};
     npm.hold = new Promise<void>((r) => (release = r));
@@ -521,10 +528,13 @@ describe('Vitest, given to a project with its first test (#3821)', () => {
     const started = await c.runProjectCheck(opening, 'test');
     const runId = started.ok ? started.run.runId : '';
     await until(() => npm.runs.length === 1);
+    // While npm works, the run says what it is doing.
+    expect((await c.projectChecks(opening)).find((r) => r.runId === runId)).toMatchObject({ status: 'running', lines: ['Setting up Vitest to run the project’s tests…'] });
     await c.stopProjectCheck(opening, runId);
     expect(await testRun(c, opening, runId)).toMatchObject({ status: 'cancelled' });
     expect(npm.aborted).toBe(1);
-    expect(read('package.json')).toBe(before);
+    expect(read('package.json')).toBe(before.pkg);
+    expect(read('package-lock.json')).toBe(before.lock);
     expect(runs).toBe(0);
     // Again, and the project closes meanwhile.
     const again = await c.runProjectCheck(opening, 'test');
@@ -533,7 +543,37 @@ describe('Vitest, given to a project with its first test (#3821)', () => {
     await c.close();
     release();
     expect(npm.aborted).toBe(2);
-    expect(readFileSync(join(dir, 'package.json'), 'utf8')).toBe(before);
+    expect(readFileSync(join(dir, 'package.json'), 'utf8')).toBe(before.pkg);
+    expect(readFileSync(join(dir, 'package-lock.json'), 'utf8')).toBe(before.lock);
     expect(runs).toBe(0);
+  });
+
+  it('says so, at Create and at Run tests, when Vitest is added but the website tools can’t be set up for it', async () => {
+    const { c, dir, opening, read } = await opened();
+    const other = await opened();
+    npm.answer = addVitest;
+    npm.installFails = true;
+    const made = await c.createCodeFile(opening, 'src/lib/helpers.test.ts');
+    expect(made).toMatchObject({ ok: true, path: 'src/lib/helpers.test.ts', warning: expect.stringContaining('the website tools couldn’t be set up for it yet') });
+    // The package files changed as npm worked them out: the tools are set up for them once the download can be made.
+    expect(JSON.parse(read('package.json')).devDependencies.vitest).toBe('5.1.1');
+    // A test found outside the app in a project in the same state: the run says why it can't start.
+    writeFileSync(join(other.dir, 'src', 'b.test.ts'), '');
+    let runs = 0;
+    other.c.projectTestRunner = async () => (runs++, { status: 'passed', exitCode: 0, summary: '' });
+    const started = await other.c.runProjectCheck(other.opening, 'test');
+    expect(await testRun(other.c, other.opening, started.ok ? started.run.runId : '')).toMatchObject({ status: 'not-started', summary: expect.stringContaining('the website tools couldn’t be set up for it yet') });
+    expect(runs).toBe(0);
+    expect(existsSync(join(dir, 'src/lib/helpers.test.ts'))).toBe(true);
+  });
+
+  it('sets Vitest up when a file is renamed into the project’s first test', async () => {
+    const { c, dir, opening, read } = await opened();
+    writeFileSync(join(dir, 'src', 'lib', 'helpers.ts'), 'export const one = 1;\n');
+    npm.answer = addVitest;
+    const hash = createHash('sha256').update('export const one = 1;\n').digest('hex');
+    expect(await c.renameCodeFile(opening, 'src/lib/helpers.ts', 'src/lib/helpers.test.ts', hash)).toMatchObject({ ok: true });
+    expect(npm.runs).toHaveLength(1);
+    expect(JSON.parse(read('package.json')).scripts.test).toBe('vitest run');
   });
 });
