@@ -109,12 +109,15 @@ export function readSummary(json: unknown, file = 'input'): TierSummary {
     tier(o.tier) &&
     typeof o.label === 'string' &&
     typeof o.model === 'string' &&
+    typeof o.toolCalling === 'string' &&
+    (o.prompt === 'full' || o.prompt === 'minimal') &&
+    (o.contextWindowTokens === null || num(o.contextWindowTokens)) &&
     Array.isArray(o.caseSet) &&
     Array.isArray(o.failed) &&
     ['suiteVersion', 'cases', 'passed', 'passRate', 'meanScore', 'invalidOps', 'scopeViolations', 'inputTokens', 'outputTokens'].every((k) => num(o[k])) &&
     ['total', 'median', 'p95', 'max'].every((k) => num(o.latencyMs?.[k]));
   if (isSummary) return o as TierSummary;
-  const isReport = o.schemaVersion === REPORT_SCHEMA_VERSION && tier(o.tier) && typeof o.label === 'string' && num(o.suiteVersion) && typeof o.adapter?.model === 'string' && o.adapter?.capabilities && o.summary && Array.isArray(o.cases);
+  const isReport = o.schemaVersion === REPORT_SCHEMA_VERSION && tier(o.tier) && typeof o.label === 'string' && num(o.suiteVersion) && typeof o.adapter?.model === 'string' && o.adapter?.capabilities && ['cases', 'passed', 'passRate', 'meanScore', 'invalidOps', 'scopeViolations', 'inputTokens', 'outputTokens', 'latencyMs'].every((k) => num(o.summary?.[k])) && Array.isArray(o.cases) && o.cases.every((c: any) => typeof c?.id === 'string' && num(c.version) && num(c.latencyMs));
   if (isReport) {
     const report = o as SavedReport;
     return tierSummary(report, { tier: report.tier, label: report.label, suiteVersion: report.suiteVersion });
