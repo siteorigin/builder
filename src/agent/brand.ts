@@ -10,6 +10,7 @@ import { importedFontStack, projectFontFamilies, stackLeadsWith } from '@shared/
 import { contrastBetween, evaluatePairs, isFailing, pairsOf, relativeLuminance } from '@shared/contrast';
 import { colorSchemeMode, hasDarkPalette } from '@shared/color-scheme';
 import { siteMotion } from '@shared/motion';
+import { effectiveMotion } from '@catalogue/motion';
 import { parseColor } from '@shared/color';
 import { PALETTE_MOODS, PALETTE_MOOD_INFO, darkPins, darkSection, harmonizePalette, onBrandFor, paletteChanges, paletteSeed, strongShade } from '@shared/palette';
 import { fontFamilies, installedFonts, resolveFontStack } from '@catalogue/fonts';
@@ -132,7 +133,7 @@ export function brandToolSchema(state: ProjectState, focused = false): JsonSchem
       motionEntrance: {
         type: 'string',
         enum: [...MOTION_ENTRANCE_CHOICES],
-        description: 'How page sections enter unless they or their design choose. "" removes site motion.'
+        description: 'How page sections enter unless they or their design choose. "none" turns motion off. "" removes the site\'s own style, so it follows its theme\'s default again.'
       },
       motionSpeed: { type: 'string', enum: [...MOTION_SPEEDS], description: 'Of every entrance.' },
       pageTransition: { type: 'string', enum: [...PAGE_TRANSITIONS], description: 'Between pages.' },
@@ -421,24 +422,30 @@ export async function runBrand(args: BrandArgs, host: ToolHost, callId: string):
   }
   // After every light color the call sets, so a dark palette made now (the first time, or remade) is made from them.
   if (nextMode !== mode || args.regenerateDarkPalette) ops.push({ type: 'token.setColorScheme', mode: nextMode, ...(args.regenerateDarkPalette ? { regenerate: true } : {}) });
-  // The site's motion style, the one Site styles sets (#3499): what the call leaves out stays as it is, so a speed alone
-  // keeps the entrance and the page transition, and a new style without one changes no section's entrance.
+  // The site's motion style, the one Site styles sets (#3499): what the call leaves out stays as the site shows it (its
+  // own style, else its theme's default, after any theme switch above), so a speed alone keeps the entrance and the page
+  // transition, and a new style without one changes no section's entrance. Asking for what the theme already gives
+  // makes it the site's own, which a later theme switch keeps.
   if (args.motionEntrance !== undefined || args.motionSpeed !== undefined || args.pageTransition !== undefined) {
-    const current = siteMotion(state.tokens);
+    const own = siteMotion(state.tokens);
+    const shown = effectiveMotion(state);
     if (args.motionEntrance === '') {
       for (const field of ['motionSpeed', 'pageTransition'] as const)
-        if (args[field] !== undefined) issues.push({ field, message: 'leave it out when motionEntrance is "", which removes the whole motion style' });
+        if (args[field] !== undefined) issues.push({ field, message: 'leave it out when motionEntrance is "", which removes the site\'s own motion style' });
       if (args.motionSpeed === undefined && args.pageTransition === undefined && state.tokens.motion !== undefined) ops.push({ type: 'token.setMotion', motion: null });
     } else {
-      const pageTransition = args.pageTransition ?? current?.pageTransition ?? 'none';
+      const pageTransition = args.pageTransition ?? shown?.pageTransition ?? 'none';
       const next: SiteMotion = {
-        entrance: (args.motionEntrance as SiteMotion['entrance'] | undefined) ?? current?.entrance ?? 'none',
-        speed: args.motionSpeed ?? current?.speed ?? 'standard',
+        entrance: (args.motionEntrance as SiteMotion['entrance'] | undefined) ?? shown?.entrance ?? 'none',
+        speed: args.motionSpeed ?? shown?.speed ?? 'standard',
         ...(pageTransition === 'none' ? {} : { pageTransition })
       };
-      // A site without a style already shows no entrance at the standard speed and changes pages at once.
-      const was = current ?? { entrance: 'none', speed: 'standard' };
-      if (next.entrance !== was.entrance || next.speed !== was.speed || next.pageTransition !== was.pageTransition) ops.push({ type: 'token.setMotion', motion: next });
+      // Against the site's own style, so an entrance or speed the theme already gives becomes the site's. A page
+      // transition alone asks only for that: the one the site already shows (its theme's style, else no entrance at the
+      // standard speed and pages that change at once) is no change.
+      const asksStyle = args.motionEntrance !== undefined || args.motionSpeed !== undefined;
+      const was = own ?? (asksStyle && shown ? undefined : (shown ?? { entrance: 'none', speed: 'standard' }));
+      if (next.entrance !== was?.entrance || next.speed !== was?.speed || next.pageTransition !== was?.pageTransition) ops.push({ type: 'token.setMotion', motion: next });
     }
   }
   // A dark palette turned on again brings back the colors it had (src/engine/apply.ts tokenSetColorScheme).
