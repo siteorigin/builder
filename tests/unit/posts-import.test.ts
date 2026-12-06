@@ -2594,6 +2594,40 @@ describe('what a link between imported posts says after its file (#1545)', () =>
     expect(commit(s, source).plan.posts[0].notes).toEqual([]);
   });
 
+  it('links a Markdown file written from a folder above the post, the nearest one first (Eleventy input folder)', async () => {
+    const source = await readMarkdownFolder(
+      mdFolder({
+        'content/blog/secondpost.md': dated('Second', '[a](/blog/firstpost.md) [b](blog/thirdpost.md) [c](/content/blog/firstpost.md) [d](/nowhere.md)'),
+        'content/blog/firstpost.md': dated('First', 'Text.'),
+        'content/blog/thirdpost.md': dated('Third', 'Text.')
+      }),
+      {}
+    );
+    const second = source.posts.find((p) => p.title === 'Second')!;
+    expect(spans(second.body).map((x) => x.link)).toEqual([
+      { type: 'entry', target: 'post:md:content/blog/firstpost.md' },
+      { type: 'entry', target: 'post:md:content/blog/thirdpost.md' },
+      { type: 'entry', target: 'post:md:content/blog/firstpost.md' }
+    ]);
+  });
+
+  it('reads a link from the chosen folder first and a post\'s permalink before any folder above it', async () => {
+    const source = await readMarkdownFolder(
+      mdFolder({
+        'target.md': dated('Root target', 'Text.'),
+        'guides/target.md': dated('Guide target', 'Text.'),
+        'guides/source.md': dated('Source', '[a](/target.md)'),
+        'archive.md': dated('Archive', 'Text.').replace('---\n', '---\npermalink: /release.md\n'),
+        'blog/release.md': dated('Blog release', 'Text.'),
+        'blog/other.md': dated('Other', '[b](/release.md)')
+      }),
+      {}
+    );
+    const link = (title: string) => spans(source.posts.find((p) => p.title === title)!.body).map((x) => x.link);
+    expect(link('Source')).toEqual([{ type: 'entry', target: 'post:md:target.md' }]);
+    expect(link('Other')).toEqual([{ type: 'entry', target: 'post:md:archive.md' }]);
+  });
+
   it('names no more than twenty links of one post, shortened, and counts the rest', async () => {
     const long = 'x'.repeat(300);
     const body = Array.from({ length: 23 }, (_, i) => `[l](./intake.md?${long}#s${i})`).join(' ');
