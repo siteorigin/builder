@@ -18,7 +18,7 @@ import { newId } from '@shared/ids';
 import { holdQueuedAfter, queuedContext, queuedFor, queuedStep, queuedTarget, sameDestination, updateQueued, withQueued, type QueuedMessage } from '../lib/chatQueue';
 import { componentReachText } from '../lib/component-reach';
 import { chatContextFor, codeDesign, composerScope, editScope, layoutName, seoChatView, seoViewName, targetKey, grantedScope, withGrant } from '../lib/chatTarget';
-import { CHAT_FOCUS_WAIT_MS, chatFocusStep } from '../lib/page-start';
+import { CHAT_FOCUS_WAIT_MS, chatFocusStep, draftFirstResets } from '../lib/page-start';
 import { chatSuggestions, workspaceStarters } from '../lib/chatSuggestions';
 import { AI_ATTACHMENT_FACTS } from '../lib/ai-privacy';
 import { auditOnce } from '../lib/seo-health';
@@ -1120,6 +1120,24 @@ export function Chat() {
     </Tooltip>
   ) : null;
   const focusComposer = () => requestAnimationFrame(() => taRef.current?.focus());
+  // The box forced open for a handoff with no provider connected (#3770) goes again when its draft is cleared or the
+  // author leaves for another page, project, view or the chat itself.
+  const draftFirstOrigin = useRef<string | null>(null);
+  const draftHadText = useRef(false);
+  const draftFirstHere = `${snap?.workspaceKey ?? ''}|${pageId ?? ''}|${workspace}|${scope.component?.id ?? ''}`;
+  useEffect(() => {
+    const hasText = !!draft.trim();
+    if (!draftFirst) {
+      draftFirstOrigin.current = null;
+      draftHadText.current = false;
+      return;
+    }
+    // A handoff that arrives while the box is already forced open starts from where it opened.
+    if (chatFocus) draftFirstOrigin.current = draftFirstHere;
+    draftFirstOrigin.current ??= draftFirstHere;
+    if (hasText) draftHadText.current = true;
+    if (draftFirstResets({ forced: draftFirst, pending: !!chatFocus, origin: draftFirstOrigin.current, here: draftFirstHere, chatShown: aiOpen, hadText: draftHadText.current, hasText })) setDraftFirst(false);
+  }, [draftFirst, draft, chatFocus, draftFirstHere, aiOpen]);
   // Write with AI's request for the message box, once the box is ready (see writePageWithAi and chatFocusStep).
   useLayoutEffect(() => {
     if (!chatFocus) return;
@@ -2508,7 +2526,7 @@ export function Chat() {
                 return;
               }
               const sendOnEnter = getState().settings?.ai.sendOnEnter ?? true;
-              if (e.key === 'Enter' && !isImeComposing(e) && (sendOnEnter ? !e.shiftKey : e.metaKey || e.ctrlKey)) {
+              if (e.key === 'Enter' && !isImeComposing(e) && (sendOnEnter ? !e.shiftKey : e.metaKey || e.ctrlKey) && (configured || asking)) {
                 e.preventDefault();
                 // A held-down Enter submits once; and the message that comes back after an answer is never sent
                 // by an Enter meant for the answer.
@@ -2589,14 +2607,15 @@ export function Chat() {
             </div>
           )}
           <div className="composer-foot">
-            {!asking && modelButton}
+            {!asking && !configured && !anyConnected && <span className="composer-connect-note">Connect a provider to send</span>}
+            {!asking && (configured || anyConnected) && modelButton}
             {/* The key to learn, as the Enter choice in App settings has it. It takes only the room left over, and goes
                 whole where it does not fit. An answer's row has no room for it. */}
             {asking ? (
               <span className="grow" />
             ) : (
               <span className="composer-keys" id={`${headroomId}-keys`}>
-                <span>{composerKeyHint(api.platform, sendOnEnter, runHere ? (queued || waiting ? null : 'queue') : running ? null : 'send')}</span>
+                <span>{configured ? composerKeyHint(api.platform, sendOnEnter, runHere ? (queued || waiting ? null : 'queue') : running ? null : 'send') : null}</span>
               </span>
             )}
             {takesImage(asking) && (takesNewImage(asking) || attachable.some((i) => i.kind !== 'document')) && (
@@ -2653,6 +2672,10 @@ export function Chat() {
                   <Clock aria-hidden="true" /> Queue
                 </button>
               </Tooltip>
+            ) : !configured ? (
+              <button className="btn btn-sm btn-primary" onClick={openSettings}>
+                <KeyRound /> Connect to send…
+              </button>
             ) : (
               <Tooltip label="Send" state={running ? 'You can send once the request in the other conversation finishes' : undefined}>
                 <button className="send-btn" disabled={running || !draft.trim() || sending || switching} aria-label={running ? 'Send (available when the other conversation’s request finishes)' : 'Send'} onClick={(e) => e.detail <= 1 && void send()}>
