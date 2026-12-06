@@ -15,6 +15,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 // The Inspector is bundled from a string below, which Vitest's import graph can't see: these let a change to it pick this test.
 import '../../src/renderer/src/panels/Inspector.tsx?raw';
+import.meta.glob('../../src/renderer/src/panels/inspector/*', { query: '?raw', eager: true });
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://inspector-nested-design.test';

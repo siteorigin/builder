@@ -7,10 +7,16 @@ import { NOTE_CHANGE_SCHEMA } from '@shared/live/notes';
 import { ASSET_TOKEN_RE } from './asset-files';
 import { CUSTOM_DIR } from '@generator/index';
 import { SERVER_HEADERS_FILE, VERCEL_CONFIG_FILE } from '@generator/host-redirects';
-import { toJson } from './fsutil';
-import { DOC_DIR } from './documents';
+import { readIfExists, toJson } from './fsutil';
+import { DOC_DIR, foreignFormat, ProjectFormatError } from './documents';
 import { heldAsMedia } from './versions';
-import type { HistoryEntry, PendingNotes } from './session-types';
+import type { HistoryEntry, HistoryFile, PendingNotes } from './session-types';
+import type { ToolError } from '@shared/ops';
+import type { ComponentDefinition, ProjectState } from '@shared/types';
+import type { Diagnostic } from '@engine/validate';
+import { browserGlobalLine } from '../codecheck';
+import { formatRefusal } from '@shared/format';
+import { join } from 'node:path';
 
 export const LOCAL_DIR = '.siteorigin';
 
@@ -99,3 +105,76 @@ export function sameContent(path: string, disk: string | null, expected: string 
   }
   return (disk ?? '') === (expected ?? '');
 }
+
+/** A change its guard refused at the last moment (CommitOptions.guard): nothing of it was written. */
+export class GuardRefusal extends Error {
+  constructor(readonly refusal: ToolError) {
+    super(refusal.message);
+  }
+}
+
+/** A project code component with no file (#1540), as Project health and the export say it. */
+export function missingCodeMessage(name: string, path: string): string {
+  return `The code component “${name}” has no file at ${path}: it was moved or deleted outside SiteOrigin Builder. Put the file back, or remove the component and its placements.`;
+}
+
+/** What each code definition's source says of browser-only objects touched while its page renders (see browserGlobalLine), worked out once per definition. */
+const browserGlobalLines = new WeakMap<ComponentDefinition, number | null>();
+
+/**
+ * The project's own code components that touch a browser-only object (window, document, localStorage) while their page
+ * renders on the server (#2823): saving one is allowed, but the site cannot be prerendered while it does, so it stays in
+ * Project health until the code uses it inside onMount or $effect, or behind a browser check. Placed or not, since
+ * placing it is a click away. Theme components are the theme's to keep.
+ */
+export function browserGlobalDiagnostics(state: ProjectState): Diagnostic[] {
+  const out: Diagnostic[] = [];
+  for (const def of Object.values(state.components)) {
+    if (def.kind !== 'code' || def.owner !== 'project' || typeof def.source !== 'string') continue;
+    let line = browserGlobalLines.get(def);
+    if (line === undefined) browserGlobalLines.set(def, (line = browserGlobalLine(def.source)));
+    if (line === null) continue;
+    out.push({
+      severity: 'warning',
+      code: 'CODE_BROWSER_GLOBAL',
+      owner: { kind: 'component', id: def.id },
+      message: `${def.name}: Its code uses a browser-only object (window, document, localStorage) on line ${line} while the page is built, so pages that show it cannot be prerendered. Use it inside onMount or $effect, or behind a typeof window check.`
+    });
+  }
+  return out;
+}
+
+/** The refusal of an interrupted save another format made: replaying it here would write that format. */
+export const foreignJournal = (version: number) => new ProjectFormatError(`${formatRefusal('This project’s unfinished save', version)} Nothing was changed.`);
+
+/**
+ * Refuse an interrupted AI run whose rollback would write a document of another format: the project's files can have
+ * been put back from elsewhere since the run stopped, and read as current while the versions it saved are not.
+ */
+export async function assertKnownRollback(dir: string) {
+  const marker = await readIfExists(join(dir, LOCAL_DIR, 'sessions', 'active-run.json'));
+  let paths: unknown;
+  try {
+    paths = marker ? (JSON.parse(marker) as { paths?: unknown } | null)?.paths : undefined;
+  } catch {
+    return; // recovery discards an unreadable marker
+  }
+  if (!paths || typeof paths !== 'object') return;
+  for (const [path, d] of Object.entries(paths as Record<string, { before?: unknown } | null>)) {
+    const blob = d?.before;
+    if (typeof blob !== 'string' || !/^[a-f0-9]{64}$/.test(blob)) continue;
+    const text = await readIfExists(join(dir, LOCAL_DIR, 'history', 'blobs', `${blob}.json`));
+    // A version that is missing or damaged is held for the author by the recovery itself.
+    const version = text === null ? null : foreignFormat(path, text);
+    if (version !== null) throw new ProjectFormatError(`${formatRefusal(`This project’s unfinished AI change to ${path}`, version)} Nothing was changed.`);
+  }
+}
+
+/** History with these note moves pending as well, after any still pending. */
+export function withNotesPending(h: HistoryFile, pending: PendingNotes[] | undefined): HistoryFile {
+  return pending?.length ? { ...h, notesPending: [...(Array.isArray(h.notesPending) ? h.notesPending : []), ...pending] } : h;
+}
+
+/** Compare disk content with the expected document, ignoring JSON formatting and treating a missing authored source as empty. */
+/** The list of saved copies, in the recovery folder beside them. */
+export const SAVED_COPIES = 'copies.json';

@@ -45,7 +45,7 @@ import { discoverLocalContext, listedProblem, listLocalModels, openLocalAdapter,
 import { CompileCache, compileProject } from './compile';
 import { createCompilePool } from './compile-client';
 import { checkSvelteSource, codeContractNames, codePropsTaken, componentSources, packagesUsed, projectTokenVars } from './codecheck';
-import { defKey, designCalled } from '@generator/index';
+import { designCalled } from '@generator/index';
 import { normalizeProperties } from '@engine/schema';
 import { renderSiteIconsInWorker, stopMediaWorker } from './project/assets';
 import { setSiteIconRenderer } from './project/site-icons';
@@ -69,6 +69,7 @@ import { createWebsiteInspector } from './website-inspection-window';
 import { readTableFile } from './text-file';
 import { desktopForLaunch, headlessSwitches, launchMode } from './headless-desktop';
 import { setEditorHandOff } from './external-editor';
+import { blockWebviews, hardenEditorSession, withEditorHeaders } from './editor-security';
 import { chromePlatformArgs } from '@shared/chrome-platform';
 import { PastedImages } from './pasted-images';
 import { downloadUrlImages } from './url-images';
@@ -931,13 +932,7 @@ function registerIpc() {
       const done = await installPackFile(r.filePaths[0], userDir, reviewed, {
         installedVersion: (id) => cat.packs.find((p) => p.id === id && p.source === 'user')?.version,
         // The open project is pinned to its theme's release: replacing it under the project would stop it saving.
-        inUse: (id) => (controller.openThemeId() === id ? 'The open project uses this theme. Open another project first, then install it.' : null),
-        // Each component becomes a file named for its ID: one another installed theme's would share would push that theme out.
-        clashes: (pack) => {
-          const taken = new Map(cat.packs.filter((p) => p.id !== pack.id).flatMap((p) => p.components.map((c) => [defKey(c.id), p.name] as const)));
-          const c = pack.components.find((x) => taken.has(defKey(x.id)));
-          return c ? `The theme was not installed: its component ${c.id} would share a file with one of ${taken.get(defKey(c.id))}'s.` : null;
-        }
+        inUse: (id) => (controller.openThemeId() === id ? 'The open project uses this theme. Open another project first, then install it.' : null)
       });
       if (done.ok) await reloadPacks();
       return done;
@@ -1982,8 +1977,8 @@ async function createWindow() {
     if (link) void shell.openExternal(link.href);
     return { action: 'deny' };
   });
-  // The preview iframe must not navigate away from the project origin or open popups.
-  win.webContents.on('did-attach-webview', (e) => e.preventDefault());
+  // The editor never hosts a <webview>: one is refused before it attaches.
+  blockWebviews(win.webContents);
   const editorContents = win.webContents;
   // The open project's preview server, or, in a live session this app is a guest in, the host's preview as this
   // computer's loopback server shows it (#766).
@@ -2298,6 +2293,8 @@ function updateViewMenu() {
   set('view-ai', aiAvailable, view?.ai ?? false);
   set('view-edit', modeAvailable, view?.mode === 'edit');
   set('view-preview', modeAvailable, view?.mode === 'preview');
+  // A live session's guest has no preview of their own to open: it answers only the editor's window (#3775).
+  set('view-open-in-browser', modeAvailable && !guestRole, false);
 }
 
 function clearViewState(w: BrowserWindow) {
@@ -2380,7 +2377,8 @@ function buildMenu() {
     if (!current.view || !current.target || !win || win.isDestroyed()) return;
     if (activePopupTarget !== undefined && current.target !== activePopupTarget) return;
     if (action === 'ai' && (!aiFeaturesOn || !viewMenuAiAvailable(current.guestRole))) return;
-    if ((action === 'edit' || action === 'preview') && current.view.mode === 'other') return;
+    if ((action === 'edit' || action === 'preview' || action === 'open-in-browser') && current.view.mode === 'other') return;
+    if (action === 'open-in-browser' && current.guestRole) return;
     win.webContents.send('menu:view-command', { action, target: current.target });
   };
   const { view: currentView, guestRole } = currentViewMenuState();
@@ -2552,11 +2550,12 @@ app.whenReady().then(async () => {
     const file = normalize(join(root, decodeURIComponent(url.pathname)));
     const rel = relative(root, file);
     if (rel.startsWith('..') || isAbsolute(rel)) return new Response('Not found', { status: 404 });
-    return net.fetch(pathToFileURL(file).toString());
+    // The policy comes as a header too, so the page's own meta tag is never the only thing enforcing it.
+    return net.fetch(pathToFileURL(file).toString()).then((res) => withEditorHeaders(res, file));
   });
-  // Deny unsolicited permission requests (camera, notifications, etc.).
-  electronSession.defaultSession.setPermissionRequestHandler((_wc, permission, cb) => cb(permission === 'clipboard-sanitized-write'));
-  electronSession.defaultSession.on('will-download', (e) => e.preventDefault());
+  // Deny every permission request and check (camera, notifications, etc.) but the few the editor needs (its clipboard
+  // writes, and reaching the preview server on this computer), and every download.
+  hardenEditorSession(electronSession.defaultSession, isEditorUrl);
   // The website's icons are drawn in the media worker, from before any project opens.
   // Named by this build on this system: icons it drew for a project are taken as they are when that project is opened
   // again. The record of them is the app's own, in its profile.

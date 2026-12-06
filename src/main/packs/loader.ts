@@ -22,7 +22,7 @@ import { publishedProblem } from '@shared/table-cells';
 import { isCarouselTrack } from '@generator/card-links';
 import { boundSchema, shopifyDefaultProblem, styleBindingSites } from '@engine/schema';
 import { hasStylePropRef, styleBindingProblem } from '@shared/styles';
-import { defKey, designHasMedia, slotIdent } from '@generator/index';
+import { designHasMedia, slotIdent } from '@generator/index';
 import { MAX_UI_STATES, dividerProblem, overlayProblem, repeatFilterProblem, stateActionProblem, stateRefProblem, uiStateProblem } from '@engine/schema';
 import { sha } from '../project/fsutil';
 import { packManifestProblems } from '../codecheck';
@@ -349,17 +349,12 @@ function checkTree(def: ComponentDefinition) {
 
 async function checkComponents(m: PackManifest, source: PackRoot['source'], reviewed: ReadonlySet<string>, signed = false) {
   const ids = new Set<string>();
-  const files = new Map<string, string>();
   for (const def of m.components) {
     const where = `Component ${def.componentId}`;
     if (def.schemaVersion !== SCHEMA_VERSION) refuse(`${where} is written for document schema ${def.schemaVersion}; this app reads ${SCHEMA_VERSION}.`);
     if (def.id !== `${m.id}.${def.componentId}`) refuse(`${where} has the ID "${def.id}"; a component of the ${m.id} pack must be "${m.id}.${def.componentId}".`);
     if (ids.has(def.componentId!)) refuse(`${where} is listed twice.`);
     ids.add(def.componentId!);
-    // Two IDs that generate the same file name ("hero.split", "hero-split") would overwrite each other.
-    const key = defKey(def.id);
-    if (files.has(key)) refuse(`${where} would generate the same files as ${files.get(key)}.`);
-    files.set(key, def.componentId!);
     if (!variantIdsValid(def)) refuse(`${where} has a variant or option ID that is not allowed (letters and digits, starting with a letter).`);
     // Code takes each axis through the property its manifest names for it.
     const axisProblem = codeAxisProblems(def)[0];
@@ -703,25 +698,26 @@ export async function loadPackDir(dir: string, root: PackRoot, reviewed: Readonl
  * development fixture is the default theme, and a pack whose name sorts earlier would otherwise take it from Foundation. Folders the
  * list does not name follow, by name.
  */
-function bundledOrder(names: string[]): string[] {
+function bundledOrder(names: string[], bundledIds: readonly string[]): string[] {
   const rank = (name: string) => {
-    const i = BUNDLED_PACK_IDS.indexOf(name);
-    return i < 0 ? BUNDLED_PACK_IDS.length : i;
+    const i = bundledIds.indexOf(name);
+    return i < 0 ? bundledIds.length : i;
   };
   return [...names].sort((a, b) => rank(a) - rank(b) || (a < b ? -1 : a > b ? 1 : 0));
 }
 
 /**
  * Load every pack under these folders, in order. IDs are unique: a pack the person installed cannot replace one
- * shipped with the app, and when two installed packs claim one ID, neither loads.
+ * shipped with the app, and when two installed packs claim one ID, neither loads. `bundledIds` are the packs the app
+ * ships (BUNDLED_PACKS), in their order; a build or a test passes the list it declares.
  */
-export async function loadPacks(roots: PackRoot[]): Promise<{ packs: LoadedPack[]; refused: PackRefusal[] }> {
+export async function loadPacks(roots: PackRoot[], bundledIds: readonly string[] = BUNDLED_PACK_IDS): Promise<{ packs: LoadedPack[]; refused: PackRefusal[] }> {
   const found: Array<{ dir: string; root: PackRoot; loaded?: LoadedPack; refusal?: string }> = [];
   // The app's own packs load first: their code is what an installed pack may reuse unchanged.
   const reviewed = new Set<string>();
   for (const root of [...roots.filter((r) => r.source === 'bundled'), ...roots.filter((r) => r.source !== 'bundled')]) {
     const names = await fs.readdir(root.dir).catch(() => [] as string[]);
-    for (const name of root.source === 'bundled' ? bundledOrder(names) : names.sort()) {
+    for (const name of root.source === 'bundled' ? bundledOrder(names, bundledIds) : names.sort()) {
       if (name.startsWith('.')) continue;
       const dir = join(root.dir, name);
       try {
@@ -736,9 +732,8 @@ export async function loadPacks(roots: PackRoot[]): Promise<{ packs: LoadedPack[
   const refused: PackRefusal[] = [];
   const packs: LoadedPack[] = [];
   // A bundled pack's folder is named for it, so its ID stays the app's even when that release fails to load.
-  const bundled = new Set([...BUNDLED_PACK_IDS, ...found.filter((f) => f.root.source === 'bundled').map((f) => f.loaded?.pack.id ?? f.dir.split(sep).pop()!)]);
+  const bundled = new Set([...bundledIds, ...found.filter((f) => f.root.source === 'bundled').map((f) => f.loaded?.pack.id ?? f.dir.split(sep).pop()!)]);
   const userCount = new Map<string, number>();
-  const fileOwner = new Map<string, string>();
   for (const f of found) if (f.loaded && f.root.source === 'user') userCount.set(f.loaded.pack.id, (userCount.get(f.loaded.pack.id) ?? 0) + 1);
   for (const f of found) {
     if (f.refusal) {
@@ -749,16 +744,9 @@ export async function loadPacks(roots: PackRoot[]): Promise<{ packs: LoadedPack[
     if (f.root.source === 'user' && bundled.has(id)) refused.push({ dir: f.dir, packId: id, reason: `A theme with the ID "${id}" ships with SiteOrigin Builder, so an installed pack cannot replace it.` });
     else if (f.root.source === 'user' && userCount.get(id)! > 1) refused.push({ dir: f.dir, packId: id, reason: `More than one installed pack has the ID "${id}". Remove all but one.` });
     else if (f.root.source === 'bundled' && packs.some((p) => p.pack.id === id)) refused.push({ dir: f.dir, packId: id, reason: `Another bundled pack already has the ID "${id}".` });
-    else {
-      // Each component becomes a file named for its ID (generator defKey): two packs' components may not share one.
-      const clash = f.loaded!.pack.components.find((c) => fileOwner.has(defKey(c.id)));
-      if (clash) {
-        refused.push({ dir: f.dir, packId: id, reason: `Its component ${clash.id} would share a file with ${fileOwner.get(defKey(clash.id))}'s. Rename one of them.` });
-        continue;
-      }
-      for (const c of f.loaded!.pack.components) fileOwner.set(defKey(c.id), id);
-      packs.push(f.loaded!);
-    }
+    // Each component's generated file is named for its whole ID (generator defKey), so packs whose IDs differ only in
+    // punctuation sit side by side (#3799).
+    else packs.push(f.loaded!);
   }
   return { packs, refused };
 }

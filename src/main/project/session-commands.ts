@@ -1,0 +1,345 @@
+/**
+ * Commands besides the edit pipeline itself: the editing mode, recording publications, the clipboard, form routing
+ * grants, asset files, and the checks worked out from a state (diagnostics, saving problems, usages, theme updates).
+ * ProjectSession delegates each of these to the function of the same name here, handing itself over as the host:
+ * serialization, revision order and the commit pipeline stay the session's.
+ */
+import { readFileSync } from 'node:fs';
+import type { ComponentDefinition, ProjectState, PublishedDoc } from '@shared/types';
+import { PUBLISHED_FILE, withPublished } from '@shared/published';
+import { deliveredEntries } from '@shared/collections';
+import { deliveredArchives } from '@shared/archives';
+import type { ApplyResult, EditOperation } from '@shared/ops';
+import type { MissingAssetFiles } from '@shared/api';
+import { assetUsages as assetUsagesOf, captureClipboard, type Clipboard } from '@engine/apply';
+import { EngineError } from '@engine/tree';
+import type { FormRoutingGrant } from '@engine/form-routing';
+import type { FormRoutingGrants } from './form-routing-grants';
+import { adviceValidation, blocksSaving, coreValidation, type CoreValidation, type Diagnostic, introducedDiagnostics, joinValidation } from '@engine/validate';
+import { withoutKeptSamples } from '@engine/sample-content';
+import { contentModeOn } from '@engine/content-mode';
+import { findMissingAssetFiles } from './asset-files';
+import type { WriteFailure } from './save-error';
+import { type ThemeUpdates, themeUpdates as themeUpdatesOf } from '@engine/theme-updates';
+import type { Keeper, ValidationCache } from '@engine/validation-cache';
+import { toJson } from './fsutil';
+import { collectionPathOf, DOC_DIR, MANIFEST_FILE } from './documents';
+import type { ActiveRunInfo, PersistOptions, ReadOnlyInfo, SessionEvent } from './session-types';
+import { browserGlobalDiagnostics, DiskConflictError, missingCodeMessage, PAGE_DOC } from './session-shared';
+
+const SITE_DOC = `${DOC_DIR}/site.json`;
+
+/** How many recent copies a session keeps for Paste. */
+const CLIPBOARD_LIMIT = 5;
+
+/** `state` with `published` as its record of exported addresses (none when it is undefined). */
+function withRecord(state: ProjectState, published: PublishedDoc | undefined): ProjectState {
+  const next = { ...state };
+  if (published) next.published = published;
+  else delete next.published;
+  return next;
+}
+
+/**
+ * What these commands and checks needs of the project session: ProjectSession itself, as its delegates hand it over
+ * (session.ts checks that it has each of these).
+ */
+export interface CommandsHost {
+  readonly absentSources: Set<string>;
+  readonly activeRun: ActiveRunInfo | null;
+  assetCheck: number;
+  assetLook: Promise<boolean>;
+  checksOf: (state: ProjectState) => { core?: CoreValidation; diagnostics?: Diagnostic[]; saving?: Diagnostic[]; usages?: Record<string, number>; updates?: ThemeUpdates };
+  clipboards: Clipboard[];
+  coreOf: (state: ProjectState) => CoreValidation;
+  readonly derived: WeakMap<ProjectState, { core?: CoreValidation; diagnostics?: Diagnostic[]; saving?: Diagnostic[]; usages?: Record<string, number>; updates?: ThemeUpdates }>;
+  readonly dir: string;
+  diskConflict: (e: DiskConflictError) => NonNullable<ApplyResult['error']>;
+  documentDiagnostics: (state: ProjectState) => Diagnostic[];
+  keptSamples: { kept: ReadonlySet<string>; fixtures: ReadonlySet<string> };
+  local: (...parts: string[]) => string;
+  memo: <K extends 'diagnostics' | 'saving' | 'usages' | 'updates'>(state: ProjectState, key: K, compute: (state: ProjectState) => NonNullable<{ core?: CoreValidation; diagnostics?: Diagnostic[]; saving?: Diagnostic[]; usages?: Record<string, number>; updates?: ThemeUpdates }[K]>) => { core?: CoreValidation; diagnostics?: Diagnostic[]; saving?: Diagnostic[]; usages?: Record<string, number>; updates?: ThemeUpdates }[K] & {};
+  missingAssets: MissingAssetFiles[];
+  missingCode: () => Diagnostic[];
+  readonly pending: Map<string, string | null>;
+  persist: (next: ProjectState, opts: PersistOptions) => Promise<SessionEvent>;
+  problemsOf: (state: ProjectState) => Diagnostic[];
+  readonly readOnly: ReadOnlyInfo | null;
+  readonly revision: number;
+  readonly routingGrants: FormRoutingGrants;
+  savingProblems: (state: ProjectState) => Diagnostic[];
+  serialize: <T>(fn: () => Promise<T>, writes?: boolean) => Promise<T>;
+  readonly state: ProjectState;
+  usageParts: (state: ProjectState) => Keeper | undefined;
+  readonly validation: ValidationCache;
+  writeBlocked: () => Promise<ApplyResult | null>;
+  readonly writeFailures: WeakMap<object, WriteFailure>;
+}
+
+/**
+ * Whether `e` is what a save this session tried to write threw, and if so what became of that save (see WriteFailure).
+ * Null for any other error.
+ */
+export function writeFailure(session: CommandsHost, e: unknown): WriteFailure | null {
+  return e && typeof e === 'object' ? (session.writeFailures.get(e) ?? null) : null;
+}
+
+/** Whether the journal on disk still names the revision a save making `revision` gave it: not one put in its place since. */
+export function journalOf(session: CommandsHost, revision: number): boolean {
+  try {
+    return (JSON.parse(readFileSync(session.local('journal.json'), 'utf8')) as { revision?: unknown } | null)?.revision === revision;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Record the page addresses an export delivered (`live`, the published project it was built from), its posts' among
+ * them, so a page or post that moves from one keeps it working (see shared/published). Only the record is written, outside History: no undo, and
+ * no AI request running meanwhile, takes back an export. Null once it is recorded, or the reason it could not be.
+ */
+export function recordPublished(session: CommandsHost, live: ProjectState): Promise<string | null> {
+  return session.serialize(async () => {
+    const published = withPublished(session.state.published, live, deliveredEntries(live), deliveredArchives(live));
+    if (!published) return null;
+    const blocked = await session.writeBlocked();
+    if (blocked) return blocked.error?.message ?? 'The project can’t be saved right now.';
+    // An AI request running now started before the record changed: the record is part of where it started, so
+    // finishing, undoing or reverting the request never adds or takes back the export.
+    const run = session.activeRun;
+    const started = run ? { before: run.before.get(PUBLISHED_FILE), state: run.beforeState } : null;
+    if (run) {
+      run.before.set(PUBLISHED_FILE, toJson(published));
+      run.beforeState = withRecord(run.beforeState, published);
+    }
+    try {
+      await session.persist(withRecord(session.state, published), { label: 'Record exported addresses', history: false, source: 'system' });
+    } catch (e) {
+      if (run && started) {
+        if (started.before === undefined) run.before.delete(PUBLISHED_FILE);
+        else run.before.set(PUBLISHED_FILE, started.before);
+        run.beforeState = started.state;
+      }
+      return e instanceof Error && e.message ? e.message : String(e);
+    }
+    return null;
+  });
+}
+
+/**
+ * Turn Content mode (#2403) on or off: how this working copy opens for editing, kept in its manifest. Saved outside
+ * History, so no Undo turns it on or off, and never while the AI works (its checkpoint holds the manifest as it was).
+ */
+export function setEditingMode(session: CommandsHost, mode: 'full' | 'content'): Promise<ApplyResult> {
+  return session.serialize(async () => {
+    if (session.activeRun) return { ok: false, revision: session.revision, error: { code: 'BUSY', message: 'Stop the AI before changing Content mode.', recoverable: true } };
+    const blocked = await session.writeBlocked();
+    if (blocked) return blocked;
+    if (contentModeOn(session.state) === (mode === 'content')) return { ok: true, revision: session.revision };
+    const { editingMode: _was, ...manifest } = session.state.manifest;
+    void _was;
+    try {
+      await session.persist({ ...session.state, manifest: mode === 'content' ? { ...manifest, editingMode: 'content' } : manifest }, { label: mode === 'content' ? 'Turn on Content mode' : 'Unlock design editing', history: false, source: 'user' });
+    } catch (e) {
+      if (e instanceof DiskConflictError) return { ok: false, revision: session.revision, error: session.diskConflict(e) };
+      throw e;
+    }
+    return { ok: true, revision: session.revision };
+  });
+}
+
+/**
+ * Turn on or off updating the live site when publishing posts (#3069), kept in the manifest as Content mode is:
+ * saved outside History, so no Undo changes it, and never while the AI works (its checkpoint holds the manifest).
+ */
+export function setPublishPostsLive(session: CommandsHost, on: boolean): Promise<ApplyResult> {
+  return session.serialize(async () => {
+    if (session.activeRun) return { ok: false, revision: session.revision, error: { code: 'BUSY', message: 'Stop the AI before changing how posts are published.', recoverable: true } };
+    const blocked = await session.writeBlocked();
+    if (blocked) return blocked;
+    if (!!session.state.manifest.publishPostsLive === on) return { ok: true, revision: session.revision };
+    const { publishPostsLive: _was, ...manifest } = session.state.manifest;
+    void _was;
+    try {
+      await session.persist({ ...session.state, manifest: on ? { ...manifest, publishPostsLive: true } : manifest }, { label: on ? 'Update the live site when publishing posts' : 'Stop updating the live site when publishing posts', history: false, source: 'user' });
+    } catch (e) {
+      if (e instanceof DiskConflictError) return { ok: false, revision: session.revision, error: session.diskConflict(e) };
+      throw e;
+    }
+    return { ok: true, revision: session.revision };
+  });
+}
+
+/**
+ * Take a copy of page content for the editor's Paste, as it is now, so the paste does not depend on the
+ * original. `expectedRevision` is the revision the editor showed when Copy was pressed: a change that landed
+ * since (another window, a file edited outside the app) could make the copy differ from what was on screen.
+ */
+export function copy(session: CommandsHost, pageId: string, nodeId: string | readonly string[], expectedRevision: number): Promise<{ ok: boolean; clipboardId?: string; message?: string }> {
+  // Reads the project and keeps the copy in memory: nothing is written, so no lock claim is needed.
+  return session.serialize(async () => {
+    if (expectedRevision !== session.revision) return { ok: false, message: 'The project changed while copying. Copy it again.' };
+    try {
+      const clip = captureClipboard(session.state, pageId, nodeId);
+      session.clipboards = [...session.clipboards.slice(-(CLIPBOARD_LIMIT - 1)), clip];
+      return { ok: true, clipboardId: clip.id };
+    } catch (e) {
+      if (e instanceof EngineError) return { ok: false, message: e.message };
+      throw e;
+    }
+  }, false);
+}
+
+/**
+ * The grant for a form routing review this session filed (`apply`'s refusal), once the user allowed it when the app
+ * asked them: the app's own call, never the model's (agent/orchestrator.ts). Null when the review is not one this
+ * session filed, was already granted, was filed under another run, or the project changed since: what the user saw
+ * is no longer what would land.
+ */
+export function grantFormRouting(session: CommandsHost, reviewId: string): FormRoutingGrant | null {
+  return session.routingGrants.grant(reviewId, session.revision, session.activeRun?.id ?? null);
+}
+
+/** The definitions a batch's `component.import` brought or kept from the theme, as they are in `next`. */
+export function importedComponents(session: CommandsHost, next: ProjectState, ops: EditOperation[], results: Array<Record<string, unknown>>): ComponentDefinition[] {
+  const at = ops.findIndex((o) => o.type === 'component.import');
+  const ids = (results[at]?.definitionIds as unknown[] | undefined) ?? [];
+  return ids.flatMap((id) => (typeof id === 'string' && Object.hasOwn(next.components, id) ? [next.components[id]] : []));
+}
+
+/**
+ * Look for the library's image files again. True when what is missing changed; an older check that finishes after a
+ * newer one started changes nothing, and resolves only once that newer one has landed, so whoever awaits any check
+ * reads `missingAssets` as at least as new as the moment they asked (a folder watch's check starting during an
+ * explicit one never leaves the explicit one's caller reading the state from before both).
+ */
+export function refreshAssetFiles(session: CommandsHost): Promise<boolean> {
+  const check = ++session.assetCheck;
+  const look = (async () => {
+    const found = await findMissingAssetFiles(session.dir, session.state.assets.assets);
+    if (check !== session.assetCheck) {
+      await session.assetLook.catch(() => false);
+      return false;
+    }
+    if (JSON.stringify(found) === JSON.stringify(session.missingAssets)) return false;
+    session.missingAssets = found;
+    return true;
+  })();
+  session.assetLook = look;
+  return look;
+}
+
+/** What this opening's workspace state says of sample content: kept as it is, and placed by the showcase on purpose. */
+export function keepSamples(session: CommandsHost, kept: readonly string[] | undefined, fixtures: readonly string[] | undefined) {
+  const strings = (v: readonly unknown[] | undefined) => new Set((Array.isArray(v) ? v : []).filter((x): x is string => typeof x === 'string'));
+  session.keptSamples = { kept: strings(kept), fixtures: strings(fixtures) };
+}
+
+/**
+ * Document problems, without the sample content the author kept as it is. File conflicts are reported separately
+ * (`conflicts`), with their actions, never twice.
+ */
+export function diagnostics(session: CommandsHost): Diagnostic[] {
+  try {
+    const missing = session.missingCode();
+    const problems = session.documentDiagnostics(session.state);
+    return missing.length ? [...missing, ...problems] : problems;
+  } catch (e) {
+    // A project from a newer version may not follow this version's shapes; it is open read-only anyway.
+    if (session.readOnly) return [];
+    throw e;
+  }
+}
+
+/**
+ * What Project health finds wrong with `state`'s documents (this session's state or one it held, such as the one a
+ * live session's guests are sent), without the sample content the author kept as it is: nothing read from disk, so
+ * nothing of this computer's own. Worked out once per state.
+ */
+export function documentDiagnostics(session: CommandsHost, state: ProjectState): Diagnostic[] {
+  try {
+    return withoutKeptSamples(session.problemsOf(state), session.keptSamples.kept, session.keptSamples.fixtures);
+  } catch (e) {
+    if (session.readOnly) return [];
+    throw e;
+  }
+}
+
+/**
+ * Project code components whose file was not there when the project was read (#1540), named with their file: their
+ * pages can't be built until it is put back or the component is removed. A file held as a conflict is said there.
+ */
+export function missingCode(session: CommandsHost): Diagnostic[] {
+  const out: Diagnostic[] = [];
+  for (const def of Object.values(session.state.components)) {
+    if (def.kind !== 'code' || def.owner !== 'project' || !def.sourcePath || !session.absentSources.has(def.sourcePath) || session.pending.has(def.sourcePath)) continue;
+    out.push({ severity: 'error', code: 'CODE_SOURCE_MISSING', owner: { kind: 'component', id: def.id }, site: def.sourcePath, message: missingCodeMessage(def.name, def.sourcePath) });
+  }
+  return out;
+}
+
+/** How many places use each library asset. */
+export function assetUsages(session: CommandsHost): Record<string, number> {
+  return session.memo(session.state, 'usages', (st) => assetUsagesOf(st, session.usageParts(st)));
+}
+
+/** What asset usage may keep from the last state's count: none when the state cannot be read for validation (read-only). */
+export function usageParts(session: CommandsHost, state: ProjectState) {
+  try {
+    return session.validation.keeper(state);
+  } catch {
+    return undefined;
+  }
+}
+
+/** Theme components with a newer version available. */
+export function themeUpdates(session: CommandsHost): ThemeUpdates {
+  return session.memo(session.state, 'updates', themeUpdatesOf);
+}
+
+/** Every problem `validateState` finds in `state`, as Project health shows them, worked out once. */
+export function problemsOf(session: CommandsHost, state: ProjectState): Diagnostic[] {
+  return session.memo(state, 'diagnostics', (st) => [...joinValidation(session.coreOf(st), adviceValidation(st, session.validation)), ...browserGlobalDiagnostics(st)]);
+}
+
+/** Problems that stop a state from being saved. */
+export function savingProblems(session: CommandsHost, state: ProjectState): Diagnostic[] {
+  return session.memo(state, 'saving', (st) => session.coreOf(st).core.filter(blocksSaving));
+}
+
+/**
+ * What a save gate checks of `state` (`validateState` without the advice), worked out once: the save gate and Project
+ * health share it, so the edit that makes a state checks it once and the snapshot adds only the advice. Always worked
+ * out inside the check that asks for it (`saving` or `diagnostics`), whose time it is.
+ */
+export function coreOf(session: CommandsHost, state: ProjectState): CoreValidation {
+  const checks = session.checksOf(state);
+  return (checks.core ??= coreValidation(state, session.validation));
+}
+
+/**
+ * The problems stopping `next` from being saved that the open project does not already have: an external change is
+ * refused for what it brings in, as an edit is, not for an older problem it leaves as it was.
+ */
+export function introducedProblems(session: CommandsHost, next: ProjectState): Diagnostic[] {
+  return introducedDiagnostics(session.savingProblems(session.state), session.savingProblems(next), { byNode: true });
+}
+
+/**
+ * What a committed state keeps of the checks of the state it replaced. Its theme updates, while there were none and
+ * the commit changed only pages, collection entries, the site document and the manifest (which a site rename keeps
+ * in step, #2755), naming the same theme: with none, theme updates read only the installed theme components, the
+ * site's theme and the packs, which load once while the app runs.
+ */
+export function carryChecks(session: CommandsHost, from: ProjectState, to: ProjectState, changed: readonly string[]) {
+  const updates = session.derived.get(from)?.updates;
+  if (!updates || updates.available.length || updates.kept.length || from.site.themeId !== to.site.themeId) return;
+  if (!changed.every((path) => path === SITE_DOC || path === MANIFEST_FILE || PAGE_DOC.test(path) || collectionPathOf(path)?.entryId !== undefined)) return;
+  session.checksOf(to).updates ??= updates;
+}
+
+export function checksOf(session: CommandsHost, state: ProjectState) {
+  let checks = session.derived.get(state);
+  if (!checks) session.derived.set(state, (checks = {}));
+  return checks;
+}

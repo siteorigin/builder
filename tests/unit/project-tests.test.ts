@@ -4,11 +4,11 @@
  * masked; and stopped, with every process it started, at its deadline or when asked.
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { declaredTestScript, NO_TEST_FILES, runProjectTests, type ProjectTestOptions } from '../../src/main/runtime/project-tests';
+import { declaredTestScript, findTestFile, isTestFile, NO_TEST_FILES, runProjectTests, VITEST, withVitestScript, type ProjectTestOptions } from '../../src/main/runtime/project-tests';
 
 const npmCli = join(dirname(createRequire(import.meta.url).resolve('npm/package.json')), 'bin', 'npm-cli.js');
 const dirs: string[] = [];
@@ -50,6 +50,39 @@ describe('declaredTestScript', () => {
     expect(declaredTestScript(JSON.stringify({ scripts: { test: '  ' } }))).toBeNull();
     expect(declaredTestScript('{ not json')).toBeNull();
     expect(declaredTestScript(null)).toBeNull();
+  });
+});
+
+describe('a project’s first test (#3821)', () => {
+  it('knows a test file by the names Vitest runs', () => {
+    for (const path of ['a.test.ts', 'src/lib/helpers.test.ts', 'tests/hello.spec.js', 'src/x.test.mjs', 'src/x.spec.cts', 'src/Card.test.tsx', 'src/y.spec.jsx']) expect(isTestFile(path), path).toBe(true);
+    for (const path of ['src/lib/helpers.ts', 'src/test.ts', 'src/a.test.svelte', 'src/a.test.json', 'src/a.tests.ts', 'src/.test.ts/x']) expect(isTestFile(path), path).toBe(false);
+  });
+
+  it('finds a test where Vitest looks, never in packages, hidden folders, the build or static files, or through links', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'so-find-test-'));
+    dirs.push(dir);
+    const put = (rel: string) => (mkdirSync(join(dir, dirname(rel)), { recursive: true }), writeFileSync(join(dir, rel), ''));
+    for (const rel of ['node_modules/pkg/a.test.js', 'src/node_modules/b.test.js', '.svelte-kit/c.test.js', '.siteorigin/d.test.js', 'build/e.test.js', 'static/f.test.js', 'src/lib/helpers.ts']) put(rel);
+    const outside = mkdtempSync(join(tmpdir(), 'so-find-test-outside-'));
+    dirs.push(outside);
+    writeFileSync(join(outside, 'g.test.js'), '');
+    symlinkSync(outside, join(dir, 'linked'), 'junction');
+    expect(await findTestFile(dir)).toBeNull();
+    // A build or static folder below the top is the author's own code.
+    put('src/build/h.test.ts');
+    expect(await findTestFile(dir)).toBe('src/build/h.test.ts');
+    const stopped = new AbortController();
+    stopped.abort();
+    expect(await findTestFile(dir, stopped.signal)).toBeNull();
+  });
+
+  it('adds the test script that runs Vitest, keeping the rest of package.json and how it is written', () => {
+    const tabs = '{\n\t"name": "site",\n\t"scripts": {\n\t\t"dev": "vite dev"\n\t}\n}\n';
+    expect(withVitestScript(tabs)).toBe(`{\n\t"name": "site",\n\t"scripts": {\n\t\t"dev": "vite dev",\n\t\t"test": "${VITEST.script}"\n\t}\n}\n`);
+    expect(withVitestScript('{\n  "name": "site"\n}')).toBe(`{\n  "name": "site",\n  "scripts": {\n    "test": "${VITEST.script}"\n  }\n}`);
+    expect(declaredTestScript(withVitestScript(tabs))).toBe('vitest run');
+    for (const broken of ['{ not json', '[]', 'null', '{"scripts": []}', '{"scripts": "x"}']) expect(withVitestScript(broken), broken).toBeNull();
   });
 });
 

@@ -60,6 +60,9 @@
   .ssv-group [data-section='site-not-found'] .nf-preview { order: 1; padding-top: 14px; border-top: 1px solid var(--border); }
 
   /* A part of a long card (Publisher's contact details), under a rule. */
+  /* Site details' links to the header logo and Site styles (#3777), under the Images card's pictures. */
+  .ssv-links { display: flex; flex-wrap: wrap; gap: 4px 16px; padding-top: 12px; border-top: 1px solid var(--border); font-size: 13px; }
+  .ssv-links .link-btn { min-height: 24px; text-align: start; }
   .ssv-card-part { margin: 0 0 -6px; padding-top: 14px; border-top: 1px solid var(--border); font-size: 13px; font-weight: 600; line-height: 20px; color: var(--text); }
 
   /* A site picture is a field like the others in its card: its name, the picture and its button, the guidance under them. */

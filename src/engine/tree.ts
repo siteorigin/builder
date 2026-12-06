@@ -344,6 +344,29 @@ export function headerMenu(state: ProjectState, language?: string): { node: Inst
   return shellMenu(state, 'header', language);
 }
 
+/**
+ * The shared header's placement with a `logo` picture: the logo visitors see at the top of every page, which Site
+ * details' Publisher logo (search metadata) is not (#3777). Found in the header as pages in `language` show it, else as
+ * pages in the site's language do. The shared header's own design (or a copy of it made unique) comes first, so a
+ * sponsor's or partner's logo placed before it in the header is never taken for the site's.
+ */
+export function headerLogo(state: ProjectState, language?: string): InstanceNode | null {
+  const shell = state.site.shell.header;
+  const site = siteLanguage(state.site);
+  const placed: InstanceNode[] = [];
+  for (const root of shownShellRoots(shell, language ?? site, site)) {
+    for (const id of subtreeIds(shell, root)) {
+      const n = shell.nodes[id];
+      if (n?.kind === 'instance' && Object.hasOwn(state.components, n.definitionId) && state.components[n.definitionId].properties.logo?.type === 'image') placed.push(n);
+    }
+  }
+  const isHeader = (n: InstanceNode) => {
+    const def = state.components[n.definitionId];
+    return def.componentId === 'shell.header' || def.provenance?.componentId === 'shell.header';
+  };
+  return placed.find(isHeader) ?? placed[0] ?? null;
+}
+
 /** How full a menu list is: its links and the most it holds, and its top-level links and the most of those (#1931). */
 export interface MenuRoom {
   count: number;

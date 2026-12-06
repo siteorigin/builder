@@ -111,7 +111,7 @@ export const STATIC_CODE: Readonly<Record<string, readonly [shipped: string, unm
  * while it shows no notice as it sticks (headerNotice).
  */
 export const HEADER_CODE: Readonly<Record<string, readonly [shipped: string, unmarked: string]>> = {
-  'foundation.shell.header': ['44e0c3e1b7d6842a4fa3570b8aed013f838c13b56bafbeeb9a77560c237fff85', '96a094d328102e752d099ab40254c7ae6c6b1c8cda5b4e5a4697681f1a333143']
+  'foundation.shell.header': ['c1ba235bb8cdc257ea4fbfa29ae2afe3c331a77ec3511a0874f2aa0417d85103', 'f62d8aeddb09abe301e65424b952fbd2bd4263b2d9471dbccf71af3a947878e2']
 };
 /**
  * What the checked header's script does for its phone menu, for a page served as plain HTML that shows the header

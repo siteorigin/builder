@@ -2500,8 +2500,8 @@ export function themeNotice(theme: { name: string; license: string }, fonts: Fon
 }
 
 /** The start of the sentence naming the themes a project's components come from, which `isGeneratedReadme` reads past. */
-const COMPONENT_THEMES_LEAD = 'The components in this project come from these themes, each with its licence:';
-const COMPONENT_THEMES_TAIL = " A component's own licence is in its `license` field in `siteorigin/components/`.";
+const COMPONENT_THEMES_LEAD = 'The components in this project come from these themes, each with its license:';
+const COMPONENT_THEMES_TAIL = " A component's own license is in its `license` field in `siteorigin/components/`.";
 
 /**
  * The themes whose components a project carries, and the licence each is under (#3804). A component kept after its
@@ -2515,7 +2515,7 @@ export function componentThemesNotice(state: ProjectState): string {
     const pack = def.provenance?.pack;
     if (!pack) continue;
     const installed = findTheme(pack);
-    const license = def.license ?? installed?.license ?? 'unknown licence';
+    const license = def.license ?? installed?.license ?? 'unknown license';
     found.set(`${pack}\0${license}`, `${(installed?.name ?? pack).replace(/\s+/g, ' ')} (\`${pack}\`, ${license})`);
   }
   // Nothing to say when every component is the site theme's own, under the licence the notice already names.

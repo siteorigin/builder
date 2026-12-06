@@ -24,7 +24,7 @@ export const SYNC_CLI_BANNER = [
 /**
  * The themes the script checks a sync against and makes the website's pages with (registerSyncPacks in standalone.ts):
  * the releases the app ships, with all the generator reads of them (tokens, components, their fonts' faces and notices)
- * and none of their files, which the exported project has its own copies of where the site uses them. Only Foundation ships (a project on a development fixture is checked against it). Read from
+ * and none of their files, which the exported project has its own copies of where the site uses them. Every shipped bundled theme is carried, Foundation first (a project on a development fixture is checked against Foundation). Read from
  * the committed manifests rather than through the app's loader, which this file cannot import: Electron's build loads
  * it from its config, before the app's module aliases exist. The build checks those releases against their lock
  * first (`npm run build:packs -- --committed`), and the unit tests load them as the app does.

@@ -17,7 +17,7 @@ import { carryPick, chatAi, chatModelFor, defaultChatModel, defaultPatch, pickFo
 import { newId } from '@shared/ids';
 import { holdQueuedAfter, queuedContext, queuedFor, queuedStep, queuedTarget, sameDestination, updateQueued, withQueued, type QueuedMessage } from '../lib/chatQueue';
 import { componentReachText } from '../lib/component-reach';
-import { chatContextFor, codeDesign, composerScope, editScope, layoutName, seoChatView, seoViewName, targetKey, grantedScope, withGrant } from '../lib/chatTarget';
+import { chatContextFor, codeDesign, composerScope, editScope, layoutName, seoChatView, seoViewName, targetKey, grantedScope, starterScope, untouchedSite, withGrant } from '../lib/chatTarget';
 import { CHAT_FOCUS_WAIT_MS, chatFocusStep, draftFirstResets } from '../lib/page-start';
 import { chatSuggestions, workspaceStarters } from '../lib/chatSuggestions';
 import { AI_ATTACHMENT_FACTS } from '../lib/ai-privacy';
@@ -602,7 +602,11 @@ export function Chat() {
   // This page chosen from the menu in another conversation, or here before the Yes, gives way to the grant.
   const pick = pagePick.current;
   const pickYields = granted && !!conversation && !!pick && pick.setting === ctxChosen && ctxChosen.scope === 'page' && (pick.conversationId !== conversation.id || (grantedAt.current.get(conversation.id) ?? -1) > pick.order);
-  const grantScope = grantedScope(scope, pickYields ? 'selection' : ctxChosen.scope, granted, !!conversation && Object.hasOwn(setAside, conversation.id));
+  // A site still as its starter made it (#3842): its first edit with nothing selected starts from the whole site, as
+  // the chip shows before it is sent. A page chosen in the SEO view is what the request is about there. Worked out only
+  // while that is in question: the site is read whole for it.
+  const starterSite = !askMode && !granted && workspace !== 'seo' && ctxChosen.scope === 'selection' && !scope.selection && untouchedSite(st);
+  const grantScope = granted ? grantedScope(scope, pickYields ? 'selection' : ctxChosen.scope, true, !!conversation && Object.hasOwn(setAside, conversation.id)) : starterScope(scope, ctxChosen.scope, starterSite);
   const ctxOn = grantScope === ctxChosen.scope ? ctxChosen : { ...ctxChosen, scope: grantScope };
   /** How far the next message goes, as the composer sends it: the selection only while something is selected. */
   const chosen = editScope(scope, ctxOn.scope);

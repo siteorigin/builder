@@ -55,6 +55,44 @@ export function isUntouchedStarterPage(state: ProjectState, pageId: string): boo
   return !!page && marks[pageId] === starterPageMark(page);
 }
 
+/**
+ * What the site is as a whole (#3842), in two parts: its content (details, shared header and footer, every page, its
+ * styles and collections), then its component designs, the larger part, read only while the content still matches.
+ * The library and the manifest are left out: sample pictures filled in and bookkeeping are not edits.
+ */
+const siteContentMark = (s: ProjectState): string => `sha256:${sha256Hex(canonicalJson({ site: s.site, pages: s.pages, tokens: s.tokens, collections: s.collections }))}`;
+const siteDesignsMark = (s: ProjectState): string => `sha256:${sha256Hex(canonicalJson(s.components))}`;
+export const starterSiteMark = (s: ProjectState): NonNullable<ProjectState['manifest']['starterSite']> => ({ content: siteContentMark(s), components: siteDesignsMark(s) });
+
+/**
+ * Whether the site is still exactly as its starter (blank included) made it (#3842): nothing written, styled, added or
+ * taken away since, by the author or the AI. A project made any other way (a redesign carrying an older site over, a
+ * folder opened as it is) has no mark, or one that no longer matches.
+ */
+export function isUntouchedStarterSite(state: ProjectState): boolean {
+  const mark = state.manifest.starterSite;
+  if (!mark || typeof mark !== 'object' || typeof mark.content !== 'string' || typeof mark.components !== 'string') return false;
+  // A picture cropped or turned in Assets, or one the starter gave replaced with another file, keeps its ID, so the
+  // pages showing it read the same: only its record says so. No starter makes a cropped one.
+  const assets = state.assets?.assets ?? {};
+  if (Object.values(assets).some((a) => !!a && typeof a === 'object' && !!a.edit)) return false;
+  const pictures = mark.pictures && typeof mark.pictures === 'object' ? Object.entries(mark.pictures) : [];
+  if (pictures.some(([id, hash]) => !Object.hasOwn(assets, id) || assets[id]?.hash !== hash)) return false;
+  return mark.content === siteContentMark(state) && mark.components === siteDesignsMark(state);
+}
+
+/**
+ * Records the library pictures a new project was given (#3842), once their files are in it: their records are made
+ * with the site, and filled in as the sample photos are imported.
+ */
+export function markStarterPictures(state: ProjectState): void {
+  const mark = state.manifest.starterSite;
+  if (!mark) return;
+  const pictures = Object.fromEntries(Object.values(state.assets.assets).flatMap((a) => (a && typeof a.hash === 'string' && a.hash ? [[a.id, a.hash] as const] : [])));
+  if (Object.keys(pictures).length) mark.pictures = pictures;
+  else delete mark.pictures;
+}
+
 /** Records the starter's pages other than Home as it made them, so an import knows one nobody has touched since. */
 function markStarterPages(s: ProjectState): void {
   const marks = Object.fromEntries(s.site.pageOrder.filter((id) => id !== s.site.homePageId && Object.hasOwn(s.pages, id)).map((id) => [id, starterPageMark(s.pages[id])]));
@@ -165,6 +203,7 @@ export function createStarterState(starter: StarterId, siteName: string, withSam
     if (shellComponent(s, 'header')) s.site.shell.header = tree(inst(s, 'shell.header', { siteName, links: [{ id: 'i1', label: 'Home', link: pageLink(home) }] }));
     if (shellComponent(s, 'footer')) s.site.shell.footer = tree(inst(s, 'shell.footer', { siteName, tagline: '', links: [{ id: 'i1', label: 'Home', link: pageLink(home) }], contact: [], copyright: `© {year} ${siteName}.` }));
     if (variation) applyVariation(s, pack, variation);
+    s.manifest.starterSite = starterSiteMark(s);
     return s;
   }
 
@@ -191,6 +230,7 @@ export function createStarterState(starter: StarterId, siteName: string, withSam
     if (header) s.site.shell.header = tree(inst(s, 'shell.header', { siteName, links: links(header) }));
     if (footer) s.site.shell.footer = tree(inst(s, 'shell.footer', { siteName, links: links(footer), copyright: `© {year} ${siteName}.` }));
     markStarterPages(s);
+    s.manifest.starterSite = starterSiteMark(s);
     return s;
   }
 
@@ -200,5 +240,6 @@ export function createStarterState(starter: StarterId, siteName: string, withSam
   s.manifest.starterKit = { theme: pack.id, kit: kit.id };
   buildKit(s, pack, kit, { siteName, withSampleImages, variation });
   markStarterPages(s);
+  s.manifest.starterSite = starterSiteMark(s);
   return s;
 }

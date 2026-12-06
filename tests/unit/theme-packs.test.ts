@@ -7,7 +7,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ProjectState } from '@shared/types';
-import { comparePackVersions, PACK_VERSION_RE, type AuthoredPack, type ThemePack } from '@catalogue/pack';
+import { BUNDLED_PACKS, BUNDLED_PACK_IDS, comparePackVersions, PACK_VERSION_RE, type AuthoredPack, type ThemePack } from '@catalogue/pack';
 import { P, createPack } from '@catalogue/dsl';
 import { builtinFont } from '@catalogue/builtin-fonts';
 import { defaultTheme, findTheme, getTheme, listThemes, registerPacks, themeLockEntry, themePinProblem } from '@catalogue/index';
@@ -23,6 +23,7 @@ import { ProjectSession, ThemeUnavailableError } from '../../src/main/project/se
 import { editedGeneratedFile } from '../../src/main/export';
 import { sha } from '../../src/main/project/fsutil';
 import { ROOT, metaOf, restorePacks } from './fixtures/packs';
+import { LOCKED_RELEASES } from '../../scripts/packs/locked-releases';
 
 const dirs: string[] = [];
 afterEach(async () => {
@@ -51,7 +52,7 @@ const spec = {
  * A theme the app ships, as it loads it, in the form a pack is authored in: its data and components, with its fonts
  * named from the fonts the app's packs are built with.
  */
-function authored(id: 'foundation' | 'foundation-alt' = 'foundation'): AuthoredPack {
+function authored(id = 'foundation'): AuthoredPack {
   const pack = findTheme(id)!;
   return { ...metaOf(pack, { fonts: pack.fonts.map((f) => builtinFont(f.name)) }), components: pack.components };
 }
@@ -107,10 +108,8 @@ describe('authoring a pack', () => {
     for (const pack of [foundation, alt])
       expect(pack.components.filter((c) => c.insertAs === 'element').map((c) => c.componentId), pack.id).toEqual(['block.feature', 'block.stat', 'block.testimonial', 'block.callout', 'block.download', 'block.facts', 'block.table', 'block.signup', 'block.video', 'block.audio', 'block.map', 'block.embed', 'shop.collection-filters', 'shop.product-gallery', 'shop.variant-selector', 'shop.price', 'shop.purchase']);
     expect(foundation.components.filter((c) => c.insertAs !== undefined && c.insertAs !== 'element')).toEqual([]);
-    expect(listThemes().map((p) => [p.id, !!p.devOnly])).toEqual([
-      ['foundation', false],
-      ['foundation-alt', true]
-    ]);
+    // Every pack BUNDLED_PACKS declares, in its order, each a development fixture or not as declared.
+    expect(listThemes().map((p) => ({ id: p.id, devOnly: !!p.devOnly }))).toEqual(BUNDLED_PACKS);
   });
 });
 
@@ -123,7 +122,8 @@ describe('a pack release', () => {
     // Their sample pictures are the committed releases' own files: pictures are made once, from the author's photos.
     for (const b of built) {
       const shipped = findTheme(b.pack.id)!;
-      const dir = join(ROOT, 'resources', b.pack.id === 'foundation' ? 'packs' : 'packs-dev', b.pack.id);
+      const r = LOCKED_RELEASES.find((x) => x.id === b.pack.id)!;
+      const dir = join(ROOT, r.dir, b.pack.id);
       writeRelease(join(root, b.pack.id), { ...b.pack, media: shipped.media }, b.files, new Map((shipped.media ?? []).map((m) => [m.file, readFileSync(join(dir, m.file))])));
     }
     const loaded = await Promise.all(built.map((b) => loadPackDir(join(root, b.pack.id), { dir: root, source: 'bundled' })));
@@ -144,7 +144,7 @@ describe('a pack release', () => {
 
 describe('the pack registry', () => {
   it('finds packs by ID, falls back to the default theme, and refuses two packs with one ID', () => {
-    expect(listThemes().map((t) => t.id)).toEqual(['foundation', 'foundation-alt']);
+    expect(listThemes().map((t) => t.id)).toEqual(BUNDLED_PACK_IDS);
     expect(defaultTheme().id).toBe('foundation');
     expect(findTheme('nope')).toBeUndefined();
     expect(getTheme('nope').id).toBe('foundation');
@@ -152,7 +152,8 @@ describe('the pack registry', () => {
     expect(findTheme('foundation-alt')?.devOnly).toBe(true);
     expect(() => registerPacks([...listThemes(), listThemes()[0]])).toThrow(/Two packs have the ID "foundation"/);
     // A fixture is never the default, even listed first: the first pack that is not one is.
-    registerPacks([...listThemes()].reverse());
+    registerPacks([...listThemes()].sort((a, b) => Number(!!b.devOnly) - Number(!!a.devOnly)));
+    expect(listThemes()[0].devOnly).toBe(true);
     expect(defaultTheme().id).toBe('foundation');
     expect(getTheme('nope').id).toBe('foundation');
     registerPacks([findTheme('foundation-alt')!, findTheme('foundation')!]);

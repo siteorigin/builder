@@ -24,8 +24,8 @@ export default defineConfig({
       '**/{vitest,vite}.config.*',
       '**/tests/unit/setup.ts',
       '**/resources/packs.lock.json',
-      '**/resources/packs/foundation/**',
-      '**/resources/packs-dev/foundation-alt/**',
+      '**/resources/packs/**',
+      '**/resources/packs-dev/**',
       // The sign-in Worker is bundled by wrangler from its config at test time (tests/unit/signin-worker.test.ts), not
       // imported, so `--changed` would not follow a change to it either.
       '**/signin/src/**',
