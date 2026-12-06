@@ -63,6 +63,11 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
     },
     true
   );
+  // The pointer going into a frame (the preview) closes it: the frame keeps the pointer's moves from the window, so the
+  // tooltip would never hear it leave the control and stay on screen over the page (#3762).
+  window.addEventListener('pointerover', (e) => e.target instanceof HTMLIFrameElement && dismissTooltip(), true);
+  // So does the window losing focus (to the frame, or another app): nothing here is being pointed at or read any more.
+  window.addEventListener('blur', (e) => e.target === window && dismissTooltip(), true);
 }
 
 /**

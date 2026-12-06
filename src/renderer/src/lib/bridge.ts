@@ -70,6 +70,19 @@ export function staleFor(m: BridgeMessage, view: FrameView | null): boolean {
   return !view || m.navigationId !== view.navigationId || m.revision < view.revision;
 }
 
+/** Reports of the person working in the page: a pick, a double-click, its menu, typing into its text. */
+const PAGE_WORK = new Set(['select', 'dblclick', 'contextmenu', 'textFocus']);
+
+/**
+ * Whether a report says the person is in the page now, so a tooltip left on the editor's chrome gives way (#3762): the
+ * frame keeps the pointer's moves from the editor, which then never hears it leave the control. A hover naming nothing
+ * is the pointer leaving the page, and closes nothing: it can arrive after the next control outside has opened its own.
+ */
+export function inPage(m: BridgeMessage): boolean {
+  if (m.type === 'hover') return Array.isArray(m.payload.chain) && m.payload.chain.length > 0;
+  return PAGE_WORK.has(m.type);
+}
+
 /** The view a report establishes or moves on to: `ready` starts one, `navigated` and `revisionApplied` advance it. */
 export function viewAfter(m: BridgeMessage, view: FrameView | null): FrameView | null {
   if (m.type === 'ready') return { navigationId: m.navigationId, revision: m.revision };

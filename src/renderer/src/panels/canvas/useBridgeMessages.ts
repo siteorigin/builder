@@ -6,7 +6,7 @@ import { clickTargetIn } from '../../lib/model';
 import type { ElementRef } from '@shared/types';
 import { refKey, sameRef } from '@shared/types';
 import { aiActivity, api, commitDraft, getOverlay, getState, setOverlay, setState, toast, type Rect } from '../../store';
-import { PROTOCOL, acceptMessage, frameShowsOrigin, staleFor, viewAfter, type BridgeMessage, type FrameView } from '../../lib/bridge';
+import { PROTOCOL, acceptMessage, frameShowsOrigin, inPage, staleFor, viewAfter, type BridgeMessage, type FrameView } from '../../lib/bridge';
 import { bindDescOf, chainOf, descOrNull, selectedTextsOf, emptyAreaOf, rectList, sameRects, slotBoxes, spacingOf, type FrameEmptyArea, type FrameSpacing, type SlotBox } from '../../lib/payload';
 import { blocksFromDom, richDom } from '../../lib/richtext';
 import { collectionIndexRoutes, linkRoutes } from '@shared/archives';
@@ -37,6 +37,7 @@ import { perfCount, perfMark, perfOn, perfWork } from '../../lib/perf';
 import { copyEditing, copyGrant } from '../../lib/copy-only';
 import { leavingForPage, visitWanted, visitWantedReload } from './navigation';
 import { editDescKey, frameTextFocus } from './inline-edit-state';
+import { dismissTooltip } from '../../components/Tooltip';
 
 /** Whether two reports measured the same element (or both nothing). */
 const sameMeasured = (a: BridgeDesc | null, b: BridgeDesc | null) => a === b || (!!a && !!b && a.ctx === b.ctx && a.node === b.node && (a.items || '') === (b.items || '') && (a.part || '') === (b.part || '') && a.slot === b.slot);
@@ -799,6 +800,8 @@ export function useBridgeMessages(ctx: BridgeContext): void {
       const known = viewNow();
       const m = acceptMessage(e, frameRef.current, origin, session, known);
       if (!m) return;
+      // The person is working in the page: a tooltip the editor's chrome still shows gives way, whatever the canvas does with it.
+      if (inPage(m)) dismissTooltip();
       // A page loaded, moved on in place or caught up with a change: what it reports from here on is about that.
       frameView.current = { session, view: viewAfter(m, known) };
       // A measurement the editor waits on, taken from a page or revision since left (or asked of one the frame had
