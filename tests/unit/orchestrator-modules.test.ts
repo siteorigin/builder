@@ -6,11 +6,21 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import * as orchestrator from '@agent/orchestrator';
+import type { AgentFontLibrary, AgentImages, AgentLibrary, AgentPerf, AuthorSave, OrchestratorDeps, RunDelegation, RunSession } from '@agent/orchestrator';
 import * as shared from '@agent/orchestrator-shared';
 import * as prompts from '@agent/orchestrator-prompts';
 import { ConversationStore } from '@agent/orchestrator-conversations';
 
-const source = (name: string) => readFileSync(fileURLToPath(new URL(`../../src/agent/${name}.ts`, import.meta.url)), 'utf8');
+// The types orchestrator.ts has always exported: the type check fails if one is dropped.
+export type OrchestratorTypes = [AgentFontLibrary, AgentImages, AgentLibrary, AgentPerf, AuthorSave, OrchestratorDeps, RunDelegation, RunSession];
+
+/** Every module a source file imports, side-effect imports and re-exports included, as written. */
+const imported = (name: string): string[] => {
+  const text = readFileSync(fileURLToPath(new URL(`../../src/agent/${name}.ts`, import.meta.url)), 'utf8');
+  return [...text.matchAll(/^\s*(?:import|export)\s[^'";]*?\bfrom\s*['"]([^'"]+)['"]|^\s*import\s*['"]([^'"]+)['"]/gm)].map((m) => m[1] ?? m[2]);
+};
+/** The orchestrator module `specifier` names, relative or through the `@agent` alias, or null for any other. */
+const orchestratorModule = (specifier: string): string | null => specifier.match(/^(?:\.\/|@agent\/)(orchestrator(?:-[a-z]+)?)(?:\.ts)?$/)?.[1] ?? null;
 
 describe('orchestrator modules', () => {
   it('exports the same values from orchestrator.ts as before the split', () => {
@@ -28,10 +38,11 @@ describe('orchestrator modules', () => {
   });
 
   it('never imports orchestrator.ts back from the modules it is built from', () => {
-    for (const name of ['orchestrator-shared', 'orchestrator-prompts', 'orchestrator-conversations']) {
-      expect(source(name)).not.toMatch(/from '\.\/orchestrator'|from '@agent\/orchestrator'/);
-    }
+    const reached = (name: string) => imported(name).map(orchestratorModule).filter((m) => m !== null);
+    // The imports are read at all: orchestrator.ts itself reaches every module it is built from.
+    expect(reached('orchestrator').sort()).toEqual(['orchestrator-conversations', 'orchestrator-prompts', 'orchestrator-shared', 'orchestrator-shared', 'orchestrator-prompts', 'orchestrator-shared'].sort());
+    for (const name of ['orchestrator-shared', 'orchestrator-prompts', 'orchestrator-conversations']) expect(reached(name)).not.toContain('orchestrator');
     // The shared contracts are the leaf: neither the prompts nor the conversations are reached from them.
-    expect(source('orchestrator-shared')).not.toMatch(/from '\.\/orchestrator-/);
+    expect(reached('orchestrator-shared')).toEqual([]);
   });
 });
