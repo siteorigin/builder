@@ -39,19 +39,19 @@ const pack = (id: string) => {
 const REVIEWED: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>> = {
   'tabs.showcase': {
     // The tab list's accessible name is the heading's words, or "Tabs" without one, which a copy editor never makes.
-    heading: ['“heading” at line 55 is used in a ConditionalExpression inside a ExpressionTag.'],
+    heading: ['“heading” at line 56 is used in a ConditionalExpression inside a ExpressionTag.'],
     // `label()` gives the label, or "Tab n" without one: the words of the tab, and its panel's name for reviews.
     'tabs.label': [
-      ...Array<string>(4).fill('“tabs.label” at line 39 is read by label().'),
-      '“tabs.label” at line 69 is inside <SoLink>, which has role.',
-      '“tabs.label” at line 82 is the data-tab-label attribute of <div>.'
+      ...Array<string>(4).fill('“tabs.label” at line 40 is read by label().'),
+      '“tabs.label” at line 70 is inside <SoLink>, which has role.',
+      '“tabs.label” at line 83 is the data-tab-label attribute of <div>.'
     ],
     // A tab's panel has an ID its tab names it by (`aria-controls`), and its content does not name anything.
-    'tabs.heading': ['“tabs.heading” at line 85 is inside <div>, which has an ID.'],
-    'tabs.copy': ['“tabs.copy” at line 86 is inside <div>, which has an ID.'],
-    'tabs.actionLabel': ['“tabs.actionLabel” at line 88 is inside <div>, which has an ID.'],
+    'tabs.heading': ['“tabs.heading” at line 86 is inside <div>, which has an ID.'],
+    'tabs.copy': ['“tabs.copy” at line 87 is inside <div>, which has an ID.'],
+    'tabs.actionLabel': ['“tabs.actionLabel” at line 89 is inside <div>, which has an ID.'],
     // Whether the panel has a picture also chooses its class, which rewording never changes.
-    'tabs.image': ['“tabs.image” at line 77 is tested for being set where more than the test may run again.', '“tabs.image” at line 93 is inside <div>, which has an ID.']
+    'tabs.image': ['“tabs.image” at line 78 is tested for being set where more than the test may run again.', '“tabs.image” at line 94 is inside <div>, which has an ID.']
   },
   'contact.form': {
     // The form is named by the heading's ID (`aria-labelledby`): rewording the heading renames the form, nothing more.
