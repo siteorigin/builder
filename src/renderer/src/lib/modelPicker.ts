@@ -109,15 +109,15 @@ export function modelPickerRows(
 }
 
 /**
- * Which models Automatic routing sends to (#3866): the free tier for routine edits, and the frontier model Settings
- * choose for bigger or failing ones, once its provider has a key.
+ * Which models Automatic routing sends to (#3866): the free ones (SiteOrigin AI, and a fine-tuned local model) for
+ * routine edits, and the frontier model Settings choose for bigger or failing ones, once its provider has a key.
  */
 export function routingDescription(providers: readonly ProviderStatus[], ai: Pick<AppSettings['ai'], 'models'> & Partial<Pick<AppSettings['ai'], 'frontier'>>): string {
   const frontier = ai.frontier ? providers.find((p) => p.id === ai.frontier) : undefined;
-  if (!frontier?.configured) return 'SiteOrigin AI for every request. Choose a frontier model in Settings for bigger work';
+  if (!frontier?.configured) return 'Free models for every request. Choose a frontier model in Settings for bigger work';
   const id = ai.models[frontier.id]?.trim();
   const label = frontier.models.find((m) => m.id === id)?.label ?? id ?? frontier.label;
-  return `SiteOrigin AI for routine edits, ${label} for bigger or failing ones`;
+  return `Free models for routine edits, ${label} for bigger or failing ones`;
 }
 
 /**

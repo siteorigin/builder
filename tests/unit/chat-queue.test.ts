@@ -101,6 +101,17 @@ describe('queued follow-up messages (#1998)', () => {
     expect(sameDestination(local, { provider: 'local', id: 'm', localServer: 'http://b/v1' })).toBe(false);
   });
 
+  it('goes by itself from a chat that routes only while routing could send it where it could when queued (#3866)', () => {
+    const free = { provider: 'siteorigin' as const, id: 'siteorigin-qwen4-35b-a4b' };
+    const routed = queued({ recipient: { ...free, routed: true, frontier: null } });
+    expect(sameDestination(routed, { ...free, routed: true, frontier: null })).toBe(true);
+    // The free model picked by hand is not Automatic, nor the other way round.
+    expect(sameDestination(routed, free)).toBe(false);
+    expect(sameDestination(queued({ recipient: free }), { ...free, routed: true, frontier: null })).toBe(false);
+    // A paid frontier model chosen for routing since it was queued holds it for the author.
+    expect(sameDestination(routed, { ...free, routed: true, frontier: 'anthropic' })).toBe(false);
+  });
+
   it('checks its target against the project the request before it left', () => {
     const state = createStarterState('blank', 'Queue', false);
     const home = state.site.homePageId;

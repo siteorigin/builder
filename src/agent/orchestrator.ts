@@ -462,10 +462,11 @@ export class Orchestrator extends ConversationStore {
           }
         }
       : null;
-    // A chat that routes automatically (#3866) names no one recipient: routing chooses each attempt's. Without routing
-    // (a collaborator's request, or no tiers to choose from) it goes to the free tier the composer showed.
+    // A chat that routes automatically (#3866): routing chooses each attempt's recipient. Without a route (a
+    // collaborator's request, no tiers to choose from, or the tiers could not be read) it goes to the free tier the
+    // composer showed, never to whatever model Settings name.
     const routed = !!intended?.routed && !delegation && !!this.deps.routes;
-    const named = routed || !intended ? null : intended.routed ? { provider: intended.provider, model: intended.model } : intended;
+    const named = !intended ? null : intended.routed ? { provider: intended.provider, model: intended.model } : intended;
     const active: ActiveRun = { id: runId, delegation: delegation ?? null, mode: context?.mode === 'ask' ? 'ask' : 'edit', abort: new AbortController(), status: 'preparing', pendingQuestion: null, authorEdits: [], message: assistant, conversationId: conv.id, reached: false, recipient: named, routed, transcript, learn };
     learn?.({ type: 'user', mode: active.mode, project: session.dir, message: userMsg });
     this.run = active;
@@ -630,10 +631,12 @@ export class Orchestrator extends ConversationStore {
     // A project code component's design is changed through its source, which takes Developer mode (#1410).
     const def = context?.component && Object.hasOwn(session.state.components, context.component.id) ? session.state.components[context.component.id] : undefined;
     const codeComponent = run.mode === 'edit' && def?.kind === 'code' && def.owner === 'project' && ((await this.deps.codeEnabled?.()) ?? true);
-    // "Continue" after a lower tier's turn that failed or stopped short goes to the frontier, not round again.
+    // "Continue" after a lower tier's turn that failed, stopped short or left work unfinished goes to the frontier, not
+    // round again.
     const last = [...earlier].reverse().find((m) => m.role === 'assistant' && !m.guest);
     const lastTier = last ? readTurnModel(last.model)?.tier : undefined;
-    const continuesLowerTier = CONTINUE.test(userMsg.text) && !!lastTier && lastTier !== 'frontier' && (last?.result?.status === 'failed' || last?.result?.status === 'partial');
+    const unfinished = last?.result?.status === 'failed' || last?.result?.status === 'partial' || last?.result?.incomplete === true;
+    const continuesLowerTier = CONTINUE.test(userMsg.text) && !!lastTier && lastTier !== 'frontier' && unfinished;
     return chooseRoute(routeFacts(context, { codeComponent, continuesLowerTier }), options);
   }
 
@@ -665,6 +668,14 @@ export class Orchestrator extends ConversationStore {
     // An earlier attempt's copies are named on this turn's card too: their code was undone with that attempt (#3866).
     const drafts = { rejected: [...(ctl.carried?.sourceDrafts ?? [])] as SourceDraft[], applied: [] as SourceDraft[], reverted: false, lost: [...(ctl.carried?.lost ?? [])] as string[] };
     const carriedDrafts = new Set((ctl.carried?.sourceDrafts ?? []).map((d) => d.path));
+    /** What this turn has opened in the editor, across a handoff (#3866): each opens once. */
+    const opened = new Set(ctl.carried?.opened ?? []);
+    const firstOpening = (what: unknown) => {
+      const key = JSON.stringify(what);
+      if (opened.has(key)) return false;
+      opened.add(key);
+      return true;
+    };
     /**
      * What the session keeps each change under, so a tool call sent again is not applied twice: an escalated attempt's
      * own (#3866), since its model may number its calls as the attempt before did, whose changes are gone.
@@ -761,6 +772,8 @@ export class Orchestrator extends ConversationStore {
     let rebuild: RebuildBrief | null = null;
     let rebuildPin: { sourceId: string; made?: string } | null = null;
     const finish = async (status: RunStatus, summary: string, extra: Partial<NonNullable<ChatMessage['result']>> = {}) => {
+      // A handed-off attempt that ends before counting its own use still reports what the earlier one used (#3866).
+      if (!extra.usage && ctl.carried) extra = { ...extra, usage: ctl.carried.usage };
       // A question whose label check is cut off or fails still has the answer it gave before the check; one stopped
       // stays stopped (a live session's host withholds it when it takes the AI away) and says that answer. A failure
       // the AI setup must fix keeps its error and its way to Settings.
@@ -859,7 +872,8 @@ export class Orchestrator extends ConversationStore {
     /** Working time the run may use, not counting time spent waiting for the user's answers. */
     const limitMs = ad.provider === 'local' ? LIMITS.localActiveMs : LIMITS.activeMs;
     const timeLimit = `the ${Math.round(limitMs / 60_000)}-minute time limit`;
-    const lockErr = ask ? null : await session.beginRun(runId);
+    // A handed-off attempt already holds the checkpoint its rollback took (#3866).
+    const lockErr = ask || ctl.carried ? null : await session.beginRun(runId);
     if (lockErr) {
       await finish('failed', lockErr, { error: lockErr });
       return;
@@ -1557,6 +1571,11 @@ export class Orchestrator extends ConversationStore {
     /** This request's own message: what a new conversation would still have to send. */
     const requestMessage = () => `${userMsg.text}\n\n<editor_context>\n${JSON.stringify(
         {
+          // A request handed on from a smaller model (#3866): what stopped it, so this attempt does not repeat it. The
+          // app says it; nothing that model wrote is replayed.
+          ...(ctl.carried
+            ? { earlierAttempt: `A smaller model tried this request first and could not finish: ${ESCALATION_TEXT[ctl.carried.from.reason]}. Its changes were undone, so the project is as it was before the request.${ctl.carried.detail ? ` What failed: ${ctl.carried.detail}` : ''}` }
+            : {}),
           // A post open in the Posts workspace is what the request is about, not the page under the writer.
           ...(ctx?.post
             ? (() => {
@@ -1695,7 +1714,8 @@ export class Orchestrator extends ConversationStore {
     };
     let turns = 0;
     /** The run's requests to the model, counted from 1, for learning mode: a step asked again (`continue outer`) keeps its step. */
-    let requests = 0;
+    // Counted across a handoff (#3866), so learning mode never records two requests with one index in a turn.
+    let requests = ctl.carried?.requests ?? 0;
     let toolCalls = 0;
     let repairs = 0;
     let activeMs = 0;
@@ -2556,7 +2576,12 @@ export class Orchestrator extends ConversationStore {
     const readyToHandOff = async (): Promise<boolean> => {
       if (!mayHandOff()) return false;
       if (nextAdapter === undefined) {
-        const opened = await this.deps.adapter(signal, ctl.next!.recipient).catch(() => null);
+        // Settings may have changed since the route was chosen: a frontier model turned off, or its key removed, is
+        // never called, so the tier is asked for again as it is offered now.
+        const now = await this.deps.routes?.().catch(() => null);
+        const offered = now?.[ctl.next!.tier];
+        const still = !!offered && offered.provider === ctl.next!.recipient.provider && offered.model === ctl.next!.recipient.model;
+        const opened = still ? await this.deps.adapter(signal, ctl.next!.recipient).catch(() => null) : null;
         nextAdapter = opened && !('error' in opened) ? opened : null;
       }
       return !!nextAdapter && !signal.aborted;
@@ -2614,7 +2639,8 @@ export class Orchestrator extends ConversationStore {
       // Whatever the rollback does, the code the run wrote is not what the project keeps: its copies are named.
       drafts.reverted = true;
       try {
-        r = await session.abortRun();
+        // A handoff takes the next attempt's checkpoint in the same step, so nothing reaches the project between them.
+        r = await session.abortRun(handOff ? runId : undefined);
       } catch (e) {
         // The rollback itself failed: never reported as stopped or as a clean failure, whatever ended the run.
         const why = (e as Error).message;
@@ -2623,11 +2649,21 @@ export class Orchestrator extends ConversationStore {
       }
       // Routed (#3866): with every change undone and nothing changed outside the app meanwhile, the next tier takes the
       // request from the project exactly as it was. Anything less ends the run here, as it would have ended unrouted.
-      if (handOff && r.restored && !r.conflict && !r.kept?.length && !signal.aborted && nextAdapter && msg.model && ctl.target && ctl.next) {
+      if (handOff && r.restarted && r.restored && !signal.aborted && nextAdapter && msg.model && ctl.target && ctl.next) {
         const from: EscalatedFrom = { provider: msg.model.provider, id: msg.model.id, label: msg.model.label, tier: ctl.target.tier, ...(msg.model.localServer ? { localServer: msg.model.localServer } : {}), reason: handOff };
-        ctl.handedOff = { to: ctl.next, adapter: nextAdapter, from, usage, sourceDrafts: [...drafts.rejected, ...drafts.applied], lost: drafts.lost };
+        ctl.handedOff = { to: ctl.next, adapter: nextAdapter, from, usage, sourceDrafts: [...drafts.rejected, ...drafts.applied], lost: drafts.lost, opened: [...opened], requests, detail: failureDetail(error, evidence) };
         endRun({ status: 'escalated' });
         return;
+      }
+      // Stopped while the rollback took the next checkpoint: the project is restored, and is given back as it is.
+      if (r.restarted) {
+        try {
+          await session.abortRun();
+        } catch (e) {
+          const why = (e as Error).message;
+          await finish('failed', `${summary} The project was restored, but the request could not let go of it (${why}). Reopen the project before going on.`, { error: why, usage });
+          return;
+        }
       }
       // An endpoint file it wrote that was changed outside it since (#1974) is the author's now, and is left as it is.
       const keptFiles = (r.kept ?? []).map((p): ChatCheck => ({ status: 'issue', text: `${p} was changed outside this request after it wrote it, so it was left as it is now.` }));
@@ -3277,8 +3313,10 @@ export class Orchestrator extends ConversationStore {
           const free = ad.provider === 'siteorigin';
           const repair = failed.billing && !free ? 'billing' : failed.code === 'auth' ? (free ? 'settings' : 'key') : failed.setup || failed.code === 'quota_exhausted' ? 'settings' : undefined;
           const said = failed.code === 'auth' && !free ? 'The AI provider rejected the API key. Update it in Settings.' : `The AI request failed: ${failed.message}`;
-          // A lower tier that stopped answering, or whose service could not take the request, hands it on (#3866).
-          await revertAndFinish('failed', said, failed.message, repair, [], failed.stalled ? 'stalled' : UNAVAILABLE.has(failed.code) ? 'unavailable' : undefined);
+          // A lower tier that stopped answering, answered with nothing usable, could not fit the request, or whose service
+          // could not take it, hands it on (#3866).
+          const escalate: EscalationReason | undefined = failed.stalled ? 'stalled' : failed.malformed ? 'malformed' : tooLong ? 'context' : UNAVAILABLE.has(failed.code) ? 'unavailable' : undefined;
+          await revertAndFinish('failed', said, failed.message, repair, [], escalate);
           return;
         }
         if (!done) throw new Error('Canceled');
@@ -3808,11 +3846,12 @@ export class Orchestrator extends ConversationStore {
           if (signal.aborted) throw new Error('Canceled');
           activity.status = outcome.ok ? 'done' : 'error';
           // A page the author asked to go to opens now. The editor moves, the site does not: nothing is recorded as a change.
-          if (outcome.ok && outcome.openPage) {
+          // An attempt handed on (#3866) opens nothing the one before it already opened: the author may have moved since.
+          if (outcome.ok && outcome.openPage && firstOpening({ page: outcome.openPage })) {
             this.deps.emit({ runId, conversationId: this.eventConversation(runId), kind: 'open-page', pageId: outcome.openPage });
           }
           // So does an entry, a section or an editor view it asked to open (#1406).
-          if (outcome.ok && outcome.openEditor) {
+          if (outcome.ok && outcome.openEditor && firstOpening({ editor: outcome.openEditor })) {
             this.deps.emit({ runId, conversationId: this.eventConversation(runId), kind: 'open-editor', opening: outcome.openEditor });
           }
           if (call.name === 'locate_field') lookedUp = true;
@@ -3956,7 +3995,19 @@ interface Handoff {
   usage: RunUsage;
   sourceDrafts: SourceDraft[];
   lost: string[];
+  /** What the attempt opened in the editor, which the next one does not open again. */
+  opened: string[];
+  /** Model requests the turn has made so far, for learning mode's request index. */
+  requests: number;
+  /** What failed, in the app's words (the error and the checks that failed), for the next attempt's editor context. */
+  detail: string;
 }
+
+/** The app's account of a failed attempt, kept short: the error and the checks that failed. */
+const failureDetail = (error: string | undefined, evidence: readonly ChatCheck[]) => {
+  const text = [error, ...evidence.filter((c) => c.status === 'issue').map((c) => c.text)].filter((t): t is string => !!t?.trim()).join(' ');
+  return text.length > 800 ? `${text.slice(0, 799)}…` : text;
+};
 
 const steppedName = (s: { steps: number; label?: string }) => (s.label ? `"${s.label}"` : `${s.steps} changes`);
 /** The step, said on the result card (#1405). */

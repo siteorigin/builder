@@ -10,7 +10,7 @@ import { chatModelFor, defaultChatModel, defaultPatch, ROUTED_CHAT, sameChatMode
 const status = (id: ProviderStatus['id'], models: ProviderStatus['models'] = []): ProviderStatus => ({ id, label: id, configured: true, source: 'stored', storage: 'local-file', models });
 const PROVIDERS = [status('siteorigin', [{ id: SITEORIGIN_AI_MODEL.id, label: 'Qwen' }]), status('openai', [{ id: 'gpt-a', label: 'GPT A' }])];
 const ai = (routing: 'automatic' | 'fixed') => ({ provider: 'openai' as const, models: { siteorigin: SITEORIGIN_AI_MODEL.id, openai: 'gpt-a', anthropic: '', local: '' }, routing, local: { baseURL: 'http://127.0.0.1:1234/v1' } });
-const turn = (model: Record<string, unknown>): ChatMessage => ({ id: `m${Math.random()}`, role: 'assistant', text: 'Done.', time: '', model }) as ChatMessage;
+const turn = (model: Record<string, unknown>, extra: Partial<ChatMessage> = {}): ChatMessage => ({ id: `m${Math.random()}`, role: 'assistant', text: 'Done.', time: '', model, ...extra }) as unknown as ChatMessage;
 const ROUTED = { provider: 'siteorigin', id: SITEORIGIN_AI_MODEL.id, routed: true };
 
 describe('a chat that routes automatically', () => {
@@ -28,6 +28,7 @@ describe('a chat that routes automatically', () => {
     storePick('c2', { provider: 'siteorigin', id: SITEORIGIN_AI_MODEL.id });
     expect(storedPick('c2')).toEqual({ provider: 'siteorigin', id: SITEORIGIN_AI_MODEL.id });
     expect(sameChatModel(storedPick('c1'), storedPick('c2'))).toBe(false);
+    expect(sameChatModel(storedPick('c1'), { ...ROUTED_CHAT })).toBe(true);
   });
 
   it('starts new chats routing when Settings turn it on, and with the default model otherwise', () => {
@@ -43,7 +44,10 @@ describe('a chat that routes automatically', () => {
 
   it('goes on routing after a routed turn, and keeps a chat’s earlier model when routing is turned on later', () => {
     // A routed turn names the tier it went to: the chat keeps routing, even after routing is turned off for new chats.
-    expect(chatModelFor(ai('fixed'), PROVIDERS, [turn({ provider: 'openai', id: 'gpt-a', tier: 'frontier' })], undefined)).toEqual(ROUTED);
+    for (const tier of ['frontier', 'hosted', 'local'])
+      expect(chatModelFor(ai('fixed'), PROVIDERS, [turn({ provider: tier === 'frontier' ? 'openai' : tier === 'hosted' ? 'siteorigin' : 'local', id: tier === 'frontier' ? 'gpt-a' : 'm', tier })], undefined)).toEqual(ROUTED);
+    // A live-session guest's routed turn says nothing about the author's chat.
+    expect(chatModelFor(ai('fixed'), PROVIDERS, [turn({ provider: 'siteorigin', id: SITEORIGIN_AI_MODEL.id, tier: 'hosted' }, { guest: { name: 'Sam', id: 'g1' } })], undefined)).toEqual({ provider: 'openai', id: 'gpt-a' });
     // A turn sent to one model keeps the chat on it.
     expect(chatModelFor(ai('automatic'), PROVIDERS, [turn({ provider: 'openai', id: 'gpt-a' })], undefined)).toEqual({ provider: 'openai', id: 'gpt-a' });
   });
@@ -53,5 +57,6 @@ describe('a chat that routes automatically', () => {
     expect(defaultPatch({ provider: 'openai', id: 'gpt-a' }, ai('automatic'))).toEqual({ ai: { provider: 'openai', models: { openai: 'gpt-a' }, routing: 'fixed' } });
     expect(defaultPatch({ provider: 'openai', id: 'gpt-a' }, ai('fixed'))).toEqual({ ai: { provider: 'openai', models: { openai: 'gpt-a' } } });
     expect(defaultPatch({ provider: 'local', id: 'm' }, ai('automatic'))).toEqual({ ai: { provider: 'local', local: { modelsByServer: { 'http://127.0.0.1:1234/v1': 'm' } }, routing: 'fixed' } });
+    expect(defaultPatch({ provider: 'local', id: 'm' }, ai('fixed'))).toEqual({ ai: { provider: 'local', local: { modelsByServer: { 'http://127.0.0.1:1234/v1': 'm' } } } });
   });
 });

@@ -140,9 +140,9 @@ describe('Automatic routing in the model menu (#3866)', () => {
   });
 
   it('names the frontier model routing may use, once its provider has a key', () => {
-    expect(routingDescription(providers, { ...ai('openai', { openai: 'gpt-b' }), frontier: 'openai' })).toBe('SiteOrigin AI for routine edits, GPT B for bigger or failing ones');
+    expect(routingDescription(providers, { ...ai('openai', { openai: 'gpt-b' }), frontier: 'openai' })).toBe('Free models for routine edits, GPT B for bigger or failing ones');
     // Anthropic has no key: routing will not use it, and says where to choose one.
-    expect(routingDescription(providers, { ...ai('openai'), frontier: 'anthropic' })).toBe('SiteOrigin AI for every request. Choose a frontier model in Settings for bigger work');
-    expect(routingDescription(providers, { ...ai('openai'), frontier: null })).toBe('SiteOrigin AI for every request. Choose a frontier model in Settings for bigger work');
+    expect(routingDescription(providers, { ...ai('openai'), frontier: 'anthropic' })).toBe('Free models for every request. Choose a frontier model in Settings for bigger work');
+    expect(routingDescription(providers, { ...ai('openai'), frontier: null })).toBe('Free models for every request. Choose a frontier model in Settings for bigger work');
   });
 });

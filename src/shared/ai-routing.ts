@@ -24,17 +24,19 @@ export const TIER_LABELS: Record<AiTier, string> = { local: 'Fine-tuned local', 
 
 /**
  * Why a lower tier's attempt was handed to a stronger one: `validation`, its changes kept failing their checks;
- * `stalled`, it ran out of steps or time, or stopped answering; `unavailable`, its service could not take the request
- * (busy, rate limited, its allowance used up, or unreachable); `context`, the request did not fit its window.
+ * `stalled`, it ran out of steps or time, or stopped answering; `malformed`, its replies were not actions the app could
+ * use; `unavailable`, its service could not take the request (busy, rate limited, its allowance used up, or
+ * unreachable); `context`, the request did not fit its window.
  */
-export type EscalationReason = 'validation' | 'stalled' | 'unavailable' | 'context';
+export type EscalationReason = 'validation' | 'stalled' | 'malformed' | 'unavailable' | 'context';
 
-export const ESCALATION_REASONS: readonly EscalationReason[] = ['validation', 'stalled', 'unavailable', 'context'];
+export const ESCALATION_REASONS: readonly EscalationReason[] = ['validation', 'stalled', 'malformed', 'unavailable', 'context'];
 
 /** "… after its changes failed their checks": what happened to the lower tier, after its name. */
 export const ESCALATION_TEXT: Record<EscalationReason, string> = {
   validation: 'its changes failed their checks',
   stalled: 'it ran out of steps or time',
+  malformed: 'its replies could not be used',
   unavailable: 'it could not take the request',
   context: 'the request did not fit its context'
 };

@@ -408,8 +408,11 @@ export async function commitRun(session: AiRunsHost, label: string, guest?: { na
 /**
  * Restore the pre-run state (failure or cancellation). `kept`: the project files the run wrote besides its documents
  * (#1974) that were changed outside it since, left as they are; every other is back as it was.
+ * `restart`: a run that hands the request to another model (#3866) takes a fresh checkpoint for it in the same step,
+ * once every change is back as it was, so no other command reaches the project between the two. `restarted` says it
+ * did; a caller that then does not go on gives the project back with another abortRun.
  */
-export function abortRun(session: AiRunsHost): Promise<{ restored: boolean; conflict?: string; kept?: string[] }> {
+export function abortRun(session: AiRunsHost, restart?: string): Promise<{ restored: boolean; conflict?: string; kept?: string[]; restarted?: true }> {
   return session.serialize(async () => {
     const run = session.activeRun;
     if (!run) return { restored: false };
@@ -449,9 +452,21 @@ export function abortRun(session: AiRunsHost): Promise<{ restored: boolean; conf
       session.unsettled = true;
       throw e;
     }
+    let restarted = false;
+    if (restart && !changedOutside.length && !kept.length) {
+      session.activeRun = session.runCheckpoint(restart);
+      try {
+        await session.writeRunMarker();
+        restarted = true;
+      } catch {
+        // No marker, no run: the request ends with the project restored, as it would have without the restart.
+        session.activeRun = null;
+        await removeDurable(session.local('sessions', 'active-run.json')).catch(() => undefined);
+      }
+    }
     session.emit('history');
     const files = kept.length ? { kept } : {};
-    return changedOutside.length ? { restored: false, conflict: changedOutside[0], ...files } : { restored: !kept.length, ...files };
+    return changedOutside.length ? { restored: false, conflict: changedOutside[0], ...files } : { restored: !kept.length, ...files, ...(restarted ? { restarted: true as const } : {}) };
   });
 }
 

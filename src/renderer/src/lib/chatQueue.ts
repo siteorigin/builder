@@ -25,8 +25,11 @@ export interface QueuedMessage {
    * Where the composer said the next message goes when it was queued, and the local server then: it goes on its own
    * only there. Null when the AI was not set up.
    */
-  /** `routed`: written for a chat that routes automatically (#3866), so it goes wherever routing sends it. */
-  recipient: { provider: ProviderId; id: string | null; localServer?: string; routed?: true } | null;
+  /**
+   * `routed`: written for a chat that routes automatically (#3866), so it goes wherever routing sends it, with
+   * `frontier` the paid provider routing could send it to then (null: none).
+   */
+  recipient: { provider: ProviderId; id: string | null; localServer?: string; routed?: true; frontier?: ProviderId | null } | null;
   /** Why it waits for the author rather than going by itself. Once held, it is sent only by the author. */
   held?: string;
   /** It is going back into the message box (Edit): nothing sends or cancels it meanwhile. */
@@ -129,7 +132,7 @@ export function queuedTarget(ctx: ChatContext): string {
 /** Whether the next message would go where the queued one was meant to: the same provider, model and local server. */
 export function sameDestination(q: Pick<QueuedMessage, 'recipient'>, now: QueuedMessage['recipient']): boolean {
   const a = q.recipient;
-  return !!a && !!now && !!a.routed === !!now.routed && a.provider === now.provider && a.id === now.id && a.localServer === now.localServer;
+  return !!a && !!now && !!a.routed === !!now.routed && (a.frontier ?? null) === (now.frontier ?? null) && a.provider === now.provider && a.id === now.id && a.localServer === now.localServer;
 }
 
 /**

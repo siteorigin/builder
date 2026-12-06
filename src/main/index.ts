@@ -40,10 +40,8 @@ import { currentShortcuts, loadSettings, localCheckEpoch, localCheckRecorder, lo
 import { SiteOriginAdapter, testSiteOrigin } from '@agent/siteorigin';
 import { SITEORIGIN_AI_MODEL } from '@shared/siteorigin-ai';
 import { localServerKey } from '@shared/local';
-import { remoteServerHost, type Recipient } from '@shared/turn-model';
-import { localModelProfile } from '@shared/local-models';
-import { PROVIDER_MODELS } from '@agent/models';
-import type { RouteOptions } from '@agent/routing';
+import type { Recipient } from '@shared/turn-model';
+import { offeredTiers, type RouteOptions } from '@agent/routing';
 import { Orchestrator, type RunDelegation } from '@agent/orchestrator';
 import { createWebPageHost } from './web-page/host';
 import { liveHostAi } from './live/host-ai';
@@ -650,13 +648,10 @@ const orchestratorDeps = {
  */
 async function routeOptions(): Promise<RouteOptions> {
   const s = (await loadSettings()).settings.ai;
-  if (!aiFeaturesOn || !s.enabled) return { local: null, hosted: null, frontier: null };
+  if (!aiFeaturesOn || !s.enabled) return offeredTiers({ on: false, local: { model: null, server: null }, frontier: { provider: null, model: null, key: false } });
   const endpoint = await localEndpoint(s);
-  const server = localServerKey(endpoint.baseURL);
-  const local: Recipient | null = endpoint.model && server && !remoteServerHost(server) && localModelProfile(endpoint.model).prompt === 'minimal' ? { provider: 'local', model: endpoint.model, localServer: server } : null;
   const key = s.frontier ? await getKey(s.frontier).catch(() => null) : null;
-  const frontier: Recipient | null = s.frontier && key ? { provider: s.frontier, model: s.models[s.frontier]?.trim() || PROVIDER_MODELS[s.frontier][0].id } : null;
-  return { local, hosted: { provider: 'siteorigin', model: SITEORIGIN_AI_MODEL.id }, frontier };
+  return offeredTiers({ on: true, local: { model: endpoint.model, server: localServerKey(endpoint.baseURL) }, frontier: { provider: s.frontier, model: s.frontier ? s.models[s.frontier] : null, key: !!key } });
 }
 
 /**

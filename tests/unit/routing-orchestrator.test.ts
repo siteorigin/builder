@@ -61,11 +61,13 @@ const ROUTED: Recipient = { ...HOSTED, routed: true };
 const hero = (s: ProjectState) => Object.values(s.pages[s.site.homePageId].nodes).find((n): n is InstanceNode => n.kind === 'instance' && typeof n.props.heading === 'string')!;
 const setHeading = (s: ProjectState, value: unknown) => ({ type: 'instance.setProp' as const, owner: { kind: 'page' as const, id: s.site.homePageId }, nodeId: hero(s).id, prop: 'heading', value });
 
-async function setup(lower: (env: { session: ProjectSession }) => Turn[], frontier: (env: { session: ProjectSession }) => Turn[], opts: { options?: Partial<RouteOptions>; frontierFails?: boolean } = {}) {
+async function setup(lower: (env: { session: ProjectSession; offer: RouteOptions }) => Turn[], frontier: (env: { session: ProjectSession }) => Turn[], opts: { options?: Partial<RouteOptions>; frontierFails?: boolean; routesFail?: boolean } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'so-routing-'));
   dirs.push(dir);
   const session = await ProjectSession.create(dir, createStarterState('business', 'Test', false));
-  const env = { session };
+  /** The tiers the main process offers, as Settings say now: a test may change them while a request runs. */
+  const offer: RouteOptions = { local: null, hosted: HOSTED, frontier: FRONTIER, ...opts.options };
+  const env = { session, offer };
   // The free tier is fine-tuned: the short system message and brief tool descriptions. The frontier model is general.
   const hosted = new FakeAdapter(lower(env), { prompt: 'minimal', toolSelection: 'intelligent', contextWindowTokens: 65536 });
   const top = new FakeAdapter(frontier(env));
@@ -91,7 +93,10 @@ async function setup(lower: (env: { session: ProjectSession }) => Turn[], fronti
       if (want.provider === 'openai') return opts.frontierFails ? { error: 'Add your OpenAI API key in Settings to use the assistant.', repair: 'key' } : { adapter: top, model: 'gpt-6.2-sol', provider: 'openai' };
       return { error: 'not offered' };
     },
-    routes: async () => ({ local: null, hosted: HOSTED, frontier: FRONTIER, ...opts.options }),
+    routes: async () => {
+      if (opts.routesFail) throw new Error('The settings file could not be read.');
+      return { ...offer };
+    },
     emit: (e) => events.push(e),
     compileAll: async () => [],
     inspectLayout: async () => ({ issues: [] }),
@@ -140,6 +145,10 @@ describe('automatic routing through the orchestrator (#3866)', () => {
     expect(msg.activities?.[0]?.label).toMatch(/^SiteOrigin AI · .+ could not finish: its changes failed their checks\. Its changes were undone, and the request went to OpenAI · GPT-6\.2 Sol\.$/);
     expect((await env.orch.undoTurn(runId)).ok).toBe(true);
     expect(hero(env.session.state).props.heading).toBe(env.original);
+    // The frontier model is told, in the app's words, what stopped the smaller one; the smaller one was told nothing.
+    const said = (req: CanonicalModelRequest) => req.items.filter((i) => i.kind === 'user').map((i) => (i as { text: string }).text).join('\n');
+    expect(said(env.top.requests[0])).toMatch(/A smaller model tried this request first and could not finish: its changes failed their checks\. Its changes were undone/);
+    expect(said(env.hosted.requests[0])).not.toMatch(/smaller model/);
   });
 
   it('switches from the lean fine-tuned prompt to the full frontier prompt, with the same conversation', async () => {
@@ -182,6 +191,36 @@ describe('automatic routing through the orchestrator (#3866)', () => {
     expect(result?.summary).toMatch(/The project was restored to how it was before this request\./);
     expect(turn).toMatchObject({ provider: 'siteorigin', tier: 'hosted' });
     expect(env.top.requests).toHaveLength(0);
+  });
+
+  it('never calls a frontier model Settings stopped offering while the lower tier worked', async () => {
+    // The author sets Frontier model to None while the free tier is still at work.
+    const env = await setup(({ session, offer }) => {
+      const turns = landsThenFails({ session, offer });
+      const first = turns[0];
+      turns[0] = (req) => ((offer.frontier = null), first(req));
+      return turns;
+    }, () => []);
+    const { result, turn } = await env.run('Rewrite the hero heading');
+    expect(env.opened).toEqual([HOSTED]);
+    expect(env.top.requests).toHaveLength(0);
+    expect(result).toMatchObject({ status: 'failed' });
+    expect(turn).toMatchObject({ provider: 'siteorigin', tier: 'hosted' });
+  });
+
+  it('sends a routed request to the free tier the composer showed when the tiers cannot be read', async () => {
+    const env = await setup(() => [() => finish('Done.')], () => [], { routesFail: true });
+    const { turn } = await env.run('Rewrite the hero heading');
+    // Never to whatever model Settings name for chats that do not route.
+    expect(env.opened).toEqual([HOSTED]);
+    expect(turn).toMatchObject({ provider: 'siteorigin' });
+  });
+
+  it('hands on a lower tier whose replies the app cannot use, however it is corrected', async () => {
+    const unusable = (): ModelEvent[] => [{ type: 'error', code: 'invalid_request', message: 'The local model did not return a usable action (no JSON). Try again, or choose another model.', malformed: true }];
+    const env = await setup(() => [unusable], () => [() => finish('Done.')]);
+    const { turn } = await env.run('Rewrite the hero heading');
+    expect(turn).toMatchObject({ tier: 'frontier', escalatedFrom: { tier: 'hosted', reason: 'malformed' } });
   });
 
   it('never routes or escalates a chat that names its own model', async () => {
@@ -238,5 +277,24 @@ describe('automatic routing through the orchestrator (#3866)', () => {
     await expect.poll(() => env.orch.busy, { timeout: 15_000, interval: 5 }).toBe(false);
     expect(env.opened).toEqual([HOSTED]);
     expect(env.top.requests).toHaveLength(0);
+  });
+});
+
+describe('the checkpoint a handoff takes (#3866)', () => {
+  it('is taken in the same step as the rollback, so nothing else takes the project between two attempts', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'so-routing-'));
+    dirs.push(dir);
+    const s = await ProjectSession.create(dir, createStarterState('business', 'Test', false));
+    const original = hero(s.state).props.heading;
+    expect(await s.beginRun('run_1')).toBeNull();
+    await s.apply({ operations: [setHeading(s.state, 'From the small model')] }, { label: 'AI', source: 'ai', runId: 'run_1', history: false });
+    expect(await s.abortRun('run_1')).toEqual({ restored: true, restarted: true });
+    expect(hero(s.state).props.heading).toBe(original);
+    // The project is held for the next attempt: no other request starts.
+    expect(await s.beginRun('run_2')).toBe('Another AI request is already running.');
+    // Given back, it is free again, and nothing more was undone.
+    expect(await s.abortRun()).toEqual({ restored: true });
+    expect(await s.beginRun('run_2')).toBeNull();
+    expect(await s.abortRun()).toEqual({ restored: true });
   });
 });

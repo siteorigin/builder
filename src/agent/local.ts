@@ -708,7 +708,7 @@ export class LocalAdapter implements AgentModelAdapter {
       }
       // The reply could not be read as an action: ask again, without involving the tool loop.
       if (corrections.length >= MAX_CORRECTIONS * 2) {
-        yield { type: 'error', code: 'invalid_request', message: `The local model did not return a usable action (${result.problem}). Try again, or choose another model.` };
+        yield { type: 'error', code: 'invalid_request', message: `The local model did not return a usable action (${result.problem}). Try again, or choose another model.`, malformed: true };
         return;
       }
       corrections.push({ role: 'assistant', content: result.raw.slice(0, 2000) || '(empty reply)' }, { role: 'user', content: `Your last reply could not be used: ${result.problem}. ${constrained ? 'Reply with exactly one JSON object in the required format, and nothing else.' : 'Send your whole reply again, in the same format.'}` });

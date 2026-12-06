@@ -152,8 +152,11 @@ export interface RunSession {
    * before the run is decided; false throws a cancellation with the run still open, for it to be rolled back.
    */
   completeRun(label: string, guest?: { name: string; grant: string }, stillWanted?: () => boolean, notes?: NoteChange[]): Promise<boolean>;
-  /** `kept`: project files the run wrote besides its documents (#1974) that changed outside it since, left as they are. */
-  abortRun(): Promise<{ restored: boolean; conflict?: string; kept?: string[] }>;
+  /**
+   * `kept`: project files the run wrote besides its documents (#1974) that changed outside it since, left as they are.
+   * `restart`: take a fresh checkpoint for a handed-off attempt in the same step, once everything is restored (#3866).
+   */
+  abortRun(restart?: string): Promise<{ restored: boolean; conflict?: string; kept?: string[]; restarted?: true }>;
   /** Keep a source the run wrote or tried to write in the recovery folder; its project-relative path, or null. */
   keepSourceDraft(runId: string, definitionId: string, source: string, kind: 'rejected' | 'applied'): Promise<string | null>;
   /** Let go of the kept sources of patches that landed, once the run that made them is kept. */

@@ -996,13 +996,18 @@ export function SettingsModal() {
       : defaultModel.provider === 'local' && !defaultModel.id && firstLocal
         ? `New chats start with the local server’s first model, now ${localModelName(firstLocal)}. Any chat can switch in its own model menu.`
         : 'New chats start with this model. Any chat can switch in its own model menu.';
-  const defaultError = !defaultBroken ? null : localDown ?? keyTrouble ?? (firstVisit ? null : `${nameOf(defaultModel.provider)} isn’t set up, so new chats can’t start. Choose another model, or set ${nameOf(defaultModel.provider)} up below.`);
+  // With automatic routing on (#3866), new chats route: this model waits for routing to be turned off, so nothing
+  // about it stops a chat starting. Choosing one here starts new chats with it, as the composer's menu does.
+  const routingOn = settings.ai.routing === 'automatic';
+  const routedHint = 'New chats route automatically. Choose a model here to start them with it instead, which turns automatic routing off.';
+  const defaultError = !defaultBroken || routingOn ? null : localDown ?? keyTrouble ?? (firstVisit ? null : `${nameOf(defaultModel.provider)} isn’t set up, so new chats can’t start. Choose another model, or set ${nameOf(defaultModel.provider)} up below.`);
   const chooseDefault = (key: string) => {
     const row = pickerRows.find((r) => optionKey(r) === key);
-    if (row) void update(row.patch).catch((e: unknown) => toast(`The default model couldn’t be changed: ${errorText(e)}`, 'error'));
+    const patch = row && routingOn ? { ...row.patch, ai: { ...row.patch.ai, routing: 'fixed' as const } } : row?.patch;
+    if (patch) void update(patch).catch((e: unknown) => toast(`The default model couldn’t be changed: ${errorText(e)}`, 'error'));
   };
   const defaultRow = (
-    <InlineRow id="settings-default-model" controlId="settings-default-model-select" label="Default model" hint={defaultHint} error={defaultError} live>
+    <InlineRow id="settings-default-model" controlId="settings-default-model-select" label="Default model" hint={routingOn ? routedHint : defaultHint} error={defaultError} live>
       <select
         id="settings-default-model-select"
         className="select settings-default-model"
@@ -1069,7 +1074,7 @@ export function SettingsModal() {
         error={frontierSaved && !frontierSaved.ready ? `${nameOf(frontierSaved.id)} has no key, so automatic routing won’t use it. Add one below, or choose another.` : null}
         live
       >
-        <select id="settings-frontier-model-select" className="select" value={settings.ai.frontier ?? ''} onChange={(e) => saveRouting({ ai: { frontier: isFrontierProvider(e.target.value) ? e.target.value : null } })}>
+        <select id="settings-frontier-model-select" className="select" aria-describedby="settings-frontier-model-note" aria-invalid={frontierSaved && !frontierSaved.ready ? true : undefined} value={settings.ai.frontier ?? ''} onChange={(e) => saveRouting({ ai: { frontier: isFrontierProvider(e.target.value) ? e.target.value : null } })}>
           <option value="">None: never escalate automatically</option>
           {frontierChoices.map((c) => (
             <option key={c.id} value={c.id} disabled={!c.ready && c.id !== settings.ai.frontier}>

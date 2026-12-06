@@ -9,7 +9,7 @@ import { setAiFeatures } from '../lib/ai-switch';
 import { api, canvasTarget, getState, layoutChange, refreshProviders, saveLocal, saveSettings, sendPicksAhead, setState, shownRun, toast, useStore, confirmDialog, selectChatDraft, selectChatImages, setChatDraft, openThread, openRunThread, replaceThread } from '../store';
 import { afterSendMessage, afterSendTextFiles, attachableRef, attachImage, draftFor, imagesFor, MAX_CHAT_IMAGES, lastSentText, moveDraft, moveImages, moveTextFiles, textFilesFor, unsentDrafts, withDraft, withImages, withTextFiles } from '../lib/chatDrafts';
 import { importAnswerImage, importIntoChat, importPastedAnswerImage, importPastedIntoChat, isFileDrag, pastedImageFiles, retargetDrops } from '../lib/chat-drop';
-import { modelLines, nextRecipient, recipientText, sameRecipient, switchNotice, switchNoticeText, turnRecipient } from '../lib/chatRecipient';
+import { chatNotice, modelLines, nextRecipient, recipientText, sameRecipient, switchNoticeText, turnRecipient } from '../lib/chatRecipient';
 import { fullModelId, providerLabel, remoteServerHost, turnModelText } from '@shared/turn-model';
 import { SITEORIGIN_AI_DISCLOSURE, SITEORIGIN_AI_MODEL } from '@shared/siteorigin-ai';
 import { localServerKey } from '@shared/local';
@@ -352,8 +352,8 @@ export function Chat() {
   const reportedWindow = serverContext && serverContext.key === contextKey ? serverContext.window : null;
   // A message to a model that has not seen this conversation's recent messages says so before it is sent.
   // It is about the next message, so while a run is under way it waits until something is written for that message.
-  // A chat that routes (#3866) sends each request where it suits, as its model menu says, so no one model is new to it.
-  const notice = asking || routed || (pending && !draft.trim() && !images.length && !textFiles.length) ? null : switchNotice(msgs, next);
+  // A chat that routes (#3866) sends each request where it suits, so it says only what may leave this computer.
+  const notice = asking || (pending && !draft.trim() && !images.length && !textFiles.length) ? null : chatNotice(msgs, next, routed);
   const noticeId = useId();
   const headroomId = useId();
   const freshing = useRef(false);
@@ -1375,7 +1375,8 @@ export function Chat() {
       // The conversation's model may have been changed while the post was saved: this message names the one before.
       const now = getState();
       const nowModel = now.settings ? chatModelFor(now.settings.ai, now.providers, now.conversation?.id === conversationId ? now.conversation.messages : conversation.messages, pickFor(now.chatModels, conversationId)) : null;
-      if (now.settingsSaving || !sameChatModel(nowModel, chatModel)) {
+      // So may the frontier model a routed chat's message could go to (#3866).
+      if (now.settingsSaving || !sameChatModel(nowModel, chatModel) || (routed && (now.settings?.ai.frontier ?? null) !== (settings?.ai.frontier ?? null))) {
         setSending(false);
         return (toast('The AI model changed while your message waited. Check the model under the box and send again.', 'info'), false);
       }
@@ -1416,8 +1417,8 @@ export function Chat() {
   });
   /** Where the next message goes now, as a queued one records it: one queued for elsewhere waits for the author. */
   const destination = useMemo<QueuedMessage['recipient']>(
-    () => (configured && next ? { provider: next.provider, id: next.id, ...(next.provider === 'local' ? { localServer: next.localServer ?? '' } : {}), ...(routed ? { routed: true as const } : {}) } : null),
-    [configured, next?.provider, next?.id, settings?.ai.local.baseURL, routed]
+    () => (configured && next ? { provider: next.provider, id: next.id, ...(next.provider === 'local' ? { localServer: next.localServer ?? '' } : {}), ...(routed ? { routed: true as const, frontier: settings?.ai.frontier ?? null } : {}) } : null),
+    [configured, next?.provider, next?.id, settings?.ai.local.baseURL, routed, settings?.ai.frontier]
   );
   const changeQueued = (q: QueuedMessage, change: Partial<QueuedMessage> | null) => setState({ chatQueue: updateQueued(getState().chatQueue, q.conversationId, q.id, change) });
   const STOPPED = 'You stopped the request before it.';
@@ -1526,7 +1527,7 @@ export function Chat() {
     // It goes on its own only where it was meant to go when it was queued, and to a model known to have this
     // conversation's messages, as a handed request does.
     if (!destination) return holdQueued(queued, 'The AI is not set up. Connect a provider, then send it.');
-    if (!sameDestination(queued, destination) || (!routed && !!switchNotice(msgs, next)) || (msgs.length > 0 && next?.id == null)) return holdQueued(queued, 'Your next message goes to another model now. Check the model under the box, then send it.');
+    if (!sameDestination(queued, destination) || !!chatNotice(msgs, next, routed) || (msgs.length > 0 && next?.id == null)) return holdQueued(queued, 'Your next message goes to another model now. Check the model under the box, then send it.');
     sendQueued(queued, true);
     // `send` reads the state it needs when it runs; `next` is compared by what it names.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1792,8 +1793,12 @@ export function Chat() {
   // Where the next message goes, as Settings say now: the provider statuses that carry the warning can lag behind.
   const remoteHost = provider?.id === 'local' ? remoteServerHost(next?.localServer) : null;
   // Where the page goes leads, in one line under the starters; what is sent of files and images is a click away.
-  const privacyLead =
-    provider?.id === 'local' && configured
+  // A chat that routes (#3866) may send to the free tier, the author's fine-tuned local model, or the frontier model
+  // Settings choose for routing.
+  const frontierLabel = settings?.ai.frontier ? providers.find((p) => p.id === settings.ai.frontier && p.configured)?.label : undefined;
+  const privacyLead = routed
+    ? `Page text and structure go to SiteOrigin AI over the internet${frontierLabel ? ` or, for bigger work, to ${frontierLabel}` : ''}, or to a fine-tuned model on this computer when one is set up.`
+    : provider?.id === 'local' && configured
       ? provider.warning
         ? ''
         : remoteHost
@@ -2504,7 +2509,7 @@ export function Chat() {
               rows around it show them. */}
           {!asking && (
             <span id={`${headroomId}-sends`} className="sr-only">
-              {[askMode ? 'Ask, read only' : 'Edit', scopeName.replace(/^[^:]*: /, ''), next ? (routed ? 'Automatic model' : next.id ? next.label : providerLabel(next.provider, next.localServer)) : ''].filter(Boolean).join(', ')}
+              {[askMode ? 'Ask, read only' : 'Edit', scopeName.replace(/^[^:]*: /, ''), next ? (routed ? 'Automatic routing' : next.id ? next.label : providerLabel(next.provider, next.localServer)) : ''].filter(Boolean).join(', ')}
             </span>
           )}
           <textarea

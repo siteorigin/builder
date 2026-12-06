@@ -89,6 +89,8 @@ export interface SwitchNotice {
    * been for a server on this computer or for no model yet.
    */
   leavesComputer: boolean;
+  /** The chat routes automatically (#3866): the next message may go to any hosted tier, not to `next` alone. */
+  routed?: true;
 }
 
 /**
@@ -118,6 +120,17 @@ export function switchNotice(messages: readonly ChatMessage[], next: NextRecipie
   return { next, earlier, unknown, leavesComputer: leavesComputer(next) && (unknown || earlier.some((t) => !leavesComputer(t))) };
 }
 
+/**
+ * The notice for a chat's next message. A chat that routes automatically (#3866) sends each request to the tier that
+ * suits it, so a model it has not used lately is no news in itself; recent messages a model on this computer handled
+ * that may now go to a hosted one still are, and are said.
+ */
+export function chatNotice(messages: readonly ChatMessage[], next: NextRecipient | null, routed: boolean): SwitchNotice | null {
+  const n = switchNotice(messages, next);
+  if (!routed) return n;
+  return n?.leavesComputer ? { ...n, routed: true } : null;
+}
+
 /** The author's own messages, kept as one array per conversation so the composer's replay plan stays cached. */
 const authored = new WeakMap<readonly ChatMessage[], readonly ChatMessage[]>();
 function authorMessages(messages: readonly ChatMessage[]): readonly ChatMessage[] {
@@ -135,6 +148,7 @@ function names(list: string[]): string {
 /** The notice in plain words: who gets what, and which models the conversation was with until now. */
 export function switchNoticeText(n: SwitchNotice): string {
   const [to, ...from] = turnModelTexts([n.next, ...n.earlier]);
+  if (n.routed) return `Automatic routing may send your next message to a hosted model with recent messages from your conversation${n.earlier.length ? ` with ${names(from)}` : ''}. Those messages leave this computer.`;
   const withWhom = n.earlier.length ? ` with ${names(from)}` : '';
   const leaves = n.leavesComputer ? ' Those messages leave this computer.' : '';
   return `Your next message goes to ${to} with recent messages from your conversation${withWhom}.${leaves}`;
