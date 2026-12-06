@@ -270,6 +270,23 @@ describe('layouts and settings of the generators', () => {
     expect(source.posts.map((p) => [p.title, p.draft, words(p.body)])).toEqual([['Fenced', true, 'Body'], ['Blank', true, 'Body']]);
   });
 
+  it('reads Eleventy’s JavaScript front matter without running it, and names what it can’t read (#3657)', async () => {
+    const source = await readMarkdownFolder(
+      folder({
+        'fifthpost.md': '---js\nconst title = "This is a fifth post";\nconst date = "2023-01-23";\nconst draft = true;\n---\nBody',
+        'object.md': "---js\n{\n  title: 'Object', // said\n  date: \"2024-02-03\",\n  tags: ['a', `b`],\n}\n---\nBody",
+        'computed.md': '---js\nconst title = "Computed";\nconst date = new Date(Date.now());\n---\nBody'
+      }),
+      {}
+    );
+    const byFile = Object.fromEntries(source.posts.map((p) => [p.from, p]));
+    expect([byFile['fifthpost.md'].title, byFile['fifthpost.md'].date, byFile['fifthpost.md'].draft, words(byFile['fifthpost.md'].body)]).toEqual(['This is a fifth post', '2023-01-23', true, 'Body']);
+    expect([byFile['object.md'].title, byFile['object.md'].date, byFile['object.md'].draft, byFile['object.md'].tags.map((t) => t.label), words(byFile['object.md'].body)]).toEqual(['Object', '2024-02-03', false, ['a', 'b'], 'Body']);
+    const computed = byFile['computed.md'];
+    expect([computed.title, computed.draft, computed.draftReason, words(computed.body)]).toEqual(['Computed', true, 'its date setting is JavaScript the import can’t read', 'Body']);
+    expect(computed.notes.join(' ')).toContain('its date is set by JavaScript the import can’t read');
+  });
+
   it('reads a list under a comment, an .htm address as a file, and a link by a post’s old address', async () => {
     const source = await readMarkdownFolder(
       folder({ 'a.md': post('A', 'permalink: /archive/index.htm\naliases: # former\n  # first\n  - /legacy/special.html\n'), 'special.md': post('Special'), 'z.md': post('Z', '', '[old](/legacy/special.html)') }),

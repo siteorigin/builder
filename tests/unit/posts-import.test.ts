@@ -458,6 +458,37 @@ describe('reading a folder of Markdown posts', () => {
     expect(fm).toEqual({ data: { tags: ['hugo', 'static-sites'], draft: true }, problems: [], unreadable: [], body: '' });
   });
 
+  it('reads JavaScript front matter’s plain values without running it (#3657)', () => {
+    // Declarations, without semicolons, after a pattern holding brackets and quotes; under either name for the language.
+    for (const fence of ['---js', '---javascript', '--- js']) {
+      expect(readFrontmatter(`${fence}\nconst re = /[),;}'"]/g\nexport const title = \`It's "here"\`\nlet date = new Date("2023-01-23"), draft = false\nvar tags = ["a", 'b', ""]\nconst order = -2\nconst nothing = null\n---\nBody`), fence).toEqual({
+        data: { title: 'It\'s "here"', date: '2023-01-23', draft: false, tags: ['a', 'b'], order: '-2' },
+        problems: ['its re is set by JavaScript the import can’t read'],
+        unreadable: ['re'],
+        script: ['re'],
+        body: 'Body'
+      });
+    }
+    // An object literal: a method, a value worked out, a nested one, a quoted name.
+    expect(readFrontmatter('---js\n// The post\n{\n  "title": "Object",\n  permalink(data) { data.page.x = 1; return "/x/"; },\n  date: `${2023}-01-01`,\n  eleventyNavigation: { key: "Home" },\n  draft: true,\n}\n---\n')).toEqual({
+      data: { title: 'Object', draft: true },
+      problems: ['its permalink is set by JavaScript the import can’t read', 'its date is set by JavaScript the import can’t read'],
+      unreadable: ['permalink', 'date', 'eleventynavigation'],
+      script: ['permalink', 'date'],
+      skipped: ['eleventynavigation'],
+      body: ''
+    });
+    // Code that gives a setting a new value, or isn't a declaration, could make the post a draft.
+    for (const code of ['let draft = false;\nconst tags = (draft = true, ["news"]);', 'let draft = false;\nif (Math.random()) draft = true;', '{ draft: false, ...more }']) {
+      const fm = readFrontmatter(`---js\n${code}\n---\nBody`);
+      expect([fm.data.draft, fm.unreadable.includes('draft'), fm.script?.includes('draft'), fm.problems.at(-1), fm.body], code).toEqual([undefined, true, true, 'it runs JavaScript the import can’t read', 'Body']);
+    }
+    // JavaScript that can't be read at all still leaves the post's text alone, and holds it as a draft.
+    expect(readFrontmatter('---js\nconst title = "Broken\n---\nBody')).toEqual({ data: {}, problems: ['its settings are JavaScript the import can’t read'], unreadable: ['draft', 'published'], script: ['draft', 'published'], body: 'Body' });
+    const twice = readFrontmatter('---js\nconst title = "a";\nvar Title = "b";\n---\n');
+    expect([twice.data, twice.unreadable, twice.problems]).toEqual([{}, ['title'], ['title is given twice']]);
+  });
+
   it('reads the Markdown posts use', () => {
     expect(markdownToHtml('Para *em* and __strong__ and snake_case_name.\n\n- a\n  - nested\n- b\n\n```\n<b>code</b>\n```\n\n| A | B |\n|---|---|\n| 1 | 2 |')).toBe(
       '<p>Para <em>em</em> and <strong>strong</strong> and snake_case_name.</p>\n<ul><li>a\n<ul><li>nested</li></ul></li><li>b</li></ul>\n<pre>&lt;b&gt;code&lt;/b&gt;</pre>\n<table><thead><tr><th>A</th><th>B</th></tr></thead><tbody><tr><td>1</td><td>2</td></tr></tbody></table>'

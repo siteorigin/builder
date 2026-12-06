@@ -1,6 +1,6 @@
 /**
  * Markdown posts, as static site generators keep them: a file with optional frontmatter (YAML between `---` lines,
- * TOML between `+++` lines, or a JSON object) and a Markdown body. The body becomes HTML (`@shared/markdown-html`) and is read by the same HTML reader a
+ * TOML between `+++` lines, a JSON object, or Eleventy's `---js`, read and never run) and a Markdown body. The body becomes HTML (`@shared/markdown-html`) and is read by the same HTML reader a
  * WordPress post is, so raw HTML inside Markdown is cleaned by the same rules.
  *
  * Only the common subset is read: headings, paragraphs, quotes, lists (task lists among them), code, tables, links,
@@ -9,6 +9,8 @@
  * text in triple quotes, over as many lines as they take). Anything else in frontmatter
  * (nested settings, anchors) is passed over; a value the import needs that it cannot read is reported.
  */
+
+import { Parser } from 'acorn';
 
 /** A frontmatter value: text, true/false, or a list of words. */
 export type FrontValue = string | boolean | string[];
@@ -19,6 +21,8 @@ export interface Frontmatter {
   problems: string[];
   /** Keys given a value that could not be read: a post never takes a guess at what they meant. */
   unreadable: string[];
+  /** Keys among `unreadable` whose value is JavaScript worked out when it runs (`---js`), so said. */
+  script?: string[];
   /** Settings passed over without a word said of them: nested ones and TOML's tables, each by its own name. */
   skipped?: string[];
   body: string;
@@ -382,6 +386,156 @@ function readJson(json: string, body: string): Frontmatter {
   return { data, problems, unreadable: [...unreadable], ...(skipped.size ? { skipped: [...skipped] } : {}), body };
 }
 
+/** An Acorn syntax node, as far as reading settings needs one. */
+type JsNode = { type: string; [k: string]: unknown };
+
+/** What a JavaScript value is: a plain one read, nothing (null, undefined), settings within it, or worked out when it runs. */
+type JsValue = { kind: 'plain'; value: FrontValue } | { kind: 'none' } | { kind: 'nested' } | { kind: 'computed' };
+
+/** Text a value gives as written, a template's without values put in it: undefined when it is no such text. */
+function jsText(node: JsNode): string | undefined {
+  if (node.type === 'Literal' && typeof node.value === 'string') return node.value;
+  if (node.type === 'TemplateLiteral' && !(node.expressions as JsNode[]).length) {
+    const cooked = (node.quasis as { value: { cooked: string | null } }[])[0]?.value.cooked;
+    return cooked ?? undefined;
+  }
+  return undefined;
+}
+
+/** A value as written, read without running it: text, a number, true or false, a list of words, or a date given as text. */
+function jsValue(node: JsNode): JsValue {
+  const text = jsText(node);
+  if (text !== undefined) return { kind: 'plain', value: text };
+  if (node.type === 'Literal') {
+    if (typeof node.value === 'boolean') return { kind: 'plain', value: node.value };
+    if (typeof node.value === 'number' && Number.isFinite(node.value)) return { kind: 'plain', value: String(node.value) };
+    if (node.value === null && !('regex' in node) && !('bigint' in node)) return { kind: 'none' };
+    return { kind: 'computed' };
+  }
+  if (node.type === 'Identifier' && node.name === 'undefined') return { kind: 'none' };
+  const arg = node.argument as JsNode | undefined;
+  if (node.type === 'UnaryExpression' && node.operator === '-' && arg?.type === 'Literal' && typeof arg.value === 'number') return { kind: 'plain', value: String(-arg.value) };
+  // A date given as text: `new Date("2024-03-01")`.
+  const args = node.arguments as JsNode[] | undefined;
+  if (node.type === 'NewExpression' && (node.callee as JsNode).type === 'Identifier' && (node.callee as JsNode).name === 'Date' && args?.length === 1) {
+    const day = jsText(args[0]);
+    if (day !== undefined) return { kind: 'plain', value: day };
+  }
+  if (node.type === 'ArrayExpression') {
+    const items = node.elements as (JsNode | null)[];
+    const words = items.map((x) => (x ? jsText(x) : undefined));
+    if (words.every((w) => w !== undefined)) return { kind: 'plain', value: (words as string[]).filter(Boolean) };
+    // A list of other plain values is passed over as JSON's is; one worked out when it runs is not.
+    return items.every((x) => x && x.type === 'Literal') ? { kind: 'nested' } : { kind: 'computed' };
+  }
+  if (node.type === 'ObjectExpression') return { kind: 'nested' };
+  return { kind: 'computed' };
+}
+
+/**
+ * Whether code gives a name a new value (`draft = true`, `draft++`, `[draft] = …`) or could run text as code: then any
+ * setting may change. A change inside a setting's own value (`data.url = …`) changes no other setting.
+ */
+function jsWrites(node: unknown): boolean {
+  if (!node || typeof node !== 'object') return false;
+  if (Array.isArray(node)) return node.some(jsWrites);
+  const n = node as JsNode;
+  const target = (n.type === 'AssignmentExpression' ? n.left : n.type === 'UpdateExpression' ? n.argument : null) as JsNode | null;
+  if (target && target.type !== 'MemberExpression') return true;
+  if (n.type === 'Identifier' && (n.name === 'eval' || n.name === 'Function')) return true;
+  return Object.entries(n).some(([k, v]) => k !== 'loc' && typeof v === 'object' && jsWrites(v));
+}
+
+/**
+ * Eleventy's JavaScript front matter (`---js`), read without running any of it: an object literal, or (Eleventy 3)
+ * top-level `const`, `let` and `var` declarations, each giving a setting. Plain values are read as JSON's are; a value
+ * worked out when it runs (a call, another name, a sum) is named as JavaScript the import can't read. Code that is no
+ * declaration, or that changes a value, could set anything, a draft setting among them, so that can't be read either.
+ */
+function readJs(src: string, body: string): Frontmatter {
+  const uncertain = ['draft', 'published'];
+  const unreadableJs: Frontmatter = { data: {}, problems: ['its settings are JavaScript the import can’t read'], unreadable: uncertain, script: uncertain, body };
+  const object = /^\s*\{/.test(src.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, ''));
+  const options = { ecmaVersion: 'latest', sourceType: 'module', allowAwaitOutsideFunction: true, allowReturnOutsideFunction: true } as const;
+  let entries: [JsNode | null, JsNode | null][];
+  let root: JsNode;
+  let other = false;
+  try {
+    if (object) {
+      // Eleventy reads an object literal as one value, as JSON is.
+      root = Parser.parseExpressionAt(`(${src}\n)`, 0, options) as unknown as JsNode;
+      const inner = (root.type === 'ParenthesizedExpression' ? root.expression : root) as JsNode;
+      if (inner.type !== 'ObjectExpression') return unreadableJs;
+      entries = (inner.properties as JsNode[]).map((p) => {
+        // A spread or a computed name can give any setting.
+        if (p.type !== 'Property' || p.computed) return (other = true), [null, null];
+        // A method or a name standing for its value is worked out when it runs.
+        return [p.key as JsNode, p.kind === 'init' && !p.method && !p.shorthand ? (p.value as JsNode) : null];
+      });
+    } else {
+      root = Parser.parse(src, options) as unknown as JsNode;
+      entries = [];
+      for (let s of root.body as JsNode[]) {
+        if (s.type === 'ExportNamedDeclaration' && s.declaration) s = s.declaration as JsNode;
+        if (s.type === 'EmptyStatement' || s.type === 'ImportDeclaration') continue;
+        if (s.type !== 'VariableDeclaration') {
+          // A function or class is a setting worked out when it runs; other code could set anything.
+          const id = s.id as JsNode | null | undefined;
+          if ((s.type === 'FunctionDeclaration' || s.type === 'ClassDeclaration') && id) entries.push([id, null]);
+          else other = true;
+          continue;
+        }
+        for (const d of s.declarations as JsNode[]) {
+          if ((d.id as JsNode).type !== 'Identifier') other = true;
+          else entries.push([d.id as JsNode, (d.init as JsNode | null) ?? { type: 'Identifier', name: 'undefined' }]);
+        }
+      }
+    }
+  } catch {
+    return unreadableJs;
+  }
+  const data: Record<string, FrontValue> = {};
+  const problems: string[] = [];
+  const unreadable = new Set<string>();
+  const computed = new Set<string>();
+  const skipped = new Set<string>();
+  const given = new Set<string>();
+  for (const [k, v] of entries) {
+    if (!k) continue;
+    const name = k.type === 'Identifier' ? (k.name as string) : String(k.value);
+    const key = name.toLowerCase();
+    if (given.has(key)) {
+      problems.push(`${key} is given twice`);
+      unreadable.add(key);
+      computed.delete(key);
+      skipped.delete(key);
+      continue;
+    }
+    given.add(key);
+    const value: JsValue = v ? jsValue(v) : { kind: 'computed' };
+    if (value.kind === 'plain') data[key] = value.value;
+    else if (value.kind === 'nested') (unreadable.add(key), skipped.add(key));
+    else if (value.kind === 'computed') {
+      problems.push(`its ${key} is set by JavaScript the import can’t read`);
+      unreadable.add(key);
+      computed.add(key);
+    }
+  }
+  if (other || jsWrites(root)) {
+    problems.push('it runs JavaScript the import can’t read');
+    for (const k of uncertain) unreadable.add(k), computed.add(k), skipped.delete(k);
+  }
+  for (const key of unreadable) delete data[key];
+  return {
+    data,
+    problems,
+    unreadable: [...unreadable],
+    ...(computed.size ? { script: [...computed] } : {}),
+    ...(skipped.size ? { skipped: [...skipped] } : {}),
+    body
+  };
+}
+
 /** A Markdown file's frontmatter, read, and its body. A file without frontmatter is all body. */
 export function readFrontmatter(text: string): Frontmatter {
   const src = (text.charCodeAt(0) === 0xfeff ? text.slice(1) : text).replace(/\r\n?/g, '\n');
@@ -393,16 +547,17 @@ export function readFrontmatter(text: string): Frontmatter {
     const end = jsonEnd(object);
     return end < 0 ? readJson(object, src) : readJson(object.slice(0, end), object.slice(end).replace(/^[ \t]*\n/, ''));
   }
-  // Eleventy fences its JSON, naming it (`---json`) or not.
-  const fence = /^(---(?:[ \t]*json)?|\+\+\+)[ \t]*\n/.exec(src);
+  // Eleventy fences its JSON, naming it (`---json`) or not, and names its JavaScript (`---js`).
+  const fence = /^(---(?:[ \t]*(json|js|javascript))?|\+\+\+)[ \t]*\n/.exec(src);
   if (!fence) return { data: {}, problems: [], unreadable: [], body: src };
-  const named = fence[1].endsWith('json');
-  const mark = named ? '---' : fence[1];
+  const named = fence[2] === 'json';
+  const mark = fence[2] ? '---' : fence[1];
   const lines = src.slice(fence[0].length).split('\n');
   const end = lines.findIndex((l) => l.trim() === mark || (mark === '---' && l.trim() === '...'));
   // Settings never closed can't be read, a draft setting among them included.
   if (end < 0) return { data: {}, problems: ['its frontmatter is never closed'], unreadable: ['draft', 'published'], body: src };
   const settings = lines.slice(0, end).join('\n');
+  if (fence[2] && !named) return readJs(settings, lines.slice(end + 1).join('\n'));
   if (named || (mark === '---' && /^\s*\{[\s\S]*\}\s*$/.test(settings))) return readJson(settings, lines.slice(end + 1).join('\n'));
   const read = mark === '---' ? readYaml : readToml;
   return { ...read(lines.slice(0, end), 2), body: lines.slice(end + 1).join('\n') };

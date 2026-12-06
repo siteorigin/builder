@@ -389,13 +389,18 @@ function leftOutSettings(fm: Frontmatter): string | undefined {
   return `Left out its frontmatter ${one ? 'setting' : 'settings'} ${shown.join(', ')}${more ? `, and ${more} more` : ''}: a post has no place to keep ${one ? 'it' : 'them'}.`;
 }
 
+/** Why a setting given a value could not be read: JavaScript worked out when it runs (`---js`), or anything else. */
+function cantRead(key: string, script?: string[]): string {
+  return script?.includes(key) ? `its ${key} setting is JavaScript the import can’t read` : `its ${key} setting could not be read`;
+}
+
 /**
  * Why a post whose settings give a date has none: the first date setting that is not a day of the calendar, quoted, or
  * one that could not be read. `published: true` (Jekyll) is a draft setting, not a date.
  */
-function unreadDate(data: Record<string, FrontValue>, unreadable: string[]): string | undefined {
+function unreadDate(data: Record<string, FrontValue>, unreadable: string[], script?: string[]): string | undefined {
   for (const k of DATE_KEYS) {
-    if (unreadable.includes(k)) return `its ${k} setting could not be read`;
+    if (unreadable.includes(k)) return cantRead(k, script);
     const v = data[k];
     if (v === undefined || (k === 'published' && typeof v === 'boolean')) continue;
     const shown = (Array.isArray(v) ? v.join(', ') : String(v)).trim();
@@ -616,9 +621,9 @@ export async function readMarkdownFolder(root: string, pages: RichPages, emit?: 
     report.droppedLinks = Math.max(0, report.droppedLinks - namedLost);
     notes.push(...reportNotes(report), ...links.list());
     const date = DATE_KEYS.map((k) => day(fm.data[k])).find((d) => d !== null) ?? dated;
-    const badDate = date ? undefined : unreadDate(fm.data, fm.unreadable);
-    let { draft, reason }: { draft: boolean; reason?: string } = unread ? { draft: true, reason: 'its text could not be read' } : draftOf(fm.data, fm.unreadable);
-    const held = draft ? undefined : scheduleOf(fm.data, fm.unreadable, date, today);
+    const badDate = date ? undefined : unreadDate(fm.data, fm.unreadable, fm.script);
+    let { draft, reason }: { draft: boolean; reason?: string } = unread ? { draft: true, reason: 'its text could not be read' } : draftOf(fm.data, fm.unreadable, fm.script);
+    const held = draft ? undefined : scheduleOf(fm.data, fm.unreadable, date, today, fm.script);
     if (held) [draft, reason] = [true, held];
     const full = (v: FrontValue | undefined) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 20 * FIELD_CHARS) : undefined);
     const summary = full(fm.data.description) ?? full(fm.data.excerpt) ?? full(fm.data.summary);
@@ -680,10 +685,10 @@ export async function readMarkdownFolder(root: string, pages: RichPages, emit?: 
  * after `today`. Calendar days only, as a post keeps them, so one set for later today is published. Of the publication
  * settings the first one set decides, as Hugo takes them.
  */
-function scheduleOf(data: Record<string, FrontValue>, unreadable: string[], date: string | null, today: string): string | undefined {
+function scheduleOf(data: Record<string, FrontValue>, unreadable: string[], date: string | null, today: string, script?: string[]): string | undefined {
   let publishDay: string | null = null;
   for (const k of PUBLISH_KEYS) {
-    if (unreadable.includes(k)) return `its ${k} setting could not be read`;
+    if (unreadable.includes(k)) return cantRead(k, script);
     const v = data[k];
     if (v === undefined || typeof v === 'boolean' || !String(v).trim()) continue;
     publishDay = day(v);
@@ -697,10 +702,11 @@ function scheduleOf(data: Record<string, FrontValue>, unreadable: string[], date
  * Whether a post is a draft: `draft: true` (Hugo, Eleventy, Astro) or `published: false` (Jekyll). A post saying
  * neither is published, as every generator publishes it; one whose draft setting can't be read stays a draft.
  */
-function draftOf(data: Record<string, FrontValue>, unreadable: string[]): { draft: boolean; reason?: string } {
+function draftOf(data: Record<string, FrontValue>, unreadable: string[], script?: string[]): { draft: boolean; reason?: string } {
   const d = data.draft;
   const p = data.published;
-  if (unreadable.includes('draft') || unreadable.includes('published')) return { draft: true, reason: 'its draft setting could not be read' };
+  const key = unreadable.includes('draft') ? 'draft' : 'published';
+  if (unreadable.includes(key)) return { draft: true, reason: script?.includes(key) ? 'its draft setting is JavaScript the import can’t read' : 'its draft setting could not be read' };
   if (d !== undefined && typeof d !== 'boolean') return { draft: true, reason: 'its draft setting is not true or false' };
   // A published date that is no day of the calendar is said as a date, not as a true-or-false setting.
   if (typeof p === 'string' && looksDated(p.trim()) && !day(p)) return { draft: true, reason: `its published “${p.trim().slice(0, 40)}” is not a date, such as 2024-03-01` };
