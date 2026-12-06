@@ -1786,6 +1786,8 @@ export class Controller {
       const stop = () => {
         takenOver = true;
         abort.abort();
+        // Its tools too, even once the switch has begun: they never go into a project another app has.
+        toolsAbort.abort();
       };
       staged.on('lock-lost', stop);
       await timed('create.trust', async () => trust(dir, await configHash(dir)))();
@@ -1847,14 +1849,19 @@ export class Controller {
           if (this.session === staged) this.status({ state: 'error', message: friendlyError((e as Error).message), detail: (e as Error).message });
         }).catch(() => undefined);
       });
-      if (seed || opts.starter === 'showcase') {
-        this.localDirty = true;
-        void this.flushLocalState();
+      // The editor has the project, and the author may be editing it: nothing from here undoes it.
+      try {
+        if (seed || opts.starter === 'showcase') {
+          this.localDirty = true;
+          void this.flushLocalState();
+        }
+        // A recent-projects list that cannot be saved must not undo it. Under the name it has by now: the editor shows it
+        // from the moment it is attached, and may have renamed it.
+        await addRecent(dir, projectDisplayName(staged.state), staged.state.manifest.projectId).catch(() => undefined);
+        progress({ step: 'done', message: 'Ready' });
+      } catch (e) {
+        trace('open', `the new project is open, but finishing its creation failed: ${traced(e)}`);
       }
-      // The project is open and working: a recent-projects list that cannot be saved must not undo it.
-      // Under the name it has by now: the editor shows it from the moment it is attached, and may have renamed it.
-      await addRecent(dir, projectDisplayName(staged.state), staged.state.manifest.projectId).catch(() => undefined);
-      progress({ step: 'done', message: 'Ready' });
       return { ok: true };
     } catch (e) {
       // An install still running beside the project stops, and its folder goes, whether or not it was handed over.
@@ -3025,11 +3032,14 @@ export class Controller {
     // them and removes what they left.
     const created = this.createdTools?.session === session ? this.createdTools : null;
     if (created) this.createdTools = null;
+    // Stopped from the moment this start has them by a close or a takeover, as an install of its own is (prepareAbort).
+    if (created) this.prepareAbort = created.abort;
     const held = { created };
     try {
       await this.startRuntimeSetUp(session, usable, held);
     } finally {
       if (held.created) await this.endCreatedTools(held.created);
+      if (created && this.prepareAbort === created.abort) this.prepareAbort = null;
     }
   }
 
@@ -3089,8 +3099,10 @@ export class Controller {
       const abort = (this.prepareAbort = created?.abort ?? new AbortController());
       const settingUp = created ? (created.settled ?? perf.span('create.dependencies')) : null;
       const done = this.changingTools();
+      // A line written for people replaces the last one; npm's own output never does (the preview shows it as written).
       const line = (l: string) => {
-        if (this.session === session && !abort.signal.aborted) this.status({ state: 'preparing', message: l.slice(0, 120) });
+        if (this.session !== session || abort.signal.aborted || !plainSetupLine(l)) return;
+        this.status({ state: 'preparing', message: l.slice(0, 120) });
       };
       const mayWrite = async () => this.session === session && (await session.stillOwner());
       try {
@@ -7804,6 +7816,14 @@ class FolderTakenError extends Error {}
 
 /** A website build asked for once setting the tools up has failed (#1395): Project health has the details and the way back. */
 const TOOLS_FAILED = 'The website tools could not be set up, so the website cannot be built. Open Project health and choose Reinstall website tools, then try again.';
+
+/**
+ * Whether a line from setting the website tools up is written for people (the app's own, such as a saved copy being
+ * downloaded again) rather than npm's output, which the preview would otherwise show in its place.
+ */
+export function plainSetupLine(line: string): boolean {
+  return /^[A-Z]/.test(line) && !/\bnpm\b/i.test(line);
+}
 
 export function friendlyError(msg: string): string {
   // npm was stopped for making no progress (#3835): whatever its last lines name, that is what happened.

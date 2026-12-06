@@ -42,7 +42,7 @@ vi.mock('../../src/main/settings', () => ({
 // here the install runs in the project when it is moved in, once the project is locked, as npm did there. `staged`
 // records each creation's staging: what the project held when it began, and whether it was discarded.
 const deps = vi.hoisted(() => ({
-  run: null as null | ((dir: string, signal?: AbortSignal) => Promise<void>),
+  run: null as null | ((dir: string, signal?: AbortSignal, onLine?: (l: string) => void) => Promise<void>),
   previewFails: false,
   // Whether the tools are found set up: by default, once an install into the folder has finished.
   ready: null as boolean | null,
@@ -58,13 +58,15 @@ const deps = vi.hoisted(() => ({
 }));
 vi.mock('../../src/main/runtime/manager', async () => {
   const { existsSync, readdirSync } = await import('node:fs');
-  const prepareDependencies = async (dir: string, _onLine: (l: string) => void, signal?: AbortSignal) => {
+  const prepareDependencies = async (dir: string, onLine: (l: string) => void, signal?: AbortSignal) => {
+    // npm never starts once its install has been called off.
+    if (signal?.aborted) throw new Error('Canceled');
     deps.installs++;
     // What the project held as its install began: its manifest, and its lock taken.
     deps.atInstall = { manifest: existsSync(`${dir}/siteorigin.project.json`), lock: existsSync(`${dir}/.siteorigin/lock.json`) };
     const run = deps.run;
     deps.run = null;
-    await run?.(dir, signal);
+    await run?.(dir, signal, onLine);
     deps.installed.add(dir);
   };
   return {
@@ -93,9 +95,9 @@ vi.mock('../../src/main/runtime/manager', async () => {
       onGone() {}
       notifyRevision() {}
       async start() {
-        deps.starts++;
         const { readFileSync } = await import('node:fs');
         deps.startedWith.push(readFileSync(`${this.dir}/siteorigin/site.json`, 'utf8'));
+        deps.starts++;
         if (!deps.previewFails) return;
         // It got as far as writing its own output into the project.
         const { mkdirSync, writeFileSync } = await import('node:fs');
@@ -169,16 +171,6 @@ const tree = (d: string) => (readdirSync(d, { recursive: true }) as string[]).so
 const theirLock = JSON.stringify({ pid: 1, host: 'another computer', instance: 'other-app', token: 'f00dfacef00dface', started: new Date().toISOString() });
 
 const opts = (parent: string) => ({ name: 'Meadow Studio', parentDir: parent, starter: 'business' as const, sampleImages: true });
-
-/** Part of the tools are installed, then npm waits for Cancel: it stops only once the abort arrives. */
-const untilCancelled = (dir: string, signal?: AbortSignal) => {
-  mkdirSync(join(dir, 'node_modules', 'vite'), { recursive: true });
-  writeFileSync(join(dir, 'node_modules', 'vite', 'package.json'), '{}');
-  return new Promise<void>((_resolve, reject) => {
-    if (signal?.aborted) return reject(new Error('Canceled'));
-    signal?.addEventListener('abort', () => reject(new Error('Canceled')));
-  });
-};
 
 /** Press Cancel while the project's files are written, or once it holds its lock, the last point before the switch. */
 function cancelAt(c: InstanceType<typeof Controller>, hooks: { cancelAt: Step | null }, step: 'files' | 'lock') {
@@ -378,15 +370,18 @@ describe('New project after Cancel', () => {
 describe('New project whose editor opens before its website tools are set up (#3830)', () => {
   /** npm holds until the test lets it finish, and says whether it was called off meanwhile. */
   const holdInstall = () => {
-    const held = { started: false, stopped: false, finish: () => {} };
-    deps.run = (_d, signal) =>
+    const held = { started: false, stopped: false, finish: () => {}, say: (_l: string) => {} };
+    deps.run = (_d, signal, onLine) =>
       new Promise<void>((resolve, reject) => {
         held.started = true;
         held.finish = resolve;
-        signal?.addEventListener('abort', () => {
+        held.say = (l) => onLine?.(l);
+        const stop = () => {
           held.stopped = true;
           reject(new Error('Canceled'));
-        });
+        };
+        if (signal?.aborted) return stop();
+        signal?.addEventListener('abort', stop, { once: true });
       });
     return held;
   };
@@ -402,7 +397,11 @@ describe('New project whose editor opens before its website tools are set up (#3
       expect(c.session!.readOnly).toBeFalsy();
       expect(hooks.sent.some((m) => m.channel === 'project:changed' && (m.payload as { dir: string }).dir === dir)).toBe(true);
       await vi.waitFor(() => expect(install.started).toBe(true), { timeout: 5000 });
-      expect(c.snapshot()!.runtime).toMatchObject({ state: 'preparing' });
+      expect(c.snapshot()!.runtime).toMatchObject({ state: 'preparing', message: 'Setting up website tools…' });
+      // A line written for people shows in the preview; npm's own output never replaces it.
+      install.say('A saved copy of the website tools could not be used, so it is being downloaded again…');
+      install.say('npm warn deprecated inflight@1.0.6: This module is not supported');
+      expect(c.snapshot()!.runtime).toMatchObject({ state: 'preparing', message: 'A saved copy of the website tools could not be used, so it is being downloaded again…' });
       expect(deps.starts).toBe(0);
       expect(deps.staged).toHaveLength(sampleImages ? 1 : 0);
       // An edit made meanwhile is saved as any other.
@@ -448,10 +447,47 @@ describe('New project whose editor opens before its website tools are set up (#3
     const { c, parent } = setup();
     deps.ready = true;
     expect(await c.create(opts(parent))).toEqual({ ok: true });
+    await vi.waitFor(() => expect(deps.staged.map((x) => x.discarded)).toEqual([true]), { timeout: 5000 });
     await vi.waitFor(() => expect(deps.starts).toBe(1), { timeout: 5000 });
     expect(deps.installs).toBe(0);
-    expect(deps.staged.map((x) => x.discarded)).toEqual([true]);
   });
+
+  for (const how of ['closed', 'taken over'] as const) {
+    it(`stops the install made beside it when the project is ${how} before its preview starts, and keeps the project`, async () => {
+      const { c, parent } = setup();
+      const dir = join(parent, 'meadow-studio');
+      // The preview's first start waits, so the install is still the new project's, not yet taken by a start.
+      let go!: () => void;
+      const waiting = new Promise<void>((r) => (go = r));
+      const start = c.startRuntime.bind(c);
+      vi.spyOn(c, 'startRuntime').mockImplementationOnce(() => waiting.then(start));
+      // Closing waits for the install to be stopped and its stage removed.
+      let removed = false;
+      deps.discard = async () => {
+        await new Promise((r) => setTimeout(r, 30));
+        removed = true;
+      };
+      try {
+        expect(await c.create(opts(parent))).toEqual({ ok: true });
+        expect(deps.staged.map((x) => x.discarded)).toEqual([false]);
+        if (how === 'closed') {
+          await c.close();
+          expect(removed).toBe(true);
+        } else {
+          writeFileSync(join(dir, '.siteorigin', 'lock.json'), theirLock);
+          c.session!.emit('lock-lost');
+          await vi.waitFor(() => expect(removed).toBe(true), { timeout: 5000 });
+        }
+        expect(deps.staged.map((x) => x.discarded)).toEqual([true]);
+      } finally {
+        go();
+      }
+      await new Promise((r) => setTimeout(r, 20));
+      expect(deps.installs).toBe(0);
+      expect(deps.starts).toBe(0);
+      expect(existsSync(join(dir, 'siteorigin.project.json'))).toBe(true);
+    });
+  }
 });
 
 describe('New project after a recoverable failure', () => {
@@ -830,7 +866,7 @@ describe('protecting what was already there', () => {
   }
 
   it('removes nothing when another app took over a project whose manifest it had put there first', async () => {
-    const { c, parent, hooks } = setup();
+    const { c, parent } = setup();
     const dir = join(parent, 'meadow-studio');
     mkdirSync(dir);
     const cp = fs.cp.bind(fs);

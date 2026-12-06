@@ -486,7 +486,7 @@ describe('a new project made while another is open', () => {
     vi.spyOn(ProjectSession.prototype, 'acquireLock').mockImplementation(async function (this: InstanceType<typeof ProjectSession>, ...args: Parameters<typeof acquire>) {
       const taken = await acquire.apply(this, args);
       started.push(this.dir);
-      while (![...creations.values()].every((a) => a.signal.aborted)) await new Promise((r) => setTimeout(r, 5));
+      for (const end = Date.now() + 10_000; Date.now() < end && ![...creations.values()].every((a) => a.signal.aborted); ) await new Promise((r) => setTimeout(r, 5));
       return taken;
     });
     const first = c.create(orchid(parent));
