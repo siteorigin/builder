@@ -601,7 +601,7 @@ describe('a compressed All-in-One WP Migration backup, read for the import (#370
       '2019/03/loaf-300x200.jpg': Buffer.from('small'),
       '2019/03/snow.jpg': Buffer.from('snow')
     };
-    const file = compressed('gzip', pictures, [], 'damaged-pictures.wpress');
+    const file = compressed('gzip', pictures, [], { name: 'damaged-pictures.wpress' });
     const bytes = readFileSync(file);
     for (const m of await members(bytes))
       if (m.name === 'uploads/2019/03/loaf.jpg' || m.name === 'uploads/2019/03/snow.jpg') bytes.writeUInt32BE(0, m.offset + WPRESS_HEADER);
