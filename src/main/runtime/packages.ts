@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import type { ProjectPackage } from '@shared/api';
 import { PACKAGE_SECTIONS, packageOf } from '../codecheck';
 import { NETWORK_CODES } from './availability';
+import { NPM_STALLED } from './npm-run';
 import { npmModule } from './manager';
 import { STARTER_PACKAGES } from '@shared/starter-packages';
 
@@ -152,6 +153,7 @@ export function packageFailure(req: Extract<PackageRequest, { ok: true }>, e: un
   const detail = ((e as Error | null)?.message ?? String(e)).replace(/^Installing dependencies failed \(exit [^)]*\)\.\s*/, '').trim();
   if (code === 'E404') return `npm has no package called “${req.name}”. Check its name, then try again.`;
   if (code === 'ETARGET') return `“${req.name}” has no version that matches “${req.spec.slice(req.name.length + 1)}”. Check the version, or leave it out to get the latest.`;
+  if (code === NPM_STALLED) return `npm stopped making progress while it worked out the change, so it was stopped. Check the internet connection, then try again.`;
   if (typeof code === 'string' && NETWORK_CODES.includes(code)) return `The npm registry couldn’t be reached (${code}). Check the internet connection, then try again.`;
   if (code === 'ERESOLVE') return `“${req.name}” doesn’t fit with the project’s other packages: ${detail}`;
   return `npm couldn’t ${req.verb} “${req.name}”${detail ? `: ${detail}` : '.'}`;

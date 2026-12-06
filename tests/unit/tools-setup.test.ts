@@ -137,6 +137,7 @@ vi.mock('node:child_process', async (importOriginal) => {
 
 const { WARMER_LIMITS, dependenciesReady, prepareDependencies, stageDependencies, starterTools, stopWarmers, unmarkTools } = await import('../../src/main/runtime/manager');
 const { ToolsDownloadError, lockedPackages } = await import('../../src/main/runtime/availability');
+const { NPM_LIMITS, NPM_STALLED } = await import('../../src/main/runtime/npm-run');
 const { darwinCloudFiles, makeLocalFolder, markMadeFolder, setCloudFiles, SYNC_IGNORE_ATTRIBUTE } = await import('../../src/main/runtime/cloud-files');
 
 const require = createRequire(import.meta.url);
@@ -574,6 +575,21 @@ describe('a development build, with no tools shipped', () => {
       expect(existsSync(marker())).toBe(true);
     });
 
+    it('stop at a check of the lock that makes no progress, and never run npm again for as long (#3835)', async () => {
+      rmSync(marker());
+      const limits = { ...NPM_LIMITS };
+      Object.assign(NPM_LIMITS, { stallMs: 50, graceMs: 10 });
+      try {
+        npm.hold = new Promise(() => undefined);
+        const error = await install().catch((e) => e);
+        expect(error.code).toBe(NPM_STALLED);
+        expect(commands()).toEqual([['ci', '--dry-run=true']]);
+        expect(existsSync(marker())).toBe(false);
+      } finally {
+        Object.assign(NPM_LIMITS, limits);
+      }
+    });
+
     it('are installed from nothing when a cloud drive left files of theirs in the cloud only', async () => {
       rmSync(marker());
       const asked: string[] = [];
@@ -642,6 +658,24 @@ describe('a development build, with no tools shipped', () => {
     const error = await install().catch((e) => e);
     expect(error).not.toBeInstanceOf(ToolsDownloadError);
     expect(error.message).toMatch(/ENOSPC/);
+  });
+
+  it('stops a download that makes no progress and reports it as a failed download, so Try again sets the tools up later (#3835)', async () => {
+    const limits = { ...NPM_LIMITS };
+    Object.assign(NPM_LIMITS, { stallMs: 50, graceMs: 10 });
+    try {
+      // npm hangs (a proxy that never answers, say), writing nothing, until it is stopped.
+      npm.hold = new Promise(() => undefined);
+      const error = await install().catch((e) => e);
+      expect(error).toBeInstanceOf(ToolsDownloadError);
+      expect(error.code).toBe(NPM_STALLED);
+      expect(error.message).toMatch(/npm made no progress/);
+      expect(modes()).toEqual([['--prefer-offline']]);
+      expect(npm.runs[0]).toContain('--loglevel=http');
+      expect(existsSync(marker())).toBe(false);
+    } finally {
+      Object.assign(NPM_LIMITS, limits);
+    }
   });
 
   it('cannot promise anything without a lock, and says a download may happen', async () => {

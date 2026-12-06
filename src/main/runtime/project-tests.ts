@@ -18,6 +18,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { LineTail } from './line-tail';
+import { endTree } from './process-tree';
 
 export type TestOutcome = { status: 'passed' | 'failed' | 'cancelled' | 'timed-out'; exitCode: number | null; summary: string } | { status: 'not-started'; exitCode: null; summary: string };
 
@@ -79,33 +80,6 @@ async function nodeShim(execPath: string, platform: NodeJS.Platform): Promise<st
     throw e;
   }
   return dir;
-}
-
-/** End a run's whole tree of processes: its group on macOS and Linux, its tree through taskkill on Windows. */
-function endTree(child: ChildProcess, platform: NodeJS.Platform, signal: NodeJS.Signals, spawn: NonNullable<ProjectTestOptions['spawn']>) {
-  const pid = child.pid;
-  if (pid === undefined) return;
-  if (platform === 'win32') {
-    try {
-      const killer = spawn(join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'taskkill.exe'), ['/pid', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
-      // taskkill that could not end the tree ends the process itself at least.
-      killer.on('error', () => child.kill());
-      killer.on('exit', (code) => code !== 0 && child.kill());
-    } catch {
-      child.kill();
-    }
-    return;
-  }
-  try {
-    process.kill(-pid, signal);
-  } catch {
-    // The group is gone already, or the process never led one: the process itself, then.
-    try {
-      child.kill(signal);
-    } catch {
-      /* gone */
-    }
-  }
 }
 
 /** Run the project's `npm test` once, to its end, a stop (`signal`) or its deadline. Never rejects. */

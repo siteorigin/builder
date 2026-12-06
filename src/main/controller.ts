@@ -133,6 +133,7 @@ import {
   type ProjectCheckRun
 } from '@shared/code-workspace';
 import { NETWORK_CODES, ToolsDownloadError } from './runtime/availability';
+import { NPM_STALLED } from './runtime/npm-run';
 import { createPreviewStage, removePreviewStage, sweepPreviewStages, syncPreviewStage } from './runtime/stage';
 import { nativeStore } from './runtime/native-store';
 import { clearComponentPreviews, componentPreviewsLeft, previewSpec, removeComponentPreview, writeComponentPreview } from './runtime/component-preview';
@@ -1783,8 +1784,10 @@ export class Controller {
         // The tools needed a download and the registry could not be reached (offline, say). The project itself is
         // complete and this app's, so it opens for editing, its preview saying what is missing, with Try again. A
         // cancel, a takeover or any other failure removes it as before.
-        if (!(e instanceof ToolsDownloadError) || signal.aborted || takenOver || !(await staged.stillOwner()) || signal.aborted) throw e;
-        toolsMissing = { state: 'error', message: friendlyError(e.message), detail: e.message };
+        // So does one that stopped making progress (#3835), wherever it stalled.
+        const stalled = (e as { code?: unknown } | null)?.code === NPM_STALLED;
+        if (!(e instanceof ToolsDownloadError || stalled) || signal.aborted || takenOver || !(await staged.stillOwner()) || signal.aborted) throw e;
+        toolsMissing = { state: 'error', message: friendlyError((e as Error).message), detail: (e as Error).message };
       }
       if (signal.aborted) throw new Error('Canceled');
       // From the moment the open project starts closing, the new one is replacing it: there is nothing left to cancel.
@@ -7707,6 +7710,9 @@ class FolderTakenError extends Error {}
 const TOOLS_FAILED = 'The website tools could not be set up, so the website cannot be built. Open Project health and choose Reinstall website tools, then try again.';
 
 export function friendlyError(msg: string): string {
+  // npm was stopped for making no progress (#3835): whatever its last lines name, that is what happened.
+  if (/npm made no progress for \d+ minutes?/.test(msg))
+    return 'Setting up the website tools stopped making progress, so it was stopped. A proxy, a network sign-in page or another program holding a file can cause this. Try again.';
   if (/Downloading the website tools failed|network|offline|ENOTCACHED/i.test(msg) || NETWORK_CODES.some((code) => msg.includes(code)))
     return 'The website tools could not be downloaded. Check your internet connection and try again. A connection is only needed once.';
   if (/ENOSPC/i.test(msg)) return 'Your disk is full. Free up some space and try again.';
