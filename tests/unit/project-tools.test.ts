@@ -149,9 +149,17 @@ describe('where a project’s tools are', () => {
     type Middleware = (req: { method: string; url: string; originalUrl?: string }, res: PassThrough & { setHeader: (n: string, v: unknown) => void }, next: () => void) => void;
     /** The plugin as a preview server of the project `site` runs it on `platform`: what it resolves, and what it serves. */
     function run(platform: NodeJS.Platform, allowed: (file: string) => boolean, site = 'D:/site', base = '/') {
-      const plugin = crossDrivePlugin(site, (_config, file) => allowed(file), platform);
+      const clientConfig = { consumer: 'client' };
+      const plugin = crossDrivePlugin(
+        site,
+        (config, file) => {
+          expect(config).toBe(clientConfig);
+          return allowed(file);
+        },
+        platform
+      );
       const used: Middleware[] = [];
-      const server = { middlewares: { use: (m: Middleware) => used.push(m) }, config: { base, server: { headers: { 'X-Preview': 'yes' } } } };
+      const server = { middlewares: { use: (m: Middleware) => used.push(m) }, config: { base, server: { headers: { 'X-Preview': 'yes' } } }, environments: { client: { config: clientConfig } } };
       const post = (plugin.configureServer as (s: unknown) => (() => void) | undefined)(server);
       post?.();
       const resolveId = plugin.resolveId as (this: unknown, id: string, importer: string | undefined, options: object) => unknown;

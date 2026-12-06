@@ -1,0 +1,5 @@
+# Build-generated sources, vendored assets and byte-sensitive fixture inputs.
+package-lock.json
+src/generator/*.generated.ts
+src/shared/icons.ts
+tests/unit/fixtures/

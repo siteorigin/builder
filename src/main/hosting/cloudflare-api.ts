@@ -7,8 +7,8 @@
  * failure is shown to the author only with them taken out, and no request or reply is logged.
  */
 import { posix } from 'node:path';
-import { blake3 } from '@noble/hashes/blake3';
-import { bytesToHex } from '@noble/hashes/utils';
+import { blake3 } from '@noble/hashes/blake3.js';
+import { bytesToHex } from '@noble/hashes/utils.js';
 import { HOSTING_SIGNIN_FEATURE_DOING, namesInWords, type DnsManager, type HostingAccount, type HostingPermissionNeed, type HostingSignInFeature } from '@shared/hosting';
 import { DOCUMENT_FORMATS } from '@shared/document-files';
 import { VIDEO_FORMATS } from '@shared/video-files';

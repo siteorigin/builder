@@ -988,7 +988,7 @@ function editEverywhere(definitionId: string) {
 }
 
 /** The place part of a usage line: the place's name gives way before its "+N" does. */
-function Where({ text }: { text: string }) {
+function InsertItemLocation({ text }: { text: string }) {
   if (!text) return null;
   const more = / \+\d+$/.exec(text)?.[0];
   return (
@@ -2039,7 +2039,7 @@ export function InsertPanel() {
           {justAdded(it) ? <Check /> : it.code ? <Code /> : <Component />}
         </span>
         <span className="use">{u?.short ?? 'Not used'}</span>
-        <Where text={after} />
+        <InsertItemLocation text={after} />
       </>
     );
   };
@@ -2208,7 +2208,7 @@ export function InsertPanel() {
               <strong>{it.name}</strong>
               <small className="insert-lib-meta">
                 <span className="insert-lib-chip">{it.code ? 'Code' : it.saved?.role === 'element' ? 'Element' : 'Section'}</span>
-                <Where text={it.saved?.from ? `From ${it.saved.from}` : ''} />
+                <InsertItemLocation text={it.saved?.from ? `From ${it.saved.from}` : ''} />
               </small>
               <span className="sr-only">, {savedWho(it)}</span>
             </span>
@@ -2429,7 +2429,7 @@ export function InsertPanel() {
                           : (
                             <span className="insert-lib-meta">
                               <span className="use">{[it.code ? 'Code' : '', it.variant ? `${it.variant.axis} option` : (it.usage?.short ?? '')].filter(Boolean).join(' · ')}</span>
-                              {!it.variant && <Where text={it.usage?.status === 'used' ? it.usage.where : it.themeCopy ? 'Theme copy' : it.copyOf ? `Copy of ${it.copyOf}` : ''} />}
+                              {!it.variant && <InsertItemLocation text={it.usage?.status === 'used' ? it.usage.where : it.themeCopy ? 'Theme copy' : it.copyOf ? `Copy of ${it.copyOf}` : ''} />}
                             </span>
                           )}
                     </small>

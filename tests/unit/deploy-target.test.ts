@@ -169,7 +169,7 @@ describe('the deployment target', () => {
     expect(lock.packages['node_modules/@sveltejs/adapter-server']).toMatchObject({ version: '0.2.0' });
     // Each host's adapter (#2523) is pinned, and added before the site's first build for that host (#3820): a new
     // project has none of them, nor anything only they bring (#3823).
-    expect(HOST_TOOL_PINS).toEqual({ '@sveltejs/adapter-vercel': '7.0.5', '@sveltejs/adapter-netlify': '7.1.0', '@sveltejs/adapter-cloudflare': '9.0.1', wrangler: '4.168.0' });
+    expect(HOST_TOOL_PINS).toEqual({ '@sveltejs/adapter-vercel': '7.0.5', '@sveltejs/adapter-netlify': '7.1.1', '@sveltejs/adapter-cloudflare': '9.0.1', wrangler: '4.171.0' });
     for (const name of Object.keys(HOST_TOOL_PINS)) {
       expect(pkg.devDependencies[name], name).toBeUndefined();
       expect(lock.packages[''].devDependencies[name], name).toBeUndefined();

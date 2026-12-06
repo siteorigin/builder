@@ -44,6 +44,8 @@ What a theme ships beyond its components (page layouts, patterns, site kits, sty
 
 ## Checks
 
+Run `npm run check:code` to check formatting, linting and dependency usage. Run `npm run format` to apply the formatter. Prettier covers the app, Workers, build scripts and tests, with generated files and byte-sensitive fixtures excluded. Oxlint checks for correctness issues. Knip checks for unused files and dependencies, undeclared dependencies and unresolved imports across the Builder and its Workers.
+
 Every change needs:
 
 ```sh

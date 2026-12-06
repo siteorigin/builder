@@ -11,8 +11,8 @@ export const STARTER_PACKAGES: ReadonlySet<string> = new Set(['@sveltejs/adapter
  */
 export const HOST_TOOL_VERSIONS = {
   vercel: { '@sveltejs/adapter-vercel': '7.0.5' },
-  netlify: { '@sveltejs/adapter-netlify': '7.1.0' },
-  cloudflare: { '@sveltejs/adapter-cloudflare': '9.0.1', wrangler: '4.168.0' }
+  netlify: { '@sveltejs/adapter-netlify': '7.1.1' },
+  cloudflare: { '@sveltejs/adapter-cloudflare': '9.0.1', wrangler: '4.171.0' }
 } as const satisfies Record<string, Readonly<Record<string, string>>>;
 
 /** The hosts whose build of a site with a server needs packages a new project lacks. */
