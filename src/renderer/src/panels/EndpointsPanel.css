@@ -33,8 +33,7 @@
   .ep-editor .code-status:has(> .code-status-hint) > .code-status-item:first-child { display: none; }
   .ep-tester, .ep-env { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; border-top: 1px solid var(--border); }
   .ep-method { flex: none; width: auto; }
-  .ep-path { flex: 1 1 160px; min-width: 0; font-family: var(--mono); font-size: 12px; }
-  .ep-text { font-family: var(--mono); font-size: 12px; resize: vertical; }
+  .ep-path { flex: 1 1 160px; min-width: 0; }
   .ep-answer { display: flex; flex-direction: column; gap: 6px; }
   .ep-status { display: flex; gap: 10px; align-items: baseline; font-size: 12px; }
   .ep-code { font-family: var(--mono); font-weight: 600; }

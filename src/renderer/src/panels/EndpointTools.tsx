@@ -13,7 +13,7 @@ import { secretEnvName } from '@shared/sources';
 import { credentialsChanged, onCredentialsChanged } from '../lib/credentials';
 import { api, confirmDialog, setState } from '../store';
 import { ENDPOINTS_SHOWN } from '../lib/site-settings';
-import { Field } from '../components/ui';
+import { CodeArea, Field } from '../components/ui';
 
 /** A route as a first address to test: its parameters (`[id]`, `[...rest]`) left for the author to fill in. */
 const testPath = (route: string) => route;
@@ -131,7 +131,7 @@ export function EndpointTester({ opening, route, target, methods, previewReady, 
             </option>
           ))}
         </select>
-        <input className="input ep-path" aria-label="Address and query" value={path} spellCheck={false} placeholder="/api/search?q=chairs" aria-describedby={unfilled ? hintId : undefined} onChange={(e) => setPath(e.target.value)} />
+        <input className="input code ep-path" aria-label="Address and query" value={path} spellCheck={false} autoCorrect="off" autoCapitalize="off" placeholder="/api/search?q=chairs" aria-describedby={unfilled ? hintId : undefined} onChange={(e) => setPath(e.target.value)} />
       </div>
       {unfilled && (
         <p className="faint ep-path-hint" id={hintId}>
@@ -139,11 +139,18 @@ export function EndpointTester({ opening, route, target, methods, previewReady, 
         </p>
       )}
       <Field label="Headers" hint="One per line, as Name: value.">
-        <textarea className="textarea ep-text ep-headers-text" rows={2} spellCheck={false} value={headers} onChange={(e) => setHeaders(e.target.value)} />
+        <CodeArea className="ep-headers-text" rows={3} value={headers} onChange={(e) => setHeaders(e.target.value)} />
       </Field>
       {hasBody && (
-        <Field label="Body">
-          <textarea className="textarea ep-text ep-body-text" rows={4} spellCheck={false} value={body} placeholder={'{ "q": "chairs" }'} onChange={(e) => setBody(e.target.value)} />
+        <Field
+          label="Body"
+          hint={
+            <span className="code-example">
+              For example, <code>{'{ "q": "chairs" }'}</code>
+            </span>
+          }
+        >
+          <CodeArea className="ep-body-text" rows={4} value={body} onChange={(e) => setBody(e.target.value)} />
         </Field>
       )}
       <div className="ep-send">

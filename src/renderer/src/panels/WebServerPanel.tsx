@@ -26,7 +26,7 @@ import { NODE_SERVER_MIN_VERSION } from '@shared/deploy-target';
 import { WEB_SERVER_STARTUP_FILE, webServerAppSetupValues, webServerNodeUnavailableMessage } from '@shared/web-server-app';
 import { checkPublicUrl, checkSiteUrl } from '@shared/public-url';
 import { api, applyOps, getState, useStore } from '../store';
-import { Segmented, Spinner } from '../components/ui';
+import { CodeArea, Segmented, Spinner } from '../components/ui';
 import type { HostPanelProps } from './PublishPanel';
 import { TOKEN_KEPT } from './HostPanelParts';
 import { CopyText } from '../components/CopyText';
@@ -603,7 +603,7 @@ export function WebServerPanel({ binding, bindings, mode, disabled, refresh, hol
               <>
                 <div className="field">
                   <label htmlFor={`${ids}-key`}>Private key</label>
-                  <textarea ref={credentialRef} id={`${ids}-key`} className="input web-server-key" autoComplete="off" spellCheck={false} rows={4} value={draft.privateKey} readOnly={off} placeholder={keepsCredential && !refused ? 'Saved: leave empty to keep it' : ''} aria-invalid={refused || fieldProblem?.field === 'credential' || undefined} aria-describedby={described(refused && `${ids}-refused`, fieldProblem?.field === 'credential' && `${ids}-credential-problem`, `${ids}-key-hint`, `${ids}-kept`)} onChange={(e) => set('privateKey', e.target.value)} />
+                  <CodeArea ref={credentialRef} id={`${ids}-key`} className="web-server-key" rows={4} value={draft.privateKey} readOnly={off} placeholder={keepsCredential && !refused ? 'Saved: leave empty to keep it' : ''} aria-invalid={refused || fieldProblem?.field === 'credential' || undefined} aria-describedby={described(refused && `${ids}-refused`, fieldProblem?.field === 'credential' && `${ids}-credential-problem`, `${ids}-key-hint`, `${ids}-kept`)} onChange={(e) => set('privateKey', e.target.value)} />
                   {refused && (
                     <p className="field-error" id={`${ids}-refused`} role="alert" data-testid="web-server-refused">
                       {refusedText}

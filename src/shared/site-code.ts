@@ -732,10 +732,13 @@ function checkValue(r: CssReader, value: string, at: number, custom: boolean): v
 /** Each address points somewhere every page can load it from. */
 function checkAddresses(r: CssReader, addresses: ScannedValue['addresses'], at: number): void {
   for (const a of addresses) if (a.escaped) r.fail('A function’s name cannot hold an escape.', at + a.at);
-  else if (!usableUrl(a.target)) r.fail(a.set ? `“${a.target.slice(0, 60)}” in image-set() ${URL_NEEDS}` : `url(${a.target.slice(0, 60)}) ${URL_NEEDS}`, at + a.at);
+  else if (!usableUrl(a.target)) r.fail(a.set ? `“${a.target.slice(0, 60)}” in image-set() ${urlNeeds(a.target)}` : `url(${a.target.slice(0, 60)}) ${urlNeeds(a.target)}`, at + a.at);
 }
 
+/** What an address the website cannot use needs instead: an http:// one only its https://, any other a usable form. */
+const urlNeeds = (target: string) => (/^http:\/\//i.test(target.trim()) ? URL_NEEDS_HTTPS : URL_NEEDS);
 const URL_NEEDS = 'needs a full https:// address, a data: URL or a path from the site’s root (/…): a relative path would break from pages at other addresses.';
+const URL_NEEDS_HTTPS = 'needs an https:// address: browsers block or upgrade http:// files on a website served over https://.';
 
 const usableUrl = (target: string) => /^(https:\/\/[^/\\\s?#:@]|data:|\/|#)/i.test(target.trim()) && !/[\\]/.test(target);
 
