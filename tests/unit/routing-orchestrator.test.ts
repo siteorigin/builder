@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import type { AiEvent, ChatContext, ChatMessage } from '@shared/api';
 import type { InstanceNode, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { Orchestrator } from '@agent/orchestrator';
+import { LIMITS, Orchestrator } from '@agent/orchestrator';
 import type { AgentModelAdapter, CanonicalModelRequest, ModelCapabilities, ModelEvent } from '@agent/types';
 import type { RouteOptions } from '@agent/routing';
 import { SITEORIGIN_AI_MODEL } from '@shared/siteorigin-ai';
@@ -116,7 +116,10 @@ async function setup(
     return firstFrontier(req, signal);
   };
   const events: AiEvent[] = [];
-  let busy = false;
+  let markIdle!: () => void;
+  const settled = new Promise<void>((resolve) => {
+    markIdle = resolve;
+  });
   let routeCalls = 0;
   const orch: Orchestrator = new Orchestrator({
     session: () => session,
@@ -138,7 +141,9 @@ async function setup(
     emit: (e) => events.push(e),
     compileAll: async () => [],
     inspectLayout: async () => ({ issues: [] }),
-    onBusyChange: (b) => (busy = b),
+    onBusyChange: (busy) => {
+      if (!busy) markIdle();
+    },
     codeEnabled: async () => true
   });
   const run = async (text: string, extra: Partial<ChatContext> = {}, recipient: Recipient = ROUTED) => {
@@ -153,7 +158,8 @@ async function setup(
     };
     const r = await orch.send(text, ctx, undefined, recipient);
     expect(r.ok).toBe(true);
-    await expect.poll(() => orch.busy || busy, { timeout: 15_000, interval: 5 }).toBe(false);
+    await settled;
+    expect(orch.busy).toBe(false);
     const msg = [...events].reverse().find((e) => e.kind === 'message' && e.message?.result)?.message as ChatMessage;
     return { runId: r.runId!, msg, result: msg?.result, turn: msg?.model };
   };
@@ -165,6 +171,7 @@ async function setup(
     opened,
     orch,
     run,
+    settled,
     events,
     original,
     atFrontier: () => ({ heading: headingAtFrontier, history: historyAtFrontier })
@@ -413,18 +420,19 @@ describe('automatic routing through the orchestrator (#3866)', () => {
     // Every step a valid edit, past the step limit: unrouted, the work so far would be kept as a partial result.
     const many = ({ session }: { session: ProjectSession }): Turn[] =>
       Array.from(
-        { length: 60 },
+        { length: LIMITS.modelTurns + 1 },
         (_, i) => () =>
           call(`c${i}`, 'apply_operations', { expectedRevision: session.revision, operations: [setHeading(session.state, `Step ${i}`)] })
       );
     const env = await setup(many, () => [() => finish('Nothing else to do.')]);
     const before = env.session.historyInfo().entries.length;
     const { result, turn } = await env.run('Rewrite the hero heading');
+    expect(env.hosted.requests).toHaveLength(LIMITS.modelTurns);
     expect(env.atFrontier()).toEqual({ heading: env.original, history: before });
     expect(turn).toMatchObject({ tier: 'frontier', escalatedFrom: { tier: 'hosted', reason: 'stalled' } });
     expect(result?.status).toBe('no-changes');
     expect(hero(env.session.state).props.heading).toBe(env.original);
-  });
+  }, 60_000);
 
   it('hands on a free tier whose service cannot take the request, after its own retries', async () => {
     const busy = (): ModelEvent[] => [{ type: 'error', code: 'quota_exhausted', message: 'Your free SiteOrigin AI allowance is used up.' }];
@@ -459,7 +467,8 @@ describe('automatic routing through the orchestrator (#3866)', () => {
       .toBe(true);
     const asked = [...env.events].reverse().find((e) => e.kind === 'message' && e.message?.questions?.length)!.message!;
     expect(env.orch.answer(env.orch.runId!, asked.questions![0].id!, 'One')).toBe(true);
-    await expect.poll(() => env.orch.busy, { timeout: 15_000, interval: 5 }).toBe(false);
+    await env.settled;
+    expect(env.orch.busy).toBe(false);
     expect(env.opened).toEqual([HOSTED]);
     expect(env.top.requests).toHaveLength(0);
   });
