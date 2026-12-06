@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createServer } from 'vite';
 import react from '@vitejs/plugin-react';
 import { editorCsp, editorCspPlugin, withEditorCsp } from '../../src/shared/editor-csp';
-import { blockWebviews, editorPermissionAllowed, hardenEditorSession, withEditorHeaders } from '../../src/main/editor-security';
+import { blockWebviews, editorPermissionAllowed, hardenEditorSession, withEditorHeaders, type PermissionAsker } from '../../src/main/editor-security';
 
 type Handler = (...args: never[]) => unknown;
 
@@ -66,7 +66,7 @@ describe("the editor's session", () => {
   it('answers a check and a request for the same permission alike', () => {
     const f = fakeSession();
     hardenEditorSession(f.ses as never, isEditor);
-    for (const asker of [EDITOR, PREVIEW, PLAYER, STARTING, {}])
+    for (const asker of [EDITOR, PREVIEW, PLAYER, STARTING, {} as PermissionAsker])
       for (const p of ['clipboard-sanitized-write', 'clipboard-read', 'media', 'pointerLock', 'loopback-network', 'local-network', 'local-network-access']) {
         let granted: boolean | undefined;
         (f.request() as Request)(null, p, (g) => (granted = g), asker);
