@@ -26,7 +26,7 @@ And after it:
 
 ## The release workflows
 
-A `vX.Y.Z` tag starts three independent workflows. Each runs the whole unit suite (with Chromium, `--retry=3`; e2e stays in the stabilize pass), builds its OS's installers, and publishes them the moment its own run is green:
+A `vX.Y.Z` tag starts three independent workflows. Each runs the whole unit suite (with Chromium, `--retry=3`; e2e stays in the stabilize pass), builds its OS's installers, and publishes them the moment its own run is green. On macOS (each architecture on its own runner, after signing and notarization) and on Windows, the build job also runs the packaged smoke test (`tests/e2e/packaged.mjs`) against the app it is about to upload: it launches with no system Node or Git, loads the bundled theme, Git and image library, and creates and previews a starter project. A failure stops that OS's upload and publish, and keeps the window's screenshot and the app's log as a `packaged-smoke-*` artifact:
 
 | Workflow | Builds | Feed |
 | --- | --- | --- |

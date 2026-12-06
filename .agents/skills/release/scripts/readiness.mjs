@@ -9,7 +9,8 @@
 //
 // PR CI runs only the unit tests a change reaches, and the local stabilize pass
 // runs the rest (e2e, build, packaged smoke) on macOS. Neither runs the release
-// workflows, so a packaging or signing change first meets them here.
+// workflows, so a packaging or signing change first meets them here, as does a
+// change to the packaged smoke test the macOS and Windows builds run (#3877).
 //
 // Usage: node readiness.mjs [--head <sha|ref>]
 //
@@ -90,6 +91,9 @@ const RELEASE_ONLY = [
   // The starter's manifest and lockfile: packaging installs them into the npm cache it ships.
   { re: /^build\/|^electron-builder\.yml$|^scripts\/build-packs\.ts$|^scripts\/packs\/|^templates\/sveltekit-brochure\/files\/package(-lock)?\.json$/, oses: OSES },
   { re: /^scripts\/release\/(feed|generate-update-metadata|validate-update-metadata)\.ts$/, oses: OSES },
+  // The packaged smoke test and the harness helpers it uses: only the macOS and
+  // Windows release builds run it on their runners (Windows nowhere else).
+  { re: /^tests\/e2e\/(packaged|harness)\.mjs$/, oses: ["macos", "windows"] },
   { re: /^\.github\/workflows\/release-macos\.yml$/, oses: ["macos"] },
   { re: /^\.github\/workflows\/release-linux\.yml$/, oses: ["linux"] },
   { re: /^\.github\/workflows\/release-windows\.yml$/, oses: ["windows"] },

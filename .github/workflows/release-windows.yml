@@ -1,8 +1,9 @@
 name: Release (Windows)
 
 # The Windows half of a release (the release skill, .agents/skills/release, runs
-# all three): on a `vX.Y.Z` tag, the whole unit suite, then an x64 NSIS installer, its update
-# feed, and the publish to R2 (downloads.siteorigin.com). Each OS's workflow
+# all three): on a `vX.Y.Z` tag, the whole unit suite, then an x64 NSIS installer
+# whose app is smoke-tested first (tests/e2e/packaged.mjs), its update feed, and
+# the publish to R2 (downloads.siteorigin.com). Each OS's workflow
 # publishes the moment its own run is green, so one OS failing only delays that
 # OS. A manual run with dry_run builds the same way and publishes nothing.
 # Secrets for the publish: R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_ENDPOINT,
@@ -79,6 +80,29 @@ jobs:
       # The Electron fuses and app.asar hash the packaged app must carry (build/fuses.cjs).
       - name: Check the Electron fuses
         run: node scripts/release/verify-fuses.mjs dist
+      # tests/e2e/packaged.mjs against the app this job is about to hand on: it
+      # opens with no system Node or Git, loads its bundled theme, Git and image
+      # library, and creates and previews a starter project. A broken launch, a
+      # missing native dependency or a starter that won't preview fails here,
+      # before the upload, so nothing is uploaded or published.
+      - name: Smoke-test the packaged app
+        id: smoke
+        timeout-minutes: 20
+        env:
+          WORK: ${{ runner.temp }}/so-packaged
+        run: npm run test:packaged
+      # The window as it failed and the app's own log, for the diagnosis.
+      - name: Keep the smoke test's evidence
+        if: failure() && steps.smoke.outcome == 'failure'
+        uses: actions/upload-artifact@v7
+        with:
+          name: packaged-smoke-windows
+          path: |
+            ${{ runner.temp }}/so-packaged/packaged-*.png
+            ${{ runner.temp }}/so-packaged/u/logs/main.log
+          if-no-files-found: ignore
+          retention-days: 7
+          overwrite: true
       - uses: ./.github/actions/resolve-update-metadata-prefix
       # Windows clients poll `<channel>.yml`, with no platform suffix.
       - name: Write the update feed

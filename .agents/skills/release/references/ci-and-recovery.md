@@ -46,6 +46,7 @@ It works while the run is still going. For each job of the latest attempt that f
 - **Unit jobs:** the vitest failure blocks and summary, and the slowest test files. A summary showing every test passed in a job that hit its timeout means the job ran out of time, not that a test failed.
 - **Anything else** (a build, signing, notarization, verification or publish step), and a unit job that failed before vitest ran: the 40 log lines before the error. For a notarization rejection, the log holds Apple's JSON report with every rejected file's path and reason, for the app (electron-builder prints it) and for the DMG (the workflow fetches it with `notarytool log`).
 - **A run that failed to start** (`startup_failure`, no jobs): the workflow file itself is broken; lint it.
+- **A `Smoke-test the packaged app` failure** (macOS and Windows `build`): the assertion that failed is in the step's log, and the run's `packaged-smoke-<os>[-<arch>]` artifact holds the window's screenshot and the app's `main.log`. On a Mac, `npm run pack && npm run test:packaged` reproduces it locally. A packaging failure is real; a project create that failed on an npm registry network error is infrastructure (below).
 
 `--job <id>` analyses one job whatever its outcome, for the slowest files of a green unit job.
 
@@ -60,6 +61,7 @@ The failure isn't about the code. Wait for the run to finish (a job can't be rer
 | Signature | Where |
 | --- | --- |
 | `stapler staple` or `stapler validate` fails with -1005 / "network connection lost" / exit 68, or `notarytool` network errors after the submission was Accepted | macOS `build` (the DMG staple already retries three times; a failure that survives that is still Apple's side) |
+| The packaged smoke test's project create failing on an npm registry network error (`ECONNRESET`, `ETIMEDOUT`, a registry 5xx): the macOS app downloads the starter's macOS-only native packages with its first project | macOS and Windows `build` |
 | Runner lost communication, provisioning failed, "The job was not acquired by Runner of type hosted even after multiple attempts" (macOS capacity), "The operation was canceled" with no failing step, `npm ci`, Playwright or artifact download network errors, GitHub API 5xx | any |
 | A unit test that failed all four of its tries on one OS's run with a timing error, and passed in the other OSes' runs on the same commit | `unit-tests` |
 | The R2 upload or a download-domain check failing with a 5xx or a timeout, with the R2 secrets set | `publish` (the checks retry). Rerun only the failed job, `gh run rerun <id> --failed`: it downloads the same artifact and uploads the same bytes. Never "Re-run all jobs" once a publish has started uploading: a rebuild makes new bytes under the same file names, and the download domain caches each file for good |

@@ -2,8 +2,9 @@ name: Release (macOS)
 
 # The macOS half of a release (the release skill, .agents/skills/release, runs
 # all three): on a `vX.Y.Z` tag, the whole unit suite, then a Developer ID
-# signed, notarized and stapled DMG and update zip for each architecture, the
-# assembled update feed, and the publish to R2 (downloads.siteorigin.com). Each
+# signed, notarized and stapled DMG and update zip for each architecture, each
+# architecture's app smoke-tested on its own hardware (tests/e2e/packaged.mjs),
+# the assembled update feed, and the publish to R2 (downloads.siteorigin.com). Each
 # OS's workflow publishes the moment its own run is green, so one OS failing
 # only delays that OS.
 #
@@ -196,6 +197,30 @@ jobs:
         if: always()
         run: rm -rf "$RUNNER_TEMP/apple"
 
+      # tests/e2e/packaged.mjs against the app this job is about to hand on: it
+      # opens with no system Node or Git, loads its bundled theme, Git and image
+      # library, and creates and previews a starter project. A broken launch, a
+      # missing native dependency or a starter that won't preview fails here,
+      # before the upload, so neither architecture is assembled or published.
+      - name: Smoke-test the packaged app
+        id: smoke
+        timeout-minutes: 20
+        env:
+          WORK: ${{ runner.temp }}/so-packaged
+        run: npm run test:packaged
+      # The window as it failed and the app's own log, for the diagnosis.
+      - name: Keep the smoke test's evidence
+        if: failure() && steps.smoke.outcome == 'failure'
+        uses: actions/upload-artifact@v7
+        with:
+          name: packaged-smoke-mac-${{ matrix.arch }}
+          path: |
+            ${{ runner.temp }}/so-packaged/packaged-*.png
+            ${{ runner.temp }}/so-packaged/u/logs/main.log
+          if-no-files-found: ignore
+          retention-days: 7
+          overwrite: true
+
       - uses: actions/upload-artifact@v7
         with:
           name: mac-${{ matrix.arch }}
@@ -255,6 +280,7 @@ jobs:
 
   publish:
     name: Publish to R2
+    # assemble needs both architectures' builds, each of which passed its smoke test.
     needs: assemble
     if: startsWith(github.ref, 'refs/tags/v') && inputs.dry_run != true
     runs-on: ubuntu-latest

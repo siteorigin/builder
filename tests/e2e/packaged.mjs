@@ -4,17 +4,20 @@
 // Git writes and reads a versions repository from its own worker (#1152). On macOS its bundle also declares no camera,
 // microphone, audio capture or Bluetooth use. It carries no development theme fixtures (#2336). It ships with its
 // Electron fuses flipped and its app.asar hash embedded, and starts that way (#3871); the rest drives a copy with Node's
-// inspector allowed, which Playwright attaches through (packaged-app.mjs).
-// Written for macOS, Windows and Linux; for now only the local stabilization run takes it, on macOS. APP_BIN overrides
-// the executable.
+// inspector allowed, which Playwright attaches through (packaged-app.mjs). A photo imported into the project gets its
+// responsive copies, which only the packaged image library's native code can make: the starter's own copies ship
+// ready-made (#3833), so they alone would not show it loads.
+// Written for macOS, Windows and Linux. The macOS and Windows release workflows run it against the app they are about
+// to publish, and a failure stops that OS's release (#3877); the local stabilization run takes it on macOS. APP_BIN
+// overrides the executable.
 import assert from 'node:assert/strict';
 import { _electron as electron } from 'playwright';
 import { execFileSync } from 'node:child_process';
 import { BUNDLED_PACKS } from '../../src/catalogue/pack.ts';
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
-import { chooseMenu, desktopCursor, desktopIntents } from './harness.mjs';
+import { chooseMenu, copiesMade, desktopCursor, desktopIntents } from './harness.mjs';
 import { assertHardened, inspectableCopy, startShipped } from './packaged-app.mjs';
 
 /** The preview may be framed by the packaged editor's origin only, never by a loopback dev server. */
@@ -22,12 +25,14 @@ const PACKAGED_FRAME_POLICY = 'frame-ancestors app://editor';
 
 const WORK = process.env.WORK ?? join(tmpdir(), 'so-packaged');
 rmSync(WORK, { recursive: true, force: true });
+// electron-builder's folder for each build: an Intel Mac's app is in dist/mac, an Apple silicon one's in dist/mac-arm64.
 const defaults = {
-  darwin: 'dist/mac-arm64/SiteOrigin Builder.app/Contents/MacOS/SiteOrigin Builder',
+  darwin: `dist/${process.arch === 'arm64' ? 'mac-arm64' : 'mac'}/SiteOrigin Builder.app/Contents/MacOS/SiteOrigin Builder`,
   win32: 'dist/win-unpacked/SiteOrigin Builder.exe',
   linux: 'dist/linux-unpacked/siteorigin-builder'
 };
-const executablePath = process.env.APP_BIN ?? defaults[process.platform];
+const executablePath = resolve(process.env.APP_BIN ?? defaults[process.platform]);
+assert.ok(existsSync(executablePath), `the packaged app is at ${executablePath}`);
 if (process.platform === 'darwin') {
   // The bundle that holds this executable: Contents/MacOS/<executable> beside Contents/Info.plist.
   const plistPath = join(dirname(realpathSync(executablePath)), '..', 'Info.plist');
@@ -60,8 +65,9 @@ const args = process.platform === 'linux' ? ['--no-sandbox'] : [];
 await assertHardened(executablePath);
 await startShipped(executablePath, { args, env: { ...env, SITEORIGIN_USER_DATA: join(WORK, 'u-shipped') } });
 const app = await electron.launch({ executablePath: await inspectableCopy(executablePath, join(WORK, 'app')), args, env });
+let win;
 try {
-  const win = await app.firstWindow();
+  win = await app.firstWindow();
   await win.waitForSelector('.welcome', { timeout: 60000 });
   // The editor itself is served from the app's own origin, under its own content policy.
   const editor = await win.evaluate(() => ({ origin: location.origin, csp: document.querySelector('meta[http-equiv="Content-Security-Policy"]')?.getAttribute('content') ?? '' }));
@@ -207,13 +213,13 @@ try {
   const t0 = Date.now();
   const r = await win.evaluate((dir) => window.builder.projects.create({ name: 'Packaged Test', parentDir: dir, starter: 'business', sampleImages: true }), join(WORK, 's'));
   console.log('create', JSON.stringify(r), Date.now() - t0, 'ms');
-  if (!r.ok) {
-    console.log(progress.join('\n'));
-    process.exitCode = 1;
-  } else {
+  assert.ok(r.ok, `the packaged app creates a project: ${JSON.stringify(r)}\n${progress.join('\n')}`);
+  {
     const frame = await (await win.waitForSelector('.frame-box iframe', { timeout: 120000 })).contentFrame();
     await frame.waitForSelector('h1', { timeout: 120000 });
-    console.log('preview h1:', await frame.innerText('h1'));
+    const heading = (await frame.innerText('h1')).trim();
+    console.log('preview h1:', heading);
+    assert.ok(heading, 'the starter preview shows its heading');
     console.log('setup:', progress.filter((p) => /bundled|download/i.test(p)).join(' | '));
 
     // The starter's photos got their responsive copies from the packaged media worker.
@@ -235,9 +241,41 @@ try {
       assert.match(res.headers.get('content-type') ?? '', type, `the ${what} has its content type`);
       assert.equal(res.headers.get('content-security-policy'), PACKAGED_FRAME_POLICY, `the ${what} carries the packaged frame policy`);
     }
+
+    // A photo nobody made copies of before: its copies come from the packaged image library's native code, run in the
+    // media worker. A build missing that code still opens the starter, whose copies ship ready-made.
+    const fresh = Buffer.from(
+      await win.evaluate(() => {
+        const c = document.createElement('canvas');
+        c.width = 1600;
+        c.height = 1000;
+        const g = c.getContext('2d');
+        g.fillStyle = '#2060a0';
+        g.fillRect(0, 0, 1600, 1000);
+        g.fillStyle = '#e0a020';
+        g.fillRect(200, 200, 600, 400);
+        return c.toDataURL('image/jpeg', 0.9).split(',')[1];
+      }),
+      'base64'
+    );
+    const freshPath = join(WORK, 'packaged-photo.jpg');
+    writeFileSync(freshPath, fresh);
+    const imported = await win.evaluate((p) => window.builder.project.importAssets([p]), freshPath);
+    assert.equal(imported.ok, true, `the photo imports: ${imported.message}`);
+    const freshId = imported.assetIds[0];
+    const freshAsset = (await copiesMade(win, [freshId])).state.assets.assets[freshId];
+    const formats = [...new Set((freshAsset.variants ?? []).map((v) => v.file.split('.').pop()))].sort();
+    console.log('imported photo copies', (freshAsset.variants ?? []).map((v) => `${v.width}.${v.file.split('.').pop()}`).join(' '));
+    assert.ok(formats.includes('jpg') && formats.includes('webp'), `the imported photo gets JPEG and WebP copies from the packaged image library (${formats.join(', ') || 'none'})`);
     await win.screenshot({ path: join(WORK, `packaged-${process.platform}.png`) });
     console.log('packaged checks passed');
   }
+} catch (e) {
+  // What the window showed when it failed, for the release workflow to keep beside the app's log.
+  await win?.screenshot({ path: join(WORK, `packaged-${process.platform}-failure.png`), timeout: 10000 }).catch(() => undefined);
+  throw e;
 } finally {
-  await app.close();
+  // A quit that hangs must not hold the run (or a release job) until its timeout, nor hide the failure above.
+  const closed = await Promise.race([app.close().then(() => true, () => false), new Promise((r) => setTimeout(() => r(false), 30000))]);
+  if (!closed) app.process().kill('SIGKILL');
 }
