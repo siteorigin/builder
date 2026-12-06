@@ -188,19 +188,34 @@ describe('a .wpress backup, read in place (#3703)', () => {
           })()
         ).rejects.toThrow(damaged);
         expect(got.map((c) => c.length)).toEqual([100_000]);
-        // A length that runs past the member, one of nothing, and one larger than any chunk may be.
-        for (const length of [db.size, 0, MAX_CHUNK + 1]) {
+        // A length that runs past the member, and one of nothing.
+        for (const length of [db.size, 0]) {
           const bad = Buffer.from(bytes);
           bad.writeUInt32BE(length, start);
           await expect(readWpressMember(source(bad), db, { maxBytes: DUMP.length, compression })).rejects.toThrow(damaged);
         }
-        // Each chunk read whole and decompressed whole: what isn't one is damaged, and so is a chunk with more after its stream.
+        // One larger than any chunk may be, in a member that holds that much: refused before it is read.
+        const huge = Buffer.alloc(4 + MAX_CHUNK + 1);
+        huge.writeUInt32BE(MAX_CHUNK + 1);
+        const hugeBytes = wpress([files[0], { name: 'database.sql', bytes: huge }], { version: 'v1' });
+        const [, hugeDb] = await members(hugeBytes);
+        const src = source(hugeBytes);
+        await expect(readWpressMember(src, hugeDb, { maxBytes: 4 * MAX_CHUNK, compression })).rejects.toThrow(damaged);
+        expect(src.reads).toBe(1);
+        // Each chunk read whole and decompressed whole: what isn't one is damaged, and so is a chunk with more after its
+        // stream. Older backups' headers give no CRC-32, so nothing but the chunk itself can say so.
         const zlib = compression === 'gzip' ? gzcompress : bzcompress;
-        for (const body of [zlib(DUMP.subarray(0, 1000)).subarray(0, 10), Buffer.concat([zlib(DUMP.subarray(0, 1000)), Buffer.from('extra')]), Buffer.from('not compressed')]) {
+        const framed = (body: Buffer) => {
           const head = Buffer.alloc(4);
           head.writeUInt32BE(body.length);
-          const [, m] = await members(wpress([files[0], { name: 'database.sql', bytes: Buffer.concat([head, body]) }]));
-          const raw = wpress([files[0], { name: 'database.sql', bytes: Buffer.concat([head, body]) }]);
+          return wpress([files[0], { name: 'database.sql', bytes: Buffer.concat([head, body]) }], { version: 'v1' });
+        };
+        const whole = framed(zlib(DUMP.subarray(0, 1000)));
+        const [, ok] = await members(whole);
+        expect((await readWpressMember(source(whole), ok, { maxBytes: DUMP.length, compression })).equals(DUMP.subarray(0, 1000))).toBe(true);
+        for (const body of [zlib(DUMP.subarray(0, 1000)).subarray(0, 10), Buffer.concat([zlib(DUMP.subarray(0, 1000)), Buffer.from('extra')]), Buffer.from('not compressed')]) {
+          const raw = framed(body);
+          const [, m] = await members(raw);
           await expect(readWpressMember(source(raw), m, { maxBytes: DUMP.length, compression })).rejects.toThrow(damaged);
         }
         // Its last chunk's length cut off.
@@ -236,6 +251,8 @@ describe('a .wpress backup, read in place (#3703)', () => {
       expect(await wpressMemberSize(source(bytes), flat, big.length, { compression: 'gzip' })).toBe(big.length);
       expect(await wpressMemberSize(source(bytes), flat, big.length - 1, { compression: 'gzip' })).toBeGreaterThan(big.length - 1);
       expect(await wpressMemberSize(source(bytes), flat, 1000, { compression: 'gzip' })).toBeGreaterThan(1000);
+      // One chunk can give more than a small limit: it is decompressed to tell.
+      expect(await wpressMemberSize(source(bytes), photo, 1000, { compression: 'gzip' })).toBeGreaterThan(1000);
       // Not compressed: its size in the archive.
       expect(await wpressMemberSize(source(bytes), photo, 1000)).toBe(photo.size);
       expect(await wpressMemberSize(source(bytes), photo, PHOTO.length, { compression: 'gzip' })).toBeLessThanOrEqual(PHOTO.length);

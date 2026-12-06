@@ -63,6 +63,19 @@ describe('bunzip2 (#3708)', () => {
     }
   });
 
+  it('checks each block’s CRC and the stream’s', () => {
+    const input = mixed(20000);
+    const packed = bzcompress(input, 9);
+    // The block's CRC follows the header (4 bytes) and the block's magic number (6).
+    const block = Buffer.from(packed);
+    block[10] ^= 0x01;
+    expect(() => bunzip2(block, MAX)).toThrow('a block’s CRC does not match');
+    // The stream's ends it: the last byte's top bit is always its, whatever padding follows.
+    const stream = Buffer.from(packed);
+    stream[stream.length - 1] ^= 0x80;
+    expect(() => bunzip2(stream, MAX)).toThrow('its CRC does not match');
+  });
+
   it('ends on anything at all, never hanging', () => {
     let seed = 1;
     const random = (n: number) => {

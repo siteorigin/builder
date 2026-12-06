@@ -267,6 +267,8 @@ function block(bits: Bits, tt: Uint32Array, out: Output): number {
       same = 1;
     }
   }
+  // Four of a byte are always followed by their count, as bzip2 itself insists.
+  if (same === 4) fail('a block ends inside a run');
   const crc = ~out.crc >>> 0;
   if (crc !== expectedCrc) fail('a block’s CRC does not match');
   return crc;

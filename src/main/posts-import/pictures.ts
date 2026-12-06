@@ -250,25 +250,34 @@ const wpressMemberStamp = (m: WpressMember) => `${m.offset}:${m.size}:${m.crc ??
  */
 export function wpressLookup(members: ReadonlyMap<string, WpressMember>, origin: WpressOrigin, source: WpressSource): PictureLookup {
   const member = (segments: string[]) => (segments[0] === 'uploads' ? members.get(segments.join('/')) : undefined);
-  const sizes = new Map<string, Promise<number>>();
-  // A member whose chunks are damaged is taken at its size in the backup: reading it at the import says what is wrong.
+  const sizes = new Map<string, Promise<number | null>>();
+  /** Its size once read, or null when its chunks are damaged: neither found nor too large, so a resized copy is still used. */
   const sizeOf = (m: WpressMember, maxBytes: number) => {
     const key = `${m.name}\0${maxBytes}`;
     let size = sizes.get(key);
-    if (!size) sizes.set(key, (size = wpressMemberSize(source, m, maxBytes, { compression: origin.compression }).catch(() => m.size)));
+    if (!size) sizes.set(key, (size = wpressMemberSize(source, m, maxBytes, { compression: origin.compression }).catch(() => null)));
     return size;
+  };
+  const damaged = async (m: WpressMember) => {
+    for (const [key, size] of sizes) if (key.startsWith(`${m.name}\0`) && (await size) === null) return true;
+    return false;
   };
   return {
     ...BACKUP_WORDING,
     origin,
     find: async (segments, maxBytes) => {
       const m = member(segments);
-      return m && (await sizeOf(m, maxBytes)) <= maxBytes ? { path: m.name, stamp: wpressMemberStamp(m) } : null;
+      const size = m ? await sizeOf(m, maxBytes) : null;
+      return m && size !== null && size <= maxBytes ? { path: m.name, stamp: wpressMemberStamp(m) } : null;
     },
     oversize: async (segments, maxBytes) => {
       const m = member(segments);
-      const size = m ? await sizeOf(m, maxBytes) : 0;
-      return size > maxBytes ? size : null;
+      const size = m ? await sizeOf(m, maxBytes) : null;
+      return size !== null && size > maxBytes ? size : null;
+    },
+    unreadable: async (segments) => {
+      const m = member(segments);
+      return m && (await damaged(m)) ? 'it is damaged in the backup' : null;
     }
   };
 }

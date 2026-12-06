@@ -68,6 +68,9 @@ function address(v: unknown): string | undefined {
   }
 }
 
+/** PHP's empty(): false, 0, '', '0', null, an empty array (a JSON object, decoded as one, too). */
+const phpEmpty = (v: unknown) => !v || v === '0' || (typeof v === 'object' && Object.keys(v).length === 0);
+
 function readPackage(bytes: Buffer, label: string): Package {
   let json: unknown;
   try {
@@ -78,9 +81,9 @@ function readPackage(bytes: Buffer, label: string): Package {
   if (!json || typeof json !== 'object' || Array.isArray(json)) throw new WpressRefusal(`${label} isn’t an All-in-One WP Migration backup that can be read: its package.json is damaged.`);
   const p = json as Record<string, unknown>;
   const compression = p.Compression && typeof p.Compression === 'object' ? (p.Compression as Record<string, unknown>) : {};
-  // As the plugin reads it: compressed only when it is on and names a type (PHP's empty() is false for both).
+  // As the plugin reads it: compressed only when it is on and names a type (neither is empty(), as PHP says).
   const type = compression.Type;
-  const on = !!compression.Enabled && compression.Enabled !== '0' && !!type && type !== '0';
+  const on = !phpEmpty(compression.Enabled) && !phpEmpty(type);
   const plugins = Array.isArray(p.Plugins) ? p.Plugins : p.Plugins && typeof p.Plugins === 'object' ? Object.values(p.Plugins) : [];
   return {
     encrypted: !!p.Encrypted,
@@ -164,19 +167,17 @@ async function walk(source: WpressSource, label: string, { check, signal, progre
 /** How a backup's members are stored, as its package.json (when it has been read) says. */
 const compressionOf = (pkg: Package | undefined): WpressCompression | null => (pkg?.compression === 'gzip' || pkg?.compression === 'bzip2' ? pkg.compression : null);
 
-/** The first `max` bytes of `member` (all of it when it is shorter), decompressed as `compression` says: to tell what it is, never to keep. */
+/**
+ * The first `max` bytes of `member` (all of it when it is shorter), decompressed as `compression` says: to tell what it
+ * is, never to keep. A member that can't be read (damaged, as a whole one whose CRC-32 is wrong) refuses the backup as
+ * damaged: what it would have said is not known.
+ */
 async function memberStart(source: WpressSource, member: WpressMember, max: number, compression: WpressCompression | null, signal?: AbortSignal): Promise<Buffer> {
   const chunks: Buffer[] = [];
   let read = 0;
-  try {
-    for await (const chunk of wpressMemberBytes(source, member, { compression, signal })) {
-      chunks.push(chunk.subarray(0, max - read));
-      if ((read += chunk.length) >= max) break;
-    }
-  } catch (e) {
-    // Unchecked: a drop-in that doesn't match its CRC still says whose it is. A chunk that can't be decompressed says nothing more.
-    if (signal?.aborted) throw signal.reason;
-    if (!(e instanceof WpressError)) throw e;
+  for await (const chunk of wpressMemberBytes(source, member, { compression, signal })) {
+    chunks.push(chunk.subarray(0, max - read));
+    if ((read += chunk.length) >= max) break;
   }
   return Buffer.concat(chunks);
 }
