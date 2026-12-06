@@ -7,10 +7,10 @@ import { styleSection } from '@engine/tokens';
 import { buttonStyleIds } from '@shared/button-styles';
 import { getTheme } from '@catalogue/index';
 import { hasDarkPalette } from '@shared/color-scheme';
-import { refExists, resolveRef } from './model';
+import { refExists, resolveRef } from '@shared/model';
 import { pageShowing, partName } from '@shared/page-shell';
 import { layoutName, postTitle, requestComponentId, restoredGroup, targetableDesign } from './chatTarget';
-import { keepTemplateValid } from './template-view';
+import { keepTemplateValid } from '@shared/template-view';
 import { postAt } from './posts';
 import { canCarryOn, resultAsSaid, turnState, type TurnHistory } from '@shared/turns';
 

@@ -13,7 +13,7 @@ import { pageShowing } from '@shared/page-shell';
 import { axesOf } from '@shared/variants';
 import { placesOf } from '@engine/tree';
 import { themeDefinition } from '@engine/install';
-import type { InsertSpec } from './insert-search';
+import type { InsertSpec } from '@shared/insert-search';
 import type { LibraryEntry } from './component-library';
 import { definitionActionsOffered } from './components-view';
 import { getState, setState, toast, type State } from '../store';
@@ -87,6 +87,15 @@ export function previewVariants(def: Pick<ComponentDefinition, 'variantAxes'>, v
     return !!a && typeof option === 'string' && Object.hasOwn(a.options, option) && option !== a.default;
   });
   return kept.length ? Object.fromEntries(kept) : undefined;
+}
+
+/**
+ * The options a design compared with `def` (#3478) is shown with: those `def` is shown with, its defaults included,
+ * where the design has the same ones. A design whose own default differs then still shows what `def` shows.
+ */
+export function comparedVariants(def: Pick<ComponentDefinition, 'variantAxes'>, other: Pick<ComponentDefinition, 'variantAxes'>, variants: Record<string, string> | undefined): Record<string, string> | undefined {
+  const chosen = previewVariants(def, variants) ?? {};
+  return previewVariants(other, Object.fromEntries(axesOf(def).map(([axis, a]) => [axis, chosen[axis] ?? a.default])));
 }
 
 /** The isolated preview of the subject with those options: an installed one by its definition, the catalogue's by its component ID. */

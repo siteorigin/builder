@@ -1240,8 +1240,14 @@ export interface ChatContext {
   copiedComponent?: ChatCopiedComponent;
   /** Absent in messages sent before questions existed, which were all edits. */
   mode?: ChatMode;
-  /** What the request is for, when the editor says: "component" builds a new project component (Create component). */
-  task?: 'component';
+  /**
+   * What the request is for, when the editor says: "component" builds a new project component (Create component);
+   * "rebuild" builds a managed design of the author's own from the theme component `rebuild` names (Make it my own,
+   * #3478), and changes nothing else.
+   */
+  task?: 'component' | 'rebuild';
+  /** With task "rebuild": the theme code component it rebuilds, by its definition ID and the name it had when asked. */
+  rebuild?: { definitionId: string; name: string };
 }
 
 /** What the AI can point an author to while answering a question: a site setting, a colour, a page's setting, an entry's field, or a placement's content field. */
@@ -1431,6 +1437,8 @@ export interface ChatMessage {
      * (`needs`) is not set: it waits on the setting, not on another pass (#2049).
      */
     incomplete?: boolean;
+    /** Make it my own (#3478): the design the request kept, and the theme component it was made from, to compare them. */
+    rebuilt?: { from: string; definitionId: string };
     /**
      * Pages the request tried to create that still do not exist; a "continue" request checks for them again.
      * `existing` lists pages that already had the title, which do not count as the one that was wanted.
@@ -1950,6 +1958,17 @@ export interface PostImportOldSiteLink {
 }
 
 /** What importing the chosen posts would do: shown to the author, who imports them or not (see commitPostImport). */
+/** A custom field a WordPress import offers to bring (#3879): see PostImportPreview.customFields. */
+export interface PostImportCustomField {
+  key: string;
+  name: string;
+  label: string;
+  type: 'string' | 'number' | 'boolean' | 'date' | 'link';
+  count: number;
+  chosen: boolean;
+  existing?: true;
+}
+
 export interface PostImportPreview {
   /** Names this review: only it can be imported, and only once. */
   id: string;
@@ -1963,6 +1982,13 @@ export interface PostImportPreview {
    * how many there are to bring and whether this review brings them. The author chooses again with refreshPostImport.
    */
   postTypes?: Array<{ type: string; count: number; chosen: boolean }>;
+  /**
+   * A WordPress export's custom fields (#3879): each plain value its posts keep in their meta that is no plugin's or
+   * WordPress's own, by its meta `key`, with the collection field it becomes (`name`, `label`, `type`; `existing` when the
+   * collection has it already), how many posts have it and whether this review brings it. The author chooses again with
+   * refreshPostImport.
+   */
+  customFields?: PostImportCustomField[];
   /** The collection the posts go into: made by the import when `create`. */
   collection: { id: string; name: string; route: string; create: boolean };
   posts: PostImportPreviewPost[];
@@ -2741,8 +2767,10 @@ export interface BuilderApi {
      * With `download`, the pictures review `id` offered to download for that way of importing the posts already here
      * are downloaded from the old site first (#2131): the only way an import asks the web for anything. The read's
      * progress comes as `posts:readProgress` events carrying `id`, and cancelPostImport(id) stops it (#3691).
+     * `customFields` are the custom fields to bring by meta key (#3879), among those review `id` offers; left out,
+     * those it brings.
      */
-    refreshPostImport(id: string, opening: string, postTypes: string[], download?: PostImportExisting, intoHome?: boolean, replaceStarter?: string[]): Promise<PostImportReviewResult>;
+    refreshPostImport(id: string, opening: string, postTypes: string[], download?: PostImportExisting, intoHome?: boolean, replaceStarter?: string[], customFields?: string[]): Promise<PostImportReviewResult>;
     /** Import the posts of review `id`, as one change, while the project is still as it was reviewed. */
     commitPostImport(id: string, opening: string, addToNavigation: boolean, existing?: PostImportExisting): Promise<PostImportResult>;
     /** Forget review `id`: nothing of it is imported, and a read of it again in progress is stopped. */

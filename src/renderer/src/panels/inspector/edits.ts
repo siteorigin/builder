@@ -4,7 +4,7 @@ import type { TableEdit } from '@engine/table';
 import { listEditLabel } from '../../lib/list-editor';
 import { getState, toast, applyOps, commitOps, undoAction, applyWith } from '../../store';
 import type { ListOp } from '../PropEditors';
-import { treeFor } from '../../lib/model';
+import { treeFor } from '@shared/model';
 import { pickImagesField, planChoice, pickOperations } from '../../lib/gallery-picks';
 
 function listOps(owner: OwnerRef, nodeId: string, prop: string, op: Exclude<ListOp, { kind: 'pick' }>): EditOperation {

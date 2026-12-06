@@ -17,7 +17,7 @@ import { generateEntry, resolveRichText } from '@generator/index';
 import { todayDate } from '@shared/dates';
 import { RICHTEXT_SVELTE } from '@generator/runtime-files';
 import { blocksFromDom } from '../../src/renderer/src/lib/richtext';
-import { readField, fieldKey, placeOf } from '../../src/renderer/src/lib/held';
+import { readField, fieldKey, placeOf } from '@shared/held';
 import { duplicatePostOps, newPostOps, postCounts, postRows, postsCollection, type PostFilter } from '../../src/renderer/src/lib/posts';
 import { imageUseRows } from '../../src/renderer/src/lib/asset-uses';
 import { altChecks } from '../../src/renderer/src/lib/alt-review';

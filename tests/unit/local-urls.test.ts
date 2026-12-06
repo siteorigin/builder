@@ -12,7 +12,7 @@ import { applyOperations } from '@engine/apply';
 import { LOCAL_URL_CODE, blocksSaving, stopsExportOnly, validateState } from '@engine/validate';
 import { localAddressIn } from '@shared/local-address';
 import { destinationForDiagnostic } from '../../src/renderer/src/lib/destinations';
-import { publishChecksText } from '../../src/renderer/src/lib/export-summary';
+import { publishChecksText } from '@shared/export-summary';
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- the renderer's store is loaded untyped, as other node tests load it, so its DOM types stay out of this project. */
 const load = (path: string): Promise<any> => import(/* @vite-ignore */ path);

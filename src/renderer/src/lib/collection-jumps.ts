@@ -10,11 +10,11 @@ import type { ElementRef, ProjectState } from '@shared/types';
 import { hasArchivePages } from '@shared/collections';
 import { getState, setState, toast, type State } from '../store';
 import { OPEN_ENTRY_NOT_SAVED, contentChoiceCount, noteContentChoice, openInContent, revealSection, selectPage } from './actions';
-import { entryNounLower, isReadOnlyCollection } from './content';
+import { entryNounLower, isReadOnlyCollection } from '@shared/content';
 import { entryAt, returnTarget, sectionOf, type ContentReturn, type EntryAt } from './entry-source';
 import { flushOpenPost, saveOpenPost } from './post-draft';
 import { guestHeld, isRemoteShell, remoteLeftTabs, shellRole } from './remote-session';
-import { sampleEntries } from './template-view';
+import { sampleEntries } from '@shared/template-view';
 import { activeWorkspace } from './workspace';
 
 /**

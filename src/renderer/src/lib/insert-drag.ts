@@ -2,7 +2,7 @@
  * A tile dragged out of the Insert panel onto the canvas. The panel notices the drag; the canvas, which can measure
  * the page, shows where it would land and inserts it there on release.
  */
-import type { InsertSpec } from './insert-search';
+import type { InsertSpec } from '@shared/insert-search';
 
 /** What is being dragged: what it inserts, and its name ("Gallery", "Centered hero (Dark)"). */
 export interface InsertDrag {

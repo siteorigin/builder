@@ -9,7 +9,7 @@ import type { EditOperation } from '@shared/ops';
 import type { ProjectState } from '@shared/types';
 import { definitionRole } from '@engine/insert-role';
 import { shownSlots } from '@engine/slots';
-import { insertOps, placeFor, slotRefusal, type InsertAt } from '../renderer/src/lib/insert-at';
+import { insertOps, placeFor, slotRefusal, type InsertAt } from '@shared/insert-at';
 import { stableHash } from '@shared/ids';
 
 /** The guidance a run hears when its request has a copied component attached. */
@@ -41,7 +41,7 @@ export function attachedComponentNow(state: ProjectState, attached: ChatCopiedCo
 export type AttachedPlace = { pageId: string; nodeId?: string; slot?: string; index?: number };
 
 /**
- * The operations that place a fresh copy of the attached component as Insert and Paste would (renderer/lib/insert-at):
+ * The operations that place a fresh copy of the attached component as Insert and Paste would (shared/insert-at):
  * with `nodeId`, where Insert puts it with that node selected (a section after the top-level section holding it; an
  * element into a container or slot it names, else just after it); with `index`, at that position among the page's
  * sections; with neither, where Insert puts it with nothing selected. An element put among the sections goes into a

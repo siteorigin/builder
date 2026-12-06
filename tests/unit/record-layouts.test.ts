@@ -14,7 +14,7 @@ import { generateProject, publishedState } from '@generator/index';
 import { entryNeighbours, materializeTemplate } from '@generator/entry-template';
 import { entryFieldValue } from '@shared/entry-fields';
 import { recordFacts } from '@shared/entry-feed';
-import { schemaDraftOf } from '../../src/renderer/src/lib/content';
+import { schemaDraftOf } from '@shared/content';
 
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
 const site = (theme?: string) => createStarterState('business', 'Riverside Studio', false, theme);

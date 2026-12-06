@@ -21,12 +21,12 @@ import { activeWorkspace, canvasCovered, viewChoice, workspaceFor } from '../lib
 import { keepingPages } from '../lib/small-window-pages';
 import { platformKeys } from './CopyPaste';
 import { pageChoices, matchesWords, commandText, exactDetailFirst, isAddress } from '../lib/page-switch';
-import { fold, folded } from '../lib/fold';
+import { fold, folded } from '@shared/fold';
 import { Runs } from '../components/ListText';
 import { VIEWPORT_PRESETS } from '@shared/styles';
 import { LucideIcon } from '../components/InsertIcon';
 import { openContentMatch } from './FindReplace';
-import { contentFields, entryTextAt, findContent, placedSections, sectionMatches } from '../lib/find-content';
+import { contentFields, entryTextAt, findContent, placedSections, sectionMatches } from '@shared/find-content';
 import { insertChoices, insertLanding } from '../lib/command-inserts';
 import { contentTargets, findContentTargets, strength } from '../lib/command-content';
 import { useAskAiKeys } from '../lib/ask-ai-key';
@@ -37,8 +37,8 @@ import { openProjectSettings, openSiteSettings, SITE_TYPE_CONTROL } from '../lib
 import type { SiteDetailsField, SiteSettingsSection } from '@shared/api';
 import { aiFeaturesOn, aiUnconnected } from '../lib/ai-features';
 import { confirmLeaveLive, guestCommand, guestInsertsOn, guestReaches, guestReachesOwner, remoteAiOffered, shellRole } from '../lib/remote-session';
-import { guestCanSend } from '../lib/seoHandoff';
-import type { ContentField } from '../lib/find-content';
+import { guestCanSend } from '@shared/seoHandoff';
+import type { ContentField } from '@shared/find-content';
 import { Tooltip } from '../components/Tooltip';
 
 /**

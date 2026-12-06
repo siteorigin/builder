@@ -12,7 +12,7 @@
  * (`panel.<id>.renderMs`). The count walks only what the commit rendered: a subtree React left alone is skipped whole.
  */
 import type { PerfAttrs, PerfSent } from '@shared/perf';
-import type { PerfWalk } from './perf-walks';
+import type { PerfWalk } from '@shared/perf-walks';
 
 const bridge = typeof window === 'undefined' ? undefined : window.builderPerf;
 /** Whether marks are on in this editor. */

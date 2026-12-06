@@ -25,7 +25,7 @@ import { ChoiceField, DraftInput, Field, Section, SwitchRow } from '../component
 import { CollectionBrowsing } from './CollectionBrowsing';
 import { contentJumpsOffered, entryAddOffered, entryTitle, openEntryFrom, openSourceCollection, sectionOf } from '../lib/collection-jumps';
 import { entryAt, sectionSources } from '../lib/entry-source';
-import { entryNounLower, isReadOnlyCollection, pluralNoun } from '../lib/content';
+import { entryNounLower, isReadOnlyCollection, pluralNoun } from '@shared/content';
 import './CollectionListControls.css';
 
 const OP_WORDS: Record<QueryOperator, string> = { eq: 'is', ne: 'is not', in: 'is one of', contains: 'contains', gt: 'is more than', gte: 'is at least', lt: 'is less than', lte: 'is at most', exists: 'is set' };

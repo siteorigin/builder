@@ -7,7 +7,7 @@ import type { ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
-import { deleteDestinations, isDeleteDestination } from '../../src/renderer/src/lib/content';
+import { deleteDestinations, isDeleteDestination } from '@shared/content';
 
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
 const target = { collectionId: 'posts', entryId: 'en_winter' };

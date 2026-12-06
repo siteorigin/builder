@@ -26,7 +26,7 @@ const ENTRY = [
   `import { Inspector } from ${renderer('panels/Inspector')};`,
   `import { useStore } from ${renderer('store')};`,
   `import { openContentMatch } from ${renderer('panels/FindReplace')};`,
-  `import { findContent } from ${renderer('lib/find-content')};`,
+  `import { findContent } from ${JSON.stringify(resolve('src/shared/find-content'))};`,
   `import { registerPacks } from ${JSON.stringify(resolve('src/catalogue/index'))};`,
   // As the editor does before it first renders.
   'window.packs = (list) => registerPacks(list);',

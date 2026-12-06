@@ -1,5 +1,5 @@
 /**
- * What Layers knows about a tree's shape without walking it for every row (src/renderer/src/lib/layers.ts): the nodes
+ * What Layers knows about a tree's shape without walking it for every row (src/shared/layers.ts): the nodes
  * that hold a node and where each node sits, which must say exactly what `subtreeIds` and `findParent` say, on trees as damaged as a hand-edited document can be,
  * and the row states read from them, which must be what each row worked out for itself before.
  */
@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import type { ElementRef, GraphNode, NodeTree, OwnerRef } from '@shared/types';
 import { refKey, sameRef } from '@shared/types';
 import { findParent, subtreeIds } from '@engine/tree';
-import { holdsSelection, isSelectedRow, nodesHolding, parentOf } from '../../src/renderer/src/lib/layers';
+import { holdsSelection, isSelectedRow, nodesHolding, parentOf } from '@shared/layers';
 
 /** A seeded source of numbers in [0, 1) (mulberry32), so a failing tree can be built again. */
 function numbers(seed: number) {

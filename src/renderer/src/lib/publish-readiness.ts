@@ -12,7 +12,7 @@ import { todayDate } from '@shared/dates';
 import { isSyncedCollection } from '@shared/collections';
 import type { ExportNote, ProjectSnapshot } from '@shared/api';
 import type { ProjectState } from '@shared/types';
-import type { SampleContactGroup } from './find-content';
+import type { SampleContactGroup } from '@shared/find-content';
 import { sampleGroups } from './sample-review';
 import { destinationForDiagnostic } from './destinations';
 import { editRunStatus, type State } from '../store';

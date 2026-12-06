@@ -13,7 +13,7 @@ import { showsItemsWithSoImage, showsWithSoImage } from '@generator/checks';
 import { pointedAt } from '../../src/renderer/src/lib/payload';
 import { aimKey, assetAim, imageDropOps, imageDropTargets, resolveImageDrop, showsFile, type ImageTarget, type PointedAt } from '../../src/renderer/src/lib/image-drop';
 import type { InsertAim } from '../../src/renderer/src/lib/insert-drop';
-import { descOf, type BridgeDesc } from '../../src/renderer/src/lib/model';
+import { descOf, type BridgeDesc } from '@shared/model';
 
 /**
  * Dragging an Assets image onto the canvas (#505): the images on the page that can take it, and the one a drop where

@@ -2,7 +2,7 @@ import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState } from 'r
 import { createPortal } from 'react-dom';
 import { Search, X } from 'lucide-react';
 import type { QuickItem } from '../lib/inline-insert';
-import { searchItems } from '../lib/insert-search';
+import { searchItems } from '@shared/insert-search';
 import { openInsertSearchFor } from '../lib/insert-focus';
 import { openMenus } from '../components/ui';
 import { Tooltip, quietFocus } from '../components/Tooltip';

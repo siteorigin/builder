@@ -19,7 +19,8 @@ import { findVariant } from '@shared/variants';
 import { PROJECT_DEFINITION_ID, projectDefinitionId } from '@shared/component-ids';
 import { isCarouselTrack } from '@generator/card-links';
 import { EngineError, RESERVED_ANCHORS, enclosingRepeatProp, fail, getTree, instancesOf } from './tree';
-import { clone, installComponent, makeInstance } from './install';
+import { clone, installComponent, makeInstance, themeDefinition } from './install';
+import { placesOriginal, rebuildRefusal } from '@shared/theme-rebuild';
 import { formDefaults, settleFormKeys } from './form-keys';
 import { namesFormFields } from '@shared/form-contract';
 import { iconProblem, normalizeImage, normalizeLink, normalizePlacedProp, normalizeProp, normalizeRichText } from './values';
@@ -79,9 +80,11 @@ export function componentUpsert(state: ProjectState, given: UpsertOp, helpers: U
   const was = op.definitionId !== undefined ? rebuildTarget(state, op.definitionId) : undefined;
   const name = op.name.trim();
   if (!name) fail('A component needs a name.');
+  const source = op.rebuiltFrom !== undefined ? rebuildSource(state, op) : undefined;
   installPlaced(state, op.nodes);
   // Everything is checked as the finished component first, so nothing changes until all of it holds.
   const tree = designTree(state, op.nodes, { ownerId: op.definitionId ?? op.newDefinitionId, was, dependsOn: helpers.dependsOn, placesClass: helpers.placesClass });
+  if (source) rebuildPlaces(state, source, tree, helpers);
   const rootId = tree.rootIds[0];
   const properties = normalizeProperties(op.properties, state);
   const parts = designParts(state, op, tree, was);
@@ -325,6 +328,36 @@ function keptState(was: ComponentDefinition, candidate: ComponentDefinition): Re
   return Object.keys(was.state).length ? clone(was.state) : undefined;
 }
 
+/**
+ * The theme component a new design is the author's own rebuild of (#3478): one Make it my own is offered for, which the
+ * design never places itself. Only for a new component, which records it as where it came from.
+ */
+function rebuildSource(state: ProjectState, op: UpsertOp): ComponentDefinition {
+  const id = op.rebuiltFrom!;
+  // A new design records where it came from; a rebuild of one names it again, so it is held to the same rule.
+  if (op.definitionId !== undefined) {
+    const made = Object.hasOwn(state.components, op.definitionId) ? state.components[op.definitionId] : undefined;
+    if (made?.provenance?.forkedFrom !== id) fail(`rebuiltFrom says where a new component came from: "${op.definitionId}" was not made from "${id}".`);
+  }
+  const source = themeDefinition(state, id);
+  if (!source) fail(`Theme component "${id}" is not in this project or its theme.`);
+  const refused = rebuildRefusal(source);
+  if (refused) fail(refused);
+  return source;
+}
+
+/**
+ * A rebuild never places the original (#3478): checked once what the design places is installed, so the original is
+ * caught however it is named, directly or through anything that places it (a component of the project's, a theme's
+ * pattern, or another install of the same section).
+ */
+function rebuildPlaces(state: ProjectState, source: ComponentDefinition, tree: NodeTree, helpers: UpsertHelpers): void {
+  const originals = Object.values(state.components).filter((d) => placesOriginal(source, { definitionId: d.id }, d));
+  for (const n of Object.values(tree.nodes))
+    if (n.kind === 'instance' && originals.some((o) => o.id === n.definitionId || helpers.dependsOn(state, n.definitionId, o.id)))
+      fail(`${quoted(n.id)} places “${source.name}” itself. Rebuild its design from its parts rather than placing the original inside it.`);
+}
+
 /** A new component's identity: the ID the batch named for it, or a fresh one. */
 function newDefinition(state: ProjectState, op: UpsertOp, name: string): ComponentDefinition {
   let id = op.newDefinitionId;
@@ -350,7 +383,7 @@ function newDefinition(state: ProjectState, op: UpsertOp, name: string): Compone
     icon: 'component',
     properties: {},
     parts: {},
-    provenance: { createdBy: 'user' },
+    provenance: { createdBy: 'user', ...(op.rebuiltFrom !== undefined ? { forkedFrom: op.rebuiltFrom } : {}) },
     license: 'Project'
   };
 }

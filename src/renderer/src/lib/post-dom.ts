@@ -17,7 +17,7 @@ import { MAX_ENTRY_BLOCKS, MAX_ENTRY_CHARS } from '@engine/values';
 import { pastedMarkdownHtml } from '@shared/markdown-html';
 import { articleLinks, KEPT_LINK } from './article-links';
 import { wordCount } from '@shared/entry-fields';
-import { assetUrl } from './model';
+import { assetUrl } from '@shared/model';
 
 /** The class a check list carries, as the site's own lists do. */
 const CHECK_CLASS = 'so-rich--check';

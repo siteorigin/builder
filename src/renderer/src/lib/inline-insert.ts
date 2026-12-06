@@ -9,10 +9,10 @@ import type { Diagnostic } from '@engine/validate';
 import { childLists } from '@engine/tree';
 import { shownOnceSlots, slotDecl } from '@engine/slots';
 import { catalogueEntries, CATEGORY_LABELS, getTheme } from '@catalogue/index';
-import { catalogueRole, definitionRole, heldSlots, insertOps, slotRefuses, type InsertAt, type InsertRole } from './insert-at';
+import { catalogueRole, definitionRole, heldSlots, insertOps, slotRefuses, type InsertAt, type InsertRole } from '@shared/insert-at';
 import { dropRefusal, savingProblems } from './insert-drop';
-import { BASICS, basicHay, basicSpec, projectInsertDefinitions, type InsertSpec } from './insert-search';
-import { placedSlot, refLabel, treeFor, withoutSlot } from './model';
+import { BASICS, basicHay, basicSpec, projectInsertDefinitions, type InsertSpec } from '@shared/insert-search';
+import { placedSlot, refLabel, treeFor, withoutSlot } from '@shared/model';
 
 /** Which side of its node a + sits on: above or below a section of the page, or inside a container. */
 export type AddSide = 'before' | 'after' | 'inside';

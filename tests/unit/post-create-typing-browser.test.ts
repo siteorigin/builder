@@ -15,7 +15,7 @@ import { listThemes } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
 import { assetUsages } from '@engine/apply';
 import { run } from './fixtures/seo-site';
-import { starterCollectionOps } from '../../src/renderer/src/lib/content';
+import { starterCollectionOps } from '@shared/content';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://post-create-typing.test';

@@ -11,7 +11,7 @@ import { P, item, prop } from '@catalogue/dsl';
 import { projectDesign } from './fixtures/packs';
 import { generateSiteCss, overrideClass } from '@generator/index';
 import { ProjectSession } from '../../src/main/project/session';
-import { treeFor } from '../../src/renderer/src/lib/model';
+import { treeFor } from '@shared/model';
 import { PLACEMENT_PROPS, captureStyle, pasteRowKey, planStylePaste, styleSelection, type StyleCopy } from '../../src/renderer/src/lib/style-copy';
 
 const fresh = () => createStarterState('business', 'Test Studio', true);

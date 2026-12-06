@@ -46,7 +46,7 @@ const EXEMPT: { file: string; text: RegExp; why: string }[] = [
   { file: 'src/renderer/src/panels/CommandMenu.tsx', text: /\b(?:colors colours|catalogue catalog)\b/, why: 'search words, so either spelling finds the command' },
   { file: 'src/renderer/src/panels/PropEditors.tsx', text: /\b(?:favourite favorite|colour color)\b/, why: 'search words, so either spelling finds the icon' },
   { file: 'src/renderer/src/lib/icon-search.ts', text: /\b(?:defense defence|license licence|center centre)\b/, why: 'search words, so either spelling finds the icon' },
-  { file: 'src/renderer/src/lib/chatSuggestions.ts', text: /^(?:enquiry|enquiries)$/, why: 'words matched in what the author wrote' },
+  { file: 'src/shared/chatSuggestions.ts', text: /^(?:enquiry|enquiries)$/, why: 'words matched in what the author wrote' },
   { file: 'src/renderer/src/lib/gallery-picks.ts', text: /^Studio, Harbour Lane$/, why: 'an earlier sample caption, matched exactly' },
   { file: 'templates/sveltekit-brochure/files/package-lock.json', text: /@img\/colour\b|\/colour-[\d.]+\.tgz/, why: 'an npm package’s name (sharp’s, under Wrangler’s Miniflare)' },
   { file: 'src/shared/visitor-text-translations.ts', text: /\butiliser\b|\b[Aa]nalyse-/, why: 'French, German and Dutch words in the consent banner’s translations' },

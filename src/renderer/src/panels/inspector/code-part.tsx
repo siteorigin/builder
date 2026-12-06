@@ -20,7 +20,7 @@ import { asCodeTakes } from '../../lib/richtext';
 import { StyleControls } from '../StyleControls';
 import { useStyleCopyItems } from '../StylePaste';
 import type { FocusImage } from '../FocusEditor';
-import { resolveRef } from '../../lib/model';
+import { resolveRef } from '@shared/model';
 import { partInInteractionGroup } from '@shared/interaction-groups';
 import { unlinkedAt, unlinkedField, hideAt, unlinkedNote, hideButtonOp } from '../../lib/unlinked';
 import { EntrySourceNote } from '../CollectionListControls';

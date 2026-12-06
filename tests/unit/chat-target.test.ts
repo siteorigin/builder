@@ -6,7 +6,7 @@ import { applyOperations } from '@engine/apply';
 import { grantsWider, type ChatContext, type ChatMessage } from '@shared/api';
 import type { ElementRef, InstanceNode, ProjectState } from '@shared/types';
 import { chatContextFor, codeDesign, composerScope, editScope, requestTarget, retryView, seoChatView, seoViewName, targetKey, targetOf, grantedScope, starterScope, untouchedSite, withGrant } from '../../src/renderer/src/lib/chatTarget';
-import { NEW_STUDIO } from '../../src/renderer/src/lib/studio';
+import { NEW_STUDIO } from '@shared/studio';
 import { continueContext } from '../../src/renderer/src/lib/result';
 import { makeInstance } from '@engine/install';
 import { P, prop } from '@catalogue/dsl';

@@ -1,6 +1,6 @@
 import type { ElementRef, OwnerRef, ProjectState, StyleState } from '@shared/types';
 import { STATE_WORDS, STYLE_PROP_MAP } from '@shared/styles';
-import { ownerLabel, refLabel, treeFor } from './model';
+import { ownerLabel, refLabel, treeFor } from '@shared/model';
 
 /*
  * What History, Undo and Redo call a manual edit (#199): what was done, to which element, and where that element

@@ -3,9 +3,9 @@ import type { ElementRef, InstanceNode, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
-import { breadcrumb } from '../../src/renderer/src/lib/model';
+import { breadcrumb } from '@shared/model';
 import { contentSection, installThemeDesigns, servicesGrid } from './fixtures/inspector-workflows-designs';
-import { clip, everySizeEdits, eyeAction, eyeFace, hideHereEdits, layerLabel, ownVisibility, rowVisibility, showHereEdits, type Size, type VisibilityEdit } from '../../src/renderer/src/lib/layers';
+import { clip, everySizeEdits, eyeAction, eyeFace, hideHereEdits, layerLabel, ownVisibility, rowVisibility, showHereEdits, type Size, type VisibilityEdit } from '@shared/layers';
 
 /**
  * A home page whose first section holds a Grid with a paragraph in it: Section > Grid > Text. The section is

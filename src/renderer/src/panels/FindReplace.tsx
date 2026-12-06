@@ -10,7 +10,7 @@ import { guestBatchProblem, guestMatches } from '../lib/find-guest';
 import { guestReaches, guestReachesOwner, remoteLeftTabs, shellRole } from '../lib/remote-session';
 import type { GuestRole } from '@shared/live/limits';
 import type { ProjectState } from '@shared/types';
-import { contentFields, contentTarget, entryTarget, entryTextAt, findContent, literalResult, placeKey, placeQualifiers, planReplace, sampleContactMatches, type ContentChange, type ContentField, type ContentMatch } from '../lib/find-content';
+import { contentFields, contentTarget, entryTarget, entryTextAt, findContent, literalResult, placeKey, placeQualifiers, planReplace, sampleContactMatches, type ContentChange, type ContentField, type ContentMatch } from '@shared/find-content';
 import type { SampleContactKind } from '@shared/sample-contact';
 import { pagesShowing } from '@shared/page-shell';
 import { refKey, type ElementRef } from '@shared/types';

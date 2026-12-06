@@ -7,7 +7,7 @@ import { cellSpans } from '@shared/table-cells';
 import { csvFileFormat, PASTE_FORMATS, readPastedRows, type PasteFormat } from '@shared/table-paste';
 import { Modal } from '../components/ui';
 import { api } from '../store';
-import { cellText, columnAlignment, columnTitle, importButtonLabel, importProblem, namesColumns, rowsByName } from '../lib/table-editor';
+import { cellText, columnAlignment, columnTitle, importButtonLabel, importProblem, namesColumns, rowsByName } from '@shared/table-editor';
 import './TableImportDialog.css';
 
 /** Rows shown before the rest are counted. */

@@ -16,7 +16,7 @@ import { archivePages } from '@shared/archives';
 import { CURRENT_COLLECTION, queryEntries } from '@shared/collection-query';
 import { itemOverrideClass } from '@shared/item-styles';
 import { codeTextEntry, entryAt, listSourceCollection, returnTarget, sectionOf, sectionSources, type ContentReturn } from '../../src/renderer/src/lib/entry-source';
-import { descOf, isCodePart, refExists, selectionFromChain } from '../../src/renderer/src/lib/model';
+import { descOf, isCodePart, refExists, selectionFromChain } from '@shared/model';
 import { chainOf } from '../../src/renderer/src/lib/payload';
 
 const homeFile = 'src/routes/+page.svelte';

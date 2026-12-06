@@ -32,12 +32,15 @@ import { asksAboutVersions, asksForReviewEdition, asksToCaptureReviewEdition, as
 import { CONFIRMED_GROUPS, GROUP_IMPLIES, GROUP_TOOLS, offeredGroups, requestToolsTool, TOOL_GROUPS, type ToolGroup } from './tool-groups';
 import { missingPictureWords, REVIEW_CAPTURE_STEP, reviewMissingPictures, type ReviewEditionResult, type ReviewPage, type ReviewWidth } from '@shared/review-edition';
 import { openingInSite } from '@shared/editor-opening';
-import { attachedComponentTool, importImageTool, libraryAttachment, libraryTools, tasksReadTool, wireOrder, asksForBlocks, asksForCollection, asksToFindText, asksForComponent, asksForEndpoint, asksForShopify, asksForHistory, asksForPerformance, asksForPreview, asksForSource, asksAboutStopping, asksToOpenPage, asksToShowPage, asksToRemoveSource, opensSourceViews, CODE_OPERATIONS, decodedArguments, executeTool, imageAnswer, imageLabel, imageRef, libraryImage, ownImageAnswer, measurePage, MUTATING_TOOLS, REVISION_BOUND_TOOLS, toolsForRun, CONTENT_MODE_DETAILS, contentModeBatchRefusal, contentModeRun, contentModeToolRefusal, refusedByContentMode, type EditorTools, type RemoteImageRequest, type RunTools, type ToolHost } from './tools';
+import { attachedComponentTool, importImageTool, libraryAttachment, libraryTools, tasksReadTool, wireOrder, asksForBlocks, asksForCollection, asksToFindText, asksForComponent, asksForEndpoint, asksForShopify, asksForHistory, asksForPerformance, asksForPreview, asksForSource, asksAboutStopping, asksToOpenPage, asksToShowPage, asksToRemoveSource, opensSourceViews, CODE_OPERATIONS, decodedArguments, executeTool, imageAnswer, imageLabel, imageRef, libraryImage, ownImageAnswer, measurePage, MUTATING_TOOLS, REVISION_BOUND_TOOLS, toolsForRun, CONTENT_MODE_DETAILS, contentModeBatchRefusal, contentModeRun, contentModeToolRefusal, refusedByContentMode, type EditorTools, type RemoteImageRequest, type RunTools, type ToolHost , REBUILD_TOOLS, type ToolName } from './tools';
 import { serializeResult, stamp, toolError, type ResultOutcome } from './result';
 import { checksReached, inTurns, MEASURE_AT_ONCE, PreviewCheck, schemesOf, slots } from './preview-check';
 import { isSampleFinding } from '@engine/sample-content';
 import { asksAboutLivePage, newWebRoom } from './web-page-tool';
 import { designReferenceScale } from './theme-design-reference';
+import { rebuildBrief, rebuildCheckFindings, rebuildCheckSteps, type RebuildBrief } from './theme-rebuild';
+import { rebuildRefusal } from '@shared/theme-rebuild';
+import { themeDefinition } from '@engine/install';
 import { attachedFileChars, attachedFileMap, attachedFilesContext, messageTextFiles } from './attached-files';
 import { checkTextFiles } from '@shared/chat-text-files';
 import { compactProjectSummary, describeSelection, layoutGlance, diagnosticRank, diagnosticsChars, diagnosticsContext, pageGlance, pageGlanceChars, projectSummary, withoutSlotInfo, withThemeUpdates } from './context';
@@ -73,7 +76,7 @@ import { asksAboutTasks, ticksOff, TASK_RUN_LABEL, taskWriteIntent, tasksOnly, u
 import { MAX_REPLAYED_ANSWER, readRecipient, turnModelTexts } from '@shared/turn-model';
 import { planReplay, replayStart, summarizeEarlier, summaryText, type EarlierSummary } from '@shared/earlier-summary';
 import { type ActiveRun, type AuthorSave, CONTINUE, LIMITS, NO_SPAN, OVERLAPPING_TOOLS, QUESTION_TOOLS, REUSABILITY_CHECKS, type RunDelegation, type RunSession, type RunTranscript, type RunUsage, addUsage, endpointGuidance, guestRunLabel, plainFailure, repeatedFailureSummary, sleep, typedAnswer } from './orchestrator-shared';
-import { ASK_LOCATE_NUDGE, ASK_REPEAT_NUDGE, HELD_AFTER_DECLINE, IMAGE_YES, type ImageImport, LIBRARY_YES, NOTE_WRITES, OFF_SITE_WRITES, READ_ONLY_REFUSAL, REPEATED_READ, RERUN_READS, REVIEW_YES, STOPPED_ANSWER, UNAPPLIED_EDIT, UNAPPLIED_EDIT_CHECK, UNAPPLIED_EDIT_NUDGE, UNCHANGED, VERSION_YES, WRITE_NO, askDestination, attachedImages, batchChecks, claimsEdit, codeDesignIn, editingComponent, hasPrivateContext, mutatingCall, placedOnPage, pointsThroughEditor, readableComponent, readableSelection, savedImages, sentence, snapshotReadKey, systemPrompt, systemSplit, tasksReadOutside, viewOutside, withAttachments } from './orchestrator-prompts';
+import { ASK_LOCATE_NUDGE, ASK_REPEAT_NUDGE, REBUILD_NUDGE, HELD_AFTER_DECLINE, IMAGE_YES, type ImageImport, LIBRARY_YES, NOTE_WRITES, OFF_SITE_WRITES, READ_ONLY_REFUSAL, REPEATED_READ, RERUN_READS, REVIEW_YES, STOPPED_ANSWER, UNAPPLIED_EDIT, UNAPPLIED_EDIT_CHECK, UNAPPLIED_EDIT_NUDGE, UNCHANGED, VERSION_YES, WRITE_NO, askDestination, attachedImages, batchChecks, claimsEdit, codeDesignIn, editingComponent, hasPrivateContext, mutatingCall, placedOnPage, pointsThroughEditor, readableComponent, readableSelection, savedImages, sentence, snapshotReadKey, systemPrompt, systemSplit, tasksReadOutside, viewOutside, withAttachments } from './orchestrator-prompts';
 import { ConversationStore, privateFolder } from './orchestrator-conversations';
 export { repeatedFailureSummary, plainFailure, LIMITS, addUsage, endpointGuidance, guestRunLabel } from './orchestrator-shared';
 export type { RunSession, AgentLibrary, AgentFontLibrary, AgentImages, OrchestratorDeps, AgentPerf, RunDelegation, AuthorSave } from './orchestrator-shared';
@@ -350,6 +353,35 @@ export class Orchestrator extends ConversationStore {
       if (v.view === 'archive' && !seoArchive(session.state, v.collectionId as string, term as ArchiveTerm | undefined))
         return { ok: false, message: `${(v.title as string) || 'That archive'} is no longer on the site. Choose something in the SEO list, then send again.` };
     }
+    // Make it my own (#3478): an edit that names one theme code component to rebuild as a design of the author's own,
+    // and nothing else (no selection, component, post, layout, archive or scope). One that can't be made their own is
+    // refused with its reason before the request joins the conversation, so no model is asked.
+    if (context.task !== undefined && context.task !== 'component' && context.task !== 'rebuild') return { ok: false, message: 'Your message could not be read. Try sending it again.' };
+    if (context.task === 'rebuild' || context.rebuild !== undefined) {
+      const r = context.rebuild as unknown as Record<string, unknown> | null | undefined;
+      if (
+        context.task !== 'rebuild' ||
+        !r ||
+        typeof r !== 'object' ||
+        Array.isArray(r) ||
+        typeof r.definitionId !== 'string' ||
+        typeof r.name !== 'string' ||
+        (context.mode !== undefined && context.mode !== 'edit') ||
+        context.selection ||
+        context.additionalSelections !== undefined ||
+        context.component ||
+        context.post ||
+        context.template ||
+        context.seo ||
+        context.scope !== undefined
+      )
+        return { ok: false, message: 'Your message could not be read. Try sending it again.' };
+      const source = themeDefinition(session.state, r.definitionId);
+      if (!source) return { ok: false, message: `${r.name ? `“${r.name}”` : 'That component'} is no longer in the site or its theme, so it can’t be made your own.` };
+      const refused = rebuildRefusal(source);
+      if (refused) return { ok: false, message: refused };
+      if (contentModeOn(session.state)) return { ok: false, message: 'Content mode is on: the site’s design is protected, so no component can be made your own. The site’s owner can unlock design editing first.' };
+    }
     // The items the message names with `@` (#1999): read as IDs alone, and told to the AI as the project has them when it
     // runs. One that is gone by then is said to be removed, never refused: the words still say what the author meant.
     const mentions = readMentions(context.mentions);
@@ -402,6 +434,11 @@ export class Orchestrator extends ConversationStore {
     const request = prior?.text;
     // A Create component request goes on building a component, however many times it is told to continue.
     const requestTask = prior?.context?.task === 'component' ? ('component' as const) : undefined;
+    // Make it my own (#3478) is never carried on: told to continue, it would run as an ordinary request with its words.
+    // Nor is "continue" sent as a Make it my own request itself (an old card's Continue): it would start a second design.
+    const rebuiltPrior = context.task === 'rebuild' ? context.rebuild : prior?.context?.task === 'rebuild' && !context.task ? prior.context.rebuild : undefined;
+    if (CONTINUE.test(text) && rebuiltPrior)
+      return { ok: false, message: `Make it my own isn’t continued. Say what you want changed in your own words, or choose Make it my own on “${typeof rebuiltPrior.name === 'string' ? rebuiltPrior.name : 'the theme component'}” again.` };
     // Named by its first request with words in it, unless the author has named it.
     const titled = conv.named || conv.messages.some((m) => m.role === 'user' && typeof m.text === 'string' && m.text.trim());
     // The last moment the request can be turned away: from here it is the collaborator's run, with nothing awaited
@@ -654,6 +691,12 @@ export class Orchestrator extends ConversationStore {
       }
       return { files: made.map((d) => d.file), checks: [] };
     };
+    /**
+     * Make it my own (#3478): the original as the run starts with it, read in the room this model's window leaves, and
+     * the one component the run builds from it (ToolHost.rebuild). Set once the project is held.
+     */
+    let rebuild: RebuildBrief | null = null;
+    let rebuildPin: { sourceId: string; made?: string } | null = null;
     const finish = async (status: RunStatus, summary: string, extra: Partial<NonNullable<ChatMessage['result']>> = {}) => {
       // A question whose label check is cut off or fails still has the answer it gave before the check; one stopped
       // stays stopped (a live session's host withholds it when it takes the AI away) and says that answer. A failure
@@ -703,7 +746,9 @@ export class Orchestrator extends ConversationStore {
         ...(extra.needs ? { needs: extra.needs } : {}),
         ...(sourceDrafts.length ? { sourceDrafts } : {}),
         ...(extra.reviewEdition ? { reviewEdition: extra.reviewEdition } : {}),
-        ...(kept.files.length ? { files: kept.files } : {})
+        ...(kept.files.length ? { files: kept.files } : {}),
+        // The design Make it my own kept (#3478), for its card to compare it with the original.
+        ...(rebuildPin?.made && extra.canUndo && Object.hasOwn(session.state.components, rebuildPin.made) ? { rebuilt: { from: rebuildPin.sourceId, definitionId: rebuildPin.made } } : {})
       };
       for (const a of activities) if (a.status === 'running') a.status = status === 'completed' || status === 'partial' || status === 'no-changes' ? 'done' : 'error';
       this.setStatus(status);
@@ -761,9 +806,35 @@ export class Orchestrator extends ConversationStore {
     // an edit already on its way lands before the lock, and the request is never carried out on only some of them.
     const sent = userMsg.context;
     const groupMoved = !!sent?.additionalSelections && selectionGroupProblem(session.state, sent.selection, sent.additionalSelections) !== null;
-    if (!ask && ((userMsg.context?.scope === 'page' && !Object.hasOwn(session.state.pages, userMsg.context.pageId)) || entryGone || layoutGone || groupMoved)) {
+    // So does Make it my own (#3478) for a theme component that can't be made the author's own now: gone with its theme,
+    // refused since (Content mode turned on), or with no release of its theme here to read.
+    const rebuildSent = !ask && sent?.task === 'rebuild' ? sent.rebuild : undefined;
+    const rebuildOf = rebuildSent ? themeDefinition(session.state, rebuildSent.definitionId) : undefined;
+    let rebuildGone: string | null = null;
+    if (rebuildSent) {
+      rebuildGone = !rebuildOf ? `“${rebuildSent.name}” is no longer in the site or its theme.` : (rebuildRefusal(rebuildOf) ?? (contentModeOn(session.state) ? 'Content mode is on: the site’s design is protected, so no component can be made your own.' : null));
+      // Read once, here: a request that can't be given the original never runs as an ordinary one.
+      if (!rebuildGone && rebuildOf) {
+        // Read in the room this model's window leaves; at the default size when the model can't say.
+        let scale: number | undefined;
+        try {
+          scale = designReferenceScale(ad.adapter.capabilities().contextWindowTokens);
+        } catch {
+          scale = undefined;
+        }
+        // A brief that can't be read leaves nothing to rebuild from: refused below, letting go of the project.
+        try {
+          rebuild = rebuildBrief(session.state, rebuildOf, scale);
+        } catch {
+          rebuild = null;
+        }
+        if (rebuild) rebuildPin = { sourceId: rebuild.definitionId };
+        else rebuildGone = `No release of the theme “${rebuildOf.name}” comes from is here to rebuild it from.`;
+      }
+    }
+    if (!ask && ((userMsg.context?.scope === 'page' && !Object.hasOwn(session.state.pages, userMsg.context.pageId)) || entryGone || layoutGone || groupMoved || rebuildGone)) {
       const entryGoneText = entryGone ? (() => { const l = entryLabel(entrySent!.title, postEntryNoun(entrySent, session.state)); return `${l[0].toUpperCase()}${l.slice(1)} is no longer in the site.`; })() : '';
-      const gone = groupMoved ? 'Some of the selected layers are no longer where they were.' : entryGone ? entryGoneText : layoutGone ? `The ${typeof layoutSent!.name === 'string' && layoutSent!.name.trim() ? layoutSent!.name.trim() : 'collection'} ${layoutSent!.archive ? 'index layout' : 'layout'} is no longer in the site.` : `${userMsg.context!.pageTitle || 'That page'} is no longer in the site.`;
+      const gone = rebuildGone ? rebuildGone : groupMoved ? 'Some of the selected layers are no longer where they were.' : entryGone ? entryGoneText : layoutGone ? `The ${typeof layoutSent!.name === 'string' && layoutSent!.name.trim() ? layoutSent!.name.trim() : 'collection'} ${layoutSent!.archive ? 'index layout' : 'layout'} is no longer in the site.` : `${userMsg.context!.pageTitle || 'That page'} is no longer in the site.`;
       try {
         await session.abortRun();
       } catch (e) {
@@ -772,7 +843,7 @@ export class Orchestrator extends ConversationStore {
         await finish('failed', `${gone} The request could not let go of the project (${why}). Reopen the project before going on.`, { error: why });
         return;
       }
-      await finish('failed', `${gone} ${UNCHANGED}`, { error: groupMoved ? 'layers moved' : entryGone ? 'entry removed' : layoutGone ? 'layout removed' : 'page removed' });
+      await finish('failed', `${gone} ${UNCHANGED}`, { error: rebuildGone ? 'rebuild refused' : groupMoved ? 'layers moved' : entryGone ? 'entry removed' : layoutGone ? 'layout removed' : 'page removed' });
       return;
     }
     // Moved to where a History step leaves the project (#2012): what the run changes is measured from there.
@@ -1007,7 +1078,8 @@ export class Orchestrator extends ConversationStore {
       // stopped, and undone, up to the moment its changes are kept. So is one that stepped History (#2012): kept after a
       // Stop, its changes would take away the step's Redo. Stopped while the notes were read, or as the step is decided,
       // a request that changed notes keeps nothing of it: it is rolled back.
-      const stillWanted = reviewQueued || versionsQueued.size || stepped || noteStage.changes().length ? () => !run.abort.signal.aborted : undefined;
+      // So is Make it my own (#3478): its design is kept only as the request it was checked for.
+      const stillWanted = reviewQueued || versionsQueued.size || stepped || noteStage.changes().length || rebuild ? () => !run.abort.signal.aborted : undefined;
       if (!versions.length || !session.completeRunWithVersions) return stillWanted ? session.completeRun(label, undefined, stillWanted, notes) : session.completeRun(label);
       // The versions are saved in the same turn of the project's queue as the commit: no edit of the author's lands
       // between the changes and the version that holds them. Stopped once the changes are kept, those not saved yet are not.
@@ -1154,7 +1226,7 @@ export class Orchestrator extends ConversationStore {
         definition: definitionRun,
         // Until the user lets the run change more: a small model edits the design with its definition tools.
         definitionTarget: definitionTarget(authority),
-        ...(componentTask ? { task: 'component' as const } : {}),
+        ...(componentTask ? { task: 'component' as const } : rebuild ? { task: 'rebuild' as const } : {}),
         // A small site run sent with a post or layout open, or a component's design, is about it, whatever its words (#1961).
         ...(componentAsked || (authority.kind === 'site' && !!userMsg.context?.component) ? { componentRequest: true } : {}),
         ...(svelteAsked ? { svelteRequest: true } : {}),
@@ -1206,6 +1278,8 @@ export class Orchestrator extends ConversationStore {
     /** Re-chosen each turn, because the user can widen a selection run to the whole site part way through, and the model can ask for more. */
     const runTools = (): RunTools => {
       const actual = buildTools(groupOpen);
+      // Make it my own (#3478) keeps to its own tools, whatever the request's words or the run's reach would add.
+      if (rebuild) return { ...actual, tools: actual.tools.filter((t) => REBUILD_TOOLS.includes(t.name as ToolName)), rebuild };
       const menu = groupMenu(actual);
       return menu.length ? { ...actual, tools: [...actual.tools, requestToolsTool(menu, !!actual.focused || constrainedJson)] } : actual;
     };
@@ -1524,6 +1598,8 @@ export class Orchestrator extends ConversationStore {
     let motionNudged = false;
     /** Sent back once for a reply that says it changed the site when nothing changed (#2762). */
     let claimNudged = false;
+    /** Make it my own (#3478) sent back once for building nothing. */
+    let rebuildNudged = false;
     /** Whether the run had any change refused, to the site or off it, such as its notes (#2762). */
     let writeRefused = false;
 
@@ -1876,6 +1952,7 @@ export class Orchestrator extends ConversationStore {
       pageLimit: () => (authority.kind === 'page' ? { pageId: authority.pageId, label: authority.label } : null),
       entryLimit: () => (!ask && authority.kind === 'entry' ? { collectionId: authority.collectionId, entryId: authority.entryId, label: authority.label } : null),
       layoutLimit: () => (authority.kind === 'template' ? { owner: authority.owner, label: authority.label } : null),
+      ...(rebuildPin ? { rebuild: rebuildPin } : {}),
       // A small window takes a theme section's design reference in smaller parts (#3447), as a few reads would fill it.
       // The window as the adapter knows it now: a local server may report a smaller one part way through the run.
       designScale: () => designReferenceScale(Math.min(capabilities.contextWindowTokens, ad.adapter.capabilities().contextWindowTokens)),
@@ -2476,6 +2553,46 @@ export class Orchestrator extends ConversationStore {
       return { rows, problems };
     };
 
+    /** Each rebuild check's answer by component and project revision: a repair that changed nothing is not shown again. */
+    const rebuildChecked = new Map<string, { problems: string[]; row: ChatCheck; unchecked?: string }>();
+    /**
+     * Make it my own (#3478): the component the run built, shown on its own at phone and desktop widths before the run is
+     * kept (rebuildCheckFindings). Null when it built none. `unchecked`: the check itself could not run (no preview, out
+     * of time), which no repair can fix: nothing unchecked is kept.
+     */
+    const rebuildCheck = async (deadline?: number): Promise<{ problems: string[]; row: ChatCheck; unchecked?: string } | null> => {
+      const id = rebuildPin?.made;
+      const def = id && Object.hasOwn(session.state.components, id) ? session.state.components[id] : undefined;
+      if (!id || !def) return null;
+      const key = `${id}\n${session.revision}`;
+      const known = rebuildChecked.get(key);
+      if (known) return known;
+      const check = this.deps.inspectComponent;
+      const cannot = (why: string) => ({ problems: [why], row: { status: 'issue' as const, text: `“${def.name}” could not be shown on its own at phone and desktop widths: ${why}` }, unchecked: why });
+      if (!check) return cannot('The preview can’t show a component on its own here.');
+      const p = addActivity(`Checking “${def.name}” at phone and desktop widths`, 'inspect_layout');
+      // As the motion check: a checker that throws, or runs past a deadline, leaves it unchecked and never ends the run.
+      const time = new AbortController();
+      const stop = () => time.abort();
+      signal.addEventListener('abort', stop, { once: true });
+      const timer = deadline === undefined ? undefined : setTimeout(stop, Math.max(0, deadline - Date.now()));
+      const measured = await untilStopped(
+        Promise.resolve().then(() => check(rebuildCheckSteps(id), time.signal)),
+        time.signal
+      )
+        .then((results) => ({ results }))
+        .catch((e: unknown) => ({ why: time.signal.aborted && !signal.aborted ? 'There was no time left to check it.' : e instanceof Error ? e.message : String(e) }))
+        .finally(() => {
+          clearTimeout(timer);
+          signal.removeEventListener('abort', stop);
+        });
+      if (signal.aborted) throw new Error('Canceled');
+      p.status = 'done';
+      const found = 'why' in measured ? cannot(measured.why) : !measured.results.length ? cannot('The preview showed nothing in time.') : rebuildCheckFindings(def.name, id, measured.results);
+      rebuildChecked.set(key, found);
+      return found;
+    };
+
     /**
      * The run reached a budget. Valid work so far is checked like a finished run's, the preview included, then kept as
      * one undoable step and the run ends partial, so the user can ask to continue. Work that does not validate, build
@@ -2515,6 +2632,12 @@ export class Orchestrator extends ConversationStore {
         return;
       }
       v.status = 'done';
+      // A design made one's own (#3478) is kept only once both widths have shown it, as for a finished run.
+      const rebuilt = await rebuildCheck(Date.now() + LIMITS.finalCheckMs);
+      if (rebuilt?.problems.length) {
+        await revertAndFinish('failed', `Stopped after ${what}, before the new design showed properly on its own at phone and desktop widths, so nothing was kept.`, error, undefined, [rebuilt.row]);
+        return;
+      }
       // The motion of the code it wrote is listed too, within the final check's time: kept with the rest, with no turn
       // left to fix what it found.
       const motion = await motionCheck(Date.now() + LIMITS.finalCheckMs);
@@ -2529,10 +2652,24 @@ export class Orchestrator extends ConversationStore {
         else await finish('failed', `Stopped after ${what} without making any changes.`, { error, usage, checks: [{ status: 'issue', text: `Stopped at ${what} before the request was finished.` }] });
         return;
       }
+      // Make it my own (#3478) is never continued: a request carried on would build a second design rather than finish
+      // this one. Its design is checked, kept and named; a change to it is a request of its own.
+      const kept = rebuildPin?.made && Object.hasOwn(session.state.components, rebuildPin.made) ? session.state.components[rebuildPin.made].name : null;
+      if (rebuild && kept) {
+        await finish('partial', `I reached ${what} before finishing. “${kept}” is built, shows at phone and desktop widths and is kept in Your components, and you can undo it in one step. Ask for any change still to make to it in a new request, or edit it in Component Studio.`, {
+          changes: [...stepChanges(), ...changes],
+          checks: [...buildChecks(diags, unresolved), ...(rebuilt ? [rebuilt.row] : []), ...motion.rows, { status: 'issue', text: `Stopped at ${what} before the request was finished.` }],
+          canUndo: committed,
+          usage,
+          error
+        });
+        return;
+      }
       await finish('partial', `I reached ${what} before finishing, so I stopped here. The changes so far are checked and kept, and you can undo them in one step. Reply "continue" to carry on.`, {
         changes: [...stepChanges(), ...changes],
         checks: [
           ...buildChecks(diags, unresolved),
+          ...(rebuilt ? [rebuilt.row] : []),
           ...motion.rows,
           ...links.missing.map((r): ChatCheck => ({ status: 'issue', text: `Links to ${r} do not go anywhere yet.` })),
           ...missing().map((w): ChatCheck => ({ status: 'issue', text: notCreated(w) })),
@@ -3015,7 +3152,8 @@ export class Orchestrator extends ConversationStore {
             // What the request asks of the brief or the to-do list is no page work: a note or a task about pages to build
             // later never asks for them now.
             const pageRequest = taskAllowance ? withoutTaskAsks(briefAllowance ? withoutBriefAsks(requestText) : requestText) : briefAllowance ? withoutBriefAsks(requestText) : requestText;
-            const stubs = authority.kind === 'site' || limitedTo ? findStubPages(startState, session.state, pageRequest).filter((p) => !limitedTo || p.pageId === limitedTo) : [];
+            // Make it my own (#3478) builds no page, whatever pages its words name: none is left unfinished by it.
+            const stubs = !rebuild && (authority.kind === 'site' || limitedTo) ? findStubPages(startState, session.state, pageRequest).filter((p) => !limitedTo || p.pageId === limitedTo) : [];
             const rejected = [...macros.drafts.keys()];
             const absent = missing();
             if ((stubs.length || links.missing.length || rejected.length || absent.length) && !nudged) {
@@ -3079,6 +3217,25 @@ export class Orchestrator extends ConversationStore {
               msg.text = '';
               continue outer;
             }
+            // A design made one's own (#3478) is kept only once both widths show it. What they find goes back to the model
+            // on the repair budget; a check that cannot run, or problems left once it is spent, keep nothing.
+            const rebuilt = await rebuildCheck();
+            if (rebuilt?.unchecked) {
+              await revertAndFinish('failed', `The new design could not be checked at phone and desktop widths, so nothing was kept. ${rebuilt.unchecked}`, rebuilt.unchecked, undefined, [rebuilt.row]);
+              return;
+            }
+            if (rebuilt?.problems.length) {
+              if (repairs >= LIMITS.repairPasses) {
+                await revertAndFinish('failed', 'The new design did not show properly on its own at phone and desktop widths, so nothing was kept.', rebuilt.problems.join(' '), undefined, [rebuilt.row]);
+                return;
+              }
+              repairs++;
+              this.setStatus('repairing');
+              addActivity('Fixing a problem', 'repair');
+              items.push({ kind: 'user', text: `The app showed the new component on its own at phone and desktop widths and found problems. Fix them with upsert_managed_component and definitionId "${rebuildPin!.made}", then finish:\n${rebuilt.problems.map((m) => `- ${m}`).join('\n')}` });
+              msg.text = '';
+              continue outer;
+            }
             // So is the motion of the code it wrote (#3512). Content it leaves hidden goes back to the model once, on a
             // budget of its own (never the repairs a broken page needs); what is left after that is listed, never rolled
             // back: the check may misread a page, and nothing measured it before the run.
@@ -3091,7 +3248,7 @@ export class Orchestrator extends ConversationStore {
               msg.text = '';
               continue outer;
             }
-            const checks: ChatCheck[] = [...buildChecks(diags, unresolved), ...(canChoose ? [] : unchosen.map((e): ChatCheck => ({ status: 'issue', text: emptyShopifyIssue(e, !!session.state.site.shopify) }))), ...motion.rows, ...unfinished.map((text): ChatCheck => ({ status: 'issue', text }))];
+            const checks: ChatCheck[] = [...buildChecks(diags, unresolved), ...(canChoose ? [] : unchosen.map((e): ChatCheck => ({ status: 'issue', text: emptyShopifyIssue(e, !!session.state.site.shopify) }))), ...(rebuilt ? [rebuilt.row] : []), ...motion.rows, ...unfinished.map((text): ChatCheck => ({ status: 'issue', text }))];
             // What it did to the site's endpoints and variables (#1974) is listed with its document changes.
             const changes = [...describeOps(executedOps, startState, session.state, opResults), ...(endpointHost?.changes() ?? []).map((label) => ({ label })), ...(shopifyHost?.changes() ?? []).map((label) => ({ label })), ...noteChangeLabels(noteStage.changes()).map((label) => ({ label }))];
             const label = turnName(finalText, userMsg.text);
@@ -3155,6 +3312,17 @@ export class Orchestrator extends ConversationStore {
             // to say why none was made. Said again, it is never shown above "No changes made": the card says the edit was not made.
             // Sent back, a reply that says nothing more ("Done.") leaves the change it described unmade.
             const unapplied = !noted && !unfinished.length && (claimsEdit(finalText) || (claimNudged && /^(?:done\.?)?$/i.test(finalText)));
+            // Make it my own (#3478) that built nothing is sent back once to build it, or to ask what the author meant.
+            if (rebuild && !rebuildPin?.made && !rebuildNudged && roomToFix()) {
+              rebuildNudged = true;
+              finalText = '';
+              msg.text = '';
+              this.emitText(msg, runId);
+              this.setStatus('running');
+              addActivity('Checking the design was built', 'completeness').status = 'done';
+              items.push({ kind: 'user', text: REBUILD_NUDGE });
+              continue outer;
+            }
             // A request whose change was refused has been told why already: it is not sent back. A read or a change that
             // found nothing to change leaves the model free to make it.
             if (unapplied && !claimNudged && !writeRefused && roomToFix()) {

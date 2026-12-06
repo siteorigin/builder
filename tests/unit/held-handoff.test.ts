@@ -13,7 +13,7 @@ import type { AgentModelAdapter, CanonicalModelRequest, ModelEvent } from '@agen
 import { ProjectSession } from '../../src/main/project/session';
 import { written } from '../../src/main/project/save-error';
 import { saveStatusAnnouncement as saveAnnouncement } from '../../src/renderer/src/lib/announce';
-import { heldPrompt } from '../../src/renderer/src/lib/held';
+import { heldPrompt } from '@shared/held';
 import { draftCount, readUnsent, settle, typedBeingSent } from '../../src/renderer/src/lib/pending';
 import { denyAccess } from './deny-access';
 import { renameLabels } from '../../src/renderer/src/lib/page-navigation';

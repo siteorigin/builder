@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Crop, FileSearch, ImageOff, RectangleHorizontal, RectangleVertical, RotateCcw, RotateCw, Undo2 } from 'lucide-react';
 import type { AssetRecord } from '@shared/types';
 import { CROP_SHAPES, MIN_CROP, cropHandles, dragRect, editSourceOf, fitRatio, nextTurn, roundRect, sameEdit, settleEdit, shapeCrop, turnRect, turnedSize, wholeRect, type CropHandle, type CropRect, type ImageEdit, type QuarterTurn, type Size } from '@shared/image-edit';
-import { assetUrl } from '../lib/model';
+import { assetUrl } from '@shared/model';
 import { Modal, Segmented, Spinner } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 import './CropRotateDialog.css';

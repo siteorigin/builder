@@ -10,7 +10,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import type { GraphNode, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
-import { contentFields, findContent, placeQualifiers, type ContentField } from '../../src/renderer/src/lib/find-content';
+import { contentFields, findContent, placeQualifiers, type ContentField } from '@shared/find-content';
 
 const SENTENCE = 'Bring your photo card to the desk.';
 /** Two deep addresses that differ only in the middle, and one whose last segment is not its title's. */

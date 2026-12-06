@@ -9,7 +9,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { copyEditableProps, copyEditorBatchProblem } from '@engine/copy-editor';
 import { checkEditBatch } from '@shared/live/capabilities';
-import { findContent, planReplace, type ContentMatch } from '../../src/renderer/src/lib/find-content';
+import { findContent, planReplace, type ContentMatch } from '@shared/find-content';
 import { COPY_CLEARS, COPY_LINKS, HOST_SITE_DETAILS, guestBatchProblem, guestMatches } from '../../src/renderer/src/lib/find-guest';
 
 const NAME = 'Acme Kilns';

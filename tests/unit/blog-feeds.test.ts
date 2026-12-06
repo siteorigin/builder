@@ -31,7 +31,7 @@ import { projectDesign } from './fixtures/packs';
 import { publicationPlan, sharedPageIds } from '@generator/checks';
 import { thumbKey } from '../../src/main/runtime/component-thumbs';
 import { projectSummary, propSchemaSummary } from '@agent/context';
-import { placedFeedRows } from '../../src/renderer/src/lib/model';
+import { placedFeedRows } from '@shared/model';
 
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
 /** The project once the website has been exported as it is now: only addresses it delivered are kept when they move (#3093). */

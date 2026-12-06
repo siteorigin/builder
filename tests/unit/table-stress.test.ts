@@ -15,8 +15,8 @@ import { tableFixture, tableSamples } from '@engine/table-fixtures';
 import { normalizeProp } from '@engine/values';
 import { digestComponentInspection, inspectionSteps, planComponentInspection, resolveInspectTarget, type InspectTarget } from '@agent/component-inspection';
 import { previewSpec } from '../../src/main/runtime/component-preview';
-import { sampleChanges, studioSampleProps } from '../../src/renderer/src/lib/studio-samples';
-import { studioSpec } from '../../src/renderer/src/lib/studio';
+import { sampleChanges, studioSampleProps } from '@shared/studio-samples';
+import { studioSpec } from '@shared/studio';
 import { removeRendered, serverHtml } from './generated-site';
 import { bridge } from './bridge-script';
 

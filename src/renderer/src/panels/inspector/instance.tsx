@@ -1,6 +1,6 @@
 import { axesOf, selectedVariants, selectedVariantStyles, designStyles, designLayers } from '@shared/variants';
 import { type ReactNode, useMemo, useState, useEffect } from 'react';
-import { Pencil, ArrowRightLeft, Split, Copy, Component, Unlink, Code, FileCode2, BookmarkPlus, Download, Trash2, PanelBottom, PanelTop, ArrowDown, ClipboardCopy } from 'lucide-react';
+import { Pencil, ArrowRightLeft, Split, Sparkles, Copy, Component, Unlink, Code, FileCode2, BookmarkPlus, Download, Trash2, PanelBottom, PanelTop, ArrowDown, ClipboardCopy } from 'lucide-react';
 import type { ComponentDefinition, ListItem, ProjectState, OwnerRef, InstanceNode, ElementRef, StyleValue, StyleState } from '@shared/types';
 import { isBinding, styleScopeKey } from '@shared/types';
 import { contentHiddenProps } from '@shared/hidden-fields';
@@ -39,9 +39,10 @@ import { copyComponent } from '../../lib/clipboard';
 import { editReach, sharedReach, placementReach, emptyContentWays, emptyContentNote } from '../../lib/component-reach';
 import { slotOverviews } from '../../lib/slot-overview';
 import { isRemoteShell } from '../../lib/remote-session';
-import { treeFor, createComponentTarget } from '../../lib/model';
+import { treeFor, createComponentTarget } from '@shared/model';
 import { partInInteractionGroup } from '@shared/interaction-groups';
 import { canDuplicate } from '../../lib/duplicate-component';
+import { REBUILD_LABEL, openRebuild, rebuildSaid } from '../../lib/theme-rebuild';
 import { isThemeCode } from '../../lib/editable-copy';
 import { carriesAcross, saveToLibrary, exportComponentFile } from '../../lib/saved-components';
 import { liveGroup, planLayers, groupCount, asPlanned, detachable, detachPlacement, duplicateLayers, heldByLock, deleteLayers } from '../../lib/actions';
@@ -216,6 +217,8 @@ export function InstanceInspector({ state, owner, node, tokens, selection }: { s
   }, [partStyled]);
   // A live session's guest copies nothing of the host's to paste elsewhere.
   const guest = useStore((s) => isRemoteShell(s));
+  // Make it my own (#3478): a design of the author's own, rebuilt from a theme's code section by the AI.
+  const rebuildSays = useStore((s) => rebuildSaid(s, def));
   if (!def) return null;
   const title = node.name ?? def.name;
   const shell = owner.kind === 'shell';
@@ -333,6 +336,8 @@ export function InstanceInspector({ state, owner, node, tokens, selection }: { s
       ...(swappable ? [{ label: top && noun === 'section' ? 'Change section design…' : 'Change design…', icon: <ArrowRightLeft />, hint: 'Keeps what fits', onSelect: swapDesign }] : []),
       ...(canMakeUnique ? [{ label: 'Make unique…', icon: <Split />, hint: needsDev, onSelect: makeUnique }] : []),
       ...(canDuplicate(def, dev) && !insertCopies ? [{ label: 'Duplicate component…', icon: <Copy />, hint: 'This one keeps the original', onSelect: duplicateComponent }] : []),
+      // Shown when it can't be used too, with why, so the author learns it exists and what stops it.
+      ...(rebuildSays !== null && !shell ? [{ label: 'Make it my own…', icon: <Sparkles />, ...(rebuildSays ? { disabled: true, description: rebuildSays, ariaLabel: REBUILD_LABEL } : { hint: 'With the AI' }), onSelect: () => openRebuild(def) }] : []),
       ...(create ? [{ label: 'Create component…', icon: <Component />, hint: 'With its content', onSelect: () => setState({ modal: { kind: 'create-component', ref: create } }) }] : []),
       ...(detachable(state, selection) ? [{ label: 'Detach component', icon: <Unlink />, hint: 'Into elements', onSelect: () => void detachPlacement(selection) }] : []),
       ...(dev && def.kind === 'managed' ? [{ label: 'Convert to code', icon: <Code />, onSelect: () => void convertToCode() }] : []),

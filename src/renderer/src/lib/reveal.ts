@@ -5,7 +5,7 @@
 import type { ElementRef, ProjectState } from '@shared/types';
 import { repeatProp, isBinding } from '@shared/types';
 import { enclosingRepeatProp, findParent, subtreeIds } from '@engine/tree';
-import { encodeItemId, nodeAt } from './model';
+import { encodeItemId, nodeAt } from '@shared/model';
 
 /** Typed text is shown on the page up to this length; the bridge refuses longer text. */
 export const MAX_DRAFT_CHARS = 20000;

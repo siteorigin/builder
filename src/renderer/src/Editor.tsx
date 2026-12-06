@@ -17,8 +17,8 @@ import { focusWritingShown } from './lib/focus-writing';
 import { holdingWriterPlace } from './lib/writer-place';
 import { waitingPreview } from './lib/posts';
 import { followSmallWindowEdits } from './lib/small-window-pages';
-import { entryNounLower, inSentence } from './lib/content';
-import { withoutSlot } from './lib/model';
+import { entryNounLower, inSentence } from '@shared/content';
+import { withoutSlot } from '@shared/model';
 import { HealthModal, StatusBar } from './panels/StatusBar';
 import { PagesPanel } from './panels/PagesPanel';
 import { FirstSteps, GetStartedStatus, useFirstStepsTracking } from './panels/FirstSteps';
@@ -52,7 +52,7 @@ import { Rail } from './panels/Rail';
 import { FindReplaceModal } from './panels/FindReplace';
 import './panels/PropSchemaEditor.css';
 import './panels/CodeWorkspace.css';
-import { CreateComponentModal, DeletePageModal, DuplicateComponentModal, EditDefinitionModal, HistoryModal, MakeUniqueModal, NewComponentModal, RenameComponentModal, RenameSavedModal, SetHomeModal, SwapComponentModal } from './panels/Dialogs';
+import { CreateComponentModal, DeletePageModal, DuplicateComponentModal, EditDefinitionModal, HistoryModal, MakeUniqueModal, NewComponentModal, RebuildComponentModal, RenameComponentModal, RenameSavedModal, SetHomeModal, SwapComponentModal } from './panels/Dialogs';
 import { RemovalReviewModal } from './panels/RemovalReview';
 import { RepeatAsListModal } from './panels/RepeatAsList';
 import { TurnIntoSlotModal } from './panels/TurnIntoSlot';
@@ -84,6 +84,7 @@ import { RemoteChat } from './panels/RemoteChat';
 import { timedPanel } from './lib/perf-panels';
 import { perfMark } from './lib/perf';
 import { Hideable, ShownOnce } from './lib/hideable';
+import { PanelFailure } from './components/PanelFailure';
 import { canFocus, cyclePane, notePaneFocus, paneTarget } from './lib/pane-cycle';
 import { sameEditorViewMenuSnapshot, type EditorViewMenuSnapshot } from '@shared/view-menu';
 import { cancelPendingAiFocus, editorViewMenuSnapshot, runViewMenuAction } from './lib/view-menu';
@@ -1063,7 +1064,9 @@ export function Editor() {
           'inspect',
           <ShownOnce shown={dockView === 'inspect'}>
             <Hideable hidden={dockView !== 'inspect'}>
-              <Inspector />
+              <PanelFailure name="Inspector" resetKey={opening}>
+                <Inspector />
+              </PanelFailure>
             </Hideable>
           </ShownOnce>
         )
@@ -1075,7 +1078,9 @@ export function Editor() {
           'styles',
           <ShownOnce shown={dockView === 'styles'}>
             <Hideable hidden={dockView !== 'styles'}>
-              <SiteStyles />
+              <PanelFailure name="Site styles" resetKey={opening}>
+                <SiteStyles />
+              </PanelFailure>
             </Hideable>
           </ShownOnce>
         )
@@ -1169,31 +1174,36 @@ export function Editor() {
             expanded layers or scroll position survive switching; it is held while hidden, so it does no work for what
             it cannot show (lib/hideable). */}
         <aside id="editor-sidebar" className={`side-panel${shown.left < 250 ? ' narrow' : ''}`} style={{ width: shown.left, display: leftTab ? undefined : 'none' }} aria-label="Sidebar">
-          {leftTabs.map(({ id: t }) => (
+          {leftTabs.map(({ id: t, label }) => (
             <div key={t} className="side-panel-view" hidden={leftTab !== t}>
-              {timedPanel(
-                t,
-                <ShownOnce shown={leftTab === t}>
-                  <Hideable hidden={leftTab !== t}>
-                    {t === 'pages' && <PagesPanel />}
-                    {t === 'posts' && <PostsPanel />}
-                    {t === 'layers' && <LayersPanel />}
-                    {t === 'insert' && <InsertPanel />}
-                    {t === 'components' && <ComponentsPanel />}
-                    {t === 'assets' && <AssetsPanel narrow={shown.left < 240} />}
-                    {t === 'seo' && <SeoPanel />}
-                    {t === 'site' && <SiteSettingsPanel />}
-                  </Hideable>
-                </ShownOnce>
-              )}
-              {t === 'pages' && !remoteShell && <FirstSteps />}
+              {/* Each view fails on its own (#3887): the others, the canvas and the right side carry on. */}
+              <PanelFailure name={label} resetKey={opening}>
+                {timedPanel(
+                  t,
+                  <ShownOnce shown={leftTab === t}>
+                    <Hideable hidden={leftTab !== t}>
+                      {t === 'pages' && <PagesPanel />}
+                      {t === 'posts' && <PostsPanel />}
+                      {t === 'layers' && <LayersPanel />}
+                      {t === 'insert' && <InsertPanel />}
+                      {t === 'components' && <ComponentsPanel />}
+                      {t === 'assets' && <AssetsPanel narrow={shown.left < 240} />}
+                      {t === 'seo' && <SeoPanel />}
+                      {t === 'site' && <SiteSettingsPanel />}
+                    </Hideable>
+                  </ShownOnce>
+                )}
+                {t === 'pages' && !remoteShell && <FirstSteps />}
+              </PanelFailure>
             </div>
           ))}
         </aside>
         <Seam side="left" width={shown.left} max={panelMax('left', windowWidth, prefs)} at={RAIL_WIDTH + shown.left} restore={() => setState({ leftTab: getState().workspace ?? (workspaceFor(lastLeftTab.current) ? 'pages' : lastLeftTab.current) })} />
         {/* While a post is being written, or the SEO view or Site settings is open, the canvas stays loaded under it, as it was. */}
         <div className="canvas-holder" inert={covered || undefined}>
-          <Canvas />
+          <PanelFailure name="Canvas" resetKey={opening}>
+            <Canvas />
+          </PanelFailure>
         </div>
         <div className="post-writer-holder" tabIndex={-1} style={focusing ? { left: 0, right: 0 } : { left: RAIL_WIDTH + shown.left, right: RAIL_WIDTH + shown.right }} hidden={!writing}>
           {timedPanel('postWriter', <PostWriter hidden={!writing} />)}
@@ -1273,7 +1283,14 @@ export function Editor() {
                   </>
                 )}
               </div>
-              <div className="ai-column-body">{timedPanel('chat', remoteShell ? <RemoteChat /> : <Chat />)}</div>
+              <div className="ai-column-body">
+                {timedPanel(
+                  'chat',
+                  <PanelFailure name="AI chat" resetKey={opening}>
+                    {remoteShell ? <RemoteChat /> : <Chat />}
+                  </PanelFailure>
+                )}
+              </div>
             </aside>
           </>
         )}
@@ -1298,6 +1315,7 @@ export function Editor() {
       {modal?.kind === 'rename-component' && <RenameComponentModal definitionId={modal.definitionId} />}
       {modal?.kind === 'rename-saved' && <RenameSavedModal entry={modal} />}
       {modal?.kind === 'duplicate-component' && <DuplicateComponentModal definitionId={modal.definitionId} openedIn={modal.workspaceKey} />}
+      {modal?.kind === 'rebuild-component' && <RebuildComponentModal definitionId={modal.definitionId} openedIn={modal.workspaceKey} change={modal.change} />}
       {modal?.kind === 'delete-page' && <DeletePageModal pageId={modal.pageId} />}
       {modal?.kind === 'set-home' && <SetHomeModal pageId={modal.pageId} />}
       {modal?.kind === 'edit-definition' && <EditDefinitionModal target={modal.ref} />}

@@ -83,7 +83,8 @@ export function paneTarget(pane: Pane, doc: Document = document): HTMLElement | 
       if (canFocus(view)) return firstStop(view) ?? view;
     }
     const canvas = editor.querySelector<HTMLElement>('.canvas');
-    return canFocus(canvas) ? canvas : null;
+    // A canvas that failed (#3887): its way back, so the keyboard still reaches it.
+    return canFocus(canvas) ? canvas : firstStop(editor.querySelector('.canvas-holder > .panel-failure'));
   }
   if (pane === 'ai') {
     // The message box, where the conversation goes on; else the column's first stop (a provider to connect).

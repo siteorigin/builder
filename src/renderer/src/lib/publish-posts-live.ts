@@ -9,7 +9,7 @@ import type { ProjectSnapshot } from '@shared/api';
 import { api, getState, shownAt, toast, type State } from '../store';
 import { hostingRunBusy } from './hosting-run';
 import { publishChanges, publishesInOneClick } from './publish-changes';
-import { isRemoteOpening } from './remote-snapshot';
+import { isRemoteOpening } from '@shared/remote-snapshot';
 import { isRemoteShell } from './remote-session';
 
 type Snap = Pick<ProjectSnapshot, 'state' | 'workspaceKey'> | null | undefined;

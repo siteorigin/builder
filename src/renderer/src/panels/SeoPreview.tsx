@@ -14,7 +14,7 @@ import { Disclosure, Segmented, Switch, Tabs } from '../components/ui';
 import { seoSubjectKey, type SeoViewSubject } from '../lib/seo-view';
 import { lengthMeter, previewDocument, resultNoun, structuredPreview, withTypedSeo, type DocumentPreview, type LengthMeter as Meter, type StructuredPreview, type TypedSeo } from '../lib/seo-preview';
 import { openSiteSharing, SharingPreview } from './SharingPreview';
-import { previewHandoff, seoFieldAction, seoFieldActionLabel, type SeoTextField } from '../lib/seoHandoff';
+import { previewHandoff, seoFieldAction, seoFieldActionLabel, type SeoTextField } from '@shared/seoHandoff';
 import { destinationLabel } from '../lib/destinations';
 import { openEditorDestination } from '../lib/open-destination';
 import type { GraphSection } from '../lib/structured-summary';

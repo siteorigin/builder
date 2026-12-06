@@ -3,7 +3,7 @@ import { resolveRedirects } from '@shared/redirects';
 import type { SeoFinding } from '@shared/seo';
 import type { Diagnostic, ExportBrowserCheck, ExportFormat, ExportLayoutTarget } from '@shared/api';
 import type { PageDoc, ProjectState } from '@shared/types';
-import { sampleEntries } from './template-view';
+import { sampleEntries } from '@shared/template-view';
 import { diagnosticKey } from '@engine/validate';
 import { isSampleFinding } from '@engine/sample-content';
 import { hasStorefront } from '@engine/storefront-templates';
