@@ -557,6 +557,10 @@ describe('what a dump keeps private (#3700)', () => {
     const again = await readWordPressDump(file, pages, undefined, undefined, true, undefined, undefined, { from: { file: keep.file, ...first.kept! } });
     const { kept: _kept, ...fresh } = first;
     expect(again).toEqual(fresh);
+    // Stopped: the site kept is never converted.
+    const stop = new AbortController();
+    stop.abort(new Error('stopped'));
+    await expect(readWordPressDump(file, pages, () => expect.unreachable(), undefined, true, undefined, undefined, { from: { file: keep.file, ...first.kept! } }, stop.signal)).rejects.toThrow('stopped');
     await dropPlan(keep);
   });
 

@@ -560,6 +560,8 @@ export async function readWordPressDump(file: string, pages: RichPages, emit?: (
       throw new Error(`${label} was read, but the review could not keep what was read on this computer. Check that there is space on the disk, then try again.`);
     });
   }
+  // Stopped while the site kept was read or written: nothing is converted.
+  signal?.throwIfAborted();
   const source = await wordpressSource(site, { label, pictures: folderLookup(root, realRoot), pages, emit, known, withPages, postTypes, consume: true, progress });
   return kept ? { ...source, kept } : source;
 }
