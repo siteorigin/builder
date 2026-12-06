@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ProviderStatus } from '@shared/api';
 const load = (path: string) => import(/* @vite-ignore */ path);
-const { aiUnconnected } = (await load('../../src/renderer/src/lib/ai-features')) as { aiUnconnected: (p: ProviderStatus[]) => boolean };
+const { aiUnconnected } = (await load('../../src/renderer/src/lib/ai-features')) as { aiUnconnected: (p: ProviderStatus[], chosen?: string) => boolean };
 
 const p = (id: string, configured: boolean, ok?: boolean) => ({ id, configured, ...(ok === undefined ? {} : { check: { ok } }) }) as unknown as ProviderStatus;
 
@@ -18,5 +18,11 @@ describe('aiUnconnected', () => {
     expect(aiUnconnected([p('openai', false), p('anthropic', true)])).toBe(false);
     expect(aiUnconnected([p('openai', false), p('local', true)])).toBe(false);
     expect(aiUnconnected([p('openai', false), p('local', true, true)])).toBe(false);
+  });
+  it('counts the free SiteOrigin tier, offered to everyone, only once it is the provider chosen (#3865)', () => {
+    const list = [p('siteorigin', true), p('openai', false), p('anthropic', false), p('local', false)];
+    expect(aiUnconnected(list, 'openai')).toBe(true);
+    expect(aiUnconnected(list)).toBe(true);
+    expect(aiUnconnected(list, 'siteorigin')).toBe(false);
   });
 });

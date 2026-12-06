@@ -267,7 +267,7 @@ export function CommandMenu() {
   // AI features off (#3385): no AI commands, and AI assistant settings is the way back to them.
   const aiOn = useStore(aiFeaturesOn);
   // A guest's AI is the host's, so its own providers say nothing.
-  const noProvider = useStore((s) => shellRole(s) === null && aiUnconnected(s.providers));
+  const noProvider = useStore((s) => shellRole(s) === null && aiUnconnected(s.providers, s.settings?.ai.provider));
   const noAi = noProvider ? ' (no AI provider connected yet)' : '';
   // Where an insert lands follows the selection and what is being edited (see currentOwner).
   const selection = useStore((s) => s.selection);
