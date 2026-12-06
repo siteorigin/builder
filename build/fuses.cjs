@@ -69,7 +69,8 @@ function macIntegrity(app) {
 /** The Windows executable's embedded hashes, by archive path relative to it (its INTEGRITY/ELECTRONASAR resource). */
 function winIntegrity(exe) {
   const { NtExecutable, NtExecutableResource } = require('resedit');
-  const resource = NtExecutableResource.from(NtExecutable.from(readFileSync(exe)));
+  // ignoreCert: an Authenticode-signed executable parses too, its signature left as it is.
+  const resource = NtExecutableResource.from(NtExecutable.from(readFileSync(exe), { ignoreCert: true }));
   const entry = resource.entries.find((e) => e.type === 'INTEGRITY' && e.id === 'ELECTRONASAR');
   if (!entry) return {};
   const list = JSON.parse(Buffer.from(entry.bin).toString('utf8'));

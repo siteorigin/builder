@@ -46,13 +46,15 @@ export async function startShipped(executablePath, { args = [], env, timeoutMs =
       const timer = setTimeout(() => reject(new Error(`the shipped app opened no DevTools port within ${timeoutMs / 1000}s: ${stderr.slice(-2000)}`)), timeoutMs);
       child.stderr.on('data', (d) => {
         stderr += d;
-        const found = /DevTools listening on (ws:\/\/\S+)/.exec(stderr);
+        // The whole line: a chunk can end part way through the address.
+        const found = /DevTools listening on (ws:\/\/\S+)\r?\n/.exec(stderr);
         if (found) {
           clearTimeout(timer);
           resolve(found[1]);
         }
       });
       child.once('exit', (code, signal) => (clearTimeout(timer), reject(new Error(`the shipped app exited (${code ?? signal}): ${stderr.slice(-2000)}`))));
+      child.once('error', (e) => (clearTimeout(timer), reject(e)));
     });
     const browser = await chromium.connectOverCDP(endpoint);
     try {

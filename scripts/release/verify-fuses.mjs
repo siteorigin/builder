@@ -21,7 +21,11 @@ const apps = [];
 for (const folder of readdirSync(dist).sort()) {
   const dir = join(dist, folder);
   if (!isDir(dir)) continue;
-  if (/^mac(-|$)/.test(folder)) for (const entry of readdirSync(dir)) if (entry.endsWith('.app')) apps.push({ binary: join(dir, entry), platform: 'darwin' });
+  if (/^mac(-|$)/.test(folder)) {
+    const found = readdirSync(dir).filter((entry) => entry.endsWith('.app'));
+    // An app folder with no app in it fails, rather than the check passing on whatever else dist holds.
+    apps.push(...(found.length ? found.map((entry) => ({ binary: join(dir, entry), platform: 'darwin' })) : [{ binary: join(dir, `${productName}.app`), platform: 'darwin' }]));
+  }
   if (/^win(-.+)?-unpacked$/.test(folder)) apps.push({ binary: join(dir, `${productName}.exe`), platform: 'win32' });
   if (/^linux(-.+)?-unpacked$/.test(folder)) apps.push({ binary: join(dir, name), platform: 'linux' });
 }

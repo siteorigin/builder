@@ -15,10 +15,10 @@ const { createPackage } = require('@electron/asar') as { createPackage(src: stri
 
 const SENTINEL = 'dL7pKGdnNz796PbbjQWNKmHXBZaB9tsX';
 const [OFF, ON, REMOVED] = [48, 49, 114];
-/** Electron 45's own wire, before the build flips anything. */
-const STOCK = [ON, OFF, ON, ON, OFF, OFF, OFF, ON];
+/** Electron 45's own wire (nine fuses, the last its WebAssembly trap handlers), before the build flips anything. */
+const STOCK = [ON, OFF, ON, ON, OFF, OFF, OFF, ON, ON];
 /** The wire a packaged build ships. */
-const SHIPPED = [ON, OFF, OFF, OFF, ON, ON, OFF, ON];
+const SHIPPED = [ON, OFF, OFF, OFF, ON, ON, OFF, ON, ON];
 
 /** A stand-in Electron binary carrying `wire` (version 1) between other bytes. */
 const binary = (wire: number[]) => Buffer.concat([Buffer.from('\0ELF stand-in\0'), Buffer.from(SENTINEL), Buffer.from([1, wire.length, ...wire]), Buffer.from('\0rest')]);
@@ -75,6 +75,12 @@ describe('checking a fuse wire', () => {
     ]);
   });
 
+  it('fails RunAsNode turned off, which would stop the app running npm and project tests', () => {
+    const off = [...SHIPPED];
+    off[0] = OFF;
+    expect(fuseMismatches(wireOf(off))).toEqual(['RunAsNode is off, expected on']);
+  });
+
   it('fails a fuse this Electron removed, one its wire is too short for, and a wire of another version', () => {
     const removed = [...SHIPPED];
     removed[3] = REMOVED;
@@ -90,7 +96,7 @@ describe('checking a packaged app', () => {
     writeFileSync(exe, binary(SHIPPED));
     expect(await packagedProblems(exe, 'linux')).toEqual([]);
     writeFileSync(exe, binary(STOCK));
-    expect(await packagedProblems(exe, 'linux')).toHaveLength(4);
+    expect(await packagedProblems(exe, 'linux')).toEqual(fuseMismatches(wireOf(STOCK)).map((m) => `${exe}: ${m}`));
     expect(await packagedProblems(join(dir, 'missing'), 'linux')).toEqual([`${join(dir, 'missing')} does not exist`]);
   });
 
@@ -132,7 +138,8 @@ describe('checking a packaged app', () => {
 
 describe('the macOS entitlements', () => {
   it('are the JIT and loading a project’s own native modules, and no App Sandbox keys for an app with no sandbox', () => {
-    const keys = [...readFileSync('build/entitlements.mac.plist', 'utf8').matchAll(/<key>([^<]+)<\/key>\s*<true\/>/g)].map((m) => m[1]);
+    // Every key, whatever its value: the file holds nothing but the exceptions.
+    const keys = [...readFileSync('build/entitlements.mac.plist', 'utf8').matchAll(/<key>\s*([^<]+?)\s*<\/key>/g)].map((m) => m[1]);
     expect(keys).toEqual(['com.apple.security.cs.allow-jit', 'com.apple.security.cs.disable-library-validation']);
     const config = load(readFileSync('electron-builder.yml', 'utf8')) as { mac: Record<string, unknown> };
     expect(config.mac).toMatchObject({ hardenedRuntime: true, entitlements: 'build/entitlements.mac.plist', entitlementsInherit: 'build/entitlements.mac.plist' });

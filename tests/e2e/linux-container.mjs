@@ -6,7 +6,8 @@ import { rmSync } from 'node:fs';
 import { assertHardened, inspectableCopy, startShipped } from './packaged-app.mjs';
 const WORK = '/tmp/so-linux';
 rmSync(WORK, { recursive: true, force: true });
-const env = { HOME: '/tmp', PATH: '/usr/bin:/bin', DISPLAY: process.env.DISPLAY, SITEORIGIN_USER_DATA: `${WORK}/u` };
+// SITEORIGIN_HEADLESS: the shipped app is started by path, where it does not see Playwright's loader (#494).
+const env = { HOME: '/tmp', PATH: '/usr/bin:/bin', DISPLAY: process.env.DISPLAY, SITEORIGIN_USER_DATA: `${WORK}/u`, SITEORIGIN_HEADLESS: '1' };
 await assertHardened(process.env.APP_BIN);
 await startShipped(process.env.APP_BIN, { args: ['--no-sandbox'], env: { ...env, SITEORIGIN_USER_DATA: `${WORK}/u-shipped` } });
 const app = await electron.launch({
