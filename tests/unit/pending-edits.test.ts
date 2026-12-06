@@ -149,6 +149,33 @@ describe('an inline edit open on the canvas with nothing typed yet (#3768)', () 
     done.finish();
   });
 
+  it('waits for both the typed draft and the open edit to clear, and for the write they start', async () => {
+    let open = true;
+    const write = deferred();
+    let landed = false;
+    setDraft(CANVAS_DRAFT, true);
+    setCanvasCommit(
+      () => {
+        // The page hands the edit back: its draft clears first, the edit itself a moment later.
+        setTimeout(() => {
+          setDraft(CANVAS_DRAFT, false);
+          trackApply(write.promise.then((o) => ((landed = true), o)));
+        }, 10);
+        setTimeout(() => (open = false), 40);
+      },
+      () => open
+    );
+    const run = settle({ blur: () => undefined, wait });
+    await wait(25);
+    expect(isSettling()).toBe(true);
+    setTimeout(() => write.resolve({ ok: true }), 30);
+    const done = await run;
+    expect(open).toBe(false);
+    expect(landed).toBe(true);
+    expect(done.problems).toEqual([]);
+    done.finish();
+  });
+
   it('asks nothing of the page when no edit is open', async () => {
     let asked = 0;
     setCanvasCommit(

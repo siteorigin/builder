@@ -2694,7 +2694,7 @@ function beginTextEdit(desc, editId, hitId, wantRich, copyOnly, within) {
   if (node && !el.contains(node)) node = [...el.childNodes].find((n) => n.nodeType === Node.TEXT_NODE && n.nodeValue === hit.at.text);
   const rich = el.classList.contains('so-rich');
   // before: the plain text shown as the edit began, so the editor can tell what the author typed over.
-  editing = { el, desc, editId, original: el.innerHTML, rich, copyOnly: !!copyOnly, before: rich ? null : el.innerText.replace(/\s+/g, ' ').trim() };
+  editing = { el, desc, editId, original: el.innerHTML, rich, copyOnly: !!copyOnly, before: rich ? null : el.innerText.replace(/\s+/g, ' ').trim(), base: editedForm(el, rich) };
   // Rich text keeps its bold, italic (⌘B, ⌘I) and links (⌘K); everything else is plain text.
   el.setAttribute('contenteditable', rich ? 'true' : 'plaintext-only');
   el.setAttribute('spellcheck', 'true');
@@ -2808,13 +2808,24 @@ function onEditInput() {
   requestAnimationFrame(keepCaretClear);
 }
 /**
+ * What an edit's text is, as a commit hands it over: plain text as its words with the spacing evened out, rich text as
+ * the copy of its structure (marks, lists and links, not the comments Svelte leaves); null when that is too large to copy.
+ */
+function editedForm(el, rich) {
+  if (!rich) return el.innerText.replace(/\s+/g, ' ').trim();
+  const copy = richCopy(el);
+  return copy ? JSON.stringify(copy) : null;
+}
+/**
  * Tell the editor whether the text being edited differs from what it began as, each time that changes (#3768): the
- * editor says "Unsaved change" only once something is typed, and again "Saved" when the typing is taken back. Measured
- * as commitEdit measures it, so text that reads as changed is text a commit hands over.
+ * editor says "Unsaved change" only once something is typed, and again "Saved" when the typing is taken back. Read as a
+ * commit reads it, so a stray space or a comment Svelte left is no change; with no copy of how it began to compare
+ * (too large, or rebased onto saved text it no longer shows), any change to its markup is one.
  */
 function noteChanged() {
   if (!editing) return;
-  const changed = editing.el.innerHTML !== editing.original;
+  const now = editing.base == null ? null : editedForm(editing.el, editing.rich);
+  const changed = now === null ? editing.el.innerHTML !== editing.original : now !== editing.base;
   if (changed === !!editing.changed) return;
   editing.changed = changed;
   send('textEditChanged', { desc: editing.desc, editId: editing.editId, changed });
@@ -3710,6 +3721,8 @@ function runToolbarCommand(cmd) {
     else moveItem(li, cmd === 'up' ? -1 : 1);
   }
   markLists();
+  // The class a list is given here comes after the browser's input.
+  noteChanged();
   rememberRange();
   updateToolbar();
   scheduleRects();
@@ -6680,9 +6693,14 @@ window.addEventListener('message', async (e) => {
           // Edited again before the answer came, from the text that was not kept: with nothing typed yet the saved
           // text comes back, to edit from; anything typed since is the new edit's, and Escape goes back to the saved text.
           editing.original = c.original;
+          // Typed over since: there is no copy of the saved text as it shows to compare, so its markup is compared.
+          editing.base = null;
           if (c.el.innerHTML === c.left) {
             c.el.innerHTML = c.original;
             if (!editing.rich) editing.before = c.el.innerText.replace(/\s+/g, ' ').trim();
+            editing.base = editedForm(c.el, editing.rich);
+            // What is kept of the typing for a reused row is the saved text again, as the page shows.
+            keepTyped();
             const range = document.createRange();
             range.selectNodeContents(c.el);
             getSelection().removeAllRanges();

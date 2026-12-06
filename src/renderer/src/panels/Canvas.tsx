@@ -2889,8 +2889,11 @@ export function Canvas() {
   // Text and links placed straight on the page get the same room as parts: the ring is drawn inside the box.
   const textKind = (ref: ElementRef | null) => !!ref && !!state && ['text', 'link'].includes(resolveRef(state, ref).node?.kind ?? '');
   const pad = isPart || textKind(selection) ? 6 : 0;
+  // Text being typed in keeps closer to its words, so its ring (drawn inside, see Canvas.css) reaches no further onto
+  // the text beside it, such as an eyebrow set close above a heading (#3768).
+  const selPad = editing && pad ? 3 : pad;
   // While another page opens, what is outlined belongs to the page that is leaving: nothing is drawn on it.
-  const selBoxes = mode === 'edit' && !stylesOpen && !staleFrame ? rects.selected.map(toBox).map((b) => ({ left: b.left - pad, top: b.top - pad, width: b.width + pad * 2, height: b.height + pad * 2 })) : [];
+  const selBoxes = mode === 'edit' && !stylesOpen && !staleFrame ? rects.selected.map(toBox).map((b) => ({ left: b.left - selPad, top: b.top - selPad, width: b.width + selPad * 2, height: b.height + selPad * 2 })) : [];
   // A hovered part gets the same room as a selected one, so its outline does not jump when it is clicked.
   const hovDef = !!definitionMode && inDefinition(hover, definitionMode.definitionId);
   const hovPad = hover?.instancePath.length || textKind(hover) || (hovDef && !(!hover!.instancePath.length && state?.components[definitionMode!.definitionId]?.tree?.rootIds[0] === hover!.nodeId)) ? 6 : 0;

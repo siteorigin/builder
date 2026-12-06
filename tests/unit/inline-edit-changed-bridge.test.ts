@@ -82,6 +82,23 @@ describe.skipIf(!browserInstalled)('an inline edit says when its text has change
     await expect.poll(ended).toEqual(['textCancel']);
   });
 
+  it('counts no stray space as a change to plain text, since its words are saved with the spacing evened out', async () => {
+    await beginEdit('h');
+    await page.keyboard.type(' ');
+    await page.waitForTimeout(100);
+    expect(await changes()).toEqual([]);
+    await page.keyboard.type('x');
+    await expect.poll(changes).toEqual([['e-h', 'h', true]]);
+    await page.keyboard.press('Backspace');
+    await expect.poll(changes).toEqual([
+      ['e-h', 'h', true],
+      ['e-h', 'h', false]
+    ]);
+    await page.keyboard.press('Backspace');
+    await post('commitTextEdit', {});
+    await expect.poll(ended).toEqual(['textCancel']);
+  });
+
   it('counts formatting in rich text as a change', async () => {
     await beginEdit('r');
     await frame.evaluate(`(() => {
@@ -96,5 +113,8 @@ describe.skipIf(!browserInstalled)('an inline edit says when its text has change
     await expect.poll(changes).toEqual([['e-r', 'r', true]]);
     await post('commitTextEdit', {});
     await expect.poll(ended).toEqual(['textCommit']);
+    // What it hands over is the bold the change was.
+    const commit = (await messages()).find((m) => m.type === 'textCommit') as unknown as { payload: { rich: unknown } };
+    expect(JSON.stringify(commit.payload.rich)).toMatch(/"tag":"(b|strong)"|"b":true/);
   });
 });

@@ -7,6 +7,7 @@ import { openSection } from '../components/ui';
 import { leaveStudio, openSiteStyles, selectPage, setMode } from '../lib/actions';
 import { openEditorDestination } from '../lib/open-destination';
 import { openInsertSearch } from '../lib/insert-focus';
+import { contentMode } from '../lib/content-mode';
 import { keepingPages } from '../lib/small-window-pages';
 import { activeWorkspace, canvasCovered } from '../lib/workspace';
 import { platformKeys } from './CopyPaste';
@@ -29,9 +30,10 @@ const STEPS: Record<FirstStepId, { title: string; hint: string }> = {
 /** The heading step when the home page has no section with a heading to rewrite. */
 const NO_HEADING_HINT = 'Opens the home page and Insert, to add a section with a heading.';
 
-/** A step's name. A site that began with no heading on its home page (a Blank site) has one to add, not rewrite. */
+/** A step's name. A site that began with no heading on its home page (a Blank site) has one to add, not rewrite: the
+ *  step is done once a section with a heading leads the home page (shared/first-steps). */
 function stepTitle(id: FirstStepId, record: FirstStepsRecord): string {
-  return id === 'heading' && !record.start.heading ? 'Add a main heading' : STEPS[id].title;
+  return id === 'heading' && !record.start.heading ? 'Add a section with a heading' : STEPS[id].title;
 }
 
 /** Change this project's record, in the editor and its workspace file. */
@@ -64,10 +66,12 @@ function go(id: FirstStepId) {
     // The list is in the Pages view, which stays while the field opens in the Inspector.
     if (h) return keepingPages(() => openEditorDestination({ kind: 'prop', owner: { kind: 'page', id: h.pageId }, nodeId: h.nodeId, prop: h.prop }, 'pages'));
     // No section on the home page has a heading now: the page opens, with Insert ready to add one, as the empty
-    // page's own Add a section does.
+    // page's own Add a section does. A project that takes no new section (read-only, or in Content mode, which has no
+    // Insert) only opens the page.
     backToEdit();
     selectPage(snap.state.site.homePageId, null);
-    return openInsertSearch();
+    if (!snap.readOnly && !contentMode(snap)) openInsertSearch();
+    return;
   }
   if (id === 'style') return openColors();
   if (id === 'page') {

@@ -26,7 +26,10 @@ async function show(main: string, opts: { footer?: boolean; after?: string } = {
     <div style="display: contents"><a class="so-skip-link" href="#main">Skip to content</a><header>Header</header><main id="main">${main}</main>${opts.footer === false ? '' : '<footer>Footer</footer>'}${opts.after ?? ''}</div>
   </body></html>`);
 }
-const box = (sel: string) => page.evaluate((s) => document.querySelector(s)!.getBoundingClientRect().toJSON() as DOMRect, sel);
+type Box = { top: number; bottom: number; width: number; height: number };
+/** In-page code is a string: it runs in the page, outside this file's (Node) type checking. */
+const box = (sel: string) => page.evaluate<Box>(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return { top: r.top, bottom: r.bottom, width: r.width, height: r.height }; })()`);
+const scrollHeight = () => page.evaluate<number>('document.documentElement.scrollHeight');
 
 describe.skipIf(!browserInstalled)('a short page fills the window (#3768)', () => {
   beforeAll(async () => {
@@ -37,7 +40,8 @@ describe.skipIf(!browserInstalled)('a short page fills the window (#3768)', () =
     await browser?.close();
   });
 
-  it('is written into every site’s site.css', () => {
+  it('is written into every site’s site.css, for the screen alone', () => {
+    expect(LAYOUT_FILL_CSS).toMatch(/@media screen \{[\s\S]*main#main ~ footer[\s\S]*min-block-size: 100dvh[\s\S]*flex: 1 0 auto/);
     expect(generateSiteCss(createStarterState('blank', 'Fill', false))).toContain(LAYOUT_FILL_CSS);
     expect(generateSiteCss(createStarterState('business', 'Fill', false))).toContain(LAYOUT_FILL_CSS);
   });
@@ -54,7 +58,7 @@ describe.skipIf(!browserInstalled)('a short page fills the window (#3768)', () =
     expect(main.top).toBe(header.bottom);
     expect(main.bottom).toBe(footer.top);
     // Nothing scrolls: the page is exactly the window.
-    expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBe(H);
+    expect(await scrollHeight()).toBe(H);
   });
 
   it('lets a page taller than the window flow as before, the footer after its content', async () => {
@@ -63,22 +67,26 @@ describe.skipIf(!browserInstalled)('a short page fills the window (#3768)', () =
     const footer = await box('footer');
     expect(main.height).toBe(1500);
     expect(footer.top).toBe(main.bottom);
-    expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBe(80 + 1500 + 120);
+    expect(await scrollHeight()).toBe(80 + 1500 + 120);
   });
 
-  it('keeps what follows the footer in view at the foot of the window, and a page without a footer fills the same way', async () => {
+  it('keeps what follows the footer in view at the foot of the window', async () => {
     await show('', { after: '<div id="after" style="height:40px">After</div>' });
     expect((await box('#after')).bottom).toBe(H);
     expect((await box('footer')).bottom).toBe(H - 40);
-    await show('', { footer: false });
-    expect((await box('main')).bottom).toBe(H);
+  });
+
+  it('leaves a page without a footer flowing as it always has', async () => {
+    await show('<section style="height:100px">Short</section>', { footer: false });
+    expect((await box('main')).bottom).toBe(80 + 100);
+    expect(await page.evaluate<string>('getComputedStyle(document.body).display')).toBe('block');
   });
 
   it('leaves a printed page as it flows', async () => {
     await page.emulateMedia({ media: 'print' });
     try {
       await show('');
-      expect(await page.evaluate(() => getComputedStyle(document.body).display)).toBe('block');
+      expect(await page.evaluate<string>('getComputedStyle(document.body).display')).toBe('block');
     } finally {
       await page.emulateMedia({ media: 'screen' });
     }
