@@ -169,6 +169,8 @@ export function SettingsModal() {
     setSavedChecking(null);
   };
   useEffect(() => void refreshProviders(), []);
+  // Opened straight onto one provider (Add key from Chat): its setup is brought into view the same way.
+  useEffect(() => void (viewed && revealProvider(viewed)), []);
   // The local server's models, for the Default model menu: asked when Local model is set up, and again when its server
   // or its card's last check changes. Only the newest answer is kept.
   const [localListing, setLocalListing] = useState<LocalListing>({ state: 'loading' });
