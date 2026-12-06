@@ -623,9 +623,10 @@ export async function readMarkdownFolder(root: string, pages: RichPages, emit?: 
     const date = DATE_KEYS.map((k) => day(fm.data[k])).find((d) => d !== null) ?? dated;
     const badDate = date ? undefined : unreadDate(fm.data, fm.unreadable, fm.script);
     let { draft, reason }: { draft: boolean; reason?: string } = unread ? { draft: true, reason: 'its text could not be read' } : draftOf(fm.data, fm.unreadable, fm.script);
-    // A date its JavaScript works out may be any day, one still to come among them: no other date answers for it.
-    const scriptDate = DATE_KEYS.find((k) => fm.script?.includes(k));
-    if (!draft && scriptDate) [draft, reason] = [true, cantRead(scriptDate, fm.script)];
+    // A date its JavaScript works out may be any day, one still to come among them: no other date answers for it, and
+    // it is what the review names. `published` is a draft setting first.
+    const scriptDate = fm.script?.find((k) => k !== 'published' && (DATE_KEYS as readonly string[]).includes(k));
+    if (scriptDate && (!draft || fm.script!.includes('draft') || fm.script!.includes('published'))) [draft, reason] = [true, cantRead(scriptDate, fm.script)];
     const held = draft ? undefined : scheduleOf(fm.data, fm.unreadable, date, today, fm.script);
     if (held) [draft, reason] = [true, held];
     const full = (v: FrontValue | undefined) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 20 * FIELD_CHARS) : undefined);

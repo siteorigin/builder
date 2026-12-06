@@ -390,7 +390,15 @@ function readJson(json: string, body: string): Frontmatter {
 type JsNode = { type: string; [k: string]: unknown };
 
 /** What a JavaScript value is: a plain one read, nothing (null, undefined), settings within it, or worked out when it runs. */
-type JsValue = { kind: 'plain'; value: FrontValue } | { kind: 'none' } | { kind: 'nested' } | { kind: 'computed' };
+type JsValue = { kind: 'plain'; value: FrontValue; date?: true } | { kind: 'none' } | { kind: 'nested' } | { kind: 'computed' };
+
+/** `new Date("…")` with text, the language's own `Date` (`own`: the block's names, one of which may be `Date`). */
+function jsNewDate(node: JsNode, own: Set<string>): string | undefined {
+  const args = node.arguments as JsNode[] | undefined;
+  const callee = node.callee as JsNode | undefined;
+  if (node.type !== 'NewExpression' || callee?.type !== 'Identifier' || callee.name !== 'Date' || own.has('Date') || args?.length !== 1) return undefined;
+  return jsText(args[0]);
+}
 
 /** Text a value gives as written, a template's without values put in it: undefined when it is no such text. */
 function jsText(node: JsNode): string | undefined {
@@ -419,11 +427,12 @@ function jsValue(node: JsNode, own: Set<string>): JsValue {
   if (node.type === 'Identifier' && node.name === 'undefined' && !own.has('undefined')) return { kind: 'none' };
   const arg = node.argument as JsNode | undefined;
   if (node.type === 'UnaryExpression' && node.operator === '-' && arg?.type === 'Literal' && typeof arg.value === 'number') return { kind: 'plain', value: String(-arg.value) };
-  const args = node.arguments as JsNode[] | undefined;
-  if (node.type === 'NewExpression' && (node.callee as JsNode).type === 'Identifier' && (node.callee as JsNode).name === 'Date' && !own.has('Date') && args?.length === 1) {
-    const day = jsText(args[0]);
-    // Only a day as posts write one, that JavaScript reads as a date too: `new Date("2024-01-01oops")` is none.
-    if (day !== undefined && /^\d{4}-\d{2}-\d{2}/.test(day.trim()) && !Number.isNaN(Date.parse(day))) return { kind: 'plain', value: day };
+  const day = jsNewDate(node, own)?.trim();
+  if (day !== undefined) {
+    // Only a day as posts write one, the same day to JavaScript: `new Date("2099-02-30")` is March 2nd, and
+    // `new Date("2024-01-01oops")` no date at all. A Date can be changed by code, which a text can't.
+    const time = Date.parse(day);
+    if (/^\d{4}-\d{2}-\d{2}/.test(day) && !Number.isNaN(time) && new Date(time).toISOString().startsWith(day.slice(0, 10))) return { kind: 'plain', value: day, date: true };
   }
   if (node.type === 'ArrayExpression') {
     const items = node.elements as (JsNode | null)[];
@@ -436,40 +445,42 @@ function jsValue(node: JsNode, own: Set<string>): JsValue {
   return { kind: 'computed' };
 }
 
-/** Code that does nothing while it is read: names, plain values, declarations, and the functions it only defines. */
-const JS_INERT = new Set(['Program', 'VariableDeclaration', 'VariableDeclarator', 'ExportNamedDeclaration', 'ImportDeclaration', 'ImportSpecifier', 'ImportDefaultSpecifier', 'ImportNamespaceSpecifier', 'Identifier', 'Literal', 'TemplateElement', 'ArrayExpression', 'ObjectExpression', 'Property', 'EmptyStatement', 'ObjectPattern', 'ArrayPattern', 'RestElement', 'AssignmentPattern']);
+/** Code that does nothing while it is read: names, plain values and declarations of them. */
+const JS_INERT = new Set(['Program', 'VariableDeclaration', 'ExportNamedDeclaration', 'Identifier', 'Literal', 'TemplateElement', 'ArrayExpression', 'ObjectExpression', 'EmptyStatement']);
+/** A function only defined, which never runs while the settings are read. */
 const JS_FUNCTION = new Set(['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression']);
 
 /**
- * What code in the block can change: a name's value (an assignment, `++`, a loop's variable as in `for (draft of …)`,
- * or text run as code), or only what is inside a value (`tags[0] = …`, `delete data.x`). Code inside a function counts
- * only when something outside one runs (a call, a sum, a class), since a function only defined never runs while the
- * settings are read. Walked without recursion, so no depth of code overflows the stack.
+ * Whether any code in the block runs as it is read: a call, a sum, reading inside a value (a getter may run), taking a
+ * pattern apart, a class, an import, any statement but a declaration. Code that runs may change any setting it can
+ * reach, so only what no code can change is sure. A function only defined runs nothing. Walked without recursion, so
+ * no depth of code overflows the stack.
  */
-function jsWrites(root: JsNode): { names: boolean; members: boolean } {
-  const stack: [unknown, boolean][] = [[root, false]];
-  let runs = false;
-  const names = { outside: false, inside: false };
-  const members = { outside: false, inside: false };
+function jsRuns(root: JsNode, own: Set<string>): boolean {
+  const stack: unknown[] = [root];
   while (stack.length) {
-    const [node, inFunction] = stack.pop()!;
+    const node = stack.pop();
     if (!node || typeof node !== 'object') continue;
     if (Array.isArray(node)) {
-      for (const x of node) stack.push([x, inFunction]);
+      stack.push(...node);
       continue;
     }
     const n = node as JsNode;
-    const fn = JS_FUNCTION.has(n.type);
-    if (!inFunction && !fn && (!JS_INERT.has(n.type) || (n.type === 'TemplateLiteral' && (n.expressions as JsNode[]).length))) runs = true;
-    const target = (n.type === 'AssignmentExpression' || n.type === 'ForInStatement' || n.type === 'ForOfStatement' ? n.left : n.type === 'UpdateExpression' || (n.type === 'UnaryExpression' && n.operator === 'delete') ? n.argument : null) as JsNode | null;
-    const where = inFunction ? 'inside' : 'outside';
-    // A loop declaring its own variable (`for (const x of …)`) changes no other name.
-    if (target && target.type === 'MemberExpression') members[where] = true;
-    else if (target && target.type !== 'VariableDeclaration') names[where] = true;
-    if (n.type === 'Identifier' && (n.name === 'eval' || n.name === 'Function')) names[where] = true;
-    for (const [k, v] of Object.entries(n)) if (k !== 'loc' && v && typeof v === 'object') stack.push([v, inFunction || fn]);
+    // What a node holds that is no code of its own: a pattern's parts, a value already made (a RegExp).
+    if (typeof n.type !== 'string' || JS_FUNCTION.has(n.type)) continue;
+    // A date made from text runs nothing but the language's own Date.
+    if (jsNewDate(n, own) !== undefined) continue;
+    const inert =
+      JS_INERT.has(n.type) ||
+      (n.type === 'VariableDeclarator' && (n.id as JsNode).type === 'Identifier') ||
+      (n.type === 'TemplateLiteral' && !(n.expressions as JsNode[]).length) ||
+      (n.type === 'Property' && !n.computed) ||
+      (n.type === 'UnaryExpression' && n.operator === '-' && (n.argument as JsNode).type === 'Literal');
+    if (!inert) return true;
+    // A method or getter is a function only defined; a setting's name is no code.
+    for (const [k, v] of Object.entries(n)) if (k !== 'loc' && !(n.type === 'Property' && k === 'key') && v && typeof v === 'object') stack.push(v);
   }
-  return { names: names.outside || (runs && names.inside), members: members.outside || (runs && members.inside) };
+  return false;
 }
 
 /** The names a declaration's pattern gives (`const { draft, tags: [first] } = …`). */
@@ -490,17 +501,17 @@ function patternNames(pattern: JsNode): string[] {
 
 /** The settings whose doubt keeps a post from being published: its draft setting and every date it may take. */
 const JS_DECIDING = ['draft', 'published', 'date', 'pubdate', 'publishdate', 'published_at'];
-/** Spaces, semicolons and comments: nothing. */
-const JS_NOTHING = /^(?:[\s;]|\/\/[^\n]*|\/\*[\s\S]*?\*\/)*/;
+/** Spaces, semicolons and comments: nothing. A line comment ends at any line break JavaScript knows. */
+const JS_NOTHING = /^(?:[\s;]|\/\/[^\n\r\u2028\u2029]*|\/\*[\s\S]*?\*\/)*/;
 
 /**
  * Eleventy's JavaScript front matter (`---js`), read without running any of it: an object literal, or (Eleventy 3)
  * top-level declarations, each giving a setting. Plain values are read as JSON's are; a value worked out when it runs
  * (a call, another name, a sum) is named as JavaScript the import can't read.
  *
- * An object literal's values are fixed once written. A declaration's are not: code that gives a name a new value, or
- * that is no declaration at all, could change any `let` or `var` setting, or create a draft setting or a date never
- * declared, so those can't be read; code changing what is inside a value makes a list unsure. A `const` can't change.
+ * An object literal's values are fixed once written. A declaration's are not: when any code runs as the block is read,
+ * it could change a `let` or `var` setting, a list or a Date, or give a draft setting or a date never declared, so only
+ * a `const` of plain text, a number or true/false stays sure.
  */
 function readJs(src: string, body: string): Frontmatter {
   const unreadableJs: Frontmatter = { data: {}, problems: ['its settings are JavaScript the import can’t read'], unreadable: ['draft', 'published'], script: ['draft', 'published'], body };
@@ -570,22 +581,22 @@ function readJs(src: string, body: string): Frontmatter {
   const skipped = new Set<string>();
   try {
     const read = objectEntries() ?? declared();
-    const writes = read.root ? jsWrites(read.root) : { names: false, members: false };
-    const changes = read.other || writes.names;
+    const runs = read.other || (read.root ? jsRuns(read.root, read.own) : false);
     const given = new Set<string>();
     /** Every setting named, and whether its value is sure: a null among them, which gives nothing until code gives it one. */
     const sure = new Map<string, boolean>();
     for (const { name, value: node, fixed } of read.entries) {
       const key = name.toLowerCase();
       const value: JsValue = node ? jsValue(node, read.own) : { kind: 'computed' };
-      const list = value.kind === 'plain' && Array.isArray(value.value);
-      sure.set(key, (sure.get(key) ?? true) && (fixed || !changes) && !(list && (changes || writes.members)));
+      const unchanging = value.kind === 'none' || (value.kind === 'plain' && !Array.isArray(value.value) && !value.date);
+      sure.set(key, (sure.get(key) ?? true) && (!runs || (fixed && unchanging)));
       // A null gives nothing, as in JSON: the same name given again is no second value.
       if (value.kind === 'none') continue;
       if (given.has(key)) {
+        // JavaScript takes the last, which may be worked out when it runs: said so, as any value it can't read.
         problems.push(`${key} is given twice`);
         unreadable.add(key);
-        computed.delete(key);
+        computed.add(key);
         skipped.delete(key);
         continue;
       }
@@ -599,7 +610,7 @@ function readJs(src: string, body: string): Frontmatter {
       }
     }
     const unsure = [...sure].filter(([k, s]) => !s && !computed.has(k) && !skipped.has(k)).map(([k]) => k);
-    if (changes) unsure.push(...JS_DECIDING.filter((k) => !sure.has(k)));
+    if (runs) unsure.push(...JS_DECIDING.filter((k) => !sure.has(k)));
     if (unsure.length) {
       problems.push('it runs JavaScript that could change its settings');
       for (const k of unsure) unreadable.add(k), computed.add(k);
@@ -636,12 +647,17 @@ export function readFrontmatter(text: string): Frontmatter {
   const named = fence[2] === 'json';
   const mark = fence[2] ? '---' : fence[1];
   const lines = src.slice(fence[0].length).split('\n');
-  // JavaScript ends only at a `---` line of its own, as Eleventy reads it: an indented one, or `...`, is code.
-  const end = lines.findIndex((l) => (fence[2] && !named ? l.trimEnd() === '---' : l.trim() === mark || (mark === '---' && l.trim() === '...')));
+  // JavaScript ends at the first line opening with `---`, as Eleventy reads it, the rest of that line being the post's
+  // text: an indented `---`, or `...`, is code.
+  const script = !!fence[2] && !named;
+  const end = lines.findIndex((l) => (script ? l.startsWith('---') : l.trim() === mark || (mark === '---' && l.trim() === '...')));
   // Settings never closed can't be read, a draft setting among them included.
   if (end < 0) return { data: {}, problems: ['its frontmatter is never closed'], unreadable: ['draft', 'published'], body: src };
   const settings = lines.slice(0, end).join('\n');
-  if (fence[2] && !named) return readJs(settings, lines.slice(end + 1).join('\n'));
+  if (script) {
+    const rest = lines[end].slice(3).trimStart();
+    return readJs(settings, (rest ? [rest, ...lines.slice(end + 1)] : lines.slice(end + 1)).join('\n'));
+  }
   if (named || (mark === '---' && /^\s*\{[\s\S]*\}\s*$/.test(settings))) return readJson(settings, lines.slice(end + 1).join('\n'));
   const read = mark === '---' ? readYaml : readToml;
   return { ...read(lines.slice(0, end), 2), body: lines.slice(end + 1).join('\n') };

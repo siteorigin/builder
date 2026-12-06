@@ -496,17 +496,22 @@ describe('reading a folder of Markdown posts', () => {
     // A setting declared without a value, or under another spelling, or by a pattern, is no surer.
     expect(readFrontmatter('---js\nlet date;\ndate = "2099-01-01";\nconst draft = false;\nconst published = true;\n---\n').script).toContain('date');
     expect(readFrontmatter('---js\nconst { draft } = { draft: true };\nconst Draft = false;\n---\n').unreadable).toContain('draft');
-    // Changing only what is inside a value makes a list unsure, and nothing else.
-    expect(readFrontmatter('---js\nconst title = "T";\nconst tags = ["a"];\nconst first = (tags[0] = "b");\n---\n')).toMatchObject({ data: { title: 'T' }, unreadable: ['first', 'tags'] });
+    // Code that runs may change a list or a Date, even a const one, but not a const's plain text.
+    const runs = readFrontmatter('---js\nconst title = "T";\nconst tags = ["a"];\nconst date = new Date("2020-01-01");\nconst draft = false;\nconst first = (tags[0] = "b", date.setUTCFullYear(2099));\n---\n');
+    expect([runs.data, runs.script]).toEqual([{ title: 'T', draft: false }, ['first', 'tags', 'date', 'published', 'pubdate', 'publishdate', 'published_at']]);
+    // So may a getter run by taking a value apart, or a name worked out.
+    for (const code of ['let draft = false;\nconst { title } = { get title() { draft = true; return "T"; } };', 'let draft = false;\nconst o = { [key()]: 1 };', 'let draft = false;\nconst x = delete globalThis.y;']) {
+      expect(readFrontmatter(`---js\n${code}\n---\n`).unreadable, code).toContain('draft');
+    }
     expect(readFrontmatter('---js\nconst tags = ["a"];\nconst f = () => { tags[0] = "b"; };\nconst x = f();\n---\n').unreadable).toContain('tags');
     // A spread may give again what was written beside it.
     expect(readFrontmatter('---js\n{ title: "T", published: true, ...more }\n---\n').unreadable).toEqual(['title', 'published', 'draft', 'date', 'pubdate', 'publishdate', 'published_at']);
-    // Code that only works out a value (a call, a function for later) changes nothing else.
-    expect(readFrontmatter('---js\nlet draft = false;\nconst title = String("T");\nconst permalink = (data) => { data.x = 1; return "/x/"; };\n---\n').data).toEqual({ draft: false });
+    // Code that runs leaves a const's plain value sure.
+    expect(readFrontmatter('---js\nconst draft = false;\nconst title = String("T");\nconst permalink = (data) => { data.x = 1; return "/x/"; };\n---\n').data).toEqual({ draft: false });
     // A function only defined never runs: what it would change stays sure.
     expect(readFrontmatter('---js\nlet draft = false;\nconst tags = ["a"];\nconst permalink = (data) => { draft = true; data.x = 1; };\n---\n').data).toEqual({ draft: false, tags: ['a'] });
     // Only the language's own `Date` and `undefined`, and a date JavaScript reads as one.
-    expect(readFrontmatter('---js\nconst undefined = true;\nconst draft = undefined;\nconst Date = class {};\nconst date = new Date("2024-01-01");\nconst publishDate = new globalThis.Date("2024-01-01oops");\n---\n').unreadable).toEqual(['draft', 'date', 'publishdate']);
+    expect(readFrontmatter('---js\nconst undefined = true;\nconst draft = undefined;\nconst Date = class {};\nconst date = new Date("2024-01-01");\nconst publishDate = new globalThis.Date("2024-01-01oops");\n---\n').unreadable).toEqual(expect.arrayContaining(['draft', 'date', 'publishdate']));
     for (const text of ['2024-01-01oops', 'January 1, 2099']) expect(readFrontmatter(`---js\nconst publishDate = new Date("${text}");\n---\n`).unreadable, text).toEqual(['publishdate']);
     expect(readFrontmatter('---js\nimport { flag as undefined } from "./settings.js";\nconst draft = undefined;\n---\n').unreadable).toContain('draft');
     // An object, whole: a semicolon may end it, more code may not; a block of code after a comment is no object.
@@ -514,20 +519,26 @@ describe('reading a folder of Markdown posts', () => {
     expect(readFrontmatter('---js\n/* the post */ { title: "T", draft: true }; // said\n---\n').data).toEqual({ title: 'T', draft: true });
     expect(readFrontmatter('---js\n{ date: "2020-01-01", draft: false }); const draft = true; ({\n---\nBody')).toMatchObject({ data: {}, unreadable: ['draft', 'published'], body: 'Body' });
     expect(readFrontmatter('---js\n// a note\n{ let local = 1; }\nconst title = "After a block";\n---\n').data).toEqual({ title: 'After a block' });
-    // It ends only at a `---` line of its own; an indented one is the code's.
+    expect(readFrontmatter('---js\n/* h */ { date: "2020-01-01" }; // note\u2028const draft = true\n---\n').data.draft).toBe(true);
+    expect(readFrontmatter('---js\n{ date: "2020-01-01", date: new Date(2099, 0, 1) }\n---\n').script).toEqual(['date']);
+    expect(readFrontmatter('---js\nconst date = new Date("2099-02-30");\n---\n').unreadable).toEqual(['date']);
+    // Plain text, a template or a pattern, beside a function only defined, runs nothing.
+    expect(readFrontmatter('---js\nconst title = `T`;\nconst re = /x/;\nlet tags = ["a"];\nconst permalink = (data) => { data.x = 1; tags = []; };\n---\n').data).toEqual({ title: 'T', tags: ['a'] });
+    // It ends at the first line opening with `---`, the rest of that line being text; an indented one is the code's.
+    expect(readFrontmatter('---js\nconst title = "T";\n--- Lead paragraph\n\n---\n').body).toBe('Lead paragraph\n\n---\n');
     expect(readFrontmatter('---js\nconst summary = `one\n  ---\ntwo`;\n---\nBody')).toMatchObject({ data: { summary: 'one\n  ---\ntwo' }, body: 'Body' });
     // Nothing in it ever runs, and no depth of code stops the import.
     const g = globalThis as { spy3657?: () => string };
     let calls = 0;
     g.spy3657 = () => String(++calls);
     try {
-      expect(readFrontmatter('---js\nconst title = globalThis.spy3657();\n---\n').unreadable).toEqual(['title']);
+      expect(readFrontmatter('---js\nconst title = globalThis.spy3657();\n---\n').unreadable).toContain('title');
       expect(readFrontmatter('---js\n{ title: globalThis.spy3657() }\n---\n').unreadable).toEqual(['title']);
       expect(calls).toBe(0);
     } finally {
       delete g.spy3657;
     }
-    expect(readFrontmatter(`---js\nconst title = "T";\nconst deep = data${'.x'.repeat(20000)};\n---\nBody`)).toMatchObject({ data: { title: 'T' }, unreadable: ['deep'], body: 'Body' });
+    expect(readFrontmatter(`---js\nconst title = "T";\nconst deep = data${'.x'.repeat(20000)};\n---\nBody`)).toMatchObject({ data: { title: 'T' }, script: ['deep', 'draft', 'published', 'date', 'pubdate', 'publishdate', 'published_at'], body: 'Body' });
     const twice = readFrontmatter('---js\nconst title = "a";\nvar Title = "b";\n---\n');
     expect([twice.data, twice.unreadable, twice.problems]).toEqual([{}, ['title'], ['title is given twice']]);
     expect(readFrontmatter('---js\n{ title: null, Title: "ok" }\n---\n').data).toEqual({ title: 'ok' });

@@ -280,7 +280,8 @@ describe('layouts and settings of the generators', () => {
         'scheduled.md': '---js\nconst date = "2023-01-25";\nconst publishDate = lookup();\n---\nBody',
         '2024-01-01-later.md': '---js\nconst date = new Date("2099-01-01".trim());\n---\nBody',
         '2020-01-01-broken.md': '---js\n{ title: "Broken",\n---\nBody',
-        'masked.md': '---js\nconst date = lookup();\nconst published_at = "2020-01-01";\n---\nBody'
+        'masked.md': '---js\nconst date = lookup();\nconst published_at = "2020-01-01";\n---\nBody',
+        'published-at.md': '---js\nconst date = "2020-01-02";\nconst draft = false;\nconst published = true;\nconst published_at = lookup();\n---\nBody'
       }),
       {}
     );
@@ -291,12 +292,13 @@ describe('layouts and settings of the generators', () => {
     expect(byFile['fifthpost.md'].draftReason).toBeUndefined();
     expect([byFile['published.md'].title, byFile['published.md'].date, byFile['published.md'].draft]).toEqual(['Published', '2023-01-24', false]);
     expect([computed.title, computed.date, computed.draft, computed.draftReason, words(computed.body)]).toEqual(['Computed', null, true, 'its date setting is JavaScript the import can’t read', 'Body']);
-    expect(computed.notes).toContain('Some of its settings could not be read (its date is set by JavaScript the import can’t read).');
+    expect(computed.notes).toContain('Some of its settings could not be read (its date is set by JavaScript the import can’t read; it runs JavaScript that could change its settings).');
     // A publication day worked out when it runs may be still to come: held, its date kept.
     expect([byFile['scheduled.md'].date, byFile['scheduled.md'].draft, byFile['scheduled.md'].draftReason]).toEqual(['2023-01-25', true, 'its publishdate setting is JavaScript the import can’t read']);
     // So may a date, whatever the file's name says.
     expect([byFile['2024-01-01-later.md'].draft, byFile['2024-01-01-later.md'].draftReason]).toEqual([true, 'its date setting is JavaScript the import can’t read']);
     expect([byFile['masked.md'].draft, byFile['masked.md'].draftReason]).toEqual([true, 'its date setting is JavaScript the import can’t read']);
+    expect([byFile['published-at.md'].draft, byFile['published-at.md'].draftReason]).toEqual([true, 'its published_at setting is JavaScript the import can’t read']);
     // JavaScript that can't be read at all: named, its text kept, the post held.
     const broken = byFile['2020-01-01-broken.md'];
     expect([broken.title, broken.date, broken.draft, broken.draftReason, words(broken.body)]).toEqual(['broken', '2020-01-01', true, 'its draft setting is JavaScript the import can’t read', 'Body']);
