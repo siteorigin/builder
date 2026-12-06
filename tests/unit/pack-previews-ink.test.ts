@@ -1,24 +1,21 @@
-// The theme thumbnails are framed by the preview bridge's own inkBounds(), lifted out of its source. A Windows checkout
-// has CRLF line endings, and the release build there failed with "The preview bridge has no inkBounds()".
-import { readFileSync } from 'node:fs';
+// The theme thumbnails are framed by the preview bridge's own inkBounds(), from the module the bridge imports it from
+// (src/runtime/ink-bounds.js), run as text in the photographed page.
 import { describe, expect, it } from 'vitest';
-import { inkBoundsFrom, inkBoundsSource } from '../../scripts/packs/previews';
+import { inkBoundsSource } from '../../scripts/packs/previews';
+import { inkBounds } from '../../src/runtime/ink-bounds.js';
+import { bridge } from './bridge-script';
 
-const bridge = readFileSync('src/runtime/bridge.client.js', 'utf8').replace(/\r\n/g, '\n');
-
-describe('inkBoundsFrom', () => {
-  it('lifts inkBounds() out of the bridge as an expression that runs it', () => {
-    const source = inkBoundsFrom(bridge);
+describe('inkBoundsSource', () => {
+  it('is the shared inkBounds() as an expression that runs it', () => {
+    const source = inkBoundsSource();
     expect(source.startsWith('(function inkBounds() {')).toBe(true);
     expect(source.endsWith('\n})()')).toBe(true);
-    expect(inkBoundsSource()).toBe(source);
+    // Its text is part of each thumbnail's cache key, the same from a checkout with any line endings.
+    expect(source).toBe(`(${String(inkBounds).replace(/\r\n/g, '\n')})()`);
+    expect(source).not.toContain('\r');
   });
 
-  it('finds the same function in a checkout with Windows line endings', () => {
-    expect(inkBoundsFrom(bridge.replace(/\n/g, '\r\n'))).toBe(inkBoundsFrom(bridge));
-  });
-
-  it('fails clearly when the bridge has no inkBounds()', () => {
-    expect(() => inkBoundsFrom('function other() {\n}\n')).toThrow(/no inkBounds\(\)/);
+  it('is the measure the bridge bundles', () => {
+    expect(bridge.match(/\bfunction inkBounds\(\)/g)).toHaveLength(1);
   });
 });

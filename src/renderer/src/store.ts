@@ -1,7 +1,7 @@
 import { createContext, useContext } from 'react';
 import { create, useStore as useStoreOf, type StoreApi } from 'zustand';
 import type { RecordTable } from '@shared/record-table';
-import type { AiEvent, AppSettings, SiteSettingsGroup, EditorOpening, BuilderApi, DamagedProject, ChatContext, ChatCopiedComponent, ChatEditScope, ChatMessage, ChatMode, Conversation, FormRoutingPrompt, ImportReviewRow, LiveHostState, LivePresence, LocalWorkspaceState, PostImportKind, PostImportPreview, PostReadProgress, PackRefusal, ProjectSnapshot, ProviderId, ProviderStatus, SavedLayout, SettingsPatch, RemoteAi, RemotePresence, RemoteState, RunStatus, RuntimeState, SavedAltReview, SourceSettingsDraft } from '@shared/api';
+import type { AiEvent, AppSettings, SiteSettingsGroup, EditorOpening, BuilderApi, DamagedProject, ChatContext, ChatCopiedComponent, ChatEditScope, ChatMessage, ChatMode, ContentImportTarget, Conversation, FormRoutingPrompt, ImportReviewRow, LiveHostState, LivePresence, LocalWorkspaceState, PostImportKind, PostImportPreview, PostReadProgress, PackRefusal, ProjectSnapshot, ProviderId, ProviderStatus, SavedLayout, SettingsPatch, RemoteAi, RemotePresence, RemoteState, RunStatus, RuntimeState, SavedAltReview, SourceSettingsDraft } from '@shared/api';
 import type { LiveNotes } from '@shared/live/notes';
 import type { LiveAiContext } from '@shared/live/ai';
 import type { ApplyResult, EditOperation } from '@shared/ops';
@@ -99,7 +99,7 @@ export interface NotesFocusRequest {
   opening: string;
   target: NotesFocusTarget;
 }
-export type Modal = null | { kind: 'settings'; tab?: string; provider?: ProviderId; focus?: 'developer-mode' | 'keyboard-shortcuts' | 'ai-features' } | { kind: 'export'; section?: 'review'; tab?: PublishTab; /** What it opens at, from Publish changes (#2650). */ focus?: PublishFocus } | { kind: 'source'; definitionId: string } | { kind: 'code-workspace'; file?: string } | { kind: 'page-source'; pageId: string } | { kind: 'cmdk' } | { kind: 'find'; query?: string; sample?: SampleContactKind } | { kind: 'create-component'; ref: ElementRef } | { kind: 'repeat-as-list'; ref: ElementRef; workspaceKey?: string } | { kind: 'turn-into-slot'; ref: ElementRef; workspaceKey?: string } | { kind: 'make-unique'; owner: OwnerRef; nodeId: string; definitionId: string } | { kind: 'swap-component'; owner: OwnerRef; nodeId: string; definitionId: string } | { kind: 'rename-component'; definitionId: string } | { kind: 'rename-saved'; id: string; digest: string; name: string } | { kind: 'duplicate-component'; definitionId: string; workspaceKey?: string } | { kind: 'delete-page'; pageId: string } | { kind: 'set-home'; pageId: string } | { kind: 'history'; entryId?: string; tab?: 'versions'; review?: boolean; versionId?: string; opening?: string } | { kind: 'new-code' } | { kind: 'new-component'; /** Asked to build one with the AI (the Components tab, #3469): Build with AI is its main action. */ build?: true } | { kind: 'edit-definition'; ref: ElementRef } | { kind: 'health'; section?: 'seo' | 'samples' } | { kind: 'import-review'; id: number; opening: string; rows: ImportReviewRow[] } | { kind: 'post-import'; opening: string; preview: PostImportPreview } | { kind: 'source-settings'; collectionId: string; opening: string; draft?: SourceSettingsDraft } | { kind: 'record-import'; id: number; opening: string; collectionId: string; table: RecordTable } | { kind: 'paste-style'; refs: ElementRef[]; label?: string; opening: string } | { kind: 'removal-review'; opening: string; definitionId: string; slot?: string } | { kind: 'handover'; opening: string };
+export type Modal = null | { kind: 'settings'; tab?: string; provider?: ProviderId; focus?: 'developer-mode' | 'keyboard-shortcuts' | 'ai-features' } | { kind: 'export'; section?: 'review'; tab?: PublishTab; /** What it opens at, from Publish changes (#2650). */ focus?: PublishFocus } | { kind: 'source'; definitionId: string } | { kind: 'code-workspace'; file?: string } | { kind: 'page-source'; pageId: string } | { kind: 'cmdk' } | { kind: 'find'; query?: string; sample?: SampleContactKind } | { kind: 'create-component'; ref: ElementRef } | { kind: 'repeat-as-list'; ref: ElementRef; workspaceKey?: string } | { kind: 'turn-into-slot'; ref: ElementRef; workspaceKey?: string } | { kind: 'make-unique'; owner: OwnerRef; nodeId: string; definitionId: string } | { kind: 'swap-component'; owner: OwnerRef; nodeId: string; definitionId: string } | { kind: 'rename-component'; definitionId: string } | { kind: 'rename-saved'; id: string; digest: string; name: string } | { kind: 'duplicate-component'; definitionId: string; workspaceKey?: string } | { kind: 'delete-page'; pageId: string } | { kind: 'set-home'; pageId: string } | { kind: 'history'; entryId?: string; tab?: 'versions'; review?: boolean; versionId?: string; opening?: string } | { kind: 'new-code' } | { kind: 'new-component'; /** Asked to build one with the AI (the Components tab, #3469): Build with AI is its main action. */ build?: true } | { kind: 'edit-definition'; ref: ElementRef } | { kind: 'health'; section?: 'seo' | 'samples' } | { kind: 'import-review'; id: number; opening: string; rows: ImportReviewRow[] } | { kind: 'import'; id: number; opening: string; target: ContentImportTarget; /** What asked for Import, which focus goes back to. */ opener?: HTMLElement | null } | { kind: 'post-import'; opening: string; preview: PostImportPreview; /** Where Import was opened, which its Import… action opens again (#3695). */ target?: ContentImportTarget; /** What opened Import, which focus goes back to. */ opener?: HTMLElement | null } | { kind: 'source-settings'; collectionId: string; opening: string; draft?: SourceSettingsDraft } | { kind: 'record-import'; id: number; opening: string; collectionId: string; table: RecordTable; opener?: HTMLElement | null } | { kind: 'paste-style'; refs: ElementRef[]; label?: string; opening: string } | { kind: 'removal-review'; opening: string; definitionId: string; slot?: string } | { kind: 'handover'; opening: string };
 
 /** Settings → General, on the keyboard shortcuts reference (#2267): Cmd/Ctrl+/ and the command menu's Keyboard shortcuts. */
 export const KEYBOARD_SHORTCUTS: Modal = { kind: 'settings', tab: 'general', focus: 'keyboard-shortcuts' };
@@ -291,8 +291,13 @@ export interface State {
    *  project's snapshot arrives (or the open is refused, needs trust or fails, and Welcome comes back). `id` tells one
    *  attempt from the next, so a late answer to one never ends another. */
   openingProject: { id: number; name: string } | null;
-  /** A project that was not opened because one of its files is damaged (#2151), said in its own dialog. */
-  damagedProject: DamagedProject | null;
+  /**
+   * A project that was not opened because one of its files is damaged (#2151), said in its own dialog, with how to open
+   * it again once it is restored from a saved version (#3837): as the request that found it damaged opens projects.
+   */
+  damagedProject: (DamagedProject & { reopen?: (dir: string) => void }) | null;
+  /** A project restored from a saved version (#3837) after the editor that asked for it was closed for the repair: Welcome opens it. */
+  repairedOpen: string | null;
   /** The Recent projects entry that dialog last removed, for Welcome to read its list again. */
   removedRecent: { dir: string } | null;
   /** When the opening on its way began (performance.now()): the click on a recent project, or the project's arrival for
@@ -748,6 +753,7 @@ const live = create<State>((set) => ({
   screen: 'welcome',
   openingProject: null,
   damagedProject: null,
+  repairedOpen: null,
   removedRecent: null,
   openingSince: null,
   openingPage: false,

@@ -10,6 +10,7 @@ import { PACKAGE_SECTIONS, packageOf } from '../codecheck';
 import { NETWORK_CODES } from './availability';
 import { NPM_STALLED } from './npm-run';
 import { npmModule } from './manager';
+import { toolsLocation } from './project-tools';
 import { STARTER_PACKAGES } from '@shared/starter-packages';
 
 export { STARTER_PACKAGES };
@@ -45,12 +46,13 @@ const sectionOf = (deps: ReturnType<typeof sections>, name: string): Section | n
 export async function listPackages(dir: string, packageJson: string | null): Promise<ProjectPackage[]> {
   const deps = sections(packageJson);
   const list: ProjectPackage[] = [];
+  const { modules } = toolsLocation(dir);
   for (const section of PACKAGE_SECTIONS)
     for (const [name, wanted] of Object.entries(deps[section] ?? {})) {
       // A name npm would never install (one that climbs out of node_modules, say) is not looked for there.
       if (packageOf(name) !== name || list.some((p) => p.name === name)) continue;
       const installed = await fs
-        .readFile(join(dir, 'node_modules', name, 'package.json'), 'utf8')
+        .readFile(join(modules, name, 'package.json'), 'utf8')
         .then((t) => (JSON.parse(t) as { version?: unknown }).version)
         .catch(() => null);
       list.push({ name, wanted: typeof wanted === 'string' ? wanted : '', section, installed: typeof installed === 'string' ? installed : null, tool: STARTER_PACKAGES.has(name) });

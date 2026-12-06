@@ -473,13 +473,14 @@ export function openSnapshot(snap: NonNullable<ReturnType<typeof getState>['snap
 }
 
 /**
- * Paste style reviews what was copied in one opening, onto it, a removal review the placements of one opening, and a
- * record import a file read for one opening: another opening never shows any of them, nor keeps what they hold.
+ * Paste style reviews what was copied in one opening, onto it, a removal review the placements of one opening, a
+ * record import a file read for one opening, and Import (#3695) reads into one opening: another opening never shows any
+ * of them, nor keeps what they hold.
  */
 function openingModalsClosed(): { modal?: null } {
   const kind = getState().modal?.kind;
   // So is the handover card: another opening's, not yet shown, still greets its owner when that project opens again.
-  return kind === 'paste-style' || kind === 'removal-review' || kind === 'record-import' || kind === 'handover' ? { modal: null } : {};
+  return kind === 'paste-style' || kind === 'removal-review' || kind === 'record-import' || kind === 'import' || kind === 'handover' ? { modal: null } : {};
 }
 
 /** The main process's requests to leave the project that this page has not answered yet. */

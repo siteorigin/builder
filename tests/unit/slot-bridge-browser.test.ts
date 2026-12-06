@@ -4,13 +4,12 @@
  * measured as itself (never as the code placement whose descriptor shares its context and node), measured where it
  * first shows when an earlier copy is hidden, and left out of what a drag asks is under the pointer.
  */
-import { existsSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { existsSync } from 'node:fs';
 import { chromium, type Browser, type Frame, type Page } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { inputReachesFrame } from './frame-input';
+import { bridge } from './bridge-script';
 
-const bridge = readFileSync(resolve('src/runtime/bridge.client.js'), 'utf8');
 const browserInstalled = existsSync(chromium.executablePath());
 
 const HOST = 'http://host.test';

@@ -607,6 +607,31 @@ export class ProjectSession extends EventEmitter {
     if (!(await s.leaseLock(instanceId).catch(() => false))) return null;
     return s;
   }
+  /**
+   * Run `fn` holding `dir`'s lock, for a project that is not open (#3837: restoring one that won't open from a saved
+   * version), as one command under the lock's claim, then let the lock go. A lock another live app holds is never
+   * taken: its error comes back instead and `fn` never runs.
+   */
+  static async whileLocked<T>(dir: string, instanceId: string, fn: () => Promise<T>): Promise<{ locked: ProjectLockedError } | { done: T }> {
+    const s = new ProjectSession(dir);
+    const locked = await s.acquireLock(instanceId, false, true);
+    if (locked) return { locked };
+    try {
+      return {
+        done: await s.serialize(async () => {
+          // Taken over between acquiring it and the claim: nothing is written.
+          if (!(await s.stillOwner())) throw new ProjectLockedError('Another app took this project over, so nothing was changed.', { host: 'another app', token: NO_LOCK });
+          return fn();
+        })
+      };
+    } catch (e) {
+      if (e instanceof ProjectLockedError) return { locked: e };
+      throw e;
+    } finally {
+      await s.releaseLock().catch(() => undefined);
+    }
+  }
+
   private leaseLock(instanceId: string): Promise<boolean> {
     return projectLocking.leaseLock(this.host, instanceId);
   }
@@ -783,8 +808,8 @@ export class ProjectSession extends EventEmitter {
   private claimMutex: Promise<void> = Promise.resolve();
   /** The last time written by the heartbeat; each beat writes a later one, whatever this computer's clock does. */
   private lastBeat = 0;
-  acquireLock(instanceId: string, force: boolean | string = false): Promise<ProjectLockedError | null> {
-    return projectLocking.acquireLock(this.host, instanceId, force);
+  acquireLock(instanceId: string, force: boolean | string = false, strict = false): Promise<ProjectLockedError | null> {
+    return projectLocking.acquireLock(this.host, instanceId, force, strict);
   }
   stillOwner(): Promise<boolean> {
     return projectLocking.stillOwner(this.host);
@@ -1453,6 +1478,8 @@ export class ProjectSession extends EventEmitter {
           siteApi: opts.source === 'ai' && !installed && !(files && built),
           filename: def.sourcePath,
           tokens: projectTokenVars(next),
+          // A theme's component may sit on a site of any theme, so it reads what lies outside the core with a fallback.
+          portable: def.owner === 'theme',
           packages: await declared(),
           // A project's own code is held to its contract: the slots it declares must render safely when left empty.
           ...(def.owner === 'project' ? { contract: { slots: def.slots, parts: def.parts, filled: filledSlots(next, def), variantAxes: def.variantAxes, properties: def.properties } } : {}),

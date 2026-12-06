@@ -2,20 +2,32 @@
   /* ---------- A theme component from the Components tab (#3470), on its own over the canvas ---------- */
   .cmp-preview { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; background-color: var(--canvas); background-image: radial-gradient(var(--canvas-dots) 1px, transparent 1px); background-size: 16px 16px; outline: none; }
   .cmp-preview:focus-visible { box-shadow: inset 0 0 0 2px var(--focus); }
-  .cmp-preview-head { display: flex; align-items: center; gap: 12px; padding: 12px 16px 0; }
-  .cmp-preview-title { flex: 1; min-width: 0; display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; }
-  .cmp-preview-title h2 { margin: 0; font-size: 13px; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
+  /* Its bar: on the panel's ground with a divider, as the canvas's other bars are, so its words never sit on the dots. */
+  .cmp-preview-top { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px 10px 16px; background: var(--panel); border-bottom: 1px solid var(--border); }
+  .cmp-preview-head { display: flex; align-items: flex-start; gap: 8px 12px; flex-wrap: wrap; }
+  .cmp-preview-title { flex: 1 1 200px; min-width: 0; display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 10px; padding-top: 3px; }
+  .cmp-preview-title h2 { margin: 0; font-size: 14px; font-weight: 600; line-height: 20px; color: var(--text); overflow-wrap: anywhere; }
   .cmp-preview-kind { font-size: 12px; color: var(--text-2); }
-  .cmp-preview-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; padding: 10px 16px 0; font-size: 12px; color: var(--text-2); }
+  .cmp-preview-actions { margin-left: auto; display: inline-flex; align-items: flex-start; flex-wrap: wrap; justify-content: flex-end; gap: 6px 10px; }
+  .cmp-preview-actions .btn svg { width: 14px; height: 14px; }
+  /* An action, and under it what it needs or where it goes, ending where the button ends. */
+  .cmp-preview-act { display: inline-flex; flex-direction: column; align-items: flex-end; gap: 3px; max-width: 280px; }
+  .cmp-preview-note { font-size: 12px; line-height: 16px; color: var(--text-2); text-align: right; overflow-wrap: anywhere; }
+  .cmp-preview-note:empty { display: none; }
+  .cmp-preview-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 16px; min-height: 26px; font-size: 12px; line-height: 16px; color: var(--text-2); }
   .cmp-preview-axis { display: inline-flex; align-items: center; gap: 6px; }
   .cmp-preview-where { min-width: 0; overflow-wrap: anywhere; }
-  .cmp-preview-actions { margin-left: auto; display: inline-flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 6px 8px; }
-  .cmp-preview-actions .btn svg { width: 14px; height: 14px; }
-  .cmp-preview-landing, .cmp-preview-needs { min-width: 0; overflow-wrap: anywhere; }
-  /* Scrolls only when the frame's least height is more than the room there is (a short window, a wrapped bar). */
-  .cmp-preview-body { flex: 1; min-height: 0; display: flex; justify-content: center; align-items: flex-start; overflow: auto; }
+  .cmp-preview-size { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; }
+  .cmp-preview-size .select { width: auto; }
+  /* The way back leads the bar, its arrow lined up with the words under it, and a hairline parts it from the title. */
+  .cmp-preview-close { flex: none; margin-left: -8px; }
+  .cmp-preview-close svg { width: 14px; height: 14px; }
+  .cmp-preview-head > .cmp-preview-close + .cmp-preview-title { padding-left: 12px; border-left: 1px solid var(--border); }
+  /* Centred in the room when smaller than it; from the top left, and scrolling, when it is larger. */
+  .cmp-preview-body { flex: 1; min-height: 0; display: flex; justify-content: safe center; align-items: safe center; overflow: auto; }
   .cmp-preview-sheet { flex: none; }
-  .cmp-preview-frame { position: relative; overflow: hidden; border-radius: 6px; background: white; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.06), var(--shadow-md); }
+  .cmp-preview-frame { position: relative; overflow: hidden; border-radius: 6px; background: white; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.06), var(--shadow-md); transition: height 160ms ease-out; }
+  @media (prefers-reduced-motion: reduce) { .cmp-preview-frame { transition: none; } }
   :where(:root[data-appearance='dark']) { .cmp-preview-frame { box-shadow: 0 0 0 1px rgb(255 255 255 / 0.14), var(--shadow-md); } }
   /* Drawn at the editor's width and scaled to the room there is; it scrolls as visitors scroll it. */
   .cmp-preview-frame iframe { position: absolute; top: 0; left: 0; display: block; border: 0; background: white; transform-origin: 0 0; }

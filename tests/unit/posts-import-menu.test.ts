@@ -1,7 +1,8 @@
 /**
  * The blog an import makes gets its link in the header menu when the review asks for one (#1509), in the one change the
  * posts land as, and the result says whether the link joined. The controller reads, reviews and commits a real folder
- * of Markdown posts, read in this process rather than the reader's own.
+ * of Markdown posts, read in this process rather than the reader's own. Import (#3695) tells a WordPress export, a
+ * Markdown folder, a spreadsheet and anything else apart by what they hold, whether dropped or chosen.
  */
 import { EventEmitter } from 'node:events';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -28,13 +29,22 @@ class FakeWorker extends EventEmitter {
   }
 }
 
-const env = vi.hoisted(() => ({ userData: '' }));
+const env = vi.hoisted(() => ({ userData: '', chosen: [] as unknown[], choose: null as string | null, gate: null as Promise<void> | null }));
 vi.mock('electron', () => ({
   app: { isPackaged: false, getPath: () => env.userData, getVersion: () => '0.0.0', getAppPath: () => process.cwd() },
   BrowserWindow: class {},
   shell: { showItemInFolder: () => undefined },
   nativeImage: { createFromPath: () => ({ isEmpty: () => true }) },
-  dialog: {},
+  // Import's chooser: what it was asked to show, answered with `env.choose` as it opened (none: closed), once `env.gate`
+  // lets it.
+  dialog: {
+    showOpenDialog: async (_win: unknown, options: unknown) => {
+      env.chosen.push(options);
+      const answer = env.choose;
+      if (env.gate) await env.gate;
+      return answer ? { canceled: false, filePaths: [answer] } : { canceled: true, filePaths: [] };
+    }
+  },
   utilityProcess: { fork: () => new FakeWorker() }
 }));
 // A picture's copies are made in a worker of the app's own: here it joins the library as its record alone.
@@ -44,9 +54,15 @@ vi.mock('../../src/main/project/assets', async (original) => ({
 }));
 vi.mock('../../src/main/posts-import/process', async () => {
   const { readMarkdownFolder } = await import('../../src/main/posts-import/folder');
-  return { postReader: { read: (_kind: string, path: string, pages: Parameters<typeof readMarkdownFolder>[1]) => readMarkdownFolder(path, pages) }, stopPostReads: () => undefined };
+  const { readWordPress } = await import('../../src/main/posts-import/wxr');
+  // A WordPress export's first read keeps its site for the review, as the reader's process does (#3699).
+  type Keeping = Parameters<typeof readWordPress>[7];
+  const read = (kind: string, path: string, pages: Parameters<typeof readMarkdownFolder>[1], known: never, withPages?: boolean, postTypes?: string[], opts: { keeping?: Keeping } = {}) =>
+    kind === 'wordpress' ? readWordPress(path, pages, undefined, known, withPages, postTypes, undefined, opts.keeping) : readMarkdownFolder(path, pages);
+  return { postReader: { read }, stopPostReads: () => undefined };
 });
 
+const { copyFileSync } = await import('node:fs');
 const { createStarterState } = await import('@catalogue/starters');
 const { headerMenu } = await import('@engine/tree');
 const { applyOperations } = await import('@engine/apply');
@@ -93,7 +109,7 @@ async function reviewed({ picture = true, fullMenu = false, into = null as strin
   const opening = c.snapshot()!.workspaceKey;
   const review = await c.reviewPostImport('markdown', opening, into, posts);
   if (!review.ok) throw new Error(review.message);
-  return { c, review, commit: (addToNavigation: boolean) => c.commitPostImport(review.preview.id, opening, addToNavigation) };
+  return { c, review, posts, commit: (addToNavigation: boolean) => c.commitPostImport(review.preview.id, opening, addToNavigation) };
 }
 
 describe('the header link of a blog an import makes (#1509)', () => {
@@ -154,21 +170,147 @@ describe('importing posts into a collection of articles other than Posts (#1917)
     expect(c.snapshot()!.state.collections.notices.entries).toEqual({});
   });
 
-  it('says why before a chooser opens, for a collection posts can’t go into', async () => {
+  it('says why before a chooser opens, for a collection Import can bring nothing into', async () => {
     const { c } = await reviewed({ into: 'notices', prepare: notices });
     const opening = c.snapshot()!.workspaceKey;
-    // No path: a chooser would open, unless the collection is refused first.
-    expect(await c.reviewPostImport('markdown', opening, 'gone')).toEqual({ ok: false, message: 'That collection is no longer in the project. Choose Import posts from the collection to import into.' });
-    // Each collection posts can't go into, refused with no chooser (the stand-in dialog has none to open).
+    env.chosen = [];
+    expect(await c.reviewContentImport(opening, { collectionId: 'gone' }, { choose: 'folder' })).toEqual({ ok: false, message: 'That collection is no longer in the project. Choose Import… in the collection to import into.' });
+    // Each collection nothing can go into, refused with no chooser.
     const settings = c.snapshot()!.state.collections.notices.settings;
-    const refused = async (change: object) => {
-      expect((await c.session!.apply({ operations: [{ type: 'collection.update', collectionId: 'notices', ...change } as EditOperation] }, { label: 'Change', source: 'user' })).ok).toBe(true);
-      const r = await c.reviewPostImport('markdown', opening, 'notices');
-      expect((await c.session!.undo()).ok).toBe(true);
-      return r;
-    };
-    expect(await refused({ kind: 'structured' })).toMatchObject({ ok: false, message: expect.stringContaining('holds records rather than articles') });
-    expect(await refused({ pages: { detail: false, archive: false } })).toMatchObject({ ok: false, message: expect.stringContaining('has no entry pages') });
+    const change = async (to: object) => expect((await c.session!.apply({ operations: [{ type: 'collection.update', collectionId: 'notices', ...to } as EditOperation] }, { label: 'Change', source: 'user' })).ok).toBe(true);
+    await change({ pages: { detail: false, archive: false } });
+    expect(await c.reviewContentImport(opening, { collectionId: 'notices' }, { choose: 'folder' })).toMatchObject({ ok: false, message: expect.stringContaining('has no entry pages') });
+    expect(env.chosen).toEqual([]);
+    expect((await c.session!.undo()).ok).toBe(true);
+    // Posts read by path into a collection of records are refused before anything is read.
+    await change({ kind: 'structured' });
+    const posts = tmp('so-import-refused-');
+    writeFileSync(join(posts, 'bread.md'), '# Bread');
+    expect(await c.reviewPostImport('markdown', opening, 'notices', posts)).toMatchObject({ ok: false, message: expect.stringContaining('holds records rather than articles') });
+    expect((await c.session!.undo()).ok).toBe(true);
     expect(c.snapshot()!.state.collections.notices.settings).toEqual(settings);
+  });
+});
+
+describe('Import tells what it is given from what it holds (#3695)', () => {
+  /** A WordPress export saved under a name that says nothing, a CSV of courses, and a PDF, in a folder of their own. */
+  function files() {
+    const dir = tmp('so-import-files-');
+    copyFileSync(join(__dirname, 'fixtures', 'posts-import', 'wordpress', 'export.xml'), join(dir, 'backup.txt'));
+    writeFileSync(join(dir, 'courses.csv'), 'title,code\nBotany,B-1\n');
+    writeFileSync(join(dir, 'menu.pdf'), '%PDF-1.7\n');
+    return dir;
+  }
+  const courses = (s: ProjectState) => applyOperations(s, [{ type: 'collection.create', collectionId: 'courses', name: 'Courses', kind: 'structured', hasBody: false, pages: { detail: true, archive: true }, route: '/courses/', fields: { code: { type: 'string', label: 'Code', default: '' } } }]).state;
+
+  it('reviews a WordPress export and a Markdown folder by their contents, dropped or chosen, writing nothing', async () => {
+    const { c, posts } = await reviewed({ prepare: courses });
+    const opening = c.snapshot()!.workspaceKey;
+    const revision = c.snapshot()!.revision;
+    const dir = files();
+    const wxr = await c.reviewContentImport(opening, { collectionId: null }, { path: join(dir, 'backup.txt') });
+    expect(wxr).toMatchObject({ ok: true, kind: 'posts', preview: { kind: 'wordpress' } });
+    // The same, chosen: the chooser takes any file, its filters none, and is named for where it goes.
+    env.chosen = [];
+    env.choose = join(dir, 'backup.txt');
+    const chosen = await c.reviewContentImport(opening, { collectionId: null }, { choose: 'file' });
+    expect(chosen).toMatchObject({ ok: true, kind: 'posts', preview: { kind: 'wordpress' } });
+    expect(env.chosen).toEqual([{ title: 'Import into Posts', buttonLabel: 'Read', properties: ['openFile'] }]);
+    // A Markdown folder chosen from Pages goes into Posts too, its chooser one for folders.
+    env.chosen = [];
+    env.choose = posts;
+    const folder = await c.reviewContentImport(opening, { collectionId: null, pages: true }, { choose: 'folder' });
+    expect(folder).toMatchObject({ ok: true, kind: 'posts', preview: { kind: 'markdown', collection: { id: 'posts' } } });
+    expect(env.chosen).toEqual([{ title: 'Import into the site', buttonLabel: 'Read', properties: ['openDirectory'] }]);
+    env.choose = null;
+    // Closed, the chooser brings nothing and says nothing.
+    expect(await c.reviewContentImport(opening, { collectionId: null }, { choose: 'file' })).toEqual({ ok: false });
+    expect(c.snapshot()!.revision).toBe(revision);
+  });
+
+  it('never lets an Import asked for earlier replace the review of one asked for later, whichever is read first', async () => {
+    const { c } = await reviewed({ prepare: courses });
+    const opening = c.snapshot()!.workspaceKey;
+    const dir = files();
+    // Import A's chooser is still open when Import B's export is reviewed.
+    let release = () => undefined as void;
+    env.gate = new Promise<void>((r) => (release = r));
+    env.choose = join(dir, 'backup.txt');
+    const a = c.reviewContentImport(opening, { collectionId: null }, { choose: 'file' });
+    await new Promise((r) => setTimeout(r, 0));
+    env.gate = null;
+    env.choose = null;
+    const b = await c.reviewContentImport(opening, { collectionId: null }, { path: join(dir, 'backup.txt') });
+    expect(b).toMatchObject({ ok: true, kind: 'posts' });
+    // A's answer comes last: it is no one's, and B's review is still the one to import.
+    release();
+    expect(await a).toEqual({ ok: false });
+    const id = (b as { preview: { id: string } }).preview.id;
+    expect(await c.commitPostImport(id, opening, false)).toMatchObject({ ok: true, imported: 3 });
+  });
+
+  it('goes by the project as it is once a file is chosen and read: Posts made meanwhile, or the project turned read-only', async () => {
+    const { c } = await reviewed({ prepare: courses });
+    const opening = c.snapshot()!.workspaceKey;
+    const dir = files();
+    const locked = { reason: 'Another window is editing this project.', canUnlock: true };
+    // Posts, a collection of records, is made while Content's Import (naming no collection) has its chooser open.
+    let release = () => undefined as void;
+    env.gate = new Promise<void>((r) => (release = r));
+    env.choose = join(dir, 'courses.csv');
+    const asked = c.reviewContentImport(opening, { collectionId: null }, { choose: 'file' });
+    await new Promise((r) => setTimeout(r, 0));
+    env.gate = null;
+    env.choose = null;
+    const records = { type: 'collection.create', collectionId: 'posts', name: 'Posts', kind: 'structured', hasBody: false, pages: { detail: true, archive: true }, route: '/posts/', fields: { code: { type: 'string', label: 'Code', default: '' } } };
+    expect((await c.session!.apply({ operations: [records as EditOperation] }, { label: 'Records', source: 'user' })).ok).toBe(true);
+    release();
+    expect(await asked).toMatchObject({ ok: true, kind: 'records', collectionId: 'posts' });
+    // The project turns read-only while a spreadsheet is read: nothing is offered from it.
+    const readRecords = c.readRecordFile.bind(c);
+    const spyRecords = vi.spyOn(c, 'readRecordFile').mockImplementation(async (...a: Parameters<typeof c.readRecordFile>) => {
+      const r = await readRecords(...a);
+      c.session!.readOnly = locked;
+      return r;
+    });
+    expect(await c.reviewContentImport(opening, { collectionId: 'courses' }, { path: join(dir, 'courses.csv') })).toEqual({ ok: false, message: locked.reason });
+    spyRecords.mockRestore();
+    c.session!.readOnly = null;
+    // Or while an export is reviewed: its review is let go of, and can't be imported.
+    const review = c.reviewPostImport.bind(c);
+    const ids: string[] = [];
+    const spyPosts = vi.spyOn(c, 'reviewPostImport').mockImplementation(async (...a: Parameters<typeof c.reviewPostImport>) => {
+      const r = await review(...a);
+      if (r.ok) ids.push(r.preview.id);
+      c.session!.readOnly = locked;
+      return r;
+    });
+    expect(await c.reviewContentImport(opening, { collectionId: null, pages: true }, { path: join(dir, 'backup.txt') })).toEqual({ ok: false, message: locked.reason });
+    spyPosts.mockRestore();
+    c.session!.readOnly = null;
+    expect(ids).toHaveLength(1);
+    expect(await c.commitPostImport(ids[0], opening, false)).toMatchObject({ ok: false });
+  });
+
+  it('reads a spreadsheet for a collection of records only, and names anything it can’t import', async () => {
+    const { c } = await reviewed({ prepare: courses });
+    const opening = c.snapshot()!.workspaceKey;
+    const dir = files();
+    expect(await c.reviewContentImport(opening, { collectionId: 'courses' }, { path: join(dir, 'courses.csv') })).toEqual({
+      ok: true,
+      kind: 'records',
+      collectionId: 'courses',
+      table: { name: 'courses.csv', format: 'csv', columns: ['title', 'code'], rows: [['Botany', 'B-1']], rowNumbers: [2] }
+    });
+    const elsewhere = { ok: false, message: '“courses.csv” looks like a spreadsheet of records. Records are imported into a collection of records: choose Import… in its options in Content.' };
+    expect(await c.reviewContentImport(opening, { collectionId: null }, { path: join(dir, 'courses.csv') })).toEqual(elsewhere);
+    expect(await c.reviewContentImport(opening, { collectionId: null, pages: true }, { path: join(dir, 'courses.csv') })).toEqual(elsewhere);
+    // A WordPress export into a collection of records: why posts can't go there.
+    expect(await c.reviewContentImport(opening, { collectionId: 'courses' }, { path: join(dir, 'backup.txt') })).toMatchObject({ ok: false, message: expect.stringContaining('holds records rather than articles') });
+    expect(await c.reviewContentImport(opening, { collectionId: null }, { path: join(dir, 'menu.pdf') })).toEqual({ ok: false, message: '“menu.pdf” looks like a PDF document. A PDF for visitors to download is added in Assets.' });
+    writeFileSync(join(dir, 'notes.txt'), 'Read me first\n');
+    expect(await c.reviewContentImport(opening, { collectionId: 'courses' }, { path: join(dir, 'notes.txt') })).toEqual({ ok: false, message: '“notes.txt” looks like a file of plain text. Import takes a spreadsheet (.csv) or JSON file of records here.' });
+    expect(await c.reviewContentImport(opening, { collectionId: null }, { path: join(dir, 'gone.xml') })).toEqual({ ok: false, message: '“gone.xml” can’t be read: it is no longer there.' });
+    expect(await c.reviewContentImport('another', { collectionId: null }, { path: join(dir, 'courses.csv') })).toEqual({ ok: false, message: 'The project was closed before the file could be read.' });
   });
 });

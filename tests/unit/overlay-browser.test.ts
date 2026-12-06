@@ -8,8 +8,7 @@
  * is inside can be selected and edited, and keeps it shown when it is rendered afresh, while Preview runs it as
  * visitors do, never before the editor has said it is previewing.
  */
-import { existsSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { existsSync } from 'node:fs';
 import { chromium, type Browser, type Frame, type Page } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { ProjectState } from '@shared/types';
@@ -19,8 +18,8 @@ import { generateProject } from '@generator/index';
 import { P, prop, uiState } from '@catalogue/dsl';
 import { FOUNDATION_AUTHOR } from './fixtures/packs';
 import { bundle, removeRendered, serverHtml } from './generated-site';
+import { bridge } from './bridge-script';
 
-const bridge = readFileSync(resolve('src/runtime/bridge.client.js'), 'utf8');
 const browserInstalled = existsSync(chromium.executablePath());
 const ORIGIN = 'http://dialogs.test';
 const SESSION = 'so-test';

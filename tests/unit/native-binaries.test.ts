@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync }
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { toolsRun } from '../../src/main/runtime/project-tools';
 import { viteNativeBinaries } from '../../src/runtime/native-binaries';
 
 const dirs: string[] = [];
@@ -139,7 +140,7 @@ describe('the preview worker’s start (#3439)', () => {
     const startOn = async (os: string, at = dir) => {
       Object.defineProperty(process, 'platform', { ...platform, value: os });
       posted.splice(0);
-      deliver({ data: { type: 'start', dir: at } });
+      deliver({ data: { type: 'start', dir: at, tools: toolsRun(at) } });
       await vi.waitFor(() => expect(posted.some((m) => m.type === 'start-failed')).toBe(true), { timeout: 10_000 });
       Object.defineProperty(process, 'platform', platform);
         // Each file named by the device and inode macOS remembers its check by.

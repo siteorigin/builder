@@ -7,7 +7,7 @@
  * its title's page takes a tap anywhere on it; under a mouse its picture and text stay their own, and so they do in the
  * editor's canvas on a touch screen, where the real preview bridge is editing the page.
  */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { compile } from 'svelte/compiler';
 import { render } from 'svelte/server';
@@ -20,11 +20,11 @@ import { createStarterState } from '@catalogue/starters';
 import { catalogueComponent } from '@catalogue/index';
 import { applyOperations } from '@engine/apply';
 import { generateProject } from '@generator/index';
+import { bridge } from './bridge-script';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const ORIGIN = 'http://taps.test';
 const EDITOR = 'http://editor.test';
-const bridge = readFileSync(resolve('src/runtime/bridge.client.js'), 'utf8');
 /** The preview's minimum, and the half pixel it forgives (bridge.client.js TAP_TARGET_PX). */
 const TAP = 44 - 0.5;
 
