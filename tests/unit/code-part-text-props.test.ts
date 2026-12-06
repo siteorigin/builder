@@ -1,6 +1,9 @@
 /** The text properties a marked part shows, read from source so the Inspector can offer them once the part is gone (#2145). */
 import { describe, expect, it } from "vitest";
-import { codePartLinkProps, codePartTextProps } from "../../src/shared/code-text";
+import {
+  codePartLinkProps,
+  codePartTextProps,
+} from "../../src/shared/code-text";
 
 describe("codePartTextProps", () => {
   const src = `{#if has(eyebrow)}<p data-so-text={so_text?.('eyebrow')} class={['hero__eyebrow', so_o?.eyebrow]}>{eyebrow}</p>{/if}
@@ -34,11 +37,22 @@ describe("codePartLinkProps", () => {
 {@const shown = pick(cards)}<SoLink link={shown} class={so_o?.shown}>x</SoLink>`;
   it("finds the property each button part links to, by class or written part", () => {
     expect(codePartLinkProps(src, "action")).toEqual(["primaryLink"]);
-    expect(codePartLinkProps(src, "secondaryAction")).toEqual(["secondaryLink"]);
+    expect(codePartLinkProps(src, "secondaryAction")).toEqual([
+      "secondaryLink",
+    ]);
     // A written marker names its own part, whatever class it also takes; `{link}` passes the property named link.
     expect(codePartLinkProps(src, "more")).toEqual(["link"]);
   });
   it("ignores wrappers, plain anchors, comments, item fields and names the markup gives a value of its own", () => {
-    for (const part of ["actions", "plain", "old", "card", "item", "shown", "nothing"]) expect(codePartLinkProps(src, part)).toEqual([]);
+    for (const part of [
+      "actions",
+      "plain",
+      "old",
+      "card",
+      "item",
+      "shown",
+      "nothing",
+    ])
+      expect(codePartLinkProps(src, part)).toEqual([]);
   });
 });
