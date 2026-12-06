@@ -14,6 +14,7 @@ import { variantOptions } from '@shared/variants';
 import { videoAssetId } from '@shared/video';
 import { audioAssetId } from '@shared/audio';
 import { resolveFontStack } from '@catalogue/fonts';
+import { findTheme } from '@catalogue/index';
 import { effectiveTokens } from '@generator/index';
 import { isCarouselTrack } from '@generator/card-links';
 import { iconTokenPlaces } from './image-uses';
@@ -203,6 +204,8 @@ export function slotLanding(state: ProjectState, owner: OwnerRef, tree: NodeTree
 }
 
 export function nodeInsert(state: ProjectState, op: Op<'node.insert'>): OpResult {
+  if (op.packId !== undefined && (op.componentId === undefined || op.definitionId !== undefined || op.primitive !== undefined))
+    fail('packId names the theme of a componentId: give it with componentId, and no definitionId or primitive.');
   const tree = editableTree(state, op.owner);
   if (op.newNodeId && Object.hasOwn(tree.nodes, op.newNodeId)) fail(`Node "${op.newNodeId}" already exists.`);
   const list = insertionList(tree, op.parentId, op.slot, state);
@@ -232,11 +235,16 @@ export function nodeInsert(state: ProjectState, op: Op<'node.insert'>): OpResult
   } else {
     let def: ComponentDefinition;
     if (op.definitionId) def = state.components[op.definitionId] ?? fail(`Component definition "${op.definitionId}" is not installed.`);
+    else if (op.packId !== undefined) def = state.components[installComponent(state, themeComponent(op.packId, op.componentId!), op.packId)];
     else if (op.componentId) {
       // Always the active theme's implementation (older theme definitions may be retained for existing uses).
       def = state.components[installComponent(state, op.componentId)];
     } else fail('node.insert needs componentId, definitionId or primitive.');
     if (def.category === 'shell') fail('Header and footer are shared across pages and cannot be inserted.');
+    // Another theme's component goes in as that theme ships it: an element (a block) inside a section or a slot, never
+    // among a page's or a layout's sections. The site theme named outright reads as its bare ID does.
+    if (op.packId !== undefined && op.packId !== state.site.themeId && op.owner.kind !== 'component' && list === tree.rootIds && definitionRole(state, def.id) === 'element')
+      fail(`"${def.name}" is an element: place it inside a section or a slot, not among the sections.`);
     if (op.owner.kind === 'component' && (def.id === op.owner.id || dependsOn(state, def.id, op.owner.id))) fail('A component cannot contain itself.');
     const chosen: Record<string, string> = {};
     if (op.variant) {
@@ -267,6 +275,16 @@ export function nodeInsert(state: ProjectState, op: Op<'node.insert'>): OpResult
   landed([nodes[0].id]);
   if (op.owner.kind === 'component' && !settled) followRoot(state.components[op.owner.id]);
   return { nodeId: nodes[0].id };
+}
+
+/**
+ * The component an installed theme names `componentId`, by that ID, for a placement that names the theme (#3796): two
+ * themes may each ship their own design under one component ID. Refused when the theme isn't installed or lacks it.
+ */
+function themeComponent(packId: string, componentId: string): string {
+  const pack = findTheme(packId) ?? fail(`The theme "${packId}" is not installed.`);
+  if (!pack.components.some((c) => c.componentId === componentId)) fail(`${pack.name} has no component "${componentId}".`);
+  return componentId;
 }
 
 /**

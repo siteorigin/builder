@@ -700,7 +700,13 @@ export const OPERATION_SCHEMAS = {
     parentId: z.string().nullable().optional().describe('Parent element or instance node. Omit or null to insert a top-level section on a page; a component definition has one top-level element, so insert inside it.'),
     slot: z.string().optional().describe('Slot name when inserting into a component instance slot (e.g. "content").'),
     index: z.number().int().min(0).optional().describe('Position among siblings. Defaults to the end.'),
-    componentId: z.string().optional().describe('Catalog component ID such as "features.grid".'),
+    componentId: z.string().optional().describe('Catalog component ID such as "features.grid": the site theme\'s, unless packId names another installed theme.'),
+    packId: z
+      .string()
+      .min(1)
+      .max(40)
+      .optional()
+      .describe('With componentId only: the installed theme whose component to place, when not the site\'s own. Installed into the project on first use and reused after; it renders with the site\'s tokens and fonts.'),
     definitionId: z.string().optional().describe('An installed project component definition ID.'),
     primitive: z
       .enum(['container', 'stack', 'row', 'grid', 'heading', 'paragraph', 'richtext', 'image', 'button', 'icon', 'divider', 'badge', 'figure', 'slot', 'repeat'])
