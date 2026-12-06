@@ -456,13 +456,16 @@ export function LayersPanel() {
     const place = (row: HTMLElement | null) => {
       const label = row?.querySelector<HTMLElement>('.layer-name');
       // A component made in this project shows it too, name cut short or not: its dot's words are otherwise the pointer's.
+      // So does a layer's own entrance: its tag's words and source are otherwise the pointer's too.
       const custom = !!row?.classList.contains('is-custom');
-      if (!row || !label || row === dismissed.current || !(el.hasAttribute('data-keys') || row.matches(':focus-visible')) || (label.scrollWidth <= label.clientWidth + 1 && !custom)) return setPeek(null);
+      const entrance = label?.dataset.entrance;
+      if (!row || !label || row === dismissed.current || !(el.hasAttribute('data-keys') || row.matches(':focus-visible')) || (label.scrollWidth <= label.clientWidth + 1 && !custom && !entrance)) return setPeek(null);
       const box = el.getBoundingClientRect();
       const r = row.getBoundingClientRect();
       if (r.bottom < box.top || r.top > box.bottom) return setPeek(null);
       const all = (label.dataset.peek || label.textContent || '').split('\n');
       const lines = [...all.slice(0, 2), ...(custom && !all.slice(0, 2).includes(MADE_HERE) ? [MADE_HERE] : [])];
+      if (entrance && !lines.includes(entrance)) lines.push(entrance);
       // Beside the sidebar (past its resize seam), its top level with the row's.
       const side = el.closest('.side-panel')?.getBoundingClientRect().right ?? box.right;
       setPeek({ lines, x: side + 10, top: r.top - 2 });
@@ -1375,10 +1378,13 @@ function LayerRowBody({ state, owner, tree, id, depth, onMenu, path, parentId, i
   // In the design of the component being edited, a node shown or hidden by a rule says so: the rule can hide it
   // on the canvas, where only this row still finds it.
   const conditions = ownerDef && definitionMode?.definitionId === owner.id ? describeConditions(ownerDef, n) : [];
-  // The entrance the layer gets and where from (engine/entrance.ts). The row tags a layer that enters, or was turned off
-  // here; its name says the source of any, a design's or the site's `none` included.
+  // The entrance the layer gets and where from (engine/entrance.ts). The row tags only an exception to Site styles: an
+  // entrance chosen or turned off here, or its design's own. One that follows the site would read the same on every
+  // section, so it goes untagged; its name still says the source of any, the site's `none` included.
   const entrance = resolveEntrance(state, owner, id);
-  const entranceTag = entrance.preset ? APPEAR_LABELS[entrance.preset] : entrance.source === 'off' ? 'No entrance' : '';
+  const entranceTag = !entrance.source || entrance.source === 'site' ? '' : entrance.preset ? APPEAR_LABELS[entrance.preset] : 'No entrance';
+  // The same in a word, for a narrow sidebar: whole there, where the longer words would be cut to a letter or two.
+  const entranceShort = !entrance.preset ? 'Off' : entrance.preset === 'scale-subtle' ? 'Scale' : entranceTag;
   const entranceNote = !entrance.source
     ? ''
     : entrance.source === 'off'
@@ -1653,7 +1659,7 @@ function LayerRowBody({ state, owner, tree, id, depth, onMenu, path, parentId, i
           />
         ) : (
           <Tooltip side="right" label={label.full} state={path.length ? `In ${path.join(' › ')}` : undefined} clipped={!label.excerpt?.endsWith('…')}>
-          <span className="grow ellipsis layer-name" data-peek={title}>
+          <span className="grow ellipsis layer-name" data-peek={title} data-entrance={entranceTag ? entranceWords(entrance) : undefined}>
             {words ? (
               // An unnamed text or button reads as its words; a heading keeps its level ahead of them.
               <>
@@ -1682,7 +1688,8 @@ function LayerRowBody({ state, owner, tree, id, depth, onMenu, path, parentId, i
         {entranceTag && !renaming && (
           <Tooltip side="right" label="Entrance" state={entranceWords(entrance)}>
             <span className="layer-entrance" aria-hidden="true">
-              {entranceTag}
+              <span className="long">{entranceTag}</span>
+              <span className="short">{entranceShort}</span>
             </span>
           </Tooltip>
         )}
