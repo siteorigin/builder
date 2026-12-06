@@ -4,7 +4,7 @@
  * checked segment by segment before anything is joined, and the file opened is checked to be the one inside the
  * folder, so a link swapped in after the check is refused too.
  */
-import { promises as fs, type Stats } from 'node:fs';
+import { promises as fs, type BigIntStats } from 'node:fs';
 import { isAbsolute, join, relative, sep } from 'node:path';
 import { openRegularFile, readAtMost } from '../regular-file';
 
@@ -36,8 +36,11 @@ export function safeSegments(ref: string): string[] | null {
   return out.length ? out : null;
 }
 
-/** What a file is, as its stat says: another file put in its place, or the file written to since, has another. */
-export const fileStamp = (st: Pick<Stats, 'dev' | 'ino' | 'size' | 'mtimeMs'>) => `${st.dev}:${st.ino}:${st.size}:${st.mtimeMs}`;
+/**
+ * What a file is, as its stat says, to the precision the system gives: another file put in its place, or the file
+ * written to since, has another.
+ */
+export const fileStamp = (st: Pick<BigIntStats, 'dev' | 'ino' | 'size' | 'mtimeNs'>) => `${st.dev}:${st.ino}:${st.size}:${st.mtimeNs}`;
 
 /**
  * A regular file at `base`/`segments` inside `realRoot` (the chosen folder's real path), with its stamp (fileStamp), or
@@ -46,8 +49,8 @@ export const fileStamp = (st: Pick<Stats, 'dev' | 'ino' | 'size' | 'mtimeMs'>) =
 export async function containedFile(realRoot: string, base: string, segments: string[], maxBytes: number): Promise<{ path: string; stamp: string } | null> {
   const path = join(base, ...segments);
   try {
-    const st = await fs.lstat(path);
-    if (!st.isFile() || st.size > maxBytes) return null;
+    const st = await fs.lstat(path, { bigint: true });
+    if (!st.isFile() || st.size > BigInt(maxBytes)) return null;
     const real = await fs.realpath(path);
     return isInsideRoot(realRoot, real) ? { path, stamp: fileStamp(st) } : null;
   } catch {
@@ -58,12 +61,13 @@ export async function containedFile(realRoot: string, base: string, segments: st
 /**
  * A file's bytes, read only when it is a regular file inside `realRoot`, opened without following a link, and the
  * very file the folder holds at that path (so one swapped for a link meanwhile is refused). With `stamp`, only the
- * file it was stamped as (containedFile): one replaced or written to since is refused.
+ * file it was stamped as (containedFile), before and after it is read: one replaced or written to since is refused.
  */
 export async function readContained(realRoot: string, path: string, maxBytes: number, stamp?: string): Promise<Buffer> {
   const { handle, stat: st } = await openRegularFile(path);
+  const changed = async () => stamp !== undefined && fileStamp(await handle.stat({ bigint: true })) !== stamp;
   try {
-    if (stamp !== undefined && fileStamp(st) !== stamp) throw new Error('it changed after the review.');
+    if (await changed()) throw new Error('it changed after the review.');
     if (st.size > maxBytes) throw new Error(`it is larger than ${Math.round(maxBytes / (1024 * 1024))} MB.`);
     const real = await fs.realpath(path);
     if (!isInsideRoot(realRoot, real)) throw new Error('it is outside the chosen folder.');
@@ -71,6 +75,8 @@ export async function readContained(realRoot: string, path: string, maxBytes: nu
     if (there.ino !== st.ino || there.dev !== st.dev) throw new Error('it changed while it was being read.');
     const bytes = await readAtMost(handle, st.size, maxBytes);
     if (!bytes) throw new Error(`it is larger than ${Math.round(maxBytes / (1024 * 1024))} MB.`);
+    // Written to while it was read: the bytes are not all the file the review found.
+    if (stamp !== undefined && (bytes.length !== st.size || (await changed()))) throw new Error('it changed after the review.');
     return bytes;
   } finally {
     await handle.close();

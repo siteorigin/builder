@@ -6580,14 +6580,19 @@ export class Controller {
     const pending = this.postImport;
     if (!pending || pending.id !== id) return { ok: false, message: 'This import was already finished or canceled. Choose Import posts again.' };
     if (pending.refreshing) return { ok: false, message: 'The export is being read again with the post types chosen. Import once its review shows.' };
-    // Taken, once: its plan on disk and its downloaded pictures go whatever comes of it.
+    // Taken, once: its plan on disk and its downloaded pictures go whatever comes of it. A close waits for it, so its
+    // pictures' source is closed and its plan and downloads removed before the project goes (#3692).
     this.postImport = null;
-    try {
-      return await this.commitPending(pending, opening, addToNavigation, existing);
-    } finally {
-      this.dropReview(pending.stored);
-      this.letGoOfDownloads(pending, null);
-    }
+    return this.trackReview(
+      (async () => {
+        try {
+          return await this.commitPending(pending, opening, addToNavigation, existing);
+        } finally {
+          this.dropReview(pending.stored);
+          this.letGoOfDownloads(pending, null);
+        }
+      })()
+    );
   }
 
   private async commitPending(pending: NonNullable<Controller['postImport']>, opening: string, addToNavigation: boolean, existing: PostImportExisting): Promise<PostImportResult> {
@@ -6644,7 +6649,8 @@ export class Controller {
         try {
           for (const m of plan.media) {
             if (!open()) return closed;
-            const at = pictureFile(m);
+            // The same file as the review found it: two references that found it changed between them are two.
+            const at = m.path === undefined ? undefined : `${pictureFile(m)}\n${m.stamp ?? ''}`;
             if (!m.path || !at) continue;
             const already = byFile.get(at);
             if (already) {
@@ -6667,6 +6673,8 @@ export class Controller {
                 .catch((e: Error) => {
                   throw new Error(`${shown} was not imported: ${e.message}`);
                 });
+              // The project began closing while it was read: nothing more of it is taken in.
+              if (!open()) return closed;
               const name = shown.slice(0, -ext.length).replace(/[-_]+/g, ' ').trim() || 'Image';
               const { record, existing } = await importPackageImage(s.dir, { name, mime, ext, bytes: got.bytes }, known, this.writeFence(s), createdAt);
               if (!existing) {

@@ -4207,10 +4207,10 @@ describe('Markdown posts dated ahead, and pictures left out for a reason (#2243)
       'A picture it shows (diagram.svg) was left out: it is an SVG drawing, which is added in Assets rather than with posts.',
       'A picture it shows (https://example.com/w.jpg) was left out: it is on the web (example.com), and only pictures in the chosen folder are imported.'
     ]);
-    expect(plan.missing.map((m) => [m.ref, m.problem === NOT_IN_FOLDER])).toEqual([
-      ['diagram.svg', false],
-      ['gone.jpg', true],
-      ['https://example.com/w.jpg', false]
+    expect(plan.missing.map((m) => [m.ref, m.notFound ?? false, m.problem === NOT_IN_FOLDER])).toEqual([
+      ['diagram.svg', false, false],
+      ['gone.jpg', true, true],
+      ['https://example.com/w.jpg', false, false]
     ]);
   });
 });

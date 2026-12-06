@@ -16,8 +16,11 @@ const env = vi.hoisted(() => ({
   hold: undefined as undefined | (() => Promise<void>),
   /** A read that is not of a folder (#3692): what the reader answers in place of reading the file. */
   source: undefined as undefined | (() => Promise<unknown>),
-  /** The test source's pictures as the import opens them again: what it read, and how often it was closed. */
-  opened: undefined as undefined | { members: Map<string, Buffer>; reads: string[]; closed: number }
+  /**
+   * The test source's members, each with its version now, and how the import used them: how often it was opened and
+   * closed, what it read, and a read a test holds until it lets it go.
+   */
+  opened: undefined as undefined | { members: Map<string, { bytes: Buffer; version: string }>; opens: number; reads: string[]; closed: number; holdRead?: Promise<void> }
 }));
 vi.mock('electron', () => ({
   app: { isPackaged: false, getPath: () => env.userData, getVersion: () => '0.0.0', getAppPath: () => process.cwd() },
@@ -48,12 +51,14 @@ vi.mock('../../src/main/posts-import/pictures', async (importOriginal) => {
   const openPictures: typeof real.openPictures = async (origin) => {
     if ((origin.kind as string) !== 'test') return real.openPictures(origin);
     const o = env.opened!;
+    o.opens++;
     return {
       async read(path, stamp) {
         o.reads.push(path);
-        const bytes = o.members.get(path);
-        if (!bytes || stamp !== `v:${path}`) throw new Error('it is not the picture the review found in the backup.');
-        return { bytes, name: 'Loaf.JPG' };
+        await o.holdRead;
+        const member = o.members.get(path);
+        if (!member || stamp !== member.version) throw new Error('it is not the picture the review found in the backup.');
+        return { bytes: member.bytes, name: path.endsWith('loaf.jpg') ? 'Loaf.JPG' : path.split('/').pop()! };
       },
       close: async () => void o.closed++
     };
@@ -136,66 +141,92 @@ describe('naming an imported picture', { timeout: 60_000 }, () => {
 });
 
 describe('pictures from somewhere other than a folder (#3692)', { timeout: 60_000 }, () => {
+  const jpeg = (r: number) => sharp({ create: { width: 16, height: 16, channels: 3, background: { r, g: 80, b: 60 } } }).jpeg().toBuffer();
+  /** A WordPress site read from a backup: its members are looked up as an archive's would be, none a file on this computer. */
+  const backup = (posts: (image: (ref: string, alt: string) => { type: 'image'; assetId: string; alt: string }, key: (ref: string) => string) => unknown[]) => async () => {
+    const lookup = {
+      place: 'the backup',
+      restore: 'add it in Assets',
+      origin: { kind: 'test', place: 'the backup' } as never,
+      find: async (segs: string[]) => {
+        const member = env.opened!.members.get(segs.join('/'));
+        return member ? { path: segs.join('/'), stamp: member.version } : null;
+      }
+    };
+    const media = new MediaTable(lookup, 'https://riverside.example', true);
+    const read = posts((ref, alt) => ({ type: 'image' as const, assetId: media.key(ref), alt }), (ref) => media.key(ref));
+    await media.resolve();
+    return { kind: 'wordpress', label: 'site.wpress', pictures: lookup.origin, site: 'https://riverside.example', siteKey: 'https://riverside.example', posts: read, media: media.items, skipped: [] };
+  };
+  const post = (key: string, title: string, body: unknown[], featured?: string) => ({ key, postId: key.slice(3), from: title, title, slug: title.toLowerCase(), date: '2020-01-01', draft: false, categories: [], tags: [], notes: [], body, ...(featured ? { featured } : {}) });
+  const upload = (name: string) => `https://riverside.example/wp-content/uploads/2020/01/${name}`;
+
   it('reviews and imports a source’s pictures from where it keeps them, saying in its own words where a missing one was looked for', async () => {
     const c = await open();
-    const loaf = await sharp({ create: { width: 16, height: 16, channels: 3, background: { r: 120, g: 80, b: 60 } } }).jpeg().toBuffer();
-    const member = 'wp-content/uploads/2020/01/loaf.jpg';
-    env.opened = { members: new Map([[member, loaf]]), reads: [], closed: 0 };
-    env.source = async () => {
-      // The backup's members, looked up as an archive would: no file of either is on this computer.
-      const lookup = {
-        place: 'the backup',
-        restore: 'add it in Assets',
-        origin: { kind: 'test', place: 'the backup' } as never,
-        find: async (segs: string[]) => (env.opened!.members.has(segs.join('/')) ? { path: segs.join('/'), stamp: `v:${segs.join('/')}` } : null)
-      };
-      const media = new MediaTable(lookup, 'https://riverside.example', true);
-      const image = (ref: string, alt: string) => ({ type: 'image' as const, assetId: media.key(ref), alt });
-      const body = [image('https://riverside.example/wp-content/uploads/2020/01/loaf-300x200.jpg', 'A loaf'), image('/wp-content/uploads/2020/01/gone.jpg', 'Gone'), image('http://127.0.0.1:8080/wp-content/uploads/2020/01/local.jpg', 'Local')];
-      const featured = media.key('https://riverside.example/wp-content/uploads/2020/01/loaf.jpg');
-      await media.resolve();
-      const post = { key: 'wp:1', postId: '1', from: 'Bread', title: 'Bread', slug: 'bread', date: '2020-01-01', draft: false, categories: [], tags: [], notes: [], body, featured };
-      return { kind: 'wordpress', label: 'site.wpress', pictures: lookup.origin, site: 'https://riverside.example', siteKey: 'https://riverside.example', posts: [post], media: media.items, skipped: [] };
-    };
+    const loaf = 'wp-content/uploads/2020/01/loaf.jpg';
+    const snow = 'wp-content/uploads/2020/01/snow.jpg';
+    env.opened = { members: new Map([[loaf, { bytes: await jpeg(120), version: 'crc-1' }], [snow, { bytes: await jpeg(40), version: 'crc-2' }]]), opens: 0, reads: [], closed: 0 };
+    env.source = backup((image, key) => [
+      post('wp:1', 'Bread', [image(upload('loaf-300x200.jpg'), 'A loaf'), image('/wp-content/uploads/2020/01/gone.jpg', 'Gone'), image('http://127.0.0.1:8080/wp-content/uploads/2020/01/local.jpg', 'Local'), image(upload('snow.jpg'), 'Snow')], key(upload('loaf.jpg')))
+    ]);
     const p = await review(c, '/nowhere/site.wpress');
-    expect(p.pictures).toBe(1);
+    expect(p.pictures).toBe(2);
     expect(p.missing).toEqual([
       { post: 'Bread', ref: '/wp-content/uploads/2020/01/gone.jpg', problem: 'it is not in the backup', notFound: true },
       { post: 'Bread', ref: 'http://127.0.0.1:8080/wp-content/uploads/2020/01/local.jpg', problem: 'it is not in the backup, and its old address (127.0.0.1:8080) is on this computer or the local network, which is never downloaded from: add it in Assets' }
     ]);
     expect(p.posts[0].notes).toContain('A picture it shows was not found in the backup, so it was left out.');
     // Nothing is opened until the author imports.
-    expect(env.opened.reads).toEqual([]);
+    expect([env.opened.opens, env.opened.reads]).toEqual([0, []]);
 
     const r = await c.commitPostImport(p.id, c.snapshot()!.workspaceKey, false);
     expect(r).toMatchObject({ ok: true, imported: 1 });
     expect(r.notes).toBeUndefined();
-    // The one file both references name is read once, and the source closed once it is.
-    expect(env.opened.reads).toEqual([member]);
-    expect(env.opened.closed).toBe(1);
-    const asset = Object.values(c.snapshot()!.state.assets.assets).find((a) => a.originalName === 'Loaf.JPG');
+    // Opened once for both files, each read once however many references name it, and closed once they are.
+    expect([env.opened.opens, env.opened.reads, env.opened.closed]).toEqual([1, [loaf, snow], 1]);
+    const assets = Object.values(c.snapshot()!.state.assets.assets);
+    const asset = assets.find((a) => a.originalName === 'Loaf.JPG');
     expect(asset?.name).toBe('Loaf');
+    expect(assets.map((a) => a.originalName)).toContain('snow.jpg');
     const entry = posts(c).find((e) => e.title === 'Bread')!;
     expect(entry.featuredImage).toBe(asset!.id);
     expect(entry.body).toContainEqual(expect.objectContaining({ type: 'image', assetId: asset!.id }));
   });
 
-  it('closes the source when a picture can’t be read from it, and imports the posts without it', async () => {
+  it('refuses a member changed since the review, closes the source, and imports the posts without it', async () => {
     const c = await open();
-    const member = 'uploads/a.jpg';
-    env.opened = { members: new Map(), reads: [], closed: 0 };
-    env.source = async () => {
-      const lookup = { place: 'the backup', restore: 'add it in Assets', origin: { kind: 'test', place: 'the backup' } as never, find: async (segs: string[]) => (segs.join('/') === member ? { path: member, stamp: 'v:old' } : null) };
-      const media = new MediaTable(lookup);
-      const body = [{ type: 'image' as const, assetId: media.key('/uploads/a.jpg'), alt: 'A' }];
-      await media.resolve();
-      return { kind: 'wordpress', label: 'site.wpress', pictures: lookup.origin, posts: [{ key: 'wp:1', from: 'A', title: 'A', slug: 'a', date: '2020-01-01', draft: false, categories: [], tags: [], notes: [], body }], media: media.items, skipped: [] };
-    };
+    const member = 'wp-content/uploads/2020/01/a.jpg';
+    env.opened = { members: new Map([[member, { bytes: await jpeg(200), version: 'crc-old' }]]), opens: 0, reads: [], closed: 0 };
+    env.source = backup((image) => [post('wp:1', 'A', [image(upload('a.jpg'), 'A')])]);
     const p = await review(c, '/nowhere/site.wpress');
     expect([p.pictures, p.missing]).toEqual([1, []]);
+    // The backup still has it, as another version.
+    env.opened.members.set(member, { bytes: await jpeg(10), version: 'crc-new' });
     const r = await c.commitPostImport(p.id, c.snapshot()!.workspaceKey, false);
     expect(r).toMatchObject({ ok: true, imported: 1, notes: [{ file: 'a.jpg', posts: ['A'], reason: 'it is not the picture the review found in the backup.' }] });
-    expect([env.opened.reads, env.opened.closed]).toEqual([[member], 1]);
+    expect([env.opened.opens, env.opened.reads, env.opened.closed]).toEqual([1, [member], 1]);
+    expect(Object.keys(c.snapshot()!.state.assets.assets)).toHaveLength(0);
+  });
+
+  it('holds a project closing while the import reads from the source, and closes the source before the project goes', async () => {
+    const c = await open();
+    const a = 'wp-content/uploads/2020/01/a.jpg';
+    const b = 'wp-content/uploads/2020/01/b.jpg';
+    let release!: () => void;
+    env.opened = { members: new Map([[a, { bytes: await jpeg(200), version: 'a' }], [b, { bytes: await jpeg(100), version: 'b' }]]), opens: 0, reads: [], closed: 0, holdRead: new Promise((r) => (release = r)) };
+    env.source = backup((image) => [post('wp:1', 'A', [image(upload('a.jpg'), 'A'), image(upload('b.jpg'), 'B')])]);
+    const p = await review(c, '/nowhere/site.wpress');
+    const committing = c.commitPostImport(p.id, c.snapshot()!.workspaceKey, false);
+    await vi.waitFor(() => expect(env.opened!.reads).toEqual([a]));
+    let closed = false;
+    const closing = c.closeProject().then(() => (closed = true));
+    await new Promise((r) => setTimeout(r, 50));
+    expect([closed, env.opened.closed]).toEqual([false, 0]);
+    release();
+    await closing;
+    // The import stopped once the project began closing: the second member was never read, and the source was closed.
+    expect(await committing).toMatchObject({ ok: false, message: 'The project was closed before the posts could be imported.' });
+    expect([env.opened.reads, env.opened.closed]).toEqual([[a], 1]);
   });
 });
 
