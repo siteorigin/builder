@@ -205,9 +205,9 @@ function virtual(l: Layout, gate?: { from: number; to: number; entered: () => vo
     size: l.size,
     async read(buffer, position) {
       if (state.closed) throw new Error('read after close');
+      reads.push({ at: position, length: buffer.length });
       // A file's reads finish on a later turn of the event loop, never in the same one.
       await new Promise((r) => setImmediate(r));
-      reads.push({ at: position, length: buffer.length });
       if (gate && position >= gate.from && position < gate.to) {
         gate.entered();
         await gate.open;
@@ -348,6 +348,14 @@ describe('ZIP64', () => {
     } finally {
       await archive.close();
     }
+    // A size past what can be counted exactly, and an extra field longer than the space it is in.
+    const huge = bytesOf(layout([{ name: 'a.sql', data: 'x', deflate: true, zip64Fields: ['size'] }]));
+    const zip64At = huge.indexOf(Buffer.from([0x01, 0x00, 0x08, 0x00]), huge.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02])));
+    huge.writeBigUInt64LE(2n ** 53n + 1n, zip64At + 4);
+    expect(await refusal(openZipArchive(tempFile(huge)))).toMatch(/damaged/);
+    const overlong = bytesOf(layout([{ name: 'a.txt', data: 'x', zip64Fields: ['size'] }]));
+    overlong.writeUInt16LE(9, overlong.indexOf(Buffer.from([0x01, 0x00, 0x08, 0x00]), overlong.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]))) + 2);
+    expect(await refusal(openZipArchive(tempFile(overlong)))).toMatch(/damaged/);
     // A full disk field the extra field leaves out is damage, even when the values before it are there.
     const missing = bytesOf(layout([{ name: 'a.txt', data: 'alpha', zip64Fields: ['size'] }]));
     missing.writeUInt16LE(0xffff, missing.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02])) + 34);
@@ -366,7 +374,7 @@ describe('ZIP64', () => {
   });
 
   it('reads a member that starts past 4 GiB, after a directory that starts there too', async () => {
-    const at = 5 * GiB + 123;
+    const at = 7 * GiB + 123;
     const specs: Spec[] = [{ name: 'early.txt', data: 'first' }, { name: 'wp-content/uploads/2024/05/late.jpg', data: 'JPEG bytes', at, zip64Offset: true }];
     // The classic record may hold the directory's offset cut to its low 32 bits, but not some other value.
     const cdAt = directoryAt(layout(specs, { zip64End: true }));
@@ -378,7 +386,9 @@ describe('ZIP64', () => {
     try {
       const late = archive.get('wp-content/uploads/2024/05/late.jpg')!;
       expect(late.offset).toBe(at);
-      expect(l.size).toBeGreaterThan(5 * GiB);
+      expect(l.size).toBeGreaterThan(7 * GiB);
+    // Its low 32 bits have the top bit set, so they are no small signed number either.
+    expect(cdAt % 2 ** 32).toBeGreaterThanOrEqual(2 ** 31);
       expect(await archive.readText(late, { maxBytes: 100 })).toBe('JPEG bytes');
       expect(await archive.readText(archive.get('early.txt')!, { maxBytes: 100 })).toBe('first');
     } finally {
@@ -435,6 +445,7 @@ describe('ZIP64', () => {
     };
     const small = await readsFor(GiB);
     expect(await readsFor(9 * GiB)).toEqual(small);
+    expect(small.reduce((a, b) => a + b, 0)).toBeLessThan(70 * 1024);
   });
 
   it('lists more than 65,535 members', async () => {
@@ -458,7 +469,12 @@ describe('ZIP64', () => {
     expect((await readZipArchive(source)).members).toHaveLength(count);
     expect(l.size - directoryAt(l)).toBeGreaterThan(4 * 1024 ** 2);
     expect(Math.max(...state.reads.map((r) => r.length))).toBeLessThanOrEqual(1024 ** 2);
-    expect(state.reads.filter((r) => r.at >= directoryAt(l)).length).toBeGreaterThan(4);
+    const windows = state.reads.filter((r) => r.at >= directoryAt(l) && r.at < l.size - (20 + 22 + 0xffff));
+    expect(windows.length).toBeGreaterThan(4);
+    // Each window starts past the last, so the directory is read once, in order (a window starts at the header the last
+    // one cut through).
+    for (let i = 1; i < windows.length; i++) expect(windows[i].at).toBeGreaterThan(windows[i - 1].at);
+    expect(windows.reduce((n, r) => n + r.length, 0)).toBeLessThan((l.size - directoryAt(l)) * 1.01);
   });
 
   it('reads a classic archive of exactly 65,535 members, whose count looks full', async () => {
@@ -485,6 +501,8 @@ describe('ZIP64', () => {
     record.writeBigUInt64LE(2n ** 60n, 24);
     record.writeBigUInt64LE(2n ** 60n, 32);
     const recordAt = realEnd + 22 + 22;
+    // Its (empty) directory ends right where it starts, so only the count gives it away.
+    record.writeBigUInt64LE(BigInt(recordAt), 48);
     const locator = Buffer.alloc(20);
     locator.writeUInt32LE(0x07064b50, 0);
     locator.writeBigUInt64LE(BigInt(recordAt), 8);
@@ -502,6 +520,22 @@ describe('ZIP64', () => {
       } finally {
         await archive.close();
       }
+    }
+    // A member whose data ends with what looks like an end record of an empty archive, its "comment" running over the
+    // real directory and end record to the end of the file.
+    const decoyAt = 30 + 'data.bin'.length + 10;
+    const sized = layout([{ name: 'data.bin', data: Buffer.alloc(32) }]);
+    const decoy = Buffer.alloc(32);
+    decoy.write('\0'.repeat(10), 0, 'latin1');
+    decoy.writeUInt32LE(0x06054b50, 10);
+    decoy.writeUInt32LE(decoyAt, 10 + 16);
+    decoy.writeUInt16LE(sized.size - (decoyAt + 22), 10 + 20);
+    const archive = await open([{ name: 'data.bin', data: decoy }]);
+    try {
+      expect(archive.members.map((m) => m.path)).toEqual(['data.bin']);
+      expect(await archive.readBuffer(archive.members[0], { maxBytes: 100 })).toEqual(decoy);
+    } finally {
+      await archive.close();
     }
   });
 
@@ -567,6 +601,31 @@ describe('damage and refusals', () => {
     expect(await refusal(openZipArchive(tempFile(crossing)))).toMatch(/damaged/);
   });
 
+  it('names a member whose local header pushes its bytes into the next member as damaged, and reads the next', async () => {
+    const v = bytesOf(layout([{ name: 'a.txt', data: 'alpha' }, { name: 'b.txt', data: 'beta' }]));
+    v.writeUInt16LE(40, 28);
+    const archive = await openZipArchive(tempFile(v));
+    try {
+      expect(await refusal(archive.readBuffer(archive.members[0], { maxBytes: 100 }))).toMatch(/"a\.txt" in that ZIP file is damaged/);
+      expect(await archive.readText(archive.members[1], { maxBytes: 100 })).toBe('beta');
+    } finally {
+      await archive.close();
+    }
+  });
+
+  it('names a deflated member cut short as damaged, even when what it gave matches its size and CRC', async () => {
+    for (const data of [Buffer.alloc(1024, 97), Buffer.alloc(0)]) {
+      const whole = deflateRawSync(data);
+      const archive = await open([{ name: 'cut.sql', data, deflate: true, csize: whole.length - 1 }, { name: 'next.txt', data: 'next' }]);
+      try {
+        expect(await refusal(archive.readBuffer(archive.members[0], { maxBytes: 4096 }))).toMatch(/"cut\.sql" in that ZIP file is damaged/);
+        expect(await archive.readText(archive.members[1], { maxBytes: 10 })).toBe('next');
+      } finally {
+        await archive.close();
+      }
+    }
+  });
+
   it('names a member whose bytes do not match its size or CRC as damaged when it is read, and reads the rest', async () => {
     const archive = await open([
       { name: 'bad-crc.txt', data: 'hello', crc: 1 },
@@ -591,6 +650,7 @@ describe('damage and refusals', () => {
       { name: 'wp-content/uploads/a.jpg', data: Buffer.alloc(40, 2), method: 99, flags: 0x01, extra: aes },
       { name: 'strong.bin', data: 'x', flags: 0x41 },
       { name: 'small-key.txt', data: Buffer.alloc(20, 3), method: 99, flags: 0x01, extra: field(0x9901, Buffer.from([1, 0, 0x41, 0x45, 1, 0, 0])) },
+      { name: 'mid-key.txt', data: Buffer.alloc(20, 4), method: 99, flags: 0x01, extra: field(0x9901, Buffer.from([2, 0, 0x41, 0x45, 2, 8, 0])) },
       { name: 'readme.txt', data: 'not secret' }
     ]);
     try {
@@ -599,9 +659,10 @@ describe('damage and refusals', () => {
         ['wp-content/uploads/a.jpg', 'aes', 256, 8],
         ['strong.bin', 'strong', null, 0],
         ['small-key.txt', 'aes', 128, 0],
+        ['mid-key.txt', 'aes', 192, 8],
         ['readme.txt', null, null, 0]
       ]);
-      for (const m of archive.members.slice(0, 4)) {
+      for (const m of archive.members.slice(0, 5)) {
         expect(archive.unreadable(m)).toMatch(/is encrypted/);
         expect(() => archive.open(m)).toThrow(/is encrypted/);
       }
@@ -648,6 +709,10 @@ describe('damage and refusals', () => {
     // A ZIP64 locator counting several disks, and a member starting on another disk.
     expect(await refusal(open([{ name: 'a.txt', data: 'a' }], { zip64End: true, disks: 2 }))).toMatch(/split into several parts/);
     expect(await refusal(open([{ name: 'a.txt', data: 'a', zip64Fields: ['disk'], disk: 1 }]))).toMatch(/split into several parts/);
+    expect(await refusal(open([{ name: 'a.txt', data: 'a', zip64Fields: ['disk'], disk: 0x10000 }]))).toMatch(/split into several parts/);
+    const onDisk = bytesOf(layout([{ name: 'a.txt', data: 'a' }], { zip64End: true }));
+    onDisk.writeUInt32LE(1, onDisk.length - 22 - 20 + 4);
+    expect(await refusal(openZipArchive(tempFile(onDisk)))).toMatch(/split into several parts/);
   });
 
   it('waits for a read in flight before closing the file, stops its stream, then refuses new reads', async () => {
@@ -677,6 +742,27 @@ describe('damage and refusals', () => {
     expect(state.reads.length).toBe(reads);
     expect(() => archive.open(archive.members[0])).toThrow(/closed/);
     await archive.close();
+    expect(state.closes).toBe(1);
+  });
+
+  it('waits for the read of a stream already called off before closing the file', async () => {
+    const size = 2 * GiB;
+    const l = layout([{ name: 'database.sql', data: 'x', size, csize: size, zip64: true }], { zip64End: true });
+    let entered!: () => void;
+    const inFlight = new Promise<void>((r) => (entered = r));
+    let release!: () => void;
+    const { source, state } = virtual(l, { from: 64 * 1024, to: GiB, entered: () => entered(), open: new Promise<void>((r) => (release = r)) });
+    const archive = await readZipArchive(source);
+    const stream = archive.open(archive.members[0]);
+    stream.on('data', () => {});
+    await inFlight;
+    stream.destroy();
+    await new Promise((r) => stream.once('close', r));
+    const closing = archive.close();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(state.closed).toBe(false);
+    release();
+    await closing;
     expect(state.closes).toBe(1);
   });
 

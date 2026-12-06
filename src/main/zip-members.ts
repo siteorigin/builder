@@ -13,7 +13,7 @@
  * Nothing here depends on Electron, so it is unit tested directly.
  */
 import { promises as fs } from 'node:fs';
-import { addAbortSignal, finished, pipeline, Readable } from 'node:stream';
+import { addAbortSignal, pipeline, Readable } from 'node:stream';
 import { createInflateRaw, crc32 } from 'node:zlib';
 import { decodeName, entryShape, NameTree, ZipError } from './unzip';
 
@@ -132,20 +132,20 @@ interface Directory {
 }
 
 /**
- * Find the central directory from the end of the archive. The end record is the last 22 bytes before a comment of at
- * most 64 KB; a ZIP64 archive has a locator just before it, pointing at a ZIP64 end record that holds the 64-bit count,
- * size and offset. An end record counts when its comment runs exactly to the end of the file and its directory ends
- * right where it (or its ZIP64 end record) starts. A writer adds the comment after its end record, so anything that
- * looks like one inside the comment comes later: the earliest that counts is the archive's own. Offsets are taken as
- * they are, so data before the archive (a self-extractor) is only read if the offsets already count it.
+ * Every place the central directory could be, from the end of the archive, latest first. The end record is the last 22
+ * bytes before a comment of at most 64 KB; a ZIP64 archive has a locator just before it, pointing at a ZIP64 end record
+ * that holds the 64-bit count, size and offset. An end record counts when its comment runs exactly to the end of the
+ * file and its directory ends right where it (or its ZIP64 end record) starts; bytes that only look like one (in the
+ * comment, or a member's data) seldom fit, and readIndex settles the rest. Offsets are taken as they are, so data before
+ * the archive (a self-extractor) is only read if the offsets already count it.
  */
-async function findDirectory(source: ZipSource): Promise<Directory> {
+async function findDirectories(source: ZipSource): Promise<Directory[]> {
   const { size } = source;
   if (!Number.isSafeInteger(size) || size < 22) throw new ZipError(DAMAGED);
   const tailLength = Math.min(size, 20 + 22 + 0xffff);
   const tailStart = size - tailLength;
   const tail = await readAt(source, tailStart, tailLength);
-  let found: Directory | null = null;
+  const found: Directory[] = [];
   for (let i = tail.length - 22; i >= 0; i--) {
     if (tail.readUInt32LE(i) !== END_RECORD || i + 22 + tail.readUInt16LE(i + 20) !== tail.length) continue;
     const at = tailStart + i;
@@ -158,12 +158,36 @@ async function findDirectory(source: ZipSource): Promise<Directory> {
     const zip64 = i >= 20 && tail.readUInt32LE(i - 20) === ZIP64_LOCATOR ? await zip64Directory(source, tail.subarray(i - 20, i), at - 20, { disk, cdDisk, diskCount, count, cdSize, cdOffset }) : null;
     // Without ZIP64, a full field is a real value (65,535 members is a count like any other), so only where the
     // directory ends decides.
-    if (zip64) found = zip64;
-    else if (cdOffset + cdSize === at) found = { count, offset: cdOffset, size: cdSize, split: disk !== 0 || cdDisk !== 0 || diskCount !== count };
+    if (zip64) found.push(zip64);
+    else if (cdOffset + cdSize === at && count * 46 <= cdSize) found.push({ count, offset: cdOffset, size: cdSize, split: disk !== 0 || cdDisk !== 0 || diskCount !== count });
   }
-  if (!found) throw new ZipError(DAMAGED);
-  if (found.split) throw new ZipError(SPLIT);
+  if (!found.length) throw new ZipError(DAMAGED);
   return found;
+}
+
+/**
+ * The archive's members, from the latest place the directory could be whose directory reads cleanly. One that lists
+ * nothing gives way to one that lists something. Only the first few are tried, so a long comment cannot make the
+ * directory be read over and over.
+ */
+async function indexArchive(source: ZipSource, signal?: AbortSignal): ReturnType<typeof readIndex> {
+  const candidates = (await findDirectories(source)).slice(0, 4);
+  let empty: Awaited<ReturnType<typeof readIndex>> | null = null;
+  let first: unknown = null;
+  for (const dir of candidates) {
+    try {
+      if (dir.split) throw new ZipError(SPLIT);
+      const index = await readIndex(source, dir, signal);
+      if (index.members.length) return index;
+      empty ??= index;
+    } catch (e) {
+      // A failed read of the file, or a call to stop, is not a candidate that failed to fit.
+      if (!(e instanceof ZipError)) throw e;
+      first ??= e;
+    }
+  }
+  if (empty) return empty;
+  throw first;
 }
 
 /** The directory a ZIP64 locator (at `locatorAt`) points to, or null when it points at nothing that fits. */
@@ -338,7 +362,7 @@ export async function readZipArchive(source: ZipSource, opts: { signal?: AbortSi
   let index: Awaited<ReturnType<typeof readIndex>>;
   try {
     opts.signal?.throwIfAborted();
-    index = await readIndex(source, await findDirectory(source), opts.signal);
+    index = await indexArchive(source, opts.signal);
     opts.signal?.throwIfAborted();
   } catch (e) {
     await source.close();
@@ -413,15 +437,19 @@ export async function readZipArchive(source: ZipSource, opts: { signal?: AbortSi
         if (!out.push(chunk)) body.pause();
       });
       body.pause();
-      // The member ends only once every stage has finished cleanly and what came out is what the index gives.
-      const ended = (err?: Error | null) => {
+      // Every stage's errors are heard for as long as it lives: zlib can report damage after it has ended its output.
+      let failure: Error | null = null;
+      const heard = (err: Error) => void (failure ??= err);
+      raw.on('error', heard);
+      inflate?.on('error', heard);
+      if (inflate) pipeline(raw, inflate, (err) => err && heard(err));
+      // The member ends only once the stage it reads from has closed, cleanly, and what came out is what the index gives.
+      body.once('close', () => {
         if (out.destroyed) return;
-        if (err) return fail(err);
-        if (bytes !== member.size || crc >>> 0 !== member.crc) return fail(damagedMember(member.path));
+        if (failure) return fail(failure);
+        if (!body.readableEnded || bytes !== member.size || crc >>> 0 !== member.crc) return fail(damagedMember(member.path));
         out.push(null);
-      };
-      if (inflate) pipeline(raw, inflate, ended);
-      else finished(raw, ended);
+      });
       if (signal) addAbortSignal(signal, out);
       reading.set(out, raw);
       // The archive's read for this member is over only once `raw` closes, after any read it has in flight.
