@@ -532,7 +532,7 @@ describe('encrypted credentials that are locked', () => {
 
     keys.locked = false;
     expect(await readAll()).toEqual(ALL);
-    expect((await providerStatuses())[0]).not.toHaveProperty('keysProblem');
+    expect((await providerStatuses()).find((p) => p.id === 'openai')).not.toHaveProperty('keysProblem');
   });
 
   it('are not unlocked while protection is off, until the author turns it on', async () => {
