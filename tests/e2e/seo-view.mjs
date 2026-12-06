@@ -1114,6 +1114,9 @@ const fieldAlert = (box) => box.locator('xpath=ancestor::*[contains(concat(" ", 
 const meter = (kind) => view.locator(`.seo-meter[data-meter="${kind}"]`);
 const countOf = (box) => box.locator('xpath=ancestor::span[contains(concat(" ", normalize-space(@class), " "), " field-counted ")][1]').locator('.field-count');
 await eventually(async () => assert.equal(await inspected.innerText(), 'About', 'the Inspector shows About, the page on the canvas'));
+// Search & sharing starts collapsed (#3764); open it once, and the Inspector keeps it open for the rest of the script.
+const inspHead = inspector.locator('button.section-head', { hasText: 'Search & sharing' }).first();
+if ((await inspHead.getAttribute('aria-expanded')) !== 'true') await inspHead.click();
 assert.equal(await inspField('title').inputValue(), documents[0].seoTitle);
 await rail('seo').click();
 await row('About').click();

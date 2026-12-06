@@ -4503,7 +4503,7 @@ function PageSettings({ page, state }: { page: PageDoc; state: ProjectState }) {
         </div>
         <PageStaticHtml page={page} state={state} upd={upd} />
       </Section>
-      <Section title="Search & sharing" id="page-seo" level={LEVEL} scope={searchSummary(page)}>
+      <Section title="Search & sharing" id="page-seo" level={LEVEL} defaultOpen={false} scope={searchSummary(page)}>
         <PageSearchSettings page={page} state={state} draft={draft} upd={upd} />
       </Section>
       {/* What the page is for search engines: a service, product or event of the publisher's, with its facts. */}
