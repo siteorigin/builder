@@ -17,7 +17,7 @@ import { devPlugin } from './dev-plugin';
 import { firstPagePlugin } from './first-page';
 import { guardProjectFolder } from './folder-guard';
 import { viteNativeBinaries } from './native-binaries';
-import { canonicalDir, frameAncestorsCsp, framePolicyPlugin, liveGuestPlugin, previewFsPolicy, unwatched } from './policy';
+import { canonicalDir, crossDrivePlugin, externalTools, frameAncestorsCsp, framePolicyPlugin, liveGuestPlugin, previewFsPolicy, unwatched } from './policy';
 import { collectGarbage, createIdleCollector, heapGrowth, IDLE_COLLECT, idleCollectPlugin, type IdleCollector } from './idle-collect';
 import { createPublicationGate, type GateServer, type PublicationGate } from './publication-gate';
 import { homeClientModules, PREVIEW_CLIENT_DIRECTORY, previewClientAlias, waitForPreviewPage, warmRouteModules, type WarmServer } from './preview-ready';
@@ -242,6 +242,8 @@ async function start(dir: string, tools: ToolsRun, wantedPort = 0, packaged = tr
   // Once the folder is moved, renamed or deleted, nothing this server runs makes it again at its old address (#1454).
   guardProjectFolder(dir);
   const root = toolsRoot(tools);
+  // Tools kept outside the project are served from where they really are, and nothing else there (previewFsPolicy).
+  const external = externalTools(dir, root);
   const site = JSON.parse(await readFile(join(dir, 'siteorigin/site.json'), 'utf8')) as { homePageId: string };
   const home = JSON.parse(await readFile(join(dir, 'siteorigin/pages', `${site.homePageId}.json`), 'utf8')) as { route: string };
   // macOS checks a native binary the first time anything loads it (syspolicyd), which stuck never ends: loaded as a step
@@ -287,7 +289,8 @@ async function start(dir: string, tools: ToolsRun, wantedPort = 0, packaged = tr
           post({ type: 'perf', name: 'runtime.firstRequest', at: asked });
           post({ type: 'perf', name: 'runtime.firstResponse', at: answered });
         }),
-        idleCollectPlugin(quiet)
+        idleCollectPlugin(quiet),
+        crossDrivePlugin(dir, vite.isFileLoadingAllowed)
       ],
       server: {
         host: '127.0.0.1',
@@ -299,7 +302,7 @@ async function start(dir: string, tools: ToolsRun, wantedPort = 0, packaged = tr
         watch: { ignored },
         // A batch of files the editor publishes reaches the page as one update.
         hotUpdateEnvironments: held.hotUpdateEnvironments,
-        fs: previewFsPolicy(dir)
+        fs: previewFsPolicy(dir, external ?? undefined)
       },
       customLogger: {
         info: (m: string) => post({ type: 'log', level: 'info', message: m }),
@@ -404,7 +407,7 @@ async function build(dir: string, tools: ToolsRun, bundled = false) {
       cacheDir: tools.viteCache,
       logLevel: 'warn',
       clearScreen: false,
-      ...(packages ? { plugins: [packages.plugin] } : {}),
+      plugins: [crossDrivePlugin(real, null), ...(packages ? [packages.plugin] : [])],
       customLogger: {
         info: (m: string) => keep(info, m, INFO_KEPT),
         warn: (m: string) => keep(logs, m),

@@ -112,6 +112,14 @@ const sameDependencies = (a: unknown, b: unknown): boolean => {
   return entries(a) === entries(b);
 };
 
+/** Whether `lock` (a package lock, parsed) is for the dependencies `pkg` (package.json, parsed) asks for, as the lock's own root lists them. */
+export function lockAsAsked(pkg: Record<string, unknown> | null, lock: Record<string, unknown> | null): boolean {
+  const locked = lock?.packages as Record<string, unknown> | undefined;
+  if (!pkg || !locked || typeof locked !== 'object') return false;
+  const root = (locked[''] ?? {}) as Record<string, unknown>;
+  return DEPENDENCY_FIELDS.every((field) => sameDependencies(pkg[field], root[field]));
+}
+
 /**
  * The same package as the lock's: its version, digest and patches, and, for one with no digest (a git commit), where it
  * came from. A digest settles the contents whatever address the lock fetches them from (another registry mirror).
@@ -137,12 +145,13 @@ export const samePackage = (installed: LockEntry, locked: LockEntry): boolean =>
 export async function installedForLock(npmDir: string, dir: string): Promise<boolean> {
   const modules = join(dir, 'node_modules');
   if (!(await fs.lstat(modules).then((s) => s.isDirectory(), () => false))) return false;
-  const [pkg, lock, record] = await Promise.all([readJson(join(dir, 'package.json')), readJson(join(dir, 'package-lock.json')), readJson(join(modules, '.package-lock.json'))]);
+  // The lock npm installs from: a shrinkwrap when there is one (projectTools).
+  const [pkg, shrinkwrap, packageLock, record] = await Promise.all([readJson(join(dir, 'package.json')), readJson(join(dir, 'npm-shrinkwrap.json')), readJson(join(dir, 'package-lock.json')), readJson(join(modules, '.package-lock.json'))]);
+  const lock = shrinkwrap ?? packageLock;
   const locked = lock?.packages as Record<string, LockEntry> | undefined;
   const installed = record?.packages as Record<string, LockEntry> | undefined;
   if (!pkg || !locked || typeof locked !== 'object' || !installed || typeof installed !== 'object') return false;
-  const root = (locked[''] ?? {}) as Record<string, unknown>;
-  if (!DEPENDENCY_FIELDS.every((field) => sameDependencies(pkg[field], root[field]))) return false;
+  if (!lockAsAsked(pkg, lock)) return false;
   const inModules = (location: string) => location.startsWith('node_modules/') && !location.split('/').some((part) => part === '..' || part === '.' || part === '');
   for (const [location, entry] of Object.entries(locked)) {
     if (location === '') continue;

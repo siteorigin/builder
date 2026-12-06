@@ -2340,7 +2340,8 @@ export class ProjectLifecycle {
       this.status({ state: 'error', message: TRUST_CHANGED });
       return;
     }
-    const ready = await dependenciesReady(session.dir);
+    // A read-only project's preview runs from a copy, which links to tools kept outside the project itself.
+    const ready = await dependenciesReady(session.dir, { copy: !!session.readOnly });
     trace('preview', ready ? 'website tools are set up' : 'website tools need setting up');
     // A project in a folder the preview cannot run from (#1366) still gets its tools (an export copies them), but a
     // setup that fails there says what would stop the preview anyway, not that the tools need reinstalling.
@@ -3014,6 +3015,9 @@ export class ProjectLifecycle {
         // Only an install the project owns (project-tools.ts) is removed: one it shares is never this project's to clear.
         const tools = toolsLocation(s.dir);
         if (tools.owner === 'project') await fs.rm(tools.modules, { recursive: true, force: true });
+        // Of tools kept outside the project only its view goes, made again by the setup that follows: its links, never
+        // what they lead to.
+        else await fs.rm(tools.view, { recursive: true, force: true });
         // Vite's cache is always the project's own, and goes too: what it optimized from the old tools is no use to the new.
         // Only while it really is inside the project (never through a link out of it), and a cache that cannot go stops
         // nothing: the setup that follows is what matters.
@@ -3308,7 +3312,9 @@ export class ProjectLifecycle {
     }
     const pending = this.hostToolsPending.get(s);
     if (pending !== undefined && pending === (await configHash(s.dir))) return true;
-    const found = await Promise.all(hostToolsOf(provider).map((name) => fs.stat(join(s.dir, 'node_modules', name, 'package.json')).then(() => true, () => false)));
+    // In the install that serves the project, wherever it is (project-tools.ts).
+    const { modules } = toolsLocation(s.dir);
+    const found = await Promise.all(hostToolsOf(provider).map((name) => fs.stat(join(modules, name, 'package.json')).then(() => true, () => false)));
     return found.includes(false);
   }
 

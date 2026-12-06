@@ -65,6 +65,8 @@ import { PUBLISHED_FILE, publishedDocProblem, withPublished } from '@shared/publ
 import { collectionRouteOwner, deliveredEntries, entryRoute, findEntry, isDraftEntry } from '@shared/collections';
 import { buildProject, serveBuiltServer, type BuildOutcome } from '../runtime/manager';
 import { type BuildTools, KeptTools } from '../runtime/stage';
+import { placeTools, toolsLocation } from '../runtime/project-tools';
+import { linkTools } from '../runtime/tools-view';
 import { canonicalDir } from '../../runtime/policy';
 import { unservableLocation } from '../project-location';
 import { isTrusted, keyValues, loadSettings } from '../settings';
@@ -1304,6 +1306,9 @@ export class ExportCoordinator {
   /** Staging folders of exports still running: the sweep before another export leaves them alone. */
   private stagingInUse = new Set<string>();
 
+  /** What ends each staging folder's copy being served by tools kept outside its project (placeTools), by folder. */
+  private stagingTools = new Map<string, () => void>();
+
   /**
    * A fresh staging folder per export, removed when it ends. Removing it never takes the place of what the export
    * says: on Windows a file the build had open (a native module it loaded) can refuse removal for a while after the
@@ -1330,6 +1335,8 @@ export class ExportCoordinator {
       return await fn(staging);
     } finally {
       this.stagingInUse.delete(staging);
+      this.stagingTools.get(staging)?.();
+      this.stagingTools.delete(staging);
       await timed('export.cleanup', () => removeStaging(staging))();
     }
   }
@@ -1600,8 +1607,15 @@ export class ExportCoordinator {
     if (unready) return { ok: false, message: unready, warnings: [] };
     const changed = () => this.context.toolsWork.begun !== begun || this.context.toolsWork.running > 0;
     let tools: BuildTools;
+    const placement = toolsLocation(s.dir);
     try {
-      tools = await timed('export.copyTools', () => (this.keptTools ??= new KeptTools(join(this.stagingRoot(), 'tools'))).take(s.dir, project, s.settleMs))();
+      // Tools kept outside the project are never copied: the staged copy links to the same install (tools-view.ts), so
+      // what the build writes lands in the copy all the same, and is served by it until the staging folder goes.
+      if (placement.placement === 'external') {
+        this.stagingTools.set(staging, placeTools(project, placement.root));
+        await timed('export.linkTools', () => linkTools(toolsLocation(project)))();
+        tools = { keep: async () => undefined };
+      } else tools = await timed('export.copyTools', () => (this.keptTools ??= new KeptTools(join(this.stagingRoot(), 'tools'))).take(s.dir, project, s.settleMs))();
     } catch (e) {
       if (changed()) return { ok: false, message: TOOLS_SETTING_UP, warnings: [] };
       return { ok: false, message: TOOLS_MISSING, warnings: [(e as Error).message] };

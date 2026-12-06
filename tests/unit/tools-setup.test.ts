@@ -4,7 +4,7 @@
  * Covers a development build (no shipped tools) and a packaged one (a cache shipped with the app).
  */
 import { createRequire } from 'node:module';
-import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, promises as fsp, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, promises as fsp, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
@@ -135,7 +135,8 @@ vi.mock('node:child_process', async (importOriginal) => {
   };
 });
 
-const { WARMER_LIMITS, dependenciesReady, prepareDependencies, stageDependencies, starterTools, stopWarmers, unmarkTools } = await import('../../src/main/runtime/manager');
+const { EXTERNAL_TOOLS_UNSET, WARMER_LIMITS, dependenciesReady, prepareDependencies, stageDependencies, starterTools, stopWarmers, unmarkTools } = await import('../../src/main/runtime/manager');
+const { placeTools, toolsLocation } = await import('../../src/main/runtime/project-tools');
 const { ToolsDownloadError, lockedPackages } = await import('../../src/main/runtime/availability');
 const { NPM_LIMITS, NPM_STALLED } = await import('../../src/main/runtime/npm-run');
 const { darwinCloudFiles, makeLocalFolder, markMadeFolder, setCloudFiles, SYNC_IGNORE_ATTRIBUTE } = await import('../../src/main/runtime/cloud-files');
@@ -1718,5 +1719,208 @@ describe('a new project’s tools, installed beside it while it is made', () => 
     await stage().adopt(() => undefined, owner());
     await vi.waitFor(() => expect(left().sort()).toEqual([`tools-${process.ppid}-0123456789ab`, 'a-project-saved-here', 'tools-999997-0123456789ab', 'tools-999998-0123456789ab'].sort()));
     expect(existsSync(join(elsewhere, '.siteorigin-tools-stage'))).toBe(true);
+  });
+
+  it('moves nothing in when the project is served by tools kept outside it, links them, and leaves no stage (#3824)', async () => {
+    const tools = join(root, 'Website Tools', 'install b');
+    mkdirSync(tools, { recursive: true });
+    for (const f of ['package.json', 'package-lock.json']) copyFileSync(join(project, f), join(tools, f));
+    await prepareDependencies(tools, () => undefined);
+    const record = readFileSync(join(tools, 'node_modules', '.package-lock.json'), 'utf8');
+    const note = readFileSync(join(tools, 'node_modules', '.siteorigin-tools.json'), 'utf8');
+    const ranBefore = npm.cwds.length;
+    // The staged install never finishes on its own: adoption stops it, rather than waiting for it.
+    npm.hold = new Promise(() => undefined);
+    const staged = stage();
+    await vi.waitFor(() => expect(npm.cwds.length).toBe(ranBefore + 1));
+    const release = placeTools(project, tools);
+    try {
+      await staged.adopt(() => undefined, owner());
+      // The project holds its view of the install, no packages of its own, and no marker: the install serves it.
+      expect(lstatSync(join(project, 'node_modules', 'vite')).isSymbolicLink()).toBe(true);
+      expect(existsSync(marker())).toBe(false);
+      expect(await dependenciesReady(project)).toBe(true);
+      expect(npm.cwds.slice(ranBefore).filter((cwd) => cwd === tools || cwd === project)).toEqual([]);
+      expect(readFileSync(join(tools, 'node_modules', '.package-lock.json'), 'utf8')).toBe(record);
+      expect(readFileSync(join(tools, 'node_modules', '.siteorigin-tools.json'), 'utf8')).toBe(note);
+      await vi.waitFor(() => expect(left()).toEqual([]));
+    } finally {
+      release();
+    }
+  });
+});
+
+describe('website tools kept outside the project (#3824)', () => {
+  /** An install the app finished outside the project, made from the starter's package files as setup makes one. */
+  let tools = '';
+  let release: () => void = () => undefined;
+  /** Every file under `dir` with its contents, links as where they lead: what nothing the project does may change. */
+  const contents = (dir: string): Record<string, string> => {
+    const out: Record<string, string> = {};
+    const walk = (at: string) => {
+      for (const e of readdirSync(at, { withFileTypes: true })) {
+        const p = join(at, e.name);
+        if (e.isDirectory()) walk(p);
+        else out[p.slice(dir.length)] = e.isSymbolicLink() ? `-> ${readlinkSync(p)}` : readFileSync(p, 'utf8');
+      }
+    };
+    walk(dir);
+    return out;
+  };
+  const editPackages = (dir: string, edit: (pkg: Record<string, Record<string, string>>, lock: { packages: Record<string, Record<string, unknown>> }) => void) => {
+    const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
+    const lock = JSON.parse(readFileSync(join(dir, 'package-lock.json'), 'utf8'));
+    edit(pkg, lock);
+    writeFileSync(join(dir, 'package.json'), JSON.stringify(pkg, null, 2));
+    writeFileSync(join(dir, 'package-lock.json'), JSON.stringify(lock, null, 2));
+  };
+  beforeEach(async () => {
+    tools = join(root, 'Website Tools', 'install a');
+    mkdirSync(tools, { recursive: true });
+    for (const f of ['package.json', 'package-lock.json']) copyFileSync(join(starter, f), join(tools, f));
+    await prepareDependencies(tools, () => undefined);
+    // The project is named after its folder: the same lock otherwise.
+    editPackages(project, (pkg, lock) => {
+      (pkg as Record<string, unknown>).name = 'meadow-studio';
+      (lock as Record<string, unknown>).name = 'meadow-studio';
+      lock.packages[''].name = 'meadow-studio';
+    });
+    npm.runs.splice(0);
+    release = placeTools(project, tools);
+  });
+  afterEach(() => release());
+
+  it('is named by the contract as outside the project, never the project’s to change', () => {
+    expect(toolsLocation(project)).toMatchObject({ root: tools, modules: join(tools, 'node_modules'), bin: join(tools, 'node_modules', '.bin'), placement: 'external', owner: 'external', view: join(project, 'node_modules') });
+    release();
+    expect(toolsLocation(project)).toMatchObject({ root: project, placement: 'project', owner: 'project' });
+  });
+
+  it('serves a project of the same lock once its view links to them, set up without running npm or changing the install', async () => {
+    const before = contents(tools);
+    expect(await dependenciesReady(project)).toBe(false);
+    await install();
+    expect(npm.runs).toHaveLength(0);
+    expect(lstatSync(join(project, 'node_modules')).isSymbolicLink()).toBe(false);
+    expect(lstatSync(join(project, 'node_modules', '@sveltejs', 'kit')).isSymbolicLink()).toBe(true);
+    expect(realpathSync(join(project, 'node_modules', '@sveltejs', 'kit'))).toBe(realpathSync(join(tools, 'node_modules', '@sveltejs', 'kit')));
+    expect(existsSync(join(project, 'node_modules', '.package-lock.json'))).toBe(false);
+    expect(await dependenciesReady(project)).toBe(true);
+    // Unmarked as a project's tools are before a change: the install's record and the app's note of it stay.
+    await unmarkTools(project, async () => undefined);
+    expect(contents(tools)).toEqual(before);
+    expect(await dependenciesReady(project)).toBe(true);
+    // A link gone from the view is made again by the next setup.
+    unlinkSync(join(project, 'node_modules', 'vite'));
+    expect(await dependenciesReady(project)).toBe(false);
+    await install();
+    expect(await dependenciesReady(project)).toBe(true);
+    expect(npm.runs).toHaveLength(0);
+    expect(contents(tools)).toEqual(before);
+  });
+
+  it('serves a read-only project’s private copy without the project’s own view, which it cannot make', async () => {
+    expect(await dependenciesReady(project)).toBe(false);
+    expect(await dependenciesReady(project, { copy: true })).toBe(true);
+    expect(existsSync(join(project, 'node_modules'))).toBe(false);
+    rmSync(join(tools, 'node_modules', '.siteorigin-tools.json'));
+    expect(await dependenciesReady(project, { copy: true })).toBe(false);
+  });
+
+  it('never serves a project whose packages differ, and never installs them into the install', async () => {
+    const before = contents(tools);
+    editPackages(project, (pkg, lock) => {
+      pkg.dependencies = { ...pkg.dependencies, zod: '4.0.0' };
+      lock.packages[''].dependencies = { zod: '4.0.0' };
+      lock.packages['node_modules/zod'] = { version: '4.0.0', resolved: 'https://registry.npmjs.org/zod/-/zod-4.0.0.tgz', integrity: 'sha512-zod' };
+    });
+    expect(await dependenciesReady(project, { copy: true })).toBe(false);
+    await expect(install()).rejects.toThrow(EXTERNAL_TOOLS_UNSET);
+    expect(npm.runs).toHaveLength(0);
+    expect(existsSync(join(project, 'node_modules'))).toBe(false);
+    expect(contents(tools)).toEqual(before);
+  });
+
+  it('never serves a project from an install that is not of its lock, even with the same lock files and the app’s note', async () => {
+    // Both locks gain a package the install never had: the same lock for both, the install's record and note unchanged.
+    for (const dir of [project, tools])
+      editPackages(dir, (_pkg, lock) => {
+        lock.packages['node_modules/zod'] = { version: '4.0.0', resolved: 'https://registry.npmjs.org/zod/-/zod-4.0.0.tgz', integrity: 'sha512-zod' };
+      });
+    expect(await dependenciesReady(project, { copy: true })).toBe(false);
+    await expect(install()).rejects.toThrow(EXTERNAL_TOOLS_UNSET);
+    expect(npm.runs).toHaveLength(0);
+  });
+
+  it('takes the lock npm installs from, a shrinkwrap before a package lock', async () => {
+    // The same shrinkwrap for both, asking for a package the install never had; their package locks still match it.
+    for (const dir of [project, tools]) {
+      const lock = JSON.parse(readFileSync(join(dir, 'package-lock.json'), 'utf8'));
+      lock.packages['node_modules/zod'] = { version: '4.0.0', resolved: 'https://registry.npmjs.org/zod/-/zod-4.0.0.tgz', integrity: 'sha512-zod' };
+      writeFileSync(join(dir, 'npm-shrinkwrap.json'), JSON.stringify(lock, null, 2));
+    }
+    expect(await dependenciesReady(project, { copy: true })).toBe(false);
+    await expect(install()).rejects.toThrow(EXTERNAL_TOOLS_UNSET);
+  });
+
+  it('never notes the project’s own install in tools it was placed on while that install ran', async () => {
+    release();
+    const before = contents(tools);
+    const ran = npm.cwds.length;
+    npm.atSpawn = () => {
+      npm.atSpawn = null;
+      release = placeTools(project, tools);
+    };
+    await install();
+    expect(npm.cwds.slice(ran)).toEqual([project]);
+    expect(contents(tools)).toEqual(before);
+  });
+
+  it('never serves a project whose package.json asks for other packages than its lock, nor one that must keep its own install', async () => {
+    editPackages(project, (pkg) => {
+      pkg.dependencies = { ...pkg.dependencies, zod: '4.0.0' };
+    });
+    await expect(install()).rejects.toThrow(EXTERNAL_TOOLS_UNSET);
+    expect(await dependenciesReady(project, { copy: true })).toBe(false);
+    editPackages(project, (pkg, lock) => {
+      delete pkg.dependencies.zod;
+      pkg.dependencies.lib = 'file:../lib';
+      lock.packages[''].dependencies = { lib: 'file:../lib' };
+      editPackages(tools, (toolsPkg, toolsLock) => {
+        toolsPkg.dependencies = { ...toolsPkg.dependencies, lib: 'file:../lib' };
+        toolsLock.packages[''].dependencies = { lib: 'file:../lib' };
+      });
+    });
+    await expect(install()).rejects.toThrow(EXTERNAL_TOOLS_UNSET);
+    expect(await dependenciesReady(project, { copy: true })).toBe(false);
+    expect(npm.runs).toHaveLength(0);
+  });
+
+  it('never takes an install the app did not finish for set up', async () => {
+    rmSync(join(tools, 'node_modules', '.siteorigin-tools.json'));
+    await expect(install()).rejects.toThrow(EXTERNAL_TOOLS_UNSET);
+    expect(await dependenciesReady(project)).toBe(false);
+    expect(existsSync(join(tools, 'node_modules', '.package-lock.json'))).toBe(true);
+  });
+
+  describe('with a cloud drive', () => {
+    useDrive();
+    it('marks the project’s view never to be synced as it is made, empty, so the drive never follows its links', async () => {
+      await install();
+      const view = join(project, 'node_modules');
+      expect(drive.marks).toContainEqual({ dir: view, entries: 0, again: false });
+      expect(isMarked(view)).toBe(true);
+      expect(lstatSync(join(view, 'vite')).isSymbolicLink()).toBe(true);
+    });
+  });
+
+  it('leaves a package the project installed itself in its node_modules, and says why the tools cannot be used', async () => {
+    mkdirSync(join(project, 'node_modules', 'vite'), { recursive: true });
+    writeFileSync(join(project, 'node_modules', 'vite', 'package.json'), '{"name":"vite"}');
+    await expect(install()).rejects.toThrow(/own copy of vite/);
+    expect(readFileSync(join(project, 'node_modules', 'vite', 'package.json'), 'utf8')).toBe('{"name":"vite"}');
+    expect(await dependenciesReady(project)).toBe(false);
+    // The install itself still serves it: only the project's own package is in the way.
+    expect(await dependenciesReady(project, { copy: true })).toBe(true);
   });
 });

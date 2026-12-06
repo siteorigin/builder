@@ -19,11 +19,12 @@ import { CREATE_PARTS, formatMs, formatParts, type CreatePartTime } from '../../
 import { canonicalDir } from '../../runtime/policy';
 import { LineTail } from './line-tail';
 import { NPM_STALLED, runNpmProcess, type NpmError } from './npm-run';
-import { NETWORK_CODES, ToolsDownloadError, cacheCoverage, installedForLock, lockedPackages, nativeNotInstalled, npmLibc, samePackage, type LockEntry, type LockedPackage, type ToolsAvailability } from './availability';
+import { NETWORK_CODES, ToolsDownloadError, cacheCoverage, installedForLock, lockAsAsked, lockedPackages, nativeNotInstalled, npmLibc, samePackage, type LockEntry, type LockedPackage, type ToolsAvailability } from './availability';
 import { perf } from '../perf';
 import { cloudFiles, makeLocalFolder, markMadeFolder } from './cloud-files';
 import { nativeStore, shareNatives } from './native-store';
-import { projectTools, toolsLocation, toolsRun } from './project-tools';
+import { projectTools, toolsLocation, toolsRun, type ToolsLocation } from './project-tools';
+import { linkTools, toolsViewCurrent } from './tools-view';
 
 const nodeRequire = createRequire(import.meta.url);
 
@@ -111,8 +112,11 @@ const toolsMarker = (dir: string) => join(dir, '.siteorigin', 'cache', 'deps.jso
  * whole install (installedForLock), as the app noted it in node_modules, so tools that are in place are never installed
  * again for want of the marker.
  */
-export async function dependenciesReady(dir: string): Promise<boolean> {
+export async function dependenciesReady(dir: string, opts: { copy?: boolean } = {}): Promise<boolean> {
   const tools = toolsLocation(dir);
+  // Kept outside the project: never set up by it, so ready while they serve it and its view of them is whole. With
+  // `copy`, the tools run for a private copy of the project, which makes a view of its own (createPreviewStage).
+  if (tools.placement === 'external') return (await externalToolsServe(dir, tools)) && (opts.copy || (await toolsViewCurrent(tools)));
   if (!existsSync(join(tools.modules, '@sveltejs', 'kit', 'package.json'))) return false;
   const marker = await fs.readFile(toolsMarker(dir), 'utf8').catch(() => null);
   if (marker !== null) perf.count('files.read');
@@ -142,6 +146,26 @@ export async function dependenciesReady(dir: string): Promise<boolean> {
   looking({ installed });
   trace('preview', installed ? 'website tools found set up by npm\'s own record, with no marker for their package files' : 'website tools have no marker for their package files, and npm\'s record does not show them set up');
   return installed;
+}
+
+/** Said when the website tools kept outside a project are not an install of its packages. */
+export const EXTERNAL_TOOLS_UNSET = 'The website tools kept for this project outside its folder are not set up for its packages.';
+
+/**
+ * Whether the website tools kept outside `dir` (project-tools.ts, placement `external`) serve it: a whole install
+ * (installedForLock) the app finished (its note of npm's record) of the very lock the project has, for this computer
+ * (toolsIdentity), which the project's package.json asks for as it is now. Never for a project that must keep an install
+ * of its own (privateInstall). Reads the install, never writes it.
+ */
+async function externalToolsServe(dir: string, tools: ToolsLocation): Promise<boolean> {
+  if (!existsSync(join(tools.modules, '@sveltejs', 'kit', 'package.json'))) return false;
+  const machine = { platform: process.platform, arch: process.arch, libc: npmLibc(npmDir()) };
+  const [project, install] = await Promise.all([projectTools(dir, {}, machine), projectTools(tools.root, {}, machine)]);
+  if (project.private || !project.identity || project.identity.key !== install.identity?.key) return false;
+  const read = (name: string) => fs.readFile(join(dir, name), 'utf8').then((t) => object(parsed(t)), () => null);
+  const [pkg, shrinkwrap, lock] = await Promise.all([read('package.json'), read('npm-shrinkwrap.json'), read('package-lock.json')]);
+  if (!lockAsAsked(pkg, shrinkwrap ?? lock)) return false;
+  return (await notedRecord(tools.root)) !== null && (await installedForLock(npmDir(), tools.root).catch(() => false));
 }
 
 /**
@@ -242,6 +266,17 @@ const CACHE_PROBLEMS = new Set(['ENOTCACHED', 'EINTEGRITY']);
  */
 export async function prepareDependencies(dir: string, onLine: (line: string) => void, signal?: AbortSignal, mayWrite: () => Promise<boolean> = async () => true, mayLoad: () => Promise<boolean> = async () => false): Promise<void> {
   const stillMine = ownership(signal, mayWrite);
+  const placed = toolsLocation(dir);
+  // Tools kept outside the project are never installed, unmarked or marked from it: only its view of them is made.
+  if (placed.placement === 'external') {
+    if (!(await externalToolsServe(dir, placed))) throw new Error(EXTERNAL_TOOLS_UNSET);
+    await stillMine();
+    trace('preview', `linking the project to its website tools at ${placed.root}`);
+    // Made as the project's own tools' folder is, never to be synced by a cloud drive, which would follow its links.
+    await makeLocalFolder(dir, 'node_modules');
+    await linkTools(placed);
+    return;
+  }
   // npm never writes the package files here: changed while it ran (#1480), or since what is installed was compared with
   // them, they may not be the ones it installed, so the tools are marked set up only when they are as they were before
   // either (otherwise the next start sets them up again, once the changed files are trusted). Without a lock, npm
@@ -249,6 +284,8 @@ export async function prepareDependencies(dir: string, onLine: (line: string) =>
   const began = existsSync(join(dir, 'package-lock.json')) ? await lockHash(dir) : null;
   // Where the install that serves the project is, and whether it must stay the project's own (project-tools.ts).
   const tools = await projectTools(dir, {}, { platform: process.platform, arch: process.arch, libc: npmLibc(npmDir()) });
+  // Placed outside the project meanwhile: npm never runs in an install the project does not own.
+  if (tools.owner !== 'project' || tools.root !== placed.root) throw new Error('Canceled');
   trace('preview', `setting up the website tools in the project${tools.private ? ` (kept there: ${tools.private})` : ''}, for install ${tools.identity?.key.slice(0, 12) ?? 'of no lock'}`);
   const keep = await keepable(tools.root);
   // Tools npm leaves part done (it failed, the app quit) must never pass for set up, nor be kept by the next setup, so
@@ -344,6 +381,7 @@ const parsed = (text: string | null): unknown => {
     return null;
   }
 };
+const object = (value: unknown): Record<string, unknown> | null => (value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null);
 const field = (value: unknown, key: string): unknown => (value && typeof value === 'object' ? (value as Record<string, unknown>)[key] : undefined);
 const lockEntries = (lock: unknown): LockEntries | null => {
   const packages = field(lock, 'packages');
@@ -607,6 +645,9 @@ const folderId = (path: string) =>
  */
 async function writeMarker(dir: string, hash: string, record: string | null): Promise<void> {
   const tools = toolsLocation(dir);
+  // Placed outside the project as its own install finished: that install is no longer what serves it, and the one that
+  // does is never noted from here.
+  if (tools.owner !== 'project') return;
   const local = (await cloudFiles().marked(tools.modules)) === true ? await folderId(tools.modules) : null;
   await noteRecord(tools.root, record);
   await makeLocalFolder(dir, '.siteorigin/cache');
@@ -825,6 +866,16 @@ export function stageDependencies(dir: string, files: PackageFiles, signal?: Abo
       sink = lines;
       for (const line of held.splice(0)) lines(line);
       try {
+        // Served by tools kept outside the project: nothing staged moves into it, and nothing is installed there; only
+        // its view of them is made.
+        if (toolsLocation(dir).owner !== 'project') {
+          // The install staged for it is not needed: stopped, with anything it started, before the view is made.
+          stop();
+          await remove();
+          await ended();
+          await prepareDependencies(dir, lines, signal, () => owner.mayWrite());
+          return;
+        }
         const { root } = toolsLocation(dir);
         const moved = (await work) && (await moveIn(owner));
         if (moved) warmer?.moved(root);

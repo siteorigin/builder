@@ -9,6 +9,7 @@ import { basename, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { denyAccess } from './deny-access';
 import { createPreviewStage, removePreviewStage, sweepPreviewStages, syncPreviewStage } from '../../src/main/runtime/stage';
+import { placeTools, toolsLocation, toolsRun } from '../../src/main/runtime/project-tools';
 
 const dirs: string[] = [];
 const temp = (name: string) => {
@@ -59,6 +60,40 @@ describe('a preview copy', () => {
     expect(read(stage, 'functions/api/hello.ts')).toContain('onRequest');
     expect(read(stage, 'wrangler.toml')).toContain('site');
     for (const gone of ['.env', '.dev.vars', '.dev.vars.production', '.wrangler', '.siteorigin/lock.json', '.svelte-kit', 'node_modules/.vite', 'node_modules/.vite-temp']) expect(existsSync(join(stage, gone)), gone).toBe(false);
+  });
+
+  it('links to tools kept outside the project instead of copying them, and is served by them until it is removed (#3824)', async () => {
+    const dir = project();
+    rmSync(join(dir, 'node_modules'), { recursive: true });
+    const tools = temp('website tools');
+    write(tools, 'package.json', '{}');
+    write(tools, 'node_modules/vite/package.json', '{"name":"vite"}');
+    write(tools, 'node_modules/@sveltejs/kit/package.json', '{"name":"@sveltejs/kit"}');
+    const release = placeTools(dir, tools);
+    try {
+      const stage = await createPreviewStage(dir, temp('root'), temp('natives'));
+      expect(toolsRun(stage).root).toBe(tools);
+      expect(toolsLocation(stage).placement).toBe('external');
+      const view = join(stage, 'node_modules');
+      expect(lstatSync(view).isSymbolicLink()).toBe(false);
+      expect(readdirSync(view).sort()).toEqual(['@sveltejs', 'vite']);
+      expect(lstatSync(join(view, 'vite')).isSymbolicLink()).toBe(true);
+      expect(realpathSync(join(view, '@sveltejs', 'kit'))).toBe(realpathSync(join(tools, 'node_modules', '@sveltejs', 'kit')));
+      // What the tools write in the copy's node_modules is the copy's, and keeping it up to date leaves its links.
+      mkdirSync(join(view, '.vite-temp'));
+      write(dir, 'src/routes/+page.svelte', '<h1>Changed</h1>');
+      await syncPreviewStage(dir, stage);
+      expect(read(stage, 'src/routes/+page.svelte')).toBe('<h1>Changed</h1>');
+      expect(readdirSync(view).sort()).toEqual(['.vite-temp', '@sveltejs', 'vite']);
+      expect(readdirSync(join(tools, 'node_modules')).sort()).toEqual(['@sveltejs', 'vite']);
+      await removePreviewStage(stage);
+      expect(existsSync(stage)).toBe(false);
+      expect(toolsLocation(stage).placement).toBe('project');
+      expect(read(tools, 'node_modules/vite/package.json')).toBe('{"name":"vite"}');
+      expect(read(tools, 'node_modules/@sveltejs/kit/package.json')).toBe('{"name":"@sveltejs/kit"}');
+    } finally {
+      release();
+    }
   });
 
   it('copies tools reached through a linked node_modules as a real folder of their own', async () => {

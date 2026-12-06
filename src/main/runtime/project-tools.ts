@@ -5,15 +5,17 @@
  * `<project>/node_modules`, so the tools can later move out of the project (a shared store, tools shipped with the app)
  * without each of them changing.
  *
- * Today every project's tools are its own install, in its own folder, as `npm ci` makes it there. A project with
- * workspaces or packages from its own folders (`file:`, `link:`) keeps that private install wherever the others go,
- * since npm resolves those from the project itself.
+ * By default a project's tools are its own install, in its own folder, as `npm ci` makes it there. An install kept
+ * outside the project (placeTools: the shared store, #3826) serves it through a folder of links of its own, its view
+ * (tools-view.ts), and is the project's to use, never to change. A project with workspaces or packages from its own
+ * folders (`file:`, `link:`) keeps a private install wherever the others go, since npm resolves those from the project
+ * itself.
  *
  * Nothing here depends on Electron, so it is unit tested directly and the preview's worker can import its types.
  */
 import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
-import { join } from 'node:path';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 /**
  * Vite's cache, relative to the project it runs for: never inside the tools, so it stays the project's wherever they
@@ -32,22 +34,66 @@ export interface ToolsLocation {
   modules: string;
   /** The installed packages' commands, which a script of the project runs by name. */
   bin: string;
-  /** Where the install is kept: in the project's own folder, the only place today. */
-  placement: 'project';
+  /** Where the install is kept: in the project's own folder, or outside it (placeTools). */
+  placement: 'project' | 'external';
   /**
-   * Who owns the install while it is set up or cancelled. An install in the project is the project's: it is changed
-   * only under the project's own lock claim (a session's `mayWrite` and `whileOwner`), and one being made beside a new
-   * project (stageDependencies) is that stage's until it moves in under the same claim.
+   * Who may change the install. An install in the project is the project's: it is changed only under the project's own
+   * lock claim (a session's `mayWrite` and `whileOwner`), and one being made beside a new project (stageDependencies) is
+   * that stage's until it moves in under the same claim. One outside it is never the project's to change: nothing a
+   * project does (a setup, a repair, its marker) installs, unmarks or removes anything of it.
    */
-  owner: 'project';
+  owner: 'project' | 'external';
+  /**
+   * The project's `node_modules`, where its config, its code and the tools running for it find its packages: the
+   * install's own when it is in the project; for one outside it, a folder of the project's own that links to each of
+   * the install's packages (tools-view.ts), so what tools write there stays the project's.
+   */
+  view: string;
   /** Vite's cache for this project (VITE_CACHE), never inside the tools. */
   viteCache: string;
 }
 
+/**
+ * The projects, and private copies of them, served by an install outside them (placeTools), by folder: each placement
+ * in force until released, the latest serving.
+ */
+const placed = new Map<string, Array<{ root: string }>>();
+const placeKey = (dir: string) => (process.platform === 'win32' ? resolve(dir).toLowerCase() : resolve(dir));
+
+/** Whether `path` is `dir` or inside it, both absolute: a folder named `..tools` in it is inside. */
+function within(dir: string, path: string): boolean {
+  const rel = relative(dir, path);
+  return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
+}
+
+/**
+ * Serve `dir` (a project, or a private copy of one) from the install at `root`, a folder outside it holding the package
+ * files the install was made from and its `node_modules`, until the release this returns is called. What the shared
+ * store (#3826) will say of a project it serves; a copy of such a project (a read-only preview's, a build's) is served
+ * from the same install while it is used. Placed again before that, the latest placement serves until released, and
+ * then the one before it again.
+ */
+export function placeTools(dir: string, root: string): () => void {
+  const at = resolve(root);
+  if (within(resolve(dir), at)) throw new Error('Website tools kept outside a project must be outside its folder.');
+  const entry = { root: at };
+  const key = placeKey(dir);
+  placed.set(key, [...(placed.get(key) ?? []), entry]);
+  return () => {
+    const left = (placed.get(key) ?? []).filter((e) => e !== entry);
+    if (left.length) placed.set(key, left);
+    else placed.delete(key);
+  };
+}
+
 /** Where `project`'s website tools are. Reads nothing, so every path may ask it. */
 export function toolsLocation(project: string): ToolsLocation {
-  const modules = join(project, 'node_modules');
-  return { project, root: project, modules, bin: join(modules, '.bin'), placement: 'project', owner: 'project', viteCache: join(project, ...VITE_CACHE.split('/')) };
+  const view = join(project, 'node_modules');
+  const viteCache = join(project, ...VITE_CACHE.split('/'));
+  const external = placed.get(placeKey(project))?.at(-1);
+  if (!external) return { project, root: project, modules: view, bin: join(view, '.bin'), placement: 'project', owner: 'project', view, viteCache };
+  const modules = join(external.root, 'node_modules');
+  return { project, root: external.root, modules, bin: join(modules, '.bin'), placement: 'external', owner: 'external', view, viteCache };
 }
 
 /**

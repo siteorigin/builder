@@ -18,7 +18,9 @@ const env = vi.hoisted(() => ({
   /** The website tools' package.json as each build found it in its staging folder (its inode). */
   builtWith: [] as bigint[],
   /** What each build was given to build with, and whether its staging folder held a .env (#3041). */
-  builds: [] as Array<{ publicEnv?: Record<string, string>; dotenv: boolean }>
+  builds: [] as Array<{ publicEnv?: Record<string, string>; dotenv: boolean }>,
+  /** Where each build's tools were, as the contract said while it ran, and how its staging folder reached Vite (#3824). */
+  ranOn: [] as Array<{ dir: string; root: string; vite: string | null; linked: boolean }>
 }));
 vi.mock('electron', () => ({
   app: { isPackaged: false, getPath: () => env.userData, getVersion: () => '0.0.0', getAppPath: () => process.cwd() },
@@ -42,6 +44,9 @@ vi.mock('../../src/main/runtime/manager', async (original) => ({
   dependenciesReady: async () => true,
   buildProject: async (dir: string, _signal?: AbortSignal, options?: { publicEnv?: Record<string, string> }) => {
     env.builds.push({ ...(options?.publicEnv ? { publicEnv: options.publicEnv } : {}), dotenv: existsSync(join(dir, '.env')) });
+    const { toolsRun } = await import('../../src/main/runtime/project-tools');
+    const vite = join(dir, 'node_modules/vite');
+    env.ranOn.push({ dir, root: toolsRun(dir).root, vite: existsSync(vite) ? realpathSync(join(vite, 'package.json')) : null, linked: existsSync(vite) && lstatSync(vite).isSymbolicLink() });
     if (env.tools.real) env.builtWith.push(lstatSync(join(dir, 'node_modules/vite/package.json'), { bigint: true }).ino);
     if (!env.build.ok) return { ...env.build, logs: [], exited: env.tools.exited };
     const out = join(dir, 'build');
@@ -65,6 +70,7 @@ vi.mock('../../src/main/runtime/stage', async (original) => {
 });
 
 const { Controller } = await import('../../src/main/controller');
+const { placeTools, toolsLocation } = await import('../../src/main/runtime/project-tools');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { createStarterState } = await import('@catalogue/starters');
 
@@ -84,6 +90,7 @@ beforeEach(() => {
   env.tools = { real: false, exited: false };
   env.builtWith = [];
   env.builds = [];
+  env.ranOn = [];
 });
 afterEach(async () => {
   vi.restoreAllMocks();
@@ -163,6 +170,30 @@ describe('an export’s staging folder', () => {
     expect(env.builtWith[2]).toBe(env.builtWith[0]);
     expect(staged()).toEqual([]);
     expect(existsSync(kept)).toBe(false);
+  });
+
+  it('builds a project whose website tools are kept outside it on links to them, copying and keeping none (#3824)', async () => {
+    const c = await openProject();
+    const dir = (c as unknown as { session: { dir: string } }).session.dir;
+    const tools = temp('website tools');
+    writeFileSync(join(tools, 'package.json'), '{}');
+    mkdirSync(join(tools, 'node_modules/vite'), { recursive: true });
+    writeFileSync(join(tools, 'node_modules/vite/package.json'), '{"name":"vite"}');
+    const release = placeTools(dir, tools);
+    try {
+      env.pick = async () => temp('out');
+      env.tools = { real: true, exited: true };
+      expect((await c.exportStatic('folder')).ok).toBe(true);
+      expect(env.ranOn).toEqual([{ dir: expect.stringContaining('build-staging'), root: tools, vite: realpathSync(join(tools, 'node_modules/vite/package.json')), linked: true }]);
+      // Nothing was copied to keep for the next export, the install is as it was, and the staging folder went.
+      expect(existsSync(join(env.userData, 'build-staging', 'tools'))).toBe(false);
+      expect(readdirSync(join(tools, 'node_modules'))).toEqual(['vite']);
+      expect(staged()).toEqual([]);
+      // Its copy is no longer served by them once the export is over.
+      expect(toolsLocation(env.ranOn[0].dir).placement).toBe('project');
+    } finally {
+      release();
+    }
   });
 
   it('builds a static website with its declared public variables from .env, and no other value (#3041)', async () => {
