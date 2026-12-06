@@ -4460,13 +4460,14 @@ describe('library images in the chat (#12)', () => {
     it.each([
       ['a large model', undefined],
       ['a small model', { toolCalling: 'constrained-json' as const }]
-    ])('tells %s editing the site to ask what a photo shows when nothing says, and a question nothing of it', async (_, capabilities) => {
+    ])('tells %s editing the site, when it has room, to ask what a photo shows when nothing says, and a question nothing of it', async (_, capabilities) => {
       const env = await setup([() => finish('Done.'), () => finish('It shows a room.')], { capabilities });
       await withLibrary(env);
       await env.run('Put a photo in the Home hero');
       const edit = env.adapter.requests[0].system;
-      expect(edit).toContain('ask them with request_clarification what it shows, with a choice to set it later');
-      expect(edit).toContain("Never leave a photo's alt text blank without asking");
+      // A small model's instructions have no room for the rule: the run's finish asks it, whatever the model (below).
+      expect(edit.includes('ask them with request_clarification what it shows, with a choice to set it later')).toBe(!capabilities);
+      expect(edit.includes("Never leave a photo's alt text blank without asking")).toBe(!capabilities);
       await env.run('What does the hero photo show?', { mode: 'ask' });
       expect(env.adapter.requests[1].system).not.toContain("Never leave a photo's alt text blank without asking");
     });
@@ -4507,6 +4508,7 @@ describe('library images in the chat (#12)', () => {
       await withLibrary(env);
       const { result } = await env.run('Use the second hero photo in the Home hero');
       expect(env.adapter.requests).toHaveLength(3);
+      expect(lastSaid(env.adapter.requests[2])).toContain('Ask the author with request_clarification what each shows');
       expect(result?.status).toBe('completed');
       expect(result?.canUndo).toBe(true);
       expect(result?.summary).toBe('Set the hero photo; its alt text still needs writing.');
