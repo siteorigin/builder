@@ -1775,7 +1775,7 @@ export function Chat() {
           ? `Page text and structure go to the server at ${remoteHost}, which is not this computer.`
           : 'Page text and structure go to your local model, on this computer.'
       : provider?.id === 'siteorigin' && configured
-        ? 'Page text and structure go to SiteOrigin AI, which keeps none of it for training.'
+        ? 'Page text and structure go to SiteOrigin AI, over the internet.'
         : `Page text and structure go to ${configured && provider ? provider.label : 'the provider you choose'}.`;
 
   const runStrip = runHere ? (

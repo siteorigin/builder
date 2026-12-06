@@ -17,7 +17,7 @@ export const SITEORIGIN_AI_MODEL = {
 } as const;
 
 /** What leaves this computer when the tier answers, said wherever it can be chosen. */
-export const SITEORIGIN_AI_DISCLOSURE = 'SiteOrigin receives your messages, the project content the assistant reads, and its tool results, to answer this chat. Nothing is kept for training. The free tier has usage limits.';
+export const SITEORIGIN_AI_DISCLOSURE = 'SiteOrigin receives your messages, the project content the assistant reads, and its tool results, to answer this chat. The free tier has usage limits.';
 
 /**
  * What this app session last learned from the service (a connection test or a chat request), for Settings and Chat. A

@@ -1,6 +1,6 @@
 /**
  * Saved credentials encrypted with a key the operating system keeps (#3200), once the author turns that on: off, nothing
- * reaches the keys and every store's file is plain; on, all five are encrypted in place and read and saved as before; off
+ * reaches the keys and every store's file is plain; on, all six are encrypted in place and read and saved as before; off
  * again, they are the plain files they were. Keys that are locked, a write that fails halfway, a crash, and saves made
  * during the change lose nothing, and an automated launch never reaches the keys. The real stores over a stand-in for
  * the system's keys.
@@ -54,13 +54,15 @@ const { createHostingCredentialStore } = await import('../../src/main/hosting/cr
 const { createWebServerCredentialStore } = await import('../../src/main/hosting/web-server-credentials');
 const { createRemoteCredentialStore } = await import('../../src/main/remote/credentials');
 const { CREDENTIAL_STEMS, isPrivateFileName } = await import('../../src/main/project/private-files');
+const { createSiteOriginSession } = await import('../../src/main/siteorigin-session');
 
 const KEY = 'sk-ant-notARealKey-0123456789';
 const SOURCE = 'source-token-9f8e7d6c';
 const HOST = 'vcl_4f9a2c7e1b3d5f6a8c0e2b4d';
 const PASSWORD = 'correct horse battery';
 const GIT = 'ghp_8B2d6F0h4J8l2N6p0R4t8V2x';
-const SECRETS = [KEY, SOURCE, HOST, PASSWORD, GIT];
+const SID = `sid_${'Q7'.repeat(21)}x`;
+const SECRETS = [KEY, SOURCE, HOST, PASSWORD, GIT, SID];
 const BINDING = `hb_${'0'.repeat(24)}`;
 const REMOTE = `rb_${'0'.repeat(24)}`;
 
@@ -92,6 +94,8 @@ const sources = () => createSecretStore(() => at('source-secrets.json')).in('/si
 const hosting = (renew?: Parameters<typeof createHostingCredentialStore>[1]) => createHostingCredentialStore(() => at('hosting-credentials.json'), renew);
 const web = () => createWebServerCredentialStore(() => at('web-server-credentials.json'));
 const remote = () => createRemoteCredentialStore(() => at('remote-credentials.json'));
+// The free SiteOrigin AI tier's session (#3865): its installation secret, read and written as the session does.
+const free = () => createSiteOriginSession({ origin: 'https://ai.siteorigin.com', file: at('siteorigin-ai-session.json'), fetch: () => Promise.reject(new Error('Nothing is sent.')) });
 const webOwner = { projectId: 'p1', dir: '/site', account: 'sftp://me@example.com:22', folder: '/www' };
 const remoteOwner = { projectId: 'p1', dir: '/site', url: 'https://github.com/me/site.git', branch: 'main' };
 
@@ -102,6 +106,7 @@ async function saveAll() {
   await hosting().connect('vercel', 'Me', { kind: 'token', token: HOST });
   await web().set(BINDING, webOwner, { password: PASSWORD });
   await remote().set(REMOTE, remoteOwner, { username: 'me', token: GIT });
+  await writeCredentialFile(at('siteorigin-ai-session.json'), JSON.stringify({ installations: { 'https://ai.siteorigin.com': SID } }));
 }
 /** Every credential, read as the app reads each. */
 async function readAll() {
@@ -110,10 +115,11 @@ async function readAll() {
     source: (await sources().resolve('p1', ['api'])).api,
     host: (await hosting().values())[0],
     web: (await web().resolve(BINDING, webOwner))?.password,
-    git: (await remote().resolve(REMOTE, remoteOwner))?.token
+    git: (await remote().resolve(REMOTE, remoteOwner))?.token,
+    free: (await free().secrets())[0]
   };
 }
-const ALL = { ai: KEY, source: SOURCE, host: HOST, web: PASSWORD, git: GIT };
+const ALL = { ai: KEY, source: SOURCE, host: HOST, web: PASSWORD, git: GIT, free: SID };
 
 beforeEach(() => {
   env.userData = mkdtempSync(join(tmpdir(), 'so-protect-'));
@@ -141,18 +147,18 @@ describe('protection off, as every launch starts', () => {
 });
 
 describe('turning protection on and off', () => {
-  it('encrypts all five files in place, reads and saves through them, and writes back the very files they were', async () => {
+  it('encrypts all six files in place, reads and saves through them, and writes back the very files they were', async () => {
     useCredentialKeys(fakeKeys());
     await saveAll();
     const before = raw();
-    expect(Object.keys(before)).toHaveLength(5);
+    expect(Object.keys(before)).toHaveLength(6);
 
     await setCredentialProtection(env.userData, true);
     expect(await credentialProtection(env.userData)).toEqual({ on: true, available: true, problem: null });
     for (const s of SECRETS) expect(allRaw()).not.toContain(s);
     if (process.platform !== 'win32') for (const f of FILES) expect(statSync(at(f)).mode & 0o777).toBe(0o600);
     expect(await readAll()).toEqual(ALL);
-    expect(await keyValues()).toEqual([KEY]);
+    expect(await keyValues()).toEqual([KEY, SID]);
 
     // A file saved first while protection is on is encrypted too, and every save keeps what was there.
     await setKey('openai', 'sk-proj-notARealKey-9876543210');
@@ -515,9 +521,12 @@ describe('encrypted credentials that are locked', () => {
     await expect(setCredentialProtection(env.userData, false)).rejects.toThrow(/Nothing was changed/);
     expect(raw()).toEqual(before);
 
-    // Each provider says so, with no key and no value; a local server that needs none is still asked.
-    for (const p of await providerStatuses()) expect(p.keysProblem).toMatch(/locked/);
-    expect((await providerStatuses()).filter((p) => p.id !== 'local').map((p) => p.configured)).toEqual([false, false]);
+    // Each provider with a key says so, with no key and no value; a local server that needs none is still asked. The
+    // free SiteOrigin tier takes no key, so locked keys say nothing about it (#3865).
+    for (const p of await providerStatuses()) if (p.id !== 'siteorigin') expect(p.keysProblem).toMatch(/locked/);
+    expect((await providerStatuses()).find((p) => p.id === 'siteorigin')).toMatchObject({ configured: true });
+    expect((await providerStatuses()).find((p) => p.id === 'siteorigin')).not.toHaveProperty('keysProblem');
+    expect((await providerStatuses()).filter((p) => p.id === 'openai' || p.id === 'anthropic').map((p) => p.configured)).toEqual([false, false]);
     expect((await localEndpoint()).apiKey).toBeNull();
     expect(await credentialProtection(env.userData)).toMatchObject({ on: true, available: true, problem: expect.stringMatching(/locked/) });
 
@@ -549,7 +558,7 @@ describe('encrypted credentials that are locked', () => {
     // A folder where the file belongs: there, but no file to read.
     mkdirSync(at('api-keys.json'));
     await expect(setKey('anthropic', KEY)).rejects.toThrow('Your API keys could not be read.');
-    expect((await providerStatuses())[0]!.keysProblem).toBe('Your API keys could not be read.');
+    expect((await providerStatuses()).find((p) => p.id === 'anthropic')!.keysProblem).toBe('Your API keys could not be read.');
   });
 });
 

@@ -1,0 +1,120 @@
+# The free SiteOrigin AI tier: service contract
+
+SiteOrigin Builder's free AI tier is a fine-tuned Qwen 4 35B-A4B that SiteOrigin hosts. It is used without an API key. This document is the contract between the app (`src/agent/siteorigin.ts`, `src/main/siteorigin-session.ts`) and the service. Both sides are built against it, and the app's unit tests (`tests/unit/siteorigin-*.test.ts`) play the service by this contract.
+
+Routing between the local, free and frontier tiers is #3866. The lean prompt profile (#3862) and intelligent tool selection (#3863) read the model's declarations below.
+
+## Origin
+
+- Production: `https://ai.siteorigin.com`.
+- A development build reads `SITEORIGIN_HOSTED_AI_URL`: an `https` origin, or `http` on a loopback address for a fake server, with no path, query, credentials or fragment. A packaged build ignores it.
+- Both endpoints are requested with redirects refused. Credentials are kept per origin, so a test server never receives the production installation secret.
+
+## Model
+
+| Field | Value |
+|---|---|
+| Provider ID | `siteorigin` |
+| Model ID | `siteorigin-qwen4-35b-a4b` (the only one; the app refuses any other before sending) |
+| Context window | 65,536 tokens |
+| Maximum output | 4,096 tokens |
+| Input | Text only (`vision: false`): pictures from tools are left out |
+| Tool calls | Native, streamed, parallel |
+| Prompt profile | `lean`: a minimal system message, for a model fine-tuned on Builder's work |
+| Tool selection | `intelligent`: only the tools relevant to the turn |
+
+## Sessions
+
+The first request the app makes creates a random installation secret (`sid_` and 32 random bytes, base64url), saved in `siteorigin-ai-session.json` in the app's user data folder, mode 0600, encrypted while credential protection is on:
+
+```json
+{ "installations": { "https://ai.siteorigin.com": "sid_…" } }
+```
+
+The secret is the service's handle on this installation's free allowance. The app never replaces it on its own: a refused secret is reported, not swapped for a new identity.
+
+```
+POST /v1/sessions
+Authorization: Device <installation secret>
+Content-Type: application/json
+
+{}
+```
+
+The service enrolls an unknown secret on first use and recognizes it after that. It answers:
+
+```
+200 OK
+Cache-Control: no-store
+
+{ "access_token": "…", "token_type": "Bearer", "expires_in": 900 }
+```
+
+- `access_token`: 16 to 4,096 printable ASCII characters with no spaces.
+- `expires_in`: seconds. The app trusts a token for at most 24 hours, whatever this says.
+- A new token keeps the same allowance.
+
+The app keeps the token in memory only. It asks for a new one when less than 60 seconds remain, and requests made at the same time share one. Nothing renews it in the background. Turning AI features off stops a session being issued and forgets the token.
+
+## Chat
+
+```
+POST /v1/chat/completions
+Authorization: Bearer <access_token>
+Content-Type: application/json
+Accept: text/event-stream
+```
+
+The request is OpenAI-compatible chat completions:
+
+```json
+{
+  "model": "siteorigin-qwen4-35b-a4b",
+  "messages": [
+    { "role": "system", "content": "…" },
+    { "role": "user", "content": "…" },
+    { "role": "assistant", "content": "", "tool_calls": [{ "id": "call_1", "type": "function", "function": { "name": "…", "arguments": "{…}" } }] },
+    { "role": "tool", "tool_call_id": "call_1", "content": "…" }
+  ],
+  "tools": [{ "type": "function", "function": { "name": "…", "description": "…", "parameters": { } } }],
+  "stream": true,
+  "stream_options": { "include_usage": true },
+  "max_tokens": 4096
+}
+```
+
+`tools` is left out when there are none. The connection test in Settings sends one user message, `Reply with the word OK.`, with no tools and nothing from a project.
+
+The answer is a server-sent event stream of `data:` frames in UTF-8, one choice each:
+
+- `choices[0].delta.content`: text, streamed as it comes.
+- `choices[0].delta.tool_calls`: calls by `index`. A call's first fragment carries its unique `id` and its whole `function.name`. Later fragments carry only more `function.arguments` text, and fragments of different calls may interleave. The service's IDs are kept, and the results come back under them in the next request.
+- `choices[0].finish_reason`: `stop`, `tool_calls`, `length` or `content_filter`, which the app reads as the end, tool use, the output limit and a refusal.
+- A final frame may carry only `usage` (`prompt_tokens`, `completion_tokens`, optionally `prompt_tokens_details.cached_tokens`), then `data: [DONE]`.
+
+The app runs a turn's calls only once its stream has finished in order. It runs none of them when any call has no ID or name, changes its ID or name, shares an ID with another, or has arguments that aren't a JSON object, or when the reply hit `length` inside a call. A stream that ends with no `finish_reason` is a cut-off reply. The service must send its first token within 60 seconds and never go 30 seconds without a frame.
+
+## Failures
+
+Both endpoints use one envelope, as an HTTP response body and as an SSE `event: error` (or a frame with an `error` field) after a `200`:
+
+```json
+{ "error": { "code": "quota_exhausted", "message": "…", "reset_at": "2026-12-07T00:00:00Z", "retry_after_ms": 2500 } }
+```
+
+`message` is a diagnostic. The app shows its own words for every known code. A rate limit sends `Retry-After` (seconds or an HTTP date) on an HTTP refusal; inside a stream it uses `retry_after_ms`.
+
+| HTTP | `error.code` | The app |
+|---|---|---|
+| 401 | `unauthenticated` | Before anything streamed: forgets that token, gets a new one, and sends once more. A second refusal, a refused session request, or a refusal inside a stream ends the request as `auth`, repaired in Settings (never "update your API key"). |
+| 429 | `rate_limited` | `rate_limit` with the wait. A run retries waits up to 20 seconds, as for any provider. A longer one ends the run, since asking sooner only meets another refusal. |
+| 429 | `quota_exhausted` | `quota_exhausted`, with `reset_at` when given. Never retried, never a billing page: the run says when the allowance resets and points to Settings for another provider. |
+| 503 | `overloaded` | `overloaded`, retried like a rate limit. |
+| 400, 413, 422 | `context_length_exceeded` or another | `invalid_request`. |
+| none | (no answer) | `unreachable` when nothing answered at the address, `network` when the connection dropped or stalled. |
+
+Without a known code, the HTTP status decides: 401 and 403 are `auth`, 429 a rate limit, 5xx overloaded. No error the app shows or records carries a token or the installation secret.
+
+## Privacy
+
+What the tier receives is said wherever it can be chosen (Settings › AI assistant and the empty chat): "SiteOrigin receives your messages, the project content the assistant reads, and its tool results, to answer this chat. The free tier has usage limits." The service uses what it receives to answer the request. The installation secret and any token in memory are among the secrets a publication is searched for before it goes out, and the session file is kept out of projects, previews and exports like the app's other credential files.

@@ -230,6 +230,26 @@ describe.skipIf(!browserInstalled)('the composer’s model menu (#954)', { timeo
     await page.getByRole('heading', { name: 'Choose another model', exact: true }).waitFor();
   });
 
+  it('offers the free SiteOrigin AI tier from the empty chat, with what it receives, and starts new chats with it (#3865)', async () => {
+    const free: ProviderStatus = { id: 'siteorigin', label: 'SiteOrigin AI', configured: true, source: null, storage: 'local-file', models: [{ id: 'siteorigin-qwen4-35b-a4b', label: 'Qwen 4 35B-A4B' }], disclosure: 'SiteOrigin receives your messages.' };
+    await mount([free, hosted('openai', false), hosted('anthropic', false), local(false)], 'openai');
+    // Offered to everyone, it is not a provider set up: the chat still leads with connecting, and offers it first.
+    await page.getByRole('heading', { name: 'Connect an AI provider', exact: true }).waitFor();
+    const use = page.getByRole('button', { name: 'Use free SiteOrigin AI', exact: true });
+    expect(await use.getAttribute('aria-describedby')).toBe('chat-free-tier-note');
+    expect(await page.locator('#chat-free-tier-note').innerText()).toBe('SiteOrigin receives your messages.');
+    await page.getByRole('button', { name: 'Connect a provider', exact: true }).waitFor();
+    // Showing the offer asks the service for nothing.
+    expect(await calls('ai.testProvider')).toEqual([]);
+    await use.click();
+    expect(await calls('app.setSettings')).toEqual([[{ ai: { provider: 'siteorigin', models: { siteorigin: 'siteorigin-qwen4-35b-a4b' } } }]]);
+    await page.evaluate('bridge.release()');
+    await modelButton('Qwen 4 35B-A4B, SiteOrigin AI').waitFor();
+    await page.getByRole('textbox', { name: 'Message', exact: true }).press('Enter');
+    await expect.poll(async () => (await calls('ai.send')).length).toBe(1);
+    expect((await calls('ai.send'))[0][3]).toEqual({ provider: 'siteorigin', model: 'siteorigin-qwen4-35b-a4b' });
+  });
+
   it('switches this chat to a provider that is set up, while the default has no key', async () => {
     await mount([hosted('openai', false), hosted('anthropic', true), local(false)], 'openai');
     // Another provider is set up, so the empty chat leads with switching to it (#3077), and it opens the model menu.
