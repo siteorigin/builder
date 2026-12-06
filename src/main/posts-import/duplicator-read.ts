@@ -78,21 +78,31 @@ async function readBackupDump(archive: ZipArchive, dumps: readonly ZipMember[], 
   }
 }
 
+/** How many of a ZIP file's encrypted files must say a password is theirs: each verifier lets another through once in 65,536. */
+const VERIFIERS = 3;
+
 /**
  * Whether ZIP file `archive`, the Duplicator backup `files`, was protected with `password` (#3711), as the password
- * verifier of one of its encrypted files tells: its description, else a file of its database, else any other, since
- * Duplicator protects every file of a backup with the one password. Nothing of what they protect is read. A BackupLocked
- * when it needs one and has none, or has another; nothing when none of its files is encrypted.
+ * verifiers of its encrypted files tell: its description's, its database's, then any other's, up to VERIFIERS of them
+ * (each its own salt, so each its own check), since Duplicator protects every file of a backup with the one password.
+ * Nothing of what they protect is read. A BackupLocked when it needs one and has none, or has another; nothing when none
+ * of its files is encrypted.
  */
 async function unlockZip(archive: ZipArchive, files: { description: ZipMember; dumps: readonly ZipMember[] }, password: string | undefined, name: string): Promise<void> {
   const sealed = (m: ZipMember) => m.encrypted === 'aes' && !m.directory && !m.special;
-  const asked = [files.description, ...files.dumps].find(sealed) ?? archive.members.find(sealed);
-  if (!asked) return;
+  const asked: ZipMember[] = [];
+  for (const m of [files.description, ...files.dumps, ...archive.members]) {
+    if (asked.length >= VERIFIERS) break;
+    if (sealed(m) && !asked.includes(m)) asked.push(m);
+  }
+  if (!asked.length) return;
   if (password === undefined || !archive.unlocks) throw new BackupLocked(false);
-  const opens = await archive.unlocks(asked).catch(() => {
-    throw refused(damagedBackup(name));
-  });
-  if (!opens) throw new BackupLocked(true);
+  for (const m of asked) {
+    const opens = await archive.unlocks(m).catch(() => {
+      throw refused(damagedBackup(name));
+    });
+    if (!opens) throw new BackupLocked(true);
+  }
 }
 
 /**

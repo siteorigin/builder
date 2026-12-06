@@ -369,7 +369,8 @@ async function readIndex(source: ZipSource, dir: Directory, signal?: AbortSignal
       // Version, "AE", the key's strength (1, 2, 3 for 128, 192, 256 bits), then the method inside.
       const aes = extraField(extra, AES_EXTRA);
       const version = aes && aes.length >= 7 ? aes.readUInt16LE(0) : 0;
-      if (aes && (version === 1 || version === 2) && aes.toString('latin1', 2, 4) === 'AE' && aes[4] >= 1 && aes[4] <= 3) {
+      // Flagged encrypted as the original scheme flags it (bit 0), never as strong encryption (bit 6).
+      if (aes && (version === 1 || version === 2) && aes.toString('latin1', 2, 4) === 'AE' && aes[4] >= 1 && aes[4] <= 3 && (flags & 0x41) === 0x01) {
         aesBits = 64 + 64 * aes[4];
         method = aes.readUInt16LE(5);
         aesVersion = version;

@@ -29,6 +29,8 @@ describe('SHA-512 crypt', () => {
 
   it('makes the hash crypt() makes, as Duplicator asks for one', async () => {
     expect(shaCrypt('Hello world!', 'saltstringsaltstring', 10000)).toBe(VECTORS[1][2]);
+    // Fewer rounds than the least are the least.
+    expect(shaCrypt('the minimum number is still observed', 'roundstoolow', 10)).toBe(VECTORS[4][2]);
     const made = shaCrypt('pässwörd ✓', 'abcdefghijklmnop', 50000);
     expect(made).toMatch(/^\$6\$rounds=50000\$abcdefghijklmnop\$[./0-9A-Za-z]{86}$/);
     expect(await shaCryptMatches('pässwörd ✓', made)).toBe(true);
@@ -37,7 +39,8 @@ describe('SHA-512 crypt', () => {
 
   it('checks no hash of another scheme, a damaged one, or one naming too many rounds', async () => {
     const good = VECTORS[0][2];
-    for (const bad of [good.replace('$6$', '$5$'), good.slice(0, -1), `${good}x`, '$1$salt$hash', '', `$6$rounds=${MAX_ROUNDS + 1}$salt$${good.slice(-86)}`, '$6$rounds=99999999999$salt$' + good.slice(-86)]) {
+    expect(MAX_ROUNDS).toBe(5_000_000);
+    for (const bad of [good.replace('$6$', '$5$'), good.slice(0, -1), `${good}x`, '$1$salt$hash', '', `$6$rounds=5000001$salt$${good.slice(-86)}`, '$6$rounds=99999999999$salt$' + good.slice(-86)]) {
       expect(isShaCrypt(bad)).toBe(false);
       expect(await shaCryptMatches('Hello world!', bad)).toBe(false);
     }
@@ -53,6 +56,7 @@ describe('SHA-512 crypt', () => {
     } finally {
       clearInterval(ticking);
     }
-    expect(turns).toBeGreaterThan(0);
+    // It gave way at every few thousand rounds of its 50,000, not once.
+    expect(turns).toBeGreaterThanOrEqual(3);
   });
 });

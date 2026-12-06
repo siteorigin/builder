@@ -13,6 +13,7 @@ import { readDuplicator } from '../../src/main/posts-import/duplicator-read';
 import { readDescription } from '../../src/main/posts-import/duplicator';
 import { BackupLocked } from '../../src/main/posts-import/source';
 import { zipEntries } from '../../src/main/zip';
+import { ArchivePasswordWrong } from '../../src/main/zip-members';
 import { openImportZip, openPictures } from '../../src/main/posts-import/pictures';
 import { wordpressStart } from '../../src/main/wordpress-start';
 import type { WordPressBackup } from '../../src/main/posts-import/source';
@@ -455,7 +456,7 @@ describe('a Duplicator backup protected by a password (#3711)', () => {
       } finally {
         await reader.close();
       }
-      await expect(openPictures(source.pictures, 'wrong')).rejects.toThrow();
+      await expect(openPictures(source.pictures, 'wrong')).rejects.toBeInstanceOf(ArchivePasswordWrong);
     }
   });
 
@@ -468,14 +469,23 @@ describe('a Duplicator backup protected by a password (#3711)', () => {
     await locked(read(file, { password: 'wrong' }), true);
     // A description left as it is and its database encrypted: the database's file tells the password, before the
     // description is read.
-    const plainDescription = await backup({ layout: 'foldered', perTable: true, password: PASSWORD, aes: { plain: (p) => p.endsWith('archive.txt') } });
+    const plainDescription = await backup({ layout: 'foldered', perTable: true, password: PASSWORD, aes: { plain: (p) => !p.includes('/db_dumps/') } });
     await locked(read(plainDescription), false);
     await locked(read(plainDescription, { password: 'wrong' }), true);
     expect((await read(plainDescription, { password: PASSWORD })).source.posts).toHaveLength(2);
     // Only its pictures encrypted: its password is still asked for, since they can't be read without it.
     const picturesOnly = await backup({ password: PASSWORD, aes: { plain: (p) => !p.includes('/uploads/') } });
     await locked(read(picturesOnly), false);
-    expect((await read(picturesOnly, { password: PASSWORD })).source.pictures).toMatchObject({ encrypted: true });
+    await locked(read(picturesOnly, { password: 'wrong' }), true);
+    const { source } = await read(picturesOnly, { password: PASSWORD });
+    expect(source.pictures).toMatchObject({ encrypted: true });
+    const snow = source.media.find((m) => m.path === 'wp-content/uploads/2026/03/snow.jpg')!;
+    const reader = await openPictures(source.pictures, PASSWORD);
+    try {
+      expect(await reader.read(snow.path!, snow.stamp, 1024 * 1024)).toEqual({ bytes: SNOW, name: 'snow.jpg' });
+    } finally {
+      await reader.close();
+    }
   });
 
   it('refuses a protected ZIP file whose database was changed, by its authentication code', async () => {
@@ -499,9 +509,11 @@ describe('a Duplicator backup protected by a password (#3711)', () => {
     await locked(readAny(file), false);
     const offered = (await readAny(file, { password: PASSWORD })).source;
     if (!('sites' in offered)) throw new Error('no sites offered');
-    expect(offered.sites).toHaveLength(2);
+    expect(offered.sites.map((s) => s.id)).toEqual(['1', '2']);
     const { source } = await read(file, { site: '2', password: PASSWORD });
-    expect(source.posts.length).toBeGreaterThan(0);
+    // The site chosen, not the main one.
+    expect(source.posts.map((p) => p.title)).toContain('Soup of the day');
+    expect(source.posts.map((p) => p.title)).not.toContain('Summer loaf');
   });
 });
 

@@ -77,7 +77,7 @@ const UNHASHED = '0'.repeat(32);
  * A password's hash as Duplicator writes one (`crypt()` with its `$6$rounds=50000$` and a salt of 16): it checks a
  * password only by making that same hash again, so one of any other shape opens with no password.
  */
-const PASSWORD_HASH = /^\$6\$rounds=50000\$[./0-9A-Za-z]{16}\$[./0-9A-Za-z]{86}$/;
+const PASSWORD_HASH = /^\$6\$rounds=50000\$[./0-9A-Za-z]{16}\$[./0-9A-Za-z]{85}[./01]$/;
 const NUMBER = /^\d{1,15}$/;
 
 /** What the index keeps about a file beyond what its member shows. */

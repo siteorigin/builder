@@ -633,8 +633,14 @@ export class PostsImport {
         // Its pictures are where what was read keeps them: an All-in-One WP Migration backup's members, of the file read
         // and no other (#3703), or wherever an export's or another backup's are.
         if (backup?.format === 'wpress' ? got.pictures?.kind !== 'wpress' || got.pictures.file !== file || ![null, 'gzip', 'bzip2'].includes(got.pictures.compression) || typeof got.pictures.encrypted !== 'boolean' || (got.pictures.encrypted && password === undefined) : got.pictures?.kind === 'wpress') throw new Error(`${basename(file)} could not be read.`);
-        // A Duplicator backup's protected by a password (#3711): that very backup's, read with one.
-        if (got.pictures?.kind === 'zip' && 'encrypted' in got.pictures && (got.pictures.encrypted !== true || backup?.format !== 'duplicator' || got.pictures.file !== file || password === undefined)) throw new Error(`${basename(file)} could not be read.`);
+        // A Duplicator backup's: that very backup's, as Import stamped it, protected by a password (#3711) exactly when
+        // it was read with one, as only one that asked for it is. Another source's are never protected.
+        if (
+          backup?.format === 'duplicator'
+            ? got.pictures?.kind !== 'zip' || got.pictures.file !== file || got.pictures.stamp !== backup.stamp || (got.pictures.encrypted !== undefined && got.pictures.encrypted !== true) || !!got.pictures.encrypted !== (password !== undefined)
+            : got.pictures?.kind === 'zip' && got.pictures.encrypted !== undefined
+        )
+          throw new Error(`${basename(file)} could not be read.`);
         if (ownSite) {
           // What the reader says it wrote, taken only as a size and a digest: the file is the one made here.
           const { kept } = got;

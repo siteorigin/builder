@@ -359,6 +359,10 @@ export interface AesZipOptions {
   plain?: (path: string) => boolean;
   /** Change a file's stored bytes (its salt, verifier, encrypted data and authentication code) once they are made. */
   damage?: (path: string, stored: Buffer) => Buffer;
+  /** Every file's salt, in place of a random one, so what a password's verifier is is known. */
+  salt?: Buffer;
+  /** The CRC-32 a file's headers give, by its path, in place of its own (AE-2's zero included). */
+  crc?: (path: string) => number | undefined;
 }
 
 /** WinZip AES's cipher, written out block by block: AES in counter mode, the counter little-endian from 1. */
@@ -395,7 +399,7 @@ export function aesZip(files: ReadonlyArray<{ name: string; data: Buffer }>, pas
     let stored = body;
     let extra = Buffer.alloc(0);
     if (sealed) {
-      const salt = randomBytes(keyLength / 2);
+      const salt = o.salt?.subarray(0, keyLength / 2) ?? randomBytes(keyLength / 2);
       const keys = pbkdf2Sync(Buffer.from(password, 'utf8'), salt, 1000, 2 * keyLength + 2, 'sha1');
       const encrypted = aesCtr(keys.subarray(0, keyLength), body);
       const code = createHmac('sha1', keys.subarray(keyLength, 2 * keyLength)).update(encrypted).digest().subarray(0, 10);
@@ -409,7 +413,7 @@ export function aesZip(files: ReadonlyArray<{ name: string; data: Buffer }>, pas
       extra[8] = bits / 64 - 1;
       extra.writeUInt16LE(method, 9);
     }
-    const crc = sealed && version === 2 ? 0 : crc32(data) >>> 0;
+    const crc = o.crc?.(path) ?? (sealed && version === 2 ? 0 : crc32(data) >>> 0);
     const fields = (header: Buffer, at: number) => {
       header.writeUInt16LE(sealed ? 0x801 : 0x800, at);
       header.writeUInt16LE(sealed ? 99 : method, at + 2);

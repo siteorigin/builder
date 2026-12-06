@@ -914,21 +914,42 @@ describe('members encrypted with WinZip AES, opened with the archive’s passwor
   });
 
   it('refuses another password by the member’s verifier, reading nothing of what it protects', async () => {
-    const zip = aesZip(FILES, PASSWORD);
+    // A salt of its own, so the wrong password's verifier is known not to match by chance.
+    const zip = aesZip(FILES, PASSWORD, { salt: Buffer.alloc(16, 7) });
     const src = source(zip);
-    const archive = await readZipArchive(src, { password: 'wrong' });
+    const archive = await readZipArchive(src, { password: 'Sentinel-wrong' });
     try {
       const m = archive.get('dup-installer/archive.txt')!;
       // Its data starts after its local header, name and extra field; its salt and verifier are all that is read of it.
       const start = m.offset + 30 + Buffer.byteLength(m.path) + 11;
+      const furthest = () => Math.max(...src.reads.map(([, end]) => end));
       src.reads.length = 0;
       expect(await archive.unlocks!(m)).toBe(false);
+      expect(furthest()).toBe(start + 16 + 2);
+      src.reads.length = 0;
       const said = await read(archive, m.path).catch((e: Error) => e);
       expect(said).toBeInstanceOf(ArchivePasswordWrong);
-      expect(`${(said as Error).message} ${JSON.stringify(said)}`).not.toContain('wrong');
-      expect(Math.max(...src.reads.map(([, end]) => end))).toBeLessThanOrEqual(start + 16 + 2);
+      expect(furthest()).toBe(start + 16 + 2);
+      expect(`${(said as Error).message} ${JSON.stringify(said)}`).not.toContain('Sentinel');
     } finally {
       await archive.close();
+    }
+  });
+
+  it('checks an AE-1 member’s CRC-32 as well as its authentication code, and not an AE-2 member’s', async () => {
+    const wrongCrc = (p: string) => (p === 'wp-content/uploads/noise.bin' ? 0x12345678 : undefined);
+    const ae1 = await readZipArchive(source(aesZip(FILES, PASSWORD, { version: 1, crc: wrongCrc })), { password: PASSWORD });
+    try {
+      await expect(read(ae1, 'wp-content/uploads/noise.bin')).rejects.toThrow(/in that ZIP file is damaged/);
+      expect(await read(ae1, 'readme.txt')).toEqual(FILES[3].data);
+    } finally {
+      await ae1.close();
+    }
+    const ae2 = await readZipArchive(source(aesZip(FILES, PASSWORD, { version: 2, crc: wrongCrc })), { password: PASSWORD });
+    try {
+      expect(await read(ae2, 'wp-content/uploads/noise.bin')).toEqual(NOISE);
+    } finally {
+      await ae2.close();
     }
   });
 
@@ -956,15 +977,44 @@ describe('members encrypted with WinZip AES, opened with the archive’s passwor
     const archive = await readZipArchive(source(zip), { password: PASSWORD });
     const m = archive.get('readme.txt')!;
     await archive.close();
-    // Its local AES extra field naming another key strength.
-    const changed = Buffer.from(zip);
-    changed[m.offset + 30 + Buffer.byteLength(m.path) + 8] = 1;
-    const again = await readZipArchive(source(changed), { password: PASSWORD });
-    try {
-      await expect(read(again, 'readme.txt')).rejects.toThrow(/in that ZIP file is damaged/);
-      expect(await read(again, 'dup-installer/archive.txt')).toEqual(TEXT);
-    } finally {
-      await again.close();
+    const extra = m.offset + 30 + Buffer.byteLength(m.path);
+    // Its local AES extra field naming another version, vendor, key strength or method; its local flags another scheme.
+    const changes: Array<[string, (b: Buffer) => void]> = [
+      ['version', (b) => b.writeUInt16LE(1, extra + 4)],
+      ['vendor', (b) => b.write('XY', extra + 6, 'latin1')],
+      ['strength', (b) => (b[extra + 8] = 1)],
+      ['method', (b) => b.writeUInt16LE(8, extra + 9)],
+      ['unflagged', (b) => b.writeUInt16LE(b.readUInt16LE(m.offset + 6) & ~1, m.offset + 6)],
+      ['strong', (b) => b.writeUInt16LE(b.readUInt16LE(m.offset + 6) | 0x40, m.offset + 6)]
+    ];
+    for (const [what, change] of changes) {
+      const changed = Buffer.from(zip);
+      change(changed);
+      const again = await readZipArchive(source(changed), { password: PASSWORD });
+      try {
+        await expect(read(again, 'readme.txt'), what).rejects.toThrow(/"readme\.txt" in that ZIP file is damaged/);
+        expect(await read(again, 'dup-installer/archive.txt')).toEqual(TEXT);
+      } finally {
+        await again.close();
+      }
+    }
+  });
+
+  it('takes a member as WinZip AES only when its directory entry flags it as encrypted the original way', async () => {
+    const zip = aesZip(FILES, PASSWORD);
+    const directory = zip.readUInt32LE(zip.length - 22 + 16);
+    for (const flags of [0x800, 0x841]) {
+      const changed = Buffer.from(zip);
+      // The first entry of the directory (the files are sorted, so dup-installer/archive.txt).
+      changed.writeUInt16LE(flags, directory + 8);
+      const archive = await readZipArchive(source(changed), { password: PASSWORD });
+      try {
+        const m = archive.get('dup-installer/archive.txt')!;
+        expect(m.aesBits).toBeNull();
+        expect(archive.unreadable(m)).toMatch(/is encrypted/);
+      } finally {
+        await archive.close();
+      }
     }
   });
 

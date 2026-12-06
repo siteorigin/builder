@@ -362,6 +362,14 @@ describe('importing a Duplicator backup protected by a password (#3711)', { time
     c.dropBackupPasswords();
     expect(await c.commitPostImport(right.preview.id, key(), false)).toMatchObject({ ok: false });
     expect(Object.values(c.snapshot()!.state.assets.assets)).toEqual([]);
+    // A review of an unprotected backup has no password to let go of, and is imported as ever.
+    const { duplicatorZip } = await import('./duplicator-fixture');
+    const plain = join(temp('backup'), 'plain_archive.zip');
+    writeFileSync(plain, await duplicatorZip({ layout: 'foldered', perTable: true, pictures: { 'wp-content/uploads/2026/03/loaf.jpg': await jpeg(120), 'wp-content/uploads/2026/03/snow.jpg': await jpeg(40) } }));
+    const open2 = await c.reviewContentImport(key(), { collectionId: null }, { path: plain });
+    if (!open2.ok || open2.kind !== 'posts') throw new Error(`not reviewed: ${JSON.stringify(open2)}`);
+    c.dropBackupPasswords();
+    expect(await c.commitPostImport(open2.preview.id, key(), false)).toMatchObject({ ok: true, imported: 2 });
   });
 
   it('opens a protected backup of a WordPress network with its password, then reads the site chosen with it', async () => {

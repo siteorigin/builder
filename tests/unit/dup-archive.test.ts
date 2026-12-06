@@ -227,8 +227,17 @@ describe('reading a DupArchive', () => {
     await expect(readDupArchive(source(bytes), { password: 'wrong', locate: true })).rejects.toBeInstanceOf(ArchivePasswordWrong);
     await expect(readDupArchive(source(bytes), { locate: true })).rejects.toBeInstanceOf(DupArchiveLocked);
     // Nothing it says carries the password tried.
-    const said = await readDupArchive(source(bytes), { password: 'Sentinel-Wrong-✓' }).catch((e: Error) => `${e.message} ${JSON.stringify(e)}`);
-    expect(said).not.toContain('Sentinel-Wrong');
+    const said = await readDupArchive(source(bytes), { password: 'Sentinel-Wrong-✓' }).catch((e: Error) => e);
+    expect(said).toBeInstanceOf(ArchivePasswordWrong);
+    expect(`${(said as Error).message} ${JSON.stringify(said)}`).not.toContain('Sentinel-Wrong');
+    // Told before any member's header: one that is no header, straight after the archive's, is not what refuses it.
+    const header = bytes.toString('latin1').indexOf('</A>') + 4;
+    const garbled = Buffer.concat([bytes.subarray(0, header), Buffer.from('<Q>junk')]);
+    await expect(readDupArchive(source(garbled), { password: 'wrong' })).rejects.toBeInstanceOf(ArchivePasswordWrong);
+    await expect(readDupArchive(source(garbled))).rejects.toBeInstanceOf(DupArchiveLocked);
+    // A header that doesn't end as one is damaged, whatever password is given.
+    const unended = Buffer.from(bytes.toString('latin1').replace('</A>', '</B>'), 'latin1');
+    for (const password of [PASSWORD, 'wrong', undefined]) await expect(readDupArchive(source(unended), { password })).rejects.toThrow(/^That backup is damaged or incomplete/);
   });
 
   it('finds a file of a protected archive where a review found it, and reads it with the password', async () => {
@@ -236,7 +245,11 @@ describe('reading a DupArchive', () => {
     const indexed = await readDupArchive(source(bytes), { password: PASSWORD });
     const big = indexed.get('wp-content/uploads/2026/03/big.jpg')!;
     await indexed.close();
-    const archive = await readDupArchive(source(bytes), { password: PASSWORD, locate: true });
+    const src = source(bytes);
+    const archive = await readDupArchive(src, { password: PASSWORD, locate: true });
+    // Its own header alone is read: none of its files is listed.
+    expect(archive.members).toEqual([]);
+    expect(src.bytesRead).toBeLessThanOrEqual(4096);
     const found = await archive.locate!(big.path, big.offset);
     expect(await archive.readBuffer(found!, { maxBytes: 1024 ** 2 })).toEqual(BIG);
     await archive.close();
@@ -262,7 +275,9 @@ describe('reading a DupArchive', () => {
       [iv, true],
       [tail, true]
     ] as const) {
-      const archive = await readDupArchive(source(dupArchive(FILES, { password: PASSWORD, globSize: 64 * 1024, compress, damage })), { password: PASSWORD });
+      // The whole file's hash left out, so only the glob's own tells.
+      const fileHash = (p: string) => (p === 'wp-content/uploads/2026/03/big.jpg' ? '0'.repeat(32) : undefined);
+      const archive = await readDupArchive(source(dupArchive(FILES, { password: PASSWORD, globSize: 64 * 1024, compress, damage, fileHash })), { password: PASSWORD });
       await expect(text(archive, 'wp-content/uploads/2026/03/big.jpg')).rejects.toThrow(/^"wp-content\/uploads\/2026\/03\/big\.jpg" in the backup is damaged/);
       expect(await text(archive, 'index.php')).toEqual(FILES[0].data);
       await archive.close();
