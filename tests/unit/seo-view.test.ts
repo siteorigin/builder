@@ -11,7 +11,7 @@ import type { SeoSubject } from '@shared/seo';
 import type { ArchiveTerm } from '@shared/archives';
 import type { ArchiveViewSubject } from '../../src/renderer/src/lib/seo-view';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 
 vi.stubGlobal('window', { builder: { project: { saveLocalState: async () => undefined }, platform: 'darwin' } });
 

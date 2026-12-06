@@ -9,9 +9,10 @@ import type { AssetRecord, InstanceNode, ListItem, OwnerRef, ProjectState } from
 import type { EditOperation } from '@shared/ops';
 import { validateOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
-import { validateState } from '@engine/validate';
-import { generateProject, publishedState } from '@generator/index';
+import { applyOperations } from '@pipeline/apply';
+import { validateState } from '@pipeline/validate';
+import { generateProject } from '@generator/index';
+import { publishedState } from '@engine/published-state';
 import { entryNeighbours, materializeTemplate } from '@generator/entry-template';
 import { defaultListMap, listBindingItems, listBindingMap, listBindingProblem, nextListMap } from '@shared/entry-list-binding';
 import { bindingSource } from '@engine/required';

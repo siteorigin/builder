@@ -3,7 +3,7 @@ import type { EditOperation } from '@shared/ops';
 import type { ComponentDefinition, ElementRef, GraphNode, InstanceNode, OwnerRef, ProjectState } from '@shared/types';
 import { catalogueEntries } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { insertChoices, insertLanding, type InsertChoice } from '../../src/renderer/src/lib/command-inserts';
 import { BASICS, projectInsertDefinitions } from '@shared/insert-search';
 import { commandText, matchesWords } from '../../src/renderer/src/lib/page-switch';

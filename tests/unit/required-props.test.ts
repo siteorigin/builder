@@ -5,10 +5,10 @@
 import { describe, expect, it } from 'vitest';
 import type { InstanceNode, ProjectState, PropSchema } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { normalizePropSchema } from '@engine/schema';
 import { madeRequiredBy, requiredProblems, requiredSite } from '@engine/required';
-import { blocksSaving, introducedDiagnostics, validateState } from '@engine/validate';
+import { blocksSaving, introducedDiagnostics, validateState } from '@pipeline/validate';
 import { guaranteesValue, isEmptyPropValue, requiredGap } from '@shared/required';
 import { checkProps, upsertToolSchema, type FieldIssue } from '../../src/agent/macros';
 import { planComponentPackage } from '@engine/component-package';

@@ -11,10 +11,10 @@ import { P } from '@catalogue/dsl';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { getTheme } from '@catalogue/index';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { allTrees } from '@engine/tree';
 import { literalTokenUses, tokenUsageCounts, tokenUsePlaces } from '@engine/tokens';
-import { effectiveTokens } from '@generator/index';
+import { effectiveTokens } from '@engine/effective-tokens';
 
 const TEAL = 'color.custom-teal';
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;

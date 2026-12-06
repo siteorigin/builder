@@ -4,7 +4,7 @@ import type { ProjectState, TextStyleValue, TokenDef } from '@shared/types';
 import type { PackRefusal } from '@shared/api';
 import { followToken, followedText, textMetrics, tokenVar } from '@shared/styles';
 import { buttonStyleIds, tokenFollowers } from '@shared/button-styles';
-import { effectiveTokens } from '@generator/index';
+import { effectiveTokens } from '@engine/effective-tokens';
 import { hasDarkPalette, type PaletteScheme } from '@shared/color-scheme';
 import { strongShade, huesDiffer } from '@shared/palette';
 import { toHex6 } from '@shared/color';

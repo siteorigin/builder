@@ -2,7 +2,7 @@ import type { ComponentDefinition, ProjectState } from '@shared/types';
 import { TURNSTILE_PROP, asksTurnstile, isFormDefinition, turnstileOn } from '@shared/form-contract';
 import { CONSENT_CHOICE_ATTR, TURNSTILE_ORIGIN, asksConsent } from '@shared/integrations';
 import { siteShowsCode, type CodeTest } from './checks';
-import { defFile } from './index';
+import { defFile } from '@shared/component-paths';
 import { derived } from './cache';
 
 /**

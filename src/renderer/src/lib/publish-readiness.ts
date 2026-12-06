@@ -4,8 +4,8 @@
  * them; Publish changes publishes only while there are none, and otherwise opens the dialog at the first of them.
  */
 import { expiredHeaderNotices, publicationPlan, type PublicationPlan } from '@generator/checks';
-import { localUrlDiagnostics, searchSocketNote, websiteFormNotes } from '@engine/validate';
-import { hostFormNotes, withHostFormNotes } from '@engine/website-forms';
+import { localUrlDiagnostics, searchSocketNote, websiteFormNotes } from '@pipeline/validate';
+import { hostFormNotes, withHostFormNotes } from '@pipeline/website-forms';
 import type { HostingProviderId } from '@shared/hosting';
 import { holdingMode, type HoldingMode } from '@shared/site-visibility';
 import { todayDate } from '@shared/dates';

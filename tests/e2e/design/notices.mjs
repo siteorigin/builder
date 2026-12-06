@@ -93,12 +93,13 @@ const alias = {
   '@catalogue': resolve('src/catalogue'),
   '@agent': resolve('src/agent'),
   '@runtime': resolve('src/runtime'),
-  '@generator': resolve('src/generator')
+  '@generator': resolve('src/generator'),
+  '@pipeline': resolve('src/pipeline')
 };
 const server = await createServer({ configFile: false, logLevel: 'silent', resolve: { alias }, server: { middlewareMode: true, hmr: false }, appType: 'custom' });
 const { loadBundledPacks } = await server.ssrLoadModule(resolve('src/main/packs/installed.ts'));
 const { createStarterState } = await server.ssrLoadModule(resolve('src/catalogue/starters.ts'));
-const { applyOperations } = await server.ssrLoadModule(resolve('src/engine/apply.ts'));
+const { applyOperations } = await server.ssrLoadModule(resolve('src/pipeline/apply.ts'));
 const { shellMenu } = await server.ssrLoadModule(resolve('src/engine/tree.ts'));
 await loadBundledPacks(resolve('.'));
 function renamed(many) {

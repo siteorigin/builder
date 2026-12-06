@@ -14,7 +14,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import type { ProjectState } from '@shared/types';
 import type { RecordTable } from '@shared/record-table';
 import { createStarterState } from '@catalogue/starters';
-import { assetUsages } from '@engine/apply';
+import { assetUsages } from '@pipeline/apply';
 import { run } from './fixtures/seo-site';
 
 /** Each read's own ID, which names its progress and its Cancel (#3691). */
@@ -32,7 +32,7 @@ const ENTRY = [
   `import { ImportDialog } from ${src('renderer/src/panels/ImportDialog')};`,
   `import { ConfirmHost } from ${src('renderer/src/components/ConfirmDialog')};`,
   `import { useStore } from ${src('renderer/src/store')};`,
-  `import { applyOperations } from ${src('engine/apply')};`,
+  `import { applyOperations } from ${src('pipeline/apply')};`,
   'window.mount = (state, assetUsage, collection) => {',
   '  flushSync(() => useStore.setState({',
   "    screen: 'editor', snapshot: { workspaceKey: 'w', dir: '/project', state, assetUsage, missingAssets: [], revision: 1, history: { canUndo: false, canRedo: false, entries: [] }, readOnly: null }, pageId: state.site.homePageId,",
@@ -100,7 +100,7 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {

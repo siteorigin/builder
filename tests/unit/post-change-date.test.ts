@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import type { ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { changeDatePlan, futureDateWarning, futureDraftNote, postRows } from '../../src/renderer/src/lib/posts';
 
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;

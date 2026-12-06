@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { isCloudCopyDocument, readProject, stateToDocs } from '../../src/main/project/documents';
 import { ProjectSession } from '../../src/main/project/session';
 import { SCHEMA_VERSION, type ProjectState } from '@shared/types';

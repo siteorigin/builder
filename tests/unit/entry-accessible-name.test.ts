@@ -8,7 +8,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import type { ElementNode, GraphNode, OwnerRef, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 
 /** Renderer code, outside the Node type-check project: loaded by path at run time. */
 const PANEL_PATH = '../../src/renderer/src/panels/EntryFields';

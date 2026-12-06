@@ -11,7 +11,7 @@ import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { assetUsages } from '@engine/apply';
+import { assetUsages } from '@pipeline/apply';
 import { run } from './fixtures/seo-site';
 import { appCss, controlHeights } from './control-heights';
 
@@ -26,7 +26,7 @@ const ENTRY = [
   `import { PostsPanel } from ${src('renderer/src/panels/PostsPanel')};`,
   `import { ConfirmHost } from ${src('renderer/src/components/ConfirmDialog')};`,
   `import { useStore } from ${src('renderer/src/store')};`,
-  `import { applyOperations } from ${src('engine/apply')};`,
+  `import { applyOperations } from ${src('pipeline/apply')};`,
   // `extra` goes into the snapshot: its publishing status (#3068).
   'window.mount = (state, assetUsage, extra) => {',
   '  flushSync(() => useStore.setState({',
@@ -79,7 +79,7 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {

@@ -9,7 +9,7 @@ import { join, resolve } from 'node:path';
 import type { AiEvent, ChatContext, ChatMessage, ProviderId } from '@shared/api';
 import type { ElementRef, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { validateState } from '@engine/validate';
+import { validateState } from '@pipeline/validate';
 import { LIMITS, Orchestrator } from '@agent/orchestrator';
 import { estimateRequestTokens, estimateTokens } from '@agent/budget';
 import type { AgentModelAdapter, CanonicalItem, CanonicalModelRequest, ModelCapabilities, ModelEvent } from '@agent/types';

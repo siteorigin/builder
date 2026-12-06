@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import type { InstanceNode, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { instancesOf, placementCounts, placesOf } from '@engine/tree';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { ProjectSession } from '../../src/main/project/session';
 import { keepPagesValid } from '@shared/model';
 import { componentDocPath } from '../../src/main/project/documents';

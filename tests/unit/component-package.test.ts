@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import sharp from 'sharp';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
-import { defKey } from '@generator/index';
+import { defKey } from '@shared/component-paths';
 import type { VariantRequest } from '../../src/main/project/media-client';
 import type { ComponentDefinition, ElementNode, InstanceNode, ProjectState } from '@shared/types';
 import { SCHEMA_VERSION } from '@shared/types';
@@ -35,9 +35,11 @@ vi.mock('electron', () => ({
 }));
 
 const { createStarterState } = await import('@catalogue/starters');
-const { applyOperations } = await import('@engine/apply');
-const { validateState } = await import('@engine/validate');
-const { generateProject, effectiveTokens, defFile } = await import('@generator/index');
+const { applyOperations } = await import('@pipeline/apply');
+const { validateState } = await import('@pipeline/validate');
+const { generateProject } = await import('@generator/index');
+const { effectiveTokens } = await import('@engine/effective-tokens');
+const { defFile } = await import('@shared/component-paths');
 const { resolvedCss } = await import('@shared/color-scheme');
 const { decodeComponentPackage } = await import('@shared/component-package');
 const { importAsset, stopMediaWorker } = await import('../../src/main/project/assets');

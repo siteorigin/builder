@@ -15,9 +15,9 @@ import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { tok } from '@catalogue/dsl';
 import { projectDesign } from './fixtures/packs';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { slotAccepts } from '@engine/slots';
-import { blocksSaving, validateState } from '@engine/validate';
+import { blocksSaving, validateState } from '@pipeline/validate';
 import { nodeLabel, slotInsertAt } from '@shared/insert-at';
 import {
   createSlotOps,

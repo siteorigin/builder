@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import type { InstanceNode, ProjectState, RichText } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { installComponent, makeInstance } from '@engine/install';
 import { collectionGrantRefusal } from '@shared/collection-grant';
 import { checkAuthority, type Authority } from '@agent/scope';

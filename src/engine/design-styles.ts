@@ -1,0 +1,55 @@
+import type { ComponentDefinition, GraphNode, InstanceNode, ResponsiveScope, ResponsiveStyles } from '@shared/types';
+import { CONTAINER_SCOPES, isImageAppearPreset, parseStyleScopeKey } from '@shared/types';
+import { customDisplay, resolveVisibility } from '@shared/styles';
+import { hasBackgroundImage } from '@shared/background-image';
+import { axesOf, selectedVariantStyles } from '@shared/variants';
+
+/**
+ * The display that shows a design's node again where nothing else sets one: what the theme gives this kind of
+ * element (a bound appearance counts as a button); `revert` would fall back to the browser's default instead.
+ */
+export function naturalDisplay(node: GraphNode | undefined): string {
+  // A picture entering is its frame, which lays the picture out as a flex box (see SoImage).
+  if (node?.kind === 'image' && isImageAppearPreset(node.appear)) return 'flex';
+  return node?.kind === 'image' || node?.kind === 'icon' ? 'block' : node?.kind === 'link' ? (node.appearance === 'link' || node.appearance === 'plain' ? 'inline' : 'inline-flex') : 'revert';
+}
+/** Whether a design, or a placement in it, sets a background image anywhere. */
+export function designHasMedia(def: ComponentDefinition): boolean {
+  const tree = def.tree;
+  if (!tree) return false;
+  return Object.values(tree.nodes).some((n) => hasBackgroundImage(n.styles) || (n.kind === 'instance' && Object.values(n.overrides ?? {}).some((o) => hasBackgroundImage(o)))) || axesOf(def).some(([, a]) => Object.values(a.options).some((o) => Object.values(o.styles ?? {}).some((st) => hasBackgroundImage(st))));
+}
+/**
+ * An item's own rule is stronger than the part's design and shared rules, so a display it sets (its layout) would
+ * also show it where those hide every item. In each size range where a weaker layer hides the part and the item says
+ * nothing about its own visibility, the item stays hidden too.
+ */
+export function keepWeakerHides(def: ComponentDefinition, inst: InstanceNode, partId: string, own: ResponsiveStyles): ResponsiveStyles {
+  const nodeId = def.parts[partId].nodeId;
+  const layers = [def.tree?.nodes[nodeId]?.styles, ...selectedVariantStyles(def, inst.variants, nodeId), inst.overrides?.[partId]].filter(Boolean) as ResponsiveStyles[];
+  // What the weaker rules end on in a range, in cascade order: a hide, or a display that shows the part. Hides are
+  // read folded, as the stylesheet writes them (see resolveVisibility); an explicit show writes a display of its own
+  // (see unhider), and so does a layout. Within one rule visibility has the last word.
+  const hiddenAt = (range: Exclude<ResponsiveScope, 'base'>) => {
+    let hidden = false;
+    for (const raw of layers) {
+      const folded = resolveVisibility(raw);
+      for (const s of ['base', range] as const) {
+        if (folded[s]?.hidden === true) hidden = true;
+        else if (raw[s]?.hidden === false || raw[s]?.layout !== undefined) hidden = false;
+      }
+    }
+    return hidden;
+  };
+  // An item that sets no display of its own shows wherever the weaker rules show the part. Where they lay it out by the
+  // container's width, a hide for a whole screen size would hide it where the rest are shown: it is left to them.
+  const writesDisplay = (rs: ResponsiveStyles | undefined) => Object.entries(rs ?? {}).some(([k, r]) => !parseStyleScopeKey(k)?.state && !!r && typeof r === 'object' && (r.layout !== undefined || r.hidden === false || customDisplay(r.customCss) !== undefined));
+  if (!writesDisplay(own) && layers.some((l) => CONTAINER_SCOPES.some((c) => l[c]?.layout !== undefined || customDisplay(l[c]?.customCss) !== undefined))) return own;
+  let out = own;
+  for (const range of ['phone', 'tablet', 'desktop'] as const) {
+    if (!hiddenAt(range) || own.base?.hidden !== undefined || own[range]?.hidden !== undefined) continue;
+    if (out === own) out = structuredClone(own);
+    out[range] = { ...(out[range] ?? {}), hidden: true };
+  }
+  return out;
+}

@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 import ts from 'typescript';
 
 const ROOT = resolve(__dirname, '../..');
-const CORE = ['src/agent', 'src/engine', 'src/generator', 'src/main', 'src/preload', 'src/renderer', 'src/runtime', 'src/shared', 'scripts'];
+const CORE = ['src/agent', 'src/engine', 'src/generator', 'src/main', 'src/pipeline', 'src/preload', 'src/renderer', 'src/runtime', 'src/shared', 'scripts'];
 /** Every folder of the catalogue would be a theme; the files there are the pack format and what assembles the packs. */
 const FOLDERS = readdirSync(join(ROOT, 'src/catalogue'), { withFileTypes: true })
   .filter((entry) => entry.isDirectory())
@@ -25,7 +25,7 @@ const sources = (dir: string): string[] =>
 /** The repository path an import names, or undefined for a package. */
 function target(from: string, specifier: string): string | undefined {
   // The aliases (tsconfig.base.json) are each named for their folder under src/.
-  const alias = /^@(shared|engine|generator|catalogue|agent|runtime|renderer)\/(.*)$/.exec(specifier);
+  const alias = /^@(shared|engine|generator|pipeline|catalogue|agent|runtime|renderer)\/(.*)$/.exec(specifier);
   if (alias) return posix.join('src', alias[1] === 'renderer' ? 'renderer/src' : alias[1], alias[2]);
   return specifier.startsWith('.') ? posix.join(posix.dirname(from), specifier) : undefined;
 }

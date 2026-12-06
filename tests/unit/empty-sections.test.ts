@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { InstanceNode, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { installComponent, makeInstance } from '@engine/install';
-import { validateState } from '@engine/validate';
+import { validateState } from '@pipeline/validate';
 import { emptySections } from '@generator/checks';
 import { emptySectionWarnings } from '../../src/main/export';
 import { withManagedLists } from './fixtures/empty-sections-designs';

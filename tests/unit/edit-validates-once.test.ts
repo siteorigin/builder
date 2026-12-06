@@ -13,8 +13,8 @@ import { projectDesign } from './fixtures/packs';
 
 const cored: ProjectState[] = [];
 const advised: ProjectState[] = [];
-vi.mock('@engine/validate', async (load) => {
-  const real = await load<typeof import('@engine/validate')>();
+vi.mock('@pipeline/validate', async (load) => {
+  const real = await load<typeof import('@pipeline/validate')>();
   return {
     ...real,
     coreValidation: (state: ProjectState, ...rest: unknown[]) => {
@@ -44,8 +44,8 @@ const { createStarterState } = await import('@catalogue/starters');
 const { getTheme } = await import('@catalogue/index');
 const { definitionHash } = await import('@shared/definition-hash');
 const { ProjectSession } = await import('../../src/main/project/session');
-const { adviceValidation, validateState } = await import('@engine/validate');
-const { applyOperations } = await import('@engine/apply');
+const { adviceValidation, validateState } = await import('@pipeline/validate');
+const { applyOperations } = await import('@pipeline/apply');
 const { themeUpdates } = await import('@engine/theme-updates');
 
 const header = getTheme('foundation').components.find((c) => c.componentId === 'shell.header')!;

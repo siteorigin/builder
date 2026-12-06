@@ -15,7 +15,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import type { ProjectState, RichText } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { generateProject, publishedHead } from '@generator/index';
 import { linkEventsScript } from '@generator/link-events';
 import { CONSENT_BANNER, CONSENT_CSS, CONSENT_SETTINGS } from '@generator/privacy-consent';
@@ -307,7 +307,7 @@ describe.skipIf(!browserInstalled)('counted links in the Posts writer', { timeou
     const out = (await build({
       configFile: false,
       logLevel: 'silent',
-      resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'catalogue', 'runtime'].map((d) => [`@${d}`, resolve(`src/${d}`)])) },
+      resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'runtime'].map((d) => [`@${d}`, resolve(`src/${d}`)])) },
       build: { write: false, minify: false, lib: { entry: resolve('src/renderer/src/lib/post-dom.ts'), formats: ['iife'], name: 'postDom' } }
     })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
     script = (Array.isArray(out) ? out[0] : out).output[0].code;

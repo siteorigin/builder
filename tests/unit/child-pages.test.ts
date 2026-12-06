@@ -6,9 +6,9 @@
 import { describe, expect, it } from 'vitest';
 import type { InstanceNode, ListItem, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { headerMenu, headerMenuSlot, headerMenuSlotUnder } from '@engine/tree';
-import { validateState } from '@engine/validate';
+import { validateState } from '@pipeline/validate';
 import { generateProject, pageFile, redirectFile } from '@generator/index';
 import { pageParents, pageRows, pagesWithin, planRouteMove, routeFolder, routeLeaf, routeWithin } from '@shared/page-tree';
 import { suggestRoute, validateRoute } from '@shared/routes';

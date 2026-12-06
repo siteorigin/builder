@@ -11,8 +11,8 @@ import type { ProjectState } from '@shared/types';
 // The whole check (the one diagnostics shows) is its core and its advice, each worked out for a state.
 const checked: ProjectState[] = [];
 const advised: ProjectState[] = [];
-vi.mock('@engine/validate', async (load) => {
-  const real = await load<typeof import('@engine/validate')>();
+vi.mock('@pipeline/validate', async (load) => {
+  const real = await load<typeof import('@pipeline/validate')>();
   return {
     ...real,
     coreValidation: (state: ProjectState, ...rest: unknown[]) => {

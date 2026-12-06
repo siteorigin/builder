@@ -16,7 +16,7 @@ import type { EditOperation } from '@shared/ops';
 import type { ProjectSnapshot } from '@shared/api';
 import type { ComponentDefinition, InstanceNode, OwnerRef, ProjectState, PropSchema, RichText } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { generateProject } from '@generator/index';
 import { parseCodeText } from '@shared/code-text';
 import { checkSvelteSource, withoutCodeMarkers } from '../../src/main/codecheck';

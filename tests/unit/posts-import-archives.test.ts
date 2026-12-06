@@ -8,13 +8,13 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { ProjectState, RichText } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { validateOperation, type EditOperation } from '@shared/ops';
 import { redirectRecords } from '@shared/redirects';
 import { readMarkdownFolder } from '../../src/main/posts-import/folder';
 import { planOperations, planPostImport, selectPlan } from '../../src/main/posts-import/plan';
 import { generateHostRedirects } from '@generator/host-redirects';
-import { publishedState } from '@generator/index';
+import { publishedState } from '@engine/published-state';
 import { postImportPreview } from '../../src/main/posts-import/preview';
 import { cpuTime } from './cpu-time';
 

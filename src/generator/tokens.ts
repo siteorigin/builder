@@ -4,20 +4,11 @@ import { isSafeCssValue, linkOf, followedText, textLinkLeadsToText, textMetrics,
 import { getTheme } from '@catalogue/index';
 import { fontFamilies, usedPackFonts } from '@catalogue/fonts';
 import { fontFaceCss, fontLicenseNotice, fontsInUse, fontUnicodeRange, projectFontFamilies } from '@shared/fonts';
-import { colorSchemeMode, darkValue, withDarkPalette, type PaletteScheme } from '@shared/color-scheme';
+import { colorSchemeMode, darkValue } from '@shared/color-scheme';
 import { derived, type GenerationCache } from './cache';
 import { websiteState, FONTS_DIR } from './primitives';
+import { effectiveTokens } from '@engine/effective-tokens';
 
-/**
- * The site's tokens: the theme's and the project's own, with the project's values. The dark palette (see
- * shared/color-scheme.ts) lays its own colours over them, whether or not visitors can see it.
- */
-export function effectiveTokens(state: ProjectState, scheme: PaletteScheme = 'light'): TokenDef[] {
-  const theme = getTheme(state.site.themeId);
-  const list: TokenDef[] = [...theme.tokens, ...state.tokens.custom];
-  const light = list.map((t) => (t.id in state.tokens.overrides ? { ...t, value: state.tokens.overrides[t.id] } : t));
-  return scheme === 'dark' ? withDarkPalette(light, state.tokens.darkOverrides) : light;
-}
 
 function tokenCssValue(v: TokenValue | unknown): string {
   if (v && typeof v === 'object' && 'token' in (v as object)) return `var(${tokenVar((v as { token: string }).token)})`;

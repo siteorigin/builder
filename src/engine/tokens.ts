@@ -2,7 +2,7 @@ import { variantOptions } from '@shared/variants';
 import type { NodeTree, OwnerRef, ProjectState, PropSchema, ResponsiveStyles, TokenDef } from '@shared/types';
 import { isBinding } from '@shared/types';
 import { getTheme } from '@catalogue/index';
-import { effectiveTokens, scrimColorVars } from '@generator/index';
+import { effectiveTokens, scrimColorVars } from './effective-tokens';
 import { colorAtStrength, linkOf, scrimVars, tokenVar } from '@shared/styles';
 import { allTrees, instancesOf } from './tree';
 import { itemStyleRecords } from '@shared/item-styles';

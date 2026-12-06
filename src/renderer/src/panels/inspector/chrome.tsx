@@ -2,7 +2,7 @@ import { type ReactNode, useRef, useEffect, Children, useState } from 'react';
 import { Pilcrow, Heading, Image as ImageIcon, MousePointerClick, Link as LinkIcon, Shapes, SquareDashed, Lock, LockOpen, CircleAlert } from 'lucide-react';
 import type { ProjectState, InstanceNode, GraphNode, ElementRef, PropSchema } from '@shared/types';
 import { followNote } from '@shared/site-name';
-import { effectiveTokens } from '@generator/index';
+import { effectiveTokens } from '@engine/effective-tokens';
 import { displayName } from '@engine/tree';
 import { type SelectionLock, lockCommand } from '../../lib/locks';
 import { useStore } from '../../store';

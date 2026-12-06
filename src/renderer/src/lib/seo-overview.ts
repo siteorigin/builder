@@ -1,6 +1,6 @@
 /**
  * The SEO view's overview (#707): where every page and collection entry stands in search results and link previews,
- * one row per document the view lists, drafts included. The SEO audit (engine/seo-audit.ts) reports by finding and
+ * one row per document the view lists, drafts included. The SEO audit (pipeline/seo-audit.ts) reports by finding and
  * judges only what the website publishes; the overview gives every document a status of its own, from the same
  * metadata (the resolver) and the same rules (the length ranges and the duplicate key), so where both speak they agree.
  *
@@ -20,8 +20,8 @@ import { seoText } from '@shared/seo';
 import { lengthStatus, serpLength } from '@shared/serp';
 import type { ProjectState } from '@shared/types';
 import { archiveMetadata, createSeoResolver } from '@generator/seo-metadata';
-import { readableState } from '@engine/seo-audit';
-import { SEO_DESCRIPTION_RANGE, SEO_TITLE_RANGE, seoDuplicateKey } from '@engine/seo-rules';
+import { readableState } from '@pipeline/seo-audit';
+import { SEO_DESCRIPTION_RANGE, SEO_TITLE_RANGE, seoDuplicateKey } from '@pipeline/seo-rules';
 import { archiveOwnDescription, seoDocuments, seoSubjectKey, type SeoViewSubject } from './seo-view';
 import type { ArchivePage } from '@shared/archives';
 import { auditOnce } from './seo-health';

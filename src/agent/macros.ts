@@ -20,7 +20,7 @@ import { CANONICAL_URL_MAX } from '@shared/seo';
 import { catalogueComponent, catalogueEntries, findTheme, listThemes } from '@catalogue/index';
 import { hasCollections, listsEntries } from '@shared/entry-feed';
 import { FORM_SERVICES, TURNSTILE_PROP, readsFormServices } from '@shared/form-contract';
-import { applyOperation } from '@engine/apply';
+import { applyOperation } from '@pipeline/apply';
 import { definitionPack } from '@engine/install';
 import { sameValue } from '@engine/restore';
 import { displayName, headerMenuSlot, itemLinkPairs, menuRoom, shellMenu } from '@engine/tree';

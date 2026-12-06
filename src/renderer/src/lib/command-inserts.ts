@@ -5,7 +5,7 @@
  */
 import type { ElementRef, OwnerRef, ProjectState } from '@shared/types';
 import { catalogueEntries } from '@catalogue/index';
-import { dependsOn } from '@engine/apply';
+import { dependsOn } from '@pipeline/apply';
 import { catalogueRole, insertAt, insertRole, slotRefuses, slotWhere, whereFor, whereText } from '@shared/insert-at';
 import type { SlotTarget } from '@shared/slot-target';
 import { BASICS, basicHay, basicSpec, projectInsertDefinitions, type InsertSpec } from '@shared/insert-search';

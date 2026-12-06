@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ComponentDefinition, InstanceNode, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { makeInstance } from '@engine/install';
 import type { InspectionRef } from '@shared/inspection';
 import { placementItems } from '@shared/item-styles';

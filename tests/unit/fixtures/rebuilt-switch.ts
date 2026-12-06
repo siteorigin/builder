@@ -5,7 +5,7 @@
 import type { InstanceNode, OwnerRef, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 
 export const byComponent = (s: ProjectState, componentId: string) => Object.values(s.components).find((d) => d.componentId === componentId)!.id;
 export const pageOwner = (s: ProjectState, title: string): OwnerRef => ({ kind: 'page', id: Object.values(s.pages).find((p) => p.title === title)!.id });

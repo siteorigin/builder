@@ -9,7 +9,7 @@ import { cascadeStyles, styleWinnerInRange, type StyleLayer, type StylePropDef }
 import { designLayers, startingVariants } from '@shared/variants';
 import { itemStylesOf } from '@shared/item-styles';
 import { findParent } from '@engine/tree';
-import { isCardLink, isCarouselTrack } from '@generator/card-links';
+import { isCardLink, isCarouselTrack } from '@engine/card-links';
 import { treeFor } from '@shared/model';
 
 /** The styles that place an item in its parent grid. */

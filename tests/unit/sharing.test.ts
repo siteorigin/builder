@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AssetRecord, PageDoc, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { generateProject, pageFile } from '@generator/index';
 import { defaultPageTitle, pageSharing } from '@shared/sharing';
 import { searchSummary, sharingView } from '../../src/renderer/src/lib/sharing';

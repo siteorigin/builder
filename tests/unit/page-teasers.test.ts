@@ -16,11 +16,11 @@ import { P } from '@catalogue/dsl';
 import { FOUNDATION_AUTHOR, projectDesign } from './fixtures/packs';
 
 const { managed } = FOUNDATION_AUTHOR;
-import { applyOperations, pageLinkReferences } from '@engine/apply';
+import { applyOperations, pageLinkReferences } from '@pipeline/apply';
 import { pageLinkUses } from '@engine/page-links';
 import { normalizePropSchema } from '@engine/schema';
 import { contractConflicts } from '@engine/theme-updates';
-import { validateState } from '@engine/validate';
+import { validateState } from '@pipeline/validate';
 import { generateProject, pageFile, resolveInstanceProps } from '@generator/index';
 import { unlinkedButtons } from '@generator/checks';
 import { effectiveItem, inheritedValue } from '@shared/page-teasers';

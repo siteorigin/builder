@@ -34,7 +34,7 @@ import { shellVersions, websiteShellMarks } from '@engine/tree';
 import { archiveLayout, codePartsHidden, entryArticle, hiddenInDesignEverywhere, hiddenInTree, treeParents, walkRendered, type Scope } from './checks';
 import { prepareLoops, type LoopPlace } from './collection-loops';
 import { isDraftEntry, siteEntries } from '@shared/collections';
-import { publishedState } from './index';
+import { publishedState } from '@engine/published-state';
 
 /** Where a table renders: the component whose markup draws it, by its table property, and its node. */
 export interface TableRenderSite {
@@ -67,27 +67,6 @@ export { publishesTable };
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
-/**
- * Whether a design's tree shows its own table property `prop` in full: it hands the whole table ({ "$prop": prop }) to
- * a component that publishes it, directly or through another design. A code copy of the design (Convert to code) draws
- * the same table, so its property is marked as the design's placements had it shown: read from the copy's own tree,
- * which holds the properties the conversion adds. Static, like any code component's mark: a branch the design never
- * shows still marks the table it would show.
- */
-export function designPublishesTable(state: ProjectState, def: ComponentDefinition, prop: string, seen = new Set<string>()): boolean {
-  const key = JSON.stringify([def.id, prop]);
-  if (!def.tree || seen.has(key)) return false;
-  seen.add(key);
-  for (const n of Object.values(def.tree.nodes)) {
-    const placed = n?.kind === 'instance' && Object.hasOwn(state.components, n.definitionId) ? state.components[n.definitionId] : undefined;
-    if (n?.kind !== 'instance' || !placed) continue;
-    for (const [k, v] of Object.entries(n.props ?? {})) {
-      if (!isBinding(v) || !('$prop' in v) || v.$prop !== prop || v.field !== undefined) continue;
-      if (placed.kind === 'code' ? publishesTable(placed, k) : designPublishesTable(state, placed, k, seen)) return true;
-    }
-  }
-  return false;
-}
 
 /**
  * A table value as visitors read it: each column with an ID once (its name, '' for none, and its alignment), each row

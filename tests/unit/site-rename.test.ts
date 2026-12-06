@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import type { InstanceNode, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { makeInstance } from '@engine/install';
 import { followNote, followsSiteName, keptCopyrightYear, shownCopyright, siteNameNote } from '@shared/site-name';
 

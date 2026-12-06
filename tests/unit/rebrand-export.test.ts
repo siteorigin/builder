@@ -27,7 +27,7 @@ const { Controller } = await import('../../src/main/controller');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { nameExportedProject } = await import('../../src/main/export');
 const { createStarterState } = await import('@catalogue/starters');
-const { applyOperations } = await import('@engine/apply');
+const { applyOperations } = await import('@pipeline/apply');
 const { packageNameFor } = await import('@shared/project-name');
 
 const TEMPLATE = join(process.cwd(), 'templates/sveltekit-brochure/files');

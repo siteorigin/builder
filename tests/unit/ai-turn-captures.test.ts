@@ -13,7 +13,7 @@ import type { ProjectState } from '@shared/types';
 import type { AiTurnCapture } from '@shared/api';
 import { PREVIEW_MODULE, PREVIEW_PROJECT_STYLES, PREVIEW_SITE_STYLES, type ComponentPreviewSpec } from '@shared/component-preview';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { comparisonSpecs, generateComponentPreview, OWN_STYLE_FILES, rootedUrls } from '@generator/preview';
 import { packFileCopies, type FileMap } from '@generator/index';
 import { previewEntry, devPlugin } from '@runtime/dev-plugin';

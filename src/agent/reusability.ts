@@ -1,5 +1,5 @@
 import type { ProjectState } from '@shared/types';
-import { introducedDiagnostics, type Diagnostic } from '@engine/validate';
+import { introducedDiagnostics, type Diagnostic } from '@pipeline/validate';
 import { isReusabilityWarning } from '@engine/reusability';
 
 /** How many reusability findings one tool result or nudge lists; the rest are counted. */

@@ -14,9 +14,11 @@ import { IMAGE_APPEAR_PRESETS, REVEAL_EDGES, revealParts, revealPreset } from '@
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { P, item, prop } from '@catalogue/dsl';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { entranceCapable } from '@engine/tree';
-import { RUNTIME_DIR, STYLES_DIR, defFile, generateProject, naturalDisplay, pageFile } from '@generator/index';
+import { RUNTIME_DIR, STYLES_DIR, generateProject, pageFile } from '@generator/index';
+import { naturalDisplay } from '@engine/design-styles';
+import { defFile } from '@shared/component-paths';
 import { APPEAR_FILE, appearCss, appearJs, usesAppear } from '@generator/appear';
 import { IMAGE_SVELTE, imageSvelte } from '@generator/runtime-files';
 import { staticHtmlVerdict } from '@generator/static-pages';

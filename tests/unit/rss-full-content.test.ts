@@ -6,11 +6,12 @@
 import { describe, expect, it } from 'vitest';
 import type { ProjectState, RichText } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
-import { generateProject, publishedState } from '@generator/index';
+import { generateProject } from '@generator/index';
+import { publishedState } from '@engine/published-state';
 import { GenerationCache } from '@generator/cache';
 import { RSS_PATH, collectionFeedPath, generateCollectionRssFeed, generateRssFeed, isRssPath } from '@generator/rss';
 import { absoluteHref, articleHtml } from '@generator/article-html';
-import { validateState } from '@engine/validate';
+import { validateState } from '@pipeline/validate';
 import { heldAsMedia } from '../../src/main/project/versions';
 import { copy, run, seoSite } from './fixtures/seo-site';
 import { assertWellFormed } from './fixtures/xml';

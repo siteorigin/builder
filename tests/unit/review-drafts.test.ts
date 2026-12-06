@@ -5,8 +5,10 @@
  */
 import { describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
-import { generateProject, liveRedirects, publishedState } from '@generator/index';
+import { applyOperations } from '@pipeline/apply';
+import { generateProject } from '@generator/index';
+import { liveRedirects } from '@shared/redirects';
+import { publishedState } from '@engine/published-state';
 import { publicationPlan } from '@generator/checks';
 import { reviewChoices, reviewDraftsAsked, reviewPages, reviewState } from '@shared/review-edition';
 

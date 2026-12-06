@@ -3,7 +3,7 @@ import { createStarterState } from '../../src/catalogue/starters';
 import { hidePaths, stripTerminal } from '../../src/main/build-failure';
 import { explainBuildFailure } from '../../src/main/export';
 import { serializeBuildError } from '../../src/runtime/build-diagnostics';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { siteEntries } from '@shared/collections';
 import type { EditOperation } from '@shared/ops';
 

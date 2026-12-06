@@ -4,7 +4,7 @@ import { getTheme, listThemes } from '@catalogue/index';
 import { createStarterState, starterProblem, startersFor, starterTakesSamples, themeSamples } from '@catalogue/starters';
 import { sampleAssetId } from '@engine/theme-content';
 import { showcaseKind, showcasePages } from '@catalogue/showcase';
-import { validateState } from '@engine/validate';
+import { validateState } from '@pipeline/validate';
 import { generateProject } from '@generator/index';
 import { P, prop } from '@catalogue/dsl';
 import { foundationDesign, registerBeside, restorePacks, testPack } from './fixtures/packs';

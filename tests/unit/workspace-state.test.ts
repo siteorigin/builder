@@ -47,7 +47,7 @@ vi.mock('../../src/main/runtime/manager', () => ({
 }));
 
 const { Controller } = await import('../../src/main/controller');
-const { keptSampleKey } = await import('@engine/sample-content');
+const { keptSampleKey } = await import('@pipeline/sample-content');
 
 const dirs: string[] = [];
 const controllers: InstanceType<typeof Controller>[] = [];

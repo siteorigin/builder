@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import type { ComponentDefinition, InstanceNode, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { getTheme } from '@catalogue/index';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { codeContractNames } from '../../src/main/codecheck';
 import { ProjectSession } from '../../src/main/project/session';
 

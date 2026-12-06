@@ -53,7 +53,7 @@ import {
   type BindField
 } from './schema';
 import { setTemplate, templateKindOf } from './storefront-templates';
-import { defFile } from '@generator/index';
+import { defFile } from '@shared/component-paths';
 
 type OpResult = Record<string, unknown>;
 

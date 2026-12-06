@@ -10,8 +10,9 @@ import { chromium, type Browser } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { GraphNode, ProjectState } from "@shared/types";
 import { createStarterState } from "@catalogue/starters";
-import { applyOperations } from "@engine/apply";
-import { STYLES_DIR, generateProject, publishedState } from "@generator/index";
+import { applyOperations } from "@pipeline/apply";
+import { STYLES_DIR, generateProject } from "@generator/index";
+import { publishedState } from '@engine/published-state';
 import { removeRendered, serverHtml } from "./generated-site";
 import { scopedStyles } from "./fixtures/split-layout-styles";
 

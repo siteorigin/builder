@@ -14,7 +14,8 @@ import { createStarterState } from '@catalogue/starters';
 import { Orchestrator } from '@agent/orchestrator';
 import { asksForCollection } from '@agent/tools';
 import type { AgentModelAdapter, CanonicalModelRequest, ModelEvent } from '@agent/types';
-import { generateProject, publishedState } from '@generator/index';
+import { generateProject } from '@generator/index';
+import { publishedState } from '@engine/published-state';
 import { ProjectSession } from '../../src/main/project/session';
 import { removeRendered, serverHtml } from './generated-site';
 

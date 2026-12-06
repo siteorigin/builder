@@ -11,7 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { ComponentDefinition, InstanceNode, OwnerRef, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { makeInstance } from '@engine/install';
 import { P, item, prop, tok } from '@catalogue/dsl';
 import { projectDesign, withoutThemeMotion } from './fixtures/packs';

@@ -5,8 +5,8 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { ProjectState } from '@shared/types';
-import { runSeoAudit } from '@engine/seo-audit';
-import { SEO_DESCRIPTION_RANGE, SEO_TITLE_RANGE } from '@engine/seo-rules';
+import { runSeoAudit } from '@pipeline/seo-audit';
+import { SEO_DESCRIPTION_RANGE, SEO_TITLE_RANGE } from '@pipeline/seo-rules';
 import { countSeoOverviews, seoOverview, seoOverviewOnce, seoOverviewProblems, seoTextStatus, type SeoOverviewRow } from '../../src/renderer/src/lib/seo-overview';
 import { copy, run, auditSite, POST_BODY } from './fixtures/seo-site';
 import { cpuTime } from './cpu-time';

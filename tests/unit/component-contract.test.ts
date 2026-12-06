@@ -10,10 +10,10 @@ import type { ComponentDefinition, GraphNode, InstanceNode, ProjectState, TextNo
 import type { EditOperation } from '@shared/ops';
 import { validateOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
-import { blocksSaving, validateState } from '@engine/validate';
+import { applyOperations } from '@pipeline/apply';
+import { blocksSaving, validateState } from '@pipeline/validate';
 import { madeRequiredBy, requiredProblems } from '@engine/required';
-import { introducedDiagnostics } from '@engine/validate';
+import { introducedDiagnostics } from '@pipeline/validate';
 import { generateProject } from '@generator/index';
 import { axesOf } from '@shared/variants';
 import { ProjectSession } from '../../src/main/project/session';

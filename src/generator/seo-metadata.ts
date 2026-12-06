@@ -23,7 +23,8 @@ import { isCalendarDate } from '@shared/dates';
 import { entryRoute, isDraftEntry, siteEntries } from '@shared/collections';
 import { entryTermLabels } from '@shared/entry-fields';
 import { archiveNoindex, archiveWords, type ArchivePage } from '@shared/archives';
-import { isDraftPage, publishedState } from './index';
+import { isDraftPage } from '@engine/published-state';
+import { publishedState } from '@engine/published-state';
 
 /** One document's metadata, without where it is published: what its own page's `<head>` says. */
 export type SeoMetadata = Omit<EffectiveSeo, 'visibility'>;

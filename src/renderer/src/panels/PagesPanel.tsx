@@ -28,7 +28,7 @@ import { pageLanguage } from '@shared/languages';
 import { translationsToReview } from '@shared/translation-review';
 import { openEditorDestination } from '../lib/open-destination';
 import { editHeaderMenu } from '../lib/edit-header-menu';
-import { isDraftPage } from '@generator/index';
+import { isDraftPage } from '@engine/published-state';
 import { contentSections, offerKey, pageLayoutsOffered, parseOfferKey, prepareSamples, afterSamples } from '../lib/theme-content';
 import { headerOrderPlan, inHeaderMenu } from '../lib/page-navigation';
 import { followsPageOrder, pageHeaderMenu } from '@engine/header-order';

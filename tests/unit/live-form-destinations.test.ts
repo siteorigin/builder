@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import type { EditOperation } from '@shared/ops';
 import type { InstanceNode, OwnerRef, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { GUEST_BATCH_MAX_NEW_ELEMENTS, guestDestinationChange, guestEditProblem } from '@engine/guest-edits';
 import { formDestinationProps } from '@engine/form-destinations';
 

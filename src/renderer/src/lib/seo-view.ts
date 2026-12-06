@@ -8,7 +8,7 @@ import type { SeoSubject } from '@shared/seo';
 import type { Collection, EntryDoc, ProjectState } from '@shared/types';
 import { entryRoute, orderedEntries } from '@shared/collections';
 import { archivePages, archiveWords, groupingName, sameTerm, type ArchivePage, type ArchiveTerm } from '@shared/archives';
-import { publishedState } from '@generator/index';
+import { publishedState } from '@engine/published-state';
 import { readableState } from '@engine/readable-state';
 import { readablePath } from '@shared/routes';
 import { fold } from '@shared/fold';

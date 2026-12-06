@@ -688,7 +688,7 @@ export interface LocalWorkspaceState {
   keptPublicUrl?: { url: string; live: string } | null;
   /**
    * The sample content Project health names that the author chose to keep as it is, each at its own place with its own
-   * value (engine/sample-content.ts, keptSampleKey).
+   * value (pipeline/sample-content.ts, keptSampleKey).
    */
   keptSampleContent?: string[];
   /** What the Component showcase placed to show its designs' defaults and photos, which Project health never names. */

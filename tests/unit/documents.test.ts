@@ -43,8 +43,8 @@ const { findMissingAssetFiles, missingFileDiagnostics } = await import('../../sr
 const { missingAssetsStop, missingWebsiteAssets, pruneWebsiteAssets } = await import('../../src/main/export');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { Controller } = await import('../../src/main/controller');
-const { applyOperations, assetUsages, captureClipboard } = await import('@engine/apply');
-const { validateState } = await import('@engine/validate');
+const { applyOperations, assetUsages, captureClipboard } = await import('@pipeline/apply');
+const { validateState } = await import('@pipeline/validate');
 const { createStarterState } = await import('@catalogue/starters');
 const { downloadName, generateProject, resolveLink, RUNTIME_DIR, LINK_SVELTE } = await import('@generator/index').then(async (g) => ({ ...g, LINK_SVELTE: (await import('@generator/runtime-files')).LINK_SVELTE }));
 const { describeLink, findContent, planReplace } = await import('@shared/find-content');

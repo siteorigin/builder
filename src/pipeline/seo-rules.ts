@@ -22,7 +22,7 @@ import { agentDiscovery } from '@shared/llms';
 import { blocksAiReaders, crawlerAction, crawlerRules, isWholeSitePattern, KNOWN_CRAWLERS, presetAction, type CrawlerKind, type CrawlerRules } from '@shared/crawler-policy';
 import { pagesShowing, SHELL_PARTS } from '@shared/page-shell';
 import { pageLanguage } from '@shared/languages';
-import { pageShell } from './tree';
+import { pageShell } from '@engine/tree';
 import { searchPageRoute } from '@generator/structured-data';
 import { ownSiteAddress, redirectKey, websiteShowsText, type SiteLink } from '@generator/checks';
 import { isLibraryImage } from '@generator/seo-graph';
@@ -30,10 +30,11 @@ import { archiveMetadata } from '@generator/seo-metadata';
 import { sitePublisher } from '@shared/site-identity';
 import { inspectPageStructuredData, typePhrase } from '@shared/page-structured-data';
 import { inspectEntryStructuredData, typePhrase as entryTypePhrase, type EntryStructuredIssue } from '@shared/entry-structured-data';
-import { liveRedirects, publishedState } from '@generator/index';
+import { liveRedirects } from '@shared/redirects';
+import { publishedState } from '@engine/published-state';
 import { loopEntries } from '@generator/collection-loops';
 import { listedDocuments } from '@generator/llms';
-import { bodyImageProblems } from './collections';
+import { bodyImageProblems } from '@engine/collections';
 import type { SeoAuditContext, SeoAuditRule } from './seo-audit';
 
 /**

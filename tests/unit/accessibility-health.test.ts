@@ -6,9 +6,9 @@
 import { describe, expect, it } from 'vitest';
 import type { ComponentDefinition, ElementNode, GraphNode, InstanceNode, LinkNode, PageDoc, ProjectState, RepeatNode, TextNode } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { makeInstance } from '@engine/install';
-import { adviceValidation, coreValidation, diagnosticKey, joinValidation, validateState, type Diagnostic } from '@engine/validate';
+import { adviceValidation, coreValidation, diagnosticKey, joinValidation, validateState, type Diagnostic } from '@pipeline/validate';
 import { ValidationCache } from '@engine/validation-cache';
 import { destinationForDiagnostic, destinationLabel } from '../../src/renderer/src/lib/destinations';
 

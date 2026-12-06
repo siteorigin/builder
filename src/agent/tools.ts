@@ -11,12 +11,12 @@ import { TEXT_LIMITS } from '@shared/text-limits';
 import { catalogueComponent, findTheme, listThemes, searchCatalogue, type CatalogueEntry, type ThemePack } from '@catalogue/index';
 import { ICONS } from '@shared/icons';
 import { assetIconValue, isSvgIconAsset } from '@shared/asset-icons';
-import { sourceHash, assetUsages } from '@engine/apply';
+import { sourceHash, assetUsages } from '@pipeline/apply';
 import { documentTypeLabel } from '@shared/document-files';
 import { videoTypeLabel } from '@shared/video-files';
 import { audioTypeLabel } from '@shared/audio-files';
 import { LINK_HELP_MARK, VIDEO_HELP_MARK } from './propschema';
-import type { Diagnostic } from '@engine/validate';
+import type { Diagnostic } from '@pipeline/validate';
 import type { RebuildBrief } from './theme-rebuild';
 import type { ModelCapabilities, ToolDefinition } from './types';
 import { colorSchemeMode, hasDarkPalette, type PaletteScheme } from '@shared/color-scheme';
@@ -100,14 +100,14 @@ import { hasCode } from '@shared/site-code';
 import { runsOnNode } from '@shared/deploy-target';
 import { hasCollections } from '@shared/entry-feed';
 import { MANAGED_COMPONENT_ARGS, MANAGED_COMPONENT_BRIEF, MANAGED_COMPONENT_DESCRIPTION, MANAGED_COMPONENT_FOCUSED_DESCRIPTION, managedComponentSchema, runManagedComponent } from './managed-component';
-import { contentModeOn, contentModeRefusal } from '@engine/content-mode';
+import { contentModeOn, contentModeRefusal } from '@pipeline/content-mode';
 import { runSelectionTool, SELECTION_ARGS, SELECTION_BRIEFS, SELECTION_DESCRIPTIONS, selectionHasList, selectionTakesBackground, selectionTools, type SelectionTarget } from './selection';
 import { DEFINITION_ARGS, DEFINITION_BRIEFS, DEFINITION_DESCRIPTIONS, definitionAbridged, definitionTools, runDefinitionTool, type DefinitionTarget, type DefinitionToolName } from './definition';
 import { examplesFor, exampleSection } from './examples';
 import { REQUEST_TOOLS_BRIEF, REQUEST_TOOLS_DESCRIPTION, TOOL_GROUPS } from './tool-groups';
 import { LIST_VERSIONS_ARGS, LIST_VERSIONS_BRIEF, LIST_VERSIONS_DESCRIPTION, RESTORE_VERSION_ARGS, RESTORE_VERSION_BRIEF, RESTORE_VERSION_DESCRIPTION, REVIEW_VERSION_ARGS, REVIEW_VERSION_BRIEF, REVIEW_VERSION_DESCRIPTION, runListVersions, runRestoreVersion, runReviewVersion, type VersionToolHost } from './version-tools';
 import { ENTRY_FIELDS, PAGE_FIELDS, SITE_FIELDS, locate } from '@engine/locate';
-import { CODE_OPERATIONS, developerModeReason } from '@engine/developer-mode';
+import { CODE_OPERATIONS, developerModeReason } from '@pipeline/developer-mode';
 import { changedComponents, componentWarnings, introducedReusability } from './reusability';
 import { runValidateProject, VALIDATE_ARGS, VALIDATE_BRIEF, VALIDATE_DESCRIPTION, VALIDATE_FOCUSED_BRIEF } from './validation';
 import { runUpdateBrief, UPDATE_BRIEF_ARGS, UPDATE_BRIEF_BRIEF, UPDATE_BRIEF_DESCRIPTION, type BriefWriteAllowance } from './brief-tools';
@@ -115,7 +115,7 @@ import { readTasks, runUpdateTasks, UPDATE_TASKS_ARGS, UPDATE_TASKS_BRIEF, UPDAT
 import { executeNoteTool, NOTE_TOOL_ARGS, NOTE_TOOL_BRIEFS, NOTE_TOOL_DESCRIPTIONS, NOTE_TOOLS, type NoteToolHost, type NoteToolName } from './note-tools';
 import { layoutLabel, OP_REACH, type AuthorityGrants, type RequestedScope } from './scope';
 import { collectionRouteOwner, hasArchivePages, hasDetailPages } from '@shared/collections';
-import { importOffer } from '@engine/content-import';
+import { importOffer } from '@pipeline/content-import';
 import { digestComponentInspection, inspectionSteps, MAX_CASES, planComponentInspection, resolveInspectTarget } from './component-inspection';
 import type { ComponentPreviewResult, ComponentPreviewStep } from '@shared/component-preview';
 import type { PreviewControlResult, PreviewControlSettings } from '@shared/preview-control';
@@ -124,7 +124,7 @@ import { LAYOUT_TARGET, MAX_LAYOUT_TARGETS, resolveLayoutTargets, targetRef } fr
 import { answered, applyFailure, MAX_RESULT_CHARS, stamp, toolError, type ResultOutcome, type ToolOutcome } from './result';
 import { confirmAssetRemovals, type AssetRemovalChoice } from './asset-removal';
 import { MAX_REVIEW_WIDTH, MIN_REVIEW_WIDTH, pickReviewPages, reviewPages, reviewRoutes, reviewWidths, type ReviewEditionManifest, type ReviewPage, type ReviewWidth } from '@shared/review-edition';
-import { publishedState } from '@generator/index';
+import { publishedState } from '@engine/published-state';
 import { DEFAULT_FILE_PAGE, MAX_FILE_PAGE } from './attached-files';
 import { textFilePart } from '@shared/chat-text-files';
 import { FETCH_WEB_PAGE_ARGS, FETCH_WEB_PAGE_BRIEF, FETCH_WEB_PAGE_DESCRIPTION, runFetchWebPage, type WebPageReads } from './web-page-tool';
@@ -1295,7 +1295,7 @@ export function toolsForRun(
 
 /**
  * The operations Content mode (#2403) can let through: an element's words, pictures and links, a page's title and search
- * details and a picture's descriptions. Posts are written with their own tools. engine/content-mode.ts decides each one.
+ * details and a picture's descriptions. Posts are written with their own tools. pipeline/content-mode.ts decides each one.
  */
 const CONTENT_OPERATIONS = new Set<OperationType>(['node.setContent', 'instance.setProp', 'instance.resetProp', 'page.update', 'asset.update']);
 
@@ -1329,7 +1329,7 @@ const CONTENT_MODE_WITHHELD: ReadonlySet<string> = new Set<string>([
   ...SOURCE_CHANGE_TOOLS,
   ...ENDPOINT_TOOLS.filter((n) => !ENDPOINT_READS.includes(n)),
   // Which store the site sells from, the server code that asks it, and which product or collection a component shows,
-  // which Content mode keeps as the design chose it (engine/content-mode.ts) (#3222).
+  // which Content mode keeps as the design chose it (pipeline/content-mode.ts) (#3222).
   'connect_shopify_demo',
   'install_shopify_endpoints',
   'bind_shopify_product',

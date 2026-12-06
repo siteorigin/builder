@@ -1,9 +1,9 @@
 /** Style rules: each design's and placement's scoped, responsive and state CSS, and the site's stylesheets made from them. */
 import type { AssetRecord, ComponentDefinition, GraphNode, InstanceNode, ListProp, NodeTree, OwnerRef, ProjectState, RepeatNode, ResponsiveScope, StyleState, ResponsiveStyles, StyleValue, UiStateSchema } from '@shared/types';
-import { isCollectionLoop, repeatProp, CONTAINER_SCOPES, STYLE_SCOPES, STYLE_STATES, isImageAppearPreset, isContainerScope, isGroupStyleState, parseStyleScopeKey, styleScopeKey, type ContainerScope, type GroupStyleState, type StyleScope } from '@shared/types';
+import { isCollectionLoop, repeatProp, CONTAINER_SCOPES, STYLE_SCOPES, STYLE_STATES, isContainerScope, isGroupStyleState, parseStyleScopeKey, styleScopeKey, type ContainerScope, type GroupStyleState, type StyleScope } from '@shared/types';
 import { sitePageTransition } from '@shared/motion';
 import { INTERACTION_GROUP_CLASS, groupLookup, partInInteractionGroup } from '@shared/interaction-groups';
-import { CONTAINER_QUERIES, MEDIA_QUERIES, containerStyleError, REDUCED_MOTION_QUERY, MOTION_OK_QUERY, STATE_MOTION_PROPS, TRANSLATE_DECL, hasStateStyles, isStateStyleProp, isValidGradient, backgroundImageLayers, customDisplay, displayWinner, resolveVisibility, styleDeclOrder, COLUMN_START_DECL, styleFallbackCss, styleReducedMotionCss, styleToCss, tokenVar, wideOnlyStyle, withColumnSizes, hasStylePropRef, isStylePropRef, styleBindingProblem, stylePropVar } from '@shared/styles';
+import { CONTAINER_QUERIES, MEDIA_QUERIES, containerStyleError, REDUCED_MOTION_QUERY, MOTION_OK_QUERY, STATE_MOTION_PROPS, TRANSLATE_DECL, hasStateStyles, isStateStyleProp, isValidGradient, backgroundImageLayers, customDisplay, displayWinner, resolveVisibility, styleDeclOrder, COLUMN_START_DECL, styleFallbackCss, styleReducedMotionCss, styleToCss, wideOnlyStyle, withColumnSizes, hasStylePropRef, isStylePropRef, styleBindingProblem, stylePropVar } from '@shared/styles';
 import { RANGE_WIDTHS, SCRIM_PROPERTY_CSS, SCRIM_VAR, backgroundImageAt, backgroundImageDecls, paintDecls, resetDecls } from './background';
 import { hasBackgroundImage } from '@shared/background-image';
 import { DRAFT_NOTE_CSS, PAGE_TRANSITION_CSS } from './runtime-files';
@@ -11,7 +11,7 @@ import { sha256Hex } from '@shared/sha256';
 import { axesOf, selectedVariantStyles } from '@shared/variants';
 import { itemOverrideClass, liveItemStyles } from '@shared/item-styles';
 import { listEmptyMessage } from '@shared/collection-rows';
-import { brokenCardKeys, isCarouselTrack } from './card-links';
+import { brokenCardKeys, isCarouselTrack } from '@engine/card-links';
 import { declaredState, overlayProblem, repeatFilterProblem } from '@engine/schema';
 import { derived, isTracked } from './cache';
 import { SHOPIFY_CART_CSS, sellsOnline } from './shopify-cart';
@@ -23,9 +23,12 @@ import { THEME_TOGGLE_CSS, usesThemeToggle } from './color-scheme';
 import { LANGUAGE_SELECTOR_CSS } from './language-selector';
 import { CONSENT_CSS, showsConsent } from './privacy-consent';
 import { perRun } from './structured-data';
-import { defKey, safeIdent, designCalled, calledFor, parentMap } from './primitives';
+import { designCalled, calledFor, parentMap } from './primitives';
+import { defKey } from '@shared/component-paths';
 import { usesLanguageSelector } from './translations';
-import { safeDecl, effectiveTokens, inComment } from './tokens';
+import { safeDecl, inComment } from './tokens';
+import { nodeClass, variantClass, overrideClass, pageNodeClass } from '@shared/component-names';
+import { naturalDisplay, designHasMedia, keepWeakerHides } from '@engine/design-styles';
 
 /**
  * `wide` holds rules for tablet and desktop together (everything above phone width); `reduced`, the rules for
@@ -155,15 +158,6 @@ function nodeDisplay(layout: unknown): string | null {
   return layout === 'stack' || layout === 'row' ? 'flex' : layout === 'grid' ? 'grid' : layout === 'block' ? 'block' : null;
 }
 
-/**
- * The display that shows a design's node again where nothing else sets one: what the theme gives this kind of
- * element (a bound appearance counts as a button); `revert` would fall back to the browser's default instead.
- */
-export function naturalDisplay(node: GraphNode | undefined): string {
-  // A picture entering is its frame, which lays the picture out as a flex box (see SoImage).
-  if (node?.kind === 'image' && isImageAppearPreset(node.appear)) return 'flex';
-  return node?.kind === 'image' || node?.kind === 'icon' ? 'block' : node?.kind === 'link' ? (node.appearance === 'link' || node.appearance === 'plain' ? 'inline' : 'inline-flex') : 'revert';
-}
 
 /**
  * For a part shown again by an instance (`hidden: false`), the display value that undoes the definition's or
@@ -506,28 +500,6 @@ export function emitRules(rules: RuleSet): string {
   return out.join('\n');
 }
 
-export function nodeClass(def: ComponentDefinition, nodeId: string): string {
-  return `so-${defKey(def.id)}__${nodeId}`;
-}
-/** The class a definition's root carries for one option of a variant axis. */
-export function variantClass(def: ComponentDefinition, axis: string, option: string): string {
-  return `so-${defKey(def.id)}--${axis}-${option}`;
-}
-/**
- * The axes with an option that styles a node other than the root, in axis order. Such a node carries the root's
- * class for that axis's selected option too, and variant rules match the two classes on the node itself, never through
- * the root above it: a placement of the same component inside this one (in a slot) has roots of its own between, and
- * must keep its own options.
- */
-export function nodeAxes(def: ComponentDefinition, nodeId: string): string[] {
-  if (nodeId === def.tree?.rootIds[0]) return [];
-  return axesOf(def).flatMap(([axis, a]) => (Object.values(a.options).some((o) => !!o.styles && Object.hasOwn(o.styles, nodeId)) ? [axis] : []));
-}
-/** The prop a design's generated file receives an axis's selected option through. */
-export const variantProp = (axis: string) => `variant_${safeIdent(axis)}`;
-export function overrideClass(instanceId: string, partId: string): string {
-  return `so-o-${instanceId}-${partId}`.replace(/[^a-zA-Z0-9_-]/g, '-');
-}
 /**
  * The class an inner part of a code component placed in a design takes (through `so_o`) for that design's override:
  * node IDs recur across designs (a copy keeps them), so the design names it too.
@@ -541,9 +513,6 @@ export function nestedStateClass(owner: ComponentDefinition, instanceId: string,
 }
 export function nestedOverrideClass(owner: ComponentDefinition, instanceId: string, partId: string): string {
   return `so-o-${defKey(owner.id)}--${instanceId}-${partId}`.replace(/[^a-zA-Z0-9_-]/g, '-');
-}
-export function pageNodeClass(nodeId: string): string {
-  return `so-n-${nodeId}`.replace(/[^a-zA-Z0-9_-]/g, '-');
 }
 
 /**
@@ -681,20 +650,7 @@ function mediaFor(state: ProjectState, capable: boolean, files?: Map<string, str
   return capable ? { assets: state.assets.assets, ...(files ? { files } : {}) } : undefined;
 }
 
-/**
- * The variables of the site's colours, which a background image's scrim may follow (`--so-color-background`). One
- * whose value a browser can't paint leaves the scrim transparent, never the picture gone (see SCRIM_PROPERTY_CSS).
- */
-export function scrimColorVars(state: ProjectState): ReadonlySet<string> {
-  return new Set(effectiveTokens(state).flatMap((t) => (t.group === 'color' ? [tokenVar(t.id)] : [])));
-}
 
-/** Whether a design, or a placement in it, sets a background image anywhere. */
-export function designHasMedia(def: ComponentDefinition): boolean {
-  const tree = def.tree;
-  if (!tree) return false;
-  return Object.values(tree.nodes).some((n) => hasBackgroundImage(n.styles) || (n.kind === 'instance' && Object.values(n.overrides ?? {}).some((o) => hasBackgroundImage(o)))) || axesOf(def).some(([, a]) => Object.values(a.options).some((o) => Object.values(o.styles ?? {}).some((st) => hasBackgroundImage(st))));
-}
 
 /**
  * The files a design's pictures are drawn from, for its own .svelte file's <style> block: each picture's variable (see
@@ -1048,40 +1004,6 @@ function overrideOpts(state: ProjectState, def: ComponentDefinition, inst: Insta
   };
 }
 
-/**
- * An item's own rule is stronger than the part's design and shared rules, so a display it sets (its layout) would
- * also show it where those hide every item. In each size range where a weaker layer hides the part and the item says
- * nothing about its own visibility, the item stays hidden too.
- */
-export function keepWeakerHides(def: ComponentDefinition, inst: InstanceNode, partId: string, own: ResponsiveStyles): ResponsiveStyles {
-  const nodeId = def.parts[partId].nodeId;
-  const layers = [def.tree?.nodes[nodeId]?.styles, ...selectedVariantStyles(def, inst.variants, nodeId), inst.overrides?.[partId]].filter(Boolean) as ResponsiveStyles[];
-  // What the weaker rules end on in a range, in cascade order: a hide, or a display that shows the part. Hides are
-  // read folded, as the stylesheet writes them (see resolveVisibility); an explicit show writes a display of its own
-  // (see unhider), and so does a layout. Within one rule visibility has the last word.
-  const hiddenAt = (range: Exclude<ResponsiveScope, 'base'>) => {
-    let hidden = false;
-    for (const raw of layers) {
-      const folded = resolveVisibility(raw);
-      for (const s of ['base', range] as const) {
-        if (folded[s]?.hidden === true) hidden = true;
-        else if (raw[s]?.hidden === false || raw[s]?.layout !== undefined) hidden = false;
-      }
-    }
-    return hidden;
-  };
-  // An item that sets no display of its own shows wherever the weaker rules show the part. Where they lay it out by the
-  // container's width, a hide for a whole screen size would hide it where the rest are shown: it is left to them.
-  const writesDisplay = (rs: ResponsiveStyles | undefined) => Object.entries(rs ?? {}).some(([k, r]) => !parseStyleScopeKey(k)?.state && !!r && typeof r === 'object' && (r.layout !== undefined || r.hidden === false || customDisplay(r.customCss) !== undefined));
-  if (!writesDisplay(own) && layers.some((l) => CONTAINER_SCOPES.some((c) => l[c]?.layout !== undefined || customDisplay(l[c]?.customCss) !== undefined))) return own;
-  let out = own;
-  for (const range of ['phone', 'tablet', 'desktop'] as const) {
-    if (!hiddenAt(range) || own.base?.hidden !== undefined || own[range]?.hidden !== undefined) continue;
-    if (out === own) out = structuredClone(own);
-    out[range] = { ...(out[range] ?? {}), hidden: true };
-  }
-  return out;
-}
 
 /**
  * Rule options for one item's styles: what it shows again undoes the definition, variants and shared override. A part

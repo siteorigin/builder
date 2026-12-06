@@ -48,7 +48,7 @@ async function bundle(): Promise<string> {
     logLevel: "silent",
     resolve: {
       alias: Object.fromEntries(
-        ["shared", "engine", "generator", "catalogue", "agent", "runtime"].map(
+        ["shared", "engine", "generator", "pipeline", "catalogue", "agent", "runtime"].map(
           (n) => [`@${n}`, resolve("src", n)],
         ),
       ),

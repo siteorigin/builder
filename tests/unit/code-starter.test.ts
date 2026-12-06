@@ -14,7 +14,7 @@ import { chromium } from 'playwright';
 import type { ProjectState } from '@shared/types';
 import { CODE_STARTER, CODE_STARTER_PROPERTIES } from '@shared/code-starter';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { codeTakesOverrides } from '@engine/tree';
 import { generateProject, pageFile } from '@generator/index';
 import { checkSvelteSource, codeContractNames, withoutCodeMarkers } from '../../src/main/codecheck';

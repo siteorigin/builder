@@ -38,7 +38,8 @@ import type { HostingSmoke, HostingSmokeAsks, HostingSmokeCheck } from '@shared/
 import { NODE_APP_RELEASE_HEADER } from '@shared/web-server-app';
 import { routeUrl } from '@shared/routes';
 import type { ProjectState } from '@shared/types';
-import { basePath, liveRedirects, nodeRedirectAnswer } from '@generator/index';
+import { basePath, nodeRedirectAnswer } from '@generator/index';
+import { liveRedirects } from '@shared/redirects';
 import { maintenanceAnswerProblem } from '../maintenance';
 import { lockAnswerProblem } from '../password-gate';
 import { signInAsked } from './host-sign-in';

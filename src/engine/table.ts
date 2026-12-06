@@ -7,10 +7,11 @@
  * are checked here on every write, and the editor changes them one step at a time by ID (`editTable`), so a
  * change made from an older copy of the table can never put back text that was changed since.
  */
-import { TABLE_ALIGNS, type RichSpan, type TableAlign, type TableColumn, type TableRow, type TableValue } from '@shared/types';
+import { TABLE_ALIGNS, type RichSpan, type TableAlign, type TableColumn, type TableRow, type TableValue, isBinding } from '@shared/types';
 import { newId } from '@shared/ids';
-import { cellSpans, cellWords } from '@shared/table-cells';
+import { cellSpans, cellWords, publishesTable } from '@shared/table-cells';
 import { fail } from './tree';
+import type { ComponentDefinition, ProjectState } from '@shared/types';
 
 /** `cell` counts the words a visitor reads; `cellSource`, a cell's text form, its marks and link destinations included. */
 export const TABLE_LIMITS = { columns: 12, rows: 60, label: 80, cell: 300, cellSource: 2000 } as const;
@@ -417,4 +418,26 @@ function applyStep(table: TableValue, edit: TableEdit, label: string, cell: Cell
     default:
       return fail(`${label}: unknown table action "${String((edit as { action?: unknown }).action)}". Use one of ${TABLE_ACTIONS.join(', ')}.`);
   }
+}
+
+/**
+ * Whether a design's tree shows its own table property `prop` in full: it hands the whole table ({ "$prop": prop }) to
+ * a component that publishes it, directly or through another design. A code copy of the design (Convert to code) draws
+ * the same table, so its property is marked as the design's placements had it shown: read from the copy's own tree,
+ * which holds the properties the conversion adds. Static, like any code component's mark: a branch the design never
+ * shows still marks the table it would show.
+ */
+export function designPublishesTable(state: ProjectState, def: ComponentDefinition, prop: string, seen = new Set<string>()): boolean {
+  const key = JSON.stringify([def.id, prop]);
+  if (!def.tree || seen.has(key)) return false;
+  seen.add(key);
+  for (const n of Object.values(def.tree.nodes)) {
+    const placed = n?.kind === 'instance' && Object.hasOwn(state.components, n.definitionId) ? state.components[n.definitionId] : undefined;
+    if (n?.kind !== 'instance' || !placed) continue;
+    for (const [k, v] of Object.entries(n.props ?? {})) {
+      if (!isBinding(v) || !('$prop' in v) || v.$prop !== prop || v.field !== undefined) continue;
+      if (placed.kind === 'code' ? publishesTable(placed, k) : designPublishesTable(state, placed, k, seen)) return true;
+    }
+  }
+  return false;
 }

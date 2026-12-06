@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { InstanceNode, OwnerRef, ProjectState, TextNode } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations, sourceHash } from '@engine/apply';
+import { applyOperations, sourceHash } from '@pipeline/apply';
 import { checkAuthority, type Authority } from '@agent/scope';
 import { executeTool, type ToolHost } from '@agent/tools';
 import { upsertToolSchema } from '@agent/macros';

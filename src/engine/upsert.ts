@@ -17,7 +17,7 @@ import { placementItems, repeatedPartList } from '@shared/item-styles';
 import { richTextToPlain, toRichText } from '@shared/richtext';
 import { findVariant } from '@shared/variants';
 import { PROJECT_DEFINITION_ID, projectDefinitionId } from '@shared/component-ids';
-import { isCarouselTrack } from '@generator/card-links';
+import { isCarouselTrack } from '@engine/card-links';
 import { EngineError, RESERVED_ANCHORS, enclosingRepeatProp, fail, getTree, instancesOf } from './tree';
 import { clone, installComponent, makeInstance, themeDefinition } from './install';
 import { placesOriginal, rebuildRefusal } from '@shared/theme-rebuild';

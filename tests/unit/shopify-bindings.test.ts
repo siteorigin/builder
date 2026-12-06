@@ -22,9 +22,9 @@ vi.mock('electron', () => ({
 
 const { ProjectSession } = await import('../../src/main/project/session');
 const { createStarterState } = await import('@catalogue/starters');
-const { applyOperations } = await import('@engine/apply');
+const { applyOperations } = await import('@pipeline/apply');
 const { allTrees, getTree } = await import('@engine/tree');
-const { coreValidation } = await import('@engine/validate');
+const { coreValidation } = await import('@pipeline/validate');
 const { isShopifyBinding, placeKey, shopifyBindingUses, unresolvedShopifyBindings } = await import('@engine/shopify-bindings');
 const { toolsForRun } = await import('@agent/tools');
 

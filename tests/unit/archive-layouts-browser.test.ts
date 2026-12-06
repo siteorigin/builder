@@ -13,8 +13,9 @@ import type { AssetRecord, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import type { ArchivePreset } from '@shared/archive-presets';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
-import { generateProject, publishedState } from '@generator/index';
+import { applyOperations } from '@pipeline/apply';
+import { generateProject } from '@generator/index';
+import { publishedState } from '@engine/published-state';
 
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
 const ORIGIN = 'https://studio.test';

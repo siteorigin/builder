@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import type { InstanceNode, ListItem, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { detailPlaces, placeNote, publisherDetailNotes, renameDetailKeeps } from '@engine/business-details';
 import { visibleReach } from '@agent/preview-check';
 import { checkEmail, checkTelephone, openingHoursText } from '@shared/site-identity';

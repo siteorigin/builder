@@ -15,7 +15,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { generateProject, resolveTable, RUNTIME_DIR } from '@generator/index';
 import { TABLE_SVELTE } from '@generator/table';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import type { EditOperation } from '@shared/ops';
 import type { ProjectState, ResolvedTableValue, TableValue } from '@shared/types';
 

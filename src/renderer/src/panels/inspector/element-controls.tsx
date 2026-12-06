@@ -1,7 +1,7 @@
 import { useId } from 'react';
 import type { GraphNode, ElementNode, ProjectState, OwnerRef, ElementRef, DividerNode } from '@shared/types';
 import { DIVIDER_SHAPES, DIVIDER_ICON } from '@shared/types';
-import { isCarouselTrack } from '@generator/card-links';
+import { isCarouselTrack } from '@engine/card-links';
 import { forLabel, refTo } from '../../lib/edit-label';
 import { applyOps, useStore } from '../../store';
 import { SwitchRow, Field } from '../../components/ui';

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ElementNode, ElementRef, InstanceNode, OwnerRef, PageDoc, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { insertOps } from '@shared/insert-at';
 import { addPoints, fitting, offeredAt, pointLabel, quickItems, resolvePoint } from '../../src/renderer/src/lib/inline-insert';
 import { installSection } from './fixtures/inline-insert-designs';

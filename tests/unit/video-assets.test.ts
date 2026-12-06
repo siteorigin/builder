@@ -44,8 +44,8 @@ const { assetSizeWarnings, missingAssetsStop, missingWebsiteAssets, pruneWebsite
 const { StaticPreviews, byteRange } = await import('../../src/main/static-preview');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { Controller } = await import('../../src/main/controller');
-const { applyOperations, assetUsages, captureClipboard } = await import('@engine/apply');
-const { validateState } = await import('@engine/validate');
+const { applyOperations, assetUsages, captureClipboard } = await import('@pipeline/apply');
+const { validateState } = await import('@pipeline/validate');
 const { createStarterState } = await import('@catalogue/starters');
 const { generateProject, resolveVideo } = await import('@generator/index');
 const { executeTool } = await import('@agent/tools');

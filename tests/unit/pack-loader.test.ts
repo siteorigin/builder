@@ -22,7 +22,7 @@ import { devPackDirs, withoutInstalled } from '../../src/main/packs/dev-packs';
 import { defaultTheme, findTheme, listThemes, registerPacks } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
 import { copyEditableLookup } from '@engine/copy-editor';
-import { defFile } from '@generator/index';
+import { defFile } from '@shared/component-paths';
 import { sha } from '../../src/main/project/fsutil';
 import { ROOT, metaOf, restorePacks } from './fixtures/packs';
 import { LOCKED_RELEASES } from '../../scripts/packs/locked-releases';

@@ -17,7 +17,7 @@ import { keptSyncResult, SOURCE_SYNC_FILE, withSyncResult, writeSourceSyncStatus
 import { createAgentSources } from '../sources/agent';
 import { sourceFingerprint } from '@shared/sources';
 import type { SourceToolHost } from '@agent/source-tools';
-import { collectionSheet, recordImportTargetProblem } from '@engine/record-import';
+import { collectionSheet, recordImportTargetProblem } from '@pipeline/record-import';
 import { MAX_RECORD_FILE_BYTES, RecordFileError, readRecordTable, type RecordFormat } from '@shared/record-table';
 import { readTextFile } from '../text-file';
 import { csvText } from '@shared/csv';

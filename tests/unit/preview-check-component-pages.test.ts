@@ -6,9 +6,9 @@ import { describe, expect, it } from 'vitest';
 import type { ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { PreviewCheck } from '@agent/preview-check';
-import { defFile } from '@generator/index';
+import { defFile } from '@shared/component-paths';
 
 const OTHERS = "Didn't check the other pages that show the changes to what pages share in the preview.";
 

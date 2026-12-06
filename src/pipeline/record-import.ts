@@ -27,7 +27,7 @@ import { CURRENCY_CODES } from '@shared/page-structured-data';
 import { columnName, recordName, type RecordTable } from '@shared/record-table';
 import { applyOperations } from './apply';
 import { contentModeRefusal } from './content-mode';
-import { fieldValue, MAX_REFERENCES, MAX_TERMS } from './collections';
+import { fieldValue, MAX_REFERENCES, MAX_TERMS } from '@engine/collections';
 
 /** The custom fields a file's cells can fill, as text a spreadsheet holds. */
 export const RECORD_FIELD_TYPES: ReadonlySet<string> = new Set(['string', 'number', 'boolean', 'enum', 'date', 'link', 'richtext', 'reference']);

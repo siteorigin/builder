@@ -6,11 +6,11 @@
 import type { ComponentDefinition, InstanceNode, NodeTree, OwnerRef, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { childLists, findParent, instancesOf, subtreeIds } from '@engine/tree';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { shownSlots } from '@engine/theme-updates';
 import { dependentsOf } from '@engine/definitions';
 import { codeImports } from '@engine/code-imports';
-import { slotIdent } from '@generator/index';
+import { slotIdent } from '@shared/component-names';
 import { nodeLabel } from '@shared/insert-at';
 import { treeFor } from '@shared/model';
 import { fillsSlot } from './slot-contract';

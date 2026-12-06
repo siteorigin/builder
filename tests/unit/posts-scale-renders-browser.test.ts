@@ -14,7 +14,7 @@ import type { EditOperation } from '@shared/ops';
 import type { ProjectState } from '@shared/types';
 import { listThemes } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
-import { assetUsages } from '@engine/apply';
+import { assetUsages } from '@pipeline/apply';
 import { run } from './fixtures/seo-site';
 // Imported only so a change to either panel reaches this test through the import graph (CI runs the tests a pull
 // request's changes reach). The page bundles them for the browser below.
@@ -82,7 +82,7 @@ async function bundle(): Promise<{ script: string; styles: string }> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [{ name: 'posts-scale-renders', enforce: 'pre', resolveId: (id) => (id === '\0entry' ? id : null), load: (id) => (id === '\0entry' ? ENTRY : null) }],
     build: { write: false, minify: false, cssCodeSplit: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }

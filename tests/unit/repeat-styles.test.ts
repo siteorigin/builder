@@ -7,9 +7,9 @@ import { describe, expect, it } from 'vitest';
 import type { OwnerRef, ProjectState, RepeatNode } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { EngineError } from '@engine/tree';
-import { validateState } from '@engine/validate';
+import { validateState } from '@pipeline/validate';
 
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
 const refused = (s: ProjectState, ...ops: EditOperation[]) => {

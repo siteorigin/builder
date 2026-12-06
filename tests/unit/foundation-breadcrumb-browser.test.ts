@@ -14,7 +14,7 @@ import type { ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import type { InspectionChecks, InspectionIssue } from '../../src/shared/inspection';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { generateProject } from '@generator/index';
 import { bridge } from './bridge-script';
 

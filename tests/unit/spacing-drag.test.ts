@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { ElementRef, InstanceNode, ListItem, ProjectState, ResponsiveScope, StyleValue } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { validateOperation } from '@shared/ops';
 import {
   SPACING_HANDLES,

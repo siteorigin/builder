@@ -19,7 +19,7 @@ import { linkFromTarget, linkTokens, parseRichText, richTextToMarkdown } from '@
 import { blocksFromDom } from '@shared/richtext-tree';
 import { EVENT_SERVICES, eventServices, INTEGRATIONS } from '@shared/integrations';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { normalizeLink, normalizeRichText } from '@engine/values';
 import { generateProject, publishedHead, resolveLink } from '@generator/index';
 import { linkEventsScript, recordsEvents } from '@generator/link-events';

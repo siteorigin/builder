@@ -7,9 +7,9 @@
 import type { EditOperation } from '@shared/ops';
 import type { GraphNode, OwnerRef, ProjectState, ResponsiveScope, ResponsiveStyles } from '@shared/types';
 import { CONTAINER_SCOPES } from '@shared/types';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { childLists, findParent, subtreeIds } from '@engine/tree';
-import { blocksSaving, introducedDiagnostics, validateState, type Diagnostic } from '@engine/validate';
+import { blocksSaving, introducedDiagnostics, validateState, type Diagnostic } from '@pipeline/validate';
 import type { InsertSpec } from '@shared/insert-search';
 import { dropAt, dropReaches, moveIndex, shownOrder, type Box } from './reorder';
 import { whereFor, type InsertAt, type InsertRole, type Where } from '@shared/insert-at';

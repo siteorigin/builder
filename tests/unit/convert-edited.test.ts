@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
-import { convertEditedDesign } from '@engine/apply';
+import { convertEditedDesign } from '@pipeline/apply';
 import { allTrees, instancesOf } from '@engine/tree';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { usesAppear } from '@generator/appear';
 import { checkSvelteSource } from '../../src/main/codecheck';
 import { takesComponent } from '@engine/slots';
-import { defFile, defKey, generateProject } from '@generator/index';
+import { generateProject } from '@generator/index';
+import { defFile, defKey } from '@shared/component-paths';
 import { repeatedPartList } from '@shared/item-styles';
 import type { InstanceNode, ProjectState } from '@shared/types';
 import { relocateSource, textOfBytes } from '../../src/main/project/edited-design';

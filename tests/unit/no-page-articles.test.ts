@@ -7,10 +7,10 @@ import { describe, expect, it } from 'vitest';
 import type { ListProp } from '@shared/types';
 import { EditOperationSchema, validateOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { normalizePropSchema } from '@engine/schema';
 import { contractConflicts } from '@engine/theme-updates';
-import { validateState } from '@engine/validate';
+import { validateState } from '@pipeline/validate';
 import { addEntryList } from './fixtures/entry-list-design';
 
 const RETIRED: Array<[string, unknown]> = [

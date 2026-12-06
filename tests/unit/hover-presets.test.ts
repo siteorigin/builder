@@ -12,11 +12,12 @@ import type { ElementNode, ImageNode, InstanceNode, LinkNode, ListItem, ProjectS
 import { HOVER_PRESETS, hoverPresetMatch, hoverPresetProblem, hoverPresetRules } from '@shared/hover-presets';
 import { MOTION_OK_QUERY, REDUCED_MOTION_QUERY, stateStyleError, styleToCss, tokenVar, validateStyleValue } from '@shared/styles';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { EngineError } from '@engine/tree';
 import { hoverPresetTarget } from '@engine/hover-presets';
 import { installComponent, makeInstance } from '@engine/install';
-import { generateSiteCss, pageNodeClass } from '@generator/index';
+import { generateSiteCss } from '@generator/index';
+import { pageNodeClass } from '@shared/component-names';
 
 const fresh = () => createStarterState('business', 'Test Studio', false);
 const home = (s: ProjectState) => s.pages[s.site.homePageId];

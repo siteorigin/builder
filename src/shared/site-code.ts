@@ -6,7 +6,7 @@
  * build minifies CSS with lightningcss, which stops the build on a selector or block it cannot read).
  *
  * Neither check is a sandbox: a script in the head runs on every page of the published website, as its author means
- * it to. That is why both need Developer mode (engine/developer-mode.ts).
+ * it to. That is why both need Developer mode (pipeline/developer-mode.ts).
  */
 import type { SiteDoc } from './types';
 

@@ -12,7 +12,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { compile } from 'svelte/compiler';
 import type { AssetRecord, InstanceNode, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { makeInstance } from '@engine/install';
 import { RUNTIME_DIR, STYLES_DIR, generateProject, pageFile } from '@generator/index';
 import { APPEAR_FILE } from '@generator/appear';

@@ -3,7 +3,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { ComponentDefinition, ElementNode, ElementRef, InstanceNode, OwnerRef, ProjectState, ResponsiveScope } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { STYLE_PROPS, STYLE_PROP_MAP, partStyleControls, placementStyleControls, styleSetFor } from '@shared/styles';
 import { designGridRef, isGridChild, styleRowGroups, withGridChildProps } from '../../src/renderer/src/lib/grid-child';
 import { captureStyle, planStylePaste } from '../../src/renderer/src/lib/style-copy';

@@ -4,7 +4,7 @@ import type { AssetRecord, ProjectState } from '@shared/types';
 import type { MissingAssetFiles } from '@shared/api';
 import { familyCategory, familyUses, importedFontStack, sameFontFamily, type FontUse } from '@shared/fonts';
 import { scriptLabels } from '@shared/font-scripts';
-import { effectiveTokens } from '@generator/index';
+import { effectiveTokens } from '@engine/effective-tokens';
 import { getTheme } from '@catalogue/index';
 import { api, applyOps, commitOps, toast, undoAction, useStore } from '../store';
 import { DisclosureMark, DraftInput, Modal } from '../components/ui';

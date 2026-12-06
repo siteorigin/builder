@@ -22,8 +22,8 @@ import { EngineError, childLists, fail, getTree, instancesOf, subtreeIds } from 
 import { slotFill } from './slots';
 import { codeNeeds, directDependencies } from './definitions';
 import { normalizeProp, refuseTopLevelGrowth } from './values';
-import { cardKey, cardLinkProblems, type CardProblem } from '@generator/card-links';
-import { slotIdent } from '@generator/index';
+import { cardKey, cardLinkProblems, type CardProblem } from '@engine/card-links';
+import { slotIdent } from '@shared/component-names';
 import { liveItemStyles, placementItems, repeatedPartList } from '@shared/item-styles';
 
 function own<T>(rec: Record<string, T>, key: string): T | undefined {

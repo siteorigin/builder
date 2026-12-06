@@ -5,10 +5,10 @@
  */
 import type { ComponentDefinition, ProjectState } from '@shared/types';
 import type { EditOperation, OperationType } from '@shared/ops';
-import { themeDefinition } from './install';
+import { themeDefinition } from '@engine/install';
 import { walkOperations, type ApplyContext } from './apply';
-import { getTree } from './tree';
-import { importedCode } from './component-package';
+import { getTree } from '@engine/tree';
+import { importedCode } from '@engine/component-package';
 
 /** Operations that work with source directly. */
 export const CODE_OPERATIONS = new Set<OperationType>(['component.createCode', 'component.updateSource', 'component.convertToCode']);

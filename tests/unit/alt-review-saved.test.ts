@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import type { HistoryInfo } from '@shared/api';
 import type { AltReview, AssetRecord, OwnerRef, ProjectState } from '@shared/types';
 import { readAltReviews, withoutAltReview } from '../../src/renderer/src/lib/alt-review-saved';

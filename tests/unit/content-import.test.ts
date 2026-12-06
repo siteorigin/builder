@@ -4,8 +4,8 @@
  */
 import { describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
-import { importOffer } from '@engine/content-import';
+import { applyOperations } from '@pipeline/apply';
+import { importOffer } from '@pipeline/content-import';
 import type { ProjectState } from '@shared/types';
 
 const starter = createStarterState('business', 'Offers', false);

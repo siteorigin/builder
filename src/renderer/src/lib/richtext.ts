@@ -8,7 +8,8 @@
  */
 import type { ComponentDefinition, LinkValue, ProjectState, PropSchema, RichSpan, RichText, ScalarPropSchema } from '@shared/types';
 import { isBinding } from '@shared/types';
-import { codeTakesBlocks, designCalled } from '@generator/index';
+import { designCalled } from '@generator/index';
+import { codeTakesBlocks } from '@shared/component-props';
 import { isImageBlock, mapRuns, spanRuns, toRichText } from '@shared/richtext';
 import type { RichDomNode } from '@shared/richtext-tree';
 

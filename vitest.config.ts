@@ -10,6 +10,7 @@ export default defineConfig({
       '@shared': resolve('src/shared'),
       '@engine': resolve('src/engine'),
       '@generator': resolve('src/generator'),
+      '@pipeline': resolve('src/pipeline'),
       '@catalogue': resolve('src/catalogue'),
       '@agent': resolve('src/agent'),
       '@runtime': resolve('src/runtime')

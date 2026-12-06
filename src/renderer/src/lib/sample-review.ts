@@ -7,9 +7,9 @@
 import type { Diagnostic, ProjectSnapshot } from '@shared/api';
 import type { OwnerRef, ProjectState } from '@shared/types';
 import type { SampleContactKind } from '@shared/sample-contact';
-import { isSampleFinding, samplePlace } from '@engine/sample-content';
+import { isSampleFinding, samplePlace } from '@pipeline/sample-content';
 import { expiredHeaderNotices } from '@generator/checks';
-import { isDraftPage } from '@generator/index';
+import { isDraftPage } from '@engine/published-state';
 import { todayDate } from '@shared/dates';
 import { sameSurroundings, sampleContactMatches, sampleScan, type ContentField, type SampleContactGroup } from '@shared/find-content';
 import { breadcrumb, treeFor } from '@shared/model';

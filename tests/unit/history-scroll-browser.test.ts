@@ -13,7 +13,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { HISTORY_SCROLL_JS, PAGE_FADE_ATTR, PAGE_TRANSITION_CSS, PAGE_TRANSITION_FILE, PAGE_TRANSITION_JS } from '@generator/runtime-files';
 import { RUNTIME_DIR, STYLES_DIR, generateProject } from '@generator/index';
 import { GenerationCache } from '@generator/cache';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { createStarterState } from '@catalogue/starters';
 import type { ProjectState, SiteMotion } from '@shared/types';
 

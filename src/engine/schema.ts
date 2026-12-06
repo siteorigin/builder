@@ -1050,7 +1050,7 @@ export function overlayProblem(def: ComponentDefinition, node: GraphNode): strin
 const linkSet = (l: unknown) => l !== undefined && l !== null && (isBinding(l) || (l as { type?: unknown }).type !== 'none');
 /**
  * Whether an element may render as a link around its content (a card) or be wrapped in one (an action that opens its
- * image or follows its link), as the generator decides (generator/card-links isCardLink); an action fixed at `none`,
+ * image or follows its link), as the generator decides (engine/card-links isCardLink); an action fixed at `none`,
  * or a link to nowhere, makes none.
  */
 const mayLink = (n: GraphNode) => n.kind === 'element' && (n.action === undefined || n.action === null ? linkSet(n.link) : n.action !== 'none' && (n.action !== 'link' || linkSet(n.link)));

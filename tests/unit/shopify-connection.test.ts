@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
-import { validateState } from '@engine/validate';
+import { validateState } from '@pipeline/validate';
 import {
   MOCK_SHOP_STORES,
   SHOPIFY_API_VERSION,

@@ -8,7 +8,7 @@ import { encodeFrame } from '@shared/live/messages';
 import { fitNotePlace, isGuestNotes, isLiveNotes, MAX_NOTES, MAX_NOTES_BYTES, NOTE_PLACE_MAX, NOTE_TEXT_MAX, normalizeNoteText, NOTES_CHANGED, type LiveNote } from '@shared/live/notes';
 import type { ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { entryRoute } from '@shared/collections';
 import { makeNote, notePlace, NotesStore } from '../../src/main/project/notes';
 

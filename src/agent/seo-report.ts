@@ -1,5 +1,5 @@
 /**
- * The audit_seo tool's report: the SEO and agentic readiness audit (engine/seo-audit.ts) as the assistant reads it,
+ * The audit_seo tool's report: the SEO and agentic readiness audit (pipeline/seo-audit.ts) as the assistant reads it,
  * for the whole site or one page, all findings or one pillar's, most serious first, with the links that join the
  * site's pages. It reads the saved project only, so the same project always gives the same report, and it always fits
  * one tool result whole: what does not fit comes in later parts, and the counts always describe every finding.
@@ -7,8 +7,8 @@
 import { z } from 'zod';
 import type { ProjectState } from '@shared/types';
 import { SEO_PILLARS, type SeoFinding, type SeoPillar } from '@shared/seo';
-import { auditSeo } from '@engine/seo-audit';
-import { incomingLinks } from '@engine/seo-rules';
+import { auditSeo } from '@pipeline/seo-audit';
+import { incomingLinks } from '@pipeline/seo-rules';
 import { pageIdFor } from './context';
 
 export const AUDIT_SEO_ARGS = z.object({

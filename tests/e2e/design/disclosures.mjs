@@ -749,7 +749,7 @@ window.fail = (stack) => {
       configFile: false,
       logLevel: 'silent',
       plugins: [react(), { name: 'disclosures', enforce: 'pre', resolveId: (id) => (id === '\0entry' ? id : null), load: (id) => (id === '\0entry' ? ENTRY : null) }],
-      resolve: { alias: { '@shared': resolve('src/shared'), '@engine': resolve('src/engine'), '@catalogue': resolve('src/catalogue'), '@agent': resolve('src/agent'), '@runtime': resolve('src/runtime') } },
+      resolve: { alias: { '@shared': resolve('src/shared'), '@engine': resolve('src/engine'), '@catalogue': resolve('src/catalogue'), '@agent': resolve('src/agent'), '@runtime': resolve('src/runtime'), '@generator': resolve('src/generator'), '@pipeline': resolve('src/pipeline') } },
       define: { 'process.env.NODE_ENV': '"development"' },
       build: { write: false, minify: false, cssCodeSplit: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
     });

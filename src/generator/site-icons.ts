@@ -10,7 +10,8 @@ import { colorSchemeMode, resolvedCss } from '@shared/color-scheme';
 import { compositeOver } from '@shared/contrast';
 import { siteDirection, siteLanguage } from '@shared/languages';
 import { APP_ICONS, APPLE_TOUCH_ICON, FAVICON_ICO, FAVICON_ICO_SIZES, WEB_MANIFEST } from '@shared/site-icons';
-import { effectiveTokens, generateFaviconSvg, js } from './index';
+import { generateFaviconSvg, js } from './index';
+import { effectiveTokens } from '@engine/effective-tokens';
 
 const WHITE: Rgba = { r: 255, g: 255, b: 255, a: 1 };
 

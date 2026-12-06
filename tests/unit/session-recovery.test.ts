@@ -11,7 +11,8 @@ import { sha, toJson } from '../../src/main/project/fsutil';
 import { instancesOf } from '@engine/tree';
 import { denyAccess } from './deny-access';
 import { makeInstance } from '@engine/install';
-import { defFile, nodeClass } from '@generator/index';
+import { nodeClass } from '@shared/component-names';
+import { defFile } from '@shared/component-paths';
 import { P, prop, tok } from '@catalogue/dsl';
 import { foundationDesign, projectDesign, type DesignSpec } from './fixtures/packs';
 

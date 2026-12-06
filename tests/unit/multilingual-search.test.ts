@@ -11,7 +11,7 @@ import { pathToFileURL } from 'node:url';
 import type { ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { NOT_FOUND_COMPONENT, RUNTIME_DIR, VISITOR_TEXT_FILE, generateProject, notFoundRecovery } from '@generator/index';
 import { documentGraph, searchPageRoute } from '@generator/structured-data';
 import { SEARCH_HELPER_FILE, SEARCH_INDEX_FILE, SEARCH_JS, buildSearchIndex, type SearchEntry } from '@generator/search';

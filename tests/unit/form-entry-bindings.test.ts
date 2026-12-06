@@ -10,12 +10,13 @@ import { describe, expect, it } from 'vitest';
 import type { EditOperation } from '@shared/ops';
 import type { ComponentDefinition, InstanceNode, OwnerRef, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { EngineError } from '@engine/tree';
 import { makeInstance } from '@engine/install';
-import { validateState } from '@engine/validate';
+import { validateState } from '@pipeline/validate';
 import { formDestinationProblems } from '@engine/collection-sources';
-import { generateProject, pageFile, publishedState } from '@generator/index';
+import { generateProject, pageFile } from '@generator/index';
+import { publishedState } from '@engine/published-state';
 
 const FORM = 'foundation.contact.form';
 const LAYOUT: OwnerRef = { kind: 'template', id: 'posts' };

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations, assetUsages } from '@engine/apply';
+import { applyOperations, assetUsages } from '@pipeline/apply';
 import { assetPlaceLabel, assetPlaces } from '@engine/asset-places';
 import type { ProjectState } from '@shared/types';
 

@@ -9,7 +9,7 @@ import type { EditOperation } from '@shared/ops';
 import type { ProjectState } from '@shared/types';
 import { isStateStyleProp, placementStyleControls } from '@shared/styles';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { codeTakesOverrides } from '@engine/tree';
 import { generateProject } from '@generator/index';
 

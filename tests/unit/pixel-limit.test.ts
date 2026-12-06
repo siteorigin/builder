@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import type { AssetRecord } from '@shared/types';
 import { MAX_VARIANT_PIXELS, overPixelLimit } from '@shared/picture-formats';
 import { createStarterState } from '@catalogue/starters';
-import { validateState } from '@engine/validate';
+import { validateState } from '@pipeline/validate';
 import { assetSizeWarnings } from '../../src/main/export';
 
 const image = (id: string, width: number, height: number, extra: Partial<AssetRecord> = {}) =>

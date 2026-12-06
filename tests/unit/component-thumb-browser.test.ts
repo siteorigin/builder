@@ -76,7 +76,7 @@ async function bundle(): Promise<string> {
     logLevel: 'silent',
     mode: 'production',
     oxc: { jsx: { runtime: 'automatic', development: false } },
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
     define: { 'process.env.NODE_ENV': '"production"' },
     plugins: [
       {

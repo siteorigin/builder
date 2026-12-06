@@ -54,7 +54,7 @@ vi.mock('electron', () => ({
 }));
 
 const { createStarterState } = await import('@catalogue/starters');
-const { applyOperations } = await import('@engine/apply');
+const { applyOperations } = await import('@pipeline/apply');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { Controller } = await import('../../src/main/controller');
 const { createSecretStore } = await import('../../src/main/sources/secrets');

@@ -3,11 +3,11 @@ import { isBinding, isBindingRef } from '@shared/types';
 import { cascadeStyles, parseCustomCss, parseGridTemplate, styleToCss, type StyleLayer } from '@shared/styles';
 import { axesOf, designLayers, selectedVariants } from '@shared/variants';
 import { getTheme } from '@catalogue/index';
-import { isCarouselTrack } from '@generator/card-links';
-import { detachedClasses, nodeAxes, nodeClass, pageNodeClass, variantClass } from '@generator/index';
+import { isCarouselTrack } from '@engine/card-links';
+import { detachedClasses, nodeAxes, nodeClass, pageNodeClass, variantClass } from '@shared/component-names';
 import { allTrees, childLists, displayName } from './tree';
 import { themeLayoutRules, type ThemeLayoutRules } from './theme-layout-rules';
-import type { Diagnostic } from './validate';
+import type { Diagnostic } from './diagnostics';
 import type { Keeper } from './validation-cache';
 
 /*

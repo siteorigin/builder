@@ -56,7 +56,7 @@ const { editSourceFiles, heldEditSourcesNote, isGeneratedReadme, leaveOutRetired
 const { libraryAsShipped } = await import('../../src/main/publication');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { Controller } = await import('../../src/main/controller');
-const { applyOperations } = await import('@engine/apply');
+const { applyOperations } = await import('@pipeline/apply');
 const { createStarterState } = await import('@catalogue/starters');
 const { sampleId, themeSampleFiles } = await import('./theme-samples');
 /** Foundation's hero picture, which the Business kit shows. */

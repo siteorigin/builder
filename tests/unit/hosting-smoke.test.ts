@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import type { EndpointFile } from '@shared/endpoints';
 import { keptSmokeAsks, receiptOk } from '../../src/main/hosting/binding';
 import { smokeAsks, smokeCheck, smokeMessage } from '../../src/main/hosting/smoke';
@@ -13,7 +13,7 @@ import { newRelease, newReleaseKey, releaseAnswer, releaseAsk, type AppRelease }
 import { NODE_APP_RELEASE_HEADER } from '@shared/web-server-app';
 import { appRestartPending } from '@shared/hosting';
 import { fakeLiveSite } from './fixtures/fake-hosting';
-import { publishedState } from '@generator/index';
+import { publishedState } from '@engine/published-state';
 import { holdingState } from '@generator/holding';
 
 /** A business site under /venue that keeps /old/ working as a permanent move to /contact/. */

@@ -7,7 +7,7 @@ import { richTextToPlain, toRichText } from '@shared/richtext';
 import { variantOptions } from '@shared/variants';
 import { childLists } from './tree';
 import { boundSchema, stateActionRuns } from './schema';
-import type { Diagnostic } from './validate';
+import type { Diagnostic } from './diagnostics';
 
 /**
  * Static checks that a project component is built to be reused: what a placement should choose (its words, pictures

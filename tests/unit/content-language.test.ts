@@ -3,7 +3,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { ElementRef, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 
 /** Renderer code, outside the Node type-check project: loaded by path at run time. */
 const CONTENT_LANGUAGE_PATH = '../../src/renderer/src/lib/content-language';

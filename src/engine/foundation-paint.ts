@@ -1,6 +1,6 @@
 /**
  * How the sections Foundation ships paint their own text (#2200), for the element contrast check
- * (engine/element-contrast). A code component's markup and stylesheet are its own, so nothing in a definition says
+ * (pipeline/element-contrast). A code component's markup and stylesheet are its own, so nothing in a definition says
  * what colour its words end up or what is behind them. Builder vouches for its own release instead, as it does for
  * their copy (engine/shipped-copy): for each section listed here, the elements on the way from its root to each text
  * it shows and each slot it renders, with the classes and part hook (`so_o`) the markup gives each, and the colours,

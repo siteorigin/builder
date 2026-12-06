@@ -6,9 +6,9 @@
 import { describe, expect, it } from 'vitest';
 import type { ComponentDefinition, GraphNode, InstanceNode, OwnerRef, ProjectState, PropSchema, TableValue } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { validateState } from '@engine/validate';
+import { validateState } from '@pipeline/validate';
 import { siteLinks } from '@generator/checks';
-import { samplePlace } from '@engine/sample-content';
+import { samplePlace } from '@pipeline/sample-content';
 import { contentFields, contentTarget, findContent, planReplace } from '@shared/find-content';
 import { guestMatches } from '../../src/renderer/src/lib/find-guest';
 

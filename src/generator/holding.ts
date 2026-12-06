@@ -34,7 +34,7 @@ const EMPTY: NodeTree = { rootIds: [], nodes: {} };
 const projections = new WeakMap<ProjectState, ProjectState>();
 
 /**
- * The website a site in Coming soon or Maintenance delivers, from its published state (generator publishedState): its
+ * The website a site in Coming soon or Maintenance delivers, from its published state (engine publishedState): its
  * Home page alone, emptied and without the shared header and footer, with no collections, components or old addresses.
  * A Public site is returned as it is.
  */

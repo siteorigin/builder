@@ -13,11 +13,12 @@ import { enclosingGroup, partInInteractionGroup } from '@shared/interaction-grou
 import { createStarterState } from '@catalogue/starters';
 import { FOUNDATION_AUTHOR as FOUNDATION, projectDesign } from './fixtures/packs';
 import { P, item } from '@catalogue/dsl';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { EngineError } from '@engine/tree';
-import { validateState } from '@engine/validate';
+import { validateState } from '@pipeline/validate';
 import { makeInstance } from '@engine/install';
-import { generateComponentsCss, generateProject, generateSiteCss, groupStateSelector, nodeClass, overrideClass, pageFile } from '@generator/index';
+import { generateComponentsCss, generateProject, generateSiteCss, groupStateSelector, pageFile } from '@generator/index';
+import { nodeClass, overrideClass } from '@shared/component-names';
 
 const fresh = () => createStarterState('business', 'Test Studio', false);
 const home = (s: ProjectState) => s.pages[s.site.homePageId];

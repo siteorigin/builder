@@ -8,9 +8,11 @@ import type { ElementNode, GraphNode, InstanceNode, LinkNode, NodeTree, OwnerRef
 import type { EditOperation } from '@shared/ops';
 import { validateOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
-import { validateState } from '@engine/validate';
-import { generateProject, generateSiteCss, pageNodeClass, publishedState } from '@generator/index';
+import { applyOperations } from '@pipeline/apply';
+import { validateState } from '@pipeline/validate';
+import { generateProject, generateSiteCss } from '@generator/index';
+import { publishedState } from '@engine/published-state';
+import { pageNodeClass } from '@shared/component-names';
 import { GenerationCache } from '@generator/cache';
 import { missingSectionLinks, publicationPlan } from '@generator/checks';
 import { entryNeighbours, materializeTemplate } from '@generator/entry-template';

@@ -48,22 +48,22 @@ import { webMcpOn } from '@shared/webmcp';
 import { adaptedForm, declaresFormTool, WEBMCP_SEARCH_FILE, webMcpSearchJs } from './webmcp';
 import { inGenerationRun } from './structured-data';
 import { RSS_PATH, collectionFeedPath, feedCollectionIds, generateCollectionRssFeed, generateRssFeed } from './rss';
-import { type GenerateOptions, defFile, RUNTIME_DIR, VISITOR_TEXT_FILE, SHOPIFY_DIR, SHOPIFY_NOTE, SHOPIFY_STORE_FILE, shopifyStoreTs, STYLES_DIR, FONTS_DIR, webMcpFormFile, type FileMap, websiteState, GEN_ROOT } from './primitives';
-export { type GenerateOptions, type FileMap, GEN_ROOT, GENERATED_DIR, RUNTIME_DIR, STYLES_DIR, CUSTOM_DIR, SHOPIFY_DIR, isShopifyDemo, SEARCH_NOINDEX_META, SHOPIFY_DEMO_NOTE, SHOPIFY_DEMO_META, SHOPIFY_STORE_FILE, shopifyStoreTs, FONTS_DIR, MARKDOWN_ALTERNATE, HEADER_NOTE, defKey, defFile, designCalled, webMcpFormFile, relImport, js, propKey, propLocals, VISITOR_TEXT_FILE, isDraftPage, routeId } from './primitives';
+import { type GenerateOptions, RUNTIME_DIR, VISITOR_TEXT_FILE, SHOPIFY_DIR, SHOPIFY_NOTE, SHOPIFY_STORE_FILE, shopifyStoreTs, STYLES_DIR, FONTS_DIR, webMcpFormFile, type FileMap, websiteState } from './primitives';
+import { defFile, GEN_ROOT } from '@shared/component-paths';
+export { type GenerateOptions, type FileMap, RUNTIME_DIR, STYLES_DIR, SHOPIFY_DIR, isShopifyDemo, SEARCH_NOINDEX_META, SHOPIFY_DEMO_NOTE, SHOPIFY_DEMO_META, SHOPIFY_STORE_FILE, shopifyStoreTs, FONTS_DIR, MARKDOWN_ALTERNATE, HEADER_NOTE, designCalled, webMcpFormFile, relImport, js, propKey, propLocals, VISITOR_TEXT_FILE, routeId } from './primitives';
 export { translationVersions, languageSelectorSets, usesLanguageSelector } from './translations';
-export { type ResolveContext, encodeMailto, resolveLink, resolveAudio, downloadName, type ImageSource, pictureSets, resolveImage, resolveVideo, resolveRichText, resolveTable, codeTakesBlocks, resolveValue, resolveInstanceProps } from './resolve';
+export { type ResolveContext, encodeMailto, resolveLink, resolveAudio, downloadName, type ImageSource, pictureSets, resolveImage, resolveVideo, resolveRichText, resolveTable, resolveValue, resolveInstanceProps } from './resolve';
 import { generateTokensCss, generateFontNotice, generateFontLicenses } from './tokens';
-export { effectiveTokens, type PackFileCopy, packFileCopies, preloadFontFiles, preloadUploadedFontFiles, generateTokensCss } from './tokens';
+export { type PackFileCopy, packFileCopies, preloadFontFiles, preloadUploadedFontFiles, generateTokensCss } from './tokens';
 import { appearPlumbing, parallaxNodes, generateComponentsCss, generateSiteCss, sortedDefs } from './style-rules';
-export { groupStateSelector, naturalDisplay, nodeClass, variantClass, nodeAxes, variantProp, overrideClass, nestedStateClass, nestedOverrideClass, pageNodeClass, scrimColorVars, designHasMedia, STATE_OFF_CLASS, CHOICE_OFF_CLASS, SCRIPTS_CLASS, CHOICE_GROUP_CLASS, FILTER_OFF_CLASS, LIST_EMPTY_CLASS, generateComponentsCss, keepWeakerHides, generateSiteCss, LAYOUT_FILL_CSS, sortedBrokenCards } from './style-rules';
+export { groupStateSelector, nestedStateClass, nestedOverrideClass, STATE_OFF_CLASS, CHOICE_OFF_CLASS, SCRIPTS_CLASS, CHOICE_GROUP_CLASS, FILTER_OFF_CLASS, LIST_EMPTY_CLASS, generateComponentsCss, generateSiteCss, LAYOUT_FILL_CSS, sortedBrokenCards } from './style-rules';
 import { withEmptyListCue } from './markup';
-export { stateActionWorks, keptPanels, optionalTabGates, slotIdent, detachedClasses, type PlacedEntrance, BROWSE_DATA_PREFIX, CODE_EDITING_PROP, RENDER_ERROR_ATTR, ARTICLE_BODY_CLASS } from './markup';
+export { stateActionWorks, keptPanels, optionalTabGates, type PlacedEntrance, BROWSE_DATA_PREFIX, CODE_EDITING_PROP, RENDER_ERROR_ATTR, ARTICLE_BODY_CLASS } from './markup';
 export type { LiveRedirect } from '@shared/redirects';
 // ---------------------------------------------------------------------------
 // Collection entries
 // ---------------------------------------------------------------------------
 
-export { isDraftEntry, siteEntries, type SiteEntry } from '@shared/collections';
 import { generateVisitorTextJs } from './route-languages';
 import { DEFAULT_FAVICON, GLOBAL_CSS_FILE, LAYOUT_TS, SHELL_LANGUAGE_FILE, cartAddressTaken, crossFadesPages, entryFile, generateAppHtml, generateFaviconSvg, generateGlobalCss, generateLayout, generatePage, generatePathsJson, pageFile, showsForeignShell, storefrontImage } from './routes';
 import { generateManagedComponent } from './components';
@@ -72,10 +72,10 @@ import { generateExternalRedirect, generateRedirect, generateRedirectModule, red
 import { ERROR_PAGE_FILE, ERROR_PAGE_SVELTE, NOT_FOUND_COMPONENT, NOT_FOUND_DIR, NOT_FOUND_PAGE_JS, NOT_FOUND_ROUTE_SVELTE, generateNotFound } from './not-found';
 import { SERVER_HOOK_FILE, SITE_HANDLE_FILE, generateServerHook, generateSiteHandle } from './site-handle';
 import { generateRobots, generateSitemap } from './sitemap';
-export { publishedState, draftOnlyComponents } from './published';
+export { draftOnlyComponents } from './published';
 export { generateManagedComponent, generateStandaloneComponent } from './components';
 export { routeLanguages, routeDirections, homeRoutes, type LanguageSection, notFoundLanguageSections, generateVisitorTextJs, pageAlternates, type CollectionVersion, collectionVersions, collectionVersionsOf, collectionAlternates, collectionAlternateTags } from './route-languages';
-export { liveRedirects, redirectPages, redirectFile, generateRedirect, generateExternalRedirect, redirectModuleFile, nodeRedirectLocation, nodeRedirectAnswer, generateRedirectModule } from './redirects';
+export { redirectPages, redirectFile, generateRedirect, generateExternalRedirect, redirectModuleFile, nodeRedirectLocation, nodeRedirectAnswer, generateRedirectModule } from './redirects';
 export { generateRobots, generateSitemap } from './sitemap';
 export { pageFile, seoHead, breadcrumbContext, generatePage, generateIsolatedInstance, SHELL_LANGUAGE_FILE, generateLayout, crossFadesPages, GLOBAL_CSS_FILE, generateGlobalCss, globalCssFile, publishedHead, cartAddressTaken, LAYOUT_TS, generateAppHtml, entryFile, DEFAULT_FAVICON, generateFaviconSvg, basePath, generatePathsJson, offersSearchTool } from './routes';
 export { generateEntry, collectionFeedTag, emitArchiveLayout, ARTICLE_RULES } from './entries';

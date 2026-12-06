@@ -9,7 +9,7 @@ import { join, resolve } from 'node:path';
 import type { ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { getTheme } from '@catalogue/index';
 import { FONTS_DIR, RUNTIME_DIR, SITE_HANDLE, SITE_HANDLE_FILE, generateProject, generateSiteHandle, packFileCopies, preloadFontFiles } from '@generator/index';
 import { NOT_FOUND_JS } from '@generator/runtime-files';

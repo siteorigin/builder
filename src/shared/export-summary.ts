@@ -4,8 +4,8 @@ import type { SeoFinding } from '@shared/seo';
 import type { Diagnostic, ExportBrowserCheck, ExportFormat, ExportLayoutTarget } from '@shared/api';
 import type { PageDoc, ProjectState } from '@shared/types';
 import { sampleEntries } from '@shared/template-view';
-import { diagnosticKey } from '@engine/validate';
-import { isSampleFinding } from '@engine/sample-content';
+import { diagnosticKey } from '@pipeline/validate';
+import { isSampleFinding } from '@pipeline/sample-content';
 import { hasStorefront } from '@engine/storefront-templates';
 import { runsOnNode } from '@shared/deploy-target';
 import { STOREFRONT_PAGES } from '@shared/storefront/routes';
@@ -208,7 +208,7 @@ export interface HealthNotes {
   /** The project's own problems and warnings among `other`: worth checking before publishing, unlike a suggestion. */
   otherDue: number;
   /**
-   * The sample content the website still shows (engine/sample-content.ts), counted apart from `other` as Project health
+   * The sample content the website still shows (pipeline/sample-content.ts), counted apart from `other` as Project health
    * lists it apart: the author's to replace or keep, not a note about something wrong.
    */
   samples: number;

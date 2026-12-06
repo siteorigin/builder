@@ -8,7 +8,7 @@
  */
 import type { EditOperation, ToolError } from '@shared/ops';
 import type { AssetRecord, ProjectState } from '@shared/types';
-import { assetUsages } from '@engine/apply';
+import { assetUsages } from '@pipeline/apply';
 import { assetPlaceLabel, assetPlaces } from '@engine/asset-places';
 import type { RequestedScope } from './scope';
 import type { ToolHost, ToolOutcome } from './tools';

@@ -18,7 +18,7 @@ describe('what the editor’s page evaluates to show Welcome', () => {
 
   it('never the code editor, nor the engine’s editing', () => {
     expect([...packages.keys()].filter((p) => /codemirror|@lezer|@uiw/.test(p))).toEqual([]);
-    for (const file of ['src/engine/apply.ts', 'src/engine/validate.ts']) expect(files).not.toContain(file);
+    for (const file of ['src/pipeline/apply.ts', 'src/pipeline/validate.ts']) expect(files).not.toContain(file);
   });
 
   it('only the icons Welcome draws, never Lucide’s whole set', () => {
@@ -34,7 +34,7 @@ describe('what the editor’s page evaluates to show Welcome', () => {
 
   it('hands the store the engine’s editing when the editor loads, which a typed save reads back with', () => {
     const { files: editor } = atLaunch('src/renderer/src/editor-entry.ts');
-    expect(editor).toContain('src/engine/apply.ts');
+    expect(editor).toContain('src/pipeline/apply.ts');
     expect(readFileSync('src/renderer/src/editor-entry.ts', 'utf8')).toMatch(/^provideEditing\(applyOperations\);$/m);
   });
 });

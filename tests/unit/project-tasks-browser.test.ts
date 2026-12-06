@@ -13,7 +13,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { EditOperation } from '@shared/ops';
 import type { ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://project-tasks.test';
@@ -24,7 +24,7 @@ const ENTRY = [
   "import { createElement as h } from 'react';",
   "import { createRoot } from 'react-dom/client';",
   "import { flushSync } from 'react-dom';",
-  `import { applyOperations } from ${JSON.stringify(resolve('src/engine/apply'))};`,
+  `import { applyOperations } from ${JSON.stringify(resolve('src/pipeline/apply'))};`,
   `import { NotesControl } from ${renderer('panels/NotesPopover')};`,
   `import { openMenus } from ${renderer('components/ui')};`,
   `import { setOpenWriter } from ${renderer('lib/post-draft')};`,
@@ -72,7 +72,7 @@ async function bundle(): Promise<{ script: string; styles: string }> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {

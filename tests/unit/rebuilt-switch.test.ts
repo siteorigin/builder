@@ -9,8 +9,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { InstanceNode, OwnerRef } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
-import { applyOperations } from '@engine/apply';
-import { placementKey, switchBatch, switchProblem, switchRows } from '@engine/rebuilt-switch';
+import { applyOperations } from '@pipeline/apply';
+import { placementKey, switchBatch, switchProblem, switchRows } from '@pipeline/rebuilt-switch';
 import { ProjectSession } from '../../src/main/project/session';
 import { byComponent, pageOwner as page, placed, rebuiltProject as project } from './fixtures/rebuilt-switch';
 

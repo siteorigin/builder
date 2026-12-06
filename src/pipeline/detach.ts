@@ -17,13 +17,15 @@ import { containerVisibilityKept, flattenContainers, flattenStates, flattenStyle
 import { groupLookup, partInInteractionGroup, withoutGroupStates } from '@shared/interaction-groups';
 import { designLayers, selectedVariants } from '@shared/variants';
 import { liveItemStyles } from '@shared/item-styles';
-import { defKey, keepWeakerHides, naturalDisplay, nodeAxes } from '@generator/index';
+import { keepWeakerHides, naturalDisplay } from '@engine/design-styles';
+import { nodeAxes } from '@shared/component-names';
+import { defKey } from '@shared/component-paths';
 import { effectiveProps, evaluate, filterShowsAt, rendersIn, type Scope } from '@generator/checks';
-import { anchorsInUse, entranceCapable, entranceModifiers, fail, findParent, getNode, getTree, settledRoot, subtreeIds } from './tree';
-import { slotLandingProblem } from './slots';
-import { loopMembers, readsItem, showsCollection } from './collection-sources';
-import { repeatFilterProblem, wordsCapable } from './schema';
-import { clone } from './install';
+import { anchorsInUse, entranceCapable, entranceModifiers, fail, findParent, getNode, getTree, settledRoot, subtreeIds } from '@engine/tree';
+import { slotLandingProblem } from '@engine/slots';
+import { loopMembers, readsItem, showsCollection } from '@engine/collection-sources';
+import { repeatFilterProblem, wordsCapable } from '@engine/schema';
+import { clone } from '@engine/install';
 
 const own = <T>(rec: Record<string, T> | undefined, key: string): T | undefined => (rec && Object.hasOwn(rec, key) ? rec[key] : undefined);
 const TEXT_TAG_SET = new Set<string>(TEXT_TAGS);

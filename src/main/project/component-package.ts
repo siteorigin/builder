@@ -23,7 +23,8 @@ import {
   type PackageImageMime
 } from '@shared/component-package';
 import { importSpecifiers, importedCode, planComponentPackage, type ComponentImport } from '@engine/component-package';
-import { RUNTIME_DIR, defFile } from '@generator/index';
+import { RUNTIME_DIR } from '@generator/index';
+import { defFile } from '@shared/component-paths';
 import { PACKAGE_SECTIONS, declaredPackages, moduleFiles, packageOf, withoutQuery } from '../codecheck';
 import { landPackageFiles, readCodeFile } from './code-files';
 import { isPrivateFileName } from './private-files';

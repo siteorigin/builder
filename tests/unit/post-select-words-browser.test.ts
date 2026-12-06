@@ -29,7 +29,7 @@ describe.skipIf(!browserInstalled)('selecting a match in the post writer', () =>
     const out = (await build({
       configFile: false,
       logLevel: 'silent',
-      resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'catalogue', 'runtime'].map((d) => [`@${d}`, resolve(`src/${d}`)])) },
+      resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'runtime'].map((d) => [`@${d}`, resolve(`src/${d}`)])) },
       build: { write: false, minify: false, lib: { entry: resolve('src/renderer/src/lib/post-dom.ts'), formats: ['iife'], name: 'postDom' } }
     })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
     const script = (Array.isArray(out) ? out[0] : out).output[0].code;

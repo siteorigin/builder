@@ -18,8 +18,8 @@ import { variantOptions } from '@shared/variants';
 import { codePartImage } from '@generator/checks';
 import { connectedListItems } from '@generator/collection-loops';
 import { effectiveItem } from '@shared/page-teasers';
-import { allTrees } from './tree';
-import { imageUses } from './image-uses';
+import { allTrees } from '@engine/tree';
+import { imageUses } from '@engine/image-uses';
 
 /** Moves a focal point stored for the picture as it was to the same place in the picture as it is now. */
 export type FocusMove = (p: FocalPoint) => FocalPoint;

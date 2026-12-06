@@ -5,7 +5,7 @@
  */
 import type { EntryDoc, OwnerRef, ProjectState } from '@shared/types';
 import { entryRoute, hasArchivePages, orderedEntries } from '@shared/collections';
-import { siteEntries } from '@generator/index';
+import { siteEntries } from './collections';
 
 export interface TemplateMode {
   collectionId: string;

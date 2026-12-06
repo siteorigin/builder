@@ -11,7 +11,7 @@ import { childLists, findParent } from '@engine/tree';
 import { copiesWrong, type EditorOpening, type ProjectSnapshot } from '@shared/api';
 import { pageShowing } from '@shared/page-shell';
 import { hasArchivePages } from '@shared/collections';
-import { applyOperations, ungroupRefusal } from '@engine/apply';
+import { applyOperations, ungroupRefusal } from '@pipeline/apply';
 import { missingSectionLinks } from '@generator/checks';
 import { canvasTarget, api, applyOps, claimRefusals, commitOps, confirmDialog, copyTextAction, SAID_ELSEWHERE, setEditorOpener, setPageOpener, getState, inspectorFocusRequest, leaveSeoView, saveLocal, setState, toast, undoAction, useStore, type ConfirmDetail, type Modal, type PostTextAt, type RemoteAiPin, type State } from '../store';
 import { prepareSamples } from './theme-content';

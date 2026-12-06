@@ -13,7 +13,7 @@ import { siteMount } from '@shared/public-url';
 import { routeUrl } from '@shared/routes';
 import type { ComponentDefinition, OwnerRef, ProjectState } from '@shared/types';
 import { walkRendered } from '@generator/checks';
-import { publishedState } from '@generator/index';
+import { publishedState } from '@engine/published-state';
 import { websiteTrees } from './validate';
 
 /** A contact or signup form the published website shows, once however many times it renders. */

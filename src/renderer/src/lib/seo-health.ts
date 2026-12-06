@@ -1,12 +1,12 @@
 /**
- * The SEO and agentic readiness audit (engine/seo-audit.ts) as Project health and the export dialog show it: its
+ * The SEO and agentic readiness audit (pipeline/seo-audit.ts) as Project health and the export dialog show it: its
  * findings by pillar, the counts its filters show, and a one-line readiness summary. Everything here only reads the
  * findings, so the dialogs and their tests read one answer.
  */
 import type { ProjectState } from '@shared/types';
 import type { SeoFinding, SeoPillar } from '@shared/seo';
 import { SEO_PILLARS } from '@shared/seo';
-import { runSeoAudit } from '@engine/seo-audit';
+import { runSeoAudit } from '@pipeline/seo-audit';
 
 /** Each pillar by the name the author reads, in SEO_PILLARS order. */
 export const SEO_PILLAR_NAMES: Record<SeoPillar, string> = {

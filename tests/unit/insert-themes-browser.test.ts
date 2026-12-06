@@ -28,7 +28,7 @@ const ENTRY = [
   `import { InsertPanel } from ${renderer('panels/InsertPanel')};`,
   `import { useStore } from ${renderer('store')};`,
   `import { keepViewValid } from ${JSON.stringify(resolve('src/shared/model'))};`,
-  `import { applyOperations } from ${JSON.stringify(resolve('src/engine/apply'))};`,
+  `import { applyOperations } from ${JSON.stringify(resolve('src/pipeline/apply'))};`,
   `import { registerPacks } from ${JSON.stringify(resolve('src/catalogue/index'))};`,
   'window.packs = (list) => registerPacks(list);',
   "const root = createRoot(document.getElementById('root'));",
@@ -61,7 +61,7 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {

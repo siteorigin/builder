@@ -25,7 +25,7 @@ vi.mock('electron', () => ({
 const { Controller } = await import('../../src/main/controller');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { createStarterState } = await import('@catalogue/starters');
-const { applyOperations } = await import('@engine/apply');
+const { applyOperations } = await import('@pipeline/apply');
 const { createGitClient } = await import('../../src/main/git/client');
 const { createGitService } = await import('../../src/main/git/service');
 const { VERSIONS_BRANCH } = await import('../../src/main/git/protocol');
@@ -35,7 +35,7 @@ const { setKey } = await import('../../src/main/settings');
 const { readProject } = await import('../../src/main/project/documents');
 const { editedGeneratedFile, SAMPLE_PICTURES_NOTICE, SAMPLE_PICTURES_NOTICE_FILE } = await import('../../src/main/export');
 const { sampleAssetId } = await import('@engine/theme-content');
-const { validateState } = await import('@engine/validate');
+const { validateState } = await import('@pipeline/validate');
 type GitRepository = import('../../src/main/git/protocol').GitRepository;
 type GitWorkerHandle = import('../../src/main/git/client').GitWorkerHandle;
 
@@ -211,7 +211,7 @@ describe('preparing a publication', { timeout: 30_000 }, () => {
   });
 
   it('makes the repository when the project has none, and publishes the website without a current draft, the brief or editor state', async () => {
-    const { defFile } = await import('@generator/index');
+    const { defFile } = await import('@shared/component-paths');
     // A component of the project's own, placed nowhere: the website never imports it.
     const unplaced = 'proj.launch-block-7q2x9';
     // And code of the project's own, placed nowhere, showing a library picture of its own.

@@ -7,7 +7,7 @@ import type { ElementRef, OwnerRef, ProjectState, ResponsiveScope, ResponsiveSty
 import { CONTAINER_SCOPES } from '@shared/types';
 import { MEDIA_QUERIES, STYLE_PROP_MAP, tokenVar } from '@shared/styles';
 import { liveItemStyles, repeatedPartList } from '@shared/item-styles';
-import { effectiveTokens } from '@generator/index';
+import { effectiveTokens } from '@engine/effective-tokens';
 import { styleSelection, type ReachChoice } from './style-copy';
 import { treeFor } from '@shared/model';
 

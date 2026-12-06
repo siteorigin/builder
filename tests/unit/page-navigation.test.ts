@@ -8,7 +8,7 @@ import { createStarterState } from '@catalogue/starters';
 import { getTheme } from '@catalogue/index';
 import { registerBeside, restorePacks, testPack } from './fixtures/packs';
 import { centeredHero, pageIntro } from './fixtures/heading-outline-designs';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { shellMenu } from '@engine/tree';
 import { installComponent, makeInstance } from '@engine/install';
 import { pageHeadings } from '@generator/checks';

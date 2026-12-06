@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import type { ComponentDefinition, GraphNode, InstanceNode, ProjectState, PropSchema, TableValue } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { generateProject } from '@generator/index';
 import { buildSearchIndex } from '@generator/search';
 

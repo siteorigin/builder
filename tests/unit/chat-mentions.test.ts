@@ -9,7 +9,7 @@ import type { ChatMention } from '@shared/api';
 import type { EditOperation } from '@shared/ops';
 import type { AssetRecord, ComponentDefinition, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { displayName } from '@engine/tree';
 import { maskMentions, MAX_MENTIONS, mentionLabel, mentionSpans, mentionToken, messageMentions, plainMentions, readMentions } from '@shared/chat-mentions';
 import { storedTitle } from '@shared/conversations';

@@ -4,7 +4,7 @@
  */
 import { posix } from 'node:path';
 import type { ComponentDefinition, ProjectState } from '@shared/types';
-import { defFile } from '@generator/index';
+import { defFile } from '@shared/component-paths';
 import { svelteCompiler } from '../lazy-packages';
 
 type Node = { type: string; start?: number; end?: number; [k: string]: unknown };

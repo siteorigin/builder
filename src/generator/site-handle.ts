@@ -20,7 +20,8 @@ import { derived } from './cache';
 import { js, RUNTIME_DIR } from './primitives';
 import { preloadFontFiles } from './tokens';
 import { GUEST_HEADER } from './markup';
-import { liveRedirects, nodeRedirectLocation } from './redirects';
+import { nodeRedirectLocation } from './redirects';
+import { liveRedirects } from '@shared/redirects';
 import { notFoundSections } from './not-found';
 import { languagesByRoute, routeDirectionsJs, routeLanguagesJs } from './route-languages';
 

@@ -12,7 +12,7 @@ import type { AiEvent, ChatContext } from '@shared/api';
 import type { AssetRecord, CollectionFieldSchema, InstanceNode, ProjectState, RepeatNode, SourceDoc } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { Orchestrator } from '@agent/orchestrator';
 import type { AgentModelAdapter, CanonicalModelRequest, ModelEvent } from '@agent/types';
 import { asksForCollection, executeTool, toolsForRun, type ToolHost } from '@agent/tools';

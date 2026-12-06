@@ -695,7 +695,7 @@ function scalarValue(schema: ScalarPropSchema, v: unknown, state: ProjectState, 
 /**
  * A Shopify property's value: a product or collection of the kind it takes, or null for none. Only its form is checked:
  * one that names a store the site is not (or no longer) connected to is kept for its author to choose again, and the
- * project reports it (engine/validate.ts).
+ * project reports it (pipeline/validate.ts).
  */
 export function normalizeShopifyBinding(kind: ShopifyBinding['kind'], v: unknown, label: string): ShopifyBinding | null {
   if (v === null || v === undefined) return null;

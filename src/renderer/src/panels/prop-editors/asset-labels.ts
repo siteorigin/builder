@@ -1,6 +1,6 @@
 import type { ProjectState, ImageValue, AssetRecord } from '@shared/types';
 import { assetLabels } from '@shared/asset-order';
-import { suppliedDescription } from '@engine/sample-content';
+import { suppliedDescription } from '@pipeline/sample-content';
 import { perfTimed } from '../../lib/perf';
 
 /** The value for a newly chosen image, from the one it replaces: its suggested description, else the old one,

@@ -5,9 +5,10 @@
 import { describe, expect, it } from 'vitest';
 import type { ComponentDefinition, InstanceNode, ListProp } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { headerMenu } from '@engine/tree';
-import { defFile, generateProject } from '@generator/index';
+import { generateProject } from '@generator/index';
+import { defFile } from '@shared/component-paths';
 import { UTIL_JS } from '@generator/runtime-files';
 import { formatCalendarDate, isCalendarDate, todayDate } from '@shared/dates';
 import { addEntryList } from './fixtures/entry-list-design';

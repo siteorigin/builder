@@ -6,7 +6,7 @@ import { app, dialog, shell, type OpenDialogOptions } from 'electron';
 import { randomUUID } from 'node:crypto';
 import type { AppSettings } from '@shared/api';
 import { maskSecrets } from '../../runtime/build-diagnostics';
-import { defFile } from '@generator/index';
+import { defFile } from '@shared/component-paths';
 import { ProjectSession } from '../project/session';
 import { readIfExists } from '../project/fsutil';
 import { dependenciesReady, npmCliPath, projectEnv } from '../runtime/manager';

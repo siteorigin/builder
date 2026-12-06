@@ -6,7 +6,7 @@ import type { ComponentDefinition, InstanceNode, LinkValue, ListItem, ProjectSta
 import type { EditOperation } from '@shared/ops';
 import { contactInText, contactMismatch, followText, joinedLines, sameContact, type Contact } from '@shared/contact-links';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { itemLinkPairs } from '@engine/tree';
 import { generateProject } from '@generator/index';
 import { describeOps } from '@agent/report';

@@ -8,7 +8,7 @@ import type { AssetRecord, ListItem, ProjectState } from '@shared/types';
 import { MAX_LIST_FIELD_ROWS } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { copyEditorBatchProblem } from '@engine/copy-editor';
 import { copyEditableField } from '@shared/live/copy-editor';
 import { listFieldRows } from '@shared/list-field';

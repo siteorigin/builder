@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ElementRef, InstanceNode, ProjectState, ResponsiveScope } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { validateOperation, type EditOperation } from '@shared/ops';
 import { projectDesign } from './fixtures/packs';
 import { dragLabel, dragValue, draggedSize, groupSignature, groupTokens, spacingOp, spacingTarget, type SpaceStop, type SpacingTarget } from '../../src/renderer/src/lib/spacing-drag';

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { ElementRef, InstanceNode, ListItem } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { defFile, generateProject } from '@generator/index';
+import { generateProject } from '@generator/index';
+import { defFile } from '@shared/component-paths';
 import { MAX_DRAFT_CHARS, revealTarget, sameTarget, type RevealedItem } from '../../src/renderer/src/lib/reveal';
 import { descOf } from '@shared/model';
 import { withManaged } from './fixtures/component-contract-designs';

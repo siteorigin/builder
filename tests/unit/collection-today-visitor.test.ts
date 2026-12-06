@@ -16,8 +16,9 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { EditOperation } from '@shared/ops';
 import type { OwnerRef, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
-import { generateProject, pageFile, publishedState } from '@generator/index';
+import { applyOperations } from '@pipeline/apply';
+import { generateProject, pageFile } from '@generator/index';
+import { publishedState } from '@engine/published-state';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const ORIGIN = 'https://events.test';

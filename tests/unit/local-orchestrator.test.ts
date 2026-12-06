@@ -17,7 +17,7 @@ import Ajv2020 from 'ajv/dist/2020.js';
 import { FOCUSED_WINDOW_TOKENS, toolsForRun } from '@agent/tools';
 import { contextVerdict, estimateRequestTokens, estimateTokens } from '@agent/budget';
 import { pageGlance, pageGlanceChars } from '@agent/context';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { COMPONENT_BLUEPRINTS } from '@agent/examples';
 import { UPSERT_BRIEF } from '@agent/macros';
 import type { CanonicalItem, ToolDefinition } from '@agent/types';

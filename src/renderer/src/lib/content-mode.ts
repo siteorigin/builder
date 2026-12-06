@@ -1,7 +1,7 @@
 /**
  * Content mode (#2403) in the editor: a project handed to a client opens with its design protected, its words,
  * pictures, search details and posts editable. The project keeps the setting (ProjectManifest.editingMode); the main
- * process refuses every design change while it is on (engine/content-mode.ts), and the editor hides the views that only
+ * process refuses every design change while it is on (pipeline/content-mode.ts), and the editor hides the views that only
  * change the design (Insert, Site styles) and says why. Only this computer's own projects have it: a live session's
  * guest edits by the role the host gave it.
  */

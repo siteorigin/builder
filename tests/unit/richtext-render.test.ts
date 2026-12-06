@@ -12,7 +12,7 @@ import { createStarterState } from '@catalogue/starters';
 import { generateProject } from '@generator/index';
 import { UTIL_JS } from '@generator/runtime-files';
 import { publicationPlan, renderedContent } from '@generator/checks';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { installComponent, makeInstance } from '@engine/install';
 import { checkPropName } from '@engine/schema';
 import { normalizeRichText } from '@engine/values';

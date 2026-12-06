@@ -11,9 +11,9 @@ import type { EditOperation } from '@shared/ops';
 import { siteEntries, type SiteEntry } from '@shared/collections';
 import { createStarterState } from '@catalogue/starters';
 import { explainBuildFailure } from '../../src/main/export';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { publicationPlan } from '@generator/checks';
-import { publishedState } from '@generator/index';
+import { publishedState } from '@engine/published-state';
 import { browserCheckByHand, browserCheckHeadline, dialogFixes, dialogFixLines, draftEntriesSentence, editableExtrasText, entryCounts, exportedCounts, failedExportLayout, failedExportPage, healthNotes, healthNotesText, nothingToFix, pagesSummaryText, publishedEntriesSentence, sampleContactsLine, sampleItemsText, siteOwnRoutes, storePagesOf, builtStore, uncheckedAddresses } from '@shared/export-summary';
 
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;

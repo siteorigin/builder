@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { checkAuthority, type Authority } from '@agent/scope';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { subtreeIds } from '@engine/tree';
 import type { EditOperation } from '@shared/ops';
 import type { InstanceNode, OwnerRef, ProjectState } from '@shared/types';

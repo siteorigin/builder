@@ -7,7 +7,7 @@ import type { ComponentDefinition, GraphNode, InstanceNode, OwnerRef, ProjectSta
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { catalogueComponent } from '@catalogue/index';
-import { applyOperations, convertEditedDesign } from '@engine/apply';
+import { applyOperations, convertEditedDesign } from '@pipeline/apply';
 import { EngineError } from '@engine/tree';
 import { normalizePropSchema } from '@engine/schema';
 import { publishedProblem } from '@shared/table-cells';

@@ -12,9 +12,10 @@ import { STYLE_STATES, parseStyleScopeKey } from '@shared/types';
 import { MEDIA_QUERIES, STATE_WORDS, flattenStates, isStateStyleProp, stateStyleError, stateStyleProps, STATE_STYLE_PROPS } from '@shared/styles';
 import { stateUnder } from '../../src/renderer/src/lib/style-source';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { EngineError } from '@engine/tree';
-import { generateSiteCss, pageNodeClass } from '@generator/index';
+import { generateSiteCss } from '@generator/index';
+import { pageNodeClass } from '@shared/component-names';
 import { inspectionSteps, planComponentInspection, type InspectTarget } from '@agent/component-inspection';
 
 const SELECTORS = '[aria-selected="true"], [aria-pressed="true"], [aria-expanded="true"]';

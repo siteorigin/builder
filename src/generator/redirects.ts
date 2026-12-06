@@ -11,21 +11,14 @@
  */
 import type { PageDoc, ProjectState } from '@shared/types';
 import { isFileAddress, routeDir, routeUrl } from '@shared/routes';
-import { encodedSuffix, isExternalRedirect, resolveRedirects, type LiveRedirect } from '@shared/redirects';
+import { encodedSuffix, isExternalRedirect, type LiveRedirect } from '@shared/redirects';
 import { languageDirection, pageDirection, pageLanguage, sameLanguage, siteDirection, siteLanguage } from '@shared/languages';
 import { publicUrl } from '@shared/public-url';
 import { resolveVisitorText, siteVisitorText } from '@shared/visitor-text';
 import { siteMount } from '@shared/crawler-policy';
 import { js, HEADER_NOTE, SEARCH_NOINDEX_META } from './primitives';
+import { liveRedirects } from '@shared/redirects';
 
-/**
- * Old addresses kept working, each followed to the page, entry or archive page it sends visitors to, in the order they
- * were kept (see shared/redirects.ts). One that a page or an entry uses now, that is not a valid route, whose page or
- * entry is gone, or that leads to itself, into a loop or nowhere, is left out: a page or entry always wins its route.
- */
-export function liveRedirects(state: ProjectState): LiveRedirect[] {
-  return resolveRedirects(state).live;
-}
 
 /**
  * The old addresses that have a page of their own to send visitors on: every one kept working but a file's

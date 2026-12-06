@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createStarterState } from '@catalogue/starters';
 import { installedFonts, resolveFontStack } from '@catalogue/fonts';
-import { applyOperations, assetUsages } from '@engine/apply';
+import { applyOperations, assetUsages } from '@pipeline/apply';
 import { generateProject } from '@generator/index';
 import { familiesUsedBy, familyUses, fontFaceCss, importedFontStack, projectFontFamilies, renameFontFamily, stackFallback, stackUsesFamily, unicodeRangeHas, withFallback } from '@shared/fonts';
 import { validateOperation } from '@shared/ops';

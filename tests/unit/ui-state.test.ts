@@ -13,10 +13,12 @@ import type { ComponentDefinition, Condition, GraphNode, InstanceNode, LinkNode,
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { makeInstance } from '@engine/install';
-import { applyOperations } from '@engine/apply';
-import { blocksSaving, introducedDiagnostics, validateState, type Diagnostic } from '@engine/validate';
+import { applyOperations } from '@pipeline/apply';
+import { blocksSaving, introducedDiagnostics, validateState, type Diagnostic } from '@pipeline/validate';
 import { REUSABILITY_CODES } from '@engine/reusability';
-import { CHOICE_GROUP_CLASS, CHOICE_OFF_CLASS, SCRIPTS_CLASS, STATE_OFF_CLASS, defFile, defKey, generateProject, nodeClass } from '@generator/index';
+import { CHOICE_GROUP_CLASS, CHOICE_OFF_CLASS, SCRIPTS_CLASS, STATE_OFF_CLASS, generateProject } from '@generator/index';
+import { nodeClass } from '@shared/component-names';
+import { defFile, defKey } from '@shared/component-paths';
 import { notFoundSectionRoutes, publicationPlan, renderedContent } from '@generator/checks';
 import { UTIL_JS } from '@generator/runtime-files';
 import { getTheme } from '@catalogue/index';

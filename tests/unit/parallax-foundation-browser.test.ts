@@ -13,8 +13,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { AssetRecord, ElementNode, InstanceNode, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
-import { STYLES_DIR, generateProject, overrideClass, pageFile } from '@generator/index';
+import { applyOperations } from '@pipeline/apply';
+import { STYLES_DIR, generateProject, pageFile } from '@generator/index';
+import { overrideClass } from '@shared/component-names';
 import { renderRoute } from './fixtures/render-route';
 
 const VIEW = { width: 1280, height: 720 };

@@ -12,11 +12,11 @@ import { newId } from '@shared/ids';
 import { groupLookup, hasGroupStyles, partInInteractionGroup } from '@shared/interaction-groups';
 import { designLayers, variantOptions } from '@shared/variants';
 import { propBindingSchema } from '@shared/bindings';
-import { anchorsInUse, displayName, fail, findParent, getTree, instancesOf, settledRoot, subtreeIds } from './tree';
-import { shownOnceIn } from './slots';
-import { insertsInline } from './semantic-tags';
-import { bindingSlots, isProtoKey, usesState } from './schema';
-import { dependentsOf, dropPartOverrides, setSlot } from './definitions';
+import { anchorsInUse, displayName, fail, findParent, getTree, instancesOf, settledRoot, subtreeIds } from '@engine/tree';
+import { shownOnceIn } from '@engine/slots';
+import { insertsInline } from '@engine/semantic-tags';
+import { bindingSlots, isProtoKey, usesState } from '@engine/schema';
+import { dependentsOf, dropPartOverrides, setSlot } from '@engine/definitions';
 import { placementRenderer, placementStart, type RenderedDesign } from './detach';
 
 const own = <T>(rec: Record<string, T> | undefined, key: string): T | undefined => (rec && Object.hasOwn(rec, key) ? rec[key] : undefined);

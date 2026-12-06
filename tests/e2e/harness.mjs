@@ -21,7 +21,7 @@ export const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
  */
 /**
  * The name a component's generated file and classes take from its ID: the generator's `defKey`
- * (src/generator/index.ts), copied here because the scripts run as plain Node.
+ * (src/shared/component-paths.ts), copied here because the scripts run as plain Node.
  */
 export function defKey(id) {
   if (/^[a-z0-9]+(?:[.-][a-z0-9]+)*$/.test(id)) return id.replace(/[.-]/g, (c) => (c === '.' ? '-' : '_'));

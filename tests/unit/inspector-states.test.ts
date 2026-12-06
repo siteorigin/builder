@@ -5,9 +5,10 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ComponentDefinition, ElementRef, InstanceNode, ProjectState, ResponsiveStyles } from '@shared/types';
 import type { StyleLayer } from '@shared/styles';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { makeInstance } from '@engine/install';
-import { generateProject, overrideClass, pageFile } from '@generator/index';
+import { generateProject, pageFile } from '@generator/index';
+import { overrideClass } from '@shared/component-names';
 import { designLayers, selectedVariants } from '@shared/variants';
 import { stateChangeCount, statesWithChanges, stateUnder, type StateSourceInput } from '../../src/renderer/src/lib/style-source';
 

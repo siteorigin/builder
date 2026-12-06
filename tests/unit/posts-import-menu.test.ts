@@ -66,7 +66,7 @@ vi.mock('../../src/main/posts-import/process', async () => {
 const { copyFileSync } = await import('node:fs');
 const { createStarterState } = await import('@catalogue/starters');
 const { headerMenu } = await import('@engine/tree');
-const { applyOperations } = await import('@engine/apply');
+const { applyOperations } = await import('@pipeline/apply');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { Controller } = await import('../../src/main/controller');
 

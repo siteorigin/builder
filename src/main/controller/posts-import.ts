@@ -25,7 +25,7 @@ import { MAX_PICTURE_BYTES, pictureFile, type ParsedSource, type PictureOrigin, 
 import { POSTS_COLLECTION_ID, collectionKind } from '@shared/collections';
 import { identifyImport, type ImportKind } from '../import-kind';
 import { wordpressStart } from '../wordpress-start';
-import { importOffer } from '@engine/content-import';
+import { importOffer } from '@pipeline/content-import';
 import { defaultAssetName } from '@shared/asset-name';
 import { perf, timed } from '../perf';
 import type { ControllerContext, Coordinators } from './context';

@@ -3,7 +3,7 @@ import type { EditOperation } from '@shared/ops';
 import type { InstanceNode, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { listThemes } from '@catalogue/index';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { checkHeld, fieldKey, heldHeading, heldPrompt, readFields, shownField, typedText } from '@shared/held';
 import { runPhase, settledState } from '../../src/renderer/src/lib/savestate';
 import { saveStatusAnnouncement as saveAnnouncement, toolbarAnnouncement, unseenRunAnnouncement } from '../../src/renderer/src/lib/announce';

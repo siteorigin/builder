@@ -244,7 +244,7 @@ const cache = new Map<string, ThemeLayoutRules>();
 const paintCache = new Map<string, ThemeLayoutRules>();
 
 /**
- * Properties a theme rule can set that decide how text is painted (engine/element-contrast): its colour, what is
+ * Properties a theme rule can set that decide how text is painted (pipeline/element-contrast): its colour, what is
  * behind it, and anything that fades or blends either. `color: inherit` (or `currentcolor`, `unset`) only keeps the
  * colour the text already has, so it decides nothing, unless it is important and so beats the element's own colour.
  */
@@ -280,7 +280,7 @@ const important = (d: { value: string }) => /!\s*important/.test(d.value);
 
 /**
  * Which boxes a stylesheet's rules may make the text of larger or bolder than their own styles say
- * (engine/element-contrast), read the same way as `themeLayoutRules`. Their `page` is not read.
+ * (pipeline/element-contrast), read the same way as `themeLayoutRules`. Their `page` is not read.
  */
 export function themeFontRules(css: string): FontRules {
   const cached = fontCache.get(css);

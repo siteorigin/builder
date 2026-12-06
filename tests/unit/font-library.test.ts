@@ -46,7 +46,7 @@ const { Controller } = await import('../../src/main/controller');
 const { createStarterState } = await import('@catalogue/starters');
 const { fontFaceCss, fontLicenseNotice, FONT_LICENSES_FILE, unicodeRangeHas } = await import('@shared/fonts');
 const { generateProject } = await import('@generator/index');
-const { applyOperations } = await import('@engine/apply');
+const { applyOperations } = await import('@pipeline/apply');
 const { validateOperation } = await import('@shared/ops');
 type BundledLibrary = import('../../src/main/font-library').BundledLibrary;
 

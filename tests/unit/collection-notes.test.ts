@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { executeNoteTool, noteOutside } from '@agent/note-tools';
 import type { LiveNote } from '@shared/live/notes';
 import type { EditOperation } from '@shared/ops';

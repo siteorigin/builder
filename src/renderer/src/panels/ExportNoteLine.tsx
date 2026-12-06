@@ -2,7 +2,7 @@ import { useId } from 'react';
 import { CircleCheck } from 'lucide-react';
 import type { ExportNote } from '@shared/api';
 import type { ProjectState } from '@shared/types';
-import type { websiteTrees } from '@engine/validate';
+import type { websiteTrees } from '@pipeline/validate';
 import { destinationLabel, noteState } from '../lib/destinations';
 import { openEditorDestination } from '../lib/open-destination';
 

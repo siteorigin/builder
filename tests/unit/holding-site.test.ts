@@ -6,7 +6,10 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { InstanceNode, ProjectState } from '@shared/types';
-import { generateProject, liveRedirects, NOT_FOUND_COMPONENT, publishedState, siteEntries } from '@generator/index';
+import { generateProject, NOT_FOUND_COMPONENT } from '@generator/index';
+import { siteEntries } from '@shared/collections';
+import { liveRedirects } from '@shared/redirects';
+import { publishedState } from '@engine/published-state';
 import { generateHoldingPage, holdingLogo, holdingState, isHoldingWebsite, HOLDING_PAGE_CLASS } from '@generator/holding';
 import { HOLDING_DEFAULTS, holdingStatus, holdingText, siteVisibility } from '@shared/site-visibility';
 import { siteNoindex } from '@shared/seo';

@@ -19,7 +19,7 @@ import { PageAddressField } from '../components/PageAddressField';
 import { entryNounLower } from '@shared/content';
 import { isImeComposing } from '../lib/ime';
 import { seoOverviewOnce, seoOverviewProblems, type SeoImageStatus, type SeoOverviewLevel, type SeoOverviewProblem, type SeoOverviewRow, type SeoOverviewText } from '../lib/seo-overview';
-import { isDraftPage } from '@generator/index';
+import { isDraftPage } from '@engine/published-state';
 import { isReadOnlyCollection } from '@shared/content';
 import { activeWorkspace } from '../lib/workspace';
 import { aiHandoffOffered, guestSeoScope, isRemoteShell } from '../lib/remote-session';

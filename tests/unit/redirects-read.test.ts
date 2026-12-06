@@ -12,7 +12,7 @@ import { createStarterState } from '@catalogue/starters';
 import { executeTool, toolsForRun, ASK_TOOLS, type ToolHost } from '@agent/tools';
 import { projectSummary, redirectsRead, REDIRECTS_LISTED } from '@agent/context';
 import { applyContextBudget } from '@agent/budget';
-import { publishedState } from '@generator/index';
+import { publishedState } from '@engine/published-state';
 import { resolveRedirects } from '@shared/redirects';
 import type { CanonicalItem } from '@agent/types';
 import { ProjectSession } from '../../src/main/project/session';

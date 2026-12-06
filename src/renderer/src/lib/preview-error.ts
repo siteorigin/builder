@@ -1,6 +1,6 @@
 import { HISTORY_LIMIT, type HistoryInfo } from '@shared/api';
 import type { ComponentDefinition } from '@shared/types';
-import { defFile } from '@generator/index';
+import { defFile } from '@shared/component-paths';
 
 type Entry = HistoryInfo['entries'][number];
 

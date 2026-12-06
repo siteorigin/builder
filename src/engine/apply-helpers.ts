@@ -15,7 +15,7 @@ import { GALLERY_ITEM_ID } from '@shared/gallery-field';
 import { getTheme } from '@catalogue/index';
 import { resolveFontStack } from '@catalogue/fonts';
 import { variantBackgrounds, iconTokenPlaces, definitionIconTokens } from './image-uses';
-import type { CheckParts } from '@generator/checks';
+import type { CheckParts } from './validation-cache';
 import { pageLinkUses } from './page-links';
 import { dropOwnMenuLinks, followsPageOrder, dropHeaderLinks } from './header-order';
 import { EngineError, getTree, fail, getNode, allTrees, findParent, subtreeIds } from './tree';

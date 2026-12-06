@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useState } from 'react';
 import { FileDown, TriangleAlert } from 'lucide-react';
 import type { RecordTable } from '@shared/record-table';
 import { columnName } from '@shared/record-table';
-import { fieldsLeftOut, planRecordImport, recordTargets, suggestMapping, targetLabel, type ExistingRecords, type NewRecordStatus, type RecordMapping, type RecordTarget } from '@engine/record-import';
+import { fieldsLeftOut, planRecordImport, recordTargets, suggestMapping, targetLabel, type ExistingRecords, type NewRecordStatus, type RecordMapping, type RecordTarget } from '@pipeline/record-import';
 import { api, commitOps, getState, setState, toast, undoAction, useStore } from '../store';
 import { Modal } from '../components/ui';
 import { entryNounLower, pluralNoun, withArticle } from '@shared/content';

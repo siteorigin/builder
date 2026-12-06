@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import type { ComponentDefinition, ElementRef, ProjectState } from '@shared/types';
 import type { SeoFinding } from '@shared/seo';
 import { createStarterState } from '@catalogue/starters';
-import { runSeoAudit } from '@engine/seo-audit';
+import { runSeoAudit } from '@pipeline/seo-audit';
 import { countChatStarters, workspaceStarters, type WorkspaceScope, type WorkspaceStarterInput } from '@shared/chatSuggestions';
 
 const AUDIT = 'Audit the site’s SEO and AI readiness and fix what you can';

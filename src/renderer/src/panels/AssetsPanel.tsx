@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { flushSync } from 'react-dom';
 import { ArrowLeft, AudioLines, BookType, Check, ChevronRight, Component, Crop, FileDown, FileSearch, FileText, FileType, FileUp, FileVideo, Globe, Grid3x3, ImageDown, ImageIcon, ImageOff, ImagePlus, Info, Link, MapPin, Newspaper, PanelTop, Plus, RefreshCw, Replace, Search, Sparkles, Trash2, TriangleAlert, Upload, X } from 'lucide-react';
 import { allTrees, displayName } from '@engine/tree';
-import { collectionAssetValues, isDocumentLink } from '@engine/apply';
+import { collectionAssetValues, isDocumentLink } from '@pipeline/apply';
 import { orderedEntries } from '@shared/collections';
 import { articleProblem } from '@shared/richtext';
 import type { AltReview, AssetRecord, OwnerRef, ProjectState } from '@shared/types';

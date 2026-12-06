@@ -6,8 +6,8 @@
 import { describe, expect, it } from 'vitest';
 import type { ComponentDefinition, InstanceNode, ListProp, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
-import { validateState } from '@engine/validate';
+import { applyOperations } from '@pipeline/apply';
+import { validateState } from '@pipeline/validate';
 import { generateProject, pageFile } from '@generator/index';
 import { renderedContent } from '@generator/checks';
 import { pageText } from '@generator/search';

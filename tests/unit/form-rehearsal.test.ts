@@ -12,7 +12,8 @@ import { build, type Rolldown } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { installComponent, makeInstance } from '@engine/install';
-import { RUNTIME_DIR, defFile, generateProject } from '@generator/index';
+import { RUNTIME_DIR, generateProject } from '@generator/index';
+import { defFile } from '@shared/component-paths';
 import { AFTER_NAVIGATE_STUB, ASSET_STUB, clientRichRuntime } from './form-runtime';
 import { bridge } from './bridge-script';
 

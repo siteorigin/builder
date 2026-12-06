@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { altStillToCheck } from '@engine/alt-review';
 import type { EditOperation } from '@shared/ops';
 import type { AltReview, AssetRecord, ImageNode, OwnerRef, ProjectState } from '@shared/types';

@@ -12,7 +12,7 @@ import type { ProjectState } from '@shared/types';
 import type { ComponentThumb } from '@shared/component-thumbs';
 import type { PreparedComponentPreview } from '@shared/component-preview';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { installComponent } from '@engine/install';
 import { getTheme, listThemes, registerPacks } from '@catalogue/index';
 import { generateGlobalCss } from '@generator/index';

@@ -9,10 +9,11 @@ import type { AssetRecord, ComponentDefinition, InstanceNode, ListProp, OwnerRef
 import type { EditOperation } from '@shared/ops';
 import { validateOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { normalizePropSchema } from '@engine/schema';
-import { validateState } from '@engine/validate';
-import { RUNTIME_DIR, generateLayout, generateProject, pageFile, publishedState, resolveInstanceProps, routeId } from '@generator/index';
+import { validateState } from '@pipeline/validate';
+import { RUNTIME_DIR, generateLayout, generateProject, pageFile, resolveInstanceProps, routeId } from '@generator/index';
+import { publishedState } from '@engine/published-state';
 import { pageLinks } from '@generator/archive';
 import { browseIndexFile } from '@generator/collection-browse';
 import { GenerationCache } from '@generator/cache';

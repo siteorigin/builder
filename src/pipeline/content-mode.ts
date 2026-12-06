@@ -20,11 +20,11 @@ import { carriesBinding } from '@shared/live/copy-editor';
 import { toRichText } from '@shared/richtext';
 import { sameValue } from '@shared/same';
 import { walkOperations } from './apply';
-import { formDestinationLookup } from './form-destinations';
-import { imageUses } from './image-uses';
-import { placedItemIndex } from './install';
-import { getTree } from './tree';
-import { normalizeRichText } from './values';
+import { formDestinationLookup } from '@engine/form-destinations';
+import { imageUses } from '@engine/image-uses';
+import { placedItemIndex } from '@engine/install';
+import { getTree } from '@engine/tree';
+import { normalizeRichText } from '@engine/values';
 
 export { contentModeOn, CONTENT_MODE_UNLOCK };
 

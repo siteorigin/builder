@@ -8,10 +8,10 @@ import { reviewOnlyChange } from '@engine/translation-review';
 import type { EditOperation } from '@shared/ops';
 import type { InstanceNode, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { copyEditorBatchProblem } from '@engine/copy-editor';
-import { contentModeRefusal } from '@engine/content-mode';
-import { validateState } from '@engine/validate';
+import { contentModeRefusal } from '@pipeline/content-mode';
+import { validateState } from '@pipeline/validate';
 import { TRANSLATION_REVIEW_CODE, translationReview, translationsToReview } from '@shared/translation-review';
 import { destinationForDiagnostic, destinationLabel } from '../../src/renderer/src/lib/destinations';
 

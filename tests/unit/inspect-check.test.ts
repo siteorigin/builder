@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import type { EditOperation } from '@shared/ops';
 import { projectDesign } from './fixtures/packs';
 import { contentSection } from './fixtures/inspector-workflows-designs';

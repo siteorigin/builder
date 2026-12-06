@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import type { EditOperation } from '@shared/ops';
 import type { ElementRef, InstanceNode, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { flattenLayers, holdingKeys, insideKeys, isItem, layerKey, parentKeyOf, partKey, slotKey, type LayerRowItem } from '../../src/renderer/src/lib/layer-rows';
 import { contentSection, installThemeDesigns } from './fixtures/inspector-workflows-designs';
 import type { DesignSpec } from './fixtures/packs';

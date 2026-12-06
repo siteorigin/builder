@@ -4,7 +4,8 @@ import { siteEntries } from '@shared/collections';
 import { archivePages } from '@shared/archives';
 import { visitorTextLanguage } from '@shared/visitor-text';
 // index imports this module too: only its functions are used here, at generation time, never while loading.
-import { collectionVersionsOf, isDraftPage, routeId, translationVersions } from './index';
+import { collectionVersionsOf, routeId, translationVersions } from './index';
+import { isDraftPage } from '@engine/published-state';
 
 /**
  * The language switcher (SiteDoc.languageSwitcher): links at the end of the shared header's menu from the page a

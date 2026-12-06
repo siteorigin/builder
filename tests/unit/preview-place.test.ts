@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { collectionIndexRoutes } from '@shared/archives';
 import { entryRoute } from '@shared/collections';
 import { arrivedPreviewAt, previewAddress, previewPlace } from '../../src/renderer/src/lib/preview-place';

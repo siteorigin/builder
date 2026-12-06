@@ -32,7 +32,7 @@ export interface SuggestionInput {
   selection: ElementRef | null;
   /** What the next message is scoped to; the same switches the message is sent with. */
   context: { page: boolean; selection: boolean };
-  /** The SEO audit's findings for the project as it is (engine/seo-audit), when the chat has them: the SEO starter's source. */
+  /** The SEO audit's findings for the project as it is (pipeline/seo-audit), when the chat has them: the SEO starter's source. */
   seoFindings?: readonly SeoFinding[];
 }
 

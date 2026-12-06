@@ -3,7 +3,7 @@ import type { ElementRef, InstanceNode, OwnerRef, ProjectState } from '@shared/t
 import type { ApplyResult } from '@shared/ops';
 import type { LocalWorkspaceState, ProjectSnapshot } from '@shared/api';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { makeInstance } from '@engine/install';
 import { P, item } from '@catalogue/dsl';
 import { projectDesign } from './fixtures/packs';

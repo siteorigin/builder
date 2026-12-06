@@ -16,7 +16,7 @@ import { effectiveMotion, themeMotion } from '@catalogue/motion';
 import { declaredTokens, styleSection } from '@engine/tokens';
 import { displayName, getTree, instancesOf } from '@engine/tree';
 import { altStillToCheck } from '@engine/alt-review';
-import type { HomeChange } from '@engine/apply';
+import type { HomeChange } from '@pipeline/apply';
 import { sameValue } from '@engine/restore';
 import { translationPeers } from '@shared/languages';
 import { showsPart } from '@shared/page-shell';

@@ -66,7 +66,9 @@ const out = await build({
       '@engine': resolve('src/engine'),
       '@catalogue': resolve('src/catalogue'),
       '@agent': resolve('src/agent'),
-      '@runtime': resolve('src/runtime')
+      '@runtime': resolve('src/runtime'),
+      '@generator': resolve('src/generator'),
+      '@pipeline': resolve('src/pipeline')
     }
   },
   define: { 'process.env.NODE_ENV': '"development"' },
@@ -199,7 +201,7 @@ const alertSetup = (kind) => ({
       spec = mainErrors.mainErrorReport(full);
       blank = false;
     } else {
-      const box = mainErrors.startupErrorReport(new Error("Cannot find module '@engine/validate'"));
+      const box = mainErrors.startupErrorReport(new Error("Cannot find module '@pipeline/validate'"));
       spec = { message: box.title, detail: box.content, buttons: ['OK'], defaultId: 0 };
       float = true;
     }

@@ -7,7 +7,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { CircleAlert, CircleCheck, CircleSlash, Play, Square, TriangleAlert } from 'lucide-react';
 import type { PreviewLogLine, ProjectCheckRun, ProjectCheckTask } from '@shared/code-workspace';
-import { defFile } from '@generator/index';
+import { defFile } from '@shared/component-paths';
 import { api, useStore } from '../store';
 import { Tooltip } from '../components/Tooltip';
 import { Spinner, Tabs } from '../components/ui';

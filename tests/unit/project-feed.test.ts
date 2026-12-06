@@ -3,7 +3,7 @@ import type { ProjectSnapshot } from '@shared/api';
 import type { EditOperation } from '@shared/ops';
 import type { InstanceNode, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { frozen } from '@engine/draft';
 import { ProjectFeed, ProjectFeedReader, type ProjectChange } from '@shared/project-feed';
 import { foundationDesign } from './fixtures/packs';

@@ -9,10 +9,13 @@ import type { EditOperation } from '@shared/ops';
 import { validateOperation } from '@shared/ops';
 import { stylePropVar } from '@shared/styles';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
-import { validateState } from '@engine/validate';
+import { applyOperations } from '@pipeline/apply';
+import { validateState } from '@pipeline/validate';
 import { componentReusabilityDiagnostics } from '@engine/reusability';
-import { defFile, effectiveTokens, generateManagedComponent, generateProject, generateStandaloneComponent, nodeClass } from '@generator/index';
+import { generateManagedComponent, generateProject, generateStandaloneComponent } from '@generator/index';
+import { effectiveTokens } from '@engine/effective-tokens';
+import { nodeClass } from '@shared/component-names';
+import { defFile } from '@shared/component-paths';
 import { newStyleProperty, propertyUses } from '../../src/renderer/src/lib/component-contract';
 import { removeRendered, serverHtml } from './generated-site';
 

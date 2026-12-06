@@ -19,8 +19,9 @@ import { parseColor, type Rgba } from '@shared/color';
 import { compositeOver, contrastBetween } from '@shared/contrast';
 import { createStarterState } from '@catalogue/starters';
 import { installComponent, makeInstance } from '@engine/install';
-import { applyOperations } from '@engine/apply';
-import { STYLES_DIR, effectiveTokens, generateProject } from '@generator/index';
+import { applyOperations } from '@pipeline/apply';
+import { STYLES_DIR, generateProject } from '@generator/index';
+import { effectiveTokens } from '@engine/effective-tokens';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const ORIGIN = 'https://site.test';

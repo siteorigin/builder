@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ElementRef, OwnerRef, ProjectState } from '@shared/types';
 import { refKey, sameRef } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { breadcrumb, clickTargetIn, createComponentTarget, definitionPick, descOf, placedSlot, refExists, refLabel, selectionFromChain, type BridgeDesc } from '@shared/model';
 import { insertAt } from '@shared/insert-at';
 import { addPoints } from '../../src/renderer/src/lib/inline-insert';

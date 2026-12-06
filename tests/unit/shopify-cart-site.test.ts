@@ -12,7 +12,7 @@ import { compile, compileModule } from 'svelte/compiler';
 import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { cartAddressTaken, generateProject, RUNTIME_DIR, SHOPIFY_DIR } from '@generator/index';
 import { CART_CONTENTS_FILE, CART_DRAWER_FILE, CART_ENDPOINT_FILE, CART_PAGE_FILE, CART_TEXT_KEYS, SHOPIFY_CART_FILE, cartCookieName, cartStorageKey } from '@generator/shopify-cart';
 import { holdingState } from '@generator/holding';

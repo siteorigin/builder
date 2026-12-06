@@ -2,7 +2,7 @@
 // is sent with, how it is labelled afterwards, and where "Edit and try again" and "Continue" put it back.
 import { describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { grantsWider, type ChatContext, type ChatMessage } from '@shared/api';
 import type { ElementRef, InstanceNode, ProjectState } from '@shared/types';
 import { chatContextFor, codeDesign, composerScope, editScope, requestTarget, retryView, seoChatView, seoViewName, targetKey, targetOf, grantedScope, starterScope, untouchedSite, withGrant } from '../../src/renderer/src/lib/chatTarget';

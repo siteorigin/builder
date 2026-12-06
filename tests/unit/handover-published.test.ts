@@ -15,7 +15,7 @@ vi.mock('electron', () => ({ app: { getPath: () => '', isPackaged: false } }));
 const { SCHEMA_VERSION } = await import('@shared/types');
 const { handoverPublication, handoverPublicationOf, handoverSeenText, publicationSummary, publishedSiteIn } = await import('@shared/handover-note');
 const { createStarterState } = await import('@catalogue/starters');
-const { applyOperations } = await import('@engine/apply');
+const { applyOperations } = await import('@pipeline/apply');
 const { projectHandover } = await import('../../src/main/handover');
 const { stateToDocs, readState } = await import('../../src/main/project/documents');
 const { handoverUnseen, markHandoverDocSeen } = await import('../../src/renderer/src/lib/handover-seen');

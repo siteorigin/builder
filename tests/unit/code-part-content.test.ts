@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import type { ComponentDefinition, ElementRef, InstanceNode, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { getTheme } from '@catalogue/index';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { codePartImageProps, codePartIsLink, codePartLinkProps } from '@generator/checks';
 import { descOf, selectionFromChain } from '@shared/model';
 

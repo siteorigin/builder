@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import type { EntryDoc } from '@shared/types';
 import type { ProjectSnapshot } from '@shared/api';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { ProjectSession } from '../../src/main/project/session';
 import { image as picture } from './fixtures/seo-site';
 

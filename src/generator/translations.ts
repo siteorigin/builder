@@ -7,7 +7,8 @@ import { languageKey, pageLanguage, translationGroup, translationMembers } from 
 import { showsPart } from '@shared/page-shell';
 import { derived } from './cache';
 import { languageChoice, type LanguageChoice } from './language-selector';
-import { isDraftPage, routeId } from './primitives';
+import { routeId } from './primitives';
+import { isDraftPage } from '@engine/published-state';
 
 /**
  * The versions of a published page in each language it has, itself among them, in page order. None for a draft, for a

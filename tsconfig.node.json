@@ -1,5 +1,5 @@
 {
   "extends": "./tsconfig.base.json",
   "compilerOptions": { "composite": true, "allowImportingTsExtensions": true, "types": ["node"], "lib": ["ES2023"] },
-  "include": ["src/main", "src/preload", "src/shared", "relay/src/preview-tunnel.ts", "relay/src/http.ts", "relay/src/tokens.ts", "relay/src/room-state.ts", "src/engine", "src/generator", "src/catalogue", "resources/packs.lock.json", "src/agent", "src/runtime", "electron.vite.config.ts", "scripts", "tests/driver", "tests/coverage", "tests/unit/mock-openai-server.ts"]
+  "include": ["src/main", "src/preload", "src/shared", "relay/src/preview-tunnel.ts", "relay/src/http.ts", "relay/src/tokens.ts", "relay/src/room-state.ts", "src/engine", "src/generator", "src/pipeline", "src/catalogue", "resources/packs.lock.json", "src/agent", "src/runtime", "electron.vite.config.ts", "scripts", "tests/driver", "tests/coverage", "tests/unit/mock-openai-server.ts"]
 }

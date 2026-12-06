@@ -16,9 +16,10 @@ import type { ComponentDefinition, InstanceNode, ProjectState } from '@shared/ty
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { catalogueComponent, catalogueEntries, getTheme, searchCatalogue } from '@catalogue/index';
-import { applyOperations } from '@engine/apply';
-import { blocksSaving, validateState } from '@engine/validate';
-import { CHOICE_GROUP_CLASS, CHOICE_OFF_CLASS, SCRIPTS_CLASS, STATE_OFF_CLASS, defFile, generateProject } from '@generator/index';
+import { applyOperations } from '@pipeline/apply';
+import { blocksSaving, validateState } from '@pipeline/validate';
+import { CHOICE_GROUP_CLASS, CHOICE_OFF_CLASS, SCRIPTS_CLASS, STATE_OFF_CLASS, generateProject } from '@generator/index';
+import { defFile } from '@shared/component-paths';
 import { newMacroMemory, runUpsert, upsertToolSchema } from '@agent/macros';
 import { executeTool, type ToolHost } from '@agent/tools';
 

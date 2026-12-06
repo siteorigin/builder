@@ -7,7 +7,7 @@ import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import type { ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { linkableIndexes } from '@shared/archives';
 import { countSiteEntryWalks } from '@shared/collections';
 import { linkIndexes } from '../../src/renderer/src/lib/link-indexes';

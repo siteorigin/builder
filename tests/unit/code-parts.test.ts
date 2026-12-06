@@ -9,7 +9,7 @@ import type { EditOperation } from '@shared/ops';
 import type { ElementRef, InstanceNode, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { projectDesign } from './fixtures/packs';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { generateProject } from '@generator/index';
 import { checkSvelteSource, codeContractNames, withoutCodeMarkers, type CodeContract } from '../../src/main/codecheck';
 import { declareCodeNames } from '@engine/definitions';

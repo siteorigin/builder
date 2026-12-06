@@ -15,8 +15,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { EditOperation } from '@shared/ops';
 import type { OwnerRef, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
-import { RUNTIME_DIR, generateProject, pageFile, publishedState } from '@generator/index';
+import { applyOperations } from '@pipeline/apply';
+import { RUNTIME_DIR, generateProject, pageFile } from '@generator/index';
+import { publishedState } from '@engine/published-state';
 import { BROWSE_COMPONENT_FILE } from '@generator/collection-browse';
 import { archiveFile } from '@generator/archive';
 

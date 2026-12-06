@@ -25,7 +25,7 @@ import { archiveMetadata, createSeoResolver } from './seo-metadata';
 import { escapeLineStart, inlineMarkdown, pageMarkdown, type MarkdownContext } from './markdown';
 import { entryArticle } from './checks';
 import { entrySummary } from './entry-summary';
-import { publishedState } from './index';
+import { publishedState } from '@engine/published-state';
 
 /**
  * What agents are told of: a page, a collection entry, or a collection's index (the first page of its list of entries,

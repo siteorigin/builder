@@ -9,7 +9,7 @@ import { sampleDefaultProblem } from '@shared/sample-defaults';
 import { P, item, prop } from '@catalogue/dsl';
 import { listThemes, registerPacks } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { installComponent, makeInstance } from '@engine/install';
 import { normalizePropSchema } from '@engine/schema';
 import { EngineError } from '@engine/tree';

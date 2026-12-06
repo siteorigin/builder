@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperation, applyOperations, assetUsages } from '@engine/apply';
+import { applyOperation, applyOperations, assetUsages } from '@pipeline/apply';
 import * as tree from '@engine/tree';
 import { EngineError } from '@engine/tree';
 import * as fonts from '@shared/fonts';

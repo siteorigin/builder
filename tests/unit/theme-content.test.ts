@@ -1,5 +1,5 @@
 // A theme's content (catalogue/content.ts): page layouts, patterns, site kits and style variations, placed into
-// projects as ordinary content through the engine (engine/theme-content.ts, engine/site-kits.ts).
+// projects as ordinary content through the engine (engine/theme-content.ts, pipeline/site-kits.ts).
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { ImageValue, InstanceNode, LinkValue, ProjectState } from '@shared/types';
 import type { ThemePack } from '@catalogue/pack';
@@ -7,12 +7,12 @@ import type { ThemeContent } from '@catalogue/content';
 import { collectionLink, kitPage, pageLayout, pageLink, pattern, sampleImage, siteKit, styleVariation } from '@catalogue/content-dsl';
 import { getTheme, listThemes, registerPacks } from '@catalogue/index';
 import { createStarterState, startersFor, starterProblem } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { placeTree, resolveRefs, sampleAssetId } from '@engine/theme-content';
-import { kitMedia } from '@engine/site-kits';
+import { kitMedia } from '@pipeline/site-kits';
 import { carryOver } from '@engine/redesign';
 import { afterSamples } from '../../src/renderer/src/lib/theme-content';
-import { validateState } from '@engine/validate';
+import { validateState } from '@pipeline/validate';
 import { restorePacks } from './fixtures/packs';
 
 const CONTENT: ThemeContent = {

@@ -7,8 +7,9 @@ import type { ProjectState, TextStyleValue, TokenDef } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { getTheme } from '@catalogue/index';
 import { installedFonts } from '@catalogue/fonts';
-import { applyOperations } from '@engine/apply';
-import { effectiveTokens, generateTokensCss } from '@generator/index';
+import { applyOperations } from '@pipeline/apply';
+import { generateTokensCss } from '@generator/index';
+import { effectiveTokens } from '@engine/effective-tokens';
 import { followedText, isTokenLength, textMetrics } from '@shared/styles';
 import {
   FLUID_MAX_WIDTH,

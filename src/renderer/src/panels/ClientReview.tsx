@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Camera, ChevronRight, CircleAlert, CircleCheck, CircleStop, Info, Trash2, TriangleAlert } from 'lucide-react';
 import type { ProjectState } from '@shared/types';
 import { DEFAULT_REVIEW_WIDTHS, MAX_REVIEW_NOTE, MAX_REVIEW_ROUND, MAX_REVIEW_WIDTH, MIN_REVIEW_WIDTH, TABLET_REVIEW_WIDTH, missingPictureWords, reviewChoices, reviewMissingPictures, reviewState, reviewWidths, type ReviewCaptureStep, type ReviewChoice, type ReviewDrafts, type ReviewEditionManifest, type ReviewMissingPicture, type ReviewWidth } from '@shared/review-edition';
-import { publishedState } from '@generator/index';
+import { publishedState } from '@engine/published-state';
 import { draftTarget, publicationPlan, type DraftLink } from '@generator/checks';
 import { api, confirmDialog, getState, withdrawConfirm } from '../store';
 import { Spinner } from '../components/ui';

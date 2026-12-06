@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { ComponentDefinition, InstanceNode, OwnerRef, ProjectState, StyleScope, StyleValue } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
-import { generateSiteCss, overrideClass } from '@generator/index';
+import { applyOperations } from '@pipeline/apply';
+import { generateSiteCss } from '@generator/index';
+import { overrideClass } from '@shared/component-names';
 import { MEDIA_QUERIES } from '@shared/styles';
 import { endPick, handOverShown, pickRef, previewPick, setStylePreviewSink, stylePreviewDecls, type StylePick } from '../../src/renderer/src/lib/style-preview';
 

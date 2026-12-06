@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { ProjectState, SourceListMapping, SourceMapping } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { cleanMapping, mappingProblem, sourceDocProblem } from '@shared/sources';
 import { mapRecord, MappingError, mappingFieldsProblem, shapeConverted } from '../../src/main/sources/mapping';
 import { recordImages, recordProblem, type FieldKinds, type ListKind, type NormalizedRecord } from '../../src/main/sources/protocol';
