@@ -53,13 +53,14 @@ export function homeHeading(state: ProjectState, first = false): Heading | undef
   for (const id of page.rootIds) {
     const node = page.nodes[id];
     const shown = shownHeading(state, node);
-    if (shown === undefined) {
-      const inner = slotHeading(page.nodes, node);
-      if (inner && (inner.value || first)) return { pageId, nodeId: inner.id, prop: 'text', value: inner.value };
-      continue;
-    }
-    const value = headingText(shown);
-    if (value || first) return { pageId, nodeId: id, prop: 'heading', value };
+    const value = shown === undefined ? '' : headingText(shown);
+    if (value) return { pageId, nodeId: id, prop: 'heading', value };
+    // A section whose own heading is empty, or that has none, leads with a heading placed in it that has words.
+    const inner = slotHeading(page.nodes, node, first);
+    if (inner?.value) return { pageId, nodeId: inner.id, prop: 'text', value: inner.value };
+    if (!first) continue;
+    if (shown !== undefined) return { pageId, nodeId: id, prop: 'heading', value: '' };
+    if (inner) return { pageId, nodeId: inner.id, prop: 'text', value: '' };
   }
   return undefined;
 }
@@ -69,15 +70,20 @@ function headingElement(n: GraphNode | undefined): n is Extract<GraphNode, { kin
   return n?.kind === 'text' && typeof n.tag === 'string' && /^h[1-6]$/.test(n.tag) && (typeof n.text === 'string' || Array.isArray(n.text));
 }
 
-/** The first heading element placed straight in a placement's slots, in slot order. */
-function slotHeading(nodes: Record<string, GraphNode>, n: GraphNode | undefined): { id: string; value: string } | undefined {
+/** The first heading element placed straight in a placement's slots that has words, in slot order; with `any`, the
+ *  first one at all when none has. */
+function slotHeading(nodes: Record<string, GraphNode>, n: GraphNode | undefined, any = false): { id: string; value: string } | undefined {
   if (n?.kind !== 'instance') return undefined;
+  let empty: { id: string; value: string } | undefined;
   for (const ids of Object.values(n.slots ?? {}))
     for (const id of ids) {
       const child = Object.hasOwn(nodes, id) ? nodes[id] : undefined;
-      if (headingElement(child)) return { id, value: headingText(child.text) };
+      if (!headingElement(child)) continue;
+      const value = headingText(child.text);
+      if (value) return { id, value };
+      empty ??= { id, value };
     }
-  return undefined;
+  return any ? empty : undefined;
 }
 
 /**

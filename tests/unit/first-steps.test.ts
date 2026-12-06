@@ -53,6 +53,10 @@ describe('Get started', () => {
     expect(firstStepsDone(empty.state, record).heading).toBe(false);
     const written = applyOperations(empty.state, [{ type: 'node.setContent', owner, nodeId: 'n_h', field: 'text', value: 'Rooms that work' }]);
     expect(firstStepsDone(written.state, record).heading).toBe(true);
+    // A second heading with words, after an empty one in the same section, is the one that leads.
+    const second = applyOperations(empty.state, [{ type: 'node.insert', newNodeId: 'n_h2', owner, parentId: 'n_sec', slot: 'content', primitive: 'heading', text: 'Rooms that work' }]).state;
+    expect(firstStepsDone(second, record).heading).toBe(true);
+    expect(headingTarget(second)).toMatchObject({ nodeId: 'n_h2', prop: 'text' });
   });
 
   it('ticks the heading once it reads differently, and not for an edit elsewhere or a heading cleared', () => {

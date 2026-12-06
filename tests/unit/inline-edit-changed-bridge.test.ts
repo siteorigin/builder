@@ -17,7 +17,6 @@ const FRAME = `<!doctype html><html><head><style>body{margin:0;padding-top:60px;
 <main data-so-node="s" data-so-ctx="page:p">
   <h1 data-so-node="h" data-so-ctx="page:p">Plain heading</h1>
   <div class="so-rich" data-so-node="r" data-so-ctx="page:p"><p>Rich words here</p></div>
-  <p data-so-node="e" data-so-ctx="page:p" style="text-transform: uppercase">Studio</p>
 </main><script type="module" src="/bridge.js"></script></body></html>`;
 
 let browser: Browser;
@@ -98,15 +97,6 @@ describe.skipIf(!browserInstalled)('an inline edit says when its text has change
     await page.keyboard.press('Backspace');
     await post('commitTextEdit', {});
     await expect.poll(ended).toEqual(['textCancel']);
-  });
-
-  it('counts a change of case as a change, though the site shows the text in capitals either way', async () => {
-    await beginEdit('e');
-    await page.keyboard.press('ControlOrMeta+a');
-    await page.keyboard.type('studio');
-    await expect.poll(changes).toEqual([['e-e', 'e', true]]);
-    await post('commitTextEdit', {});
-    await expect.poll(ended).toEqual(['textCommit']);
   });
 
   it('counts formatting in rich text as a change', async () => {

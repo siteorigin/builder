@@ -20,10 +20,10 @@ let browser: Browser;
 let page: Page;
 
 /** The layout's markup around `main`, with a header and footer of fixed height, and `after` following the footer. */
-async function show(main: string, opts: { footer?: boolean; after?: string; wrap?: number } = {}) {
+async function show(main: string, opts: { footer?: boolean; after?: string; wrap?: number; footerHtml?: string } = {}) {
   const siteCss = generateSiteCss(createStarterState('blank', 'Fill', false));
   await page.setContent(`<!doctype html><html><head><style>${baseCss}</style><style>${siteCss}</style><style>header{height:80px;background:#eee}footer{height:120px;background:#123}</style></head><body>
-    <div style="display: contents"><a class="so-skip-link" href="#main">Skip to content</a><header>Header</header><main id="main">${main}</main>${opts.footer === false ? '' : '<div style="display: contents">'.repeat(opts.wrap ?? 0) + '<footer>Footer</footer>' + '</div>'.repeat(opts.wrap ?? 0)}${opts.after ?? ''}</div>
+    <div style="display: contents"><a class="so-skip-link" href="#main">Skip to content</a><header>Header</header><main id="main">${main}</main>${opts.footer === false ? '' : '<div style="display: contents">'.repeat(opts.wrap ?? 0) + (opts.footerHtml ?? '<footer>Footer</footer>') + '</div>'.repeat(opts.wrap ?? 0)}${opts.after ?? ''}</div>
   </body></html>`);
 }
 type Box = { top: number; bottom: number; width: number; height: number };
@@ -41,7 +41,7 @@ describe.skipIf(!browserInstalled)('a short page fills the window (#3768)', () =
   });
 
   it('is written into every site’s site.css, for the screen alone', () => {
-    expect(LAYOUT_FILL_CSS).toMatch(/@media screen \{[\s\S]*main#main ~ footer[\s\S]*min-block-size: 100dvh[\s\S]*flex: 1 0 auto/);
+    expect(LAYOUT_FILL_CSS).toMatch(/@media screen \{[\s\S]*main#main ~ :is\(footer, \[role='contentinfo'\]\)[\s\S]*display: flex; flex-direction: column;[\s\S]*min-block-size: 100dvh[\s\S]*flex: 1 0 auto/);
     expect(generateSiteCss(createStarterState('blank', 'Fill', false))).toContain(LAYOUT_FILL_CSS);
     expect(generateSiteCss(createStarterState('business', 'Fill', false))).toContain(LAYOUT_FILL_CSS);
   });
@@ -67,6 +67,13 @@ describe.skipIf(!browserInstalled)('a short page fills the window (#3768)', () =
       expect((await box('footer')).bottom, `${wrap}`).toBe(H);
       expect((await box('main')).top, `${wrap}`).toBe(80);
     }
+  });
+
+  it('finds a footer a shell marks with role="contentinfo", or holds inside markup of its own', async () => {
+    await show('', { footerHtml: '<div role="contentinfo" id="info" style="height:120px">Footer</div>' });
+    expect((await box('#info')).bottom).toBe(H);
+    await show('', { footerHtml: '<section id="shell"><footer>Footer</footer></section>' });
+    expect((await box('#shell')).bottom).toBe(H);
   });
 
   it('lets a page taller than the window flow as before, the footer after its content', async () => {

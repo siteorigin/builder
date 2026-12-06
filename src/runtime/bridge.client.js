@@ -2808,12 +2808,12 @@ function onEditInput() {
   requestAnimationFrame(keepCaretClear);
 }
 /**
- * What an edit's text is: plain text as its words with the spacing evened out, as a commit hands them over, read as
- * typed (a site's uppercase style is no change, and nothing is laid out for it on each key); rich text as the copy of
- * its structure (marks, lists and links, not the comments Svelte leaves); null when that is too large to copy.
+ * What an edit's text is, as a commit hands it over: plain text as its words with the spacing evened out (read as
+ * commitEdit reads them), rich text as the copy of its structure (marks, lists and links, not the comments Svelte
+ * leaves); null when that is too large to copy.
  */
 function editedForm(el, rich) {
-  if (!rich) return el.textContent.replace(/\s+/g, ' ').trim();
+  if (!rich) return el.innerText.replace(/\s+/g, ' ').trim();
   const copy = richCopy(el);
   return copy ? JSON.stringify(copy) : null;
 }
