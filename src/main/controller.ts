@@ -1821,9 +1821,10 @@ export class Controller {
       // The preview writes its own output into the folder.
       if (!toolsMissing) own('.svelte-kit');
       attached = true;
-      // A new Business site opens with its Get started list, measured against the site as the starter made it. Once the
-      // author has hidden the list it starts hidden, and Show Get started (the command menu) brings it back.
-      const seed = !!starterOption?.kit;
+      // A new Business or Blank site opens with its Get started list, measured against the site as the starter made it
+      // (a Blank site's first step is adding a heading, #3768). Once the author has hidden the list it starts hidden, and
+      // Show Get started (the command menu) brings it back. The development showcase has none.
+      const seed = !!starterOption?.kit || starterOption?.id === 'blank';
       const hidden = seed && !!(await loadSettings().catch(() => null))?.getStartedHidden;
       const colorIds = (findTheme(staged.state.site.themeId)?.tokens ?? []).filter((t) => t.group === 'color').map((t) => t.id);
       const firstSteps = seed ? { firstSteps: { start: firstStepsStart(staged.state, colorIds), ...(hidden ? { hidden: true } : {}) } } : {};

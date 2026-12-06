@@ -914,3 +914,26 @@ describe('the folder a new project is made in (#808)', () => {
     expect(readdirSync(dir)).toEqual(['notes.txt']);
   });
 });
+
+describe('the Get started list a new project opens with (#3768)', () => {
+  for (const starter of ['business', 'blank'] as const) {
+    it(`is there for a ${starter} site, measured against the site as it was made`, async () => {
+      const { c, parent } = setup();
+      expect(await c.create({ ...opts(parent), starter })).toEqual({ ok: true });
+      const record = c.snapshot()?.localState.firstSteps;
+      expect(record).toBeDefined();
+      expect(record!.hidden).toBeUndefined();
+      // A Blank site's home page has no heading yet: its first step is to add one.
+      if (starter === 'blank') {
+        expect(record!.start.heading).toBeUndefined();
+        expect(record!.start.headings).toEqual([]);
+      } else expect(record!.start.heading).toBeDefined();
+    });
+  }
+
+  it('is not there for the development showcase', async () => {
+    const { c, parent } = setup();
+    expect(await c.create({ ...opts(parent), starter: 'showcase' })).toEqual({ ok: true });
+    expect(c.snapshot()?.localState.firstSteps).toBeUndefined();
+  });
+});
