@@ -1,0 +1,79 @@
+import { createContext, type ReactNode } from 'react';
+import { type PendingEdit } from '../../store';
+
+export const MOVE_PENDING_MS = 3000;
+
+/**
+ * Whether the component whose fields these are draws its links so their clicks can be counted (countsLinks): the
+ * Inspector says so for an instance's properties; everywhere else a link is drawn by the site's own Link.
+ */
+export const CountsLinks = createContext(true);
+
+/** A value as the project holds it now, and the revision it was read at. */
+export interface ReadValue {
+  value: unknown;
+  revision: number;
+}
+
+/** A one-click fix offered under a field's problem, such as hiding a button that has no link. */
+export interface FieldAction {
+  label: string;
+  run: () => void;
+}
+
+/** What the editor says about one field of a list item: a note under it, or a problem that also marks the item. */
+export interface ListItemNote {
+  field: string;
+  hint?: ReactNode;
+  error?: string;
+  /** A fix for the problem, offered under the field. */
+  action?: FieldAction;
+}
+
+/**
+ * An edit to a list: `repair` is an explicit fix the inspector offers, its own undo step under `label`. `pick` adds
+ * library images in order and takes away the sample rows in `replace` (those the author was shown), as one undo step;
+ * it resolves to the rows it added and how many it replaced, or null when nothing changed.
+ */
+export type ListOp =
+  | { kind: 'insert'; item?: Record<string, unknown>; /** Where it goes: the end of the list without one. */ index?: number }
+  | { kind: 'pick'; assetIds: string[]; replace: string[] }
+  | { kind: 'remove'; itemId: string; /** The row's name, for the notice that offers Undo. */ title?: string }
+  | { kind: 'move'; itemId: string; index: number }
+  | { kind: 'field'; itemId: string; field: string; value: unknown; edit?: PendingEdit }
+  | { kind: 'repair'; itemId: string; field: string; value: unknown; label: string; revision?: number };
+
+/** A request to open one list item, named by `seq` so the same item can be opened again. */
+export interface ListReveal {
+  seq: number;
+  itemId: string;
+}
+
+/** Item fields that are one link's visible text and its destination (see itemLinkPairs). */
+export type LinkPairs = ReadonlyArray<{ text: string; link: string }>;
+
+/** A way to fill a list in one step from elsewhere in the project, offered under it (the footer's links from the header menu). */
+export interface ListFill {
+  /** Names the list it fills, the same for every editor that shows that list. */
+  id: string;
+  /** What its button says. */
+  label: string;
+  /** Said under the button: what it does to the rows already here. */
+  note: string | null;
+  /** Why there is nothing to do now (the list already holds what it would bring), or null when there is. */
+  blocked: string | null;
+  /**
+   * Make the change: settles once it has been applied or refused. Just before it is made, `refused()` says whether
+   * a row's field keeps text it refused (and points the author at it), so the change waits for that to be settled.
+   */
+  run: (refused: () => boolean) => Promise<unknown>;
+}
+
+/**
+ * A list whose order is chosen elsewhere (the header menu, which can follow the Pages order): the control for that
+ * choice, shown over its rows, and while the order is not the author's to set here, why its rows offer no move.
+ */
+export interface ListOrder {
+  control: ReactNode;
+  locked: string | null;
+}
