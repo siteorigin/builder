@@ -32,7 +32,8 @@ assert.equal(ai.provider, provider, 'the app uses the provider under test');
 assert.equal(ai.models[provider], model.id, 'the app uses that provider\u2019s default model');
 assert.equal(chosen.source, 'environment', 'the key comes from the environment');
 // With no other cloud key, a completed run can only have come from this provider.
-assert.deepEqual(statuses.filter((s) => s.id !== 'local' && s.configured).map((s) => s.id), [provider], 'no other cloud provider is set up');
+// SiteOrigin AI needs no key, so it is always set up: only the providers a key sets up are compared.
+assert.deepEqual(statuses.filter((s) => (s.id === 'openai' || s.id === 'anthropic') && s.configured).map((s) => s.id), [provider], 'no other cloud provider is set up');
 console.log(`ai: ${chosen.label}, ${model.id}`);
 
 const frame = await createProject(win, { name: 'Harbour Lane Studio', parentDir: join(WORK, 'sites'), starter: 'business', sampleImages: true });
@@ -106,7 +107,7 @@ if (runs('targeted')) {
     await eventually(async () => assert.equal(await chipLabel(), 'Services grid', 'another section is selected while the run streams'));
     // The live model can finish quickly; if this fails, the run ended before the selection changed and the
     // A01 comparison below would prove nothing.
-    assert.ok((await win.locator('.msg-ai[aria-busy="true"]').count()) > 0, 'the run is still going after the selection changed');
+    assert.ok((await win.locator('.run-strip[data-run-id]:not(.waiting):not(.stopping)').count()) > 0, 'the run is still going after the selection changed');
   });
   assert.equal(status, 'completed', 'the targeted run completes');
   const newHeading = await frame.locator('h1').first().innerText();
@@ -146,7 +147,6 @@ if (runs('multi')) {
 const cellText = (spans) => (Array.isArray(spans) ? spans.map((sp) => sp.text ?? '').join('').trim() : '');
 /** A placement's table: its own value, else the component's default. */
 const tableOn = (def, node, prop) => (Object.hasOwn(node.props ?? {}, prop) ? node.props[prop] : def.properties[prop].default);
-const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** A hidden window on the exported website's preview (nothing may appear on screen), as export.mjs opens its proofs. */
 async function proofTab(url) {
   const [tab] = await Promise.all([
@@ -174,7 +174,6 @@ async function tableCase(code) {
   const shot = (n, what) => `${(code ? 40 : 30) + n}-ai-${tag}-${what}.png`;
   const name = 'Comparison table';
   const MARK = 'Tidewater colour consult';
-  const SEARCH_WORD = 'Tidewater';
 
   step(`${tag}: Build with AI makes a comparison table ${code ? 'as code, with Developer mode on' : 'as a managed design, with Developer mode off'}`);
   await setDeveloperMode(win, code);
@@ -211,7 +210,9 @@ async function tableCase(code) {
   let prop;
   if (code) {
     const source = def.sourcePath ? readFileSync(join(s1.dir, def.sourcePath), 'utf8') : (def.source ?? '');
-    assert.match(source, /^\s*import\s+[\w$]+\s+from\s+['"]\.\.\/runtime\/Table\.svelte['"]/m, `the source imports ../runtime/Table.svelte:\n${source}`);
+    // Comments left out, so an import that is only mentioned does not count.
+    const code = source.replace(/<!--[\s\S]*?-->|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, '');
+    assert.match(code, /\bimport\s+[\w$]+\s+from\s+['"]\.\.\/runtime\/Table\.svelte['"]/, `the source imports ../runtime/Table.svelte:\n${source}`);
     const tables = Object.entries(def.properties).filter(([, p]) => p.type === 'table');
     assert.ok(tables.length > 0, `it has a table property (properties: ${Object.keys(def.properties).join(', ')})`);
     [prop] = tables.find(([, p]) => p.published === true) ?? tables[0];
@@ -229,33 +230,46 @@ async function tableCase(code) {
   if (await win.locator('.mode-band-done').isVisible()) await win.locator('.mode-band-done').click();
   const placedOn = (s) => Object.values(s.state.pages[homeId].nodes).find((n) => n.kind === 'instance' && n.definitionId === def.id);
   if (!placedOn(s1)) {
-    // Asked only to build it, the AI leaves it in Insert under Your components, so the author places it.
-    console.log(`${tag}: the build left the component in Insert; placing it on Home`);
-    const r = await win.evaluate(([homeId, definitionId]) => window.builder.project.apply({ operations: [{ type: 'node.insert', owner: { kind: 'page', id: homeId }, parentId: null, definitionId }] }, { label: 'Place the comparison table' }), [homeId, def.id]);
-    assert.equal(r.ok, true, `the component is placed on Home: ${r.error?.message}`);
+    // Asked only to build it, the AI leaves it in Insert under Your components, so the author places it from its tile.
+    console.log(`${tag}: the build left the component in Insert; placing it on Home from its tile`);
+    const panel = win.locator('.side-panel-view:not([hidden])');
+    const group = panel.locator('.insert-group[data-kind="component"]');
+    if (!(await group.isVisible())) await win.getByRole('button', { name: 'Insert', exact: true }).click();
+    await group.waitFor();
+    await panel.locator(`.insert-tile.project[data-key="c:${def.id}"]`).click();
+    await eventually(async () => assert.ok(placedOn(await snapshot()), 'the tile places the component on Home'), 15000);
   }
   const s2 = await snapshot();
   const node = placedOn(s2);
   assert.ok(node, 'the component is placed on Home');
   const table0 = tableOn(s2.state.components[def.id], node, prop);
   assert.ok(table0?.columns?.length > 0 && table0?.rows?.length > 0, `the placement's table has columns and rows: ${JSON.stringify(table0)}`);
-  if ((await win.locator('.rail [aria-label="Layers"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail [aria-label="Layers"]').click();
-  await win.locator(`[role="treeitem"][data-owner="page:${homeId}"][data-node="${node.id}"]`).click();
-  await eventually(async () => assert.equal(JSON.parse((await win.locator('.canvas').getAttribute('data-selected-ref')) ?? 'null')?.nodeId, node.id, 'the placement is selected'));
+  const selectedId = async () => JSON.parse((await win.locator('.canvas').getAttribute('data-selected-ref')) ?? 'null')?.nodeId;
+  // Placed from its tile it is selected already. Otherwise each click on its table goes one level deeper, from the
+  // section it sits in to the placement, as A01 reaches the heading.
+  const texts = table0.rows.flatMap((r) => table0.columns.map((c) => cellText(r.cells[c.id])));
+  const drawn = frame.locator('table', { hasText: texts.find(Boolean) }).first();
+  for (let i = 0; i < 5 && (await selectedId()) !== node.id; i++) {
+    await clickPreview(win, drawn);
+    await win.waitForTimeout(300);
+  }
+  await eventually(async () => assert.equal(await selectedId(), node.id, 'the placement is selected'));
   await openChat();
   await eventually(async () => assert.ok((await win.locator('.composer .scope-chip').innerText()).includes(def.name), `the request is scoped to the ${def.name} placement`));
   await win.screenshot({ path: join(OUT, shot(3, 'selected')) });
 
   step(`${tag}: the assistant changes one cell of the placement and links it to Contact`);
-  // The row named in its first column whose name is unique in the table, the second such one when there are two.
-  const [first] = table0.columns;
-  const texts = table0.rows.flatMap((r) => table0.columns.map((c) => cellText(r.cells[c.id])));
-  const named = table0.rows.filter((r) => {
-    const t = cellText(r.cells[first.id]);
-    return t && texts.filter((x) => x === t).length === 1;
-  });
-  const row = named[1] ?? named[0];
-  assert.ok(row, `a row is named uniquely in the "${first.label}" column: ${JSON.stringify(table0.rows)}`);
+  // A cell whose words no other cell has: in the first column when one there is, the second row's when it can be.
+  const unique = table0.columns.flatMap((c) =>
+    table0.rows.filter((r) => {
+      const t = cellText(r.cells[c.id]);
+      return t && texts.filter((x) => x === t).length === 1;
+    }).map((r) => ({ row: r, column: c }))
+  );
+  const inFirst = unique.filter((u) => u.column.id === table0.columns[0].id);
+  const target = inFirst[1] ?? inFirst[0] ?? unique[0];
+  assert.ok(target, `a cell's words are its own in the table: ${JSON.stringify(table0.rows)}`);
+  const { row, column: first } = target;
   const was = cellText(row.cells[first.id]);
   console.log(`${tag}: editing row ${row.id}, column ${first.id} ("${was}")`);
   const before = await snapshot();
@@ -271,8 +285,8 @@ async function tableCase(code) {
   assert.equal(cellText(cell), MARK, `the cell says "${MARK}": ${JSON.stringify(cell)}`);
   assert.ok(cell.filter((sp) => sp.text?.trim()).every((sp) => sp.link?.type === 'page' && sp.link.target === contact.id), `the cell links to the Contact page: ${JSON.stringify(cell)}`);
   const restored = structuredClone(table1);
-  restored.rows[restored.rows.findIndex((r) => r.id === row.id)] = structuredClone(table0.rows.find((r) => r.id === row.id));
-  assert.deepEqual(restored, table0, 'only that row changed');
+  restored.rows.find((r) => r.id === row.id).cells[first.id] = structuredClone(row.cells[first.id]);
+  assert.deepEqual(restored, table0, 'only that cell changed, so only that row');
   // Everything but the placement's table is as it was: the component's own default, the other sections and Contact.
   const others = (s) => {
     const state = structuredClone(s.state);
@@ -280,7 +294,8 @@ async function tableCase(code) {
     return state;
   };
   assert.deepEqual(others(after), others(before), 'nothing but the placement’s table changed');
-  await frame.getByText(MARK, { exact: true }).first().waitFor({ timeout: 30000 });
+  await frame.locator('table', { hasText: MARK }).first().waitFor({ timeout: 30000 });
+  await frame.locator('table', { hasText: MARK }).first().scrollIntoViewIfNeeded();
   await win.screenshot({ path: join(OUT, shot(5, 'preview')) });
 
   step(`${tag}: the exported website shows the cell and its link in the page, its Markdown copy, the full text and site search`);
@@ -306,23 +321,37 @@ async function tableCase(code) {
   // A link to Contact, written from the page's own address or the site's root, or to Contact's Markdown copy.
   const toContact = (href) => [contact.route, `${contact.route}index.html.md`].includes(new URL(href, 'https://site.invalid/').pathname);
   const html = readFileSync(join(stat.path, 'index.html'), 'utf8');
-  const anchors = await win.evaluate(([html, mark]) => [...new DOMParser().parseFromString(html, 'text/html').querySelectorAll('table a[href]')].filter((a) => a.textContent.trim() === mark).map((a) => a.getAttribute('href')), [html, MARK]);
-  assert.ok(anchors.length > 0 && anchors.every(toContact), `index.html links the cell to Contact in a table: ${JSON.stringify(anchors)}`);
-  const mdRow = new RegExp(`^\\|.*\\[${escapeRe(MARK)}\\]\\(([^)\\s]+)(?:\\s+"[^"]*")?\\).*\\|\\s*$`, 'm');
+  // The cell's words may be several spans, each its own link (one bold, say): the cell's links are read together.
+  const words = (t) => t.replace(/\s+/g, ' ').trim();
+  const cells = await win.evaluate(
+    ([html, mark]) =>
+      [...new DOMParser().parseFromString(html, 'text/html').querySelectorAll('table :is(td, th)')]
+        .filter((c) => c.textContent.replace(/\s+/g, ' ').trim() === mark)
+        .map((c) => [...c.querySelectorAll('a[href]')].map((a) => ({ text: a.textContent, href: a.getAttribute('href') }))),
+    [html, MARK]
+  );
+  const linksTo = (links) => links.length > 0 && links.every((l) => toContact(l.href)) && words(links.map((l) => l.text).join(' ')) === MARK;
+  assert.ok(cells.length > 0 && cells.every(linksTo), `index.html has the cell in a table, its words linked to Contact: ${JSON.stringify(cells)}`);
+  // In Markdown, a table row holding the cell, whose links carry the cell's words (marks such as ** left out).
+  const mdLink = /\[((?:\\.|[^\]\\])*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g;
+  const plain = (t) => words(t.replace(/\\(.)/g, '$1').replace(/[*_]/g, ''));
   for (const file of ['index.html.md', 'llms-full.txt']) {
     const text = readFileSync(join(stat.path, file), 'utf8');
-    const link = text.match(mdRow);
-    assert.ok(link && toContact(link[1]), `${file} has the cell linked to Contact in a table row: ${link?.[0] ?? text.split('\n').filter((l) => l.includes(MARK)).join('\n')}`);
+    const rows = text.split('\n').filter((l) => /^\|.*\|\s*$/.test(l) && plain(l.replace(mdLink, '$1')).includes(MARK));
+    const links = rows.map((l) => [...l.matchAll(mdLink)].map((m) => ({ text: plain(m[1]), href: m[2] })).filter((m) => m.text && MARK.includes(m.text)));
+    assert.ok(rows.length > 0 && links.every(linksTo), `${file} has the cell in a table row, its words linked to Contact: ${rows.join('\n') || text.split('\n').filter((l) => l.includes('Tidewater')).join('\n')}`);
   }
   assert.ok(stat.previewUrl, 'the website export starts a preview');
   const tab = await proofTab(stat.previewUrl);
   try {
     await tab.waitForLoadState('networkidle');
+    await tab.locator('table', { hasText: MARK }).first().scrollIntoViewIfNeeded();
     await tab.screenshot({ path: join(OUT, shot(7, 'exported')) });
     const box = tab.getByRole('searchbox', { name: 'Search for' }).first();
     // A search sent before the page's scripts start just reloads it: search again then.
     await eventually(async () => {
-      await box.fill(SEARCH_WORD);
+      // Every word searched for must be in a page's text, so a hit on Home has the whole cell in its index entry.
+      await box.fill(MARK);
       await box.press('Enter');
       await tab.locator('.so-search__status').filter({ hasText: /match/ }).waitFor({ timeout: 3000 });
     }, 30000);
