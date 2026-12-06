@@ -32,8 +32,8 @@ jobs:
   unit-tests:
     name: Unit tests
     runs-on: ubuntu-latest
-    # The whole suite on one runner takes about 20 minutes.
-    timeout-minutes: 45
+    # The whole suite with Chromium on one runner takes 45 minutes or more.
+    timeout-minutes: 80
     steps:
       - uses: actions/checkout@v6
         with:
@@ -43,11 +43,12 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      # No browser here: the unit tests that need Chromium skip themselves, and
-      # PR CI and the local stabilize pass run them. The whole suite has
-      # timing-sensitive tests that fail now and then on a busy runner (a
-      # different one each run), so a failing test gets three more tries; one
+      # Chromium for the browser tests, which skip themselves without it. WebKit
+      # stays out: the macOS stabilize pass runs the WebKit cases. The whole
+      # suite has timing-sensitive tests that fail now and then on a busy runner
+      # (a different one each run), so a failing test gets three more tries; one
       # that fails all four still stops the release.
+      - run: npx playwright install --with-deps chromium
       - run: npx vitest run --retry=3
 
   build:

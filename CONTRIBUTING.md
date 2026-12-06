@@ -153,7 +153,7 @@ The Daintree assistant's `/work-batch` skill (`.daintree/assistant/.claude/skill
 
 Keep each commit to one coherent change, with the checks above passing. Commit messages follow the existing style: a type, an optional scope and a plain summary, such as `feat(renderer): make the media gallery findable` or `fix(agent): retry a rate-limited stream once`, with a few bullets on what changed and why.
 
-Branch from `develop` and open pull requests against it, describing what changed for users and how you tested it, with screenshots for visible changes. For every pull request, CI runs the unit tests the change can affect, on Linux (`.github/workflows/ci.yml` says when that is the whole suite); it runs no type check or e2e, so run `npm run typecheck` and the e2e script that covers your change yourself.
+Branch from `develop` and open pull requests against it, describing what changed for users and how you tested it, with screenshots for visible changes. For every pull request, CI runs the unit tests the change can affect, on Linux (`.github/workflows/ci.yml` says when that is the whole suite); it also runs `npm run typecheck`, but no e2e, so run the e2e script that covers your change yourself.
 
 ## Licence
 
