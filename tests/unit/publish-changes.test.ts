@@ -266,7 +266,7 @@ describe('Publish changes', () => {
     emit('hosting:progress', { id: 'someone-else', stage: 'build' });
     expect(store.getState().hostingRun?.progress?.stage).toBe('upload');
     const receipt = { url: 'https://bookshop.netlify.app/', deployId: 'dep-1', revision: 'r1', publishedAt: '2026-12-01T10:00:00.000Z' };
-    host.settle!({ ok: true, receipt, warnings: [], notes: [], firstPublish: false, form: null } as never);
+    host.settle!({ ok: true, receipt, warnings: [], notes: [], firstPublish: false } as never);
     await until(() => !store.getState().hostingRun?.busy);
     // Named with the account it publishes with (#2653).
     expect(store.getState().hostingRun?.outcome).toMatchObject({ kind: 'live', receipt, host: 'Netlify (Client Co)', siteName: 'bookshop' });
@@ -300,7 +300,7 @@ describe('Publish changes', () => {
     expect(store.getState().publishOpen).toBe('focus');
     await until(() => host.publishes.length === 1);
     expect(store.getState().modal).toBeNull();
-    host.settle!({ ok: true, receipt: { url: 'https://bookshop.netlify.app/', deployId: 'dep-1', revision: 'r1', publishedAt: '2026-12-01T10:00:00.000Z' }, warnings: [], notes: [], firstPublish: false, form: null } as never);
+    host.settle!({ ok: true, receipt: { url: 'https://bookshop.netlify.app/', deployId: 'dep-1', revision: 'r1', publishedAt: '2026-12-01T10:00:00.000Z' }, warnings: [], notes: [], firstPublish: false } as never);
     await until(() => !store.getState().hostingRun?.busy);
     expect(store.getState().hostingRun?.outcome?.kind).toBe('live');
     // A blocker comes first, before anything is saved or read: the AI at work.
@@ -541,7 +541,7 @@ describe('Publish changes', () => {
     changes.publishChanges();
     await until(() => host.publishes.length === 1);
     expect(store.getState().hostingRun).toMatchObject({ busy: true, host: 'Netlify (Client Co)', site: 'bookshop' });
-    host.settle!({ ok: true, receipt: { url: 'https://bookshop.netlify.app/', deployId: 'dep-1', revision: 1, publishedAt: '2026-12-01T10:00:00.000Z' }, warnings: [], notes: [], firstPublish: false, form: null } as never);
+    host.settle!({ ok: true, receipt: { url: 'https://bookshop.netlify.app/', deployId: 'dep-1', revision: 1, publishedAt: '2026-12-01T10:00:00.000Z' }, warnings: [], notes: [], firstPublish: false } as never);
     await until(() => !store.getState().hostingRun?.busy);
     expect(store.getState().hostingRun?.outcome).toMatchObject({ kind: 'live', host: 'Netlify (Client Co)', siteName: 'bookshop' });
   });
@@ -956,7 +956,7 @@ describe('Restart app and check again (#3340)', () => {
     expect(store.getState().hostingRun).toMatchObject({ busy: true, progress: { stage: 'restart' } });
     const still = 'The upload finished, but the app still runs the previous version, so visitors don’t get the new one. In cPanel’s Setup Node.js App, choose Stop app, then Start app straight after it (the site is down between the two), then choose Restart app and check again.';
     const failed = { ...receipt, smoke: { status: 'failed', checks: [{ kind: 'release', result: 'failed', path: '/', answer: 'the previous version' }], asks: { mount: '', page: '/' } } };
-    host.settle!({ ok: false, code: 'smoke-failed', message: still, receipt: failed, receiptSaved: true, firstPublish: false, form: null, formTests: [], warnings: [], notes: [] } as never);
+    host.settle!({ ok: false, code: 'smoke-failed', message: still, receipt: failed, receiptSaved: true, firstPublish: false, formTests: [], warnings: [], notes: [] } as never);
     expect(await ended).toMatchObject({ kind: 'done' });
     expect(store.getState().hostingRun?.outcome).toMatchObject({ kind: 'live', unverified: still, receipt: failed, bindingId: APP.id, firstPublish: false });
 
@@ -965,7 +965,7 @@ describe('Restart app and check again (#3340)', () => {
     const again = restart();
     await until(() => host.restarts.length === 2);
     const passed = { ...receipt, smoke: { status: 'passed', checks: [{ kind: 'release', result: 'passed', path: '/' }] } };
-    host.settle!({ ok: true, receipt: passed, receiptSaved: true, firstPublish: false, form: null, formTests: [], warnings: [], notes: [] } as never);
+    host.settle!({ ok: true, receipt: passed, receiptSaved: true, firstPublish: false, formTests: [], warnings: [], notes: [] } as never);
     await again;
     expect(store.getState().hostingRun?.outcome).toMatchObject({ kind: 'live', receipt: passed });
     expect(store.getState().hostingRun?.outcome).not.toHaveProperty('unverified');
@@ -976,7 +976,7 @@ describe('Restart app and check again (#3340)', () => {
     unsaved.problems = ['The heading couldn’t be saved.'];
     const ended = restart();
     await until(() => host.restarts.length === 1);
-    host.settle!({ ok: true, receipt: { ...receipt, smoke: { status: 'passed', checks: [] } }, receiptSaved: true, firstPublish: false, form: null, formTests: [], warnings: [], notes: [] } as never);
+    host.settle!({ ok: true, receipt: { ...receipt, smoke: { status: 'passed', checks: [] } }, receiptSaved: true, firstPublish: false, formTests: [], warnings: [], notes: [] } as never);
     expect(await ended).toMatchObject({ kind: 'done' });
   });
 
@@ -988,20 +988,20 @@ describe('Restart app and check again (#3340)', () => {
     await ended;
     expect(store.getState().hostingRun?.outcome).toMatchObject({ kind: 'trust', restart: {}, bindingId: APP.id });
     // A first publish's steps go along with it, to show once the app answers.
-    const first = run.startHostingRun({ source: 'dialog', opening: 'w1', mode: 'full', host: 'Your web server', target: async () => APP, ready: async () => true, published: () => undefined, restart: true, firstPublish: { form: 'signup', formTests: ['/join/'] } });
+    const first = run.startHostingRun({ source: 'dialog', opening: 'w1', mode: 'full', host: 'Your web server', target: async () => APP, ready: async () => true, published: () => undefined, restart: true, firstPublish: { formTests: [{ page: '/join/', form: 'signup' }] } });
     await until(() => host.restarts.length === 2);
     host.settle!({ ok: false, code: 'untrusted-server', message: 'The server’s identity has changed.', identity: { kind: 'host-key', fingerprint: 'SHA256:abc', changed: true }, warnings: [] } as never);
     await first;
-    expect(store.getState().hostingRun?.outcome).toMatchObject({ kind: 'trust', restart: { firstPublish: { form: 'signup', formTests: ['/join/'] } } });
+    expect(store.getState().hostingRun?.outcome).toMatchObject({ kind: 'trust', restart: { firstPublish: { formTests: [{ page: '/join/', form: 'signup' }] } } });
   });
 
   it('shows the first publish’s steps and its forms to test once the app answers as it', async () => {
     open();
-    const ended = run.startHostingRun({ source: 'dialog', opening: 'w1', mode: 'full', host: 'Your web server', target: async () => APP, ready: async () => true, published: () => undefined, restart: true, firstPublish: { form: 'contact', formTests: ['/contact/'] } });
+    const ended = run.startHostingRun({ source: 'dialog', opening: 'w1', mode: 'full', host: 'Your web server', target: async () => APP, ready: async () => true, published: () => undefined, restart: true, firstPublish: { formTests: [{ page: '/contact/', form: 'contact' }] } });
     await until(() => host.restarts.length === 1);
-    host.settle!({ ok: true, receipt: { ...receipt, smoke: { status: 'passed', checks: [] } }, receiptSaved: true, firstPublish: false, form: null, formTests: [], warnings: [], notes: [] } as never);
+    host.settle!({ ok: true, receipt: { ...receipt, smoke: { status: 'passed', checks: [] } }, receiptSaved: true, firstPublish: false, formTests: [], warnings: [], notes: [] } as never);
     await ended;
-    expect(store.getState().hostingRun?.outcome).toMatchObject({ kind: 'live', firstPublish: true, form: 'contact', formTests: ['/contact/'] });
+    expect(store.getState().hostingRun?.outcome).toMatchObject({ kind: 'live', firstPublish: true, formTests: [{ page: '/contact/', form: 'contact' }] });
   });
 
   it('is called off by its ID until the app is asked to restart, as a publish is', async () => {

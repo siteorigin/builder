@@ -1103,6 +1103,12 @@ export interface HostingFormPage {
   url: string;
 }
 
+/** A page to send a test from once the website is live, and the kind of form there it tests (#2657, #3679). */
+export interface HostingFormTest {
+  page: string;
+  form: 'contact' | 'signup';
+}
+
 export type HostingPublishResult =
   | {
       ok: true;
@@ -1116,16 +1122,14 @@ export type HostingPublishResult =
       receiptSaved: boolean;
       /** The project had no receipt for this target before: its first publish there. */
       firstPublish: boolean;
-      /** The form the website as it went live shows: a contact form before a signup form, or null. */
-      form: 'contact' | 'signup' | null;
       warnings: string[];
       notes: ExportNote[];
       /** Pages the browser check could not open before the website went live (ExportResult.browserCheck). */
       browserCheck?: ExportBrowserCheck;
       /** Website content edited while it was built is missing from what went live (ExportResult.laterEdits). */
       laterEdits?: true;
-      /** The pages of the forms new or changed since the last publish there, to send a test inquiry from (#2657). */
-      formTests: string[];
+      /** The pages of the forms new or changed since the last publish there, each with its kind, to send a test from (#2657). */
+      formTests: HostingFormTest[];
       /** The page of one of them a first publish's next steps open, for a test (#3526). */
       formPage?: HostingFormPage | null;
       /** The files a first publish to a web server replaced, backed up first at the author's word (#2659). */
@@ -1144,11 +1148,10 @@ export type HostingPublishResult =
       receipt: HostingReceipt;
       receiptSaved: boolean;
       firstPublish: boolean;
-      form: 'contact' | 'signup' | null;
       warnings: string[];
       notes: ExportNote[];
       laterEdits?: true;
-      formTests: string[];
+      formTests: HostingFormTest[];
       formPage?: HostingFormPage | null;
     }
   | (HostingFailure & { warnings: string[]; details?: string; backup?: WebServerBackup })

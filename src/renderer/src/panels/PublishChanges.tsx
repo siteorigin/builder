@@ -20,7 +20,7 @@ import { publishButtonLabel, publishedAgo, publishedDay, publishedWhen, publishS
 import './WebServerPanel.css';
 import '../components/PasswordHostGuides.css';
 
-import { listedPages } from '../lib/form-tests';
+import { formTestLine } from '../lib/form-tests';
 
 /** The publish under way for the shown project, or the last one's outcome, whoever started it. */
 const shownRun = (s: Pick<State, 'hostingRun' | 'snapshot'>): HostingRunView | null => (s.hostingRun && s.hostingRun.opening === s.snapshot?.workspaceKey ? s.hostingRun : null);
@@ -462,7 +462,7 @@ function PublishPopover({ id, trigger, triggers, opener, openedByKey }: { id: st
             {/* The forms new or changed in it (#2657): a test sent from them, as the dialog's receipt asks. */}
             {live.formTests.length > 0 && (
               <span className="publish-popover-line" data-testid="publish-form-tests">
-                Send a {live.form === 'signup' ? 'test signup' : 'test inquiry'} from {listedPages(live.formTests)} on the live site, and check that it reaches you.
+                {formTestLine(live.formTests)}
               </span>
             )}
             {/* What a publish to a web server replaced was backed up first (#2659): shown, with Show backup, in the dialog. */}
