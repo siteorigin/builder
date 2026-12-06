@@ -245,16 +245,15 @@ describe('inspect_component on Foundation’s tables', () => {
   // A link alone in its cell (the right-to-left table's third) has no sentence around it, so at phone width the
   // runtime Table gives it a fingertip's height and width rather than its line of text (#3996).
   it.runIf(browserInstalled).each(['block.table', 'data.table'])('measures %s’s lone links as tap targets of full size at phone width', async (componentId) => {
-    const state = createStarterState('blank', 'Table Stress', false);
+    const state = createStarterState('blank', 'Table Stress', false, 'foundation');
     const t = resolveInspectTarget(state, { componentId }) as InspectTarget;
     const cases = planComponentInspection(t).filter((c) => c.label === 'right-to-left table');
     const steps = inspectionSteps(t, cases).filter((s) => s.width === INSPECT_WIDTHS.phone);
-    const results = await measure(state, steps);
-    const report = results[0].report as { checks: { tapTargets: { checked: number; failed: number } } };
-    expect(report.checks.tapTargets.checked).toBeGreaterThan(0);
-    expect(report.checks.tapTargets.failed).toBe(0);
-    const digest = digestComponentInspection(t, cases, results, { offset: 0, total: cases.length });
-    expect(((digest.content.findings ?? []) as Array<{ kind: string }>).filter((f) => f.kind === 'small-tap-target')).toEqual([]);
+    expect(steps).toHaveLength(1);
+    const [{ report }] = (await measure(state, steps)) as Array<{ report: { checks: { tapTargets: { checked: number; failed: number } }; issues: Array<{ kind: string }> } }>;
+    // The stress table's three rows each have a link alone in its third cell, and each is measured.
+    expect(report.checks.tapTargets).toMatchObject({ checked: 3, failed: 0 });
+    expect(report.issues.filter((i) => i.kind === 'small-tap-target')).toEqual([]);
   }, 60_000);
 });
 
