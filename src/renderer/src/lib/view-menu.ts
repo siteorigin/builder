@@ -9,6 +9,7 @@ import { focusWritingShown } from './focus-writing';
 import { setMode } from './actions';
 import { aiChatOffered, aiChatUnavailable } from './remote-session';
 import { aiShown, shownDockView } from './right-rail';
+import { openPreviewInBrowser } from './open-in-browser';
 import { runPhase } from './savestate';
 import { activeWorkspace, canvasCovered } from './workspace';
 
@@ -111,6 +112,10 @@ export function runViewMenuAction(action: ViewMenuAction, target: string): boole
         cancelPendingAiFocus();
         setState({ aiOpen: false });
       } else openAiFromViewMenu();
+      return true;
+    case 'open-in-browser':
+      if (canvasCovered(activeWorkspace(s))) return false;
+      openPreviewInBrowser();
       return true;
     case 'edit':
     case 'preview':

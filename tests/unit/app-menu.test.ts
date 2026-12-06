@@ -168,6 +168,19 @@ describe('the application menu (#810)', () => {
     }
   });
 
+  it('offers View > Open in Browser for the live preview, enabled with a mode available and dispatching its action (#3775)', () => {
+    for (const p of ['darwin', 'win32', 'linux'] as const) {
+      const a = actions();
+      const on = menu(p, 'View', false, a, { view: { sidebar: false, rightPanel: false, ai: false, mode: 'preview' } })!;
+      expect(byId(on, 'view-open-in-browser'), p).toMatchObject({ label: 'Open in Browser', enabled: true });
+      click(byId(on, 'view-open-in-browser'));
+      expect(a.viewClick.mock.calls, p).toEqual([['open-in-browser']]);
+      const covered = menu(p, 'View', false, a, { view: { sidebar: true, rightPanel: false, ai: false, mode: 'other' } })!;
+      expect(byId(covered, 'view-open-in-browser').enabled, p).toBe(false);
+      expect(byId(menu(p, 'View', false, a)!, 'view-open-in-browser').enabled, p).toBe(false);
+    }
+  });
+
   it('disables View panel and mode items when no project is open, while joining, or with no mounted editor window (#2889)', () => {
     const viewIds = ['view-sidebar', 'view-right-panel', 'view-ai', 'view-edit', 'view-preview'] as const;
     const cases: Array<[string, AppMenuOptions]> = [
