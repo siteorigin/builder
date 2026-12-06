@@ -9,6 +9,7 @@ import type { CrawlerPolicy } from './crawler-policy';
 import type { CollectionQuery } from './collection-query';
 import type { ImageEdit } from './image-edit';
 import type { ArchivePreset } from './archive-presets';
+import type { PaintNode } from './section-paint';
 
 export type { RichBlock, RichImageBlock, RichListBlock, RichListType, RichSpan, RichText, RichTextBlock } from './richtext';
 
@@ -1263,6 +1264,19 @@ export interface ComponentDefinition {
    * (generator/checks.ts FOUNDATION_GATES).
    */
   shownWhen?: Record<string, TextShownWhen | TextShownWhen[]>;
+  /**
+   * How a theme's code section paints its own text, for the element contrast check (docs/themes.md,
+   * shared/section-paint.ts): the elements from its root to each text and slot, with their classes, part hooks and
+   * stylesheet rules. Read only on a definition that renders exactly as a bundled theme ships it (engine/shipped-copy.ts
+   * bundledPaint), held to the release's code by tests; anywhere else it says nothing.
+   */
+  paint?: PaintNode;
+  /**
+   * The picture parts a theme's code section draws inside a frame that clips them at every size, which Zoom image may
+   * scale (docs/themes.md, shared/hover-presets.ts). Read only on a definition that is exactly one a bundled theme
+   * ships (engine/shipped-copy.ts bundledClippedPictures), held to the release's code by tests.
+   */
+  clippedPictures?: string[];
   /** Project-relative path of an authored project code component. */
   sourcePath?: string;
   /**

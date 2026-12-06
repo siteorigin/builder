@@ -21,6 +21,8 @@ import { sampleDefaultProblem } from '@shared/sample-defaults';
 import { copyFieldsProblems } from '@shared/copy-fields';
 import { outlineProblems } from '@shared/section-outline';
 import { shownWhenProblems } from '@shared/shown-when';
+import { paintProblems } from '@shared/section-paint';
+import { clippedPicturesProblems } from '@shared/hover-presets';
 import { publishedProblem } from '@shared/table-cells';
 import { isCarouselTrack } from '@engine/card-links';
 import { boundSchema, shopifyDefaultProblem, styleBindingSites } from '@engine/schema';
@@ -155,6 +157,8 @@ const component = z
     copyFields: z.array(z.string().max(130)).max(200).optional(),
     outline: z.unknown().optional(),
     shownWhen: z.record(z.string().max(130), z.unknown()).optional(),
+    paint: z.record(z.string(), z.unknown()).optional(),
+    clippedPictures: z.array(z.string().max(60)).max(20).optional(),
     provenance: z.object({ pack: z.string(), packVersion: z.string(), componentId: z.string() }).loose(),
     license: z.string(),
     examples: z.array(z.unknown()).optional()
@@ -266,10 +270,17 @@ const SAFE_ID = /^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$/;
 /**
  * What a code section declares about its own markup, each refused when it names what the section can't show
  * (docs/themes.md, "What a section declares about its code"): the copy a live session's Copy Editor may change
- * (`copyFields`), what the Markdown copies read (`outline`), and when its marked text shows for Find and Replace and
- * Project health (`shownWhen`). A new declaration adds its check here.
+ * (`copyFields`), what the Markdown copies read (`outline`), when its marked text shows for Find and Replace and
+ * Project health (`shownWhen`), and how it paints its text and which of its pictures sit in a clipping frame for the
+ * element contrast check and Zoom image (`paint`, `clippedPictures`). A new declaration adds its check here.
  */
-const SECTION_DECLARATIONS: ReadonlyArray<(def: ComponentDefinition) => string[]> = [copyFieldsProblems, outlineProblems, shownWhenProblems];
+const SECTION_DECLARATIONS: ReadonlyArray<(def: ComponentDefinition) => string[]> = [
+  copyFieldsProblems,
+  outlineProblems,
+  shownWhenProblems,
+  paintProblems,
+  clippedPicturesProblems
+];
 
 function checkTree(def: ComponentDefinition) {
   const where = `Component ${def.componentId}`;

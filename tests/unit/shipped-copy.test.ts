@@ -9,9 +9,10 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { ComponentDefinition, PropSchema } from '@shared/types';
-import { findTheme, listThemes } from '@catalogue/index';
+import { findTheme, listThemes, registerPacks } from '@catalogue/index';
+import { foundationAs } from './fixtures/packs';
 import { compile, parse } from 'svelte/compiler';
-import { bundledRendering, unmarkedSource, SHIPPED_ONCE_SLOTS, rendersAsShipped, shippedOnceSlots } from '@engine/shipped-copy';
+import { bundledClippedPictures, bundledPaint, bundledRendering, unmarkedSource, SHIPPED_ONCE_SLOTS, rendersAsShipped, shippedOnceSlots } from '@engine/shipped-copy';
 import { FOUNDATION_COPY } from './fixtures/foundation-copy';
 import { copyFieldProblem } from '@shared/copy-fields';
 import { copyUses, keepsEveryCharacter, type CopyUse } from './fixtures/svelte-copy-uses';
@@ -62,11 +63,13 @@ const REVIEWED: Readonly<Record<string, Readonly<Record<string, readonly string[
     readMoreLabel: ['“readMoreLabel” at line 115 is inside EachBlock.']
   },
   'content.steps-media': {
-    // A step's title is the words of the button that opens it, which acts by the step's ID.
-    'steps.title': ['“steps.title” at line 67 is inside <SoLink>, which has onclick.'],
-    // Its details and picture have IDs its button names them by (`aria-controls`); neither names anything.
-    'steps.description': ['“steps.description” at line 70 is inside <div>, which has an ID.'],
-    'steps.image': ['“steps.image” at line 79 is inside <figure>, which has an ID.']
+    // A step's title is the words of the button that opens it, which acts by the step's ID, shown as written, with
+    // "Step 2" in its place only while it is empty.
+    'steps.title': ['“steps.title” at line 93 is the words of IfBlock.'],
+    // Its details and picture have IDs its button names them by (`aria-controls`); neither names anything. The picture
+    // shows twice: after its words on a phone, and on the stage from tablet up.
+    'steps.description': ['“steps.description” at line 99 is inside <div>, which has an ID.'],
+    'steps.image': ['“steps.image” at line 102 is inside <div>, which has an ID.', '“steps.image” at line 111 is inside <figure>, which has an ID.']
   },
   'shell.footer': {
     // The links are sorted into the columns their `column` names (#3274), each shown by its label as it is: rewording a
@@ -535,5 +538,26 @@ describe('a section as a publication carries it', () => {
     expect(bundledRendering({ ...bento, source: clean, name: 'Bento (mine)' })).toBeUndefined();
     expect(rendersAsShipped({ ...bento, source: clean, name: 'Bento (mine)' })).toBe(false);
     expect(rendersAsShipped({ ...bento, source: clean, properties: { ...bento.properties, heading: { ...bento.properties.heading, default: 'Mine' } as PropSchema } })).toBe(false);
+  });
+
+  it('carries another bundled theme’s declared paint, but frames its pictures only as its own code draws them (#3809)', () => {
+    const before = listThemes();
+    registerPacks([...before, foundationAs('acme', ['hero.split', 'features.bento'])]);
+    try {
+      const acme = findTheme('acme')!;
+      const hero = acme.components.find((c) => c.componentId === 'hero.split')!;
+      const bento = acme.components.find((c) => c.componentId === 'features.bento')!;
+      for (const d of [hero, bento]) expect(d.source).toContain('so_text');
+      const published = (d: ComponentDefinition) => ({ ...d, source: unmarkedSource(d.source!) });
+      // The contrast check reads a publication's copy as the section it is, and Foundation's own checks don't.
+      expect(bundledRendering(published(hero))).toBe(hero);
+      expect(bundledPaint(published(hero))).toBe(hero.paint);
+      expect(rendersAsShipped(published(hero))).toBe(false);
+      // Zoom image needs the code itself.
+      expect(bundledClippedPictures(bento)).toEqual(['featuredImage', 'cardImage']);
+      expect(bundledClippedPictures(published(bento))).toEqual([]);
+    } finally {
+      registerPacks(before);
+    }
   });
 });

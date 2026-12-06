@@ -22,6 +22,7 @@ import type { Rgba } from '@shared/color';
 import { ValidationCache } from '@engine/validation-cache';
 import { itemOverrideClass } from '@shared/item-styles';
 import { destinationForDiagnostic } from '../../src/renderer/src/lib/destinations';
+import { foundationAs } from './fixtures/packs';
 
 const LOW = 'TEXT_CONTRAST_LOW';
 const UNVERIFIED = 'TEXT_CONTRAST_UNVERIFIED';
@@ -1053,6 +1054,66 @@ describe('the sections Foundation ships, read as they paint their text (#2200)',
     // The Text section's rich body in a colour of its own on the section's background.
     s = partStyle(place(fresh(), 'content.text'), 'body', 'color', '#fdfdfd');
     expect(found(s)).toEqual([[LOW, 'n_sec', ['text__body', 'low']]]);
+  });
+
+  /** A section of another theme placed at the top of Home, as installing copies it. */
+  const placeDef = (s: ProjectState, d: ComponentDefinition, id = 'n_sec'): ProjectState => {
+    s.components[d.id] = structuredClone(d);
+    home(s).nodes[id] = { ...makeInstance(s.components[d.id], {}), id } as InstanceNode;
+    home(s).rootIds.push(id);
+    return s;
+  };
+  /** Run with `packs` registered beside the releases. */
+  const beside = (packs: ReturnType<typeof foundationAs>[], run: () => void) => {
+    const loaded = listThemes();
+    try {
+      registerPacks([...loaded, ...packs]);
+      run();
+    } finally {
+      registerPacks(loaded);
+    }
+  };
+  /** The issue's pair on a Split hero: pale text on a pale band, and a lead of its own on it. */
+  const pale = (s: ProjectState) => {
+    (home(s).nodes.n_sec as InstanceNode).props.heading = 'Rooms that rest';
+    return partStyle(partStyle(partStyle(s, 'root', 'background', '#f8fafc'), 'root', 'color', '#e2e8f0'), 'lead', 'color', '#eef2f6');
+  };
+
+  it('reads another bundled theme’s section as its release declares it paints, exactly as Foundation’s (#3809)', () => {
+    // Its Split hero under a component ID of its own, so nothing keyed by Foundation's IDs reads it.
+    const banner = (c: ComponentDefinition): ComponentDefinition => (c.componentId === 'hero.split' ? { ...c, id: 'acme.banner.split', componentId: 'banner.split', provenance: { ...c.provenance!, componentId: 'banner.split' } } : c);
+    const acme = foundationAs('acme', ['hero.split', 'layout.section'], banner);
+    beside([acme], () => {
+      const foundation = pale(place(fresh(), 'hero.split'));
+      const other = pale(placeDef(fresh(), acme.components.find((c) => c.componentId === 'banner.split')!));
+      expect(found(foundation)).toEqual([
+        [LOW, 'n_sec', ['hero__heading', 'low']],
+        [LOW, 'n_sec', ['hero__lead', 'low']]
+      ]);
+      expect(found(other)).toEqual(found(foundation));
+      expect(contrast(other).map((d) => d.message)).toEqual(contrast(foundation).map((d) => d.message));
+      // What is placed in its layouts' slots sits on the band they paint.
+      let s = placeDef(fresh(), acme.components.find((c) => c.componentId === 'layout.section')!);
+      s = partStyle(s, 'root', 'background', '#ffffff');
+      const inner = text('t_inner', 'Pale words', { base: { color: '#eeeeee' } });
+      home(s).nodes.t_inner = inner;
+      (home(s).nodes.n_sec as InstanceNode).slots = { content: ['t_inner'] };
+      expect(found(s)).toEqual([[LOW, 't_inner', ['low']]]);
+    });
+  });
+
+  it('stays opaque on another theme’s section that declares nothing, comes from an installed pack, or was changed (#3809)', () => {
+    const bare = foundationAs('bare', ['hero.split'], ({ paint: _paint, ...c }) => c);
+    const installed = foundationAs('shop', ['hero.split'], (c) => c, 'user');
+    const acme = foundationAs('acme', ['hero.split']);
+    beside([bare, installed, acme], () => {
+      for (const pack of [bare, installed]) expect(contrast(pale(placeDef(fresh(), pack.components[0]))), pack.id).toEqual([]);
+      const hero = acme.components[0];
+      expect(contrast(pale(placeDef(fresh(), hero)))).toHaveLength(2);
+      // Its code, or what it declares, changed in the project: whatever it declares, it is its own code's to say.
+      expect(contrast(pale(placeDef(fresh(), { ...hero, source: hero.source!.replace('.hero__heading {', '.hero__heading {\n\t\tcolor: #111;') })))).toEqual([]);
+      expect(contrast(pale(placeDef(fresh(), { ...hero, paint: { ...hero.paint!, children: [] } })))).toEqual([]);
+    });
   });
 
   it('stays opaque for a section changed from what Foundation ships, and quiet where the site’s stylesheet may paint it', () => {

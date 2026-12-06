@@ -15,7 +15,8 @@ import { effectiveTokens } from '@engine/effective-tokens';
 import { keepWeakerHides } from '@engine/design-styles';
 import { detachedClasses, nodeAxes, nodeClass, overrideClass, pageNodeClass, variantClass } from '@shared/component-names';
 import { placementStart } from './detach';
-import { foundationPaint, paintStyles, type PaintNode } from '@engine/foundation-paint';
+import { paintStyles, type PaintNode } from '@shared/section-paint';
+import { bundledPaint } from '@engine/shipped-copy';
 import { paintsPicture } from '@generator/background';
 import { displayName } from '@engine/tree';
 import { rulesOf, themeFontRules, themePaintRules, type FontRules, type ThemeLayoutRules } from '@engine/theme-layout-rules';
@@ -39,8 +40,8 @@ import { itemHeadingFor } from '@shared/item-heading';
  * - Only what is known for certain is measured, since a wrong warning is worse than a missed one. The page starts
  *   with the theme's text colour on its page background; inside a placed code component, whose own markup and
  *   stylesheet may paint anything, nothing is known until an element of the page sets a colour or a background again.
- *   A section Foundation ships, exactly as it ships, is read as its release paints it (#2200, foundation-paint): its
- *   own colours for the options chosen, then the placement's changes to its parts and their items, down to the words it
+ *   A section a bundled theme ships, exactly as it ships, is read as its release declares it paints (#2200, #3809,
+ *   shared/section-paint.ts): its own colours for the options chosen, then the placement's changes to its parts and their items, down to the words it
  *   shows and what is placed in its slots. Its own colours alone choose nothing.
  *   A placed managed component's design is read as its placement renders it (#1893): its elements' styles, the chosen
  *   options and the placement's own changes, cascaded as the stylesheet does, with each site style property at the
@@ -286,7 +287,7 @@ interface DesignView {
   follow: (prop: string) => string | undefined;
   /**
    * Where the layers the author chose start: those before it are a shipped section's own stylesheet (see
-   * foundation-paint), whose colours alone are the theme's pairs' to check. All of them when undefined.
+   * shared/section-paint.ts), whose colours alone are the theme's pairs' to check. All of them when undefined.
    */
   authored?: number;
 }
@@ -812,13 +813,13 @@ function treeContrast(
 
   /**
    * A page's placement of a managed component, its design read as the placement renders it (see the comment at the
-   * top), or of a section Foundation ships, read from how it paints its text (foundation-paint). False for any other
-   * code component's, or when its design can't be read.
+   * top), or of a section a bundled theme ships, read from how it declares it paints its text (bundledPaint). False
+   * for any other code component's, or when its design can't be read.
    */
   const placement = (inst: InstanceNode, outside: Paints, pagePath: ReadonlySet<string>): boolean => {
     const def = Object.hasOwn(state.components, inst.definitionId) ? state.components[inst.definitionId] : undefined;
     const design = def?.kind === 'managed' ? def.tree : undefined;
-    const shipped = def?.kind === 'code' ? foundationPaint(def) : undefined;
+    const shipped = def?.kind === 'code' ? bundledPaint(def) : undefined;
     if (!def || (!shipped && (!design || !design.nodes || !Array.isArray(design.rootIds) || design.rootIds.length !== 1))) return false;
     // Each placement on the page gets its own share of the work, so a long one leaves the rest of the page read; those
     // placed in its slots share it.
@@ -831,7 +832,7 @@ function treeContrast(
     }
   };
   /**
-   * A section Foundation ships, read as it paints its text: each element on the way from its root, with its own rules
+   * A section a bundled theme ships, read as it paints its text: each element on the way from its root, with its own rules
    * for the options chosen, then the placement's change to its part and to the part's item, as strong as the generated
    * stylesheet makes them. False, for the opaque reading, when an option is bound.
    */

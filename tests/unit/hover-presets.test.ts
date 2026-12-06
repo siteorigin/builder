@@ -12,6 +12,8 @@ import type { ElementNode, ImageNode, InstanceNode, LinkNode, ListItem, ProjectS
 import { HOVER_PRESETS, hoverPresetMatch, hoverPresetProblem, hoverPresetRules } from '@shared/hover-presets';
 import { MOTION_OK_QUERY, REDUCED_MOTION_QUERY, stateStyleError, styleToCss, tokenVar, validateStyleValue } from '@shared/styles';
 import { createStarterState } from '@catalogue/starters';
+import { listThemes, registerPacks } from '@catalogue/index';
+import { foundationAs } from './fixtures/packs';
 import { applyOperations } from '@pipeline/apply';
 import { EngineError } from '@engine/tree';
 import { hoverPresetTarget } from '@engine/hover-presets';
@@ -238,6 +240,50 @@ describe('hover presets in the document', () => {
     s = apply(s, [preset(s, bento.id, 'zoom-image', true, { partId: 'cardImage' })]);
     expect(hoverPresetMatch((home(s).nodes[bento.id] as InstanceNode).overrides?.cardImage, 'zoom-image')).toBe('all');
     rejects(() => apply(s, [preset(s, gallery.id, 'zoom-image', true, { partId: 'image' })]), /draws its picture in none/);
+    // Code the project changed may draw the picture anywhere: no longer known to clip it.
+    s.components[feature.definitionId] = { ...s.components[feature.definitionId], source: `${s.components[feature.definitionId].source}\n` };
+    expect(zoom(feature, 'image')).toMatch(/draws its picture in none/);
+  });
+
+  it('offers Zoom image on another bundled theme’s pictures its release declares clipped, and nowhere else (#3809)', () => {
+    // Its Bento under a component ID of its own, declaring only its featured picture: what it declares is what is read.
+    const acme = foundationAs('acme', ['features.bento', 'block.feature'], (c) => (c.componentId === 'features.bento' ? { ...c, id: 'acme.bento.grid', componentId: 'bento.grid', provenance: { ...c.provenance!, componentId: 'bento.grid' }, clippedPictures: ['featuredImage'] } : c));
+    const bare = foundationAs('bare', ['features.bento'], ({ clippedPictures: _clipped, ...c }) => c);
+    const shop = foundationAs('shop', ['features.bento'], (c) => c, 'user');
+    const loaded = listThemes();
+    try {
+      registerPacks([...loaded, acme, bare, shop]);
+      let s = fresh();
+      const place = (componentId: string, pack = acme) => {
+        const d = structuredClone(pack.components.find((c) => c.componentId === componentId)!);
+        s.components[d.id] = d;
+        const inst = makeInstance(d) as InstanceNode;
+        home(s).nodes[inst.id] = inst;
+        home(s).rootIds.push(inst.id);
+        return inst;
+      };
+      const bento = place('bento.grid');
+      const feature = place('block.feature');
+      const plain = place('features.bento', bare);
+      const installed = place('features.bento', shop);
+      const zoom = (n: InstanceNode, part: string) => hoverPresetProblem('zoom-image', hoverPresetTarget(s.components, home(s), n, part)!);
+      expect(zoom(bento, 'featuredImage')).toBeNull();
+      expect(zoom(feature, 'image')).toBeNull();
+      // Its cards' pictures, which Foundation's Bento declares and this one doesn't, are not known to be clipped.
+      expect(zoom(bento, 'cardImage')).toMatch(/draws its picture in none/);
+      // The same code declaring nothing, or from a pack the app doesn't bundle, is not known to clip.
+      expect(zoom(plain, 'cardImage')).toMatch(/draws its picture in none/);
+      expect(zoom(installed, 'cardImage')).toMatch(/draws its picture in none/);
+      s = apply(s, [preset(s, bento.id, 'zoom-image', true, { partId: 'featuredImage' })]);
+      expect(hoverPresetMatch((home(s).nodes[bento.id] as InstanceNode).overrides?.featuredImage, 'zoom-image')).toBe('all');
+      rejects(() => apply(s, [preset(s, bento.id, 'zoom-image', true, { partId: 'cardImage' })]), /draws its picture in none/);
+      rejects(() => apply(s, [preset(s, plain.id, 'zoom-image', true, { partId: 'cardImage' })]), /draws its picture in none/);
+      // A declaration of the project's own counts for nothing.
+      s.components[plain.definitionId] = { ...s.components[plain.definitionId], clippedPictures: ['cardImage'] };
+      expect(zoom(plain, 'cardImage')).toMatch(/draws its picture in none/);
+    } finally {
+      registerPacks(loaded);
+    }
   });
 
   it('every preset writes only what its states can hold', () => {
