@@ -39,6 +39,22 @@ describe('Get started', () => {
     expect(firstStepsDone(placed, record).heading).toBe(true);
   });
 
+  it('ticks a Blank site’s heading for a Heading placed from Insert, which arrives in a Section of its own (#3768)', () => {
+    const blank = createStarterState('blank', 'Harbour Lane Studio', false);
+    const record = recordOf(blank);
+    const owner = { kind: 'page' as const, id: blank.site.homePageId };
+    const empty = applyOperations(blank, [
+      { type: 'node.insert', newNodeId: 'n_sec', owner, parentId: null, index: 0, componentId: 'layout.section' },
+      { type: 'node.insert', newNodeId: 'n_h', owner, parentId: 'n_sec', slot: 'content', primitive: 'heading', text: '' }
+    ]);
+    expect(empty.state.pages[owner.id].rootIds).toEqual(['n_sec']);
+    // An empty heading is where the step goes, not a heading written.
+    expect(headingTarget(empty.state)).toEqual({ pageId: owner.id, nodeId: 'n_h', prop: 'text', value: '' });
+    expect(firstStepsDone(empty.state, record).heading).toBe(false);
+    const written = applyOperations(empty.state, [{ type: 'node.setContent', owner, nodeId: 'n_h', field: 'text', value: 'Rooms that work' }]);
+    expect(firstStepsDone(written.state, record).heading).toBe(true);
+  });
+
   it('ticks the heading once it reads differently, and not for an edit elsewhere or a heading cleared', () => {
     const s = fresh();
     const record = recordOf(s);

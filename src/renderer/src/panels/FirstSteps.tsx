@@ -28,7 +28,7 @@ const STEPS: Record<FirstStepId, { title: string; hint: string }> = {
   publish: { title: 'Put your site online', hint: 'Opens Publish to web. Export files has the website for a host of your own.' }
 };
 /** The heading step when the home page has no section with a heading to rewrite. */
-const NO_HEADING_HINT = 'Opens the home page and Insert, to add a section with a heading.';
+const NO_HEADING_HINT = 'Opens the home page, to add a section with a heading from Insert.';
 
 /** A step's name. A site that began with no heading on its home page (a Blank site) has one to add, not rewrite: the
  *  step is done once a section with a heading leads the home page (shared/first-steps). */
