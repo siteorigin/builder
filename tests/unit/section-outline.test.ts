@@ -51,7 +51,7 @@ describe('the outline a code section declares', () => {
     ['a card going to words', root([{ kind: 'element', id: 'e', tag: 'div', link: { $prop: 'heading' }, children: [] }]), /link reads a string, not link/],
     ['words from a destination', root([{ kind: 'text', id: 't', tag: 'p', text: { $prop: 'go' } }]), /text reads a link, not string or number or enum/, withLink],
     ['a click that reads no choice of what it does', root([{ kind: 'element', id: 'e', tag: 'div', action: { $prop: 'headingLevel' }, children: [] }]), /action reads no choice it can use/],
-    ['rich text from plain words', root([{ kind: 'rich', id: 'r', text: { $prop: 'heading' } }]), /text reads a string, not richtext/],
+    ['rich text from a destination', root([{ kind: 'rich', id: 'r', text: { $prop: 'go' } }]), /text reads a link, not richtext or string/, withLink],
     ['a tag chosen from options that are not choices', root([{ kind: 'text', id: 't', tag: { $prop: 'headingLevel' }, text: 'Hi' }]), /tag reads no choice of text tags/, (d) => ((d.properties.headingLevel as { options: unknown[] }).options = [null])],
     ['a tag chosen from no options', root([{ kind: 'text', id: 't', tag: { $prop: 'headingLevel' }, text: 'Hi' }]), /tag reads no choice of text tags/, (d) => ((d.properties.headingLevel as { options: unknown[] }).options = [])],
     ['an item field a collection’s rows do not carry', root([repeat([{ kind: 'text', id: 't', tag: 'p', text: { $item: '__proto__' } }])]), /“items” items do not have/, (d) => ((d.properties.items as { feed?: string }).feed = 'entries')],
@@ -64,6 +64,13 @@ describe('the outline a code section declares', () => {
     const found = problems(outline, change);
     expect(found.length, JSON.stringify(found)).toBeGreaterThan(0);
     expect(found[0]).toMatch(reason);
+  });
+
+  it('takes plain words shown as rich text, and an outline of the buttons alone beside a table shown in full', () => {
+    expect(problems(root([{ kind: 'rich', id: 'r', text: { $prop: 'lead' } }]))).toEqual([]);
+    const table = (d: ComponentDefinition) => (d.properties.rates = { type: 'table', label: 'Rates', published: true } as never);
+    expect(problems({ ...root([]), buttonsOnly: true }, table)).toEqual([]);
+    expect(problems(root([]), (d) => (d.properties.rates = { type: 'table', label: 'Rates' } as never))).toEqual([]);
   });
 
   it('refuses one too big or too deep to read, without reading all of it', () => {

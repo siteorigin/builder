@@ -18,7 +18,8 @@ const ID = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
 const APPEARANCES = ['primary', 'secondary', 'text', 'light', 'link', 'plain'];
 /** The types a binding may read for each use: words, rich text, a destination; a condition reads any. */
 const WORDS = ['string', 'number', 'enum'];
-const RICH = ['richtext'];
+/** Rich text, or plain words SoRichText shows as a paragraph of their own. */
+const RICH = ['richtext', 'string'];
 const DESTINATION = ['link'];
 
 /** Whether an enum's options are all of `values`, and it has some. */
@@ -47,8 +48,9 @@ export function outlineProblems(def: Pick<ComponentDefinition, 'kind' | 'propert
   const extra = Object.keys(outline).filter((k) => k !== 'root' && k !== 'buttonsOnly');
   if (extra.length) return [`outline has an unknown key “${short(extra[0])}”.`];
   if (outline.buttonsOnly !== undefined && outline.buttonsOnly !== true) return ['outline.buttonsOnly is true or left out.'];
-  // Its tables are written in full from their properties wherever its code is read (#3443), which an outline replaces.
-  const table = Object.keys(def.properties ?? {}).find((k) => publishesTable(def, k));
+  // Its tables are written in full from their properties wherever its code is read (#3443), which an outline of the
+  // section replaces. An outline of its buttons alone is read only for them.
+  const table = outline.buttonsOnly ? undefined : Object.keys(def.properties ?? {}).find((k) => publishesTable(def, k));
   if (table) return [`a component that shows its table “${short(table)}” in full has it written from the property, which an outline cannot place.`];
   const out: string[] = [];
   const ids = new Set<string>();

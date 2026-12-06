@@ -129,7 +129,7 @@ function markedInMarkup(source: string): Marked[] {
   const linkOf = (n: AstNode): string | null | undefined => {
     if (n.type !== 'Component' || n.name !== 'SoLink') return undefined;
     const attr = (n.attributes as AstNode[]).find((a) => a.type === 'Attribute' && a.name === 'link');
-    const text = attr ? source.slice(attr.start, attr.end).replace(/^(link=)?\{|\}$/g, '') : 'null';
+    const text = attr ? source.slice(attr.start, attr.end).replace(/^(link=)?\{|\}$/g, '').replace(/\s*\?\?\s*null$/, '').trim() : 'null';
     return text === 'null' ? null : text.split(/\??\./).pop();
   };
   const senseOf = (n: AstNode, outer: Sense): Sense => ({
@@ -182,7 +182,7 @@ function shownInOutline(def: ComponentDefinition): Marked[] {
       // A heading in the page: its tag, the placement's choice of one, or an item's title, and never words only the Markdown reads as one.
       heading: sense.heading || (!headingInMarkdownOnly(n) && (!!itemHeadingTag(n, {}) || (n.kind === 'text' && (typeof n.tag !== 'string' || /^h[1-6]$/.test(n.tag))))),
       list: sense.list || (n.kind === 'element' && n.tag === 'li'),
-      quote: sense.quote || (n.kind === 'element' && n.tag === 'blockquote'),
+      quote: sense.quote || ((n.kind === 'element' || n.kind === 'text') && n.tag === 'blockquote'),
       link: n.kind === 'link' ? lastName(n.link) : n.kind === 'element' && n.link !== undefined ? lastName(n.link) : sense.link
     };
     const path = n.kind === 'text' ? named(n.text, list) : n.kind === 'link' ? named(n.label, list) : undefined;
@@ -384,8 +384,8 @@ describe('another bundled theme’s sections in the Markdown copies (#3807)', ()
   it('writes their headings, lists, quotes and links in order, through the outlines Acme declares', async () => {
     await withPack(acme(), () => {
       const md = markdown(placed(acme()));
-      // The section's heading at the level its placement chooses, each card a list item titled by its own words.
-      const order = ['#### Why Acme', 'Three reasons.', '- **Fast setup**', 'Ready in a day.', '[How it works](https://example.com/how)', '- **Kind support**', '### What clients say', '- > They rebuilt our site in a week.', 'Ann Lee'];
+      // The section's heading at the level its placement chooses (one below the page's title), each card a list item titled by its own words.
+      const order = ['\n##### Why Acme', 'Three reasons.', '- **Fast setup**', 'Ready in a day.', '[How it works](https://example.com/how)', '- **Kind support**', '### What clients say', '- > They rebuilt our site in a week.', 'Ann Lee'];
       let at = -1;
       for (const words of order) {
         const found = md.indexOf(words, at + 1);
