@@ -48,7 +48,7 @@ function destination(state: ProjectState, target: ContentImportTarget): string {
 function formatLine(f: ImportFormat, target: ContentImportTarget, state: ProjectState): { name: string; how: string } {
   if (f === 'wordpress') {
     const pages = target.pages || target.collectionId === null || target.collectionId === POSTS_COLLECTION_ID ? ' Its pages come in as pages of the site.' : '';
-    return { name: 'A WordPress export, database dump or backup', how: `In WordPress: Tools → Export; or the site’s database dump (.sql or .sql.gz) from its host or a backup plugin.${pages} For its pictures, put the site’s uploads folder beside it, or an export and its uploads in one ZIP file; or choose a backup that holds them instead: Duplicator’s (.zip) or All-in-One WP Migration’s (.wpress).` };
+    return { name: 'A WordPress export, database dump or backup', how: `In WordPress: Tools → Export; or the site’s database dump (.sql or .sql.gz) from its host or a backup plugin.${pages} For its pictures, put the site’s uploads folder beside it, or an export and its uploads in one ZIP file; or choose a backup that holds them instead: Duplicator’s (.zip or .daf) or All-in-One WP Migration’s (.wpress).` };
   }
   if (f === 'markdown') return { name: 'A folder of Markdown posts', how: `Jekyll, Hugo, Eleventy or Astro posts, with their pictures.${target.pages ? ` They come in as posts in ${postsName(state)}.` : ''}` };
   return { name: 'A spreadsheet (.csv) or JSON file', how: 'A row for each entry: new ones are added, and those already here skipped or updated.' };

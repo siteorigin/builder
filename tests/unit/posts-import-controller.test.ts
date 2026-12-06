@@ -174,48 +174,52 @@ describe('naming an imported picture', { timeout: 60_000 }, () => {
 describe('importing a Duplicator backup (#3704)', { timeout: 60_000 }, () => {
   const jpeg = (r: number) => sharp({ create: { width: 16, height: 16, channels: 3, background: { r, g: 80, b: 60 } } }).jpeg().toBuffer();
 
-  it('reviews a backup chosen in Import and imports its posts, pages and pictures from the ZIP file, keeping none of its secrets', async () => {
-    const c = await open();
-    const key = () => c.snapshot()!.workspaceKey;
-    const { duplicatorZip, secretsIn } = await import('./duplicator-fixture');
-    const dir = temp('backup');
-    const file = join(dir, 'riverside_7d1b8c0e4f2a6e3d_20261201100000_archive.zip');
-    writeFileSync(file, await duplicatorZip({ layout: 'foldered', perTable: true, prefix: 'bkr_', pictures: { 'wp-content/uploads/2026/03/loaf.jpg': await jpeg(120), 'wp-content/uploads/2026/03/snow.jpg': await jpeg(40) } }));
-    const r = await c.reviewContentImport(key(), { collectionId: null }, { path: file });
-    if (!r.ok || r.kind !== 'posts') throw new Error(JSON.stringify(r));
-    const p = r.preview;
-    expect(p).toMatchObject({ kind: 'wordpress', pictures: 2 });
-    expect(p.posts.map((x) => x.title).sort()).toEqual(['Gone', 'Summer loaf']);
-    expect(p.missing).toEqual([{ post: 'Gone', ref: 'https://riverside.example/wp-content/uploads/2026/03/missing.jpg', problem: 'it is not in the backup', notFound: true }]);
-    // Nothing of the description's keys, salts or passwords, nor the database's private rows, is kept anywhere: not in
-    // the review, what it keeps of the site, the project, or anything else the app writes.
-    const written = () => dirs.filter((d) => d !== dir).flatMap((root) => readdirSync(root, { withFileTypes: true, recursive: true }).filter((e) => e.isFile()).map((e) => join(e.parentPath, e.name)));
-    const leaks = () => written().flatMap((f) => secretsIn(readFileSync(f)).map((secret) => `${f}: ${secret}`));
-    // What the review keeps of the site is among them, and nothing is written beside the backup.
-    expect(written().some((f) => f.includes('post-reviews'))).toBe(true);
-    expect(secretsIn(JSON.stringify(p))).toEqual([]);
-    expect(leaks()).toEqual([]);
-    expect(readdirSync(dir)).toEqual(['riverside_7d1b8c0e4f2a6e3d_20261201100000_archive.zip']);
+  // Saved as Duplicator's ZIP file, or as its own archive format (.daf, #3707) in globs of 64 KB.
+  for (const format of ['zip', 'daf'] as const)
+    it(`reviews a backup chosen in Import and imports its posts, pages and pictures from its ${format === 'zip' ? 'ZIP' : '.daf'} file, keeping none of its secrets`, async () => {
+      const c = await open();
+      const key = () => c.snapshot()!.workspaceKey;
+      const { duplicatorDaf, duplicatorZip, secretsIn } = await import('./duplicator-fixture');
+      const dir = temp('backup');
+      const name = `riverside_7d1b8c0e4f2a6e3d_20261201100000_archive.${format}`;
+      const file = join(dir, name);
+      const f = { layout: 'foldered', perTable: true, prefix: 'bkr_', pictures: { 'wp-content/uploads/2026/03/loaf.jpg': await jpeg(120), 'wp-content/uploads/2026/03/snow.jpg': await jpeg(40) } } as const;
+      writeFileSync(file, format === 'zip' ? await duplicatorZip(f) : duplicatorDaf(f, { globSize: 64 * 1024 }));
+      const r = await c.reviewContentImport(key(), { collectionId: null }, { path: file });
+      if (!r.ok || r.kind !== 'posts') throw new Error(JSON.stringify(r));
+      const p = r.preview;
+      expect(p).toMatchObject({ kind: 'wordpress', pictures: 2 });
+      expect(p.posts.map((x) => x.title).sort()).toEqual(['Gone', 'Summer loaf']);
+      expect(p.missing).toEqual([{ post: 'Gone', ref: 'https://riverside.example/wp-content/uploads/2026/03/missing.jpg', problem: 'it is not in the backup', notFound: true }]);
+      // Nothing of the description's keys, salts or passwords, nor the database's private rows, is kept anywhere: not in
+      // the review, what it keeps of the site, the project, or anything else the app writes.
+      const written = () => dirs.filter((d) => d !== dir).flatMap((root) => readdirSync(root, { withFileTypes: true, recursive: true }).filter((e) => e.isFile()).map((e) => join(e.parentPath, e.name)));
+      const leaks = () => written().flatMap((f) => secretsIn(readFileSync(f)).map((secret) => `${f}: ${secret}`));
+      // What the review keeps of the site is among them, and nothing is written beside the backup.
+      expect(written().some((f) => f.includes('post-reviews'))).toBe(true);
+      expect(secretsIn(JSON.stringify(p))).toEqual([]);
+      expect(leaks()).toEqual([]);
+      expect(readdirSync(dir)).toEqual([name]);
 
-    // The review's choices read the same backup again, from what the review kept of it.
-    const reads = env.exportReads;
-    const again = await c.refreshPostImport(p.id, key(), ['post']);
-    if (!again.ok) throw new Error(again.message);
-    expect(env.exportReads).toBe(reads);
-    expect(again.preview).toMatchObject({ kind: 'wordpress', pictures: 2 });
+      // The review's choices read the same backup again, from what the review kept of it.
+      const reads = env.exportReads;
+      const again = await c.refreshPostImport(p.id, key(), ['post']);
+      if (!again.ok) throw new Error(again.message);
+      expect(env.exportReads).toBe(reads);
+      expect(again.preview).toMatchObject({ kind: 'wordpress', pictures: 2 });
 
-    const done = await c.commitPostImport(again.preview.id, key(), false);
-    expect(done).toMatchObject({ ok: true, imported: 2, importedPages: 1 });
-    const assets = Object.values(c.snapshot()!.state.assets.assets);
-    expect(assets.map((a) => a.originalName).sort()).toEqual(['loaf.jpg', 'snow.jpg']);
-    const loaf = posts(c).find((e) => e.title === 'Summer loaf')!;
-    expect(loaf.featuredImage).toBe(assets.find((a) => a.originalName === 'snow.jpg')!.id);
-    expect(loaf.body).toContainEqual(expect.objectContaining({ type: 'image', assetId: assets.find((a) => a.originalName === 'loaf.jpg')!.id }));
+      const done = await c.commitPostImport(again.preview.id, key(), false);
+      expect(done).toMatchObject({ ok: true, imported: 2, importedPages: 1 });
+      const assets = Object.values(c.snapshot()!.state.assets.assets);
+      expect(assets.map((a) => a.originalName).sort()).toEqual(['loaf.jpg', 'snow.jpg']);
+      const loaf = posts(c).find((e) => e.title === 'Summer loaf')!;
+      expect(loaf.featuredImage).toBe(assets.find((a) => a.originalName === 'snow.jpg')!.id);
+      expect(loaf.body).toContainEqual(expect.objectContaining({ type: 'image', assetId: assets.find((a) => a.originalName === 'loaf.jpg')!.id }));
 
-    expect(secretsIn(JSON.stringify(c.snapshot()!.state))).toEqual([]);
-    expect(leaks()).toEqual([]);
-    expect(readdirSync(dir)).toEqual(['riverside_7d1b8c0e4f2a6e3d_20261201100000_archive.zip']);
-  });
+      expect(secretsIn(JSON.stringify(c.snapshot()!.state))).toEqual([]);
+      expect(leaks()).toEqual([]);
+      expect(readdirSync(dir)).toEqual([name]);
+    });
 
   it('refuses a backup it can’t take with why, and one changed since its review', async () => {
     const c = await open();
@@ -239,7 +243,51 @@ describe('importing a Duplicator backup (#3704)', { timeout: 60_000 }, () => {
     const done = await c.commitPostImport(r.preview.id, key(), false);
     expect(done).toMatchObject({ ok: true, imported: 2 });
     expect(Object.values(c.snapshot()!.state.assets.assets)).toEqual([]);
-    expect(JSON.stringify(done)).toContain('the ZIP file changed after the review.');
+    expect(JSON.stringify(done)).toContain('the backup changed after the review.');
+  });
+
+  it('refuses a .daf file protected by a password or holding no backup, and imports one without a damaged picture (#3707)', async () => {
+    const c = await open();
+    const key = () => c.snapshot()!.workspaceKey;
+    const { dupArchive, duplicatorDaf } = await import('./duplicator-fixture');
+    const dir = temp('backup');
+    const file = join(dir, 'riverside.daf');
+    writeFileSync(file, duplicatorDaf({}, { passwordHash: '$6$rounds=50000$abcdefgh$hash' }));
+    expect(await c.reviewContentImport(key(), { collectionId: null }, { path: file })).toEqual({
+      ok: false,
+      message: '“riverside.daf” is a Duplicator backup protected by a password. Import can’t open a password-protected backup yet. In Duplicator, make the backup again without archive encryption, then import its .daf file.'
+    });
+    writeFileSync(file, dupArchive([{ name: 'notes/readme.txt', data: Buffer.from('notes') }]));
+    expect(await c.reviewContentImport(key(), { collectionId: null }, { path: file })).toMatchObject({ ok: false, message: expect.stringMatching(/^“riverside\.daf” is an archive in Duplicator’s own format \(\.daf\) that holds no backup of a WordPress site\./) });
+
+    // A picture whose glob is damaged is found by its header and refused only as the import reads it.
+    const pictures = { 'wp-content/uploads/2026/03/loaf.jpg': await jpeg(120), 'wp-content/uploads/2026/03/snow.jpg': await jpeg(40) };
+    const damage = (path: string, globs: Array<{ stored: Buffer }>) => {
+      if (!path.endsWith('snow.jpg')) return;
+      globs[0].stored = Buffer.from(globs[0].stored);
+      globs[0].stored[globs[0].stored.length >> 1] ^= 0xff;
+    };
+    writeFileSync(file, duplicatorDaf({ pictures }, { damage }));
+    const r = await c.reviewContentImport(key(), { collectionId: null }, { path: file });
+    if (!r.ok || r.kind !== 'posts') throw new Error(JSON.stringify(r));
+    expect(r.preview).toMatchObject({ kind: 'wordpress', pictures: 2 });
+    const done = await c.commitPostImport(r.preview.id, key(), false);
+    expect(done).toMatchObject({ ok: true, imported: 2 });
+    expect(Object.values(c.snapshot()!.state.assets.assets).map((a) => a.originalName)).toEqual(['loaf.jpg']);
+    expect(JSON.stringify(done)).toContain('it is damaged in the backup.');
+
+    // Made again in its place before the import, into another project: its pictures are not read from a file the
+    // review never saw.
+    const other = await open();
+    const otherKey = () => other.snapshot()!.workspaceKey;
+    writeFileSync(file, duplicatorDaf({ pictures }));
+    const again = await other.reviewContentImport(otherKey(), { collectionId: null }, { path: file });
+    if (!again.ok || again.kind !== 'posts') throw new Error(JSON.stringify(again));
+    writeFileSync(file, duplicatorDaf({ pictures: { ...pictures, 'wp-content/uploads/2026/03/loaf.jpg': await jpeg(30) } }));
+    const replaced = await other.commitPostImport(again.preview.id, otherKey(), false);
+    expect(replaced).toMatchObject({ ok: true, imported: 2 });
+    expect(Object.values(other.snapshot()!.state.assets.assets)).toEqual([]);
+    expect(JSON.stringify(replaced)).toContain('the backup changed after the review.');
   });
 });
 

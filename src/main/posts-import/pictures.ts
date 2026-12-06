@@ -11,7 +11,8 @@ import { promises as fs } from 'node:fs';
 import { basename } from 'node:path';
 import { openRegularFile } from '../regular-file';
 import { isSystemClutter } from '../unzip';
-import { readZipArchive, type IndexProgress, type ZipArchive, type ZipMember } from '../zip-members';
+import { isDupArchive, readDupArchive } from '../dup-archive';
+import { readZipArchive, type IndexProgress, type ZipArchive, type ZipMember, type ZipSource } from '../zip-members';
 import { fileSource, readWpressMember, wpressMemberAt, type WpressMember } from '../wpress';
 import { archiveStamp, containedFile, fileStamp, oversizeFile, readContained } from './files';
 import type { PictureOrigin } from './source';
@@ -104,35 +105,59 @@ type ZipOrigin = Extract<PictureOrigin, { kind: 'zip' }>;
 /** Said of a ZIP file replaced or written to since a review read it. */
 export const ZIP_CHANGED = 'the ZIP file changed after the review.';
 
+/** Thrown by openImportZip for a file replaced or written to since it was stamped. */
+export class ArchiveChanged extends Error {}
+
+/** The first `length` bytes of `source` (fewer only when it is shorter). */
+async function readStart(source: ZipSource, length: number): Promise<Buffer> {
+  const buf = Buffer.alloc(Math.min(length, source.size));
+  let done = 0;
+  for (let n = -1; n !== 0 && done < buf.length; done += n) n = await source.read(buf.subarray(done), done);
+  return buf.subarray(0, done);
+}
+
 /**
  * The ZIP file at `file` indexed for reading members in place (zip-members.ts), opened as the imports open a file
  * (never through a link), with what it was when opened (fileStamp). With `stamp`, only the very file stamped so: one
- * replaced or written to since is refused with ZIP_CHANGED. The caller closes the archive.
+ * replaced or written to since is refused with ArchiveChanged, saying `changed` (ZIP_CHANGED unless given), before
+ * anything in it is read. With `dupArchive`, a Duplicator backup saved as a DupArchive (`.daf`, #3707) is told by its
+ * start and read the same way (dup-archive.ts): its headers walked for its list of contents (`index`), or only its own
+ * header read and each member found where the review found it (`locate`, ZipArchive.locate). Without it, one is only
+ * ever a ZIP file that can't be read. The caller closes the archive.
  */
-export async function openImportZip(file: string, opts: { stamp?: string; signal?: AbortSignal; onIndex?: IndexProgress } = {}): Promise<{ archive: ZipArchive; stamp: string }> {
+export async function openImportZip(
+  file: string,
+  opts: { stamp?: string; changed?: string; signal?: AbortSignal; onIndex?: IndexProgress; dupArchive?: 'index' | 'locate' } = {}
+): Promise<{ archive: ZipArchive; stamp: string }> {
   const { handle, stat } = await openRegularFile(file);
+  // Closed by the archive, and by its reading when that fails.
+  const source: ZipSource = { size: stat.size, read: async (buffer, position) => (await handle.read(buffer, 0, buffer.length, position)).bytesRead, close: () => handle.close() };
   let stamp: string;
+  let daf = false;
   try {
     stamp = fileStamp(await handle.stat({ bigint: true }));
-    if (opts.stamp !== undefined && stamp !== opts.stamp) throw new Error(ZIP_CHANGED);
+    if (opts.stamp !== undefined && stamp !== opts.stamp) throw new ArchiveChanged(opts.changed ?? ZIP_CHANGED);
+    if (opts.dupArchive) daf = isDupArchive(await readStart(source, 6));
   } catch (e) {
     await handle.close().catch(() => undefined);
     throw e;
   }
-  // Closed by the archive, and by its reading when that fails.
-  const archive = await readZipArchive({ size: stat.size, read: async (buffer, position) => (await handle.read(buffer, 0, buffer.length, position)).bytesRead, close: () => handle.close() }, { signal: opts.signal, onIndex: opts.onIndex });
+  const archive = daf ? await readDupArchive(source, { signal: opts.signal, onIndex: opts.onIndex, locate: opts.dupArchive === 'locate' }) : await readZipArchive(source, { signal: opts.signal, onIndex: opts.onIndex });
   return { archive, stamp };
 }
 
 /** A member as the review found it: another written in its place (the ZIP file made again) has another. */
 const memberStamp = (m: ZipMember) => `${m.offset}:${m.size}:${m.crc >>> 0}`;
 
+/** Where a picture is, as its problems say it: in the ZIP file, or in a DupArchive backup (#3707). */
+const inArchive = (archive: ZipArchive) => (archive.format === 'daf' ? 'in the backup' : 'in the ZIP file');
+
 /** Why a member that is there can't be read at all, as a picture's problem says it. */
 function memberProblem(archive: ZipArchive, m: ZipMember): string | null {
   if (!archive.unreadable(m)) return null;
-  if (m.encrypted) return 'it is protected by a password in the ZIP file, so it can’t be read';
-  if (m.special) return 'it is a link in the ZIP file, which is never read';
-  return 'it is kept in the ZIP file in a way SiteOrigin Builder can’t read';
+  if (m.encrypted) return `it is protected by a password ${inArchive(archive)}, so it can’t be read`;
+  if (m.special) return `it is a link ${inArchive(archive)}, which is never read`;
+  return `it is kept ${inArchive(archive)} in a way SiteOrigin Builder can’t read`;
 }
 
 /**
@@ -186,19 +211,25 @@ export function zipUploadsPrefix(archive: ZipArchive, exportMember: string): str
   return holders.size === 1 ? [...holders][0] : parent;
 }
 
-/** The members of the ZIP file `origin` records, each read only when it is the very member the review found. */
+/**
+ * The members of the ZIP file `origin` records, each read only when it is the very member the review found. A backup's
+ * DupArchive (#3707) is not walked again for them: each is found where its stamp says the review found it.
+ */
 export async function zipReader(origin: ZipOrigin): Promise<PictureReader> {
-  const { archive } = await openImportZip(origin.file, { stamp: origin.stamp });
+  const { archive } = await openImportZip(origin.file, { stamp: origin.stamp, changed: `${origin.place} changed after the review.`, dupArchive: 'locate' });
   return {
     async read(path, stamp, maxBytes) {
-      const m = path.startsWith(origin.prefix) ? archive.get(path) : undefined;
-      if (!m || m.directory) throw new Error('it is no longer in the ZIP file.');
+      // Where the review found it, as its stamp says (memberStamp): a DupArchive is found by it.
+      const colon = stamp?.indexOf(':') ?? -1;
+      const at = colon > 0 ? Number(stamp!.slice(0, colon)) : Number.NaN;
+      const m = !path.startsWith(origin.prefix) ? undefined : archive.locate ? await archive.locate(path, at) : archive.get(path);
+      if (!m || m.directory) throw new Error(`it is no longer ${inArchive(archive)}.`);
       if (stamp !== undefined && memberStamp(m) !== stamp) throw new Error('it changed after the review.');
       const problem = memberProblem(archive, m);
       if (problem) throw new Error(`${problem}.`);
       if (m.size > maxBytes) throw new Error(`it is larger than ${Math.round(maxBytes / (1024 * 1024))} MB.`);
       const bytes = await archive.readBuffer(m, { maxBytes }).catch(() => {
-        throw new Error('it is damaged in the ZIP file.');
+        throw new Error(`it is damaged ${inArchive(archive)}.`);
       });
       return { bytes, name: m.path.slice(m.path.lastIndexOf('/') + 1) };
     },

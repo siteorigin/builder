@@ -9,6 +9,9 @@
  * - `dup-installer/dup-archive__<hash>.txt` and `dup-installer/dup-database__<hash>.sql` (or `.sql.gz`) before that;
  * - `dup-installer/archive.txt` and `database.sql` (in `dup-installer/`, or at the top) in the oldest.
  *
+ * Where the host has no ZIP, or its author picks it, Duplicator saves the same files in its own archive format instead,
+ * a DupArchive (`.daf`, #3707), which is read in place as a ZIP file is (dup-archive.ts) and taken the same way.
+ *
  * Import tells a backup by those names alone, in the main process (duplicatorFiles, duplicatorProblem). The description
  * (`archive.txt`) is JSON holding the site's `wp-config.php` (its database password, keys and salts), so it is read only
  * in the import reader (duplicator-read.ts), and of it only the table prefix, whether the site is a multisite network,
@@ -118,6 +121,9 @@ export function dumpOrder(files: DuplicatorFiles, listed: readonly string[] | un
   return whole.length === 1 ? whole : null;
 }
 
+/** How the refusals name the file Duplicator saved a backup in: its ZIP file, or its DupArchive (#3707). */
+export const savedFile = (archive: Pick<ZipArchive, 'format'>) => (archive.format === 'daf' ? '.daf file' : 'ZIP file');
+
 /** Why Import can't take a Duplicator backup: what it is (said of `name`), and what to do instead. */
 export interface DuplicatorRefusal {
   looks: string;
@@ -127,8 +133,14 @@ export interface DuplicatorRefusal {
 /** A backup that is damaged, in the words Import uses for one. */
 export const damagedBackup = (name: string): DuplicatorRefusal => ({ looks: `${name} is a Duplicator backup that is damaged, so it can’t be read.`, instead: 'Download or copy the backup again, then try again.' });
 
-/** A backup that holds only part of its database (some of its tables' files left out of it). */
-export const partialBackup = (name: string): DuplicatorRefusal => ({ looks: `${name} is a Duplicator backup that holds only part of the site’s database.`, instead: 'In Duplicator, make a full backup of the site, then import its ZIP file.' });
+/** A backup (saved as a `file`, savedFile) that holds only part of its database (some of its tables' files left out of it). */
+export const partialBackup = (name: string, file = 'ZIP file'): DuplicatorRefusal => ({ looks: `${name} is a Duplicator backup that holds only part of the site’s database.`, instead: `In Duplicator, make a full backup of the site, then import its ${file}.` });
+
+/** A backup (saved as a `file`, savedFile) protected by a password: Duplicator's archive encryption. */
+export const lockedBackup = (name: string, file = 'ZIP file'): DuplicatorRefusal => ({
+  looks: `${name} is a Duplicator backup protected by a password.`,
+  instead: `Import can’t open a password-protected backup yet. In Duplicator, make the backup again without archive encryption, then import its ${file}.`
+});
 
 /**
  * Why Import can't take the Duplicator backup `files` of `archive` (named `name`, quoted) as its list of contents shows
@@ -136,12 +148,12 @@ export const partialBackup = (name: string): DuplicatorRefusal => ({ looks: `${n
  * is read.
  */
 export function duplicatorProblem(archive: ZipArchive, files: DuplicatorFiles | 'ambiguous', name: string): DuplicatorRefusal | null {
-  if (files === 'ambiguous') return { looks: `${name} holds more than one Duplicator backup.`, instead: 'Import the ZIP file Duplicator saved for the one backup, as it saved it.' };
+  const file = savedFile(archive);
+  if (files === 'ambiguous') return { looks: `${name} holds more than one Duplicator backup.`, instead: `Import the ${file} Duplicator saved for the one backup, as it saved it.` };
   const { description, dumps } = files;
   // Duplicator's archive encryption encrypts every file of the backup, its description and database first.
-  if (description.encrypted || dumps.some((m) => m.encrypted))
-    return { looks: `${name} is a Duplicator backup protected by a password.`, instead: 'Import can’t open a password-protected backup yet. In Duplicator, make the backup again without archive encryption, then import its ZIP file.' };
-  if (!dumps.length) return { looks: `${name} is a Duplicator backup without the site’s database.`, instead: 'In Duplicator, make the backup again with its database, then import its ZIP file.' };
+  if (description.encrypted || dumps.some((m) => m.encrypted)) return lockedBackup(name, file);
+  if (!dumps.length) return { looks: `${name} is a Duplicator backup without the site’s database.`, instead: `In Duplicator, make the backup again with its database, then import its ${file}.` };
   if (archive.unreadable(description) || description.size > MAX_DESCRIPTION_BYTES || dumps.some((m) => archive.unreadable(m))) return damagedBackup(name);
   return null;
 }
@@ -174,17 +186,14 @@ export function readDescription(text: string): DuplicatorDescription | null {
   return { ...(typeof prefix === 'string' && PREFIX.test(prefix) ? { prefix } : {}), multisite, ...(dumpFiles ? { dumpFiles } : {}) };
 }
 
+/** A DupArchive (#3707) whose headers, walked to the end, name no backup's description: Duplicator's archive of something else. */
+export const dafWithoutBackup = (name: string): DuplicatorRefusal => ({
+  looks: `${name} is an archive in Duplicator’s own format (.daf) that holds no backup of a WordPress site.`,
+  instead: 'Import takes the .daf file Duplicator saves for a backup of the whole site, as it saved it.'
+});
+
 /** Why Import can't take a backup of a multisite network, and what to do instead. */
 export const multisiteRefusal = (name: string): DuplicatorRefusal => ({
   looks: `${name} is a Duplicator backup of a WordPress multisite network.`,
   instead: 'Import can’t choose one site from a network yet. In WordPress, choose Tools → Export on the site to import, then import the file it saves.'
-});
-
-/** Whether the start of a file is Duplicator's own archive format (DupArchive, `.daf`): its header, `<A><V>…`. */
-export const isDupArchive = (bytes: Buffer) => bytes.subarray(0, 6).toString('latin1') === '<A><V>';
-
-/** Why Import can't take a DupArchive (`.daf`) backup, and what to do instead. */
-export const dupArchiveRefusal = (name: string): DuplicatorRefusal => ({
-  looks: `${name} is a Duplicator backup in Duplicator’s own archive format (.daf).`,
-  instead: 'Import can’t read that format yet. In Duplicator’s settings, choose ZipArchive as the archive engine, make the backup again, then import its ZIP file.'
 });

@@ -207,9 +207,9 @@ describe.skipIf(!browserInstalled)('the imports each collection offers (#1917)',
     expect(await dialog.locator('.import-dialog-formats b').allTextContents()).toEqual(['A WordPress export, database dump or backup', 'A folder of Markdown posts']);
     // A WordPress site's database dump is offered beside its export (#3701).
     expect(await dialog.locator('.import-dialog-formats').textContent()).toContain('or the site’s database dump (.sql or .sql.gz) from its host or a backup plugin');
-    // A backup is chosen as an export is, and needs no uploads folder beside it: Duplicator's (#3704) or All-in-One WP
+    // A backup is chosen as an export is, and needs no uploads folder beside it: Duplicator's (#3704, #3707) or All-in-One WP
     // Migration's (#3703).
-    expect(await dialog.locator('.import-dialog-formats li').first().textContent()).toContain('or an export and its uploads in one ZIP file; or choose a backup that holds them instead: Duplicator’s (.zip) or All-in-One WP Migration’s (.wpress).');
+    expect(await dialog.locator('.import-dialog-formats li').first().textContent()).toContain('or an export and its uploads in one ZIP file; or choose a backup that holds them instead: Duplicator’s (.zip or .daf) or All-in-One WP Migration’s (.wpress).');
     // Nothing is read until a file or folder is chosen or dropped.
     expect(await so('asked')).toEqual([]);
     await dialog.getByRole('button', { name: 'Choose a file…' }).click();

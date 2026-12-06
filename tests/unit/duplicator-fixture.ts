@@ -5,7 +5,7 @@
  * value (SECRETS) that must never come out of an import.
  */
 import { createHash } from 'node:crypto';
-import { gzipSync } from 'node:zlib';
+import { crc32, deflateRawSync, gzipSync } from 'node:zlib';
 import { zipEntries } from '../../src/main/zip';
 
 /** Values a backup holds that an import never uses: none may come out of it anywhere. */
@@ -288,3 +288,81 @@ export const secretsIn = (text: string | Buffer) => {
   const texts = typeof text === 'string' ? [text] : [text.toString('latin1'), text.toString('utf16le'), text.subarray(1).toString('utf16le')];
   return Object.values(SECRETS).filter((s) => texts.some((t) => t.includes(s)));
 };
+
+/** How a DupArchive (`.daf`, #3707) is written: Duplicator's own archive format, for hosts without ZIP. */
+export interface DafOptions {
+  /** The format's version: 5 and later (`5.0.1`, the default) flag and hash as Duplicator 5 does; before 5 (`4.0.0`), as Duplicator 4 did. */
+  version?: string;
+  /** Each glob deflated (the default), or stored as it is. */
+  compress?: boolean;
+  /** The most of a file each glob holds: Duplicator's is 1 MB. */
+  globSize?: number;
+  /** A password's hash in the archive's header, as Duplicator's archive encryption writes it. */
+  passwordHash?: string;
+  /** Change a file's globs after they are written, by its path (a damaged glob, say). */
+  damage?: (path: string, globs: DafGlob[]) => void;
+  /** The whole file's hash as its header gives it, by its path, in place of its CRC-32. */
+  fileHash?: (path: string) => string | undefined;
+  /** A file's own flags (from version 5), by its path, in place of the archive's: 2 says it is encrypted. */
+  fileFlags?: (path: string) => number | undefined;
+}
+
+/** One glob of a file in a DupArchive: its header's fields, and its bytes as stored. */
+export interface DafGlob {
+  originalSize: number;
+  hash: string;
+  stored: Buffer;
+}
+
+const crc32b = (bytes: Buffer) => (crc32(bytes) >>> 0).toString(16).padStart(8, '0');
+
+/**
+ * The DupArchive holding `files` (by their paths in it), as Duplicator's PHP writes one: its header, its index file
+ * first, a header for each folder, then each file's header followed by its globs. An empty file has no glob.
+ */
+export function dupArchive(files: Array<{ name: string; data: Buffer }>, o: DafOptions = {}): Buffer {
+  const version = o.version ?? '5.0.1';
+  const v5 = Number(version.split('.')[0]) >= 5;
+  const compress = o.compress ?? true;
+  const globSize = o.globSize ?? 1024 * 1024;
+  const flags = (compress ? 1 : 0) | (o.passwordHash ? 2 : 0);
+  const flagBytes = (f: number) => Buffer.from([f & 0xff, f >> 8]).toString('latin1');
+  const out: Buffer[] = [];
+  const text = (s: string) => out.push(Buffer.from(s, 'latin1'));
+  text(v5 ? `<A><V>${version}</V><X>${flagBytes(flags)}</X><P>${o.passwordHash ?? ''}</P></A>` : `<A><V>${version}</V><C>${compress ? 'true' : 'false'}</C></A>`);
+  const file = (path: string, data: Buffer, fileFlags: number) => {
+    const name = Buffer.from(path, 'utf8');
+    const hash = o.fileHash?.(path) ?? crc32b(data);
+    text(`<F><FS>${data.length}</FS><MT>1764583200</MT><P>0644</P>${v5 ? `<X>${flagBytes(fileFlags)}</X>` : ''}<HA>${hash}</HA><RPL>${name.length}</RPL><RP>`);
+    out.push(name);
+    text('</RP></F>');
+    const globs: DafGlob[] = [];
+    for (let at = 0; at < data.length; at += globSize) {
+      const content = data.subarray(at, at + globSize);
+      const stored = fileFlags & 1 ? deflateRawSync(content, { level: 2 }) : Buffer.from(content);
+      // Before version 5 a glob's hash is of its bytes as stored; from 5, of what they hold.
+      globs.push({ originalSize: content.length, hash: crc32b(v5 ? content : stored), stored });
+    }
+    o.damage?.(path, globs);
+    for (const g of globs) {
+      text(`<G><OS>${g.originalSize}</OS><SS>${g.stored.length}</SS><HA>${g.hash}</HA></G>`);
+      out.push(g.stored);
+    }
+  };
+  // Its index, kept uncompressed and padded to its reserved size, which Duplicator fills in once the archive is made.
+  if (v5) file('__dup__archive__index.json', Buffer.concat([Buffer.from('{"extraPos":0}'), Buffer.alloc(2000 - 14)]), 0);
+  const folders = new Set<string>();
+  for (const f of files) for (let i = f.name.indexOf('/'); i > 0; i = f.name.indexOf('/', i + 1)) folders.add(f.name.slice(0, i));
+  for (const folder of [...folders].sort()) {
+    const name = Buffer.from(folder, 'utf8');
+    text(`<D><MT>1764583200</MT><P>0755</P><RPL>${name.length}</RPL><RP>`);
+    out.push(name);
+    text('</RP></D>');
+  }
+  // Before version 5 a file has no flags of its own: the archive's say whether it is deflated.
+  for (const f of files) file(f.name, f.data, o.fileFlags?.(f.name) ?? flags);
+  return Buffer.concat(out);
+}
+
+/** The DupArchive (`.daf`) Duplicator saves for the backup `f` describes, in place of its ZIP file (#3707). */
+export const duplicatorDaf = (f: DuplicatorFixture = {}, o: DafOptions = {}): Buffer => dupArchive(backupFiles(f), o);

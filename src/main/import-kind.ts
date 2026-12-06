@@ -1,11 +1,11 @@
 /**
  * What a file or folder given to Import is (#3695), told from what it holds, never from its name or from where Import
  * was opened: a WordPress export (or one packed in a ZIP file with its uploads, #3702), a backup of a WordPress site
- * (Duplicator's, #3704, or All-in-One WP Migration's, #3703), a folder of Markdown posts, or a spreadsheet or JSON
- * file of records, each then read whole by its own import, with its own limits and errors; or something else, named
- * so the author knows what it looks like. Only the start of a file (SNIFF_BYTES), a ZIP file's list of contents or a
- * folder's top is looked at here. A format Import comes to take later is one more kind told apart here, not one more
- * menu item.
+ * (Duplicator's ZIP file, #3704, or DupArchive, #3707, or All-in-One WP Migration's, #3703), a folder of Markdown
+ * posts, or a spreadsheet or JSON file of records, each then read whole by its own import, with its own limits and
+ * errors; or something else, named so the author knows what it looks like. Only the start of a file (SNIFF_BYTES), a
+ * ZIP file's list of contents or a folder's top is looked at here. A format Import comes to take later is one more
+ * kind told apart here, not one more menu item.
  */
 import { promises as fs } from 'node:fs';
 import { basename, join } from 'node:path';
@@ -16,7 +16,9 @@ import { MANIFEST, ZipError, classifyZip, isSystemClutter } from './unzip';
 import type { ZipArchive, ZipMember } from './zip-members';
 import { openImportZip } from './posts-import/pictures';
 import type { WordPressBackup, ZipExport } from './posts-import/source';
-import { dupArchiveRefusal, duplicatorFiles, duplicatorProblem, isDupArchive } from './posts-import/duplicator';
+import { damagedBackup, duplicatorFiles, duplicatorProblem, lockedBackup } from './posts-import/duplicator';
+import { dupArchiveHeader, isDupArchive } from './dup-archive';
+import { fileStamp } from './posts-import/files';
 import { openRegularFile } from './regular-file';
 import { isWpressHead, WPRESS_HEADER } from './wpress';
 import { archiveStamp } from './posts-import/files';
@@ -26,8 +28,8 @@ export type ImportKind =
    * A WordPress export (WXR), or with `dump` a WordPress database dump (`.sql`, `.sql.gz`: #3701). With `zip`, the file
    * is a ZIP file holding the export (that member) and the site's uploads (#3702), as it was when it was looked at
    * (`stamp`): the review reads that very file. With `backup`, the file is a backup of the whole site, holding its
-   * database and uploads, read in place: a Duplicator backup's ZIP file (#3704), or an All-in-One WP Migration backup
-   * (`.wpress`, #3703).
+   * database and uploads, read in place: a Duplicator backup's ZIP file (#3704) or DupArchive (#3707), or an
+   * All-in-One WP Migration backup (`.wpress`, #3703).
    */
   | { kind: 'wordpress'; zip?: ZipExport; dump?: true; backup?: WordPressBackup }
   | { kind: 'markdown' }
@@ -116,8 +118,8 @@ export async function identifyImport(path: string, platform: NodeJS.Platform = p
 /** What a file is by the bytes it starts with, for the formats that say so; null for text, or anything else. */
 async function binaryKind(path: string, bytes: Buffer): Promise<ImportKind | null> {
   const name = quoted(path);
-  // Duplicator's own archive format (.daf), which starts as markup would: told apart before anything reads it as text.
-  if (isDupArchive(bytes)) return { kind: 'other', ...dupArchiveRefusal(name) };
+  // Duplicator's own archive format (.daf, #3707), which starts as markup would: told apart before anything reads it as text.
+  if (isDupArchive(bytes)) return dafKind(path);
   // A ZIP file (an empty one, or one of several parts, too): a project, a website, or an Office document are told by
   // the files they list. Nothing in it is extracted.
   if (startsWith(bytes, 0x50, 0x4b) && (startsWith(bytes.subarray(2), 0x03, 0x04) || startsWith(bytes.subarray(2), 0x05, 0x06) || startsWith(bytes.subarray(2), 0x07, 0x08))) return zipKind(path);
@@ -205,6 +207,35 @@ async function zipKind(path: string): Promise<ImportKind> {
   }
 }
 
+/** The most of a DupArchive's start read for its header: each of its fields is at most 1 KB. */
+const DAF_HEADER_BYTES = 8 * 1024;
+
+/**
+ * What a DupArchive (`.daf`, #3707) is: a Duplicator backup of a WordPress site saved in Duplicator's own archive format
+ * rather than a ZIP file, taken by its header alone, as it was when looked at (`stamp`). It has no list of contents, so
+ * the files it holds are found only by walking every header in it, which the import reader does as it reads the backup
+ * for its review, with its progress said and the author able to stop it; a backup it then finds no description or
+ * database in is refused there. One protected by a password is refused here.
+ */
+async function dafKind(path: string): Promise<ImportKind> {
+  const name = quoted(path);
+  const { handle, stat } = await openRegularFile(path);
+  let head = Buffer.alloc(Math.min(DAF_HEADER_BYTES, stat.size));
+  let stamp: string;
+  try {
+    stamp = fileStamp(await handle.stat({ bigint: true }));
+    let read = 0;
+    for (let n = -1; n !== 0 && read < head.length; read += n) n = (await handle.read(head, read, head.length - read, read)).bytesRead;
+    head = head.subarray(0, read);
+  } finally {
+    await handle.close();
+  }
+  const header = await dupArchiveHeader(head);
+  if (header === 'locked') return { kind: 'other', ...lockedBackup(name, '.daf file') };
+  if (header === 'damaged') return { kind: 'other', ...damagedBackup(name) };
+  return { kind: 'wordpress', backup: { format: 'duplicator', stamp } };
+}
+
 /** What Import takes in a ZIP file, said of one that holds something else. */
 const ZIP_TAKES = 'Import takes a ZIP file that holds a WordPress export (Tools → Export), with the site’s uploads folder for its pictures.';
 /** The most members whose start is read to find a WordPress export among them. */
@@ -245,8 +276,9 @@ async function memberHead(archive: ZipArchive, member: ZipMember): Promise<Buffe
  * file (#3702), its export member's. At most `max` bytes, never more than SNIFF_BYTES.
  */
 export async function wordpressHead(path: string, kind: Extract<ImportKind, { kind: 'wordpress' }>, max = SNIFF_BYTES): Promise<Buffer> {
-  // An All-in-One WP Migration backup holds no export, and nothing of it is read before its reader has looked (#3703).
-  if (kind.backup?.format === 'wpress') return Buffer.alloc(0);
+  // A backup holds no export: its start is its archive's, and nothing of it (a Duplicator backup's description, a
+  // site's files) is read before its reader has looked (#3703, #3707).
+  if (kind.backup) return Buffer.alloc(0);
   if (!kind.zip) return readHead(path, Math.min(max, SNIFF_BYTES));
   const { archive } = await openImportZip(path, { stamp: kind.zip.stamp });
   try {

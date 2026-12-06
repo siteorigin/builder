@@ -1,7 +1,8 @@
 /**
  * A Duplicator backup read in the import reader (#3704): its description read for the two things the import needs of it
  * (duplicator.ts), its database read into the WordPress site model straight out of its ZIP file (wordpress-dump.ts),
- * and its pictures looked for among the site's uploads in the same ZIP file, all in place, nothing unpacked. The ZIP
+ * and its pictures looked for among the site's uploads in the same ZIP file, all in place, nothing unpacked. A backup
+ * saved as a DupArchive (`.daf`, #3707) is read the same way, its headers walked for its list of contents. The ZIP
  * file is opened once for a read and closed however the read ends. It is read only when it is the very file Import
  * looked at, and a review read again reads the very file its first read did (`stamp`, pictures.ts openImportZip).
  */
@@ -9,9 +10,9 @@ import { basename } from 'node:path';
 import type { RichPages } from '@shared/richtext';
 import { ZipError } from '../unzip';
 import type { ZipArchive, ZipMember } from '../zip-members';
-import { damagedBackup, dumpOrder, duplicatorFiles, duplicatorProblem, MAX_DESCRIPTION_BYTES, multisiteRefusal, partialBackup, readDescription, type DuplicatorDescription, type DuplicatorRefusal } from './duplicator';
+import { dafWithoutBackup, damagedBackup, dumpOrder, duplicatorFiles, duplicatorProblem, MAX_DESCRIPTION_BYTES, multisiteRefusal, partialBackup, readDescription, savedFile, type DuplicatorDescription, type DuplicatorRefusal } from './duplicator';
 import { keepSite, keptSite } from './kept-site';
-import { BACKUP_WORDING, openImportZip, ZIP_CHANGED, zipLookup } from './pictures';
+import { ArchiveChanged, BACKUP_WORDING, openImportZip, zipLookup } from './pictures';
 import type { KnownPosts, ReportProgress, SourcePost } from './source';
 import { DumpError } from './sql-dump';
 import { readDumpSite } from './wordpress-dump';
@@ -92,19 +93,20 @@ export async function readDuplicator(
     listed = done;
     progress?.({ phase: 'file', done });
   };
-  const opened = await openImportZip(file, { onIndex, ...(stamp === undefined ? {} : { stamp }) }).catch((e: Error) => {
-    throw new Error(e.message === ZIP_CHANGED ? `${label} changed after it was chosen. Choose Import… again.` : `${label} can’t be read: ${e instanceof ZipError ? e.message.replace(/^That ZIP file/, 'the backup') : e.message}`);
+  const opened = await openImportZip(file, { onIndex, dupArchive: 'index', ...(stamp === undefined ? {} : { stamp }) }).catch((e: Error) => {
+    throw new Error(e instanceof ArchiveChanged ? `${label} changed after it was chosen. Choose Import… again.` : `${label} can’t be read: ${e instanceof ZipError ? e.message.replace(/^That (?:ZIP file|backup)/, 'the backup') : e.message}`);
   });
   const { archive } = opened;
   try {
     const files = duplicatorFiles(archive);
-    if (!files) throw new Error(`${name} is no longer a Duplicator backup. Choose Import… again.`);
+    // A DupArchive is taken by its header alone (import-kind.ts): its files are first listed here.
+    if (!files) throw archive.format === 'daf' ? refused(dafWithoutBackup(name)) : new Error(`${name} is no longer a Duplicator backup. Choose Import… again.`);
     const problem = duplicatorProblem(archive, files, name);
     if (problem || files === 'ambiguous') throw refused(problem ?? damagedBackup(name));
     const read = await description(archive, files.description, name);
     if (read.multisite) throw refused(multisiteRefusal(name));
     const dumps = dumpOrder(files, read.dumpFiles);
-    if (dumps === 'partial') throw refused(partialBackup(name));
+    if (dumps === 'partial') throw refused(partialBackup(name, savedFile(archive)));
     if (!dumps) throw refused(damagedBackup(name));
     // What the review kept is read on from where the ZIP file's list of contents left off, so how far it has got only goes forward.
     const after: ReportProgress | undefined = progress && ((p) => progress(p.phase === 'file' ? { ...p, done: listed + p.done, ...(p.total === undefined ? {} : { total: listed + p.total }) } : p));

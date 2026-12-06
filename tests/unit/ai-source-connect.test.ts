@@ -655,6 +655,7 @@ describe('what a model is offered', () => {
     // An All-in-One WP Migration backup, by its file's name (#3703).
     expect(asksToImportPosts('Import riverside.wpress')).toBe(true);
     expect(asksToImportPosts('import a .wpress backup')).toBe(true);
+    expect(asksToImportPosts('Import riverside.daf')).toBe(true);
     expect(asksToImportPosts('Import this spreadsheet of courses into Courses')).toBe(true);
     expect(asksToImportPosts('Import the CSV of our team')).toBe(true);
     expect(asksToImportPosts('Import a font for the headings')).toBe(false);
