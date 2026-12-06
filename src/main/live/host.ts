@@ -126,6 +126,11 @@ export interface LiveHostTimings {
   spotlightMs: number;
   /** How long a collaborator's edit shows it as editing (#768). */
   activityMs: number;
+  /**
+   * How long guests' changes may be held back for a backlog that is not going down (#3888) before the connection is
+   * taken for stopped, given up, and the room taken back on another.
+   */
+  stalledMs: number;
 }
 
 export const LIVE_HOST_TIMINGS: LiveHostTimings = {
@@ -140,7 +145,8 @@ export const LIVE_HOST_TIMINGS: LiveHostTimings = {
   expiryGraceMs: 5_000,
   eventsMs: 250,
   spotlightMs: 8_000,
-  activityMs: 3_000
+  activityMs: 3_000,
+  stalledMs: 60_000
 };
 
 /** A guest's edits waiting their turn at once: one guest cannot fill the project's write queue. */
@@ -239,6 +245,11 @@ interface Connection {
   closed: boolean;
   /** room:end has been sent on it. */
   ending: boolean;
+  /**
+   * While guests' changes are held back for its backlog (sendEditor): the least it has had queued, and when that last
+   * fell, so a connection that has stopped moving is given up rather than holding every change back for good.
+   */
+  held: { amount: number; since: number } | null;
   /** Called once when the connection ends, whichever way, with the code the relay closed it with (null for none). */
   onClosed: Array<(code: number | null) => void>;
 }
@@ -700,7 +711,7 @@ export class LiveHostManager {
       else if (run.phase !== 'stopping') this.reconnectLater(run);
       return null;
     }
-    const conn: Connection = { run, socket, kind, stage: 'opening', proxy: null, timer: null, closed: false, ending: false, onClosed: [] };
+    const conn: Connection = { run, socket, kind, stage: 'opening', proxy: null, timer: null, closed: false, ending: false, held: null, onClosed: [] };
     run.conn = conn;
     // A reconnect never runs past the time left for taking the room back.
     const left = kind === 'reclaim' && run.phase !== 'stopping' && run.giveUpAt !== null ? Math.max(0, run.giveUpAt - performance.now()) : Infinity;
@@ -1392,8 +1403,10 @@ export class LiveHostManager {
       for (const [i, short] of [result, ...smaller].entries()) {
         const shorter = i === 0 ? encoded : encodeFrame('host-to-relay', { ...head, ok: true, result: short.result });
         if (shorter.ok) return void this.write(conn, shorter.frame);
-        const revision = (short.result as { revision?: unknown } | null)?.revision;
-        const chunks = frame.method === 'project.snapshot' && typeof revision === 'number' ? snapshotChunks(short.result, revision) : null;
+        const { revision, previewRevision } = (short.result ?? {}) as { revision?: unknown; previewRevision?: unknown };
+        // The project within the same limit as a change sent to every guest, its preview's revision on top.
+        const limit = MAX_SNAPSHOT_BYTES - PREVIEW_REVISION_ROOM_BYTES + (previewRevision === undefined ? 0 : `,"previewRevision":${JSON.stringify(previewRevision)}`.length);
+        const chunks = frame.method === 'project.snapshot' && typeof revision === 'number' ? snapshotChunks(short.result, revision, limit) : null;
         if (!chunks) continue;
         // A guest asking again and again for a large project waits its turn rather than piling it up on the socket:
         // reckoned from the parts' data, before any frame is made of them.
@@ -1515,12 +1528,20 @@ export class LiveHostManager {
     // Still sending what went before (a large project goes in parts, to each guest in turn when not all are sent it):
     // the change waits until that has gone, and is then sent as it is by then, rather than piling up on the socket.
     if (conn.socket.bufferedAmount > RPC_BACKLOG_BYTES) {
+      const now = performance.now();
+      const held = (conn.held ??= { amount: Infinity, since: now });
+      if (conn.socket.bufferedAmount < held.amount) Object.assign(held, { amount: conn.socket.bufferedAmount, since: now });
+      else if (now - held.since > this.timings.stalledMs) {
+        conn.held = null;
+        return this.lost(conn, null);
+      }
       run.eventsTimer ??= setTimeout(() => {
         run.eventsTimer = null;
         this.sendEditor(run);
       }, this.timings.eventsMs);
       return;
     }
+    conn.held = null;
     const snapshot = this.ctx.guestSnapshot?.(run.workspaceKey);
     if (!snapshot || snapshot === run.sentSnapshot) return;
     const to: Array<string | undefined> = granted.length === listed.length ? [undefined] : granted.map((p) => p.guestId);

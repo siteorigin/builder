@@ -778,14 +778,30 @@ describe('guests’ editor calls', () => {
     socket.bufferedAmount = 9 * 1024 * 1024;
     h.env.snapshot = { ...SNAPSHOT, revision: 4 };
     h.manager.editorChanged();
-    await new Promise((r) => setTimeout(r, 50));
+    // Going down, however slowly: still held, and the connection kept.
+    for (let left = 8.9; left > 8.5; left -= 0.1) {
+      await new Promise((r) => setTimeout(r, 15));
+      socket.bufferedAmount = left * 1024 * 1024;
+    }
     expect(changes()).toHaveLength(0);
+    expect(socket.closedWith).toBeNull();
+    // Changed meanwhile, with nothing more said: what is sent is the project as it is once the backlog has gone.
     h.env.snapshot = { ...SNAPSHOT, revision: 5 };
-    h.manager.editorChanged();
     socket.bufferedAmount = 0;
     await until(() => changes().length, 'the change');
     await new Promise((r) => setTimeout(r, 30));
     expect(changes().map((f) => (f as { payload: { snapshot: { revision: number } } }).payload.snapshot.revision)).toEqual([5]);
+  });
+
+  it('gives up a connection whose backlog holds changes back without going down (#3888)', async () => {
+    const h = editor({ timings: { eventsMs: 5, stalledMs: 60 } });
+    const { socket } = await letIn(h);
+    socket.bufferedAmount = 9 * 1024 * 1024;
+    h.manager.editorChanged();
+    await until(() => socket.closedWith !== null, 'the connection given up');
+    expect(socket.closedWith).toBe(4000);
+    expect(h.manager.state.phase).toBe('reconnecting');
+    expect(socket.sent.filter((f) => f.type === 'rpc:event' && f.event === 'project:changed')).toHaveLength(0);
   });
 
   it('refuses a snapshot too large even in parts, and announces such a change by its revision', async () => {

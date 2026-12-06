@@ -357,19 +357,27 @@ describe('a project too large for one frame, in parts (#3888)', () => {
     expect(g.changed.map((c) => c.snapshot.revision)).toEqual([3, 4, 5]);
   });
 
-  it('lets a change part way through arriving go when the host takes the room on a new connection', async () => {
+  it('lets a change part way through arriving, and a request, go when the host takes the room on a new connection', async () => {
     const g = guest();
-    await inRoom(g);
+    const joinId = await inRoom(g);
     g.socket().receive({ type: 'host:availability', connected: true });
     expect(asks(g)).toHaveLength(1);
     const [a, b, c] = partsOf(bigAt(5));
     change(g, a);
-    // Told again on the same socket: the old connection will send no more of it, and the project is asked for.
-    g.socket().receive({ type: 'host:availability', connected: true });
+    // A request the old connection was answering in parts.
+    const fresh = g.manager.snapshot(joinId, true);
     expect(asks(g)).toHaveLength(2);
+    answer(g, asks(g)[1].requestId, a);
+    // Told again on the same socket: the old connection will send no more of either, and the project is asked for.
+    g.socket().receive({ type: 'host:availability', connected: true });
+    await until(() => asks(g).length === 3, 'the project asked for again');
     change(g, b);
     change(g, c);
     expect(g.changed.map((s) => s.snapshot.revision)).toEqual([3]);
+    answer(g, asks(g)[2].requestId, snapshotAt(6));
+    await fresh;
+    await flush();
+    expect(g.changed.map((s) => s.snapshot.revision)).toEqual([3, 6]);
   });
 
   it('lets a change part way through arriving go when the connection drops, and when the session ends', async () => {

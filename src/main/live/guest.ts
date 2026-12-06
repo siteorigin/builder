@@ -830,7 +830,10 @@ export class LiveGuestManager {
         if (join.ended || this.current !== join) return null;
         join.fetchFailed = !(answer.ok && isSnapshot(answer.result));
         if (answer.ok && isSnapshot(answer.result)) {
+          // Answered: a request still waiting its turn to ask again is not needed.
           join.behindRetries = 0;
+          if (join.busyTimer) clearTimeout(join.busyTimer);
+          join.busyTimer = null;
           const at = previewRevisionOf(answer.result);
           // A raised revision while a page is shown reloads it, so the canvas counts it as what it now shows.
           if (at !== null && this.notePreviewRevision(join, at) && join.opened) this.reload(join);
@@ -854,7 +857,8 @@ export class LiveGuestManager {
             const delay = behind ? Math.min(BEHIND_RETRY_MAX_MS, this.timings.busyRetryMs * 2 ** join.behindRetries++) : this.timings.busyRetryMs;
             join.busyTimer = setTimeout(() => {
               join.busyTimer = null;
-              if (!join.ended) void this.fetchSnapshot(join);
+              // Not while the host or the connection is away: their return asks for the project.
+              if (!join.ended && join.hostConnected && !join.reconnecting) void this.fetchSnapshot(join);
             }, delay);
           }
         }
