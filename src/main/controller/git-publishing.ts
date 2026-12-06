@@ -7,6 +7,8 @@ import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import type { ProjectState } from '@shared/types';
 import { passwordDeliveryStop } from '@shared/site-visibility';
+import { runsOnNode } from '@shared/deploy-target';
+import { isCloudHostingProvider } from '@shared/hosting';
 import { ProjectSession } from '../project/session';
 import { remoteGitClient } from '../git/process';
 import { approveEndpoint, GitError, MIN_REMOTE_TOKEN, type Oid } from '../git/protocol';
@@ -450,6 +452,8 @@ export class GitPublishing {
     const r = (request && typeof request === 'object' ? request : {}) as Record<string, unknown>;
     if (typeof r.bindingId !== 'string' || !r.bindingId) return Promise.resolve({ ok: false, code: 'invalid', message: 'Choose the repository to push to.' });
     const bindingId = r.bindingId;
+    if (r.host !== undefined && !isCloudHostingProvider(r.host)) return Promise.resolve({ ok: false, code: 'invalid', message: 'Choose Cloudflare, Netlify or Vercel to import the repository into.' });
+    const host = r.host;
     const closed: GitRemoteFailure = { ok: false, code: 'closed', message: 'The project was closed before it was pushed.' };
     // Asked of the opening the author saw: a request that arrives once that project was closed (and opened again) is not its.
     if (typeof r.opening !== 'string' || !this.context.workspaceKey || r.opening !== this.context.workspaceKey) return Promise.resolve(closed);
@@ -492,6 +496,13 @@ export class GitPublishing {
         return shownRemoteFailure(remoteFailed(e, credential ? [credential.token] : []));
       }
       if (run.signal.aborted) return stopped();
+      // The host that will build what is pushed (#3820): a site with a server needs that host's build tools in the
+      // package files pushed, added here first. A static site is built by every host with what it has.
+      if (host && runsOnNode(s.state.site)) {
+        const lacking = await this.context.ensureHostTools(s, host, { signal: run.signal });
+        if (run.signal.aborted) return stopped();
+        if (lacking) return { ok: false, code: 'tools', message: lacking };
+      }
       const prepared = await this.exports.preparePublicationNow(s, run.signal, after, author, publishing);
       if (run.signal.aborted) return stopped();
       if (!prepared.ok) return { ok: false, code: 'not-prepared', message: prepared.message };

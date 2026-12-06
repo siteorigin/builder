@@ -5,6 +5,7 @@
  * Controller.
  */
 import type { BrowserWindow } from 'electron';
+import type { HostingProviderId } from '@shared/hosting';
 import type { CompiledBatch } from '../compile-client';
 import type { DevServer } from '../runtime/manager';
 import type { runProjectTests } from '../runtime/project-tests';
@@ -48,6 +49,8 @@ export interface ControllerContext {
   shopifyDemoAllowed(): string | null;
   /** Why the website tools cannot build project `s` yet, or null. */
   toolsUnready(s: ProjectSession): Promise<string | null>;
+  /** Give project `s` the build tools a site with a server needs for `provider` (#3820); null when it has them now, else why not. */
+  ensureHostTools(s: ProjectSession, provider: HostingProviderId, opts?: { signal?: AbortSignal; onSetup?: () => void }): Promise<string | null>;
   /** Look again at which of project `s`'s asset files are missing. */
   checkAssetFiles(s: ProjectSession): Promise<void>;
   /** Why project `s`'s source content cannot be copied into an export, or null. */

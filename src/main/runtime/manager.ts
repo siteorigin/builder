@@ -610,11 +610,11 @@ export type ProjectPackageFiles = PackageFiles & { '.npmrc'?: string | null };
 
 /**
  * What npm makes of a project's package files for one change to its packages (#1480): `npm <command> <options> --
- * <spec>` with `--package-lock-only`, run in a private folder that holds a copy of them. Nothing of the project is
+ * <spec>` (or several specs at once) with `--package-lock-only`, run in a private folder that holds a copy of them. Nothing of the project is
  * touched (its files, its tools, its preview), so a change npm refuses, a package or version the registry does not
  * have or no network, leaves everything as it was. The project's own npm settings (a registry of its own) come along.
  */
-export async function resolvePackageFiles(files: ProjectPackageFiles, command: 'install' | 'uninstall', options: string[], spec: string, signal?: AbortSignal): Promise<PackageFiles> {
+export async function resolvePackageFiles(files: ProjectPackageFiles, command: 'install' | 'uninstall', options: string[], spec: string | readonly string[], signal?: AbortSignal): Promise<PackageFiles> {
   const dir = await fs.mkdtemp(join(tmpdir(), 'siteorigin-packages-'));
   try {
     for (const name of ['package.json', 'package-lock.json', '.npmrc'] as const) {
@@ -625,7 +625,7 @@ export async function resolvePackageFiles(files: ProjectPackageFiles, command: '
     // An install asks the registry what is there now (`zod@latest` is the latest), where a removal needs nothing new.
     // Whatever the author's own npm settings say, the change is saved and made for real.
     const fresh = command === 'install' ? ['--prefer-online', '--prefer-offline=false'] : ['--prefer-offline'];
-    await runNpm([...npmArgs(command, cache), '--package-lock-only', ...fresh, '--save=true', ...options, '--', spec], dir, () => undefined, signal);
+    await runNpm([...npmArgs(command, cache), '--package-lock-only', ...fresh, '--save=true', ...options, '--', ...(typeof spec === 'string' ? [spec] : spec)], dir, () => undefined, signal);
     const [pkg, lock] = await Promise.all(['package.json', 'package-lock.json'].map((f) => fs.readFile(join(dir, f), 'utf8')));
     return { 'package.json': pkg, 'package-lock.json': lock };
   } finally {
