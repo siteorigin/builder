@@ -7,7 +7,7 @@
 // Drives the real (built) app and writes `{state}--{theme}.png`. The list is answered from a fixture through the
 // main process's own `projects:recents` handler, so every count and window size is drawn by the real renderer. Each
 // capture checks its state on screen after it settles and throws rather than writing a wrong image.
-import { mkdirSync, readdirSync, realpathSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { launch, scratch } from '../harness.mjs';
@@ -40,6 +40,32 @@ const FLOWER = picture('<circle cx="32" cy="26" r="7" fill="#e85d75"/><circle cx
 const WAVE = picture('<path d="M6 40c8-8 14-8 22 0s14 8 22 0 10-6 10-6v24H6z" fill="#1d6fa3"/><path d="M6 32c8-8 14-8 22 0s14 8 22 0" stroke="#7cc4e8" stroke-width="4" fill="none"/>', '#eaf6fb');
 const TOOTH = picture('<path d="M20 14c6-3 9 2 12 2s6-5 12-2c6 4 4 14 1 20-2 5-2 16-6 16-3 0-3-10-7-10s-4 10-7 10c-4 0-4-11-6-16-3-6-5-16 1-20z" fill="#ffffff" stroke="#2a9d8f" stroke-width="3"/>', '#e7f6f4');
 
+/**
+ * A site's first screen as the app keeps it (#1766): a whole home page drawn at a desktop frame's size, here a
+ * Foundation-like split hero with the site's own photo, colours and type, photographed in the main process.
+ */
+const photo = (file) => `data:image/jpeg;base64,${readFileSync(join(import.meta.dirname, file)).toString('base64')}`;
+const homePage = ({ name, nav, eyebrow, heading, text, photo: src, bg, ink, accent, serif = true }) => `<!doctype html><html><head><style>
+  * { box-sizing: border-box; } body { margin: 0; background: ${bg}; color: ${ink}; font: 17px/1.6 -apple-system, system-ui, sans-serif; }
+  header { display: flex; align-items: center; justify-content: space-between; padding: 26px 64px; }
+  .logo { font: 600 24px/1 ${serif ? 'Georgia, serif' : 'system-ui'}; letter-spacing: -0.01em; }
+  nav { display: flex; gap: 28px; align-items: center; font-size: 15px; } nav a:first-child { border-bottom: 2px solid ${accent}; padding-bottom: 4px; }
+  .btn { display: inline-block; padding: 11px 22px; border-radius: 999px; background: ${accent}; color: #fff; font-size: 15px; font-weight: 600; }
+  .ghost { background: transparent; color: ${ink}; box-shadow: inset 0 0 0 1.5px currentColor; margin-left: 10px; }
+  main { display: grid; grid-template-columns: 1fr 1.05fr; gap: 56px; align-items: center; padding: 56px 64px; }
+  small { text-transform: uppercase; letter-spacing: 0.14em; font-size: 12px; font-weight: 700; color: ${accent}; }
+  h1 { font: 500 62px/1.04 ${serif ? 'Georgia, serif' : 'system-ui'}; letter-spacing: -0.02em; margin: 14px 0 22px; }
+  p { margin: 0 0 30px; opacity: 0.8; max-width: 30em; } img { width: 100%; height: 500px; object-fit: cover; border-radius: 18px; display: block; }
+</style></head><body><header><span class="logo">${name}</span><nav>${nav.map((n) => `<a>${n}</a>`).join('')}<span class="btn">${nav.at(-1) === 'Contact' ? 'Get in touch' : 'Book now'}</span></nav></header>
+<main><div><small>${eyebrow}</small><h1>${heading}</h1><p>${text}</p><span class="btn">Get started</span><span class="btn ghost">Learn more</span></div><img src="${src}"></main></body></html>`;
+const PAGES = {
+  'some-random-site': homePage({ name: 'Some Random Site', nav: ['Home', 'About', 'Services', 'Contact'], eyebrow: 'Design studio', heading: 'Rooms that feel like home again', text: 'We plan, furnish and finish living spaces for people who would rather be living in them.', photo: photo('../../fixtures/sample-photos/dining.jpg'), bg: '#f6f3ee', ink: '#1f2a24', accent: '#1f5a4c' }),
+  'harbour-lane-studio': homePage({ name: 'Harbour Lane Studio', nav: ['Home', 'Weddings', 'Shop', 'Contact'], eyebrow: 'Florist · Lyttelton', heading: 'Flowers for every kind of day', text: 'Bouquets, wedding flowers and a small shop by the harbour, open six days a week.', photo: photo('../../fixtures/sample-photos/studio.jpg'), bg: '#fff7f2', ink: '#3b1d24', accent: '#c2415f' }),
+  // Pictured on a phone-sized frame: the card keeps it a phone's shape.
+  'corner-bakery': { width: 390, height: 844, html: homePage({ name: 'Corner Bakery', nav: ['Home', 'Menu'], eyebrow: 'Since 1987', heading: 'Bread, baked at four', text: 'Sourdough, pies and coffee on the corner of Tay Street.', photo: photo('../../fixtures/sample-photos/kitchen.jpg'), bg: '#fbf6ec', ink: '#2b2118', accent: '#b45309' }).replace('grid-template-columns: 1fr 1.05fr', 'grid-template-columns: 1fr').replace('padding: 26px 64px', 'padding: 20px 22px').replace('padding: 56px 64px', 'padding: 28px 22px').replace('font: 500 62px', 'font: 500 40px').replace('height: 500px', 'height: 260px') },
+  'tide-and-timber': homePage({ name: 'Tide & Timber', nav: ['Home', 'Boats', 'Joinery', 'Contact'], eyebrow: 'Boat builders · Whanganui', heading: 'Wooden boats, built to last', text: 'Traditional boat building and fine joinery from our shed on the river.', photo: photo('../../fixtures/sample-photos/kitchen.jpg'), bg: '#0f2233', ink: '#eef4f8', accent: '#3d8fc7', serif: false })
+};
+
 const ago = (minutes) => new Date(Date.now() - minutes * 60000).toISOString();
 const home = '/Users/alex/Websites';
 const RECENTS = [
@@ -62,6 +88,7 @@ const DENSE = Array.from({ length: 20 }, (_, i) => {
 DENSE[18] = { ...DENSE[18], name: 'Marlow Dental', dir: `${home}/marlow-dental`, icon: TOOTH };
 DENSE[19] = { ...DENSE[18], dir: `${home}/marlow-dental-copy` };
 const ONE = [{ name: 'Some Random Site', dir: '/Users/alex/Documents/some-random-site', openedAt: ago(0), icon: monogram('S', '#1f5a4c') }];
+const ONE_PHONE = [{ name: 'Corner Bakery', dir: '/Users/alex/Websites/corner-bakery', openedAt: ago(12), icon: monogram('C', '#b45309') }];
 const ONE_PLAIN = [{ name: 'Some Random Site', dir: '/Users/alex/Documents/some-random-site', openedAt: ago(0) }];
 const FEW = RECENTS.slice(0, 3);
 // Two clients kept pinned: one long-standing, one whose archive drive is not plugged in.
@@ -76,8 +103,21 @@ const LATEST_PINNED = [{ ...RECENTS[0], pinned: true }, ...RECENTS.slice(1, 5), 
 const LATEST_MISSING = [{ name: 'Old brochure site', dir: '/Volumes/Archive/Old Sites/old-brochure-site', openedAt: ago(1), missing: true }, ...RECENTS.slice(0, 4).filter((r) => !r.missing)];
 
 // The renderer's seam: the list comes from a fixture the script controls; opening a project waits forever.
-await app.evaluate(({ ipcMain }) => {
-  const c = (globalThis.__capture = { recents: [], open: { ok: false } });
+await app.evaluate(async ({ ipcMain, BrowserWindow }, pages) => {
+  const c = (globalThis.__capture = { recents: [], open: { ok: false }, pictured: true, pictures: new Map() });
+  // Each site's first screen, photographed as the editor's frame would show it: 1280 × 800 at 2×.
+  for (const [key, page] of Object.entries(pages)) {
+    const { html, width = 1280, height = 800 } = typeof page === 'string' ? { html: page } : page;
+    const w = new BrowserWindow({ show: false, width, height, paintWhenInitiallyHidden: true, useContentSize: true, webPreferences: { offscreen: true, zoomFactor: 1 } });
+    w.webContents.setFrameRate(1);
+    await w.loadURL('data:text/html;base64,' + Buffer.from(html).toString('base64'));
+    await w.webContents.executeJavaScript('Promise.all([...document.images].map((i) => i.decode())).then(() => document.fonts.ready).then(() => true)');
+    await new Promise((r) => setTimeout(r, 300));
+    const png = (await w.webContents.capturePage()).toPNG();
+    w.destroy();
+    if (png.length < 20000) throw new Error(`the picture of ${key} came out empty`);
+    c.pictures.set(key, png);
+  }
   const swap = (channel, fn) => {
     ipcMain.removeHandler(channel);
     ipcMain.handle(channel, fn);
@@ -89,14 +129,22 @@ await app.evaluate(({ ipcMain }) => {
     return true;
   });
   swap('projects:open', () => (c.open === 'hold' ? new Promise(() => undefined) : c.open));
-});
+  // The kept picture of a site's first screen, by its folder's name; none while the capture says the sites have none.
+  swap('projects:recentPicture', (_e, dir) => {
+    const png = c.pictured ? c.pictures.get(String(dir).split('/').pop()) : undefined;
+    return png ? { type: 'image/png', bytes: new Uint8Array(png) } : null;
+  });
+}, PAGES);
 
 /** A fresh renderer over the given list, so no state leaks from the capture before it. */
-async function fresh(recents, viewport = LAPTOP, open = { ok: false }) {
-  await app.evaluate((_, f) => Object.assign(globalThis.__capture, f), { recents, open });
+async function fresh(recents, viewport = LAPTOP, open = { ok: false }, pictured = true) {
+  await app.evaluate((_, f) => Object.assign(globalThis.__capture, f), { recents, open, pictured });
   await win.setViewportSize(viewport);
   await win.reload();
   await win.waitForSelector('.welcome-main h2');
+  // Every picture on the cards has arrived and been drawn, the kept pages coming a moment after the list.
+  await pause(150);
+  await win.waitForFunction(() => [...document.querySelectorAll('.welcome-main img')].every((i) => i.complete && i.naturalWidth > 0), null, { timeout: 10000 });
   await win.mouse.move(viewport.width - 4, viewport.height - 4);
   await pause(200);
 }
@@ -129,8 +177,18 @@ await fresh(ONE, WIDE);
 await shot('one-wide', LIST, BOTH, 'Some Random Site');
 await fresh(ONE, LAPTOP);
 await shot('one-laptop', LIST, LIGHT, 'Some Random Site');
-await fresh(ONE_PLAIN, LAPTOP);
+await fresh(ONE, LAPTOP, { ok: false }, false);
+await shot('one-unpictured', LIST, BOTH, 'Some Random Site');
+await fresh(ONE_PLAIN, LAPTOP, { ok: false }, false);
 await shot('one-no-icon', LIST, DARK, 'Some Random Site');
+await fresh(ONE, SMALLEST);
+await shot('one-smallest', LIST, LIGHT, 'Some Random Site');
+// Last left on a phone-sized frame.
+await fresh(ONE_PHONE, LAPTOP);
+await shot('one-phone', LIST, LIGHT, 'Corner Bakery');
+// A narrow column (the smallest window under View zoom): the newest card stacks its picture above its words.
+await fresh(FEW, { width: 700, height: 520 });
+await shot('few-narrow', LIST, BOTH, 'Harbour Lane Studio');
 
 // A few projects.
 await fresh(FEW, WIDE);

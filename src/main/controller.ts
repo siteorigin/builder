@@ -3377,6 +3377,17 @@ export class Controller {
     return found ? { token: found.token, type: found.format === 'png' ? 'image/png' : 'image/jpeg', bytes: new Uint8Array(found.bytes) } : null;
   }
 
+  /**
+   * The picture kept of the first page of the project at `dir` (#1766), as Welcome shows it on the project's card: the
+   * site as it looked the last time it was open here. Read as it is, with no check of it begun: the card shows the
+   * page as it was left, and opening it checks the picture as ever.
+   */
+  async recentPicture(dir: unknown): Promise<{ token: string; type: string; bytes: Uint8Array } | null> {
+    if (typeof dir !== 'string' || !this.kept || this.remote.active) return null;
+    const found = await this.kept.peek(canonicalDir(dir), this.session?.settleMs ?? 3000, { check: false }).catch(() => null);
+    return found ? { token: found.token, type: found.format === 'png' ? 'image/png' : 'image/jpeg', bytes: new Uint8Array(found.bytes) } : null;
+  }
+
   /** The file hashes the open project's last pass over its files took (projectInventory), shared by its exports and kept pictures. */
   private hashesOf(s: ProjectSession): ExportHashes {
     let hashes = this.exports.exportHashes.get(s);

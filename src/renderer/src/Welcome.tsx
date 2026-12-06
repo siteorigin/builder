@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState, type DragEvent, type FocusEvent, type KeyboardEvent, type PointerEvent } from 'react';
-import { ArrowRight, CircleAlert, Folder, FolderOpen, Moon, Pin, Plus, Search, Settings, Sun, Users, X } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type DragEvent, type FocusEvent, type KeyboardEvent, type PointerEvent } from 'react';
+import { ArrowRight, CircleAlert, Folder, FolderOpen, FolderX, Moon, PanelsTopLeft, Pin, Plus, Search, Settings, Sun, Users, X } from 'lucide-react';
 import type { RecentProject, TrustRequest } from '@shared/api';
 import { api, errorText, getState, memoryRelease, restoreLayout, setState, toast, useStore, whenThemesReady } from './store';
 import { nearbyOffer } from './lib/nearby-project';
@@ -14,6 +14,7 @@ import { perfMark, perfMarkOnce } from './lib/perf';
 import { loadEditor } from './lib/editor-module';
 import { peekEarlyRecents, takeEarlyRecents, type EarlyRecents } from './lib/early-recents';
 import { RecentPreviewIntent } from './lib/recent-preview-intent';
+import { useRecentPicture } from './lib/recent-picture';
 // A crop of Foundation's own hero sample picture (its media/hero.webp), for the first-run sketch.
 import starterRoom from './assets/starter-room.webp';
 import './Welcome.css';
@@ -149,6 +150,11 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
   const filterSeen = useRef(false);
   const sparse = useRef<'one' | 'few' | 'many' | null>(null);
   const [brokenIcons, setBrokenIcons] = useState<ReadonlySet<string>>(() => new Set());
+  // The newest project's site as it was last left, for its card (#1766); read again with the list. A picture that
+  // cannot be drawn gives way to the plain page its card shows when none is kept.
+  const lead = recents?.[0] && !recents[0].missing ? recents[0].dir : null;
+  const picture = useRecentPicture(lead, recents);
+  const [brokenPicture, setBrokenPicture] = useState<string | null>(null);
   // While the filter has focus, the result Enter would open is marked.
   const [filterFocused, setFilterFocused] = useState(false);
   // Times such as "just now" are drawn again each minute, and when the window comes back, so they never go stale.
@@ -456,6 +462,11 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
     const when = timeAgo(r.openedAt);
     // An icon file that cannot be drawn (cut short, say) gives way to the initials, never a broken image.
     const icon = r.icon && !r.missing && !brokenIcons.has(r.dir) ? r.icon : undefined;
+    // The picture of the newest project's site, when one is kept and can be drawn.
+    const shot = isLatest && !r.missing && picture.state === 'shown' && brokenPicture !== picture.url ? picture.url : undefined;
+    // A picture taller than it is wide (a phone's or a tablet's frame) is shown whole, in its own shape.
+    const aspect = shot && picture.state === 'shown' ? picture.aspect : 1.6;
+    const tall = aspect < 1;
     // The result Enter in the filter opens: the first one shown.
     const enterTarget = !!filtering && filterFocused && !opening && shown?.[0]?.dir === r.dir;
     return (
@@ -463,12 +474,44 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
         {/* A missing project's card finds it: the picker opens, and the same project found elsewhere takes over this entry (#217). */}
         <Tooltip label={r.name} state={r.description ? `${r.description} · ${r.dir}` : r.dir} side="top">
         <button className="recent-card" data-dir={r.dir} data-warm={r.missing ? undefined : r.dir} disabled={!!opening} aria-busy={busy || undefined} aria-describedby={descId} onClick={() => void (r.missing ? open(undefined, { folder: true, replaces: r.dir }) : open(r.dir))}>
-          {/* The site's own icon, as its visitors' phones show it; its initials while it has none, or its folder is gone. */}
-          <span className="recent-thumb" aria-hidden="true">
-            {busy ? <Spinner decorative /> : icon ? <img src={icon} alt="" draggable={false} onError={() => setBrokenIcons((b) => new Set(b).add(r.dir))} /> : initials(r.name)}
-          </span>
+          {isLatest ? (
+            // The newest project leads with its site: the first screen of its first page as it was last left. With no
+            // picture kept the place shows a plain page, and a folder that has gone shows as one. The place is kept the
+            // same size throughout, and stays empty while the picture is asked for, so nothing moves as it arrives.
+            <span
+              className={`recent-thumb recent-preview${shot ? ' shot' : ''}${tall ? ' tall' : ''}`}
+              style={tall ? ({ '--shot-aspect': aspect } as CSSProperties) : undefined}
+              aria-hidden="true"
+            >
+              {shot ? (
+                <img key={shot} src={shot} alt="" draggable={false} decoding="async" onError={() => setBrokenPicture(shot)} />
+              ) : busy ? null : r.missing ? (
+                <FolderX className="glyph" />
+              ) : picture.state === 'pending' ? null : (
+                <PanelsTopLeft className="glyph" />
+              )}
+              {busy && (
+                <span className="recent-preview-busy">
+                  <Spinner decorative />
+                </span>
+              )}
+            </span>
+          ) : (
+            // The site's own icon, as its visitors' phones show it; its initials while it has none, or its folder is gone.
+            <span className="recent-thumb" aria-hidden="true">
+              {busy ? <Spinner decorative /> : icon ? <img src={icon} alt="" draggable={false} onError={() => setBrokenIcons((b) => new Set(b).add(r.dir))} /> : initials(r.name)}
+            </span>
+          )}
           <span className="recent-meta">
-            <strong>{r.name}</strong>
+            {/* The site's own icon beside its name, from the first frame, whether its picture comes or not. */}
+            {isLatest && icon ? (
+              <span className="recent-title">
+                <img className="recent-favicon" src={icon} alt="" aria-hidden="true" draggable={false} onError={() => setBrokenIcons((b) => new Set(b).add(r.dir))} />
+                <strong>{r.name}</strong>
+              </span>
+            ) : (
+              <strong>{r.name}</strong>
+            )}
             {/* The project brief's description (#518): the author's own words for what the project is, cut short to fit. */}
             {r.description && (
               <span className="desc" id={descId} aria-hidden="true">

@@ -2501,6 +2501,12 @@ export interface BuilderApi {
      */
     keptPicture(dir: string): Promise<{ token: string; type: string; bytes: Uint8Array } | null>;
     /**
+     * The same picture, for the newest project's card on Welcome: the site's first screen as it was last left on this
+     * computer. Null when none is kept (never opened here, let go to make room, or the folder is gone). Asking begins
+     * no check of it.
+     */
+    recentPicture(dir: string): Promise<{ token: string; type: string; bytes: Uint8Array } | null>;
+    /**
      * Call off a project ZIP file being unpacked: the open then answers { ok: false } and nothing is left behind. With
      * the `id` of a download of a project's files from a cloud drive (Downloading), call off that open instead, if it
      * is still downloading: it answers { ok: false }, and what was downloaded stays on this computer.
