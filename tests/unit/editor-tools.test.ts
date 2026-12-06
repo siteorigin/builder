@@ -1085,6 +1085,21 @@ describe('A small model asks for the preview and History controls itself, in any
     expect(homeTitle(session)).toBe('Home');
   });
 
+  it('asks before a Redo, or more than one step, that the author’s "undo" did not name', async () => {
+    const session = await sessionFor();
+    await rename(session, 'Willkommen');
+    const undone = await session.undo();
+    expect(undone.ok).toBe(true);
+    const redo = await answering(session, [() => [call('t1', 'request_tools', { groups: ['undo_redo'] })], () => [call('c1', 'step_history', { direction: 'redo' })], () => finish('OK.')], 'Undo my last change', 'Cancel');
+    expect(redo.question?.text).toBe('Redo “Rename Home to Willkommen”?');
+    expect(homeTitle(session)).toBe('Home');
+    await rename(session, 'Willkommen');
+    await rename(session, 'Bienvenue');
+    const two = await answering(session, [() => [call('t1', 'request_tools', { groups: ['undo_redo'] })], () => [call('c1', 'step_history', { direction: 'undo', steps: 2 })], () => finish('OK.')], 'Undo my last change', 'Undo');
+    expect(two.question?.text).toBe('Undo “Rename Home to Bienvenue” and the 1 change before it?');
+    expect(homeTitle(session)).toBe('Home');
+  });
+
   it('is never offered a control the run cannot be given: a guest’s request has neither', async () => {
     const session = await sessionFor();
     const { adapter, run } = runner(session, [() => finish('OK.')]);

@@ -10963,6 +10963,24 @@ describe('the tools a small model chooses for itself, in any language (#3863)', 
     expect(carried()).toBe('Add a blank Notes page');
   });
 
+  it('repeats the request a "continue" carries on once fitting a small window summarises it away', async () => {
+    // Room for the pasted copy at first.
+    const caps: Partial<ReturnType<AgentModelAdapter['capabilities']>> = { contextWindowTokens: 1_000_000 };
+    const env = await setup([() => [call('a', 'apply_operations', { expectedRevision: 0, operations: [{ type: 'page.create', title: 'Notes' }, { type: 'node.insert', owner: { kind: 'page', id: '/notes/' }, componentId: 'cta.banner' }] })], ...Array.from({ length: 40 }, () => () => finish('Not yet.'))], { capabilities: caps });
+    const pasted = 'y'.repeat(200_000);
+    expect((await env.run(`Add a blank Notes page. The copy: ${pasted}`)).result).toMatchObject({ incomplete: true });
+    // Room for a request and a reply, not for the pasted request (about 50,000 tokens) replayed in full: it is summarised.
+    Object.assign(caps, { contextWindowTokens: 40_000, maxOutputTokens: 1024, contextWindowKnown: true });
+    await env.run('Continue');
+    const sent = env.adapter.requests.at(-1)!.items.map((it) => (it.kind === 'tool_result' ? '' : it.text));
+    expect(sent[0]).toMatch(/^\[Summary of the earlier conversation/);
+    expect(sent.join('\n')).not.toContain('y'.repeat(2000));
+    const item = sent.findLast((t) => t.startsWith('Continue\n'))!;
+    const carried = JSON.parse(/<editor_context>\n([\s\S]*)\n<\/editor_context>/.exec(item)![1]).continuesRequest as string;
+    expect(carried).toMatch(/^Add a blank Notes page\. The copy/);
+    expect(carried.length).toBeLessThanOrEqual(1501);
+  });
+
   it('keeps a larger model’s English shortcut, and lets it ask for the same tools in any other language', async () => {
     const english = await setup([() => finish('OK.')]);
     await english.run('Replace “Studio” with “Atelier” everywhere on the site');

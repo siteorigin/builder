@@ -1468,6 +1468,17 @@ export const asksForHistory = (text: string): boolean =>
   /\b(?:undo|undid|redo|redid|revert|roll\s?back|put (?:it |that |this )?back|take (?:it |that |this )?back|(?:go|step) back (?:a |one )?(?:step|change)|last (?:change|edit)s?|previous (?:change|edit|version))\b/i.test(text);
 
 /**
+ * Whether the author's own words ask for this History step (#3863): an Undo or a Redo by name, outside quoted copy. A
+ * step the model chose for itself, in any other words or language, asks the author first.
+ */
+export const asksToStep = (text: string, direction: 'undo' | 'redo'): boolean => {
+  const said = text.replace(/"[^"]*"|“[^”]*”/g, ' ');
+  return direction === 'undo'
+    ? /\b(?:undo|undid|revert|roll\s?back|take (?:it |that |this )?back|(?:go|step) back (?:a |one )?(?:step|change))\b/i.test(said)
+    : /\b(?:redo|redid|put (?:it |that |this )?back)\b/i.test(said);
+};
+
+/**
  * Whether a request asks how stopping or recovering works (#2751): a question's words with one of those verbs. A small
  * model hears how only then, keeping its window for the rest. Words in quotes (site copy) and in @mentions don't count.
  */

@@ -32,7 +32,7 @@ import { asksAboutVersions, asksForReviewEdition, asksToCaptureReviewEdition, as
 import { addsTools, changesTools, CONFIRMED_GROUPS, DOMAIN_GROUPS, GROUP_IMPLIES, GROUP_TOOLS, offeredGroups, requestToolsTool, SCHEMA_GROUPS, TOOL_GROUPS, type ToolGroup } from './tool-groups';
 import { missingPictureWords, REVIEW_CAPTURE_STEP, reviewMissingPictures, type ReviewEditionResult, type ReviewPage, type ReviewWidth } from '@shared/review-edition';
 import { openingInSite } from '@shared/editor-opening';
-import { attachedComponentTool, importImageTool, libraryAttachment, libraryTools, tasksReadTool, wireOrder, asksForBlocks, asksForCollection, asksToFindText, asksForComponent, asksForEndpoint, asksForShopify, asksForHistory, asksForPerformance, asksForPreview, asksForSource, asksAboutStopping, asksToOpenPage, asksToShowPage, asksToRemoveSource, opensSourceViews, CODE_OPERATIONS, decodedArguments, executeTool, imageAnswer, imageLabel, imageRef, libraryImage, ownImageAnswer, measurePage, MUTATING_TOOLS, REVISION_BOUND_TOOLS, toolsForRun, CONTENT_MODE_DETAILS, contentModeBatchRefusal, contentModeRun, contentModeToolRefusal, refusedByContentMode, type EditorTools, type RemoteImageRequest, type RunTools, type ToolHost , REBUILD_TOOLS, type ToolName } from './tools';
+import { attachedComponentTool, importImageTool, libraryAttachment, libraryTools, tasksReadTool, wireOrder, asksForBlocks, asksForCollection, asksToFindText, asksForComponent, asksForEndpoint, asksForShopify, asksForHistory, asksToStep, asksForPerformance, asksForPreview, asksForSource, asksAboutStopping, asksToOpenPage, asksToShowPage, asksToRemoveSource, opensSourceViews, CODE_OPERATIONS, decodedArguments, executeTool, imageAnswer, imageLabel, imageRef, libraryImage, ownImageAnswer, measurePage, MUTATING_TOOLS, REVISION_BOUND_TOOLS, toolsForRun, CONTENT_MODE_DETAILS, contentModeBatchRefusal, contentModeRun, contentModeToolRefusal, refusedByContentMode, type EditorTools, type RemoteImageRequest, type RunTools, type ToolHost , REBUILD_TOOLS, type ToolName } from './tools';
 import { serializeResult, stamp, toolError, type ResultOutcome } from './result';
 import { checksReached, inTurns, MEASURE_AT_ONCE, PreviewCheck, schemesOf, slots } from './preview-check';
 import { isSampleFinding } from '@engine/sample-content';
@@ -1363,6 +1363,8 @@ export class Orchestrator extends ConversationStore {
     }
     /** How much of a carried request the context repeats once the request has left the replayed conversation (#3863). */
     const CARRIED_REQUEST_CHARS = 1500;
+    /** Whether the request a "continue" carries on has left the messages replayed in full, as they stand now. */
+    const carriedOut = () => continuing && !!requestGate && !earlier.slice(replayFrom).some((m) => m.role === 'user' && m.text === request);
     /** What was asked for: a "continue" carries on with the request before it (a blank page there stays wanted blank). */
     const requestText = (continuing && request) || userMsg.text;
     /** The earlier conversation as the model hears it: the summary, labelled, then the recent messages as they were said. */
@@ -1516,7 +1518,7 @@ export class Orchestrator extends ConversationStore {
           previewWidth: ctx?.viewport,
           // The request a "continue" carries on, once it has left the conversation the model hears in full (#3863): a
           // small model chooses its tools from it, which the summary may have cut short.
-          ...(continuing && requestGate && !earlier.slice(replayFrom).some((m) => m.role === 'user' && m.text === request) ? { continuesRequest: cutAtWord(requestGate, CARRIED_REQUEST_CHARS) } : {}),
+          ...(carriedOut() ? { continuesRequest: cutAtWord(requestGate!, CARRIED_REQUEST_CHARS) } : {}),
           // What Undo and Redo would step, by History's labels (#1405): data like the rest, which a guest's edit may
           // have named, so it is never put in the tool's instructions.
           ...(current.tools.some((t) => t.name === 'step_history') ? { history: historyNext() } : {}),
@@ -1966,8 +1968,8 @@ export class Orchestrator extends ConversationStore {
      * app's own question, naming exactly what would be kept. Null when it may go ahead (or the author's own words opened
      * it); otherwise what the model is told, and the rest of the response waits until it has heard it.
      */
-    const confirmWrite = async (g: ToolGroup, question: string, yes: string, what: string): Promise<string | null> => {
-      if (!confirmsWrite(g)) return null;
+    const confirmWrite = async (g: ToolGroup, question: string, yes: string, what: string, must = confirmsWrite(g)): Promise<string | null> => {
+      if (!must) return null;
       const answer = await askUser(question, [yes, WRITE_NO], false, undefined, run.status === 'awaiting-input' ? 'running' : run.status, undefined, {});
       if (answer === yes && !signal.aborted) return null;
       declinedWrite = true;
@@ -2178,7 +2180,12 @@ export class Orchestrator extends ConversationStore {
               const label = direction === 'undo' ? next.undoTakesBack : next.redoPutsBack;
               const yes = direction === 'undo' ? HISTORY_UNDO_YES : HISTORY_REDO_YES;
               const more = count > 1 ? ` and the ${count - 1} change${count > 2 ? 's' : ''} ${direction === 'undo' ? 'before' : 'after'} it` : '';
-              const declined = label ? await confirmWrite('undo_redo', `${direction === 'undo' ? 'Undo' : 'Redo'} “${label}”${more}?`, yes, `${direction === 'undo' ? 'undoing' : 'redoing'} "${label}"`) : null;
+              // Only a step History would take is asked about (it refuses the rest below), a step with no label too. The
+              // author's own words waive the question only for the one step they name: "undo my last change" is no Redo.
+              const canStep = !session.runChanged() && session.historyInfo().entries.filter((e) => e.applied === (direction === 'undo')).length >= count;
+              const named = label ? `“${label}”` : `the ${direction === 'undo' ? 'last' : 'next'} change`;
+              const must = requested.has('undo_redo') && !(count === 1 && asksToStep(requestText, direction));
+              const declined = canStep ? await confirmWrite('undo_redo', `${direction === 'undo' ? 'Undo' : 'Redo'} ${named}${more}?`, yes, `${direction === 'undo' ? 'undoing' : 'redoing'} ${label ? `"${label}"` : named}`, must) : null;
               if (declined) return refused('CONFLICT', sentence(declined), false);
               const r = await session.stepHistoryForRun!(runId, direction, count);
               if (r.ok) {
@@ -2820,6 +2827,7 @@ export class Orchestrator extends ConversationStore {
      * to give up.
      */
     const foldHistory = (): boolean => {
+      const carried = carriedOut();
       if (replayFrom < earlier.length) {
         // A request goes with its reply, so a question is never replayed without its answer.
         const pair = earlier[replayFrom]?.role === 'user' && earlier[replayFrom + 1]?.role === 'assistant';
@@ -2829,13 +2837,17 @@ export class Orchestrator extends ConversationStore {
         summary = summary.turns.length > 1 ? { ...summary, turns: summary.turns.slice(1), omitted: summary.omitted + 1 } : null;
       } else return false;
       items.splice(0, items.indexOf(requestItem), ...historyItems());
+      // The request a "continue" carries on, folded into the summary just now, is repeated in its context.
+      if (carriedOut() !== carried) requestItem.text = requestMessage();
       return true;
     };
     /** Put the earlier conversation back as it was before `foldHistory` summarised more of it. */
     const restoreHistory = (to: { replayFrom: number; summary: EarlierSummary | null }) => {
+      const carried = carriedOut();
       replayFrom = to.replayFrom;
       summary = to.summary;
       items.splice(0, items.indexOf(requestItem), ...historyItems());
+      if (carriedOut() !== carried) requestItem.text = requestMessage();
     };
     /**
      * After the server refused a request as too long: summarise the earlier conversation until the request is smaller
@@ -2912,7 +2924,8 @@ export class Orchestrator extends ConversationStore {
         let budget = fit();
         // Too long before the first call: slot details go first, wherever they are, as a read shows them again.
         // A later step rebuilds the page's first look only while the run has changed nothing: the look the model acted on
-        // names the sections as they were, and a fresh read shows them as they are.
+        // names the sections as they were, and a fresh read shows them as they are. (An open layout is read afresh with
+        // every request message, so shortening it changes nothing else.)
         const lookAgain = turns === 1 || !session.runChanged();
         if (budget.overflow && firstFit && caps.contextWindowKnown) {
           slotDetails = false;
@@ -2931,7 +2944,7 @@ export class Orchestrator extends ConversationStore {
         }
         // So is a layout's: fewer of its sections, then only its owner, read_layout away.
         for (const share of [2, 4, 0]) {
-          if (!budget.overflow || !firstFit || !lookAgain || !caps.contextWindowKnown || !shownLayout) break;
+          if (!budget.overflow || !firstFit || !caps.contextWindowKnown || !shownLayout) break;
           layoutChars = share ? Math.floor(glanceChars / share) : 0;
           requestItem.text = requestMessage();
           budget = fit();
