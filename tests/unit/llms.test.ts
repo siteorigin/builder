@@ -478,8 +478,8 @@ describe('Markdown copies', () => {
     const site = designedSite();
     let s = insert(discovery(site.state), site.home, 'tabs.showcase', {
       tabs: [
-        { id: 't1', label: 'Eligibility', icon: '', heading: '', copy: [{ type: 'p', spans: [{ text: 'Who can apply.' }] }], actionLabel: '', actionLink: { type: 'none', target: '' }, image: { assetId: null, alt: '' } },
-        { id: 't2', label: 'Appeals', icon: '', heading: '', copy: [{ type: 'p', spans: [{ text: 'How to appeal.' }] }], actionLabel: '', actionLink: { type: 'none', target: '' }, image: { assetId: null, alt: '' } }
+        { id: 't1', label: 'Eligibility', icon: 'sparkles', heading: '', copy: [{ type: 'p', spans: [{ text: 'Who can apply.' }] }], actionLabel: '', actionLink: { type: 'none', target: '' }, image: { assetId: null, alt: '' } },
+        { id: 't2', label: 'Appeals', icon: 'star', heading: '', copy: [{ type: 'p', spans: [{ text: 'How to appeal.' }] }], actionLabel: '', actionLink: { type: 'none', target: '' }, image: { assetId: null, alt: '' } }
       ]
     }).state;
     s = insert(s, site.home, 'pricing.plans', {
@@ -498,8 +498,8 @@ describe('Markdown copies', () => {
 
   it('writes a tab’s heading one level below its section’s, as the page renders it (#2884)', () => {
     const tabs = [
-      { id: 't1', label: 'Eligibility', icon: '', heading: 'Who can apply', copy: '', actionLabel: '', actionLink: { type: 'none', target: '' }, image: { assetId: null, alt: '' } },
-      { id: 't2', label: 'Appeals', icon: '', heading: 'How to appeal', copy: '', actionLabel: '', actionLink: { type: 'none', target: '' }, image: { assetId: null, alt: '' } }
+      { id: 't1', label: 'Eligibility', icon: 'sparkles', heading: 'Who can apply', copy: '', actionLabel: '', actionLink: { type: 'none', target: '' }, image: { assetId: null, alt: '' } },
+      { id: 't2', label: 'Appeals', icon: 'star', heading: 'How to appeal', copy: '', actionLabel: '', actionLink: { type: 'none', target: '' }, image: { assetId: null, alt: '' } }
     ];
     const md = (headingLevel: string) => {
       const site = designedSite();

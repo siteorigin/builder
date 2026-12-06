@@ -267,10 +267,11 @@ describe('agent benchmark', () => {
     });
 
     it('sends each case as the editor would, so its model gets the tools that request gets', async () => {
-      const seen: Record<string, { tools: string[]; result: CaseResult; allowed: string; component?: string }> = {};
+      const seen: Record<string, { tools: string[]; steps: string[][]; result: CaseResult; allowed: string; component?: string }> = {};
       for (const id of COMPONENT_CASES) {
         const c = byId(id);
-        let tools: string[] = [];
+        /** The tools each step's request carries. */
+        const steps: string[][] = [];
         let allowed = '';
         let component: string | undefined;
         const spied: EvalCase = {
@@ -279,19 +280,19 @@ describe('agent benchmark', () => {
             const [first, ...rest] = c.script(state);
             return [
               (req) => {
-                tools = req.tools.map((t) => t.name);
+                steps.push(req.tools.map((t) => t.name));
                 // A constrained model is sent the context compact.
                 allowed = /"allowedScope":\s*"([^"]*)"/.exec((req.items[0] as { text: string }).text)?.[1] ?? '';
                 component = c.component?.(state()).id;
                 return first(req);
               },
-              ...rest
+              ...rest.map((turn) => (req: Parameters<typeof turn>[0]) => (steps.push(req.tools.map((t) => t.name)), turn(req)))
             ];
           }
         };
         const { result } = await runCase(spied, scripted);
         expect(result.pass, id).toBe(true);
-        seen[id] = { tools, result, allowed, component };
+        seen[id] = { tools: steps[0], steps, result, allowed, component };
       }
       // A design edited everywhere may change only that design; anything else the whole site.
       for (const id of ['add-panel-tone-axis', 'make-panel-caption-editable', 'repair-component-on-phones']) expect(seen[id].allowed, id).toContain(seen[id].component);
@@ -310,9 +311,13 @@ describe('agent benchmark', () => {
         expect(seen[id].tools, id).not.toContain('apply_operations');
         expect(seen[id].result.toolCalling, id).toBe('constrained-json');
       }
-      // A small site request that asks for a component gets the tool that builds one whole, beside the page tools.
-      expect(seen['style-component-with-site-tokens'].tools).toEqual(expect.arrayContaining(['upsert_managed_component', 'upsert_page_with_sections']));
-      expect(seen['style-component-with-site-tokens'].tools).not.toContain('apply_operations');
+      // A small site request that asks for a component chooses the component tools itself (#3863), and from its next step
+      // has the tool that builds one whole, beside the page tools.
+      const [asked, given] = seen['style-component-with-site-tokens'].steps;
+      expect(asked).toEqual(expect.arrayContaining(['request_tools', 'upsert_page_with_sections']));
+      expect(asked).not.toContain('upsert_managed_component');
+      expect(given).toEqual(expect.arrayContaining(['upsert_managed_component', 'upsert_page_with_sections']));
+      expect(given).not.toContain('apply_operations');
       // The same design edited everywhere on a cloud model: the general tools, which measure it too.
       expect(seen['repair-component-on-phones'].tools).toEqual(expect.arrayContaining(['inspect_component', 'apply_operations', 'read_component']));
       expect(seen['repair-component-on-phones'].tools).not.toContain('style_definition_element');
@@ -409,24 +414,26 @@ describe('agent benchmark', () => {
 
       // The same colors and padding as raw values; padding above and below only; text left to the page's color passes.
       const tokens = byId('style-component-with-site-tokens');
-      const raw = (_n: string, a: any) =>
+      /** `edit` applied to the component's arguments alone, after the step that asks for its tools. */
+      const component = (edit: (a: any) => void) => (n: string, a: any) => n === 'upsert_managed_component' && edit(a);
+      const raw = component((a) =>
         (a.nodes[0].styles = [
           { property: 'background', value: '#ffffff' },
           { property: 'color', value: '#191a18' },
           { property: 'paddingBlock', value: '24px' },
           { property: 'paddingInline', value: '24px' }
-        ]);
+        ]));
       expect(await failing(editCalls(tokens, raw))).toEqual(['surface-background', 'text-color', 'large-padding', 'only-site-styles']);
-      expect(await failing(editCalls(tokens, (_n, a) => a.nodes[0].styles.pop()))).toEqual(['large-padding']);
+      expect(await failing(editCalls(tokens, component((a) => a.nodes[0].styles.pop())))).toEqual(['large-padding']);
       // Text left to inherit, which in a dark section is not the site's text color; padding overridden by custom CSS.
-      expect(await failing(editCalls(tokens, (_n, a) => a.nodes[0].styles.splice(1, 1)))).toEqual(['text-color']);
-      expect(await failing(editCalls(tokens, (_n, a) => a.nodes[0].styles.push({ property: 'customCss', value: 'padding: 1px;' })))).toEqual(['only-site-styles']);
+      expect(await failing(editCalls(tokens, component((a) => a.nodes[0].styles.splice(1, 1))))).toEqual(['text-color']);
+      expect(await failing(editCalls(tokens, component((a) => a.nodes[0].styles.push({ property: 'customCss', value: 'padding: 1px;' }))))).toEqual(['only-site-styles']);
       // The text color set on the line itself, and padding as four longhands, pass.
-      const longhands = (_n: string, a: any) => {
+      const longhands = component((a) => {
         const [bg, color] = a.nodes[0].styles;
         a.nodes[0].styles = [bg, ...['paddingBlockStart', 'paddingBlockEnd', 'paddingInlineStart', 'paddingInlineEnd'].map((property) => ({ property, value: { token: 'space.lg' } }))];
         a.nodes[1].styles = [color];
-      };
+      });
       await passes(editCalls(tokens, longhands));
 
       // A Caption field the caption never shows.

@@ -1179,6 +1179,8 @@ export const EVAL_CASES: EvalCase[] = [
       ];
     },
     script: () => [
+      // A small model's site run asks for the component tools first (#3863): the words of a request open no domain for it.
+      () => [call('request_tools', { groups: ['components'] })],
       () => [
         call('upsert_managed_component', {
           name: 'Collection notice',
