@@ -7,7 +7,7 @@ function resolve(tokens: Tokens, variation: { tokens: Record<string, unknown> } 
   const v = variation && Object.hasOwn(variation.tokens, id) ? variation.tokens[id] : tokens.find((t) => t.id === id)?.value;
   if (typeof v === 'string') return v;
   const ref = v && typeof v === 'object' ? (v as { token?: unknown }).token : undefined;
-  return typeof ref === 'string' && depth < 4 ? resolve(tokens, variation, ref, depth + 1) : undefined;
+  return typeof ref === 'string' && depth < 16 ? resolve(tokens, variation, ref, depth + 1) : undefined;
 }
 
 /**

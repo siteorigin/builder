@@ -164,6 +164,7 @@
   .np-option { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; min-height: 42px; }
   .np-variation { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; }
   .np-style { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 9px 0 6px; border: 1px solid var(--border); border-radius: 13px; background: var(--raised); color: var(--text-2); font: inherit; font-size: 12px; cursor: pointer; }
+  @media (forced-colors: active) { .np-style[data-on] { background: Highlight; color: HighlightText; forced-color-adjust: none; } }
   .np-style[data-on] { border-color: var(--accent, var(--text)); color: var(--text); box-shadow: 0 0 0 1px var(--accent, var(--text)); }
   .np-swatches { display: inline-flex; flex: none; }
   .np-swatches i { width: 16px; height: 16px; border-radius: 50%; box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 25%, transparent); }
