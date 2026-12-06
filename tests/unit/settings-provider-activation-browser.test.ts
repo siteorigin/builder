@@ -192,13 +192,9 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
   it('scrolls an expanded provider into view and offers no futile Try again for another provider\u2019s key (#3771)', async () => {
     await mount([hosted('openai', false), hosted('anthropic', false), local()], 'openai', 'local');
     // The harness has no stylesheet, so what is asked of the browser is what counts: the opened body, nearest edge.
-    await page.evaluate(() => {
-      const w = globalThis as unknown as { scrolled: string[] };
-      w.scrolled = [];
-      Element.prototype.scrollIntoView = function (this: Element, o?: boolean | ScrollIntoViewOptions) {
-        w.scrolled.push(`${this.id}:${typeof o === 'object' ? o.block : o}`);
-      };
-    });
+    await page.evaluate(
+      "window.scrolled = []; Element.prototype.scrollIntoView = function (o) { window.scrolled.push(this.id + ':' + (typeof o === 'object' ? o.block : o)); };"
+    );
     const scrolled = () => page.evaluate(() => (globalThis as unknown as { scrolled: string[] }).scrolled);
     await toggle('openai').click();
     await expect.poll(scrolled).toContain('settings-provider-openai:nearest');
