@@ -138,6 +138,9 @@ describe.skipIf(!browserInstalled)('the canvas on hover and scroll frames (#3885
     // The page is ready: the canvas takes it as shown and starts drawing on it.
     await send('ready', { path: home.route, title: 'Home' });
     await page.locator('main.canvas[data-frame="ready"]').waitFor();
+    // The canvas renders a few times more as the page's arrival settles (its outline fading, the strip measured): what
+    // is counted starts once it has stopped.
+    await settled();
   });
   afterEach(async () => {
     await context?.close();
@@ -147,6 +150,9 @@ describe.skipIf(!browserInstalled)('the canvas on hover and scroll frames (#3885
   const send = (type: string, payload: Record<string, unknown>) => frame.evaluate(([t, p]) => (window as unknown as { send(t: string, p: unknown): void }).send(t as string, p), [type, payload] as const);
   const got = () => frame.evaluate<Command[]>('window.got');
   const renders = () => page.evaluate<number>('so.renders()');
+  const settled = async () => {
+    for (let last = -1, now = await renders(); now !== last; last = now, now = await renders()) await page.waitForTimeout(400);
+  };
   const listens = () => page.evaluate<{ added: number; removed: number }>('({ ...window.listens })');
   const hover = (ref: ElementRef | null) => page.evaluate((r) => (globalThis as unknown as { so: { hover(r: unknown): void } }).so.hover(r), ref as unknown);
   const select = (ref: ElementRef | null) => page.evaluate((r) => (globalThis as unknown as { so: { select(r: unknown): void } }).so.select(r), ref as unknown);
@@ -203,11 +209,15 @@ describe.skipIf(!browserInstalled)('the canvas on hover and scroll frames (#3885
     // The page is asked to draw the selection's plain outline of its own as it scrolls.
     let ghost: string | null = null;
     await expect.poll(async () => (ghost = ((await got()).filter((m) => m.type === 'outlineGhost').at(-1)?.payload.spec as { key?: string } | null)?.key ?? null)).not.toBeNull();
+    // The page says it draws it: the editor's own steps aside (a render of the canvas, once).
+    await rects({ selected: [{ x: 20, y: 200, width: 500, height: 120 }], selectedDesc: desc, ghost: ghost! });
+    await page.locator('.overlay-layer.paged').waitFor();
     const before = { renders: await renders(), listens: await listens(), ghosts: (await got()).filter((m) => m.type === 'outlineGhost').length };
     for (let y = 180; y >= 0; y -= 20) {
       await rects({ selected: [{ x: 20, y, width: 500, height: 120 }], selectedDesc: desc, ghost: ghost! });
       await expect.poll(() => topOf(box)).toBe(`${y}px`);
     }
+    expect(await page.locator('.overlay-layer.paged').count()).toBe(1);
     expect((await renders()) - before.renders).toBe(0);
     // The page's own outline was asked for once, not again on each frame.
     expect((await got()).filter((m) => m.type === 'outlineGhost').length).toBe(before.ghosts);

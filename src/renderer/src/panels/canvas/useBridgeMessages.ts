@@ -107,13 +107,13 @@ export interface BridgeContext {
   setFormsView: Dispatch<SetStateAction<number>>;
   setLastSend: Dispatch<SetStateAction<FormSend | null>>;
   setMarkBoxes: Dispatch<SetStateAction<Record<string, Rect>>>;
-  setPaged: Dispatch<SetStateAction<string | null>>;
+  setPaged: (paged: string | null) => void;
   setReady: Dispatch<SetStateAction<boolean>>;
   setRetrying: Dispatch<SetStateAction<boolean>>;
   setSelTexts: Dispatch<SetStateAction<{ desc: string; texts: ReturnType<typeof selectedTextsOf> }>>;
   setSlotRects: Dispatch<SetStateAction<SlotBox[]>>;
   setSpacing: Dispatch<SetStateAction<FrameSpacing | null>>;
-  setTagHidden: Dispatch<SetStateAction<boolean>>;
+  setTagHidden: (hidden: boolean) => void;
   // The canvas's own steps the handler takes, bound for this render.
   arrivalScroll: (desc: BridgeDesc) => { desc: BridgeDesc; show: true } | { desc: BridgeDesc; show?: undefined };
   backToShownPage: (path: string) => void;

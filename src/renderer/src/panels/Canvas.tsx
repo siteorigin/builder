@@ -362,7 +362,14 @@ export function Canvas() {
    *  kept (see the 'hover' report). */
   const heldHover = useRef(false);
   /** Escape hides the hover tag (WCAG 1.4.13) until the pointer moves to another element. */
-  const [tagHidden, setTagHidden] = useState(false);
+  const [tagHidden, setTagHiddenState] = useState(false);
+  // Set only when it changes: it is cleared for each element the pointer reaches (see the hover's subscription below).
+  const tagHiddenNow = useRef(false);
+  const setTagHidden = (hidden: boolean) => {
+    if (hidden === tagHiddenNow.current) return;
+    tagHiddenNow.current = hidden;
+    setTagHiddenState(hidden);
+  };
   // A name that goes away under the pointer (dismissed, or its element no longer hovered: see the hover's subscription
   // below) fires no pointer leave.
   useEffect(() => {
@@ -821,7 +828,14 @@ export function Canvas() {
    */
   const ghostKey = useRef<string | null>(null);
   const ghostSent = useRef<string | null | undefined>(undefined);
-  const [paged, setPaged] = useState<string | null>(null);
+  const [paged, setPagedState] = useState<string | null>(null);
+  // Set only when it changes: the page says it again with every report while it scrolls.
+  const pagedNow = useRef<string | null>(null);
+  const setPaged = (next: string | null) => {
+    if (next === pagedNow.current) return;
+    pagedNow.current = next;
+    setPagedState(next);
+  };
   const pagedWas = useRef(false);
   function syncGhost(force = false) {
     const key = ghostKey.current;
@@ -836,7 +850,7 @@ export function Canvas() {
   function ghostChanged() {
     // Not drawing the plain outline (nothing selected, Preview, a frame on its way, a control in use): whatever the page
     // said of its own no longer stands, and is not reused once the outline is drawn again before it says it anew.
-    if (!ghostKey.current) setPaged((p) => (p ? null : p));
+    if (!ghostKey.current) setPaged(null);
     syncGhost();
   }
   // A frame of another session knows nothing of it.
