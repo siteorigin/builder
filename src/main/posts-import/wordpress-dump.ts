@@ -38,9 +38,10 @@ const TABLES = {
 
 /**
  * Options read only to rebuild what WordPress's code would, and never kept: the active theme, the category a post
- * filed under none is addressed by, and the active plugins (whether an SEO plugin's primary category names an address).
+ * filed under none is addressed by, the active plugins (whether an SEO plugin's primary category names an address),
+ * and WooCommerce's address for its products.
  */
-const WORKING_OPTIONS = new Set(['stylesheet', 'default_category', 'active_plugins']);
+const WORKING_OPTIONS = new Set(['stylesheet', 'default_category', 'active_plugins', 'woocommerce_permalinks']);
 
 /** The SEO plugins whose primary category a post's address names while they are active, by their folder, with the meta key each keeps it in. */
 const PRIMARY_CATEGORY_PLUGINS: ReadonlyArray<readonly [string, string]> = [
@@ -78,13 +79,15 @@ const isDropped = (type: string, status: string) => DROPPED_TYPES.has(type) || t
 /** WordPress's own kinds of item besides pages and attachments, which `get_permalink` addresses as it does a post. */
 const BUILT_IN_TYPES = new Set(['post', 'revision', 'nav_menu_item', 'custom_css', 'customize_changeset', 'oembed_cache', 'user_request', 'wp_block', 'wp_template', 'wp_template_part', 'wp_global_styles', 'wp_navigation', 'wp_font_family', 'wp_font_face']);
 
-/** Custom post types well-known plugins register with an address that skips the structure's front (`with_front` false). */
-const FRONTLESS_TYPES = new Set(['product']);
-
 /** A row's values: an object with no prototype, as sql-dump.ts gives it. */
 type Row = Record<string, string | null>;
 const text = (row: Row, column: string) => row[column] ?? '';
 const trimmed = (row: Row, column: string) => text(row, column).trim();
+/** An ID as the number it is, however the dump wrote it (`011` is `11`, as MySQL reads it), so one item is never two. */
+const idOf = (row: Row, column: string) => {
+  const id = trimmed(row, column);
+  return /^\d+$/.test(id) ? id.replace(/^0+(?=\d)/, '') : id;
+};
 const POSITIVE_ID = /^[1-9]\d{0,19}$/;
 
 /** What is kept of the dump's rows as they stream past, put together once the whole dump has been read. */
@@ -112,7 +115,9 @@ class Kept {
   row({ table, values }: DumpRow): void {
     switch (table) {
       case 'posts': {
-        const id = trimmed(values, 'ID');
+        const id = idOf(values, 'ID');
+        values.ID = id;
+        values.post_parent = idOf(values, 'post_parent');
         const dropped = isDropped(trimmed(values, 'post_type'), trimmed(values, 'post_status'));
         if (!this.items.has(id)) {
           if (!dropped && !this.excluded.has(id)) this.changed = true;
@@ -126,25 +131,25 @@ class Kept {
       }
       case 'postmeta': {
         const key = text(values, 'meta_key');
-        const id = trimmed(values, 'post_id');
+        const id = idOf(values, 'post_id');
         if (!WORDPRESS_META_KEYS.has(key) || !this.items.has(id)) return;
-        push(this.meta, id, [trimmed(values, 'meta_id'), key, text(values, 'meta_value')]);
+        push(this.meta, id, [idOf(values, 'meta_id'), key, text(values, 'meta_value')]);
         return;
       }
       case 'terms':
-        this.terms.set(trimmed(values, 'term_id'), { name: text(values, 'name'), slug: trimmed(values, 'slug') });
+        this.terms.set(idOf(values, 'term_id'), { name: text(values, 'name'), slug: trimmed(values, 'slug') });
         return;
       case 'term_taxonomy':
-        this.taxonomies.set(trimmed(values, 'term_taxonomy_id'), { termId: trimmed(values, 'term_id'), taxonomy: trimmed(values, 'taxonomy'), parent: trimmed(values, 'parent') });
+        this.taxonomies.set(idOf(values, 'term_taxonomy_id'), { termId: idOf(values, 'term_id'), taxonomy: trimmed(values, 'taxonomy'), parent: idOf(values, 'parent') });
         return;
       case 'term_relationships': {
-        const id = trimmed(values, 'object_id');
-        if (this.items.has(id)) push(this.relationships, id, trimmed(values, 'term_taxonomy_id'));
+        const id = idOf(values, 'object_id');
+        if (this.items.has(id)) push(this.relationships, id, idOf(values, 'term_taxonomy_id'));
         return;
       }
       case 'users': {
         const name = trimmed(values, 'display_name');
-        if (name) this.users.set(trimmed(values, 'ID'), name);
+        if (name) this.users.set(idOf(values, 'ID'), name);
         return;
       }
       case 'options': {
@@ -207,7 +212,7 @@ export async function readDumpSite(open: () => AsyncIterable<Uint8Array>, { pref
   await readDump(open(), {
     tables: { posts: ['ID', 'post_type', 'post_status'] },
     ...at,
-    onRow: ({ values }) => (isDropped(trimmed(values, 'post_type'), trimmed(values, 'post_status')) ? dropped : items).add(trimmed(values, 'ID'))
+    onRow: ({ values }) => (isDropped(trimmed(values, 'post_type'), trimmed(values, 'post_status')) ? dropped : items).add(idOf(values, 'ID'))
   });
   for (const id of dropped) items.delete(id);
   const kept = new Kept(items, dropped);
@@ -277,7 +282,10 @@ function assemble(kept: Kept): WordPressSite {
   const activePlugins = active && typeof active === 'object' ? Object.values(active).filter((a): a is string => typeof a === 'string') : [];
   const primaryKeys = PRIMARY_CATEGORY_PLUGINS.filter(([folder]) => activePlugins.some((a) => a.startsWith(folder))).map(([, key]) => key);
   const uploads = { url: uploadsUrl(siteUrl || home, option('upload_path'), option('upload_url_path')), path: untrailed(option('upload_path')) };
-  const links = new Permalinks(home, option('permalink_structure'), posts, option('show_on_front') === 'page' ? option('page_on_front') : '', (id) => {
+  // WooCommerce's products are at its product base (`product` unless the shop chose another), never under the structure's front.
+  const shop = phpUnserialize(option('woocommerce_permalinks'));
+  const productBase = shop && typeof shop === 'object' && !Array.isArray(shop) && typeof shop.product_base === 'string' ? shop.product_base.replace(/^\/+|\/+$/g, '') : '';
+  const links = new Permalinks(home, option('permalink_structure'), posts, productBase && !productBase.includes('%') ? productBase : 'product', option('show_on_front') === 'page' ? option('page_on_front') : '', (id) => {
     const filed = (kept.relationships.get(id) ?? []).flatMap((tt) => {
       const t = filedAs.get(tt);
       return t?.taxonomy === 'category' ? [t] : [];
@@ -293,7 +301,7 @@ function assemble(kept: Kept): WordPressSite {
     const meta = metas.get(id) ?? NO_META;
     const filed = (kept.relationships.get(id) ?? []).flatMap((tt) => filedAs.get(tt) ?? []);
     filed.sort(byName);
-    const author = trimmed(p, 'post_author');
+    const author = idOf(p, 'post_author');
     if (kept.users.has(author)) authors.add(author);
     const fileUrl = type === 'attachment' ? attachmentUrl(p, meta, uploads) : '';
     const mimeType = type === 'attachment' ? trimmed(p, 'post_mime_type') : '';
@@ -413,6 +421,8 @@ class Permalinks {
     private readonly home: string,
     structure: string,
     private readonly posts: ReadonlyMap<string, Row>,
+    /** Where WooCommerce's products are addressed (`product`): from the site's root, as WooCommerce registers them. */
+    private readonly productBase: string,
     /** The page shown at the site's own address, when it shows one. */
     private readonly frontPage: string,
     /** The category path a post's address names for `%category%`. */
@@ -523,7 +533,7 @@ class Permalinks {
   private custom(p: Row, type: string): string {
     const path = this.hierarchical.has(type) ? this.uri(p) : trimmed(p, 'post_name');
     const addressed = ADDRESSED.has(this.status(p));
-    if (this.structure && addressed) return this.url(this.trailing(`${FRONTLESS_TYPES.has(type) ? this.root : this.front}${type}/${path}`));
+    if (this.structure && addressed) return this.url(this.trailing(type === 'product' ? `${this.root}${this.productBase}/${path}` : `${this.front}${type}/${path}`));
     if (addressed) return this.url(`?${encodeURIComponent(type)}=${path}`);
     return this.url(`?post_type=${encodeURIComponent(type)}&p=${trimmed(p, 'ID')}`);
   }

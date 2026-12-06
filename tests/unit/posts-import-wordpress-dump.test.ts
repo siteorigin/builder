@@ -496,6 +496,9 @@ describe('a WordPress database dump read into the site model (#3700)', () => {
       { id: 63, type: 'attachment', status: 'inherit', slug: 'b', title: 'B', date: '2019-08-01 00:00:00', parent: 62 }
     ];
     const site = await readDumpSite(chunks(dumpOf(at, 'wp_', [['upload_path', '/srv/media'], ['home', '']], extra)));
+    // A shop that chose its own base for its products' addresses.
+    const shop = await readDumpSite(chunks(dumpOf(at, 'wp_', [['woocommerce_permalinks', ser({ product_base: '/blog/shop/' })]], extra)));
+    expect(shop.items.find((i) => i.id === '60')!.link).toBe('https://riverside.example/blog/shop/mug/');
     const link = (id: string) => site.items.find((i) => i.id === id)!.link;
     // A site that names no address of its own is at WordPress's.
     expect(site.home).toBe('https://riverside.example');
@@ -548,8 +551,8 @@ describe('what a dump keeps private (#3700)', () => {
     expect(leaks(serialize(site).toString('latin1'))).toEqual([]);
     expect(leaks(JSON.stringify(site, (_, v) => (v instanceof Map ? Object.fromEntries(v) : v)))).toEqual([]);
     expect(site.items.map((i) => i.id)).toEqual(['5', '10', '11', '12', '13', '20', '21', '22', '23', '30', '40']);
-    // An order written over a post's ID takes the ID with it: nothing filed under it is kept.
-    const over: Post = { id: 11, type: 'shop_order', status: 'wc-completed', slug: 'order-2', title: `Order for ${PRIVATE.email}`, date: '2019-03-02 11:00:00', excerpt: PRIVATE.order, meta: [['footnotes', PRIVATE.order]] };
+    // An order written over a post's ID takes the ID with it, however the ID is written: nothing filed under it is kept.
+    const over: Post = { id: '011' as unknown as number, type: 'shop_order', status: 'wc-completed', slug: 'order-2', title: `Order for ${PRIVATE.email}`, date: '2019-03-02 11:00:00', excerpt: PRIVATE.order, meta: [['footnotes', PRIVATE.order]] };
     const overwritten = await readDumpSite(chunks(dumpOf(SITES[0], 'wp_', [], [over])));
     expect(overwritten.items.map((i) => i.id)).not.toContain('11');
     expect(leaks(JSON.stringify(overwritten, (_, v) => (v instanceof Map ? Object.fromEntries(v) : v)))).toEqual([]);
