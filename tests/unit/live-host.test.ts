@@ -793,11 +793,18 @@ describe('guests’ editor calls', () => {
     expect(changes().map((f) => (f as { payload: { snapshot: { revision: number } } }).payload.snapshot.revision)).toEqual([5]);
   });
 
-  it('gives up a connection whose backlog holds changes back without going down (#3888)', async () => {
+  it('gives up a connection whose backlog holds changes back without moving (#3888)', async () => {
     const h = editor({ timings: { eventsMs: 5, stalledMs: 60 } });
     const { socket } = await letIn(h);
-    socket.bufferedAmount = 9 * 1024 * 1024;
+    // Draining and filling again, never below the backlog, for longer than the deadline: moving, so kept.
     h.manager.editorChanged();
+    for (let i = 0; i < 20; i++) {
+      socket.bufferedAmount = (i % 2 ? 8.3 : 8.7) * 1024 * 1024;
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    expect(socket.closedWith).toBeNull();
+    // Where it is, and staying there: stopped.
+    socket.bufferedAmount = 9 * 1024 * 1024;
     await until(() => socket.closedWith !== null, 'the connection given up');
     expect(socket.closedWith).toBe(4000);
     expect(h.manager.state.phase).toBe('reconnecting');

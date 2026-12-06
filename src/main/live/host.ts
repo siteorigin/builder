@@ -1519,6 +1519,9 @@ export class LiveHostManager {
     const conn = run.conn;
     // Owed while the room is being taken back: sent once it is (onRoster).
     if (this.run !== run || run.phase !== 'active' || conn?.stage !== 'host' || !this.current(run)) return;
+    // What was seen of its backlog while a change was held counts only while that goes on without a break.
+    const before = conn.held;
+    conn.held = null;
     // Only to guests the host still lets in. When the relay lists one the host has removed, or whose access has ended
     // on the host's reckoning (a command the relay has not had yet, or refused), each of the others is sent its own.
     const listed = run.room!.participants.filter((p) => p.status === 'admitted');
@@ -1527,21 +1530,21 @@ export class LiveHostManager {
     if (!granted.length) return;
     // Still sending what went before (a large project goes in parts, to each guest in turn when not all are sent it):
     // the change waits until that has gone, and is then sent as it is by then, rather than piling up on the socket.
+    // A connection's backlog that moves at all (draining, or filling with the preview's answers, which give the
+    // connection up themselves past MAX_SOCKET_BACKLOG_BYTES) is moving; only one that stays exactly where it was for
+    // stalledMs has stopped.
     if (conn.socket.bufferedAmount > RPC_BACKLOG_BYTES) {
       const now = performance.now();
-      const held = (conn.held ??= { amount: Infinity, since: now });
-      if (conn.socket.bufferedAmount < held.amount) Object.assign(held, { amount: conn.socket.bufferedAmount, since: now });
-      else if (now - held.since > this.timings.stalledMs) {
-        conn.held = null;
-        return this.lost(conn, null);
-      }
+      const held = before ?? { amount: -1, since: now };
+      if (conn.socket.bufferedAmount !== held.amount) Object.assign(held, { amount: conn.socket.bufferedAmount, since: now });
+      else if (now - held.since > this.timings.stalledMs) return this.lost(conn, null);
+      conn.held = held;
       run.eventsTimer ??= setTimeout(() => {
         run.eventsTimer = null;
         this.sendEditor(run);
       }, this.timings.eventsMs);
       return;
     }
-    conn.held = null;
     const snapshot = this.ctx.guestSnapshot?.(run.workspaceKey);
     if (!snapshot || snapshot === run.sentSnapshot) return;
     const to: Array<string | undefined> = granted.length === listed.length ? [undefined] : granted.map((p) => p.guestId);

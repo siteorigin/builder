@@ -858,7 +858,8 @@ export class LiveGuestManager {
             join.busyTimer = setTimeout(() => {
               join.busyTimer = null;
               // Not while the host or the connection is away: their return asks for the project.
-              if (!join.ended && join.hostConnected && !join.reconnecting) void this.fetchSnapshot(join);
+              // Nor while a request is already under way: its answer is the one waited for.
+              if (!join.ended && join.hostConnected && !join.reconnecting && !join.fetching) void this.fetchSnapshot(join);
             }, delay);
           }
         }
