@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { OwnerRef } from '@shared/types';
+import type { InstanceNode, OwnerRef } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { applyOperations } from '@engine/apply';
 import { placementKey, switchBatch, switchProblem, switchRows } from '@engine/rebuilt-switch';
