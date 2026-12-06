@@ -63,7 +63,7 @@ describe('the import reader process (#3701)', () => {
     if (kind.kind !== 'wordpress' || !kind.backup) throw new Error(JSON.stringify(kind));
     const r = await ask({ kind: 'wordpress', path: file, withPages: true, backup: kind.backup });
     expect(r).toMatchObject({ ok: true, source: { kind: 'wordpress', label: 'riverside_archive.zip' } });
-    expect((r as Extract<ReadReply, { ok: true }>).source.posts.length).toBeGreaterThan(0);
+    expect((r as Extract<ReadReply, { source: unknown }>).source.posts.length).toBeGreaterThan(0);
     // Asked for as an export, it is not one.
     expect(await ask({ kind: 'wordpress', path: file })).toMatchObject({ ok: false });
   });
