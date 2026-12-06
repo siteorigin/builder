@@ -34,7 +34,7 @@ function specifiers(source: ts.SourceFile): string[] {
   (function walk(node: ts.Node) {
     if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) out.push(node.moduleSpecifier.text);
     else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument) && ts.isStringLiteral(node.argument.literal)) out.push(node.argument.literal.text);
-    else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword && node.arguments[0] && ts.isStringLiteral(node.arguments[0])) out.push(node.arguments[0].text);
+    else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword && node.arguments[0] && ts.isStringLiteralLike(node.arguments[0])) out.push(node.arguments[0].text);
     ts.forEachChild(node, walk);
   })(source);
   return out;
@@ -68,8 +68,8 @@ describe('the modules ProjectSession delegates to', () => {
     // And follows them all the way: the shared leaf reaches the project's types only through session-types.ts.
     expect(reached('src/main/project/session-shared.ts').get(resolve('src/shared/types.ts'))).toMatch(/session-types\.ts → src\/shared\/types\.ts$/);
     // Even a type named through import('…') counts.
-    const named = specifiers(ts.createSourceFile('x.ts', "let s: import('./session').ProjectSession; void import('./session.js');", ts.ScriptTarget.Latest, true));
-    expect(named.map((spec) => sourceOf(resolve('src/main/project/x.ts'), spec))).toEqual([resolve(SESSION), resolve(SESSION)]);
+    const named = specifiers(ts.createSourceFile('x.ts', "let s: import('./session').ProjectSession; void import('./session.js'); void import(`./session`);", ts.ScriptTarget.Latest, true));
+    expect(named.map((spec) => sourceOf(resolve('src/main/project/x.ts'), spec))).toEqual([resolve(SESSION), resolve(SESSION), resolve(SESSION)]);
   });
 
   it('are each reached from session.ts', () => {
@@ -82,13 +82,25 @@ describe('the modules ProjectSession delegates to', () => {
     expect(exported.length).toBeGreaterThan(70);
     const proto = session.ProjectSession.prototype as unknown as Record<string, unknown>;
     expect(exported.filter((name) => typeof proto[name] !== 'function')).toEqual([]);
-    // Each is a delegate that hands the session to the module's function of the same name.
-    const sessionSource = readFileSync(SESSION, 'utf8');
-    expect(exported.filter((name) => !new RegExp(`^  (private )?${name}\\(.*\\{\\n    return (savedVersions|aiRuns|externalChanges)\\.${name}\\(this\\.host[,)]`, 'm').test(sessionSource))).toEqual([]);
+    // Each is a delegate that hands the session, then every one of its own parameters in order, to the module's function
+    // of the same name.
+    const cls = ts.createSourceFile(SESSION, readFileSync(SESSION, 'utf8'), ts.ScriptTarget.Latest, true).statements.find((s): s is ts.ClassDeclaration => ts.isClassDeclaration(s) && s.name?.text === 'ProjectSession')!;
+    const delegates = new Map<string, string>();
+    for (const m of cls.members) {
+      const ret = ts.isMethodDeclaration(m) && m.body?.statements.length === 1 ? m.body.statements[0] : null;
+      const call = ret && ts.isReturnStatement(ret) && ret.expression && ts.isCallExpression(ret.expression) ? ret.expression : null;
+      if (!call || !ts.isPropertyAccessExpression(call.expression) || !ts.isIdentifier(call.expression.expression)) continue;
+      const name = (m as ts.MethodDeclaration).name.getText();
+      const params = (m as ts.MethodDeclaration).parameters.map((p) => p.name.getText());
+      const ns = call.expression.expression.text;
+      const forwards = call.arguments.map((a) => a.getText()).join(', ') === ['this.host', ...params].join(', ');
+      if (['savedVersions', 'aiRuns', 'externalChanges'].includes(ns) && call.expression.name.text === name && forwards) delegates.set(name, ns);
+    }
+    expect(exported.filter((name) => !delegates.has(name))).toEqual([]);
     // And none of the modules calls one of those functions itself: always through the session, where a spy sees it.
     for (const entry of MODULES.slice(0, 3)) {
       const text = readFileSync(entry, 'utf8');
-      expect(exported.filter((name) => new RegExp(`(?<![.\\w])${name}\\(`).test(text.replace(new RegExp(`function ${name}\\(`, 'g'), '')))).toEqual([]);
+      expect(exported.filter((name) => new RegExp(`(?<![.\\w])${name}\\s*\\(`).test(text.replace(new RegExp(`function ${name}\\(`, 'g'), '')))).toEqual([]);
     }
   });
 
