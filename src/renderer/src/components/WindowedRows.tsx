@@ -92,8 +92,9 @@ export function WindowedRows<T extends RowShape>({ blocks, row, keep = [], api, 
   const pending = useRef(false);
   // The rows drawn per group (null before the first layout), and a count that moves on when a height changes.
   const [win, setWin] = useState<{ ranges: Map<string, Ranges> | null; v: number }>({ ranges: null, v: 0 });
-  // The row last revealed, kept in the page until another is.
+  // The row last revealed, kept in the page until the caller keeps it (focused, selected) or another is revealed.
   const revealed = useRef<string | null>(null);
+  const frame = useRef(0);
   // Each row by key, and where it is: its group and index. Made in render, for the render's own use and the handlers'.
   const at = new Map<string, { group: string; index: number }>();
   const byKey = new Map<string, T>();
@@ -239,6 +240,7 @@ export function WindowedRows<T extends RowShape>({ blocks, row, keep = [], api, 
   // where it was, and the window moves to the view, before the frame is painted.
   useLayoutEffect(() => {
     now.current = { blocks, keep, win, at, byKey };
+    if (revealed.current && keep.includes(revealed.current)) revealed.current = null;
     const changed = measure();
     holdAnchor();
     const next = windowNow();
@@ -249,11 +251,13 @@ export function WindowedRows<T extends RowShape>({ blocks, row, keep = [], api, 
     // Rows whose height depends on which others are drawn never settle: stop chasing them for the rest of the frame,
     // and take up what is left in the next.
     if (passes.current++ === 0)
-      requestAnimationFrame(() => {
+      frame.current = requestAnimationFrame(() => {
+        frame.current = 0;
         passes.current = 0;
         if (!pending.current) return;
         pending.current = false;
-        setWin((w) => ({ ranges: windowNow() ?? w.ranges, v: w.v + 1 }));
+        const ranges = windowNow();
+        setWin((w) => ({ ranges: ranges ?? w.ranges, v: w.v + 1 }));
       });
     if (passes.current > MAX_PASSES) return void (pending.current = true);
     setWin((w) => ({ ranges: next ?? w.ranges, v: w.v + (moved ? 1 : 0) }));
@@ -280,6 +284,10 @@ export function WindowedRows<T extends RowShape>({ blocks, row, keep = [], api, 
     return () => {
       box.removeEventListener('scroll', onScroll);
       ro?.disconnect();
+      cancelAnimationFrame(frame.current);
+      frame.current = 0;
+      passes.current = 0;
+      pending.current = false;
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 

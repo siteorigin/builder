@@ -240,17 +240,36 @@ describe.skipIf(!browserInstalled)('Layers on a long page (#3889)', { timeout: 6
     // Focus gone elsewhere (not into a menu) lets the row go.
     await page.evaluate(`(() => { const b = document.createElement('button'); document.body.appendChild(b); b.focus(); })()`);
     await expect.poll(() => row(long.sections[3]).count()).toBe(0);
-    // Its menu open, the tree scrolled away: closing the menu brings focus back to the row.
+    // Focus left to the page itself lets the row go too.
     await scrollTo(0);
-    await row(long.sections[3]).waitFor();
-    await focusRow(long.sections[3]);
-    await page.keyboard.press('Shift+F10');
-    await page.locator('[role="menu"]').first().waitFor();
+    await row(long.sections[5]).waitFor();
+    await focusRow(long.sections[5]);
+    await page.evaluate(`document.activeElement.blur()`);
     await scrollTo(6000);
     await expect.poll(() => row(long.sections[0]).count()).toBe(0);
-    expect(await row(long.sections[3]).count()).toBe(1);
+    await expect.poll(() => row(long.sections[5]).count()).toBe(0);
+    // And focus stays where it was left, the view where it was scrolled to.
+    expect(await focused()).toBeNull();
+    expect(await page.evaluate<number>(`document.querySelector('.layers-tree').scrollTop`)).toBeGreaterThan(5000);
+    // Sections selected together, the menu opened from one that is not the selection's primary row, the tree scrolled
+    // away: that row stays drawn (only focus holds it), and closing the menu brings focus back to it.
+    await scrollTo(0);
+    await row(long.sections[3]).waitFor();
+    await row(long.sections[0]).locator('.layer-name').click();
+    await row(long.sections[3]).locator('.layer-name').click({ modifiers: ['Shift'] });
+    await expect.poll(() => page.evaluate<number>(`document.querySelectorAll('.layers-tree [aria-selected="true"]').length`)).toBe(4);
+    const primary = await selected();
+    const other = [long.sections[1], long.sections[2]].find((n) => n !== primary)!;
+    // Its menu opened where the pointer is (Shift+F10's, beside the row, keeps the row in view itself).
+    await focusRow(other);
+    await row(other).locator('.layer-name').click({ button: 'right' });
+    await page.locator('[role="menu"]').first().waitFor();
+    expect(await selected()).toBe(primary);
+    await scrollTo(6000);
+    await expect.poll(() => row(long.sections[6]).count()).toBe(0);
+    expect(await row(other).count()).toBe(1);
     await page.keyboard.press('Escape');
-    await expect.poll(focused).toBe(long.sections[3]);
+    await expect.poll(focused).toBe(other);
   });
 
   it('draws the rows a far row sits inside, above it, though they are out of view', async () => {

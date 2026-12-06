@@ -517,15 +517,28 @@ export function LayersPanel() {
   // The row keyboard focus is on stays drawn wherever the tree scrolls: a rename in it, or the next arrow from it.
   const [focusedKey, setFocusedKey] = useState<string | null>(null);
   useEffect(() => {
-    const onFocus = (e: FocusEvent) => {
-      const t = e.target instanceof Element ? e.target : null;
-      // Focus in a menu (opened from the row) leaves the row drawn, for focus to come back to; anywhere else lets it go,
-      // and the tree's tab stop goes back to the selection's row.
+    // Read once focus has settled (a blur to the page itself has no focusin of its own).
+    let timer = 0;
+    const settle = () => {
+      const t = document.activeElement;
+      // Focus in a menu or dialog (opened from the row) leaves the row drawn, for focus to come back to; anywhere else
+      // lets it go, and the tree's tab stop goes back to the selection's row.
       if (t && treeRef.current?.contains(t)) setFocusedKey(keyOfRow(t));
-      else if (!t?.closest('[role="menu"]')) setFocusedKey(null);
+      else if (!t?.closest('[role="menu"], [role="dialog"], [role="alertdialog"]')) setFocusedKey(null);
+    };
+    const onFocus = (e: FocusEvent) => {
+      clearTimeout(timer);
+      // Into a row: pinned now, before a scroll can take the row away.
+      if (e.type === 'focusin' && e.target instanceof Element && treeRef.current?.contains(e.target)) return settle();
+      timer = window.setTimeout(settle);
     };
     document.addEventListener('focusin', onFocus, true);
-    return () => document.removeEventListener('focusin', onFocus, true);
+    document.addEventListener('focusout', onFocus, true);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener('focusin', onFocus, true);
+      document.removeEventListener('focusout', onFocus, true);
+    };
   }, []);
   // The rows that are the selection (one, or the slot picked for Insert), as their rows mark themselves primary.
   const primary = useMemo(() => {
@@ -605,6 +618,9 @@ export function LayersPanel() {
     };
     const reconcile = () => {
       const adrift = !document.activeElement || document.activeElement === document.body;
+      // A row focus left (to the page itself) is let go as the tree scrolls: still in the tree, it was not lost. A focused
+      // row is never scrolled away (focus keeps it drawn).
+      if (last && !last.row.isConnected && itemIndex(last.row.dataset.row) >= 0) last = null;
       const lost = !!last && !last.row.isConnected && adrift;
       const any = nav.items().length > 0;
       // A delete from the bar names its own place, ahead of wherever focus last was in the tree.
