@@ -3,13 +3,13 @@
  * objects that are their names' content.
  */
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import git from 'isomorphic-git';
 import * as nodeFs from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { objectId, packIndexOids, writePack, type PackObject } from '../../src/main/git/pack';
+import { KEEP_NOTE, objectId, packIndexOids, writePack, type PackObject } from '../../src/main/git/pack';
 import { detectSystemGit } from '../../src/main/git/system-git';
 
 const found = await detectSystemGit();
@@ -39,7 +39,10 @@ describe('writing a pack', () => {
     const all = [small, mid, big, empty, tree, commit];
     const written = await writePack(packDir(), all.length, all);
     expect(written?.oids.sort()).toEqual(all.map((o) => o.oid).sort());
-    expect(readdirSync(packDir()).sort()).toEqual([`${written!.name}.idx`, `${written!.name}.pack`]);
+    // Kept from a stock Git's repack until the caller removes its `.keep`.
+    expect(readdirSync(packDir()).sort()).toEqual([`${written!.name}.idx`, `${written!.name}.keep`, `${written!.name}.pack`]);
+    expect(written!.keep).toBe(join(packDir(), `${written!.name}.keep`));
+    expect(readFileSync(written!.keep!, 'utf8')).toMatch(KEEP_NOTE);
     expect(packIndexOids(readFileSync(join(packDir(), `${written!.name}.idx`)))?.sort()).toEqual(all.map((o) => o.oid).sort());
     for (const o of all) {
       const read = await git.readObject({ fs: nodeFs, gitdir, oid: o.oid, format: 'content' });
@@ -71,7 +74,21 @@ describe('writing a pack', () => {
     expect(readdirSync(packDir())).toEqual([]);
   });
 
-  it('reads no index it does not know', () => {
+  it('makes no .keep over one that is there, and leaves that one to its owner', async () => {
+    const o = obj('blob', Buffer.from('kept'));
+    const first = await writePack(packDir(), 1, [o]);
+    const again = await writePack(packDir(), 1, [o]);
+    expect(again).toMatchObject({ name: first!.name, keep: null });
+    expect(existsSync(first!.keep!)).toBe(true);
+  });
+
+  it('reads no index it does not know, nor one of a pack the bundled Git cannot read', async () => {
     expect(packIndexOids(Buffer.from('not an index'))).toBeNull();
+    const written = await writePack(packDir(), 1, [obj('blob', Buffer.from('x'))]);
+    const idx = readFileSync(join(packDir(), `${written!.name}.idx`));
+    // A table of large offsets, as a pack past 2 GiB has, before the two checksums.
+    const withLarge = Buffer.concat([idx.subarray(0, idx.byteLength - 40), Buffer.alloc(8), idx.subarray(idx.byteLength - 40)]);
+    expect(packIndexOids(idx)).toHaveLength(1);
+    expect(packIndexOids(withLarge)).toBeNull();
   });
 });

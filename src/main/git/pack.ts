@@ -9,6 +9,7 @@
  */
 import { createHash, randomBytes } from 'node:crypto';
 import { promises as fs } from 'node:fs';
+import type { FileHandle } from 'node:fs/promises';
 import { join } from 'node:path';
 import { crc32, deflateSync } from 'node:zlib';
 import { renameReplacing, syncDir } from '../project/fsutil';
@@ -55,7 +56,16 @@ export interface WrittenPack {
   name: string;
   /** The objects in it, by name: those given, less any that were not their name's content. */
   oids: Oid[];
+  /** The `.keep` this write made beside it (KEEP_NOTE), for the caller to remove; null when one was there already. */
+  keep: string | null;
 }
+
+/**
+ * What a `.keep` the app makes says: which computer and process it is for, so one an exited process left is known and
+ * cleared (repo.ts sweep). While it is there a stock Git's repack leaves the pack as it is.
+ */
+export const keepNote = (host: string, pid: number) => `siteorigin ${host} ${pid}\n`;
+export const KEEP_NOTE = /^siteorigin ([0-9a-f]{8}) (\d+)\n$/;
 
 /**
  * Write `objects` (at most `count` of them, in the order given) as one pack in `packDir`, with its index; null when none
@@ -66,7 +76,6 @@ export async function writePack(packDir: string, count: number, objects: AsyncIt
   const tmpPack = join(packDir, `${TMP_PACK_PREFIX}${tag}`);
   const tmpIdx = join(packDir, `${TMP_IDX_PREFIX}${tag}`);
   const entries: Array<{ oid: Oid; offset: number; crc: number }> = [];
-  let named: string[] = [];
   try {
     const handle = await fs.open(tmpPack, 'wx+');
     const hash = createHash('sha1');
@@ -84,11 +93,7 @@ export async function writePack(packDir: string, count: number, objects: AsyncIt
         const all = Buffer.concat(buffered);
         buffered = [];
         bufferedBytes = 0;
-        for (let at = 0; at < all.byteLength; ) {
-          const { bytesWritten } = await handle.write(all, at, all.byteLength - at);
-          if (bytesWritten <= 0) throw new Error('The disk took none of a pack being written.');
-          at += bytesWritten;
-        }
+        await writeAll(handle, all);
       }
     };
     let checksum: Buffer;
@@ -114,12 +119,12 @@ export async function writePack(packDir: string, count: number, objects: AsyncIt
         // Fewer than promised: the count is put right and the checksum taken again over the whole file.
         const fixed = Buffer.alloc(4);
         fixed.writeUInt32BE(entries.length, 0);
-        await handle.write(fixed, 0, 4, 8);
+        await writeAll(handle, fixed, 8);
         const again = createHash('sha1');
         for await (const chunk of handle.createReadStream({ start: 0, end: offset - 1, autoClose: false })) again.update(chunk as Buffer);
         checksum = again.digest();
       } else checksum = hash.digest();
-      await handle.write(checksum, 0, checksum.byteLength, offset);
+      await writeAll(handle, checksum, offset);
       await handle.sync();
     } finally {
       await handle.close();
@@ -158,31 +163,63 @@ export async function writePack(packDir: string, count: number, objects: AsyncIt
     }
 
     const name = `pack-${checksum.toString('hex')}`;
-    const pack = join(packDir, `${name}.pack`);
-    const index = join(packDir, `${name}.idx`);
-    // A pack of these very objects may be there already (made from the same objects before): it is this one.
-    await renameReplacing(tmpPack, pack);
-    named = [pack];
-    await renameReplacing(tmpIdx, index);
-    named = [pack, index];
-    await syncDir(packDir);
-    return { name, oids: sorted.map((e) => e.oid) };
-  } catch (e) {
-    if (named.length === 1) await fs.rm(named[0], { force: true }).catch(() => undefined);
-    throw e;
+    // Kept from a stock Git's repack until the caller has done with it, made before anything can find the pack.
+    const keepPath = join(packDir, `${name}.keep`);
+    const keep = await fs.writeFile(keepPath, keepNote(HOST, process.pid), { flag: 'wx' }).then(
+      () => keepPath,
+      (e: NodeJS.ErrnoException) => (e.code === 'EEXIST' ? null : Promise.reject(e))
+    );
+    try {
+      // The pack is on the disk, folder entry and all, before the index that makes readers use it.
+      await publish(tmpPack, join(packDir, `${name}.pack`));
+      await syncDir(packDir);
+      await publish(tmpIdx, join(packDir, `${name}.idx`));
+      await syncDir(packDir);
+    } catch (e) {
+      if (keep) await fs.rm(keep, { force: true }).catch(() => undefined);
+      throw e;
+    }
+    return { name, oids: sorted.map((e) => e.oid), keep };
   } finally {
+    // Only the temporary names: a pack or index once named may be another writer's of the same objects, in use.
     await fs.rm(tmpPack, { force: true }).catch(() => undefined);
     await fs.rm(tmpIdx, { force: true }).catch(() => undefined);
   }
 }
 
-/** The objects an index (version 2, as every Git since 1.5.2 writes) names; null for one this cannot read. */
+/** Write all of `bytes`, at `position` when given, or throw. */
+async function writeAll(handle: FileHandle, bytes: Buffer, position?: number): Promise<void> {
+  for (let at = 0; at < bytes.byteLength; ) {
+    const { bytesWritten } = await handle.write(bytes, at, bytes.byteLength - at, position === undefined ? null : position + at);
+    if (bytesWritten <= 0) throw new Error('The disk took none of a pack being written.');
+    at += bytesWritten;
+  }
+}
+
+/**
+ * Give a finished file its name. A pack is named by its checksum and its index by the same, so a file already there
+ * under that name (another writer made the same pack) holds these very bytes: it is kept as it is, never replaced,
+ * since a reader may have it open.
+ */
+async function publish(tmp: string, path: string): Promise<void> {
+  if ((await fs.lstat(path).catch(() => null))?.isFile()) return;
+  try {
+    await renameReplacing(tmp, path);
+  } catch (e) {
+    if (!(await fs.lstat(path).catch(() => null))?.isFile()) throw e;
+  }
+}
+
+/**
+ * The objects an index (version 2, as every Git since 1.5.2 writes) names; null for one this cannot read, or that the
+ * bundled Git cannot: one of a pack past 2 GiB, whose index holds a table of large offsets the bundled Git misreads.
+ */
 export function packIndexOids(idx: Uint8Array): Oid[] | null {
   const b = Buffer.from(idx.buffer, idx.byteOffset, idx.byteLength);
   if (b.byteLength < 8 + 256 * 4 + 40 || !b.subarray(0, 4).equals(IDX_MAGIC) || b.readUInt32BE(4) !== 2) return null;
   const count = b.readUInt32BE(8 + 255 * 4);
   const start = 8 + 256 * 4;
-  if (b.byteLength < start + count * (20 + 4 + 4) + 40) return null;
+  if (b.byteLength !== start + count * (20 + 4 + 4) + 40) return null;
   const out: Oid[] = new Array(count);
   for (let i = 0; i < count; i++) out[i] = b.toString('hex', start + i * 20, start + (i + 1) * 20);
   return out;
