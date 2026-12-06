@@ -12,6 +12,7 @@ import { deserialize, serialize } from 'node:v8';
 import { openRegularFile } from '../regular-file';
 import { keptItem, keptSiteHeader } from './wordpress-source';
 import type { WordPressItem, WordPressSite } from './wordpress-site';
+import type { ReportProgress } from './source';
 
 /** A site kept by a review's first read: its file, and the size and digest of what was written. */
 export interface KeptSite {
@@ -25,8 +26,11 @@ const BLOCK_BYTES = 1024 * 1024;
 
 const changed = () => new Error('What the review read changed on this computer. Choose Import posts again.');
 
-/** Write what a review keeps of `site` to `file`, which must not exist yet. Nothing is left behind when it can't be. */
-export async function keepSite(site: WordPressSite, file: string): Promise<Pick<KeptSite, 'bytes' | 'sha256'>> {
+/**
+ * Write what a review keeps of `site` to `file`, which must not exist yet. Nothing is left behind when it can't be.
+ * `progress` is told how many of its items are written (#3691).
+ */
+export async function keepSite(site: WordPressSite, file: string, progress?: ReportProgress): Promise<Pick<KeptSite, 'bytes' | 'sha256'>> {
   const hash = createHash('sha256');
   const handle = await fs.open(file, 'wx', 0o600);
   let bytes = 0;
@@ -61,8 +65,13 @@ export async function keepSite(site: WordPressSite, file: string): Promise<Pick<
       held += 4 + data.length;
       if (held >= BLOCK_BYTES) await flush();
     };
-    await put({ ...keptSiteHeader(site), items: site.items.length });
-    for (const item of site.items) await put(keptItem(item));
+    const total = site.items.length;
+    await put({ ...keptSiteHeader(site), items: total });
+    progress?.({ phase: 'keep', done: 0, total });
+    for (let i = 0; i < total; i++) {
+      await put(keptItem(site.items[i]));
+      progress?.({ phase: 'keep', done: i + 1, total });
+    }
     await flush();
     await handle.close();
   } catch (e) {
@@ -73,8 +82,11 @@ export async function keepSite(site: WordPressSite, file: string): Promise<Pick<
   return { bytes, sha256: hash.digest('hex') };
 }
 
-/** The site `kept` holds, or a rejection, saying why, when its file is gone or is not exactly the bytes written. */
-export async function keptSite(kept: KeptSite): Promise<WordPressSite> {
+/**
+ * The site `kept` holds, or a rejection, saying why, when its file is gone or is not exactly the bytes written.
+ * `progress` is told how much of the file is read (#3691), as reading a file is.
+ */
+export async function keptSite(kept: KeptSite, progress?: ReportProgress): Promise<WordPressSite> {
   // A regular file, never through a link, and never other than what was written: one that grew is refused unread.
   const { handle, stat } = await openRegularFile(kept.file).catch(() => {
     throw changed();
@@ -98,6 +110,7 @@ export async function keptSite(kept: KeptSite): Promise<WordPressSite> {
           hash.update(next.subarray(got, got + r));
           read += r;
           got += r;
+          progress?.({ phase: 'file', done: read, total: kept.bytes });
         }
         buf = next;
         at = 0;

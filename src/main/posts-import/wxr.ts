@@ -150,11 +150,11 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
   const root = dirname(file);
   const realRoot = await fs.realpath(root);
   const label = basename(file);
-  const site = keeping && 'from' in keeping ? await keptSite(keeping.from) : readWxr(await exportText(realRoot, file, label, progress), label, progress);
+  const site = keeping && 'from' in keeping ? await keptSite(keeping.from, progress) : readWxr(await exportText(realRoot, file, label, progress), label, progress);
   let kept: WordPressRead['kept'];
   if (keeping && 'keep' in keeping) {
     // Kept before it is converted, which lets go of its items.
-    kept = await keepSite(site, keeping.keep).catch(() => {
+    kept = await keepSite(site, keeping.keep, progress).catch(() => {
       throw new Error(`${label} was read, but the review could not keep what was read on this computer. Check that there is space on the disk, then try again.`);
     });
   }

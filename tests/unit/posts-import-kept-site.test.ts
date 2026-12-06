@@ -15,6 +15,7 @@ import { postMeta } from '../../src/main/posts-import/wordpress-meta';
 import { folderLookup } from '../../src/main/posts-import/pictures';
 import type { WordPressItem, WordPressSite } from '../../src/main/posts-import/wordpress-site';
 import type { KnownPosts } from '../../src/main/posts-import/source';
+import type { PostReadProgress } from '../../src/shared/api';
 
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'posts-import-kept-')));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
@@ -198,8 +199,15 @@ describe('the site a review keeps (#3699)', { timeout: 60_000 }, () => {
     const item = (i: number, content = `<p>${i}</p>`): WordPressItem => ({ id: String(i), type: 'post', status: 'publish', password: false, date: '2020-01-02 00:00:00', dateGmt: '', modified: '', modifiedGmt: '', slug: `p${i}`, parent: '', menuOrder: 0, title: `P${i}`, content, excerpt: '', author: '', link: '', terms: [], meta: postMeta([['_thumbnail_id', String(i)]]) });
     const site: WordPressSite = { home: 'https://riverside.example', siteKey: '', name: 'Bakery', language: 'en', terms: [], authors: [], items: [item(0, big), ...Array.from({ length: 5000 }, (_, i) => item(i + 1))] };
     const keep = join(mkdtempSync(join(scratch, 'read-')), 'site.bin');
-    const kept = await keepSite(site, keep);
-    const back = await keptSite({ file: keep, ...kept });
+    // Each step of writing and reading it back is said, so a slow disk is never taken for a reader that stopped (#3691).
+    const writing: PostReadProgress[] = [];
+    const reading: PostReadProgress[] = [];
+    const kept = await keepSite(site, keep, (p) => writing.push(p));
+    const back = await keptSite({ file: keep, ...kept }, (p) => reading.push(p));
+    expect([writing[0], writing.at(-1), writing.length]).toEqual([{ phase: 'keep', done: 0, total: 5001 }, { phase: 'keep', done: 5001, total: 5001 }, 5002]);
+    expect(reading.at(-1)).toEqual({ phase: 'file', done: kept.bytes, total: kept.bytes });
+    expect(reading.length).toBeGreaterThan(2);
+    expect(reading.every((p, i) => p.phase === 'file' && (i === 0 || p.done > reading[i - 1].done))).toBe(true);
     expect(back.items).toHaveLength(5001);
     expect(back.items[0].content).toBe(big);
     expect(back.items.map((i) => i.id)).toEqual(site.items.map((i) => i.id));
