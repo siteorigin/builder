@@ -53,7 +53,7 @@ describe('WordPress menus read from an export (#3706)', () => {
 
   it('reads the same menus from what a review keeps of the site', async () => {
     const site = readWxr(menuExport(), 'export.xml');
-    const kept: WordPressSite = { ...keptSiteHeader(site), items: site.items.map(keptItem) };
+    const kept: WordPressSite = { ...keptSiteHeader(site), items: site.items.map((i) => keptItem(i)) };
     expect((await source(fresh(), kept)).menus).toEqual((await source(fresh())).menus);
   });
 
@@ -67,7 +67,7 @@ describe('WordPress menus read from an export (#3706)', () => {
       .replace('</channel>', '<wp:term><wp:term_id>40</wp:term_id><wp:term_taxonomy><![CDATA[product_cat]]></wp:term_taxonomy><wp:term_slug><![CDATA[breads]]></wp:term_slug><wp:term_name><![CDATA[Breads]]></wp:term_name></wp:term><wp:term><wp:term_id>41</wp:term_id><wp:term_taxonomy><![CDATA[product_cat]]></wp:term_taxonomy><wp:term_slug><![CDATA[cakes]]></wp:term_slug><wp:term_name><![CDATA[Cakes]]></wp:term_name></wp:term></channel>')
       .replace('</channel>', '<item><title><![CDATA[Opening hours card]]></title><wp:post_id>77</wp:post_id><wp:status><![CDATA[inherit]]></wp:status><wp:post_type><![CDATA[attachment]]></wp:post_type><wp:attachment_url><![CDATA[https://riverside.example/wp-content/uploads/hours.png]]></wp:attachment_url></item></channel>');
     const site = readWxr(xml, 'export.xml');
-    const kept: WordPressSite = { ...keptSiteHeader(site), items: site.items.map(keptItem) };
+    const kept: WordPressSite = { ...keptSiteHeader(site), items: site.items.map((i) => keptItem(i)) };
     const read = (await source(fresh())).menus;
     const left = (await source(fresh(), site)).menus![0].items.slice(-2).map((it) => it.label);
     expect(left).toEqual(['Opening hours card', 'Breads']);
