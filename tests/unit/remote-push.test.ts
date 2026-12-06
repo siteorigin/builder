@@ -15,7 +15,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createGitClient, type GitWorkerHandle } from '../../src/main/git/client';
 import { createGitService } from '../../src/main/git/service';
 import { openRepo } from '../../src/main/git/repo';
-import { checkPack, readOnly } from '../../src/main/git/remote';
+import { checkPack, pullRemote, readOnly } from '../../src/main/git/remote';
 import { readRemoteState, writeRemoteState } from '../../src/main/remote/binding';
 import { BUILDS_ON, GIT_LIMITS, GitError, PUBLISH_BRANCH, PUBLISH_EMAIL, SAVED_EMAIL, VERSIONS_BRANCH, type FileInput, type Identity, type Oid, type RemoteTarget } from '../../src/main/git/protocol';
 import { httpsGitTransport, type PushRequest, type RemoteGit } from '../../src/main/remote/transport';
@@ -609,6 +609,10 @@ describe.skipIf(!HOST_AVAILABLE && !process.env.CI)('a host’s branch that went
     }
     expect(await repo.resolveRef(PUBLISH_BRANCH), 'the pull itself moves no branch').toBe(first);
     expect(await repo.resolveRef(VERSIONS_BRANCH)).toBe(saved);
+    // Stopped before the branch here moved: still publications to pull, and pulled again without reading the host's.
+    expect(await git.compareRemote(root, target(h))).toEqual({ relation: 'ahead', tip: third, local: first });
+    expect(await git.pullRemote(root, target(h), first, third)).toEqual({ commit: third, tree: expect.stringMatching(/^[0-9a-f]{40}$/) });
+    expect(h.requests.filter((r) => r.said !== undefined), 'nothing fetched again').toHaveLength(fetches.length);
     expect((await repo.readCommit(third)).parents).toEqual([second]);
     expect(new TextDecoder().decode(await repo.readBlob(third, 'about.html'))).toBe('about');
     stockGit(['--git-dir', join(root, '.siteorigin', 'versions.git'), 'fsck', '--strict', '--no-dangling'], { cwd: root, home: root });
@@ -618,6 +622,28 @@ describe.skipIf(!HOST_AVAILABLE && !process.env.CI)('a host’s branch that went
     const fourth = await publish({ 'index.html': 'four' }, third);
     expect(await git.push(root, target(h), fourth)).toEqual({ previous: third, uploaded: true });
     expect(h.git(['rev-parse', PUBLISH_BRANCH]).trim()).toBe(fourth);
+  });
+
+  it('brings in a host’s history so a quit part way through leaves nothing named that lacks what it names', async () => {
+    const h = await host();
+    const git = client(h.ca);
+    const first = await publish({ 'index.html': 'one' }, null);
+    await git.push(root, target(h), first);
+    const second = hostCommit(h, [first], { 'index.html': 'two', 'about.html': 'about' }, PUBLISH_EMAIL);
+    let named = 0;
+    // The app quits once the first object of the import is named.
+    const quitting = openRepo(root, {
+      fault: async (at) => {
+        if (at === 'object-written' && ++named > 1) throw new Error('quit');
+      }
+    });
+    await expect(pullRemote(quitting, target(h), first, second, new AbortController().signal, { ca: h.ca })).rejects.toThrow('quit');
+    expect(named).toBeGreaterThan(1);
+    expect(await pullRemote(openRepo(root), target(h), first, second, new AbortController().signal, { ca: h.ca })).toMatchObject({ commit: second });
+    const repo = openRepo(root);
+    await repo.advanceRef(PUBLISH_BRANCH, second, first);
+    expect(new TextDecoder().decode(await repo.readBlob(second, 'about.html'))).toBe('about');
+    stockGit(['--git-dir', join(root, '.siteorigin', 'versions.git'), 'fsck', '--strict', '--no-dangling'], { cwd: root, home: root });
   });
 
   it('tells the host’s own history from publications made elsewhere, and brings none of it in', async () => {
@@ -679,6 +705,37 @@ describe.skipIf(!HOST_AVAILABLE && !process.env.CI)('a host’s branch that went
     expect(h.git(['for-each-ref', '--format=%(refname)', 'refs/heads/gh-pages']).trim()).toBe('');
   });
 
+  it('never takes history published over for this project’s own, though it be another project’s publications', async () => {
+    const h = await host();
+    const git = client(h.ca);
+    const repo = openRepo(root);
+    const mine = await publish({ 'index.html': 'mine' }, null);
+    // Another project's publications, on two branches of the host, the older on a third.
+    const older = hostCommit(h, [], { 'index.html': 'theirs, older' }, PUBLISH_EMAIL);
+    const theirs = hostCommit(h, [older], { 'index.html': 'theirs' }, PUBLISH_EMAIL);
+    h.git(['update-ref', 'refs/heads/gh-pages', theirs]);
+    h.git(['update-ref', 'refs/heads/old', older]);
+    const pages = target(h, undefined, 'refs/heads/gh-pages');
+    expect(await git.compareRemote(root, target(h))).toMatchObject({ relation: 'diverged', tip: theirs });
+    // Brought here to publish over, then stopped before anything was published: still the author's to choose.
+    await git.adoptRemote(root, target(h), theirs);
+    expect(await git.compareRemote(root, target(h))).toMatchObject({ relation: 'diverged', tip: theirs });
+    const tree = (await repo.readCommit(mine)).tree;
+    const recovery = await repo.writeCommit({ tree, parents: [theirs], author: APP, committer: APP, message: `Publish the website\n\n${BUILDS_ON}: ${theirs}\n` });
+    await repo.advanceRef(PUBLISH_BRANCH, recovery, mine);
+    expect(await git.push(root, target(h), recovery, [], { over: theirs })).toEqual({ previous: theirs, uploaded: true });
+    // The other branches at that history are not this project's: not said to be, and not pushed to unasked.
+    expect(await git.compareRemote(root, pages)).toMatchObject({ relation: 'diverged', tip: theirs });
+    expect(await git.compareRemote(root, target(h, undefined, 'refs/heads/old'))).toMatchObject({ relation: 'diverged', tip: older });
+    // A publication made to follow it, as one would be for a branch taken to hold an earlier publication.
+    const following = await repo.writeCommit({ tree, parents: [theirs], author: APP, committer: APP, message: 'Publish the website\n' });
+    await repo.advanceRef(PUBLISH_BRANCH, following, recovery);
+    const before = sends(h).length;
+    await expect(git.push(root, pages, following)).rejects.toMatchObject({ code: 'diverged', actual: theirs });
+    expect(sends(h)).toHaveLength(before);
+    expect(h.git(['rev-parse', 'refs/heads/gh-pages']).trim()).toBe(theirs);
+  });
+
   it('never publishes over a branch whose history holds a saved version', async () => {
     const h = await host();
     const git = client(h.ca);
@@ -697,7 +754,7 @@ describe('a host’s pack, looked at before it is read (#3896)', () => {
   };
   /** A pack of `entries`, each a type, its body, and the size its header gives (the body's own unless said). */
   const pack = (entries: Array<{ type: number; body: Buffer; size?: number; base?: Buffer }>) => {
-    const parts = [Buffer.from('PACK'), u32(2), u32(entries.length)];
+    const parts: Buffer[] = [Buffer.from('PACK'), u32(2), u32(entries.length)];
     for (const e of entries) {
       let size = e.size ?? e.body.length;
       const head: number[] = [];
@@ -741,6 +798,24 @@ describe('a host’s pack, looked at before it is read (#3896)', () => {
     const whole = pack([{ type: 3, body: Buffer.from('hello') }]);
     expect(code(() => checkPack(whole.subarray(0, whole.length - 24)))).toBe('unreachable');
     expect(code(() => checkPack(pack([{ type: 5, body: Buffer.from('x') }])))).toBe('unreachable');
+    // A version no Git writes.
+    const v9 = Buffer.from(whole);
+    v9.writeUInt32BE(9, 4);
+    expect(code(() => checkPack(v9))).toBe('unreachable');
+    // Anything between the last object and the checksum.
+    const body = whole.subarray(0, whole.length - 20);
+    const padded = Buffer.concat([body, Buffer.from('extra')]);
+    expect(code(() => checkPack(Buffer.concat([padded, createHash('sha1').update(padded).digest()])))).toBe('unreachable');
+  });
+
+  it('follows a delta only to the start of an object before it', () => {
+    // The first object's length in the pack: its one-byte header, then its compressed body.
+    const first = 1 + deflateSync(Buffer.from('hello')).length;
+    // A delta on it: its base's size, its result's, then one copy of five bytes from its start.
+    const delta = Buffer.from([5, 5, 0x90, 5]);
+    expect(code(() => checkPack(pack([{ type: 3, body: Buffer.from('hello') }, { type: 6, base: Buffer.from([first]), body: delta }]), limits))).toBeNull();
+    expect(code(() => checkPack(pack([{ type: 3, body: Buffer.from('hello') }, { type: 6, base: Buffer.from([first - 1]), body: delta }]), limits))).toBe('unreachable');
+    expect(code(() => checkPack(pack([{ type: 3, body: Buffer.from('hello') }, { type: 6, base: Buffer.from([first + 4]), body: delta }]), limits))).toBe('unreachable');
   });
 });
 

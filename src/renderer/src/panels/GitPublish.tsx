@@ -55,8 +55,8 @@ export function relationText(relation: GitRemoteRelation, branch: string, tip: s
     case 'ahead':
       return {
         tone: 'info',
-        message: `The branch “${branch}” holds pushes made elsewhere since this computer’s last${tip ? ` (${shortCommit(tip)})` : ''}. Pushing builds on them.`,
-        detail: 'Pull them to bring them here first. Pulling sends nothing and leaves your website as it is.'
+        message: `The branch “${branch}” holds pushes made elsewhere since this computer’s last${tip ? ` (${shortCommit(tip)})` : ''}. Pushing keeps them in the branch’s history, with your website as it is now on top.`,
+        detail: 'Pull them to bring them here first. Pulling only reads the branch: it changes nothing at the host, and leaves your website as it is.'
       };
     case 'diverged':
       return {
@@ -596,15 +596,15 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
             {outcome.tone === 'ok' ? <CircleCheck /> : outcome.tone === 'info' ? <Info /> : <CircleAlert />}
             <div className="export-note-body">
               <strong>{outcome.message}</strong>
-              {outcome.detail && <span>{outcome.detail}</span>}
+              {outcome.detail && <span id={`${bodyId}-detail`}>{outcome.detail}</span>}
               {remote && outcome.action?.bindingId === remote.bindingId && (
                 <div className="git-publish-actions" data-testid="git-publish-recovery">
                   {outcome.action.kind === 'pull' ? (
-                    <button type="button" className="btn" aria-disabled={anyBusy || readOnly || undefined} onClick={() => outcome.action?.kind === 'pull' && void pull(outcome.action)}>
+                    <button type="button" className="btn" aria-describedby={outcome.detail ? `${bodyId}-detail` : undefined} aria-disabled={anyBusy || readOnly || undefined} onClick={() => outcome.action?.kind === 'pull' && void pull(outcome.action)}>
                       Pull from branch
                     </button>
                   ) : (
-                    <button type="button" className="btn" aria-disabled={anyBusy || blocked || !author || editingAuthor || undefined} onClick={() => outcome.action?.kind === 'over' && void publish({ over: outcome.action })}>
+                    <button type="button" className="btn" aria-describedby={outcome.detail ? `${bodyId}-detail` : undefined} aria-disabled={anyBusy || blocked || !author || editingAuthor || undefined} onClick={() => outcome.action?.kind === 'over' && void publish({ over: outcome.action })}>
                       Publish over “{remote.branch}”
                     </button>
                   )}

@@ -39,6 +39,11 @@ export const SAVED_EMAIL = 'versions@siteorigin.invalid';
  * of the host's it follows, which the author was shown and chose to build on. Only that commit's history may be other
  * than publications in a publication's history; whatever a push sends must still be publications all the same.
  */
+/**
+ * The file in the versions repository's folder that lists, one a line, each host commit the author chose to publish
+ * over (#3896): that history is another's, however its commits are made, and never taken for this project's own.
+ */
+export const ADOPTED_FILE = 'siteorigin-adopted';
 export const BUILDS_ON = 'Builds-on';
 
 /** The commit the publication's message `message` names as the host's history it builds on (BUILDS_ON), or null. */

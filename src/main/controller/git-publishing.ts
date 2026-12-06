@@ -592,10 +592,16 @@ export class GitPublishing {
         const after = await this.remoteBlocked(s);
         if (after) return shownRemoteFailure(after);
         // Only from the publication the author was shown: one prepared here since is never left behind unseen.
+        // Stopped while it waited for the project's other writes: the branch is not moved.
         const moved = await this.context
-          .writeFence(s)(() => this.exports.repository(s.dir).advanceRef(PUBLISH_BRANCH, pulled.commit, local))
+          .writeFence(s)(async () => (run.signal.aborted ? 'stopped' : (await this.exports.repository(s.dir).advanceRef(PUBLISH_BRANCH, pulled.commit, local), 'moved')))
           .catch((e: unknown) => Promise.reject(e instanceof GitError && e.code === 'conflict' ? new GitError('conflict', 'A publication was prepared here since the branch was checked, so nothing was brought in. Check it again.', e.actual) : e));
-        if (!moved) return { ok: false, code: 'read-only', message: READ_ONLY };
+        if (moved === 'stopped') return stopped();
+        if (!moved) {
+          // Not this app's to write now: closed meanwhile, or taken over.
+          const blocked = await this.remoteBlocked(s);
+          return blocked ? shownRemoteFailure(blocked) : { ok: false, code: 'read-only', message: READ_ONLY };
+        }
         await this.exports.refreshPublishing(s);
         return { ok: true, commit: pulled.commit };
       } catch (e) {
