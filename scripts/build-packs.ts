@@ -11,8 +11,15 @@
  * Without one, or with `--committed`, the committed releases are checked against the lock. Either way, a release of a
  * pack the app no longer ships (a removed theme) is taken out of both folders.
  *
+ * The lock also records, for each release, the code of the components STATIC_HTML_CHECKS declares checked to render
+ * the same without JavaScript (staticHtml), which the generator reads to serve pages as plain HTML. A refresh rewrites
+ * it from the new releases, and stops before replacing anything when the code of an already checked component changed:
+ * look at that code again, then refresh accepting each by name (or take the component out of STATIC_HTML_CHECKS).
+ *
  *   npm run build:packs                   refresh from builder-themes when there is a checkout, else check
  *   npm run build:packs -- --committed    never refresh: check the committed releases (dev, build, packaging)
+ *   npm run build:packs -- --accept-static-html=foundation/hero.split
+ *                                         refresh, taking that checked component's changed code as looked at again
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync, realpathSync, rmSync } from 'node:fs';
@@ -28,6 +35,8 @@ import { LOCKED_RELEASES, LOCK_FILE, STAGING, committedReleaseProblems, findChec
 const root = process.cwd();
 const args = process.argv.slice(2);
 const committed = args.includes('--committed');
+/** Changed checked components taken as looked at again, as `pack/component` (`--accept-static-html=a/b,c/d`, repeatable). */
+const acceptedStaticHtml = new Set(args.filter((a) => a.startsWith('--accept-static-html=')).flatMap((a) => a.slice('--accept-static-html='.length).split(',').map((id) => id.trim()).filter(Boolean)));
 const started = Date.now();
 const ids = LOCKED_RELEASES.map((r) => r.id).join(', ');
 
@@ -75,7 +84,7 @@ async function refresh(checkout: string): Promise<void> {
   // Its bundled themes import this checkout's DSL and types through this run's path aliases, so they build against
   // this code. Only the bundled list is read: the repository's private themes are never built into this one.
   const { BUNDLED_THEMES } = (await import(pathToFileURL(join(checkout, 'themes', 'bundled.ts')).href)) as { BUNDLED_THEMES: AuthoredPack[] };
-  const staged = await refreshReleases(root, commit, BUNDLED_THEMES, (authored, dir) => stage(authored, checkout, dir));
+  const staged = await refreshReleases(root, commit, BUNDLED_THEMES, (authored, dir) => stage(authored, checkout, dir), LOCKED_RELEASES, acceptedStaticHtml);
   for (const s of staged) console.log(s.line);
   console.log(`Refreshed the committed releases and ${LOCK_FILE}: commit them together.`);
 }

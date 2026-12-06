@@ -19,12 +19,15 @@ function ownModule(from: string, spec: string): string | null {
   // An alias of the build's this walk does not know would pass as a package, and its modules would go unread.
   if (!base && spec.startsWith('@') && existsSync(resolve('src', spec.slice(1).split('/')[0]))) throw new Error(`${spec} (imported by ${from}) uses an alias this test does not list`);
   if (!base) return null;
+  // A JSON module is data: it loads nothing.
+  if (base.endsWith('.json') && existsSync(base)) return base;
   for (const file of [base, `${base}.ts`, `${base}.tsx`, join(base, 'index.ts')]) if (/\.tsx?$/.test(file) && existsSync(file)) return file;
   throw new Error(`${spec} (imported by ${from}) is not in the source`);
 }
 
 /** The specifiers a module loads before its own first line runs: its value imports and re-exports, never `import()`. */
 function staticImports(file: string): string[] {
+  if (file.endsWith('.json')) return [];
   const source = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, false, file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
   const specs: string[] = [];
   for (const node of source.statements) {

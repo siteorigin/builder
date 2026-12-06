@@ -150,6 +150,25 @@ export const BUNDLED_PACKS: readonly BundledPack[] = [
 /** The IDs of BUNDLED_PACKS, in their order. */
 export const BUNDLED_PACK_IDS: readonly string[] = BUNDLED_PACKS.map((p) => p.id);
 
+/**
+ * How a bundled theme's component was checked to render the same without scripts (#1754, #3810): `static` passes
+ * wherever it is placed, so it is declared only for code that needs no script whatever values and variants it is given; `header` is a site header passed by placement (it shows no notice as it sticks), whose phone
+ * menu a page served as plain HTML closes with HEADER_MENU_SCRIPT; `ticker` is a logo strip passed only while it wraps.
+ * `header` and `ticker` name Foundation's header and Logo strip contracts (src/generator/static-pages.ts).
+ */
+export type StaticHtmlCheck = 'static' | 'header' | 'ticker';
+
+/**
+ * A checked component as `resources/packs.lock.json` records it: its check and the SHA-256 of its source as the
+ * release ships it and as both exports ship it, without the editor's markers. `npm run build:packs` writes it from
+ * the release; nothing else does.
+ */
+export interface StaticHtmlRow {
+  check: StaticHtmlCheck;
+  shipped: string;
+  unmarked: string;
+}
+
 /** The release format this version of the app reads. */
 export const PACK_FORMAT = 2;
 export const PACK_MANIFEST = 'pack.json';
