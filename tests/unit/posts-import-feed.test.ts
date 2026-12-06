@@ -124,6 +124,11 @@ describe('the old WordPress feed address', () => {
     const there = commit(run(site(), { type: 'collection.create', collectionId: 'posts' }), await wordpress('https://riverside.example/blog/category'));
     expect(there.plan.feedRedirect?.lost).toBeDefined();
     expect(feedRules(there.after)).toEqual([]);
+    // A collection at /feed/ with no archive pages holds only its entries' addresses: the old feed still goes to the feed.
+    const plain = run(site(), { type: 'collection.create', collectionId: 'posts', route: '/feed/', pages: { detail: true, archive: false } });
+    const free = commit(plain, await wordpress());
+    expect(free.plan.feedRedirect).toEqual({ from: '/feed/' });
+    expect(feedRules(free.after)).toEqual(['/feed/']);
   });
 
   it('gives way to a post already here that now has the address only when that post is updated', async () => {

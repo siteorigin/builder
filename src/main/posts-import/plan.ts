@@ -1609,8 +1609,8 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
                       : 'it already sends visitors somewhere else'
                     : holder
                       ? heldBy(holder)
-                      : // The collection's own address and its archive folders, which the engine keeps for it.
-                        forCollection(from)
+                      : // The collection's own address and its archive folders, which the engine keeps for its archive.
+                        withPosts && archived && (lower(from) === lower(route) || underArchiveFolder(route, from, folders))
                         ? `it is the address of the ${name} collection's archive pages`
                         : null));
       // An address a post or page already here now has goes to it only when it is updated: skipping, it is free.
