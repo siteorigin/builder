@@ -533,7 +533,8 @@ export class HostingPublishing {
       .filter((a): a is HostingAccount => !!a && clean(a.id) && clean(a.name))
       .map((a) => {
         const denied = HOSTING_PROVIDER_KINDS[provider].filter((k) => Array.isArray(a.denied) && a.denied.includes(k));
-        return { id: a.id, name: a.name, ...(denied.length ? { denied } : {}) };
+        const sub = provider === 'cloudflare' && typeof a.workersSubdomain === 'string' && clean(a.workersSubdomain) ? a.workersSubdomain : null;
+        return { id: a.id, name: a.name, ...(denied.length ? { denied } : {}), ...(sub ? { workersSubdomain: sub } : {}) };
       });
   }
 
