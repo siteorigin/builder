@@ -68,8 +68,9 @@ const columnHtml = (html: string, which: 'primary' | 'secondary') =>
 afterAll(removeRendered);
 
 describe('Split layout (#669)', () => {
-  it('ships in every theme with two named slots and its four choices', () => {
-    for (const theme of listThemes()) {
+  it('ships in Foundation and its fixture with two named slots and its four choices', () => {
+    // Foundation's contract: another bundled theme offers the layouts it declares.
+    for (const theme of listThemes().filter((t) => ['foundation', 'foundation-alt'].includes(t.id))) {
       const def = theme.components.find((c) => c.componentId === 'layout.split')!;
       expect(def, theme.id).toBeDefined();
       expect([def.name, def.kind, def.category]).toEqual(['Split layout', 'code', 'layout']);

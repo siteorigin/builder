@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { listThemes } from '@catalogue/index';
+import { BUNDLED_PACK_IDS } from '@catalogue/pack';
 import { packTokenProblems } from '../../src/main/packs/build';
 import { checkSvelteSource, projectTokenVars } from '../../src/main/codecheck';
 import { tokenVarNames } from '@shared/styles';
@@ -75,7 +76,7 @@ describe('theme token names in component code', () => {
 describe('bundled themes', () => {
   it('name no CSS variable their own theme does not define', () => {
     // The committed releases, as the app loads them (tests/unit/setup.ts).
-    expect(listThemes().map((p) => p.id)).toEqual(['foundation', 'foundation-alt']);
+    expect(listThemes().map((p) => p.id)).toEqual(BUNDLED_PACK_IDS);
     for (const pack of listThemes()) expect(packTokenProblems(pack), pack.id).toEqual([]);
   });
 

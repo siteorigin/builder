@@ -703,25 +703,26 @@ export async function loadPackDir(dir: string, root: PackRoot, reviewed: Readonl
  * development fixture is the default theme, and a pack whose name sorts earlier would otherwise take it from Foundation. Folders the
  * list does not name follow, by name.
  */
-function bundledOrder(names: string[]): string[] {
+function bundledOrder(names: string[], bundledIds: readonly string[]): string[] {
   const rank = (name: string) => {
-    const i = BUNDLED_PACK_IDS.indexOf(name);
-    return i < 0 ? BUNDLED_PACK_IDS.length : i;
+    const i = bundledIds.indexOf(name);
+    return i < 0 ? bundledIds.length : i;
   };
   return [...names].sort((a, b) => rank(a) - rank(b) || (a < b ? -1 : a > b ? 1 : 0));
 }
 
 /**
  * Load every pack under these folders, in order. IDs are unique: a pack the person installed cannot replace one
- * shipped with the app, and when two installed packs claim one ID, neither loads.
+ * shipped with the app, and when two installed packs claim one ID, neither loads. `bundledIds` are the packs the app
+ * ships (BUNDLED_PACKS), in their order; a build or a test passes the list it declares.
  */
-export async function loadPacks(roots: PackRoot[]): Promise<{ packs: LoadedPack[]; refused: PackRefusal[] }> {
+export async function loadPacks(roots: PackRoot[], bundledIds: readonly string[] = BUNDLED_PACK_IDS): Promise<{ packs: LoadedPack[]; refused: PackRefusal[] }> {
   const found: Array<{ dir: string; root: PackRoot; loaded?: LoadedPack; refusal?: string }> = [];
   // The app's own packs load first: their code is what an installed pack may reuse unchanged.
   const reviewed = new Set<string>();
   for (const root of [...roots.filter((r) => r.source === 'bundled'), ...roots.filter((r) => r.source !== 'bundled')]) {
     const names = await fs.readdir(root.dir).catch(() => [] as string[]);
-    for (const name of root.source === 'bundled' ? bundledOrder(names) : names.sort()) {
+    for (const name of root.source === 'bundled' ? bundledOrder(names, bundledIds) : names.sort()) {
       if (name.startsWith('.')) continue;
       const dir = join(root.dir, name);
       try {
@@ -736,7 +737,7 @@ export async function loadPacks(roots: PackRoot[]): Promise<{ packs: LoadedPack[
   const refused: PackRefusal[] = [];
   const packs: LoadedPack[] = [];
   // A bundled pack's folder is named for it, so its ID stays the app's even when that release fails to load.
-  const bundled = new Set([...BUNDLED_PACK_IDS, ...found.filter((f) => f.root.source === 'bundled').map((f) => f.loaded?.pack.id ?? f.dir.split(sep).pop()!)]);
+  const bundled = new Set([...bundledIds, ...found.filter((f) => f.root.source === 'bundled').map((f) => f.loaded?.pack.id ?? f.dir.split(sep).pop()!)]);
   const userCount = new Map<string, number>();
   const fileOwner = new Map<string, string>();
   for (const f of found) if (f.loaded && f.root.source === 'user') userCount.set(f.loaded.pack.id, (userCount.get(f.loaded.pack.id) ?? 0) + 1);
