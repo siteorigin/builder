@@ -9121,7 +9121,11 @@ describe('source patches bound to a revision and a scope (#740)', () => {
       () => [call('r1', 'read_source', { definitionId: id })],
       (req) => {
         const r = resultOf(req);
-        long = `${sourceOf(session.state, id)}\n<!-- ${'x'.repeat(60_000)} -->\n`;
+        // One character over the 60,000 a source may hold, and no more: the run's instructions and tools leave a
+        // 100,000-token window little room beside a longer one.
+        const src = sourceOf(session.state, id);
+        long = `${src}\n<!-- ${'x'.repeat(60_001 - src.length - 11)} -->\n`;
+        expect(long).toHaveLength(60_001);
         return [call('p1', 'apply_source_patch', { definitionId: id, scope: site, expectedRevision: r.revision, expectedHash: r.hash, source: long })];
       },
       () => [call('r2', 'read_source', { definitionId: id })],
