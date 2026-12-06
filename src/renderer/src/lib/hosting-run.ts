@@ -19,7 +19,7 @@ import { noteSiteOnline } from '../panels/FirstSteps';
  * asked whether to replace it (#2656); `checked`: what Check what's live found after an upload whose outcome was unknown.
  */
 export type PublishOutcome =
-  | { kind: 'live'; receipt: HostingReceipt; host: string; siteName: string; warnings: string[]; notes: ExportNote[]; firstPublish: boolean; laterEdits: boolean; unverified?: string; /** Nothing was sent: the host already serves the website as it builds (#2651). */ upToDate?: true; /** The pages to send a test from, each with its kind of form: those of the forms new or changed since the last publish (#2657). */ formTests: HostingFormTest[]; /** The page of one of them a first publish's steps open (#3526). */ formPage: HostingFormPage | null; /** The way it went out, and the target it went to: shown only while that way is chosen. */ mode: HostingPublishMode; bindingId: string; /** What a first publish to a web server replaced, backed up first (#2659). */ backup?: WebServerBackup }
+  | { kind: 'live'; receipt: HostingReceipt; host: string; siteName: string; warnings: string[]; notes: ExportNote[]; firstPublish: boolean; laterEdits: boolean; unverified?: string; /** Nothing was sent: the host already serves the website as it builds (#2651). */ upToDate?: true; /** The pages to send a test from, each with its kind of form: those of the forms new or changed since the last publish (#2657). */ formTests: HostingFormTest[]; /** The page of one of them a first publish's steps open (#3526). */ formPage: HostingFormPage | null; /** An earlier deployment put back live (#3880), not a publish of the project. */ rolledBack?: true; /** The way it went out, and the target it went to: shown only while that way is chosen. */ mode: HostingPublishMode; bindingId: string; /** What a first publish to a web server replaced, backed up first (#2659). */ backup?: WebServerBackup }
   | { kind: 'failed'; code: string; message: string; warnings: string[]; details?: string; bindingId?: string; mode?: HostingPublishMode; backup?: WebServerBackup; /** What a browser sign-in lacks to publish there (#2637). */ permission?: HostingPermissionNeed }
   /** A web server whose identity needs the author's word before anything is sent to it (#2659). */
   | { kind: 'trust'; identity: WebServerIdentityShown; message: string; bindingId: string; mode?: HostingPublishMode; backup?: WebServerBackup; /** Asked as the app was restarted (#3340): once trusted, it is restarted again, never published, with a first publish's steps still to show. */ restart?: { firstPublish?: FirstPublishGuide } }
@@ -203,6 +203,11 @@ export interface RunOptions {
    * it: they show once it answers as that release.
    */
   firstPublish?: FirstPublishGuide;
+  /**
+   * Put one of the target's earlier deployments back live, and check it, in place of publishing (hostingRollback,
+   * #3880): `expectedLive` is what the target served as it was chosen. Nothing is built or sent.
+   */
+  rollback?: { deployId: string; expectedLive: string | null };
   /** False once whoever asked is gone (the dialog): nothing more is asked for, and nothing it comes to is shown. */
   alive?(): boolean;
 }
@@ -217,14 +222,18 @@ export async function startHostingRun(o: RunOptions): Promise<RunEnd> {
   if (job) return { kind: 'busy' };
   const j: Job = { id: newPublishId(), opening: o.opening, source: o.source, mode: o.mode, asked: false, stopAsked: false, finalizing: false };
   job = j;
-  // A restart (#3340) says so from the start: nothing of the website is prepared.
-  setState({ hostingRun: { id: j.id, opening: j.opening, source: j.source, provider: null, host: o.host, busy: true, progress: o.restart ? { id: j.id, stage: 'restart' } : null, stopping: false, finalizing: false, outcome: null } });
+  // A restart (#3340) or a rollback (#3880) says so from the start: nothing of the website is prepared.
+  const asIs = !!o.restart || !!o.rollback;
+  setState({ hostingRun: { id: j.id, opening: j.opening, source: j.source, provider: null, host: o.host, busy: true, progress: o.restart ? { id: j.id, stage: 'restart' } : o.rollback ? { id: j.id, stage: 'rollback' } : null, stopping: false, finalizing: false, outcome: null } });
   kept = null;
   // Only this publish's stages: one that has ended, or another editor's, says nothing here.
   const off = api.on('hosting:progress', (p: HostingProgress) => {
     if (job !== j || !p || p.id !== j.id) return;
-    // The host has it once its check there begins (a full site's) or it is recorded: it can no longer be called off.
-    if (p.stage === 'finalize' || p.stage === 'smoke') {
+    // A rollback's checks before the host is asked are its own, not a website's being prepared: said as the rollback.
+    if (o.rollback && p.stage === 'prepare') return void patch(j, { progress: { ...p, stage: 'rollback' } });
+    // The host has it once its check there begins (a full site's) or it is recorded, or a rollback is asked of it: it
+    // can no longer be called off.
+    if (p.stage === 'finalize' || p.stage === 'smoke' || (o.rollback && p.stage === 'rollback')) {
       j.finalizing = true;
       patch(j, { finalizing: true, stopping: false, progress: p });
     } else patch(j, { progress: p });
@@ -250,7 +259,7 @@ export async function startHostingRun(o: RunOptions): Promise<RunEnd> {
     // process is never asked for it.
     // A restart (#3340) sends nothing of the project: what is still being typed has nothing to do with it.
     const started = await afterEditsSettle(
-      () => (o.restart ? Promise.resolve({ problems: [], refused: null, finish: () => undefined }) : settleEdits()),
+      () => (asIs ? Promise.resolve({ problems: [], refused: null, finish: () => undefined }) : settleEdits()),
       async (): Promise<HostingPublishResult | RunStop | null> => {
         if (!current()) return null;
         if (j.stopAsked) return cancelled();
@@ -259,11 +268,12 @@ export async function startHostingRun(o: RunOptions): Promise<RunEnd> {
         if (!current()) return null;
         // Set the other way while its edits were saved or its checks ran (an undo, Site settings): nothing goes out,
         // and that is what it says, whatever its checks found for the way it was asked.
-        if (!o.restart && publishModeOf(getState().snapshot) !== j.mode) return { ok: false, code: 'unsupported-target', message: MODE_CHANGED, warnings: [] };
+        if (!asIs && publishModeOf(getState().snapshot) !== j.mode) return { ok: false, code: 'unsupported-target', message: MODE_CHANGED, warnings: [] };
         if (go === false) return null;
         if (go !== true && 'stop' in go) return go;
         j.asked = true;
         if (o.restart) return await api.project.hostingRestartApp({ bindingId: binding.id, id: j.id });
+        if (o.rollback) return await api.project.hostingRollback({ bindingId: binding.id, deployId: o.rollback.deployId, expectedLive: o.rollback.expectedLive, id: j.id });
         const checked = o.checked?.();
         return await api.project.hostingPublish({ bindingId: binding.id, mode: j.mode, id: j.id, published: o.published(), ...(checked !== undefined ? { checked } : {}), ...(o.replaceLive ? { replaceLive: o.replaceLive } : {}), ...(o.force ? { force: true } : {}), ...(o.replaceSite ? { replaceSite: true as const } : {}), ...(o.hostProtected ? { hostProtected: true } : {}), ...(go === true ? {} : go) });
       }
@@ -279,7 +289,7 @@ export async function startHostingRun(o: RunOptions): Promise<RunEnd> {
     // Live is online, whether or not anything is still there to say so. Not one that didn't answer visitors as it should
     // when checked (#2815): it may be private to the host's team.
     if (r.ok) noteSiteOnline(j.opening);
-    const receiptOutcome = (l: Extract<HostingPublishResult, { receipt: HostingReceipt }>) => ({ kind: 'live' as const, receipt: l.receipt, host: label, siteName: binding.siteName, warnings: l.warnings, notes: l.notes, firstPublish: l.firstPublish || !!o.firstPublish, formTests: o.firstPublish?.formTests ?? l.formTests ?? [], formPage: o.firstPublish ? o.firstPublish.formPage : (l.formPage ?? null), laterEdits: !!l.laterEdits, mode: j.mode, bindingId: binding.id, ...('backup' in l && l.backup ? { backup: l.backup } : {}) });
+    const receiptOutcome = (l: Extract<HostingPublishResult, { receipt: HostingReceipt }>) => ({ kind: 'live' as const, receipt: l.receipt, host: label, siteName: binding.siteName, warnings: l.warnings, notes: l.notes, firstPublish: l.firstPublish || !!o.firstPublish, formTests: o.firstPublish?.formTests ?? l.formTests ?? [], formPage: o.firstPublish ? o.firstPublish.formPage : (l.formPage ?? null), laterEdits: !!l.laterEdits, mode: j.mode, bindingId: binding.id, ...('backup' in l && l.backup ? { backup: l.backup } : {}), ...(o.rollback ? { rolledBack: true as const } : {}) });
     if (r.ok) say({ ...receiptOutcome(r), ...(r.upToDate ? { upToDate: true as const } : {}) });
     // Live at the host and recorded, but it did not answer as it should when checked there (#2524): its receipt, and why.
     else if (r.code === 'smoke-failed') say({ ...receiptOutcome(r), unverified: r.message, ...(r.upToDate ? { upToDate: true as const } : {}) });
@@ -402,6 +412,9 @@ export function hostingStageText(progress: Pick<HostingProgress, 'stage' | 'done
     case 'verify':
       if (progress.total === undefined) return { title: 'Checking the built files…', hint: 'Every page must be there, with nothing of the editor left in.' };
       return { title: 'Checking each page in a browser…', hint: 'Each page is opened as a visitor’s browser opens it.', count: `${progress.done ?? 0} of ${progress.total} ${progress.total === 1 ? 'page' : 'pages'} done` };
+    // An earlier deployment put back live (#3880): nothing is built or sent.
+    case 'rollback':
+      return { title: 'Rolling back…', hint: `Nothing is built or sent: ${host} is asked to serve the earlier deployment again, then its home page is checked.` };
     // A web server's Node.js app restarted again (#3340): nothing is built or sent.
     case 'restart':
       return { title: 'Restarting the app…', hint: 'Nothing is built or sent: the app is asked to restart, then checked once it runs the new version.' };

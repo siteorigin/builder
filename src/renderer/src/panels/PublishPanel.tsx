@@ -39,6 +39,7 @@ import type { PasswordHost } from '@shared/site-visibility';
 import { PublishEnvSection, keptText, type HostingEnvState } from './PublishEnv';
 import { PublishVisitorAccess } from './PublishVisitorAccess';
 import { PublishDomainsSection, type PublishDomainsProps } from './PublishDomains';
+import { PublishRollback } from './PublishRollback';
 
 /** What a host's own controls are given: its connection, the project's target when it is at this host, and the ways to change them. */
 export interface HostPanelProps {
@@ -243,6 +244,11 @@ export interface HostingState {
    * didn't answer as the release that publish put there. Nothing is built or sent.
    */
   restartApp(): Promise<void>;
+  /**
+   * Put the target's earlier deployment `deployId` back live in place of what it serves, and check it (#3880):
+   * `expectedLive` is what it served as the deployment was chosen. Nothing is built or sent.
+   */
+  rollback(deployId: string, expectedLive: string | null): Promise<void>;
   /** Put the last outcome away: the author kept the live site as it is. */
   dismiss(): void;
   /** The target of the way the website goes out, when a publish found its host no longer has it (#3073): Publish waits. */
@@ -508,6 +514,18 @@ export function useHostingPublish(opening: string | undefined, mode: HostingPubl
     await startHostingRun({ source: 'dialog', opening: at, mode, host: hostWithAccount(binding.provider, accountName), target: async () => ({ ...binding, ...(accountName ? { accountName } : {}) }), ready: async () => true, published: () => undefined, restart: true, ...(first ? { firstPublish: first } : {}), alive: () => mounted.current && live.current === at });
   }, [binding, bound, mode, publishable, busy, outcome]);
 
+  // Roll back to an earlier deployment (#3880): a run of its own in the publish's place, named and called off as a
+  // publish is until the host is asked. Nothing of the project is built or sent.
+  const rollback = useCallback(
+    async (deployId: string, expectedLive: string | null) => {
+      const at = live.current;
+      if (busy || holds.current || !at || !binding || binding.server) return;
+      const accountName = targetAccountName(bound, binding);
+      await startHostingRun({ source: 'dialog', opening: at, mode: binding.mode, host: hostWithAccount(binding.provider, accountName), target: async () => ({ ...binding, ...(accountName ? { accountName } : {}) }), ready: async () => true, published: () => undefined, rollback: { deployId, expectedLive }, alive: () => mounted.current && live.current === at });
+    },
+    [binding, bound, busy]
+  );
+
   const keep = () => keepOutcome(opening, outcome?.kind === 'live' ? outcome : null);
 
   // Check what's live (#2656): after an upload whose outcome was unknown, what the site serves now, recorded as the
@@ -597,7 +615,7 @@ export function useHostingPublish(opening: string | undefined, mode: HostingPubl
     }
   }, [binding?.id, hold, outcome, refresh]);
 
-  return { connections, binding, bindings, publishable, problem, busy, host: run?.host ?? '', progress: run?.progress ?? null, stopping: !!run?.stopping, finalizing: !!run?.finalizing, outcome, publish, cancel: cancelHostingRun, keep, refresh, setTarget, held, hold, refused, setRefused, pendingTarget, confirmTarget, checking, checkLive, restartApp, dismiss, trustServer, gone, settleGone };
+  return { connections, binding, bindings, publishable, problem, busy, host: run?.host ?? '', progress: run?.progress ?? null, stopping: !!run?.stopping, finalizing: !!run?.finalizing, outcome, publish, cancel: cancelHostingRun, keep, refresh, setTarget, held, hold, refused, setRefused, pendingTarget, confirmTarget, checking, checkLive, restartApp, rollback, dismiss, trustServer, gone, settleGone };
 }
 
 /** Where the files a publish to a web server replaced were backed up (#2659), with a way to show them. */
@@ -644,7 +662,8 @@ function RestartAppButton({ describedBy, disabled, primary = true, onRestart }: 
   );
 }
 
-export const liveTitle = (live: { host: string; unverified?: string }) => (live.unverified ? `Published to ${live.host}, but a check found a problem.` : `Your website is live on ${live.host}.`);
+export const liveTitle = (live: { host: string; unverified?: string; rolledBack?: true }) =>
+  live.rolledBack ? (live.unverified ? `Rolled back on ${live.host}, but a check found a problem.` : `Rolled back on ${live.host}: it serves the earlier deployment again.`) : live.unverified ? `Published to ${live.host}, but a check found a problem.` : `Your website is live on ${live.host}.`;
 
 /** Copying an address to the clipboard: how it went, and the copy. */
 function useCopyAddress(url: string): [copied: 'copied' | 'failed' | null, copy: () => Promise<void>] {
@@ -1046,7 +1065,7 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
     <div className="publish-panel">
       {/* Always mounted, so what a publish came to is announced when it is said: the result below holds its details. */}
       <div className="sr-only" role="status" data-testid="publish-announce">
-        {outcome?.kind === 'live' && outcome.upToDate && !outcome.unverified ? `The live site on ${outcome.host} is already up to date.` : outcome?.kind === 'live' && !outcome.unverified ? `Your website is live on ${outcome.host}.` : outcome?.kind === 'cancelled' || outcome?.kind === 'replace' || outcome?.kind === 'trust' || outcome?.kind === 'existing-site' ? outcome.message : outcome?.kind === 'checked' && outcome.status !== 'other' ? outcome.message : ''}
+        {outcome?.kind === 'live' && outcome.upToDate && !outcome.unverified ? `The live site on ${outcome.host} is already up to date.` : outcome?.kind === 'live' && !outcome.unverified ? liveTitle(outcome) : outcome?.kind === 'cancelled' || outcome?.kind === 'replace' || outcome?.kind === 'trust' || outcome?.kind === 'existing-site' ? outcome.message : outcome?.kind === 'checked' && outcome.status !== 'other' ? outcome.message : ''}
       </div>
       {/* And what needs the author: a failure, or a decision to make, said at once. */}
       <div className="sr-only" role="alert" data-testid="publish-alert">
@@ -1337,6 +1356,7 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
             <>
               <PublishEnvSection env={env} disabled={locked || envDisabled || hosting.held} />
               <PublishDomainsSection hosting={hosting} {...domains} disabled={locked || hosting.held} onRevealable={onRevealDomain} />
+              {bound?.capabilities.targets[binding.kind]?.rollback && !binding.server && <PublishRollback key={binding.id} binding={binding} host={label} disabled={locked || domains.readOnly || hosting.busy || hosting.held || hosting.checking} published={live?.bindingId === binding.id ? `${live.receipt.deployId} ${live.receipt.publishedAt}` : undefined} onRollback={hosting.rollback} />}
             </>
           )}
           {/* Where it publishes is settled: choosing another is the card's last, quiet line (#2866). */}
