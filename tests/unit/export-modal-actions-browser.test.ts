@@ -7425,14 +7425,18 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       });
       await openDomains();
       const row = domain('shop.test-studio.org');
+      await expect.poll(() => text('shop.test-studio.org')).toContain('Or allow DNS Write, and SiteOrigin Builder adds it itself if its zone is on this Cloudflare account.');
       await row.getByRole('button', { name: 'Allow DNS Write' }).click();
       await expect.poll(() => page.evaluate('typeof window.__settleSignIn')).toBe('function');
       expect((await page.evaluate<unknown[][]>("window.__calls.filter((c) => c[0] === 'signIn')")).at(-1)).toEqual(['signIn', 'cloudflare', { features: ['pages-dns'], connectionId: ID }]);
       // Allowed: the domain is asked about again, and the zone it now sees offers adding the record there.
+      const readsBefore = await page.evaluate<number>("window.__calls.filter((c) => c[0] === 'domains').length");
       await page.evaluate(`window.__domains = [{ name: 'shop.test-studio.org', status: 'waiting-dns', records: [${JSON.stringify(record)}], needsManagedDns: false, cloudflareDns: { zone: 'test-studio.org', account: 'Studio' }, dnsAction: { kind: 'add' } }]`);
       await page.evaluate(`window.__settleSignIn({ ok: true, connection: { provider: 'cloudflare', available: true, connected: true, accounts: [{ id: '${ID}', name: 'Studio', method: 'oauth' }], browserSignIn: true, capabilities: { targets: { pages: { modes: ['static'], env: false, domains: true } } } }, connectionId: '${ID}', accounts: [{ id: 'acc-a', name: 'Studio' }] })`);
       const add = row.getByTestId('publish-domain-add-record');
       await expect.poll(() => add.count()).toBe(1);
+      // Read again with what the sign-in allows now.
+      expect(await page.evaluate<number>("window.__calls.filter((c) => c[0] === 'domains').length")).toBeGreaterThan(readsBefore);
       expect(await text('shop.test-studio.org')).toMatch(/^SiteOrigin Builder can add this record in the Cloudflare DNS of test-studio\.org \(Studio\), or you can add it there yourself\./);
       expect(await row.getByRole('button', { name: 'Allow DNS Write' }).count()).toBe(0);
       // Added: the same domain, with no www asked for, and the offer gone with the record in place.

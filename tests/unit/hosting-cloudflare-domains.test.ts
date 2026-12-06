@@ -1823,6 +1823,50 @@ describe('Cloudflare Pages custom domains with a browser sign-in (#2637)', () =>
     expect(pasted).not.toHaveProperty('dnsAction');
   });
 
+  it('asks for DNS Write though another connection sees a parent zone that hands the name to Cloudflare on the sign-in’s account', async () => {
+    const OTHER = 'cfut_Zr4Wq8Hn2Mv6Tb1Kx9Pc3Ld7Gs5Fy0Ja';
+    const THEIRS = 'e'.repeat(32);
+    const ns = (name: string): DnsManager | null => (name.endsWith('shop.example.com') ? { zone: 'shop.example.com', companies: [{ name: 'Cloudflare', help: 'https://developers.cloudflare.com/dns/' }], nameservers: [] } : null);
+    const { adapter, cf } = setup({ zones: [{ name: 'example.com', account: THEIRS, records: [{ id: 'ns1', type: 'NS', name: 'shop.example.com', content: 'ada.ns.cloudflare.com', proxied: false }] }, { name: 'shop.example.com' }], ns });
+    cf.others.set(OTHER, { accounts: [THEIRS] });
+    const dns = async () => [OTHER];
+    expect(await failure(signedIn(adapter, PAGES).addDomain(TOKEN, TARGET, 'www.shop.example.com', undefined, undefined, dns))).toMatchObject({ code: 'permission-required', need: { feature: 'pages-dns' } });
+    expect(cf.requests.filter((r) => r.method !== 'GET')).toEqual([]);
+    expect(await signedIn(adapter, [...PAGES, 'dns.write'].sort()).addDomain(TOKEN, TARGET, 'www.shop.example.com', undefined, undefined, dns)).toMatchObject({ added: { zone: 'shop.example.com' } });
+  });
+
+  it('gives an attached bare domain on Cloudflare DNS its CNAME and the offer, in place of moving its DNS (#4006)', async () => {
+    const { adapter, cf } = setup({ zones: [{ name: 'example.com' }] });
+    cf.domains.set(`${ACCOUNT}/bookshop`, [{ name: 'example.com', states: [PENDING_TO_ACTIVE[0]], read: 0 }]);
+    const [d] = await signedIn(adapter, PAGES).listDomains(TOKEN, TARGET);
+    expect(d).toEqual({ name: 'example.com', status: 'waiting-dns', records: [{ type: 'CNAME', name: 'example.com', value: PAGES_DEV }], needsManagedDns: false, dnsAction: { kind: 'allow', permission: { feature: 'pages-dns', permissions: ['DNS Write'], connectionId: CONNECTION } } });
+    // A pasted token sees no zone of it here: it is told to move its DNS, as before.
+    cf.zoneRead = false;
+    const [pasted] = await adapter.listDomains(TOKEN, TARGET);
+    expect(pasted).toMatchObject({ needsManagedDns: true, records: [] });
+    expect(pasted).not.toHaveProperty('dnsAction');
+  });
+
+  it('offers adding the record only in a zone the project’s own sign-in found, never another connection’s', async () => {
+    const OTHER = 'cfut_Zr4Wq8Hn2Mv6Tb1Kx9Pc3Ld7Gs5Fy0Ja';
+    const THEIRS = 'e'.repeat(32);
+    const { adapter, cf } = setup({ zones: [{ name: 'example.com', account: THEIRS }] });
+    cf.others.set(OTHER, { accounts: [THEIRS], readOnly: new Set([cf.zones[0].id]) });
+    cf.domains.set(`${ACCOUNT}/bookshop`, [{ name: 'www.example.com', states: [PENDING_TO_ACTIVE[0]], read: 0 }]);
+    const [d] = await signedIn(adapter, [...PAGES, 'dns.write'].sort()).listDomains(TOKEN, TARGET, undefined, async () => [OTHER]);
+    expect(d).toMatchObject({ status: 'waiting-dns', cloudflareDns: { zone: 'example.com' } });
+    expect(d).not.toHaveProperty('dnsAction');
+  });
+
+  it('says the refusal when the record of a domain attached already is asked for again and Cloudflare refuses it', async () => {
+    const { adapter, cf } = setup({ zones: [{ name: 'example.com' }] });
+    cf.dnsReadOnly.add(cf.zones[0].id);
+    cf.domains.set(`${ACCOUNT}/bookshop`, [{ name: 'www.example.com', states: [PENDING_TO_ACTIVE[0]], read: 0 }]);
+    const e = await failure(signedIn(adapter, [...PAGES, 'dns.write'].sort()).addDomain(TOKEN, TARGET, 'www.example.com'));
+    expect(e).toMatchObject({ code: 'auth-rejected', message: expect.stringMatching(/your role in this Cloudflare account/) });
+    expect(cf.domains.get(`${ACCOUNT}/bookshop`)!.map((d) => d.name)).toEqual(['www.example.com']);
+  });
+
   it('offers no adding of a record the sign-in was just refused, though it allows DNS Write', async () => {
     const { adapter, cf } = setup({ zones: [{ name: 'example.com' }] });
     cf.dnsReadOnly.add(cf.zones[0].id);

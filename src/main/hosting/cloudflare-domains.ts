@@ -476,7 +476,7 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
   /** Whether `name` is on Cloudflare's name servers in a zone no connection finds, for a sign-in that does not allow DNS Write (unseenZone). */
   async function unseenHere(t: Tokens, name: string, signal?: AbortSignal): Promise<boolean> {
     const at = await locate(t, name, false, signal);
-    return !at.zone && at.apex === null && !!(await unseenZone(name, signal));
+    return !at.zone && !!(await unseenZone(name, signal));
   }
 
   /** Whether another connection's token reaches `zone`: the one to change it where the project's sign-in may not. */
@@ -534,13 +534,15 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
    */
   async function unseenZone(name: string, signal?: AbortSignal): Promise<string | null> {
     if (!signInGrant() || !permissionNeed('pages-dns')) return null;
+    let stop = () => {};
     const found = await Promise.race([
       dnsManager(name).catch(() => null),
       new Promise<null>((resolve) => {
+        stop = () => resolve(null);
         if (signal?.aborted) resolve(null);
-        signal?.addEventListener('abort', () => resolve(null), { once: true });
+        signal?.addEventListener('abort', stop, { once: true });
       })
-    ]);
+    ]).finally(() => signal?.removeEventListener('abort', stop));
     if (signal?.aborted) throw new HostingError('cancelled', 'Canceled.');
     return found && found.companies.length === 1 && found.companies[0].name === 'Cloudflare' && hostingDomainName(found.zone) === found.zone && (name === found.zone || name.endsWith(`.${found.zone}`)) ? found.zone : null;
   }
@@ -548,7 +550,9 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
   /** Where `name`'s DNS is kept (locate), and whether it is an apex: public DNS's to say when no zone has it. */
   async function place(t: Tokens, name: string, strict: boolean, signal?: AbortSignal): Promise<Place> {
     const at = await locate(t, name, strict, signal);
-    if (!at.zone && at.apex === null) {
+    // Whatever another connection said of the name (a parent zone handing it on, a zone not active yet): the zone the
+    // sign-in would see may be its own.
+    if (!at.zone) {
       const unseen = await unseenZone(name, signal);
       if (unseen) return { zone: null, apex: unseen === name, unseen };
     }
@@ -584,7 +588,9 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
       return { ...base, status: 'failed', reason };
     }
     const need = where.unseen ? permissionNeed('pages-dns') : undefined;
-    if (!where.zone && where.apex) return { ...base, status: 'waiting-dns', needsManagedDns: true, ...(need ? { dnsAction: { kind: 'allow' as const, permission: need } } : {}) };
+    // A bare domain public DNS puts on Cloudflare may be in a zone the sign-in sees once it allows DNS Write: its CNAME
+    // is said, with that offer, in place of moving its DNS (#4006).
+    if (!where.zone && where.apex && !need) return { ...base, status: 'waiting-dns', needsManagedDns: true };
     const records: HostingDnsRecord[] = [];
     // A zone on Cloudflare whose CNAME is not there (an add cut off, a token that may not add it, or the record removed
     // since) needs it still, added in that zone: the author is told which account keeps it (#3352).
@@ -596,7 +602,7 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
     }
     const status = records.length ? 'waiting-dns' : d.verification.status !== 'active' ? 'verifying' : 'issuing-certificate';
     const cname = records.some((r) => r.type === 'CNAME');
-    const dnsAction: HostingDomain['dnsAction'] = need && cname ? { kind: 'allow', permission: need } : where.zone && where.routed === false && added && signInGrant() && !permissionNeed('pages-dns') ? { kind: 'add' } : undefined;
+    const dnsAction: HostingDomain['dnsAction'] = need && cname ? { kind: 'allow', permission: need } : where.zone && where.zone.token === token && where.routed === false && added && signInGrant() && !permissionNeed('pages-dns') ? { kind: 'add' } : undefined;
     return { ...base, status, records, ...(where.zone && records.length ? { cloudflareDns: { zone: where.zone.name, account: where.zone.account } } : {}), ...(dnsAction ? { dnsAction } : {}) };
   }
 
@@ -761,7 +767,12 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
         if (late && !replacing.length) throw new HostingError('cancelled', 'Canceled.');
         // No token that reaches the zone may add the record (#3352): the domain stays attached, and the author is given
         // the record to add in that zone's account. Records in the way are never left half replaced: that is said below.
-        if (made === false && !replacing.length && permissionRefused(e)) return report(token, domain, { ...where, routed: false }, pagesHost, false);
+        // Added again while attached already (its record asked for from its row, #4006), the refusal is said: nothing else
+        // changed to tell the author of it.
+        if (made === false && !replacing.length && permissionRefused(e)) {
+          if (!attached) throw dnsEdit(zone.name);
+          return report(token, domain, { ...where, routed: false }, pagesHost, false);
+        }
         if (made !== true) {
           const detached = !late && attached && made === false && !routed ? await undo() : false;
           const left =

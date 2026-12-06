@@ -15,8 +15,10 @@ describe('a domain’s DNS action as the editor is sent it (#4006)', () => {
   });
 
   it('drops an offer whose need is not whole, or names no connection', () => {
-    for (const permission of [{ ...need, feature: 'zones' }, { ...need, connectionId: 'hc_1' }, { ...need, permissions: [] }, { ...need, permissions: ['DNS\nWrite'] }, null])
+    for (const permission of [{ ...need, feature: 'zones' }, { ...need, feature: 'pages' }, { ...need, connectionId: 'hc_1' }, { ...need, permissions: [] }, { ...need, permissions: ['DNS\nWrite'] }, null])
       expect(shownDomain({ ...base, dnsAction: { kind: 'allow', permission } }, [])).not.toHaveProperty('dnsAction');
+    // Never with a saved secret in what the button would say.
+    expect(shownDomain({ ...base, dnsAction: { kind: 'allow', permission: { ...need, permissions: ['cfut_secret_value_0123456789'] } } }, ['cfut_secret_value_0123456789'])).not.toHaveProperty('dnsAction');
   });
 
   it('carries adding the record only beside the Cloudflare zone it goes in, and only while the domain waits for it', () => {
@@ -25,5 +27,11 @@ describe('a domain’s DNS action as the editor is sent it (#4006)', () => {
     expect(shownDomain({ ...base, dnsAction: { kind: 'add' } }, [])).not.toHaveProperty('dnsAction');
     expect(shownDomain({ ...base, status: 'verifying', records: [], dnsAction: { kind: 'allow', permission: need } }, [])).not.toHaveProperty('dnsAction');
     expect(shownDomain({ ...base, dnsAction: { kind: 'remove' } }, [])).not.toHaveProperty('dnsAction');
+    // Only for a domain waiting for its own CNAME, and a zone that holds it.
+    const txt = { ...base, records: [{ type: 'TXT', name: '_cf-custom-hostname.www.example.com', value: 'abc' }] };
+    expect(shownDomain({ ...txt, cloudflareDns: at, dnsAction: { kind: 'add' } }, [])).not.toHaveProperty('dnsAction');
+    expect(shownDomain({ ...txt, dnsAction: { kind: 'allow', permission: need } }, [])).not.toHaveProperty('dnsAction');
+    expect(shownDomain({ ...base, cloudflareDns: { zone: 'other.example', account: 'X' }, dnsAction: { kind: 'add' } }, [])).not.toHaveProperty('dnsAction');
+    expect(shownDomain({ ...base, status: 'verifying', cloudflareDns: at, dnsAction: { kind: 'add' } }, [])).not.toHaveProperty('dnsAction');
   });
 });

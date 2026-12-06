@@ -3,7 +3,7 @@
  * (shared/hosting.ts), and never with a saved secret in it. A host's answer that can't be read that way is dropped, so
  * the Publish dialog never shows a record the author would copy wrong.
  */
-import { HOSTING_CONNECTION_ID_RE, HOSTING_DNS_RECORD_TYPES, HOSTING_DOMAIN_STATUSES, hostingDomainName, isHostingSignInFeature, type HostingDnsRecord, type HostingDomain } from '@shared/hosting';
+import { HOSTING_CONNECTION_ID_RE, HOSTING_DNS_RECORD_TYPES, HOSTING_DOMAIN_STATUSES, hostingDomainName, type HostingDnsRecord, type HostingDomain } from '@shared/hosting';
 import { holdsSecretValue } from '@shared/sources';
 
 /** Longest record name DNS allows, and the most a record's value or a reason may hold here. */
@@ -55,12 +55,23 @@ export function shownDomain(d: unknown, secrets: readonly string[]): HostingDoma
   const at = x.cloudflareDns && typeof x.cloudflareDns === 'object' ? (x.cloudflareDns as Record<string, unknown>) : null;
   const account = typeof at?.account === 'string' ? at.account.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, ACCOUNT_MAX) : '';
   if (records.length && at && typeof at.zone === 'string' && hostingDomainName(at.zone) === at.zone && account && !holdsSecretValue(`${at.zone}\n${account}`, secrets)) domain.cloudflareDns = { zone: at.zone, account };
-  // What a sign-in can do about its record (#4006): only beside the records, and a permission only whole.
+  // What a sign-in can do about its record (#4006): only while the domain waits for its CNAME, adding it only in the
+  // Cloudflare zone it goes in, and allowing DNS Write only whole, with no saved secret in what the button says.
   const action = x.dnsAction && typeof x.dnsAction === 'object' ? (x.dnsAction as Record<string, unknown>) : null;
   const need = action?.kind === 'allow' && action.permission && typeof action.permission === 'object' ? (action.permission as Record<string, unknown>) : null;
-  if (domain.status === 'waiting-dns' && action?.kind === 'add' && domain.cloudflareDns) domain.dnsAction = { kind: 'add' };
-  else if (domain.status === 'waiting-dns' && need && isHostingSignInFeature(need.feature) && typeof need.connectionId === 'string' && HOSTING_CONNECTION_ID_RE.test(need.connectionId) && Array.isArray(need.permissions) && need.permissions.length > 0 && need.permissions.every((p) => typeof p === 'string' && p.length > 0 && p.length <= 80 && printable(p)))
-    domain.dnsAction = { kind: 'allow', permission: { feature: need.feature, permissions: [...(need.permissions as string[])], connectionId: need.connectionId } };
+  const waits = domain.status === 'waiting-dns' && records.some((r) => r.type === 'CNAME' && r.name === name);
+  if (waits && action?.kind === 'add' && domain.cloudflareDns && (name === domain.cloudflareDns.zone || name.endsWith(`.${domain.cloudflareDns.zone}`))) domain.dnsAction = { kind: 'add' };
+  else if (
+    waits &&
+    need &&
+    need.feature === 'pages-dns' &&
+    typeof need.connectionId === 'string' &&
+    HOSTING_CONNECTION_ID_RE.test(need.connectionId) &&
+    Array.isArray(need.permissions) &&
+    need.permissions.length > 0 &&
+    need.permissions.every((p) => typeof p === 'string' && p.length > 0 && p.length <= 80 && printable(p) && !holdsSecretValue(p, secrets))
+  )
+    domain.dnsAction = { kind: 'allow', permission: { feature: 'pages-dns', permissions: [...(need.permissions as string[])], connectionId: need.connectionId } };
   if (domain.status === 'failed') {
     // A reason holding a saved secret, looked at whole before it is cut short, is not said.
     const said = typeof x.reason === 'string' && printable(x.reason) && !holdsSecretValue(x.reason, secrets) ? x.reason.trim().slice(0, REASON_MAX) : '';
