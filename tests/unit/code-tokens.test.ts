@@ -1,60 +1,128 @@
 /**
- * A component's `var(--so-…)` against the theme's tokens: a name the theme does not define compiles and renders its
- * fallback unnoticed, so the code check names it (with the nearest token) and a bundled theme may have none.
+ * A component's `var(--so-…)` against the theme contract (#3798, docs/themes.md): a core token, a variable the
+ * component sets and one the site sets are read as they are; every other variable a theme's component reads with a
+ * fallback, so it still draws on a site of another theme; and a misspelt core token is refused with or without one.
+ * The same rule holds at the pack build, at placement on a site of any theme and in the code check of a project's code.
  */
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createStarterState } from '@catalogue/starters';
-import { listThemes } from '@catalogue/index';
-import { packTokenProblems } from '../../src/main/packs/build';
+import { createPack } from '@catalogue/dsl';
+import { builtinFont } from '@catalogue/builtin-fonts';
+import { findTheme, listThemes, registerPacks } from '@catalogue/index';
+import type { ThemePack } from '@catalogue/pack';
+import { CORE_TOKEN_VARS, slipOf, tokenReadProblems } from '@catalogue/token-reads';
+import { buildPack, packTokenProblems } from '../../src/main/packs/build';
 import { checkSvelteSource, projectTokenVars } from '../../src/main/codecheck';
+import { ProjectSession } from '../../src/main/project/session';
 import { tokenVarNames } from '@shared/styles';
+import { metaOf, restorePacks } from './fixtures/packs';
 
-const TOKENS = tokenVarNames([
-  { id: 'color.brand', group: 'color' },
-  { id: 'space.md', group: 'space' },
-  { id: 'text.h1', group: 'text' }
-]);
+const dirs: string[] = [];
+afterEach(async () => {
+  dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }));
+  await restorePacks();
+});
+
+/** A site's theme: the core tokens and an extra one, `color.sparkle`. */
+const SITE = new Set([...CORE_TOKEN_VARS, ...tokenVarNames([{ id: 'color.sparkle', group: 'color' }])]);
 
 const component = (style: string, markup = '<p>Hi</p>') => `<script>\n\tlet { title = 'x' } = $props();\n</script>\n\n${markup}\n\n<style>\n${style}\n</style>\n`;
-const tokenProblems = async (source: string, opts: { strict?: boolean } = {}) =>
-  (await checkSvelteSource(source, { tokens: TOKENS, ...opts })).filter((p) => p.message.includes('not a token of this theme'));
+const reads = (style: string, opts: Parameters<typeof tokenReadProblems>[1] = {}) => tokenReadProblems(component(style), opts).map((p) => p.message);
+const tokenProblems = async (source: string, opts: { strict?: boolean; portable?: boolean } = {}) =>
+  (await checkSvelteSource(source, { tokens: SITE, ...opts })).filter((p) => p.message.includes('--so-'));
+
+describe('the theme contract for CSS variables', () => {
+  it('reads core tokens, a text style by metric, variables the component sets and the site sets, without a fallback', () => {
+    expect(reads('p { color: var(--so-color-brand); padding: var(--so-space-md); font-size: var(--so-text-h1-size); gap: var(--so-gap); --so-gap: 2px; }')).toEqual([]);
+    expect(reads('p { color: var(--so-surface-ink, var(--so-color-brand)); top: var(--so-header-offset, 4rem); background: var(--so-btn-bg); }')).toEqual([]);
+  });
+
+  it("lets a component read its own theme's extra token with a fallback where the site's theme lacks it", () => {
+    expect(reads('p { color: var(--so-color-sparkle, var(--so-color-brand)); }')).toEqual([]);
+    expect(reads('p { color: var(--so-color-sparkle, red); }', { vars: SITE, portable: true })).toEqual([]);
+    // An empty fallback is a fallback.
+    expect(reads('p { color: var(--so-color-sparkle,); }')).toEqual([]);
+  });
+
+  it("holds a theme's component to a fallback for an extra token, even on a site whose theme defines it", () => {
+    expect(reads('p { color: var(--so-color-sparkle); }', { vars: SITE, portable: true })).toEqual([
+      '--so-color-sparkle is not a core token, so a site of another theme may lack it. Read it with a fallback: var(--so-color-sparkle, …).'
+    ]);
+    expect(reads('p { color: var(--so-color-sparkle); }')).toEqual([
+      expect.stringMatching(/^--so-color-sparkle is not a token of this theme\. (Did you mean --so-[\w-]+\? )?A token only some themes define is read with a fallback: var\(--so-color-sparkle, …\)\.$/)
+    ]);
+  });
+
+  it("lets a project's own component read what its site's theme defines without a fallback", () => {
+    expect(reads('p { color: var(--so-color-sparkle); }', { vars: SITE, portable: false })).toEqual([]);
+    expect(reads('p { color: var(--so-color-sparkl); }', { vars: SITE, portable: false })).toEqual([
+      '--so-color-sparkl is not a token of this theme. Did you mean --so-color-sparkle? A token only some themes define is read with a fallback: var(--so-color-sparkl, …).'
+    ]);
+  });
+
+  it('refuses a misspelt core token with or without a fallback', () => {
+    for (const name of ['--so-color-brnd', '--so-color-barnd', '--so-color-brandd', '--so-color-brant']) {
+      const message = `${name} is not a token of this theme. Did you mean --so-color-brand?`;
+      expect(reads(`p { color: var(${name}); }`), name).toEqual([message]);
+      expect(reads(`p { color: var(${name}, red); }`), name).toEqual([message]);
+      expect(reads(`p { color: var(${name}, red); }`, { vars: SITE, portable: false }), name).toEqual([message]);
+    }
+    expect(reads('p { font-size: var(--so-text-h1-sise, 2rem); padding: var(--so-space-mdd, 1rem); }')).toEqual([
+      '--so-text-h1-sise is not a token of this theme. Did you mean --so-text-h1-size?',
+      '--so-space-mdd is not a token of this theme. Did you mean --so-space-md?'
+    ]);
+  });
+
+  it("takes a step of a scale for another theme's token, not a slip", () => {
+    expect(reads('p { font-size: var(--so-text-h4-size, 1rem); padding: var(--so-space-4xl, 8rem) var(--so-space-3xs, 2px); border-radius: var(--so-radius-xl, 2rem); }')).toEqual([]);
+    expect(slipOf('--so-space-4xl', '--so-space-3xl')).toBe(false);
+    expect(slipOf('--so-space-4xl', '--so-space-xl')).toBe(false);
+    expect(slipOf('--so-space-3xs', '--so-space-3xl')).toBe(false);
+    expect(slipOf('--so-space-xxs', '--so-space-xs')).toBe(false);
+    expect(slipOf('--so-space-mdd', '--so-space-md')).toBe(true);
+    expect(slipOf('--so-space-ls', '--so-space-lg')).toBe(true);
+    expect(slipOf('--so-space-lx', '--so-space-xl')).toBe(true);
+    expect(slipOf('--so-color-brand', '--so-color-brand')).toBe(false);
+  });
+
+  it("refuses a name one slip from a core token even when the site's theme defines it, unless the component is the project's", () => {
+    const vars = new Set([...SITE, '--so-color-brands']);
+    expect(reads('p { color: var(--so-color-brands, red); }', { vars, portable: true })).toEqual(['--so-color-brands is not a token of this theme. Did you mean --so-color-brand?']);
+    expect(reads('p { color: var(--so-color-brands, red); }', { vars, portable: false })).toEqual([]);
+  });
+
+  it('reads a var() inside a fallback on its own', () => {
+    expect(reads('p { color: var(--so-color-sparkle, var(--so-nope)); }')).toEqual([expect.stringMatching(/^--so-nope is not a token of this theme\./)]);
+    expect(reads('p { color: var(--so-nope, var(--so-colour-brand, red)); }')).toEqual(['--so-colour-brand is not a token of this theme. Did you mean --so-color-brand?']);
+  });
+
+  it('suggests the nearest token for an invented one read without a fallback', () => {
+    expect(reads('p { color: var(--so-color-primary); }', { vars: SITE, portable: false })[0]).toMatch(/^--so-color-primary is not a token of this theme\. Did you mean --so-color-\w+\?/);
+    expect(reads('p { color: var(--so-zzzzzzzzzzzzzzzzzzzz); }')[0]).toBe('--so-zzzzzzzzzzzzzzzzzzzz is not a token of this theme. A token only some themes define is read with a fallback: var(--so-zzzzzzzzzzzzzzzzzzzz, …).');
+  });
+});
 
 describe('theme token names in component code', () => {
-  it('accepts tokens the theme defines, a text style by metric, and a variable the component sets itself', async () => {
-    const source = component('p { color: var(--so-color-brand); padding: var(--so-space-md, 1rem); font-size: var(--so-text-h1-size); gap: var(--so-gap); --so-gap: 2px; }', '<p style="color: var(--so-color-brand)">Hi</p>');
-    expect(await tokenProblems(source)).toEqual([]);
-  });
-
-  it('leaves the variables the generated site sets (a button colour, the header offset) alone', async () => {
-    expect(await tokenProblems(component('p { color: var(--so-surface-ink, var(--so-color-brand)); top: var(--so-header-offset, 4rem); background: var(--so-btn-bg); }'))).toEqual([]);
-  });
-
-  it('flags a misspelling with the nearest token, as a warning by default and an error in strict mode', async () => {
-    const source = component('p { color: var(--so-color-brnd); }');
+  it('reports at the policy’s severity, on the line of the read', async () => {
+    const source = component('p { color: var(--so-color-brnd, red); }');
     expect(await tokenProblems(source)).toEqual([expect.objectContaining({ severity: 'warning', line: 8, message: '--so-color-brnd is not a token of this theme. Did you mean --so-color-brand?' })]);
-    expect(await tokenProblems(source, { strict: true })).toEqual([expect.objectContaining({ severity: 'error', message: expect.stringContaining('Did you mean --so-color-brand?') })]);
+    expect(await tokenProblems(source, { strict: true })).toEqual([expect.objectContaining({ severity: 'error' })]);
   });
 
-  it('names an invented token, with a suggestion only when one is close', async () => {
-    const [near] = await tokenProblems(component('p { color: var(--so-color-primary); }'));
-    expect(near.message).toBe('--so-color-primary is not a token of this theme. Did you mean --so-color-brand?');
-    const [far] = await tokenProblems(component('p { color: var(--so-zzzzzzzzzzzzzzzzzzzz); }'));
-    expect(far.message).toBe('--so-zzzzzzzzzzzzzzzzzzzz is not a token of this theme.');
+  it("holds a theme's component to fallbacks only when it is checked as one", async () => {
+    const source = component('p { color: var(--so-color-sparkle); }');
+    expect(await tokenProblems(source)).toEqual([]);
+    expect(await tokenProblems(source, { portable: true })).toEqual([expect.objectContaining({ message: expect.stringContaining('is not a core token') })]);
   });
 
-  it('flags a fallback-only use: the fallback is what hides the mistake', async () => {
-    expect(await tokenProblems(component('p { padding: var(--so-space-mdd, 1rem); }'))).toHaveLength(1);
-    expect(await tokenProblems(component('p { color: var(--so-nope, var(--so-colour-brand, red)); }'))).toHaveLength(2);
-  });
-
-  it('reads inline styles in the markup, and ignores comments', async () => {
+  it('reads inline styles in the markup, var( in any case, and ignores comments', async () => {
     expect(await tokenProblems(component('', '<p style="margin: var(--so-space-mdx)">Hi</p>'))).toHaveLength(1);
-    expect(await tokenProblems(component('/* var(--so-oops) */ p { color: red; }', '<!-- var(--so-oops) --><p>Hi</p>'))).toEqual([]);
-  });
-
-  it('reads var( in any case, and reports each line a typo is on', async () => {
     expect(await tokenProblems(component('p { color: VAR(--so-color-brnd, red); }'))).toHaveLength(1);
     expect(await tokenProblems(component('p { color: var(--so-nope); }\na { color: var(--so-nope); }'))).toHaveLength(2);
+    expect(await tokenProblems(component('/* var(--so-oops) */ p { color: red; }', '<!-- var(--so-oops) --><p>Hi</p>'))).toEqual([]);
   });
 
   it('checks nothing without a token list', async () => {
@@ -72,17 +140,57 @@ describe('theme token names in component code', () => {
   });
 });
 
-describe('bundled themes', () => {
-  it('name no CSS variable their own theme does not define', () => {
+/** Foundation as another theme, `studio`, with an extra token and one component (its logo strip) that reads it as `read` says. */
+function studio(read: string): ThemePack {
+  const foundation = findTheme('foundation')!;
+  const meta = metaOf(foundation, { fonts: foundation.fonts.map((f) => builtinFont(f.name)) });
+  const author = createPack({ ...meta, id: 'studio', name: 'Studio', version: '1.0.0', license: 'MIT', devOnly: undefined, tokens: [...meta.tokens, { id: 'color.sparkle', label: 'Sparkle', group: 'color', value: '#f0c' }] });
+  const components = foundation.components.map((c) => author.adopt(c.componentId === 'logos.strip' ? { ...c, source: c.source!.replace('</style>', `:global(.studio-sparkle) { color: ${read}; }\n</style>`) } : c));
+  return { ...buildPack(author.define(components)).pack, source: 'user', digest: 'studio' };
+}
+
+describe('theme packs', () => {
+  it('bundled ones read CSS variables as the theme contract says', () => {
     // The committed releases, as the app loads them (tests/unit/setup.ts).
     expect(listThemes().map((p) => p.id)).toEqual(['foundation', 'foundation-alt']);
     for (const pack of listThemes()) expect(packTokenProblems(pack), pack.id).toEqual([]);
   });
 
-  it('the pack check reports one that is misspelled', async () => {
-    const pack = listThemes()[0];
-    const code = pack.components.find((c) => c.kind === 'code' && c.source)!;
-    const broken = { ...pack, components: [{ ...code, source: component('p { color: var(--so-color-brnd); }') }] };
-    expect(packTokenProblems(broken)[0]).toContain('--so-color-brnd is not a token of this theme.');
+  it("build with a component that reads the theme's extra token with a fallback, and not without one", () => {
+    expect(packTokenProblems(studio('var(--so-color-sparkle, var(--so-color-brand))'))).toEqual([]);
+    expect(packTokenProblems(studio('var(--so-color-sparkle)'))).toEqual([expect.stringMatching(/^[\w ]+ \(studio\.logos\.strip\) line \d+: --so-color-sparkle is not a core token/)]);
+  });
+
+  it('refuse a misspelt core token, fallback or not', () => {
+    for (const read of ['var(--so-color-brnd)', 'var(--so-color-brnd, red)']) expect(packTokenProblems(studio(read)), read).toEqual([expect.stringContaining('--so-color-brnd is not a token of this theme. Did you mean --so-color-brand?')]);
+  });
+});
+
+describe('placing a component of another theme', () => {
+  const place = async (read: string) => {
+    registerPacks([...listThemes().filter((t) => t.source === 'bundled'), studio(read)]);
+    const dir = mkdtempSync(join(tmpdir(), 'so-code-tokens-'));
+    dirs.push(dir);
+    const state = createStarterState('business', 'Sparkle', false);
+    expect(state.site.themeId).toBe('foundation');
+    const session = await ProjectSession.create(dir, state);
+    try {
+      return await session.apply({ operations: [{ type: 'pattern.insert', owner: { kind: 'page', id: state.site.homePageId }, patternId: 'numbers-and-logos', packId: 'studio' }] }, { label: 'Insert', source: 'user' });
+    } finally {
+      await session.close();
+    }
+  };
+
+  it("places one that reads its theme's extra token with a fallback on a site whose theme lacks it", async () => {
+    const r = await place('var(--so-color-sparkle, var(--so-color-brand))');
+    expect(r.error).toBeUndefined();
+    expect(r.ok).toBe(true);
+  });
+
+  it('refuses one that reads an extra token bare, or a misspelt core token behind a fallback', async () => {
+    const bare = await place('var(--so-color-sparkle)');
+    expect(bare).toMatchObject({ ok: false, error: { code: 'VALIDATION_FAILED', message: expect.stringContaining('--so-color-sparkle is not a token of this theme') } });
+    const slip = await place('var(--so-color-brnd, red)');
+    expect(slip).toMatchObject({ ok: false, error: { code: 'VALIDATION_FAILED', message: expect.stringContaining('Did you mean --so-color-brand?') } });
   });
 });

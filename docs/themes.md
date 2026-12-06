@@ -37,10 +37,25 @@ pack lacks. Placed content is ordinary project content, with no link back to the
 
 ## The theme contract
 
-Components meant to sit in any site read the core tokens (`CORE_TOKEN_IDS` in `src/catalogue/pack.ts`) and the core
-base classes (`so-btn*`, `so-section`, `so-surface`, `so-rich*`, `so-link`, `so-form*`, `so-visually-hidden`, …).
-A token outside the core is read with a fallback (`var(--so-x, <fallback>)`), so a component placed in another
-theme's site still draws.
+Every theme defines the core tokens (`CORE_TOKEN_IDS` in `src/catalogue/pack.ts`) and styles the core base classes
+(`so-btn*`, `so-section`, `so-surface`, `so-rich*`, `so-link`, `so-form*`, `so-visually-hidden`, …), so a theme's
+component may sit on a site of any theme. How it reads CSS variables is one rule, `tokenReadProblems` in
+`src/catalogue/token-reads.ts`, held the same way by `npm run build:packs` (and its `--committed` check), by placing a
+theme's component on any site, and by builder-themes through its pinned Builder:
+
+- A core token, a variable the component sets itself (`--so-gap: 1rem`, `style:--so-gap`) and one the generated site
+  sets (a button's colours, the header offset: `RUNTIME_VARS`) are read without a fallback.
+- Every other `--so-…` variable is read with a fallback, its own theme's extra tokens and base stylesheet variables
+  included: `var(--so-color-sparkle, var(--so-color-brand))` draws the sparkle colour where the site's theme has one
+  and the brand colour where it doesn't. A `var()` inside a fallback is held to the same rule.
+- A misspelt core token is refused with or without a fallback: a name one slip from a core token's (a character added,
+  dropped, changed, or swapped with its neighbour), such as `--so-color-brnd` or `--so-color-barnd`. A step of a scale
+  is no slip: a name that differs from a core token's only by a digit or a size step (`--so-text-h4`, `--so-space-4xl`,
+  `--so-space-3xs`) is another theme's token. So an extra token is never named one slip from a core token
+  (`color.brands`).
+
+A project's own component sits on its site alone: it may also read the tokens the site's theme and the project define
+without a fallback, and a name the site's theme doesn't define is refused there as a likely typo.
 
 Every generated site carries the runtime helpers beside its components, in `src/lib/siteorigin/runtime/`, as
 ordinary site source (`libraryFiles` in `src/generator/index.ts`): `Link.svelte`, `Image.svelte`, `RichText.svelte`,

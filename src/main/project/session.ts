@@ -4074,6 +4074,8 @@ export class ProjectSession extends EventEmitter {
           siteApi: opts.source === 'ai' && !installed && !(files && built),
           filename: def.sourcePath,
           tokens: projectTokenVars(next),
+          // A theme's component may sit on a site of any theme, so it reads what lies outside the core with a fallback.
+          portable: def.owner === 'theme',
           packages: await declared(),
           // A project's own code is held to its contract: the slots it declares must render safely when left empty.
           ...(def.owner === 'project' ? { contract: { slots: def.slots, parts: def.parts, filled: filledSlots(next, def), variantAxes: def.variantAxes, properties: def.properties } } : {}),

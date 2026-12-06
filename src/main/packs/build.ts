@@ -10,7 +10,7 @@ import { SCHEMA_VERSION } from '@shared/types';
 import { PACK_FILE_RE, PACK_FORMAT, PACK_MANIFEST, type AuthoredPack, type ComponentPreviews, type PackFont, type PackFontFace, type PackFontSource, type PackManifest, type ThemePack } from '@catalogue/pack';
 import { mediaFile, type PackMedia } from '@catalogue/content';
 import { sha } from '../project/fsutil';
-import { themeTokenVars, unknownTokenProblems } from '../codecheck';
+import { themeTokenVars, tokenReadProblems } from '@catalogue/token-reads';
 import type { PackFileSource } from './files';
 
 /** One @font-face rule of a font stylesheet, as written. */
@@ -126,15 +126,16 @@ export async function buildPackMedia(authored: Pick<AuthoredPack, 'media'>): Pro
 }
 
 /**
- * The `var(--so-…)` names a pack's code components use that its own tokens and base stylesheet do not define, as
- * messages naming the component. A bundled theme must have none (`npm run build:packs` fails on one).
+ * The `var(--so-…)` reads of a pack's code components that the theme contract refuses (tokenReadProblems, held as
+ * placement on any site holds them: outside the core, only with a fallback), as messages naming the component. A
+ * bundled theme must have none (`npm run build:packs` fails on one).
  */
 export function packTokenProblems(pack: Pick<ThemePack, 'tokens' | 'baseCss' | 'components'>): string[] {
-  const tokens = themeTokenVars(pack.tokens, pack.baseCss);
+  const vars = themeTokenVars(pack.tokens, pack.baseCss);
   const out: string[] = [];
   for (const c of pack.components) {
     if (c.kind !== 'code' || c.source === undefined) continue;
-    for (const p of unknownTokenProblems(c.source, tokens, 'error')) out.push(`${c.name} (${c.id}) line ${p.line}: ${p.message}`);
+    for (const p of tokenReadProblems(c.source, { vars, portable: true })) out.push(`${c.name} (${c.id}) line ${p.line}: ${p.message}`);
   }
   return out;
 }
