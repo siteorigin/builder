@@ -20,9 +20,56 @@ interface Running {
   abort: AbortController;
 }
 
-export function createGitService(send: (reply: GitReply) => void, opts: RepoOptions & { remote?: RemoteOptions } = {}): GitService {
+export interface ServiceOptions extends RepoOptions {
+  remote?: RemoteOptions;
+  /**
+   * How long after a branch moves its repository's loose objects are looked at (#3895), once the save has its answer;
+   * null never. Saves within that time of the first are looked at together.
+   */
+  compactAfterMs?: number | null;
+}
+
+/** A second after a branch last moved: a save's own requests are all answered by then. */
+const COMPACT_AFTER_MS = 1000;
+
+export function createGitService(send: (reply: GitReply) => void, opts: ServiceOptions = {}): GitService {
   const repos = new Map<string, Repo>();
   const running = new Map<number, Running>();
+  const compactAfter = opts.compactAfterMs === undefined ? COMPACT_AFTER_MS : opts.compactAfterMs;
+  /** Repositories waiting for, or in, a compaction: one at a time each, and one more asked for while it runs. */
+  const compacting = new Map<string, { timer: ReturnType<typeof setTimeout> | null; again: boolean }>();
+  /**
+   * Compact `root`'s repository a pass at a time, each queued behind whatever this worker is writing, so a save asked
+   * for meanwhile goes between two passes; a pass that fails is left for the next branch move to try again.
+   */
+  const scheduleCompaction = (root: string) => {
+    if (compactAfter === null) return;
+    const now = compacting.get(root);
+    if (now) {
+      // Waiting: it starts when it was going to, saves meanwhile or not, so a run of quick saves cannot put it off.
+      // Running: one more follows it.
+      if (!now.timer) now.again = true;
+      return;
+    }
+    const entry = { timer: null as ReturnType<typeof setTimeout> | null, again: false };
+    compacting.set(root, entry);
+    entry.timer = setTimeout(async () => {
+      entry.timer = null;
+      try {
+        for (let pass = 0; pass < 1000; pass++) {
+          const r = await repo(root).compact();
+          if (!r.more) break;
+          await new Promise<void>((resolve) => setImmediate(resolve));
+        }
+      } catch {
+        // Nothing to compact, or the repository could not be read: the save that moved the branch has its answer.
+      }
+      compacting.delete(root);
+      if (entry.again) scheduleCompaction(root);
+    }, compactAfter);
+    // A worker with nothing else to do is not kept running for this.
+    entry.timer.unref?.();
+  };
   const repo = (root: unknown): Repo => {
     if (typeof root !== 'string' || !isAbsolute(root)) throw new GitError('invalid', 'A repository request needs the project’s folder.');
     let r = repos.get(root);
@@ -90,6 +137,7 @@ export function createGitService(send: (reply: GitReply) => void, opts: RepoOpti
         running.delete(m.id);
       }
       send(reply);
+      if (m.op === 'advanceRef' && reply.ok) scheduleCompaction(m.root);
     }
   };
 }
