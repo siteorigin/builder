@@ -141,6 +141,10 @@ jobs:
           DEBUG: electron-notarize*
         run: npx --no-install electron-builder --mac --${{ matrix.arch }} --publish never
 
+      # The Electron fuses and app.asar hash the packaged app must carry (build/fuses.cjs).
+      - name: Check the Electron fuses
+        run: node scripts/release/verify-fuses.mjs dist
+
       # The DMG around the app is signed but needs its own notarization ticket
       # so it opens without a warning when downloaded. Apple's staple service
       # drops connections now and then, so stapling is retried.

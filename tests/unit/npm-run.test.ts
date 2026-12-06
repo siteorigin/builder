@@ -67,6 +67,8 @@ describe('an npm run (#3835)', () => {
     child.emit('close', 0);
     await a;
     expect(spawned[0].options).toMatchObject({ detached: true, windowsHide: true, cwd: '/project' });
+    // Node's options, then npm's script and its arguments.
+    expect(spawned[0]).toMatchObject({ command: '/node', args: ['--use-system-ca', 'npm-cli.js', 'ci'] });
     const b = run({ platform: 'win32' });
     child.emit('close', 0);
     await b;

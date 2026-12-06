@@ -75,6 +75,9 @@ jobs:
       - run: npm ci
       # Not Authenticode-signed yet, so SmartScreen warns on the installer.
       - run: npm run dist -- --win --x64 --publish never
+      # The Electron fuses and app.asar hash the packaged app must carry (build/fuses.cjs).
+      - name: Check the Electron fuses
+        run: node scripts/release/verify-fuses.mjs dist
       - uses: ./.github/actions/resolve-update-metadata-prefix
       # Windows clients poll `<channel>.yml`, with no platform suffix.
       - name: Write the update feed
