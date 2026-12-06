@@ -214,6 +214,10 @@
   /* The field's own magnifier only: a clear button's X inside the field keeps its place (.search-clear). */
   .search > svg { position: absolute; left: 9px; top: 8px; width: 14px; height: 14px; color: var(--text-3); }
   .search.has-query .input { padding-right: 30px; }
+  /* A field with a clear button of its own: Chromium's own clear mark (a search field's, once it has words) would draw
+     a second X over it, and the words run under neither. */
+  .search:has(.search-clear) .input { padding-right: 30px; }
+  .search:has(.search-clear) .input::-webkit-search-cancel-button { display: none; }
   .search .search-clear { position: absolute; right: 3px; top: 3px; color: var(--text-3); }
   .search .search-clear:hover { color: var(--text); }
   .search .search-clear svg { width: 14px; height: 14px; color: inherit; }
