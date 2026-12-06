@@ -647,8 +647,10 @@ describe('a Vercel sign-in in the hosting credential store (#3886)', () => {
     if (process.platform !== 'win32') expect(statSync(file).mode & 0o777).toBe(0o600);
     expect(await again().access(vc.id, { provider: 'vercel' })).toEqual({ ok: true, token: VC_ACCESS, expiresAt: T0 + HOUR, method: 'oauth' });
     expect((await store.values()).sort()).toEqual([VC_ACCESS, VC_REFRESH].sort());
-    // Forgotten, it says what it held, for the sign-in to be revoked at Vercel.
+    // Forgotten, it says what it held, for the sign-in to be revoked at Vercel, and holds it no longer.
     expect(await store.forget(vc.id)).toEqual(vercel(T0 + HOUR));
+    expect(await store.list()).toEqual([]);
+    expect(await store.values()).toEqual([]);
   });
 
   it('refuses a Vercel sign-in for another provider, or with fields it does not have, and stops at a file that holds one', async () => {
@@ -656,6 +658,7 @@ describe('a Vercel sign-in in the hosting credential store (#3886)', () => {
     await expect(store.connect('cloudflare', 'Sam', vercel(T0 + HOUR))).rejects.toThrow(/not an API token/);
     await expect(store.connect('vercel', 'Sam', { ...vercel(T0 + HOUR), grantedScopes: [] } as never)).rejects.toThrow(/not an API token/);
     await expect(store.connect('vercel', 'Sam', { ...vercel(T0 + HOUR), refreshToken: 'short' })).rejects.toThrow(/not an API token/);
+    await expect(store.connect('vercel', 'Sam', { ...vercel(T0 + HOUR), accessToken: 'has a space 0123456789' })).rejects.toThrow(/not an API token/);
     await expect(store.connect('vercel', 'Sam', { ...vercel(T0 + HOUR), expiresAt: 0 })).rejects.toThrow(/not an API token/);
     // A Cloudflare sign-in kept for Vercel cannot be one either.
     await expect(store.connect('vercel', 'Sam', { kind: 'cloudflare-oauth', accessToken: VC_ACCESS, refreshToken: VC_REFRESH, expiresAt: T0 + HOUR, grantedScopes: [] })).rejects.toThrow(/not an API token/);

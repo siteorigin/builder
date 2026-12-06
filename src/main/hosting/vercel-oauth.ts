@@ -80,15 +80,21 @@ export interface VercelOAuth {
 
 /** Vercel's answer could not be had: not a refusal, so a kept sign-in stays. */
 class OAuthUnreachable extends Error {}
-/** Vercel answered with an error status, and whether it said `invalid_grant`. Nothing else it said is kept. */
+/** Vercel answered with an error status, and the OAuth error code it gave (RFC 6749 §5.2). Nothing else it said is kept. */
 class OAuthRefused extends Error {
   constructor(
     readonly status: number,
-    readonly invalidGrant: boolean
+    readonly error: string | null
   ) {
     super(`Vercel refused the request (HTTP ${status}).`);
   }
 }
+
+/**
+ * OAuth errors that are about the app's request or its client, never the author's grant (RFC 6749 §5.2): a renewal
+ * refused with one of these leaves the sign-in kept, so a client misconfigured at Vercel never deletes every sign-in.
+ */
+const CLIENT_ERRORS = new Set(['invalid_client', 'invalid_request', 'unauthorized_client', 'unsupported_grant_type', 'invalid_scope']);
 
 /** The most of an answer that is read: real ones are a few kilobytes (an ID token among them). */
 const MAX_ANSWER_BYTES = 64 * 1024;
@@ -146,7 +152,10 @@ export function createVercelOAuth(config: VercelOAuthConfig, opts: VercelOAuthOp
     } catch {
       body = null;
     }
-    if (!res.ok) throw new OAuthRefused(res.status, !!body && typeof body === 'object' && (body as { error?: unknown }).error === 'invalid_grant');
+    if (!res.ok) {
+      const error = !!body && typeof body === 'object' && typeof (body as { error?: unknown }).error === 'string' ? (body as { error: string }).error : null;
+      throw new OAuthRefused(res.status, error);
+    }
     return body;
   }
 
@@ -171,13 +180,16 @@ export function createVercelOAuth(config: VercelOAuthConfig, opts: VercelOAuthOp
       body = await post(VERCEL_OAUTH_TOKEN_URL, { grant_type: 'refresh_token', refresh_token: refreshToken, client_id: config.clientId }, signal, opts.renewMs ?? VERCEL_OAUTH_RENEW_MS);
     } catch (e) {
       // Refused outright: the grant is gone (revoked, expired, or a refresh token already used), and the author signs in
-      // again. A busy or failing Vercel (429, 5xx) is never that, whatever its answer says.
-      const definite = e instanceof OAuthRefused && e.status >= 400 && e.status < 500 && e.status !== 429 && (e.status === 400 || e.status === 401 || e.invalidGrant);
+      // again. A busy or failing Vercel (429, 5xx) is never that, whatever its answer says, and neither is a refusal of
+      // the app's request or client rather than the grant.
+      const definite = e instanceof OAuthRefused && e.status >= 400 && e.status < 500 && e.status !== 429 && (e.error === 'invalid_grant' || ((e.status === 400 || e.status === 401) && !CLIENT_ERRORS.has(e.error ?? '')));
       if (definite) throw new HostingRenewalRefused('Vercel refused to renew the sign-in.');
       // Busy, failing or unreachable: the sign-in is kept for next time.
       throw e;
     }
-    const renewed = tokensOf(body, false, asked);
+    // Vercel rotates the refresh token on every renewal: an answer without a new one is not a renewal, as the one sent
+    // may be spent.
+    const renewed = tokensOf(body, true, asked);
     if (!renewed) throw new Error('Vercel’s answer to the renewal could not be read.');
     return renewed;
   }
@@ -214,7 +226,12 @@ export function createVercelOAuth(config: VercelOAuthConfig, opts: VercelOAuthOp
               throw new HostingError('failed', 'Vercel could not finish the sign-in just now. Try again in a few minutes.');
             }
             const t = tokensOf(body, true, asked);
-            if (!t) throw new HostingError('failed', 'Vercel’s answer to the sign-in could not be read. Sign in to Vercel again.');
+            if (!t) {
+              // An answer that is no sign-in but holds a grant (its lifetime unreadable, say): the grant is ended.
+              const refresh = (body as { refresh_token?: unknown } | null)?.refresh_token;
+              if (hostingTokenOk(refresh)) end({ accessToken: refresh, refreshToken: refresh, expiresAt: asked });
+              throw new HostingError('failed', 'Vercel’s answer to the sign-in could not be read. Sign in to Vercel again.');
+            }
             if (signal.aborted) throw (end(t), new HostingError('cancelled', 'The sign-in was called off.'));
             return { kind: 'vercel-oauth', accessToken: t.accessToken, refreshToken: t.refreshToken!, expiresAt: t.expiresAt };
           })();

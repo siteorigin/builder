@@ -293,6 +293,8 @@ describe('signing in to Vercel through the browser', () => {
     for (const answer of [
       // No refresh token: a sign-in that could not be renewed in an hour is not kept.
       { access_token: 'vca_x_0123456789abcdef', expires_in: 3600, token_type: 'Bearer' },
+      // No lifetime: not kept, and the grant it holds is ended.
+      { access_token: 'vca_x_0123456789abcdef', refresh_token: 'vcr_nolife_0123456789abcdef', token_type: 'Bearer' },
       { access_token: 'vca_x_0123456789abcdef', refresh_token: 'vcr_x_0123456789abcdef', expires_in: 3600, token_type: 'mac' },
       { access_token: 'vca_x_0123456789abcdef', refresh_token: 'vcr_x_0123456789abcdef', token_type: 'Bearer' },
       { access_token: 'short', refresh_token: 'vcr_x_0123456789abcdef', expires_in: 3600, token_type: 'Bearer' }
@@ -302,6 +304,7 @@ describe('signing in to Vercel through the browser', () => {
     }
     expect(await c.hostingCredentials.list()).toEqual([]);
     expect(JSON.stringify(refused)).not.toMatch(/secret-detail|vca_leaked/);
+    await vi.waitFor(() => expect(oauth.revoked.map((r) => r.token)).toContain('vcr_nolife_0123456789abcdef'));
   });
 
   it('comes back on the next registered port when one is taken, and offers the token page when all are', async () => {
@@ -378,6 +381,11 @@ describe('signing in to Vercel through the browser', () => {
       () => json(503, {}),
       () => json(502, { error: 'invalid_grant' }),
       () => json(200, { access_token: 'vca_x_0123456789abcdef', refresh_token: 'vcr_x_0123456789abcdef', expires_in: 3600 }),
+      // No rotated refresh token: Vercel rotates it on every renewal, so this is no renewal.
+      () => json(200, { access_token: 'vca_x_0123456789abcdef', expires_in: 3600, token_type: 'Bearer' }),
+      // The app's client or request refused, not the author's grant: never a reason to remove the sign-in.
+      () => json(401, { error: 'invalid_client' }),
+      () => json(400, { error: 'invalid_request' }),
       () => new Response('<html>', { status: 200 }),
       () => {
         throw new TypeError('fetch failed');
@@ -451,6 +459,8 @@ describe('Vercel browser sign-in as shipped', () => {
   it('is off without a client ID or a port, and renews and revokes a kept sign-in with the client alone', () => {
     const on: VercelOAuthConfig = { enabled: true, clientId: CLIENT_ID, ports: [45900] };
     expect(createVercelOAuth(on).signIn).toBeDefined();
+    expect(vercelOAuthReady({ ...on, clientId: '' })).toBe(false);
+    expect(createVercelOAuth({ ...on, clientId: '' })).toEqual({});
     expect(createVercelOAuth({ ...on, ports: [] }).signIn).toBeUndefined();
     expect(createVercelOAuth({ ...on, enabled: false }).signIn).toBeUndefined();
     expect(createVercelOAuth({ ...on, enabled: false }).renew).toBeDefined();
@@ -462,7 +472,11 @@ describe('Vercel browser sign-in as shipped', () => {
   it('says a refusal is the grant gone only on a definite 4xx, never a busy Vercel', async () => {
     const answers: Array<[Response, boolean]> = [
       [json(400, { error: 'invalid_grant' }), true],
+      [json(400, {}), true],
       [json(401, {}), true],
+      [json(401, { error: 'invalid_client' }), false],
+      [json(400, { error: 'invalid_request' }), false],
+      [json(400, { error: 'unsupported_grant_type' }), false],
       [json(403, { error: 'invalid_grant' }), true],
       [json(403, {}), false],
       [json(429, { error: 'invalid_grant' }), false],

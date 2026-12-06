@@ -6525,12 +6525,35 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     });
 
     it('offers a refused Vercel sign-in no token in its place: it is signed out of, then signed in again (#3886)', async () => {
-      await open({ setup: "window.__binding = null; window.__connected = ['vercel']; window.__methods = { vercel: 'oauth' }; window.__signIn = ['vercel'];" });
+      const refused = 'Vercel no longer accepts the app’s sign-in. Sign in to Vercel again.';
+      await open({ setup: `window.__binding = null; window.__connected = ['vercel']; window.__methods = { vercel: 'oauth' }; window.__signIn = ['vercel']; window.__listAnswer = { ok: false, code: 'auth-rejected', message: ${JSON.stringify(refused)} };` });
       await showHost('Vercel');
       const vc = card('vercel-host');
-      await expect.poll(() => vc.getByTestId('vercel-method').innerText()).toBe('signed in through your browser');
+      const block = vc.getByTestId('vercel-refused');
+      await block.waitFor();
+      expect(await vc.getByTestId('vercel-account').innerText()).toBe('Vercel refused the saved sign-in for Studio');
+      expect(await block.innerText()).toContain('Vercel no longer accepts this sign-in. Sign out, then sign in again, to keep publishing.');
+      expect(await block.getByRole('button', { name: 'Replace token' }).count()).toBe(0);
+      expect(await block.getByRole('button', { name: /Check again/ }).count()).toBe(1);
       expect(await vc.getByRole('button', { name: 'Sign out' }).count()).toBe(1);
-      expect(await vc.getByRole('button', { name: 'Replace token' }).count()).toBe(0);
+      // A token's refusal still offers a token in its place.
+      await page.evaluate("window.__methods = { vercel: 'token' }; window.__reopen()");
+      await showHost('Vercel');
+      await expect.poll(() => vc.getByTestId('vercel-refused').getByRole('button', { name: 'Replace token' }).count()).toBe(1);
+    });
+
+    it('reads the connections again when Check again finds a refused Vercel sign-in gone, and offers the sign-in (#3886)', async () => {
+      const refused = 'Vercel no longer accepts the app’s sign-in. Sign in to Vercel again.';
+      await open({ setup: `window.__binding = null; window.__connected = ['vercel']; window.__methods = { vercel: 'oauth' }; window.__signIn = ['vercel']; window.__listAnswer = { ok: false, code: 'auth-rejected', message: ${JSON.stringify(refused)} };` });
+      await showHost('Vercel');
+      const vc = card('vercel-host');
+      await vc.getByTestId('vercel-refused').waitFor();
+      // Vercel refused to renew it, so the credential store removed it: the next read finds it gone.
+      await page.evaluate("window.__connected = []; window.__listAnswer = { ok: false, code: 'not-connected', message: 'Connect to the host first.' }");
+      await vc.getByRole('button', { name: /Check again/ }).click();
+      await expect.poll(() => vc.getByTestId('vercel-account').innerText()).toBe('Not connected');
+      await vc.getByRole('button', { name: 'Sign in with Vercel' }).waitFor();
+      expect(await vc.getByTestId('vercel-refused').count()).toBe(0);
     });
 
     it('says what a Netlify sign-in gives away before the browser is opened, as the button’s description', async () => {
