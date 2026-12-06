@@ -49,9 +49,11 @@ const CACHE_WRITE_SHARE = 1.25;
 
 /** The prices the estimate before a run and the cost line after it share, so both read a run the same way. */
 function pricesFrom(values: { 'input-price'?: string; 'output-price'?: string; 'cached-input-price'?: string }) {
-  const inputPerMillion = Number(values['input-price'] ?? ASSUMED_PRICES.inputPerMillion);
-  const outputPerMillion = Number(values['output-price'] ?? ASSUMED_PRICES.outputPerMillion);
-  const cachedInputPerMillion = Number(values['cached-input-price'] ?? inputPerMillion * CACHED_INPUT_SHARE);
+  // A blank flag (an empty shell variable) is an error, not a price of zero.
+  const given = (v: string | undefined, fallback: number) => (v === undefined ? fallback : v.trim() === '' ? NaN : Number(v));
+  const inputPerMillion = given(values['input-price'], ASSUMED_PRICES.inputPerMillion);
+  const outputPerMillion = given(values['output-price'], ASSUMED_PRICES.outputPerMillion);
+  const cachedInputPerMillion = given(values['cached-input-price'], inputPerMillion * CACHED_INPUT_SHARE);
   if (![inputPerMillion, outputPerMillion, cachedInputPerMillion].every((p) => Number.isFinite(p) && p >= 0)) throw new Error('Prices must be numbers of zero or more.');
   return { inputPerMillion, outputPerMillion, cachedInputPerMillion, cacheWritePerMillion: inputPerMillion * CACHE_WRITE_SHARE };
 }
@@ -78,7 +80,7 @@ function printSummary(report: EvalReport, prices: ReturnType<typeof pricesFrom> 
   const s = report.summary;
   console.log(`\n${report.adapter.name} (${report.adapter.model}): ${s.passed}/${s.cases} passed (${Math.round(s.passRate * 100)}%), mean score ${s.meanScore.toFixed(2)}`);
   console.log(`turns ${s.turns} · tool calls ${s.toolCalls} · tokens ${s.inputTokens} in${s.cachedInputTokens ? ` (${s.cachedInputTokens} cached)` : ''} / ${s.outputTokens} out · ${(s.latencyMs / 1000).toFixed(1)}s`);
-  if (prices) console.log(`cost ≈ $${costUsd(s, prices).toFixed(2)} at $${prices.inputPerMillion}/M input, $${prices.cachedInputPerMillion}/M cached input, $${prices.outputPerMillion}/M output${report.cases.some((c) => c.tokensEstimated) ? ' (tokens estimated)' : ''}`);
+  if (prices) console.log(`cost ≈ $${costUsd(s, prices).toFixed(2)} for the requests that finished at $${prices.inputPerMillion}/M input, $${prices.cachedInputPerMillion}/M cached input, $${prices.outputPerMillion}/M output${report.cases.some((c) => c.tokensEstimated) ? ' (tokens estimated)' : ''}`);
   console.log(`invalid ops ${s.invalidOps} · scope violations ${s.scopeViolations} · validate clean ${s.validateClean}/${s.cases} · compile clean ${s.compileClean}/${s.cases}`);
 }
 

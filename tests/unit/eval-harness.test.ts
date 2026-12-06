@@ -543,6 +543,8 @@ describe('agent benchmark', () => {
     expect(costUsd({ inputTokens: 1_000_000, cachedInputTokens: 750_000, outputTokens: 0 }, { inputPerMillion: 2, outputPerMillion: 8, cachedInputPerMillion: 0.2 })).toBeCloseTo(0.65);
     // Cache writes cost more than input, on top of what was read: 100k at $2.5/M, 200k read at $0.2/M, 700k input at $2/M.
     expect(costUsd({ inputTokens: 1_000_000, cachedInputTokens: 200_000, cacheWriteTokens: 100_000, outputTokens: 0 }, { inputPerMillion: 2, outputPerMillion: 8, cachedInputPerMillion: 0.2, cacheWritePerMillion: 2.5 })).toBeCloseTo(0.04 + 0.25 + 1.4);
+    // Output is charged beside cache writes too.
+    expect(costUsd({ inputTokens: 1000, cacheWriteTokens: 1000, outputTokens: 1_000_000 }, { inputPerMillion: 2, outputPerMillion: 8, cacheWritePerMillion: 2.5 })).toBeCloseTo(8.0025);
   });
 
   it('records the cached input a provider reports, apart from the input total', async () => {
@@ -564,6 +566,7 @@ describe('agent benchmark', () => {
     expect(result.cachedInputTokens).toBe(600 * result.turns);
     expect(result.cacheWriteTokens).toBe(100 * result.turns);
     expect(summarize([result]).cachedInputTokens).toBe(600 * result.turns);
+    expect(summarize([result]).cacheWriteTokens).toBe(100 * result.turns);
   }, 60000);
 
   it('estimates a whole-site build from its live turns and the context each resends, within reach of a measured run', async () => {
