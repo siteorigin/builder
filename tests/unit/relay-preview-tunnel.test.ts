@@ -255,10 +255,11 @@ describe('flow control', () => {
     expect(most).toBeLessThanOrEqual(MAX_UNREAD_BYTES_PER_ROOM);
 
     // b's host sends a little and ends: what it did not spend goes back to the pool, and a reading response grows into it.
+    const e = t.open('bea');
+    expect(e.credit).toBe(GUARANTEED_CREDIT_BYTES);
     t.head(b.requestId);
     t.chunk(b.requestId, 0, bytes(1000));
     t.end(b.requestId, 1000);
-    const e = t.open('bea');
     t.head(e.requestId);
     const reader = (await e.response).body!.getReader();
     t.chunk(e.requestId, 0, bytes(1000));

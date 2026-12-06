@@ -300,7 +300,8 @@ export class PreviewProxy {
       return;
     }
 
-    const body = (pending.body = { seq: 0, total: 0, held: [], heldBytes: 0, flushDue: false, ended: false });
+    const body: NonNullable<Pending['body']> = { seq: 0, total: 0, held: [], heldBytes: 0, flushDue: false, ended: false };
+    pending.body = body;
     res.on('data', (data: Buffer) => {
       if (pending.done) return;
       body.total += data.length;
