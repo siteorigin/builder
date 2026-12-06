@@ -1,0 +1,162 @@
+/**
+ * Insert's components from every installed theme (#3797), in the real Insert panel and store in a real browser: the
+ * site's theme browsed by default, another theme chosen or every theme at once, search across them all with each
+ * theme's design named by its theme, and a click placing another theme's design from that theme.
+ */
+import { existsSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
+import { build, type Rolldown } from 'vite';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import type { InstanceNode, ProjectState } from '@shared/types';
+import { findTheme, listThemes } from '@catalogue/index';
+import type { ThemePack } from '@catalogue/pack';
+import { createStarterState } from '@catalogue/starters';
+// Bundled from a string below, which Vitest's import graph can't see: these let a change to them pick this test.
+import '../../src/renderer/src/panels/InsertPanel.tsx?raw';
+import '../../src/renderer/src/lib/insert-themes.ts?raw';
+
+const browserInstalled = existsSync(chromium.executablePath());
+const SITE = 'http://insert-themes.test';
+const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', path));
+const ALT = 'foundation-alt';
+
+const ENTRY = [
+  "import { createElement as h } from 'react';",
+  "import { createRoot } from 'react-dom/client';",
+  "import { flushSync } from 'react-dom';",
+  `import { InsertPanel } from ${renderer('panels/InsertPanel')};`,
+  `import { useStore } from ${renderer('store')};`,
+  `import { keepViewValid } from ${JSON.stringify(resolve('src/shared/model'))};`,
+  `import { applyOperations } from ${JSON.stringify(resolve('src/engine/apply'))};`,
+  `import { registerPacks } from ${JSON.stringify(resolve('src/catalogue/index'))};`,
+  'window.packs = (list) => registerPacks(list);',
+  "const root = createRoot(document.getElementById('root'));",
+  'window.view = () => useStore.getState().snapshot.state;',
+  'window.sent = [];',
+  'window.engineApply = async ({ operations }) => {',
+  '  window.sent.push(...operations);',
+  '  const r = applyOperations(useStore.getState().snapshot.state, operations);',
+  '  const s = useStore.getState();',
+  '  const revision = s.snapshot.revision + 1;',
+  '  flushSync(() => useStore.setState({ snapshot: { ...s.snapshot, revision, state: r.state }, ...keepViewValid(r.state, s) }));',
+  '  return { ok: true, revision, results: r.results };',
+  '};',
+  'window.show = (state) => {',
+  "  flushSync(() => useStore.setState({ snapshot: { workspaceKey: 'w', revision: 1, state }, pageId: state.site.homePageId, selection: null, leftTab: 'insert', mode: 'edit' }));",
+  "  flushSync(() => root.render(h('div', { id: 'dock-panel-insert' }, h(InsertPanel))));",
+  '};'
+].join('\n');
+
+/** The preload bridge: an edit goes to the engine, and every other call is a promise that never settles. */
+const BRIDGE = `
+  const any = (path) => new Proxy(function () {}, {
+    get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
+    apply: (_, __, args) => (path === 'project.apply' ? window.engineApply(args[0]) : new Promise(() => {}))
+  });
+  window.builder = any('');
+`;
+
+async function bundle(): Promise<string> {
+  const out = (await build({
+    configFile: false,
+    logLevel: 'silent',
+    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    define: { 'process.env.NODE_ENV': '"development"' },
+    plugins: [
+      {
+        name: 'insert-themes',
+        enforce: 'pre',
+        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
+      }
+    ],
+    build: { write: false, minify: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+  })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
+  const chunk = (Array.isArray(out) ? out[0] : out).output.find((o) => o.type === 'chunk');
+  if (!chunk || chunk.type !== 'chunk') throw new Error('The editor did not bundle');
+  return chunk.code;
+}
+
+/** The development fixture as an installed theme of its own ("Aurora"), offered as any installed theme is. */
+const packs = (installed: boolean): ThemePack[] => listThemes().map((p) => (p.id === ALT && installed ? { ...p, name: 'Aurora', devOnly: false } : p));
+
+describe.skipIf(!browserInstalled)('components from every installed theme in Insert (#3797)', { timeout: 30_000 }, () => {
+  let browser: Browser;
+  let script: string;
+  let context: BrowserContext;
+  let page: Page;
+  let errors: string[];
+  const s: ProjectState = createStarterState('blank', 'Kowhai Studio', false, 'foundation');
+  const hero = findTheme('foundation')!.components.find((c) => c.componentId === 'hero.split')!.name;
+
+  beforeAll(async () => {
+    [script, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
+  }, 120_000);
+  afterAll(async () => {
+    await browser?.close();
+  }, 60_000);
+
+  beforeEach(async () => {
+    context = await browser.newContext({ viewport: { width: 900, height: 1000 } });
+    context.setDefaultTimeout(5_000);
+    page = await context.newPage();
+    errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.route(`${SITE}/**`, (route) =>
+      new URL(route.request().url()).pathname === '/app.js'
+        ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
+        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>` })
+    );
+    await page.goto(`${SITE}/`);
+  });
+  afterEach(async () => {
+    await context?.close();
+    expect(errors).toEqual([]);
+  });
+
+  const show = async (installed = true) => {
+    await page.evaluate((list) => (globalThis as unknown as { packs: (l: unknown) => void }).packs(list), packs(installed) as unknown);
+    await page.evaluate((state) => (globalThis as unknown as { show: (s: unknown) => void }).show(state), s as unknown);
+  };
+  const panel = () => page.locator('#dock-panel-insert');
+  const picker = () => panel().getByRole('combobox', { name: 'Sections from' });
+  const heads = () => panel().locator('.insert-head').allTextContents();
+  const state = () => page.evaluate(() => (globalThis as unknown as { view: () => ProjectState }).view());
+
+  it('offers no theme choice while the site’s is the only theme, and leaves development fixtures out', async () => {
+    await show(false);
+    await expect.poll(() => panel().locator('.insert-head').count()).toBeGreaterThan(0);
+    expect(await picker().count()).toBe(0);
+    expect((await heads()).some((h) => / from /.test(h) && !/^Patterns/.test(h))).toBe(false);
+  });
+
+  it('browses the site’s theme by default, then another theme, or every theme', async () => {
+    await show();
+    await expect.poll(() => picker().count()).toBe(1);
+    expect(await picker().inputValue()).toBe('');
+    expect(await heads()).toContain('Heroes & intros');
+    expect(await heads()).not.toContain('Heroes & intros from Aurora');
+    await picker().selectOption({ label: 'Aurora' });
+    await expect.poll(heads).toContain('Heroes & intros from Aurora');
+    expect(await heads()).not.toContain('Heroes & intros');
+    await picker().selectOption({ label: 'All themes' });
+    await expect.poll(heads).toEqual(expect.arrayContaining(['Heroes & intros', 'Heroes & intros from Aurora']));
+  });
+
+  it('finds both themes’ designs of one name in search, each named by its theme, and places the other theme’s from it', async () => {
+    await show();
+    await panel().getByRole('combobox', { name: 'Search items to add' }).fill(hero);
+    const rows = panel().locator('[role="option"]', { hasText: hero });
+    await expect.poll(() => rows.allTextContents()).toEqual(expect.arrayContaining([expect.stringContaining('Heroes & intros from Aurora'), expect.not.stringContaining('Aurora')]));
+    // The theme choice gives way to search, which reaches every theme.
+    expect(await picker().count()).toBe(0);
+    await rows.filter({ hasText: 'from Aurora' }).first().click();
+    await expect.poll(async () => Object.keys((await state()).components)).toContain(`${ALT}.hero.split`);
+    const sent = await page.evaluate(() => (globalThis as unknown as { sent: Array<Record<string, unknown>> }).sent);
+    expect(sent).toEqual(expect.arrayContaining([expect.objectContaining({ type: 'node.insert', componentId: 'hero.split', packId: ALT })]));
+    const st = await state();
+    const home = st.pages[st.site.homePageId];
+    expect(home.rootIds.map((id) => (home.nodes[id] as InstanceNode).definitionId)).toContain(`${ALT}.hero.split`);
+  });
+});

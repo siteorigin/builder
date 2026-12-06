@@ -7,7 +7,7 @@ import type { ComponentPreviewSpec } from '@shared/component-preview';
 import type { ComponentImportResult, SavedComponent } from '@shared/api';
 import { childLists, placesOf } from '@engine/tree';
 import { dependentsOf } from '@engine/definitions';
-import { catalogueComponent, catalogueEntries, CATEGORY_LABELS, getTheme } from '@catalogue/index';
+import { catalogueComponent, CATEGORY_LABELS } from '@catalogue/index';
 import { api, commitOps, getState, setState, toast, undoAction, useStore } from '../store';
 import { acceptMessage, newSessionId, postToFrame, viewAfter, type FrameView } from '../lib/bridge';
 import { perfMark, perfOn, picturesOf } from '../lib/perf';
@@ -18,6 +18,7 @@ import { patternsOffered } from '../lib/theme-content';
 import { canDuplicate } from '../lib/duplicate-component';
 import { catalogueRole, elementWhere, listPlace, nodeLabel, sectionWhere, slotRefusal, slotWhere, whereFor, type InsertAt, type InsertRole } from '@shared/insert-at';
 import { BASICS, basicHay, basicSpec, searchItems } from '@shared/insert-search';
+import { ALL_VIEW, BLOCKS, insertThemes, settledView, SITE_VIEW, themeComponentItems, viewShows, type ThemeView } from '../lib/insert-themes';
 import { forkFamilies, insertableOwn, insertableSaved, usedTimes, type ComponentUsage } from '../lib/component-library';
 import { SLOT_NO_PLACE, unplacedSlots } from '../lib/slot-contract';
 import { carriesAcross, exportComponentFile, exportSavedFile, insertSaved, removeFromLibrary, saveToLibrary, updateInLibrary } from '../lib/saved-components';
@@ -364,6 +365,8 @@ interface Item {
   saved?: SavedComponent;
   /** One of an installed theme's patterns (ready-filled sections), inserted with pattern.insert. */
   pattern?: { packId: string; id: string };
+  /** A theme's section or block: the theme it comes from (#3797), `own` for the site's. */
+  theme?: { id: string; name: string; own: boolean };
 }
 
 /** Where a project component is used (see usageOf). */
@@ -765,16 +768,16 @@ const MINE_SHOWN = 4;
 const peekable = (kind?: string) => kind === 'section' || kind === 'block' || kind === 'component';
 /** A theme component's tile: a section, or a block, which is pictured the same way. */
 const fromTheme = (it: Item) => it.kind === 'section' || it.kind === 'block';
-/** One of the site's theme's own catalogue entries (not a pattern), which has a menu of its own. */
-const themeEntry = (it: Item) => fromTheme(it) && !it.pattern && !!it.spec.componentId;
+/** One of the site's theme's own catalogue entries (not a pattern, nor another theme's), which has a menu of its own. */
+const themeEntry = (it: Item) => fromTheme(it) && !it.pattern && !!it.spec.componentId && !it.spec.packId;
+/** Another installed theme's section or block, named by its theme wherever it shows. */
+const foreignTheme = (it: Item) => (it.theme && !it.theme.own ? it.theme.name : null);
 
 /** The group of a theme's patterns. */
 const PATTERNS = 'Patterns';
 
 /** The group of column layouts, offered above the theme's sections. */
 const COLUMN_LAYOUTS = 'Column layouts';
-/** The theme's blocks: compact components for a column, a grid cell or a slot, offered beside the column layouts. */
-const BLOCKS = 'Blocks';
 const SLOTS = 'Slots';
 /** What the strip says of an item the place it would go does not take: it can still be dragged somewhere that does. */
 const REFUSED_LINE = 'Can’t go here: select another place or drag it';
@@ -921,6 +924,7 @@ function InsertPeek({ it, anchor, panel, option, map, placement, refused, onEnte
         <strong>{it.name}</strong>
         {option && <span className="insert-peek-option">{option}</span>}
       </span>
+      {foreignTheme(it) && <span className="insert-peek-theme">From the {foreignTheme(it)} theme</span>}
       {it.description && <span className="insert-peek-desc">{it.description}</span>}
       {map && (
         <PlacementMap map={map} name={it.name} />
@@ -1140,9 +1144,15 @@ export function InsertPanel() {
       next.scrollIntoView({ block: 'nearest' });
     } else searchRef.current?.focus({ preventScroll: true });
   }, [revision]);
+  // Which themes' sections and blocks browsing shows (#3797): the site's own unless another is chosen. Kept while the
+  // panel is open on this project; another project, or another site theme, starts again from the site's own.
+  const [themeView, setThemeView] = useState<{ view: ThemeView; for: string } | null>(null);
   // Worked out again when the themes are loaded again (installed, removed, or development themes reloaded, #3781).
   const packs = useStore((s) => s.packs);
-  const entries = useMemo(() => (snap ? catalogueEntries(snap.state.site.themeId) : []), [snap?.state.site.themeId, packs]); // eslint-disable-line react-hooks/exhaustive-deps
+  const guest = useStore(isRemoteShell);
+  const themeScope = snap ? `${snap.workspaceKey}\u0000${snap.state.site.themeId}` : '';
+  const offered = useMemo(() => (snap ? insertThemes(snap.state, guest) : []), [snap?.state.site.themeId, packs, guest]); // eslint-disable-line react-hooks/exhaustive-deps
+  const themeItems = useMemo(() => (snap ? themeComponentItems(snap.state, offered, showVariants) : []), [snap?.state, offered, showVariants]);
   // Opening the panel puts the cursor in search, so typing a name finds it straight away.
   useEffect(() => {
     if (open) searchRef.current?.focus({ preventScroll: true });
@@ -1255,48 +1265,11 @@ export function InsertPanel() {
   if (!snap) return null;
   const st = snap.state;
 
-  const theme = getTheme(st.site.themeId);
-  // Each section (or block), then (when asked for) each variant option on its own, pictured as it inserts.
-  const sections: Item[] = entries.flatMap((e) => {
-    const shots = theme.previews?.[e.componentId];
-    // As it would go in: the project's installed copy decides, once there is one (see catalogueRole).
-    const block = catalogueRole(st, e.componentId) === 'element';
-    const base: Item = {
-      key: `s:${e.componentId}`,
-      kind: block ? 'block' : 'section',
-      name: e.name,
-      description: e.description,
-      hay: `${e.name} ${e.description} ${e.tags.join(' ')} ${CATEGORY_LABELS[e.category] ?? e.category} ${block ? 'block' : 'section'}`.toLowerCase(),
-      group: block ? BLOCKS : (CATEGORY_LABELS[e.category] ?? e.category),
-      spec: { componentId: e.componentId },
-      ...(shots ? { preview: { pack: theme.id, file: shots.default } } : {})
-    };
-    if (!showVariants) return [base];
-    const def = catalogueComponent(st.site.themeId, e.componentId);
-    const axes = def ? axesOf(def) : [];
-    // The options the engine accepts, so every tile inserts.
-    const options = axes.flatMap(([axis, a]) =>
-      Object.entries(a.options)
-        .filter(([option]) => option !== a.default)
-        .map(([option, o]): Item => {
-          const file = shots?.variants?.[axis]?.[option];
-          // An option named "Default" that is not the theme's default says which default it is ("Default tone").
-          const label = o.label.trim().toLowerCase() === 'default' ? `Default ${a.label.toLowerCase()}` : o.label;
-          return {
-            ...base,
-            key: `s:${e.componentId}~${axis}=${option}`,
-            hay: `${base.hay} ${a.label} ${label} variant`.toLowerCase(),
-            spec: { componentId: e.componentId, variants: { [axis]: option } },
-            variant: { option: label, axis: a.label },
-            preview: file ? { pack: theme.id, file } : undefined
-          };
-        })
-    );
-    // The theme's default look, named where its options have names of their own (Page introduction: Soft background).
-    const named = axes.map(([, a]) => a.options[a.default]?.label).filter((l): l is string => !!l && l.trim().toLowerCase() !== 'default');
-    const shipped: Item = { ...base, hay: `${base.hay} theme default ${named.join(' ')}`.toLowerCase().trim(), ...(named.length ? { defaults: named.join(' · ') } : {}) };
-    return [shipped, ...options];
-  });
+  // Each theme's sections and blocks (see insert-themes): every offered theme's in search, the chosen view's while browsing.
+  const view = settledView(themeView?.for === themeScope ? themeView.view : SITE_VIEW, offered, st.site.themeId);
+  const allSections: Item[] = themeItems;
+  const sections: Item[] = allSections.filter((it) => viewShows(view, it.theme!.id, st.site.themeId));
+  const otherThemes = offered.filter((p) => p.id !== st.site.themeId);
   // Each installed theme's patterns: the site's own theme first, then any other's, whose components come with them.
   const patternItems: Item[] = patternsOffered(st).flatMap((o) =>
     o.items.map((p): Item => {
@@ -1395,13 +1368,14 @@ export function InsertPanel() {
       saved: c
     }));
 
-  const byKey = new Map([...mine, ...savedItems, ...sections, ...patternItems, ...slotItems, ...elements].map((it) => [it.key, it]));
+  const byKey = new Map([...mine, ...savedItems, ...allSections, ...patternItems, ...slotItems, ...elements].map((it) => [it.key, it]));
 
   const query = q.toLowerCase().trim();
   // A section in Variants is ranked by the name it shows ("Centered hero Dark"), and by its own name, so typing the
   // section's name still finds it first.
   const shown = (it: Item) => ((fromTheme(it) && showVariants) || it.variant ? `${it.name} ${optionLabel(it)}` : it.name);
-  const results = searchItems([...mine, ...savedItems, ...sections, ...patternItems, ...slotItems, ...elements], query, shown);
+  // Search reaches every offered theme's components, whichever themes browsing shows.
+  const results = searchItems([...mine, ...savedItems, ...allSections, ...patternItems, ...slotItems, ...elements], query, shown);
   const current = results[Math.min(active, results.length - 1)];
 
   const sectionAt = insertionPoint('section', selection, snap, undefined, slotTarget);
@@ -1893,9 +1867,18 @@ export function InsertPanel() {
     return () => latestManage.current(it);
   };
 
-  // The blocks lead the theme's groups, right after the column layouts they are made to fill.
-  const groups = new Map<string, Item[]>(sections.some((it) => it.kind === 'block') ? [[BLOCKS, []]] : []);
-  for (const it of sections) groups.set(it.group, [...(groups.get(it.group) ?? []), it]);
+  // Each theme's groups together, the site's first; a theme's blocks lead its groups, right after the column layouts
+  // they are made to fill.
+  const groups = new Map<string, Item[]>();
+  let groupsOf: string | undefined;
+  for (const it of sections) {
+    if (it.theme?.id !== groupsOf) {
+      groupsOf = it.theme?.id;
+      const block = sections.find((b) => b.theme?.id === groupsOf && b.kind === 'block');
+      if (block) groups.set(block.group, []);
+    }
+    groups.set(it.group, [...(groups.get(it.group) ?? []), it]);
+  }
   // The themes' patterns after the sections they are made of.
   for (const it of patternItems) groups.set(it.group, [...(groups.get(it.group) ?? []), it]);
   // In Variants each section's options sit together, under the section's name.
@@ -1903,7 +1886,7 @@ export function InsertPanel() {
     const bands: Array<{ key: string; label: string; items: Item[] }> = [];
     for (const it of list) {
       const last = bands.at(-1);
-      const key = it.pattern ? it.key : it.spec.componentId!;
+      const key = it.pattern ? it.key : it.key.split('~')[0];
       if (last && last.key === key) last.items.push(it);
       else bands.push({ key, label: it.name, items: [it] });
     }
@@ -2293,6 +2276,21 @@ export function InsertPanel() {
           </Tooltip>
         )}
       </div>
+      {/* Whose sections and blocks to browse, once another theme is installed (#3797). Search reaches them all. */}
+      {otherThemes.length > 0 && !query && (
+        <label className="insert-theme">
+          <span>Sections from</span>
+          <select className="select sm" value={view} onChange={(e) => setThemeView({ view: e.target.value, for: themeScope })}>
+            <option value={SITE_VIEW}>Site theme · {offered.find((p) => p.id === st.site.themeId)?.name ?? st.site.themeId}</option>
+            <option value={ALL_VIEW}>All themes</option>
+            {otherThemes.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <div
         ref={stripRef}
         className={`insert-where${added ? ' added' : ''}${!added && !line.verb && !line.name ? ' blank' : ''}`}
