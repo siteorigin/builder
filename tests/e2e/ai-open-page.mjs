@@ -53,19 +53,22 @@ try {
   await eventually(async () => assert.equal(await pageRow('Staff').count(), 0, 'and Staff under Team'));
   assert.equal(await fold('Team').getAttribute('aria-expanded'), 'false');
 
-  step('a question asks to open her page; the assistant opens it with set_preview');
+  step('a question asks to open her page; the assistant asks for the preview controls (#3863) and opens it with set_preview');
   if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail-right [data-rail="ai"]').click();
   await message().waitFor();
   await win.getByRole('button', { name: /^What your next message does: Edit/ }).click();
   await win.getByRole('menuitemradio', { name: /^Ask/ }).click();
   const before = await snapshot();
-  server.script(envelopeReply('set_preview', { page: sofia.id }, 'Opening the page'), envelopeReply('finish', { message: 'Sofia Rossi’s page is open.' }));
+  server.script(envelopeReply('request_tools', { groups: ['preview'] }, 'Getting the preview controls'), envelopeReply('set_preview', { page: sofia.id }, 'Opening the page'), envelopeReply('finish', { message: 'Sofia Rossi’s page is open.' }));
   await message().fill('Open Sofia’s profile; do not edit.');
   await message().press('Enter');
   await log().getByText('Answered · site unchanged').waitFor({ timeout: 30000 });
-  assert.match(JSON.stringify(posts()[0].body.response_format), /"set_preview"[\s\S]*"page"/, 'the question is offered set_preview, with its page');
-  assert.ok(sent(posts()[1]).includes('"changed":["page"]'), 'the editor says it opened the page');
-  assert.ok(sent(posts()[1]).includes(`"page":{"id":"${sofia.id}","title":"Sofia Rossi","route":"/team/staff/sofia/"}`), 'and names it');
+  // A small model asks for the controls itself, whatever words the request uses: they come on its next step.
+  assert.doesNotMatch(JSON.stringify(posts()[0].body.response_format), /"set_preview"/, 'the question is first offered the controls to ask for');
+  assert.match(JSON.stringify(posts()[0].body.response_format), /"preview"/);
+  assert.match(JSON.stringify(posts()[1].body.response_format), /"set_preview"[\s\S]*"page"/, 'then set_preview, with its page');
+  assert.ok(sent(posts()[2]).includes('"changed":["page"]'), 'the editor says it opened the page');
+  assert.ok(sent(posts()[2]).includes(`"page":{"id":"${sofia.id}","title":"Sofia Rossi","route":"/team/staff/sofia/"}`), 'and names it');
 
   step('the canvas shows Sofia, and Pages unfolds Team and Staff with her row selected');
   await eventually(async () => assert.match(await title(), /Sofia Rossi/));
@@ -85,23 +88,23 @@ try {
   await win.getByRole('button', { name: /^What your next message does: Ask/ }).click();
   await win.getByRole('menuitemradio', { name: /^Edit/ }).click();
   let asked = posts().length;
-  server.script(envelopeReply('set_preview', { page: 'Sofia Rossi' }, 'Opening the page'), envelopeReply('finish', { message: 'Sofia Rossi’s page is open.' }));
+  server.script(envelopeReply('request_tools', { groups: ['preview'] }), envelopeReply('set_preview', { page: 'Sofia Rossi' }, 'Opening the page'), envelopeReply('finish', { message: 'Sofia Rossi’s page is open.' }));
   await message().fill('Show me Sofia Rossi');
   await message().press('Enter');
-  await answered(asked + 2);
-  assert.ok(sent(posts()[asked + 1]).includes('"changed":[]'), 'she was already open');
+  await answered(asked + 3);
+  assert.ok(sent(posts()[asked + 2]).includes('"changed":[]'), 'she was already open');
   await eventually(async () => assert.match((await pageRow('Sofia Rossi').getAttribute('class')) ?? '', /\bselected\b/));
   assert.equal(await fold('Team').getAttribute('aria-expanded'), 'true');
   assert.equal(await fold('Staff').getAttribute('aria-expanded'), 'true');
 
   step('a page the site does not have leaves the editor where it is');
   asked = posts().length;
-  server.script(envelopeReply('set_preview', { page: 'pg_nowhere', viewport: 'phone' }, 'Opening the page'), envelopeReply('finish', { message: 'There is no such page.' }));
+  server.script(envelopeReply('request_tools', { groups: ['preview'] }), envelopeReply('set_preview', { page: 'pg_nowhere', viewport: 'phone' }, 'Opening the page'), envelopeReply('finish', { message: 'There is no such page.' }));
   await message().fill('Open the Nowhere page on a phone');
   await message().press('Enter');
-  await answered(asked + 2);
-  assert.ok(sent(posts()[asked + 1]).includes('"code":"INVALID_ARGUMENT"'));
-  assert.match(sent(posts()[asked + 1]), /No page has the ID, route or title \W*pg_nowhere/);
+  await answered(asked + 3);
+  assert.ok(sent(posts()[asked + 2]).includes('"code":"INVALID_ARGUMENT"'));
+  assert.match(sent(posts()[asked + 2]), /No page has the ID, route or title \W*pg_nowhere/);
   await eventually(async () => assert.equal(await win.locator('.ai-column-head .col-status').count(), 0), 30000);
   assert.match(await title(), /Sofia Rossi/, 'the page shown stays');
   assert.ok(canvasAt('/team/staff/sofia/'));
