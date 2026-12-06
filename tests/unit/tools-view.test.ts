@@ -6,7 +6,7 @@
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { placeTools, toolsLocation } from '../../src/main/runtime/project-tools';
 import { linkTools, toolsViewCurrent, ToolsViewError } from '../../src/main/runtime/tools-view';
 
@@ -173,6 +173,27 @@ describe('a project’s view of website tools kept outside it', () => {
     rmSync(project, { recursive: true, force: true });
     expect(existsSync(project)).toBe(false);
     for (const name of ['vite', 'svelte', '@sveltejs/kit', '@sveltejs/adapter-node']) expect(existsSync(join(modules, name, 'package.json'))).toBe(true);
+  });
+
+  it('asks whether it may still write only once any refresh ahead of it has ended, and changes nothing when not (#3826)', async () => {
+    const { project, view } = placed();
+    let go: (() => void) | null = null;
+    const first = linkTools(toolsLocation(project), () => new Promise<void>((r) => (go = r)));
+    let asked = 0;
+    const refused = linkTools(toolsLocation(project), async () => {
+      asked++;
+      throw new Error('Canceled');
+    });
+    await vi.waitFor(() => expect(go).not.toBeNull());
+    expect(asked).toBe(0);
+    expect(existsSync(view)).toBe(false);
+    go!();
+    await first;
+    const made = names(view);
+    // By then another app has the project: the second changes nothing.
+    await expect(refused).rejects.toThrow('Canceled');
+    expect(asked).toBe(1);
+    expect(names(view)).toEqual(made);
   });
 
   it('is nothing to make for tools in the project', async () => {

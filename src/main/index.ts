@@ -55,7 +55,8 @@ import { designCalled } from '@generator/index';
 import { normalizeProperties } from '@engine/schema';
 import { renderSiteIconsInWorker, stopMediaWorker } from './project/assets';
 import { setSiteIconRenderer } from './project/site-icons';
-import { setSlowStartLog, setToolsCheck, stopWarmers } from './runtime/manager';
+import { setSlowStartLog, setToolsCheck, setToolsStore, stopWarmers, sweepToolsStore } from './runtime/manager';
+import { STORE_FOLDER } from './runtime/tools-store';
 import { stopToolsChecks, toolsChecker } from './runtime/tools-process';
 import { readInsertPlace } from './saved-components';
 import { stopPostReads } from './posts-import/process';
@@ -355,6 +356,9 @@ const pendingComponentPreviews = new Map<string, (results: unknown) => void>();
 const pendingPreviewControls = new Map<string, (result: unknown) => void>();
 /** How long set_preview waits for the editor's answer. */
 const PREVIEW_CONTROL_MS = 10000;
+/** When the shared store of website tools (#3826) is first swept after launch, and how often after that. */
+const TOOLS_SWEEP_DELAY_MS = 60_000;
+const TOOLS_SWEEP_EVERY_MS = 24 * 60 * 60 * 1000;
 /** The editor's answer as set_preview takes it: one of the two shapes it has, or an error. */
 function previewControlAnswer(r: unknown): PreviewControlResult {
   const o = (r ?? null) as Record<string, unknown> | null;
@@ -2804,6 +2808,13 @@ app.whenReady().then(async () => {
   });
   // What a new project's website tools need is worked out in a process of its own, never on this one (#961).
   setToolsCheck((req, signal) => toolsChecker.check(req, signal));
+  // Every project's website tools are kept in one store in the app's data folder, each install shared by the projects
+  // with its lock (#3826). What no project has used for a while is removed once the app has settled, and daily after;
+  // never the entry of the project open now.
+  setToolsStore(join(app.getPath('userData'), STORE_FOLDER), () => (controller.session ? [controller.session.dir] : []));
+  const sweepTools = () => void sweepToolsStore().catch(() => undefined);
+  setTimeout(sweepTools, TOOLS_SWEEP_DELAY_MS).unref();
+  setInterval(sweepTools, TOOLS_SWEEP_EVERY_MS).unref();
   // Saved versions go to Git while Git snapshots are on in Settings (#1153), asked at each save; a version already in
   // Git is read through the same worker whatever the setting. Nothing starts the worker until one is.
   useVersionsGit({ enabled: async () => (await loadSettings()).settings.gitSnapshots, repository: (root) => gitClient.repository(root) });

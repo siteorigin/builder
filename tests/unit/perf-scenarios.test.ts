@@ -2139,6 +2139,23 @@ describe('create metrics', () => {
     expect(oneVariant.metrics['create.generate']).toBeUndefined();
   });
 
+  it('time no npm for a creation linked to the shared store’s install for its lock, and ask no marker of one installed there (#3826)', () => {
+    // createAgain from the starter: the store has its lock's install already, so the project is only linked to it.
+    const linked = new Trace([...one('create', 10_000, 1), ...one('createAgain', 40_000, 2, 0.5).filter((x) => !x.name.startsWith('tools.')), span('tools.store', 41_200, 3, { attrs: { installed: false } })]);
+    const again = createAgain.measure(linked, facts);
+    expect(again.missing).toEqual([]);
+    expect(again.metrics['createAgain.tools.npm']).toBeUndefined();
+    // The first, installed in the store: npm's steps are timed, with no marker in the project to time.
+    const stored = (drop: (x: PerfRecord) => boolean) =>
+      new Trace([...one('create', 10_000, 1).filter((x) => x.name !== 'tools.marker' && !drop(x)), span('tools.store', 15_205, 4100, { attrs: { installed: true } }), ...one('createAgain', 40_000, 2, 0.5)]);
+    const first = create.measure(stored(() => false), facts);
+    expect(first.missing).toEqual([]);
+    expect(first.metrics['create.tools.npm'].value).toBe(4000);
+    expect(first.metrics['create.tools.marker']).toBeUndefined();
+    // Installed in the store with npm's own span lost: named, never taken for a link.
+    expect(create.measure(stored((x) => x.name === 'tools.npm'), facts).missing).toEqual(['tools.npm']);
+  });
+
   it('list the locked packages npm ci installs here: those needed, through what each needs, never another computer’s', () => {
     const packages = {
       '': { dependencies: { a: '1' }, devDependencies: { b: '1' }, optionalDependencies: { 'native-linux': '1', 'native-mac': '1' } },

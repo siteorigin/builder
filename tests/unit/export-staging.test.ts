@@ -20,7 +20,10 @@ const env = vi.hoisted(() => ({
   /** What each build was given to build with, and whether its staging folder held a .env (#3041). */
   builds: [] as Array<{ publicEnv?: Record<string, string>; dotenv: boolean }>,
   /** Where each build's tools were, as the contract said while it ran, and how its staging folder reached Vite (#3824). */
-  ranOn: [] as Array<{ dir: string; root: string; vite: string | null; linked: boolean }>
+  ranOn: [] as Array<{ dir: string; root: string; vite: string | null; linked: boolean }>,
+  /** Whether the tools kept outside the project are those of the lock its staged copy holds (#3826), and the copies asked about. */
+  copyServed: true,
+  copiesAsked: [] as string[]
 }));
 vi.mock('electron', () => ({
   app: { isPackaged: false, getPath: () => env.userData, getVersion: () => '0.0.0', getAppPath: () => process.cwd() },
@@ -42,6 +45,7 @@ vi.mock('../../src/main/runtime/manager', async (original) => ({
   ...(await original<typeof import('../../src/main/runtime/manager')>()),
   // The project's website tools are set up, so the website is built (#1395).
   dependenciesReady: async () => true,
+  copyServed: async (copy: string) => (env.copiesAsked.push(copy), env.copyServed),
   buildProject: async (dir: string, _signal?: AbortSignal, options?: { publicEnv?: Record<string, string> }) => {
     env.builds.push({ ...(options?.publicEnv ? { publicEnv: options.publicEnv } : {}), dotenv: existsSync(join(dir, '.env')) });
     const { toolsRun } = await import('../../src/main/runtime/project-tools');
@@ -71,6 +75,7 @@ vi.mock('../../src/main/runtime/stage', async (original) => {
 
 const { Controller } = await import('../../src/main/controller');
 const { placeTools, toolsLocation } = await import('../../src/main/runtime/project-tools');
+const { EXTERNAL_TOOLS_UNSET } = await import('../../src/main/runtime/manager');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { createStarterState } = await import('@catalogue/starters');
 
@@ -91,6 +96,7 @@ beforeEach(() => {
   env.builtWith = [];
   env.builds = [];
   env.ranOn = [];
+  env.copiesAsked = [];
 });
 afterEach(async () => {
   vi.restoreAllMocks();
@@ -191,7 +197,29 @@ describe('an export’s staging folder', () => {
       expect(staged()).toEqual([]);
       // Its copy is no longer served by them once the export is over.
       expect(toolsLocation(env.ranOn[0].dir).placement).toBe('project');
+      // Asked of the staged copy, whose lock is the one the build is made with.
+      expect(env.copiesAsked).toEqual([env.ranOn[0].dir]);
     } finally {
+      release();
+    }
+  });
+
+  it('builds nothing on tools kept outside the project that are not those of the lock its staged copy holds (#3826)', async () => {
+    const c = await openProject();
+    const dir = (c as unknown as { session: { dir: string } }).session.dir;
+    const tools = temp('website tools');
+    mkdirSync(join(tools, 'node_modules/vite'), { recursive: true });
+    const release = placeTools(dir, tools);
+    try {
+      env.pick = async () => temp('out');
+      env.copyServed = false;
+      const result = await c.exportStatic('folder');
+      expect(result.ok).toBe(false);
+      expect(result.warnings).toContain(EXTERNAL_TOOLS_UNSET);
+      expect(env.ranOn).toEqual([]);
+      expect(staged()).toEqual([]);
+    } finally {
+      env.copyServed = true;
       release();
     }
   });

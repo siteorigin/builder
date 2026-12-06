@@ -86,6 +86,14 @@ export function placeTools(dir: string, root: string): () => void {
   };
 }
 
+/** How many placements (placeTools) of projects, or private copies of them, are on the install at `root` now. */
+export function toolsUses(root: string): number {
+  const at = placeKey(root);
+  let uses = 0;
+  for (const entries of placed.values()) uses += entries.filter((e) => placeKey(e.root) === at).length;
+  return uses;
+}
+
 /** Where `project`'s website tools are. Reads nothing, so every path may ask it. */
 export function toolsLocation(project: string): ToolsLocation {
   const view = join(project, 'node_modules');

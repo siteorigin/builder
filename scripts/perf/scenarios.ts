@@ -12,7 +12,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, join, sep } from 'node:path';
 import { _electron as electron } from 'playwright';
 import type { CDPSession, ElectronApplication, FrameLocator, Locator, Page } from 'playwright';
 import { desktopInMain, type DesktopCall } from '../../tests/driver/desktop';
@@ -6690,6 +6690,16 @@ export function missingPackages(dir: string): string[] {
 }
 
 /**
+ * The node_modules folder of the install that serves the project in `dir`, links resolved: the project's own, or the
+ * shared store's entry its node_modules links to (#3826), found through SvelteKit's package.
+ */
+export function installedModules(dir: string): string {
+  const kit = realpathSync(join(dir, 'node_modules', '@sveltejs', 'kit'));
+  const at = kit.lastIndexOf(`${sep}node_modules${sep}`);
+  return kit.slice(0, at + `${sep}node_modules`.length);
+}
+
+/**
  * Make a project from the New project dialog, as a person does: on Welcome, New project, a name, the Business starter
  * with its sample images in the default folder, Create; until the canvas reports its home page ready to edit.
  * `createAgain` closes that project and makes a second one the same way, in the same launch: what the second project
@@ -6771,15 +6781,22 @@ function createScenario(name: 'create' | 'createAgain', after: 'launch' | 'creat
       const t = await ctx.waitTrace((t) => !!t.first('canvas.ready', createdHomeReady(want.homeRoute), forScenarioStart(t, name)), CREATE_MS);
       expect(t.first('canvas.ready', createdHomeReady(want.homeRoute), forScenarioStart(t, name)), 'the canvas never reported the new project’s home page ready to edit');
       await preview(win).getByRole('heading', { name: want.heading, exact: true, level: 1 }).first().waitFor({ timeout: 30_000 });
-      // Its sample images are files of its own, and its website tools a whole node_modules npm made, there for good.
+      // Its sample images are files of its own, and its website tools a whole install npm made, there for good: the
+      // shared store's for its lock (#3826), which its node_modules links to, or one of its own.
       for (const a of Object.values(snap.state.assets.assets)) expect(existsSync(join(dir, a.file)), `the sample image ${a.file} is not in the new project`);
       const missing = missingPackages(dir);
       expect(!missing.length, `the new project's node_modules lacks ${missing.length} locked packages (${missing.slice(0, 3).join(', ')})`);
-      const hidden = join(dir, 'node_modules', '.package-lock.json');
-      expect(existsSync(hidden), 'the new project’s node_modules has no lock of its own (npm’s hidden lockfile)');
-      const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as { name: string };
-      expect((JSON.parse(readFileSync(hidden, 'utf8')) as { name?: string }).name === pkg.name, 'the new project’s node_modules was installed for another package');
-      expect(existsSync(join(dir, '.siteorigin', 'cache', 'deps.json')), 'the new project does not record its website tools as set up');
+      const modules = installedModules(dir);
+      const hidden = join(modules, '.package-lock.json');
+      expect(existsSync(hidden), 'the new project’s website tools have no lock of their own (npm’s hidden lockfile)');
+      if (modules === join(real(), 'node_modules')) {
+        const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as { name: string };
+        expect((JSON.parse(readFileSync(hidden, 'utf8')) as { name?: string }).name === pkg.name, 'the new project’s node_modules was installed for another package');
+        expect(existsSync(join(dir, '.siteorigin', 'cache', 'deps.json')), 'the new project does not record its website tools as set up');
+      } else {
+        const store = realpathSync(join(await ctx.app.evaluate(({ app }) => app.getPath('userData')), 'website-tools'));
+        expect(modules.startsWith(store + sep), `the new project’s node_modules links to ${modules}, neither its own nor the shared store’s`);
+      }
       await sleep(ctx.settleMs);
       await ctx.mark('scenario.end', { scenario: name });
       await ctx.waitTrace((t) => !!t.first('scenario.end', forScenario(name, 'renderer')) && !!t.first('scenario.end', forScenario(name, 'main')));
@@ -6836,14 +6853,23 @@ function createScenario(name: 'create' | 'createAgain', after: 'launch' | 'creat
       const deps = after('create.dependencies');
       m.span(`${name}.dependencies`, deps);
       const within = (n: string) => trace.all(n, inProc('main'), startOf(deps) ?? Infinity, deps?.t ?? -Infinity);
-      m.span(`${name}.tools.seedCache`, m.need('tools.seedCache', within('tools.seedCache')[0]));
-      const checks = within('tools.check');
-      if (!checks.length) m.need('tools.check', undefined);
-      else m.ms(`${name}.tools.check`, checks.reduce((n, r) => n + (r.ms ?? NaN), 0));
-      const npm = within('tools.npm');
-      if (!npm.length) m.need('tools.npm', undefined);
-      else m.ms(`${name}.tools.npm`, npm.reduce((n, r) => n + (r.ms ?? NaN), 0));
-      m.span(`${name}.tools.marker`, m.need('tools.marker', within('tools.marker')[0]));
+      // A project whose lock's install the shared store has already (#3826; `createAgain` from the starter) is linked
+      // to it with no npm at all, as its `tools.store` spans say: then none of npm's steps are there to measure. One
+      // installed in the store has no marker (the project's own install has).
+      const stored = within('tools.store');
+      if (!stored.length || !stored.every((r) => r.attrs?.installed === false)) {
+        m.span(`${name}.tools.seedCache`, m.need('tools.seedCache', within('tools.seedCache')[0]));
+        const checks = within('tools.check');
+        if (!checks.length) m.need('tools.check', undefined);
+        else m.ms(`${name}.tools.check`, checks.reduce((n, r) => n + (r.ms ?? NaN), 0));
+        const npm = within('tools.npm');
+        if (!npm.length) m.need('tools.npm', undefined);
+        else m.ms(`${name}.tools.npm`, npm.reduce((n, r) => n + (r.ms ?? NaN), 0));
+        const marker = within('tools.marker')[0];
+        if (stored.length) {
+          if (marker) m.span(`${name}.tools.marker`, marker);
+        } else m.span(`${name}.tools.marker`, m.need('tools.marker', marker));
+      }
       m.span(`${name}.makeWay`, inside('create.makeWay'));
       m.span(`${name}.attach`, inside('controller.attach'));
       m.span(`${name}.startRuntime`, after('controller.startRuntime'));
