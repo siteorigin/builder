@@ -13,8 +13,12 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { readProject, stateToDocs } from '../../src/main/project/documents';
 import { ProjectSession } from '../../src/main/project/session';
-import { cloudCopySubject } from '../../src/renderer/src/lib/cloud-copies';
 import { SCHEMA_VERSION, type ProjectState } from '@shared/types';
+import type { CloudCopy } from '@shared/api';
+
+// The renderer's own module, loaded as the renderer's: this test is compiled with the main process's files.
+const load = (path: string) => import(/* @vite-ignore */ path);
+const { cloudCopySubject } = (await load('../../src/renderer/src/lib/cloud-copies')) as { cloudCopySubject: (state: ProjectState, copy: CloudCopy) => string };
 
 const dirs: string[] = [];
 afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));
@@ -195,7 +199,7 @@ describe('settling a copy in Project health', () => {
   it('compares the original as the project holds it with the copy as it is on disk', async () => {
     const { dir, s, original, copy } = await opened();
     const r = await s.compareCloudCopy(copy);
-    expect(r).toEqual({ ok: true, original: { state: 'text', text: s.docs.get(original) }, copy: { state: 'text', text: read(dir, copy) } });
+    expect(r).toEqual({ ok: true, original: { state: 'text', text: s.heldDocs.get(original) }, copy: { state: 'text', text: read(dir, copy) } });
     expect((await s.compareCloudCopy('siteorigin/pages/nothing.json')).ok).toBe(false);
   });
 
