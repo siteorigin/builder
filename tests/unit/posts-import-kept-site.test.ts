@@ -75,7 +75,7 @@ function richExport(): string {
 async function both(file: string, kept: { file: string; bytes: number; sha256: string }, withPages: boolean, postTypes: readonly string[] | undefined, known?: KnownPosts) {
   const emitted = { fresh: [] as unknown[], kept: [] as unknown[] };
   const fresh = await readWordPress(file, pages, (p) => emitted.fresh.push(...p), known, withPages, postTypes);
-  const again = await readWordPress(file, pages, (p) => emitted.kept.push(...p), known, withPages, postTypes, { from: kept });
+  const again = await readWordPress(file, pages, (p) => emitted.kept.push(...p), known, withPages, postTypes, undefined, { from: kept });
   return { fresh: { ...fresh, emitted: emitted.fresh }, again: { ...again, emitted: emitted.kept } };
 }
 
@@ -83,13 +83,13 @@ describe('the site a review keeps (#3699)', { timeout: 60_000 }, () => {
   it('converts to exactly what the export does, for every choice of post types, pages and posts already here', async () => {
     const file = richExport();
     const keep = join(mkdtempSync(join(scratch, 'read-')), 'site.bin');
-    const first = await readWordPress(file, pages, undefined, undefined, true, undefined, { keep });
+    const first = await readWordPress(file, pages, undefined, undefined, true, undefined, undefined, { keep });
     expect(first.kept).toMatchObject({ bytes: expect.any(Number), sha256: expect.stringMatching(/^[0-9a-f]{64}$/) });
     const kept = { file: keep, ...first.kept! };
     // Kept, the export is never read again: a choice made after it changed on disk still converts what was read.
     const original = readFileSync(file, 'utf8');
     writeFileSync(file, original.replaceAll('Wedding cake', 'Changed cake'));
-    const changed = await readWordPress(file, pages, undefined, undefined, true, ['portfolio'], { from: kept });
+    const changed = await readWordPress(file, pages, undefined, undefined, true, ['portfolio'], undefined, { from: kept });
     expect(changed.posts.map((p) => p.title)).toEqual(['Wedding cake', 'Cake list', 'Birthday cake']);
     writeFileSync(file, original);
 
@@ -146,7 +146,7 @@ describe('the site a review keeps (#3699)', { timeout: 60_000 }, () => {
   it('leaves out what the conversion only counts or names, and every field no reader looks at', async () => {
     const file = richExport();
     const keep = join(mkdtempSync(join(scratch, 'read-')), 'site.bin');
-    const first = await readWordPress(file, pages, undefined, undefined, true, undefined, { keep });
+    const first = await readWordPress(file, pages, undefined, undefined, true, undefined, undefined, { keep });
     const bytes = readFileSync(keep);
     // Neither the secret in unused meta and in the text of revisions, trashed and form items, nor the post's password,
     // nor the form's and order's addresses, nor the menu's term.
@@ -172,7 +172,7 @@ describe('the site a review keeps (#3699)', { timeout: 60_000 }, () => {
     const file = richExport();
     const dir = mkdtempSync(join(scratch, 'read-'));
     const keep = join(dir, 'site.bin');
-    const { kept } = await readWordPress(file, pages, undefined, undefined, true, undefined, { keep });
+    const { kept } = await readWordPress(file, pages, undefined, undefined, true, undefined, undefined, { keep });
     const site = { file: keep, ...kept! };
     const refused = { message: 'What the review read changed on this computer. Choose Import posts again.' };
     const bytes = readFileSync(keep);
@@ -189,7 +189,7 @@ describe('the site a review keeps (#3699)', { timeout: 60_000 }, () => {
     await expect(keptSite(site)).rejects.toMatchObject(refused);
     // And a file already there is never written over.
     writeFileSync(keep, 'mine');
-    await expect(readWordPress(file, pages, undefined, undefined, true, undefined, { keep })).rejects.toThrow(/could not keep what was read/);
+    await expect(readWordPress(file, pages, undefined, undefined, true, undefined, undefined, { keep })).rejects.toThrow(/could not keep what was read/);
     expect(readFileSync(keep, 'utf8')).toBe('mine');
   });
 
