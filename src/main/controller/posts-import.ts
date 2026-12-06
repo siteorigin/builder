@@ -428,7 +428,7 @@ export class PostsImport {
         const got = await postReader.read(kind, file, pages, knownPosts(s.state, collectionId), withPages, postTypes, { signal, onProgress: report, ...(keeping ? { keeping } : {}), ...(zip ? { zip } : {}), ...(dump ? { dump } : {}), ...(backup ? { backup } : {}) });
         // Its pictures are where what was read keeps them: an All-in-One WP Migration backup's members, of the file read
         // and no other (#3703), or wherever an export's or another backup's are.
-        if (backup?.format === 'wpress' ? got.pictures?.kind !== 'wpress' || got.pictures.file !== file : got.pictures?.kind === 'wpress') throw new Error(`${basename(file)} could not be read.`);
+        if (backup?.format === 'wpress' ? got.pictures?.kind !== 'wpress' || got.pictures.file !== file || ![null, 'gzip', 'bzip2'].includes(got.pictures.compression) : got.pictures?.kind === 'wpress') throw new Error(`${basename(file)} could not be read.`);
         if (ownSite) {
           // What the reader says it wrote, taken only as a size and a digest: the file is the one made here.
           const { kept } = got;

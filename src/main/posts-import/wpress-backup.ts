@@ -7,14 +7,15 @@
  * The backup is walked header by header first (wpress.ts), and only then is anything read: a backup this import
  * doesn't cover is refused before its database or any picture is, saying why. Its `package.json` (always its first
  * member) says whether it is encrypted or compressed, and whether the site ran on SQLite; a `multisite.json` member
- * marks a network's. Each comes later in #3689. What the backup holds beyond the dump reader's allowlist (its
+ * marks a network's. A compressed backup's members are decompressed as they are read (#3708); the others come later in
+ * #3689. What the backup holds beyond the dump reader's allowlist (its
  * `package.json`'s other fields, its plugins' and themes' files, every other table) is never kept.
  */
 import type { FileHandle } from 'node:fs/promises';
 import { basename } from 'node:path';
 import type { RichPages } from '@shared/richtext';
 import { openRegularFile } from '../regular-file';
-import { WPRESS_HEADER, WpressError, fileSource, readWpressMember, scanWpress, wpressMemberBytes, type WpressMember, type WpressSource } from '../wpress';
+import { WpressError, fileSource, readWpressMember, scanWpress, wpressMemberBytes, type WpressCompression, type WpressMember, type WpressSource } from '../wpress';
 import { archiveStamp } from './files';
 import { keepSite, keptSite } from './kept-site';
 import { BACKUP_WORDING, wpressLookup } from './pictures';
@@ -46,7 +47,8 @@ export class WpressRefusal extends Error {}
 /** What a backup's `package.json` says that the import uses: never any of the rest of it. */
 interface Package {
   encrypted: boolean;
-  compressed: boolean;
+  /** How its members are compressed; `unknown` for a way the plugin doesn't write. */
+  compression: WpressCompression | 'unknown' | null;
   sqlite: boolean;
   noDatabase: boolean;
   /** The site's addresses, for a site whose database names none. */
@@ -76,10 +78,13 @@ function readPackage(bytes: Buffer, label: string): Package {
   if (!json || typeof json !== 'object' || Array.isArray(json)) throw new WpressRefusal(`${label} isn’t an All-in-One WP Migration backup that can be read: its package.json is damaged.`);
   const p = json as Record<string, unknown>;
   const compression = p.Compression && typeof p.Compression === 'object' ? (p.Compression as Record<string, unknown>) : {};
+  // As the plugin reads it: compressed only when it is on and names a type (PHP's empty() is false for both).
+  const type = compression.Type;
+  const on = !!compression.Enabled && compression.Enabled !== '0' && !!type && type !== '0';
   const plugins = Array.isArray(p.Plugins) ? p.Plugins : p.Plugins && typeof p.Plugins === 'object' ? Object.values(p.Plugins) : [];
   return {
     encrypted: !!p.Encrypted,
-    compressed: !!compression.Enabled,
+    compression: !on ? null : type === 'gzip' || type === 'bzip2' ? type : 'unknown',
     sqlite: plugins.some((name) => name === SQLITE_PLUGIN),
     noDatabase: !!p.NoDatabase,
     home: address(p.HomeURL),
@@ -90,7 +95,7 @@ function readPackage(bytes: Buffer, label: string): Package {
 /** Each reason a backup is refused, in words, naming the file (`label`). */
 const refusals = {
   encrypted: (label: string) => `${label} is protected by a password, and Import can’t open an encrypted backup yet. In All-in-One WP Migration, export the site again without a password, then import that file.`,
-  compressed: (label: string) => `${label} is compressed, and Import can’t open a compressed backup yet. In All-in-One WP Migration, export the site again without compression, then import that file.`,
+  compression: (label: string) => `${label} is compressed in a way Import can’t open. In All-in-One WP Migration, export the site again with gzip or bzip2 compression, or none, then import that file.`,
   multisite: (label: string) => `${label} is a backup of a WordPress network (multisite), and Import can’t take one yet. Export a single site of the network, then import that file.`,
   sqlite: (label: string) => `${label} is a backup of a WordPress site that keeps its content in SQLite (as WordPress Playground does), which Import can’t read. In WordPress, choose Tools → Export, then import the file it saves.`,
   noDatabase: (label: string) => `${label} holds no database, so it has none of the site’s posts or pages. In All-in-One WP Migration, export the site again with its database, then import that file.`,
@@ -132,32 +137,48 @@ async function walk(source: WpressSource, label: string, { check, signal, progre
       continue;
     }
     if (m.name === 'database.sql') out.database = once(m, out.database);
-    if (!check) continue;
+    // Read again too, for how the pictures are compressed: never compressed itself.
     if (m.name === 'package.json') {
       once(m, out.pkg);
       out.pkg = readPackage(await readWpressMember(source, m, { maxBytes: MAX_PACKAGE_BYTES, signal }), label);
+      if (!check) continue;
       if (out.pkg.encrypted) throw new WpressRefusal(refusals.encrypted(label));
-      if (out.pkg.compressed) throw new WpressRefusal(refusals.compressed(label));
+      if (out.pkg.compression === 'unknown') throw new WpressRefusal(refusals.compression(label));
       if (out.pkg.sqlite) throw new WpressRefusal(refusals.sqlite(label));
-    } else if (m.name === 'multisite.json') throw new WpressRefusal(refusals.multisite(label));
+      continue;
+    }
+    if (!check) continue;
+    if (m.name === 'multisite.json') throw new WpressRefusal(refusals.multisite(label));
     else if (m.name === 'db.php') dropin = once(m, dropin);
     else if (isSqliteMember(m.name)) sqlite = true;
   }
-  if (!check) return out;
   if (!out.pkg) throw new WpressRefusal(refusals.notBackup(label));
+  if (!check) return out;
   if (sqlite) throw new WpressRefusal(refusals.sqlite(label));
   // Its start read only as text, to tell whose it is: never run, never kept.
-  if (dropin && SQLITE_DROPIN.test((await memberStart(source, dropin, MAX_DROPIN_BYTES)).toString('latin1'))) throw new WpressRefusal(refusals.sqlite(label));
+  if (dropin && SQLITE_DROPIN.test((await memberStart(source, dropin, MAX_DROPIN_BYTES, compressionOf(out.pkg), signal)).toString('latin1'))) throw new WpressRefusal(refusals.sqlite(label));
   if (out.pkg.noDatabase || !out.database) throw new WpressRefusal(refusals.noDatabase(label));
   return out;
 }
 
-/** The first `max` bytes of `member` (all of it when it is shorter), unchecked: to tell what it is, never to keep. */
-async function memberStart(source: WpressSource, member: WpressMember, max: number): Promise<Buffer> {
-  const buf = Buffer.alloc(Math.min(member.size, max));
+/** How a backup's members are stored, as its package.json (when it has been read) says. */
+const compressionOf = (pkg: Package | undefined): WpressCompression | null => (pkg?.compression === 'gzip' || pkg?.compression === 'bzip2' ? pkg.compression : null);
+
+/** The first `max` bytes of `member` (all of it when it is shorter), decompressed as `compression` says: to tell what it is, never to keep. */
+async function memberStart(source: WpressSource, member: WpressMember, max: number, compression: WpressCompression | null, signal?: AbortSignal): Promise<Buffer> {
+  const chunks: Buffer[] = [];
   let read = 0;
-  for (let n = -1; n !== 0 && read < buf.length; read += n) n = await source.read(buf.subarray(read), member.offset + WPRESS_HEADER + read);
-  return buf.subarray(0, read);
+  try {
+    for await (const chunk of wpressMemberBytes(source, member, { compression, signal })) {
+      chunks.push(chunk.subarray(0, max - read));
+      if ((read += chunk.length) >= max) break;
+    }
+  } catch (e) {
+    // Unchecked: a drop-in that doesn't match its CRC still says whose it is. A chunk that can't be decompressed says nothing more.
+    if (signal?.aborted) throw signal.reason;
+    if (!(e instanceof WpressError)) throw e;
+  }
+  return Buffer.concat(chunks);
 }
 
 /** What a backup file is, as a stamp: the review's pictures are read only from that very file (pictures.ts). */
@@ -206,14 +227,15 @@ export async function readWpressBackup(
       } else {
         walked = await walk(source, label, { check: true, signal, progress });
         const database = walked.database!;
-        // Both reads count: the database is read twice (readDumpSite).
+        const compression = compressionOf(walked.pkg);
+        // Both reads count, by how much of the backup each has read: the database is read twice (readDumpSite).
         const total = database.size * 2;
         let done = 0;
         progress?.({ phase: 'database', done, total });
         site = await readDumpSite(
           async function* () {
-            for await (const chunk of wpressMemberBytes(source, database, signal ? { signal } : {})) {
-              done += chunk.length;
+            const before = done;
+            for await (const chunk of wpressMemberBytes(source, database, { compression, signal, onRead: (read) => (done = before + read) })) {
               progress?.({ phase: 'database', done, total });
               yield chunk;
             }
@@ -239,8 +261,8 @@ export async function readWpressBackup(
       });
     }
     signal?.throwIfAborted();
-    const origin: PictureOrigin = { kind: 'wpress', place: BACKUP_WORDING.place, file, stamp };
-    const read = await wordpressSource(site, { label, pictures: wpressLookup(walked.pictures, origin), pages, emit, known, withPages, postTypes, consume: true, progress });
+    const origin: PictureOrigin = { kind: 'wpress', place: BACKUP_WORDING.place, file, stamp, compression: compressionOf(walked.pkg) };
+    const read = await wordpressSource(site, { label, pictures: wpressLookup(walked.pictures, origin, source), pages, emit, known, withPages, postTypes, consume: true, progress });
     signal?.throwIfAborted();
     return kept ? { ...read, kept } : read;
   } finally {

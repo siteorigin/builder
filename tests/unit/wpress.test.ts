@@ -4,8 +4,9 @@
  * is refused, whichever version of the plugin wrote it.
  */
 import { describe, expect, it } from 'vitest';
-import { WPRESS_HEADER, WpressError, isWpressHead, readWpressMember, scanWpress, wpressMemberAt, wpressMemberBytes, type WpressMember, type WpressSource } from '../../src/main/wpress';
-import { wpress, type WpressFile } from './fixtures/wpress';
+import { randomBytes } from 'node:crypto';
+import { MAX_CHUNK, WPRESS_HEADER, WpressError, isWpressHead, readWpressMember, scanWpress, wpressMemberAt, wpressMemberBytes, wpressMemberSize, type WpressMember, type WpressSource } from '../../src/main/wpress';
+import { bzcompress, gzcompress, wpress, type WpressFile } from './fixtures/wpress';
 
 const source = (bytes: Buffer): WpressSource & { reads: number } => {
   const s = {
@@ -130,5 +131,114 @@ describe('a .wpress backup, read in place (#3703)', () => {
     expect(isWpressHead(Buffer.from('PK\u0003\u0004'.padEnd(5000, '\0')))).toBe(false);
     expect(isWpressHead(Buffer.alloc(5000, 'a'))).toBe(false);
     expect(isWpressHead(Buffer.alloc(5000))).toBe(false);
+  });
+
+  describe('compressed (#3708)', () => {
+    /** Text that compresses well, and bytes that don't: a database and a picture. */
+    const DUMP = Buffer.from("INSERT INTO `SERVMASK_PREFIX_posts` VALUES (10,'Winter workshop');\n".repeat(20000));
+    const PHOTO = randomBytes(300_000);
+    const COMPRESSED: WpressFile[] = [
+      { name: 'package.json', bytes: '{"Compression":{"Enabled":true,"Type":"gzip"}}' },
+      { name: 'multisite.json', bytes: '{"Network":true}' },
+      { name: 'uploads/package.json', bytes: '{"a":1}' },
+      { name: 'uploads/2019/03/loaf.jpg', bytes: PHOTO },
+      { name: 'uploads/2019/03/empty.txt', bytes: '' },
+      { name: 'database.sql', bytes: DUMP }
+    ];
+    const read = async (bytes: Buffer, m: WpressMember, compression: 'gzip' | 'bzip2' | null, onRead?: (n: number) => void) => {
+      const out: Buffer[] = [];
+      for await (const c of wpressMemberBytes(source(bytes), m, { compression, onRead })) out.push(c);
+      return out;
+    };
+
+    it.each(['gzip', 'bzip2'] as const)('reads each member of a %s backup decompressed, in several chunks, its package.json and multisite.json as they are', async (compression) => {
+      // Chunks of 100000 bytes: the database takes 14, the picture 3.
+      const bytes = wpress(COMPRESSED, { compression, chunk: 100_000 });
+      const found = await members(bytes);
+      expect(found.map((m) => m.name)).toEqual(COMPRESSED.map((f) => f.name));
+      // Only the archive's own package.json and multisite.json are stored as they are: one under uploads/ is compressed.
+      expect(found.map((m, i) => m.size === Buffer.byteLength(COMPRESSED[i].bytes))).toEqual([true, true, false, false, true, false]);
+      expect(found[5].size).toBeLessThan(DUMP.length / 10);
+      for (const [i, f] of COMPRESSED.entries()) expect((await readWpressMember(source(bytes), found[i], { maxBytes: DUMP.length, compression })).equals(Buffer.from(f.bytes))).toBe(true);
+      // A chunk at a time, each as it was compressed, telling how far into the member's stored bytes it has read.
+      const told: number[] = [];
+      const chunks = await read(bytes, found[5], compression, (n) => told.push(n));
+      expect(chunks.map((c) => c.length)).toEqual([...Array(13).fill(100_000), DUMP.length - 1_300_000]);
+      expect(told).toEqual([...told].sort((a, b) => a - b));
+      expect(told.at(-1)).toBe(found[5].size);
+      // Read as if it weren't compressed, its CRC-32 is not its own.
+      await expect(readWpressMember(source(bytes), found[5], { maxBytes: DUMP.length })).rejects.toThrow(WpressError);
+    });
+
+    it('refuses a member whose chunk is damaged, cut short, followed by anything, or says it is larger than a chunk may be', async () => {
+      const damaged = new WpressError('"database.sql" in it is damaged. Download or copy the backup again, then try again.');
+      const files: WpressFile[] = [{ name: 'package.json', bytes: '{}' }, { name: 'database.sql', bytes: DUMP }];
+      for (const compression of ['gzip', 'bzip2'] as const) {
+        const bytes = wpress(files, { compression, chunk: 100_000 });
+        const [, db] = await members(bytes);
+        const start = db.offset + WPRESS_HEADER;
+        const first = bytes.readUInt32BE(start);
+        // A byte of its second chunk changed: refused there, after the first chunk was read.
+        const flipped = Buffer.from(bytes);
+        flipped[start + 4 + first + 4 + 20] ^= 0xff;
+        const got: Buffer[] = [];
+        await expect(
+          (async () => {
+            for await (const c of wpressMemberBytes(source(flipped), db, { compression })) got.push(c);
+          })()
+        ).rejects.toThrow(damaged);
+        expect(got.map((c) => c.length)).toEqual([100_000]);
+        // A length that runs past the member, one of nothing, and one larger than any chunk may be.
+        for (const length of [db.size, 0, MAX_CHUNK + 1]) {
+          const bad = Buffer.from(bytes);
+          bad.writeUInt32BE(length, start);
+          await expect(readWpressMember(source(bad), db, { maxBytes: DUMP.length, compression })).rejects.toThrow(damaged);
+        }
+        // Each chunk read whole and decompressed whole: what isn't one is damaged, and so is a chunk with more after its stream.
+        const zlib = compression === 'gzip' ? gzcompress : bzcompress;
+        for (const body of [zlib(DUMP.subarray(0, 1000)).subarray(0, 10), Buffer.concat([zlib(DUMP.subarray(0, 1000)), Buffer.from('extra')]), Buffer.from('not compressed')]) {
+          const head = Buffer.alloc(4);
+          head.writeUInt32BE(body.length);
+          const [, m] = await members(wpress([files[0], { name: 'database.sql', bytes: Buffer.concat([head, body]) }]));
+          const raw = wpress([files[0], { name: 'database.sql', bytes: Buffer.concat([head, body]) }]);
+          await expect(readWpressMember(source(raw), m, { maxBytes: DUMP.length, compression })).rejects.toThrow(damaged);
+        }
+        // Its last chunk's length cut off.
+        const [, again] = await members(bytes);
+        const short = wpress([files[0], { name: 'database.sql', bytes: Buffer.concat([bytes.subarray(start, start + db.size), Buffer.from([0, 0])]) }]);
+        await expect(readWpressMember(source(short), { ...again, size: db.size + 2, crc: null }, { maxBytes: DUMP.length * 2, compression })).rejects.toThrow(damaged);
+      }
+    });
+
+    it('never decompresses a chunk into more than a chunk may hold, or a member into more than the read takes', async () => {
+      // A chunk of zeros the plugin would never write: two megabytes from a few kilobytes.
+      const bomb = gzcompress(Buffer.alloc(2 * MAX_CHUNK));
+      const head = Buffer.alloc(4);
+      head.writeUInt32BE(bomb.length);
+      const bytes = wpress([{ name: 'package.json', bytes: '{}' }, { name: 'uploads/huge.bmp', bytes: Buffer.concat([head, bomb]) }]);
+      const [, m] = await members(bytes);
+      await expect(readWpressMember(source(bytes), { ...m, crc: null }, { maxBytes: 64 * MAX_CHUNK, compression: 'gzip' })).rejects.toThrow('"uploads/huge.bmp" in it is damaged.');
+      const fine = wpress([{ name: 'package.json', bytes: '{}' }, { name: 'database.sql', bytes: DUMP }], { compression: 'gzip' });
+      const [, db] = await members(fine);
+      await expect(readWpressMember(source(fine), db, { maxBytes: DUMP.length - 1, compression: 'gzip' })).rejects.toThrow('"database.sql" in it is too large to read.');
+    });
+
+    it('tells how large a compressed member is once read, decompressing it only when its chunks could hold more than the read takes', async () => {
+      const big = Buffer.alloc(3 * 512000, 'a');
+      const bytes = wpress([{ name: 'package.json', bytes: '{}' }, { name: 'uploads/flat.bmp', bytes: big }, { name: 'uploads/photo.jpg', bytes: PHOTO }], { compression: 'gzip' });
+      const [, flat, photo] = await members(bytes);
+      // A few kilobytes in the backup, three chunks of the plugin's once read.
+      expect(flat.size).toBeLessThan(10_000);
+      const src = source(bytes);
+      // Three chunks can't give more than three times a chunk's most: only their headers are read.
+      expect(await wpressMemberSize(src, flat, 3 * MAX_CHUNK, { compression: 'gzip' })).toBeLessThanOrEqual(3 * MAX_CHUNK);
+      expect(src.reads).toBe(3);
+      expect(await wpressMemberSize(source(bytes), flat, big.length, { compression: 'gzip' })).toBe(big.length);
+      expect(await wpressMemberSize(source(bytes), flat, big.length - 1, { compression: 'gzip' })).toBeGreaterThan(big.length - 1);
+      expect(await wpressMemberSize(source(bytes), flat, 1000, { compression: 'gzip' })).toBeGreaterThan(1000);
+      // Not compressed: its size in the archive.
+      expect(await wpressMemberSize(source(bytes), photo, 1000)).toBe(photo.size);
+      expect(await wpressMemberSize(source(bytes), photo, PHOTO.length, { compression: 'gzip' })).toBeLessThanOrEqual(PHOTO.length);
+    });
   });
 });

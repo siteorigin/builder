@@ -6,7 +6,8 @@
  * written as `SERVMASK_PREFIX_`, one INSERT per row with no column list), its pictures under `uploads/`, and some of
  * the rest of `wp-content` a backup carries.
  */
-import { crc32 } from 'node:zlib';
+import { execFileSync } from 'node:child_process';
+import { crc32, deflateSync } from 'node:zlib';
 
 export interface WpressFile {
   /** Its path in the archive (`uploads/2019/03/loaf.jpg`, `package.json`). */
@@ -20,7 +21,35 @@ export interface WpressShape {
   version?: 'v1' | 'v2';
   /** Leave the end-of-file block off, as a backup cut short is. */
   noEnd?: boolean;
+  /** Compress every member but `package.json` and `multisite.json`, as the plugin does with `Compression` on (#3708). */
+  compression?: 'gzip' | 'bzip2';
+  /** How much of a member each compressed chunk holds: the plugin's `READ_CHUNK_SIZE` (512000) unless said. */
+  chunk?: number;
 }
+
+/** What PHP's `gzcompress($bytes, 9)` writes: a zlib stream. */
+export const gzcompress = (bytes: Buffer) => deflateSync(bytes, { level: 9 });
+/** What PHP's `bzcompress($bytes, 9)` writes (at `level`'s block size), from the system's bzip2. */
+export const bzcompress = (bytes: Buffer, level = 9) => execFileSync('bzip2', ['-c', `-${level}`], { input: bytes, maxBuffer: 64 * 1024 * 1024 });
+
+/**
+ * A member's bytes as `Ai1wm_Compressor::add_file` writes them compressed: read `chunk` bytes at a time, each chunk
+ * compressed on its own and written after its length (`pack('N')`). The header's CRC-32 stays that of `bytes`.
+ */
+export function compressMember(bytes: Buffer, compression: 'gzip' | 'bzip2', chunk = 512000): Buffer {
+  const out: Buffer[] = [];
+  for (let at = 0; at < bytes.length; at += chunk) {
+    const part = bytes.subarray(at, at + chunk);
+    const packed = compression === 'gzip' ? gzcompress(part) : bzcompress(part);
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(packed.length);
+    out.push(length, packed);
+  }
+  return Buffer.concat(out);
+}
+
+/** The members the plugin never compresses (`ai1wm_config_filters`), by their whole path in the archive. */
+const CONFIG = new Set(['package.json', 'multisite.json']);
 
 /** A NUL-padded field, as PHP's `pack('a<n>')` writes one. */
 function field(text: string | number, length: number): Buffer {
@@ -30,14 +59,15 @@ function field(text: string | number, length: number): Buffer {
 }
 
 /** The backup of `files`, in order. */
-export function wpress(files: WpressFile[], { version = 'v2', noEnd = false }: WpressShape = {}): Buffer {
+export function wpress(files: WpressFile[], { version = 'v2', noEnd = false, compression, chunk }: WpressShape = {}): Buffer {
   const parts: Buffer[] = [];
   for (const f of files) {
-    const bytes = typeof f.bytes === 'string' ? Buffer.from(f.bytes, 'utf8') : f.bytes;
+    const original = typeof f.bytes === 'string' ? Buffer.from(f.bytes, 'utf8') : f.bytes;
+    const bytes = compression && !CONFIG.has(f.name) ? compressMember(original, compression, chunk) : original;
     const slash = f.name.lastIndexOf('/');
     const name = f.name.slice(slash + 1);
     const folder = slash < 0 ? '.' : f.name.slice(0, slash);
-    const crc = version === 'v2' ? (crc32(bytes) >>> 0).toString(16).padStart(8, '0') : '';
+    const crc = version === 'v2' ? (crc32(original) >>> 0).toString(16).padStart(8, '0') : '';
     const header = version === 'v2' ? Buffer.concat([field(name, 255), field(bytes.length, 14), field(f.mtime ?? 1_700_000_000, 12), field(folder, 4088), field(crc, 8)]) : Buffer.concat([field(name, 255), field(bytes.length, 14), field(f.mtime ?? 1_700_000_000, 12), field(folder, 4096)]);
     parts.push(header, bytes);
   }
