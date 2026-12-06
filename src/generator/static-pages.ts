@@ -22,6 +22,9 @@ import { pageLanguage, siteLanguage } from '@shared/languages';
 import { shellFor } from '@engine/tree';
 import { isFormDefinition } from '@shared/form-contract';
 import { sha256Hex } from '@shared/sha256';
+import type { StaticHtmlCheck, StaticHtmlRow } from '@catalogue/pack';
+// The lock `npm run build:packs` writes beside the bundled theme releases: its plain-HTML records are read here.
+import PACK_LOCK from '../../resources/packs.lock.json';
 import { siteEntries } from '@shared/collections';
 import { archivePages } from '@shared/archives';
 import { usesThemeToggle } from './color-scheme';
@@ -56,63 +59,27 @@ export function staticPageModule(page: Pick<PageDoc, 'route'>): string {
 }
 
 /**
- * Theme code checked to render the same without JavaScript: by the SHA-256 of its whole source, as the theme ships it
- * and as both exports ship it, with the editor's markers taken out (withoutCodeMarkers, src/main/codecheck.ts). Its
- * imports are the generated runtime's links, images, icons and helpers, none of which needs scripts. Any edit to the
- * code, by the author or a theme update, leaves it unchecked: tests/unit/static-pages.test.ts holds each digest to the
- * pack's current code, so a changed component is looked at again before it counts.
+ * Theme code checked to render the same without JavaScript: the components each bundled theme's locked release declares
+ * checked (scripts/packs/locked-releases.ts), recorded in the lock by the SHA-256 of their whole source, as the theme
+ * ships it and as both exports ship it, with the editor's markers taken out (withoutCodeMarkers, src/main/codecheck.ts).
+ * `npm run build:packs` writes the record and checks it against the releases, so no theme's digests are kept here. Any
+ * edit to the code, by the author or a theme update, leaves it unchecked until it is looked at again.
  */
-export const STATIC_CODE: Readonly<Record<string, readonly [shipped: string, unmarked: string]>> = {
-  'foundation.hero.centered': ['1167115eb53f5d0780d94d69c47f1fcc6e559696b3ab0f88dbbd0719f71e9d68', '763c2f4cf9efafe7e1e6b4178f6ccf8c5cedd2c07c8322ecc60d2d2fbe094b17'],
-  'foundation.hero.split': ['a7245c4668b35a72f8bcf1ecc9b94bf2421667c2d943e0a235c0a3a66e280070', '39d3f84926b29a4be7e2c369b743ea38cf016d7b17969380546ee980c5f3df3d'],
-  'foundation.hero.screenshot': ['b09c9f7d87f1c39a9f476c5d585ecef83bcb1cb5bdba0225085194d1727f34c8', '4bad6a5f7fa8bf9f5ff5652b3c1d3c86c0a7c4a16ded66724e5f8b2f3b1d729c'],
-  'foundation.intro.page': ['d55ec7d6854a88453d5875efb280841f760a5e9f95c50dcb99b0d436232cc3ed', '2a61be23965e99ebf745831519432374385db1458cb1a4cf654d6ca42f975086'],
-  'foundation.content.text': ['3e48ad8808d88494b62f1eac246106098c15ff32bc62ee6d0be1e1ff4ad84a78', '4a819288230bcc5da1fbf598ed8bcfd38a2da47f9abf8c1788d52f2eaac31280'],
-  'foundation.content.media': ['be7e182dcdeaf522b3fa964d715dde35a4c1f5b733c4ed5ad905b451e858228a', 'eb85a3c94f20f2fc9f5e09dddd68e4662bb062124c4cba60586e5625d9a118ba'],
-  'foundation.content.steps': ['2526f5cb0c519f8da71037e2689af322485e651303c77d66127aa84fc259c9e0', 'eefd659c0aac3addab28f2eec6ae22961276c7a45d5e09d78955e4ecf44cc35d'],
-  'foundation.features.grid': ['296a6d06ae31216f0e51cbb36fe20e36166f51ed53d5159cad4787e5a9c9d5a5', '4964f6334979d7109b7ce65406a947ec720f9e8d373cdd711f21548fe37e108d'],
-  'foundation.features.bento': ['dfd7782c61abef80a5748979d7148b2029fb555031da632a2c65fd64d9bca17a', '660ad37c78b0cc7d3ecffaef131cd2fd940e94445376d6f3756d80320a07077a'],
-  'foundation.features.alternating': ['89d27433dd04d8044ce568f50d7b8861bc4c1fa9299f6be9fb98899d17c3735d', '6ccb410017492743e739567ce9f88d74b8b15c38dd02da914591192ea951eb7e'],
-  'foundation.stats.row': ['c826e415e3747af69aa3eb25d8978e00bfb575464e3da5635df90eeb5c517c03', 'f98a3c002f2c3bca7687389a7231a6b4096f3d00c57ec3244c5315cbd51bc628'],
-  'foundation.testimonials.grid': ['ec8c331b18014c645a2c73b38847a9361603acb10addd92653265ba59a72c5eb', 'b39b21255059b07315fcde969c648d2c471a0a1a69028ff879617b1fc6636a91'],
-  'foundation.team.grid': ['7400a0d885bb5ef1329cbce23f2facaed16fb317ba1062641c5124c10f02391d', '37b1396c6af8fc6827b8898156c7d9b669c43d810c0db9ba9c52b3c714f8f2a7'],
-  'foundation.cta.banner': ['a46972ba052c1f797f1489c898e338557739193a60f40269d45afa06b27f5b0d', '5a61630840ef92e68c315183e421bbbac989b6a9896fb73d26299ee59c6afa84'],
-  'foundation.contact.details': ['956aba552117445a69aedf504f5573e05fe21f7cb904642706bb1f91dc13581f', '62da62a2c7a33ae49d12fd56f90417f04d8eb9950f54874f9160e80944ac2e60'],
-  'foundation.pricing.plans': ['9d5b746053d6cfcbeb8cc20dbd7533af45d1999c99e756f47b6f255a5cc57319', '33e47a687f74aace8f72966a643c4c2249ba190f93e573bc5b6893fcf8641c16'],
-  'foundation.pricing.compare': ['c7da7e3fa3dfb3064402a58133bfe0e979743162782dd01e383e1625c7e39c90', 'd6d8f9813a06de045981c801827db6698a13fe13e69bd6b47d8ce6d9d3074405'],
-  'foundation.pricing.menu': ['bd4222c3df7be3892c70bad1693161513b7f26125b5122944d9e5b0de76f09a4', 'e1cab31a9b49e0597408f1d1aa49d7704954bf29c3d70aee8ad672d8b658bef2'],
-  // Its table is the runtime Table, which scrolls and pins its row headings by CSS alone.
-  'foundation.data.table': ['8a2d8f30dfb8e85e925b60b6f2dc3511d99a15606c3ebdfecfb92f6a9c561867', '2ab9d94828ec890ea66f67ed7fe4dce1d378baa1448f8d9ed49ffe8d60caf55a'],
-  'foundation.faq.list': ['6fe427047b6fc23151483b5776ba17001c1d37a9e0bc19a24b385b97acc9cf72', '4d2e15457174dd3b4919a5642c729e228d6d12b7a9ec4a7db5d40d99c9d9f73d'],
-  'foundation.blog.featured': ['0f67aa02ced75631f420e504a4c973dbaa7be99845d9f47397db6c383fab9022', '24ef810c552d2b4a0b9411e86ca5b3bac99aeb1f79578da1cad9b616aafaab7e'],
-  'foundation.blog.posts': ['96cea9a1cb8fa7e46671777a1e3b303f2bbfbe868dbd108ca00814c88daa7457', 'a2535013d0abbac632cb81678944f294c37320c83b0b324feec4ef84669fee12'],
-  'foundation.layout.section': ['c802c6a81960bba858d75e7e46e1350274a9af8fd00507845a0bdee671d029ff', 'c802c6a81960bba858d75e7e46e1350274a9af8fd00507845a0bdee671d029ff'],
-  'foundation.layout.split': ['6a3f781067bec0bf6a9018cbd14efdeae59c35bdb9b98e47f49a4435a0a03eae', '6a3f781067bec0bf6a9018cbd14efdeae59c35bdb9b98e47f49a4435a0a03eae'],
-  'foundation.block.feature': ['4dbb635fdcf5d712a767a6e0885b23f3bade1883c93d692b9394e3ebae35f146', '5310f836fa88bea19db7610e78283975d4164b30be0a228de597d62194890b94'],
-  'foundation.block.stat': ['a0345329d452404d0a39f0e86b1162ac6696368e292f48b797c5b4e76ef876e7', '05607f6a760dadf6adcab7a57abc7aa938106e0edcca466d525df23b228cb7e7'],
-  'foundation.block.testimonial': ['500f03c3f161abc3f4d7bc53a4d8de41557a491c26d93aff67175a46c268d606', '424569ff60f9acc3ab226bf02009f586dfd3f7e8803e3f11d535865b419e8ef4'],
-  'foundation.block.callout': ['dd901bd43135de8339eb25e1c234610804f8703ac54c520e272af2ccd1ea88d1', '5c5925cd11e21b0a550fd04d9c4605296b3fe7186b08ace2cb4662c2987be413'],
-  'foundation.block.download': ['99e86b32f96f3fe5ecd6683688d8d6b0f984e23369d79757dbc1f2ba611a51d8', 'bbfed1b0c739090e8321b93c70506c087aca7395de1d7f16adcb7eb5895e8e67'],
-  'foundation.block.facts': ['a5ff9bbc0de154c475296110b9ef710d773e9ed58430f38779f7e38642dce3dc', '1b1eb34c8c8a9e3d678dddf375fa6b86d6284199027812747ac7e0b87d6e3857'],
-  // The runtime Table it draws scrolls and pins its row headings by CSS alone, and its region needs no script to be reached.
-  'foundation.block.table': ['4b2e42fc089871a56c39ab959e44a39a09d4141b52c427f53d33ddb2bd34ad57', '4b2e42fc089871a56c39ab959e44a39a09d4141b52c427f53d33ddb2bd34ad57'],
-  // The browser's own audio player and transcript disclosure (#1945) need no script.
-  'foundation.media.audio': ['866cf15259267d9b73e3988a494d7dca2f06ec23796ac2ca15f608d845d788b6', 'eae326dd1087c30e8ee8dcbbc2fdd9de9665de6588d5ccf05b9322d10eb8fcf3'],
-  'foundation.block.audio': ['f1967c8e302b63feea10e6614f4ec597be1e35ed947fed6fd929a8b80f969f2d', 'd5e83bbd5d24bfc4092a842969b5252fc3e8adeddd25a287af9b278d86a61fc4'],
-  'foundation.shell.footer': ['c4d9d6891ed9dbb68e6494145aa056ab7a2cb97508173a5a902eaaad3751c5a8', 'd673111fbf2e0259b92d005bf260abf0db3368fe65690ff7849ce1f1e7263d5c']
-};
+const RECORDED: readonly StaticHtmlRow[] = Object.values((PACK_LOCK as unknown as { packs: Record<string, { staticHtml?: Record<string, StaticHtmlRow> }> }).packs).flatMap((p) =>
+  // A row the lock should never hold (`npm run build:packs` refuses it) passes nothing, rather than stopping every load.
+  Object.values(p?.staticHtml ?? {}).filter((r): r is StaticHtmlRow => !!r && typeof r === 'object')
+);
+const recordedDigests = (check: StaticHtmlCheck): ReadonlySet<string> => new Set(RECORDED.filter((r) => r.check === check).flatMap((r) => [r.shipped, r.unmarked]));
 
 /**
- * The theme's site header, checked like STATIC_CODE: plain HTML everywhere but a sticky notice. Its phone menu is the
- * browser's own disclosure, and wherever its script never runs, an estimate from its words decides when the row folds
- * into that menu; a page served as plain HTML closes that menu as the header's script does with HEADER_MENU_SCRIPT.
- * Its submenus need no script either: until it starts, each opens under the pointer or focus, or lies open in the phone
- * menu (#2256). But only its script lets a notice scroll away above the pinned brand row, so a placement passes only
- * while it shows no notice as it sticks (headerNotice).
+ * Foundation's site header (`header` checks): plain HTML everywhere but a sticky notice. Its phone menu is the browser's
+ * own disclosure, and wherever its script never runs, an estimate from its words decides when the row folds into that
+ * menu; a page served as plain HTML closes that menu as the header's script does with HEADER_MENU_SCRIPT. Its submenus
+ * need no script either: until it starts, each opens under the pointer or focus, or lies open in the phone menu
+ * (#2256). But only its script lets a notice scroll away above the pinned brand row, so a placement passes only while it
+ * shows no notice as it sticks (headerNotice).
  */
-export const HEADER_CODE: Readonly<Record<string, readonly [shipped: string, unmarked: string]>> = {
-  'foundation.shell.header': ['c1ba235bb8cdc257ea4fbfa29ae2afe3c331a77ec3511a0874f2aa0417d85103', 'f62d8aeddb09abe301e65424b952fbd2bd4263b2d9471dbccf71af3a947878e2']
-};
+const HEADER_DIGESTS = recordedDigests('header');
 /**
  * What the checked header's script does for its phone menu, for a page served as plain HTML that shows the header
  * (staticHeaderPageIds), where that script never runs: choosing a link in the header closes the menu before the browser
@@ -127,18 +94,14 @@ export const HEADER_CODE: Readonly<Record<string, readonly [shipped: string, unm
 export const HEADER_MENU_SCRIPT = `<script>(()=>{const d=document;const close=(h)=>{const m=h.querySelector('details.so-header__menu[open]');if(m)m.open=false;return m;};const outside=(e)=>{for(const h of d.querySelectorAll('.so-header'))if(!(e.target instanceof Node&&h.contains(e.target)))close(h);};d.addEventListener('click',(e)=>{const t=e.target instanceof Element?e.target:null;const h=t?.closest('.so-header__nav a[href], .so-header__notice a[href]')?.closest('.so-header');if(h)close(h);const a=t?.closest('.so-header__sub a[href*="#"]:not([target],[download])');if(a?.pathname===location.pathname)a.blur();});d.addEventListener('keydown',(e)=>{if(e.key!=='Escape')return;const f=d.activeElement;for(const h of d.querySelectorAll('.so-header')){const m=close(h);if(m&&(!f||f===d.body||h.contains(f)))m.querySelector('summary')?.focus();}});d.addEventListener('pointerdown',outside);d.addEventListener('focusin',outside);addEventListener('keydown',(e)=>{if(e.defaultPrevented||e.repeat||e.isComposing||e.altKey||e.shiftKey||!(e.key==='k'||e.key==='K')||e.ctrlKey===e.metaKey||e.composedPath().some((t)=>t instanceof Element&&t.matches('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="combobox"], [role="searchbox"]')))return;const seen=(el)=>typeof el.checkVisibility==='function'?el.checkVisibility({visibilityProperty:true}):el.getClientRects().length>0;const a=[...d.querySelectorAll('.so-header__search')].find(seen);if(!a||[...d.querySelectorAll('dialog[open], [aria-modal="true"]')].some(seen))return;e.preventDefault();a.click();});})();</script>`;
 
 /**
- * Foundation's Logo strip, checked like STATIC_CODE: plain HTML while it wraps. Its Ticker layout moves only once its
- * script has measured the logos against the strip, and only its script gives visitors the button that pauses it, so
- * a placement passes only while it wraps (tickerLayout). Without scripts a ticker shows the wrapping row, so a page
- * kept off plain HTML for it still reads the same where they never run.
+ * Foundation's Logo strip (`ticker` checks): plain HTML while it wraps. Its Ticker layout moves only once its script
+ * has measured the logos against the strip, and only its script gives visitors the button that pauses it, so a
+ * placement passes only while it wraps (tickerLayout). Without scripts a ticker shows the wrapping row, so a page kept
+ * off plain HTML for it still reads the same where they never run.
  */
-export const TICKER_CODE: Readonly<Record<string, readonly [shipped: string, unmarked: string]>> = {
-  'foundation.logos.strip': ['ac49c42ed3467cddc9419e8c507834127a67576eaa3c356b0b5035d91cc53abe', 'd0c4e0078f4fde7dffb01033501244d323dc2b18f5b4dc518da80221a5db9352']
-};
-
-const STATIC_DIGESTS: ReadonlySet<string> = new Set(Object.values(STATIC_CODE).flat());
-const TICKER_DIGESTS: ReadonlySet<string> = new Set(Object.values(TICKER_CODE).flat());
-const HEADER_DIGESTS: ReadonlySet<string> = new Set(Object.values(HEADER_CODE).flat());
+const TICKER_DIGESTS = recordedDigests('ticker');
+/** Code that passes wherever it is placed (`static` checks). */
+const STATIC_DIGESTS = recordedDigests('static');
 
 /** Digests of code already read, by source (a few dozen components; cleared rather than grown without end). */
 const digests = new Map<string, string>();
@@ -151,9 +114,9 @@ function digestOf(source: string): string {
   return digest;
 }
 const checkedCode = (source: string): boolean => STATIC_DIGESTS.has(digestOf(source));
-/** Whether a component is the checked Logo strip (TICKER_CODE), under whatever ID and name. */
+/** Whether a component is the checked Logo strip (the recorded `ticker` code), under whatever ID and name. */
 const checkedTicker = (def: ComponentDefinition): boolean => def.kind === 'code' && typeof def.source === 'string' && TICKER_DIGESTS.has(digestOf(def.source));
-/** Whether a component is the checked header (HEADER_CODE), under whatever ID and name. */
+/** Whether a component is the checked header (the recorded `header` code), under whatever ID and name. */
 const checkedHeader = (def: ComponentDefinition): boolean => def.kind === 'code' && typeof def.source === 'string' && HEADER_DIGESTS.has(digestOf(def.source));
 
 /**
@@ -226,7 +189,7 @@ export type StaticHtmlBlocker =
   | 'form'
   | 'search'
   | 'video'
-  /** Code not known to work without scripts: any but the checked theme code (STATIC_CODE). */
+  /** Code not known to work without scripts: any but the checked theme code (the recorded `static` code). */
   | 'code'
   /** A component's UI state: tabs, toggles, disclosures it opens, dialogs, a choice of prices. */
   | 'state'

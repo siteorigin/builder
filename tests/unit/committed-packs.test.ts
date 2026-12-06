@@ -19,7 +19,7 @@ import { sha } from '../../src/main/project/fsutil';
 import { ProjectSession, ThemeUnavailableError } from '../../src/main/project/session';
 import { packFileInfo } from '../../src/main/packs/files';
 import { restorePacks } from './fixtures/packs';
-import { CHECKOUT_ENV, LOCKED_RELEASES, LOCK_FILE, committedReleaseProblems, findCheckout, lockJson, missingPreviews, readLock } from '../../scripts/packs/locked-releases';
+import { CHECKOUT_ENV, LOCKED_RELEASES, LOCK_FILE, committedReleaseProblems, findCheckout, lockJson, missingPreviews, readLock, changedStaticHtml, staticHtmlRecord, type PackLock } from '../../scripts/packs/locked-releases';
 
 const ROOT = resolve(import.meta.dirname, '..', '..');
 const dirs: string[] = [];
@@ -61,7 +61,7 @@ describe('the committed theme releases', () => {
     const lock = readLock(ROOT);
     for (const pack of catalogue.packs) {
       expect(pack.source).toBe('bundled');
-      expect({ version: pack.version, digest: pack.digest }).toEqual(lock.packs[pack.id]);
+      expect({ version: pack.version, digest: pack.digest }).toEqual({ version: lock.packs[pack.id].version, digest: lock.packs[pack.id].digest });
     }
     // They are the registry the test setup made, as the app's startup registers them.
     const foundation = catalogue.packs.find((p) => p.id === 'foundation')!;
@@ -201,13 +201,98 @@ describe('the committed theme releases', () => {
   it('refuse a release whose code reads CSS variables as the theme contract forbids, as building it would (#3798)', async () => {
     const root = committedCopy();
     repin(root, 'foundation', (m) => {
-      const grid = m.components.find((c) => c.componentId === 'features.grid')!;
+      // A component not checked for plain HTML, so the lock's record of checked code still agrees.
+      const tabs = m.components.find((c) => c.componentId === 'tabs.showcase')!;
       // Another theme's token read with a fallback is fine; a misspelt core token behind one is not.
-      grid.source = grid.source!.replace('</style>', ':global(.x) { color: var(--so-color-sparkle, red); background: var(--so-color-brnd, red); }\n</style>');
+      tabs.source = tabs.source!.replace('</style>', ':global(.x) { color: var(--so-color-sparkle, red); background: var(--so-color-brnd, red); }\n</style>');
     });
     const problems = await committedReleaseProblems(root);
     expect(problems).toHaveLength(1);
-    expect(problems[0]).toMatch(/^resources\/packs\/foundation: its code reads CSS variables the theme contract refuses\. .*\(foundation\.features\.grid\) line \d+: --so-color-brnd is not a token of this theme\. Did you mean --so-color-brand\?/);
+    expect(problems[0]).toMatch(/^resources\/packs\/foundation: its code reads CSS variables the theme contract refuses\. .*\(foundation\.tabs\.showcase\) line \d+: --so-color-brnd is not a token of this theme\. Did you mean --so-color-brand\?/);
+  });
+
+  it('refuse a release whose checked code is not the code the lock records for plain HTML (#3810)', async () => {
+    const root = committedCopy();
+    // Its manifest still matches its code, and the lock pins the release: only the plain-HTML record disagrees.
+    repin(root, 'foundation', (m) => {
+      const hero = m.components.find((c) => c.componentId === 'hero.split')!;
+      hero.source = `${hero.source}\n<!-- changed -->\n`;
+    });
+    expect(await committedReleaseProblems(root)).toEqual([`resources/packs/foundation's hero.split is not the code ${LOCK_FILE} records as checked for plain HTML.`]);
+    // Code that is not checked can change freely.
+    const fresh = committedCopy();
+    repin(fresh, 'foundation', (m) => {
+      const tabs = m.components.find((c) => c.componentId === 'tabs.showcase')!;
+      tabs.source = `${tabs.source}\n<!-- changed -->\n`;
+    });
+    expect(await committedReleaseProblems(fresh)).toEqual([]);
+  });
+
+  it('refuse a plain-HTML record that leaves out, adds or misnames a check the releases declare', async () => {
+    const root = committedCopy();
+    const lock = readLock(root);
+    const record = (id: string, change: (rows: PackLock['packs'][string]['staticHtml']) => void) => {
+      const rows = structuredClone(lock.packs[id].staticHtml);
+      change(rows);
+      writeFileSync(join(root, LOCK_FILE), lockJson({ ...lock, packs: { ...lock.packs, [id]: { ...lock.packs[id], staticHtml: rows } } }));
+    };
+    record('foundation-alt', (rows) => void delete rows['cta.banner']);
+    expect(await committedReleaseProblems(root)).toEqual([`${LOCK_FILE} records no plain-HTML check of resources/packs-dev/foundation-alt's cta.banner.`]);
+    record('foundation', (rows) => void (rows['tabs.showcase'] = rows['cta.banner']));
+    expect(await committedReleaseProblems(root)).toEqual([`${LOCK_FILE} records a plain-HTML check of resources/packs/foundation's tabs.showcase, which LOCKED_RELEASES does not declare.`]);
+    record('foundation', (rows) => void (rows['logos.strip'] = { ...rows['logos.strip'], check: 'static' }));
+    expect(await committedReleaseProblems(root)).toEqual([`${LOCK_FILE} records resources/packs/foundation's logos.strip as a static check; LOCKED_RELEASES declares ticker.`]);
+    record('foundation', (rows) => void (rows['hero.split'] = { ...rows['hero.split'], unmarked: rows['hero.centered'].unmarked }));
+    expect(await committedReleaseProblems(root)).toEqual([`resources/packs/foundation's hero.split is not the code ${LOCK_FILE} records as checked for plain HTML.`]);
+    record('foundation', (rows) => void (rows['hero.split'] = { ...rows['hero.split'], shipped: rows['hero.centered'].shipped }));
+    expect(await committedReleaseProblems(root)).toEqual([`resources/packs/foundation's hero.split is not the code ${LOCK_FILE} records as checked for plain HTML.`]);
+  });
+
+  it('declare for plain HTML only code each release ships, and its header and ticker checks only for their contracts', async () => {
+    const { pack } = await loadPackDir(join(ROOT, 'resources', 'packs', 'foundation'), { dir: join(ROOT, 'resources', 'packs'), source: 'bundled' });
+    const managed = { ...pack, components: pack.components.map((c) => (c.componentId === 'cta.banner' ? { ...c, kind: 'managed' as const } : c)) };
+    const header = managed.components.find((c) => c.componentId === 'shell.header')!;
+    // Its root class renamed; its phone menu's class renamed in the markup alone, still named by its styles.
+    const others = [
+      { ...header, componentId: 'shell.other', source: header.source!.replace(/so-header(?!__)/g, 'so-top') },
+      { ...header, componentId: 'shell.menu', source: header.source!.replace('details class="so-header__menu"', 'details class="so-top__menu"') }
+    ];
+    const { record, problems } = await staticHtmlRecord(
+      { ...managed, components: [...managed.components, ...others] },
+      { 'hero.split': 'static', 'hero.missing': 'static', 'cta.banner': 'static', 'hero.centered': 'header', 'faq.list': 'ticker', 'content.steps-media': 'ticker', 'shell.other': 'header', 'shell.menu': 'header', 'shell.header': 'header', 'logos.strip': 'ticker' }
+    );
+    expect(Object.keys(record)).toEqual(['hero.split', 'shell.header', 'logos.strip']);
+    expect(problems).toEqual([
+      'foundation ships no code component hero.missing, which LOCKED_RELEASES checks for plain HTML.',
+      'foundation ships no code component cta.banner, which LOCKED_RELEASES checks for plain HTML.',
+      "foundation's hero.centered is not a header the plain-HTML header check reads (a notice, sticking, and the so-header markup HEADER_MENU_SCRIPT selects).",
+      "foundation's faq.list is not a strip the plain-HTML ticker check reads (a layout axis of wrap and ticker passed as variant_layout).",
+      "foundation's content.steps-media is not a strip the plain-HTML ticker check reads (a layout axis of wrap and ticker passed as variant_layout).",
+      "foundation's shell.other is not a header the plain-HTML header check reads (a notice, sticking, and the so-header markup HEADER_MENU_SCRIPT selects).",
+      "foundation's shell.menu is not a header the plain-HTML header check reads (a notice, sticking, and the so-header markup HEADER_MENU_SCRIPT selects)."
+    ]);
+  });
+
+  it('name every checked component a refresh changes, and take nothing as checked from a lock that does not prove it', () => {
+    const SHIPPED = new Set(LOCKED_RELEASES.map((r) => r.id));
+    const lock = readLock(ROOT);
+    const staged = Object.fromEntries(LOCKED_RELEASES.map((r) => [r.id, structuredClone(lock.packs[r.id].staticHtml)]));
+    expect(changedStaticHtml(lock, staged, SHIPPED)).toEqual([]);
+    const other = lock.packs.foundation.staticHtml['hero.centered'];
+    staged.foundation['hero.split'] = { ...staged.foundation['hero.split'], shipped: other.shipped };
+    staged['foundation-alt']['faq.list'] = { ...staged['foundation-alt']['faq.list'], unmarked: other.unmarked };
+    staged.foundation['logos.strip'] = { ...staged.foundation['logos.strip'], check: 'static' };
+    expect(changedStaticHtml(lock, staged, SHIPPED)).toEqual(['foundation/hero.split', 'foundation/logos.strip', 'foundation-alt/faq.list']);
+    // A component checked for the first time, or a theme the lock does not pin yet, is checked by its declaration.
+    const fresh = { foundation: { ...lock.packs.foundation.staticHtml, constructor: other }, signal: { 'hero.split': other } };
+    expect(changedStaticHtml(lock, fresh, SHIPPED)).toEqual([]);
+    // A pinned theme without a readable record, or a lock that does not read, proves nothing was checked.
+    const unrecorded = { ...lock, packs: { ...lock.packs, foundation: { ...lock.packs.foundation, staticHtml: undefined } } };
+    expect(changedStaticHtml(unrecorded, { foundation: { 'hero.split': other } }, SHIPPED)).toEqual(['foundation/hero.split']);
+    expect(changedStaticHtml({ ...lock, packs: { ...lock.packs, foundation: { ...lock.packs.foundation, staticHtml: { 'hero.split': { ...other, shipped: 'x' } } } } }, { foundation: { 'hero.split': other } }, SHIPPED)).toEqual(['foundation/hero.split']);
+    expect(changedStaticHtml(null, { signal: { 'hero.split': other } }, SHIPPED)).toEqual(['signal/hero.split']);
+    // A lock that leaves out a theme with a committed release does not make that theme's checks new.
+    for (const packs of [{}, { 'foundation,foundation-alt': lock.packs.foundation }]) expect(changedStaticHtml({ ...lock, packs }, staged, SHIPPED)).toEqual(Object.keys(staged.foundation).map((id) => `foundation/${id}`).concat(Object.keys(staged['foundation-alt']).map((id) => `foundation-alt/${id}`)));
   });
 
   it('refuse files in a release that its pack.json does not list, which packaging would ship', async () => {
@@ -221,9 +306,13 @@ describe('the committed theme releases', () => {
     const lock = readLock(root);
     // Exactly as the refresh writes it, so a refresh that changes nothing changes no byte.
     expect(readFileSync(join(root, LOCK_FILE), 'utf8')).toBe(lockJson(lock));
-    expect(lockJson(lock)).toBe(
-      `{\n\t"builderThemesCommit": "${lock.builderThemesCommit}",\n\t"packs": {\n${LOCKED_RELEASES.map(({ id }) => `\t\t"${id}": {\n\t\t\t"version": "${lock.packs[id].version}",\n\t\t\t"digest": "${lock.packs[id].digest}"\n\t\t}`).join(',\n')}\n\t}\n}\n`
-    );
+    expect(JSON.parse(lockJson(lock))).toEqual({
+      builderThemesCommit: lock.builderThemesCommit,
+      packs: Object.fromEntries(LOCKED_RELEASES.map(({ id }) => [id, { version: lock.packs[id].version, digest: lock.packs[id].digest, staticHtml: lock.packs[id].staticHtml }]))
+    });
+    expect(lockJson(lock)).toBe(JSON.stringify(JSON.parse(lockJson(lock)), null, '\t') + '\n');
+    // Each release records exactly the checks it declares, in the order declared.
+    for (const r of LOCKED_RELEASES) expect(Object.keys(lock.packs[r.id].staticHtml)).toEqual(Object.keys(r.staticHtml));
     const write = (v: unknown) => writeFileSync(join(root, LOCK_FILE), JSON.stringify(v));
     write({ ...lock, packs: { ...lock.packs, signal: lock.packs.foundation } });
     const ids = LOCKED_RELEASES.map((r) => r.id).sort();
@@ -232,6 +321,15 @@ describe('the committed theme releases', () => {
     expect(() => readLock(root)).toThrow(`${LOCK_FILE}: foundation needs a version and a SHA-256 digest.`);
     write({ ...lock, packs: { ...lock.packs, foundation: { ...lock.packs.foundation, version: '' } } });
     expect(() => readLock(root)).toThrow(`${LOCK_FILE}: foundation needs a version and a SHA-256 digest.`);
+    write({ ...lock, packs: { ...lock.packs, foundation: { ...lock.packs.foundation, staticHtml: undefined } } });
+    expect(() => readLock(root)).toThrow(`${LOCK_FILE}: foundation needs a plain-HTML record (staticHtml), each row a check and two SHA-256 digests.`);
+    write({ ...lock, packs: { ...lock.packs, foundation: { ...lock.packs.foundation, staticHtml: { 'hero.split': { ...lock.packs.foundation.staticHtml['hero.split'], check: 'maybe' } } } } });
+    expect(() => readLock(root)).toThrow(`${LOCK_FILE}: foundation needs a plain-HTML record (staticHtml), each row a check and two SHA-256 digests.`);
+    write({ ...lock, packs: { ...lock.packs, foundation: { ...lock.packs.foundation, staticHtml: { 'hero.split': { ...lock.packs.foundation.staticHtml['hero.split'], unmarked: 'abc' } } } } });
+    expect(() => readLock(root)).toThrow(`${LOCK_FILE}: foundation needs a plain-HTML record (staticHtml), each row a check and two SHA-256 digests.`);
+    // One pack named by every ID joined, which a comparison of the joined lists would take for all of them.
+    write({ ...lock, packs: { [ids.join(',')]: lock.packs.foundation } });
+    expect(() => readLock(root)).toThrow(`${LOCK_FILE} must pin exactly ${ids.join(', ')} (it pins ${ids.join(',')}).`);
     write({ ...lock, builderThemesCommit: 'main' });
     expect(() => readLock(root)).toThrow(`${LOCK_FILE} names no builder-themes commit.`);
     rmSync(join(root, LOCK_FILE));

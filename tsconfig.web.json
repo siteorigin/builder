@@ -16,6 +16,7 @@
     "src/engine",
     "src/generator",
     "src/catalogue",
+    "resources/packs.lock.json",
     "src/preload/api.d.ts"
   ]
 }

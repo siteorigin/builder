@@ -18,13 +18,14 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { GenerationCache } from '@generator/cache';
 import { SCRIPTS_CLASS, defFile, generateProject, pageFile } from '@generator/index';
-import { HEADER_CODE, HEADER_MENU_SCRIPT, HYDRATED_PAGE_JS, STATIC_CODE, STATIC_HTML_DATA, STATIC_PAGE_JS, TICKER_CODE, staticHeaderPageIds, staticHtmlReason, staticHtmlVerdict, staticPageIds, staticPageModule } from '@generator/static-pages';
+import { HEADER_MENU_SCRIPT, HYDRATED_PAGE_JS, STATIC_HTML_DATA, STATIC_PAGE_JS, staticHeaderPageIds, staticHtmlReason, staticHtmlVerdict, staticPageIds, staticPageModule } from '@generator/static-pages';
 import { sha256Hex } from '@shared/sha256';
 import { withoutCodeMarkers } from '../../src/main/codecheck';
 import { ownRouteFiles } from '../../src/main/project/page-module';
 import { settlePageModules } from '../../src/main/export';
 import { ProjectSession } from '../../src/main/project/session';
 import { projectDesign } from './fixtures/packs';
+import { LOCKED_RELEASES } from '../../scripts/packs/locked-releases';
 
 const LANDING = 'pg_landing';
 const MARKER = `<script>document.documentElement.classList.add("${SCRIPTS_CLASS}");</script>`;
@@ -388,11 +389,13 @@ describe('what keeps a page’s scripts', () => {
     expect(blocked(withSection('site.search'))).toMatchObject({ blocker: 'search' });
     expect(blocked(withSection('media.video'))).toMatchObject({ blocker: 'video' });
     for (const id of ['tabs.showcase', 'pricing.toggle', 'content.steps-media', 'content.pages', 'media.gallery', 'media.carousel']) expect(blocked(withSection(id)), id).toMatchObject({ blocker: 'code' });
-    // With the centred hero, the footer and the eight blocks below, every checked component is listed here; the header
-    // and the Logo strip are checked by their placement alone.
-    expect(Object.keys(STATIC_CODE)).toHaveLength(sections.length - 1 + 10);
-    expect(Object.keys(TICKER_CODE)).toEqual(['foundation.logos.strip']);
-    expect(Object.keys(HEADER_CODE)).toEqual(['foundation.shell.header']);
+    // With the centred hero, the footer and the eight blocks below, every component Foundation's release declares
+    // checked is listed here; the header and the Logo strip are checked by their placement alone.
+    const checks = Object.entries(LOCKED_RELEASES.find((r) => r.id === 'foundation')!.staticHtml);
+    const of = (check: string) => checks.filter(([, c]) => c === check).map(([id]) => id);
+    expect(of('static')).toHaveLength(sections.length - 1 + 10);
+    expect(of('ticker')).toEqual(['logos.strip']);
+    expect(of('header')).toEqual(['shell.header']);
   });
 
   it('passes the Logo strip while it wraps, and keeps the scripts of a page with it as a ticker (#3496)', () => {
@@ -601,16 +604,6 @@ describe('what keeps a page’s scripts', () => {
     };
     expect(blocked(source('title'))).toBeNull();
     expect(blocked(source('field.when'))).toMatchObject({ blocker: 'today', name: 'Team' });
-  });
-
-  it('holds each checked component to the code the theme ships, with and without the editor’s markers', async () => {
-    const pack = JSON.parse(readFileSync('resources/packs/foundation/pack.json', 'utf8')) as { components: ComponentDefinition[] };
-    for (const [id, [shipped, unmarked]] of Object.entries({ ...STATIC_CODE, ...TICKER_CODE, ...HEADER_CODE })) {
-      const source = pack.components.find((c) => c.id === id)!.source!;
-      // A theme update that changes one of them fails here: look at the new code again before it counts.
-      expect(sha256Hex(source), id).toBe(shipped);
-      expect(sha256Hex(await withoutCodeMarkers(source)), id).toBe(unmarked);
-    }
   });
 
   it('takes any edit to checked code as code it cannot vouch for, even one that keeps its name and ID', async () => {

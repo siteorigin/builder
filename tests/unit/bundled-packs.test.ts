@@ -12,7 +12,7 @@ import { findTheme } from '@catalogue/index';
 import { buildPack, writeRelease } from '../../src/main/packs/build';
 import { loadPackDir, loadPacks } from '../../src/main/packs/loader';
 import { bundledPackRoots } from '../../src/main/packs/installed';
-import { LOCKED_RELEASES, LOCK_FILE, STAGING, committedReleaseProblems, lockedReleases, readLock, refreshReleases, removeUnshipped, type StagedRelease } from '../../scripts/packs/locked-releases';
+import { LOCKED_RELEASES, LOCK_FILE, STAGING, STATIC_HTML_CHECKS, committedReleaseProblems, lockedReleases, readLock, refreshReleases, removeUnshipped, type StagedRelease } from '../../scripts/packs/locked-releases';
 import { ROOT, metaOf } from './fixtures/packs';
 
 const dirs: string[] = [];
@@ -35,7 +35,7 @@ describe('the bundled pack declaration', () => {
   });
 
   it('puts each committed release in the folder of its kind: shipped themes packaged, fixtures never', () => {
-    expect(LOCKED_RELEASES).toEqual(BUNDLED_PACKS.map((p) => ({ ...p, dir: p.devOnly ? 'resources/packs-dev' : 'resources/packs' })));
+    expect(LOCKED_RELEASES).toEqual(BUNDLED_PACKS.map((p) => ({ ...p, dir: p.devOnly ? 'resources/packs-dev' : 'resources/packs', staticHtml: STATIC_HTML_CHECKS[p.id] ?? {} })));
     // The lock pins exactly the declared packs.
     expect(Object.keys(readLock(ROOT).packs).sort()).toEqual([...BUNDLED_PACK_IDS].sort());
   });
@@ -50,6 +50,8 @@ const DECLARED = [
 ] as const;
 const RELEASES = lockedReleases(DECLARED);
 const IDS = DECLARED.map((p) => p.id);
+/** Every plain-HTML check the releases declare, accepted: a first refresh into a folder with no lock proves none of them. */
+const ACCEPT_ALL: ReadonlySet<string> = new Set(RELEASES.flatMap((r) => Object.keys(r.staticHtml).map((id) => `${r.id}/${id}`)));
 
 /** A bundled theme as builder-themes authors it: a committed one as the app loads it, or the third, made from Foundation. */
 function authored(id: string): AuthoredPack {
@@ -90,7 +92,7 @@ describe('a third bundled pack', () => {
     const root = tmp();
     // builder-themes lists its bundled themes in an order of its own: the Builder's declaration orders them.
     const themes = [authored('foundation-alt'), authored(THIRD), authored('foundation')];
-    const staged = await refreshReleases(root, COMMIT, themes, stage, RELEASES);
+    const staged = await refreshReleases(root, COMMIT, themes, stage, RELEASES, ACCEPT_ALL);
     expect(staged.map((s) => s.pack.id)).toEqual(IDS);
     // Two shipped releases shared one staging folder: both were put in place, and no staging is left behind.
     for (const r of RELEASES) expect(existsSync(join(root, r.dir, r.id, PACK_MANIFEST)), r.id).toBe(true);
@@ -126,7 +128,7 @@ describe('a third bundled pack', () => {
 
   it('is refused when builder-themes does not bundle exactly the declared packs, or disagrees on a fixture, and nothing is replaced', async () => {
     const root = tmp();
-    await refreshReleases(root, COMMIT, IDS.map(authored), stage, RELEASES);
+    await refreshReleases(root, COMMIT, IDS.map(authored), stage, RELEASES, ACCEPT_ALL);
     const lockBefore = readFileSync(join(root, LOCK_FILE), 'utf8');
     const missing = refreshReleases(root, 'b'.repeat(40), [authored('foundation'), authored('foundation-alt')], stage, RELEASES);
     await expect(missing).rejects.toThrow(/builder-themes bundles foundation, foundation-alt; this repository locks foundation, aurora, foundation-alt\. Declare each bundled theme in BUNDLED_PACKS/);
@@ -149,6 +151,20 @@ describe('a third bundled pack', () => {
     await expect(refreshReleases(root, 'b'.repeat(40), IDS.map(authored), doubled, RELEASES)).rejects.toThrow(/do not load together/);
     expect(readFileSync(foundationManifest, 'utf8')).toBe(manifestBefore);
     expect(readFileSync(join(root, LOCK_FILE), 'utf8')).toBe(lockBefore);
+    // Code checked for plain HTML that changed replaces nothing until each changed component is accepted by name.
+    const edited = (theme: AuthoredPack, dir: string) =>
+      stage({ ...theme, components: theme.components.map((c) => (c.componentId === 'hero.split' && typeof c.source === 'string' ? { ...c, source: `${c.source}\n<!-- changed -->\n` } : c)) }, dir);
+    await expect(refreshReleases(root, 'b'.repeat(40), IDS.map(authored), edited, RELEASES, new Set(['foundation/hero.split']))).rejects.toThrow(
+      /changed: foundation-alt\/hero\.split\. .*--accept-static-html=foundation\/hero\.split,foundation-alt\/hero\.split.*Nothing was replaced\./
+    );
+    expect(readFileSync(foundationManifest, 'utf8')).toBe(manifestBefore);
+    expect(readFileSync(join(root, LOCK_FILE), 'utf8')).toBe(lockBefore);
+    await refreshReleases(root, 'b'.repeat(40), IDS.map(authored), edited, RELEASES, new Set(['foundation/hero.split', 'foundation-alt/hero.split']));
+    const relocked = readLock(root, RELEASES);
+    expect(relocked.packs.foundation.staticHtml['hero.split']).not.toEqual(JSON.parse(lockBefore).packs.foundation.staticHtml['hero.split']);
+    expect(relocked.packs.foundation.staticHtml['hero.centered']).toEqual(JSON.parse(lockBefore).packs.foundation.staticHtml['hero.centered']);
+    // The third declares no checks, so its copy of the same code is recorded as nothing.
+    expect(relocked.packs[THIRD].staticHtml).toEqual({});
     // An ID that is no pack ID is refused before anything is staged under it.
     const escaping = refreshReleases(root, 'b'.repeat(40), [authored('foundation'), { ...authored(THIRD), id: '../aurora' }, authored('foundation-alt')], stage, lockedReleases([{ id: 'foundation', devOnly: false }, { id: '../aurora', devOnly: false }, { id: 'foundation-alt', devOnly: true }]));
     await expect(escaping).rejects.toThrow(/"\.\.\/aurora" are not valid pack IDs/);
