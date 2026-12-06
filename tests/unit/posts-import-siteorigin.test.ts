@@ -316,6 +316,10 @@ describe('importing Page Builder layouts from a WordPress export (#2154)', () =>
     expect(shown[2].props).toMatchObject({ heading: 'Walnut, too', headingLevel: 'h2' });
     expect(validateState(after).filter((d) => d.severity === 'error')).toEqual([]);
 
+    // A hero of two frames: the first heads the page, the second is under it.
+    const frames = await read(wxr([entry('page', 20, 'Home', 'workshop', '', meta('panels_data', ser(layout(['SiteOrigin_Widget_Hero_Widget', { frames: [{ content: '<h2>One</h2>' }, { content: '<h2>Two</h2>' }] }]))))]), s);
+    expect(sections(commit(s, frames).after, '/workshop/').map((x) => [x.componentId, x.props.headingLevel])).toEqual([['hero.centered', 'h1'], ['hero.centered', 'h2']]);
+
     // Text before the hero keeps the title section, and the hero under it.
     const led = await read(wxr([entry('page', 20, 'Home', 'workshop', `<!-- wp:paragraph --><p>Welcome.</p><!-- /wp:paragraph -->${layoutBlock(layout(hero('Oak, by hand')))}`), attachment(50, '2020/01/oak.jpg', 'Oak')], ['2020/01/oak.jpg']), s);
     const under = sections(commit(s, led).after, '/workshop/');
