@@ -24,16 +24,23 @@ const ENTRY = [
   'const broken = { layers: false, inspector: false };',
   'window.panelRenders = { layers: 0, inspector: 0 };',
   'const setters = {};',
+  'const redraws = {};',
+  'const drops = {};',
   'function Panel({ id }) {',
   '  const [count, setCount] = useState(0);',
   '  const [, redraw] = useState(0);',
-  '  setters[id] = () => flushSync(() => redraw((n) => n + 1));',
+  '  const [dropped, setDropped] = useState(false);',
+  '  redraws[id] = () => redraw((n) => n + 1);',
+  '  drops[id] = () => setDropped(true);',
+  '  setters[id] = () => flushSync(redraws[id]);',
   '  window.panelRenders[id]++;',
   "  if (broken[id]) throw new Error(`Cannot read properties of undefined (reading 'nodes')`);",
-  "  return h('div', { id }, h('input', { id: `${id}-field`, 'aria-label': `${id} field` }), h('button', { id: `${id}-count`, onClick: () => setCount((n) => n + 1) }, `${id} ${count}`));",
+  "  return h('div', { id }, dropped ? null : h('input', { id: `${id}-field`, 'aria-label': `${id} field` }), h('button', { id: `${id}-count`, onClick: () => setCount((n) => n + 1) }, `${id} ${count}`));",
   '}',
   'window.breakPanel = (id, on = true) => { broken[id] = on; setters[id](); };',
   'window.fixPanel = (id) => { broken[id] = false; };',
+  // One panel fails in the same commit that another takes away its own focused field.
+  'window.breakWhileDropping = (failing, dropping) => flushSync(() => { broken[failing] = true; redraws[failing](); drops[dropping](); });',
   'function Editor() {',
   "  return h('div', { id: 'editor' }, h(PanelFailure, { name: 'Layers' }, h(Panel, { id: 'layers' })), h(PanelFailure, { name: 'Inspector' }, h(Panel, { id: 'inspector' })));",
   '}',
@@ -142,5 +149,13 @@ describe.skipIf(!browserInstalled)('a panel that fails while rendering (#3887)',
     await page.evaluate("window.breakPanel('inspector')");
     await failure('Inspector').waitFor();
     expect(await page.evaluate('document.activeElement.id')).toBe('layers-field');
+  });
+
+  it('leaves focus alone when another panel removed the focused field as this one failed', async () => {
+    await page.locator('#inspector-field').focus();
+    await page.evaluate("window.breakWhileDropping('layers', 'inspector')");
+    await failure('Layers').waitFor();
+    expect(await page.locator('#inspector-field').count()).toBe(0);
+    expect(await page.evaluate('document.activeElement === document.body')).toBe(true);
   });
 });

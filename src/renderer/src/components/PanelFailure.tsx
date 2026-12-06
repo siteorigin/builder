@@ -58,15 +58,25 @@ export class PanelFailure extends Component<Props, State> {
     if (info.componentStack) this.setState({ where: info.componentStack });
   }
 
-  /** As the failure replaces the panel, while the panel is still on the page: what has focus, which it may take away. */
-  getSnapshotBeforeUpdate(_: Props, prev: State): Element | null {
-    return !prev.error && this.state.error ? document.activeElement : null;
+  /**
+   * As the failure replaces the panel, while the panel is still on the page: what has focus, which it may take away,
+   * with the elements around it from the nearest out, since a removed element no longer knows where it was.
+   */
+  getSnapshotBeforeUpdate(_: Props, prev: State): Element[] | null {
+    if (prev.error || !this.state.error) return null;
+    const around: Element[] = [];
+    for (let el = document.activeElement; el; el = el.parentElement) around.push(el);
+    return around;
   }
 
-  componentDidUpdate(_: Props, __: State, focused: Element | null) {
-    // Focus inside the panel went with it: its way back takes it. Focus anywhere else in the editor stays where it is,
-    // and a hidden panel's way back cannot take it.
-    if (focused && !focused.isConnected && (!document.activeElement || document.activeElement === document.body)) this.heading.current?.focus();
+  componentDidUpdate(_: Props, __: State, focused: Element[] | null) {
+    // Focus inside the panel went with it: its way back takes it. Focus anywhere else in the editor stays where it is
+    // (a control another panel removed in the same commit is that panel's), and a hidden panel's way back cannot take it.
+    const heading = this.heading.current;
+    if (!focused?.length || focused[0].isConnected || !heading) return;
+    if (document.activeElement && document.activeElement !== document.body) return;
+    const stayed = focused.find((el) => el.isConnected);
+    if (stayed?.contains(heading)) heading.focus();
   }
 
   private retry = () => this.setState((s) => ({ error: null, where: undefined, attempt: s.attempt + 1 }));
