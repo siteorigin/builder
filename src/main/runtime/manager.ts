@@ -293,9 +293,6 @@ function choiceFor(pkg: string | null, lock: string | null): StoreChoice | null 
   return { key: identity.key, files: { 'package.json': pkg, 'package-lock.json': lock } };
 }
 
-/** The store's folder, as written and as it really is: where the links of a project's view of its entries lead. */
-const storeRoots = async (): Promise<string[]> => (store ? [store.root, await fs.realpath(store.root).catch(() => store!.root)] : []);
-
 /**
  * Whether `dir`'s node_modules is an install the app made there and nothing else: npm's record of it still the one
  * the app noted, and every package at its top (and in each scope's folder) one that record lists, beside npm's and
@@ -340,7 +337,7 @@ async function storeChoice(dir: string): Promise<StoreChoice | null> {
   const choice = choiceFor(pkg, lock);
   if (!choice || !modules) return choice;
   if (!modules.isDirectory()) return null;
-  return (await isToolsView(join(dir, 'node_modules'), await storeRoots())) || (await appInstallOnly(dir)) ? choice : null;
+  return (await isToolsView(join(dir, 'node_modules'))) || (await appInstallOnly(dir)) ? choice : null;
 }
 
 /**
@@ -396,6 +393,9 @@ export function retireStoreTools(dir: string): Promise<boolean> {
   });
 }
 
+/** Said when a project's package files change while the store's install for them is set up. */
+export const PACKAGES_MOVED = 'The project’s package files changed while its website tools were being set up. Try again to set them up for the files as they are now.';
+
 /**
  * Make ready the store's entry for `dir`'s package files, installed there once when it is not, for a private copy of
  * the project to run from (a read-only project's preview, stagePreview): nothing is written into the project. Whether
@@ -418,7 +418,7 @@ async function replaceOwnInstall(dir: string, stillMine: () => Promise<void>): P
   await stillMine();
   await fs.rm(toolsMarker(dir), { force: true });
   const modules = join(dir, 'node_modules');
-  if (!(await fs.lstat(modules).catch(() => null))?.isDirectory() || (await isToolsView(modules, await storeRoots())) || !(await appInstallOnly(dir))) return;
+  if (!(await fs.lstat(modules).catch(() => null))?.isDirectory() || (await isToolsView(modules)) || !(await appInstallOnly(dir))) return;
   await stillMine();
   trace('preview', 'removing the website tools the app installed in the project: it uses the shared ones now');
   await fs.rm(modules, { recursive: true, force: true });
@@ -531,15 +531,7 @@ const CACHE_PROBLEMS = new Set(['ENOTCACHED', 'EINTEGRITY']);
  * for the package files they were installed from: whether those are the ones the user trusted, so the native modules
  * may be loaded once in the background now (startWarmer), which runs their code. By default they are not.
  */
-export function prepareDependencies(dir: string, onLine: (line: string) => void, signal?: AbortSignal, mayWrite: () => Promise<boolean> = async () => true, mayLoad: () => Promise<boolean> = async () => false): Promise<void> {
-  return setUpTools(dir, onLine, signal, mayWrite, mayLoad, false);
-}
-
-/** Said when a project's package files keep changing while the store's install for them is set up. */
-const PACKAGES_MOVED = 'The project’s package files changed while its website tools were being set up. Try again.';
-
-/** prepareDependencies, `again` once the project's package files changed while the store's entry was installed. */
-async function setUpTools(dir: string, onLine: (line: string) => void, signal: AbortSignal | undefined, mayWrite: () => Promise<boolean>, mayLoad: () => Promise<boolean>, again: boolean): Promise<void> {
+export async function prepareDependencies(dir: string, onLine: (line: string) => void, signal?: AbortSignal, mayWrite: () => Promise<boolean> = async () => true, mayLoad: () => Promise<boolean> = async () => false): Promise<void> {
   const stillMine = ownership(signal, mayWrite);
   const choice = await placeFromStore(dir);
   const placed = toolsLocation(dir);
@@ -553,12 +545,10 @@ async function setUpTools(dir: string, onLine: (line: string) => void, signal: A
       trace('preview', `website tools for install ${shared.key.slice(0, 12)} from the shared store`);
       ({ natives } = await acquireTimed(store, shared, onLine, signal));
       await stillMine();
-      // Its package files changed while it was installed: set up for them as they are now, once.
+      // Its package files changed while it was installed: nothing is linked, and the start says so. The next sets the
+      // tools up for them, once they are trusted (they may not be).
       await placeFromStore(dir);
-      if (toolsLocation(dir).root !== placed.root) {
-        if (again) throw new Error(PACKAGES_MOVED);
-        return setUpTools(dir, onLine, signal, mayWrite, mayLoad, true);
-      }
+      if (toolsLocation(dir).root !== placed.root) throw new Error(PACKAGES_MOVED);
     }
     if (!(await externalToolsServe(dir, placed))) throw new Error(EXTERNAL_TOOLS_UNSET);
     await stillMine();
@@ -567,8 +557,7 @@ async function setUpTools(dir: string, onLine: (line: string) => void, signal: A
     // Made as the project's own tools' folder is, never to be synced by a cloud drive, which would follow its links.
     await stillMine();
     await makeLocalFolder(dir, 'node_modules');
-    await stillMine();
-    await linkTools(placed);
+    await linkTools(placed, stillMine);
     // Installed just now for package files the user trusted: their native modules are loaded once in the background.
     if (natives.length && (await mayLoad())) warmInPlace(placed.root, natives, signal);
     return;

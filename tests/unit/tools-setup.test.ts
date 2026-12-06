@@ -135,7 +135,7 @@ vi.mock('node:child_process', async (importOriginal) => {
   };
 });
 
-const { EXTERNAL_TOOLS_UNSET, WARMER_LIMITS, copyServed, dependenciesReady, prepareDependencies, prepareSharedTools, retireStoreTools, setToolsStore, stageDependencies, starterTools, stopWarmers, sweepToolsStore, unmarkTools } = await import('../../src/main/runtime/manager');
+const { EXTERNAL_TOOLS_UNSET, PACKAGES_MOVED, WARMER_LIMITS, copyServed, dependenciesReady, prepareDependencies, prepareSharedTools, retireStoreTools, setToolsStore, stageDependencies, starterTools, stopWarmers, sweepToolsStore, unmarkTools } = await import('../../src/main/runtime/manager');
 const { placeTools, toolsLocation } = await import('../../src/main/runtime/project-tools');
 const { ToolsDownloadError, lockedPackages } = await import('../../src/main/runtime/availability');
 const { NPM_LIMITS, NPM_STALLED } = await import('../../src/main/runtime/npm-run');
@@ -2096,6 +2096,11 @@ describe('one store of website tools shared by every project (#3826)', () => {
       await dependenciesReady(dir);
       expect(toolsLocation(dir).placement).toBe('project');
     }
+    // A lock that records a patch applied to a package, whatever the manifest says.
+    const lockPatched = another('lock-patched');
+    editPackages(lockPatched, (_pkg, lock) => (lock.packages['node_modules/svelte'] = { ...lock.packages['node_modules/svelte'], patched: { path: 'patches/svelte.patch', integrity: 'sha512-patch' } }));
+    await dependenciesReady(lockPatched);
+    expect(toolsLocation(lockPatched).placement).toBe('project');
     const linked = another('harbour-cafe');
     editPackages(linked, (pkg, lock) => {
       pkg.dependencies = { ...pkg.dependencies, lib: 'file:../lib' };
@@ -2129,19 +2134,32 @@ describe('one store of website tools shared by every project (#3826)', () => {
     await dependenciesReady(pnpm);
     expect(toolsLocation(pnpm).placement).toBe('project');
     expect(realpathSync(join(pnpm, 'node_modules', '@sveltejs', 'kit'))).toBe(realpathSync(real));
+    // A view of another profile's store (or of this one before it moved) is the app's own, linked to this store anew.
+    const moved = another('moved-site');
+    const elsewhere = join(root, 'old-profile', 'website-tools', 'entries', 'f'.repeat(64), 'node_modules', '@sveltejs', 'kit');
+    mkdirSync(elsewhere, { recursive: true });
+    mkdirSync(join(moved, 'node_modules', '@sveltejs'), { recursive: true });
+    symlinkSync(elsewhere, join(moved, 'node_modules', '@sveltejs', 'kit'), process.platform === 'win32' ? 'junction' : 'dir');
+    await prepareDependencies(moved, () => undefined);
+    expect(toolsLocation(moved).placement).toBe('external');
+    expect(kit(moved).startsWith(realpathSync(store()))).toBe(true);
   });
 
-  it('sets a project up for its package files as they are once they change while the store installs for them', async () => {
+  it('links nothing, and says so, when a project’s package files change while the store installs for them', async () => {
     let release!: () => void;
     npm.hold = new Promise<void>((r) => (release = r));
     const setting = prepareDependencies(project, () => undefined);
     await vi.waitFor(() => expect(npm.runs).toHaveLength(1));
     addZod(project);
-    npm.atSpawn = () => (npm.install = installer([...needed, zod]));
     release();
-    await setting;
-    expect(npm.runs).toHaveLength(2);
-    expect(entries()).toHaveLength(2);
+    // Never set up for the changed files in the same start: those may not be trusted yet.
+    await expect(setting).rejects.toThrow(PACKAGES_MOVED);
+    expect(npm.runs).toHaveLength(1);
+    expect(existsSync(join(project, 'node_modules'))).toBe(false);
+    expect(await dependenciesReady(project)).toBe(false);
+    // The next start sets it up for them.
+    npm.install = installer([...needed, zod]);
+    await prepareDependencies(project, () => undefined);
     expect(existsSync(join(project, 'node_modules', 'zod', 'package.json'))).toBe(true);
     expect(await dependenciesReady(project)).toBe(true);
   });

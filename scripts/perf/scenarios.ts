@@ -6857,7 +6857,7 @@ function createScenario(name: 'create' | 'createAgain', after: 'launch' | 'creat
       // to it with no npm at all, as its `tools.store` spans say: then none of npm's steps are there to measure. One
       // installed in the store has no marker (the project's own install has).
       const stored = within('tools.store');
-      if (!stored.length || stored.some((r) => r.attrs?.installed === true)) {
+      if (!stored.length || !stored.every((r) => r.attrs?.installed === false)) {
         m.span(`${name}.tools.seedCache`, m.need('tools.seedCache', within('tools.seedCache')[0]));
         const checks = within('tools.check');
         if (!checks.length) m.need('tools.check', undefined);

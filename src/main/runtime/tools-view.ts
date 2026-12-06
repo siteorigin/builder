@@ -15,8 +15,9 @@
  * Nothing here depends on Electron, so it is unit tested directly.
  */
 import { promises as fs, realpathSync } from 'node:fs';
-import { basename, dirname, join, resolve, sep } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import type { ToolsLocation } from './project-tools';
+import { STORE_FOLDER } from './tools-store';
 
 /** What the view leaves out: npm's own files and folders (`.bin`, `.package-lock.json`), tools' caches, SvelteKit's `$app`. */
 const ownName = (name: string) => name.startsWith('.') || name.startsWith('$');
@@ -130,18 +131,18 @@ export async function toolsViewCurrent(tools: ToolsLocation): Promise<boolean> {
   }
 }
 
+/** Where a link of a view leads: into the packages of an entry of a store of website tools (tools-store.ts), any app's. */
+const STORE_PACKAGES = new RegExp(`[\\\\/]${STORE_FOLDER}[\\\\/]entries[\\\\/][0-9a-f]{64}[\\\\/]node_modules[\\\\/]`, 'i');
+
 /**
- * Whether the folder `view` holds nothing but links leading into one of the folders `within` (and, in a scope's
- * folder, such links), beside what tools write there (`.vite-temp`, `$app`): a view of installs kept there, or an
- * empty folder, never packages of the project's own nor links of another package manager's (pnpm's lead into the
- * project's own `.pnpm`). A folder that cannot be read throws: it says nothing either way.
+ * Whether the folder `view` holds nothing but links leading into the packages of a store's entry (and, in a scope's
+ * folder, such links), beside what tools write there (`.vite-temp`, `$app`): a view of installs kept in this app's
+ * store or another's (a profile of its own, one moved since), or an empty folder; never packages of the project's own
+ * nor links of another package manager's (pnpm's lead into the project's own `.pnpm`). A folder that cannot be read
+ * throws: it says nothing either way.
  */
-export async function isToolsView(view: string, within: readonly string[]): Promise<boolean> {
-  const roots = within.map((root) => spelled(root));
-  const leadsIn = async (path: string) => {
-    const target = spelled(resolve(dirname(path), (await fs.readlink(path)).replace(/^\\\\\?\\/, '')));
-    return roots.some((root) => target.startsWith(root.endsWith(sep) ? root : root + sep));
-  };
+export async function isToolsView(view: string): Promise<boolean> {
+  const leadsIn = async (path: string) => STORE_PACKAGES.test(resolve(dirname(path), (await fs.readlink(path)).replace(/^\\\\\?\\/, '')));
   for (const entry of await fs.readdir(view, { withFileTypes: true })) {
     if (ownName(entry.name)) continue;
     const path = join(view, entry.name);
@@ -170,13 +171,14 @@ const refreshing = new Map<string, Promise<void>>();
 /**
  * Make `tools`' view link to every package of its install, and to nothing else: links missing or leading elsewhere are
  * made again, and links to packages the install no longer has go. Nothing that is not a link is ever replaced or
- * removed (ToolsViewError). Nothing to do for tools in the project.
+ * removed (ToolsViewError). Nothing to do for tools in the project. `mayWrite`, when given, is asked just before the
+ * first change, once any refresh ahead of this one has ended; it throws to change nothing.
  */
-export function linkTools(tools: ToolsLocation): Promise<void> {
+export function linkTools(tools: ToolsLocation, mayWrite?: () => Promise<void>): Promise<void> {
   if (tools.placement === 'project') return Promise.resolve();
   // One refresh of a view at a time in this app, each from what the last left, however its folder is reached.
   const key = spelled(join(realFolder(dirname(tools.view)), basename(tools.view)));
-  const next = (refreshing.get(key) ?? Promise.resolve()).catch(() => undefined).then(() => refresh(tools));
+  const next = (refreshing.get(key) ?? Promise.resolve()).catch(() => undefined).then(() => refresh(tools, mayWrite));
   refreshing.set(key, next);
   void next
     .finally(() => {
@@ -187,8 +189,9 @@ export function linkTools(tools: ToolsLocation): Promise<void> {
 }
 
 
-async function refresh(tools: ToolsLocation): Promise<void> {
+async function refresh(tools: ToolsLocation, mayWrite?: () => Promise<void>): Promise<void> {
   const { make, remove, scopes } = await differences(tools);
+  await mayWrite?.();
   await fs.mkdir(tools.view, { recursive: true });
   for (const name of remove) await unlinkLink(join(tools.view, ...name.split('/')));
   for (const scope of scopes) await fs.mkdir(join(tools.view, scope), { recursive: true });
