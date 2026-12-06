@@ -259,7 +259,7 @@ describe.skipIf(!browserInstalled)('the header link in the post import review (#
     const brought = (): PostImportResult => ({ ok: true, imported: 1, importedPages: 1, pages: [{ kind: 'page', id: about().id, title: 'About us' }], pictureIssues: [{ kind: 'post', id: 'en_bread01', title: 'Bread' }], redirects: 2 });
 
     it('stays after an import with pages, a post missing its picture and redirects, offering each', async () => {
-      const missing = [{ post: 'Bread', ref: 'gone.jpg', problem: 'it is not in the chosen folder' }];
+      const missing = [{ post: 'Bread', ref: 'gone.jpg', problem: 'it is not in the chosen folder', notFound: true as const }];
       await mount(withBread(), preview(false, { missing, missingCount: 1 }), brought());
       await importing();
       const dialog = page.getByRole('dialog');
