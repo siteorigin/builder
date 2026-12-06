@@ -234,7 +234,7 @@ describe('automatic routing through the orchestrator (#3866)', () => {
     expect((await env.orch.send('Rewrite the hero heading', ctx, undefined, ROUTED)).ok).toBe(true);
     await expect.poll(() => env.events.some((e) => e.kind === 'message' && !!e.message?.questions?.length), { timeout: 10_000, interval: 5 }).toBe(true);
     const asked = [...env.events].reverse().find((e) => e.kind === 'message' && e.message?.questions?.length)!.message!;
-    expect(env.orch.answer(env.orch.runId!, asked.questions![0].id, 'One')).toBe(true);
+    expect(env.orch.answer(env.orch.runId!, asked.questions![0].id!, 'One')).toBe(true);
     await expect.poll(() => env.orch.busy, { timeout: 15_000, interval: 5 }).toBe(false);
     expect(env.opened).toEqual([HOSTED]);
     expect(env.top.requests).toHaveLength(0);

@@ -145,15 +145,14 @@ function readEscalatedFrom(raw: unknown): EscalatedFrom | null {
 
 /**
  * What a routed turn says of its tier (#3866), or null for a turn sent to the chat's own model: "Frontier tier", or
- * "Frontier tier, after Free hosted tier · SiteOrigin AI · … could not finish: its changes failed their checks, and
- * were undone".
+ * "Frontier tier, escalated from SiteOrigin AI · … (Free hosted tier) after its changes failed their checks".
  */
 export function turnTierText(t: Pick<TurnModel, 'tier' | 'escalatedFrom'>): string | null {
   if (!t.tier) return null;
   const tier = `${TIER_LABELS[t.tier]} tier`;
   const from = t.escalatedFrom;
   if (!from) return tier;
-  return `${tier}, after ${TIER_LABELS[from.tier]} tier (${turnModelText(from)}) could not finish: ${ESCALATION_TEXT[from.reason]}, and its changes were undone`;
+  return `${tier}, escalated from ${turnModelText(from)} (${TIER_LABELS[from.tier]} tier) after ${ESCALATION_TEXT[from.reason]}`;
 }
 
 /** "Local model · studio-a" or "Remote server (10.0.0.5:8080) · studio-a": where the request went, then the model. */

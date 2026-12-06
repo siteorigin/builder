@@ -60,7 +60,7 @@ describe('chooseRoute', () => {
 
 describe('routeFacts', () => {
   const ctx = (c: Partial<ChatContext>): ChatContext => ({ pageId: 'p1', pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280, ...c });
-  const one = { pageId: 'p1', nodeId: 'n1', instancePath: [] };
+  const one = { owner: { kind: 'page' as const, id: 'p1' }, nodeId: 'n1', instancePath: [] };
 
   it('reads how far the request reaches from what the editor sent', () => {
     expect(routeFacts(ctx({ scope: 'selection', selection: one }), { codeComponent: false, continuesLowerTier: false })).toMatchObject({ reach: 'selection', selections: 1 });

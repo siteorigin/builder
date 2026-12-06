@@ -251,6 +251,12 @@ describe('where a turn says its model under it', () => {
     const ids = msgs.filter((m) => m.role === 'assistant').map((m) => m.id);
     expect(modelLines(msgs, null)).toEqual(new Set([ids[1]]));
   });
+
+  it('always says it on a turn automatic routing sent, since the next may go to another tier (#3866)', () => {
+    const msgs = [...exchange({ ...SOL, tier: 'frontier' }), ...exchange({ ...SOL, tier: 'frontier' })];
+    const ids = msgs.filter((m) => m.role === 'assistant').map((m) => m.id);
+    expect(modelLines(msgs, next)).toEqual(new Set(ids));
+  });
 });
 
 describe('a local provider whose server is on another machine (#2251)', () => {

@@ -91,20 +91,20 @@ function reachable(m: ChatModel & { localServer?: string | null }, ai: Ai, provi
 /**
  * The model a chat uses now. A model picked in it stays its own; with none picked, it keeps the model its latest turn
  * went to (the author's, not a live-session guest's) while that model can still be reached, or while only its provider's
- * setup is missing; otherwise it starts from the default.
+ * setup is missing, and keeps routing when automatic routing sent that turn (#3866); otherwise it starts from the default.
  */
 export function chatModelFor(ai: Ai, providers: readonly ProviderStatus[], messages: readonly ChatMessage[] | undefined, picked: ChatModel | undefined): ChatModel {
   // A pick stays this chat's even while its provider can't take a message (the composer says so and offers the setup),
   // except a local one from a server that is no longer the saved one: its models were that server's.
   if (picked?.routed) return { ...ROUTED_CHAT };
   if (picked && !(picked.provider === 'local' && (picked.localServer ?? null) !== localServerKey(ai.local.baseURL))) return { provider: picked.provider, id: picked.id };
-  // With automatic routing on, a chat with no pick of its own routes, whichever tier its latest turn went to (#3866).
-  if (ai.routing === 'automatic') return { ...ROUTED_CHAT };
   for (let i = (messages?.length ?? 0) - 1; i >= 0; i--) {
     const m = messages![i];
     if (m.role !== 'assistant' || m.guest) continue;
     const turn = readTurnModel(m.model);
     if (!turn) continue;
+    // A turn routing sent names the tier it went to, not a model the chat chose: the chat goes on routing.
+    if (turn.tier) return { ...ROUTED_CHAT };
     const model: ChatModel = { provider: turn.provider, id: turn.provider === 'local' && turn.auto ? null : turn.id };
     if (reachable({ ...model, localServer: turn.localServer ?? null }, ai, providers)) return model;
     // A provider that isn't set up now keeps the chat on its model, as a pick does: the composer says so and offers the
