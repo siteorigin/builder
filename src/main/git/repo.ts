@@ -209,73 +209,76 @@ export function openRepo(root: string, opts: RepoOptions = {}): Repo {
   const compaction: CompactionLimits = { ...COMPACTION, ...opts.compaction };
   const packDir = join(gitdir, 'objects', 'pack');
   /**
-   * Each published pack, as last read: where in it each object its index names starts and ends, and the pack and index
-   * files' identity then, so a pair replaced since is read again. Looked at again once per operation (present), so a
-   * pack added or removed meanwhile is seen.
+   * Each index in the pack folder, in the order the folder lists them, as the bundled Git looks through them: where in
+   * its pack each object it names starts and ends, and the index and pack files' identity then, so a pair changed since
+   * is read again; null for an index this cannot read (or whose pack is not there). Looked at again once per operation
+   * (present), so a pack added or removed meanwhile is seen.
    */
   type PackView = { stamp: string; pack: string; checksum: string; size: number; spans: Map<Oid, [number, number]>; whole?: Promise<boolean> };
+  let packOrder: Array<PackView | null> = [];
   const packViews = new Map<string, PackView>();
   /** Objects read back from a pack whole and found to be their names' content, with that pack's stamp then. */
   const packedWhole = new Map<Oid, string>();
   let packsRead: Promise<void> | null = null;
-  const fileStamp = (st: { ino: number; size: number; mtimeMs: number }) => `${st.ino}:${st.size}:${st.mtimeMs}`;
+  const fileStamp = (st: { ino: number; size: number; mtimeMs: number; ctimeMs: number }) => `${st.ino}:${st.size}:${st.mtimeMs}:${st.ctimeMs}`;
   const readPacks = async () => {
+    packOrder = [];
     if (!(await realDir(packDir, 'objects/pack'))) {
       packViews.clear();
       return;
     }
-    const names = new Set(await fs.readdir(packDir));
-    // An index counts only beside its pack: one whose pack is gone names objects no one can read.
-    const indexes = [...names].filter((n) => /^pack-[0-9a-f]{40,64}\.idx$/.test(n) && names.has(`${n.slice(0, -4)}.pack`));
+    // Every index the bundled Git would look in, as it does: by its name's ending, in the folder's order.
+    const indexes = (await fs.readdir(packDir)).filter((n) => n.endsWith('.idx'));
     for (const n of [...packViews.keys()]) if (!indexes.includes(n)) packViews.delete(n);
     for (const n of indexes) {
       const pack = join(packDir, `${n.slice(0, -4)}.pack`);
       const [ist, pst] = await Promise.all([fs.lstat(join(packDir, n)).catch(() => null), fs.lstat(pack).catch(() => null)]);
-      if (!ist?.isFile() || !pst?.isFile()) {
-        packViews.delete(n);
-        continue;
+      const stamp = ist?.isFile() && pst?.isFile() ? `${fileStamp(ist)}/${fileStamp(pst)}` : null;
+      let view = stamp && packViews.get(n)?.stamp === stamp ? packViews.get(n)! : null;
+      if (stamp && !view) {
+        const idx = await fs.readFile(join(packDir, n)).catch(() => null);
+        const offsets = idx && packIndex(idx);
+        if (idx && offsets) {
+          // Each entry ends where the next begins, the last before the pack's closing checksum.
+          const sorted = [...offsets].sort((a, b) => a[1] - b[1]);
+          const spans = new Map<Oid, [number, number]>();
+          sorted.forEach(([oid, at], i) => spans.set(oid, [at, i + 1 < sorted.length ? sorted[i + 1][1] : pst!.size - 20]));
+          view = { stamp, pack, checksum: idx.toString('hex', idx.byteLength - 40, idx.byteLength - 20), size: pst!.size, spans };
+        }
       }
-      const stamp = `${fileStamp(ist)}/${fileStamp(pst)}`;
-      if (packViews.get(n)?.stamp === stamp) continue;
-      const idx = await fs.readFile(join(packDir, n));
-      const offsets = packIndex(idx);
-      if (!offsets) {
-        packViews.delete(n);
-        continue;
-      }
-      // Each entry ends where the next begins, the last before the pack's closing checksum.
-      const sorted = [...offsets].sort((a, b) => a[1] - b[1]);
-      const spans = new Map<Oid, [number, number]>();
-      sorted.forEach(([oid, at], i) => spans.set(oid, [at, i + 1 < sorted.length ? sorted[i + 1][1] : pst.size - 20]));
-      packViews.set(n, { stamp, pack, checksum: idx.toString('hex', idx.byteLength - 40, idx.byteLength - 20), size: pst.size, spans });
+      if (view) packViews.set(n, view);
+      else packViews.delete(n);
+      packOrder.push(view);
     }
   };
   /**
-   * Whether a published pack holds the object whole, read back from the pack itself as its name's content (once per
-   * worker while the pack is unchanged): what a save may rely on instead of writing it, and what lets its loose copy go.
-   * An index alone is not enough, since its pack may be cut short or another's.
+   * Whether the bundled Git reads the object whole from a pack: the first index that names it, in the order the bundled
+   * Git looks (it stops there, and fails if that pack is damaged), checked to be its pack's, and the object read back
+   * from the pack itself as its name's content (once per worker while the pair is unchanged). What a save may rely on
+   * instead of writing it, and what lets its loose copy go. An index this cannot read, before any that names it, may
+   * name it too: then it is not relied on.
    */
   const isPacked = async (oid: Oid): Promise<boolean> => {
     await (packsRead ??= readPacks().catch((e) => {
       packsRead = null;
       throw e;
     }));
-    for (const view of packViews.values()) {
+    for (const view of packOrder) {
+      if (!view) return false;
       const span = view.spans.get(oid);
       if (!span) continue;
       if (packedWhole.get(oid) === view.stamp) return true;
       // The bundled Git reads nothing from a pack whose bytes are not the checksum its index records.
-      if (!(await (view.whole ??= packChecksummed(view.pack, view.size, view.checksum)))) continue;
+      if (!(await (view.whole ??= packChecksummed(view.pack, view.size, view.checksum)))) return false;
       const handle = await fs.open(view.pack, 'r').catch(() => null);
-      if (!handle) continue;
+      if (!handle) return false;
       try {
-        if (await packHolds(handle, span[0], span[1], oid)) {
-          packedWhole.set(oid, view.stamp);
-          return true;
-        }
+        if (!(await packHolds(handle, span[0], span[1], oid))) return false;
       } finally {
         await handle.close();
       }
+      packedWhole.set(oid, view.stamp);
+      return true;
     }
     return false;
   };
@@ -882,6 +885,8 @@ export function openRepo(root: string, opts: RepoOptions = {}): Repo {
           if (!(await realDir(packDir, 'objects/pack'))) {
             // Only the pack folder itself: a project removed meanwhile is never made again.
             await fs.mkdir(packDir).catch((e: NodeJS.ErrnoException) => (e.code === 'EEXIST' ? undefined : Promise.reject(e)));
+            // Made by another meanwhile, it must still be a folder of the repository's own.
+            if (!(await realDir(packDir, 'objects/pack'))) return { packed: 0, removed, more: false };
             await syncDir(join(gitdir, 'objects'));
           }
           const written = await writePack(
@@ -896,15 +901,22 @@ export function openRepo(root: string, opts: RepoOptions = {}): Repo {
           );
           packsRead = null;
           if (!written) return { packed: 0, removed, more: false };
-          // The pack and its index are on the disk and named: what they hold can be read from them. A stock Git that
-          // started meanwhile is left its loose copies until the next pass.
+          let readable = 0;
           try {
-            // Each loose copy goes only once its object is read back whole from the pack.
-            if (!(await gitBusy())) for (const oid of written.oids) if (await isPacked(oid)) await dropLoose(oid);
+            // Each loose copy goes only once its object is read back whole from the pack. A stock Git that started
+            // meanwhile is left its loose copies until the next pass.
+            const busy = await gitBusy();
+            for (const oid of written.oids) {
+              if (!(await isPacked(oid))) continue;
+              readable++;
+              if (!busy) await dropLoose(oid);
+            }
           } finally {
             if (written.keep) await fs.rm(written.keep, { force: true }).catch(() => undefined);
           }
-          return { packed: written.oids.length, removed, more };
+          // A pack none of whose objects reads back (a damaged one of the same name there already): no more passes now.
+          if (!readable) return { packed: 0, removed, more: false };
+          return { packed: readable, removed, more };
         })
       ),
     exists: () => present().catch((e) => Promise.reject(asGitError(e))),
