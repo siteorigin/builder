@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, nativeTheme, protocol, net, safeStorage, session as electronSession, shell, Menu, utilityProcess, webFrameMain } from 'electron';
+import { app, autoUpdater as nativeUpdater, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, nativeTheme, protocol, net, safeStorage, session as electronSession, shell, Menu, utilityProcess, webFrameMain } from 'electron';
 import type { BaseWindow, KeyboardEvent, MenuItem, SaveDialogOptions, WebContents } from 'electron';
 import { basename, join, dirname, normalize, relative, isAbsolute } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -25,6 +25,7 @@ import { createLeaveGate, type LeaveAnswer } from './leave-gate';
 import { forwardsKey, menuKeyCopy } from './history-keys';
 import { createMenuCommands, type MenuCommand } from './menu-commands';
 import { appMenuTemplate, noticesFile, offersDeveloperItems, viewMenuAiAvailable } from './app-menu';
+import { createAppUpdates, updatesEnabled, type AppUpdates, type Updater } from './app-updates';
 import type { GuestRole } from '@shared/live/limits';
 import { DEFAULT_SHORTCUTS } from '@shared/shortcuts';
 import { isEditorViewMenuSnapshot, type EditorViewMenuSnapshot, type EditorViewMenuState, type ViewMenuAction } from '@shared/view-menu';
@@ -96,7 +97,7 @@ import { historyChanges, LearningRecorder, readLearningConfig, type HistoryStep 
 import { redact } from '@agent/types';
 import type { Diagnostic } from '@engine/validate';
 import { declareCodeNames } from '@engine/definitions';
-import { svelteCompiler } from './lazy-packages';
+import { electronUpdater, svelteCompiler } from './lazy-packages';
 import { reducedMotionPreview, type ReducedMotionPreview } from './reduced-motion-preview';
 import type { ComponentDefinition } from '@shared/types';
 import { AppClipboard } from './app-clipboard';
@@ -2410,6 +2411,77 @@ function openMenuLink(url: string) {
   if (link) void shell.openExternal(link.href);
 }
 
+/** In-app updates (app-updates.ts), or null in a launch that never updates: a development build or an automated run. */
+let updates: AppUpdates | null = null;
+
+/** A dialog about updating, over the editor window when there is one (macOS may have none). */
+function updateDialog(options: Electron.MessageBoxOptions) {
+  return win && !win.isDestroyed() ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options);
+}
+
+/**
+ * Start checking for updates, in a packaged app a person launched only: anywhere else electron-updater is never even
+ * loaded, so no check reaches the network and nothing is asked.
+ */
+function startUpdates() {
+  if (!updatesEnabled({ packaged: app.isPackaged, automated }) || !onlyInstance) return;
+  let updater: Updater;
+  try {
+    updater = electronUpdater().autoUpdater as unknown as Updater;
+  } catch (e) {
+    console.warn('In-app updates are unavailable:', errorText(e));
+    return;
+  }
+  updates = createAppUpdates({
+    updater,
+    currentVersion: app.getVersion(),
+    platform: process.platform,
+    native: process.platform === 'darwin' ? nativeUpdater : null,
+    quit: () => app.quit(),
+    relaunch: (execPath) => app.relaunch({ execPath }),
+    onChange: () => buildMenu(),
+    onProgress: (fraction) => {
+      if (win && !win.isDestroyed()) win.setProgressBar(fraction ?? -1);
+    },
+    log: (message) => (logging ? mainLog.write('update', message) : console.info(message)),
+    prompts: {
+      upToDate: async (version) => {
+        await updateDialog({ type: 'info', icon: aboutPicture(), title: 'Check for Updates', message: 'SiteOrigin Builder is up to date.', detail: `Version ${version} is the newest version.`, buttons: ['OK'] });
+      },
+      downloading: async (version) => {
+        await updateDialog({ type: 'info', icon: aboutPicture(), title: 'Check for Updates', message: `Version ${version} is available.`, detail: 'It is downloading now. Once it is ready, you can restart SiteOrigin Builder to install it.', buttons: ['OK'] });
+      },
+      failed: async (message) => {
+        await updateDialog({ type: 'warning', title: 'Update', message: 'SiteOrigin Builder could not be updated.', detail: message, buttons: ['OK'] });
+      },
+      unsupported: async () => {
+        await updateDialog({ type: 'info', title: 'Check for Updates', message: 'This copy of SiteOrigin Builder cannot update itself.', detail: 'Download the newest version from the SiteOrigin website to update it.', buttons: ['OK'] });
+      },
+      restart: async (version) => {
+        const { response } = await updateDialog({
+          type: 'info',
+          icon: aboutPicture(),
+          title: 'Update Ready',
+          message: `Version ${version} is ready to install.`,
+          detail: 'Restart SiteOrigin Builder now to install it, or it installs the next time you quit.',
+          buttons: ['Restart Now', 'Later'],
+          defaultId: 0,
+          cancelId: 1
+        });
+        return response === 0;
+      }
+    }
+  });
+  updates.start();
+}
+
+/** A restart into an update the installer could not take: the app goes on running (the project it closed stays closed). */
+function updateInstallFailed() {
+  quitState = 'idle';
+  quitAccepted = false;
+  controller.quitting = false;
+}
+
 function buildMenu() {
   // Undo and Redo belong to whatever has focus, which only the editor knows: a text field (a visitor's in
   // Preview, too) keeps its own history and authoring surfaces undo the project. So these are not the
@@ -2446,9 +2518,11 @@ function buildMenu() {
     askAiShortcut,
     aiFeatures: aiFeaturesOn,
     guestRole,
-    view: currentView
+    view: currentView,
+    updates: updates?.state() ?? null
   };
-  Menu.setApplicationMenu(Menu.buildFromTemplate(appMenuTemplate(process.platform, options, { command: chooseCommand, history, view, pastePlain, openLink: openMenuLink, about: showAbout, copyBuildDetails, showLog, openNotices })));
+  const checkForUpdates = () => void updates?.check(true);
+  Menu.setApplicationMenu(Menu.buildFromTemplate(appMenuTemplate(process.platform, options, { command: chooseCommand, history, view, pastePlain, openLink: openMenuLink, about: showAbout, copyBuildDetails, showLog, openNotices, updates: checkForUpdates })));
   hideMenuBar();
 }
 
@@ -2636,6 +2710,7 @@ app.whenReady().then(async () => {
   // The About panel names this app and its version, not the Electron bundle a development build runs in, with the
   // build beside it (macOS shows `version` in brackets after the version).
   app.setAboutPanelOptions({ applicationName: app.name, applicationVersion: app.getVersion(), version: buildLabel(BUILD) });
+  startUpdates();
   buildMenu();
   markStarted();
   startedUp = true;
@@ -2660,6 +2735,7 @@ app.on('window-all-closed', () => {
 // The media worker would be ended with the app anyway; stopping it first settles any import still waiting on it.
 app.on('will-quit', () => {
   perf.stop();
+  updates?.dispose();
   // A sign-in through the browser still waiting for it leaves nothing listening on loopback.
   void controller.hostingSignInCancel();
   pastedImages.removeAll();
@@ -2695,6 +2771,13 @@ app.on('before-quit', (e) => {
     }
     // Nothing to ask: the app quits now, and a crash meanwhile is not asked about.
     quitAccepted = true;
+    // Restart to Install Update…: with the project closed and every write made, the installer takes the quit over. It
+    // quits the app itself, and that quit passes here.
+    if (updates?.takeInstall()) {
+      e.preventDefault();
+      quitState = 'done';
+      setImmediate(() => updates?.install(updateInstallFailed));
+    }
     return;
   }
   e.preventDefault();
@@ -2705,6 +2788,8 @@ app.on('before-quit', (e) => {
   void controller.mayLeave().then(async (ok) => {
     if (!ok) {
       quitState = 'idle';
+      // Keep editing: a restart into an update waits for the author to ask again (or installs at the next quit).
+      updates?.cancelInstall();
       return;
     }
     quitState = 'closing';

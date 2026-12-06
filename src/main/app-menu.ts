@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import type { MenuItemConstructorOptions } from 'electron';
+import type { UpdateState } from './app-updates';
 import type { MenuCommand } from './menu-commands';
 import { REPORT_URL } from '@shared/links';
 import type { GuestRole } from '@shared/live/limits';
@@ -24,6 +25,8 @@ export interface AppMenuActions {
   showLog: () => void;
   /** Open the third-party notices file (noticesFile) with the desktop's text viewer. */
   openNotices: () => void;
+  /** Check for Updates…, or Restart to Install Update… once one is downloaded (app-updates.ts). */
+  updates?: () => void;
 }
 
 /** The notices file the build writes (build/notices.cjs): beside LICENSE.txt in a packaged app's resources, under .tmp/notices after `npm run build`. */
@@ -53,6 +56,23 @@ export interface AppMenuOptions {
    * active while `projectOpen` is true.
    */
   view?: EditorViewMenuState | null;
+  /** Where in-app updating is (app-updates.ts), or null/omitted when this launch never updates (a development build,
+   *  an automated run): then the menu offers no update item. */
+  updates?: UpdateState | null;
+}
+
+/** The update item's label and whether it can be chosen, for each stage of updating. */
+export function updateMenuItem(state: UpdateState): { label: string; enabled: boolean } {
+  switch (state.stage) {
+    case 'checking':
+      return { label: 'Checking for Updates…', enabled: false };
+    case 'downloading':
+      return { label: `Downloading Update… ${state.percent}%`, enabled: false };
+    case 'ready':
+      return { label: 'Restart to Install Update…', enabled: true };
+    default:
+      return { label: 'Check for Updates…', enabled: true };
+  }
 }
 
 /** Whether View > AI Assistant is offered for `guestRole`: local projects and live-session collaborators have AI; viewers and copy editors do not. */
@@ -73,12 +93,15 @@ export const WEBSITE_URL = 'https://siteorigin.com';
  * The application menu bar for a platform, as data: the app menu (macOS, with Settings…), File (with Open Project
  * Folder… where the pickers cannot take a file or a folder at once, and Settings… off macOS), Edit (Undo and Redo
  * routed through the editor, then Electron's text roles), View, Window and Help (the website, reporting a problem,
- * copying the build details, the log file, the third-party notices, and About off macOS). Export and Close Project are offered only while a project is open; Reload and the developer
+ * copying the build details, the log file, the third-party notices, and About off macOS), with Check for Updates… beside
+ * About in a launch that updates itself. Export and Close Project are offered only while a project is open; Reload and the developer
  * tools only to developers. No Electron import, so the menu can be listed for every platform in a test
  * (tests/coverage/surfaces.ts).
  */
-export function appMenuTemplate(platform: NodeJS.Platform, { projectOpen, remoteActive = false, developer, askAiShortcut, aiFeatures = true, guestRole = null, view }: AppMenuOptions, actions: AppMenuActions): MenuItemConstructorOptions[] {
+export function appMenuTemplate(platform: NodeJS.Platform, { projectOpen, remoteActive = false, developer, askAiShortcut, aiFeatures = true, guestRole = null, view, updates = null }: AppMenuOptions, actions: AppMenuActions): MenuItemConstructorOptions[] {
   const isMac = platform === 'darwin';
+  // After About in the macOS app menu, before About in Help elsewhere; none in a launch that never updates.
+  const updateItems: MenuItemConstructorOptions[] = updates ? [{ id: 'check-for-updates', ...updateMenuItem(updates), click: () => actions.updates?.() }] : [];
   const settings: MenuItemConstructorOptions = { id: 'settings', label: 'Settings…', accelerator: 'CmdOrCtrl+,', click: () => actions.command('settings') };
   const send = (cmd: MenuCommand) => () => actions.command(cmd);
   const editorView = view !== undefined ? view : projectOpen ? { sidebar: false, rightPanel: false, ai: false, mode: 'edit' as const } : null;
@@ -140,6 +163,7 @@ export function appMenuTemplate(platform: NodeJS.Platform, { projectOpen, remote
             label: 'SiteOrigin Builder',
             submenu: [
               { role: 'about' },
+              ...updateItems,
               { type: 'separator' },
               settings,
               { type: 'separator' },
@@ -195,7 +219,7 @@ export function appMenuTemplate(platform: NodeJS.Platform, { projectOpen, remote
         { type: 'separator' },
         { id: 'third-party-notices', label: 'Third-Party Notices', click: () => actions.openNotices() },
         // macOS shows the version in the app menu's About panel.
-        ...(isMac ? [] : [{ type: 'separator' as const }, { label: 'About SiteOrigin Builder', click: actions.about }])
+        ...(isMac ? [] : [{ type: 'separator' as const }, ...updateItems, { label: 'About SiteOrigin Builder', click: actions.about }])
       ]
     }
   ];

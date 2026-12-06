@@ -64,6 +64,29 @@ describe('the application menu (#810)', () => {
     }
   });
 
+  it('offers Check for Updates… beside About only in a launch that updates itself, showing each stage (#3870)', () => {
+    for (const p of PLATFORMS) {
+      const where = p === 'darwin' ? 'SiteOrigin Builder' : 'Help';
+      // A development build or an automated run has no update item anywhere.
+      const none = appMenuTemplate(p, { projectOpen: true, developer: false }, actions()).flatMap((m) => (Array.isArray(m.submenu) ? m.submenu : []));
+      expect(none.some((i) => i.id === 'check-for-updates'), p).toBe(false);
+      const a = { ...actions(), updates: vi.fn() };
+      const items = menu(p, where, false, a, { updates: { stage: 'idle' } })!;
+      const at = items.findIndex((i) => i.id === 'check-for-updates');
+      const item = items[at]!;
+      expect(item, p).toMatchObject({ label: 'Check for Updates…', enabled: true });
+      // Right after the macOS About, right before About elsewhere.
+      if (p === 'darwin') expect(items[at - 1]?.role).toBe('about');
+      else expect(items[at + 1]?.label).toBe('About SiteOrigin Builder');
+      click(item);
+      expect(a.updates).toHaveBeenCalledOnce();
+      const at2 = (updates: AppMenuOptions['updates']) => menu(p, where, false, a, { updates })!.find((i) => i.id === 'check-for-updates');
+      expect(at2({ stage: 'checking' }), p).toMatchObject({ label: 'Checking for Updates…', enabled: false });
+      expect(at2({ stage: 'downloading', version: '1.2.0', percent: 45 }), p).toMatchObject({ label: 'Downloading Update… 45%', enabled: false });
+      expect(at2({ stage: 'ready', version: '1.2.0' }), p).toMatchObject({ label: 'Restart to Install Update…', enabled: true });
+    }
+  });
+
   it('offers Duplicate Project… in File while a project is open, sending the duplicate-project command (#2133)', () => {
     for (const p of PLATFORMS) {
       const a = actions();

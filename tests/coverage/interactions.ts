@@ -3486,6 +3486,21 @@ export const INTERACTIONS: Interaction[] = [
     gaps: [{ missing: 'The items are Electron roles; no test chooses them', owner: 'desktop' }]
   },
   {
+    id: 'desktop.updates',
+    area: 'desktop',
+    intent: 'Get the newest version of Builder without downloading an installer myself',
+    start: 'The installed app, with a newer version on the release feed',
+    routes: ['menu:SiteOrigin Builder > Check for Updates…', 'menu:Help > Check for Updates…'],
+    outcome:
+      'The installed app checks the release feed in the background and when asked; a newer version downloads, verified against the feed, with its progress in the menu item and on the Dock or taskbar icon, and once it is ready the app asks to restart to install it (Later installs it at the next quit); Restart Now quits through the ordinary quit, which saves and closes the project first; a check the author asked for says when the app is up to date or what went wrong; a build run from the source and every automated launch never check and never ask',
+    scenario: 'welcome · none',
+    proof: [
+      { test: 'tests/unit/app-updates.test.ts', kind: 'unit' },
+      { test: 'tests/unit/app-menu.test.ts', kind: 'unit' }
+    ],
+    gaps: [{ missing: 'No test installs a real update: that needs a signed, installed app and a second version on a feed, so the check, download and restart are proven against a stand-in for electron-updater', owner: 'desktop' }]
+  },
+  {
     id: 'desktop.help',
     area: 'desktop',
     intent: 'Find the SiteOrigin website, report a problem, or say which build is running in a bug report',

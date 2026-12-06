@@ -43,7 +43,7 @@ Publishing (`.github/actions/publish-release`) uploads to the R2 bucket `siteori
 3. **Feed last.** It uploads the feed's metadata, never cached, and checks the domain serves exactly that file.
 4. **Website.** It tells the website to read the new feed, when that's set up.
 
-A `vX.Y.Z-rc.N` or `-beta.N` tag publishes to `rc-*.yml` or `beta-*.yml` instead of `latest-*`. The feed files follow electron-updater's format and naming, and every build bundles the feed's address (`resources/app-update.yml`), ready for an in-app updater.
+A `vX.Y.Z-rc.N` or `-beta.N` tag publishes to `rc-*.yml` or `beta-*.yml` instead of `latest-*`. The feed files follow electron-updater's format and naming, and every build bundles the feed's address (`resources/app-update.yml`). The installed app reads it (`src/main/app-updates.ts`): it checks the feed 30 seconds after launch and every four hours after that, and from Check for Updates… (in the app menu on macOS, in Help elsewhere); downloads a newer version on the same channel, checked against the feed's SHA-512; and asks to restart to install it, or installs it at the next quit. A build run from the source and every automated launch never check.
 
 ## One-time setup
 
