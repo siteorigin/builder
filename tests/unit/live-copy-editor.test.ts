@@ -6,7 +6,8 @@ import { describe, expect, it } from 'vitest';
 import type { EditOperation } from '@shared/ops';
 import type { AssetRecord, ComponentDefinition, ElementRef, ImageValue, InstanceNode, OwnerRef, ProjectState, PropSchema, RepeatNode, RichText, TextNode } from '@shared/types';
 import { copyEditorOperationProblem } from '@shared/live/copy-editor';
-import { catalogueComponent, listThemes, registerPacks } from '@catalogue/index';
+import { catalogueComponent, findTheme, listThemes, registerPacks } from '@catalogue/index';
+import type { ThemePack } from '@catalogue/pack';
 import { createStarterState } from '@catalogue/starters';
 import { P } from '@catalogue/dsl';
 import { applyOperations } from '@engine/apply';
@@ -15,7 +16,8 @@ import { copyBatchProblem, copyEditableCode, copyEditableListsOf, copyEditablePr
 import { remoteSnapshot } from '@shared/remote-snapshot';
 import { liveSnapshot, type LiveProjectSnapshot } from '@shared/live/snapshot';
 import { makeInstance } from '@engine/install';
-import { SHIPPED_COPY, shippedHashes } from '@engine/shipped-copy';
+import { shippedHashes } from '@engine/shipped-copy';
+import { FOUNDATION_COPY } from './fixtures/foundation-copy';
 import { definitionHash } from '@shared/definition-hash';
 import { normalizePropSchema } from '@engine/schema';
 import { FOUNDATION_AUTHOR, restorePacks } from './fixtures/packs';
@@ -285,7 +287,7 @@ describe('what a copy editor may change', () => {
     expect(editable(def.id, 'caption')).toBe(false);
   });
 
-  /** Each bundled theme's two heroes, with their copy (src/engine/shipped-copy.ts), and the lookup the copy editor reads for it. */
+  /** Each bundled theme's two heroes, with the copy their releases declare (`copyFields`), and the lookup the copy editor reads for it. */
   const HEROES = [
     ['hero.split', ['eyebrow', 'heading', 'lead', 'image', 'primaryLabel', 'secondaryLabel']],
     ['hero.centered', ['eyebrow', 'heading', 'lead', 'primaryLabel', 'secondaryLabel']]
@@ -888,6 +890,126 @@ describe('the copy of Foundation’s own sections', () => {
   });
 });
 
+describe('the copy another bundled theme’s sections declare (#3805)', () => {
+  /**
+   * Another theme the app bundles, Acme, whose Split hero and FAQ are Foundation's code under its own IDs, declaring
+   * only the copy `fields` give each: nothing in the Builder names Acme or its sections.
+   */
+  const acme = (fields: Record<string, string[]>, source: ThemePack['source'] = 'bundled'): ThemePack => {
+    const foundation = findTheme('foundation')!;
+    const components = foundation.components
+      .filter((c) => c.componentId in fields)
+      .map((c) => {
+        const { copyFields: _foundation, ...rest } = structuredClone(c);
+        void _foundation;
+        return { ...rest, id: `acme.${c.componentId}`, provenance: { ...c.provenance, pack: 'acme' }, copyFields: fields[c.componentId] };
+      });
+    return { ...foundation, id: 'acme', name: 'Acme', devOnly: undefined, source, components };
+  };
+  const FIELDS = { 'hero.split': ['heading', 'image'], 'faq.list': ['items.question'] };
+  /** A blank site with two library pictures and Acme's sections installed as installing copies them, its hero (showing pic1) and FAQ on the home page. */
+  function placed(pack: ThemePack) {
+    let state = createStarterState('blank', 'Acme', false);
+    state = { ...state, assets: { ...state.assets, assets: { ...state.assets.assets, pic1: asset('pic1', 'image'), pic2: asset('pic2', 'image') } }, components: { ...state.components, ...Object.fromEntries(pack.components.map((c) => [c.id, structuredClone(c)])) } };
+    const owner: OwnerRef = { kind: 'page', id: state.site.homePageId };
+    const insert = (definitionId: string, props?: Record<string, unknown>) => {
+      const r = applyOperations(state, [{ type: 'node.insert', owner, parentId: null, definitionId, ...(props ? { props } : {}) }]);
+      state = r.state;
+      return r.results[0].nodeId as string;
+    };
+    const hero = insert('acme.hero.split', { image: { assetId: 'pic1', alt: 'The studio' } });
+    const faq = insert('acme.faq.list');
+    return { state, owner, hero, faq };
+  }
+  const withAcme = async (pack: ThemePack, run: () => void) => {
+    try {
+      registerPacks([...listThemes(), pack]);
+      run();
+    } finally {
+      await restorePacks();
+    }
+  };
+  const setProp = (owner: OwnerRef, nodeId: string, prop: string, value: unknown): EditOperation => ({ type: 'instance.setProp', owner, nodeId, prop, value });
+
+  it('grants a copy editor exactly the copy its release declares, on the host and in the guest’s editor', async () => {
+    const pack = acme(FIELDS);
+    await withAcme(pack, () => {
+      const { state, owner, hero, faq } = placed(pack);
+      const editable = copyEditableLookup(state);
+      expect(editable('acme.hero.split', 'heading')).toBe(true);
+      expect(editable('acme.hero.split', 'image')).toBe(true);
+      // Foundation's own hero grants its lead and buttons; Acme's declares neither, and gets neither.
+      for (const prop of ['lead', 'primaryLabel', 'headingLevel', 'primaryLink']) expect(editable('acme.hero.split', prop), prop).toBe(false);
+      expect(editable('acme.faq.list', 'items', 'question')).toBe(true);
+      expect(editable('acme.faq.list', 'items', 'answer')).toBe(false);
+      expect(editable('acme.faq.list', 'heading')).toBe(false);
+      const props = copyEditableProps(state);
+      expect(props['acme.hero.split']).toEqual(['heading', 'image']);
+      expect(props['acme.faq.list']).toEqual(['items.question']);
+
+      // The host takes a rewording of what is declared, and refuses the rest.
+      const item = (node<InstanceNode>(state, owner, faq).props.items as Array<{ id: string }>)[0].id;
+      const declared: EditOperation[] = [
+        setProp(owner, hero, 'heading', 'Built to order'),
+        setProp(owner, hero, 'image', { assetId: 'pic2', alt: 'The workshop' }),
+        { type: 'instance.setProp', owner, nodeId: faq, prop: 'items', itemId: item, field: 'question', value: 'Do you deliver?' }
+      ];
+      expect(copyEdit(state, declared).problem).toBeNull();
+      expect(copyEdit(state, [setProp(owner, hero, 'lead', 'Anything')]).problem).toMatchObject({ operationIndex: 0 });
+      expect(copyEdit(state, [{ type: 'instance.setProp', owner, nodeId: faq, prop: 'items', itemId: item, field: 'answer', value: [{ type: 'p', spans: [{ text: 'Yes.' }] }] }]).problem).toMatchObject({ operationIndex: 0 });
+
+      // The guest is sent the definitions without their code, and has no Acme of its own: the host's grant is what it offers.
+      const shared = liveSnapshot({ state, revision: 1, readOnly: false, aiBusy: false, runtime: 'ready', copyEditable: props, shipped: shippedHashes(state), diagnostics: [] }, ['/Users/ann/Sites/acme', '/Users/ann']);
+      const live = JSON.parse(JSON.stringify(shared)) as LiveProjectSnapshot;
+      expect(Object.values(live.state.components).some((def) => 'source' in def)).toBe(false);
+      const guest = remoteSnapshot({ phase: 'admitted', role: 'copy-editor', hostConnected: true, reconnecting: false, tooLarge: false, joinId: 'join-1', hostRuntime: 'ready', previewUrl: null, previewProblem: null } as never, live).state;
+      const grant = { props: live.copyEditable, paused: false };
+      const ref: ElementRef = { owner, instancePath: [], nodeId: hero };
+      expect(copyEditablePropsOf(guest, grant, ref)).toEqual(['heading', 'image']);
+      expect(copyBatchProblem(guest, grant, declared)).toBeNull();
+      expect(copyBatchProblem(guest, grant, [setProp(owner, hero, 'lead', 'Anything')])).not.toBeNull();
+    });
+  });
+
+  it('grants nothing when the theme is installed rather than bundled, its code was changed, or its section was made unique', async () => {
+    await withAcme(acme(FIELDS, 'user'), () => {
+      const { state } = placed(acme(FIELDS, 'user'));
+      expect(copyEditableLookup(state)('acme.hero.split', 'heading')).toBe(false);
+      expect(copyEditableProps(state)).not.toHaveProperty('acme.hero.split');
+    });
+    const pack = acme(FIELDS);
+    await withAcme(pack, () => {
+      const { state, owner, hero } = placed(pack);
+      const def = state.components['acme.hero.split'];
+      const withDef = (d: ComponentDefinition) => ({ ...state, components: { ...state.components, [d.id]: d } });
+      // Changed in the project, its declaration kept; or declaring more than the release does.
+      expect(copyEditableLookup(withDef({ ...def, source: `${def.source}\n<p title={heading}>{heading}</p>` }))(def.id, 'heading')).toBe(false);
+      expect(copyEditableLookup(withDef({ ...def, copyFields: [...def.copyFields!, 'lead'] }))(def.id, 'lead')).toBe(false);
+      // Made unique: the copy keeps the declaration, which grants nothing on the project's own code.
+      const forked = copyEdit(state, [{ type: 'component.fork', definitionId: def.id }]).after;
+      const copy = node<InstanceNode>(forked, owner, hero).definitionId;
+      expect(copy).not.toBe(def.id);
+      expect(forked.components[copy].copyFields).toEqual(['heading', 'image']);
+      expect(copyEditableLookup(forked)(copy, 'heading')).toBe(false);
+      // Code of the project's own declaring copy.
+      const own: ComponentDefinition = { ...structuredClone(def), id: 'project.split', owner: 'project', provenance: { createdBy: 'user' } };
+      expect(copyEditableLookup(withDef(own))(own.id, 'heading')).toBe(false);
+    });
+  });
+
+  it('takes Foundation’s grants from its release’s declarations too, so a release declaring none grants none', async () => {
+    const { copyFields: _fields, ...bare } = catalogueComponent('foundation', 'hero.split')!;
+    void _fields;
+    try {
+      registerPacks(listThemes().map((t) => (t.id === 'foundation' ? { ...t, components: t.components.map((c) => (c.componentId === 'hero.split' ? bare : c)) } : t)));
+      const editable = copyEditableLookup({ ...createStarterState('blank', 'x', false), components: { [bare.id]: bare } });
+      for (const prop of FOUNDATION_COPY['hero.split']) expect(editable(bare.id, prop), prop).toBe(false);
+    } finally {
+      await restorePacks();
+    }
+  });
+});
+
 describe('what a copy editor’s editor offers (#1318)', () => {
   const grantOf = (state: ProjectState) => ({ props: copyEditableProps(state), paused: false });
   const at = (owner: OwnerRef, nodeId: string, extra: Partial<ElementRef> = {}): ElementRef => ({ owner, instancePath: [], nodeId, ...extra });
@@ -919,7 +1041,7 @@ describe('what a copy editor’s editor offers (#1318)', () => {
     expect(props).toEqual(expect.arrayContaining(['eyebrow', 'heading', 'image', 'primaryLabel']));
     for (const prop of ['headingLevel', 'primaryLink']) expect(props).not.toContain(prop);
     state = applyOperations(state, [{ type: 'node.insert', owner, parentId: null, componentId: 'faq.list' }]).state;
-    expect(copyEditableProps(state)['foundation.faq.list']).toEqual([...SHIPPED_COPY['faq.list']]);
+    expect(copyEditableProps(state)['foundation.faq.list']).toEqual([...FOUNDATION_COPY['faq.list']]);
   });
 
   it('offers a page’s own text and a placement’s granted copy, and nothing in a design, the shell or a placement’s inside', () => {

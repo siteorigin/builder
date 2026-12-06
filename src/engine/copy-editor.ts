@@ -1,6 +1,6 @@
 /**
  * What a live session's Copy Editor may change, checked against the project (#1148): the words of the own text elements of a page, the header and the footer, and the copy and pictures of the components placed on a page that a design marks `copyEditable`, or that a
- * section Foundation ships shows (#1344), with pictures only from the asset library. Nothing structural (what is on a
+ * section a bundled theme ships declares its copy (#1344, #3805), with pictures only from the asset library. Nothing structural (what is on a
  * page and how it is arranged, styles, options, links), nothing structural in the shared header and footer, nothing in a design, and
  * never where a contact form sends its messages.
  *
@@ -24,7 +24,7 @@ import { keptField } from './business-details';
 import { placedItemIndex } from './install';
 import { itemLinkPairs } from './tree';
 import { bindingSites, type BindingSite } from './schema';
-import { shippedAsIs, shippedCopyListed } from './shipped-copy';
+import { bundledCopyFields, shippedAsIs } from './shipped-copy';
 import { shownOnceIn } from './slots';
 
 /** Why a Copy Editor's batch is refused, and the operation that was, when it is one operation's fault. */
@@ -56,7 +56,8 @@ export type CopyEditableLookup = (definitionId: string, prop: string, field?: st
  * in turn, for the same kind. A design that passes it on is followed at every hop; any other use (a tag, a link, a
  * comparison, a variant, a list, one field of it), or a property the design never uses, does not qualify. A code
  * component decides in its source what it does with a property, so none of its properties qualifies, marked or not,
- * but for the copy of a section Foundation ships, exactly as the app ships it (shipped-copy.ts). Nor does a property
+ * but for the copy a section a bundled theme ships declares (`copyFields`), exactly as the app ships it
+ * (shipped-copy.ts bundledCopyFields). Nor does a property
  * a design's list filled from a collection reads by its name to choose the entries it shows (ENTRY_QUERY_PROPS),
  * whatever else the design does with it.
  *
@@ -71,6 +72,9 @@ export function copyEditableLookup(state: ProjectState): CopyEditableLookup {
   let destinations: Map<string, Set<string>> | undefined;
   const shipped = new Map<ComponentDefinition, boolean>();
   const asShipped = (def: ComponentDefinition) => shipped.get(def) ?? (shipped.set(def, shippedAsIs(def)), shipped.get(def)!);
+  const declared = new Map<ComponentDefinition, readonly string[]>();
+  /** Whether a bundled theme declares this path copy on `def`, exactly as the app ships it (bundledCopyFields). */
+  const copyDeclared = (def: ComponentDefinition, path: string) => (declared.get(def) ?? (declared.set(def, bundledCopyFields(def)), declared.get(def)!)).includes(path);
   const qualifies = (definitionId: string, prop: string, field?: string): boolean => {
     if (field !== undefined) return itemQualifies(definitionId, prop, field);
     const key = `${definitionId}\u0000${prop}`;
@@ -96,15 +100,15 @@ export function copyEditableLookup(state: ProjectState): CopyEditableLookup {
         visiting.delete(key);
       } else if (def.kind === 'code') {
         // Rich text reaches code as the blocks SoRichText shows, never as paragraphs worked out from them.
-        ok = shippedCopyListed(def, prop) && (schema.type !== 'richtext' || schema.codeForm === 'blocks') && asShipped(def);
+        ok = (schema.type !== 'richtext' || schema.codeForm === 'blocks') && copyDeclared(def, prop);
       }
     }
     known.set(key, ok);
     return ok;
   };
   /**
-   * One field of the items of a list a section Foundation ships stores (#2191), exactly as the app ships it: a list of
-   * its own (never one that fills itself or is filled from a collection) whose field it shows as copy.
+   * One field of the items of a list a section a bundled theme ships stores (#2191), exactly as the app ships it: a
+   * list of its own (never one that fills itself or is filled from a collection) whose field it declares as copy.
    */
   const itemQualifies = (definitionId: string, prop: string, field: string): boolean => {
     const def = own(state.components, definitionId);
@@ -113,7 +117,7 @@ export function copyEditableLookup(state: ProjectState): CopyEditableLookup {
     const fieldSchema = own(schema.fields, field);
     if (!kindOf(fieldSchema) || (fieldSchema!.type === 'richtext' && fieldSchema!.codeForm !== 'blocks')) return false;
     if ((destinations ??= formDestinationProps(state)).get(definitionId)?.has(prop)) return false;
-    return shippedCopyListed(def, prop, field) && asShipped(def);
+    return copyDeclared(def, `${prop}.${field}`);
   };
   /**
    * Whether a managed design passes its table, at every use, whole to Foundation's Table block (TABLE_BLOCK) as the app
@@ -588,7 +592,7 @@ function entryProblem(was: EntryDoc, now: EntryDoc, named: ReadonlySet<string>, 
 /**
  * Every property a Copy Editor may change, by design, and every field of a list's items as `list.field` (#2191): what the host sends its guests with the project (#1318), so a
  * copy editor's editor offers only those. The guest cannot work it out itself: it is never sent components' code,
- * which decides whether a section Foundation ships counts. Each placement still has to qualify (on a page, shown
+ * which decides whether a section a bundled theme ships counts. Each placement still has to qualify (on a page, shown
  * once, not bound), and the host checks every edit again (copyEditorBatchProblem).
  */
 export function copyEditableProps(state: ProjectState): Record<string, string[]> {

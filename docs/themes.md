@@ -74,6 +74,46 @@ receives it, `ResolvedTableValue` in `src/shared/types.ts`: each cell's links re
 words: pass what the component's props give it, never the default from its manifest. `class` goes on the region, and
 `--so-table-pin-fill` and `--so-table-pin-text` colour the pinned headings on a section of another tone.
 
+## What a section declares about its code
+
+A theme's sections are Svelte code, so nothing in a definition shows what the code does with a property: a heading
+may be shown as words, or used as an accessible name, an ID or a test. Where a Builder feature needs to know, the
+section declares it in its manifest (`component.json`, authored in builder-themes), and the Builder reads it in three
+steps, the same for every bundled theme:
+
+1. **Declared** beside `properties`, by property ID, and as `list.field` for a field of a list's items.
+2. **Checked against the shipped source.** A unit test reads every bundled release's Svelte and fails on a declaration
+   the markup doesn't bear out, and on one it leaves out. A use the check refuses that someone has read and accepted
+   is listed in the test, for that release only.
+3. **Consumed only from an exact match.** The declaration counts only on a definition that is exactly one a bundled
+   theme ships (`bundledCopyFields` in `src/engine/shipped-copy.ts`): never on a copy made unique, an installed pack,
+   a definition whose code or properties the project changed, or a project's own code, whatever it declares.
+
+### Copy a live session's Copy Editor may change
+
+`copyFields` lists the copy a client in a live session may reword as the site's Copy Editor:
+
+```json
+"copyFields": ["eyebrow", "heading", "lead", "items.question", "items.answer"]
+```
+
+- Each path names a top-level text, rich text or image property, or a text, rich text or image field of a list that
+  stores its own items. Rich text must reach the code as blocks (`"codeForm": "blocks"`). A list filled from a
+  collection, an object's field, a whole list, a link, a choice or any other type can't be named, and the loader
+  (`copyFieldsProblems` in `src/shared/copy-fields.ts`) refuses a release that names one. Only a code component
+  declares it; a managed design marks a property `copyEditable` instead.
+- The markup shows each one only as words (of a text element, or of a link whose destination is another property), an
+  `SoImage` picture or `SoRichText` text, and otherwise only tests it with `has()`. Never a heading level, an
+  attribute, a list's rows, a setting, words inside an element with an ID or one that acts, or a value worked out from
+  it. `tests/unit/shipped-copy.test.ts` holds every declared path to that (`tests/unit/fixtures/svelte-copy-uses.ts`)
+  and fails on copy the markup shows that the list leaves out, so a release declares all of its copy.
+- The host works out the grant (`copyEditableProps` in `src/engine/copy-editor.ts`) and sends it to its guests, who
+  are never sent the code, and checks every edit a guest makes against it again.
+
+Foundation's sections declare exactly what the Builder listed by hand before; the test holds both of its releases to
+that list (`tests/unit/fixtures/foundation-copy.ts`), so changing a Foundation section's copy is a decision made in
+both repositories.
+
 ## Installed and sold themes
 
 - A `.sopack` is a ZIP of one release folder. Settings → Themes installs it (`src/main/packs/install-file.ts`): it is

@@ -1158,6 +1158,14 @@ export interface ComponentDefinition {
   tree?: NodeTree;
   /** Svelte source for code components bundled with a theme. */
   source?: string;
+  /**
+   * The copy a theme's code section offers a live session's Copy Editor (docs/themes.md, shared/copy-fields.ts): its
+   * top-level text, rich text (as blocks) and image properties, and as `list.field` the fields of its own list's items,
+   * that its markup shows only as words or a picture. It grants only on a definition that is exactly one a bundled
+   * theme ships (engine/shipped-copy.ts bundledCopyFields), held to the release's code by tests; anywhere else it
+   * grants nothing.
+   */
+  copyFields?: string[];
   /** Project-relative path of an authored project code component. */
   sourcePath?: string;
   /**

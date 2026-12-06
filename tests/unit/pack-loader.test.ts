@@ -47,8 +47,10 @@ type Nodes = NonNullable<ComponentDefinition['tree']>['nodes'];
  * slides are a list marked as a carousel, each with its picture and caption, as a managed carousel draws them.
  */
 const asManaged = (c: ComponentDefinition): ComponentDefinition => {
-  const { source: _source, ...rest } = c;
+  // The copy its code declared (`copyFields`) is code's alone: a design marks its properties instead.
+  const { source: _source, copyFields: _copy, ...rest } = c;
   void _source;
+  void _copy;
   const own: Nodes =
     c.componentId === 'media.carousel'
       ? {
@@ -441,6 +443,7 @@ describe('loading a theme pack release', () => {
       const def = m.components.find((c) => c.componentId === 'media.carousel')!;
       (def.tree!.nodes.caption as { overlay?: string }).overlay = 'dialog';
     }), /node "caption" shows over the page as a dialog or drawer, which only a container can/],
+    ['copy declared by a managed design, which marks its properties copyEditable instead (#3805)', (d) => edit(d, (m) => (m.components.find((c) => c.componentId === 'hero.centered')!.copyFields = ['heading'])), /only a code component declares copyFields/],
     ['a sample-content mark not true (issue #1639)', (d) => editSampled(d, (props) => {
       props.sampleHeadline.sampleDefault = 'yes';
     }), /the property "sampleHeadline" is marked wrongly: sampleDefault must be true, or left out/],
@@ -662,6 +665,36 @@ describe('loading every installed pack', () => {
     registerPacks(packs.map((p) => p.pack));
     expect(defaultTheme().id).toBe('foundation');
     await restorePacks();
+  });
+
+  it('keeps the copy a bundled section declares for a copy editor, and refuses copy no copy editor could hold (#3805)', async () => {
+    const root = tmp();
+    shipped(root, 'foundation');
+    const { pack } = await loadPackDir(join(root, 'foundation'), { dir: root, source: 'bundled' });
+    expect(pack.components.find((c) => c.componentId === 'faq.list')!.copyFields).toEqual(['eyebrow', 'heading', 'lead', 'items.question', 'items.answer']);
+    const paragraphs = (c: ComponentDefinition) => delete (c.properties.body as { codeForm?: string }).codeForm;
+    const cases: Array<[string, string[], RegExp, ((c: ComponentDefinition) => void)?]> = [
+      ['hero.split', ['primaryLink'], /“primaryLink” is link, not text, rich text or a picture/],
+      ['hero.split', ['headingLevel'], /“headingLevel” is enum/],
+      ['hero.split', ['nope'], /“nope” is not one of the component’s properties/],
+      ['hero.split', ['heading', 'heading'], /names “heading” twice/],
+      ['hero.split', ['heading.text'], /“heading” is not a list/],
+      ['features.grid', ['items'], /“items” is a list: name each field of its items as “items.field”/],
+      ['features.grid', ['items.link'], /The “link” field of “items” is link/],
+      ['features.grid', ['items.nope'], /“items” items have no “nope” field/],
+      ['blog.posts', ['items.title'], /“items” is filled from a collection/],
+      ['content.text', ['body'], /“body” is rich text the code receives as paragraphs/, paragraphs]
+    ];
+    for (const [componentId, fields, reason, change] of cases) {
+      const copy = tmp();
+      shipped(copy, 'foundation');
+      edit(join(copy, 'foundation'), (m) => {
+        const def = m.components.find((c) => c.componentId === componentId)!;
+        def.copyFields = fields;
+        change?.(def);
+      });
+      await expect(loadPackDir(join(copy, 'foundation'), { dir: copy, source: 'bundled' }), `${componentId} ${fields.join()}`).rejects.toThrow(reason);
+    }
   });
 
   it("lets an installed pack reuse the app's own code unchanged, and only then", async () => {
