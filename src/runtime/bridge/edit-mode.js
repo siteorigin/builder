@@ -1,0 +1,223 @@
+// ---------------------------------------------------------------------------
+// Edit-mode interaction
+// ---------------------------------------------------------------------------
+
+import { bridge } from './state.js';
+import { chainFrom, pointedAt, sameDesc, send, textBindAt } from './dom.js';
+import { scheduleRects } from './rects.js';
+import { toggleOverlayShown } from './overlays.js';
+import { occurrence, revealOpened } from './reveal.js';
+import { answersOf } from './forms.js';
+import { commitEdit, textAt } from './inline-text.js';
+import { ownUi } from './chrome.js';
+
+/** The double-clicks so far: each is named by its count, so the edit the editor starts knows which it answers. */
+let hitCount = 0;
+
+/** Adds this module's listeners, observers and patches. Run once, at startup (bridge.client.js). */
+export function installEditMode() {
+  document.addEventListener(
+    'mousemove',
+    (e) => {
+      if (bridge.mode !== 'edit' || bridge.editing) return;
+      // Report what is under the pointer; the editor decides what that hover means (what a click would
+      // select) and sends it back with `track`, which is what gets outlined. While the pointer stays on the
+      // same element nothing is reported, so the elements around it are only looked at once it reaches another.
+      // A part a code component's author marked counts as an element of its own, so moving between two parts is news.
+      const at = pointedAt(e.target);
+      const el = at ? at.el : null;
+      const next = at ? at.desc : null;
+      // Another element with the same descriptor is news too: the same part of a component placed in another list item
+      // differs only further out, in the items its placement carries.
+      const same = sameDesc(next, bridge.pointerAt);
+      if (el === bridge.pointerEl && same) return;
+      bridge.pointerAt = next;
+      bridge.pointerEl = el;
+      // Onto another showing of the same part: the editor's hover stays as it was, and its outline moves here.
+      if (same && bridge.hovered && typeof bridge.hovered.slot !== 'string') scheduleRects();
+      // `at`: when the pointer moved, on the clock the editor's timing marks use, so the time to its outline can be told.
+      send('hover', { chain: chainFrom(el, true), at: performance.timeOrigin + e.timeStamp });
+    },
+    true
+  );
+  document.documentElement.addEventListener('mouseleave', () => {
+    bridge.pointerAt = null;
+    bridge.pointerEl = null;
+    bridge.hovered = null;
+    send('hover', { chain: [] });
+    scheduleRects();
+  });
+
+  document.addEventListener(
+    'click',
+    (e) => {
+      if (ownUi(e.target)) return;
+      if (bridge.editing && bridge.editing.el.contains(e.target)) {
+        // Clicks place the caret in the text being edited; they never follow a link, toggle a disclosure or reach the
+        // site's own click handlers (a button that changes what its component shows).
+        if (e.target.closest && e.target.closest('a[href], summary')) e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+      if (bridge.mode !== 'edit') {
+        const a = e.target.closest && e.target.closest('a[href]');
+        if (a && a.origin !== location.origin) {
+          e.preventDefault();
+          send('externalLink', { href: a.href });
+        } else if (a && a.hasAttribute('download')) {
+          // The preview downloads nothing; the editor says what visitors get instead.
+          e.preventDefault();
+          send('download', { name: String(a.getAttribute('download') || '').slice(0, 300) });
+        } else if (a && /^\/rss(?:\/[a-z][a-z0-9]*(?:-[a-z0-9]+)*)?\.xml$/.test(a.pathname)) {
+          // One of the site's feeds (#3139, generator/rss.ts) is XML for a feed reader, not a page: loaded here it would
+          // leave the preview with no page to show, so it stays, and the editor says what visitors get instead.
+          e.preventDefault();
+          send('feed', { path: a.pathname });
+        }
+        return;
+      }
+      e.preventDefault();
+      e.stopPropagation();
+      if (bridge.editing) commitEdit();
+      // A dialog or drawer's button of the editor's own shows it in place, or hides it, and selects nothing.
+      const overlayButton = e.target.closest && e.target.closest('[data-so-overlay-peek]');
+      if (overlayButton) {
+        toggleOverlayShown(overlayButton);
+        return;
+      }
+      // A disclosure (an FAQ question) still opens and closes while editing, so what is inside can be reached.
+      const summary = e.target.closest && e.target.closest('summary');
+      const details = summary && summary.parentElement;
+      if (details && details.tagName === 'DETAILS') {
+        details.open = !details.open;
+        // Closed by the author while the inspector reveals its item: it stays closed, and is no longer the bridge's.
+        if (details.open) bridge.revealDeclined.delete(occurrence(details));
+        else {
+          bridge.revealDeclined.add(occurrence(details));
+          revealOpened.delete(details);
+        }
+        scheduleRects();
+      }
+      // `pointer`: a press of the mouse, a pen or a finger, which hands the keyboard back to the editor. Not Enter or Space
+      // on a control reached with Tab (a click with no pointer type) or a click the page's own code made: those keep the
+      // keyboard where it is on the page.
+      send('select', { chain: chainFrom(e.target, true), alt: e.altKey, meta: e.metaKey || e.ctrlKey, pointer: e.isTrusted && !!e.pointerType });
+    },
+    true
+  );
+  document.addEventListener(
+    'dblclick',
+    (e) => {
+      if (bridge.mode !== 'edit' || bridge.editing) return;
+      e.preventDefault();
+      e.stopPropagation();
+      bridge.pendingHit = { id: String(++hitCount), target: new WeakRef(e.target), at: textAt(e.clientX, e.clientY) };
+      const bind = textBindAt(e.target);
+      send('dblclick', { chain: chainFrom(e.target, true), hit: bridge.pendingHit.id, ...(bind ? { bind } : {}) });
+    },
+    true
+  );
+  document.addEventListener(
+    'contextmenu',
+    (e) => {
+      if (bridge.mode !== 'edit' || ownUi(e.target)) return;
+      // A right-click in the text being edited is for that text: the app's writing menu (spelling, cut, copy,
+      // paste) opens for the word under the pointer, and the selection stays where it is.
+      if (bridge.editing && bridge.editing.el.contains(e.target)) return;
+      e.preventDefault();
+      send('contextmenu', { chain: chainFrom(e.target, true), x: e.clientX, y: e.clientY });
+    },
+    true
+  );
+  // An isolated component preview (Component Studio) has no site around it: in Preview, a link or form that would
+  // replace its document is stopped, and the editor says so. On the window, after the component's own handlers, so a
+  // link or form its code handles (a lightbox, a send of its own) works as it does on a page.
+  const isolatedLeave = () => bridge.mode === 'preview' && !!window.__siteoriginPreview;
+  window.addEventListener('click', (e) => {
+    if (!isolatedLeave() || e.defaultPrevented || !(e.target instanceof Element)) return;
+    const a = e.target.closest('a[href]');
+    // Another site's links and downloads are answered above; a #section of the preview stays in it.
+    if (!(a instanceof HTMLAnchorElement) || a.origin !== location.origin || (a.href.includes('#') && a.pathname === location.pathname && a.search === location.search)) return;
+    e.preventDefault();
+    send('componentLeave', { to: a.pathname.slice(0, 300) });
+  });
+  window.addEventListener('submit', (e) => {
+    if (!isolatedLeave() || e.defaultPrevented || !(e.target instanceof HTMLFormElement)) return;
+    // A dialog's form closes its dialog and goes nowhere.
+    if ((e.submitter?.getAttribute('formmethod') ?? e.target.getAttribute('method'))?.toLowerCase() === 'dialog') return;
+    e.preventDefault();
+    send('componentLeave', {});
+  });
+  // Edit stops every form submission before the site's own code sees it, so nothing is sent however the form is
+  // submitted (Enter, a click, or a script calling requestSubmit). Preview lets a form run its own checks and states,
+  // and answers what it sends (see Forms below).
+  document.addEventListener(
+    'submit',
+    (e) => {
+      if (bridge.mode === 'edit') {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        return;
+      }
+      if (!(e.target instanceof HTMLFormElement)) return;
+      // The storefront's own search (generator/storefront.ts) sends no one's answers: the store it then asks is asked for
+      // real (#3219). Any other search form can send what was typed anywhere, so it is practised as every form is.
+      if (Element.prototype.hasAttribute.call(e.target, 'data-so-store-search') && e.target.method === 'get') {
+        // Submitted inside a confirmed one, it ends that confirmation as any other submission does.
+        if (bridge.liveTest && bridge.liveTest.form !== e.target) bridge.liveTest.void = true;
+        return;
+      }
+      // Any form: one without method="post" can still send its answers from its own code.
+      bridge.lastSubmit = { form: e.target, at: Date.now(), answers: answersOf(e.target) };
+      if (!bridge.liveTest) return;
+      if (bridge.liveTest.form === e.target && !bridge.liveTest.submitted) bridge.liveTest.submitted = true;
+      // Another submission while the confirmed one is dispatched (the form's code submitting a second form): the
+      // confirmation was for one submission only.
+      else bridge.liveTest.void = true;
+    },
+    true
+  );
+  // The site's Light/Dark switch asks the canvas to preview the other palette (generator/color-scheme.ts), so the
+  // canvas's own Light and Dark and the switch never disagree.
+  window.addEventListener('siteorigin:color-scheme', (e) => {
+    if (e.detail === 'light' || e.detail === 'dark') send('colorScheme', { scheme: e.detail });
+  });
+  // The layout held every submission until this bridge was running; from here the listener above decides.
+  window.__siteoriginBridge = true;
+  if (typeof window.__siteoriginHold === 'function') {
+    document.removeEventListener('submit', window.__siteoriginHold, true);
+    window.__siteoriginHold = undefined;
+  }
+  for (const t of ['pointerdown', 'mousedown', 'touchstart']) {
+    document.addEventListener(t, (e) => {
+      // The link field takes focus from a press. A press on the toolbar keeps it in the text, where its command acts.
+      if (bridge.linkEditor && e.target === bridge.linkEditor.host) return;
+      if (bridge.mode === 'edit' && !(bridge.editing && bridge.editing.el.contains(e.target))) e.preventDefault();
+    }, { capture: true, passive: false });
+  }
+  document.addEventListener('keydown', (e) => {
+    if (bridge.editing) return;
+    // Cmd+K and Ctrl+K open the editor's command menu in Preview as in Edit, so the page's own use of them away from a
+    // field (the header's search link) never acts on the same press. Text being edited, and a field the page's own code
+    // handles them in, keep them (Cmd+K adds a link there).
+    const field = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement || (e.target instanceof HTMLElement && e.target.isContentEditable);
+    if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && (e.key === 'k' || e.key === 'K') && !field) e.stopPropagation();
+    if (bridge.mode !== 'edit') return;
+    // A component's tabs choose their panel from the keyboard in Preview only. In Edit a click on one selects it, and the
+    // arrows, Home and End would otherwise change what the canvas shows behind the author's back.
+    const plain = !(e.metaKey || e.ctrlKey || e.altKey || e.shiftKey);
+    if (plain && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key) && e.target instanceof Element && e.target.closest('[role="tab"]')) {
+      e.stopPropagation();
+      return;
+    }
+    // Forward editor shortcuts so they work while the preview has focus. Delete and Backspace are left to the page: they
+    // are never the editor's from here (#1361), and a field the page's own code made (in a shadow root, whose key reaches
+    // this listener from its host) keeps deleting what was typed in it.
+    if (e.metaKey || e.ctrlKey || e.key === 'Escape') {
+      if (!(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || (e.target instanceof HTMLElement && e.target.isContentEditable))) {
+        e.preventDefault();
+        send('key', { key: e.key, meta: e.metaKey, ctrl: e.ctrlKey, shift: e.shiftKey, alt: e.altKey });
+      }
+    }
+  }, true);
+}

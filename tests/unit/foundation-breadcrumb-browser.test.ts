@@ -1,6 +1,6 @@
 /**
  * Foundation's Page introduction breadcrumb (#2740) on a nested page, in a real browser as the exported site prerenders
- * it, measured by the preview's own readability checks (bridge.client.js): every tone is inspected at phone and desktop
+ * it, measured by the preview's own readability checks (src/runtime/bridge/readability.js): every tone is inspected at phone and desktop
  * widths with no contrast, tap-target or overlap finding, left to right and right to left, and nothing scrolls sideways.
  */
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';

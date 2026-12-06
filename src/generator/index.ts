@@ -129,7 +129,7 @@ export function libraryFiles(state: ProjectState, opts: GenerateOptions, file: F
   // pages that import them, so a preview never loads a component whose search code is not there yet. Whether the
   // site searches decides only which files exist, so it is asked of the plain state, as for redirects and the favicon.
   // The website asks the SearchSocket service its settings name, if any; the editor's preview always searches the
-  // site's own index, since its form practice answers requests that carry what a visitor typed (runtime/bridge.client.js).
+  // site's own index, since its form practice answers requests that carry what a visitor typed (runtime/bridge/forms.js).
   if (usesSiteSearch(state)) {
     put(`${RUNTIME_DIR}/${SEARCH_HELPER_FILE}`, () => (opts.instrument ? SEARCH_JS : file('site-search.js#clean', searchJs)));
     put(`${RUNTIME_DIR}/${SEARCH_INDEX_FILE}`, () => file('search-index.js', generateSearchIndex));

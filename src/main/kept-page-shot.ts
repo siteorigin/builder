@@ -189,7 +189,7 @@ export async function shootKeptPage(page: CdpPage, url: string, frame: KeptFrame
   try {
     await race(page.send('Page.enable'));
     await race(page.send('Network.enable'));
-    // The page knows from its first moment that it is measured, not the canvas (bridge.client.js `measuring`).
+    // The page knows from its first moment that it is measured, not the canvas (runtime/bridge/state.js `measuring`).
     await race(page.send('Page.addScriptToEvaluateOnNewDocument', { source: `window.name = ${JSON.stringify(opts.name)};` }));
     await race(page.send('Emulation.setDeviceMetricsOverride', { width: frame.width, height: frame.height, deviceScaleFactor: frame.dpr, mobile: false }));
     await race(page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: frame.scheme }] }));

@@ -264,7 +264,7 @@ describe('contact form service settings', () => {
         expect(def.source).toContain(PROJECT_SERVICE_SOURCE);
         expect(def.source).toContain(ENDPOINT_ACTION_SOURCE);
         expect(def.source).toContain("import { resolve } from '$app/paths';");
-        // The preview offers a live test of a form that says it sends to one (src/runtime/bridge.client.js).
+        // The preview offers a live test of a form that says it sends to one (src/runtime/bridge/forms.js).
         expect(def.source).toContain("data-project-endpoint={provider === 'endpoint' && action && !/^https:/i.test(action) ? '' : undefined}");
         expect(readsFormServices(def)).toBe(true);
         expect(sendsToProjectEndpoints(def)).toBe(true);

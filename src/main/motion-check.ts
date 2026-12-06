@@ -264,7 +264,7 @@ export function compareMotion(moving: MotionItem[], reduced: MotionItem[]): Moti
 export async function checkMotionOnPage(page: CdpPage, url: string, opts: MotionCheckOptions): Promise<MotionCheckResult> {
   try {
     await page.send('Page.enable');
-    // The page knows from its first moment that it is measured, not the canvas (bridge.client.js `measuring`).
+    // The page knows from its first moment that it is measured, not the canvas (runtime/bridge/state.js `measuring`).
     await page.send('Page.addScriptToEvaluateOnNewDocument', { source: `window.name = ${JSON.stringify(opts.name)};` });
     await page.send('Emulation.setDeviceMetricsOverride', { width: opts.width, height: opts.height, deviceScaleFactor: 1, mobile: false });
   } catch (e) {

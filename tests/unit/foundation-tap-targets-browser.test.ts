@@ -2,7 +2,7 @@
  * Foundation's card, contact and profile links at phone width (#2017, #2694), in a real browser as the exported site
  * prerenders them: every link in an unmodified Page list, Featured post, Posts, Contact details
  * and linked Team measures
- * at least 44×44px on its own box below 768px, as the preview's tap-target check (bridge.client.js `readability`)
+ * at least 44×44px on its own box below 768px, as the preview's tap-target check (src/runtime/bridge/readability.js)
  * measures it, so a clean page build reports no small tap targets. On a touch screen a card whose only destination is
  * its title's page takes a tap anywhere on it; under a mouse its picture and text stay their own, and so they do in the
  * editor's canvas on a touch screen, where the real preview bridge is editing the page.
@@ -25,7 +25,7 @@ import { bridge } from './bridge-script';
 const browserInstalled = existsSync(chromium.executablePath());
 const ORIGIN = 'http://taps.test';
 const EDITOR = 'http://editor.test';
-/** The preview's minimum, and the half pixel it forgives (bridge.client.js TAP_TARGET_PX). */
+/** The preview's minimum, and the half pixel it forgives (TAP_TARGET_PX in src/runtime/bridge/readability.js). */
 const TAP = 44 - 0.5;
 
 const PHOTO: AssetRecord = {

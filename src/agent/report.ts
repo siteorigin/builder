@@ -941,7 +941,7 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
 
 export type Viewport = 'phone' | 'tablet' | 'desktop';
 
-/** What the preview bridge reports about the page's images (see bridge.client.js). */
+/** What the preview bridge reports about the page's images (see runtime/bridge/layout.js). */
 interface ImageSummary {
   total: number;
   loaded: number;

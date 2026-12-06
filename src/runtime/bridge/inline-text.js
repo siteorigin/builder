@@ -1,0 +1,576 @@
+// ---------------------------------------------------------------------------
+// Inline text editing
+// ---------------------------------------------------------------------------
+
+import { bridge, MAX_COMMIT_CHARS } from './state.js';
+import { descOf, findAll, keepTyped, markMoved, marksText, sameDesc, send, shownText, TEXT_ATTR, typeableText } from './dom.js';
+import { scheduleRects } from './rects.js';
+import { stopKeeping } from './keep-in-view.js';
+import { endScrolling, stopShowing } from './scroll-to.js';
+import { restoreDraft } from './reveal.js';
+import { reportTextFocus } from './text-focus.js';
+import { closeLinkEditor, openLinkEditor } from './link-editor.js';
+import { closeToolbar, focusToolbar, openToolbar, rememberRange, updateToolbar } from './toolbar.js';
+import { authoredRels, LINK_EVENT_ATTR, onEditDrop, onEditPaste } from './paste.js';
+
+/**
+ * The text under a point: the text node, the caret position nearest the point, and the character the pointer is on
+ * (the caret can fall on either side of it). Null off text.
+ */
+export function textAt(x, y) {
+  const r = document.caretRangeFromPoint ? document.caretRangeFromPoint(x, y) : null;
+  if (!r || r.startContainer.nodeType !== Node.TEXT_NODE) return null;
+  const node = r.startContainer;
+  const box = (i) => {
+    if (i < 0 || i >= node.length) return null;
+    const c = document.createRange();
+    c.setStart(node, i);
+    c.setEnd(node, i + 1);
+    return c.getBoundingClientRect();
+  };
+  const holds = (b) => !!b && x >= b.left && x <= b.right && y >= b.top && y <= b.bottom;
+  // Off the characters (blank space beside a line): the nearest caret, and no word.
+  const char = holds(box(r.startOffset)) ? r.startOffset : holds(box(r.startOffset - 1)) ? r.startOffset - 1 : -1;
+  return { node: new WeakRef(node), text: node.nodeValue, caret: r.startOffset, char };
+}
+
+const isInline = (el) => getComputedStyle(el).display.startsWith('inline');
+
+/**
+ * The word at a text position inside `el`, as a double-click selects it: the word may run across marks
+ * (`co<strong>oper</strong>ate`), but not across a line break or another block. A caret where the position is not
+ * on a word (a space, punctuation).
+ */
+function wordRange(el, node, at) {
+  const range = document.createRange();
+  range.setStart(node, Math.min(at.caret, node.length));
+  let block = node.parentElement;
+  while (block && block !== el && isInline(block)) block = block.parentElement;
+  if (!block || typeof Intl.Segmenter !== 'function') return range;
+  // The text nodes of the line the position is on, in order.
+  let line = [];
+  let found = false;
+  const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    if (n.nodeType === Node.TEXT_NODE) {
+      line.push(n);
+      if (n === node) found = true;
+    } else if (n.tagName === 'BR' || !isInline(n)) {
+      if (found) break;
+      line = [];
+    }
+  }
+  const starts = [];
+  let text = '';
+  let pos = -1;
+  for (const t of line) {
+    if (t === node && at.char >= 0 && at.char < node.length) pos = text.length + at.char;
+    starts.push(text.length);
+    text += t.nodeValue;
+  }
+  if (pos < 0) return range;
+  const seg = new Intl.Segmenter(undefined, { granularity: 'word' }).segment(text).containing(pos);
+  if (!seg || !seg.isWordLike) return range;
+  // Where a position falls on the edge between two text nodes, the word starts in the later one and ends in the
+  // earlier one.
+  const point = (p, end) => {
+    for (let i = 0; i < line.length; i++) {
+      const a = starts[i];
+      const b = a + line[i].nodeValue.length;
+      if (end ? p > a && p <= b : p < b) return [line[i], p - a];
+    }
+    return null;
+  };
+  const from = point(seg.index, false);
+  const to = point(seg.index + seg.segment.length, true);
+  if (!from || !to) return range;
+  range.setStart(from[0], from[1]);
+  range.setEnd(to[0], to[1]);
+  return range;
+}
+
+/**
+ * Begins editing the text of the element `desc` names, after the editor checked it can be edited there. `hitId` is
+ * the double-click that asked for it: the edit is of the copy the author clicked, and starts with the word clicked
+ * selected (or a caret, off a word), as a double-click does in any text. Whole text is for Select All. An answer to
+ * an earlier double-click than the last one starts nothing: the author has double-clicked something else since.
+ */
+/**
+ * `copyOnly`: a live session's copy editor (#1318), who rewords text but never adds, retargets or removes its links or
+ * lists. `keep`: what is typed is reported as it is typed, for the editor to keep through a crash (#3839). `seed`: text
+ * kept from an edit a crash ended, put back in the element to carry on with: `{ text }`, or `{ rich }` as richCopy made
+ * it. The element's own text is what the edit goes back to (Escape) and was typed over.
+ */
+export function beginTextEdit(desc, editId, hitId, wantRich, copyOnly, within, keep, seed) {
+  // An answer to an older double-click leaves the newer one waiting for its own answer.
+  const hit = hitId && bridge.pendingHit && bridge.pendingHit.id === hitId ? bridge.pendingHit : null;
+  if (hit) bridge.pendingHit = null;
+  if (bridge.mode !== 'edit' || (hitId && !hit)) return send('textCancel', { desc, editId });
+  let clicked = null;
+  if (hit) {
+    const target = hit.target.deref();
+    clicked = target && target.isConnected ? (target instanceof Element ? target : target.parentElement) : null;
+    // Text a code placement's author marked is the marked element; anything else, the editor's own element.
+    const named = desc && desc.bind ? (el) => marksText(el, desc) : (el) => el.hasAttribute('data-so-node') && sameDesc(descOf(el), desc);
+    while (clicked && !named(clicked)) clicked = clicked.parentElement;
+    // The text double-clicked has been replaced since (the page updated): what the author meant to edit is gone.
+    if (!clicked) return send('textCancel', { desc, editId });
+  }
+  // Begun from the editor's controls (Edit text): the first copy that shows, not one hidden at this width, and inside
+  // the selection it was begun from (`within`), where the editor found it (#2263).
+  const all = clicked ? [] : findAll(desc);
+  const scope = !clicked && within && typeof within === 'object' ? findAll(within) : [];
+  const inScope = all.filter((e) => scope.some((s) => s === e || Node.prototype.contains.call(s, e)));
+  const ok = desc && desc.bind ? typeableText : shownText;
+  const el = clicked || inScope.find(ok) || all.find(ok) || all[0];
+  // The editor is waiting for this edit to end: tell it there is nothing to edit.
+  if (!el) return send('textCancel', { desc, editId });
+  // Marked text is typed over only where it is the text alone, shown as its property is: rich text through RichText,
+  // a line of text otherwise. An element holding the editor's own (content placed in a slot) or other marked text,
+  // or one that is not HTML (an SVG's text), would store more, or other, than the property's words.
+  if (desc.bind && (!(el instanceof HTMLElement) || Element.prototype.querySelector.call(el, `[data-so-node], [data-so-slot-empty], [${TEXT_ATTR}]`) || (typeof wantRich === 'boolean' && el.classList.contains('so-rich') !== wantRich))) return send('textCancel', { desc, editId });
+  if (bridge.editing) commitEdit();
+  // Typed text shown there from the inspector gives way to the page's own text, which the edit then works on.
+  restoreDraft(el);
+  // The page's own text can have replaced typed text shown there: the word is found again in the same words, and
+  // otherwise the edit starts with a caret at the end.
+  let node = hit && hit.at && hit.at.node.deref();
+  // The words under the pointer changed before the editor answered: the word clicked is no longer there.
+  if (node && el.contains(node) && node.nodeValue !== hit.at.text) return send('textCancel', { desc, editId });
+  if (node && !el.contains(node)) node = [...el.childNodes].find((n) => n.nodeType === Node.TEXT_NODE && n.nodeValue === hit.at.text);
+  const rich = el.classList.contains('so-rich');
+  // before: the plain text shown as the edit began, so the editor can tell what the author typed over.
+  bridge.editing = { el, desc, editId, original: el.innerHTML, rich, copyOnly: !!copyOnly, before: rich ? null : el.innerText.replace(/\s+/g, ' ').trim(), base: editedForm(el, rich), keep: !!keep, composing: false };
+  // Kept text put back is the element's text from here, typed over the element's own as before. Kept text the element
+  // cannot take (rich text where it now shows a line of text, say) begins no edit: the editor keeps offering it.
+  const seeded = seedEdit(el, rich, seed);
+  if (seed && !seeded) {
+    bridge.editing = null;
+    return send('textCancel', { desc, editId, reason: 'seed' });
+  }
+  if (seeded) node = null;
+  // Rich text keeps its bold, italic (⌘B, ⌘I) and links (⌘K); everything else is plain text.
+  el.setAttribute('contenteditable', rich ? 'true' : 'plaintext-only');
+  el.setAttribute('spellcheck', 'true');
+  el.style.outline = 'none';
+  el.style.cursor = 'text';
+  // Nothing asked for before the edit moves the page under it, a scroll still on its way included.
+  stopKeeping();
+  stopShowing();
+  endScrolling();
+  // Focus alone would scroll the text under a sticky header: showEdited does the scrolling.
+  el.focus({ preventScroll: true });
+  let range;
+  if (node && el.contains(node)) range = wordRange(el, node, hit.at);
+  else {
+    range = document.createRange();
+    range.selectNodeContents(el);
+    range.collapse(false);
+  }
+  const s = getSelection();
+  s.removeAllRanges();
+  s.addRange(range);
+  showEdited(el);
+  el.addEventListener('keydown', onEditKey);
+  el.addEventListener('input', onEditInput);
+  el.addEventListener('blur', onEditBlur);
+  el.addEventListener('input', scheduleRects);
+  el.addEventListener('paste', onEditPaste);
+  el.addEventListener('drop', onEditDrop);
+  if (desc.bind) el.addEventListener('input', keepTyped);
+  if (bridge.editing.keep) {
+    checkpointAt = 0;
+    el.addEventListener('input', scheduleCheckpoint);
+    el.addEventListener('compositionstart', onEditCompositionStart);
+    el.addEventListener('compositionend', onEditCompositionEnd);
+  }
+  if (rich && !copyOnly) openToolbar();
+  send('textEditStarted', { desc, editId });
+  // Text put back is kept again at once, under this edit, and differs from what the page saved (#3768).
+  if (seeded) {
+    keepTyped();
+    noteChanged();
+    scheduleCheckpoint();
+    scheduleRects();
+  }
+}
+/**
+ * Put text kept from an edit a crash ended (see beginTextEdit's `seed`) into `el`: plain text as its words, rich text
+ * rebuilt from its copy. Whether anything was put there.
+ */
+function seedEdit(el, rich, seed) {
+  if (!seed || typeof seed !== 'object') return false;
+  if (!rich && typeof seed.text === 'string' && seed.text.length <= MAX_COMMIT_CHARS) {
+    el.textContent = seed.text;
+    return true;
+  }
+  if (rich && Array.isArray(seed.rich)) {
+    const nodes = richBuild(seed.rich);
+    if (!nodes) return false;
+    el.replaceChildren(...nodes);
+    return true;
+  }
+  return false;
+}
+/** Elements rich text is rebuilt with: any other is rebuilt as a span holding its words. */
+const RICH_TAGS = new Set(['p', 'div', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'li', 'br', 'strong', 'b', 'em', 'i', 'u', 's', 'a', 'span', 'blockquote', 'code', 'sub', 'sup']);
+/** Rich text rebuilt from what richCopy made of it, as elements of this page: null when it is not such a copy. */
+function richBuild(copy) {
+  let budget = 4000;
+  const build = (n, depth) => {
+    if (budget-- <= 0 || depth > 16) throw new Error('too large');
+    if (typeof n === 'string') return document.createTextNode(n);
+    if (!n || typeof n !== 'object' || Array.isArray(n)) throw new Error('not a copy');
+    const tag = typeof n.tag === 'string' && RICH_TAGS.has(n.tag) ? n.tag : 'span';
+    const el = document.createElement(tag);
+    if (typeof n.b === 'boolean') el.style.fontWeight = n.b ? 'bold' : 'normal';
+    if (typeof n.i === 'boolean') el.style.fontStyle = n.i ? 'italic' : 'normal';
+    if (tag === 'ul' && n.check === true) el.classList.add('so-rich--check');
+    // A link keeps where it goes, as the browser reads it: a page or web address, an email or a phone number, never a script.
+    if (tag === 'a' && typeof n.href === 'string' && n.href.length <= 2100 && linkable(n.href)) {
+      el.setAttribute('href', n.href);
+      if (n.newTab === true) el.setAttribute('target', '_blank');
+      if (Array.isArray(n.rel)) {
+        const rel = n.rel.filter((r) => typeof r === 'string' && /^[a-z]{1,20}$/.test(r));
+        if (rel.length) el.setAttribute('rel', rel.join(' '));
+      }
+      // Empty counts clicks under the link's words.
+      if (typeof n.event === 'string') el.setAttribute(LINK_EVENT_ATTR, n.event.slice(0, 200));
+    }
+    for (const c of Array.isArray(n.children) ? n.children : []) el.appendChild(build(c, depth + 1));
+    return el;
+  };
+  try {
+    return copy.map((c) => build(c, 0));
+  } catch {
+    return null;
+  }
+}
+/** Whether a kept link's destination, as the browser reads it, is one rich text links to. */
+function linkable(href) {
+  try {
+    return ['http:', 'https:', 'mailto:', 'tel:'].includes(new URL(href, location.href).protocol);
+  } catch {
+    return false;
+  }
+}
+/**
+ * What is typed in an edit the editor keeps (see beginTextEdit's `keep`) is reported to it as it is typed (#3839): the
+ * first change at once, then at most every CHECKPOINT_MS while typing goes on, so a crash loses no more than that. Never
+ * in the middle of a composition (an accent, an IME's), whose text is not the author's yet: its end reports it.
+ */
+const CHECKPOINT_MS = 750;
+let checkpointTimer = 0;
+let checkpointAt = 0;
+export function scheduleCheckpoint(e) {
+  // Typing outside a composition while one is thought open: its end was never heard, and it is over.
+  if (bridge.editing && bridge.editing.composing && e && e.type === 'input' && e.isComposing === false) bridge.editing.composing = false;
+  if (!bridge.editing || !bridge.editing.keep || checkpointTimer) return;
+  checkpointTimer = setTimeout(sendCheckpoint, Math.max(0, checkpointAt + CHECKPOINT_MS - Date.now()));
+}
+function sendCheckpoint() {
+  checkpointTimer = 0;
+  if (!bridge.editing || !bridge.editing.keep || bridge.editing.composing) return;
+  checkpointAt = Date.now();
+  const { desc, editId, rich, original } = bridge.editing;
+  const moved = markMoved(bridge.editing);
+  const left = moved ? bridge.editing.typed && bridge.editing.typed.el : bridge.editing.el;
+  if (!left) return;
+  // Typed back to what it was: nothing is left to keep.
+  if (left.innerHTML === original) return send('textDraft', { desc, editId, unchanged: true });
+  const copy = rich ? richCopy(left) : null;
+  // Rich text too large to copy whole is kept as its words, to be copied (the commit says why it can't be saved).
+  if (rich && copy && JSON.stringify(copy).length <= MAX_COMMIT_CHARS) return send('textDraft', { desc, editId, rich: copy });
+  // Plain text longer than a commit takes is kept as far as it goes (its quotes and backslashes counted as sent), to be
+  // copied likewise.
+  const text = (moved ? bridge.editing.typed.text : left.innerText).replace(/\s+/g, ' ').trim();
+  let kept = text.slice(0, MAX_COMMIT_CHARS);
+  while (JSON.stringify(kept).length > MAX_COMMIT_CHARS) kept = kept.slice(0, Math.floor(kept.length * 0.9));
+  send('textDraft', { desc, editId, text: kept, ...(rich || kept !== text ? { wordsOnly: true } : {}) });
+}
+function onEditCompositionStart() {
+  if (bridge.editing) bridge.editing.composing = true;
+}
+function onEditCompositionEnd() {
+  if (!bridge.editing) return;
+  bridge.editing.composing = false;
+  scheduleCheckpoint();
+}
+/** Space left between the text being edited and what covers the top of the frame, or the frame's edge. */
+const EDIT_CLEAR = 8;
+/**
+ * How far down the frame the site's header reaches while it stays at the top (0 when it does not): as the header
+ * publishes it, or, for a header of the site's own that publishes nothing, as it is styled and measured.
+ */
+export function coveredTop() {
+  const published = getComputedStyle(document.documentElement).getPropertyValue('--so-header-offset');
+  if (published) return parseFloat(published) || 0;
+  let reach = 0;
+  for (const header of document.querySelectorAll('header, [role="banner"]')) {
+    if (header.closest('main, article, section, aside, dialog')) continue;
+    const s = getComputedStyle(header);
+    const box = header.getBoundingClientRect();
+    const top = s.position === 'sticky' ? parseFloat(s.top) : s.position === 'fixed' ? box.top : NaN;
+    // One nearer the bottom edge than the top covers nothing up here.
+    if (box.height > 0 && top < innerHeight - top - box.height) reach = Math.max(reach, top + box.height);
+  }
+  return reach;
+}
+/** Whether scrolling the page cannot bring `el` clear: it is in the header that stays at the top, or fixed in the frame. */
+function heldInFrame(el) {
+  for (let p = el; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
+    const position = getComputedStyle(p).position;
+    if (position === 'fixed' || (position === 'sticky' && p.matches('header, [role="banner"]'))) return true;
+  }
+  return false;
+}
+/** The box of the line the caret (or the moving end of the selection) is on, or null. */
+function caretBox() {
+  const s = getSelection();
+  const node = s.focusNode;
+  if (!node) return null;
+  const at = document.createRange();
+  at.setStart(node, s.focusOffset);
+  const box = at.getClientRects()[0];
+  if (box) return box;
+  // A place between elements (the end of the whole text) or an empty line has no box of its own: the nearest
+  // character or line break beside it does. The page's own markers (comments, empty text) are passed over.
+  const shows = (n) => n.nodeType === 1 || (n.nodeType === 3 && n.length > 0);
+  const after = [...node.childNodes].slice(s.focusOffset).find(shows);
+  const forward = !!after;
+  let near = after || [...node.childNodes].slice(0, s.focusOffset).reverse().find(shows) || node;
+  for (let kids = [...near.childNodes].filter(shows); kids.length; kids = [...near.childNodes].filter(shows)) near = kids[forward ? 0 : kids.length - 1];
+  if (near.nodeType === 1) return near.getBoundingClientRect();
+  const from = forward ? 0 : near.length - 1;
+  at.setStart(near, from);
+  at.setEnd(near, from + 1);
+  const boxes = at.getClientRects();
+  return boxes[forward ? 0 : boxes.length - 1] || near.parentElement.getBoundingClientRect();
+}
+/**
+ * As an edit begins, all of its text shows below the site's sticky header and inside the frame (issue #1109), scrolled
+ * no further than that takes. Text too tall for the space shows the caret's line there.
+ */
+function showEdited(el) {
+  if (heldInFrame(el)) return;
+  const min = coveredTop() + EDIT_CLEAR;
+  const max = innerHeight - EDIT_CLEAR;
+  let r = el.getBoundingClientRect();
+  if (r.height <= max - min) {
+    // Into view in whatever scrolls around it (a carousel, a box with its own scrollbar), which knows no header.
+    el.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+    r = el.getBoundingClientRect();
+  } else r = caretBox() || r;
+  const by = r.top < min ? r.top - min : r.bottom > max ? Math.min(r.bottom - max, r.top - min) : 0;
+  if (by) window.scrollBy({ top: by, behavior: 'instant' });
+}
+/** The browser keeps the caret in the frame as it moves, but knows nothing of a header over the top of it. */
+function keepCaretClear() {
+  if (!bridge.editing || heldInFrame(bridge.editing.el)) return;
+  const top = coveredTop();
+  const box = top && bridge.editing.el.contains(getSelection().focusNode) ? caretBox() : null;
+  if (box && box.top < top + EDIT_CLEAR) window.scrollBy({ top: box.top - top - EDIT_CLEAR, behavior: 'instant' });
+}
+/** After the browser's own scroll to the caret, which for typing comes after the input event. */
+function onEditInput() {
+  noteChanged();
+  requestAnimationFrame(keepCaretClear);
+}
+/**
+ * What an edit's text is, as a commit hands it over: plain text as its words with the spacing evened out, both as
+ * commitEdit reads them and as typed (a change of case under a site's uppercase style is still a change to what is
+ * saved), rich text as the copy of its structure (marks, lists and links, not the comments Svelte leaves); null when
+ * that is too large to copy.
+ */
+export function editedForm(el, rich) {
+  if (!rich) return [el.innerText, el.textContent].map((t) => t.replace(/\s+/g, ' ').trim()).join('\u0000');
+  const copy = richCopy(el);
+  return copy ? JSON.stringify(copy) : null;
+}
+/**
+ * Tell the editor whether the text being edited differs from what it began as, each time that changes (#3768): the
+ * editor says "Unsaved change" only once something is typed, and again "Saved" when the typing is taken back. Read as a
+ * commit reads it, so a stray space or a comment Svelte left is no change; with no copy of how it began to compare
+ * (too large, or rebased onto saved text it no longer shows), any change to its markup is one.
+ */
+export function noteChanged() {
+  if (!bridge.editing) return;
+  const now = bridge.editing.base == null ? null : editedForm(bridge.editing.el, bridge.editing.rich);
+  const changed = now === null ? bridge.editing.el.innerHTML !== bridge.editing.original : now !== bridge.editing.base;
+  if (changed === !!bridge.editing.changed) return;
+  bridge.editing.changed = changed;
+  send('textEditChanged', { desc: bridge.editing.desc, editId: bridge.editing.editId, changed });
+}
+/** Only keys that move the caret: another leaves the page where the author has scrolled it. */
+const CARET_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown', 'Home', 'End']);
+function onEditKey(e) {
+  e.stopPropagation();
+  // Keys that compose a character (an IME, a dead key for an accent) belong to the composition.
+  if (e.isComposing || e.keyCode === 229) return;
+  // Each repeat of a held key too, once the browser has moved the caret.
+  if (CARET_KEYS.has(e.key)) requestAnimationFrame(keepCaretClear);
+  const mod = e.metaKey || e.ctrlKey;
+  const k = e.key.toLowerCase();
+  if (mod && !e.altKey && !e.shiftKey && (k === 'b' || k === 'i' || k === 'u')) {
+    e.preventDefault();
+    if (bridge.editing.rich && k !== 'u') {
+      document.execCommand(k === 'b' ? 'bold' : 'italic');
+      rememberRange();
+      updateToolbar();
+    }
+    return;
+  }
+  if (mod && !e.altKey && !e.shiftKey && k === 'k') {
+    e.preventDefault();
+    if (bridge.editing.copyOnly) return;
+    openLinkEditor();
+    return;
+  }
+  // The formatting toolbar is the next stop after the text; Tab from there leaves the edit.
+  if (e.key === 'Tab' && !e.shiftKey && !mod && !e.altKey && bridge.toolbar) {
+    e.preventDefault();
+    focusToolbar();
+    return;
+  }
+  if (e.key === 'Escape') {
+    e.preventDefault();
+    endEditByKey(cancelEdit);
+  } else if (e.key === 'Enter' && !bridge.editing.rich) {
+    // With Shift too: plain text is saved as one line, so no line break goes into it.
+    e.preventDefault();
+    endEditByKey(commitEdit);
+  } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+    e.preventDefault();
+    endEditByKey(commitEdit);
+  }
+}
+/**
+ * End the edit with a key the author pressed in it (in its text or its toolbar), where the keyboard stays: the editor
+ * takes it back for the selection (#1361). Said after the commit or cancel, so the editor has closed the edit by then.
+ */
+export function endEditByKey(end) {
+  const { editId } = bridge.editing;
+  end();
+  if (!bridge.editing) send('editLeftByKey', { editId });
+}
+function onEditBlur(e) {
+  // Moving into the link editor or the toolbar is still the same edit.
+  if (bridge.editing && !bridge.linkEditor && !(bridge.toolbar && e.relatedTarget === bridge.toolbar.host)) commitEdit();
+}
+
+function endEdit() {
+  closeLinkEditor(false);
+  closeToolbar();
+  const { el } = bridge.editing;
+  // Listeners go first: the element stops taking typing below, which blurs it, and that blur must not commit the
+  // edit a second time.
+  el.removeEventListener('keydown', onEditKey);
+  el.removeEventListener('input', onEditInput);
+  el.removeEventListener('blur', onEditBlur);
+  el.removeEventListener('input', scheduleRects);
+  el.removeEventListener('paste', onEditPaste);
+  el.removeEventListener('drop', onEditDrop);
+  el.removeEventListener('input', keepTyped);
+  el.removeEventListener('input', scheduleCheckpoint);
+  el.removeEventListener('compositionstart', onEditCompositionStart);
+  el.removeEventListener('compositionend', onEditCompositionEnd);
+  clearTimeout(checkpointTimer);
+  checkpointTimer = 0;
+  el.removeAttribute('contenteditable');
+  el.removeAttribute('spellcheck');
+  el.style.outline = '';
+  el.style.cursor = '';
+  bridge.editing = null;
+  getSelection()?.removeAllRanges();
+  // The edited element no longer takes typing, but keeps focus without a focus event.
+  reportTextFocus();
+}
+/** The last edit handed to the editor, so text the editor did not keep can be put back. */
+export const committed = new Map();
+/** `detached`: an update re-rendered the element away while it was edited, so the page may now show other text. */
+export function commitEdit(detached = false) {
+  if (!bridge.editing) return;
+  const { el, desc, editId, rich, original, before } = bridge.editing;
+  // Marked text whose element now shows another item is handed over as text the update took away, typed as the last
+  // input left it: the editor checks it against the item it was typed over. The element is that other item's now, so
+  // nothing is put back into it.
+  const moved = markMoved(bridge.editing);
+  if (moved) detached = true;
+  const left = moved ? bridge.editing.typed && bridge.editing.typed.el : el;
+  // A destination still being checked in the link field is not applied: the editor is told, as saving does.
+  if (bridge.linkEditor && bridge.linkEditor.check) send('linkDropped', { desc, editId });
+  // Nothing changed: end the edit without a commit, so no history entry or rebuild follows.
+  if (!left || left.innerHTML === original) {
+    endEdit();
+    return send('textCancel', { desc, editId });
+  }
+  // Rich text goes back as a small copy of its structure (blocks, lists, breaks, marks, links) for the editor
+  // to turn into its stored form; plain text as its words.
+  const payload = rich ? { desc, editId, rich: richCopy(left) } : { desc, editId, text: (moved ? bridge.editing.typed.text : el.innerText).replace(/\s+/g, ' ').trim() };
+  if (detached) Object.assign(payload, { detached: true }, typeof before === 'string' ? { before } : {});
+  // Too much to send: put the text back and say why, rather than lose the edit on the way. Anything less goes to the
+  // editor, which holds it to its field's own limit and offers back text the field refuses (#1447).
+  if ((rich && !payload.rich) || JSON.stringify(payload).length > MAX_COMMIT_CHARS) {
+    // Measured before the saved text is put back. Rich text whose structure could not be copied is too intricate,
+    // not too long: the editor says which.
+    const length = (rich ? (left.innerText ?? '') : payload.text).length;
+    // What was typed since the last report is reported first, kept as its words for the author to copy.
+    if (bridge.editing.keep) {
+      clearTimeout(checkpointTimer);
+      sendCheckpoint();
+    }
+    if (!moved) el.innerHTML = original;
+    endEdit();
+    return send('textCancel', { desc, editId, reason: 'too-large', length, ...(rich && !payload.rich ? { structure: true } : {}) });
+  }
+  // A row the page gave another item without writing over what was typed (that item's words are the same as the
+  // ones it showed) still shows the typing: it shows the words the page last wrote there again.
+  if (moved && el.innerHTML === left.innerHTML) el.innerHTML = original;
+  endEdit();
+  if (!moved) committed.set(editId, { el, original, left: el.innerHTML, bind: desc.bind });
+  // Only the last few can still be answered: older ones are let go.
+  while (committed.size > 8) committed.delete(committed.keys().next().value);
+  send('textCommit', payload);
+}
+/** Text, element names, inline marks, list kinds and links of what an edit left, as plain data; null when too large. */
+function richCopy(root) {
+  let budget = 4000;
+  const copy = (n, depth) => {
+    // Only what goes in the copy counts: a page has a comment for every piece of text Svelte renders.
+    if (n.nodeType !== 1 && n.nodeType !== 3) return null;
+    if (budget-- <= 0 || depth > 16) throw new Error('too large');
+    if (n.nodeType === 3) return n.nodeValue;
+    const out = { tag: n.tagName.toLowerCase(), children: [] };
+    const w = n.style && n.style.fontWeight;
+    if (w) out.b = w === 'bold' || w === 'bolder' || Number(w) >= 600;
+    const st = n.style && n.style.fontStyle;
+    if (st) out.i = st === 'italic' || st === 'oblique';
+    if (out.tag === 'ul' && n.classList.contains('so-rich--check')) out.check = true;
+    if (out.tag === 'a' && n.hasAttribute('href')) {
+      out.href = n.getAttribute('href');
+      if (out.href.length > 2100) throw new Error('too large');
+      if (n.getAttribute('target') === '_blank') out.newTab = true;
+      const rel = authoredRels(n);
+      if (rel.length) out.rel = rel;
+      if (n.hasAttribute(LINK_EVENT_ATTR)) out.event = n.getAttribute(LINK_EVENT_ATTR).slice(0, 200);
+    }
+    for (const c of n.childNodes) {
+      const v = copy(c, depth + 1);
+      if (v !== null) out.children.push(v);
+    }
+    return out;
+  };
+  try {
+    return [...root.childNodes].map((c) => copy(c, 0)).filter((v) => v !== null);
+  } catch {
+    return null;
+  }
+}
+function cancelEdit() {
+  if (!bridge.editing) return;
+  const { el, original, desc, editId } = bridge.editing;
+  // Untouched text keeps its live nodes, which Svelte still owns; marked text the page gave another item is its now.
+  if (el.innerHTML !== original && !markMoved(bridge.editing)) el.innerHTML = original;
+  endEdit();
+  send('textCancel', { desc, editId });
+}

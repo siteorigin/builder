@@ -3,7 +3,7 @@
  *
  * The preview frame keeps the real history: each link, section jump and page picked is an entry of the frame's own
  * session history, so Back and Forward traverse it natively and the site restores each entry's scroll position. The
- * page reports where it is (see bridge.client.js: `history`): its address and the keys of the entries just before
+ * page reports where it is (see runtime/bridge/reporting.js: `history`): its address and the keys of the entries just before
  * and after it. What the editor adds is which of those entries are the visitor's: Back and Forward only step to an
  * entry visited while previewing, never to a page the author opened while editing, so the journey starts where
  * Preview was entered.
