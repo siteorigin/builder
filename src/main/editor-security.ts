@@ -6,7 +6,6 @@
  */
 import type { Session, WebContents } from 'electron';
 import { editorCsp } from '@shared/editor-csp';
-import { isLoopbackHost } from '@shared/local';
 
 /** What asks for a permission: the page's address, and whether it is a window's own page rather than a frame in it. */
 export interface PermissionAsker {
@@ -14,34 +13,17 @@ export interface PermissionAsker {
   isMainFrame?: boolean;
 }
 
-/** The permissions Chromium's Local Network Access asks for before a page reaches this computer's own addresses. */
-const LOOPBACK_ACCESS = new Set(['loopback-network', 'local-network-access']);
-
-/** `url` is an address on this computer (the preview server's), or a frame that has loaded nothing yet. */
-function loopbackOrBlank(url: string): boolean {
-  if (!url || url === 'about:blank') return true;
-  try {
-    const u = new URL(url);
-    return (u.protocol === 'http:' || u.protocol === 'https:') && (u.hostname === 'localhost' || isLoopbackHost(u.hostname));
-  } catch {
-    return false;
-  }
-}
-
 /**
- * What the editor's session grants (`isEditor` says which addresses are the editor's):
- * - writing to the clipboard (the many Copy buttons), to the editor's own page alone, never to a frame in it;
- * - reaching this computer's own addresses (Local Network Access), to the editor's page, which shows the preview
- *   server's page, pictures and video, and to a page already on this computer, or a frame not yet on any page (the
- *   preview's, as it starts loading); never to a page from elsewhere, such as a video player in the preview.
- * Nothing else: the local network beyond this computer included.
+ * What the editor's session grants (`isEditor` says which addresses are the editor's), to the editor's own page alone:
+ * - writing to the clipboard (the many Copy buttons);
+ * - reaching this computer's own addresses (Chromium's Local Network Access): the editor shows the preview server's
+ *   page, pictures and video from 127.0.0.1, and the preview frame's first load is the editor's request.
+ * Nothing else, and nothing to anything else: not to a frame in the editor (a video player in the preview), not to a
+ * worker, and not to anything asking with no page to name (a service worker), whose check would otherwise be granted.
  */
 export function editorPermissionAllowed(permission: string, asker: PermissionAsker, isEditor: (url: string) => boolean): boolean {
-  const url = asker.requestingUrl ?? '';
-  const editorPage = asker.isMainFrame === true && !!url && isEditor(url);
-  if (permission === 'clipboard-sanitized-write') return editorPage;
-  if (LOOPBACK_ACCESS.has(permission)) return editorPage || (asker.isMainFrame !== true && loopbackOrBlank(url));
-  return false;
+  if (permission !== 'clipboard-sanitized-write' && permission !== 'loopback-network') return false;
+  return asker.isMainFrame === true && !!asker.requestingUrl && isEditor(asker.requestingUrl);
 }
 
 /** Deny every permission request and check but editorPermissionAllowed's, and every download, in the editor's session. */
@@ -61,7 +43,7 @@ export function blockWebviews(contents: Pick<WebContents, 'on'>): void {
  * a page; any other file is left exactly as it was fetched.
  */
 export function withEditorHeaders(res: Response, path: string): Response {
-  if (!path.toLowerCase().endsWith('.html')) return res;
+  if (!/\.html?$/i.test(path)) return res;
   const headers = new Headers(res.headers);
   headers.set('Content-Security-Policy', editorCsp(false));
   return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
