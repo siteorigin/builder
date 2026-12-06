@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import { randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
-import { existsSync, promises as fs, mkdirSync } from 'node:fs';
+import { constants as fsConstants, existsSync, promises as fs, mkdirSync } from 'node:fs';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { tmpdir } from 'node:os';
 import { PUBLIC_NPM_REGISTRY } from '@shared/starter-packages';
@@ -252,10 +252,14 @@ export function setToolsStore(root: string | null, open: () => readonly string[]
   storePlaced.clear();
   foundWhole.clear();
   openProjects = open;
+  shippedFound = null;
   store = root
     ? new ToolsStore(root, {
-        // Installed as a project's own install is (installTools), in a folder of the store's, and noted once it ends.
-        install: async (dir, onLine, signal) => {
+        // Installed as a project's own install is (installTools), in a folder of the store's, and noted once it ends;
+        // the shipped starter's lock from the tools shipped with the app instead, with no npm at all (#3828).
+        install: async (dir, onLine, signal, key) => {
+          const shipped = await installShipped(dir, key, onLine, signal);
+          if (shipped) return shipped;
           const natives = await installTools(dir, onLine, signal, ownership(signal, async () => true));
           await noteRecord(dir, await readRecord(dir));
           return natives;
@@ -264,6 +268,131 @@ export function setToolsStore(root: string | null, open: () => readonly string[]
         inUse: storeInUse
       })
     : null;
+}
+
+/** The starter's website tools a packaged app ships installed (build/starter-toolchain.cjs, #3827): its folder. */
+const shippedToolsDir = () => (app.isPackaged ? join(process.resourcesPath, 'starter-toolchain') : null);
+
+/** The shipped tools as this app run found them (shippedTools), once looked at. */
+let shippedFound: Promise<{ root: string; key: string } | null> | null = null;
+
+/**
+ * The starter's website tools shipped with the app, when they are a whole install of their lock for this computer:
+ * npm's record of the install is the lock's and this computer's native bindings are listed there (installedForLock;
+ * a Linux app's, made for glibc, are not on a musl system), and each of those bindings has its native file, as the
+ * build made sure (build/starter-toolchain.cjs, treeProblems). Their folder and the store's key for their lock
+ * (toolsIdentity), else null: a universal Mac app's tools, which carry no record, are installed by npm as any other.
+ * Found usable, they are taken as usable for the rest of the app run, since the app's own files never change while it
+ * runs; not found so, they are looked at again next time, as a look a busy disk failed says nothing.
+ */
+function shippedTools(): Promise<{ root: string; key: string } | null> {
+  const looking = (shippedFound ??= (async () => {
+    const root = shippedToolsDir();
+    if (!root) return null;
+    const lock = await fs.readFile(join(root, 'package-lock.json'), 'utf8').catch(() => null);
+    const key = toolsIdentity(lock, thisMachine())?.key;
+    if (!key || !(await installedForLock(npmDir(), root).catch(() => false))) return null;
+    const installed = lockEntries(parsed(await readRecord(root))) ?? {};
+    for (const [at, entry] of Object.entries(installed)) if (at && entry && (entry.os || entry.cpu || entry.libc) && !(await holdsNative(join(root, ...at.split('/'))))) return null;
+    return { root, key };
+  })().catch(() => null));
+  void looking.then((found) => {
+    if (!found && shippedFound === looking) shippedFound = null;
+  });
+  return looking;
+}
+
+/** Whether the package folder at `dir` holds a native module (a `.node` file), its own nested packages left out. */
+async function holdsNative(dir: string): Promise<boolean> {
+  for (const entry of await fs.readdir(dir, { withFileTypes: true }).catch(() => [])) {
+    if (entry.isFile() && entry.name.endsWith('.node')) return true;
+    if (entry.isDirectory() && entry.name !== 'node_modules' && (await holdsNative(join(dir, entry.name)))) return true;
+  }
+  return false;
+}
+
+/** The keys of the store's entries this app run set up from the shipped tools (installShipped), for the benchmark. */
+const shippedKeys = new Set<string>();
+
+/**
+ * Install the package files written in `dir` (a folder of the store's), whose identity has `key`, from the tools
+ * shipped with the app, when that is their lock's (shippedTools): the packages copied in (cloned, where the disk can),
+ * their commands linked as npm links them (linkCommands), and their native modules shared as an install's are
+ * (shareToolNatives), with no npm run and nothing downloaded. The app's note of npm's record says where they came from.
+ * Gives back the native modules to load once; null when the shipped tools are not this lock's, or could not be made a
+ * whole install of it here (whatever the copy left is removed first, and npm installs it as any other). Stopped, it
+ * throws, and npm never runs.
+ */
+async function installShipped(dir: string, key: string, onLine: (line: string) => void, signal: AbortSignal): Promise<string[] | null> {
+  const shipped = await shippedTools();
+  if (shipped?.key !== key) return null;
+  const copying = perf.span('tools.shipped');
+  const modules = join(dir, 'node_modules');
+  const stopped = () => {
+    if (signal.aborted) throw new Error('Canceled');
+  };
+  trace('preview', `website tools for install ${key.slice(0, 12)} from the tools shipped with the app`);
+  onLine('Setting up the website tools shipped with the app…');
+  try {
+    stopped();
+    // A stop part way ends the copy at the next file, and the store publishes nothing.
+    await fs.cp(join(shipped.root, 'node_modules'), modules, { recursive: true, errorOnExist: true, force: false, mode: fsConstants.COPYFILE_FICLONE, filter: () => (stopped(), true) });
+    stopped();
+    await linkCommands(dir);
+    stopped();
+    const natives = await shareToolNatives(dir, async () => !signal.aborted);
+    stopped();
+    await noteRecord(dir, await readRecord(dir), { shipped: true });
+    // npm's record newer than every folder made since it was copied, as npm leaves it: npm trusts it only then.
+    const now = new Date();
+    await fs.utimes(npmRecord(dir), now, now);
+    if (!(await installServes(dir, key))) throw new Error('the copy is not a whole install of its lock');
+    copying({ copied: true });
+    shippedKeys.add(key);
+    onLine('Set up the website tools shipped with the app. Nothing was downloaded.');
+    return natives;
+  } catch (e) {
+    copying({ copied: false });
+    shippedKeys.delete(key);
+    if (signal.aborted || (e as Error).message === 'Canceled') throw new Error('Canceled');
+    trace('preview', `the website tools shipped with the app could not be set up (${(e as Error).message}): npm installs them`);
+    await fs.rm(modules, { recursive: true, force: true, maxRetries: 3 });
+    return null;
+  }
+}
+
+/** npm's module that links a package's commands (`bin-links`), as far as it is used here. */
+type BinLinks = ((opts: { path: string; pkg: unknown; top: boolean; global: boolean; force: boolean }) => Promise<unknown>) & { resetSeen(): void };
+
+/**
+ * Link the commands of every package installed in `root` (`root`/node_modules/.bin, and a nested package's beside it)
+ * as `npm ci` does, with npm's own module and in npm's order: shallower packages first, then by path, the first to
+ * claim a name keeping it. The shipped tools carry none (a link is a file macOS code signing and the update zip have to
+ * carry), and a project's own scripts run commands from there (ToolsLocation.bin). One that cannot be linked fails
+ * the copy, which npm then installs as any other: a pass tried again could meet the writes of the one that failed still
+ * landing (cmd-shim writes a command's three shims at once on Windows).
+ */
+async function linkCommands(root: string): Promise<void> {
+  const binLinks = npmModule<BinLinks>('bin-links');
+  const installed = lockEntries(parsed(await readRecord(root))) ?? {};
+  const depth = (at: string) => at.split('node_modules/').length;
+  const order = new Intl.Collator('en').compare;
+  const linked = await Promise.all(
+    Object.keys(installed)
+      .filter((at) => at && installed[at]?.bin)
+      .sort((a, b) => depth(a) - depth(b) || order(a, b))
+      .map(async (at) => {
+        const path = join(root, ...at.split('/'));
+        return { path, pkg: JSON.parse(await fs.readFile(join(path, 'package.json'), 'utf8')) as unknown };
+      })
+  );
+  // bin-links remembers each command it linked, for the whole process: forgotten before and after, as npm does per run.
+  binLinks.resetSeen();
+  try {
+    for (const { path, pkg } of linked) await binLinks({ path, pkg, top: false, global: false, force: false });
+  } finally {
+    binLinks.resetSeen();
+  }
 }
 
 /** Remove the store's entries no project has used for a while, and what crashed installs left (ToolsStore.sweep). */
@@ -457,12 +586,10 @@ export function npmCliPath(): string {
 }
 
 /**
- * The npm cache installs use, in the app's data folder, seeded from an npm cache shipped with a packaged app when there is
- * one. Packaged apps now ship the starter's tools installed instead (build/starter-toolchain.cjs) and no cache, until
- * projects are set up from those (#3828).
+ * The npm cache installs use, in the app's data folder. A packaged app ships no cache: it ships the starter's tools
+ * installed, which set the store's entry for the starter's lock up with no npm at all (installShipped, #3828).
  */
 const userCache = () => join(app.getPath('userData'), 'npm-cache');
-const bundledCache = () => (app.isPackaged ? join(process.resourcesPath, 'npm-cache') : null);
 
 type ToolsCheck = (req: { npmDir: string; dir: string; cache: string; caches: string[] }, signal?: AbortSignal) => Promise<ToolsAvailability & { packages: LockedPackage[] }>;
 
@@ -503,7 +630,7 @@ async function checkTools(dir: string, caches: string[], signal?: AbortSignal): 
 
 /**
  * What creating a project from the starter in `dir` will do about its website tools, told before anything is
- * created and with the same check setup makes: the shipped cache counts, because setup seeds the user cache from it.
+ * created and with the same check setup makes.
  */
 export async function starterTools(dir: string): Promise<WebsiteTools> {
   // Already in the store: a project made from it is linked to that install, and nothing is downloaded.
@@ -511,10 +638,10 @@ export async function starterTools(dir: string): Promise<WebsiteTools> {
     const read = (name: string) => fs.readFile(join(dir, name), 'utf8').catch(() => null);
     const [pkg, lock] = await Promise.all([read('package.json'), read('package-lock.json')]);
     const choice = choiceFor(pkg, lock);
-    if (choice && (await store.lookup(choice.key))) return 'local';
+    // Or the tools shipped with the app are its lock's: its entry is set up from them, with nothing downloaded.
+    if (choice && ((await store.lookup(choice.key)) || (await shippedTools())?.key === choice.key)) return 'local';
   }
-  const bundled = bundledCache();
-  const tools = await checkTools(dir, bundled && existsSync(bundled) ? [userCache(), bundled] : [userCache()]);
+  const tools = await checkTools(dir, [userCache()]);
   return !tools ? 'unknown' : tools.offline ? 'local' : 'download';
 }
 
@@ -616,10 +743,13 @@ async function notedRecord(root: string): Promise<string | null> {
   return record !== null && field(parsed(note), 'record') === sha(record) ? record : null;
 }
 
-/** The app's note of npm's `record` of an install it ran, read as the install ended: rewritten since, it never matches. */
-async function noteRecord(root: string, record: string | null): Promise<void> {
+/**
+ * The app's note of npm's `record` of an install it ran, read as the install ended: rewritten since, it never matches.
+ * `shipped` notes an install copied from the tools shipped with the app (installShipped), npm's record with it.
+ */
+async function noteRecord(root: string, record: string | null, from: { shipped?: true } = {}): Promise<void> {
   if (record === null || !(await ownModules(root))) return;
-  const note = JSON.stringify({ record: sha(record) });
+  const note = JSON.stringify({ record: sha(record), ...from });
   // Noted already (tools moved in with theirs): never written again, so a stop part way through cannot spoil it.
   if ((await fs.readFile(recordNote(root), 'utf8').catch(() => null)) === note) return;
   await fs.writeFile(recordNote(root), note);
@@ -778,23 +908,15 @@ function npmArgs(command: 'ci' | 'install' | 'uninstall', cache: string, dryRun 
 }
 
 /**
- * The cache seeded, what the tools need checked and npm run in `dir`, then its native modules shared with every other
+ * What the tools need checked and npm run in `dir`, then its native modules shared with every other
  * project's (shareToolNatives); `stillMine` is asked before each npm run and before the sharing. With a lock, `npm ci`
  * removes what is installed and installs it all again; with `keep` (keepable), the tools are repaired in place instead,
  * to the same outcome, once npm's own check says `npm ci` would install this lock. Gives back the native modules to
  * load once (startWarmer), relative to `dir`: on other platforms, none.
  */
 async function installTools(dir: string, onLine: (line: string) => void, signal: AbortSignal | undefined, stillMine: () => Promise<void>, keep = false): Promise<string[]> {
-  const seeding = perf.span('tools.seedCache');
-  let cache = await seedCache();
-  seeding();
-  let tools = await checkTools(dir, [cache], signal);
-  // The shipped cache may have what the user cache lost since it was seeded (a cleared or damaged file): seed it again.
-  const bundled = bundledCache();
-  if (tools && !tools.offline && bundled && existsSync(bundled)) {
-    cache = await seedCache(true);
-    tools = await checkTools(dir, [cache], signal);
-  }
+  const cache = userCache();
+  const tools = await checkTools(dir, [cache], signal);
   const locked = existsSync(join(dir, 'package-lock.json'));
   // `npm install` from the lock, told never to save, changes only the packages that differ from it, and leaves the tools
   // as `npm ci` would, as long as `npm ci` would install that lock at all: one out of step with package.json it refuses,
@@ -979,7 +1101,7 @@ export async function resolvePackageFiles(files: ProjectPackageFiles, command: '
       await fs.writeFile(global, '');
       settings = [`--userconfig=${user}`, `--globalconfig=${global}`, `--registry=${PUBLIC_NPM_REGISTRY}`];
     }
-    const cache = await seedCache();
+    const cache = userCache();
     // An install asks the registry what is there now (`zod@latest` is the latest), where a removal needs nothing new.
     // Whatever the author's own npm settings say, the change is saved and made for real.
     const fresh = command === 'install' ? ['--prefer-online', '--prefer-offline=false'] : ['--prefer-offline'];
@@ -1202,12 +1324,15 @@ export function stageDependencies(dir: string, files: PackageFiles, signal?: Abo
  * (prepareDependencies), once it is this app's to write; package files changed since go through that setup as they
  * are then. `discard` stops this project's wait, and the install with it unless another project waits on it too.
  */
-/** store.acquire, timed for the benchmark (`tools.store`): whether the entry was installed, or found there. */
+/**
+ * store.acquire, timed for the benchmark (`tools.store`): whether the entry was installed, or found there, and whether
+ * it was installed from the tools shipped with the app (installShipped), with no npm.
+ */
 function acquireTimed(shared: ToolsStore, choice: StoreChoice, onLine: (line: string) => void, signal?: AbortSignal) {
   const timing = perf.span('tools.store');
   const acquiring = shared.acquire(choice.key, choice.files, onLine, signal);
   acquiring.then(
-    (got) => timing({ installed: got.installed }),
+    (got) => timing({ installed: got.installed, shipped: got.installed && shippedKeys.has(choice.key) }),
     () => timing({ failed: true })
   );
   return acquiring;
@@ -1457,21 +1582,6 @@ function running(pid: number): boolean {
   } catch (e) {
     return (e as NodeJS.ErrnoException).code === 'EPERM';
   }
-}
-
-/**
- * The npm cache lives in the app's data folder; packaged builds seed it from the bundled cache once per version, or
- * again when `refill` is set. Seeding only adds files, so what the cache already holds is kept.
- */
-async function seedCache(refill = false): Promise<string> {
-  const cache = userCache();
-  const bundled = bundledCache();
-  const marker = join(cache, '.siteorigin-seeded');
-  if (bundled && existsSync(bundled) && (refill || (await fs.readFile(marker, 'utf8').catch(() => '')) !== app.getVersion())) {
-    await fs.cp(bundled, cache, { recursive: true, force: false, errorOnExist: false });
-    await fs.writeFile(marker, app.getVersion());
-  }
-  return cache;
 }
 
 function runNpm(args: string[], dir: string, onLine: (line: string) => void, signal?: AbortSignal): Promise<void> {

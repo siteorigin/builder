@@ -256,6 +256,9 @@ console.log(JSON.stringify([typeof vite.createServer, compile('<h1>Hi</h1>', { g
   assert.equal(bundledGit.text, '{"name":"Packaged"}\n', 'the file reads back as saved');
   assert.equal(readFileSync(join(gitProject, '.siteorigin', 'versions.git', 'refs', 'heads', 'siteorigin-versions'), 'utf8'), `${bundledGit.commit}\n`, 'the branch is on the disk');
 
+  // A fresh profile has no npm cache and no store: only the starter's tools shipped with the app can set a first project
+  // up with nothing downloaded (#3828).
+  assert.equal(await win.evaluate(() => window.builder.projects.websiteTools()), 'local', "a first project's website tools need no download");
   const progress = [];
   // Each step is printed as it comes, so a create that hangs still shows in the log how far it got.
   await win.exposeFunction('__progress', (p) => (progress.push(p), console.log('create:', p)));
@@ -276,6 +279,12 @@ console.log(JSON.stringify([typeof vite.createServer, compile('<h1>Hi</h1>', { g
     console.log('preview h1:', heading);
     assert.ok(heading, 'the starter preview shows its heading');
     console.log('setup:', progress.filter((p) => /bundled|download/i.test(p)).join(' | '));
+    // Its tools are the store's one entry, set up from the starter's tools shipped with the app, with no npm (#3828).
+    const storeEntries = join(WORK, 'u', 'website-tools', 'entries');
+    const stored = readdirSync(storeEntries);
+    assert.equal(stored.length, 1, `the first project's tools are one entry in the store: ${stored.join(', ')}`);
+    const note = JSON.parse(readFileSync(join(storeEntries, stored[0], 'node_modules', '.siteorigin-tools.json'), 'utf8'));
+    assert.equal(note.shipped, true, `the store's entry was set up from the tools shipped with the app: ${JSON.stringify(note)}`);
 
     // The starter's photos got their responsive copies from the packaged media worker.
     const snap = await win.evaluate(() => window.builder.project.snapshot());

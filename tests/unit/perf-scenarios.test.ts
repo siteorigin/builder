@@ -2053,7 +2053,6 @@ describe('create metrics', () => {
     span('controller.attach', at + 2530, 60),
     span('controller.create', at + 2540, 1540, { dc: { 'fs.writes': 120, 'fs.durableWrites': 60, 'fs.fsyncs': 120, 'files.read': 10, 'files.hashed': 20 } }),
     r('renderer.commit', at + 2600, { attrs: { screen: 'editor', revision: 0, opening: false } }),
-    span('tools.seedCache', at + 1101, 1),
     span('tools.check', at + 1700, 120, { dc: { 'tools.idealTrees': 1 } }),
     span('tools.npm', at + 5200, 4000 * scale, { attrs: { command: 'ci', offline: true } }),
     span('tools.marker', at + 5210, 5),
@@ -2154,6 +2153,26 @@ describe('create metrics', () => {
     expect(first.metrics['create.tools.marker']).toBeUndefined();
     // Installed in the store with npm's own span lost: named, never taken for a link.
     expect(create.measure(stored((x) => x.name === 'tools.npm'), facts).missing).toEqual(['tools.npm']);
+  });
+
+  it('time no npm for a creation whose store entry was installed from the tools shipped with the app (#3828)', () => {
+    const shipped = new Trace([...one('create', 10_000, 1).filter((x) => !x.name.startsWith('tools.')), span('tools.store', 15_205, 300, { attrs: { installed: true, shipped: true } }), ...one('createAgain', 40_000, 2, 0.5)]);
+    const got = create.measure(shipped, facts);
+    expect(got.missing).toEqual([]);
+    expect(got.metrics['create.tools.npm']).toBeUndefined();
+    expect(got.metrics['create.tools.check']).toBeUndefined();
+    expect(got.metrics['create.toolChecks'].value).toBe(0);
+    // Installed by npm in the store (the shipped tools were not its lock's): npm's steps are still asked for.
+    const npmInstalled = new Trace([...one('create', 10_000, 1).filter((x) => !x.name.startsWith('tools.')), span('tools.store', 15_205, 300, { attrs: { installed: true, shipped: false } }), ...one('createAgain', 40_000, 2, 0.5)]);
+    expect(create.measure(npmInstalled, facts).missing).toEqual(expect.arrayContaining(['tools.check', 'tools.npm']));
+    // One entry from the shipped tools and another installed by npm in the same creation: npm's steps are asked for.
+    const mixed = new Trace([
+      ...one('create', 10_000, 1).filter((x) => !x.name.startsWith('tools.')),
+      span('tools.store', 15_205, 300, { attrs: { installed: true, shipped: true } }),
+      span('tools.store', 15_210, 300, { attrs: { installed: true, shipped: false } }),
+      ...one('createAgain', 40_000, 2, 0.5)
+    ]);
+    expect(create.measure(mixed, facts).missing).toEqual(expect.arrayContaining(['tools.check', 'tools.npm']));
   });
 
   it('list the locked packages npm ci installs here: those needed, through what each needs, never another computer’s', () => {
