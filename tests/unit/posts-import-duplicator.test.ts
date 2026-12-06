@@ -73,6 +73,9 @@ describe('telling a Duplicator backup by its files', () => {
     }
     // Its name says nothing: a backup renamed is one still, and a ZIP file named as one is not.
     expect((await identifyImport(await backup({}, 'site.bin'))).kind).toBe('wordpress');
+    // An export left at the site's top is one of the backup's files: the backup is what is read, not that export (#3702).
+    const leftExport = Buffer.from('<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0" xmlns:wp="http://wordpress.org/export/1.2/"><channel><wp:wxr_version>1.2</wp:wxr_version></channel></rss>\n');
+    expect(await identifyImport(await backup({ pictures: { 'export.xml': leftExport } }))).toEqual({ kind: 'wordpress', backup: { format: 'duplicator', stamp: expect.any(String) } });
     // A site's files and a database without Duplicator's description are a ZIP file like any other.
     const plain = join(scratch, 'riverside_archive.zip');
     writeFileSync(plain, await zipEntries([{ name: 'wp-content/uploads/2026/03/loaf.jpg', data: LOAF }, { name: 'database.sql', data: Buffer.from(databaseDump()) }]));
