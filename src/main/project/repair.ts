@@ -7,15 +7,15 @@
  */
 import { randomBytes } from 'node:crypto';
 import { promises as fs } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { BRIEF_FILE } from '@shared/brief';
 import { PUBLISHED_FILE } from '@shared/published';
 import type { RepairVersion } from '@shared/api';
 import { formatRefusal, isOtherFormat } from '@shared/format';
 import { validateState } from '@engine/validate';
-import { ASSETS_DOC, DOC_DIR, MANIFEST_FILE, isCanonicalPath, readProject } from './documents';
+import { ASSETS_DOC, DOC_DIR, MANIFEST_FILE, foreignDocument, isCanonicalPath, readProject } from './documents';
 import { assetSearchText } from './asset-files';
-import { atomicWrite, ensureDir, ensureParents, removeDurable, safeJoin, sha, syncDir } from './fsutil';
+import { atomicWrite, ensureDir, ensureParents, safeJoin, sha, syncDir } from './fsutil';
 import { FATAL_CODES, LOCAL_DIR } from './session-shared';
 import { GENERATED_MANIFEST } from './snapshot-inventory';
 import { type SavedVersion, VERSION_DAMAGED, VersionStore, claimedFiles, heldAsMedia, heldHere } from './versions';
@@ -122,8 +122,12 @@ async function restoredDocuments(dir: string, versions: VersionStore, v: SavedVe
   return kept;
 }
 
-/** Whether the project in `dir` reads, with none of the problems that stop an open: nothing to repair. */
+/**
+ * Whether the project in `dir` reads, with none of the problems that stop an open: nothing to repair. Never said of one
+ * with held conflicts, whose open reads the versions they hold in place of the files.
+ */
 async function opensNow(dir: string): Promise<boolean> {
+  if (await fs.lstat(join(dir, LOCAL_DIR, 'conflicts.json')).then(() => true, () => false)) return false;
   try {
     const { state } = await readProject(dir);
     return !validateState(state, { sectionLinks: false }).some((d) => d.severity === 'error' && FATAL_CODES.has(d.code));
@@ -199,6 +203,9 @@ async function linkOnTheWay(root: string, rel: string): Promise<boolean> {
  */
 export async function restoreForRepair(dir: string, id: string, damaged?: string): Promise<RepairResult> {
   if (await opensNow(dir)) return { ok: false, message: 'This project opens now, so nothing was restored. Open it again.' };
+  // A document of a newer format is never written over, as a writable open never changes such a folder.
+  const foreign = await foreignDocument(dir).catch(() => null);
+  if (foreign) return { ok: false, message: formatRefusal(foreign.path, foreign.version) };
   const versions = store(dir);
   await versions.load().catch(() => undefined);
   if (versions.problem) return { ok: false, message: versions.problem };
@@ -245,11 +252,12 @@ export async function restoreForRepair(dir: string, id: string, damaged?: string
       return bytes === null ? !kept.has(rel) : sha(bytes) === (kept.get(rel) ?? keptFolded.get(rel.toLowerCase()));
     };
     const changed = (rel: string) => new Error(`${rel} changed while the project was being restored, so it was left as it is`);
-    // A live file named as a version's document but for case is that document's own file only where the disk ignores case.
+    // A live file named as a version's document but for case is that document's own file only where the disk ignores
+    // case: its folder then lists one of the two names, where a disk that minds case lists both.
     const byCase = new Map([...docs.keys()].map((p) => [p.toLowerCase(), p]));
-    const sameFile = async (a: string, b: string) => {
-      const [x, y] = await Promise.all([a, b].map((p) => fs.stat(join(dir, p)).catch(() => null)));
-      return !!x && !!y && x.ino === y.ino && x.dev === y.dev;
+    const sameFile = async (rel: string, twin: string) => {
+      const names = await fs.readdir(join(dir, dirname(twin))).catch(() => [] as string[]);
+      return !names.includes(basename(twin)) && (await fs.stat(join(dir, twin)).then(() => true, () => false));
     };
     const obsolete: string[] = [];
     for (const rel of live) {
@@ -263,12 +271,20 @@ export async function restoreForRepair(dir: string, id: string, damaged?: string
     for (const { rel, write } of steps) {
       if (await linkOnTheWay(dir, rel)) throw new Error(`${rel} is reached through a link, so it can’t be restored`);
       if (!(await holdsCopy(rel))) throw changed(rel);
+      const abs = safeJoin(dir, rel);
       if (!write) {
-        await removeDurable(safeJoin(dir, rel));
+        // Moved over its copy rather than deleted, so whatever it holds by then is what the folder keeps.
+        await fs.rename(abs, join(archive, rel));
+        await syncDir(dirname(abs));
+        await syncDir(dirname(join(archive, rel)));
         continue;
       }
-      // Checked again the moment before the new file takes its place (and before each retry Windows needs).
-      const replaced = await atomicWrite(safeJoin(dir, rel), docs.get(rel)!, { beforeReplace: () => holdsCopy(rel), retryCheck: () => holdsCopy(rel) });
+      const st = await fs.lstat(abs).catch(() => null);
+      // A document that already holds the text (the project's own manifest or brief, kept) is left as it is.
+      if (st && (await fs.readFile(abs, 'utf8').catch(() => null)) === docs.get(rel)) continue;
+      // Checked again the moment before the new file takes its place (and before each retry Windows needs), and with
+      // the mode of the file it replaces.
+      const replaced = await atomicWrite(abs, docs.get(rel)!, { ...(st ? { mode: st.mode & 0o777 } : {}), beforeReplace: () => holdsCopy(rel), retryCheck: () => holdsCopy(rel) });
       if (!replaced) throw changed(rel);
     }
   } catch (e) {
@@ -303,7 +319,12 @@ async function putBackMedia(dir: string, versions: VersionStore, v: SavedVersion
  */
 async function keepUnnamedImports(dir: string, archive: string, docs: Map<string, string>): Promise<void> {
   const folder = join(dir, 'static', 'assets');
-  if (!(await fs.lstat(folder).catch(() => null))?.isDirectory()) return;
+  // Only a folder that isn't there has nothing to keep: one that can't be looked at stops the repair.
+  const st = await fs.lstat(folder).catch((e: NodeJS.ErrnoException) => {
+    if (e.code === 'ENOENT' || e.code === 'ENOTDIR') return null;
+    throw e;
+  });
+  if (!st?.isDirectory()) return;
   const search = assetSearchText(docs.get(ASSETS_DOC) ?? '');
   const text = [...docs].map(([p, t]) => (p === ASSETS_DOC && search ? search.text : t)).join('\n');
   // A folder that can't be listed stops the repair: History, which may be all that keeps an import, stays.

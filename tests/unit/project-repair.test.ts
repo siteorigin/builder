@@ -161,6 +161,18 @@ describe('restoring one', () => {
     expect(existsSync(join(dir, '.siteorigin/history'))).toBe(true);
   });
 
+  it('never writes over a document of a newer format', async () => {
+    const { dir, one } = await project();
+    const manifest = JSON.parse(readFileSync(join(dir, 'siteorigin.project.json'), 'utf8'));
+    const newer = JSON.stringify({ ...manifest, schemaVersion: manifest.schemaVersion + 1 });
+    writeFileSync(join(dir, 'siteorigin.project.json'), newer);
+    const r = await ProjectSession.whileLocked(dir, 'me', () => restoreForRepair(dir, one));
+    expect('done' in r && r.done.ok).toBe(false);
+    expect(readFileSync(join(dir, 'siteorigin.project.json'), 'utf8')).toBe(newer);
+    expect(readFileSync(join(dir, SITE), 'utf8')).toBe(DAMAGED);
+    expect(existsSync(join(dir, '.siteorigin/history'))).toBe(true);
+  });
+
   it('restores nothing in a project that opens now', async () => {
     const { dir, one } = await project();
     const sound = readFileSync(join(dir, 'siteorigin/tokens.json'), 'utf8');

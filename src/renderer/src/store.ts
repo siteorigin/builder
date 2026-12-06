@@ -296,6 +296,8 @@ export interface State {
    * it again once it is restored from a saved version (#3837): as the request that found it damaged opens projects.
    */
   damagedProject: (DamagedProject & { reopen?: (dir: string) => void }) | null;
+  /** A project restored from a saved version (#3837) after the editor that asked for it was closed for the repair: Welcome opens it. */
+  repairedOpen: string | null;
   /** The Recent projects entry that dialog last removed, for Welcome to read its list again. */
   removedRecent: { dir: string } | null;
   /** When the opening on its way began (performance.now()): the click on a recent project, or the project's arrival for
@@ -751,6 +753,7 @@ const live = create<State>((set) => ({
   screen: 'welcome',
   openingProject: null,
   damagedProject: null,
+  repairedOpen: null,
   removedRecent: null,
   openingSince: null,
   openingPage: false,

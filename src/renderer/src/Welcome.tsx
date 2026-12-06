@@ -222,6 +222,15 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
     });
     return read;
   };
+  // A project restored from a saved version once the editor that asked was closed for it (#3837) opens from here.
+  const repairedOpen = useStore((s) => s.repairedOpen);
+  useEffect(() => {
+    if (repairedOpen === null) return;
+    setState({ repairedOpen: null });
+    void open(repairedOpen);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [repairedOpen]);
+
   useEffect(() => {
     refresh(takeEarlyRecents());
     const onCmd = (e: Event) => {
