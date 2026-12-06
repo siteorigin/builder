@@ -10,9 +10,9 @@
   .mode-band-text span { color: var(--text-2); }
   /* --border-control is set for neutral panels; on the band's tint it falls under 3:1, so the band's neutral controls
      take an edge a step toward the ink (3.7:1 light, 3.4:1 dark). */
-  .mode-band :is(.select, .mode-band-studio) { border-color: color-mix(in srgb, var(--border-control) 70%, var(--text-2)); }
-  .mode-band-studio { flex: none; }
-  .mode-band-studio svg { width: 14px; height: 14px; }
+  .mode-band :is(.select, .mode-band-studio, .mode-band-ai) { border-color: color-mix(in srgb, var(--border-control) 70%, var(--text-2)); }
+  .mode-band-studio, .mode-band-ai { flex: none; }
+  :is(.mode-band-studio, .mode-band-ai) svg { width: 14px; height: 14px; }
   /* The way out: outlined in the mode's colour, never filled (plum is the mode's meaning, not a second primary).
      Under the pointer the edge doubles and the face takes a plum tint, so it strengthens rather than fading into the band. */
   .mode-band-done { flex: none; border-color: var(--plum); color: var(--plum); font-weight: 600; }

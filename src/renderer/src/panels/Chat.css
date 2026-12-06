@@ -423,6 +423,10 @@
   .composer .scope-chip.keep-where > .ellipsis:not(.scope-where) { flex: 0 1000000 auto; }
   .composer .scope-chip.keep-where .scope-where { flex: 0 1 auto; }
   .composer .scope-where::before { content: '·'; margin-right: 5px; }
+  /* A component's reach (#3471: "5 placements on 3 pages") is longer: the name gives way first, then the reach, which
+     the chip's tooltip and name still give whole. */
+  .composer .composer-target .scope-chip.def > .scope-label { flex: 0 1000000 auto; }
+  .composer .composer-target .scope-chip.def > .scope-where { flex: 0 1 auto; min-width: 5ch; }
   .composer .scope-chip.def .scope-where { color: inherit; }
   .composer .chip.scope-chip.def { background: var(--plum-soft); color: var(--plum); font-weight: 600; }
   /* The house hues for how far a change reaches: amber for the whole site, green for the shared header and footer. */

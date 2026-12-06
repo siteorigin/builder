@@ -182,7 +182,7 @@ try {
   assert.match(await log().locator('.msg-user .ctx').last().innerText(), /Split hero everywhere → Heading/);
   await chips().locator('.scope-chip').click();
   await win.getByRole('menuitemradio', { name: 'All of Split hero, everywhere it is used' }).click();
-  await eventually(async () => assert.match(await chips().locator('.scope-chip').getAttribute('aria-label'), /: Split hero · everywhere$/));
+  await eventually(async () => assert.match(await chips().locator('.scope-chip').getAttribute('aria-label'), /: Split hero · 1 placement on 1 page$/));
   const whole = await ask('Tighten the spacing');
   assert.equal(whole.selection, null);
   assert.equal(whole.editingComponent?.id, def.id);

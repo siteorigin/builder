@@ -5,7 +5,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { instancesOf, placesOf } from '@engine/tree';
 import { withManaged } from './fixtures/component-contract-designs';
-import { editReach, emptyContentNote, emptyContentWays, reachOf, sharedReach } from '../../src/renderer/src/lib/component-reach';
+import { componentReachText, editReach, emptyContentNote, emptyContentWays, reachOf, sharedReach } from '../../src/renderer/src/lib/component-reach';
 import type { SlotOverview } from '../../src/renderer/src/lib/slot-overview';
 
 /** A Section holding a Callout made into a component on Home, with `titles` pages added. */
@@ -267,5 +267,58 @@ describe('reachOf through a collection’s layouts (#3460)', () => {
     // Placed inside its own design: instancesOf reads every node of a tree, wherever it hangs.
     looped.components[defId].tree!.nodes.self = { id: 'self', kind: 'instance', definitionId: defId, props: {} } as never;
     expect(reachAll(looped, defId)).toMatchObject({ placements: 2, pages: 1, titles: [looped.pages[home.id].title] });
+  });
+});
+
+describe('componentReachText (#3471)', () => {
+  it('counts placements and the pages they show on', () => {
+    // A fourth page it is never placed on is never counted.
+    const { s, home, defId, pageIds } = made(['About', 'Contact', 'Elsewhere']);
+    expect(componentReachText(s, defId)).toBe('1 placement on 1 page');
+    const wide = place(place(place(place(s, home, defId), page(pageIds[0]), defId), page(pageIds[1]), defId), page(pageIds[1]), defId);
+    expect(componentReachText(wide, defId)).toBe('5 placements on 3 pages');
+  });
+
+  it('says a design in the shared header or footer reaches every page', () => {
+    const { s, home, defId } = made([]);
+    const onHome = Object.values(s.pages[home.id].nodes).find((n) => n.kind === 'instance' && n.definitionId === defId)!.id;
+    const moved = applyOperations(place(s, { kind: 'shell', id: 'footer' }, defId), [{ type: 'node.remove', owner: home, nodeId: onHome }]).state;
+    expect(componentReachText(moved, defId)).toBe('every page');
+    // The shared header's own design, as a starter places it.
+    const business = createStarterState('business', 'Harbour', false);
+    const header = Object.values(business.components).find((d) => d.category === 'shell' && placesOf(business, d.id).some((p) => p.owner.kind === 'shell' && p.owner.id === 'header'));
+    expect(header).toBeTruthy();
+    expect(componentReachText(business, header!.id)).toBe('every page');
+  });
+
+  it('says a component used nowhere is not placed yet', () => {
+    const { s, home, defId } = made([]);
+    const onHome = Object.values(s.pages[home.id].nodes).find((n) => n.kind === 'instance' && n.definitionId === defId)!.id;
+    const unused = applyOperations(s, [{ type: 'node.remove', owner: home, nodeId: onHome }]).state;
+    expect(componentReachText(unused, defId)).toBe('not placed anywhere yet');
+    // Placed nowhere but needed by code that is.
+    const coded = applyOperations(unused, [{ type: 'component.createCode', name: 'Badge', source: '<span>New</span>\n' }]);
+    const needed = structuredClone(coded.state);
+    needed.components[coded.results[0].definitionId as string].dependencies = [defId];
+    expect(componentReachText(needed, defId)).toBe('needed by code');
+    // A storefront template shows on every page of its kind without a placement of its own, while the store is connected.
+    const template = structuredClone(unused);
+    template.site.storefront = { ...template.site.storefront, collectionTemplate: defId } as never;
+    expect(componentReachText(template, defId)).toBe('not placed anywhere yet');
+    const connected = structuredClone(template);
+    connected.site.shopify = { connectionId: 'store', provider: 'shopify', mode: 'live', shopDomain: 'harbour-lane.myshopify.com', apiVersion: '2026-10' } as never;
+    expect(componentReachText(connected, defId)).toBe('every collection page');
+  });
+
+  it('says how often nesting shows a design placed once', () => {
+    const { s, home, defId } = made([]);
+    let r = applyOperations(s, [{ type: 'node.insert', owner: home, parentId: null, componentId: 'layout.section' }]);
+    const outer = r.results[0].nodeId as string;
+    r = applyOperations(r.state, [{ type: 'node.insert', owner: home, parentId: outer, slot: 'content', definitionId: defId }]);
+    r = applyOperations(r.state, [{ type: 'component.createFromNode', owner: home, nodeId: outer, name: 'Wrapper' }]);
+    const wrapper = r.results[0].definitionId as string;
+    const onHome = Object.values(r.state.pages[home.id].nodes).find((n) => n.kind === 'instance' && n.definitionId === defId)!.id;
+    const nested = applyOperations(place(r.state, home, wrapper), [{ type: 'node.remove', owner: home, nodeId: onHome }]).state;
+    expect(componentReachText(nested, defId)).toBe('1 placement, shown 2 times on 1 page');
   });
 });

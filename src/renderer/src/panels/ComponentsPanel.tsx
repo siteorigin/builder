@@ -2,7 +2,9 @@
  * The Components tab (#3469): every component the site has or can use, in one place. The author's own (with their
  * copies nested under the original), the shared header and footer, the active theme's whole catalogue, and the
  * personal library, each card with its picture, at most one badge and how far it reaches. A card is selected here;
- * what can be done with the one selected comes with the issues that follow (opening it, Edit with AI, Copy).
+ * one of the author's own designs (the header and footer's own copies among them) also offers Edit with AI (#3471),
+ * which opens it in Component Studio with the chat ready for the request. What else can be done with the one selected
+ * comes with the issues that follow (opening it, Copy).
  *
  * A site-builder library, not Storybook: no prop tables, docs or stories. Hidden in Content mode. A live session's
  * viewer and collaborator browse it read-only (#3472): each project component sketched (the host's thumbnails are
@@ -10,15 +12,16 @@
  * to each placement on the host's pages; nothing that makes or changes a definition (definitionActionsOffered).
  */
 import { useMemo, useState, type ReactNode } from 'react';
-import { Component, FileCode2, FileText, LayoutTemplate, Library, PanelBottom, PanelTop, Search, X } from 'lucide-react';
+import { Component, FileCode2, FileText, LayoutTemplate, Library, PanelBottom, PanelTop, Search, Sparkles, X } from 'lucide-react';
 import type { ComponentDefinition, ProjectState } from '@shared/types';
 import { findTheme } from '@catalogue/index';
 import { definitionPack } from '@engine/install';
-import { setState, toast, useStore } from '../store';
+import { getState, setState, toast, useStore } from '../store';
 import { componentLibrary, type InstalledEntry, type LibraryEntry } from '../lib/component-library';
 import { badgeOf, componentsFilters, componentsView, definitionActionsOffered, reachLine, type ComponentsFilter, type ComponentsGroup } from '../lib/components-view';
 import { codeParents, overviewPlaces, showOverviewPlace, type OverviewPlace } from '../lib/component-overview';
-import { openComponentStudio } from '../lib/actions';
+import { askAiAboutComponent, openComponentStudio } from '../lib/actions';
+import { editWithAiOffered } from '../lib/remote-session';
 import { useSavedLibrary } from '../lib/use-saved-library';
 import { aiFeaturesOn } from '../lib/ai-features';
 import { ComponentThumb, SavedComponentThumb } from '../components/ComponentThumb';
@@ -130,6 +133,7 @@ export function ComponentsPanel() {
   const open = useStore((s) => s.leftTab === 'components');
   const dev = useStore((s) => !!s.settings?.developerMode);
   const aiOn = useStore(aiFeaturesOn);
+  const askOn = useStore(editWithAiOffered);
   const { saved } = useSavedLibrary(open);
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState<ComponentsFilter>('all');
@@ -188,8 +192,12 @@ export function ComponentsPanel() {
     const badge = badgeOf(entry);
     const reach = reachLine(entry);
     const on = entry.key === selected;
+    // Edit with AI: a design of the project's own, the AI can change and Component Studio can show (code only in
+    // Developer mode, as its source is edited there). The theme's own designs stay read-only, and a live session's guest
+    // changes no definition and has no Component Studio (#3472), whatever AI the host has allowed it on the page.
+    const editable = askOn && !guest && entry.source !== 'catalog' && entry.source !== 'saved' && entry.def.owner === 'project' && (entry.kind === 'managed' || dev) ? entry.def : null;
     return (
-      <li key={entry.key} className="cmp-row" data-depth={depth}>
+      <li key={entry.key} className="cmp-row" data-depth={depth} data-selected={on || undefined}>
         <button
           type="button"
           className="cmp-card"
@@ -212,6 +220,24 @@ export function ComponentsPanel() {
             </span>
           )}
         </button>
+        {editable && (
+          <Tooltip side="right" label={`Edit ${editable.name} with AI`} state={readOnly ? 'Not while the project is read-only' : undefined}>
+            <button
+              type="button"
+              className="icon-btn sm cmp-ai"
+              aria-label={`Edit ${editable.name} with AI`}
+              data-cmp-ai={editable.id}
+              disabled={readOnly}
+              onClick={() => {
+                // Gone, or no longer the project's own, since the list was drawn: nothing to open.
+                const def = getState().snapshot?.state.components[editable.id];
+                if (def?.owner === 'project') askAiAboutComponent(def.id);
+              }}
+            >
+              <Sparkles aria-hidden="true" />
+            </button>
+          </Tooltip>
+        )}
         {on && 'usage' in entry && <CardPlaces entry={entry} st={st} guest={guest} />}
       </li>
     );

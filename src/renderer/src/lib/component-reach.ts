@@ -4,6 +4,8 @@
  */
 import type { ComponentDefinition, OwnerRef, ProjectState } from '@shared/types';
 import { instancesOf, placesOf } from '@engine/tree';
+import { dependentsOf } from '@engine/definitions';
+import { hasStorefront, templateKindOf } from '@engine/storefront-templates';
 import { siteEntries } from '@shared/collections';
 import { archivePages } from '@shared/archives';
 import type { SlotOverview } from './slot-overview';
@@ -98,6 +100,29 @@ export function reachOf(st: ProjectState, places: ReturnType<typeof placesOf>) {
   const titles = [...[...pages].map((id) => st.pages[id]?.title ?? 'a page'), ...layouts.values()];
   return { placements, appears, pages: count, titles, everyPage, text: placements ? `${plural(placements, 'placement')}${times} ${where}` : 'Not placed anywhere yet' };
 }
+
+/**
+ * How far a change to a component's design reaches, as the chat's scope chip says it after the component's name
+ * (#3471): "5 placements on 3 pages", "every page" for one in the shared header or footer, "1 placement, shown 2 times
+ * on 2 pages" when nesting or a collection's layout shows it more often than it is placed, "every product page" for a
+ * storefront template (shown without being placed, as the studio's band says), "needed by code" for one placed nowhere
+ * that code uses, and "not placed anywhere yet".
+ */
+export function componentReachText(st: ProjectState, definitionId: string): string {
+  // The chat asks on every render: each state's answer is worked out once.
+  let known = reachTexts.get(st);
+  if (!known) reachTexts.set(st, (known = new Map()));
+  let text = known.get(definitionId);
+  if (text === undefined) {
+    const r = reachOf(st, placesOf(st, definitionId));
+    // Only while the site has its storefront: disconnected, the store's pages aren't made.
+    const template = r.everyPage || r.placements || !hasStorefront(st.site) ? null : templateKindOf(st, definitionId);
+    text = r.everyPage ? 'every page' : r.placements ? r.text : template ? `every ${template} page` : dependentsOf(st, definitionId).length ? 'needed by code' : 'not placed anywhere yet';
+    known.set(definitionId, text);
+  }
+  return text;
+}
+const reachTexts = new WeakMap<ProjectState, Map<string, string>>();
 
 /**
  * What Edit everywhere would change for a component: the places it is used (a theme design's uses inside the theme's
