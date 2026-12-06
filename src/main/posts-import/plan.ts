@@ -171,6 +171,11 @@ export interface PlannedPage {
   /** A new page's Page Builder widgets, in the sections of the site's design they fill (#2154). */
   widgets?: PlannedWidget[];
   /**
+   * Its layout opens with a hero, whose heading is the page's own (#3653): it is made without the introduction a new
+   * page takes, and Home or a starter page it goes into takes none either.
+   */
+  heroFirst?: true;
+  /**
    * A page already here: for each of its sections (text alone), how many runs of pictures the source has before it, so
    * it takes the place of the text the import put between the same galleries (#2230).
    */
@@ -1202,7 +1207,11 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
     const title = clip(p.title || 'Untitled page', PAGE_TITLE_MAX);
     if (title.cut) notes.push(`Its title was shortened to ${PAGE_TITLE_MAX} characters.`);
     const seo = p.seo ? plannedSeo(p.seo, notes) : undefined;
-    const { sections, cut, textCut, sectionsCut, widgets } = pageTexts[i];
+    const { sections, cut, textCut, sectionsCut } = pageTexts[i];
+    // A layout that opens with a hero has it for the top of the page: its heading is the page's, with no introduction
+    // above it (#3653). Below sections Home has already, it stays under them.
+    const heroFirst = pageTexts[i].widgets[0]?.at === 0 && pageTexts[i].widgets[0].componentId.startsWith('hero.') && !(p === intoHome && homePage!.rootIds.length);
+    const widgets = heroFirst ? pageTexts[i].widgets.map((w, j) => (j || !Object.hasOwn(w.props, 'headingLevel') ? w : { ...w, props: { ...w.props, headingLevel: 'h1' } })) : pageTexts[i].widgets;
     notes.push(...pageTexts[i].notes);
     const socialImage = sharingPicture(p, media, missing, notes);
     const draft = p.draft || cut;
@@ -1277,12 +1286,13 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
       ...(lostAddress ? { lostAddress } : {}),
       ...(liveAddress ? { liveAddress: true as const } : {}),
       ...(frontPage ? { frontPage: true as const } : {}),
-      ...(p === intoHome ? { intoHome: { importedFrom: wordpressId(p)!, ...(!homePage!.rootIds.length ? pageIntro(state, title.text) : {}) } } : {}),
-      ...(starter ? { replaces: { importedFrom: wordpressId(p)!, title: starter.title, rootIds: [...starter.rootIds], ...pageIntro(state, title.text) } } : {}),
+      ...(p === intoHome ? { intoHome: { importedFrom: wordpressId(p)!, ...(!homePage!.rootIds.length && !heroFirst ? pageIntro(state, title.text) : {}) } } : {}),
+      ...(starter ? { replaces: { importedFrom: wordpressId(p)!, title: starter.title, rootIds: [...starter.rootIds], ...(heroFirst ? {} : pageIntro(state, title.text)) } } : {}),
       draft,
       ...(draftReason ? { draftReason } : {}),
       sections,
       ...(widgets.length ? { widgets } : {}),
+      ...(heroFirst ? { heroFirst: true as const } : {}),
       ...(socialImage ? { socialImage } : {}),
       ...(seo && Object.keys(seo).length ? { seo } : {}),
       notes
@@ -2570,7 +2580,7 @@ export function planOperations(plan: PostImportPlan, assetIds: Map<string, strin
   // once the entries it may link to are made too (#2278), each section named so a later update finds it (#2276).
   const pages = plan.pages.filter((p) => !p.existing);
   for (const p of pages) {
-    if (!p.intoHome && !p.replaces) ops.push({ type: 'page.create', pageId: p.pageId, title: p.title, route: p.route, layoutId: 'intro', ...(p.draft ? { draft: true } : {}), ...(p.liveAddress ? { liveAddress: true } : {}) } as EditOperation);
+    if (!p.intoHome && !p.replaces) ops.push({ type: 'page.create', pageId: p.pageId, title: p.title, route: p.route, ...(p.heroFirst ? {} : { layoutId: 'intro' }), ...(p.draft ? { draft: true } : {}), ...(p.liveAddress ? { liveAddress: true } : {}) } as EditOperation);
     const socialImage = p.socialImage ? assetIds.get(p.socialImage) : undefined;
     // Home has settings of its own already, so what the source resets is reset there too.
     const seo = { ...seoFields(p.seo, !!p.intoHome || !!p.replaces), ...(socialImage ? { socialImage } : {}) };
