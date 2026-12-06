@@ -2,7 +2,8 @@ import { Fragment, useEffect, useId, useMemo, useRef, useState, type ReactNode }
 import type { ProjectState, SiteRedirect } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { isDraftEntry, siteEntries } from '@shared/collections';
-import { loopText, redirectRecords, redirectTargetProblem, resolveRedirects, splitRedirectTarget, type LiveRedirect, type RedirectProblem } from '@shared/redirects';
+import { loopText, redirectRecords, redirectTargetKey, redirectTargetProblem, resolveRedirects, splitRedirectTarget, type LiveRedirect, type RedirectProblem } from '@shared/redirects';
+import { RSS_HREF } from '@shared/rss-files';
 import { isDraftPage } from '@generator/index';
 import { runsOnNode } from '@shared/deploy-target';
 import { ArrowRight, CircleAlert, Search, TriangleAlert, X } from 'lucide-react';
@@ -834,7 +835,7 @@ export function RedirectsFields({ state, problems, revision }: { state: ProjectS
                     {r.temporary || throughTemporary ? <span className="badge">Temporary (302)</span> : 'Permanent (301)'}
                     {throughTemporary ? ' through a temporary one' : ''}
                     {where.draft ? ' · to a draft, not exported yet' : ''}
-                    {waiting.has(r.from) ? ` · not exported until a post is published in ${waiting.get(r.from)}` : ''}
+                    {waiting.has(r.from) ? (redirectTargetKey(waiting.get(r.from)!) === RSS_HREF ? ' · not exported until the website has its feed (a public URL and a published post in its feed)' : ` · not exported until a post is published in ${waiting.get(r.from)}`) : ''}
                   </div>
                   {heir && <div className="so-redirect-meta">Draft “{heir.title}” takes it over once published</div>}
                 </div>

@@ -2027,11 +2027,16 @@ export interface PostImportDownloads {
   failed: number;
 }
 
-/** The old site's category and tag archive addresses an import keeps working (see PostImportPreview.archiveRedirects). */
+/**
+ * The old site's category and tag archive addresses an import keeps working (see PostImportPreview.archiveRedirects),
+ * and its feed's (#3660): `feed` is the old feed address the import sends to the website's feed, and one that can't
+ * keep working is among the `lost`.
+ */
 export interface PostImportArchiveRedirects {
   kept: number;
   pending: number;
   lost: Array<{ from: string; reason: string }>;
+  feed?: string;
 }
 
 /** What importing does with posts already in the project: leaves them as they are, or updates each from the source. */
