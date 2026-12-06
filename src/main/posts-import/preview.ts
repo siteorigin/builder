@@ -45,7 +45,9 @@ const newTerms = (plan: PostImportPlan) => ({ categories: plan.newTerms.categori
 const archiveRedirects = (plan: PostImportPlan) => ({
   kept: plan.archiveRedirects.length,
   pending: plan.archiveRedirects.filter((r) => r.pending).length,
-  lost: plan.archiveRedirectsLost.map(({ from, reason }) => ({ from, reason }))
+  // The old site's feed among them when it can't keep working, with its reason (#3660).
+  lost: [...plan.archiveRedirectsLost.map(({ from, reason }) => ({ from, reason })), ...(plan.feedRedirect?.lost ? [{ from: plan.feedRedirect.from, reason: plan.feedRedirect.lost }] : [])],
+  ...(plan.feedRedirect && !plan.feedRedirect.lost ? { feed: plan.feedRedirect.from } : {})
 });
 
 /**

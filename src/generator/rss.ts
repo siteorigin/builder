@@ -45,7 +45,7 @@ import { entryArticle } from './checks';
 import { showsBody } from './entry-template';
 import { perRun } from './structured-data';
 import { publishedState } from './index';
-import { RSS_FILE, collectionFeedFile } from '@shared/rss-files';
+import { RSS_FILE, collectionFeedFile, hasFeedEntries, siteFeedGap } from '@shared/rss-files';
 
 export { COLLECTION_FEEDS_DIR, RSS_FILE, RSS_HREF, RSS_PATH, collectionFeedFile, collectionFeedPath, isRssPath } from '@shared/rss-files';
 
@@ -415,19 +415,8 @@ function feedEntries(live: ProjectState) {
   return siteEntries(live).filter(({ collection }) => inSiteFeed(collection.settings));
 }
 
-/** Whether the website would have a feed once it has a public URL: it has a published entry the feed lists. */
-export function hasFeedEntries(state: ProjectState): boolean {
-  return feedEntries(publishedState(state)).length > 0;
-}
-
-/**
- * What the site's feed still waits for, a public URL and then a published entry it lists, or null when the website has
- * it: a `feed` link goes to it only then, and the link picker says which (#3139).
- */
-export function siteFeedGap(state: ProjectState): 'public-url' | 'entries' | null {
-  if (!publicUrl(state.site)) return 'public-url';
-  return hasFeedEntries(state) ? null : 'entries';
-}
+// Whether the website has its feed is the shared code's, since an old address can lead to it (shared/redirects.ts).
+export { hasFeedEntries, siteFeedGap };
 
 /** Whether the website has its feed, worked out once per state in a run, however many links go to it. */
 export function hasSiteFeed(state: ProjectState): boolean {

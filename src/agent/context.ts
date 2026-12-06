@@ -28,7 +28,8 @@ import { familyUses, projectFontFamilies } from '@shared/fonts';
 import { catalogueEntries, getTheme } from '@catalogue/index';
 import { hasCollections } from '@shared/entry-feed';
 import { collectionHasBody, collectionKind, hasArchivePages, hasDetailPages, inSiteFeed, isDraftEntry, isSyncedCollection, keptPublishedAddresses, pagesPrefix, siteEntries } from '@shared/collections';
-import { libraryFileAt, loopText, redirectRecord, VIA_SHOWN, redirectSourceProblem, resolveRedirects, type RedirectProblem } from '@shared/redirects';
+import { libraryFileAt, loopText, redirectRecord, VIA_SHOWN, redirectSourceProblem, redirectTargetKey, resolveRedirects, type RedirectProblem } from '@shared/redirects';
+import { RSS_HREF } from '@shared/rss-files';
 import { MAX_RESULT_CHARS } from './result';
 import { archivePages } from '@shared/archives';
 import { teaserFields } from '@shared/page-teasers';
@@ -347,7 +348,11 @@ export function redirectsRead(state: ProjectState, offset = 0, room = MAX_RESULT
         Object.assign(row, { leadsTo: at.to + at.query + at.hash, title: at.title, ...(at.hops ? { via: at.via } : {}), ...(at.temporary && !rule.temporary ? { sentAsTemporary: true } : {}) });
         if ((at.page && isDraftPage(state, at.page)) || (at.entry && isDraftEntry(at.entry.entry))) row.inactive = 'it leads to a draft, so the website leaves it out until that is published';
         else if (exported && !exported.has(key)) row.inactive = 'the published website has something else at this address, so it leaves this redirect out';
-      } else if (problem?.kind === 'pending') row.inactive = `it leads to ${problem.to}, the archive of a term no published entry is filed under yet, so the website leaves it out until one is published`;
+      } else if (problem?.kind === 'pending')
+        row.inactive =
+          redirectTargetKey(problem.to) === RSS_HREF
+            ? `it leads to the site's feed (${problem.to}), which the website has only with a public URL and a published post, so it leaves this redirect out until then`
+            : `it leads to ${problem.to}, the archive of a term no published entry is filed under yet, so the website leaves it out until one is published`;
       else if (problem) row.problem = redirectProblemText(problem);
     }
     return row;

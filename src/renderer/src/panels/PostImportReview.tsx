@@ -2,6 +2,7 @@ import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactNo
 import { CircleCheck, Download, FileDown, TriangleAlert } from 'lucide-react';
 import type { PostImportDestination, PostImportExisting, PostImportKind, PostImportPreview, PostImportPreviewPage, PostImportPreviewPost, PostImportResult, PostImportReviewResult, PostReadProgress, PostReadProgressEvent } from '@shared/api';
 import { formatCalendarDate } from '@shared/dates';
+import { RSS_HREF } from '@shared/rss-files';
 import { blogMenuLabel, blogMenuOffer, blogMenuSaid } from '../lib/page-navigation';
 import { api, getState, openPage, setState, toast, undoAction, useStore } from '../store';
 import { openSiteSettings } from '../lib/site-settings';
@@ -902,7 +903,8 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
       .filter(Boolean)
       .join(' · ');
     // None kept at all, only lost: the loss says it whole rather than after a "None keep working".
-    if (!now && !later) return addressesLost ? '' : 'None keep working';
+    // The old feed says itself on its own line (#3660).
+    if (!now && !later) return addressesLost || chosen.archiveRedirects.feed ? '' : 'None keep working';
     return now ? `${plural(now, 'keeps', 'keep')} working${later ? ` · ${later}` : ''}` : `${later.charAt(0).toUpperCase()}${later.slice(1)}`;
   })();
   // The pages a choice puts the export's over: Home, and the starter's pages it replaces (#2155, #3097).
@@ -1260,7 +1262,7 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
               )}
             </>
           ],
-          (postAddresses.kept > 0 || postAddresses.lost > 0 || chosen.archiveRedirects.kept > 0 || chosen.archiveRedirects.lost.length > 0 || preview.pageAddresses.kept > 0 || preview.pageAddresses.lost > 0) && [
+          (postAddresses.kept > 0 || postAddresses.lost > 0 || chosen.archiveRedirects.kept > 0 || chosen.archiveRedirects.lost.length > 0 || !!chosen.archiveRedirects.feed || preview.pageAddresses.kept > 0 || preview.pageAddresses.lost > 0) && [
             'Old addresses',
             <>
               {addressesSaid}
@@ -1271,6 +1273,11 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
                     {lostAt ? jump(lostAt, addressesSaid ? `${addressesLost.toLocaleString()} can’t` : `${addressesLost.toLocaleString()} can’t keep working`, `${plural(addressesLost, 'old address', 'old addresses')} can’t keep working: go to the list that says why`) : addressesSaid ? `${addressesLost.toLocaleString()} can’t` : `${addressesLost.toLocaleString()} can’t keep working`}
                   </span>
                 </>
+              )}
+              {chosen.archiveRedirects.feed && (
+                <div data-testid="post-import-feed">
+                  The old feed, <code>{chosen.archiveRedirects.feed}</code>, goes to the website’s feed (<code>{RSS_HREF}</code>) whenever the website has one: it needs a public URL and a published post.
+                </div>
               )}
               {chosen.archiveRedirects.lost.length > 0 && (
                 <ul className="import-summary-list" data-testid="post-import-archives-lost">
