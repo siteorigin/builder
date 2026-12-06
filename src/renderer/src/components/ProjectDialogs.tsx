@@ -1100,7 +1100,6 @@ function NewProjectForm({ onClose, redesign }: { onClose: () => void; redesign?:
     attempt.current = id;
     setProblem(null);
     setCancelling(false);
-    setToolsMissing(false);
     stepRef.current = 'files';
     setStepSince(Date.now());
     setProgress({ step: 'files', message: 'Preparing project files…' });

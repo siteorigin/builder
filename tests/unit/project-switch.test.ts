@@ -90,6 +90,7 @@ beforeEach(() => {
   env.onFork = null;
 });
 afterEach(async () => {
+  vi.restoreAllMocks();
   for (const c of controllers.splice(0)) await c.close();
   workers.splice(0);
   dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }));
@@ -276,17 +277,23 @@ describe('opening a project that cannot be read while another is open', () => {
   });
 });
 
-/** Hold the new project's setup (only that one) until the test lets it finish. */
+/**
+ * Hold the new project's setup (only that one) once it holds its lock, before the switch to it, until the test lets it
+ * go on. Its website tools are set up after the switch (#3830), so the hold is on the lock being taken.
+ */
 function holdSetup() {
   let release!: () => void;
+  const acquire = ProjectSession.prototype.acquireLock;
   const started = new Promise<string>((resolve) => {
-    env.prepare = (dir, signal) =>
-      new Promise<void>((done) => {
-        env.prepare = null;
-        resolve(dir);
+    const spy = vi.spyOn(ProjectSession.prototype, 'acquireLock').mockImplementation(async function (this: InstanceType<typeof ProjectSession>, ...args: Parameters<typeof acquire>) {
+      spy.mockRestore();
+      const taken = await acquire.apply(this, args);
+      await new Promise<void>((done) => {
+        resolve(this.dir);
         release = done;
-        signal?.addEventListener('abort', () => done());
       });
+      return taken;
+    });
   });
   return { started, release: () => release() };
 }
@@ -473,15 +480,18 @@ describe('a new project made while another is open', () => {
     const { c } = controller();
     const open = await openCurrent(c, current);
     const started: string[] = [];
-    // Each install runs until it is called off.
-    env.prepare = (dir, signal) =>
-      new Promise<void>((done) => {
-        started.push(dir);
-        signal?.addEventListener('abort', () => done());
-      });
+    // Each holds its new project's lock until it is called off, before the switch to it.
+    const creations = (c as unknown as { creations: Map<unknown, AbortController> }).creations;
+    const acquire = ProjectSession.prototype.acquireLock;
+    vi.spyOn(ProjectSession.prototype, 'acquireLock').mockImplementation(async function (this: InstanceType<typeof ProjectSession>, ...args: Parameters<typeof acquire>) {
+      const taken = await acquire.apply(this, args);
+      started.push(this.dir);
+      while (![...creations.values()].every((a) => a.signal.aborted)) await new Promise((r) => setTimeout(r, 5));
+      return taken;
+    });
     const first = c.create(orchid(parent));
     const second = c.create({ ...orchid(parent), name: 'Second Garden' });
-    await until(() => started.length === 2, 'both installs');
+    await until(() => started.length === 2, 'both locks');
     await c.stopCreating();
     expect(c.isCreating).toBe(false);
     expect((await first).ok).toBe(false);

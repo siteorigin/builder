@@ -20,7 +20,9 @@ vi.mock('electron', () => ({
   dialog: {},
   shell: {}
 }));
-const settings = vi.hoisted(() => ({ recentsFail: false, recents: 0 }));
+// `atTrust` runs as the new project is trusted, once it holds its lock and before the switch to it: the last point an
+// attempt can still be called off or fail, since its website tools are set up once the editor has it (#3830).
+const settings = vi.hoisted(() => ({ recentsFail: false, recents: 0, atTrust: null as null | ((dir: string) => Promise<void> | void) }));
 vi.mock('../../src/main/settings', () => ({
   addRecent: async () => {
     settings.recents++;
@@ -30,7 +32,9 @@ vi.mock('../../src/main/settings', () => ({
     if (settings.recentsFail) throw new Error('EACCES: permission denied, open settings.json');
   },
   isTrusted: async () => true,
-  trust: async () => undefined,
+  trust: async (dir: string) => {
+    await settings.atTrust?.(dir);
+  },
   loadSettings: async () => ({ settings: { developerMode: false } })
 }));
 // The website tools install stands in for npm: by default it finishes at once; a test can make it wait for Cancel,
@@ -40,13 +44,17 @@ vi.mock('../../src/main/settings', () => ({
 const deps = vi.hoisted(() => ({
   run: null as null | ((dir: string, signal?: AbortSignal) => Promise<void>),
   previewFails: false,
-  ready: true,
+  // Whether the tools are found set up: by default, once an install into the folder has finished.
+  ready: null as boolean | null,
+  installed: new Set<string>(),
   installs: 0,
   starts: 0,
   staged: [] as Array<{ dir: string; held: string[]; discarded: boolean; files: Record<string, string> }>,
   discard: null as null | (() => Promise<void>),
   atInstall: null as null | { manifest: boolean; lock: boolean },
-  onStage: null as null | (() => void)
+  onStage: null as null | (() => void),
+  // The site's document as each preview server found it when it started.
+  startedWith: [] as string[]
 }));
 vi.mock('../../src/main/runtime/manager', async () => {
   const { existsSync, readdirSync } = await import('node:fs');
@@ -57,10 +65,11 @@ vi.mock('../../src/main/runtime/manager', async () => {
     const run = deps.run;
     deps.run = null;
     await run?.(dir, signal);
+    deps.installed.add(dir);
   };
   return {
     nativeCheckStuck: () => false,
-    dependenciesReady: async () => deps.ready,
+    dependenciesReady: async (dir: string) => deps.ready ?? deps.installed.has(dir),
     prepareDependencies,
     previewOutputReady: async () => {},
     stageDependencies: (dir: string, files: Record<string, string>, signal?: AbortSignal) => {
@@ -85,6 +94,8 @@ vi.mock('../../src/main/runtime/manager', async () => {
       notifyRevision() {}
       async start() {
         deps.starts++;
+        const { readFileSync } = await import('node:fs');
+        deps.startedWith.push(readFileSync(`${this.dir}/siteorigin/site.json`, 'utf8'));
         if (!deps.previewFails) return;
         // It got as far as writing its own output into the project.
         const { mkdirSync, writeFileSync } = await import('node:fs');
@@ -102,7 +113,7 @@ const { ToolsDownloadError } = await import('../../src/main/runtime/availability
 const { ProjectLockedError, ProjectSession } = await import('../../src/main/project/session');
 const { projectFolderName } = await import('@shared/project-name');
 
-type Step = 'files' | 'dependencies' | 'preview';
+type Step = 'files' | 'preview';
 
 const dirs: string[] = [];
 const controllers: InstanceType<typeof Controller>[] = [];
@@ -110,14 +121,17 @@ const controllers: InstanceType<typeof Controller>[] = [];
 afterEach(async () => {
   deps.run = null;
   deps.previewFails = false;
-  deps.ready = true;
+  deps.ready = null;
+  deps.installed.clear();
   deps.installs = 0;
   deps.starts = 0;
   deps.staged = [];
   deps.discard = null;
   deps.atInstall = null;
   deps.onStage = null;
+  deps.startedWith = [];
   settings.recentsFail = false;
+  settings.atTrust = null;
   settings.recents = 0;
   vi.restoreAllMocks();
   for (const c of controllers.splice(0)) await c.close();
@@ -165,14 +179,24 @@ const untilCancelled = (dir: string, signal?: AbortSignal) => {
   });
 };
 
+/** Press Cancel while the project's files are written, or once it holds its lock, the last point before the switch. */
+function cancelAt(c: InstanceType<typeof Controller>, hooks: { cancelAt: Step | null }, step: 'files' | 'lock') {
+  if (step === 'files') hooks.cancelAt = 'files';
+  else
+    settings.atTrust = () => {
+      settings.atTrust = null;
+      c.cancelCreate();
+    };
+}
+
 describe('New project after Cancel', () => {
-  for (const step of ['files', 'dependencies'] as const) {
-    it(`keeps an empty folder the author made, empty, when cancelled during ${step}, and the same settings then create the project`, async () => {
+  for (const step of ['files', 'lock'] as const) {
+    const during = step === 'files' ? 'while its files are written' : 'once it holds its lock';
+    it(`keeps an empty folder the author made, empty, when cancelled ${during}, and the same settings then create the project`, async () => {
       const { c, parent, hooks } = setup();
       const dir = join(parent, 'meadow-studio');
       mkdirSync(dir);
-      hooks.cancelAt = step;
-      if (step === 'dependencies') deps.run = untilCancelled;
+      cancelAt(c, hooks, step);
       const r = await c.create(opts(parent));
       expect(r).toEqual({ ok: false, message: 'Canceled.' });
       expect(existsSync(dir)).toBe(true);
@@ -184,11 +208,10 @@ describe('New project after Cancel', () => {
       expect(existsSync(join(dir, 'siteorigin.project.json'))).toBe(true);
     });
 
-    it(`removes a folder the app made when cancelled during ${step}, and the same settings then create the project`, async () => {
+    it(`removes a folder the app made when cancelled ${during}, and the same settings then create the project`, async () => {
       const { c, parent, hooks } = setup();
       const dir = join(parent, 'meadow-studio');
-      hooks.cancelAt = step;
-      if (step === 'dependencies') deps.run = untilCancelled;
+      cancelAt(c, hooks, step);
       expect(await c.create(opts(parent))).toEqual({ ok: false, message: 'Canceled.' });
       expect(existsSync(dir)).toBe(false);
       expect(readdirSync(parent)).toEqual([]);
@@ -203,8 +226,7 @@ describe('New project after Cancel', () => {
     const dir = join(parent, 'meadow-studio');
     mkdirSync(dir);
     const released = vi.spyOn(ProjectSession.prototype, 'releaseLock');
-    hooks.cancelAt = 'dependencies';
-    deps.run = untilCancelled;
+    cancelAt(c, hooks, 'lock');
     expect((await c.create(opts(parent))).ok).toBe(false);
     // The session never reached the editor, so closing the editor's project could not release it.
     expect(released).toHaveBeenCalledTimes(1);
@@ -221,8 +243,7 @@ describe('New project after Cancel', () => {
       atClose.push(readdirSync(dir).sort());
       return close.call(this);
     });
-    hooks.cancelAt = 'dependencies';
-    deps.run = untilCancelled;
+    cancelAt(c, hooks, 'lock');
     expect((await c.create(opts(parent))).ok).toBe(false);
     // Until the lock goes no other app can open the folder as a project, and once it goes there is none to open.
     expect(atClose).toEqual([['.siteorigin']]);
@@ -232,6 +253,7 @@ describe('New project after Cancel', () => {
   it('installs the website tools beside the project while its sample photos are encoded, before its documents', async () => {
     const { c, parent } = setup();
     expect(await c.create(opts(parent))).toEqual({ ok: true });
+    await vi.waitFor(() => expect(deps.starts).toBe(1), { timeout: 5000 });
     expect(deps.staged).toHaveLength(1);
     const [staged] = deps.staged;
     expect(staged.dir).toBe(join(parent, 'meadow-studio'));
@@ -254,6 +276,7 @@ describe('New project after Cancel', () => {
   it('installs the website tools in the project after its files, as before, when no photos are encoded', async () => {
     const { c, parent } = setup();
     expect(await c.create({ ...opts(parent), sampleImages: false })).toEqual({ ok: true });
+    await vi.waitFor(() => expect(deps.starts).toBe(1), { timeout: 5000 });
     expect(deps.staged).toEqual([]);
     expect(deps.installs).toBe(1);
     // In the project once its documents are written and it holds its lock.
@@ -310,43 +333,142 @@ describe('New project after Cancel', () => {
 
   it('a creation that ends while a later one runs leaves that later one cancellable', async () => {
     const { c, parent } = setup();
-    let failFirst!: () => void;
-    deps.run = () => new Promise<void>((_resolve, reject) => (failFirst = () => reject(new Error('Installing dependencies failed (exit 1).'))));
+    // Each waits once it holds its lock: the first until it fails, the second until it is let go on.
+    let failFirst!: (e: Error) => void;
+    let goOn!: () => void;
+    settings.atTrust = (d) =>
+      new Promise<void>((resolve, reject) => {
+        if (d.endsWith('first-light')) failFirst = reject;
+        else goOn = resolve;
+      });
     const first = c.create({ ...opts(parent), name: 'First Light' });
     await vi.waitFor(() => expect(failFirst).toBeTypeOf('function'), { timeout: 5000 });
-    deps.run = untilCancelled;
     const second = c.create(opts(parent));
-    await vi.waitFor(() => expect(existsSync(join(parent, 'meadow-studio', 'node_modules'))).toBe(true), { timeout: 5000 });
-    failFirst();
+    await vi.waitFor(() => expect(goOn).toBeTypeOf('function'), { timeout: 5000 });
+    failFirst(new Error('EIO: i/o error, write'));
     expect((await first).ok).toBe(false);
     c.cancelCreate();
+    goOn();
     expect(await second).toEqual({ ok: false, message: 'Canceled.' });
     expect(readdirSync(parent)).toEqual([]);
   });
 
   for (const starter of ['business', 'blank'] as const) {
-    it(`leaves nothing behind when Cancel lands just as the website tools finish, the last moment it can stop (${starter} starter)`, async () => {
+    it(`opens the project and sets its tools up when Cancel lands as the switch to it is made, too late to stop it (${starter} starter)`, async () => {
       const { c, parent } = setup();
       const dir = join(parent, 'meadow-studio');
       mkdirSync(dir);
-      const settings = { ...opts(parent), starter };
-      // Everything creating a project writes before the preview starts is in the folder when this Cancel lands.
-      deps.run = async (d) => {
-        mkdirSync(join(d, 'node_modules', '.bin'), { recursive: true });
-        writeFileSync(join(d, 'node_modules', '.package-lock.json'), '{}');
-        mkdirSync(join(d, '.siteorigin', 'cache'), { recursive: true });
-        writeFileSync(join(d, '.siteorigin', 'cache', 'deps.json'), '{}');
+      // The switch closes the open project (none here) once it can no longer be called off: Cancel lands then.
+      const close = c.close.bind(c);
+      vi.spyOn(c, 'close').mockImplementationOnce(() => {
         c.cancelCreate();
-      };
-      expect(await c.create(settings)).toEqual({ ok: false, message: 'Canceled.' });
-      expect(readdirSync(dir)).toEqual([]);
-      expect(await c.create(settings)).toEqual({ ok: true });
+        return close();
+      });
+      expect(await c.create({ ...opts(parent), starter })).toEqual({ ok: true });
+      expect(c.session!.dir).toBe(dir);
+      await vi.waitFor(() => expect(deps.starts).toBe(1), { timeout: 5000 });
+      expect(deps.installs).toBe(1);
+      expect(deps.staged.map((x) => x.discarded)).toEqual(starter === 'business' ? [false] : []);
+      expect(existsSync(join(dir, 'siteorigin.project.json'))).toBe(true);
     });
   }
 });
 
+describe('New project whose editor opens before its website tools are set up (#3830)', () => {
+  /** npm holds until the test lets it finish, and says whether it was called off meanwhile. */
+  const holdInstall = () => {
+    const held = { started: false, stopped: false, finish: () => {} };
+    deps.run = (_d, signal) =>
+      new Promise<void>((resolve, reject) => {
+        held.started = true;
+        held.finish = resolve;
+        signal?.addEventListener('abort', () => {
+          held.stopped = true;
+          reject(new Error('Canceled'));
+        });
+      });
+    return held;
+  };
+
+  for (const sampleImages of [true, false]) {
+    it(`opens the editor, writable, while the tools are set up, and previews what was saved meanwhile (${sampleImages ? 'installed beside it' : 'installed in it'})`, async () => {
+      const { c, parent, hooks } = setup();
+      const dir = join(parent, 'meadow-studio');
+      const install = holdInstall();
+      // The create call returns with npm still running.
+      expect(await c.create({ ...opts(parent), sampleImages })).toEqual({ ok: true });
+      expect(c.session!.dir).toBe(dir);
+      expect(c.session!.readOnly).toBeFalsy();
+      expect(hooks.sent.some((m) => m.channel === 'project:changed' && (m.payload as { dir: string }).dir === dir)).toBe(true);
+      await vi.waitFor(() => expect(install.started).toBe(true), { timeout: 5000 });
+      expect(c.snapshot()!.runtime).toMatchObject({ state: 'preparing' });
+      expect(deps.starts).toBe(0);
+      expect(deps.staged).toHaveLength(sampleImages ? 1 : 0);
+      // An edit made meanwhile is saved as any other.
+      expect((await c.apply({ operations: [{ type: 'site.update', name: 'Meadow Light' }] }, { label: 'Rename' })).ok).toBe(true);
+      expect(readFileSync(join(dir, 'siteorigin', 'site.json'), 'utf8')).toContain('Meadow Light');
+      install.finish();
+      // The preview starts once the tools are set up, from the files as the edit left them.
+      await vi.waitFor(() => expect(deps.starts).toBe(1), { timeout: 5000 });
+      expect(deps.startedWith[0]).toContain('Meadow Light');
+      expect(install.stopped).toBe(false);
+      expect(deps.staged.map((x) => x.discarded)).toEqual(sampleImages ? [false] : []);
+    });
+  }
+
+  it('stops setting the tools up when the project is closed, and keeps the project', async () => {
+    const { c, parent } = setup();
+    const dir = join(parent, 'meadow-studio');
+    const install = holdInstall();
+    expect(await c.create(opts(parent))).toEqual({ ok: true });
+    await vi.waitFor(() => expect(install.started).toBe(true), { timeout: 5000 });
+    await c.close();
+    expect(install.stopped).toBe(true);
+    expect(c.session).toBeNull();
+    expect(deps.starts).toBe(0);
+    expect(existsSync(join(dir, 'siteorigin.project.json'))).toBe(true);
+  });
+
+  it('stops setting the tools up when another app takes the project over, and keeps the project', async () => {
+    const { c, parent } = setup();
+    const dir = join(parent, 'meadow-studio');
+    const install = holdInstall();
+    expect(await c.create(opts(parent))).toEqual({ ok: true });
+    await vi.waitFor(() => expect(install.started).toBe(true), { timeout: 5000 });
+    writeFileSync(join(dir, '.siteorigin', 'lock.json'), theirLock);
+    c.session!.emit('lock-lost');
+    await vi.waitFor(() => expect(install.stopped).toBe(true), { timeout: 5000 });
+    expect(deps.starts).toBe(0);
+    expect(existsSync(join(dir, 'siteorigin.project.json'))).toBe(true);
+    expect(readFileSync(join(dir, '.siteorigin', 'lock.json'), 'utf8')).toBe(theirLock);
+  });
+
+  it('drops the install made beside it when its tools are found set up already, and starts the preview', async () => {
+    const { c, parent } = setup();
+    deps.ready = true;
+    expect(await c.create(opts(parent))).toEqual({ ok: true });
+    await vi.waitFor(() => expect(deps.starts).toBe(1), { timeout: 5000 });
+    expect(deps.installs).toBe(0);
+    expect(deps.staged.map((x) => x.discarded)).toEqual([true]);
+  });
+});
+
 describe('New project after a recoverable failure', () => {
-  it('leaves an empty folder the author made empty when the website tools fail to install, and a retry works', async () => {
+  it('leaves an empty folder the author made empty when setting it up fails before the switch, and a retry works', async () => {
+    const { c, parent } = setup();
+    const dir = join(parent, 'meadow-studio');
+    mkdirSync(dir);
+    settings.atTrust = () => {
+      settings.atTrust = null;
+      throw Object.assign(new Error('EIO: i/o error, write'), { code: 'EIO' });
+    };
+    const r = await c.create(opts(parent));
+    expect(r.ok).toBe(false);
+    expect(readdirSync(dir)).toEqual([]);
+    expect(await c.create(opts(parent))).toEqual({ ok: true });
+  });
+
+  it('stays open when its website tools fail to install, its preview saying so, and Try again sets them up', async () => {
     const { c, parent } = setup();
     const dir = join(parent, 'meadow-studio');
     mkdirSync(dir);
@@ -355,10 +477,14 @@ describe('New project after a recoverable failure', () => {
       writeFileSync(join(d, 'node_modules', 'vite', 'package.json'), '{}');
       throw new Error('Installing dependencies failed (exit 1). npm ERR! code E500');
     };
-    const r = await c.create(opts(parent));
-    expect(r.ok).toBe(false);
-    expect(readdirSync(dir)).toEqual([]);
     expect(await c.create(opts(parent))).toEqual({ ok: true });
+    await vi.waitFor(() => expect(c.snapshot()!.runtime.state).toBe('error'), { timeout: 5000 });
+    expect(c.session!.dir).toBe(dir);
+    expect(existsSync(join(dir, 'siteorigin.project.json'))).toBe(true);
+    expect(deps.starts).toBe(0);
+    await c.startRuntime();
+    expect(deps.installs).toBe(2);
+    expect(deps.starts).toBe(1);
   });
 });
 
@@ -372,23 +498,22 @@ describe('New project when the website tools cannot be downloaded', () => {
   it('opens the new project for editing with its preview saying what is missing, and Try again sets the tools up', async () => {
     const { c, parent, hooks } = setup();
     const dir = join(parent, 'meadow-studio');
-    deps.ready = false;
     deps.run = offline;
     expect(await c.create(opts(parent))).toEqual({ ok: true });
     expect(c.session!.dir).toBe(dir);
     expect(c.session!.readOnly).toBeFalsy();
     expect(existsSync(join(dir, 'siteorigin.project.json'))).toBe(true);
     expect(settings.recents).toBe(1);
+    const error = { state: 'error', message: 'The website tools could not be downloaded. Check your internet connection and try again. A connection is only needed once.' };
+    await vi.waitFor(() => expect(c.snapshot()!.runtime).toMatchObject(error), { timeout: 5000 });
     // One install, and no preview started without its tools.
     expect(deps.installs).toBe(1);
     expect(deps.starts).toBe(0);
-    const error = { state: 'error', message: 'The website tools could not be downloaded. Check your internet connection and try again. A connection is only needed once.' };
-    expect(c.snapshot()!.runtime).toMatchObject(error);
-    // The editor opens with it: the first snapshot it gets already says so.
-    const first = hooks.sent.find((m) => m.channel === 'project:changed')?.payload as { runtime: unknown };
-    expect(first.runtime).toMatchObject(error);
-    expect(hooks.sent.filter((m) => m.channel === 'runtime:status').map((m) => m.payload)).toEqual([expect.objectContaining(error)]);
-    // The switch to it is told as opening the project, not as starting a preview that waits for its tools.
+    // The preview said the tools were being set up, then what is missing.
+    const statuses = hooks.sent.filter((m) => m.channel === 'runtime:status').map((m) => m.payload as { state: string });
+    expect(statuses.findIndex((p) => p.state === 'preparing')).toBeGreaterThan(-1);
+    expect(statuses.at(-1)).toMatchObject(error);
+    // The switch to it is told as opening the project.
     const steps = hooks.sent.filter((m) => m.channel === 'create:progress').map((m) => m.payload as { step: string; message: string });
     expect(steps.filter((p) => p.step === 'preview').map((p) => p.message)).toEqual(['Opening the project…']);
 
@@ -406,43 +531,33 @@ describe('New project when the website tools cannot be downloaded', () => {
       throw Object.assign(new Error('npm made no progress for 6 minutes, so it was stopped.'), { code: 'ESTALLED' });
     };
     expect(await c.create(opts(parent))).toEqual({ ok: true });
-    expect(c.snapshot()!.runtime).toMatchObject({ state: 'error', message: expect.stringMatching(/^Setting up the website tools stopped making progress/) });
+    await vi.waitFor(() => expect(c.snapshot()!.runtime).toMatchObject({ state: 'error', message: expect.stringMatching(/^Setting up the website tools stopped making progress/) }), { timeout: 5000 });
     await c.startRuntime();
     expect(deps.installs).toBe(2);
     expect(deps.starts).toBe(1);
   });
+});
 
-  it('removes the project as before when Cancel lands as the download fails', async () => {
+describe('New project whose lock another app takes before the editor has it', () => {
+  it('does not open the project when its lock is no longer this app’s once it is set up', async () => {
     const { c, parent } = setup();
     const dir = join(parent, 'meadow-studio');
     mkdirSync(dir);
-    deps.run = async (d) => {
-      c.cancelCreate();
-      return offline(d);
-    };
-    expect((await c.create(opts(parent))).ok).toBe(false);
-    expect(readdirSync(dir)).toEqual([]);
-    expect(c.session).toBeNull();
-  });
-
-  it('does not open the project when its lock is no longer this app’s as the download fails', async () => {
-    const { c, parent } = setup();
-    const dir = join(parent, 'meadow-studio');
-    mkdirSync(dir);
-    deps.run = async (d) => {
-      vi.spyOn(ProjectSession.prototype, 'stillOwner').mockResolvedValue(false);
-      return offline(d);
-    };
+    settings.atTrust = () => void vi.spyOn(ProjectSession.prototype, 'stillOwner').mockResolvedValue(false);
     expect((await c.create(opts(parent))).ok).toBe(false);
     expect(c.session).toBeNull();
     expect(deps.starts).toBe(0);
+    expect(deps.installs).toBe(0);
   });
 
   it('does not open the project when its lock stopped being this app’s while the open project closed for it', async () => {
     const { c, parent } = setup();
-    deps.run = offline;
-    // Still this app's when the download fails; another app's by the time the switch is made.
-    vi.spyOn(ProjectSession.prototype, 'stillOwner').mockResolvedValueOnce(true).mockResolvedValue(false);
+    // Still this app's until the switch; another app's by the time the open project has closed for it.
+    const close = c.close.bind(c);
+    vi.spyOn(c, 'close').mockImplementationOnce(() => {
+      vi.spyOn(ProjectSession.prototype, 'stillOwner').mockResolvedValue(false);
+      return close();
+    });
     const r = await c.create(opts(parent));
     expect(r.ok).toBe(false);
     expect(r.message).toMatch(/lock was taken or removed/);
@@ -450,20 +565,44 @@ describe('New project when the website tools cannot be downloaded', () => {
   });
 });
 
+/** Make handing the new project to the editor fail once, after the editor was given it. */
+function failAttach(c: InstanceType<typeof Controller>) {
+  const target = c as unknown as { attachShown: (...a: unknown[]) => Promise<void> };
+  const attachShown = target.attachShown;
+  vi.spyOn(target, 'attachShown').mockImplementationOnce(async function (...a: unknown[]) {
+    await attachShown.apply(c, a);
+    throw new Error('The project could not be shown.');
+  });
+}
+
 describe('New project when the preview fails to start', () => {
-  it('closes the project it had opened and leaves an author’s folder empty, and a retry works', async () => {
+  it('stays open, its preview saying so, and Try again starts it', async () => {
     const { c, parent } = setup();
     const dir = join(parent, 'meadow-studio');
     mkdirSync(dir);
     deps.previewFails = true;
-    deps.run = async (d) => {
-      mkdirSync(join(d, 'node_modules', 'vite'), { recursive: true });
-    };
+    expect(await c.create(opts(parent))).toEqual({ ok: true });
+    await vi.waitFor(() => expect(c.snapshot()!.runtime.state).toBe('error'), { timeout: 5000 });
+    expect(c.session!.dir).toBe(dir);
+    expect(existsSync(join(dir, 'siteorigin.project.json'))).toBe(true);
+    deps.previewFails = false;
+    await c.startRuntime();
+    expect(deps.starts).toBe(2);
+  });
+});
+
+describe('New project when handing it to the editor fails', () => {
+  it('closes the project it had opened and leaves an author’s folder empty, and a retry works', async () => {
+    const { c, parent } = setup();
+    const dir = join(parent, 'meadow-studio');
+    mkdirSync(dir);
+    failAttach(c);
     const r = await c.create(opts(parent));
-    expect(r).toEqual({ ok: false, message: 'The preview could not start.' });
+    expect(r).toEqual({ ok: false, message: 'The project could not be shown.' });
     expect(c.session).toBeNull();
     expect(readdirSync(dir)).toEqual([]);
-    deps.previewFails = false;
+    // Its website tools, handed over with it, never went into the folder.
+    expect(deps.staged.map((x) => x.discarded)).toEqual([true]);
     expect(await c.create(opts(parent))).toEqual({ ok: true });
   });
 
@@ -471,7 +610,7 @@ describe('New project when the preview fails to start', () => {
     const { c, parent } = setup();
     const dir = join(parent, 'meadow-studio');
     mkdirSync(dir);
-    deps.previewFails = true;
+    failAttach(c);
     let refuse = true;
     c.onSessionClosing = async () => {
       if (refuse) throw new Error('EIO: the workspace could not be saved');
@@ -537,11 +676,11 @@ describe('protecting what was already there', () => {
     const dir = join(parent, 'meadow-studio');
     mkdirSync(dir);
     // A blank project has no image notice and, before its preview, no preview output: these are someone else's.
-    deps.run = async (d) => {
+    settings.atTrust = (d) => {
       writeFileSync(join(d, 'NOTICE.md'), 'synced from elsewhere');
       mkdirSync(join(d, '.svelte-kit'));
       writeFileSync(join(d, '.svelte-kit', 'note.txt'), 'not the preview’s');
-      throw new Error('Installing dependencies failed (exit 1).');
+      throw new Error('EIO: i/o error, write');
     };
     expect((await c.create({ ...opts(parent), starter: 'blank' })).ok).toBe(false);
     expect(readdirSync(dir).sort()).toEqual(['.svelte-kit', 'NOTICE.md']);
@@ -549,20 +688,18 @@ describe('protecting what was already there', () => {
     expect(readFileSync(join(dir, '.svelte-kit', 'note.txt'), 'utf8')).toBe('not the preview’s');
   });
 
-  it('removes nothing when another app took the new project over while its tools were installing', async () => {
-    const { c, parent, hooks } = setup();
+  it('removes nothing when another app took the new project over while it was being set up', async () => {
+    const { c, parent } = setup();
     const dir = join(parent, 'meadow-studio');
     mkdirSync(dir);
     const theirs = theirLock;
     let before: string[] = [];
-    // Unlock in another window: the lock is now that app's.
-    deps.run = (d, signal) => {
+    // Unlock in another window: the lock is now that app's, and then Cancel is pressed.
+    settings.atTrust = (d) => {
       writeFileSync(join(d, '.siteorigin', 'lock.json'), theirs);
-      const installing = untilCancelled(d, signal);
       before = tree(d);
-      return installing;
+      c.cancelCreate();
     };
-    hooks.cancelAt = 'dependencies';
     expect(await c.create(opts(parent))).toEqual({ ok: false, message: `Canceled. The new project’s files were left in ${dir}.` });
     expect(tree(dir)).toEqual(before);
     expect(before).toContain('siteorigin.project.json');
@@ -575,11 +712,12 @@ describe('protecting what was already there', () => {
       const { c, parent } = setup();
       const dir = join(parent, 'meadow-studio');
       if (!made) mkdirSync(dir);
-      deps.run = async (d) => {
+      settings.atTrust = (d) => {
+        settings.atTrust = null;
         writeFileSync(join(d, 'notes.txt'), 'not the project’s');
         mkdirSync(join(d, 'Drafts'));
         writeFileSync(join(d, 'Drafts', 'plan.md'), 'mine');
-        throw new Error('Installing dependencies failed (exit 1).');
+        throw new Error('EIO: i/o error, write');
       };
       expect((await c.create(opts(parent))).ok).toBe(false);
       expect(readdirSync(dir).sort()).toEqual(['Drafts', 'notes.txt']);
@@ -700,13 +838,11 @@ describe('protecting what was already there', () => {
       if (to === dir) writeFileSync(join(dir, 'siteorigin.project.json'), '{}');
     }) as never);
     let before: string[] = [];
-    deps.run = (d, signal) => {
+    settings.atTrust = (d) => {
       writeFileSync(join(d, '.siteorigin', 'lock.json'), theirLock);
-      const installing = untilCancelled(d, signal);
       before = tree(d);
-      return installing;
+      c.cancelCreate();
     };
-    hooks.cancelAt = 'dependencies';
     expect((await c.create(opts(parent))).ok).toBe(false);
     expect(tree(dir)).toEqual(before);
   });
@@ -745,8 +881,8 @@ describe('protecting what was already there', () => {
         writeFileSync(join(dir, 'static', 'synced.txt'), 'theirs');
       }
     }) as never);
-    deps.run = async () => {
-      throw new Error('Installing dependencies failed (exit 1).');
+    settings.atTrust = () => {
+      throw new Error('EIO: i/o error, write');
     };
     expect((await c.create({ ...opts(parent), starter: 'blank' })).ok).toBe(false);
     expect(readdirSync(dir)).toEqual(['static']);
