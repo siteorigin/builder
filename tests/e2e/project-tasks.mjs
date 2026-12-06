@@ -1,7 +1,6 @@
-// Project tasks in the status bar's Notes & tasks popover (#2890): host toolbar shows Notes & tasks with both sections,
-// Cmd/Ctrl+K's Add a project task… and Project tasks open the popover at the composer or heading without switching
-// the right panel, and Publish -> Export files -> Before you publish -> View tasks closes Publish and opens the popover at Project
-// tasks with focus on its heading.
+// Project tasks in the toolbar's Notes & tasks popover (#2890): the host switches between Tasks and Notes.
+// Cmd/Ctrl+K opens the composer or the Tasks tab without switching the right panel, and Publish's View tasks
+// closes Publish, selects Tasks and focuses its tab.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { createProject, eventually, launch, MOD, scratch, showRightPanel, step, openPublishChecks } from './harness.mjs';
@@ -11,29 +10,31 @@ const { app, win, errors } = await launch(WORK);
 await createProject(win, { name: 'Task Studio', parentDir: join(WORK, 'sites'), starter: 'business' });
 
 const isFocused = (locator) => locator.evaluate((el) => el === document.activeElement);
-const notesBtn = win.locator('.status-bar .notes-btn');
-const popover = win.locator('.notes-popover');
+const notesBtn = win.getByRole('button', { name: /^Notes & tasks,/ });
+const popover = win.getByRole('dialog', { name: 'Notes & tasks', exact: true });
 const modal = win.locator('.modal');
 const composer = popover.locator('[data-task-composer]');
-const tasksHeading = popover.locator('[data-tasks-heading]');
+const tasksTab = popover.getByRole('tab', { name: /^Tasks(?:,|$)/ });
+const notesTab = popover.getByRole('tab', { name: /^Notes(?:,|$)/ });
+const taskTitle = 'Double-check the launch checklist';
 const dismissPopover = async () => {
-  // Escape belongs to a tooltip while it is open. Move focus and the pointer away from its control.
-  await tasksHeading.focus();
-  await tasksHeading.hover();
-  await win.locator('.tip').waitFor({ state: 'hidden' });
-  await tasksHeading.press('Escape');
+  await popover.getByRole('button', { name: 'Close', exact: true }).click();
   await popover.waitFor({ state: 'detached' });
 };
 
-step('status bar Notes & tasks opens with both Pinned notes and Project tasks sections');
-assert.equal(await notesBtn.getAttribute('aria-label'), 'Notes & tasks: none open');
+step('toolbar Notes & tasks opens and switches between Tasks and Notes');
+assert.equal(await notesBtn.getAttribute('aria-label'), 'Notes & tasks, nothing open');
 await notesBtn.click();
 await popover.waitFor();
-assert.equal(await popover.getByRole('heading', { name: 'Pinned notes', level: 3 }).count(), 1);
-assert.equal(await popover.getByRole('heading', { name: 'Project tasks', level: 3 }).count(), 1);
+await tasksTab.click();
+await composer.waitFor();
+assert.equal(await tasksTab.getAttribute('aria-selected'), 'true');
+await notesTab.click();
+await popover.getByText('Pin a note to this page', { exact: true }).waitFor();
+assert.equal(await notesTab.getAttribute('aria-selected'), 'true');
 await dismissPopover();
 
-step('Cmd/Ctrl+K and Publish open Project tasks in the status bar’s Notes & tasks popover without switching the right panel');
+step('Cmd/Ctrl+K and Publish open Tasks in the toolbar popover without switching the right panel');
 await showRightPanel(win, 'inspect');
 await eventually(async () =>
   assert.equal(await win.locator('.rail-right [data-rail="inspect"]').getAttribute('aria-pressed'), 'true', 'Inspector is active')
@@ -49,21 +50,21 @@ await win.keyboard.press('Enter');
 await composer.waitFor();
 await eventually(async () => assert.equal(await isFocused(composer), true, 'Add a project task focuses the composer'));
 assert.equal(await win.locator('.rail-right [data-rail="inspect"]').getAttribute('aria-pressed'), 'true', 'Inspector stays active');
-await composer.fill('Double-check the launch checklist');
+await composer.fill(taskTitle);
 await composer.press('Enter');
-await eventually(async () => assert.equal(await notesBtn.getAttribute('aria-label'), 'Notes & tasks: 1 task open'));
+await eventually(async () => assert.equal(await notesBtn.getAttribute('aria-label'), 'Notes & tasks, 1 task to do'));
 await dismissPopover();
 
-// Cmd/Ctrl+K -> Project tasks focuses the Project tasks heading, lists the added task, and keeps Inspector active.
+// Cmd/Ctrl+K -> Project tasks focuses the Tasks tab, lists the added task, and keeps Inspector active.
 await win.keyboard.press(`${MOD}+k`);
 await cmdSearch.waitFor();
 await cmdSearch.fill('project tasks');
 await eventually(async () => assert.match(await win.locator('[role="option"][aria-selected="true"]').innerText(), /Project tasks/));
 await win.keyboard.press('Enter');
-await tasksHeading.waitFor();
-await eventually(async () => assert.equal(await isFocused(tasksHeading), true, 'Project tasks focuses the tasks heading'));
+await tasksTab.waitFor();
+await eventually(async () => assert.equal(await isFocused(tasksTab), true, 'Project tasks focuses the Tasks tab'));
 assert.equal(await win.locator('.rail-right [data-rail="inspect"]').getAttribute('aria-pressed'), 'true', 'Inspector stays active');
-assert.equal(await popover.locator('.task-title').first().inputValue(), 'Double-check the launch checklist');
+assert.equal(await popover.locator('.task-title').first().inputValue(), taskTitle);
 
 // Completing a task and pressing Undo / Redo from its checkbox works with the popover open.
 const focusStayed = () =>
@@ -74,23 +75,31 @@ const focusStayed = () =>
       'the popover still holds the keyboard after a task changes groups'
     )
   );
-const taskCheck = popover.locator('.task-check').first();
+const taskCheck = popover.getByRole('checkbox', { name: `To do: ${taskTitle}`, exact: true });
+const done = popover.locator('.tasks-done');
+const focusDoneCheck = async () => {
+  if (!(await done.evaluate((el) => el.open))) await done.locator('summary').click();
+  await done.getByRole('checkbox', { name: `Done: ${taskTitle}`, exact: true }).focus();
+};
 await taskCheck.focus();
 await win.keyboard.press('Space');
-await eventually(async () => assert.equal(await notesBtn.getAttribute('aria-label'), 'Notes & tasks: none open'));
-await focusStayed();
+await eventually(async () => assert.equal(await notesBtn.getAttribute('aria-label'), 'Notes & tasks, nothing open'));
+await eventually(async () => assert.equal(await isFocused(composer), true, 'finishing the last task focuses the composer'));
+await focusDoneCheck();
 await win.keyboard.press(`${MOD}+z`);
-await eventually(async () => assert.equal(await notesBtn.getAttribute('aria-label'), 'Notes & tasks: 1 task open'));
+await eventually(async () => assert.equal(await notesBtn.getAttribute('aria-label'), 'Notes & tasks, 1 task to do'));
 await focusStayed();
+await taskCheck.focus();
 await win.keyboard.press(`Shift+${MOD}+z`);
-await eventually(async () => assert.equal(await notesBtn.getAttribute('aria-label'), 'Notes & tasks: none open'));
+await eventually(async () => assert.equal(await notesBtn.getAttribute('aria-label'), 'Notes & tasks, nothing open'));
 await focusStayed();
+await focusDoneCheck();
 await win.keyboard.press(`${MOD}+z`);
-await eventually(async () => assert.equal(await notesBtn.getAttribute('aria-label'), 'Notes & tasks: 1 task open'));
+await eventually(async () => assert.equal(await notesBtn.getAttribute('aria-label'), 'Notes & tasks, 1 task to do'));
 await focusStayed();
 await dismissPopover();
 
-// Seed pinned notes so Project tasks sits below the scroll fold, then prove Publish -> View tasks scrolls it into view.
+// Make Notes the last view the author used, then prove Publish opens Tasks even from there.
 const snap = await win.evaluate(() => window.builder.project.snapshot());
 const homePageId = snap.state.site.homePageId;
 for (let i = 1; i <= 10; i++) {
@@ -99,9 +108,14 @@ for (let i = 1; i <= 10; i++) {
     [snap.workspaceKey, homePageId, i]
   );
 }
-await eventually(async () => assert.equal(await notesBtn.getAttribute('aria-label'), 'Notes & tasks: 10 notes · 1 task open'));
+await eventually(async () => assert.equal(await notesBtn.getAttribute('aria-label'), 'Notes & tasks, 1 task to do, 10 notes open'));
 
-// Publish -> Export files -> Before you publish -> View tasks closes Publish and opens the popover scrolled to Project tasks.
+await notesBtn.click();
+await notesTab.click();
+assert.equal(await popover.getByRole('list', { name: 'Open notes' }).getByRole('listitem').count(), 10);
+await dismissPopover();
+
+// Publish -> Export files -> Before you publish -> View tasks closes Publish and shows the open task.
 await win.locator('.toolbar').getByRole('button', { name: 'Publish', exact: true }).click();
 await modal.waitFor();
 await modal.getByRole('tab', { name: 'Export files' }).click();
@@ -111,19 +125,10 @@ await tasksLine.waitFor();
 assert.match(await tasksLine.locator('span').first().innerText(), /1 open task is still on your project to-do list\./);
 await tasksLine.getByRole('button', { name: 'View tasks' }).click();
 await modal.waitFor({ state: 'detached' });
-await tasksHeading.waitFor();
-await eventually(async () => assert.equal(await isFocused(tasksHeading), true, 'Publish View tasks focuses the tasks heading'));
-await eventually(async () => {
-  const visible = await popover.evaluate((el) => {
-    const scroller = el.querySelector('.notes-combined-scroll');
-    const head = el.querySelector('[data-tasks-heading]');
-    if (!scroller || !head) return false;
-    const sr = scroller.getBoundingClientRect();
-    const hr = head.getBoundingClientRect();
-    return hr.top >= sr.top - 1 && hr.bottom <= sr.bottom + 1;
-  });
-  assert.equal(visible, true, 'Project tasks heading is scrolled into the popover viewport');
-});
+await tasksTab.waitFor();
+await eventually(async () => assert.equal(await isFocused(tasksTab), true, 'Publish View tasks focuses the Tasks tab'));
+assert.equal(await tasksTab.getAttribute('aria-selected'), 'true');
+assert.equal(await popover.locator('.task-title').first().inputValue(), taskTitle);
 assert.equal(await win.locator('.rail-right [data-rail="inspect"]').getAttribute('aria-pressed'), 'true', 'Inspector stays active');
 await dismissPopover();
 

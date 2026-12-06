@@ -286,18 +286,20 @@ try {
     'the note listed in the viewer'
   );
   // Counted in the toolbar before the host opens anything: the guest's note was pushed to the editor.
-  const notesButton = win.locator('.status-bar .notes-btn');
+  const notesButton = win.getByRole('button', { name: /^Notes & tasks,/ });
   await eventually(
     async () =>
       assert.equal(
         await notesButton.getAttribute('aria-label'),
-        'Notes & tasks: 1 note open',
-        'the host’s status bar counts the guest’s note'
+        'Notes & tasks, 1 note open',
+        'the host’s toolbar counts the guest’s note'
       ),
     10000
   );
   await notesButton.click();
-  const hostNote = win.locator('.notes-popover .notes-list .notes-row', { hasText: noteText });
+  const notesDialog = win.getByRole('dialog', { name: 'Notes & tasks', exact: true });
+  await notesDialog.getByRole('tab', { name: /^Notes,/ }).click();
+  const hostNote = notesDialog.getByRole('list', { name: 'Open notes' }).locator('.notes-row', { hasText: noteText });
   await hostNote.waitFor();
   assert.match(await hostNote.innerText(), /Ann Lee/, 'the host sees who left it');
   assert.equal(

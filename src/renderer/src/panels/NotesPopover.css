@@ -640,7 +640,7 @@
   .notes-popover .list-row .row-actions > * {
     opacity: 0;
   }
-  .notes-popover .list-row:is(:hover, :has(:focus-visible, [aria-expanded='true'])) .row-actions > * {
+  .notes-popover .list-row:is(:hover, :has(:focus-visible, [aria-expanded='true'])) .row-actions > :where(button, span) {
     opacity: 1;
   }
   @media (hover: none) {

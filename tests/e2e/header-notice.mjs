@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { createProject, eventually, launch, scratch, step, showRightPanel, clickPreview } from './harness.mjs';
+import { createProject, eventually, launch, scratch, step, showRightPanel } from './harness.mjs';
 
 const { WORK, SHOTS, cleanup } = scratch('header-notice');
 const { app, win, errors } = await launch(WORK);
@@ -210,7 +210,8 @@ await eventually(async () => {
     `jump links clear the brand row (${p.offset} vs ${p.header.height} - ${p.notice.height})`
   );
 }, 30000);
-await clickPreview(win, frame.locator('.so-header__toggle'));
+const menuToggle = frame.locator('.so-header__toggle');
+await menuToggle.press('Enter');
 await eventually(async () => {
   const p = await phone();
   // It hangs from the header's bottom edge (inside the header's 1px border, as it always has).
@@ -222,7 +223,7 @@ await eventually(async () => {
   assert.equal(p.ctaVisible, true, 'the header action is reachable in the open menu');
 }, 15000);
 await win.screenshot({ path: join(SHOTS, 'header-notice-phone.png') });
-await clickPreview(win, frame.locator('.so-header__toggle'));
+await menuToggle.press('Enter');
 
 // The longest notice the header takes wraps over several lines; scrolled down the page, it has gone and the brand
 // row, the menu button and the open menu stay on screen.
@@ -248,7 +249,7 @@ await eventually(async () => {
   assert.ok(p.toggle.top >= 0 && p.toggle.bottom <= p.viewHeight, `the menu button is on screen (${p.toggle.top}–${p.toggle.bottom})`);
   assert.equal(p.toggleVisible, true, 'nothing covers the menu button');
 }, 15000);
-await clickPreview(win, frame.locator('.so-header__toggle'));
+await menuToggle.press('Enter');
 await eventually(async () => {
   const p = await phone();
   assert.ok(
@@ -257,7 +258,7 @@ await eventually(async () => {
   );
   assert.equal(p.contactVisible, true, 'the Contact link is reachable under a long notice');
 }, 15000);
-await clickPreview(win, frame.locator('.so-header__toggle'));
+await menuToggle.press('Enter');
 await frame.locator('html').evaluate(() => window.scrollTo(0, 0));
 assert.ok((await setNotice(REWORDED)).ok);
 await eventually(async () => assert.match(await bar.innerText(), /Back on Saturday\./, 'the notice is back to its wording'), 30000);

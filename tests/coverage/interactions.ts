@@ -765,15 +765,11 @@ export const INTERACTIONS: Interaction[] = [
         kind: 'unit',
         step: 'opens Notes & tasks at the new-task field or task list from Cmd/Ctrl+K without switching the right panel (#2890)'
       },
+      { test: 'tests/e2e/project-tasks.mjs', kind: 'e2e', step: 'toolbar Notes & tasks opens and switches between Tasks and Notes' },
       {
         test: 'tests/e2e/project-tasks.mjs',
         kind: 'e2e',
-        step: 'status bar Notes & tasks opens with both Pinned notes and Project tasks sections'
-      },
-      {
-        test: 'tests/e2e/project-tasks.mjs',
-        kind: 'e2e',
-        step: 'Cmd/Ctrl+K and Publish open Project tasks in the status bar’s Notes & tasks popover without switching the right panel'
+        step: 'Cmd/Ctrl+K and Publish open Tasks in the toolbar popover without switching the right panel'
       },
       {
         test: 'tests/unit/project-tasks-browser.test.ts',
