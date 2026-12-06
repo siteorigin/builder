@@ -15,6 +15,7 @@ import { Field } from '../components/ui';
 import { ENDPOINTS_SHOWN, openSiteSettings, SITE_TYPE_CONTROL } from '../lib/site-settings';
 import { ENDPOINT_CODE_DRAFT, trackApply } from '../lib/pending';
 import { EndpointTester, EndpointVariables } from './EndpointTools';
+import { RecoveredCodeOffer, useCodeCopy } from '../components/RecoveredCode';
 
 /** An endpoint open in the editor: the text as saved (`saved`, `hash`) and as edited (`text`). */
 interface Open {
@@ -62,6 +63,15 @@ export function EndpointsPanel() {
   const [declared, setDeclared] = useState<string[] | null>(null);
   const checkEndpoint = (text: string, language: EndpointLanguage) => api.project.checkEndpoint(text, language, declared);
   const dirty = !!open && open.text !== open.saved;
+  // Unsaved source kept for a crash (#3838), and taken back as this endpoint is read again after one.
+  const kept = useCodeCopy({
+    key: open ? `code:endpoint:${open.file}` : null,
+    label: open ? `Edit ${open.file}` : '',
+    saved: open?.saved ?? null,
+    edit: open?.text ?? null,
+    restore: (text) => setOpen((o) => (o ? { ...o, text } : o)),
+    revert: () => setOpen((o) => (o ? { ...o, text: o.saved } : o))
+  });
   useEffect(() => {
     markDraft(ENDPOINT_CODE_DRAFT, dirty);
     return () => markDraft(ENDPOINT_CODE_DRAFT, false);
@@ -298,6 +308,7 @@ export function EndpointsPanel() {
             )}
           </div>
           <CodeEditor key={open.file} value={open.text} language={open.language === 'ts' ? 'typescript' : 'javascript'} check={(text) => checkEndpoint(text, open.language)} checkKey={JSON.stringify(declared)} label={`${open.file} source`} height="320px" readOnly={readOnly} locked={saving || deleting || creating || !!pending} onChange={(text) => setOpen((o) => (o ? { ...o, text } : o))} onSave={() => void save()} saveHint={dirty ? 'saves' : null} inDialog={false} />
+          {kept.offer && <RecoveredCodeOffer offer={kept.offer} onUse={kept.use} onDiscard={kept.discard} busy={saving || deleting || creating || !!pending} />}
         </div>
       )}
       {message && (

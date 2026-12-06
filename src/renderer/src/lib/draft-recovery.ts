@@ -19,8 +19,9 @@ function follow(opening: string | null) {
   if (!opening) return detachDraftCopies();
   beginDraftCopies(opening);
   // A bridge without it (a test's) keeps nothing.
-  if (typeof api.project?.draftCopies !== 'function') return;
-  void api.project.draftCopies(opening).then(
+  const bridge = (api as Partial<typeof api> | undefined)?.project;
+  if (typeof bridge?.draftCopies !== 'function') return;
+  void bridge.draftCopies(opening).then(
     (read) => {
       if (read && following === opening) attachDraftCopies(opening, read.token, read.copies);
     },

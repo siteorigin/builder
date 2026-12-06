@@ -12,7 +12,8 @@ import { afterLanding, isLeaving, isSettling, registerUnsent, reportRefused, ret
 import { fieldLabel } from '../lib/edit-label';
 import { heldHeading, heldPrompt, type HeldAction } from '../lib/held';
 import { dropKeptDraft, goneReport, grouped as groupedCount, keepDraft, keptDraft, keptDraftKey, keptField, keptOnLeave, keptRefusal, limitNote, notSentReport, tooLongReport, unsavedReport } from '../lib/kept-drafts';
-import { dropDraftCopy, keepDraftCopy, onDraftCopiesChange, recoveredDraftCopy, returnDraftCopy, reviewDraftCopy, settleDraftCopy, takeDraftCopy } from '../lib/draft-copies';
+import { dropDraftCopy, keepDraftCopy, onDraftCopiesChange, recoveredDraftCopy, returnDraftCopy, reviewDraftCopy, settleDraftCopy, takeDraftCopy, type CopyCard, type CopyState } from '../lib/draft-copies';
+import { useDraftCopyCards } from '../lib/draft-recovery';
 import { runPhase } from '../lib/savestate';
 import { POST_SAVE_DELAY, POST_SAVE_MAX_WAIT } from '../lib/post-draft';
 import type { ProjectSnapshot } from '@shared/api';
@@ -2540,7 +2541,7 @@ function useHandOffWhenGone(row: RefObject<HTMLElement | null>) {
 }
 
 /** Copy text that says whether it worked, for three seconds, so nobody discards wording they believe they kept. */
-function useCopyText(): ['yes' | 'no' | null, (text: string) => void] {
+export function useCopyText(): ['yes' | 'no' | null, (text: string) => void] {
   const [copied, setCopied] = useState<'yes' | 'no' | null>(null);
   useEffect(() => {
     if (!copied) return;
@@ -2558,7 +2559,7 @@ function useCopyText(): ['yes' | 'no' | null, (text: string) => void] {
 }
 
 /** What Copy text did, said to screen readers too: a button's new label alone is not announced. */
-function CopiedStatus({ copied }: { copied: 'yes' | 'no' | null }) {
+export function CopiedStatus({ copied }: { copied: 'yes' | 'no' | null }) {
   return (
     <span className="sr-only" role="status">
       {copied === 'yes' ? 'Copied.' : copied === 'no' ? 'Could not copy. Select the text and copy it instead.' : ''}
@@ -2629,6 +2630,58 @@ function UnsentRow({ u }: { u: UnsentCard }) {
             {copied ? (copied === 'yes' ? 'Copied' : 'Could not copy') : 'Copy text'}
           </button>
           <button className="btn btn-sm btn-ghost" onClick={() => discardUnsent(u.id)} {...enterOnKeyUp}>
+            Discard
+          </button>
+        </span>
+        <CopiedStatus copied={copied} />
+      </div>
+    </div>
+  );
+}
+
+/** What a kept copy's notice says about where it stands (lib/draft-copies.ts, #3838). */
+const COPY_STATE_WORDS: Record<CopyState, string> = {
+  waiting: 'Kept from before the editor stopped, and not saved yet. It goes back in place when you open where you typed it.',
+  back: 'Back in place from before the editor stopped, and not saved yet.',
+  changed: 'Kept from before the editor stopped, and not saved. Where you typed it has changed since, so it was not put back.'
+};
+/** How much of a kept copy its notice quotes: Copy text copies all of it. */
+const COPY_QUOTE = 2000;
+
+/**
+ * Text typed before the editor stopped and read back (#3838): a decision card like a live session's unsent text, saying
+ * what it was for and where it stands (waiting for its field, back in it, or its field changed since), the words, and
+ * Copy text and Discard. It stays until it is saved where it was typed, or discarded.
+ */
+function DraftCopyRow({ c }: { c: CopyCard }) {
+  const row = useRef<HTMLDivElement>(null);
+  useHandOffWhenGone(row);
+  const [copied, copy] = useCopyText();
+  const whyId = useId();
+  return (
+    <div
+      ref={row}
+      className="toast held unsent"
+      role="group"
+      tabIndex={-1}
+      aria-label={c.label}
+      aria-describedby={whyId}
+      data-copy-state={c.state}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' && e.repeat) e.preventDefault();
+      }}
+    >
+      <Pencil />
+      <div className="grow held-body">
+        <span className="held-where">{c.label}</span>
+        <span id={whyId}>{COPY_STATE_WORDS[c.state]}</span>
+        <q className="held-text">{c.text.length > COPY_QUOTE ? `${c.text.slice(0, COPY_QUOTE)}…` : c.text}</q>
+        <span className="notice-later">Copy text once this dialog is closed.</span>
+        <span className="held-actions">
+          <button className="btn btn-sm btn-primary" onClick={() => copy(c.text)}>
+            {copied ? (copied === 'yes' ? 'Copied' : 'Could not copy') : 'Copy text'}
+          </button>
+          <button className="btn btn-sm btn-ghost" onClick={() => settleDraftCopy(c.key)} {...enterOnKeyUp}>
             Discard
           </button>
         </span>
@@ -2867,6 +2920,7 @@ export function Toasts() {
   const toasts = useStore((s) => s.toasts);
   const held = useStore((s) => s.heldEdits);
   const unsent = useStore((s) => s.unsentTexts);
+  const copyCards = useDraftCopyCards();
   // A live session's ending that left text unsent is said once, from a region already there, with how much is kept:
   // the cards carry the rest, and focus stays where it is.
   const lastBatch = unsent.length ? unsent[unsent.length - 1].batch : 0;
@@ -3170,6 +3224,13 @@ export function Toasts() {
         <div className="toast-group" role="region" aria-label="Text kept to copy">
           {unsent.map((u) => (
             <UnsentRow key={u.id} u={u} />
+          ))}
+        </div>
+      )}
+      {copyCards.length > 0 && (
+        <div className="toast-group" role="region" aria-label="Text kept from before the editor stopped">
+          {copyCards.map((c) => (
+            <DraftCopyRow key={c.key} c={c} />
           ))}
         </div>
       )}

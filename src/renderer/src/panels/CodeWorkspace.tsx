@@ -27,6 +27,7 @@ import { ENDPOINT_TABS_ID, WorkspaceEndpointTools, type EndpointTab } from './Wo
 import { fitPanes, type SidePane } from '../lib/workspace-panes';
 import { Tooltip } from '../components/Tooltip';
 import { shortcutLabel } from '../lib/shortcut-keys';
+import { RecoveredCodeOffer, useCodeCopy } from '../components/RecoveredCode';
 
 /** What the workspace has open: a code component, one of the project's own files, or nothing yet. */
 export type WorkspaceFile = { kind: 'component'; definitionId: string } | { kind: 'file'; path: string };
@@ -816,6 +817,19 @@ function ProjectFileEditor({ opening, path, frame, leave, onSaved, onMoved, onFi
   const readOnly = projectReadOnly ?? file?.readOnly ?? null;
   const current = useRef({ dirty, file });
   current.current = { dirty, file };
+  // Unsaved edits kept for a crash (#3838), and taken back as this file is read again after one.
+  const kept = useCodeCopy({
+    key: `code:file:${path}`,
+    label: `Edit ${path}`,
+    saved: file?.text ?? null,
+    edit,
+    restore: (t) => {
+      setEdit(t);
+      setSaved(false);
+      setProblem(null);
+    },
+    revert: () => setEdit(null)
+  });
 
   /** Read the file again: shown as it is when there are no edits; with edits, a newer version is a choice to make. */
   const read = useCallback(
@@ -1095,6 +1109,7 @@ function ProjectFileEditor({ opening, path, frame, leave, onSaved, onMoved, onFi
           <SourceLoading failed={!!failed} what={path} onRetry={() => setReload((n) => n + 1)} />
         )}
         {failed && !file && <p className="cw-read-failed">{failed}</p>}
+        {kept.offer && file && <RecoveredCodeOffer offer={kept.offer} onUse={kept.use} onDiscard={kept.discard} busy={saving || changing} />}
         {newer && (
           <div className="scope-note danger source-stale" role="alert">
             <CircleAlert aria-hidden="true" />

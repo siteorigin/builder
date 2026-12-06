@@ -15,6 +15,7 @@ import { pageFile } from '@generator/index';
 import { EXTERNAL_SOURCE_REFUSED, type CodePropsTaken, type SourceManifest } from '@shared/api';
 import { MAX_PROPERTIES, codePropsSync, declareFromCode, defaultsForCode, removeProperties, sourceDefaults, starterUntouched, unsavedDefaults, writeDefaultsToCode } from '../lib/prop-schema';
 import { CodeWorkspace } from './CodeWorkspace';
+import { RecoveredCodeOffer, useCodeCopy } from '../components/RecoveredCode';
 
 /** False once the modal has closed; closing also cancels an automatic code fix still running. */
 function useAlive(): () => boolean {
@@ -439,6 +440,21 @@ export function ComponentSourceEditor({ definitionId, frame, leave, onSaved, onD
   useEffect(() => {
     if (edit === null) setBaseHash(null);
   }, [edit]);
+  // Unsaved code kept for a crash (#3838), and taken back as this component's code is read again after one: made over the
+  // code as it is now, so it is no conflict.
+  const kept = useCodeCopy({
+    key: `code:component:${definitionId}`,
+    label: `Edit the code of ${def?.name ?? 'a component'}`,
+    saved: src?.editable ? src.source : null,
+    edit,
+    restore: (t) => {
+      setEdit(t);
+      setBaseHash(src?.hash ?? null);
+      setCheckedOk(false);
+      setSaved(false);
+    },
+    revert: () => setEdit(null)
+  });
   // Edits made from an older version of the code (an undo, the AI or an outside edit changed it since).
   const codeStale = codeDirty && !!baseHash && !!src && src.hash !== baseHash;
   if (!def) {
@@ -816,6 +832,7 @@ export function ComponentSourceEditor({ definitionId, frame, leave, onSaved, onD
             )}
           </div>
         )}
+        {kept.offer && src?.editable && <RecoveredCodeOffer offer={kept.offer} onUse={kept.use} onDiscard={kept.discard} busy={saving} />}
         {codeStale && (
           <div className="scope-note danger source-stale" role="alert">
             <CircleAlert aria-hidden="true" />
@@ -1064,6 +1081,18 @@ export function NewCodeComponentModal() {
   tabNow.current = tab;
   useFocusKeeper(body, alive, problemsList, () => (tabNow.current === 'source' ? editor.current?.focus() : document.getElementById('new-code-tab-manifest')?.focus()));
   const sourceChanged = source !== CODE_STARTER;
+  // The code being written kept for a crash (#3838), and taken back as this form opens again after one; never created.
+  const kept = useCodeCopy({
+    key: 'code:new-component',
+    label: 'New code component',
+    saved: CODE_STARTER,
+    edit: sourceChanged ? source : null,
+    restore: (t) => {
+      setSource(t);
+      setCheckedOk(false);
+    },
+    revert: () => setSource(CODE_STARTER)
+  });
   // Text still being typed in a property field is a change too, before the field commits.
   const [typing, setTyping] = useState(false);
   const propsChanged = typing || hiddenEdits(rows) || JSON.stringify(propertiesFromRows(rows)) !== initialProps;
@@ -1200,6 +1229,7 @@ export function NewCodeComponentModal() {
             <input ref={nameInput} className="input" autoFocus aria-required="true" value={name} readOnly={saving} onChange={(e) => setName(e.target.value)} placeholder="Booking widget" />
           </Field>
         </div>
+        {kept.offer && <RecoveredCodeOffer offer={kept.offer} onUse={kept.use} onDiscard={kept.discard} busy={saving} />}
         <Tabs
           value={tab}
           onChange={setTab}
