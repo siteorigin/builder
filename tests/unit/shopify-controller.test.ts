@@ -295,7 +295,7 @@ describe('a store’s pages in what the website export says it published (#3605)
     // Stopped when the dialog closes, and outlived by a change of store.
     store({ ListProducts: hang });
     const stopped = c.shopifyCatalogueCount(key, 'closing');
-    await vi.waitFor(() => expect((c as unknown as { shopifyListings: Map<string, unknown> }).shopifyListings.has('closing')).toBe(true));
+    await vi.waitFor(() => expect((c as unknown as { shopify: { shopifyListings: Map<string, unknown> } }).shopify.shopifyListings.has('closing')).toBe(true));
     c.stopShopifyCatalogue('closing');
     expect(await stopped).toMatchObject({ ok: false, stopped: true });
     // A count the store answers only once the site is connected to another store is that store's no longer.

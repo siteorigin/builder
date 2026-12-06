@@ -74,7 +74,7 @@ export class ShopifyCoordinator {
     const s = this.context.session;
     if (!s || this.context.closing || typeof opening !== 'string' || opening !== this.context.workspaceKey) return { message: 'No project is open.' };
     if (opts.write && s.readOnly) return { message: s.readOnly.reason };
-    if (opts.write && this.aiBusy()) return { message: 'The AI is making changes. Stop it before changing the Shopify connection.' };
+    if (opts.write && this.context.aiBusy()) return { message: 'The AI is making changes. Stop it before changing the Shopify connection.' };
     return { s };
   }
 
@@ -125,7 +125,7 @@ export class ShopifyCoordinator {
     return this.context.writeFence(s, () => {
       const now = s.state.site.shopify;
       if (!now || now.connectionId !== connection.connectionId || now.shopDomain !== connection.shopDomain) throw new Error('The site’s Shopify store changed meanwhile, so nothing was written. Try again.');
-      if (this.aiBusy()) throw new Error('The AI is making changes. Stop it, then try again.');
+      if (this.context.aiBusy()) throw new Error('The AI is making changes. Stop it, then try again.');
       if (opts.server && !runsOnNode(s.state.site)) throw new Error('The site is no longer a site with a server, so nothing was written.');
     });
   }
@@ -211,7 +211,7 @@ export class ShopifyCoordinator {
     if (!this.stillOpen(s, opening)) return { ok: false, message: 'The project was closed before the store was saved.' };
     if (!tested.ok) return tested;
     if (tested.check.state !== 'connected-demo' && tested.check.state !== 'connected-live' && tested.check.state !== 'empty-catalog') return { ok: false, message: tested.check.message, check: tested.check };
-    if (this.aiBusy()) return { ok: false, message: 'The AI is making changes. Stop it before changing the Shopify connection.', check: tested.check };
+    if (this.context.aiBusy()) return { ok: false, message: 'The AI is making changes. Stop it before changing the Shopify connection.', check: tested.check };
     const switching = !!before && before.connectionId !== connection.connectionId;
     const label = !before ? 'Connect a Shopify store' : switching ? (before.mode === 'mock' && connection.mode === 'live' ? 'Switch the demo store to a live store' : 'Connect another Shopify store') : 'Update the Shopify connection';
     const r = await s.apply({ operations: [{ type: 'shopify.connect', connection } as unknown as EditOperation], expectedRevision: revision }, { label, source: 'user' });
@@ -252,7 +252,7 @@ export class ShopifyCoordinator {
       s.dir,
       this.context.writeFence(s, () => {
         if (s.state.site.shopify?.connectionId !== c.connectionId) throw new Error('The site’s Shopify store changed meanwhile, so nothing was removed. Look again, then try again.');
-        if (this.aiBusy()) throw new Error('The AI is making changes. Stop it before changing the Shopify connection.');
+        if (this.context.aiBusy()) throw new Error('The AI is making changes. Stop it before changing the Shopify connection.');
         // Nothing goes while the disconnection itself would be refused.
         const blocked = s.documentsBlocked;
         if (blocked) throw new Error(blocked);
@@ -284,7 +284,7 @@ export class ShopifyCoordinator {
     const at = await this.peers.endpoints.endpointsSession(opening, { write: true });
     if ('message' in at) return { ok: false, message: at.message };
     const s = at.s;
-    if (this.aiBusy()) return { ok: false, message: 'The AI is making changes. Stop it before installing endpoints.' };
+    if (this.context.aiBusy()) return { ok: false, message: 'The AI is making changes. Stop it before installing endpoints.' };
     const req = (request && typeof request === 'object' ? request : {}) as { connectionId?: unknown; privateToken?: unknown };
     const shown = this.shownConnection(s, req.connectionId);
     if ('message' in shown) return { ok: false, message: shown.message };
@@ -318,7 +318,7 @@ export class ShopifyCoordinator {
     const at = await this.peers.endpoints.endpointsSession(opening, { write: true });
     if ('message' in at) return { ok: false, message: at.message };
     const s = at.s;
-    if (this.aiBusy()) return { ok: false, message: 'The AI is making changes. Stop it before changing the token.' };
+    if (this.context.aiBusy()) return { ok: false, message: 'The AI is making changes. Stop it before changing the token.' };
     const req = (request && typeof request === 'object' ? request : {}) as { connectionId?: unknown; privateToken?: unknown };
     const shown = this.shownConnection(s, req.connectionId);
     if ('message' in shown) return { ok: false, message: shown.message };
@@ -458,7 +458,7 @@ export class ShopifyCoordinator {
     }
     if (!this.stillOpen(s, opening)) return { ok: false, message: 'The project was closed before the choice was saved.' };
     if (!found) return { ok: false, message: `The store has no such ${from.kind} on its storefront now.` };
-    if (this.aiBusy()) return { ok: false, message: 'The AI is making changes. Stop it before changing what a component shows.' };
+    if (this.context.aiBusy()) return { ok: false, message: 'The AI is making changes. Stop it before changing what a component shows.' };
     const to = { kind: from.kind, connectionId: connection.connectionId, id: found.id, handle: found.handle };
     const applied = await s.apply({ operations: [{ type: 'shopify.remapBinding', place: r.place, from, to } as unknown as EditOperation], expectedRevision: revision }, { label: `Choose the ${from.kind} “${found.handle}”`, source: 'user' });
     if (!applied.ok) return { ok: false, message: applied.error?.code === 'STALE_REVISION' ? 'The project changed while the store was being read. Choose it again.' : (applied.error?.message ?? 'The choice could not be saved.') };

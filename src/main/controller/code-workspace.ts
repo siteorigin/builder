@@ -185,7 +185,7 @@ export class CodeWorkspace {
 
   /** Choose the code editor from the system's chooser (Settings), checked to be an application that can be started. */
   async chooseExternalEditor(): Promise<{ ok: true; settings: AppSettings } | { ok: false; message: string } | null> {
-    const win = this.getWindow();
+    const win = this.context.getWindow();
     const platform = process.platform;
     const options: OpenDialogOptions = {
       title: 'Choose your code editor',

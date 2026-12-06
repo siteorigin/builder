@@ -12,7 +12,6 @@ import { formRoutingReview } from '@engine/form-routing';
 import type { AltReview, AssetRecord, ElementRef, FontCategory, FontSource, ProjectState, SourceDoc } from '@shared/types';
 import type { AppSettings, ComponentCopy, ThemeOrigin, DamagedProject, NearbyProject, SavedCopy, ShopifyCatalogueCount, ShopifyCatalogueResult, SourceReply, SourceSettingsDraft, SourceSyncStatus, TrustRequest, Downloading, Unpacking } from '@shared/api';
 import { componentCopy, type ComponentCapture } from './app-clipboard';
-import { maskSecrets } from '../runtime/build-diagnostics';
 import { ProjectFeed, type ProjectChange } from '@shared/project-feed';
 import { createStarterState, startersFor, starterProblem, starterTakesSamples } from '@catalogue/starters';
 import { findTheme } from '@catalogue/index';
@@ -24,11 +23,9 @@ import { notePlaceLabel } from '../renderer/src/lib/noteHandoff';
 import { generateManagedComponent, generatePage, defFile } from '@generator/index';
 import { EXPORT_HISTORY_FILE, readExportHistory, type ExportHistory } from './export-history';
 import { VERCEL_CONFIG_FILE } from '@generator/host-redirects';
-import { runsOnNode } from '@shared/deploy-target';
 import { notAProject, NOT_A_PROJECT } from './near-project';
 import { expectedFolder, filesToWrite, NOT_A_PROJECT_ZIP, readProjectZip, unpackProject, WEBSITE_ZIP, ZipError } from './unzip';
 import type { ReviewDeleteResult, ReviewEditionManifest, ReviewEditionResult, ReviewSheetResult } from '@shared/review-edition';
-import { holdingMode } from '@shared/site-visibility';
 import { copyProjectSource, leaveOutRetiredAssets, type ExportHashes, projectReadme, replaceEmptyFolder, readLibraryImage, writeExportedSources, exportedSourcesProblem, listNames } from './export';
 import { LOCAL_DIR, NO_LOCK, ProjectLockedError, ProjectSession, ThemeUnavailableError, type AiTurnCommitted } from './project/session';
 import { written } from './project/save-error';
@@ -38,7 +35,6 @@ import { AUDIO_EXTENSIONS, DOCUMENT_EXTENSIONS, FONT_EXTENSIONS, IMAGE_EXTENSION
 import { editSourceOf, sameEdit, settleEdit, type ImageEdit } from '@shared/image-edit';
 import { postReader, stopPostReads } from './posts-import/process';
 import { sourceSpoolRoot, sourceStores, sourceSyncRunner, stopSourceSyncs } from './sources/process';
-import { linkedValue } from './sources/secrets';
 import type { Oid } from './git/protocol';
 import type { DeploymentStatus, PushPublicationResult, RemoteResult } from './remote/binding';
 import type { GitPublicationAuthorResult, GitRemoteCheckResult, GitRemotePublishResult, GitRemoteResult, GitSetPublicationAuthorResult } from '@shared/git-publish';
@@ -75,10 +71,10 @@ import type { PreparedPublication, PublicationStatus } from './publication';
 import { sampleSource, sourceDraftState, syncSource, type SourceSampleResult, type SourceSyncResult } from './sources/sync';
 import { keptSyncResult, readSourceSyncStatus, SOURCE_SYNC_FILE, withSyncResult, writeSourceSyncStatus } from './sources/sync-status';
 import { createAgentSources } from './sources/agent';
-import { isSecretName, MIN_SECRET_LENGTH, sourceFingerprint } from '@shared/sources';
+import { sourceFingerprint } from '@shared/sources';
 import type { SourceToolHost } from '@agent/source-tools';
 import type { EndpointToolHost } from '@agent/endpoint-tools';
-import { createAgentEndpoints, staticExportEndpoints } from './project/agent-endpoints';
+import { staticExportEndpoints } from './project/agent-endpoints';
 import type { AgentFontLibrary, AgentImages, AgentLibrary, AuthorSave } from '@agent/orchestrator';
 import { downloadRemoteImage, remoteImageAddressProblem } from './remote-image';
 import { checkPlan, knownPosts, planOperations, planPostImport, postImportTargetProblem, readerPages, selectPlan, widgetPictures, type PostImportPlan } from './posts-import/plan';
@@ -106,15 +102,35 @@ import { LibraryImageReader } from './project/library-image';
 import { watchTree, type FolderWatch } from './folder-watch';
 import { importSamples, type SampleCache } from './project/starter-samples';
 import { cloudFiles, downloadCloudOnly, removeConflictCopies } from './runtime/cloud-files';
-import { DevServer, dependenciesReady, nativeCheckStuck, npmCliPath, prepareDependencies, previewOutputReady, projectEnv, resolvePackageFiles, stageDependencies, starterTools, unmarkTools, type PackageFiles, type RuntimeStatus, type StagedDependencies } from './runtime/manager';
+import {
+  DevServer,
+  dependenciesReady,
+  nativeCheckStuck,
+  prepareDependencies,
+  previewOutputReady,
+  resolvePackageFiles,
+  stageDependencies,
+  starterTools,
+  unmarkTools,
+  type PackageFiles,
+  type RuntimeStatus,
+  type StagedDependencies
+} from './runtime/manager';
 import { declaredVersion, listPackages, packageFailure, packageRequest, placeOf } from './runtime/packages';
-import { declaredTestScript, runProjectTests } from './runtime/project-tests';
-import { codeFilePath, createCodeFile, deleteCodeFile, listCodeFiles, projectFile, readCodeFile, renameCodeFile, saveCodeFile, type CodeChangeOptions } from './project/code-files';
-import { shapesGeneration } from './project/page-module';
-import { checkEditorApp, desktopHandOff, openInEditor } from './external-editor';
-import { compileFile, type Compile } from './compile-file';
+import { runProjectTests } from './runtime/project-tests';
+import { createCodeFile, deleteCodeFile, readCodeFile, renameCodeFile, saveCodeFile } from './project/code-files';
+import { openInEditor } from './external-editor';
+import { type Compile } from './compile-file';
 import type { CompiledBatch } from './compile-client';
-import { MAX_CODE_FILES, PROJECT_TEST_TIMEOUT_MS, type CodeFileChange, type CodeFileList, type CodeFileRefusal, type CodeFileRead, type CodeFileSave, type EditorOpenResult, type EditorTarget, type PreviewLogLine, type ProjectCheckProblem, type ProjectCheckRun } from '@shared/code-workspace';
+import {
+  type CodeFileChange,
+  type CodeFileList,
+  type CodeFileRead,
+  type CodeFileSave,
+  type EditorOpenResult,
+  type PreviewLogLine,
+  type ProjectCheckRun
+} from '@shared/code-workspace';
 import { NETWORK_CODES, ToolsDownloadError } from './runtime/availability';
 import { createPreviewStage, removePreviewStage, sweepPreviewStages, syncPreviewStage } from './runtime/stage';
 import { nativeStore } from './runtime/native-store';
@@ -126,8 +142,19 @@ import type { ComponentThumb } from '@shared/component-thumbs';
 import { generateComponentPreview } from '@generator/preview';
 import { canonicalDir, LOCAL_ENV } from '../runtime/policy';
 import { unservableLocation, unservableProject } from './project-location';
-import { waitForEndpointRoute, waitForPreviewPage } from '../runtime/preview-ready';
-import { addRecent, isTrusted, wasTrusted, loadSettings, rememberGetStartedHidden, rememberProjectParent, setExternalEditor, usableProjectParent, renameRecent, trust, untrust } from './settings';
+import { waitForPreviewPage } from '../runtime/preview-ready';
+import {
+  addRecent,
+  isTrusted,
+  wasTrusted,
+  loadSettings,
+  rememberGetStartedHidden,
+  rememberProjectParent,
+  usableProjectParent,
+  renameRecent,
+  trust,
+  untrust
+} from './settings';
 import { MAX_COPY_NAME, exportBaseName, packageNameFor, projectDisplayName, projectFolder, projectFolderName } from '@shared/project-name';
 import { RELAY_URL_ENV, resolveRelayUrl } from '@shared/live/relay-url';
 import { LIVE_BATCH_LABEL_MAX, type LiveEditBatch } from '@shared/live/capabilities';
@@ -144,12 +171,10 @@ import { fitNotePlace, NOTE_DRAFT_SCHEMA, NOTE_ID_RE, type GuestNotes, type Live
 import { LiveGuestManager } from './live/guest';
 import { loopbackPreview } from './live/preview-proxy';
 import { createEndpoint, deleteEndpoint, listEndpoints, readEndpoint, saveEndpoint, type EndpointDelete, type EndpointWrite } from './project/endpoints';
-import { changeEndpointVariable, localEnvOverride, publicEnvAlias, readDeclaredEnvNames, readEndpointEnvironment, readLocalEnvValues, readPublicEnvValues, type EnvChange } from './project/endpoint-env';
-import { CATALOGUE_COUNT_MS, countShopifyCatalogue, listShopifyCatalogue } from './shopify-catalogue';
-import { sameValue } from '@shared/same';
-import { sendEndpointRequest, type EndpointRequest, type EndpointResponse } from './runtime/endpoint-request';
-import { endpointFileFor, endpointProbe, newEndpointParams, type EndpointFile } from '@shared/endpoints';
-import { ENV_DECLARATIONS_FILE, ENV_NAMES_FILE, envLinkProblem, envNameProblem, isPublicEnvName, type EndpointEnvironment, type EndpointVariableChange, type PublicEnvResult } from '@shared/endpoint-env';
+import { changeEndpointVariable } from './project/endpoint-env';
+import { sendEndpointRequest, type EndpointResponse } from './runtime/endpoint-request';
+import { type EndpointFile } from '@shared/endpoints';
+import { ENV_DECLARATIONS_FILE, ENV_NAMES_FILE, type EndpointEnvironment, type PublicEnvResult } from '@shared/endpoint-env';
 import { defaultAssetName } from '@shared/asset-name';
 import { newId } from '@shared/ids';
 import { MAX_PACKAGE_BYTES, decodeComponentPackage, packageFileName, type ComponentPackage } from '@shared/component-package';
@@ -162,18 +187,16 @@ import { definitionRole } from '@engine/insert-role';
 import { definitionHash } from '@shared/definition-hash';
 import { findSaved, hasSavedThumb, keepSavedThumb, listSaved, readSavedThumb, removeSaved, renameSaved, SaveCanceled, SaveStale, saveToLibrary, savedPackagePath } from './saved-components';
 import { buildComponentPackage, importRefusedUnsaved, packComponent, preparePackageImport, readComponentPackage, type PreparedImport } from './project/component-package';
-import { failureCheck, isShopifyOp, SHOPIFY_DOMAIN_ENV, SHOPIFY_PRIVATE_TOKEN_ENV, shopifyDeliveryStop, type ShopifyChange, type ShopifyCheck, type ShopifyEndpointsChange, type ShopifySaved, type ShopifyStatus, type ShopifyTestOutcome } from '@shared/shopify-setup';
-import { isShopifyConnection, type ShopifyConnection } from '@shared/shopify/connection';
-import { createStorefrontClient } from '@shared/shopify/client';
-import { isShopifyGid } from '@shared/shopify/gid';
-import { StorefrontError } from '@shared/shopify/transport';
-import { draftShopifyConnection, testShopifyConnection } from './shopify-connect';
-import { installShopifyEndpoints, removeShopifyEndpoints, setShopifyEndpointsStore, setShopifyPrivateToken, shopifyEndpointsState } from './project/shopify-endpoints';
-import { createAgentShopify } from './project/agent-shopify';
+import {
+  isShopifyOp,
+  type ShopifyChange,
+  type ShopifyEndpointsChange,
+  type ShopifySaved,
+  type ShopifyStatus,
+  type ShopifyTestOutcome
+} from '@shared/shopify-setup';
 import type { ShopifyToolHost } from '@agent/shopify-tools';
-import { isShopifyBinding } from '@engine/shopify-bindings';
 import { perf, perfNow, serializedSize, timed } from './perf';
-import { svelteCompiler } from './lazy-packages';
 import { trace, traced } from './trace';
 import type { PerformanceStatus } from '@shared/performance';
 import { KeptPages } from './kept-pages';
