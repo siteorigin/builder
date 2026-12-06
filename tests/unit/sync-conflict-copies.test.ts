@@ -13,6 +13,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { readProject, stateToDocs } from '../../src/main/project/documents';
 import { ProjectSession } from '../../src/main/project/session';
+import { cloudCopySubject } from '../../src/renderer/src/lib/cloud-copies';
 import { SCHEMA_VERSION, type ProjectState } from '@shared/types';
 
 const dirs: string[] = [];
@@ -135,11 +136,23 @@ describe('what the reader reports', () => {
     ]));
   });
 
-  it('still stops the open for an entry copy whose original is in another collection', async () => {
+  it('takes an entry copy as one of its own collection, even when an entry of another has its ID', async () => {
     const { dir } = project();
     write(dir, 'siteorigin/collections/news/collection.json', JSON.stringify({ schemaVersion: SCHEMA_VERSION, id: 'news', name: 'News' }));
     write(dir, `siteorigin/collections/news/entries/${ENTRY} 2.json`, read(dir, `siteorigin/collections/blog/entries/${ENTRY}.json`));
-    await expect(readProject(dir)).rejects.toThrow('is not named like an entry');
+    const { state, cloudCopies } = await readProject(dir);
+    expect(Object.keys(state.collections.news.entries)).toEqual([]);
+    expect(cloudCopies).toEqual([{ path: `siteorigin/collections/news/entries/${ENTRY} 2.json`, original: `siteorigin/collections/news/entries/${ENTRY}.json`, kind: 'entry', originalMissing: true }]);
+  });
+
+  it('still opens once the original of a copy no document could be named like has gone, and not for one a document could', async () => {
+    const { dir, state, home } = project();
+    const page = { ...state.pages[home], id: 'gone' };
+    write(dir, 'siteorigin/pages/gone (conflicted copy).json', JSON.stringify(page));
+    expect((await readProject(dir)).cloudCopies).toEqual([{ path: 'siteorigin/pages/gone (conflicted copy).json', original: 'siteorigin/pages/gone.json', kind: 'page', originalMissing: true }]);
+    rmSync(join(dir, 'siteorigin/pages/gone (conflicted copy).json'));
+    write(dir, 'siteorigin/pages/gone-LAPTOP.json', JSON.stringify(page));
+    await expect(readProject(dir)).rejects.toThrow('siteorigin/pages/gone-LAPTOP.json has a mismatched id "gone".');
   });
 
   it('reads no copy from a saved version, which holds only the documents it names', async () => {
@@ -242,6 +255,24 @@ describe('settling a copy in Project health', () => {
     expect(existsSync(join(dir, copy))).toBe(true);
   });
 
+  it('reopens after the page a listed copy was made of is deleted, listing the copy as one of a page no longer there', async () => {
+    const { dir, s } = await opened();
+    const added = await s.apply({ operations: [{ type: 'page.create', title: 'Menu' }] }, { label: 'Add page' });
+    expect(added.ok).toBe(true);
+    const menu = Object.values(s.state.pages).find((p) => p.title === 'Menu')!;
+    const copy = `siteorigin/pages/${menu.id} 2.json`;
+    write(dir, copy, read(dir, `siteorigin/pages/${menu.id}.json`));
+    expect((await s.reloadChanged([copy])).ok).toBe(true);
+    expect((await s.apply({ operations: [{ type: 'page.remove', pageId: menu.id }] }, { label: 'Delete page' })).ok).toBe(true);
+    await s.close();
+    const again = await ProjectSession.open(dir, 'test');
+    sessions.push(again);
+    expect(again.cloudCopies).toContainEqual({ path: copy, original: `siteorigin/pages/${menu.id}.json`, kind: 'page', originalMissing: true });
+    expect(await again.compareCloudCopy(copy)).toMatchObject({ ok: true, original: { state: 'missing' } });
+    expect(await again.resolveCloudCopy(copy, 'original')).toMatchObject({ ok: true });
+    expect(existsSync(join(dir, copy))).toBe(false);
+  });
+
   it('lists a copy that arrives while the project is open, and drops one deleted outside the app', async () => {
     const { dir, s, original, copy } = await opened((id) => `${id}-LAPTOP.json`);
     rmSync(join(dir, copy));
@@ -254,5 +285,16 @@ describe('settling a copy in Project health', () => {
     // Edits go on meanwhile, the copy untouched.
     expect((await s.apply({ operations: [{ type: 'site.update', name: 'Renamed' }] }, { label: 'x' })).ok).toBe(true);
     expect(existsSync(join(dir, later))).toBe(true);
+  });
+});
+
+describe('naming a copy in Project health', () => {
+  it('names it by what its original holds, or as gone when the original is', () => {
+    const { state, home, component } = project();
+    expect(cloudCopySubject(state, { path: 'x', original: `siteorigin/pages/${home}.json`, kind: 'page' })).toBe(`${state.pages[home].title} page`);
+    expect(cloudCopySubject(state, { path: 'x', original: `siteorigin/components/${component}`, kind: 'component' })).toBe(`${state.components[component].name} component`);
+    expect(cloudCopySubject(state, { path: 'x', original: 'siteorigin/collections/blog', kind: 'collection' })).toBe(`${state.collections.blog.settings.name} collection`);
+    expect(cloudCopySubject(state, { path: 'x', original: `siteorigin/collections/blog/entries/${ENTRY}.json`, kind: 'entry' })).toBe(`“Hello” in ${state.collections.blog.settings.name}`);
+    expect(cloudCopySubject(state, { path: 'x', original: 'siteorigin/pages/gone.json', kind: 'page', originalMissing: true })).toBe('Page no longer in the project');
   });
 });

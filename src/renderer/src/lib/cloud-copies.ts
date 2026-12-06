@@ -6,6 +6,7 @@ import type { CloudCopy } from '@shared/api';
 import type { ProjectState } from '@shared/types';
 
 export function cloudCopySubject(state: ProjectState, copy: CloudCopy): string {
+  if (copy.originalMissing) return `${{ page: 'Page', entry: 'Collection entry', component: 'Component', collection: 'Collection' }[copy.kind]} no longer in the project`;
   const id = copy.original.replace(/\.json$/, '').slice(copy.original.lastIndexOf('/') + 1);
   if (copy.kind === 'page') return Object.hasOwn(state.pages, id) ? `${state.pages[id].title} page` : 'Page';
   if (copy.kind === 'component') return Object.hasOwn(state.components, id) ? `${state.components[id].name} component` : 'Component';

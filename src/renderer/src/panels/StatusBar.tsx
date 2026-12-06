@@ -2514,20 +2514,20 @@ function CloudCopyRow({ copy: c, state, dir, readOnly, canUnlock, note }: { copy
             <div className={`health-choices${shown ? ' compared' : ''}`} role="group" aria-label={`Keep the original or the copy of the ${subject}`} aria-describedby={note}>
               <div className="health-choice">
                 {originalPane}
-                {button('original', 'Keep the original')}
-                <span id={`${ids}-original`}>Keeps the project as it is. The copy goes to the project’s recovery folder.</span>
+                {button('original', c.originalMissing ? 'Leave it out' : 'Keep the original')}
+                <span id={`${ids}-original`}>{c.originalMissing ? 'Keeps the project without it, as it is now.' : 'Keeps the project as it is.'} The copy goes to the project’s recovery folder.</span>
               </div>
               <div className="health-choice">
                 {copyPane}
-                {button('copy', 'Keep the copy')}
-                <span id={`${ids}-copy`}>Uses the copy in place of the original, as a step Undo takes back. The original goes to Saved copies, and the copy file to the recovery folder.</span>
+                {button('copy', c.originalMissing ? 'Put the copy back' : 'Keep the copy')}
+                <span id={`${ids}-copy`}>{c.originalMissing ? 'Adds the copy to the project, as a step Undo takes back. The copy file goes to the recovery folder.' : 'Uses the copy in place of the original, as a step Undo takes back. The original goes to Saved copies, and the copy file to the recovery folder.'}</span>
               </div>
             </div>
           )}
         </>
       }
     >
-      <strong>{subject}.</strong> A cloud drive kept this copy beside it.
+      <strong>{subject}.</strong> {c.originalMissing ? 'A cloud drive kept this copy, and the original has been removed since.' : 'A cloud drive kept this copy beside it.'}
     </HealthRow>
   );
 }

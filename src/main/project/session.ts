@@ -1754,7 +1754,9 @@ export class ProjectSession extends EventEmitter {
     if (!copy) return { ok: false, message: 'That copy is no longer listed.' };
     const read = await this.readCloudCopy(copy);
     if (!read) return { ok: false, message: `${path} could not be read. Check that it is still there, then try again.` };
-    return { ok: true, original: textOf(comparedText(copy, this.originalOf(copy))), copy: textOf(read.text) };
+    const original = this.originalOf(copy);
+    // One gone since the copy was made is shown as missing, never as an empty file.
+    return { ok: true, original: original.size ? textOf(comparedText(copy, original)) : { state: 'missing' }, copy: textOf(read.text) };
   }
 
   /** The documents the project holds where `copy` stands, by path: its original's one, or each in the original folder. */
