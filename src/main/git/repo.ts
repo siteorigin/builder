@@ -227,8 +227,9 @@ export function openRepo(root: string, opts: RepoOptions = {}): Repo {
       packViews.clear();
       return;
     }
-    // Every index the bundled Git would look in, as it does: by its name's ending, in the folder's order.
-    const indexes = (await fs.readdir(packDir)).filter((n) => n.endsWith('.idx'));
+    // Every index the bundled Git would look in, as it does: by its name's ending, in the order of its names (it sorts
+    // the folder's listing itself, whatever order the system gives).
+    const indexes = (await fs.readdir(packDir)).filter((n) => n.endsWith('.idx')).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
     for (const n of [...packViews.keys()]) if (!indexes.includes(n)) packViews.delete(n);
     for (const n of indexes) {
       const pack = join(packDir, `${n.slice(0, -4)}.pack`);
