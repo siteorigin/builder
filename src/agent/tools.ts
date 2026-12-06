@@ -2310,7 +2310,7 @@ function runOpenInEditor(a: z.infer<(typeof TOOL_ARGS)['open_in_editor']>, state
     if (offer.refused) return toolError('INVALID_ARGUMENT', `${offer.note} Nothing was opened: tell the author so.`);
     const name = collectionId ? state.collections[collectionId].settings.name : 'Posts';
     const what = offer.formats.includes('records') ? 'a spreadsheet (.csv) or JSON file of records' : offer.formats.includes('markdown') ? 'a WordPress export or a folder of Markdown posts' : 'a WordPress export of pages';
-    return opened({ kind: 'import', ...(collectionId ? { collectionId } : {}) }, { view: a.view, collection: name }, `${asked} Import is open for ${name}: the author drops or chooses ${what}, which the editor recognises from what it holds, and sees what it would import before anything is: nothing has been imported. Tell them so.`);
+    return opened({ kind: 'import', ...(collectionId ? { collectionId } : {}) }, { view: a.view, collection: name }, `${asked} Import is open for ${name}: the author drops or chooses ${what}, which the editor recognizes from what it holds, and sees what it would import before anything is: nothing has been imported. Tell them so.`);
   }
   if (a.view === 'entry' || a.view === 'section') {
     if (!a.target?.trim()) return toolError('INVALID_ARGUMENT', `view "${a.view}" needs target: the ${a.view === 'entry' ? "entry's ID, address or title" : "section's node ID or name"}.`);
