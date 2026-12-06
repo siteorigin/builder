@@ -2,6 +2,7 @@ import { EventEmitter } from 'node:events';
 import type { ChildProcess } from 'node:child_process';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NPM_LIMITS, NPM_STALLED, runNpmProcess, type NpmError } from '../../src/main/runtime/npm-run';
+import type { SpawnFn } from '../../src/main/runtime/process-tree';
 
 /** An npm process as the runner sees it: its output written by the test, killed only by the test's say-so. */
 type Fake = EventEmitter & { stdout: EventEmitter; stderr: EventEmitter; pid?: number; kill: ReturnType<typeof vi.fn> };
@@ -37,7 +38,7 @@ const spawn = vi.fn((command: string, args: string[], options: Record<string, un
 });
 
 const run = (extra: { signal?: AbortSignal; platform?: NodeJS.Platform; onLine?: (l: string) => void } = {}) =>
-  runNpmProcess({ execPath: '/node', args: ['npm-cli.js', 'ci'], cwd: '/project', env: {}, onLine: extra.onLine ?? (() => undefined), signal: extra.signal, platform: extra.platform ?? 'linux', spawn });
+  runNpmProcess({ execPath: '/node', args: ['npm-cli.js', 'ci'], cwd: '/project', env: {}, onLine: extra.onLine ?? (() => undefined), signal: extra.signal, platform: extra.platform ?? 'linux', spawn: spawn as unknown as SpawnFn });
 
 /** How a promise has settled so far, without waiting for it. */
 function state<T>(p: Promise<T>) {
@@ -77,19 +78,24 @@ describe('an npm run (#3835)', () => {
     const p = run();
     child.pid = 4242;
     const s = state(p);
-    child.stderr.emit('data', 'npm warn deprecated something@1.0.0\nnpm http fetch GET attempt 1 failed with ECONNRESET\n');
-    await vi.advanceTimersByTimeAsync(NPM_LIMITS.stallMs - 1);
+    child.stderr.emit('data', 'npm warn deprecated something@1.0.0\n');
+    await vi.advanceTimersByTimeAsync(NPM_LIMITS.stallMs / 2);
+    // A failed attempt is no progress, but it is what the report says.
+    child.stderr.emit('data', 'npm http fetch GET attempt 1 failed with ECONNRESET\n');
+    await vi.advanceTimersByTimeAsync(NPM_LIMITS.stallMs / 2 - 1);
     expect(killGroup).not.toHaveBeenCalled();
     // npm ignores the polite request: it is forced, then no longer waited for.
     await vi.advanceTimersByTimeAsync(1);
-    expect(killGroup).toHaveBeenCalledWith(-4242, 'SIGTERM');
-    await vi.advanceTimersByTimeAsync(NPM_LIMITS.graceMs);
-    expect(killGroup).toHaveBeenCalledWith(-4242, 'SIGKILL');
+    expect(killGroup.mock.calls).toEqual([[-4242, 'SIGTERM']]);
+    await vi.advanceTimersByTimeAsync(NPM_LIMITS.graceMs - 1);
+    expect(killGroup.mock.calls).toEqual([[-4242, 'SIGTERM']]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(killGroup.mock.calls).toEqual([[-4242, 'SIGTERM'], [-4242, 'SIGKILL']]);
     expect(s.done).toBe(false);
     await vi.advanceTimersByTimeAsync(NPM_LIMITS.graceMs);
     expect(s.done).toBe(true);
     expect(s.error?.code).toBe(NPM_STALLED);
-    expect(s.error?.message).toMatch(/^npm made no progress for 6 minutes, so it was stopped\. Its last output: npm warn deprecated something@1\.0\.0$/);
+    expect(s.error?.message).toBe('npm made no progress for 6 minutes, so it was stopped. Its last output: npm warn deprecated something@1.0.0 npm http fetch GET attempt 1 failed with ECONNRESET');
   });
 
   it('counts each answered request as progress, never a failed one, and never passes request lines on', async () => {
@@ -99,13 +105,18 @@ describe('an npm run (#3835)', () => {
     for (let i = 0; i < 3; i++) {
       await vi.advanceTimersByTimeAsync(NPM_LIMITS.stallMs - 1000);
       // Split across chunks, as a pipe can deliver it.
-      child.stderr.emit('data', i === 1 ? 'npm http cache https://registry.npmjs.org/a 3ms (cache hit)\n' : 'npm http fe');
-      if (i !== 1) child.stderr.emit('data', 'tch GET 200 https://registry.npmjs.org/b 120ms (cache miss)\n');
+      child.stderr.emit('data', i === 1 ? 'npm http cache https://registry.npmjs.org/a 3ms (cache hit)\r' : 'npm http fe');
+      if (i !== 1) child.stderr.emit('data', `tch GET ${i ? 302 : 200} https://registry.npmjs.org/b 120ms (cache miss)\r\n`);
     }
     expect(s.done).toBe(false);
+    // Neither a failed attempt nor other output is progress: the limit still runs from the last answer.
+    await vi.advanceTimersByTimeAsync(1000);
     child.stderr.emit('data', 'npm http fetch GET attempt 2 failed with ETIMEDOUT\n');
+    child.stderr.emit('data', 'npm http fetch GET 500 https://registry.npmjs.org/c 9ms\n');
     child.stdout.emit('data', 'added 3 packages in 2s\n');
-    await vi.advanceTimersByTimeAsync(NPM_LIMITS.stallMs);
+    await vi.advanceTimersByTimeAsync(NPM_LIMITS.stallMs - 1001);
+    expect(child.kill).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
     expect(child.kill).toHaveBeenCalledWith('SIGTERM');
     await vi.advanceTimersByTimeAsync(0);
     expect(s.error?.code).toBe(NPM_STALLED);
@@ -192,6 +203,31 @@ describe('an npm run (#3835)', () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(s.error?.code).toBe('EACCES');
     expect(s.error?.message).toBe('Installing dependencies failed (exit 1). npm error code EACCES');
+  });
+
+  it('never takes a run that has exited for stalled, while its last output drains', async () => {
+    const p = run();
+    await vi.advanceTimersByTimeAsync(NPM_LIMITS.stallMs - 1);
+    child.emit('exit', 0);
+    await vi.advanceTimersByTimeAsync(NPM_LIMITS.drainMs);
+    await expect(p).resolves.toBeUndefined();
+    expect(child.kill).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('gives out whole lines however the pipe splits them, and characters split across chunks whole', async () => {
+    const lines: string[] = [];
+    const p = run({ onLine: (l) => lines.push(l) });
+    const word = Buffer.from('npm warn café ✓\r\n');
+    child.stderr.emit('data', word.subarray(0, 14));
+    child.stderr.emit('data', word.subarray(14, word.length - 1));
+    child.stderr.emit('data', word.subarray(word.length - 1));
+    child.stderr.emit('data', `${'z'.repeat(600)}\nnext\n${'w'.repeat(700)}`);
+    child.stderr.emit('data', ' and more\nlast ');
+    child.stderr.emit('data', Buffer.from('✓').subarray(0, 2));
+    child.emit('close', 0);
+    await p;
+    expect(lines).toEqual(['npm warn café ✓', `${'z'.repeat(500)}…`, 'next', `${'w'.repeat(500)}…`, 'last \ufffd']);
   });
 
   it('fails with the error of a process that could not be started', async () => {

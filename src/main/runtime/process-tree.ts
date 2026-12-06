@@ -8,22 +8,15 @@ export type SpawnFn = (command: string, args: string[], options: SpawnOptions) =
 export function endTree(child: ChildProcess, platform: NodeJS.Platform, signal: NodeJS.Signals, spawn: SpawnFn) {
   const pid = child.pid;
   // No pid: it never started, or it stands in for a process in a test. Asked directly, then.
-  if (pid === undefined) {
-    try {
-      child.kill(signal);
-    } catch {
-      /* gone */
-    }
-    return;
-  }
+  if (pid === undefined) return killOne(child, signal);
   if (platform === 'win32') {
     try {
       const killer = spawn(join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'taskkill.exe'), ['/pid', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
       // taskkill that could not end the tree ends the process itself at least.
-      killer.on('error', () => child.kill());
-      killer.on('exit', (code) => code !== 0 && child.kill());
+      killer.on('error', () => killOne(child));
+      killer.on('exit', (code) => code !== 0 && killOne(child));
     } catch {
-      child.kill();
+      killOne(child);
     }
     return;
   }
@@ -31,10 +24,15 @@ export function endTree(child: ChildProcess, platform: NodeJS.Platform, signal: 
     process.kill(-pid, signal);
   } catch {
     // The group is gone already, or the process never led one: the process itself, then.
-    try {
-      child.kill(signal);
-    } catch {
-      /* gone */
-    }
+    killOne(child, signal);
+  }
+}
+
+/** The process itself signalled, never throwing: one already gone has nothing to end. */
+function killOne(child: ChildProcess, signal?: NodeJS.Signals) {
+  try {
+    child.kill(signal);
+  } catch {
+    /* gone */
   }
 }

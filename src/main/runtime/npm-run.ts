@@ -33,7 +33,7 @@ const MAX_LINE = 500;
 
 /** A request npm got an answer to, from the registry (`npm http fetch GET 200 …`) or its cache (`npm http cache …`). */
 const PROGRESS = /^npm http (?:cache |fetch \S+ [23]\d\d )/;
-/** Any of npm's request lines, progress or not: never passed on, never in a failure's report. */
+/** Any of npm's request lines, progress or not: never passed on; one that is not progress (a failed attempt) is in a failure's report. */
 const HTTP = /^npm http /;
 
 export interface NpmRunOptions {
@@ -60,7 +60,7 @@ function lines(take: (line: string) => void) {
       const parts = (partial + (typeof data === 'string' ? data : decoder.write(data))).split(/\r\n|\n|\r/);
       partial = parts.pop() ?? '';
       for (const line of parts) {
-        if (!clipped) take(line);
+        if (!clipped) take(line.length > MAX_LINE ? `${line.slice(0, MAX_LINE)}…` : line);
         clipped = false;
       }
       if (partial.length > MAX_LINE) {
@@ -70,7 +70,8 @@ function lines(take: (line: string) => void) {
       }
     },
     end() {
-      if (partial && !clipped) take(partial);
+      partial += decoder.end();
+      if (partial && !clipped) take(partial.length > MAX_LINE ? `${partial.slice(0, MAX_LINE)}…` : partial);
       partial = '';
     }
   };
@@ -88,13 +89,11 @@ export function runNpmProcess(opts: NpmRunOptions): Promise<void> {
     let code: string | undefined;
     const take = (stderr: boolean) => (line: string) => {
       if (!line.trim()) return;
-      if (HTTP.test(line)) {
-        if (PROGRESS.test(line)) progressed();
-        return;
-      }
+      if (PROGRESS.test(line)) return progressed();
+      tail.write(`${line}\n`);
+      if (HTTP.test(line)) return;
       // The first code npm printed is the run's, however much it writes after it.
       if (stderr) code ??= npmErrorCode(line);
-      tail.write(`${line}\n`);
       if (!stopping && !settled) opts.onLine(line);
     };
     const out = lines(take(false));
@@ -102,15 +101,18 @@ export function runNpmProcess(opts: NpmRunOptions): Promise<void> {
     const child = spawn(opts.execPath, opts.args, { cwd: opts.cwd, env: opts.env, stdio: ['ignore', 'pipe', 'pipe'], detached: platform !== 'win32', windowsHide: true });
     let settled = false;
     let stopping: 'cancel' | 'stall' | null = null;
+    // Once npm has exited, it can no longer stall: its exit code is how the run ended.
+    let exited = false;
     const timers = new Set<ReturnType<typeof setTimeout>>();
     const later = (ms: number, fn: () => void) => {
       const t = setTimeout(() => (timers.delete(t), fn()), ms);
-      timers.add(t);
+      if (!settled) timers.add(t);
+      else clearTimeout(t);
       return t;
     };
     let stallTimer = later(limits.stallMs, () => stop('stall'));
     function progressed() {
-      if (stopping || settled) return;
+      if (stopping || settled || exited) return;
       clearTimeout(stallTimer);
       timers.delete(stallTimer);
       stallTimer = later(limits.stallMs, () => stop('stall'));
@@ -158,12 +160,11 @@ export function runNpmProcess(opts: NpmRunOptions): Promise<void> {
       stopping = why;
       clearTimeout(stallTimer);
       timers.delete(stallTimer);
+      // Armed first, so the deadlines hold whatever signalling meets.
+      later(limits.graceMs, () => endTree(child, platform, 'SIGKILL', spawn));
+      // Ended or not, a stopped run is no longer waited for.
+      later(2 * limits.graceMs, () => conclude(null));
       endTree(child, platform, 'SIGTERM', spawn);
-      later(limits.graceMs, () => {
-        endTree(child, platform, 'SIGKILL', spawn);
-        // Ended or not, a stopped run is no longer waited for.
-        later(limits.graceMs, () => conclude(null));
-      });
     }
     const onAbort = () => stop('cancel');
     signal?.addEventListener('abort', onAbort);
@@ -175,6 +176,11 @@ export function runNpmProcess(opts: NpmRunOptions): Promise<void> {
     });
     // Once its output has all arrived; or a moment after npm exits, when something it started still holds its output.
     child.on('close', (exit) => conclude(exit));
-    child.on('exit', (exit) => void later(limits.drainMs, () => conclude(exit)));
+    child.on('exit', (exit) => {
+      exited = true;
+      clearTimeout(stallTimer);
+      timers.delete(stallTimer);
+      later(limits.drainMs, () => conclude(exit));
+    });
   });
 }

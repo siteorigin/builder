@@ -132,6 +132,7 @@ import {
   type ProjectCheckRun
 } from '@shared/code-workspace';
 import { NETWORK_CODES, ToolsDownloadError } from './runtime/availability';
+import { NPM_STALLED } from './runtime/npm-run';
 import { createPreviewStage, removePreviewStage, sweepPreviewStages, syncPreviewStage } from './runtime/stage';
 import { nativeStore } from './runtime/native-store';
 import { clearComponentPreviews, componentPreviewsLeft, previewSpec, removeComponentPreview, writeComponentPreview } from './runtime/component-preview';
@@ -1782,7 +1783,9 @@ export class Controller {
         // The tools needed a download and the registry could not be reached (offline, say). The project itself is
         // complete and this app's, so it opens for editing, its preview saying what is missing, with Try again. A
         // cancel, a takeover or any other failure removes it as before.
-        if (!(e instanceof ToolsDownloadError) || signal.aborted || takenOver || !(await staged.stillOwner()) || signal.aborted) throw e;
+        // So does one that stopped making progress (#3835), wherever it stalled.
+        const stalled = (e as { code?: unknown }).code === NPM_STALLED;
+        if (!(e instanceof ToolsDownloadError || stalled) || signal.aborted || takenOver || !(await staged.stillOwner()) || signal.aborted) throw e;
         toolsMissing = { state: 'error', message: friendlyError(e.message), detail: e.message };
       }
       if (signal.aborted) throw new Error('Canceled');

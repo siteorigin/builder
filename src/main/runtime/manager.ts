@@ -633,6 +633,8 @@ export async function resolvePackageFiles(files: ProjectPackageFiles, command: '
   }
 }
 
+/** How many of npm's lines a new project's install keeps before the creation adopts it (stageDependencies). */
+const HELD_LINES = 20;
 /** Where a new project's website tools are installed before they are moved into it (stageDependencies). */
 const stagingRoot = () => join(app.getPath('userData'), 'tools-staging');
 /** Stages are named after the app process that made them, so one a crash left behind can be told apart. */
@@ -694,7 +696,8 @@ export function stageDependencies(dir: string, files: PackageFiles, signal?: Abo
   activeStages.add(stage);
   let sink: ((line: string) => void) | null = null;
   const held: string[] = [];
-  const onLine = (line: string) => (sink ? sink(line) : held.push(line));
+  // Until the creation adopts it, only the latest lines are kept: they are what its progress shows.
+  const onLine = (line: string) => (sink ? sink(line) : held.push(line) > HELD_LINES && held.shift());
   let warmer: Warmer | null = null;
   // Set once this made the stage: only then is it this one's to remove.
   let made = false;
