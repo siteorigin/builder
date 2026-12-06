@@ -151,8 +151,18 @@ describe.skipIf(!browserInstalled)('Status bar tooltips (#2967)', { timeout: 60_
     const blank = createStarterState('blank', 'Test Studio', false);
     expect(await open(blank)).toBe('Review before publishing');
     expect(await page.locator('.status-bar .problems .tally.warn').count()).toBe(0);
-    // The same empty page on a website that has gone out is a warning.
-    expect(await open(blank, { publishStatus: { state: 'live', by: 'host', host: 'Netlify', site: 'example', address: 'https://example.netlify.app' } })).toBe('1 warning');
+    // The same empty page on a website that has gone out is a warning, and said as one.
+    const live = { state: 'live', by: 'host', host: 'Netlify', site: 'example', address: 'https://example.netlify.app' };
+    const said = page.locator('.status-bar [role="status"]');
+    expect(await open(blank, { publishStatus: live })).toBe('1 warning');
     expect(await health.getAttribute('class')).toBe('problems warn');
+    await expect.poll(async () => (await said.textContent())?.trim()).toBe('1 warning in this project');
+    // Back to a site that has never gone out: the review is said, never "No problems".
+    expect(await open(blank, { publishStatus: null })).toBe('Review before publishing');
+    await expect.poll(async () => (await said.textContent())?.trim()).toBe('Review before publishing');
+    // Out, the Business starter's sample contact details are warnings beside its sample content to review.
+    expect(await open(createStarterState('business', 'Test Studio', true), { publishStatus: live })).toBe('3 warnings, Review before publishing');
+    expect(await page.locator('.status-bar .problems .tally.warn').count()).toBe(1);
+    expect(await page.locator('.status-bar .problems .tally.sample').count()).toBe(1);
   });
 });

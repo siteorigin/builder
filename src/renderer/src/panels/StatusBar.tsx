@@ -25,7 +25,7 @@ import { destinationForDiagnostic, destinationLabel, diagnosticTarget } from '..
 import { openEditorDestination } from '../lib/open-destination';
 import { NotesControl } from './NotesPopover';
 import { PostReadStatus } from './PostReadStatus';
-import { healthDiagnostics, neverPublished, reviewBeforePublishing, sampleGroups, sampleInventory, sampleKindOf, type SampleArea, type SampleItem } from '../lib/sample-review';
+import { healthDiagnostics, sampleGroups, statusTallies, sampleInventory, sampleKindOf, type SampleArea, type SampleItem } from '../lib/sample-review';
 import type { SampleContactKind } from '@shared/sample-contact';
 import { diagnosticHandoff, findingHandoff, guestCanSend, type SeoHandoff } from '../lib/seoHandoff';
 import { conflictPanes, diffCaption, lineDiff, sameVersions, savedCopyDay, savedCopyLabel, shownVersions, type ConflictVersions } from '../lib/conflict-versions';
@@ -66,12 +66,13 @@ function runtimeInfo(runtime: RuntimeState, pageIssue: string | null, frameReady
  * a change in its count is said as what is left ("104 sample items left to replace or keep"), alone or after the counts
  * it changed with, and an all-clear says what is left of it. `quietSamples` is asked, with the new count, whether that
  * change is exactly what one of Project health's own keeps already said, so it is not said twice. The status bar
- * (`bar`) counts the warnings it shows: none of what it sets apart as review before publishing (#3763).
+ * (`bar`) counts the warnings it shows, none of what it sets apart as review before publishing (#3763): that review is
+ * said as it appears or clears, and while it remains an all-clear says it rather than "No problems".
  */
 function useHealthAnnouncement(quietConflicts: () => boolean, quietSamples?: (count: number) => boolean, bar = false): string {
   const health = useStore((s) => {
     const d = healthDiagnostics(s.snapshot?.state, s.snapshot?.diagnostics, s.keptSamples);
-    const unpublished = bar && neverPublished(s.snapshot?.state, s.snapshot?.publishStatus);
+    const tallies = bar ? statusTallies(d, s.snapshot) : null;
     const conflicts = s.snapshot?.conflicts.length ?? 0;
     const info = runtimeInfo(s.runtime, s.previewIssue, s.frameReady);
     const broken = info.broken;
@@ -79,14 +80,15 @@ function useHealthAnnouncement(quietConflicts: () => boolean, quietSamples?: (co
     // quiet until the page is ready, never "paused" for the moment before the preview begins.
     const phase = s.openingPage ? 'starting' : info.phase;
     // Sample content is counted apart from the warnings.
-    return [d.filter((x) => x.severity === 'error' && x.code !== 'CONFLICT').length + conflicts + (broken ? 1 : 0) + (s.snapshot?.saveFailure ? 1 : 0), d.filter((x) => x.severity === 'warning' && !isSampleFinding(x) && !(bar && reviewBeforePublishing(x, s.snapshot?.state, unpublished))).length, conflicts, phase, d.filter(isSampleFinding).length].join(',');
+    return [d.filter((x) => x.severity === 'error' && x.code !== 'CONFLICT').length + conflicts + (broken ? 1 : 0) + (s.snapshot?.saveFailure ? 1 : 0), tallies ? tallies.warnings : d.filter((x) => x.severity === 'warning' && !isSampleFinding(x)).length, conflicts, phase, d.filter(isSampleFinding).length, tallies?.review ? 1 : 0].join(',');
   });
   const opened = health.split(',')[3];
   const recovering = useRef(opened === 'broken');
   const starting = useRef(opened === 'starting');
   return useTransitionAnnouncement(health, (prev, next) => {
-    const [pe, pw, pc, pp, ps] = prev.split(',');
-    const [e, w, c, p, samples] = next.split(',');
+    const [pe, pw, pc, pp, ps, pr] = prev.split(',');
+    const [e, w, c, p, samples, r] = next.split(',');
+    const review = r === '1';
     const counts = countsText(Number(e), Number(w));
     const left = Number(samples) ? `${plural(Number(samples), 'sample item')} left to replace or keep` : '';
     const quiet = samples !== ps && !!quietSamples?.(Number(samples));
@@ -116,11 +118,16 @@ function useHealthAnnouncement(quietConflicts: () => boolean, quietSamples?: (co
         return andSamples(p === 'unavailable' ? 'Preview unavailable' : 'Preview paused');
       }
     }
-    if (e === pe && w === pw && c === pc) return sampleNews && !recovering.current ? sampleNews : null;
+    if (e === pe && w === pw && c === pc) {
+      if (recovering.current) return null;
+      // The status bar's review appearing or clearing, with nothing else changed.
+      if (r !== pr && !sampleNews) return review ? 'Review before publishing' : counts ? null : 'No problems';
+      return sampleNews || null;
+    }
     if (c !== pc && Number(e) - Number(c) === Number(pe) - Number(pc) && w === pw && quietConflicts()) return null;
     // While a failed preview restarts, an all-clear waits for "Preview working again".
     if (!counts && recovering.current) return null;
-    return counts ? `${counts} in this project${sampleNews ? `. ${sampleNews}` : ''}` : `No problems${left && !quiet ? `. ${left}` : ''}`;
+    return counts ? `${counts} in this project${sampleNews ? `. ${sampleNews}` : ''}` : `${review ? 'Review before publishing' : 'No problems'}${left && !quiet ? `. ${left}` : ''}`;
   });
 }
 
@@ -170,9 +177,7 @@ export function StatusBar() {
   // The placeholders a starter came with are the author's to replace before the site goes out, not a fault (#3763):
   // one calm "Review before publishing" after the warnings, in neutral ink and with no count, so a brand-new site never
   // opens under warning triangles and a real warning keeps the colour to itself. Project health has the counts.
-  const unpublished = neverPublished(snap.state, snap.publishStatus);
-  const review = diagnostics.some((d) => reviewBeforePublishing(d, snap.state, unpublished));
-  const warnings = diagnostics.filter((d) => d.severity === 'warning' && !isSampleFinding(d) && !reviewBeforePublishing(d, snap.state, unpublished)).length;
+  const { warnings, review } = statusTallies(diagnostics, snap);
   // While editing a component everywhere, the path starts at the component (plum), never at a page: its
   // overview, then the design's own layers down to the selection.
   const def = definitionMode && !covered ? snap.state.components[definitionMode.definitionId] : undefined;

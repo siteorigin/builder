@@ -104,6 +104,7 @@ await createProject(win, { name: 'Harbour Lane Studio', parentDir: sites, starte
 await pause(2500);
 // The scan has run once the bar asks for a review (#3763: placeholders are never counted there as warnings).
 await win.locator('.status-bar button.problems', { hasText: 'Review before publishing' }).waitFor({ timeout: 60000 });
+if (await win.locator('.status-bar button.problems .tally.warn').count()) throw new Error('a brand-new starter opens with warnings in the status bar');
 console.log('status bar:', (await win.locator('.status-bar button.problems').innerText()).replace(/\s+/g, ' '));
 
 await shot('sb-starter', '.status-bar button.problems', { area: 'status', text: 'Review before publishing' });

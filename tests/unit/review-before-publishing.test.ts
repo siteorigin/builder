@@ -1,54 +1,89 @@
 /**
  * What the status bar sets apart from its warnings as "Review before publishing" (#3763): a brand-new starter or Blank
  * site's own placeholders (its sample content, its sample contact details, and a lone empty Home page) never count as
- * warnings there, while the same findings on a site that has gone out, or that has other pages, still do.
+ * warnings there, while the same findings on a site that has gone out, or beside another page, still do.
  */
 import { describe, expect, it } from 'vitest';
-import type { PublishStatus } from '@shared/api';
+import type { Diagnostic, ProjectSnapshot, PublishStatus } from '@shared/api';
 import type { ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { validateState } from '@engine/validate';
-import { healthDiagnostics, neverPublished, reviewBeforePublishing } from '../../src/renderer/src/lib/sample-review';
+import { healthDiagnostics, neverPublished, reviewBeforePublishing, statusTallies } from '../../src/renderer/src/lib/sample-review';
 
-/** The warnings the status bar shows for a project, as it counts them. */
-function barWarnings(state: ProjectState, publish?: PublishStatus | null): string[] {
-  const unpublished = neverPublished(state, publish);
-  return healthDiagnostics(state, validateState(state), [])
-    .filter((d) => d.severity === 'warning' && !reviewBeforePublishing(d, state, unpublished))
-    .map((d) => d.code);
+type Shown = Pick<ProjectSnapshot, 'state' | 'publishStatus' | 'unexported'>;
+
+/** The status bar's tallies for a project: its warnings by code, and whether it asks for a review. */
+function bar(state: ProjectState, extra: Partial<Shown> = {}): { warnings: string[]; review: boolean } {
+  const snap: Shown = { state, ...extra };
+  const listed = healthDiagnostics(state, validateState(state), []);
+  const unpublished = neverPublished(snap);
+  const tallies = statusTallies(listed, snap);
+  const warnings = listed.filter((d) => d.severity === 'warning' && !reviewBeforePublishing(d, state, unpublished)).map((d) => d.code);
+  expect(tallies.warnings).toBe(warnings.length);
+  return { warnings, review: tallies.review };
 }
 
 const live = { state: 'live', by: 'host', host: 'Netlify', site: 'example', address: 'https://example.netlify.app' } as PublishStatus;
 
+/** A Blank site with a second empty page, About: published, or a draft. */
+function withAbout(blank: ProjectState, draft: boolean): ProjectState {
+  const home = blank.pages[blank.site.homePageId];
+  const about = { ...home, id: 'pg_about', title: 'About', route: '/about', rootIds: [], ...(draft ? { draft: true as const } : {}) };
+  return { ...blank, pages: { ...blank.pages, [about.id]: about }, site: { ...blank.site, pageOrder: [...blank.site.pageOrder, about.id] } };
+}
+
 describe('review before publishing (#3763)', () => {
-  it('shows a brand-new Blank site with no warnings, though Project health lists its empty Home page', () => {
+  it('shows a brand-new Blank site with no warnings, its empty Home page to review', () => {
     const state = createStarterState('blank', 'Test Studio', false);
     expect(validateState(state).map((d) => d.code)).toContain('PAGE_EMPTY');
-    expect(barWarnings(state)).toEqual([]);
-    expect(barWarnings(state, { ...live, state: 'never' })).toEqual([]);
+    expect(bar(state)).toEqual({ warnings: [], review: true });
+    expect(bar(state, { publishStatus: { ...live, state: 'never' } })).toEqual({ warnings: [], review: true });
+    expect(bar(state, { publishStatus: null })).toEqual({ warnings: [], review: true });
   });
 
-  it('shows a brand-new Business site with no warnings, though Project health lists its sample contact details', () => {
+  it('shows a brand-new Business site with no warnings, its sample content and contact details to review', () => {
     const state = createStarterState('business', 'Test Studio', true);
     const listed = healthDiagnostics(state, validateState(state), []);
     expect(listed.filter((d) => d.code === 'SAMPLE_CONTACT')).toHaveLength(3);
-    expect(barWarnings(state)).toEqual([]);
+    expect(bar(state)).toEqual({ warnings: [], review: true });
   });
 
-  it('warns of an empty Home page once the site has gone out, or beside other pages', () => {
+  it('warns of the sample contact details once the website has gone out', () => {
+    const state = createStarterState('business', 'Test Studio', true);
+    expect(bar(state, { publishStatus: live }).warnings).toEqual(['SAMPLE_CONTACT', 'SAMPLE_CONTACT', 'SAMPLE_CONTACT']);
+    expect(bar(state, { publishStatus: { ...live, state: 'changes' } }).warnings).toHaveLength(3);
+    expect(bar(state, { unexported: null }).warnings).toHaveLength(3);
+    // Its sample copy and photos stay to review, as they always have.
+    expect(bar(state, { publishStatus: live }).review).toBe(true);
+  });
+
+  it('warns of an empty Home page once the website has gone out: published, or exported from this computer', () => {
     const blank = createStarterState('blank', 'Test Studio', false);
-    expect(barWarnings(blank, live)).toEqual(['PAGE_EMPTY']);
-    expect(barWarnings(blank, { ...live, state: 'never', hostTarget: { bindingId: 'b', host: 'Netlify', site: 'example', provider: 'netlify', state: 'changes' } } as PublishStatus)).toEqual(['PAGE_EMPTY']);
-    expect(barWarnings({ ...blank, published: { schemaVersion: 1, pages: {} } } as unknown as ProjectState)).toEqual(['PAGE_EMPTY']);
-    // A page of another site's, emptied: the Business starter with its Home page cleared.
-    const business = createStarterState('business', 'Test Studio', true);
-    const home = business.site.homePageId;
-    const emptied: ProjectState = { ...business, pages: { ...business.pages, [home]: { ...business.pages[home], rootIds: [] } } };
-    expect(barWarnings(emptied)).toContain('PAGE_EMPTY');
+    const empty = { warnings: ['PAGE_EMPTY'], review: false };
+    expect(bar(blank, { publishStatus: live })).toEqual(empty);
+    expect(bar(blank, { publishStatus: { ...live, state: 'changes' } })).toEqual(empty);
+    expect(bar(blank, { publishStatus: { ...live, state: 'never', hostTarget: { bindingId: 'b', host: 'Netlify', site: 'example', provider: 'netlify', state: 'live' } } as PublishStatus })).toEqual(empty);
+    // Exported with nothing changed since (a Coming soon export records no page addresses), or with changes since.
+    expect(bar(blank, { unexported: null })).toEqual(empty);
+    expect(bar(blank, { unexported: { at: '2026-12-01T00:00:00Z' } as unknown as ProjectSnapshot['unexported'] })).toEqual(empty);
+    expect(bar({ ...blank, published: { schemaVersion: 1, pages: {} } } as unknown as ProjectState)).toEqual(empty);
   });
 
-  it('keeps every other warning a warning', () => {
+  it('warns of an empty Home page beside another page visitors can open, but not beside a draft', () => {
+    const blank = createStarterState('blank', 'Test Studio', false);
+    const both = withAbout(blank, false);
+    expect(validateState(both).filter((d) => d.code === 'PAGE_EMPTY').map((d) => d.owner?.id)).toEqual([blank.site.homePageId, 'pg_about']);
+    expect(bar(both)).toEqual({ warnings: ['PAGE_EMPTY', 'PAGE_EMPTY'], review: false });
+    expect(bar(withAbout(blank, true))).toEqual({ warnings: [], review: true });
+  });
+
+  it('keeps every other warning a warning, on the sole Home page too', () => {
+    const blank = createStarterState('blank', 'Test Studio', false);
+    const other: Diagnostic = { severity: 'warning', code: 'IMAGE_UNFILLED', message: 'Home: an image with no picture chosen.', owner: { kind: 'page', id: blank.site.homePageId } };
+    expect(reviewBeforePublishing(other, blank, true)).toBe(false);
+    expect(reviewBeforePublishing({ ...other, code: 'PAGE_EMPTY', severity: 'info' }, blank, true)).toBe(false);
+    expect(statusTallies([other], { state: blank })).toEqual({ warnings: 1, review: false });
     // Sample images switched off leave empty placeholder boxes on the preview: those are warnings still.
-    expect(barWarnings(createStarterState('business', 'Test Studio', false))).toContain('IMAGE_UNFILLED');
+    expect(bar(createStarterState('business', 'Test Studio', false)).warnings).toContain('IMAGE_UNFILLED');
   });
 });
