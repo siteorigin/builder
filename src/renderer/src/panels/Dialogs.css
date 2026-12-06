@@ -98,6 +98,21 @@
   .swap-field { color: var(--text); }
   .swap-fields[data-kind='keep'] .swap-field { color: var(--text-2); }
   .swap-field-why { font-size: 12px; color: var(--text-2); }
+  /* Switch placements (#3479): every placement of the theme's original, chosen by its box, with what it keeps or why
+     it can't switch under where it is; Switch everywhere above them says how far every one reaches. */
+  .switch-all { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
+  .switch-reach { font-size: 12px; color: var(--text-2); }
+  .switch-rows { list-style: none; margin: 0; padding: 0; max-height: clamp(160px, 32vh, 320px); overflow-y: auto; border: 1px solid var(--border-strong); border-radius: var(--r-sm); background: var(--raised); }
+  .switch-row + .switch-row { border-top: 1px solid var(--border); }
+  .switch-row label { display: flex; align-items: flex-start; gap: 10px; padding: 7px 10px; cursor: pointer; }
+  .switch-row input { margin-top: 2px; flex: none; }
+  .switch-row[data-fit='unfit'] label { cursor: default; }
+  .switch-row-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+  .switch-row-where { font-weight: 500; color: var(--text); overflow-wrap: anywhere; }
+  .switch-row[data-fit='unfit'] .switch-row-where { color: var(--text-2); }
+  .switch-row-name { font-size: 12px; color: var(--text-2); overflow-wrap: anywhere; }
+  .switch-row-fit { font-size: 12px; line-height: 1.4; color: var(--text-2); text-wrap: pretty; }
+  .switch-row[data-fit='lose'] .switch-row-fit { color: var(--text); }
   .authoring-details li:is([data-kind='lose'], [data-kind='keep']) > span { flex: 1; min-width: 0; }
   .authoring-details li[data-kind='lose'] strong { font-weight: 600; }
   .swap-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; flex: 1; padding: 24px; text-align: center; color: var(--text-2); border: 1px dashed var(--border-control); border-radius: var(--r-sm); text-wrap: pretty; }

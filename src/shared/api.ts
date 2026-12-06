@@ -1291,8 +1291,12 @@ export interface ChatContext {
    * #3478), and changes nothing else.
    */
   task?: 'component' | 'rebuild';
-  /** With task "rebuild": the theme code component it rebuilds, by its definition ID and the name it had when asked. */
-  rebuild?: { definitionId: string; name: string };
+  /**
+   * With task "rebuild": the theme code component it rebuilds, by its definition ID and the name it had when asked, and
+   * the placement it was asked from, when it was (the Inspector), which Switch placements starts with (#3479). The run
+   * never reads that placement: it places nothing.
+   */
+  rebuild?: { definitionId: string; name: string; placement?: { owner: OwnerRef; nodeId: string } };
 }
 
 /** What the AI can point an author to while answering a question: a site setting, a colour, a page's setting, an entry's field, or a placement's content field. */

@@ -1598,6 +1598,23 @@ export const INTERACTIONS: Interaction[] = [
     gaps: [{ missing: 'No e2e script makes a theme section the author’s own or compares the two in the preview', owner: 'components' }]
   },
   {
+    id: 'components.switch-to-your-version',
+    area: 'components',
+    intent: 'Switch placements of a theme section to the design of my own made from it, here or everywhere (#3479)',
+    start: 'Business site with a design rebuilt from a theme section: its request’s card, the original’s preview in Components, or the Inspector of a placed theme section',
+    routes: ['item:Inspector:Switch to your version…'],
+    outcome:
+      'Every placement of the original is listed with what its content keeps and what it can’t, or why it can’t switch; the placement Make it my own was asked from is chosen, and Switch everywhere chooses every one and says how many placements on how many pages; what can’t carry over is listed before the switch; the chosen placements switch in one change checked against the revision shown, so one Undo switches them all back, and the original stays installed; the original’s card still offers Copy your version',
+    scenario: 'Business starter · a design rebuilt from its call to action',
+    proof: [
+      { test: 'tests/unit/rebuilt-switch.test.ts', kind: 'unit' },
+      { test: 'tests/unit/switch-placements-browser.test.ts', kind: 'unit' },
+      { test: 'tests/unit/theme-rebuild-offer.test.ts', kind: 'unit' },
+      { test: 'tests/unit/components-view.test.ts', kind: 'unit' }
+    ],
+    gaps: [{ missing: 'No e2e script switches a theme section’s placements to a design rebuilt from it', owner: 'components' }]
+  },
+  {
     id: 'components.variant',
     area: 'components',
     intent: 'Make one placement its own component, or swap it for another design',

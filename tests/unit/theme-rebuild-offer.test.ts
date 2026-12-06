@@ -13,11 +13,11 @@ let lib: {
   rebuildOffer: (s: unknown, def: ComponentDefinition) => Offer;
   rebuildSaid: (s: unknown, def: ComponentDefinition | null) => string | null;
   rebuildRequest: (name: string, change: string) => string;
-  rebuildRequestContext: (state: unknown, def: { id: string; name: string }, view: { pageId: string | null; viewport: number }) => ChatContext;
-  sendRebuild: (def: { id: string; name: string }, change: string) => boolean;
+  rebuildRequestContext: (state: unknown, def: { id: string; name: string }, view: { pageId: string | null; viewport: number }, placement?: { owner: { kind: string; id: string }; nodeId: string }) => ChatContext;
+  sendRebuild: (def: { id: string; name: string }, change: string, placement?: { owner: { kind: string; id: string }; nodeId: string }) => boolean;
   rebuildChangeOf: (text: string, name: string) => string;
-  openRebuild: (def: { id: string }, change?: string) => void;
-  openComparison: (from: string, definitionId: string) => boolean;
+  openRebuild: (def: { id: string }, change?: string, placement?: { owner: { kind: string; id: string }; nodeId: string }) => void;
+  openComparison: (from: string, definitionId: string, start?: { owner: { kind: string; id: string }; nodeId: string }) => boolean;
 };
 let store: { getState: () => Record<string, unknown>; setState: (p: Record<string, unknown>) => void };
 
@@ -131,12 +131,37 @@ describe('Make it my own in the editor (#3478)', () => {
     expect(store.getState().chatDrafts).toBe(draft);
   });
 
+  it('remembers the placement it was asked from, for Switch placements, through Edit and try again (#3479)', async () => {
+    const hero = theme('hero.centered');
+    const home = state.site.homePageId;
+    const placement = { owner: { kind: 'page', id: home }, nodeId: state.pages[home].rootIds[0] };
+    shown();
+    lib.openRebuild(hero, '', placement);
+    expect(store.getState().modal).toEqual({ kind: 'rebuild-component', definitionId: hero.id, workspaceKey: 'w1', placement });
+    expect(lib.sendRebuild(hero, 'Make it dark', placement)).toBe(true);
+    const sent = (store.getState() as { chatRequest: { text: string; context: ChatContext } }).chatRequest;
+    expect(sent.context.rebuild).toEqual({ definitionId: hero.id, name: hero.name, placement });
+    // Still nothing selected: the run is about the component, never the placement.
+    expect(sent.context.selection).toBeNull();
+    store.setState({ conversation: { id: 'c1', messages: [] }, chatDrafts: {} });
+    const putBack = (await load('../../src/renderer/src/panels/chat/putBack')) as { putBackRequest: (id: string, request: { text: string; context: ChatContext }, confirmBody: string) => Promise<boolean> };
+    expect(await putBack.putBackRequest('c1', sent, 'Replace?')).toBe(true);
+    expect(store.getState().modal).toEqual({ kind: 'rebuild-component', definitionId: hero.id, workspaceKey: 'w1', change: 'Make it dark', placement });
+    // One that isn't a placement (a hand-edited conversation) is left out.
+    expect(await putBack.putBackRequest('c1', { ...sent, context: { ...sent.context, rebuild: { definitionId: hero.id, name: hero.name, placement: { owner: 'home', nodeId: 3 } } } as unknown as ChatContext }, 'Replace?')).toBe(true);
+    expect(store.getState().modal).toEqual({ kind: 'rebuild-component', definitionId: hero.id, workspaceKey: 'w1', change: 'Make it dark' });
+  });
+
   it('opens Compare with from the request’s card while both are still here', () => {
     const hero = theme('hero.centered');
     const made = { ...hero, id: 'proj.my-hero', owner: 'project', kind: 'managed', provenance: { createdBy: 'ai', forkedFrom: hero.id } } as unknown as ComponentDefinition;
     store.setState({ snapshot: { state: { ...state, components: { ...state.components, [made.id]: made } }, revision: 1, workspaceKey: 'w1', readOnly: null } as unknown as ProjectSnapshot, leftTab: 'pages', componentPreview: null });
     expect(lib.openComparison(hero.id, made.id)).toBe(true);
     expect(store.getState()).toMatchObject({ leftTab: 'components', componentPreview: { opening: 'w1', id: hero.id, compare: made.id } });
+    // With the placement its request was asked from, which the preview's Switch placements chooses first (#3479).
+    const start = { owner: { kind: 'page', id: state.site.homePageId }, nodeId: 'n_start' };
+    expect(lib.openComparison(hero.id, made.id, start)).toBe(true);
+    expect(store.getState().componentPreview).toEqual({ opening: 'w1', id: hero.id, compare: made.id, start });
     // The design gone, or the original no longer in the theme: nothing opens.
     store.setState({ leftTab: 'pages', componentPreview: null });
     expect(lib.openComparison(hero.id, 'proj.gone')).toBe(false);

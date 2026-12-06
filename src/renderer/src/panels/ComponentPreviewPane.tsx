@@ -11,7 +11,7 @@
  * apart at a glance.
  */
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowLeft, Copy, Plus, Sparkles } from 'lucide-react';
+import { ArrowLeft, ArrowRightLeft, Copy, Plus, Sparkles } from 'lucide-react';
 import type { PaletteScheme } from '@shared/color-scheme';
 import { axesOf } from '@shared/variants';
 import { versionsOf } from '@shared/component-lineage';
@@ -23,6 +23,7 @@ import { usageOf } from '../lib/component-library';
 import { closeComponentPreview, comparedVariants, focusPickedCard, insertPreviewed, previewSubject, previewVariants, subjectSpec } from '../lib/component-open';
 import { canDuplicate } from '../lib/duplicate-component';
 import { REBUILD_LABEL, openRebuild, rebuildSaid } from '../lib/theme-rebuild';
+import { SWITCH_LABEL, openSwitch, switchVersions } from '../lib/switch-placements';
 import { useProjectBlock } from '../components/BlockedNote';
 import { IsolatedFrame } from '../components/IsolatedFrame';
 import { Tooltip } from '../components/Tooltip';
@@ -113,6 +114,8 @@ export function ComponentPreviewPane({ url, viewport, scheme, bottom = 0 }: { ur
   // Designs of the author's own made from it (#3478), and the one shown beside it, while it is still in the project.
   const versions = versionsOf(st.components, def.id);
   const compare = shown.compare ? versions.find((v) => v.id === shown.compare) : undefined;
+  // Its placements switch to one of those (#3479): the one compared with it, else the first.
+  const switchable = installed && usage?.status === 'used' && switchVersions(st, def).length > 0;
   // The options the original shows, where the design has the same ones: a faithful rebuild then shows the same.
   const compareVariants = compare ? comparedVariants(def, compare, shown.variants) : undefined;
   const columns = compare ? 2 : 1;
@@ -200,6 +203,16 @@ export function ComponentPreviewPane({ url, viewport, scheme, bottom = 0 }: { ur
                     {rebuild.problem}
                   </span>
                 )}
+              </span>
+            )}
+            {switchable && (
+              <span className="cmp-preview-act">
+                <Tooltip label="Show your design in place of this one, where you choose">
+                  <button type="button" className="btn btn-sm" data-preview-switch onClick={() => openSwitch(def.id, compare?.id ?? versions[0].id, shown.start)}>
+                    <ArrowRightLeft aria-hidden="true" />
+                    {SWITCH_LABEL}
+                  </button>
+                </Tooltip>
               </span>
             )}
             <span className="cmp-preview-act">

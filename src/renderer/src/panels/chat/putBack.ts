@@ -14,6 +14,7 @@ import { compactSidePanels } from '../../lib/layout';
 import { attachedCopyFor, withAttachedCopy } from '../../lib/chatCopiedComponent';
 import { sizeToFit } from './layout';
 import { openRebuild, rebuildChangeOf } from '../../lib/theme-rebuild';
+import { placementRef } from '../../lib/switch-placements';
 
 /** Attaches of a copied component waiting on the app to take its Copy (#3476): the message they are for waits too. */
 let attachingCopy = 0;
@@ -37,7 +38,7 @@ export async function putBackRequest(conversationId: string, request: Pick<ChatM
   // ordinary request, without what keeps it to one new design.
   const rebuild = request?.context?.task === 'rebuild' ? request.context.rebuild : undefined;
   if (rebuild && typeof rebuild.definitionId === 'string' && typeof rebuild.name === 'string') {
-    openRebuild({ id: rebuild.definitionId }, rebuildChangeOf(request?.text ?? '', rebuild.name));
+    openRebuild({ id: rebuild.definitionId }, rebuildChangeOf(request?.text ?? '', rebuild.name), placementRef(rebuild.placement));
     return true;
   }
   const typed = draftFor(getState().chatDrafts, conv.id).trim();

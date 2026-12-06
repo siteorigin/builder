@@ -7,6 +7,7 @@
  */
 import type { ChatContext } from '@shared/api';
 import type { ComponentDefinition, ProjectState } from '@shared/types';
+import type { PlacementRef } from '@engine/tree';
 import { contentModeOn } from '@shared/content-mode';
 import { newId } from '@shared/ids';
 import { rebuildApplies, rebuildRefusal } from '@shared/theme-rebuild';
@@ -57,16 +58,20 @@ export function rebuildChangeOf(text: string, name: string): string {
 
 /**
  * The context it is sent with: the whole site, on the page the author is on, nothing selected, and the theme component
- * it rebuilds, by its ID and the name it has now.
+ * it rebuilds, by its ID and the name it has now, with the placement it was asked from (`placement`, the Inspector's),
+ * which the request's card switches first (#3479).
  */
-export function rebuildRequestContext(state: ProjectState, def: Pick<ComponentDefinition, 'id' | 'name'>, view: { pageId: string | null; viewport: number }): ChatContext {
+export function rebuildRequestContext(state: ProjectState, def: Pick<ComponentDefinition, 'id' | 'name'>, view: { pageId: string | null; viewport: number }, placement?: PlacementRef): ChatContext {
   const pageId = view.pageId && Object.hasOwn(state.pages, view.pageId) ? view.pageId : state.site.homePageId;
-  return { pageId, pageTitle: state.pages[pageId]?.title ?? '', selection: null, selectionLabel: null, viewport: view.viewport, mode: 'edit', task: 'rebuild', rebuild: { definitionId: def.id, name: def.name } };
+  return { pageId, pageTitle: state.pages[pageId]?.title ?? '', selection: null, selectionLabel: null, viewport: view.viewport, mode: 'edit', task: 'rebuild', rebuild: { definitionId: def.id, name: def.name, ...(placement ? { placement } : {}) } };
 }
 
-/** Open Make it my own for `def`, from its preview or the Inspector, or again from its request with the change it asked for. */
-export function openRebuild(def: Pick<ComponentDefinition, 'id'>, change = ''): void {
-  setState({ modal: { kind: 'rebuild-component', definitionId: def.id, workspaceKey: getState().snapshot?.workspaceKey, ...(change ? { change } : {}) } });
+/**
+ * Open Make it my own for `def`, from its preview or the Inspector (with the placement it was opened on), or again
+ * from its request with the change it asked for.
+ */
+export function openRebuild(def: Pick<ComponentDefinition, 'id'>, change = '', placement?: PlacementRef): void {
+  setState({ modal: { kind: 'rebuild-component', definitionId: def.id, workspaceKey: getState().snapshot?.workspaceKey, ...(change ? { change } : {}), ...(placement ? { placement } : {}) } });
 }
 
 /**
@@ -80,22 +85,23 @@ export function comparable(state: ProjectState, from: string, definitionId: stri
 
 /**
  * Show the theme component `from` in Components with the design made from it (`definitionId`) beside it, from the
- * request's card. False when either is no longer in the project or its theme.
+ * request's card, with the placement the request was asked from (`start`), which its Switch placements chooses first.
+ * False when either is no longer in the project or its theme.
  */
-export function openComparison(from: string, definitionId: string): boolean {
+export function openComparison(from: string, definitionId: string, start?: PlacementRef): boolean {
   const snap = getState().snapshot;
   if (!snap || !comparable(snap.state, from, definitionId)) return false;
-  setState({ leftTab: 'components', componentPreview: { opening: snap.workspaceKey, id: from, compare: definitionId } });
+  setState({ leftTab: 'components', componentPreview: { opening: snap.workspaceKey, id: from, compare: definitionId, ...(start ? { start } : {}) } });
   return true;
 }
 
 /** Hand the request to the chat, which sends it once it can. False when there is no project to send it about. */
-export function sendRebuild(def: Pick<ComponentDefinition, 'id' | 'name'>, change: string): boolean {
+export function sendRebuild(def: Pick<ComponentDefinition, 'id' | 'name'>, change: string, placement?: PlacementRef): boolean {
   const s = getState();
   if (!s.snapshot) return false;
   setState({
     modal: null,
-    chatRequest: { id: newId('req'), text: rebuildRequest(def.name, change), context: rebuildRequestContext(s.snapshot.state, def, { pageId: s.pageId, viewport: s.viewport }), workspaceKey: s.snapshot.workspaceKey },
+    chatRequest: { id: newId('req'), text: rebuildRequest(def.name, change), context: rebuildRequestContext(s.snapshot.state, def, { pageId: s.pageId, viewport: s.viewport }, placement), workspaceKey: s.snapshot.workspaceKey },
     aiOpen: true
   });
   return true;
