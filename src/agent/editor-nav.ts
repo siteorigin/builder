@@ -51,10 +51,10 @@ const COMPONENT_WORDS = /\bcomponents?\b/iu;
 const EXPORT_OR_SHARE = /\b(?:export|publish|download)\s+(?:my|the|this|our)\s+(?:web\s*)?site\b|\bshare\s+(?:my|the|this|our)\s+(?:web\s*)?(?:site|project)\b|\bstart\s+a\s+live\s+session\b/iu;
 /**
  * Importing posts or pages from a WordPress export or a folder of Markdown posts (#1964), or records from a spreadsheet
- * or JSON file (#3695), asked for in so many words: Import opens for the author to choose the file. Importing a
+ * or JSON file (#3695), or a backup named by its file (`.wpress`, #3703; `.daf`, #3707), asked for in so many words: Import opens for the author to choose the file. Importing a
  * component, a font or pictures is something else.
  */
-const IMPORT_POSTS = /\bimport(?:ing)?\b[^.?!\n]{0,60}?(?:\b(?:posts?|blog|articles?|wordpress|markdown|wxr|wpress|spreadsheet|csv|json|records|sql|(?:database\s+)?dumps?)\b|\.wpress\b)/iu;
+const IMPORT_POSTS = /\bimport(?:ing)?\b[^.?!\n]{0,60}?(?:\b(?:posts?|blog|articles?|wordpress|markdown|wxr|wpress|spreadsheet|csv|json|records|sql|(?:database\s+)?dumps?)\b|\.(?:wpress|daf)\b)/iu;
 /** "Open Import": the dialog, named alone right after opening it. */
 const OPEN_IMPORT = /\b(?:open|show)\s+(?:me\s+)?(?:the\s+)?import(?:\s+dialog)?\s*(?:$|[.,!?;:])/iu;
 /** Importing as what something asked for does ("add a button to import a CSV"): something to build, not a file to bring. */
