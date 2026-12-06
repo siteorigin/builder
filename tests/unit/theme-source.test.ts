@@ -1,35 +1,20 @@
 /** Which theme a component came from (#3802): named only where two themes could be confused, or when its theme is gone. */
-import { describe, expect, it } from "vitest";
-import type { ComponentDefinition, ProjectState } from "@shared/types";
-import { createStarterState } from "@catalogue/starters";
-import { getTheme, listThemes } from "@catalogue/index";
-import {
-  themeOriginLabel,
-  themeToName,
-} from "../../src/renderer/src/lib/theme-source";
-import { componentLibrary } from "../../src/renderer/src/lib/component-library";
-import {
-  componentsView,
-  themeNote,
-} from "../../src/renderer/src/lib/components-view";
+import { describe, expect, it } from 'vitest';
+import type { ComponentDefinition, ProjectState } from '@shared/types';
+import { createStarterState } from '@catalogue/starters';
+import { getTheme, listThemes, registerPacks } from '@catalogue/index';
+import { themeOriginLabel, themeToName } from '../../src/renderer/src/lib/theme-source';
+import { componentLibrary } from '../../src/renderer/src/lib/component-library';
+import { componentsView, themeNote } from '../../src/renderer/src/lib/components-view';
 
 /** A blank site with one of its theme's components installed. */
 const base = () => {
-  const s = createStarterState("blank", "Expo", false);
-  const def = structuredClone(
-    getTheme(s.site.themeId).components.find(
-      (c) => c.owner === "theme" && c.category !== "shell",
-    )!,
-  );
+  const s = createStarterState('blank', 'Expo', false);
+  const def = structuredClone(getTheme(s.site.themeId).components.find((c) => c.owner === 'theme' && c.category !== 'shell')!);
   s.components[def.id] = def;
   return s;
 };
-const themeDef = (s: ProjectState): ComponentDefinition =>
-  structuredClone(
-    Object.values(s.components).find(
-      (d) => d.owner === "theme" && d.category !== "shell",
-    )!,
-  );
+const themeDef = (s: ProjectState): ComponentDefinition => structuredClone(Object.values(s.components).find((d) => d.owner === 'theme' && d.category !== 'shell')!);
 /** A state whose site theme owns one definition and which also holds a same-named one from another pack. */
 function mixed(pack: string) {
   const s = base();
@@ -43,64 +28,54 @@ function mixed(pack: string) {
   return { s, own, other };
 }
 
-describe("themeOriginLabel", () => {
+describe('themeOriginLabel', () => {
   it('says "the theme" on a site with one theme', () => {
     const s = base();
     const def = themeDef(s);
     expect(themeToName(s, def)).toBeUndefined();
-    expect(themeOriginLabel(s, def)).toBe("From the theme");
+    expect(themeOriginLabel(s, def)).toBe('From the theme');
   });
 
-  it("names each theme once the site mixes installed themes", () => {
+  it('names each theme once the site mixes installed themes', () => {
     const other = listThemes().find((t) => t.id !== base().site.themeId);
     if (!other) return;
     const { s, own, other: o } = mixed(other.id);
-    expect(themeOriginLabel(s, own)).toBe(
-      `From ${getTheme(s.site.themeId).name}`,
-    );
+    expect(themeOriginLabel(s, own)).toBe(`From ${getTheme(s.site.themeId).name}`);
     expect(themeOriginLabel(s, o)).toBe(`From ${other.name}`);
   });
 
-  it("still says where a component came from after its theme was removed", () => {
-    const { s, other } = mixed("gone-theme");
-    expect(themeOriginLabel(s, other)).toBe("From gone-theme (theme removed)");
+  it('still says where a component came from after its theme was removed', () => {
+    const { s, other } = mixed('gone-theme');
+    expect(themeOriginLabel(s, other)).toBe('From gone-theme (theme removed)');
     const single = base();
     const def = themeDef(single);
-    def.provenance = { ...def.provenance, pack: "gone-theme" };
+    def.provenance = { ...def.provenance, pack: 'gone-theme' };
     single.components[def.id] = def;
-    expect(themeOriginLabel(single, def)).toBe(
-      "From gone-theme (theme removed)",
-    );
+    expect(themeOriginLabel(single, def)).toBe('From gone-theme (theme removed)');
   });
 
-  it("never names a theme for the project’s own components", () => {
+  it('never names a theme for the project’s own components', () => {
     const s = base();
-    expect(
-      themeToName(s, { ...themeDef(s), owner: "project" }),
-    ).toBeUndefined();
+    expect(themeToName(s, { ...themeDef(s), owner: 'project' })).toBeUndefined();
   });
 });
 
-describe("Components tab", () => {
-  it("shows the theme on a card, finds it by theme name, and keeps the theme single-line off a one-theme site", () => {
-    const { s, other } = mixed("gone-theme");
+describe('Components tab', () => {
+  it('shows the theme on a card, finds it by theme name, and keeps the theme single-line off a one-theme site', () => {
+    const { s, other } = mixed('gone-theme');
     const lib = componentLibrary(s, { saved: [] });
-    const entry = lib.find(
-      (e) => e.source === "theme" && e.def.id === other.id,
-    )!;
-    expect(themeNote(entry, s)).toBe("gone-theme (theme removed)");
+    const entry = lib.find((e) => e.source === 'theme' && e.def.id === other.id)!;
+    expect(themeNote(entry, s)).toBe('gone-theme (theme removed)');
     const q = {
-      query: "gone-theme",
-      filter: "all" as const,
+      query: 'gone-theme',
+      filter: 'all' as const,
       themeInUse: false,
       developerMode: false,
     };
-    const rows = componentsView(lib, s, q).find((g) => g.id === "theme")!.rows;
+    const rows = componentsView(lib, s, q).find((g) => g.id === 'theme')!.rows;
     expect(rows.map((r) => r.entry.key)).toEqual([entry.key]);
     const plain = base();
-    const first = componentLibrary(plain, { saved: [] }).find(
-      (e) => e.source === "theme",
-    )!;
+    const first = componentLibrary(plain, { saved: [] }).find((e) => e.source === 'theme')!;
     expect(themeNote(first, plain)).toBeUndefined();
   });
 });

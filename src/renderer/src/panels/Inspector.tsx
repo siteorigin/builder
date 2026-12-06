@@ -1740,7 +1740,7 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
     <>
       <Header
         title={title}
-        kind={`${what} · ${origin.toLowerCase()}`}
+        kind={`${what} · ${origin.charAt(0).toLowerCase()}${origin.slice(1)}`}
         tone={shell || owner.kind === 'template' ? 'shared' : 'local'}
         icon={shell ? owner.id === 'footer' ? <PanelBottom /> : <PanelTop /> : <Component />}
         actions={<SelectionActions title={title} selection={selection} items={items} group={plan?.several ? groupCount(plan.group) : undefined} />}
