@@ -182,7 +182,7 @@ export function HostSignIn({ provider, disabled, secondary, onSignedIn, onWaitin
   const adding = !!onCancel && !secondary;
   const hint = (
     <span className="host-sign-in-hint" id={`${noticeId}-hint`}>
-      Opens {label} in your browser.
+      Opens {label} in your browser, where you can also create a free account.
     </span>
   );
   return (

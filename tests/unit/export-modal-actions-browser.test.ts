@@ -5030,6 +5030,13 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await page.evaluate('window.__publishes.length')).toBe(0);
   });
 
+  it('shows Before you publish on Publish to web with no host connected, as Export files does (#3778)', async () => {
+    await open({ state: createStarterState('business', 'Test Studio', false), setup: 'window.__binding = null;' });
+    await page.getByTestId('publish-hosts').waitFor();
+    await expect.poll(() => page.getByTestId('publish-checks').count()).toBe(1);
+    expect(await page.locator('#publish-checks-title').innerText()).toBe('Before you publish');
+  });
+
   it('lists every host with its connection, and a host not set up yet says so', async () => {
     await open({ setup: 'window.__binding = null;' });
     const hosts = page.getByTestId('publish-hosts');

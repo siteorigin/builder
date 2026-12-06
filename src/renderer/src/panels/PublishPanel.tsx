@@ -1476,7 +1476,7 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
         )}
       </section>
       {/* While another destination is chosen, the current one's notes wait: they are about the site being left. */}
-      {!!binding && !notesFirst && !(changing && boundReady) && afterTarget && <div className="publish-after-target">{afterTarget}</div>}
+      {(!!binding || !!hosting.connections) && !notesFirst && !(changing && boundReady) && afterTarget && <div className="publish-after-target">{afterTarget}</div>}
       {/* The site type, compact (#2866): in Developer mode a choice, the chosen one explained under it; otherwise picked
           from what the site contains, and only said when there is something to say (#2798). */}
       {modeShown && (
