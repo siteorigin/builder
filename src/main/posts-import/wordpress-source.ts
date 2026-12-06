@@ -273,6 +273,8 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
   };
   /** The old addresses of the posts left out past the limit that the project already has, with their entries. */
   const leftHere = new Map<string, string>();
+  /** The IDs left out, so a copy of one, or a page given it, is never counted or read in its place. */
+  const leftIds = new Set<string>();
   const limit = { posts: { fresh: 0, here: 0, over: 0, overHere: 0 }, pages: { fresh: 0, here: 0, over: 0, overHere: 0 } };
   /** Whether the item has room under its limit, counting it if so. */
   const room = (item: WordPressItem, asPage: boolean): boolean => {
@@ -301,10 +303,9 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
     }
     const { id } = item;
     const key = `wp:${id || accepted.length + 1}`;
-    if (keys.has(key)) continue;
-    // One left out keeps its ID, so a copy of it, or a page given it, is never counted or read in its place.
+    if (keys.has(key) || (id && leftIds.has(id))) continue;
     if (!room(item, false)) {
-      if (id) keys.add(key);
+      if (id) leftIds.add(id);
       continue;
     }
     keys.add(key);
@@ -325,9 +326,9 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
     }
     const { id } = item;
     const key = `wp:${id || `page-${acceptedPages.length + 1}`}`;
-    if (keys.has(key)) continue;
+    if (keys.has(key) || (id && leftIds.has(id))) continue;
     if (!room(item, true)) {
-      if (id) keys.add(key);
+      if (id) leftIds.add(id);
       continue;
     }
     keys.add(key);

@@ -55,6 +55,8 @@ describe('a WordPress export past the limits (#3652)', () => {
     const herePosts = range(1, 1001);
     const items = [
       ...herePosts.map((id) => item(id)),
+      // Right after the post left out, one with no ID, whose key (`wp:1001`) is never taken by the one left out.
+      `<item><title>No ID</title><link>${SITE}/no-id/</link><content:encoded><![CDATA[<p>Text.</p>]]></content:encoded><wp:status>publish</wp:status><wp:post_type>post</wp:post_type></item>`,
       // A copy of the post left out, and a page given its ID, then a new post linking to it by its ID.
       item(1001),
       item(1001, 'page'),
@@ -63,10 +65,10 @@ describe('a WordPress export past the limits (#3652)', () => {
     ];
     const pages = Object.fromEntries(range(5001, 201).map((id) => [importedPageId(SITE, String(id)), { id: importedPageId(SITE, String(id)), route: `/page-${id}/` }]));
     const source = await readWordPress(exportOf(items), pages, undefined, known({ posts: { [SITE]: herePosts.map(String) } }, Object.fromEntries(herePosts.map((id) => [String(id), `e${id}`]))), true);
-    expect(source.posts.map((p) => p.postId)).toEqual([...range(1, 1000), 3001].map(String));
+    expect(source.posts.map((p) => p.postId ?? p.title)).toEqual([...range(1, 1000).map(String), 'No ID', '3001']);
     expect(source.pages!.map((p) => p.postId)).toEqual([...range(5001, 200), 5202].map(String));
     expect(source.skipped).toEqual(['1 more post already in the project: an import updates at most 1,000.', '1 more page already in the project: an import updates at most 200.']);
-    expect(JSON.stringify(source.posts.at(-1)!.body)).toContain('"type":"entry","target":"e1001"');
+    expect(JSON.stringify(source.posts.find((p) => p.postId === '3001')!.body)).toContain('"type":"entry","target":"e1001"');
   });
 
   it('promises nothing of importing again an export its posts can’t be known again by', async () => {
