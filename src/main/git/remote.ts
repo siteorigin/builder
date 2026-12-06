@@ -30,6 +30,7 @@
  * to publish over what the host holds, brings any of it into the versions repository, object by object, each checked
  * to be what it is named; neither moves a branch there.
  */
+import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { promises as nodeFs } from 'node:fs';
 import type { ClientRequest, IncomingMessage } from 'node:http';
@@ -639,54 +640,105 @@ export function checkPack(pack: Uint8Array, limits: GitLimits = GIT_LIMITS): voi
   }
 }
 
-/** The files of a quarantine: the system's own, every pack checked (checkPack) before it is written, and so before it is read. */
-function quarantineFs(): PromiseFsClient {
-  return {
-    promises: {
-      ...nodeFs,
-      writeFile: async (path: string, data: Uint8Array | string, options?: unknown) => {
-        if (typeof path === 'string' && path.endsWith('.pack') && typeof data !== 'string') checkPack(data);
-        return nodeFs.writeFile(path, data, options as Parameters<typeof nodeFs.writeFile>[2]);
-      }
-    }
-  };
-}
-
 /** A failure of a fetch of a host's branch, in the app's words: nothing here was changed by it. */
 function fetchFailure(e: unknown, signal: AbortSignal): GitError {
   if (signal.aborted) return new GitError('cancelled', 'Reading the host’s branch was stopped, so nothing was changed.');
   if (e instanceof GitError && ['conflict', 'too-large', 'invalid', 'corrupt', 'diverged', 'cancelled'].includes(e.code)) return e;
-  // The branch went between the host's list of branches and the fetch.
-  if ((e as { code?: string })?.code === 'NotFoundError') return new GitError('conflict', 'The branch at the host changed while it was being read, so nothing was changed. Check it again.', null);
   const f = remoteFailure(e, { posted: false, signal });
   return f.code === 'failed' ? new GitError('failed', 'The host’s branch could not be read, so nothing was changed.') : f;
 }
 
 /**
- * Fetch the host's branch `t.ref`, which must be at `tip`, into a quarantine, and give it to `use`; the quarantine is
- * removed after, whatever happens. Only that branch is asked for, its whole history, and nothing this computer holds is
- * named to the host (no commit is said to be had), so the host learns nothing of the project's saved versions or of
- * publications never sent. A branch found elsewhere than `tip` is a `conflict`, with where it is.
+ * The pack of the host's branch `t.ref`, which must be at `tip`, through Git's protocol version 0, asked for as the
+ * least a host answers: its list of refs, then the one commit wanted, with nothing said to be had, so the host learns
+ * nothing this computer holds (the project's saved versions, publications never sent) and sends the branch's whole
+ * history. The credential only once the host asks for it, as a push gives it. A branch found elsewhere than `tip` (or
+ * gone) is a `conflict`, with where it is.
+ */
+async function uploadPack(t: RemoteTarget, tip: Oid, signal: AbortSignal, opts: RemoteOptions): Promise<Buffer> {
+  const http = remoteHttp(t.url, { ca: opts.ca, signal, auth: t.auth, service: 'git-upload-pack', maxBytes: MAX_FETCH_BYTES });
+  const agent = `git/isomorphic-git@${git.version()}`;
+  const read = async (reply: GitHttpResponse) => {
+    const chunks: Uint8Array[] = [];
+    for await (const c of reply.body ?? []) chunks.push(c);
+    return Buffer.concat(chunks);
+  };
+  const failed = (status: number) => Object.assign(new Error('HTTP'), { code: 'HttpError', data: { statusCode: status } });
+  const unreadable = () => new GitError('unreachable', 'The host answered as no Git host does, so its branch could not be read.');
+  try {
+    const ask = { url: `${t.url}/info/refs?service=git-upload-pack`, method: 'GET', headers: { 'User-Agent': agent } };
+    let signed: Record<string, string> = {};
+    let r = await http.request(ask);
+    if (r.statusCode === 401 && t.auth) {
+      await read(r);
+      signed = { Authorization: basic(t.auth) };
+      r = await http.request({ ...ask, headers: { ...ask.headers, ...signed } });
+    }
+    if (r.statusCode !== 200) throw failed(r.statusCode);
+    let lines: Array<string | null>;
+    try {
+      lines = pktLines(await read(r));
+    } catch {
+      throw unreadable();
+    }
+    const listed = lines.filter((l): l is string => l !== null && !l.startsWith('# service='));
+    const [first = '', caps = ''] = (listed[0] ?? '').split('\0');
+    const refs = new Map<string, string>();
+    for (const line of [first, ...listed.slice(1)]) {
+      const [oid, name] = line.split(' ');
+      if (oid && name && OID_RE.test(oid)) refs.set(name, oid);
+    }
+    const at = refs.get(t.ref) ?? null;
+    if (at !== tip) throw new GitError('conflict', 'The branch at the host changed while it was being read, so nothing was changed. Check it again.', at);
+    const offered = new Set(caps.split(' '));
+    const want = ['ofs-delta', 'no-progress'].filter((c) => offered.has(c));
+    const body = Buffer.concat([pkt(`want ${tip}${want.length ? ` ${want.join(' ')}` : ''} agent=${agent}\n`), Buffer.from('0000'), pkt('done\n')]);
+    const answer = await http.request({
+      url: `${t.url}/git-upload-pack`,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-git-upload-pack-request', Accept: 'application/x-git-upload-pack-result', 'User-Agent': agent, ...signed },
+      body: [new Uint8Array(body)] as unknown as GitHttpRequest['body']
+    });
+    if (answer.statusCode !== 200) throw failed(answer.statusCode);
+    const reply = await read(answer);
+    // One line, NAK (nothing was said to be had), then the pack itself.
+    const head = reply.subarray(0, 4).toString('latin1');
+    const n = /^[0-9a-f]{4}$/i.test(head) ? parseInt(head, 16) : -1;
+    if (n < 4 || reply.subarray(4, n).toString('latin1').replace(/\n$/, '') !== 'NAK') throw unreadable();
+    return reply.subarray(n);
+  } catch (e) {
+    throw fetchFailure(e, signal);
+  } finally {
+    http.close();
+  }
+}
+
+/**
+ * Fetch the host's branch `t.ref`, which must be at `tip`, into a quarantine (uploadPack), and give it to `use`; the
+ * quarantine is removed after, whatever happens. The pack is checked whole (its checksum, and checkPack) before the
+ * bundled Git reads any of it.
  */
 async function fetchHost<T>(t: RemoteTarget, tip: Oid, signal: AbortSignal, opts: RemoteOptions, use: (q: Quarantine) => Promise<T>): Promise<T> {
+  const pack = await uploadPack(t, tip, signal, opts);
+  if (pack.byteLength < 32 || !createHash('sha1').update(pack.subarray(0, pack.byteLength - 20)).digest().equals(pack.subarray(pack.byteLength - 20)))
+    throw new GitError('unreachable', 'The host sent its branch in a form that cannot be read, so nothing was changed.');
+  checkPack(pack);
   const gitdir = await nodeFs.mkdtemp(join(tmpdir(), 'siteorigin-fetch-'));
-  const fs = quarantineFs();
-  const http = remoteHttp(t.url, { ca: opts.ca, signal, auth: t.auth, service: 'git-upload-pack', maxBytes: MAX_FETCH_BYTES });
+  const fs: PromiseFsClient = { promises: nodeFs };
   try {
-    let fetched: Awaited<ReturnType<typeof git.fetch>>;
+    const name = `pack-${pack.subarray(pack.byteLength - 20).toString('hex')}.pack`;
     try {
-      await git.init({ fs, gitdir, bare: true, defaultBranch: 'negotiation' });
-      await git.setConfig({ fs, gitdir, path: 'remote.host.url', value: t.url });
-      await git.setConfig({ fs, gitdir, path: 'remote.host.fetch', value: `+${t.ref}:refs/remotes/host/tip` });
-      fetched = await git.fetch({ fs, gitdir, http, url: t.url, remote: 'host', ref: 'refs/heads/negotiation', remoteRef: t.ref, singleBranch: true, tags: false, prune: false, corsProxy: '', ...signIn(t) });
+      await git.init({ fs, gitdir, bare: true });
+      await nodeFs.writeFile(join(gitdir, 'objects', 'pack', name), pack);
+      // The bundled Git joins its paths with forward slashes, on Windows too.
+      await git.indexPack({ fs, dir: gitdir, gitdir, filepath: `objects/pack/${name}` });
     } catch (e) {
-      throw fetchFailure(e, signal);
+      if (e instanceof GitError) throw e;
+      throw new GitError('unreachable', 'The host sent its branch in a form that cannot be read, so nothing was changed.');
     }
-    if (fetched.fetchHead !== tip) throw new GitError('conflict', 'The branch at the host changed while it was being read, so nothing was changed. Check it again.', fetched.fetchHead ?? null);
     if (signal.aborted) throw fetchFailure(null, signal);
     return await use({ fs, gitdir, cache: {} });
   } finally {
-    http.close();
     await nodeFs.rm(gitdir, { recursive: true, force: true }).catch(() => undefined);
   }
 }

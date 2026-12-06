@@ -530,8 +530,10 @@ describe.skipIf(!HOST_AVAILABLE && !process.env.CI)('pushing a publication to a 
     expect(await git.compareRemote(root, main)).toEqual({ relation: 'behind', tip: first, local: second });
     expect(repoFiles()).toEqual(before);
     const readme = readmeAt(h, 'refs/heads/pages');
+    // History of its own, read to be told from publications made elsewhere (#3896): still nothing sent, nothing kept here.
     expect(await git.compareRemote(root, target(h, undefined, 'refs/heads/pages'))).toEqual({ relation: 'diverged', tip: readme, local: second });
-    expect(pushes(h)).toHaveLength(1);
+    expect(sends(h)).toHaveLength(1);
+    expect(repoFiles()).toEqual(before);
     // Signed in with the wrong token, the host's refusal is said as one.
     await expect(git.compareRemote(root, target(h, { username: USER, password: `${TOKEN}-wrong` }, 'refs/heads/main'))).rejects.toMatchObject({ code: 'auth-rejected' });
   });
