@@ -228,6 +228,8 @@ const rowFor = (id: string) => {
 /** A layer's row only if it is drawn now. */
 const drawnRow = (id: string) => document.querySelector<HTMLElement>(`.layers-tree [data-node="${id}"]`);
 /** The key of the row an element is in. */
+/** How long focus is away from the tree (not in a menu or dialog) before the row it left is let go. */
+const RELEASE_MS = 150;
 const keyOfRow = (el: Element | null) => el?.closest<HTMLElement>('[role="treeitem"]')?.dataset.row ?? null;
 
 /** What a row can ask of the panel: open or close its branch, and stay drawn while it is dragged. */
@@ -530,7 +532,8 @@ export function LayersPanel() {
       clearTimeout(timer);
       // Into a row: pinned now, before a scroll can take the row away.
       if (e.type === 'focusin' && e.target instanceof Element && treeRef.current?.contains(e.target)) return settle();
-      timer = window.setTimeout(settle);
+      // Let go a little later: a menu or dialog closing gives focus back to its row a tick or a frame after it leaves.
+      timer = window.setTimeout(settle, RELEASE_MS);
     };
     document.addEventListener('focusin', onFocus, true);
     document.addEventListener('focusout', onFocus, true);

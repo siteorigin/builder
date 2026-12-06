@@ -245,6 +245,7 @@ describe.skipIf(!browserInstalled)('Layers on a long page (#3889)', { timeout: 6
     await row(long.sections[5]).waitFor();
     await focusRow(long.sections[5]);
     await page.evaluate(`document.activeElement.blur()`);
+    expect(await page.evaluate<boolean>(`document.activeElement === document.body`)).toBe(true);
     await scrollTo(6000);
     await expect.poll(() => row(long.sections[0]).count()).toBe(0);
     await expect.poll(() => row(long.sections[5]).count()).toBe(0);
@@ -260,6 +261,8 @@ describe.skipIf(!browserInstalled)('Layers on a long page (#3889)', { timeout: 6
     await expect.poll(() => page.evaluate<number>(`document.querySelectorAll('.layers-tree [aria-selected="true"]').length`)).toBe(4);
     const primary = await selected();
     const other = [long.sections[1], long.sections[2]].find((n) => n !== primary)!;
+    // Past the panel's scroll of a new selection into view (60 ms after it), which would undo the scroll below.
+    await page.waitForTimeout(150);
     // Its menu opened where the pointer is (Shift+F10's, beside the row, keeps the row in view itself).
     await focusRow(other);
     await row(other).locator('.layer-name').click({ button: 'right' });
@@ -268,6 +271,7 @@ describe.skipIf(!browserInstalled)('Layers on a long page (#3889)', { timeout: 6
     await scrollTo(6000);
     await expect.poll(() => row(long.sections[6]).count()).toBe(0);
     expect(await row(other).count()).toBe(1);
+    expect(await page.evaluate<boolean>(`!!document.activeElement?.closest('[role="menu"]')`)).toBe(true);
     await page.keyboard.press('Escape');
     await expect.poll(focused).toBe(other);
   });
