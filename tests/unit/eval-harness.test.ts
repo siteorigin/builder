@@ -541,6 +541,8 @@ describe('agent benchmark', () => {
     expect(s).toMatchObject({ cases: 2, passed: 1, passRate: 0.5, meanScore: 0.75, turns: 6, toolCalls: 4, inputTokens: 400, outputTokens: 40, invalidOps: 2, scopeViolations: 1, validateClean: 2, compileClean: 1 });
     expect(costUsd({ inputTokens: 1_000_000, outputTokens: 1_000_000 }, { inputPerMillion: 2, outputPerMillion: 8 })).toBe(10);
     expect(costUsd({ inputTokens: 1_000_000, cachedInputTokens: 750_000, outputTokens: 0 }, { inputPerMillion: 2, outputPerMillion: 8, cachedInputPerMillion: 0.2 })).toBeCloseTo(0.65);
+    // Cache writes cost more than input, on top of what was read: 100k at $2.5/M, 200k read at $0.2/M, 700k input at $2/M.
+    expect(costUsd({ inputTokens: 1_000_000, cachedInputTokens: 200_000, cacheWriteTokens: 100_000, outputTokens: 0 }, { inputPerMillion: 2, outputPerMillion: 8, cachedInputPerMillion: 0.2, cacheWritePerMillion: 2.5 })).toBeCloseTo(0.04 + 0.25 + 1.4);
   });
 
   it('records the cached input a provider reports, apart from the input total', async () => {
@@ -550,8 +552,8 @@ describe('agent benchmark', () => {
         const inner = scriptedAdapter(c, state);
         return {
           capabilities: () => inner.capabilities(),
-          async *streamTurn(req, signal) {
-            for await (const ev of inner.streamTurn(req, signal)) yield ev.type === 'done' ? { ...ev, usage: { inputTokens: 1000, outputTokens: 10, cachedInputTokens: 600 } } : ev;
+          async *streamTurn(req) {
+            for await (const ev of inner.streamTurn(req)) yield ev.type === 'done' ? { ...ev, usage: { inputTokens: 1000, outputTokens: 10, cachedInputTokens: 600, cacheWriteTokens: 100 } } : ev;
           }
         };
       }
@@ -560,6 +562,7 @@ describe('agent benchmark', () => {
     expect(result.tokensEstimated).toBe(false);
     expect(result.inputTokens).toBe(1000 * result.turns);
     expect(result.cachedInputTokens).toBe(600 * result.turns);
+    expect(result.cacheWriteTokens).toBe(100 * result.turns);
     expect(summarize([result]).cachedInputTokens).toBe(600 * result.turns);
   }, 60000);
 
@@ -578,5 +581,7 @@ describe('agent benchmark', () => {
     const smallEst = estimateLiveRun(small.report.cases, EVAL_CASES, prices);
     expect(smallEst.largeBuilds).toEqual([]);
     expect(smallEst.turns).toBeGreaterThan(small.report.cases[0].turns);
+    expect(smallEst.inputTokens).toBeGreaterThan(small.report.cases[0].inputTokens);
+    expect(smallEst.usd).toBeGreaterThan(0);
   }, 60000);
 });

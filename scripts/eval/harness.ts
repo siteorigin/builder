@@ -113,6 +113,8 @@ export interface CaseResult {
   inputTokens: number;
   /** The part of `inputTokens` the provider read from its prompt cache, as it reported it (0 when it did not say). */
   cachedInputTokens: number;
+  /** The part of `inputTokens` the provider wrote to its prompt cache (Anthropic's, billed above the input rate). */
+  cacheWriteTokens: number;
   outputTokens: number;
   /** The provider reported no usage, so tokens are estimated from the request size. */
   tokensEstimated: boolean;
@@ -138,6 +140,7 @@ export interface EvalReport {
     toolCalls: number;
     inputTokens: number;
     cachedInputTokens: number;
+    cacheWriteTokens: number;
     outputTokens: number;
     latencyMs: number;
     invalidOps: number;
@@ -192,6 +195,7 @@ class RecordingAdapter implements AgentModelAdapter {
   toolCalls = 0;
   inputTokens = 0;
   cachedInputTokens = 0;
+  cacheWriteTokens = 0;
   outputTokens = 0;
   tokensEstimated = false;
   invalidOps = 0;
@@ -231,6 +235,7 @@ class RecordingAdapter implements AgentModelAdapter {
         if (ev.usage) {
           this.inputTokens += ev.usage.inputTokens;
           this.cachedInputTokens += ev.usage.cachedInputTokens ?? 0;
+          this.cacheWriteTokens += ev.usage.cacheWriteTokens ?? 0;
           this.outputTokens += ev.usage.outputTokens;
         } else {
           this.tokensEstimated = true;
@@ -371,6 +376,7 @@ export async function runCase(c: EvalCase, opts: RunOptions): Promise<{ result: 
       toolCalls: recorder.toolCalls,
       inputTokens: recorder.inputTokens,
       cachedInputTokens: recorder.cachedInputTokens,
+      cacheWriteTokens: recorder.cacheWriteTokens,
       outputTokens: recorder.outputTokens,
       tokensEstimated: recorder.tokensEstimated,
       latencyMs,
@@ -410,6 +416,7 @@ export function summarize(cases: CaseResult[]): EvalReport['summary'] {
     toolCalls: sum((c) => c.toolCalls),
     inputTokens: sum((c) => c.inputTokens),
     cachedInputTokens: sum((c) => c.cachedInputTokens ?? 0),
+    cacheWriteTokens: sum((c) => c.cacheWriteTokens ?? 0),
     outputTokens: sum((c) => c.outputTokens),
     latencyMs: sum((c) => c.latencyMs),
     invalidOps: sum((c) => c.invalidOps),
@@ -442,13 +449,17 @@ export interface TokenPrices {
   outputPerMillion: number;
   /** What a million cached input tokens cost, when the provider discounts them; absent prices them as ordinary input. */
   cachedInputPerMillion?: number;
+  /** What a million tokens written to the cache cost; absent prices them as ordinary input. */
+  cacheWritePerMillion?: number;
 }
 
-/** What a run costs: input the provider read from its cache at the cached price, the rest of it at the input price. */
-export function costUsd(usage: { inputTokens: number; outputTokens: number; cachedInputTokens?: number }, prices: TokenPrices): number {
+/** What a run costs: input read from the provider's cache at the cached price, written to it at the write price, the rest at the input price. */
+export function costUsd(usage: { inputTokens: number; outputTokens: number; cachedInputTokens?: number; cacheWriteTokens?: number }, prices: TokenPrices): number {
   const cached = Math.min(usage.cachedInputTokens ?? 0, usage.inputTokens);
+  const written = Math.min(usage.cacheWriteTokens ?? 0, usage.inputTokens - cached);
   const cachedPrice = prices.cachedInputPerMillion ?? prices.inputPerMillion;
-  return ((usage.inputTokens - cached) * prices.inputPerMillion + cached * cachedPrice + usage.outputTokens * prices.outputPerMillion) / 1_000_000;
+  const writePrice = prices.cacheWritePerMillion ?? prices.inputPerMillion;
+  return ((usage.inputTokens - cached - written) * prices.inputPerMillion + cached * cachedPrice + written * writePrice + usage.outputTokens * prices.outputPerMillion) / 1_000_000;
 }
 
 /** A live model takes a couple more turns than the script (at least 4) and adds a few thousand tokens to the context each one. */
@@ -466,7 +477,7 @@ export interface LiveEstimate {
 }
 
 /**
- * A ceiling on what a live run costs, from the free scripted run. The scripted run's turns size the context every
+ * An estimate of what a live run costs (a run that takes more turns than the case's spec costs more), from the free scripted run. The scripted run's turns size the context every
  * turn resends (system prompt, tools, the project); a live run takes the case's expected turns, each resending that
  * context plus everything earlier turns added, so input grows with the square of the turns. It assumes no cache hits,
  * which the finished run's summary then prices at the cached rate. The prices are the caller's assumption, not a quote.
