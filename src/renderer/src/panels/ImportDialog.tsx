@@ -62,7 +62,7 @@ function formatLine(f: ImportFormat, target: ContentImportTarget, state: Project
     // An export's pages come only with an import into the blog (#1847): any other says so, and where they do come.
     const pages = importDestination(state, target.pages ? null : target.collectionId).pages
       ? ' Its pages come in as pages of the site.'
-      : ' Its pages are left out here: to bring them in as pages of the site, use File › Import… or Import… in Pages’ options.';
+      : ` Its pages are left out here: File › Import… or Import… in Pages’ options brings them in as pages of the site, with its posts into ${importBlogName(state)}.`;
     return {
       name: WORDPRESS_SOURCE_NAME,
       how: `${WORDPRESS_SOURCE_WHERE}${pages} ${WORDPRESS_SOURCE_PICTURES}`

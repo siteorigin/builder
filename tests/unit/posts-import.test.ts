@@ -213,7 +213,7 @@ describe('reading a WordPress export', () => {
     ]);
     expect(winter.featured).toBe('m2');
     expect(source.skipped).toEqual([
-      '1 page (“About us”): pages come in, as pages of the site, only with File › Import… or Import… in Pages’ options.',
+      '1 page (“About us”): pages come in, as pages of the site, only with an import into the blog: File › Import… or Import… in Pages’ options, which bring the posts there too.',
       '1 post (“Old post”) in the trash or never started.'
     ]);
   });
@@ -2097,7 +2097,7 @@ describe('reading posts in batches', () => {
     expect([...batches.flat(), ...rest.posts]).toEqual(whole.posts);
     expect({ ...rest, posts: [] }).toEqual({ ...whole, posts: [] });
     expect(whole.skipped).toEqual([
-      '1 page (“About”): pages come in, as pages of the site, only with File › Import… or Import… in Pages’ options.'
+      '1 page (“About”): pages come in, as pages of the site, only with an import into the blog: File › Import… or Import… in Pages’ options, which bring the posts there too.'
     ]);
     // Asked for, the pages come whole in the answer, however the posts are handed over.
     const withPages = await readWordPress(file, {}, () => undefined, undefined, true);

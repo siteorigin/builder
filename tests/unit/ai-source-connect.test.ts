@@ -981,7 +981,7 @@ describe('what a model is offered', () => {
     expect(names(small)).toEqual(expect.arrayContaining(['connect_external_source', 'sync_external_source', 'remove_external_source']));
   });
 
-  it('opens Import with no format chosen, Posts unless a collection is named, and never for a collaborator (#3695)', async () => {
+  it('opens Import with no format chosen, the blog unless a collection is named, and never for a collaborator (#3695, #4200)', async () => {
     const p = await project();
     const host = (delegated = false) =>
       ({ state: () => p.s.state, revision: () => p.s.revision, delegated: () => delegated }) as unknown as Parameters<

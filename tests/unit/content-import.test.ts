@@ -120,14 +120,19 @@ describe('the project’s blog for an import (#4200)', () => {
   it('is Posts once the project has it, whatever it takes, and another collection of articles brings posts alone', () => {
     const both = applyOperations(journal, [{ type: 'collection.create', collectionId: 'posts' }]).state;
     expect(importBlogId(both)).toBe('posts');
-    // Posts named as null, as before: the import makes it again if it goes.
-    expect(importDestination(both, null)).toEqual({ collectionId: null, pages: true });
+    // Named by its ID, as Journal is: a review read again goes there, or says it has gone.
+    expect(importDestination(both, null)).toEqual({ collectionId: 'posts', pages: true });
     expect(importDestination(both, 'posts')).toEqual({ collectionId: 'posts', pages: true });
     expect(importDestination(both, journalId)).toEqual({ collectionId: journalId, pages: false });
     const textless = changed(both, 'posts', { hasBody: false });
     expect(importBlogId(textless)).toBe('posts');
     expect(importOffer(textless, { collectionId: journalId })).toEqual({ formats: ['wordpress', 'markdown'], note: null, refused: false });
     expect(importOffer(textless, { collectionId: null })).toMatchObject({ formats: ['wordpress'], refused: false });
+    // Posts of records is still the blog, for an export's pages, beside a Journal that could take posts.
+    const records = changed(both, 'posts', { kind: 'structured' });
+    expect(importBlogId(records)).toBe('posts');
+    expect(importDestination(records, null)).toEqual({ collectionId: 'posts', pages: true });
+    expect(importOffer(records, { collectionId: null })).toEqual({ formats: ['records', 'wordpress'], note: null, refused: false });
   });
 
   it('is the first collection, by ID, that posts can go into, else Posts, which the import makes', () => {
@@ -143,8 +148,9 @@ describe('the project’s blog for an import (#4200)', () => {
         fields: { code: { type: 'string', label: 'Code', default: '' } }
       },
       { ...articles('bulletins', 'Bulletins'), hasBody: false },
-      articles('news', 'News'),
-      articles('stories', 'Stories')
+      // Made before News: the first by ID, not by when it was made.
+      articles('stories', 'Stories'),
+      articles('news', 'News')
     ]).state;
     expect(importBlogId(several)).toBe('news');
     expect(importBlogName(several)).toBe('News');
@@ -156,6 +162,7 @@ describe('the project’s blog for an import (#4200)', () => {
     expect(importBlogId(none)).toBe('posts');
     expect(importBlogName(none)).toBe('Posts');
     expect(importDestination(none, null)).toEqual({ collectionId: null, pages: true });
+    expect(importOffer(none, { collectionId: 'stories' })).toMatchObject({ formats: [], refused: true });
     expect(importBlogId(starter)).toBe('posts');
     expect(importDestination(starter, null)).toEqual({ collectionId: null, pages: true });
   });

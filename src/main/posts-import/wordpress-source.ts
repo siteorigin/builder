@@ -187,9 +187,11 @@ const KINDS: Record<string, [string, string]> = {
 
 /**
  * Why a site's pages are left out of an import into a collection other than the project's blog, and where they come in
- * instead (#4200): the reader doesn't know the project's collections, so it names the two Imports that bring them.
+ * instead (#4200): the reader doesn't know the project's collections, so it names the two Imports that bring them, and
+ * says they bring the posts into the blog too.
  */
-const PAGES_LEFT_OUT = 'pages come in, as pages of the site, only with File › Import… or Import… in Pages’ options';
+const PAGES_LEFT_OUT =
+  'pages come in, as pages of the site, only with an import into the blog: File › Import… or Import… in Pages’ options, which bring the posts there too';
 
 /** A post or page of the site a link can go to, by its key. */
 interface LinkTarget {
@@ -507,7 +509,7 @@ export async function wordpressSource(
   const why = (item: Pick<WordPressItem, 'type' | 'status' | 'password' | 'id'>): string => {
     if (!statusDraft(item.status, item.password)) return 'what it links to is in the trash or was never published';
     if (item.id && leftIds.has(item.id)) return 'what it links to is past the most an import brings';
-    if (item.type === 'page') return PAGES_LEFT_OUT;
+    if (item.type === 'page') return withPages ? 'the page it links to is not imported' : PAGES_LEFT_OUT;
     if (item.type === 'post') return 'posts are not chosen for this import';
     if (available.has(item.type)) return `its type (“${item.type}”) is not chosen for this import`;
     return 'it links to a kind of item the import doesn’t bring';

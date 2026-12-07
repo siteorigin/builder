@@ -1320,7 +1320,7 @@ describe('importing a WordPress export again (#1519)', { timeout: 60_000 }, () =
     expect(env.withPages).toEqual([true, true, false]);
     expect(into.preview.pages).toEqual([]);
     expect(into.preview.skipped).toContain(
-      '1 page (“About us”): pages come in, as pages of the site, only with File › Import… or Import… in Pages’ options.'
+      '1 page (“About us”): pages come in, as pages of the site, only with an import into the blog: File › Import… or Import… in Pages’ options, which bring the posts there too.'
     );
   });
 
@@ -1371,9 +1371,26 @@ describe('importing a WordPress export again (#1519)', { timeout: 60_000 }, () =
     expect(env.withPages.at(-1)).toBe(false);
     expect(into.preview.pages).toEqual([]);
     expect(into.preview.skipped).toContain(
-      '1 page (“About us”): pages come in, as pages of the site, only with File › Import… or Import… in Pages’ options.'
+      '1 page (“About us”): pages come in, as pages of the site, only with an import into the blog: File › Import… or Import… in Pages’ options, which bring the posts there too.'
     );
     c.cancelPostImport(into.preview.id);
+  });
+
+  it('keeps a review naming no collection on the Posts it was read for: one gone since makes no new Posts (#4200)', async () => {
+    const c = await open();
+    const key = () => c.snapshot()!.workspaceKey;
+    expect((await c.apply({ operations: [{ type: 'collection.create', collectionId: 'posts' }] })).ok).toBe(true);
+    const file = join(await exportFolder(), 'export.xml');
+    const r = await c.reviewContentImport(key(), { collectionId: null }, { path: file });
+    if (!r.ok || r.kind !== 'posts') throw new Error(JSON.stringify(r));
+    expect(env.withPages).toEqual([true]);
+    expect(r.preview.collection).toMatchObject({ id: 'posts', create: false });
+    expect((await c.apply({ operations: [{ type: 'collection.remove', collectionId: 'posts' }] })).ok).toBe(true);
+    expect(await c.refreshPostImport(r.preview.id, key(), ['post'])).toEqual({
+      ok: false,
+      message: 'That collection is no longer in the project. Choose Import… in the collection to import into.'
+    });
+    expect(Object.keys(c.snapshot()!.state.collections)).toEqual([]);
   });
 
   it('imports an export of pages alone into a project whose Posts can’t take posts, leaving Posts as it is (#1847)', async () => {

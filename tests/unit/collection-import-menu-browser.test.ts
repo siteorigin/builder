@@ -240,7 +240,7 @@ describe.skipIf(!browserInstalled)('the imports each collection offers (#1917)',
     expect(await dialog.getByText('Into Notices').count()).toBe(1);
     // Posts is the project's blog: an import into Notices leaves an export's pages out, and says where they come in (#4200).
     expect(await dialog.locator('.import-dialog-formats li').first().textContent()).toContain(
-      'Its pages are left out here: to bring them in as pages of the site, use File › Import… or Import… in Pages’ options.'
+      'Its pages are left out here: File › Import… or Import… in Pages’ options brings them in as pages of the site, with its posts into Posts.'
     );
     expect(await dialog.locator('.import-dialog-formats b').allTextContents()).toEqual([
       'A WordPress export, database dump or backup',

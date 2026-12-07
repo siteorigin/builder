@@ -576,14 +576,15 @@ export interface ImportDestination {
 }
 
 /**
- * Where an import into `collectionId` (null: the blog) goes, as the project is now: the blog by its ID when it is another
- * collection than Posts (null while it is Posts, which the import makes when the project has none), and whether a
- * WordPress export's pages come too, as they do only with an import into the blog (#1847).
+ * Where an import into `collectionId` (null: the blog) goes, as the project is now: the blog by its ID once the project
+ * has it (null while it is Posts and the project has none, which the import makes), so a review read again goes where
+ * it was first read for, or says its collection has gone; and whether a WordPress export's pages come too, as they do
+ * only with an import into the blog (#1847).
  */
 export function importDestination(state: ProjectState, collectionId: string | null): ImportDestination {
   const blog = importBlogId(state);
   return {
-    collectionId: collectionId ?? (blog === POSTS_COLLECTION_ID ? null : blog),
+    collectionId: collectionId ?? (Object.hasOwn(state.collections, blog) ? blog : null),
     pages: (collectionId ?? blog) === blog
   };
 }
