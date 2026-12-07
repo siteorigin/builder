@@ -156,7 +156,7 @@ export function VercelHost({
         if (retry) {
           for (const m of HOSTING_PUBLISH_MODES) {
             const b = bindingsNow.current[m];
-            if (b?.connectionId === r.connectionId && r.accounts.some((a) => a.id === b.accountId)) refusedNow.current(false, m);
+            if (b && b.connectionId === r.connectionId && r.accounts.some((a) => a.id === b.accountId)) refusedNow.current(false, m);
           }
           setReplacing(false);
         }

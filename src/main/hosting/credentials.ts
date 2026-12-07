@@ -324,7 +324,11 @@ export function createHostingCredentialStore(
           parsed.forgotten.every(forgottenOk))) &&
       Array.isArray(parsed.connections) &&
       parsed.connections.every(storedOk) &&
-      new Set((parsed.connections as Stored[]).map((c) => c.id)).size === parsed.connections.length;
+      new Set((parsed.connections as Stored[]).map((c) => c.id)).size === parsed.connections.length &&
+      // Each forgotten ID once, and none of them kept.
+      (!Array.isArray(parsed.forgotten) ||
+        new Set([...(parsed.connections as Stored[]), ...(parsed.forgotten as Forgotten[])].map((c) => c.id)).size ===
+          parsed.connections.length + parsed.forgotten.length);
     if (!ok)
       throw new HostingCredentialError(
         `Your saved hosting connections are damaged, so they were left as they are. Remove ${HOSTING_CREDENTIALS_FILE} from the app’s data folder to start again.`
@@ -399,10 +403,7 @@ export function createHostingCredentialStore(
     inDoubt.set(c.id, doubt);
     const settleLate = (to: RenewableAuth | null | undefined) => {
       const kept = locked(async () => {
-        // Never over what another sign-in kept under the same ID has pending (#4428): one forgotten while its renewal
-        // was given up on, then connected again, is another grant, whose rotation not yet written must not be lost.
-        const was = pending.get(c.id);
-        if (to !== undefined && (!was || sameAuth(was.from, c.auth))) pending.set(c.id, { from: c.auth, to });
+        if (to !== undefined) pending.set(c.id, { from: c.auth, to });
         await load();
       });
       // The app quits only once a rotated sign-in is written; a renewal that brought nothing holds up no one.
@@ -575,13 +576,17 @@ export function createHostingCredentialStore(
           (grant !== undefined ? ofProvider.find((c) => c.auth.kind === 'netlify-oauth' && c.grant === grant) : undefined);
         // A new connection that reaches every account one forgotten reached takes its ID back (#4428): the projects bound
         // to that one publish with this one, to the same account and site, without being asked to choose them again.
-        // The latest forgotten first, and never an ID that is kept again meanwhile.
+        // One that reached exactly the same accounts first, then the latest forgotten. Never an ID kept again meanwhile,
+        // nor one whose renewal was given up on and may still answer: what it brings is that sign-in's, not this one's.
+        const takeable = (f: Forgotten) =>
+          f.provider === provider &&
+          !all.connections.some((c) => c.id === f.id) &&
+          !inDoubt.has(f.id) &&
+          !!reach &&
+          f.reach.every((id) => reach.includes(id));
         const back = same
           ? undefined
-          : reach &&
-            all.forgotten.findLast(
-              (f) => f.provider === provider && !all.connections.some((c) => c.id === f.id) && f.reach.every((id) => reach.includes(id))
-            );
+          : (all.forgotten.findLast((f) => takeable(f) && f.reach.length === reach!.length) ?? all.forgotten.findLast(takeable));
         const entry: Stored = {
           id: same?.id ?? back?.id ?? `hc_${randomBytes(12).toString('hex')}`,
           provider,
