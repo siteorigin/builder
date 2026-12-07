@@ -1,7 +1,7 @@
 /**
- * Site styles' jump links in a real browser (#2896): with the site's own settings in Site settings, Site styles holds
- * the theme and the design tokens alone, and its jump links (Basics, Colors, Text, Buttons, Layout, Motion, Yours) fit on one
- * row in the right panel's default width.
+ * Site styles' tabs in a real browser (#2896): with the site's own settings in Site settings, Site styles holds the theme
+ * and the design tokens alone. Its tabs (Basics, Colors, Text, Buttons, Layout, Motion, Yours) fit on one row in the
+ * right panel's default and narrowest widths, and each shows its own kind of style alone, from the pointer and the keys.
  */
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -15,7 +15,7 @@ import { PANEL_DEFAULTS, PANEL_LIMITS } from '../../src/renderer/src/lib/layout'
 import '../../src/renderer/src/panels/SiteStyles.tsx?raw';
 
 const browserInstalled = existsSync(chromium.executablePath());
-const SITE = 'http://site-styles-jumps.test';
+const SITE = 'http://site-styles-tabs.test';
 const src = (path: string) => JSON.stringify(resolve('src', path));
 
 const ENTRY = [
@@ -56,7 +56,7 @@ async function bundle(): Promise<{ script: string; styles: string }> {
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
-        name: 'site-styles-jumps',
+        name: 'site-styles-tabs',
         enforce: 'pre',
         resolveId: (id) => (id === '\0entry' ? id : null),
         load: (id) => (id === '\0entry' ? ENTRY : null)
@@ -76,7 +76,7 @@ async function bundle(): Promise<{ script: string; styles: string }> {
   return { script: chunk.code, styles };
 }
 
-describe.skipIf(!browserInstalled)('Site styles’ jump links (#2896)', { timeout: 60_000 }, () => {
+describe.skipIf(!browserInstalled)('Site styles’ tabs (#2896)', { timeout: 60_000 }, () => {
   let browser: Browser;
   let built: { script: string; styles: string };
   let context: BrowserContext;
@@ -115,7 +115,7 @@ describe.skipIf(!browserInstalled)('Site styles’ jump links (#2896)', { timeou
 
   it('are the design sections alone, on one row at the default panel width', async () => {
     await page.evaluate(`window.mount(${JSON.stringify(createStarterState('business', 'Test Studio', false))}, ${PANEL_DEFAULTS.right})`);
-    const links = page.locator('.ss-head .insp-jump button');
+    const links = page.locator('.ss-head [role="tab"]');
     await expect.poll(() => links.count()).toBeGreaterThanOrEqual(5);
     const names = await links.allTextContents();
     expect(await links.first().isVisible()).toBe(true);
@@ -149,11 +149,48 @@ describe.skipIf(!browserInstalled)('Site styles’ jump links (#2896)', { timeou
 
   it('stay on one row in the narrowest panel', async () => {
     await page.evaluate(`window.mount(${JSON.stringify(createStarterState('business', 'Test Studio', false))}, ${PANEL_LIMITS.right.min})`);
-    const links = page.locator('.ss-head .insp-jump button');
+    const links = page.locator('.ss-head [role="tab"]');
     await expect.poll(() => links.count()).toBeGreaterThanOrEqual(5);
     const tops = await links.evaluateAll((els) =>
       (els as unknown as Array<{ getBoundingClientRect(): { top: number } }>).map((e) => Math.round(e.getBoundingClientRect().top))
     );
     expect(new Set(tops).size, `the links sit on rows at ${tops.join(', ')}`).toBe(1);
+  });
+
+  it('show one kind of style at a time, chosen by pointer or by the arrow keys', async () => {
+    await page.evaluate(`window.mount(${JSON.stringify(createStarterState('business', 'Test Studio', false))}, ${PANEL_DEFAULTS.right})`);
+    const tabs = page.locator('.ss-head [role="tab"]');
+    await expect.poll(() => tabs.count()).toBe(7);
+    const shown = () =>
+      page.evaluate<string[]>(
+        "[...document.querySelectorAll('[role=tabpanel]')].filter((p) => !p.hidden && p.getClientRects().length).map((p) => document.getElementById(p.getAttribute('aria-labelledby')).textContent)"
+      );
+    const selected = () => page.locator('.ss-head [role="tab"][aria-selected="true"]').textContent();
+    const stops = () =>
+      page.evaluate<number>("[...document.querySelectorAll('.ss-head [role=tab]')].filter((t) => t.tabIndex === 0).length");
+    // Basics opens first, with the theme card at its top, and no other kind of style beside it.
+    expect(await shown()).toEqual(['Basics']);
+    expect(await page.locator('#site-styles-panel-tok-basics .ss-intro').isVisible()).toBe(true);
+    expect(await stops()).toBe(1);
+    // Yours, by pointer: its list alone, none of Motion's words above it.
+    await tabs.filter({ hasText: /^Yours$/ }).click();
+    expect(await shown()).toEqual(['Yours']);
+    expect(await page.locator('#site-styles-panel-tok-custom .ss-custom').isVisible()).toBe(true);
+    expect(await page.locator('#site-styles-panel-tok-motion').isVisible()).toBe(false);
+    // The keys: Right wraps from the last tab to the first, End and Home jump, each choosing as it moves.
+    await page.keyboard.press('ArrowRight');
+    await expect.poll(selected).toBe('Basics');
+    expect(await page.evaluate<string | undefined>('document.activeElement?.textContent')).toBe('Basics');
+    await page.keyboard.press('End');
+    await expect.poll(selected).toBe('Yours');
+    await page.keyboard.press('Home');
+    await expect.poll(selected).toBe('Basics');
+    await page.keyboard.press('ArrowLeft');
+    await expect.poll(selected).toBe('Yours');
+    expect(await shown()).toEqual(['Yours']);
+    expect(await stops()).toBe(1);
+    // Tab from the tabs goes into the panel shown, never to another tab.
+    await page.keyboard.press('Tab');
+    expect(await page.evaluate<string | undefined>('document.activeElement?.id')).toBe('site-styles-panel-tok-custom');
   });
 });

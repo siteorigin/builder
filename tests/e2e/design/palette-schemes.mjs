@@ -129,7 +129,7 @@ await frame.locator('h1').first().waitFor({ timeout: 120000 });
 await pause(1500);
 await showRightPanel(win, 'styles');
 await pause(600);
-const colors = win.locator(`${PANEL} .insp-jump button`, { hasText: 'Colors' });
+const colors = win.locator(`${PANEL} [role="tab"]`, { hasText: 'Colors' });
 if (await colors.count()) await colors.first().click();
 await pause(500);
 

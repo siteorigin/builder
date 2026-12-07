@@ -13,7 +13,19 @@ await showRightPanel(win, 'styles');
 await win.locator('#dock-panel-styles').waitFor();
 
 // Brand is the first row of Basics, and shows again under Colors; every check here reads the Basics one.
-const section = (name) => win.locator('#dock-panel-styles .section').filter({ has: win.locator('button.section-head', { hasText: name }) });
+// Site styles shows one tab at a time: a check reads its own tab's rows, and shows that tab before acting on them.
+const PANES = { Basics: 'tok-basics', Colors: 'tok-color', Text: 'tok-text', Yours: 'tok-custom' };
+const section = (name) => win.locator(`#site-styles-panel-${PANES[name]}`);
+const showTab = async (name) => {
+  const tab = win.locator(`#site-styles-tab-${PANES[name]}`);
+  await tab.click();
+  await eventually(async () => assert.equal(await tab.getAttribute('aria-selected'), 'true', `${name} is the tab shown`));
+};
+/** Show the tab that holds a control, as a person does before using it. */
+const reveal = async (control) => {
+  const pane = await control.first().evaluate((el) => el.closest('[role="tabpanel"]')?.id ?? null);
+  if (pane) await win.locator(`#dock-panel-styles [role="tab"][aria-controls="${pane}"]`).click();
+};
 const row = () => section('Basics').locator('[data-ss-row]').first();
 const text = () => row().locator('input.ss-hex');
 const picker = () => row().locator('button.color-pick');
@@ -44,12 +56,14 @@ const cta = () =>
     .evaluate((el) => getComputedStyle(el).backgroundColor);
 const undo = () => win.evaluate(() => window.builder.project.undo());
 const paste = async (value) => {
+  await reveal(text());
   await text().fill(value);
   await text().press('Enter');
   await eventually(async () => assert.equal(await saved(), value, `${value} is saved as typed`));
 };
 const openPicker = async (swatch = picker()) => {
   if (await pop.isVisible().catch(() => false)) return;
+  await reveal(swatch);
   await swatch.click();
   await pop.waitFor();
   // Open once it has placed itself and taken focus, as a person sees it before typing in it.
@@ -168,6 +182,7 @@ const reopenCases = [
   { name: 'Cards and panels', value: '#d14131', fill: 'rgb(209, 65, 49)' },
   { name: 'Primary text', value: 'rgba(209, 65, 49, 0.5)', fill: 'rgba(209, 65, 49, 0.5)' }
 ];
+await showTab('Colors');
 for (const c of reopenCases) {
   await named(c.name).text.fill(c.value);
   await named(c.name).text.press('Enter');
@@ -285,8 +300,10 @@ await eventually(
 );
 const onBrandRow = colorRow('Text on brand color');
 assert.equal(await onBrandRow.locator('.ss-flag').count(), 1, 'the Text on brand color row carries the flag too');
+await showTab('Colors');
 await colorRow('Border').waitFor();
 assert.equal(await colorRow('Border').locator('.ss-flag').count(), 0, 'a color in no pair carries no flag');
+await showTab('Basics');
 assert.match(
   await basics().innerText(),
   /To keep the brand color as it is: dark text fixes button text, but makes [\s\S]*hard to read\.[\s\S]*Links stay hard to read\.[\s\S]*Change Brand \(strong\) to fix what dark text breaks/,
@@ -315,6 +332,7 @@ assert.match(
   'and the cost to the hover state is shown, not hidden'
 );
 assert.match(await basics().innerText(), /Brand \(strong\)/, 'with the other color to change for it named');
+await showTab('Colors');
 await eventually(async () =>
   assert.match(
     await colorRow('Brand (strong)').innerText(),
@@ -344,12 +362,14 @@ await eventually(
 await undo();
 await eventually(async () => assert.equal(await overrideOf('color.on-brand'), undefined, 'one undo takes back the offer'));
 assert.deepEqual(await overridesNow(), before, 'and only the offer');
+await showTab('Basics');
 await eventually(async () => assert.match(await pairRow('Button text').innerText(), /1\.00:1\s+Needs 4\.5:1/, 'the flag returns with it'));
 assert.ok((await settled()) > rest, 'the offer was a change of its own');
 await paste('rgba(209, 65, 49, 0.5)');
 
 step('a color that follows another stays linked');
 await paste('rgba(209, 65, 49, 0.5)');
+await showTab('Colors');
 await colorRow('Brand (strong)').locator('.ss-disclose').click();
 await colorRow('Brand (strong)').getByRole('combobox').selectOption('color.brand');
 const linked = colorRow('Brand (strong)');
@@ -378,9 +398,11 @@ await eventually(async () => {
 step('a color of your own keeps its picker, and follows another color until it is given its own again');
 const customs = () => win.evaluate(async () => (await window.builder.project.snapshot()).state.tokens.custom);
 const customValue = async (id) => (await customs()).find((t) => t.id === id)?.value;
-await win.locator('#dock-panel-styles .insp-jump button', { hasText: 'Yours' }).click();
-const yours = section('Your styles');
+await showTab('Yours');
+const yours = section('Yours');
 const form = yours.locator('.ss-new-style');
+// The form opens on demand, from Add style.
+await yours.locator('.ss-custom-add').click();
 await form.getByLabel('Name').fill('Sea');
 await form.getByLabel('Value').fill('#2e8b57');
 await form.getByRole('button', { name: 'Add style' }).click();
@@ -400,6 +422,7 @@ await eventually(async () => assert.equal(await seaSwatch(), 'rgba(209, 65, 49, 
 await paste('#336699');
 await eventually(async () => assert.equal(await seaSwatch(), 'rgb(51, 102, 153)', 'and follows it when Brand changes'));
 const brandNow = await saved();
+await showTab('Yours');
 await sea.getByLabel('Same as', { exact: true }).selectOption('');
 await eventually(async () => assert.equal(await customValue('color.custom-sea'), brandNow, 'unlinking keeps the color it showed'));
 await undo();
@@ -412,22 +435,29 @@ await eventually(async () =>
   assert.doesNotMatch(await sea.locator('.color-pick').getAttribute('class'), /\blinked\b/, 'and its picker is back')
 );
 
-step('a text style of your own opens in the Text styles list');
+step('a text style of your own opens in Text');
+await yours.locator('.ss-custom-add').click();
 await form.getByLabel('Kind').selectOption('text');
 await form.getByLabel('Name').fill('Callout');
 await form.getByRole('button', { name: 'Add style' }).click();
 await eventually(async () => assert.ok(await customValue('text.custom-callout'), 'the text style is saved'));
-const textHead = section('Text styles').locator('button.section-head');
-if ((await textHead.getAttribute('aria-expanded')) === 'true') await textHead.click();
-await yours.locator('[data-token-id="text.custom-callout"] .ss-custom-toggle').click();
+// A new text style opens where it lands in Yours, with its way to Text showing.
+await eventually(async () =>
+  assert.equal(
+    await yours.locator('[data-token-id="text.custom-callout"] .ss-custom-toggle').getAttribute('aria-expanded'),
+    'true',
+    'the new text style opens where it lands'
+  )
+);
 await yours
   .locator('[data-token-id="text.custom-callout"]')
   .getByRole('button', { name: /Edit text style/ })
   .click();
-const callout = section('Text styles').locator('[data-token-id="text.custom-callout"] .ss-text-toggle');
+const callout = section('Text').locator('[data-token-id="text.custom-callout"] .ss-text-toggle');
 await eventually(async () =>
-  assert.equal(await callout.getAttribute('aria-expanded'), 'true', 'the jump opens the collapsed list at that style')
+  assert.equal(await win.locator('#site-styles-tab-tok-text').getAttribute('aria-selected'), 'true', 'the jump shows the Text tab')
 );
+await eventually(async () => assert.equal(await callout.getAttribute('aria-expanded'), 'true', 'opened at that style'));
 await eventually(async () => assert.equal(await callout.evaluate((el) => el === document.activeElement), true, 'and lands on it'));
 await eventually(async () => {
   const inView = await callout.evaluate((el) => {
@@ -438,14 +468,13 @@ await eventually(async () => {
   });
   assert.equal(inView, true, 'scrolled into view below the panel header');
 });
-await section('Text styles').locator('[data-token-id="text.custom-callout"]').getByLabel('Weight of Callout').selectOption('700');
+await section('Text').locator('[data-token-id="text.custom-callout"]').getByLabel('Weight of Callout').selectOption('700');
 await eventually(async () =>
   assert.equal((await customValue('text.custom-callout'))?.weight, 700, 'its editor changes the custom text style')
 );
 
 step('a palette made from the brand previews without saving, applies in one step, and one undo puts every color back');
-const colorsHead = section('Colors').locator('button.section-head');
-if ((await colorsHead.getAttribute('aria-expanded')) !== 'true') await colorsHead.click();
+await showTab('Colors');
 const palette = section('Colors').getByTestId('ss-harmony-fold');
 if ((await palette.getAttribute('open')) === null) await palette.getByText('Make a palette from brand', { exact: true }).click();
 const harmony = palette.locator('.ss-harmony');

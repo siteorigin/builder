@@ -165,7 +165,7 @@ describe.skipIf(!browserInstalled)('refused text out of sight leads back to its 
   const route = (call: string) => page!.evaluate(`window.__routes.${call}`);
   const rail = () => page!.getByRole('toolbar', { name: 'Right panels' });
   /** Brand's value in Site styles' Basics, whether or not Site styles shows. */
-  const brand = () => page!.locator('#dock-panel-styles [data-section="tok-basics"] input[aria-label="Brand color value"]');
+  const brand = () => page!.locator('#dock-panel-styles #site-styles-panel-tok-basics input[aria-label="Brand color value"]');
   /** The right panel's view on screen, if any. */
   const dockShows = () =>
     page!.evaluate<string | null>(`(() => {
@@ -179,7 +179,7 @@ describe.skipIf(!browserInstalled)('refused text out of sight leads back to its 
   /** Whether focus is on Brand's value in Basics itself (Colors has a field of the same name). */
   const onBasicsBrand = () =>
     page!.evaluate<boolean>(
-      `!!document.activeElement?.closest('#dock-panel-styles [data-section="tok-basics"]') && document.activeElement.getAttribute('aria-label') === 'Brand color value'`
+      `!!document.activeElement?.closest('#dock-panel-styles #site-styles-panel-tok-basics') && document.activeElement.getAttribute('aria-label') === 'Brand color value'`
     );
   const drafting = () => page!.evaluate<number>('window.__store.getState().drafting');
   const brandSaved = () => page!.evaluate<unknown>(`window.__store.getState().snapshot.state.tokens.overrides?.['color.brand'] ?? null`);
@@ -190,8 +190,8 @@ describe.skipIf(!browserInstalled)('refused text out of sight leads back to its 
   const refuseBrand = async () => {
     await route('openSiteStyles()');
     await poll(dockShows).toBe('Site styles');
-    const head = page!.locator('#dock-panel-styles [data-section="tok-basics"] > .row > .section-head');
-    if ((await head.getAttribute('aria-expanded')) !== 'true') await head.click();
+    const tab = page!.locator('#dock-panel-styles #site-styles-tab-tok-basics');
+    if ((await tab.getAttribute('aria-selected')) !== 'true') await tab.click();
     const saved = await brandSaved();
     await brand().fill(TYPED);
     await brand().press('Tab');

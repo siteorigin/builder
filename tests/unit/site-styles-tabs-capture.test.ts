@@ -1,9 +1,9 @@
 /**
- * Design captures of Site styles' jump links (Basics, Colors, Text, Buttons, Layout, Motion, Yours): the sticky strip
- * under the right column's head, in the panel as the dock holds it. Opt-in: it runs only with DESIGN_CAPTURE_DIR set,
+ * Design captures of Site styles' tabs (Basics, Colors, Text, Buttons, Layout, Motion, Yours): the strip under the right
+ * column's head, in the panel as the dock holds it. Opt-in: it runs only with DESIGN_CAPTURE_DIR set,
  * and writes one PNG per state, width and appearance there (`<state>--<width>--<appearance>.png`). It never runs in CI.
  *
- *   DESIGN_CAPTURE_DIR=/abs/dir npx vitest run tests/unit/site-styles-jumps-capture.test.ts
+ *   DESIGN_CAPTURE_DIR=/abs/dir npx vitest run tests/unit/site-styles-tabs-capture.test.ts
  *   DESIGN_CAPTURE_ONLY=rest,hover narrows it to some states.
  *
  * Each capture is the top of the dock: the column's head, the strip, and the start of the theme card below it.
@@ -20,7 +20,7 @@ import { PANEL_DEFAULTS, PANEL_LIMITS } from '../../src/renderer/src/lib/layout'
 const OUT = process.env.DESIGN_CAPTURE_DIR ?? '';
 const ONLY = (process.env.DESIGN_CAPTURE_ONLY ?? '').split(',').filter(Boolean);
 const browserInstalled = existsSync(chromium.executablePath());
-const SITE = 'http://site-styles-jumps-capture.test';
+const SITE = 'http://site-styles-tabs-capture.test';
 const src = (path: string) => JSON.stringify(resolve('src', path));
 
 const WIDTHS = { min: PANEL_LIMITS.right.min, default: PANEL_DEFAULTS.right, wide: 440, max: PANEL_LIMITS.right.max } as const;
@@ -66,7 +66,7 @@ async function bundle(): Promise<{ script: string; styles: string }> {
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
-        name: 'site-styles-jumps-capture',
+        name: 'site-styles-tabs-capture',
         enforce: 'pre',
         resolveId: (id) => (id === '\0entry' ? id : null),
         load: (id) => (id === '\0entry' ? ENTRY : null)
@@ -86,7 +86,7 @@ async function bundle(): Promise<{ script: string; styles: string }> {
   return { script: chunk.code, styles };
 }
 
-const LINKS = '.ss-head .insp-jump button';
+const LINKS = '.ss-head [role="tab"]';
 
 interface Scene {
   name: string;
@@ -100,17 +100,17 @@ const SCENES: Scene[] = [
   {
     name: 'focus',
     set: async (page) => {
-      // Keyboard focus, so :focus-visible draws: the first link takes it from the column's head.
+      // Keyboard focus, so :focus-visible draws: the selected tab takes it from the column's head, and the arrow moves it.
       await page.locator('.col-title').focus();
       await page.keyboard.press('Tab');
-      await page.keyboard.press('Tab');
+      await page.keyboard.press('ArrowRight');
       await expect.poll(() => page.evaluate<string | undefined>('document.activeElement?.textContent')).toBe('Colors');
     }
   },
   {
     name: 'focus-current',
     set: async (page) => {
-      // The first Tab stop is the current link: the focus ring and the current bar together.
+      // The one Tab stop is the selected tab: the focus ring and the selected bar together.
       await page.locator('.col-title').focus();
       await page.keyboard.press('Tab');
       await expect.poll(() => page.evaluate<string | undefined>('document.activeElement?.textContent')).toBe('Basics');
@@ -124,7 +124,7 @@ const SCENES: Scene[] = [
       await page.evaluate("void (document.querySelector('.dock').style.width = '240px')");
       await page.locator(LINKS, { hasText: /^Text$/ }).click();
       await page.mouse.move(2, 740);
-      await expect.poll(() => page.locator(`${LINKS}[aria-current="location"]`).textContent()).toBe('Text');
+      await expect.poll(() => page.locator(`${LINKS}[aria-selected="true"]`).textContent()).toBe('Text');
     }
   },
   {
@@ -132,7 +132,7 @@ const SCENES: Scene[] = [
     set: async (page) => {
       await page.locator(LINKS, { hasText: 'Yours' }).click();
       await page.mouse.move(2, 740);
-      await expect.poll(() => page.locator(`${LINKS}[aria-current="location"]`).textContent()).toBe('Yours');
+      await expect.poll(() => page.locator(`${LINKS}[aria-selected="true"]`).textContent()).toBe('Yours');
     }
   },
   {
@@ -140,12 +140,12 @@ const SCENES: Scene[] = [
     set: async (page) => {
       await page.locator(LINKS, { hasText: /^Text$/ }).click();
       await page.mouse.move(2, 740);
-      await expect.poll(() => page.locator(`${LINKS}[aria-current="location"]`).textContent()).toBe('Text');
+      await expect.poll(() => page.locator(`${LINKS}[aria-selected="true"]`).textContent()).toBe('Text');
     }
   }
 ];
 
-describe.skipIf(!OUT || !browserInstalled)('design captures of Site styles’ jump links', { timeout: 600_000 }, () => {
+describe.skipIf(!OUT || !browserInstalled)('design captures of Site styles’ tabs', { timeout: 600_000 }, () => {
   let browser: Browser;
   let built: { script: string; styles: string };
   const packs = JSON.stringify(listThemes()).replace(/</g, '\\u003c');
@@ -198,7 +198,7 @@ describe.skipIf(!OUT || !browserInstalled)('design captures of Site styles’ ju
               scene.name,
               label,
               await page.evaluate<string>(
-                "[...document.querySelectorAll('.ss-jump-label')].map((e) => { const r = e.getBoundingClientRect(); return e.textContent + ':' + r.left.toFixed(1) + '-' + r.right.toFixed(1) + ' ' + getComputedStyle(e).fontSize; }).join(' ')"
+                "[...document.querySelectorAll('.ss-tab-label')].map((e) => { const r = e.getBoundingClientRect(); return e.textContent + ':' + r.left.toFixed(1) + '-' + r.right.toFixed(1) + ' ' + getComputedStyle(e).fontSize; }).join(' ')"
               )
             );
           const file = resolve(OUT, `${scene.name}--${label}-${width}--${appearance}.png`);

@@ -883,7 +883,8 @@ export function useMenu() {
  * Tabs (WAI-ARIA APG tabs pattern): one tab stop, Left/Right/Home/End move and activate. Tabs renders the
  * panels as well as the tabs, every one of them, so each tab's aria-controls always names an element on the
  * page. A panel's content is rendered only while it is shown, unless `keepMounted` keeps it (and its state)
- * while hidden.
+ * while hidden. `bar` sets the tabs in a band of their own (the band carries the divider and the inset, the tabs share
+ * the space inside it), as Site styles' strip is.
  */
 export function Tabs<T extends string>({
   value,
@@ -892,6 +893,8 @@ export function Tabs<T extends string>({
   label,
   idBase,
   className = 'tabs',
+  bar,
+  focusablePanels = false,
   keepMounted = false,
   panelClassName,
   panelStyle,
@@ -905,6 +908,13 @@ export function Tabs<T extends string>({
   label: string;
   idBase: string;
   className?: string;
+  /** When set, the tablist sits in an element with this class. */
+  bar?: string;
+  /**
+   * Each panel is a Tab stop of its own, between the tabs and the panel's first control (WAI-ARIA APG), for panels whose
+   * opening words matter: Tab from the tabs reaches them, and a long panel can be scrolled from the keyboard.
+   */
+  focusablePanels?: boolean;
   keepMounted?: boolean;
   panelClassName?: string;
   panelStyle?: React.CSSProperties;
@@ -933,41 +943,45 @@ export function Tabs<T extends string>({
       aria-labelledby={`${idBase}-tab-${o.value}`}
       className={panelClassName}
       style={panelStyle}
+      tabIndex={focusablePanels ? 0 : undefined}
       hidden={o.value !== value}
     >
       {keepMounted || o.value === value ? o.panel() : null}
     </div>
   ));
+  const list = (
+    <div ref={ref} className={className} role="tablist" aria-label={label} onKeyDown={move}>
+      {options.map((o) => {
+        const tab = (
+          <button
+            key={o.value}
+            id={`${idBase}-tab-${o.value}`}
+            role="tab"
+            className={className === 'tabs' ? 'tab' : 'dock-tab'}
+            aria-selected={value === o.value}
+            aria-controls={`${idBase}-panel-${o.value}`}
+            aria-disabled={(disabled && value !== o.value) || undefined}
+            tabIndex={value === o.value ? 0 : -1}
+            onClick={() => !disabled && onChange(o.value)}
+          >
+            {o.icon}
+            {o.label}
+            {o.extra}
+          </button>
+        );
+        return o.hint ? (
+          <Tooltip key={o.value} state={o.hint}>
+            {tab}
+          </Tooltip>
+        ) : (
+          tab
+        );
+      })}
+    </div>
+  );
   return (
     <>
-      <div ref={ref} className={className} role="tablist" aria-label={label} onKeyDown={move}>
-        {options.map((o) => {
-          const tab = (
-            <button
-              key={o.value}
-              id={`${idBase}-tab-${o.value}`}
-              role="tab"
-              className={className === 'tabs' ? 'tab' : 'dock-tab'}
-              aria-selected={value === o.value}
-              aria-controls={`${idBase}-panel-${o.value}`}
-              aria-disabled={(disabled && value !== o.value) || undefined}
-              tabIndex={value === o.value ? 0 : -1}
-              onClick={() => !disabled && onChange(o.value)}
-            >
-              {o.icon}
-              {o.label}
-              {o.extra}
-            </button>
-          );
-          return o.hint ? (
-            <Tooltip key={o.value} state={o.hint}>
-              {tab}
-            </Tooltip>
-          ) : (
-            tab
-          );
-        })}
-      </div>
+      {bar ? <div className={bar}>{list}</div> : list}
       {panelsStyle ? <div style={panelsStyle}>{panels}</div> : panels}
     </>
   );
@@ -1087,6 +1101,9 @@ function revealable(el: HTMLElement, reveal?: (() => void) | null, draftKey?: st
     inside: (root) => root instanceof Node && root.contains(el),
     focus: () => {
       reveal?.();
+      // A field on a tab not shown (kept mounted, as Site styles keeps its tabs) is shown by choosing its tab.
+      const pane = el.closest<HTMLElement>('[role="tabpanel"][hidden]');
+      if (pane?.id) document.querySelector<HTMLButtonElement>(`[role="tab"][aria-controls="${CSS.escape(pane.id)}"]`)?.click();
       const body = el.closest<HTMLElement>('.section-body[hidden]');
       if (body?.id) document.querySelector<HTMLButtonElement>(`.section-head[aria-controls="${CSS.escape(body.id)}"]`)?.click();
       // What shows it renders over the next frames: keep trying until the field can take focus.
