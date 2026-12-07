@@ -871,7 +871,7 @@ export function styleSetFor(node: { kind: string }): string[] | undefined {
 type StyleControlsDef = Pick<ComponentDefinition, 'parts' | 'tree'> & Partial<Pick<ComponentDefinition, 'kind' | 'owner' | 'componentId'>>;
 
 /** The release sections, written in code, whose outer box is known to show a picture behind its content. */
-export const CODE_PHOTO_SECTIONS: readonly string[] = ['layout.section', 'hero.centered'];
+const CODE_PHOTO_SECTIONS = ['layout.section', 'hero.centered'];
 
 /**
  * The style controls a component part offers: the part's own list, plus Image focus on an image it lets authors

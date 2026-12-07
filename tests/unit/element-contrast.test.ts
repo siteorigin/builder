@@ -432,6 +432,26 @@ describe('text over a background picture (#1489)', () => {
       withPhoto(fresh())
     );
     expect(contrast(card)[0].message).toContain('Make the overlay stronger, or check that the text reads well across the picture.');
+    // Dark text on a see-through dark card over Darken: a stronger overlay still leaves it on black.
+    const darkCard = page(
+      [
+        el('n_hero', { base: { backgroundImage: { assetId: 'as_dark', scrim: 'rgba(0, 0, 0, 0.45)' } } } as never, ['n_card']),
+        el('n_card', { base: { background: 'rgb(0 0 0 / 20%)', color: '#191a18' } }, ['n_t']),
+        text('n_t')
+      ],
+      withPhoto(fresh())
+    );
+    expect(contrast(darkCard)[0].message).toContain('The overlay darkens the picture, so a stronger one won’t make this text readable');
+    // An overlay that follows the page's colour, light in one palette and dark in the other: gray text calls for dark
+    // text in one and a stronger overlay in the other, so the advice says neither alone.
+    const both = photo('color-mix(in srgb, var(--so-color-background) 45%, transparent)', '#888888');
+    both.tokens.colorSchemeMode = 'toggle';
+    both.tokens.darkOverrides = { 'color.background': '#111311' };
+    const [mixed, ...others] = contrast(both);
+    expect(others).toEqual([]);
+    expect(mixed.message).toContain(
+      'Choose a text color that stands further apart from the overlay’s color, or make the overlay stronger where that helps, and check that the text reads well across the picture.'
+    );
     // Text a stronger overlay would make readable keeps that advice: light text on Darken, gray a full black reaches.
     for (const [scrim, color] of [
       ['rgba(0, 0, 0, 0.45)', '#ffffff'],
@@ -1418,7 +1438,8 @@ describe('the sections Foundation ships, read as they paint their text (#2200)',
       part: 'root',
       rules: {
         base: { background: T('background'), color: T('text') },
-        'tone-inverse': { background: T('inverse'), color: T('on-inverse') }
+        'tone-inverse': { background: T('inverse'), color: T('on-inverse') },
+        'tone-brand': { background: T('brand'), color: T('on-brand') }
       },
       children: [
         {
@@ -1446,6 +1467,13 @@ describe('the sections Foundation ships, read as they paint their text (#2200)',
       expect(d.message).toContain('Make the overlay stronger');
       // A lightening overlay leaves its tone as chosen: the theme's dark heading, which reads over it.
       expect(contrast(hero('rgba(255, 255, 255, 0.7)'))).toEqual([]);
+      // Soft background is a light tone too: darkened, it shows (and is read in) the Dark tone.
+      const soft = hero('rgba(0, 0, 0, 0.65)');
+      (home(soft).nodes.n_sec as InstanceNode).variants = { tone: 'muted' };
+      expect(contrast(soft)).toEqual([]);
+      // Brand, chosen, is read as it is: its own light words.
+      (home(soft).nodes.n_sec as InstanceNode).variants = { tone: 'brand' };
+      expect(contrast(soft)).toEqual([]);
     });
   });
 

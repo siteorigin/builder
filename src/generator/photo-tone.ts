@@ -17,7 +17,7 @@
  */
 import type { AssetRecord, ComponentDefinition, InstanceNode, ProjectState, StyleValue } from '@shared/types';
 import { CONTAINER_SCOPES, parseStyleScopeKey } from '@shared/types';
-import { CODE_PHOTO_SECTIONS, cascadeStyles, scrimColors, scrimVars } from '@shared/styles';
+import { cascadeStyles, scrimColors, scrimVars } from '@shared/styles';
 import { scrimColor } from '@shared/scrim-color';
 import { selectedVariants } from '@shared/variants';
 import { parseColor, type Rgba } from '@shared/color';
@@ -26,7 +26,7 @@ import { hasDarkPalette, resolvedCss } from '@shared/color-scheme';
 import { effectiveTokens } from '@engine/effective-tokens';
 import { paintsPicture } from './background';
 
-/** The photo sections (CODE_PHOTO_SECTIONS) whose words are all their own, with no slot for content placed in them. */
+/** The photo sections (CODE_PHOTO_SECTIONS in shared/styles.ts) whose words are all their own: no slot for content. */
 const OWN_WORDS: readonly string[] = ['hero.centered'];
 /** The axis their tone is on, its option for a dark ground, and the light tones that one stands in for. */
 const TONE_AXIS = 'tone';
@@ -67,25 +67,28 @@ function darkened(v: StyleValue | undefined, assets: Record<string, AssetRecord>
  */
 export function photoVariants(
   state: ProjectState,
-  def: Pick<ComponentDefinition, 'kind' | 'owner' | 'componentId' | 'variantAxes'>,
+  def: Pick<ComponentDefinition, 'kind' | 'componentId' | 'provenance' | 'variantAxes'>,
   node: Pick<InstanceNode, 'variants' | 'overrides'>
 ): InstanceNode['variants'] {
-  const id = def.componentId ?? '';
-  if (def.kind !== 'code' || def.owner !== 'theme' || !CODE_PHOTO_SECTIONS.includes(id) || !OWN_WORDS.includes(id)) return node.variants;
+  // The release, or a copy made of it (Make unique), which keeps its placements' pictures and choices.
+  const own = [def.componentId, def.provenance?.componentId].some((id) => OWN_WORDS.includes(id ?? ''));
+  if (def.kind !== 'code' || !own) return node.variants;
   const axis = def.variantAxes && Object.hasOwn(def.variantAxes, TONE_AXIS) ? def.variantAxes[TONE_AXIS] : undefined;
   if (!axis || !Object.hasOwn(axis.options, DARK_TONE)) return node.variants;
   const tone = selectedVariants(def, node.variants)[TONE_AXIS];
   if (typeof tone !== 'string' || !LIGHT_TONES.includes(tone)) return node.variants;
   const root = node.overrides && Object.hasOwn(node.overrides, 'root') ? node.overrides.root : undefined;
   if (!root) return node.variants;
-  // A picture set for a width of the section's container, or for a state, may not be the one showing.
+  const assets = state.assets.assets;
+  // A picture set for a width of the section's container, or for a state, shows in place of the size's there: it has
+  // to be darkened too.
   for (const [key, props] of Object.entries(root)) {
     const scope = parseStyleScopeKey(key);
     const ranged = !scope || scope.state !== undefined || (CONTAINER_SCOPES as readonly string[]).includes(scope.scope);
-    if (ranged && props && typeof props === 'object' && Object.hasOwn(props, 'backgroundImage')) return node.variants;
+    if (ranged && props && typeof props === 'object' && Object.hasOwn(props, 'backgroundImage') && !darkened(props.backgroundImage, assets))
+      return node.variants;
   }
   const sizes = cascadeStyles([{ styles: root, strength: 1 }]);
-  const assets = state.assets.assets;
   if (!(['phone', 'tablet', 'desktop'] as const).every((size) => darkened(sizes[size]?.backgroundImage, assets))) return node.variants;
   // Only where the Dark tone's words are light, in every palette visitors see.
   const schemes = hasDarkPalette(state.tokens) ? (['light', 'dark'] as const) : (['light'] as const);

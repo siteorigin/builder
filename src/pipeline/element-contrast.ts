@@ -116,8 +116,12 @@ interface Paint {
   ground: Ground | null;
   /** A background picture behind with no overlay, or a gradient one: what this can't measure. */
   picture: Picture | null;
-  /** The overlay over the picture behind, and the ground it makes: the ground is the overlay's alone while it is that one. */
-  overlay?: { color: Rgba; ground: Ground };
+  /**
+   * Over a picture under an overlay: the ground it makes, and the colour that ground tends to as the overlay gets
+   * stronger (the overlay as if it covered the picture, with any see-through colour laid over it since). Read only while
+   * the ground is still that one.
+   */
+  overlay?: { cover: Rgba; ground: Ground };
   /** An element on the way set a text colour, a background or a picture. */
   chosen: boolean;
   /** The text size set on the way, in CSS pixels at most; undefined for the theme's own, null for one this can't read. */
@@ -247,13 +251,12 @@ function lowest(fg: Rgba, ground: Ground): { ratio: number; at: Worst } {
 }
 
 /**
- * The text an overlay calls for when no strength of it makes `fg` readable over a picture (#4089): its colour, as if it
- * covered the picture, still has under `min` contrast with the text. Light text over an overlay that darkens the
- * picture, dark over one that lightens it. Undefined when a stronger overlay would do.
+ * The text an overlay calls for when no strength of it makes `fg` readable over a picture (#4089): what the ground
+ * tends to as the overlay covers more of the picture (`cover`, opaque) still has under `min` contrast with the text.
+ * Light text over an overlay that darkens the picture, dark over one that lightens it. Undefined when a stronger
+ * overlay would do.
  */
-function overlayCalls(fg: Rgba, overlay: Rgba, min: number): 'light' | 'dark' | undefined {
-  if (overlay.a <= 0) return undefined;
-  const cover: Rgba = { ...overlay, a: 1 };
+function overlayCalls(fg: Rgba, cover: Rgba, min: number): 'light' | 'dark' | undefined {
   if (contrastBetween(compositeOver(fg, cover), cover) >= min) return undefined;
   return contrastBetween(WHITE, cover) > contrastBetween(BLACK, cover) ? 'light' : 'dark';
 }
@@ -393,6 +396,9 @@ export function bodyPaints(css: string): boolean {
   return background === `var(${tokenVar('color.background')})` && color === `var(${tokenVar('color.text')})`;
 }
 
+/** What text over an overlay calls for: a stronger overlay, or light or dark text (overlayCalls). */
+type Calls = 'stronger' | 'light' | 'dark';
+
 interface Finding {
   code: 'TEXT_CONTRAST_LOW' | 'TEXT_CONTRAST_UNVERIFIED';
   /** The node it is reported on: the text, or the page's placement whose design shows it. */
@@ -408,11 +414,10 @@ interface Finding {
   /** The placement whose design shows the text, and the property each place's colours came from. */
   placement?: { label: string; def: ComponentDefinition; props: Array<{ fg?: string; bg?: string }> };
   keys: Key[];
-  /**
-   * The lowest contrast found, where over a picture it was, and the highest minimum any of its places needs; over an
-   * overlay no strength of which makes it readable there, the text it calls for (overlayCalls).
-   */
-  worst?: { ratio: number; min: number; at: Worst; calls?: 'light' | 'dark' };
+  /** The lowest contrast found, where over a picture it was, and the highest minimum any of its places needs. */
+  worst?: { ratio: number; min: number; at: Worst; calls?: Calls };
+  /** Over an overlay, what each place calls for: a stronger overlay, or text of the other lightness (overlayCalls). */
+  calls?: Set<Calls>;
   /** The highest contrast found where it holds, to say when the lowest is only one of several. */
   best?: number;
 }
@@ -622,6 +627,7 @@ function treeContrast(
     if (worst && (!kept.worst || worst.ratio < kept.worst.ratio)) kept.worst = { ...worst, min: Math.max(worst.min, kept.worst?.min ?? 0) };
     else if (worst && kept.worst) kept.worst.min = Math.max(kept.worst.min, worst.min);
     if (worst && (kept.best === undefined || worst.ratio > kept.best)) kept.best = worst.ratio;
+    if (worst?.calls) (kept.calls ??= new Set()).add(worst.calls);
   };
 
   /**
@@ -759,8 +765,12 @@ function treeContrast(
           coveredOwn = !!mine && !picked(size, 'background') && !!bg && bg.a >= 1;
           // A colour over a bare picture covers it, or lets it show through: either way it is measured as it is. Over a
           // gradient overlay, only one that covers it can be.
+          const under = next.ground;
           next.ground = !bg ? null : next.picture === 'gradient' && bg.a < 1 ? null : over(bg, next.picture === 'bare' ? ANY : next.ground);
           if (!bg || bg.a >= 1 || (bg.a > 0 && next.picture === 'bare')) next.picture = null;
+          // A see-through colour laid over the overlay is part of what a stronger overlay leaves to read on.
+          if (bg && next.ground && p.overlay && p.overlay.ground === under && next.ground !== under)
+            next.overlay = { cover: compositeOver(bg, p.overlay.cover), ground: next.ground };
         }
         const image = at.backgroundImage;
         // One the site can't paint writes nothing, so a picture set elsewhere for this size may still show.
@@ -780,7 +790,7 @@ function treeContrast(
             // black and over white.
             next.ground = over(solid, ANY);
             next.picture = null;
-            if (next.ground) next.overlay = { color: solid, ground: next.ground };
+            if (next.ground && solid.a > 0) next.overlay = { cover: { ...solid, a: 1 }, ground: next.ground };
           }
         }
         // An inset shadow paints over the background, beneath the text.
@@ -850,11 +860,11 @@ function treeContrast(
       if (p.ground.exact) record({ ...base, code: 'TEXT_CONTRAST_LOW', kind: 'low', site: site('low') }, key, { ratio, min, at: where }, p);
       else {
         // Only over the overlay alone: a see-through colour laid on it makes a ground a stronger overlay may still fix.
-        const calls = p.overlay?.ground === p.ground ? overlayCalls(p.fg, p.overlay.color, min) : undefined;
+        const calls = p.overlay?.ground === p.ground ? overlayCalls(p.fg, p.overlay.cover, min) : undefined;
         record(
           { ...base, code: 'TEXT_CONTRAST_UNVERIFIED', kind: 'overlay', site: site('overlay') },
           key,
-          { ratio, min, at: where, ...(calls ? { calls } : {}) },
+          { ratio, min, at: where, calls: calls ?? 'stronger' },
           p
         );
       }
@@ -1172,13 +1182,17 @@ function treeContrast(
     if (f.kind === 'low')
       message = `${label}: ${where}${subject} is hard to read: its color has ${asLittle}${keyRatios}:1 contrast with the background behind it, and text ${w!.min === TEXT_CONTRAST ? 'this size' : 'even this large'} needs at least ${w!.min}:1. ${choose}`;
     else if (f.kind === 'overlay') {
-      // A stronger overlay helps only text that stands apart from the overlay's own colour (#4089).
+      // A stronger overlay helps only text that stands apart from the overlay's own colour (#4089): said only where
+      // every place it holds agrees.
+      const calls = f.calls?.size === 1 ? [...f.calls][0] : f.calls?.size ? 'mixed' : 'stronger';
       const advice =
-        w!.calls === 'light'
+        calls === 'light'
           ? 'The overlay darkens the picture, so a stronger one won’t make this text readable: choose a light text color, or an overlay that lightens the picture, and check that the text reads well across it.'
-          : w!.calls === 'dark'
+          : calls === 'dark'
             ? 'The overlay lightens the picture, so a stronger one won’t make this text readable: choose a dark text color, or an overlay that darkens the picture, and check that the text reads well across it.'
-            : 'Make the overlay stronger, or check that the text reads well across the picture.';
+            : calls === 'mixed'
+              ? 'Choose a text color that stands further apart from the overlay’s color, or make the overlay stronger where that helps, and check that the text reads well across the picture.'
+              : 'Make the overlay stronger, or check that the text reads well across the picture.';
       message = `${label}: ${where}${subject} sits on a background picture that shows through the color over it, so where the picture is ${w!.at === 'close' ? 'close to the text’s color' : w!.at} it has as little as ${keyRatios}:1 contrast, and text ${w!.min === TEXT_CONTRAST ? 'this size' : 'even this large'} needs at least ${w!.min}:1. ${advice}`;
     } else if (f.kind === 'gradient')
       message = `${label}: ${where}${subject} sits on a background picture with a gradient overlay, so its contrast can’t be measured. Check that the text reads well across the picture, or choose a solid overlay.`;

@@ -1188,7 +1188,7 @@ export function InstanceInspector({
               label={axis.label}
               hint={
                 typeof shownAxes[axisId] === 'string' && shownAxes[axisId] !== selectedAxes[axisId]
-                  ? `Shows as ${axis.options[shownAxes[axisId] as string]?.label ?? shownAxes[axisId]} while the background picture’s overlay darkens it, so the text stays readable.`
+                  ? `Shows as ${axis.options[shownAxes[axisId] as string]?.label ?? shownAxes[axisId]} while the background picture’s overlay darkens it.`
                   : undefined
               }
             >

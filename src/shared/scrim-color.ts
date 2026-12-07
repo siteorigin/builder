@@ -1,11 +1,25 @@
 /**
- * The one colour a background image's scrim paints, for reading it: the contrast check measures text over it
- * (pipeline/element-contrast.ts), and the generator tells an overlay that darkens a picture from one that doesn't
- * (generator/photo-tone.ts).
+ * A background image's scrim: the overlays the Background image control starts from, and the one colour a scrim
+ * paints, for reading it: the contrast check measures text over it (pipeline/element-contrast.ts), and the generator
+ * tells an overlay that darkens a picture from one that doesn't (generator/photo-tone.ts).
  */
 import type { TokenDef } from './types';
 import { followedText, isScrim, tokenVar } from './styles';
 import { parseColor, type Rgba } from './color';
+
+/**
+ * Overlays to start from: a colour or gradient over the picture, so text on top stays readable. Stored as its `scrim`.
+ * Fading toward the page's background follows its colour into the dark palette, where the text turns light too, so
+ * the site's own text stays readable on it in both (offered only on a site with that colour). A darkening one behind a
+ * Centered hero shows the hero in its Dark tone, so its words turn light (generator/photo-tone.ts, #4089).
+ */
+export const SCRIM_PRESETS: Array<{ value: string; label: string }> = [
+  { value: 'rgba(0, 0, 0, 0.45)', label: 'Darken' },
+  { value: 'rgba(0, 0, 0, 0.65)', label: 'Darken strongly' },
+  { value: `color-mix(in srgb, var(${tokenVar('color.background')}) 75%, transparent)`, label: 'Fade to the page background' },
+  { value: 'linear-gradient(to bottom, rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0.7))', label: 'Darken toward the bottom' },
+  { value: 'linear-gradient(to right, rgba(0, 0, 0, 0.7), rgba(0, 0, 0, 0))', label: 'Darken from the left' }
+];
 
 /**
  * A scrim that is one colour, as it paints in this palette: a site colour's variable followed (to a colour written out

@@ -12,7 +12,7 @@ import { applyOperations } from '@pipeline/apply';
 import { generateProject, pageFile } from '@generator/index';
 import { darkensPicture, photoVariants } from '@generator/photo-tone';
 import { selectedVariants } from '@shared/variants';
-import { SCRIM_PRESETS } from '../../src/renderer/src/panels/BackgroundImageControl';
+import { SCRIM_PRESETS } from '@shared/scrim-color';
 
 const PHOTO: AssetRecord = {
   id: 'a_photo',
@@ -54,6 +54,8 @@ describe('an overlay that darkens the picture (#4089)', () => {
     for (const label of ['Darken', 'Darken strongly', 'Darken toward the bottom', 'Darken from the left'])
       expect(darkensPicture(SCRIM_PRESETS.find((p) => p.label === label)!.value)).toBe(true);
     expect(darkensPicture('#000000cc')).toBe(true);
+    expect(darkensPicture('rgba(0, 0, 0, 0.4)')).toBe(true);
+    expect(darkensPicture('rgba(51, 51, 51, 0.5)')).toBe(true);
     expect(darkensPicture('rgba(16, 24, 40, 0.6)')).toBe(true);
     expect(darkensPicture('radial-gradient(circle, transparent, rgb(0 0 0 / 50%))')).toBe(true);
     expect(darkensPicture('color-mix(in srgb, black 65%, transparent)')).toBe(true);
@@ -63,7 +65,8 @@ describe('an overlay that darkens the picture (#4089)', () => {
     expect(darkensPicture(FADE)).toBe(false);
     expect(darkensPicture('var(--so-color-inverse)')).toBe(false);
     expect(darkensPicture('rgba(255, 255, 255, 0.6)')).toBe(false);
-    expect(darkensPicture('rgba(0, 0, 0, 0.3)')).toBe(false);
+    expect(darkensPicture('rgba(0, 0, 0, 0.39)')).toBe(false);
+    expect(darkensPicture('rgba(52, 52, 52, 0.5)')).toBe(false);
     expect(darkensPicture('rgba(80, 80, 80, 0.7)')).toBe(false);
     expect(darkensPicture('linear-gradient(rgba(0, 0, 0, 0.7), rgba(255, 255, 255, 0.7))')).toBe(false);
     expect(darkensPicture('color-mix(in srgb, black 30%, transparent)')).toBe(false);
@@ -131,10 +134,16 @@ describe('a theme section over a darkened picture (#4089)', () => {
     // A size of its own darkened too: every size is.
     const darkened = bg(bg(s, id, { assetId: 'a_photo', scrim: DARKEN }), id, { assetId: 'a_photo', scrim: '#000000b3' }, 'phone');
     expect(tone(darkened, id)).toBe('inverse');
-    // A picture set for a width of the container may be the one that shows.
-    const ranged = bg(s, id, { assetId: 'a_photo', scrim: DARKEN });
-    (home(ranged).nodes[id] as InstanceNode).overrides!.root['cq-narrow'] = { backgroundImage: { assetId: 'a_photo' } };
-    expect(tone(ranged, id)).toBe('default');
+    // A picture set for a width of the container, or for a state, shows in place of the size's there: darkened too, or
+    // the tone stays as chosen.
+    for (const key of ['cq-narrow', 'base:hover']) {
+      const ranged = bg(s, id, { assetId: 'a_photo', scrim: DARKEN });
+      const root = (home(ranged).nodes[id] as InstanceNode).overrides!.root;
+      root[key as keyof typeof root] = { backgroundImage: { assetId: 'a_photo' } };
+      expect(tone(ranged, id)).toBe('default');
+      root[key as keyof typeof root] = { backgroundImage: { assetId: 'a_photo', scrim: '#000000b3' } };
+      expect(tone(ranged, id)).toBe('inverse');
+    }
   });
 
   it('only where the Dark tone’s words are light in every palette visitors see', () => {
@@ -148,6 +157,21 @@ describe('a theme section over a darkened picture (#4089)', () => {
     expect(tone(s, id)).toBe('default');
     s.tokens.darkOverrides = { 'color.on-inverse': '#f4f4f4' };
     expect(tone(s, id)).toBe('inverse');
+  });
+
+  it('carries over to a copy of the Centered hero made for the placement (Make unique)', () => {
+    let { s, id } = placed();
+    s = bg(s, id, { assetId: 'a_photo', scrim: DARKEN });
+    const n = home(s).nodes[id] as InstanceNode;
+    const def = s.components[n.definitionId];
+    const copy = {
+      ...def,
+      owner: 'project' as const,
+      componentId: 'project.hero-centered',
+      provenance: { ...def.provenance!, componentId: 'hero.centered' }
+    };
+    expect(selectedVariants(copy, photoVariants(s, copy, n)).tone).toBe('inverse');
+    expect(selectedVariants(copy, photoVariants(s, { ...copy, provenance: undefined }, n)).tone).toBe('default');
   });
 
   it('leaves another kind of component alone', () => {
