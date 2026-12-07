@@ -224,6 +224,9 @@ function ConfirmDialog({ req }: { req: ConfirmRequest }) {
   // page, so the safe choice takes it back until it holds.
   const first = useRef(req.id);
   const [announce, setAnnounce] = useState('');
+  // The box that keeps the answer (#4623), unticked for each question, one replacing another included.
+  const [remember, setRemember] = useState({ id: req.id, on: false });
+  const remembered = remember.id === req.id && remember.on;
   useLayoutEffect(() => {
     safe.current?.focus();
     // A question replacing another keeps the same dialog and often the same focused button, so nothing would be
@@ -314,7 +317,7 @@ function ConfirmDialog({ req }: { req: ConfirmRequest }) {
             onKeyDown={(e) => {
               if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault();
             }}
-            onClick={() => req.resolve(true)}
+            onClick={() => req.resolve(true, remembered)}
           >
             {req.confirmLabel}
           </button>
@@ -345,6 +348,12 @@ function ConfirmDialog({ req }: { req: ConfirmRequest }) {
               </li>
             ))}
           </ul>
+        )}
+        {req.remember && (
+          <label className="confirm-remember">
+            <input type="checkbox" checked={remembered} onChange={(e) => setRemember({ id: req.id, on: e.target.checked })} />
+            <span>{req.remember}</span>
+          </label>
         )}
       </div>
       <span className="sr-only" role="status" aria-live="assertive">

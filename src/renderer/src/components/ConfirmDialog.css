@@ -88,6 +88,19 @@
     font-size: 12px;
     color: var(--text-2);
   }
+  /* A box that keeps the answer (#4623): under the details, its label beside it. */
+  .confirm-remember {
+    display: flex;
+    align-items: flex-start;
+    gap: 9px;
+    line-height: 1.45;
+    color: var(--text);
+    cursor: pointer;
+  }
+  .confirm-remember input {
+    margin: 3px 0 0;
+    flex: none;
+  }
   .confirm-details {
     margin: 0;
     padding: 0;
