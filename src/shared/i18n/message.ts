@@ -110,7 +110,8 @@ function numberedCategories(locale: string): ReadonlySet<string> {
   if (!found) {
     const rules = new Intl.PluralRules(locale);
     const seen = new Map<string, number>();
-    for (let n = 0; n <= 1000; n++) seen.set(rules.select(n), (seen.get(rules.select(n)) ?? 0) + 1);
+    // Every count up to a thousand, then the round millions and billions some rules set apart (French's many).
+    for (const n of [...Array(1001).keys(), 1e6, 2e6, 1e9, 2e9]) seen.set(rules.select(n), (seen.get(rules.select(n)) ?? 0) + 1);
     found = new Set(['other', ...[...seen].filter(([, times]) => times > 1).map(([category]) => category)]);
     numberedCache.set(locale, found);
   }

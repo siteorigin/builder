@@ -246,6 +246,21 @@ describe.skipIf(!browserInstalled)(
       ).toEqual([ids[0]]);
     });
 
+    it('moves Left and Right the way the tiles are drawn in a right-to-left editor (#4564)', async () => {
+      const ids = order();
+      await page.evaluate("document.documentElement.dir = 'rtl'");
+      const first = (await page.locator(`[data-asset="${ids[0]}"]`).boundingBox())!;
+      const second = (await page.locator(`[data-asset="${ids[1]}"]`).boundingBox())!;
+      expect(second.x).toBeLessThan(first.x);
+      await page.locator(`[data-asset="${ids[0]}"]`).focus();
+      await page.keyboard.press('ArrowLeft');
+      expect(await focused()).toBe(ids[1]);
+      await page.keyboard.press('ArrowRight');
+      expect(await focused()).toBe(ids[0]);
+      await page.keyboard.press('ArrowRight');
+      expect(await focused()).toBe(ids[0]);
+    });
+
     it('keeps the focused tile in the page while the grid scrolls away from it', async () => {
       const ids = order();
       await page.locator(`[data-asset="${ids[1]}"]`).focus();

@@ -21,6 +21,7 @@ const ENTRY = [
   "import { createRoot } from 'react-dom/client';",
   "import { flushSync } from 'react-dom';",
   `import ${src('renderer/src/styles/index.css')};`,
+  `import ${src('renderer/src/panels/PropEditors.css')};`,
   `import { SettingsModal } from ${src('renderer/src/panels/SettingsModal')};`,
   `import { useStore } from ${src('renderer/src/store')};`,
   `import { editorI18n, followEditorLocale, setEditorLocale, useI18n } from ${src('renderer/src/lib/i18n')};`,
@@ -40,7 +41,8 @@ const ENTRY = [
   '  h(DraftInput, { id: "box", value: "a", onCommit: noop, ariaLabel: "box", code: {}, multiline: true, readOnly: true }),',
   '  h(CodeArea, { id: "area", value: "a", onChange: noop, "aria-label": "area" }),',
   '  h(DraftInput, { id: "rtl-title", value: "عنوان الصفحة", onCommit: noop, ariaLabel: "rtl title", limit: 60, dir: "rtl" }),',
-  '  h(DraftInput, { id: "ltr-title", value: "Page title", onCommit: noop, ariaLabel: "ltr title", limit: 60, dir: "ltr" })',
+  '  h(DraftInput, { id: "ltr-title", value: "Page title", onCommit: noop, ariaLabel: "ltr title", limit: 60, dir: "ltr" }),',
+  '  h(DraftInput, { id: "rtl-wrap", value: "عنوان", onCommit: noop, ariaLabel: "rtl wrap", limit: 60, dir: "rtl", wrap: true, className: "input input-wrap", quietCount: true })',
   ')));',
   'function TabRow() {',
   '  const [value, setValue] = useState("one");',
@@ -337,11 +339,14 @@ describe.skipIf(!browserInstalled)('the editor in another language', { timeout: 
 
   it.each([
     ['en', '#rtl-title', 'right'],
-    ['ar', '#ltr-title', 'left']
-  ])('keeps a counted field’s room on its count’s side when its text runs the other way (%s editor)', async (locale, field, side) => {
+    ['ar', '#ltr-title', 'left'],
+    // The Inspector's one-line text (PropEditors.css): its count quiet until the field is being typed in.
+    ['en', '#rtl-wrap', 'right']
+  ])('keeps a counted field’s room on its count’s side when its text runs the other way (%s editor, %s)', async (locale, field, side) => {
     await open();
     await call('setLocale', locale);
     await call('mountFields');
+    await page.locator(field).focus();
     const box = (await page.locator(field).boundingBox())!;
     const count = (await page.locator(`${field} + .field-count`).boundingBox())!;
     const room = await page.evaluate<number>(

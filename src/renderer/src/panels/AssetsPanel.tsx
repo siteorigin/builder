@@ -101,6 +101,7 @@ import { editSourceOf, sameEdit, type ImageEdit } from '@shared/image-edit';
 import { isCopyMime } from '@shared/picture-formats';
 import { currentEdit, CropRotateDialog } from './CropRotateDialog';
 import { aiFeaturesOn } from '../lib/ai-features';
+import { rowStep } from '../lib/row-keys';
 import './AssetsPanel.css';
 
 /** Whether a library file is still in the project, for text kept for its fields (see DraftInput's keepWhile). */
@@ -1841,12 +1842,11 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
     const i = shown.findIndex((a) => a.id === at.dataset.asset);
     if (i < 0) return;
     const cols = Math.min(gridApi.current?.columns() ?? 1, shown.length);
-    const to = (
-      { ArrowLeft: i - 1, ArrowRight: i + 1, ArrowUp: i - cols, ArrowDown: i + cols, Home: 0, End: shown.length - 1 } as Record<
-        string,
-        number
-      >
-    )[e.key];
+    // Left and Right follow the grid's reading direction: right to left, the next tile is drawn to the left (#4564).
+    const step = rowStep(e.key, e.currentTarget);
+    const to = step
+      ? i + step
+      : ({ ArrowUp: i - cols, ArrowDown: i + cols, Home: 0, End: shown.length - 1 } as Record<string, number>)[e.key];
     if (to === undefined) return;
     e.preventDefault();
     tileFor(shown[Math.max(0, Math.min(shown.length - 1, to))].id)?.focus();

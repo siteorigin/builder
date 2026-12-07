@@ -146,6 +146,18 @@ describe('the message format', () => {
       other: '{count} صفحة في {site}'
     };
     expect(translationProblems(pages, ar, 'ar')).toEqual(['form "few" leaves out {count}, though it reads for more than one number']);
+    expect(translationProblems(pages, { ...ar, few: '{count} صفحات في {site}', many: 'صفحات كثيرة في {site}' }, 'ar')).toEqual([
+      'form "many" leaves out {count}, though it reads for more than one number'
+    ]);
+    // French's many reads the round millions, none of them under a thousand.
+    expect(pluralCategories('fr')).toContain('many');
+    expect(
+      translationProblems(
+        pages,
+        { one: '{count} page dans {site}', many: 'des millions de pages dans {site}', other: '{count} pages dans {site}' },
+        'fr'
+      )
+    ).toEqual(['form "many" leaves out {count}, though it reads for more than one number']);
     // A message whose English never shows the number asks for it nowhere.
     expect(translationProblems({ one: 'A page', other: 'Pages' }, { other: '页面' }, 'zh-CN')).toEqual([]);
   });
@@ -227,6 +239,7 @@ describe('the translator', () => {
     const t = createTranslator({ english: EN, load });
     const first = t.retain('settings');
     const second = t.retain('settings');
+    const third = t.retain('settings');
     first();
     first();
     const toGerman = t.setLocale('de');
@@ -234,10 +247,60 @@ describe('the translator', () => {
     await settle('de/settings');
     await toGerman;
     second();
+    // One holder left: a switch still waits for it.
+    const toFrench = t.setLocale('fr');
+    expect(waiting.map((w) => w.id)).toEqual(['fr/settings']);
+    await settle('fr/settings');
+    await toFrench;
+    third();
     // Shown nowhere now: a switch loads nothing and waits for nothing.
-    await t.setLocale('fr');
-    expect(t.locale).toBe('fr');
+    await t.setLocale('de');
+    expect(t.locale).toBe('de');
     expect(waiting).toEqual([]);
+  });
+
+  it('lets an overtaken switch go at once, leaving no timer behind', async () => {
+    vi.useFakeTimers();
+    try {
+      const t = createTranslator({ english: EN, load: () => new Promise<Catalog>(() => {}), switchWait: 1000 });
+      t.retain('settings');
+      let overtaken = false;
+      void t.setLocale('de').then(() => (overtaken = true));
+      await vi.advanceTimersByTimeAsync(1);
+      expect(vi.getTimerCount()).toBe(1);
+      // Back to the language on screen: nothing to wait for, and the switch still waiting is called off now.
+      await t.setLocale('en');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(overtaken).toBe(true);
+      expect(t.locale).toBe('en');
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('goes ahead as soon as a namespace fails to load, or has no messages to load', async () => {
+    vi.useFakeTimers();
+    try {
+      const onProblem = vi.fn();
+      const { load, waiting } = deferredLoader({ de: DE });
+      const t = createTranslator({ english: EN, load, switchWait: 1000, onProblem });
+      t.retain('settings');
+      // A namespace with no English catalog loads nothing, and nothing waits for it.
+      (t as unknown as { retain: (ns: string) => () => void }).retain('nowhere');
+      let done = false;
+      void t.setLocale('de').then(() => (done = true));
+      expect(waiting.map((w) => w.id)).toEqual(['de/settings']);
+      waiting[0].reject(new Error('chunk failed'));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(done).toBe(true);
+      expect(t.locale).toBe('de');
+      expect(t.translate('settings.close')).toBe('Close');
+      expect(onProblem).toHaveBeenCalledTimes(1);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('switches once the namespaces in use have loaded, so the screen never shows a mix', async () => {

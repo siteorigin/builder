@@ -191,9 +191,10 @@ export function createTranslator<Catalogs extends Record<string, Catalog>>(optio
       for (const namespace of inUse.keys()) void load(next, namespace);
       // Waits while a namespace in use is still loading, within one bound, looking again whenever a load settles or a
       // namespace comes into or goes out of use: one mounted meanwhile is waited for, one unmounted no longer is.
-      const until = Date.now() + switchWait;
+      // The monotonic clock: a wall clock set back mid-switch would stretch the bound.
+      const until = performance.now() + switchWait;
       while (ticket === switches) {
-        const left = until - Date.now();
+        const left = until - performance.now();
         if (left <= 0 || [...inUse.keys()].every((namespace) => ready(next, namespace))) break;
         await nudgedWithin(left);
       }

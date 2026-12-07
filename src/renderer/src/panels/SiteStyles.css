@@ -3260,8 +3260,16 @@
     line-height: 18px;
     resize: none;
   }
-  .vt-field .field-counted > .textarea.vt-input:is(:focus:has(+ .field-count.quiet), :has(+ .field-count:not(.quiet, .field-error))) {
-    padding-inline-end: calc(var(--count-ch) * 1ch + 18px);
+  /* On the count's side, which the editor's direction sets, whichever way the text inside runs (primitives.css). */
+  .vt-field
+    .field-counted:dir(ltr)
+    > .textarea.vt-input:is(:focus:has(+ .field-count.quiet), :has(+ .field-count:not(.quiet, .field-error))) {
+    padding-right: calc(var(--count-ch) * 1ch + 18px); /* physical: the count's side, whichever way the text runs */
+  }
+  .vt-field
+    .field-counted:dir(rtl)
+    > .textarea.vt-input:is(:focus:has(+ .field-count.quiet), :has(+ .field-count:not(.quiet, .field-error))) {
+    padding-left: calc(var(--count-ch) * 1ch + 18px); /* physical: the count's side, whichever way the text runs */
   }
   .vt-fallback-text {
     color: var(--text-2);

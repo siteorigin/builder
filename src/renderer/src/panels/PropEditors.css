@@ -376,9 +376,12 @@
     field-sizing: content;
     overflow-wrap: anywhere;
   }
-  /* Focused, the quiet count takes its room at the right (primitives.css), which the padding above would undo. */
-  .field-counted:not(.box) > .input.input-wrap:focus:has(+ .field-count.quiet) {
-    padding-inline-end: calc(var(--count-ch) * 1ch + 18px);
+  /* Focused, the quiet count takes its room on its side (primitives.css), which the padding above would undo. */
+  .field-counted:not(.box):dir(ltr) > .input.input-wrap:focus:has(+ .field-count.quiet) {
+    padding-right: calc(var(--count-ch) * 1ch + 18px); /* physical: the count's side, whichever way the text runs */
+  }
+  .field-counted:not(.box):dir(rtl) > .input.input-wrap:focus:has(+ .field-count.quiet) {
+    padding-left: calc(var(--count-ch) * 1ch + 18px); /* physical: the count's side, whichever way the text runs */
   }
   /* After a field's name when its component requires a value there (RequiredMark): quiet, at the type floor. */
   .field-required {

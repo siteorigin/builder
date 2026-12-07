@@ -114,6 +114,12 @@ function peekLeft(panel: { left: number; right: number }, rtl: boolean): number 
   return Math.round(rtl ? Math.max(8, panel.left - 10 - 336) : Math.min(panel.right + 10, window.innerWidth - 346 - 8));
 }
 
+/** Whether the pointer left through the edge the preview is beside: its right, or its left right to left. */
+function leftTowardPeek(e: React.MouseEvent<HTMLElement>): boolean {
+  const box = e.currentTarget.getBoundingClientRect();
+  return e.currentTarget.matches(':dir(rtl)') ? e.clientX <= box.left + 2 : e.clientX >= box.right - 2;
+}
+
 /**
  * A small wireframe of a section's layout, drawn with the same bars as the New project starters, so a
  * section can be recognised before it is inserted. Unknown sections get a generic heading-and-text sketch.
@@ -2077,8 +2083,8 @@ export function InsertPanel() {
       if (section) showPeek(key, el, 320);
     },
     onMouseLeave: (e: React.MouseEvent<HTMLElement>) => {
-      // Heading right, toward the preview beside the panel, gets time to cross the gap.
-      if (section) hidePeek(key, e.clientX >= e.currentTarget.getBoundingClientRect().right - 2 ? 500 : 200);
+      // Heading toward the preview beside the panel gets time to cross the gap.
+      if (section) hidePeek(key, leftTowardPeek(e) ? 500 : 200);
       else setPointed((p) => (p === key ? null : p));
     }
   });
@@ -3058,10 +3064,7 @@ export function InsertPanel() {
               role="listbox"
               id={`${id}-results`}
               aria-label="Results"
-              onMouseLeave={(e) =>
-                document.activeElement !== searchRef.current &&
-                hidePeek(undefined, e.clientX >= e.currentTarget.getBoundingClientRect().right - 2 ? 500 : 200)
-              }
+              onMouseLeave={(e) => document.activeElement !== searchRef.current && hidePeek(undefined, leftTowardPeek(e) ? 500 : 200)}
             >
               {results.map((it, i) => (
                 <Tooltip

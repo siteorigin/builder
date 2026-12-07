@@ -104,6 +104,7 @@ describe('the editor’s stylesheets', () => {
       .e { border-radius: 4px 0 0 4px; }
       .k { clear: right; margin: 0 calc(var(--a, 4px) + 2px) 0 var(--b); border-radius: 4px 0 0 0; clip-path: inset(0 0 0 11px); }
       .l { clip-path: inset(50%); clip-path: inset(-4px 2px); margin: 0 calc(1px + var(--a)) 0 calc(1px + var(--a)); }
+      .m { clip-path: inset(-4px 0 -4px -4px round 4px); clip-path: inset(2px 3px 4px); }
       .f { left: 50%; /* physical: centered by a transform */ }
       .g { left: 0; right: 0; margin: 0 4px; padding: 1px 2px 3px; border-radius: 4px; text-align: center; }
       .h { margin-inline-start: 4px; inset-inline-end: 0; text-align: start; float: inline-end; border-start-end-radius: 2px; }
@@ -129,6 +130,7 @@ describe('the editor’s stylesheets', () => {
       '.k { margin: 0 calc(var(--a, 4px) + 2px) 0 var(--b) }',
       '.k { border-radius: 4px 0 0 0 }',
       '.k { clip-path: inset(0 0 0 11px) }',
+      '.m { clip-path: inset(-4px 0 -4px -4px round 4px) }',
       '.i { right: 0 }',
       '.j { right: 0 }'
     ]);
