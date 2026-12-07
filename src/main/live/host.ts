@@ -50,7 +50,6 @@ import {
   LIVE_PROTOCOL_VERSION,
   MAX_ID_LENGTH,
   MAX_MESSAGE_LENGTH,
-  MAX_SNAPSHOT_BYTES,
   narrower,
   PROJECT_NAME_MAX,
   type GuestRole
@@ -76,8 +75,7 @@ import {
   type LiveApplyResult,
   type LiveProjectChanged,
   type LiveProjectSnapshot,
-  type LiveSnapshotChunk,
-  smallerSnapshots
+  type LiveSnapshotChunk
 } from '@shared/live/snapshot';
 import {
   GUEST_NOTE_BURST,
@@ -98,7 +96,7 @@ import {
   type ResolvedRelayUrl
 } from '@shared/live/relay-url';
 import { PreviewProxy, type LoopbackPreview } from './preview-proxy';
-import { snapshotChunks } from './snapshot-chunks';
+import { encodeWith, SnapshotWire } from './snapshot-wire';
 
 /**
  * The host's side of a live session, in the main process. A session belongs to one opening of one project: the host
@@ -252,8 +250,8 @@ export const MAX_GUEST_NOTE_CALLS = 2;
 /** Note lists a guest may ask for in a burst, and how often one more after: asked on joining and after each change. */
 export const GUEST_NOTE_READ_BURST = 5;
 export const GUEST_NOTE_READ_REFILL_MS = 1_000;
-/** What a snapshot sent as an answer may add to its JSON: the preview's revision (`,"previewRevision":` and a number). */
-const PREVIEW_REVISION_ROOM_BYTES = 64;
+/** A `project:changed` snapshot's payload as JSON up to the snapshot's own: `{"kind":"snapshot","snapshot":`. */
+const SNAPSHOT_PAYLOAD_HEAD = '{"kind":"snapshot","snapshot":';
 /** What a part's frame adds to its data: the response's or event's other fields, its IDs at their longest. */
 const PART_FRAME_ROOM_BYTES = 512;
 /** Answers wait while this much is still going out on the host's socket, rather than piling up behind it. */
@@ -323,6 +321,9 @@ export function editTarget(batch: unknown): ElementTarget | null | undefined {
 }
 /** The code the host closes a connection it gives up on with (one of the codes a client may send). */
 const ABANDONED = 4000;
+
+/** What an answer to a guest's call repeats of the call: the response's type, the guest, the request and its method. */
+type ResponseHead = { readonly type: 'rpc:response' } & Pick<Frame<'relay-to-host', 'rpc:request'>, 'guestId' | 'requestId' | 'method'>;
 
 type Stage =
   /** The socket is connecting. */
@@ -547,6 +548,8 @@ const turnsLeft = (grant: Grant): number | null =>
 
 export class LiveHostManager {
   private run: Run | null = null;
+  /** Each snapshot's JSON as it is sent (snapshot-wire.ts), kept by the snapshot and gone with it (#4296). */
+  private readonly wires = new WeakMap<LiveProjectSnapshot, SnapshotWire>();
   /** Why the last session ended on its own; null when the host ended it. */
   private lastEnded: string | null = null;
   /** The preview server last seen, so its requests can be let go when it stops or moves. */
@@ -1436,15 +1439,7 @@ export class LiveHostManager {
       // The guest is told which revision the preview serves now, so its canvas knows what the page it loads shows (#766).
       const previewRevision = this.previewRevision(run);
       if (!snapshot) return refuse('UNAVAILABLE', 'The host’s project is not available right now.', true);
-      const result = (shared: LiveProjectSnapshot) => (previewRevision === null ? shared : { ...shared, previewRevision });
-      // In parts when too large for one frame (#3888); without Project health's findings, then the sections vouched for,
-      // when they would not fit with the documents even so, as they are sent.
-      this.answer(
-        conn,
-        frame,
-        { ok: true, result: result(snapshot) },
-        smallerSnapshots(snapshot).map((smaller) => ({ ok: true as const, result: result(smaller) }))
-      );
+      this.answerSnapshot(conn, frame, snapshot, previewRevision);
       // A guest asks for the project on joining and on coming back: whatever it missed of its AI access and its last
       // request meanwhile, it is told again.
       return this.resyncAi(run, frame.guestId);
@@ -1639,15 +1634,13 @@ export class LiveHostManager {
 
   /**
    * Answer a call on the connection it came on, while that still holds the room: the relay answers nobody's calls for
-   * a connection it has let go. A snapshot too large for one frame is answered in parts (#3888), each a response to the
-   * same request, and the guest's call waits for the last; any other result too large for one frame, or a snapshot too
-   * large even in parts, is refused as that, so the guest is never left waiting.
+   * a connection it has let go. A result too large for one frame is refused as that, so the guest is never left
+   * waiting; a snapshot is answered by answerSnapshot.
    */
   private answer(
     conn: Connection,
     frame: Frame<'relay-to-host', 'rpc:request'>,
-    result: { ok: true; result: unknown } | { ok: false; error: RpcError },
-    smaller: ReadonlyArray<{ ok: true; result: unknown }> = []
+    result: { ok: true; result: unknown } | { ok: false; error: RpcError }
   ): void {
     if (conn.closed || conn.run.conn !== conn) return;
     const head = { type: 'rpc:response', guestId: frame.guestId, requestId: frame.requestId, method: frame.method } as const;
@@ -1656,43 +1649,70 @@ export class LiveHostManager {
       result.ok ? { ...head, ok: true, result: result.result } : { ...head, ok: false, error: result.error }
     );
     if (encoded.ok) return void this.write(conn, encoded.frame);
-    // In parts, or a shorter answer that says enough, when the whole one is too large for a frame: the first that fits,
-    // whole or in parts.
-    if (encoded.error.code === 'TOO_LARGE' && result.ok) {
-      for (const [i, short] of [result, ...smaller].entries()) {
-        const shorter = i === 0 ? encoded : encodeFrame('host-to-relay', { ...head, ok: true, result: short.result });
-        if (shorter.ok) return void this.write(conn, shorter.frame);
-        const { revision, previewRevision } = (short.result ?? {}) as { revision?: unknown; previewRevision?: unknown };
-        // The project within the same limit as a change sent to every guest, its preview's revision on top.
-        const limit =
-          MAX_SNAPSHOT_BYTES -
-          PREVIEW_REVISION_ROOM_BYTES +
-          (previewRevision === undefined ? 0 : `,"previewRevision":${JSON.stringify(previewRevision)}`.length);
-        const chunks =
-          frame.method === 'project.snapshot' && typeof revision === 'number' ? snapshotChunks(short.result, revision, limit) : null;
-        if (!chunks) continue;
-        // A guest asking again and again for a large project waits its turn rather than piling it up on the socket:
-        // reckoned from the parts' data, before any frame is made of them.
-        if (conn.socket.bufferedAmount + chunks.reduce((n, chunk) => n + chunk.data.length + PART_FRAME_ROOM_BYTES, 0) > RPC_BACKLOG_BYTES)
-          return void this.sendOn(conn, {
-            ...head,
-            ok: false,
-            error: { code: 'BUSY', message: 'The host is busy sending. Try again shortly.', recoverable: true }
-          });
-        const parts = this.partFrames(chunks, (chunk) => ({ ...head, ok: true, result: chunk }));
-        if (!parts) continue;
-        for (const part of parts) if (!this.write(conn, part)) return;
-        return;
-      }
-    }
     // An edit that was made says so even when the IDs of everything it made are too many to send.
     const made = result.ok && frame.method === 'project.apply' ? (result.result as { revision?: unknown }).revision : undefined;
     if (typeof made === 'number' && this.sendOn(conn, { ...head, ok: true, result: { revision: made, results: [] } })) return;
-    const error: RpcError =
-      encoded.error.code === 'TOO_LARGE'
-        ? { code: 'TOO_LARGE', message: 'The host’s project is too large to share in a live session.', recoverable: false }
-        : { code: 'INTERNAL', message: 'The host could not send its answer.', recoverable: false };
-    this.sendOn(conn, { ...head, ok: false, error });
+    this.refuseAnswer(conn, head, encoded.error);
+  }
+
+  /** Refuse a call whose answer could not be sent: as too large when it was, else as the host's own failing. */
+  private refuseAnswer(conn: Connection, head: ResponseHead, error: FrameError): void {
+    this.sendOn(conn, {
+      ...head,
+      ok: false,
+      error:
+        error.code === 'TOO_LARGE'
+          ? { code: 'TOO_LARGE', message: 'The host’s project is too large to share in a live session.', recoverable: false }
+          : { code: 'INTERNAL', message: 'The host could not send its answer.', recoverable: false }
+    });
+  }
+
+  /** A snapshot's JSON, kept with it to be sent again however it is sent (snapshot-wire.ts, #4296). */
+  private wireOf(snapshot: LiveProjectSnapshot): SnapshotWire {
+    let wire = this.wires.get(snapshot);
+    if (!wire) this.wires.set(snapshot, (wire = new SnapshotWire(snapshot)));
+    return wire;
+  }
+
+  /**
+   * Answer a guest's `project.snapshot` with the project and the preview's revision: whole when it fits in one frame,
+   * else in parts (#3888), each a response to the same request, and the guest's call waits for the last. Without
+   * Project health's findings, then the sections vouched for, when they would not fit with the documents even so. Its
+   * JSON is written once for each snapshot, whichever way and however often it is sent (#4296).
+   */
+  private answerSnapshot(
+    conn: Connection,
+    frame: Frame<'relay-to-host', 'rpc:request'>,
+    snapshot: LiveProjectSnapshot,
+    previewRevision: number | null
+  ): void {
+    if (conn.closed || conn.run.conn !== conn) return;
+    const head: ResponseHead = { type: 'rpc:response', guestId: frame.guestId, requestId: frame.requestId, method: frame.method };
+    let failed: FrameError | null = null;
+    for (const candidate of this.wireOf(snapshot).candidates()) {
+      const json = candidate.answer(previewRevision);
+      if (json.ok) {
+        const whole = encodeWith({ ...head, ok: true, result: null }, 'result', json.text, json.bytes);
+        if (whole.ok) return void this.write(conn, whole.frame);
+        failed ??= whole.error;
+        if (whole.error.code !== 'TOO_LARGE') break;
+      } else failed ??= json.error;
+      const chunks = candidate.chunks(previewRevision);
+      if (!chunks) continue;
+      // A guest asking again and again for a large project waits its turn rather than piling it up on the socket:
+      // reckoned from the parts' data, before any frame is made of them.
+      if (conn.socket.bufferedAmount + chunks.reduce((n, chunk) => n + chunk.data.length + PART_FRAME_ROOM_BYTES, 0) > RPC_BACKLOG_BYTES)
+        return void this.sendOn(conn, {
+          ...head,
+          ok: false,
+          error: { code: 'BUSY', message: 'The host is busy sending. Try again shortly.', recoverable: true }
+        });
+      const parts = this.partFrames(chunks, (chunk) => ({ ...head, ok: true, result: chunk }));
+      if (!parts) continue;
+      for (const part of parts) if (!this.write(conn, part)) return;
+      return;
+    }
+    this.refuseAnswer(conn, head, failed ?? { code: 'TOO_LARGE', message: 'The snapshot is too large.' });
   }
 
   /** A snapshot's parts (#3888) as the text of the frames that carry them, each checked as encodeFrame checks any frame; null when one cannot be sent. */
@@ -1852,15 +1872,34 @@ export class LiveHostManager {
       run.sentRuntime = snapshot.runtime.state;
     const tooLarge = (sent: boolean | FrameError) => typeof sent === 'object' && sent.code === 'TOO_LARGE';
     let sent: boolean | FrameError = true;
+    // The whole snapshot to every guest, its JSON written once (#4296): each guest's frame is made before any is sent,
+    // so a guest is never sent it whole and then in parts too.
+    const sendWhole = (json: { text: string; bytes: number }): boolean | FrameError => {
+      const text = `${SNAPSHOT_PAYLOAD_HEAD}${json.text}}`;
+      const bytes = SNAPSHOT_PAYLOAD_HEAD.length + json.bytes + 1;
+      const frames: string[] = [];
+      for (const guestId of to) {
+        const encoded = encodeWith(
+          { type: 'rpc:event', event: 'project:changed', payload: null, ...(guestId ? { guestId } : {}) },
+          'payload',
+          text,
+          bytes
+        );
+        if (!encoded.ok) return encoded.error;
+        frames.push(encoded.frame);
+      }
+      let sent = true;
+      for (const frame of frames) sent = this.write(conn, frame) && sent;
+      return sent;
+    };
     // Whole when it fits in one frame, else in parts, one event each and all of them to each guest in turn (#3888).
     // Project health's findings, and the sections vouched for, never keep the documents from being shared: without
     // them when they would not fit even in parts.
-    for (const candidate of [snapshot, ...smallerSnapshots(snapshot)]) {
-      sent = send('project:changed', { kind: 'snapshot', snapshot: candidate } satisfies LiveProjectChanged);
+    for (const candidate of this.wireOf(snapshot).candidates()) {
+      const json = candidate.json();
+      sent = json.ok ? sendWhole(json) : json.error;
       if (!tooLarge(sent)) break;
-      // Within what a guest asking for it could be answered with, its preview's revision added: a project sent to the
-      // guests already in is never one a guest let in next could not open.
-      const chunks = snapshotChunks(candidate, candidate.revision, MAX_SNAPSHOT_BYTES - PREVIEW_REVISION_ROOM_BYTES);
+      const chunks = candidate.chunks(null);
       if (!chunks) continue;
       for (const chunk of chunks) {
         sent = send('project:changed', chunk satisfies LiveProjectChanged);

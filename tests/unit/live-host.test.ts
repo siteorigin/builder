@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AiEvent, ChatMessage, LiveHostState, LiveJoinRequest, LivePresence, LiveRun } from '../../src/shared/api';
 import type { RunDelegation } from '../../src/agent/orchestrator';
 import { LIVE_AI_SETUP_PROBLEM, type LiveAiAnswerValue, type LiveAiContext } from '../../src/shared/live/ai';
@@ -96,7 +96,7 @@ function host(
     relay?: () => Promise<ResolvedRelayUrl>;
     preview?: { port: number } | null;
     publishing?: () => boolean;
-  } & Pick<LiveHostContext, 'guestSnapshot' | 'guestPageTitle' | 'applyGuest' | 'hostPaths' | 'notes'> = {}
+  } & Pick<LiveHostContext, 'guestSnapshot' | 'guestPageTitle' | 'applyGuest' | 'hostPaths' | 'notes' | 'publishedRevision'> = {}
 ) {
   const sockets: FakeSocket[] = [];
   const states: LiveHostState[] = [];
@@ -108,6 +108,7 @@ function host(
       preview: () => opts.preview ?? null,
       relay: opts.relay ?? (async () => resolveRelayUrl({ env: RELAY })),
       publishing: opts.publishing,
+      publishedRevision: opts.publishedRevision,
       guestSnapshot: opts.guestSnapshot,
       guestPageTitle: opts.guestPageTitle,
       applyGuest: opts.applyGuest,
@@ -666,7 +667,9 @@ const HERE: Presence = { pageId: 'pg_home', viewportWidth: 1280, selection: null
  * A host whose editor answers guests: a snapshot (the same object until `env.snapshot` is replaced), and edits that
  * are held until the test lets each one go, as a busy write queue would hold them, then checked as the editor checks.
  */
-function editor(opts: { timings?: Partial<LiveHostTimings> } & Pick<LiveHostContext, 'hostPaths' | 'guestPageTitle'> = {}) {
+function editor(
+  opts: { timings?: Partial<LiveHostTimings> } & Pick<LiveHostContext, 'hostPaths' | 'guestPageTitle' | 'publishedRevision'> = {}
+) {
   const env = { snapshot: SNAPSHOT as LiveProjectSnapshot | null, reads: 0 };
   const edits: Array<{ guest: LiveGuestEdit; batch: unknown; release: () => void; result: Promise<LiveApplyResult> }> = [];
   const h = host({
@@ -931,6 +934,71 @@ describe('guests’ editor calls', () => {
     h.env.snapshot = { ...SNAPSHOT, revision: 10, state: { pad: 'x'.repeat(800 * 1024) } as never };
     call(socket, 'q3', 'project.snapshot');
     expect(await answerTo(socket, 'q3')).toMatchObject({ ok: true, result: { kind: 'chunk', seq: 0, count: 2 } });
+  });
+
+  it('writes a snapshot’s JSON once, however many answers, changes and preview revisions send it, whole or in parts (#4296)', async () => {
+    const preview = { revision: 8 };
+    const h = editor({ timings: { eventsMs: 5 }, publishedRevision: () => preview.revision });
+    const { socket } = await letIn(h);
+    // Three parts' worth, as in the test before; and a small project, sent whole.
+    const state = { pad: 'é'.repeat(700 * 1024) } as never;
+    const small = { pad: 'small' } as never;
+    const findings = [{ severity: 'warning' as const, code: 'IMAGE_UNFILLED', message: 'Home: an empty picture.' }];
+    const big: LiveProjectSnapshot = { ...SNAPSHOT, revision: 9, state, diagnostics: findings };
+    h.env.snapshot = big;
+    // Every JSON.stringify that writes the project's documents, wherever in a frame they are.
+    const reaches = (v: unknown, depth = 4): boolean =>
+      v === state || v === small || (depth > 0 && !!v && typeof v === 'object' && Object.values(v).some((x) => reaches(x, depth - 1)));
+    const original = JSON.stringify;
+    let written = 0;
+    const spy = vi.spyOn(JSON, 'stringify').mockImplementation(((...args: Parameters<typeof JSON.stringify>) => {
+      if (reaches(args[0])) written++;
+      return original.apply(JSON, args);
+    }) as typeof JSON.stringify);
+    const parts = (requestId: string | null) =>
+      until(() => {
+        const found = socket.sent.flatMap((f) =>
+          requestId === null
+            ? f.type === 'rpc:event' && f.event === 'project:changed'
+              ? [f.payload as { count: number }]
+              : []
+            : f.type === 'rpc:response' && f.requestId === requestId && f.ok
+              ? [f.result as { count: number }]
+              : []
+        );
+        return found.length && found.length === found[0].count ? found : undefined;
+      }, `every part of ${requestId ?? 'the change'}`);
+    const whole = (found: unknown[]) => {
+      const assembly = SnapshotAssembly.start(found[0])!;
+      return (found.map((part) => assembly.add(part)).at(-1) as { value: unknown }).value;
+    };
+    try {
+      call(socket, 'q1', 'project.snapshot');
+      expect(whole(await parts('q1'))).toEqual({ ...big, previewRevision: 8 });
+      h.manager.editorChanged();
+      expect(whole(await parts(null))).toEqual(big);
+      call(socket, 'q2', 'project.snapshot');
+      expect(whole(await parts('q2'))).toEqual({ ...big, previewRevision: 8 });
+      // The preview moves on with the project as it was: the same JSON, with its new revision.
+      preview.revision = 10;
+      call(socket, 'q3', 'project.snapshot');
+      expect(whole(await parts('q3'))).toEqual({ ...big, previewRevision: 10 });
+      expect(written).toBe(1);
+      // Another snapshot is written again, once, whether sent whole or asked for.
+      h.env.snapshot = { ...SNAPSHOT, revision: 11, state: small };
+      call(socket, 'q4', 'project.snapshot');
+      expect(await answerTo(socket, 'q4')).toEqual(
+        expect.objectContaining({ ok: true, result: { ...SNAPSHOT, revision: 11, state: small, previewRevision: 10 } })
+      );
+      h.manager.editorChanged();
+      await until(
+        () => socket.sent.some((f) => f.type === 'rpc:event' && (f.payload as { snapshot?: { revision?: number } }).snapshot?.revision === 11),
+        'the change sent whole'
+      );
+      expect(written).toBe(2);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('holds a change back while the host is still sending, and sends it as it is once that has gone (#3888)', async () => {
