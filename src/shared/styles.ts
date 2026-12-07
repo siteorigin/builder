@@ -871,7 +871,7 @@ export function styleSetFor(node: { kind: string }): string[] | undefined {
 type StyleControlsDef = Pick<ComponentDefinition, 'parts' | 'tree'> & Partial<Pick<ComponentDefinition, 'kind' | 'owner' | 'componentId'>>;
 
 /** The release sections, written in code, whose outer box is known to show a picture behind its content. */
-const CODE_PHOTO_SECTIONS = ['layout.section', 'hero.centered'];
+export const CODE_PHOTO_SECTIONS: readonly string[] = ['layout.section', 'hero.centered'];
 
 /**
  * The style controls a component part offers: the part's own list, plus Image focus on an image it lets authors
@@ -1815,6 +1815,19 @@ export function isScrim(raw: string): boolean {
       return isScrimColor(color) && at.length <= 2 && at.every((x) => SCRIM_STOP_RE.test(x));
     })
   );
+}
+
+/** The colours a scrim paints with, as written: the colour, or each stop's of its gradient. Null for one that is no scrim. */
+export function scrimColors(raw: string): string[] | null {
+  const s = raw.trim();
+  if (!isScrim(s)) return null;
+  const m = /^(linear|radial)-gradient\((.*)\)$/is.exec(s);
+  if (!m) return [s];
+  const parts = splitTop(m[2], (ch) => ch === ',');
+  const words = (p: string) => splitTop(p, (ch) => /\s/.test(ch));
+  // The direction or shape first, as isScrim reads it.
+  if (parts.length && !isScrimColor(words(parts[0])[0] ?? '')) parts.shift();
+  return parts.map((p) => words(p)[0]);
 }
 
 /**

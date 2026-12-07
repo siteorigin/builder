@@ -12,7 +12,8 @@ import { getTheme, listThemes, registerPacks } from '@catalogue/index';
 import { installComponent, makeInstance } from '@engine/install';
 import { applyOperations } from '@pipeline/apply';
 import { adviceValidation, blocksSaving, validateState, type Diagnostic } from '@pipeline/validate';
-import { bodyPaints, elementContrastDiagnostics, scrimColor } from '@pipeline/element-contrast';
+import { bodyPaints, elementContrastDiagnostics } from '@pipeline/element-contrast';
+import { scrimColor } from '@shared/scrim-color';
 import { effectiveTokens } from '@engine/effective-tokens';
 import { defKey } from '@shared/component-paths';
 
@@ -421,6 +422,16 @@ describe('text over a background picture (#1489)', () => {
     expect(contrast(photo('rgba(255, 255, 255, 0.6)', '#eeeeee'))[0].message).toContain(
       'The overlay lightens the picture, so a stronger one won’t make this text readable: choose a dark text color, or an overlay that darkens the picture,'
     );
+    // A see-through card laid over the overlay: what a stronger overlay does to it isn't the overlay's alone.
+    const card = page(
+      [
+        el('n_hero', { base: { backgroundImage: { assetId: 'as_dark', scrim: 'rgba(0, 0, 0, 0.45)' } } } as never, ['n_card']),
+        el('n_card', { base: { background: 'rgb(255 255 255 / 35%)', color: '#ffffff' } }, ['n_t']),
+        text('n_t')
+      ],
+      withPhoto(fresh())
+    );
+    expect(contrast(card)[0].message).toContain('Make the overlay stronger, or check that the text reads well across the picture.');
     // Text a stronger overlay would make readable keeps that advice: light text on Darken, gray a full black reaches.
     for (const [scrim, color] of [
       ['rgba(0, 0, 0, 0.45)', '#ffffff'],
@@ -1397,6 +1408,41 @@ describe('the sections Foundation ships, read as they paint their text (#2200)',
     (home(s).nodes.n_sec as InstanceNode).props.heading = 'Rooms that rest';
     return partStyle(partStyle(partStyle(s, 'root', 'background', '#f8fafc'), 'root', 'color', '#e2e8f0'), 'lead', 'color', '#eef2f6');
   };
+
+  it('reads a Centered hero over a darkened picture in the Dark tone the site shows it in (#4089)', () => {
+    // A theme whose Centered hero declares how it paints its heading, as Foundation's Split hero does.
+    const T = (id: string) => ({ token: `color.${id}` });
+    const paint = {
+      tag: 'section',
+      classes: ['hero', 'so-section'],
+      part: 'root',
+      rules: { base: { background: T('background'), color: T('text') }, 'tone-inverse': { background: T('inverse'), color: T('on-inverse') } },
+      children: [
+        {
+          tag: 'h1',
+          classes: ['hero__heading'],
+          part: 'heading',
+          rules: { base: { textStyle: 'text.h1' } },
+          text: { prop: 'heading', tagProp: 'headingLevel' }
+        }
+      ]
+    };
+    const acme = foundationAs('acme', ['hero.centered'], (c) => ({ ...c, paint }) as ComponentDefinition);
+    beside([acme], () => {
+      const hero = (scrim: string) =>
+        partStyle(withPhoto(placeDef(fresh(), acme.components[0])), 'root', 'backgroundImage', { assetId: 'as_dark', scrim });
+      // Darkened strongly, its heading is On inverse's light colour, which reads over any picture.
+      expect(contrast(hero('rgba(0, 0, 0, 0.65)'))).toEqual([]);
+      // Under Darken, the light heading may meet a light part of the picture: a stronger overlay is the advice.
+      const [d, ...rest] = contrast(hero('rgba(0, 0, 0, 0.45)'));
+      expect(rest).toEqual([]);
+      expect(JSON.parse(d.site!)).toEqual(['n_sec', 'hero__heading', 'overlay']);
+      expect(d.message).toMatch(/where the picture is light it has as little as 2\.\d\d:1 contrast, and text even this large needs at least 3:1/);
+      expect(d.message).toContain('Make the overlay stronger');
+      // A lightening overlay leaves its tone as chosen: the theme's dark heading, which reads over it.
+      expect(contrast(hero('rgba(255, 255, 255, 0.7)'))).toEqual([]);
+    });
+  });
 
   it('reads another bundled theme’s section as its release declares it paints, exactly as Foundation’s (#3809)', () => {
     // Its Split hero under a component ID of its own, so nothing keyed by Foundation's IDs reads it.

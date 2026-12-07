@@ -15,7 +15,6 @@ import {
   cascadeStyles,
   followedText,
   isGradient,
-  isScrim,
   isStylePropRef,
   linkOf,
   parseCustomCss,
@@ -41,6 +40,8 @@ import { placementStart } from './detach';
 import { paintStyles, type PaintNode } from '@shared/section-paint';
 import { bundledPaint } from '@engine/shipped-copy';
 import { paintsPicture } from '@generator/background';
+import { scrimColor } from '@shared/scrim-color';
+import { photoVariants } from '@generator/photo-tone';
 import { displayName } from '@engine/tree';
 import { rulesOf, themeFontRules, themePaintRules, type FontRules, type ThemeLayoutRules } from '@engine/theme-layout-rules';
 import { siteGlobalCss } from '@shared/site-code';
@@ -113,6 +114,8 @@ interface Paint {
   ground: Ground | null;
   /** A background picture behind with no overlay, or a gradient one: what this can't measure. */
   picture: Picture | null;
+  /** The overlay over the picture behind, and the ground it makes: the ground is the overlay's alone while it is that one. */
+  overlay?: { color: Rgba; ground: Ground };
   /** An element on the way set a text colour, a background or a picture. */
   chosen: boolean;
   /** The text size set on the way, in CSS pixels at most; undefined for the theme's own, null for one this can't read. */
@@ -202,88 +205,6 @@ function colorReader(tokens: TokenDef[]) {
   };
 }
 
-/**
- * A scrim that is one colour, as it paints in this palette: a site colour's variable followed (to a colour written out
- * that a scrim takes: anything else may paint nothing), and a color-mix() worked out where it can be (one with
- * `transparent`, in any space, or two colours of srgb's own gamut in srgb, mixed as a browser does, with premultiplied
- * alpha). Null for anything else, which is then measured as an overlay that can't be known.
- */
-export function scrimColor(scrim: string, tokens: TokenDef[]): Rgba | null {
-  /** A colour as written, a site colour's variable followed. */
-  const written = (text: string): string | null => {
-    const v = /^var\(\s*(--so-color-[A-Za-z0-9-]+)\s*\)$/.exec(text.trim());
-    if (!v) return text.trim();
-    const t = tokens.find((x) => x.group === 'color' && tokenVar(x.id) === v[1]);
-    const value = t ? followedText(tokens, t.id).trim() : '';
-    return value && isScrim(value) && !/gradient\(|var\(|color-mix\(/i.test(value) ? value : null;
-  };
-  const color = (text: string): Rgba | null => {
-    const w = written(text);
-    return w === null ? null : parseColor(w);
-  };
-  const mix = /^color-mix\(\s*in\s+([a-z0-9-]+)\s*,(.*)\)$/is.exec(scrim.trim());
-  if (!mix) return color(scrim);
-  const sides = splitArgs(mix[2]).map((side) => {
-    const m = /^(.*?)(?:\s+(\d+(?:\.\d+)?)%)?$/s.exec(side.trim())!;
-    return { text: m[1].trim(), share: m[2] === undefined ? undefined : Number(m[2]) / 100 };
-  });
-  if (sides.length !== 2) return null;
-  const [a, b] = sides;
-  // Shares as CSS reads them: a missing one is what the other leaves, both missing are half each; a total under 100%
-  // makes the mix see-through by that much.
-  const pa = a.share ?? (b.share === undefined ? 0.5 : 1 - b.share);
-  const pb = b.share ?? 1 - pa;
-  const total = pa + pb;
-  if (!(total > 0)) return null;
-  const scale = Math.min(1, total);
-  const clear = (x: { text: string }) => /^transparent$/i.test(x.text);
-  if (clear(a) || clear(b)) {
-    const [solid, share] = clear(a) ? [b, pb] : [a, pa];
-    const c = color(solid.text);
-    return c ? { ...c, a: c.a * (share / total) * scale } : null;
-  }
-  // A colour that may lie outside srgb (a wider space, an hsl() or rgb() past its range) is mixed by a browser from
-  // channels this would have clipped: only hex, keywords and rgb() within range are mixed here.
-  const narrow = (x: { text: string }) => {
-    const w = written(x.text) ?? '(';
-    if (/^(#[0-9a-f]+|[a-z]+)$/i.test(w)) return true;
-    const m = /^rgba?\(([^()]*)\)$/i.exec(w);
-    return (
-      !!m &&
-      m[1]
-        .split(/[\s,/]+/)
-        .filter(Boolean)
-        .slice(0, 3)
-        .every((c) => (c.endsWith('%') ? Number(c.slice(0, -1)) <= 100 : Number(c) <= 255) && !c.startsWith('-'))
-    );
-  };
-  if (mix[1].toLowerCase() !== 'srgb' || !narrow(a) || !narrow(b)) return null;
-  const [ca, cb] = [color(a.text), color(b.text)];
-  if (!ca || !cb) return null;
-  const [wa, wb] = [ca.a * (pa / total), cb.a * (pb / total)];
-  const alpha = wa + wb;
-  if (alpha <= 0) return { r: 0, g: 0, b: 0, a: 0 };
-  const ch = (k: 'r' | 'g' | 'b') => (ca[k] * wa + cb[k] * wb) / alpha;
-  return { r: ch('r'), g: ch('g'), b: ch('b'), a: alpha * scale };
-}
-
-/** A function's arguments, split at the commas outside any brackets. */
-function splitArgs(text: string): string[] {
-  const out: string[] = [];
-  let depth = 0;
-  let cur = '';
-  for (const ch of text) {
-    if (ch === '(') depth++;
-    else if (ch === ')') depth--;
-    if (depth === 0 && ch === ',') {
-      out.push(cur);
-      cur = '';
-    } else cur += ch;
-  }
-  out.push(cur);
-  return out;
-}
-
 /** `top` over a ground, as a ground: an opaque colour covers it; a see-through one is laid over both its ends. */
 function over(top: Rgba, ground: Ground | null): Ground | null {
   if (top.a >= 1) return { lo: top, hi: top, exact: true };
@@ -324,22 +245,13 @@ function lowest(fg: Rgba, ground: Ground): { ratio: number; at: Worst } {
 }
 
 /**
- * The text an overlay calls for when no strength of it makes `fg` readable over a picture (#4089): the colour the
- * ground tends to as less of the picture shows through (the overlay as if it covered the picture) still has under
- * `min` contrast with the text. Light text over an overlay that darkens the picture, dark over one that lightens it.
- * Undefined when a stronger overlay would do, or nothing shows through.
+ * The text an overlay calls for when no strength of it makes `fg` readable over a picture (#4089): its colour, as if it
+ * covered the picture, still has under `min` contrast with the text. Light text over an overlay that darkens the
+ * picture, dark over one that lightens it. Undefined when a stronger overlay would do.
  */
-function overlayCalls(fg: Rgba, ground: Ground, min: number): 'light' | 'dark' | undefined {
-  if (ground.exact) return undefined;
-  // How much of the picture shows through: what sets the ground over white apart from the ground over black.
-  const covered = 1 - (ground.hi.r - ground.lo.r) / 255;
-  if (covered <= 0.001) return undefined;
-  const cover: Rgba = {
-    r: Math.min(255, ground.lo.r / covered),
-    g: Math.min(255, ground.lo.g / covered),
-    b: Math.min(255, ground.lo.b / covered),
-    a: 1
-  };
+function overlayCalls(fg: Rgba, overlay: Rgba, min: number): 'light' | 'dark' | undefined {
+  if (overlay.a <= 0) return undefined;
+  const cover: Rgba = { ...overlay, a: 1 };
   if (contrastBetween(compositeOver(fg, cover), cover) >= min) return undefined;
   return contrastBetween(WHITE, cover) > contrastBetween(BLACK, cover) ? 'light' : 'dark';
 }
@@ -866,6 +778,7 @@ function treeContrast(
             // black and over white.
             next.ground = over(solid, ANY);
             next.picture = null;
+            if (next.ground) next.overlay = { color: solid, ground: next.ground };
           }
         }
         // An inset shadow paints over the background, beneath the text.
@@ -934,7 +847,8 @@ function treeContrast(
       if (ratio >= min) continue;
       if (p.ground.exact) record({ ...base, code: 'TEXT_CONTRAST_LOW', kind: 'low', site: site('low') }, key, { ratio, min, at: where }, p);
       else {
-        const calls = overlayCalls(p.fg, p.ground, min);
+        // Only over the overlay alone: a see-through colour laid on it makes a ground a stronger overlay may still fix.
+        const calls = p.overlay?.ground === p.ground ? overlayCalls(p.fg, p.overlay.color, min) : undefined;
         record(
           { ...base, code: 'TEXT_CONTRAST_UNVERIFIED', kind: 'overlay', site: site('overlay') },
           key,
@@ -977,7 +891,8 @@ function treeContrast(
     outside: Paints,
     pagePath: ReadonlySet<string>
   ): boolean => {
-    const chosen = selectedVariants(def, inst.variants);
+    // The options as the site renders them: a light tone shows as the Dark one over a darkened picture (#4089).
+    const chosen = selectedVariants(def, photoVariants(state, def, inst));
     if (Object.values(chosen).some((v) => typeof v !== 'string')) return false;
     const option = (axis: string) => (Object.hasOwn(chosen, axis) ? (chosen[axis] as string) : '');
     const around: Paints = new Map([...outside].map(([key, p]) => [key, { ...p, fgProp: undefined, bgProp: undefined }]));
