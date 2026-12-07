@@ -89,6 +89,7 @@ import {
   type ChatTextFiles
 } from './lib/chatDrafts';
 import { holdQueuedAfter, keptWithQueue, type ChatQueue } from './lib/chatQueue';
+import type { ScreenshotRect } from '@shared/chat-screenshots';
 import type { ChatModel } from './lib/chatModel';
 import { PANEL_DEFAULTS, compactSidePanels, restorePanelWidth, restoreViewport, restoreZoom, type Zoom } from './lib/layout';
 import {
@@ -531,6 +532,20 @@ export interface RemoteAiDraft {
   sending?: string | null;
 }
 
+/** A recording of a canvas region (#4539), as the editor shows it: see State.canvasRecording. */
+export interface CanvasRecordingState {
+  id: string;
+  conversationId: string;
+  workspaceKey: string;
+  phase: 'recording' | 'picking' | 'keeping';
+  /** How many frames it has taken. */
+  frames: number;
+  /** The region of the window it records, in CSS pixels: the recording bar stands clear of it. */
+  rect: ScreenshotRect;
+  /** When it started (performance.now()): the bar's timer counts from it. */
+  startedAt: number;
+}
+
 export interface State {
   screen: 'welcome' | 'editor';
   /** A recent project being opened straight from Welcome: the window shows the editor's outline from the click until the
@@ -944,6 +959,12 @@ export interface State {
    * selector covers the window until it is taken or cancelled.
    */
   regionCapture: { conversationId: string; workspaceKey: string } | null;
+  /**
+   * A recording of a canvas region (#4539, lib/canvas-recording), for the conversation and opening it was started in:
+   * taking frames while the author works the page (`recording`), then the Pick frames sheet (`picking`, and `keeping`
+   * while the picked frames are kept). The frames themselves are lib/canvas-recording's, never the store's.
+   */
+  canvasRecording: CanvasRecordingState | null;
   /** The comment pins dropped on the open project's canvas and not yet sent (#4547, lib/comment-pins), kept in its workspace state. */
   commentPins: CommentPinsState;
   /** Comment pin mode (#4547): on for the opening it was turned on in, while the canvas edits a page there. */
@@ -1256,6 +1277,7 @@ const live = create<State>((set) => ({
   chatTextFiles: {},
   chatScreenshots: {},
   regionCapture: null,
+  canvasRecording: null,
   commentPins: NO_COMMENT_PINS,
   commentMode: null,
   openPin: null,

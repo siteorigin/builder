@@ -1,0 +1,362 @@
+/**
+ * Recording a region of the canvas for the AI (#4539): the region selector's Record choice (components/RegionCapture)
+ * takes the region dragged out, and while the author works the page (hovers, scrolls, opens a menu) a frame of it is
+ * taken every RECORDING_FRAME_MS, without the editor's marks over the page, until they stop it, MAX_RECORDING_MS
+ * pass or MAX_RECORDING_FRAMES are taken. The Pick frames sheet (components/FramePicker) then shows the recording, and
+ * the frames picked from it are kept as screenshots (main/chat-screenshots) and attached to the unsent message of the
+ * conversation it was started in, each saying when it was taken.
+ *
+ * The recording lives here, in this window's memory, and nowhere else: main takes each frame and keeps none of them.
+ * Cancelling, closing the sheet or attaching the picked frames drops it at once, with the object URLs that show it.
+ */
+import { newId } from '@shared/ids';
+import {
+  clipRect,
+  MAX_CHAT_SCREENSHOTS,
+  MAX_RECORDING_FRAMES,
+  MAX_RECORDING_MS,
+  pageRegion,
+  RECORDING_FRAME_MS,
+  takesRegion,
+  type ChatScreenshot,
+  type FrameKeepRequest,
+  type ScreenshotRect
+} from '@shared/chat-screenshots';
+import { api, getState, setState, toast, useStore, type State } from '../store';
+import {
+  canvasArea,
+  canvasFrame,
+  frameLive,
+  hideChrome,
+  holdCapturing,
+  nextFrame,
+  pageScroll,
+  sameRect,
+  showChrome,
+  shownPage,
+  showsPage
+} from './canvas-capture';
+import { screenshotsFor, withScreenshots } from './chatDrafts';
+import { openDialogs, openMenus, watchDialogs, watchMenus } from '../components/ui';
+
+/** A frame of the recording: when it was taken, its picture and the timeline's, and the region of the page it shows. */
+export interface RecordedFrame {
+  /** When it was taken, in ms from the recording's start. */
+  at: number;
+  data: Uint8Array;
+  width: number;
+  height: number;
+  /** Object URLs of its picture and of its small one, revoked as the recording goes. */
+  url: string;
+  thumb: string;
+  /** The region of the page it shows, in the page's CSS pixels, as the page was scrolled when it was taken. */
+  region: ScreenshotRect;
+}
+
+interface Recording {
+  id: string;
+  workspaceKey: string;
+  conversationId: string;
+  /** The region of the window taken, in its CSS pixels. */
+  rect: ScreenshotRect;
+  /** The page's frame, and where it was in the window as the recording started. */
+  frame: HTMLIFrameElement;
+  frameBox: ScreenshotRect;
+  viewport: { width: number; height: number };
+  zoom: number;
+  page: ChatScreenshot['page'];
+  /** When the first frame was asked for (performance.now()), and how long the recording ran once it stopped. */
+  started: number | null;
+  duration: number;
+  frames: RecordedFrame[];
+  /** Taking frames (false once stopped): a frame that comes back after is dropped. */
+  taking: boolean;
+  /** A frame being taken: the next waits for it. */
+  inFlight: boolean;
+  lastAsked: number;
+  /** The page's scroll as it last said, asked again as each answer comes. */
+  scroll: { x: number; y: number };
+  timer: ReturnType<typeof setTimeout> | null;
+  limit: ReturnType<typeof setTimeout> | null;
+  /** Whether this recording holds the editor's marks hidden. */
+  chrome: boolean;
+  /** What stops listening to the store, the window, the dialogs and menus. */
+  off: Array<() => void>;
+}
+
+let current: Recording | null = null;
+
+/** The frames of the recording the Pick frames sheet shows: none when there is none. */
+export const recordedFrames = (): readonly RecordedFrame[] => current?.frames ?? [];
+/** How long the recording ran, in ms. */
+export const recordingDuration = (): number => current?.duration ?? 0;
+
+const CHANGED = 'The page on the canvas changed, so the recording stopped.';
+const MOVED = 'The canvas moved, so the recording stopped.';
+const COVERED = 'Something opened over the page, so the recording stopped.';
+const LEFT = 'The window was left, so the recording stopped.';
+const FULL = (n: number) =>
+  `A message can carry up to ${MAX_CHAT_SCREENSHOTS} screenshots. ${n ? `Pick ${n} or fewer frames.` : 'Remove one from the message first.'}`;
+
+/** Why the recording can't go on with the canvas as it is now, or null when it can. */
+function interrupted(rec: Recording): string | null {
+  const s = getState();
+  if (s.modal || openDialogs.length || openMenus.count) return COVERED;
+  if (s.commentMode) return CHANGED;
+  const frame = canvasFrame();
+  if (frame !== rec.frame || !frameLive(frame)) return CHANGED;
+  if (shownPage()?.id !== rec.page?.id || (frame.offsetWidth || s.viewport) !== rec.viewport.width) return CHANGED;
+  const area = canvasArea();
+  if (!sameRect(frame.getBoundingClientRect(), rec.frameBox) || !sameRect(area && clipRect(rec.rect, area), rec.rect)) return MOVED;
+  if (!showsPage(frame, rec.rect.x + rec.rect.width / 2, rec.rect.y + rec.rect.height / 2)) return COVERED;
+  return null;
+}
+
+/** Let the recording go: its timers, its listeners, the editor's marks it hid and every URL of its frames. */
+function release(rec: Recording) {
+  rec.taking = false;
+  if (rec.timer) clearTimeout(rec.timer);
+  if (rec.limit) clearTimeout(rec.limit);
+  rec.timer = rec.limit = null;
+  if (rec.chrome) ((rec.chrome = false), showChrome());
+  for (const stop of rec.off.splice(0)) stop();
+  for (const f of rec.frames) {
+    URL.revokeObjectURL(f.url);
+    URL.revokeObjectURL(f.thumb);
+  }
+  rec.frames = [];
+  if (current === rec) current = null;
+}
+
+/** Ask the page where it is scrolled again, one question at a time, while frames are taken. */
+function followScroll(rec: Recording) {
+  if (!rec.taking || current !== rec) return;
+  void pageScroll().then((at) => {
+    if (at) rec.scroll = at;
+    if (rec.taking && current === rec) setTimeout(() => followScroll(rec), 60);
+  });
+}
+
+/** Ask for the next frame once RECORDING_FRAME_MS have passed since the last was asked for. */
+function schedule(rec: Recording) {
+  if (!rec.taking || rec.timer || current !== rec) return;
+  rec.timer = setTimeout(() => takeFrame(rec), Math.max(0, rec.lastAsked + RECORDING_FRAME_MS - performance.now()));
+}
+
+function takeFrame(rec: Recording) {
+  rec.timer = null;
+  if (!rec.taking || current !== rec || rec.inFlight) return;
+  const why = interrupted(rec);
+  if (why) return void stopRecording(why);
+  const now = performance.now();
+  if (rec.started === null) {
+    rec.started = now;
+    rec.limit = setTimeout(() => stopRecording(), MAX_RECORDING_MS);
+    const s = getState().canvasRecording;
+    if (s?.id === rec.id) setState({ canvasRecording: { ...s, startedAt: now } });
+  }
+  const at = Math.round(now - rec.started);
+  const region = pageRegion(rec.rect, rec.frameBox, rec.zoom, rec.scroll);
+  rec.inFlight = true;
+  rec.lastAsked = now;
+  void api.ai
+    .captureFrame(rec.rect, rec.workspaceKey)
+    .catch(() => ({ ok: false as const, message: 'The frame couldn’t be taken.' }))
+    .then((r) => {
+      rec.inFlight = false;
+      // Stopped meanwhile: the recording is what it had then.
+      if (!rec.taking || current !== rec) return;
+      if (!r.ok) return void stopRecording(r.message);
+      rec.frames.push({
+        at,
+        data: r.data,
+        width: r.width,
+        height: r.height,
+        url: URL.createObjectURL(new Blob([r.data as Uint8Array<ArrayBuffer>], { type: 'image/jpeg' })),
+        thumb: URL.createObjectURL(new Blob([r.thumb as Uint8Array<ArrayBuffer>], { type: 'image/jpeg' })),
+        region
+      });
+      const s = getState().canvasRecording;
+      if (s?.id === rec.id) setState({ canvasRecording: { ...s, frames: rec.frames.length } });
+      if (rec.frames.length >= MAX_RECORDING_FRAMES) return void stopRecording();
+      schedule(rec);
+    });
+}
+
+/**
+ * Start recording the region `drag` (of the window, in its CSS pixels) for the conversation the selector was opened
+ * for: the part of it over the page. The selector goes, the editor's marks are hidden, and frames are taken until the
+ * recording stops. Says whether it started.
+ */
+export async function startRecording(drag: ScreenshotRect): Promise<boolean> {
+  const asked = getState().regionCapture;
+  const first = canvasArea();
+  if (!asked || current || !first || !takesRegion(clipRect(drag, first))) return false;
+  const scroll = await pageScroll();
+  const s = getState();
+  if (s.regionCapture !== asked || current) return false;
+  if (!scroll) return (toast('The page didn’t answer in time, so the recording didn’t start. Try again.', 'info'), false);
+  const area = canvasArea();
+  const rect = area && clipRect(drag, area);
+  const frame = canvasFrame();
+  if (!frame || !rect || !takesRegion(rect)) return false;
+  const f = frame.getBoundingClientRect();
+  const width = frame.offsetWidth || s.viewport;
+  const rec: Recording = {
+    id: newId('r'),
+    workspaceKey: asked.workspaceKey,
+    conversationId: asked.conversationId,
+    rect,
+    frame,
+    frameBox: { x: f.x, y: f.y, width: f.width, height: f.height },
+    viewport: { width, height: frame.offsetHeight || f.height },
+    zoom: width ? f.width / width : 1,
+    page: shownPage(),
+    started: null,
+    duration: 0,
+    frames: [],
+    taking: true,
+    inFlight: false,
+    lastAsked: 0,
+    scroll,
+    timer: null,
+    limit: null,
+    chrome: true,
+    off: []
+  };
+  current = rec;
+  hideChrome();
+  setState({
+    regionCapture: null,
+    canvasRecording: {
+      id: rec.id,
+      conversationId: rec.conversationId,
+      workspaceKey: rec.workspaceKey,
+      phase: 'recording',
+      frames: 0,
+      rect,
+      startedAt: performance.now()
+    }
+  });
+  rec.off.push(useStore.subscribe((next) => watch(rec, next)));
+  // Leaving the window stops it: clicking into the page's frame moves the keyboard there, which is not leaving.
+  const blur = () =>
+    setTimeout(() => {
+      if (!document.hasFocus()) stopRecording(LEFT);
+    });
+  const hidden = () => document.visibilityState === 'hidden' && stopRecording(LEFT);
+  window.addEventListener('blur', blur);
+  document.addEventListener('visibilitychange', hidden);
+  const covered = () => (openDialogs.length || openMenus.count) && stopRecording(COVERED);
+  rec.off.push(
+    () => window.removeEventListener('blur', blur),
+    () => document.removeEventListener('visibilitychange', hidden),
+    watchDialogs(covered),
+    watchMenus(covered)
+  );
+  followScroll(rec);
+  // Two frames, for the window to be drawn without the selector and the editor's marks, before the first is taken.
+  await nextFrame();
+  await nextFrame();
+  if (current === rec && rec.taking) takeFrame(rec);
+  return current === rec;
+}
+
+/** The recording ends when the project, the conversation or the AI it is for does; a sheet of it closes. */
+function watch(rec: Recording, s: State) {
+  if (current !== rec) return;
+  // Set aside by the editor (a project opened or closed): nothing more is said.
+  if (s.canvasRecording?.id !== rec.id) return release(rec);
+  if (s.snapshot?.workspaceKey !== rec.workspaceKey || s.settings?.ai?.enabled === false) return cancelRecording();
+  if (s.conversation?.id !== rec.conversationId) {
+    cancelRecording();
+    toast('The conversation changed, so the recording was discarded.', 'info');
+  }
+}
+
+/**
+ * Stop taking frames and open the Pick frames sheet on those taken, saying `why` when it stopped by itself for a
+ * reason the author should hear. A frame still being taken is left out. Nothing taken closes it.
+ */
+export function stopRecording(why?: string) {
+  const rec = current;
+  const s = getState().canvasRecording;
+  if (!rec || !rec.taking || s?.id !== rec.id || s.phase !== 'recording') return;
+  rec.taking = false;
+  if (rec.timer) clearTimeout(rec.timer);
+  if (rec.limit) clearTimeout(rec.limit);
+  rec.timer = rec.limit = null;
+  if (rec.chrome) ((rec.chrome = false), showChrome());
+  const last = rec.frames.at(-1)?.at ?? 0;
+  rec.duration = Math.max(last, Math.min(MAX_RECORDING_MS, rec.started === null ? 0 : Math.round(performance.now() - rec.started)));
+  if (!rec.frames.length) {
+    release(rec);
+    setState({ canvasRecording: null });
+    toast(why ?? 'Nothing was recorded.', 'info');
+    return;
+  }
+  setState({ canvasRecording: { ...s, phase: 'picking', frames: rec.frames.length } });
+  if (why) toast(why, 'info');
+}
+
+/** Drop the recording, whatever it is doing: nothing of it is attached, and its memory goes at once. */
+export function cancelRecording() {
+  const rec = current;
+  if (rec) release(rec);
+  if (getState().canvasRecording) setState({ canvasRecording: null });
+}
+
+/** How many more screenshots the recording's message can carry now. */
+export function freeSlots(s: Pick<State, 'chatScreenshots'>, conversationId: string): number {
+  return Math.max(0, MAX_CHAT_SCREENSHOTS - screenshotsFor(s.chatScreenshots, conversationId).length);
+}
+
+/**
+ * Keep the frames `picks` (indices into the recording, in order) and attach them to the unsent message of the
+ * conversation the recording was started in, all of them or none; the recording then goes. Refused, it stays open to
+ * pick again. Says whether they were attached.
+ */
+export async function attachPicked(picks: readonly number[]): Promise<boolean> {
+  const rec = current;
+  const s = getState();
+  const state = s.canvasRecording;
+  if (!rec || state?.id !== rec.id || state.phase !== 'picking') return false;
+  const frames = [...new Set(picks)].sort((a, b) => a - b).filter((i) => i >= 0 && i < rec.frames.length);
+  if (!frames.length) return false;
+  const free = freeSlots(s, rec.conversationId);
+  if (frames.length > free) return (toast(FULL(free), 'info'), false);
+  const request: FrameKeepRequest = {
+    recording: rec.id,
+    count: rec.frames.length,
+    duration: rec.duration,
+    ...(rec.page ? { page: rec.page } : {}),
+    viewport: rec.viewport,
+    frames: frames.map((i) => ({ index: i + 1, at: rec.frames[i].at, region: rec.frames[i].region, data: rec.frames[i].data }))
+  };
+  setState({ canvasRecording: { ...state, phase: 'keeping' } });
+  // A message sent meanwhile would leave without them.
+  const held = holdCapturing();
+  try {
+    const r = await api.ai.keepFrames(request, rec.workspaceKey).catch((e: unknown) => ({
+      ok: false as const,
+      message: e instanceof Error && e.message ? e.message : 'The frames couldn’t be added.'
+    }));
+    const now = getState();
+    // Cancelled, or the project or conversation changed meanwhile: whatever was kept is left for the folder's pruning.
+    if (current !== rec || now.canvasRecording?.id !== rec.id) return false;
+    const back = () => setState({ canvasRecording: { ...now.canvasRecording!, phase: 'picking' } });
+    if (!r.ok) return (back(), toast(r.message, 'error'), false);
+    const free = freeSlots(now, rec.conversationId);
+    if (r.screenshots.length > free) return (back(), toast(FULL(free), 'info'), false);
+    const list = [...screenshotsFor(now.chatScreenshots, rec.conversationId), ...r.screenshots];
+    release(rec);
+    setState({ chatScreenshots: withScreenshots(now.chatScreenshots, rec.conversationId, list), canvasRecording: null, aiOpen: true });
+    requestAnimationFrame(() => {
+      if (getState().conversation?.id === rec.conversationId)
+        document.querySelector<HTMLTextAreaElement>('#editor-ai .composer textarea')?.focus();
+    });
+    return true;
+  } finally {
+    held();
+  }
+}

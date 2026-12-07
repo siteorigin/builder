@@ -25,6 +25,8 @@ import { instancesOf } from '@engine/tree';
 import { templateKindOf } from '@engine/storefront-templates';
 import { DialogHandoff, openDialogs, openMenus, openRecentDir, useMenu, useWindowWidth, type MenuItem } from './components/ui';
 import { RegionCapture } from './components/RegionCapture';
+import { CanvasRecording } from './components/CanvasRecording';
+import { stopRecording } from './lib/canvas-recording';
 import { cancelRegionCapture, startRegionCapture } from './lib/canvas-capture';
 import { closePin, commentModeOn, exitCommentMode } from './lib/comment-pins';
 import {
@@ -310,11 +312,14 @@ export function handleShortcut(key: string, mod: boolean, shift: boolean, askAi 
     return true;
   }
   // A canvas screenshot for the AI (#4538): a region of the page, dragged out over the window. Pressed again while the
-  // selector is open it closes it; it never opens over a dialog or menu, which keeps the keyboard.
+  // selector is open it closes it; it never opens over a dialog or menu, which keeps the keyboard. While a region is
+  // recorded (#4539), it stops the recording.
   if (mod && shift && key.toLowerCase() === 's') {
     // Held down, it opens or closes once.
     if (repeat) return true;
-    if (s.regionCapture) cancelRegionCapture();
+    if (s.canvasRecording) {
+      if (s.canvasRecording.phase === 'recording') stopRecording();
+    } else if (s.regionCapture) cancelRegionCapture();
     else if (!openDialogs.length && !openMenus.count) startRegionCapture();
     return true;
   }
@@ -1858,6 +1863,7 @@ export function Editor() {
       {modal?.kind === 'handover' && modal.opening === opening && <HandoverCard />}
       {modal?.kind === 'cmdk' && <CommandMenu />}
       <RegionCapture />
+      <CanvasRecording />
       {modal?.kind === 'find' && <FindReplaceModal initial={modal.query} sample={modal.sample} replace={modal.replace} />}
       {modal?.kind === 'alt-text' && <AltTextModal missing={modal.missing} />}
       {modal?.kind === 'source' && <SourceModal definitionId={modal.definitionId} />}
