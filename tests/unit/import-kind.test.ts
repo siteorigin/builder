@@ -494,7 +494,12 @@ describe('identifyImport (#3695)', () => {
     const eof = wrongSize.length - WPRESS_HEADER;
     if (wrongSize[eof + 255] !== 0) {
       // A newer backup's end-of-file block says the size before it: one off, it is not this file's.
-      const said = Number(wrongSize.subarray(eof + 255, eof + 269).toString('latin1').replace(/\0+$/, ''));
+      const said = Number(
+        wrongSize
+          .subarray(eof + 255, eof + 269)
+          .toString('latin1')
+          .replace(/\0+$/, '')
+      );
       wrongSize.fill(0, eof + 255, eof + 269).write(String(said - 1), eof + 255, 'latin1');
       expect(await identifyImport(write('cut.wpress', wrongSize))).toEqual(DAMAGED);
     }
@@ -670,7 +675,8 @@ describe('identifyImport (#3695)', () => {
     // Not gzipped, one that stops partway through a statement is refused before a project is made for it (#4106).
     const CUT = {
       kind: 'other',
-      looks: '“cut.sql” is a database dump that is damaged or incomplete: it stops partway through a statement. Download or copy it again, then try again.',
+      looks:
+        '“cut.sql” is a database dump that is damaged or incomplete: it stops partway through a statement. Download or copy it again, then try again.',
       damaged: true
     };
     expect(await identifyImport(write('cut.sql', long.slice(0, 600_000)))).toEqual(CUT);

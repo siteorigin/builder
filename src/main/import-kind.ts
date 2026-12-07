@@ -88,7 +88,8 @@ async function wpressStamp(path: string): Promise<{ stamp: string; whole: boolea
   const { handle, stat } = await openRegularFile(path);
   const readAt = async (buf: Buffer, position: number) => {
     let read = 0;
-    for (let n = -1; n !== 0 && read < buf.length; read += n) n = (await handle.read(buf, read, buf.length - read, position + read)).bytesRead;
+    for (let n = -1; n !== 0 && read < buf.length; read += n)
+      n = (await handle.read(buf, read, buf.length - read, position + read)).bytesRead;
     return buf.subarray(0, read);
   };
   try {
@@ -330,7 +331,8 @@ async function zipKind(path: string): Promise<ImportKind> {
   } catch (e) {
     // The system's own reasons (gone, not allowed) are said as for any file; a ZIP file that can't be listed is one.
     if (!(e instanceof ZipError)) throw e;
-    if (/damaged or incomplete/.test(e.message)) return { kind: 'other', looks: `${name} is a ZIP file that is damaged or incomplete.`, damaged: true };
+    if (/damaged or incomplete/.test(e.message))
+      return { kind: 'other', looks: `${name} is a ZIP file that is damaged or incomplete.`, damaged: true };
     // Too many files, or split into parts: the reader's own words, of this file.
     return { kind: 'other', looks: e.message.replace(/^That ZIP file/, name), instead: ZIP_TAKES };
   }

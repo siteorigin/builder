@@ -4482,7 +4482,10 @@ export class ProjectLifecycle {
     await this.close();
     // Whatever is at its path now is moved only if it is still the folder made for the project.
     if (folderIdentity(made.dir) !== made.folderId)
-      return { ok: false, message: `The project was closed, but its folder (${made.dir}) was not the one made for it any more, so it was left where it is.` };
+      return {
+        ok: false,
+        message: `The project was closed, but its folder (${made.dir}) was not the one made for it any more, so it was left where it is.`
+      };
     try {
       await shell.trashItem(made.dir);
     } catch (e) {

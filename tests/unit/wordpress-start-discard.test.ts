@@ -28,7 +28,12 @@ vi.mock('electron', () => ({
 }));
 // `atTrust` runs as the new project is trusted, once it holds its lock and before the switch to it: the last point an
 // attempt can still be called off or fail, since its website tools are set up once the editor has it (#3830).
-const settings = vi.hoisted(() => ({ removed: [] as string[], recentsFail: false, recents: 0, atTrust: null as null | ((dir: string) => Promise<void> | void) }));
+const settings = vi.hoisted(() => ({
+  removed: [] as string[],
+  recentsFail: false,
+  recents: 0,
+  atTrust: null as null | ((dir: string) => Promise<void> | void)
+}));
 vi.mock('../../src/main/settings', () => ({
   addRecent: async () => {
     settings.recents++;
@@ -118,7 +123,6 @@ vi.mock('../../src/main/runtime/manager', async () => {
     }
   };
 });
-
 
 const { Controller } = await import('../../src/main/controller');
 

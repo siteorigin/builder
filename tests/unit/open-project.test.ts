@@ -655,7 +655,8 @@ describe('starting a new project from a WordPress site given to Welcome (#3698)'
     const dump = `-- MySQL dump 10.13  Distrib 8.0.36\n\nINSERT INTO \`wp_posts\` VALUES (1,'Welcome to Riverside`;
     const files = { 'cut.wpress': backup.subarray(0, backup.length - 100), 'cut.sql': dump, 'cut.zip': backup.subarray(0, 5000) };
     const looks = {
-      'cut.wpress': '“cut.wpress” is an All-in-One WP Migration backup that is damaged or incomplete. Download or copy it again, then try again.',
+      'cut.wpress':
+        '“cut.wpress” is an All-in-One WP Migration backup that is damaged or incomplete. Download or copy it again, then try again.',
       'cut.sql':
         '“cut.sql” is a database dump that is damaged or incomplete: it stops partway through a statement. Download or copy it again, then try again.',
       'cut.zip': '“cut.zip” is an All-in-One WP Migration backup that is damaged or incomplete. Download or copy it again, then try again.'
@@ -667,7 +668,10 @@ describe('starting a new project from a WordPress site given to Welcome (#3698)'
       const said = looks[name as keyof typeof looks];
       expect(await c.open(file, { dropped: true }), name).toEqual({ ok: false, message: said });
       answer([file]);
-      expect(await c.chooseWordPress(), name).toEqual({ ok: false, message: expect.stringMatching(new RegExp(`^${said.replace(/[.()]/g, '\\$&')} To start from a WordPress site`)) });
+      expect(await c.chooseWordPress(), name).toEqual({
+        ok: false,
+        message: expect.stringMatching(new RegExp(`^${said.replace(/[.()]/g, '\\$&')} To start from a WordPress site`))
+      });
     }
     expect(dialog.showOpenDialog).toHaveBeenCalledTimes(Object.keys(files).length);
   });

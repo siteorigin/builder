@@ -39,7 +39,7 @@ const ENTRY = [
   '  pending: () => getState().wordpressImport,',
   '  asking: () => getState().modal?.password ?? null,',
   "  mountEditor: () => createRoot(document.getElementById('editor-root')).render(h(EditorStandIn)),",
-  "  removedRecent: () => getState().removedRecent,",
+  '  removedRecent: () => getState().removedRecent,',
   "  openSnapshot: (workspaceKey) => openSnapshot({ workspaceKey, dir: '/sites/riverside', revision: 1, runtime: { state: 'idle' }, localState: {}, state: { manifest: {}, site: { name: 'Riverside Bakery', homePageId: 'home' }, pages: { home: {} }, components: {}, tokens: {}, assets: { assets: {} }, collections: {} }, missingAssets: [] })",
   '};'
 ].join('\n');

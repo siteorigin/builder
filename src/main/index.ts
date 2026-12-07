@@ -1613,7 +1613,9 @@ function registerIpc() {
   handle('projects:repair', (dir: unknown, version: unknown) => controller.repairDamaged(dir, version));
   handle('projects:close', () => controller.closeProject());
   handle('projects:discardWordPressStart', (opening: unknown) =>
-    typeof opening === 'string' ? controller.discardWordPressStart(opening) : { ok: false, message: 'No project was named, so nothing was deleted.' }
+    typeof opening === 'string'
+      ? controller.discardWordPressStart(opening)
+      : { ok: false, message: 'No project was named, so nothing was deleted.' }
   );
   handle('projects:duplicate', (opts?: unknown) => {
     const o = (opts ?? {}) as { name?: unknown; parentDir?: unknown; opening?: unknown; mode?: unknown };

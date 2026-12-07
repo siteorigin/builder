@@ -69,8 +69,7 @@ async function discard(opening: string): Promise<void> {
   if (r.ok) {
     setState({ removedRecent: { dir } });
     toast('The project was moved to the Trash.', 'success');
-  }
-  else if (r.message) toast(r.message, 'error');
+  } else if (r.message) toast(r.message, 'error');
 }
 
 /**
