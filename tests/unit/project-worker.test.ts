@@ -204,6 +204,12 @@ function world() {
       project = reader.read(structuredClone(feed.next(snapshotOf(state, key))))!;
       notify();
     },
+    /** An edit put in the store without this bridge hearing of it: a listener before it threw, say. */
+    editUnheard(...ops: EditOperation[]) {
+      state = run(state, ...ops);
+      revision++;
+      project = reader.read(structuredClone(feed.next(snapshotOf(state, key))))!;
+    },
     /** The editor asked for the whole project again (a resync): the next copy shares nothing with the one before. */
     resync() {
       feed.reset();
@@ -361,7 +367,10 @@ describe('the project worker’s lifecycle', () => {
     const w = make();
     w.open();
     const waiting = w.outcome(w.bridge.ask(counting, { n: 50, tag: 'x' }));
-    w.workers[0].onerror?.({ message: 'Failed to load the worker', preventDefault: () => undefined });
+    const preventDefault = vi.fn();
+    w.workers[0].onerror?.({ message: 'Failed to load the worker', preventDefault });
+    // Handled here, not reported again as the page's own error.
+    expect(preventDefault).toHaveBeenCalledOnce();
     const out = await waiting;
     expect(reason(out)).toBe('failed');
     expect((out as { error: Error }).error.message).toMatch(/Failed to load the worker/);
@@ -369,6 +378,64 @@ describe('the project worker’s lifecycle', () => {
     expect(await ask(w, w.bridge.ask(projectInfo, undefined))).toMatchObject({ value: { name: 'Riverside Studio' } });
     expect(w.workers.length).toBe(2);
     expect(w.workers[1].terminated).toBe(false);
+  });
+
+  it('ends a worker that lost its copy, or sent what could not be read, failing what was asked of it', async () => {
+    const w = make();
+    w.open();
+    const lost = w.outcome(w.bridge.ask(counting, { n: 50, tag: 'lost' }));
+    w.workers[0].onmessage!({ data: { kind: 'lost', message: 'A message from the editor could not be read.' } });
+    expect(reason(await lost)).toBe('failed');
+    expect(w.workers[0].terminated).toBe(true);
+    expect(w.listeners.size).toBe(0);
+    const unread = w.outcome(w.bridge.ask(counting, { n: 50, tag: 'unread' }));
+    w.workers[1].onmessageerror!();
+    expect(reason(await unread)).toBe('failed');
+    expect(w.workers[1].terminated).toBe(true);
+    expect(await ask(w, w.bridge.ask(counting, { n: 1, tag: 'after' }))).toEqual({ value: 1 });
+    expect(w.workers.length).toBe(3);
+  });
+
+  it('ends the worker when told to, as a close does', async () => {
+    const w = make();
+    w.open();
+    const waiting = w.outcome(w.bridge.ask(counting, { n: 50, tag: 'x' }));
+    w.bridge.stop();
+    expect(reason(await waiting)).toBe('closed');
+    expect(w.workers[0].terminated).toBe(true);
+    expect(w.listeners.size).toBe(0);
+    expect(w.bridge.running).toBe(false);
+  });
+
+  it('fails a question, and ends the worker, when what it would send cannot be sent', async () => {
+    const w = make();
+    w.open();
+    const unsendablePacks = [{ id: 'foundation', version: '9.0.0', render: () => undefined }] as unknown as ThemePack[];
+    // Its first copy cannot be sent: nothing is left running.
+    w.reloadPacks(unsendablePacks);
+    const unstarted = await ask(w, w.bridge.ask(projectInfo, undefined));
+    expect(reason(unstarted)).toBe('failed');
+    expect((unstarted as { error: Error }).error.message).toMatch(/could not be started/);
+    expect(w.bridge.running).toBe(false);
+    expect(w.workers[0].terminated).toBe(true);
+    expect(w.listeners.size).toBe(0);
+    // A change that cannot be sent: what was asked of the copy fails, and the worker is ended.
+    w.reloadPacks([{ id: 'foundation', version: '1.0.0' }] as ThemePack[]);
+    const waiting = w.outcome(w.bridge.ask(counting, { n: 50, tag: 'x' }));
+    expect(() => w.reloadPacks(unsendablePacks)).not.toThrow();
+    expect(reason(await waiting)).toBe('failed');
+    expect(w.workers[1].terminated).toBe(true);
+    expect(w.listeners.size).toBe(0);
+    // An input that cannot be sent fails its own question, and nothing else.
+    w.reloadPacks([{ id: 'foundation', version: '1.0.0' }] as ThemePack[]);
+    const controller = new AbortController();
+    const unsendableInput = await ask(w, w.bridge.ask(counting, { n: 1, tag: () => 'x' } as never, { signal: controller.signal }));
+    expect(reason(unsendableInput)).toBe('failed');
+    const sent = w.workers[2].received.length;
+    controller.abort();
+    expect(w.workers[2].received.length).toBe(sent);
+    expect(await ask(w, w.bridge.ask(counting, { n: 1, tag: 'after' }))).toEqual({ value: 1 });
+    expect(w.workers.length).toBe(3);
   });
 });
 
@@ -471,7 +538,7 @@ describe('answers that are no longer the project’s', () => {
     await w.settle();
     // Let go where it stood, never answered.
     expect(w.closed).toEqual(['outrun']);
-    expect(w.workers[0].outbox).toEqual([]);
+    expect(w.steps.outrun).toBeLessThan(20);
     // Asked again, of the project as it is now.
     expect(await ask(w, w.bridge.ask(counting, { n: 2, tag: 'again' }))).toEqual({ value: 2 });
   });
@@ -485,6 +552,36 @@ describe('answers that are no longer the project’s', () => {
     w.edit(setText(w.state, 'Typed as the answer came'));
     w.workers[0].deliver();
     expect(reason(await waiting)).toBe('stale');
+  });
+
+  it('drops an answer worked out from any other copy than the one asked of', async () => {
+    const w = make();
+    w.open();
+    for (const field of ['opening', 'seq', 'revision', 'packs'] as const) {
+      const waiting = w.outcome(w.bridge.ask(projectInfo, undefined));
+      const query = w.workers[0].received.findLast((m): m is Extract<ToWorker, { kind: 'query' }> => m.kind === 'query')!;
+      const stamp = { ...query.stamp, [field]: field === 'opening' ? 'elsewhere' : (query.stamp[field] as number) + 1 };
+      w.workers[0].onmessage!({ data: { kind: 'answer', id: query.id, stamp, value: 'from another copy' } });
+      expect(reason(await waiting), field).toBe('stale');
+    }
+    await w.settle();
+    expect(w.bridge.running).toBe(true);
+  });
+
+  it('takes an answer only of the project the store holds, even when it changed without this bridge hearing', async () => {
+    const w = make();
+    w.open();
+    const waiting = w.outcome(w.bridge.ask(wholeState, undefined));
+    while (!w.workers[0].outbox.length) w.step();
+    w.editUnheard(setText(w.state, 'Typed, unheard'));
+    w.workers[0].deliver();
+    expect(reason(await waiting)).toBe('stale');
+    // Asked again, the worker is caught up before the question goes.
+    w.editUnheard(setText(w.state, 'Typed again, unheard'));
+    const asked = w.outcome(w.bridge.ask(wholeState, undefined));
+    expect(w.workers[0].received.slice(-2).map((m) => m.kind)).toEqual(['patch', 'query']);
+    await w.settle();
+    expect(await asked).toEqual({ value: w.project!.state });
   });
 
   it('drops a question when the editor loads other themes before its answer', async () => {
@@ -507,6 +604,8 @@ describe('answers that are no longer the project’s', () => {
     // The ended worker's last words, numbered as the new question is, arrive late.
     const query = w.workers[1].received.find((m): m is Extract<ToWorker, { kind: 'query' }> => m.kind === 'query')!;
     handler({ data: { kind: 'answer', id: query.id, stamp: query.stamp, value: 'from the old worker' } });
+    handler({ data: { kind: 'lost', message: 'from the old worker' } });
+    expect(w.bridge.running).toBe(true);
     await w.settle();
     expect((await waiting) as { value: { name: string } }).toMatchObject({ value: { name: 'Riverside Studio' } });
   });
@@ -521,9 +620,10 @@ describe('answers that are no longer the project’s', () => {
     w.step();
     w.step();
     w.step();
-    controller.abort();
+    const why = new Error('Moved on');
+    controller.abort(why);
     const out = await waiting;
-    expect('error' in out && (out.error as Error).name).toBe('AbortError');
+    expect('error' in out && out.error).toBe(why);
     expect(w.workers[0].received.at(-1)).toMatchObject({ kind: 'cancel' });
     await w.settle();
     // Let go long before it would have finished, never answered; the other question answered.
@@ -534,6 +634,25 @@ describe('answers that are no longer the project’s', () => {
     const sent = w.workers[0].received.length;
     expect('error' in (await ask(w, w.bridge.ask(projectInfo, undefined, { signal: AbortSignal.abort() })))).toBe(true);
     expect(w.workers[0].received.length).toBe(sent);
+  });
+
+  it('sends a cancel after its question, even when the question is given up as it is being sent', async () => {
+    const w = make();
+    w.open();
+    const controller = new AbortController();
+    // Its input read as it is sent, and the asker giving up there and then.
+    const input = {
+      n: 50,
+      get tag() {
+        controller.abort();
+        return 'given up while sent';
+      }
+    };
+    const out = await ask(w, w.bridge.ask(counting, input, { signal: controller.signal }));
+    expect('error' in out && (out.error as Error).name).toBe('AbortError');
+    expect(w.workers[0].received.slice(-2).map((m) => m.kind)).toEqual(['query', 'cancel']);
+    // Never started on.
+    expect(w.steps['given up while sent']).toBeUndefined();
   });
 
   it('says a question failed when it throws, when its answer cannot be sent, and when nothing answers it', async () => {
@@ -547,6 +666,7 @@ describe('answers that are no longer the project’s', () => {
     expect((none as { error: Error }).error.message).toMatch(/does not answer "test-unknown"/);
     // The worker carries on.
     expect(await ask(w, w.bridge.ask(counting, { n: 1, tag: 'after' }))).toEqual({ value: 1 });
+    expect(w.workers.length).toBe(1);
   });
 });
 
@@ -585,6 +705,22 @@ describe('the worker’s side', () => {
     // Holding nothing, it answers nothing.
     m.receive({ kind: 'query', id: 1, stamp: stamp(4), query: projectInfo.id, input: undefined });
     expect(h.later).toEqual([]);
+    // A change that would fit, but made from another copy than the one it holds, or of another opening.
+    const edit = diffState(STARTED, run(STARTED, setText(STARTED, 'y')));
+    for (const [patch, asked] of [
+      [{ kind: 'patch', stamp: stamp(7), base: 6, state: edit }, stamp(7)],
+      [
+        { kind: 'patch', stamp: { ...stamp(8), opening: 'w2' }, base: 5, state: edit },
+        { ...stamp(8), opening: 'w2' }
+      ]
+    ] as const) {
+      h.posted.length = 0;
+      m.receive({ kind: 'seed', stamp: stamp(5), state: STARTED, packs: [] });
+      m.receive(patch);
+      expect(h.posted).toEqual([{ kind: 'lost', message: expect.stringMatching(/does not hold/) }]);
+      m.receive({ kind: 'query', id: 2, stamp: asked, query: projectInfo.id, input: undefined });
+      expect(h.later).toEqual([]);
+    }
   });
 
   it('works a long question in parts, and takes a cancel waiting between them', () => {
@@ -614,6 +750,31 @@ describe('the worker’s side', () => {
     expect(steps).toBe(SLICE_MS);
     expect(h.later).toEqual([]);
     expect(h.posted).toEqual([]);
+  });
+
+  it('keeps a part to its few milliseconds however many questions are open, taking each in turn across parts', () => {
+    const h = host();
+    const stepped: number[] = [];
+    const slow = projectQuery<number, number>('slow');
+    const m = createMirror(
+      [
+        answers(slow, function* (i) {
+          for (;;) {
+            stepped.push(i);
+            h.tick(1);
+            yield;
+          }
+        }) as QueryHandler
+      ],
+      h.host
+    );
+    m.receive({ kind: 'seed', stamp: stamp(1), state: STARTED, packs: [] });
+    for (let i = 0; i < 100; i++) m.receive({ kind: 'query', id: i, stamp: stamp(1), query: slow.id, input: i });
+    const first = Array.from({ length: SLICE_MS }, (_, i) => i);
+    h.later.shift()!();
+    expect(stepped).toEqual(first);
+    h.later.shift()!();
+    expect(stepped.slice(SLICE_MS)).toEqual(first.map((i) => i + SLICE_MS));
   });
 
   it('applies a change as the editor made it, keeping every document it does not name', () => {

@@ -63,6 +63,8 @@ export class ProjectQueryError extends Error {
   }
 }
 
+const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
 const CLOSED = 'The project closed before its question was answered.';
 const NO_PROJECT = 'No project is open to ask about.';
 const STALE = 'The project changed before its question was answered.';
@@ -139,13 +141,20 @@ export function createProjectWorkerBridge(editor: BridgeEditor): ProjectWorkerBr
     if (project.state === r.sent && project.revision === r.stamp.revision && packs.generation === r.stamp.packs) return;
     const stamp: Stamp = { opening: r.opening, seq: ++seq, revision: project.revision, packs: packs.generation };
     const state = project.state === r.sent ? undefined : diffState(r.sent, project.state);
-    r.worker.postMessage({
-      kind: 'patch',
-      stamp,
-      base: r.stamp.seq,
-      ...(state ? { state } : {}),
-      ...(packs.generation !== r.stamp.packs ? { packs: packs.list() } : {})
-    });
+    try {
+      r.worker.postMessage({
+        kind: 'patch',
+        stamp,
+        base: r.stamp.seq,
+        ...(state ? { state } : {}),
+        ...(packs.generation !== r.stamp.packs ? { packs: packs.list() } : {})
+      });
+    } catch (e) {
+      // A change that could not be sent (a state is plain data, so it never should) leaves the worker's copy behind
+      // for good: it is ended, and the next question starts another.
+      stop('failed', `The project's change could not be sent to its worker: ${messageOf(e)}`);
+      return;
+    }
     r.sent = project.state;
     r.stamp = stamp;
     // Questions asked of the copy before: their answers are no longer the project's.
@@ -171,6 +180,10 @@ export function createProjectWorkerBridge(editor: BridgeEditor): ProjectWorkerBr
         stop('failed', `The project worker lost its copy of the project: ${data.message}`);
         return;
       }
+      // Caught up with the store first, in case it moved on without this bridge hearing (a listener before it threw),
+      // so an answer is only ever taken of the project the editor holds now.
+      sync();
+      if (run !== r) return;
       const p = r.pending.get(data.id);
       if (!p) return;
       // Worked out from a copy other than the one asked of, or one the editor has since moved on from.
@@ -191,7 +204,12 @@ export function createProjectWorkerBridge(editor: BridgeEditor): ProjectWorkerBr
     worker.onmessageerror = () => {
       if (run === r) stop('failed', 'The project worker sent an answer the editor could not read.');
     };
-    worker.postMessage({ kind: 'seed', stamp, state: project.state, packs: packs.list() });
+    try {
+      worker.postMessage({ kind: 'seed', stamp, state: project.state, packs: packs.list() });
+    } catch (e) {
+      stop('failed');
+      throw e;
+    }
     r.unsubscribe = editor.subscribe(sync);
     return r;
   };
@@ -204,7 +222,12 @@ export function createProjectWorkerBridge(editor: BridgeEditor): ProjectWorkerBr
       // Caught up first: the store changes and the worker's copy with it, but a question asked as the store changes
       // (in another listener of it) could come before this bridge has heard.
       sync();
-      const r = run && run.opening === project.workspaceKey ? run : (stop(), start(project));
+      let r: Running;
+      try {
+        r = run && run.opening === project.workspaceKey ? run : (stop(), start(project));
+      } catch (e) {
+        return Promise.reject(new ProjectQueryError('failed', `The project worker could not be started: ${messageOf(e)}`));
+      }
       const id = ++ids;
       return new Promise<Output>((resolve, reject) => {
         const onAbort = () => {
@@ -212,14 +235,26 @@ export function createProjectWorkerBridge(editor: BridgeEditor): ProjectWorkerBr
           settle(r, id, { error: signal!.reason });
           if (run === r) r.worker.postMessage({ kind: 'cancel', id });
         };
-        signal?.addEventListener('abort', onAbort, { once: true });
         r.pending.set(id, {
           stamp: r.stamp,
           resolve: resolve as (value: unknown) => void,
           reject,
           release: () => signal?.removeEventListener('abort', onAbort)
         });
-        r.worker.postMessage({ kind: 'query', id, stamp: r.stamp, query: query.id, input });
+        try {
+          r.worker.postMessage({ kind: 'query', id, stamp: r.stamp, query: query.id, input });
+        } catch (e) {
+          // An input that could not be sent: a function in it, say.
+          settle(r, id, {
+            error: new ProjectQueryError('failed', `The question could not be sent to the project worker: ${messageOf(e)}`)
+          });
+          return;
+        }
+        // Heard only once the question is on its way, so its cancel never goes before it. An abort while it was being
+        // sent (its input read as it went) is taken now.
+        if (!r.pending.has(id)) return;
+        signal?.addEventListener('abort', onAbort, { once: true });
+        if (signal?.aborted) onAbort();
       });
     },
     get running() {

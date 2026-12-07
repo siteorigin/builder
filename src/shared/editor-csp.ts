@@ -29,8 +29,8 @@ export function withEditorCsp(html: string, dev: boolean): string {
   return html.replace(/<head[^>]*>/i, (head) => `${head}\n    ${meta}`);
 }
 
-/** Whether a request to the development server is for a worker's script, which Vite serves marked as one. */
-export const isDevWorkerRequest = (url: string | undefined): boolean => /[?&]worker_file(&|=|$)/.test(url ?? '');
+/** Whether a request to the development server is for a worker's script, marked as Vite marks one (`worker_file&type=`). */
+export const isDevWorkerRequest = (url: string | undefined): boolean => /[?&]worker_file&type=\w+(&|$)/.test(url ?? '');
 
 /** The part of Vite's development server this plugin uses. */
 interface DevServer {

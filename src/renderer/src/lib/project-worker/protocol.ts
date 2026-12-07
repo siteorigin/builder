@@ -73,7 +73,8 @@ export interface QueryContext {
 /**
  * How the worker answers a question: a generator that yields wherever it may stop for a while, so a change of the
  * project or a cancel is taken between two parts of the work, and returns the answer. Most of it runs in parts of a
- * few milliseconds; an answer that needs only a moment need not yield at all.
+ * few milliseconds; an answer that needs only a moment need not yield at all. A question given up (cancelled, or asked
+ * of a copy since replaced) is closed where it stands and never stepped again, so a `finally` of its own must not yield.
  */
 export interface QueryHandler<Input = unknown, Output = unknown> {
   readonly id: string;

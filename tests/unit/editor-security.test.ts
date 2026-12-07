@@ -225,8 +225,16 @@ describe("the editor's content security policy", () => {
       return headers['Content-Security-Policy'];
     };
     expect(sent('/src/lib/project-worker/project-state.worker.ts?worker_file&type=module')).toBe(editorCsp(true));
-    expect(sent('/src/lib/x.ts?type=module&worker_file')).toBe(editorCsp(true));
-    for (const url of ['/src/main.tsx', '/src/lib/project-worker/project-state.worker.ts', '/src/x.ts?worker_files', '/@vite/env'])
+    expect(sent('/src/lib/x.ts?import&worker_file&type=classic')).toBe(editorCsp(true));
+    for (const url of [
+      '/src/main.tsx',
+      '/src/lib/project-worker/project-state.worker.ts',
+      '/src/x.ts?worker_files',
+      '/@vite/env',
+      // Marked as Vite never marks a worker's script.
+      '/index.html?worker_file',
+      '/src/x.ts?type=module&worker_file'
+    ])
       expect(sent(url), url).toBeUndefined();
   });
 

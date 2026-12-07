@@ -19,6 +19,7 @@ declare global {
 const scope = globalThis as unknown as {
   postMessage(message: FromWorker): void;
   onmessage: ((event: MessageEvent<ToWorker>) => void) | null;
+  onmessageerror: (() => void) | null;
 };
 
 // A task of its own after anything already waiting, a cancel or a change from the editor among it, with none of a
@@ -45,3 +46,6 @@ const mirror = createMirror(
 );
 
 scope.onmessage = (event) => mirror.receive(event.data);
+// A message from the editor that could not be read here (a change it no longer has, or a question it will never see
+// answered): the editor is told so, and ends this worker for another.
+scope.onmessageerror = () => scope.postMessage({ kind: 'lost', message: 'A message from the editor could not be read.' });

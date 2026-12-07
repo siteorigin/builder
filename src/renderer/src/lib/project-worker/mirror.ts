@@ -7,8 +7,8 @@ import { sameStamp, type FromWorker, type QueryHandler, type Stamp, type ToWorke
  * The project worker's side (#4277), apart from the worker itself so it is tested on its own: the copy of the project
  * it holds, kept up to date from the editor's changes, and the questions it is answering.
  *
- * A question is answered in parts of a few milliseconds (`SLICE_MS`), each part a step of every question still open in
- * turn, with a task of its own between parts: a change of the project or a cancel waiting meanwhile is taken first.
+ * A question is answered in parts of a few milliseconds (`SLICE_MS`), a step of each question still open in turn, with a
+ * task of its own between parts: a change of the project or a cancel waiting meanwhile is taken first.
  * A question asked of a copy the worker no longer holds is dropped where it stands, unanswered: the editor no longer
  * waits for it (bridge.ts).
  */
@@ -82,24 +82,26 @@ export function createMirror(handlers: Iterable<QueryHandler>, host: MirrorHost,
   const work = () => {
     scheduled = false;
     const until = host.now() + sliceMs;
-    while (jobs.size) {
-      for (const job of [...jobs.values()]) {
-        if (!jobs.has(job.id)) continue;
-        if (!current(job.stamp)) {
-          close(job);
-          continue;
-        }
-        let step: IteratorResult<unknown, unknown>;
-        try {
-          step = job.steps.next();
-        } catch (e) {
-          settle(job, { error: e });
-          continue;
-        }
-        if (step.done) settle(job, { value: step.value });
+    // A step at a time, each question in turn, the clock read after every step: however many questions are open, a
+    // part runs no longer than SLICE_MS past its last step. The turn carries on into the next part where it stopped.
+    do {
+      const job = jobs.values().next().value;
+      if (!job) break;
+      jobs.delete(job.id);
+      jobs.set(job.id, job);
+      if (!current(job.stamp)) {
+        close(job);
+        continue;
       }
-      if (host.now() >= until) break;
-    }
+      let step: IteratorResult<unknown, unknown>;
+      try {
+        step = job.steps.next();
+      } catch (e) {
+        settle(job, { error: e });
+        continue;
+      }
+      if (step.done) settle(job, { value: step.value });
+    } while (jobs.size && host.now() < until);
     kick();
   };
   const kick = () => {

@@ -18,12 +18,16 @@ import type * as OneByte from '../../build/one-byte.cjs';
 import { withEditorHeaders } from '../../src/main/editor-security';
 import { editorCsp, editorCspPlugin, withEditorCsp } from '../../src/shared/editor-csp';
 import { editorWorkerBuild } from '../../src/shared/editor-workers';
+import appConfig from '../../electron.vite.config';
 // What the page runs, imported here too, so a change to any of it runs this test (vitest --changed follows imports).
 import '../../src/renderer/src/lib/project-worker/bridge';
 import '../../src/renderer/src/lib/project-worker/mirror';
 import '../../src/renderer/src/lib/project-worker/queries/project-info.worker-query';
 
 const { oneByteScriptsPlugin } = createRequire(import.meta.url)('../../build/one-byte.cjs') as typeof OneByte;
+/** The editor's worker build options, as electron.vite.config.ts gives them to the renderer's build. */
+const APP_WORKER = (appConfig as unknown as { renderer: { worker: ReturnType<typeof editorWorkerBuild<{ name: string }>> } }).renderer
+  .worker;
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://project-worker.test';
 const ALIAS = Object.fromEntries(
@@ -102,7 +106,10 @@ const entryPlugin = (id: string, code: string) => ({
   load: (source: string) => (source === `\0${id}` ? code : null)
 });
 
-/** The page built as the editor is: relative to where it is served (electron-vite's base), its worker as the app builds it. */
+/**
+ * The page built as the editor is: relative to where it is served (electron-vite's base), its worker with the renderer
+ * build's own worker options.
+ */
 async function bundle(): Promise<Map<string, string | Uint8Array>> {
   const out = (await build({
     configFile: false,
@@ -112,7 +119,7 @@ async function bundle(): Promise<Map<string, string | Uint8Array>> {
     resolve: { alias: ALIAS },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [entryPlugin('project-worker-entry', BUILT_ENTRY), oneByteScriptsPlugin('renderer')],
-    worker: editorWorkerBuild(() => [oneByteScriptsPlugin('renderer')]),
+    worker: APP_WORKER,
     build: {
       write: false,
       minify: 'oxc',
@@ -263,9 +270,18 @@ describe.skipIf(!browserInstalled)('the project worker in a browser (#4277)', { 
   }
 
   it('is built as the editor builds it: its own module script in the workers folder, one byte a character', () => {
+    // The renderer build's worker options: the workers' folder for every script of a worker, checked to one byte a
+    // character and its packages among the editor's notices.
+    expect(APP_WORKER.rolldownOptions.output).toMatchObject({
+      charset: 'ascii',
+      entryFileNames: expect.stringMatching(/^assets\/workers\//),
+      chunkFileNames: expect.stringMatching(/^assets\/workers\//)
+    });
+    expect(APP_WORKER.plugins().map((p) => p.name)).toEqual(['siteorigin-bundled-packages-worker', 'siteorigin-one-byte-scripts']);
     const workers = [...files.keys()].filter((f) => f.startsWith('assets/workers/'));
     expect(workers).toEqual([expect.stringMatching(/^assets\/workers\/project-state\.worker-[\w-]+\.js$/)]);
     const script = String(files.get(workers[0]));
+    expect([...Buffer.from(script)].every((b) => b < 0x80)).toBe(true);
     // A module worker that carries its questions and the catalogue, and nothing of the editor's interface.
     expect(script).toMatch(/project-info/);
     expect(script).not.toMatch(/react/i);
@@ -275,9 +291,12 @@ describe.skipIf(!browserInstalled)('the project worker in a browser (#4277)', { 
     expect(entry).not.toMatch(/blob:|data:text\/javascript/);
   });
 
-  /** The built page from SITE, as app://editor serves it, or with no policy sent with its files when `headers` is false. */
+  /**
+   * The built page from SITE, as app://editor serves it, or with no policy sent with its worker's script (the page's
+   * header and meta as ever) when `workerHeader` is false.
+   */
   const served: string[] = [];
-  const serveBuilt = (headers: boolean) => (ctx: BrowserContext) =>
+  const serveBuilt = (workerHeader: boolean) => (ctx: BrowserContext) =>
     ctx.route(`${SITE}/**`, async (route) => {
       const at = new URL(route.request().url()).pathname;
       const file = at === '/' ? 'index.html' : at.slice(1);
@@ -286,8 +305,10 @@ describe.skipIf(!browserInstalled)('the project worker in a browser (#4277)', { 
       served.push(file);
       const fetched = new Response(body as string | Uint8Array, { headers: { 'content-type': typeOf(file) } });
       // As app://editor serves it: the editor's policy as a header on its page and its workers' scripts.
-      const res = headers ? withEditorHeaders(fetched, `/app/out/renderer/${file}`) : fetched;
-      return route.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: Buffer.from(await res.arrayBuffer()) });
+      const res = withEditorHeaders(fetched, `/app/out/renderer/${file}`);
+      const headers = Object.fromEntries(res.headers);
+      if (!workerHeader && file.startsWith('assets/workers/')) delete headers['content-security-policy'];
+      return route.fulfill({ status: res.status, headers, body: Buffer.from(await res.arrayBuffer()) });
     });
 
   it('runs built, from the editor’s origin, under the built editor’s policy', async () => {
