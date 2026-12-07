@@ -302,11 +302,18 @@ describe.skipIf(!browserInstalled)('Locate file with a different picture, in the
         for (let i = 0; i < ${n}; i++) data.items.add(new File(['x'], 'photo-' + i + '.jpg', { type: 'image/jpeg' }));
         const host = document.querySelector('.asset-host');
         host.dispatchEvent(new DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer: data }));
-        return new Promise((done) => requestAnimationFrame(() => {
-          window.overlaid = !!document.querySelector('.asset-drop-overlay');
-          host.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: data }));
-          done();
-        }));
+        // The drag's state renders on a later task than the event, so wait for the overlay (a bounded number of frames).
+        return new Promise((done) => {
+          let frames = 0;
+          const settle = () => {
+            const shown = !!document.querySelector('.asset-drop-overlay');
+            if (!shown && ++frames < 120) return requestAnimationFrame(settle);
+            window.overlaid = shown;
+            host.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: data }));
+            done();
+          };
+          requestAnimationFrame(settle);
+        });
       })()`);
     await drop(101);
     // The overlay showed while dragging, and goes with the refused drop.
