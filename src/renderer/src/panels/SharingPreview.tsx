@@ -5,7 +5,7 @@ import { useStore } from '../store';
 import { AssetImage } from '../components/AssetImage';
 import { openSiteSettings } from '../lib/site-settings';
 import type { LinkCard } from '../lib/seo-preview';
-import { cropWarning, fitWithin, pictureWarning, SHARE_PLATFORMS, shareCardLayout, type ShareImageBox } from '../lib/share-card-layout';
+import { cropWarning, faviconWarning, fitWithin, pictureWarning, SHARE_PLATFORMS, shareCardLayout, type ShareImageBox } from '../lib/share-card-layout';
 import { missingKey } from './ImagesPicker';
 
 /** Site details, in Site settings, with the cursor on the site's sharing image (the one a page without an image of its own follows) or its public URL. */
@@ -19,6 +19,12 @@ export function useCropWarning(state: ProjectState | undefined, assetId: string 
   const asset = state && assetId && Object.hasOwn(state.assets.assets, assetId) ? state.assets.assets[assetId] : undefined;
   if (asset?.kind !== 'image') return null;
   return cropWarning(asset, !!snapshot?.missingAssets.some((m) => m.assetId === asset.id && m.original));
+}
+
+/** `faviconWarning` of the library picture the Favicon field shows. */
+export function useFaviconWarning(state: ProjectState | undefined, assetId: string | null | undefined): string | null {
+  const asset = state && assetId && Object.hasOwn(state.assets.assets, assetId) ? state.assets.assets[assetId] : undefined;
+  return asset?.kind === 'image' ? faviconWarning(asset) : null;
 }
 
 /**
