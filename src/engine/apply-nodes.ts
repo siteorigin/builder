@@ -82,8 +82,8 @@ import { isPictureAsset } from '@shared/background-image';
 import { insertsInline, tagKindProblem } from './semantic-tags';
 import { loopNode, pruneChoiceSources, loopMembers } from './collection-sources';
 import { takesChoiceSources } from '@shared/form-choice-sources';
-import { hoverPresetRules, HOVER_PRESET_LABELS, hoverPresetProblem, hoverPresetHeld } from '@shared/hover-presets';
-import { framed, hoverPresetTarget } from './hover-presets';
+import { hoverPresetRules, HOVER_PRESET_LABELS, hoverPresetProblem, hoverPresetHeld, hoverPresetMatch } from '@shared/hover-presets';
+import { framed, hoverPresetTarget, settleZoomFrame } from './hover-presets';
 import {
   fail,
   getNode,
@@ -1511,18 +1511,6 @@ export function nodeSetStyle(state: ProjectState, op: Op<'node.setStyle'>): OpRe
 }
 
 /**
- * An image's own clipping box (#4096) lasts while some state of it scales the picture inside: a scale set by hand over
- * Zoom image's keeps it, and once no state scales it any more (the preset removed, the scale cleared or reset) it goes.
- */
-function settleZoomFrame(node: GraphNode) {
-  if (node.kind !== 'image' || !node.zoomFrame) return;
-  const scales = Object.entries(node.styles ?? {}).some(
-    ([key, rules]) => key.includes(':') && !!rules && typeof rules === 'object' && Object.hasOwn(rules, 'scale')
-  );
-  if (!scales) delete node.zoomFrame;
-}
-
-/**
  * A hover preset (#3492) on or off: its recipe written as ordinary styles through node.setStyle, all or nothing in the
  * batch, or those of its rules that still hold its values cleared. Every other style stays as it was.
  */
@@ -1555,8 +1543,13 @@ export function nodeSetHoverPreset(state: ProjectState, op: Op<'node.setHoverPre
   const held = hoverPresetHeld(presetStylesOf(state, op, node), op.preset, scope);
   for (const r of held)
     nodeSetStyle(state, { type: 'node.setStyle', ...at, ...(r.state ? { state: r.state } : {}), property: r.property, value: null });
-  // Its box goes with the last of it: while some size still zooms, the box stays.
-  settleZoomFrame(node);
+  // Its box goes with the last of it: while some size still holds a trace of it, the box stays.
+  if (op.preset === 'zoom-image' && node.kind === 'image' && op.itemId === undefined) {
+    const styles = node.styles;
+    if ((['base', 'phone', 'tablet', 'desktop'] as const).every((sc) => hoverPresetMatch(styles, 'zoom-image', sc) === 'none'))
+      delete node.zoomFrame;
+    else settleZoomFrame(node);
+  }
   return {};
 }
 

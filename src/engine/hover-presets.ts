@@ -12,6 +12,18 @@ export function framed(tree: NodeTree, nodeId: string): boolean {
 }
 
 /**
+ * An image's own clipping box (#4096) lasts while some state of it scales the picture inside: a scale set by hand over
+ * Zoom image's keeps it, and once no state scales it any more (the scale cleared or reset) it goes.
+ */
+export function settleZoomFrame(node: GraphNode) {
+  if (node.kind !== 'image' || !node.zoomFrame) return;
+  const scales = Object.entries(node.styles ?? {}).some(
+    ([key, rules]) => key.includes(':') && !!rules && typeof rules === 'object' && Object.hasOwn(rules, 'scale')
+  );
+  if (!scales) delete node.zoomFrame;
+}
+
+/**
  * What a hover preset would be applied to: `node` in `tree` itself, or for a placement its part `partId` (root by
  * default) as its definition describes it. Null for a placement whose definition or part is missing.
  */
@@ -41,6 +53,9 @@ export function hoverPresetTarget(
     kind: design?.kind,
     controls: partStyleControls(def, id),
     appearance: design?.kind === 'link' ? design.appearance : undefined,
-    framed: design && def.tree ? framed(def.tree, nodeId) : def.kind === 'code' && bundledClippedPictures(def).includes(id)
+    framed:
+      design && def.tree
+        ? (design.kind === 'image' && design.zoomFrame === true) || framed(def.tree, nodeId)
+        : def.kind === 'code' && bundledClippedPictures(def).includes(id)
   };
 }

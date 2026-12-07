@@ -783,7 +783,8 @@ export const zoomFramed = (node: GraphNode | undefined): boolean => node?.kind =
 export function hasZoomFrames(state: ProjectState): boolean {
   const some = (tree: NodeTree | undefined) => !!tree && Object.values(tree.nodes ?? {}).some(zoomFramed);
   // Code converted from a design keeps the frame it asked its images for.
-  const asks = (def: ComponentDefinition) => def.kind === 'code' && /<SoImage\b[^>]*\szoom(?=[\s/>])/.test(def.source ?? '');
+  // Read loosely (an attribute's value may hold a ">"): a helper that frames for nothing frames nothing.
+  const asks = (def: ComponentDefinition) => def.kind === 'code' && /<SoImage\b[\s\S]*?\szoom(?=[\s/>])/.test(def.source ?? '');
   return treeOwners(state).some(({ tree }) => some(tree)) || Object.values(state.components).some((def) => some(def.tree) || asks(def));
 }
 
