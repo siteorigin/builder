@@ -660,6 +660,19 @@ describe('text a field refused and keeps, out of sight (#4098)', () => {
     expect(retainedField('color')).toBeNull();
   });
 
+  it('passes over one whose field or place has gone, to the first that is still there', () => {
+    const first = target();
+    const second = target();
+    setDraft('gone', true);
+    retainRefused('gone', 'What you typed in Address can’t be saved.', target(false));
+    setDraft('first', true);
+    retainRefused('first', 'What you typed in Title can’t be saved.', first);
+    setDraft('second', true);
+    retainRefused('second', 'What you typed in Brand color value can’t be saved.', second);
+    expect(heldRefusal()).toEqual({ message: 'What you typed in Title can’t be saved.', field: first });
+    expect(retainedField('gone')).toBeNull();
+  });
+
   it('says so to those following the drafts when what is said or where it leads changes, and only then', () => {
     let heard = 0;
     const stop = onDraftsChange(() => heard++);
@@ -671,13 +684,21 @@ describe('text a field refused and keeps, out of sight (#4098)', () => {
       // Checked again on every render of its field: the same reason, somewhere to go still, is nothing new.
       retainRefused('color', 'What you typed in Brand color value can’t be saved.', target());
       expect(heard).toBe(1);
+      // Another reason, somewhere to go still: said again.
+      retainRefused('color', 'What you typed in Brand color value isn’t a color.', target());
+      expect(heard).toBe(2);
+      retainRefused('color', 'What you typed in Brand color value can’t be saved.', target());
+      expect(heard).toBe(3);
       // Its field went, kept for a place with no way back: there is nowhere to go now.
       retainRefused('color', 'What you typed in Brand color value can’t be saved.');
-      expect(heard).toBe(2);
+      expect(heard).toBe(4);
+      // Its place can be shown again after all: somewhere to go again.
+      retainRefused('color', 'What you typed in Brand color value can’t be saved.', target());
+      expect(heard).toBe(5);
       retainRefused('color', null);
-      expect(heard).toBe(3);
+      expect(heard).toBe(6);
       retainRefused('color', null);
-      expect(heard).toBe(3);
+      expect(heard).toBe(6);
     } finally {
       stop();
     }

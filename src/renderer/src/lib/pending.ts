@@ -436,4 +436,6 @@ export function resetPendingForTests(): void {
   canvasCommit = null;
   canvasOpen = null;
   flushers.clear();
+  // Those following the drafts (the store) hear that none is left.
+  draftListeners.forEach((f) => f());
 }

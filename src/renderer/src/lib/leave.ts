@@ -19,21 +19,29 @@ import { discardDraftCopies, dropDraftCopy, resumeDraftCopies, unparkDraftCopies
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 /** Wait (half a second at most) for the editor to take input again: a dialog closing, or a leave's hold ending, gives it
- *  back over the next renders, and focus cannot land in an inert editor. */
-async function editorTakesInput() {
+ *  back over the next renders, and focus cannot land in an inert editor. Whether it does: another dialog still open
+ *  (an export over the leave question) keeps it. */
+async function editorTakesInput(): Promise<boolean> {
   const inert = () => !!document.getElementById('root')?.inert || !!document.querySelector<HTMLElement>('.editor')?.inert;
   for (let i = 0; i < 50 && inert(); i++) await wait(10);
+  return !inert();
 }
+
+/** Where refused text is gone back to now: `target`, found when it was refused, while it can be; else the first text a
+ *  field still keeps refused (its field went meanwhile, handing over to its place, or it was corrected). */
+export const refusedTarget = (target?: Refocusable | null): Refocusable | null =>
+  target?.isConnected ? target : (heldRefusal()?.field ?? null);
 
 /**
  * Go to text a field refused and keeps, not saved: the field, its panel shown and its section opened when they are
  * closed, or its place once the field has gone. `target` is the one a settle found (an export it stopped); by default, the
- * first that can be gone back to (the toolbar's Not saved). Once the dialog it was chosen in has let the editor go.
+ * first that can be gone back to (the toolbar's Not saved). Once the dialog it was chosen in has let the editor go, and
+ * not at all while another dialog keeps it: nothing behind that dialog is opened or closed.
  */
-export async function goToRefused(target: Refocusable | null = heldRefusal()?.field ?? null): Promise<void> {
-  if (!target?.isConnected) return;
-  await editorTakesInput();
-  if (target.isConnected) target.focus();
+export async function goToRefused(target?: Refocusable | null): Promise<void> {
+  if (!refusedTarget(target)) return;
+  if (!(await editorTakesInput())) return;
+  refusedTarget(target)?.focus();
 }
 
 /** Settle edits against the real page: a field being typed in commits by losing focus, as it always has on an
@@ -232,8 +240,10 @@ export async function prepareToLeave(asking: () => void): Promise<boolean> {
   // Back to the field that refused its text (or where focus was), once the dialog and the hold have gone
   // (focus cannot land in an inert editor), and before the dialog puts focus anywhere else.
   endEditingHold();
-  await editorTakesInput();
-  const back = (refused?.isConnected ? refused : null) ?? (before?.isConnected ? before : null);
+  // The refused field is gone back to only once the editor takes input (another dialog still open, an export, keeps it,
+  // and nothing behind that is opened); where focus was is always returned to, even in that dialog.
+  const ready = await editorTakesInput();
+  const back = (ready ? refusedTarget(refused) : null) ?? (before?.isConnected ? before : null);
   back?.focus();
   finish();
   return false;

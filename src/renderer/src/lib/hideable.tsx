@@ -40,29 +40,56 @@ function heldView(state: State, drawn: OverlayState): StoreView {
 }
 
 /**
- * `children`, held while `hidden`. The render that hides the panel is drawn (it sees itself hidden), and so is the first
- * one of each new opening of a project and of each change of what covers the canvas (the SEO view, a post's writer), so
- * a hidden panel never holds a project that has gone, nor fields another view has taken over. The held state is
- * discarded when the panel shows again. `show` brings the panel back, while it is hidden, as the editor's own control for
- * it does (its rail button): what is inside asks for it with usePanelReveal, after any panel it is in shows.
+ * How to show a panel, for what is inside to ask with usePanelReveal: after any panel it is in shows, `show` runs while
+ * the panel is out of sight (`away`), and never while it is on screen, which is left as it is.
  */
-export function Hideable({ hidden, show, children }: { hidden: boolean; show?: () => void; children: ReactNode }) {
-  const era = useStore((s) => `${activeWorkspace(s)}:${s.snapshot?.workspaceKey ?? ''}`);
-  // Taken when the panel is hidden (or a project opens, or the workspace changes, while it is): the state that render draws.
-  const view = useMemo(() => (hidden ? heldView(useStore.getState(), getOverlay()) : null), [hidden, era]);
+function useReveal(away: boolean, show: (() => void) | undefined): (() => void) | null {
   const outer = useContext(RevealContext);
   const showRef = useRef(show);
   showRef.current = show;
-  const hiddenRef = useRef(hidden);
-  hiddenRef.current = hidden;
-  // Only a panel that is hidden is shown: one on screen is left as it is.
+  const awayRef = useRef(away);
+  awayRef.current = away;
   const reveal = useCallback(() => {
     outer?.();
-    if (hiddenRef.current) showRef.current?.();
+    if (awayRef.current) showRef.current?.();
   }, [outer]);
+  return show || outer ? reveal : null;
+}
+
+/**
+ * Says how to show what is inside, a view put away without being held (the SEO view, a post's writer), as Hideable's
+ * `show` does for a panel it holds.
+ */
+export function RevealPanel({ hidden, show, children }: { hidden: boolean; show: () => void; children: ReactNode }) {
+  return <RevealContext.Provider value={useReveal(hidden, show)}>{children}</RevealContext.Provider>;
+}
+
+/**
+ * `children`, held while `hidden`. The render that hides the panel is drawn (it sees itself hidden), and so is the first
+ * one of each new opening of a project and of each change of what covers the canvas (the SEO view, a post's writer), so
+ * a hidden panel never holds a project that has gone, nor fields another view has taken over. The held state is
+ * discarded when the panel shows again. `show` brings the panel back while it is out of sight (hidden, or `covered`:
+ * drawn but put out of sight around something else, as focus writing does), as the editor's own control for it does (its
+ * rail button): what is inside asks for it with usePanelReveal.
+ */
+export function Hideable({
+  hidden,
+  covered = false,
+  show,
+  children
+}: {
+  hidden: boolean;
+  covered?: boolean;
+  show?: () => void;
+  children: ReactNode;
+}) {
+  const era = useStore((s) => `${activeWorkspace(s)}:${s.snapshot?.workspaceKey ?? ''}`);
+  // Taken when the panel is hidden (or a project opens, or the workspace changes, while it is): the state that render draws.
+  const view = useMemo(() => (hidden ? heldView(useStore.getState(), getOverlay()) : null), [hidden, era]);
+  const reveal = useReveal(hidden || covered, show);
   return (
     <HiddenContext.Provider value={hidden}>
-      <RevealContext.Provider value={show || outer ? reveal : null}>
+      <RevealContext.Provider value={reveal}>
         <StoreViewContext.Provider value={view}>
           <Held hidden={hidden} era={era}>
             {children}

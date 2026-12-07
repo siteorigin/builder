@@ -12,6 +12,8 @@ import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { listThemes } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
+import type { EditOperation } from '@shared/ops';
+import { run } from './fixtures/seo-site';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://refused-out-of-sight.test';
@@ -24,15 +26,15 @@ const ENTRY = [
   "import { flushSync } from 'react-dom';",
   `import { Editor } from ${renderer('Editor')};`,
   `import { ConfirmHost } from ${renderer('components/ConfirmDialog')};`,
-  `import { setState, useStore } from ${renderer('store')};`,
-  `import { openSiteStyles, selectPage } from ${renderer('lib/actions')};`,
+  `import { leaveSeoView, setState, useStore } from ${renderer('store')};`,
+  `import { openSeoView, openSiteStyles, selectPage } from ${renderer('lib/actions')};`,
   `import { openEditorDestination } from ${renderer('lib/open-destination')};`,
   `import { prepareToLeave } from ${renderer('lib/leave')};`,
   `import { registerPacks } from ${JSON.stringify(resolve('src/catalogue/index'))};`,
   'registerPacks(window.__packs);',
   'window.__store = useStore;',
   'window.__set = setState;',
-  'window.__routes = { openSiteStyles, selectPage, openEditorDestination };',
+  'window.__routes = { openSiteStyles, selectPage, openEditorDestination, openSeoView, leaveSeoView };',
   // Leaving the project, as closing the window asks the editor: whether it may go, once the question is answered.
   'window.__leave = () => { window.__left = undefined; void prepareToLeave(() => undefined).then((ok) => (window.__left = ok)); };',
   'const state = window.__project;',
@@ -97,7 +99,25 @@ describe.skipIf(!browserInstalled)('refused text out of sight leads back to its 
   let built: { script: string; styles: string };
   let page: Page | null = null;
   let errors: string[] = [];
-  const starter = createStarterState('business', 'Test Studio', false);
+  // With two posts, for a post's Address that another one already has.
+  const starter = run(
+    createStarterState('business', 'Test Studio', false),
+    { type: 'collection.create', collectionId: 'posts' } as EditOperation,
+    {
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: 'en_spring',
+      title: 'Spring classes',
+      publishedAt: '2027-03-02'
+    } as EditOperation,
+    {
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: 'en_summer',
+      title: 'Summer classes',
+      publishedAt: '2027-06-02'
+    } as EditOperation
+  );
   const homeId = starter.site.homePageId;
   const pageNamed = (title: string) => Object.values(starter.pages).find((p) => p.title === title)!;
   const contact = pageNamed('Contact');
@@ -122,6 +142,10 @@ describe.skipIf(!browserInstalled)('refused text out of sight leads back to its 
     const context = await browser.newContext({ viewport: { width: 1440, height: 860 }, reducedMotion: 'reduce' });
     page = await context.newPage();
     page.on('pageerror', (e) => errors.push(e.message));
+    // React's own warnings about an update made while another component renders, or one that never settles.
+    page.on('console', (m) => {
+      if (m.type() === 'error' && /Cannot update a component|Maximum update depth/.test(m.text())) errors.push(m.text());
+    });
     await page.route(`${SITE}/**`, (route) => {
       const path = new URL(route.request().url()).pathname;
       if (path === '/app.js') return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: built.script });
@@ -150,6 +174,11 @@ describe.skipIf(!browserInstalled)('refused text out of sight leads back to its 
       return [...document.querySelectorAll('#editor-dock > .dock-panel')].find((v) => drawn(v))?.getAttribute('aria-label') ?? null;
     })()`);
   const focusedLabel = () => page!.evaluate<string | null>(`document.activeElement?.getAttribute('aria-label') ?? null`);
+  /** Whether focus is on Brand's value in Basics itself (Colors has a field of the same name). */
+  const onBasicsBrand = () =>
+    page!.evaluate<boolean>(
+      `!!document.activeElement?.closest('#dock-panel-styles [data-section="tok-basics"]') && document.activeElement.getAttribute('aria-label') === 'Brand color value'`
+    );
   const drafting = () => page!.evaluate<number>('window.__store.getState().drafting');
   const brandSaved = () => page!.evaluate<unknown>(`window.__store.getState().snapshot.state.tokens.overrides?.['color.brand'] ?? null`);
   /** The leave question, if it is open: its title. */
@@ -183,7 +212,7 @@ describe.skipIf(!browserInstalled)('refused text out of sight leads back to its 
   /** Back on Brand, with its text and its reason showing, and nothing saved. */
   const expectBackOnBrand = async (saved: unknown) => {
     await poll(dockShows).toBe('Site styles');
-    await poll(focusedLabel).toBe('Brand color value');
+    await poll(onBasicsBrand).toBe(true);
     expect(await brand().isVisible()).toBe(true);
     expect(await brand().inputValue()).toBe(TYPED);
     expect(await page!.locator('#dock-panel-styles [role="alert"]').filter({ hasText: 'Not saved' }).isVisible()).toBe(true);
@@ -210,6 +239,7 @@ describe.skipIf(!browserInstalled)('refused text out of sight leads back to its 
     // The Inspector's own button hides the right panel: neither view shows.
     await rail().getByRole('button', { name: 'Inspector', exact: true }).click();
     await poll(dockShows).toBe(null);
+    expect(await page!.locator('#editor-dock').evaluate((el) => getComputedStyle(el).display)).toBe('none');
     await page!.evaluate('window.__leave()');
     await question().getByRole('button', { name: 'Keep editing' }).click();
     await expectBackOnBrand(saved);
@@ -271,5 +301,55 @@ describe.skipIf(!browserInstalled)('refused text out of sight leads back to its 
     expect(await address.inputValue()).toBe('/');
     expect(await page!.locator('#dock-panel-inspect [role="alert"]').filter({ hasText: 'Only the Home page' }).isVisible()).toBe(true);
     expect(homeId).not.toBe(about.id);
+  });
+
+  it('opens a page’s settings again at a Title emptied there, once another page was selected', async () => {
+    await open();
+    await route(`openEditorDestination(${JSON.stringify({ kind: 'pageSeo', pageId: about.id, field: 'pageTitle' })})`);
+    const title = page!.locator('#dock-panel-inspect [data-seo-field="pageTitle"] input');
+    await poll(() => title.evaluate((el) => el === document.activeElement)).toBe(true);
+    await title.fill('');
+    await title.press('Tab');
+    const titleError = page!.locator('#dock-panel-inspect [data-seo-field="pageTitle"] .field-error');
+    await poll(() => titleError.textContent()).toContain('A page needs a title');
+    await route(`selectPage(${JSON.stringify(contact.id)})`);
+    await poll(() => title.inputValue()).toBe(contact.title);
+    expect(await drafting()).toBe(1);
+    // With nowhere else to go, the toolbar leads back there too.
+    const status = page!.locator('.toolbar button.save-state');
+    await poll(() => status.textContent()).toBe('Not saved');
+    await status.click();
+    await poll(() => page!.evaluate('window.__store.getState().pageId')).toBe(about.id);
+    await poll(() => title.evaluate((el) => el === document.activeElement)).toBe(true);
+    expect(await title.inputValue()).toBe('');
+    expect(await titleError.isVisible()).toBe(true);
+    expect(await titleError.textContent()).toContain('A page needs a title');
+  });
+
+  it('opens the SEO view again at a post’s Address refused there, once the view was left', async () => {
+    // A post's settings stay in the view while it is put away (a page's go, and its Address with them).
+    const collectionId = 'posts';
+    const { en_spring: post, en_summer: other } = starter.collections.posts.entries;
+    await open();
+    await route(`openSeoView(${JSON.stringify({ kind: 'entry', collectionId, entryId: post.id })})`);
+    const address = page!.locator('.seo-view-holder #seo-view-address');
+    await address.waitFor();
+    // Another post's address: taken.
+    await address.fill(other.slug);
+    await address.press('Tab');
+    await poll(() => page!.locator('.seo-view-holder .field-error').count()).toBe(1);
+    expect(await drafting()).toBe(1);
+    await route('leaveSeoView()');
+    // Put away, not gone: the field keeps its text, out of sight.
+    await poll(() => address.isVisible()).toBe(false);
+    expect(await address.count()).toBe(1);
+    const status = page!.locator('.toolbar button.save-state');
+    await poll(() => status.textContent()).toBe('Not saved');
+    await status.click();
+    await poll(() => page!.evaluate('window.__store.getState().workspace')).toBe('seo');
+    await poll(() => address.evaluate((el) => el === document.activeElement)).toBe(true);
+    expect(await address.isVisible()).toBe(true);
+    expect(await address.inputValue()).toBe(other.slug);
+    expect(await page!.evaluate('window.__store.getState().seoSubject')).toEqual({ kind: 'entry', collectionId, entryId: post.id });
   });
 });
