@@ -187,7 +187,10 @@ function FolderLine({ path, others, budget }: { path: string; others: string[]; 
   }, [path, key, budget]);
   return (
     <span ref={ref} className="path-line">
-      <bdi aria-hidden="true">{text}</bdi>
+      {/* A path reads left to right, folder by folder, whichever way the editor reads (#4564). */}
+      <bdi dir="ltr" aria-hidden="true">
+        {text}
+      </bdi>
     </span>
   );
 }
@@ -673,7 +676,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
                 {r.missing ? (
                   // A missing project shows its own folder over up to two lines: that is the one to look for.
                   <>
-                    <span className="path-full" aria-hidden="true">
+                    <span className="path-full" dir="ltr" aria-hidden="true">
                       {pathBreaks(compactPath(where, twins, 64))}
                     </span>
                     <span className="sr-only">{r.dir}</span>

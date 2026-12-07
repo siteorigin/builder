@@ -95,6 +95,8 @@ import {
 } from '../lib/draft-copies';
 import { useDraftCopyCards } from '../lib/draft-recovery';
 import { runPhase } from '../lib/savestate';
+import { useEditorDirection } from '../lib/i18n';
+import { rowStep } from '../lib/row-keys';
 import { POST_SAVE_DELAY, POST_SAVE_MAX_WAIT } from '../lib/post-draft';
 import type { ProjectSnapshot } from '@shared/api';
 import type { PropSchema } from '@shared/types';
@@ -492,6 +494,8 @@ export function Menu({
 }) {
   const contentRef = useRef<HTMLDivElement>(null);
   const idBase = useId();
+  // Its submenus open, and its arrow keys move, the way the editor reads (#4564).
+  const direction = useEditorDirection();
   // Who gets focus back when the menu closes: the trigger, else whatever had focus when it opened.
   const opener = useRef<HTMLElement | null>(
     (typeof returnTo === 'function' ? trigger : returnTo) ?? (document.activeElement as HTMLElement | null)
@@ -689,7 +693,7 @@ export function Menu({
   // A sidebar menu is wider than the room beside its button: it shifts out over the canvas, never over the rail.
   const sidebar = trigger?.closest('.side-panel')?.getBoundingClientRect();
   return (
-    <DropdownMenu.Root open modal onOpenChange={(o) => !o && closeRef.current()}>
+    <DropdownMenu.Root open modal dir={direction} onOpenChange={(o) => !o && closeRef.current()}>
       {createPortal(
         <DropdownMenu.Trigger asChild>
           <span
@@ -936,8 +940,8 @@ export function Tabs<T extends string>({
   const move = (e: React.KeyboardEvent) => {
     if (disabled) return;
     const i = options.findIndex((o) => o.value === value);
-    const n =
-      e.key === 'ArrowRight' ? i + 1 : e.key === 'ArrowLeft' ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? options.length - 1 : null;
+    const step = rowStep(e.key, e.currentTarget);
+    const n = step ? i + step : e.key === 'Home' ? 0 : e.key === 'End' ? options.length - 1 : null;
     if (n === null) return;
     e.preventDefault();
     const next = options[(n + options.length) % options.length];
@@ -1512,8 +1516,7 @@ export function Segmented<T extends string>({
       next = (e.key === 'Home' ? order : order.reverse()).find((i) => !options[i].disabled) ?? -1;
     } else {
       // A horizontal tab list leaves Up and Down to the page.
-      const step =
-        e.key === 'ArrowRight' || (!tabs && e.key === 'ArrowDown') ? 1 : e.key === 'ArrowLeft' || (!tabs && e.key === 'ArrowUp') ? -1 : 0;
+      const step = rowStep(e.key, e.currentTarget) || (tabs ? 0 : e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0);
       if (!step || !options.length) return;
       next = start;
       for (let n = 0; n < options.length; n++) {

@@ -196,6 +196,7 @@ import { cancelPendingAiFocus, editorViewMenuSnapshot, runViewMenuAction } from 
 import { refusedUnderDialog } from './lib/menu-dialogs';
 import { openProjectSettings } from './lib/site-settings';
 import { useWordPressStart } from './lib/wordpress-start';
+import { useEditorDirection } from './lib/i18n';
 
 /** The Inspector brought forward, as its rail button does: a field in it gone back to while another view has its place
  *  (lib/hideable usePanelReveal). Site styles is shown by name (openSiteStyles), so its own rules apply. */
@@ -480,7 +481,11 @@ function Seam({ side, width, max, at, restore }: { side: SeamSide; width: number
   // The seam stays lit while it is being dragged or its menu is open, from the splitter or from its grip.
   const [dragging, setDragging] = useState(false);
   const collapsed = width === 0;
-  const outward = side === 'left' ? 1 : -1;
+  // The sidebar is at the window's left as the editor reads left to right, and at its right as it reads right to left
+  // (#4564): which way a drag or an arrow key widens the panel goes with the edge it is on.
+  const rtl = useEditorDirection() === 'rtl';
+  const atLeft = (side === 'left') !== rtl;
+  const outward = atLeft ? 1 : -1;
   // A press on the seam can't start dragging something else. Chromium decides what an HTML drag carries by what is
   // under the press point when the pointer has moved far enough, and by then the resize has moved the panel's edge:
   // widening the sidebar puts a draggable page or layer row under it, which would take the drag and every pointer
@@ -649,13 +654,13 @@ function Seam({ side, width, max, at, restore }: { side: SeamSide; width: number
     // The AI column's seam is drawn as the right panel's is: on its left edge, facing the canvas.
     <div
       className={`seam ${side === 'ai' ? 'right ai' : side}${collapsed ? ' collapsed' : ''}`}
-      style={side === 'left' ? { left: at } : { right: at }}
+      style={side === 'left' ? { insetInlineStart: at } : { insetInlineEnd: at }}
     >
       {/* To the side, over the canvas, level with its grip at the top and clear of the grip's button: the seam runs the
           pane's whole height, so a bubble above or below it would stand off the window, and one at its middle far from
           the grip. */}
       <Tooltip
-        side={side === 'left' ? 'right' : 'left'}
+        side={atLeft ? 'right' : 'left'}
         align="start"
         offset={18}
         state={
@@ -1611,7 +1616,7 @@ export function Editor() {
         <div
           className="post-writer-holder"
           tabIndex={-1}
-          style={focusing ? { left: 0, right: 0 } : { left: RAIL_WIDTH + shown.left, right: RAIL_WIDTH + shown.right }}
+          style={focusing ? { left: 0, right: 0 } : { insetInlineStart: RAIL_WIDTH + shown.left, insetInlineEnd: RAIL_WIDTH + shown.right }}
           hidden={!writing}
         >
           {timedPanel(
@@ -1624,7 +1629,7 @@ export function Editor() {
         <div
           className="seo-view-holder"
           tabIndex={-1}
-          style={{ left: RAIL_WIDTH + shown.left, right: RAIL_WIDTH + shown.right }}
+          style={{ insetInlineStart: RAIL_WIDTH + shown.left, insetInlineEnd: RAIL_WIDTH + shown.right }}
           hidden={!seoing}
         >
           {timedPanel(
@@ -1640,7 +1645,7 @@ export function Editor() {
         <div
           className="site-settings-holder"
           tabIndex={-1}
-          style={{ left: RAIL_WIDTH + shown.left, right: RAIL_WIDTH + shown.right }}
+          style={{ insetInlineStart: RAIL_WIDTH + shown.left, insetInlineEnd: RAIL_WIDTH + shown.right }}
           hidden={!siteSetting}
         >
           {timedPanel(

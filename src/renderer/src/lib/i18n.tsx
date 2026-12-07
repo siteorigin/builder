@@ -68,6 +68,10 @@ export function useI18n<N extends EditorNamespace>(namespace: N): NamespaceText<
   }, [namespace, at]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
+const direction = () => editorDirection(editorI18n.locale);
+/** Which way the editor reads, kept current: for code that places things by the window's left and right. */
+export const useEditorDirection = () => useSyncExternalStore(subscribe, direction);
+
 /** Keeps a document's root in the editor's language and direction; returns the way to stop. */
 export function followEditorLocale(root: HTMLElement = document.documentElement): () => void {
   const apply = () => {

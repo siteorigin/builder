@@ -206,6 +206,7 @@ import { SelectionChip } from './canvas/SelectionChrome';
 import { moveAxis, type MoveAxis } from './canvas/move-direction';
 import { CanvasChrome } from './canvas/CanvasChrome';
 import { useDevicePixelRatio } from '../lib/device-pixel-ratio';
+import { useEditorDirection } from '../lib/i18n';
 import { type HeldPick, useBridgeMessages } from './canvas/useBridgeMessages';
 import { openCanvasContextMenu } from './canvas/context-menu';
 import { startSiblingReorder } from './canvas/reorder';
@@ -228,6 +229,7 @@ function shownStylePart(s: State): string | null {
 export function Canvas() {
   // Each render of the canvas, for the performance harness (scripts/perf/README.md, the `canvas` scenario).
   perfCount('canvas.renders');
+  const editorDir = useEditorDirection();
   const runtime = useStore((s) => s.runtime);
   const snapshot = useStore((s) => s.snapshot);
   const pageId = useStore((s) => s.pageId);
@@ -3869,7 +3871,7 @@ export function Canvas() {
   const wrapShown = !!(url && initialSrc) || keptShown;
   useLayoutEffect(measureScrollView, [viewport, zoom, frameH, size.w, size.h, nudge.x, wrapShown, layoutBand, footRoom]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!snapshot) return <div className="canvas" />;
+  if (!snapshot) return <div className="canvas" dir="ltr" />;
 
   // The frame shows a page the editor has not confirmed (one leaving, or one that never arrived): it takes no picks,
   // nothing is drawn on it, and it steps back. "Opening" is that, before anything has been reported wrong.
@@ -4676,8 +4678,11 @@ export function Canvas() {
   };
 
   return (
+    // The page is drawn left to right, as it is placed and measured, whichever way the editor reads (#4564); its foot and
+    // state card are the editor's own and read its way.
     <main
       ref={canvasRef}
+      dir="ltr"
       tabIndex={-1}
       className={`canvas${mode === 'edit' ? ' edit-mode' : ''}${selShared ? ' sel-shared' : ''}${reorder ? ' reordering' : ''}${insertDrop || imageDrop ? ' placing' : ''}${resizing ? ' resizing' : ''}`}
       aria-label="Website preview"
@@ -4692,7 +4697,7 @@ export function Canvas() {
       data-selection={selection ? (spaceDesc ? JSON.stringify(spaceDesc) : '') : undefined}
     >
       {runtime.state !== 'ready' && (
-        <div className="canvas-state">
+        <div className="canvas-state" dir={editorDir}>
           <PreviewStatus runtime={runtime} slow={slowWait} outlined={outlined} />
         </div>
       )}
@@ -4724,7 +4729,7 @@ export function Canvas() {
       </p>
       {/* The canvas's foot: one column of bars, bottom-up from its floor (Canvas.css). In tab order the Previewing bar
           comes first, then a page problem (recovery close at hand), Form practice and the AI's notice. */}
-      <div ref={footRef} className="canvas-foot">
+      <div ref={footRef} className="canvas-foot" dir={editorDir}>
         {mode === 'preview' && (
           <div className="preview-pill" role="group" aria-label="Preview">
             <Tooltip

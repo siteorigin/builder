@@ -200,7 +200,8 @@ export function EditorSkeleton({ name }: { name: string | null }) {
             <Rows widths={[72, 58, 64, 46, 52]} />
           </div>
         )}
-        <div className="sk-canvas">
+        {/* The page's outline is drawn left to right, as the canvas draws the page (#4564). */}
+        <div className="sk-canvas" dir="ltr">
           <CanvasSkeleton />
         </div>
         {showDock && (
