@@ -20,7 +20,7 @@ import { propBindingSchema, propBindingValue } from '@shared/bindings';
 import { cascadeStyles, styleWinnerInRange, type StyleLayer, type StylePropDef } from '@shared/styles';
 import { designLayers, startingVariants } from '@shared/variants';
 import { itemStylesOf } from '@shared/item-styles';
-import { findParent, mayPlaceClass } from '@engine/tree';
+import { findParent } from '@engine/tree';
 import { isCardLink, isCarouselTrack } from '@engine/card-links';
 import { treeFor } from '@shared/model';
 
@@ -269,26 +269,9 @@ export function isGridChild(state: ProjectState, ref: ElementRef, scope: StyleSc
   return isChildOf(GRID_LAYOUTS, state, ref, scope, look);
 }
 
-/**
- * Whether a placement's root styles can reach a box its code draws. A page gives the code both `class` and `so_o.root`;
- * a design gives it `class` alone.
- */
-function rootStyled(state: ProjectState, ref: ElementRef): boolean {
-  let tree = treeFor(state, ref.owner);
-  for (const id of ref.instancePath) {
-    const placement = tree && nodeOf(tree, id);
-    tree = placement?.kind === 'instance' ? state.components[placement.definitionId]?.tree : undefined;
-  }
-  const node = tree && nodeOf(tree, ref.nodeId);
-  const def = node?.kind === 'instance' ? state.components[node.definitionId] : undefined;
-  if (def?.kind !== 'code') return true;
-  const onPage = ref.owner.kind !== 'component' && !ref.instancePath.length;
-  return mayPlaceClass(def) || (onPage && /\bso_o\??\.root\b/.test(def.source ?? ''));
-}
-
 /** Whether the element `ref` styles is a direct item of a grid or stack, so Order moves it among its neighbours. */
 export function isOrderedChild(state: ProjectState, ref: ElementRef, scope: StyleScope, look?: EditedLook): boolean {
-  return isChildOf(ORDERED_LAYOUTS, state, ref, scope, look) && rootStyled(state, ref);
+  return isChildOf(ORDERED_LAYOUTS, state, ref, scope, look);
 }
 
 /**

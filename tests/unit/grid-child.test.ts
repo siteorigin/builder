@@ -645,22 +645,6 @@ describe('whether Order moves an element', () => {
     expect(groups[0].visible.map((p) => p.id)).toEqual(['columnStart', 'columnSpan', 'rowSpan', 'order']);
   });
 
-  it('is offered for code only where its root takes the placement’s styles', () => {
-    const s = site();
-    const stack = s.insert({ parentId: s.section, slot: 'content', primitive: 'stack' });
-    const placed = s.insert({ parentId: stack, componentId: 'layout.section' });
-    const state = structuredClone(s.state);
-    const def = state.components[s.placed(placed).definitionId];
-    Object.assign(def, { kind: 'code', owner: 'project', tree: undefined });
-    const offered = (source: string) => {
-      def.source = source;
-      return isOrderedChild(state, s.ref(placed), 'base');
-    };
-    expect(offered('<script>let { class: cls } = $props();</script><div class={cls}></div>')).toBe(true);
-    expect(offered('<script>let { so_o } = $props();</script><div class={so_o?.root}></div>')).toBe(true);
-    expect(offered('<script>let { so_o } = $props();</script><div><h2 class={so_o?.title}></h2></div>')).toBe(false);
-  });
-
   it('shows with the Layout group closed on a column, which leads with that group', () => {
     const groups = styleRowGroups(
       styleSetFor({ kind: 'element' })!.map((id) => STYLE_PROP_MAP[id]),

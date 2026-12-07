@@ -346,21 +346,6 @@ export function codePlacesClass(def: ComponentDefinition): boolean {
 }
 
 /**
- * Inside a component's design, a code component's root takes styles only through the class it places (its inner parts
- * take theirs through the part classes): root styles that would no longer apply are refused rather than quietly lost.
- * Code may place its class in ways not read here (from its props object, or passed on with the rest of them), so it is
- * refused only when it plainly does not.
- */
-export function mayPlaceClass(def: ComponentDefinition): boolean {
-  if (codePlacesClass(def)) return true;
-  const src = (def.source ?? '').replace(/<style\b[\s\S]*?<\/style>/g, '');
-  if (/\.\s*class\b|\[\s*['"`]class['"`]\s*\]|\$\$(rest)?props\b/.test(src)) return true;
-  // Passed on with the rest of its props (`let { …, ...rest } = $props()`, then `{...rest}` on an element).
-  const rest = src.match(/\.\.\.\s*([A-Za-z_$][\w$]*)\s*\}\s*=\s*\$props\(\)/)?.[1];
-  return !!rest && new RegExp(`\\{\\s*\\.\\.\\.\\s*${rest.replace(/\$/g, '\\$')}\\s*\\}`).test(src);
-}
-
-/**
  * The CSS properties a code component's own styles mark `!important`, sorted. Placement styles are important too,
  * which beats any selector the component writes, but not its own important values: the Inspector says so.
  */
