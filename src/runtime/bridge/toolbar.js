@@ -4,7 +4,8 @@
 
 import { bridge } from './state.js';
 import { scheduleRects } from './rects.js';
-import { commitEdit, coveredTop, endEditByKey, noteChanged } from './inline-text.js';
+import { commitEdit, endEditByKey, noteChanged } from './inline-text.js';
+import { coveredTop } from './header.js';
 import { CHROME_CSS, CHROME_EDGE, CHROME_GAP, editorHost, glyph, keyName, placeChrome } from './chrome.js';
 import { closeLinkEditor, coveredText, linkAt, openLinkEditor } from './link-editor.js';
 import { addItem, markLists, moveItem, removeItem, toggleList } from './lists.js';
