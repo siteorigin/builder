@@ -2508,10 +2508,12 @@
      StartupProgress PROGRESS_LEAST) on the pasteboard, the bar shortening before the words are cut. */
   .startup-progress {
     --sp-page-w: min(1280px, 100% - 56px);
+    --sp-left: max(28px, calc(50% - var(--sp-page-w) / 2));
     position: absolute;
     top: 8px;
-    left: max(28px, calc(50% - var(--sp-page-w) / 2));
-    max-width: min(360px, max(120px, var(--sp-page-w)));
+    left: var(--sp-left);
+    /* Never past the canvas's own edge, however narrow the canvas (a large App Zoom beside the panels). */
+    max-width: min(360px, max(120px, var(--sp-page-w)), 100% - var(--sp-left) - 8px);
     height: 28px;
     display: flex;
     align-items: center;

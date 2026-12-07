@@ -35,7 +35,8 @@ export function StartupProgress({
   const style = {
     ['--sp-page-w' as string]: zoom === 'fit' ? `min(${viewport}px, 100% - 56px)` : `${viewport * zoom}px`,
     ['--sp-done' as string]: String(progress.done),
-    ...(at ? { left: at.left, maxWidth: Math.min(360, Math.max(PROGRESS_LEAST, at.room)) } : {})
+    // Never past the canvas's own edge (Canvas.css `.startup-progress`).
+    ...(at ? { left: at.left, maxWidth: `min(${Math.min(360, Math.max(PROGRESS_LEAST, at.room))}px, 100% - ${at.left + 8}px)` } : {})
   } as CSSProperties;
   return (
     <div className="startup-progress" style={style} aria-hidden="true" data-testid="startup-progress" data-phase={progress.phase}>

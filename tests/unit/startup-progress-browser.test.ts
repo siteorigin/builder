@@ -231,7 +231,8 @@ describe.skipIf(!browserInstalled)('the progress over a project’s first page (
       const b = document.createElement('button');
       b.id = 'under';
       b.style.cssText = 'position:fixed;z-index:1;opacity:0;left:' + r.left + 'px;top:' + r.top + 'px;width:' + r.width + 'px;height:' + r.height + 'px';
-      b.onclick = () => (window.clicks = (window.clicks ?? 0) + 1);
+      window.clicks = 0;
+      b.onclick = () => (window.clicks += 1);
       document.body.append(b);
       return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
     })()`);
@@ -299,6 +300,11 @@ describe.skipIf(!browserInstalled)('the progress over a project’s first page (
       expect((await rect('.startup-progress-label'))!.width).toBeGreaterThan(60);
       expect((await rect('.startup-progress-track'))!.width).toBeGreaterThanOrEqual(24);
     }
+    // A canvas narrower than the progress's least room (a large App Zoom beside the panels): it stops at the canvas's edge.
+    await page.evaluate(`document.getElementById('stage').style.width = '140px'`);
+    await expect.poll(async () => (await rect('main.canvas'))!.width, { timeout: 5_000 }).toBe(140);
+    const bar = (await rect('[data-testid="startup-progress"]'))!;
+    expect(bar.left + bar.width).toBeLessThanOrEqual(140);
   });
 
   it('takes no clicks, says nothing to screen readers, and stands still with motion reduced', async () => {
@@ -324,6 +330,7 @@ describe.skipIf(!browserInstalled)('the progress over a project’s first page (
     expect(await page.evaluate<string[]>(SPOKEN)).toEqual(spoken);
     await page.emulateMedia({ reducedMotion: 'reduce' });
     expect(await facts()).toEqual({ hidden: 'true', pointer: 'none', speaks: false, sheen: null, moving: 0 });
+    expect(await clickReachesUnder()).toBe(true);
     // It says the phase where the outline's own caption would have said the preview is loading: never both.
     expect(await page.locator('.sk-caption').count()).toBe(0);
     expect(await shown()).toEqual({ phase: 'loading', text: 'Loading Vite…' });
@@ -355,6 +362,15 @@ describe.skipIf(!browserInstalled)('the progress over a project’s first page (
     expect(Math.abs(bar.left - box.left)).toBeLessThanOrEqual(1);
     expect(bar.top + bar.height).toBeLessThanOrEqual(box.top);
     expect(await clickReachesUnder()).toBe(true);
+    // Nothing under it is laid out for it: the frame, the picture and their wrap are where they are without it.
+    const boxes = () =>
+      page.evaluate<string>(
+        `JSON.stringify(['.frame-box', '.kept-page', '.frame-wrap'].map((s) => document.querySelector(s).getBoundingClientRect()))`
+      );
+    const withIt = await boxes();
+    await page.evaluate(`document.querySelector('[data-testid="startup-progress"]').style.display = 'none'`);
+    expect(await boxes()).toBe(withIt);
+    await page.evaluate(`document.querySelector('[data-testid="startup-progress"]').style.display = ''`);
 
     await set({ runtime: { state: 'ready', url: PREVIEW } });
     const f = await frame();
@@ -384,7 +400,7 @@ describe.skipIf(!browserInstalled)('the progress over a project’s first page (
 
   it.each([
     [700, 1],
-    [500, 0.25]
+    [320, 0.5]
   ] as const)(
     'leaves the frame’s width label its end of the strip, or takes it when both cannot fit (%i px at %s)',
     async (viewport, zoom) => {
