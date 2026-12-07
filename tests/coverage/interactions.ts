@@ -5182,6 +5182,11 @@ export const INTERACTIONS: Interaction[] = [
         step: 'runs `/find` and `/export` in the editor, from the menu, Enter or Send, and never asks the AI (#4542)'
       },
       {
+        test: 'tests/unit/chat-renders-browser.test.ts',
+        kind: 'unit',
+        step: 'opens a menu of commands on `/`, worked from the keys while the cursor stays in the message (#4542)'
+      },
+      {
         test: 'tests/unit/chat-transcript-find-browser.test.ts',
         kind: 'unit',
         step: 'opens with Cmd+F from the composer, counts the matches, steps between them, and closes with Escape'

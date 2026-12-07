@@ -106,6 +106,7 @@ describe('the question the composer answers', () => {
       expect(slashCommand(`/${name} these notes`)).toBeNull();
       expect(composerAction({ text: `/${name}`, waiting: false, running: false })).toBe('command');
       expect(composerAction({ text: `/${name}`, waiting: false, running: true, queue: true })).toBe('command');
+      expect(composerAction({ text: `/${name}`, waiting: false, running: true, queue: false })).toBe('command');
       expect(composerAction({ text: `/${name}`, waiting: true, running: true })).toBe('command');
       expect(composerAction({ text: `/${name} these notes`, waiting: false, running: false })).toBe('send');
     }

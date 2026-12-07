@@ -585,7 +585,7 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     expect(await menu.getByRole('option').allTextContents()).toEqual([
       '/clearStart a new conversation',
       '/findSearch this conversation',
-      '/exportCopy the conversation as Markdown'
+      '/exportCopy the chat as Markdown'
     ]);
     expect(await selected()).toBe('/clear');
     expect(await box.getAttribute('aria-activedescendant')).toBe(await menu.getByRole('option').first().getAttribute('id'));
@@ -595,9 +595,19 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     await box.press('ArrowDown');
     await box.press('ArrowDown');
     expect(await selected()).toBe('/find');
+    expect(await box.getAttribute('aria-activedescendant')).toBe(await menu.getByRole('option').nth(1).getAttribute('id'));
+    await box.press('ArrowUp');
+    expect(await selected()).toBe('/clear');
+    // A menu typed afresh starts at its first row, whatever the last one was on.
+    await box.press('ArrowUp');
+    await box.press('Backspace');
+    await box.pressSequentially('/');
+    expect(await selected()).toBe('/clear');
+    await box.press('ArrowDown');
     // Tab writes the name in and puts the menu away, running nothing.
     await box.press('Tab');
     expect(await box.inputValue()).toBe('/find');
+    expect(await box.evaluate((el) => el === document.activeElement)).toBe(true);
     expect(await menu.count()).toBe(0);
     expect(await page.locator('.chat-find').count()).toBe(0);
     // Escape puts it away for as long as the command is being typed; a fresh `/` brings it back.
@@ -609,6 +619,9 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     expect(await menu.count()).toBe(0);
     await box.pressSequentially('x');
     expect(await menu.count()).toBe(0);
+    // Other words in its place are offered again.
+    await box.fill('/f');
+    await menu.waitFor();
     await box.fill('');
     await box.pressSequentially('/');
     await menu.waitFor();
@@ -621,7 +634,7 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
   it('runs `/find` and `/export` in the editor, from the menu, Enter or Send, and never asks the AI (#4542)', async () => {
     await page.evaluate('so.done()');
     await page.evaluate(
-      "window.copied = []; Object.defineProperty(navigator, 'clipboard', { value: { writeText: (t) => (window.copied.push(t), Promise.resolve()) } })"
+      "window.copied = []; Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (t) => (window.copied.push(t), Promise.resolve()) } })"
     );
     const box = page.getByRole('textbox', { name: 'Message', exact: true });
     // Picked from the menu by a click.
@@ -645,13 +658,31 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     await page.getByRole('button', { name: 'Send', exact: true }).click();
     await page.waitForFunction("window.copied.length === 2 && so.draft('c_r') === ''");
     expect(await page.evaluate("so.calls('ai.send')")).toEqual([]);
+    // Enter with no menu open runs it too.
+    await box.fill(' /export ');
+    await box.press('Enter');
+    await page.waitForFunction("window.copied.length === 3 && so.draft('c_r') === ''");
+    // What is written while a copy is still on its way stays.
+    await page.evaluate(
+      "Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: () => new Promise((done) => (window.finishCopy = done)) } })"
+    );
+    await box.fill('/export');
+    await box.press('Enter');
+    await page.waitForFunction('!!window.finishCopy');
+    await box.fill('/export ');
+    const copies = (await page.evaluate<string[]>('so.toasts()')).length;
+    await page.evaluate('window.finishCopy()');
+    await page.waitForFunction(`so.toasts().length >= ${copies}`);
+    await page.evaluate('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))');
+    expect(await page.evaluate("so.draft('c_r')")).toBe('/export ');
+    expect(await page.evaluate("so.calls('ai.send')")).toEqual([]);
     // A command word followed by prose is an ordinary message.
     await box.fill('/export these notes');
     expect(await page.getByRole('listbox', { name: 'Chat commands' }).count()).toBe(0);
     await box.press('Enter');
     await page.waitForFunction("so.calls('ai.send').length === 1");
     expect(JSON.stringify(await page.evaluate("so.calls('ai.send')"))).toContain('/export these notes');
-    expect(await page.evaluate('window.copied.length')).toBe(2);
+    expect(await page.evaluate('window.copied.length')).toBe(3);
   });
 
   it('runs a command while a request goes on rather than queueing it, and keeps it when it can’t run (#4542)', async () => {
@@ -675,6 +706,41 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     await answer.press('Enter');
     await page.waitForFunction("so.calls('ai.answer').length === 1");
     expect(await page.evaluate("so.calls('ai.answer')")).toEqual([['run_live', 'q1', '/']]);
+    expect(await page.evaluate("so.calls('ai.send')")).toEqual([]);
+  });
+
+  it('runs a command typed where an answer goes, and never answers with it (#4542)', async () => {
+    await page.evaluate('so.ask()');
+    const answer = page.getByRole('textbox', { name: 'Your answer', exact: true });
+    for (const press of [() => answer.press('Enter'), () => page.getByRole('button', { name: 'Send answer' }).click()]) {
+      await answer.fill('/find');
+      await press();
+      await page.getByRole('textbox', { name: 'Find in this conversation' }).waitFor();
+      expect(await answer.inputValue()).toBe('');
+      await page.getByRole('button', { name: 'Close find' }).click();
+    }
+    expect(await page.evaluate("so.calls('ai.answer')")).toEqual([]);
+  });
+
+  it('says there is nothing to search or copy in an empty conversation, and keeps the command (#4542)', async () => {
+    await page.evaluate('so.done()');
+    const box = page.getByRole('textbox', { name: 'Message', exact: true });
+    await box.fill('/clear');
+    await box.press('Enter');
+    await page.waitForFunction('so.confirming() !== null');
+    await page.evaluate('so.confirm(true)');
+    await page.waitForFunction("so.shown() === 'c_new'");
+    await page.waitForFunction("so.toasts().includes('Started a new conversation.')");
+    for (const [command, verb] of [
+      ['/find', 'search'],
+      ['/export', 'copy']
+    ]) {
+      await box.fill(command);
+      await box.press('Enter');
+      expect(await page.evaluate<string[]>('so.toasts()')).toContain(`This conversation is empty: there is nothing to ${verb} yet.`);
+      expect(await box.inputValue()).toBe(command);
+    }
+    expect(await page.locator('.chat-find').count()).toBe(0);
     expect(await page.evaluate("so.calls('ai.send')")).toEqual([]);
   });
 

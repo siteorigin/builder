@@ -348,8 +348,8 @@ export function Chat() {
   const [mentionShut, setMentionShut] = useState<number | null>(null);
   const [mentionActive, setMentionActive] = useState<{ key: string; i: number }>({ key: '', i: 0 });
   const mentionListId = useId();
-  // The `/` menu (#4542): the conversation it was put away in with Escape or Tab, and the row it is on.
-  const [slashShut, setSlashShut] = useState<string | null>(null);
+  // The `/` menu (#4542): where it was put away with Escape or Tab, and the row it is on.
+  const [slashShut, setSlashShut] = useState<{ conversationId: string; draft: string } | null>(null);
   const [slashActive, setSlashActive] = useState<{ key: string; i: number }>({ key: '', i: 0 });
   const slashListId = useId();
   // A drag that ends anywhere (dropped elsewhere, or cancelled) leaves the composer unhighlighted.
@@ -2168,6 +2168,8 @@ export function Chat() {
   const typedIn = useRef<string | undefined>(undefined);
   const typed = (box: HTMLTextAreaElement, input?: string) => {
     let edited = true;
+    // The `/` menu an edit leaves starts at its first row: Enter never runs a row picked out over earlier words.
+    setSlashActive({ key: '', i: 0 });
     if (asking && askingKey) setAnswerBox({ key: askingKey, text: box.value });
     else {
       // Editing the message that came back makes its next Enter a deliberate send.
@@ -2239,9 +2241,10 @@ export function Chat() {
 
   /** The commands the `/` menu offers (#4542). A waiting question takes `/` as the start of an answer, so none then. */
   const slashTyped = !asking && !waiting && conversation ? slashMatches(draft) : [];
-  // Put away, it stays away only while the same command is being typed.
-  if (slashShut !== null && slashShut === conversation?.id && !slashMatches(draft).length) setSlashShut(null);
-  const slashOpen = boxFocused && slashTyped.length > 0 && slashShut !== conversation?.id;
+  // Put away, it stays away only while what it was put away over is being typed after.
+  const slashAway = !!slashShut && slashShut.conversationId === conversation?.id;
+  if (slashAway && !draft.startsWith(slashShut.draft)) setSlashShut(null);
+  const slashOpen = boxFocused && slashTyped.length > 0 && !(slashAway && draft.startsWith(slashShut.draft));
   const slashKey = `${conversation?.id}:${draft}`;
   const slashAt = slashActive.key === slashKey ? Math.min(slashActive.i, Math.max(0, slashTyped.length - 1)) : 0;
   const slashOption = (i: number) => `${slashListId}-o${i}`;
@@ -3278,10 +3281,11 @@ export function Chat() {
       return void toast(`This conversation is empty: there is nothing to ${name === 'find' ? 'search' : 'copy'} yet.`, 'info');
     const from = shown.id;
     const question = askingKey;
-    // Only what still reads as this command: the author may have written on, or moved to another conversation.
+    const ran = question ? getState().chatAnswer.text : draftFor(getState().chatDrafts, from);
+    // Only the words that ran: the author may have written on, or moved to another conversation, while they did.
     const spent = () => {
-      if (question) setAnswerBox((b) => (b.key === question && slashCommand(b.text) === name ? { key: b.key, text: '' } : b));
-      else if (slashCommand(draftFor(getState().chatDrafts, from)) === name) setChatDraft(from, '');
+      if (question) setAnswerBox((b) => (b.key === question && b.text === ran ? { key: b.key, text: '' } : b));
+      else if (draftFor(getState().chatDrafts, from) === ran) setChatDraft(from, '');
     };
     // From the Send button too, which an emptied box disables: Find gives focus back to the message when it closes.
     taRef.current?.focus();
@@ -4408,7 +4412,7 @@ export function Chat() {
                   if (e.key === 'Escape') {
                     e.preventDefault();
                     e.stopPropagation();
-                    setSlashShut(conversation?.id ?? null);
+                    if (conversation) setSlashShut({ conversationId: conversation.id, draft });
                     return;
                   }
                   if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !e.shiftKey) {
@@ -4426,7 +4430,7 @@ export function Chat() {
                   if (e.key === 'Tab' && !e.shiftKey && row && draft !== row.text) {
                     e.preventDefault();
                     completeCommand(row);
-                    setSlashShut(conversation?.id ?? null);
+                    if (conversation) setSlashShut({ conversationId: conversation.id, draft: row.text });
                     return;
                   }
                 }
@@ -4724,11 +4728,14 @@ export function Chat() {
                 <KeyRound /> Connect to send…
               </button>
             ) : (
-              <Tooltip label="Send" state={running ? 'You can send once the request in the other conversation finishes' : undefined}>
+              <Tooltip
+                label="Send"
+                state={running && !command ? 'You can send once the request in the other conversation finishes' : undefined}
+              >
                 <button
                   className="send-btn"
                   disabled={!draft.trim() || switching || (!command && (running || sending))}
-                  aria-label={running ? 'Send (available when the other conversation’s request finishes)' : 'Send'}
+                  aria-label={running && !command ? 'Send (available when the other conversation’s request finishes)' : 'Send'}
                   onClick={(e) => {
                     if (e.detail > 1) return;
                     dictation.cancel();
