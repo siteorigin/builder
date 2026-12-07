@@ -371,6 +371,18 @@ export function validateState(state: ProjectState, opts: { sectionLinks?: boolea
   return opts.sectionLinks === false ? core.core : joinValidation(core, adviceValidation(state));
 }
 
+/**
+ * The errors and warnings `after` has that `before` did not (validateState, sections' links and advice included): what
+ * a change brought in. One already there before is the project's, not the change's. An unattended approval of a
+ * contributor's proposal (#4341) that would bring one in is left for the owner to review.
+ */
+export function introducedProblems(before: ProjectState, after: ProjectState): Diagnostic[] {
+  const keyOf = (d: Diagnostic) => JSON.stringify([d.severity, d.code, d.message, d.owner?.kind, d.owner?.id, d.nodeId, d.site, d.entryId]);
+  const serious = (d: Diagnostic) => d.severity === 'error' || d.severity === 'warning';
+  const was = new Set(validateState(before).filter(serious).map(keyOf));
+  return validateState(after).filter((d) => serious(d) && !was.has(keyOf(d)));
+}
+
 /** Adds what was found to the end of `out`, one by one: a list can be longer than a call's arguments may be. */
 function append(out: Diagnostic[], found: readonly Diagnostic[]) {
   for (const d of found) out.push(d);

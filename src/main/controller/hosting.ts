@@ -239,6 +239,7 @@ import {
 } from './shared';
 import type { ExportCoordinator } from './export';
 import type { GitPublishing } from './git-publishing';
+import { samePrint, type EditorialDeployGuard } from '../editorial/deploy';
 
 /** `provider`'s latest connection: the one a call that names none uses. */
 const latestConnection = (provider: HostingProviderId, connections: readonly HostingConnectionInfo[]): HostingConnectionInfo | undefined =>
@@ -2833,11 +2834,11 @@ export class HostingPublishing {
    * recorded.
    */
   hostingPublish(request: HostingPublishRequest & { intent?: undefined }): Promise<HostingPublishResult>;
-  hostingPublish(request: unknown): Promise<HostingPublishOutcome>;
-  hostingPublish(request: unknown): Promise<HostingPublishOutcome> {
+  hostingPublish(request: unknown, editorial?: EditorialDeployGuard): Promise<HostingPublishOutcome>;
+  hostingPublish(request: unknown, editorial?: EditorialDeployGuard): Promise<HostingPublishOutcome> {
     const logged: { log?: WebServerLog } = {};
     const publish = async () => {
-      const r = await this.hostingPublishNow(request, logged);
+      const r = await this.hostingPublishNow(request, logged, editorial);
       // A preview goes to no web server (#3882).
       if ('preview' in r) return r;
       // A receipt means the server has it, whatever its check there said.
@@ -2850,8 +2851,21 @@ export class HostingPublishing {
     return timed('controller.hostingPublish', publish, (r) => ({ ok: r?.ok ?? false, ...(r && !r.ok ? { code: r.code } : {}) }))();
   }
 
+  /**
+   * Publish a contributor's approval unattended (#4341), and nothing else: only while the target serves exactly the
+   * deployment `guard.baseline` names, and only a website built from a capture that is exactly the approved one
+   * (EditorialDeployGuard). The main process's alone: nothing the editor sends reaches it.
+   */
+  publishEditorial(request: HostingPublishRequest & { intent?: undefined }, guard: EditorialDeployGuard): Promise<HostingPublishOutcome> {
+    return this.hostingPublish(request, guard);
+  }
+
   /** `logged` gets the publish's log once it is known to go to a web server (#3334). */
-  private async hostingPublishNow(request: unknown, logged: { log?: WebServerLog }): Promise<HostingPublishOutcome> {
+  private async hostingPublishNow(
+    request: unknown,
+    logged: { log?: WebServerLog },
+    editorial?: EditorialDeployGuard
+  ): Promise<HostingPublishOutcome> {
     const fail = (
       code: HostingFailure['code'],
       message: string,
@@ -2898,6 +2912,9 @@ export class HostingPublishing {
       return fail('invalid', 'That is not a way to publish.');
     const preview = intent?.kind === 'preview';
     const promote = intent?.kind === 'promote' ? intent.deployId : null;
+    // Unattended, a publish replaces nothing it was not asked about, and is never a preview or a promotion.
+    if (editorial && (intent || force || r.replaceLive !== undefined || r.replaceSite !== undefined || checked === undefined))
+      return fail('invalid', 'That is not a way to publish a contributor’s approval.');
     if (intent && mode !== 'static') return fail('unsupported-target', 'Only a static site can be published as a preview first.');
     if (preview && (force || r.replaceLive !== undefined || r.replaceSite !== undefined))
       return fail('invalid', 'A preview leaves the live site as it is, so there is nothing to replace there.');
@@ -3082,6 +3099,12 @@ export class HostingPublishing {
         if (signal.aborted) return { ok: false, code: 'cancelled', message: HOSTING_CANCELLED };
         if ('code' in read) return read;
         seen.observed = read.live?.deployId ?? null;
+        // Unattended (#4341), only the very deployment last published from here: never an empty target, another way's
+        // deployment, or one the author may have meant to replace.
+        if (editorial)
+          return read.live?.deployId === editorial.baseline
+            ? null
+            : { ok: false, code: 'failed', message: 'The site at the host is not the one last published from this project.' };
         return !read.live || expected.has(read.live.deployId)
           ? null
           : HostingPublishing.liveAsked('live-changed', bound.siteName, read.live);
@@ -3117,6 +3140,12 @@ export class HostingPublishing {
         sent,
         netlifyForms
       }) => {
+        // Unattended (#4341), only a website built from exactly the approved capture: what the project's documents make
+        // of it, and its hand-written files as they were when it was last published. Anything else waits for the author.
+        if (editorial && (!samePrint(sent.print, editorial.print) || sent.authored !== editorial.authored)) {
+          outcome.result = fail('failed', 'The website changed beyond the approved submission while it was built, so nothing was sent.');
+          return { ok: false, message: '', warnings: [] };
+        }
         let browserCheck = checkedBuilt;
         // A page that showed the site's error page once opened (#1534): said as a build that failed is.
         let brokenPages: BrokenPagesStop | null = null;

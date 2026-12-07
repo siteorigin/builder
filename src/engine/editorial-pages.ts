@@ -19,6 +19,7 @@ import {
   COPY_LOCATOR_SCHEMA,
   copyValueSchema,
   issueBrief,
+  type Brief,
   type CopyField,
   type CopyKind,
   type CopyLocator,
@@ -564,6 +565,30 @@ const assignedSnapshot = (page: PageDoc, regions: readonly ProseRegion[]): Docum
   seo: { title: page.seo?.title ?? '', description: page.seo?.description ?? '' },
   regions: regions.map((r) => ({ regionId: r.regionId, label: r.label, blocks: toEditorialRichText(r.blocks) }))
 });
+
+/**
+ * Whether the page an issued brief was made from is still exactly as the brief showed it: the brief made again from
+ * the project now takes the same projection (briefProjection), so its base digest under the brief's salt is the
+ * brief's own. Every field or part the brief offered counts, not only those a writer changed. A brief for a new page
+ * has no page to hold to: true. What an unattended approval (#4341) is held to.
+ */
+export async function pageBriefHolds(state: ProjectState, brief: PageCopyBrief | DocumentPageBrief): Promise<boolean> {
+  const common = { assignmentId: brief.assignmentId, title: brief.title, instructions: brief.instructions };
+  let again: Brief;
+  try {
+    if (brief.target === 'page-copy') again = await extractPageCopyBrief(state, { ...common, pageId: brief.pageId });
+    else if (brief.mode === 'create') return true;
+    else
+      again = await extractDocumentPageBrief(state, {
+        ...common,
+        pageId: brief.pageId!,
+        regions: brief.snapshot.regions.map((r) => r.regionId)
+      });
+  } catch {
+    return false;
+  }
+  return canonicalJson(briefProjection(again)) === canonicalJson(briefProjection(brief));
+}
 
 // ---------------------------------------------------------------------------
 // Applying an approved proposal

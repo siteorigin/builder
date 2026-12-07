@@ -2756,7 +2756,17 @@ export class ProjectSession extends EventEmitter {
                 !!opts.componentImport?.replace ||
                 ops.some((o) => o.type === 'theme.refresh' || o.type === 'theme.apply' || readsWholeProject(o, this.state)),
               // Checked above, or a sync's entries alone.
-              contentMode: contentModeOn(this.state)
+              contentMode: contentModeOn(this.state),
+              // An editorial decision its project (or the trust it rests on, #4341) stopped wanting while it was saved is
+              // asked again as its journal is about to take its place: the last moment it can be turned away whole.
+              ...(opts.editorialSync && opts.stillWanted
+                ? {
+                    guard: (state: ProjectState | null) =>
+                      !state || opts.stillWanted!()
+                        ? null
+                        : { code: 'CANCELLED' as const, message: 'The decision was stopped.', recoverable: false }
+                  }
+                : {})
             });
           } catch (e) {
             if (e instanceof DiskConflictError) return { ok: false, revision: this.revision, error: this.diskConflict(e) };

@@ -55,7 +55,6 @@ beforeEach(async () => {
   await keys.enroll(site, {
     mailboxId: world.mailboxId,
     relay: 'https://siteorigin.link',
-    admin: 'mbx_admin_1',
     owner: await newOwnerKeys()
   });
   deps = { keys, spoolRoot: join(root, 'userData', 'editorial-spool'), sanitize: sanitizeContributorPicture };

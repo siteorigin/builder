@@ -1,7 +1,7 @@
 import { issueBrief, type Brief, type EntryDraft, type InvitationPayload, type SubmissionBody } from '../../src/shared/editorial/briefs';
-import { fromBase64Url, newId } from '../../src/shared/editorial/bytes';
+import { fromBase64Url, newId, toBase64Url } from '../../src/shared/editorial/bytes';
 import { newRecipientKey, type ReaderKey } from '../../src/shared/editorial/envelope';
-import { importHpkePrivateKey } from '../../src/shared/editorial/hpke';
+import { importHpkePrivateKey, type HpkeKeyPair } from '../../src/shared/editorial/hpke';
 import { mailboxIdForKeys } from '../../src/shared/editorial/mailbox';
 import { generateSigningKeyPair, type SigningKeyPair } from '../../src/shared/editorial/signatures';
 import type { GrantScope } from '../../src/shared/editorial/wire';
@@ -165,17 +165,33 @@ async function party(kind: 'owner' | 'grant', grantId?: string): Promise<Party &
 }
 
 /**
- * The world, as of `now` (NOW by default): its grants last 30 days from then. A `certified` world's mailbox ID is the
+ * The world, as of `now` (NOW by default): its grants last 30 days from then. Its writer is a Contributor unless
+ * `writerRole` says otherwise. A `certified` world's mailbox ID is the
  * one its owner's keys make (mailboxIdForKeys), as a relay's mailbox requires; otherwise it is random.
  */
-export async function makeWorld(options: { now?: number; certified?: boolean; brief?: Brief } = {}): Promise<World> {
+export async function makeWorld(
+  options: {
+    now?: number;
+    certified?: boolean;
+    brief?: Brief;
+    writerRole?: 'contributor' | 'author';
+    /** The owner's keys, as the key store opens them (EditorialAuthority's), in place of fresh ones. */
+    owner?: { signing: SigningKeyPair; encryption: HpkeKeyPair; encryptionKeyId: string };
+  } = {}
+): Promise<World> {
   const now = options.now ?? NOW;
   const editorGrantId = newId();
   const writerGrantId = newId();
-  const owner = await party('owner');
+  const given = options.owner;
+  const owner = given
+    ? {
+        reader: { recipient: { kind: 'owner' as const, keyId: given.encryptionKeyId }, keyPair: given.encryption },
+        publicKey: toBase64Url(given.encryption.publicKey)
+      }
+    : await party('owner');
   const editor = await party('grant', editorGrantId);
   const writer = await party('grant', writerGrantId);
-  const signing = await generateSigningKeyPair();
+  const signing = given?.signing ?? (await generateSigningKeyPair());
   const brief = options.brief ?? (await entryBrief());
   const ownerKeys = { encryptionKey: owner.publicKey, signingKey: signing.publicKey };
   const mailboxId = options.certified ? await mailboxIdForKeys(ownerKeys) : newId();
@@ -190,7 +206,7 @@ export async function makeWorld(options: { now?: number; certified?: boolean; br
   const writerScope: GrantScope = {
     grantId: writerGrantId,
     generation: 1,
-    role: 'contributor',
+    role: options.writerRole ?? 'contributor',
     keyId: writer.keyId,
     expiresAt: now + 30 * DAY,
     assignments: [

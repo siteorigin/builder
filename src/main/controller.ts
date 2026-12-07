@@ -1,4 +1,4 @@
-import { BrowserWindow, nativeTheme, shell } from 'electron';
+import { app, BrowserWindow, nativeTheme, shell } from 'electron';
 import { PREVIEW_PROJECT_STYLES, PREVIEW_SITE_STYLES } from '@shared/component-preview';
 import { existsSync, promises as fs } from 'node:fs';
 import { homedir } from 'node:os';
@@ -194,7 +194,8 @@ import { SourceCoordinator } from './controller/sources';
 import { MediaHostCoordinator } from './controller/media-hosts';
 import { applyPageProposal, type NewPageOverrides, type PageApplyResult } from './editorial/apply-pages';
 import type { SubmissionRef } from './editorial/staging';
-import { importPackageImage } from './project/assets';
+import { importImageBytes, importPackageImage } from './project/assets';
+import { EditorialService } from './controller/editorial';
 export { resourcesDir, isInside } from './controller/shared';
 export { BAD_SOURCE_EXPORT_OPTIONS, sourceExportOptions, publicEnvMissingNote, unredirectedAddress } from './controller/export';
 export type { SourceExportOptions } from './controller/export';
@@ -485,7 +486,21 @@ export class Controller {
     this.posts = peers.posts = new PostsImport(context, peers);
     this.sources = peers.sources = new SourceCoordinator(context, peers);
     this.media = peers.media = new MediaHostCoordinator(context, peers);
+    this.editorial = new EditorialService({
+      userData: () => app.getPath('userData'),
+      stillOpen: (s) => this.session === s && !this.lifecycle.closing,
+      aiBusy: () => this.aiBusy(),
+      importImage: (s, name, bytes, known) => importImageBytes(s.dir, name, bytes, known, this.assets.writeFence(s)),
+      importPicture: (s, image, known) => importPackageImage(s.dir, image, known, this.assets.writeFence(s)),
+      serialImport: (fn) => this.assets.serialImport(fn),
+      baseline: (s, bindingId) => this.exports.editorialBaseline(s, bindingId),
+      publishEditorial: (request, guard) => this.hosting.publishEditorial(request, guard),
+      log: (message) => console.warn(message)
+    });
   }
+
+  /** The open project's contributor mailbox: its sync, and what it approves unattended (#4341). */
+  readonly editorial: EditorialService;
 
   /** What the coordinators see of this controller (controller/context.ts), read live. */
   private coordinatorContext(): ControllerContext {
@@ -537,7 +552,11 @@ export class Controller {
       // The app's hooks, as they are set now, called on the Controller as they were.
       get onSessionOpened() {
         const hook = controller.onSessionOpened;
-        return hook ? (s: ProjectSession) => Reflect.apply(hook, controller, [s]) : null;
+        return async (s: ProjectSession) => {
+          if (hook) await Reflect.apply(hook, controller, [s]);
+          // Its contributor mailbox's sync (#4341), never holding up the opening.
+          void controller.editorial.opened(s).catch((e: unknown) => console.warn(`editorial sync: ${(e as Error).message}`));
+        };
       },
       get onSessionClosing() {
         const hook = controller.onSessionClosing;
@@ -545,7 +564,10 @@ export class Controller {
       },
       get onSessionClosed() {
         const hook = controller.onSessionClosed;
-        return hook ? () => Reflect.apply(hook, controller, []) : null;
+        return () => {
+          void controller.editorial.closed();
+          if (hook) Reflect.apply(hook, controller, []);
+        };
       },
       get beforeLeave() {
         const hook = controller.beforeLeave;

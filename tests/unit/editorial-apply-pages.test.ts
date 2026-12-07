@@ -271,6 +271,26 @@ describe('accepting a page-copy worksheet', () => {
     expect((clash.current().pages.pg_about001.nodes.n_hero0001 as InstanceNode).props.heading).toBe('Bread!');
   });
 
+  it('unattended (#4341), lands only on the page exactly as its brief showed it, whatever field changed', async () => {
+    const state = designed();
+    const { ref } = await worksheet(state, () => 'We bake bread');
+    const proposal = (await createEditorialStaging(dir).proposal(ref))!;
+    // Another field of the worksheet changed: the owner's own acceptance keeps it and lands the heading; unattended, no.
+    const story = host(state, {
+      bump: 1,
+      meanwhile: [{ type: 'instance.setProp', owner, nodeId: 'n_text0001', prop: 'heading', value: 'Our story' } as EditOperation]
+    });
+    expect(await applyPageProposal(story.h, ref, {}, { unattended: proposal })).toEqual({
+      status: 'refused',
+      reason: 'The page changed since the brief was issued.'
+    });
+    expect((story.current().pages.pg_about001.nodes.n_hero0001 as InstanceNode).props.heading).not.toBe('We bake bread');
+    // On the page as briefed, it lands.
+    const clean = host(state);
+    expect(await applyPageProposal(clean.h, ref, {}, { unattended: proposal })).toMatchObject({ status: 'applied' });
+    expect((clean.current().pages.pg_about001.nodes.n_hero0001 as InstanceNode).props.heading).toBe('We bake bread');
+  });
+
   it('takes nothing from a submission not staged whole', async () => {
     const state = designed();
     const { ref } = await worksheet(state, () => 'We bake bread', newId(), [], false);

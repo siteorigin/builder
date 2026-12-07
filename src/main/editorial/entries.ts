@@ -40,6 +40,7 @@ import {
   type EditorialStaging,
   type EntryDecision,
   type ReceiptRef,
+  type StagedProposal,
   type SubmissionRef
 } from './staging';
 
@@ -127,20 +128,34 @@ const CLOSED: EntryDecisionResult = { status: 'refused', reason: 'The project is
  */
 const SAVED_NOTHING = new Set(['STALE_REVISION', 'SCOPE_MISMATCH', 'VALIDATION_FAILED', 'INVALID_ARGUMENT', 'CANCELLED']);
 
-/**
- * Land the host's `decision` about the staged entry proposal `ref`. `again`: the host says to land a decision an
- * earlier try may have landed and lost (one `interrupted` names).
- */
+export interface DecideOptions {
+  /** The host says to land a decision an earlier try may have landed and lost (one `interrupted` names). */
+  again?: boolean;
+  /**
+   * An unattended approval (#4341), of exactly this proposal (read back from its owner-signed delivery record,
+   * trustedProposal): it lands only on the base its brief showed (EntryProposalInput.strict), its pictures only as that
+   * proposal hashed them, and never over an acceptance or an earlier try.
+   */
+  unattended?: StagedProposal;
+}
+
+/** Land the host's `decision` about the staged entry proposal `ref`. */
 export function decideEntryProposal(
   deps: DecisionDeps,
   ref: ReceiptRef,
   decision: EntryDecision,
-  opts: { again?: boolean } = {}
+  opts: DecideOptions = {}
 ): Promise<EntryDecisionResult> {
-  return serial(deps.session, () => decide(deps, ref, decision, opts.again === true));
+  return serial(deps.session, () => decide(deps, ref, decision, opts.again === true, opts.unattended ?? null));
 }
 
-async function decide(deps: DecisionDeps, ref: ReceiptRef, decision: EntryDecision, again: boolean): Promise<EntryDecisionResult> {
+async function decide(
+  deps: DecisionDeps,
+  ref: ReceiptRef,
+  decision: EntryDecision,
+  again: boolean,
+  unattended: StagedProposal | null
+): Promise<EntryDecisionResult> {
   const { session, staging } = deps;
   const now = deps.now ?? Date.now;
   // An approval is the last word; an acceptance as a draft stands until it is approved.
@@ -149,7 +164,9 @@ async function decide(deps: DecisionDeps, ref: ReceiptRef, decision: EntryDecisi
   const accepted = await staging.decision(ref, 'accept-draft');
   if (accepted && decision === 'accept-draft') return { status: 'decided', record: accepted };
   if (!(await staging.received(ref))) return { status: 'refused', reason: 'That submission is not staged whole.' };
-  const proposal = await staging.proposal(ref);
+  if (unattended && (again || decision !== 'approve'))
+    return { status: 'refused', reason: 'Only an approval is made unattended, and never landed again.' };
+  const proposal = unattended ?? (await staging.proposal(ref));
   if (!proposal || proposal.payloadDigest !== ref.payloadDigest)
     return { status: 'refused', reason: 'That submission is not staged whole.' };
   if (proposal.brief.target !== 'entry' || proposal.body.target !== 'entry')
@@ -209,7 +226,8 @@ async function decide(deps: DecisionDeps, ref: ReceiptRef, decision: EntryDecisi
         decision,
         newEntryId: editorialEntryId(ref),
         pictures,
-        accepted: !!accepted
+        accepted: !!accepted,
+        ...(unattended ? { strict: true } : {})
       });
       if (plan.status === 'refused' || plan.status === 'conflict') return plan;
       if (!deps.current()) return CLOSED;
@@ -274,6 +292,9 @@ async function decide(deps: DecisionDeps, ref: ReceiptRef, decision: EntryDecisi
           let made: { record: AssetRecord; existing: boolean };
           try {
             const picture = await staging.media(ref, id);
+            // Unattended, only the very picture the signed record names.
+            if (unattended && picture.hash !== pictures.find((p) => p.attachmentId === id)?.hash)
+              return { status: 'refused', reason: 'A staged picture has changed since it was received.' };
             made = await deps.importImage(fileNameOf(picture.name, picture.mediaType), picture.data, known);
           } catch (e) {
             return { status: 'refused', reason: (e as Error).message };

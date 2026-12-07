@@ -18,6 +18,7 @@ import type { AssetRecord, ProjectState } from '@shared/types';
 import { copyEditorBatchProblem } from '@engine/copy-editor';
 import {
   compilePageProposal,
+  pageBriefHolds,
   pageProposalAttachments,
   type NewPageChoice,
   type PageConflict,
@@ -25,7 +26,8 @@ import {
   type PageProposalResult
 } from '@engine/editorial-pages';
 import { applyOperations } from '@pipeline/apply';
-import { createEditorialStaging, type SubmissionRef } from './staging';
+import { introducedProblems } from '@pipeline/validate';
+import { createEditorialStaging, type StagedProposal, type SubmissionRef } from './staging';
 
 /** What accepting a proposal needs of the open project. */
 export interface PageApplyHost {
@@ -78,10 +80,20 @@ const STALE_RETRIES = 2;
 export async function applyPageProposal(
   host: PageApplyHost,
   ref: SubmissionRef,
-  overrides: NewPageOverrides = {}
+  overrides: NewPageOverrides = {},
+  opts: {
+    /**
+     * An unattended approval (#4341), of exactly this proposal (read back from its owner-signed delivery record,
+     * trustedProposal): saved only onto the page exactly as its brief showed it (pageBriefHolds), with its pictures only
+     * as that proposal hashed them and nothing the project's checks would newly warn of. A new page made already, by
+     * whatever, is never taken for this proposal's.
+     */
+    unattended?: StagedProposal;
+  } = {}
 ): Promise<PageApplyResult> {
   const staging = createEditorialStaging(host.dir);
-  const staged = await staging.proposal(ref);
+  const unattended = opts.unattended ?? null;
+  const staged = unattended ?? (await staging.proposal(ref));
   if (!staged) return { status: 'refused', reason: 'That submission is not staged in this project.' };
   const receipt = { ...ref, payloadDigest: staged.payloadDigest };
   if (!(await staging.received(receipt))) return { status: 'refused', reason: 'That submission is not staged whole yet.' };
@@ -92,7 +104,10 @@ export async function applyPageProposal(
   const pageId = brief.target === 'document-page' ? (brief.pageId ?? acceptedPageId(ref)) : brief.pageId;
   const create = brief.target === 'document-page' && brief.mode === 'create' ? { ...overrides, pageId } : undefined;
   if (!host.open()) return { status: 'refused', reason: 'The project was closed.' };
-  if (create && Object.hasOwn(host.state().pages, pageId)) return { status: 'applied', pageId, revision: host.revision(), already: true };
+  if (create && Object.hasOwn(host.state().pages, pageId))
+    return unattended
+      ? { status: 'refused', reason: 'A page from this submission is in the project already.' }
+      : { status: 'applied', pageId, revision: host.revision(), already: true };
 
   const attachments = pageProposalAttachments(proposal);
   const answer = (r: Extract<PageProposalResult, { ok: false }>): PageApplyResult =>
@@ -126,6 +141,8 @@ export async function applyPageProposal(
   for (const attachmentId of attachments) {
     if (!host.open()) return { status: 'refused', reason: 'The project was closed.' };
     const media = await staging.media(receipt, attachmentId);
+    if (unattended && media.hash !== unattended.attachments.find((a) => a.attachmentId === attachmentId)?.hash)
+      return { status: 'refused', reason: 'A staged picture has changed since it was received.' };
     const ext = EXT[media.mediaType];
     const name =
       media.name
@@ -151,9 +168,15 @@ export async function applyPageProposal(
     // A library picture the attachment turned out to be must still be that picture.
     if ([...reused].some(([id, hash]) => before.assets.assets[id]?.hash !== hash))
       return { status: 'refused', reason: 'A picture the proposal places changed in the library while it was being accepted.' };
+    if (unattended && !(await pageBriefHolds(before, proposal.brief)))
+      return { status: 'refused', reason: 'The page changed since the brief was issued.' };
     const compiled = await compilePageProposal(before, proposal, promoted, create);
     if (!compiled.ok) return answer(compiled);
     const operations = [...assetOps, ...compiled.operations];
+    if (unattended) {
+      const brought = introducedProblems(before, applyOperations(before, operations).state)[0];
+      if (brought) return { status: 'refused', reason: `Accepting it would bring in a problem: ${brought.message}` };
+    }
     const guard = commitGuard(host, before, assetOps, compiled, !!create);
     const r = await host.apply({ operations, expectedRevision: revision }, { label: `Accept “${brief.title.slice(0, 60)}”`, guard });
     if (r.ok) return { status: 'applied', pageId: compiled.pageId, revision: r.revision };

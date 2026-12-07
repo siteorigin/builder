@@ -1,6 +1,6 @@
 /**
- * The private half of contributor share links (#4329): each mailbox's relay, administration credential, owner keys and
- * grants, kept in userData/editorial-keys.json (0600, never a project), and bound to the one folder whose project may
+ * The private half of contributor share links (#4329, #4341): each mailbox's relay, owner keys and grants (with their
+ * briefs and the owner's trust in them), kept in userData/editorial-keys.json (0600, never a project), and bound to the one folder whose project may
  * consume the mailbox. A copy of that folder reads what it carries and takes nothing; a moved project takes its binding
  * along only when the author says so.
  */
@@ -23,12 +23,15 @@ import {
   createEditorialKeyStore,
   EDITORIAL_KEYS_FILE,
   EditorialKeyError,
+  effectiveExpiry,
   newOwnerKeys,
+  NO_TRUST,
   type OwnerKeys,
   type StoredGrant
 } from '../../src/main/editorial/keys';
 import { isCredentialFile, isPrivateFileName } from '../../src/main/project/private-files';
 import { createInvitation } from '../../src/shared/editorial/bootstrap';
+import { CLAIMED_GRANT_MS, MAILBOX_CHALLENGE_MS } from '../../src/shared/editorial/mailbox';
 import { fromBase64Url, newId, utf8 } from '../../src/shared/editorial/bytes';
 import { openBase, sealBase } from '../../src/shared/editorial/hpke';
 import { signBytes, verifySignature } from '../../src/shared/editorial/signatures';
@@ -53,11 +56,11 @@ function project(name: string, projectId = 'p_site'): { projectId: string; dir: 
   return { projectId, dir };
 }
 const RELAY = 'https://siteorigin.link';
-const ADMIN = 'mbx_admin_9fQ2Lw8Zp4Rt6Ux1';
-const mailbox = (owner: OwnerKeys, mailboxId = newId()) => ({ mailboxId, relay: RELAY, admin: ADMIN, owner });
+const DAY = 24 * 60 * 60_000;
+const mailbox = (owner: OwnerKeys, mailboxId = newId()) => ({ mailboxId, relay: RELAY, owner });
 
 describe('keeping a mailbox', () => {
-  it('keeps the owner’s keys, the relay and its credential in a file of the user’s own, and opens them ready to use', async () => {
+  it('keeps the owner’s keys and the relay in a file of the user’s own, and opens them ready to use', async () => {
     const site = project('site');
     const owner = await newOwnerKeys();
     const box = mailbox(owner);
@@ -66,14 +69,17 @@ describe('keeping a mailbox', () => {
 
     if (process.platform !== 'win32') expect(statSync(file).mode & 0o777).toBe(0o600);
     const kept = readFileSync(file, 'utf8');
-    for (const secret of [ADMIN, owner.encryption.privateKey, owner.signing.privateKey]) expect(kept).toContain(secret);
+    for (const secret of [owner.encryption.privateKey, owner.signing.privateKey]) expect(kept).toContain(secret);
     // Nothing of it is in the project.
     expect(readFileSync(join(site.dir, 'siteorigin.project.json'), 'utf8')).not.toContain(box.mailboxId);
     expect(existsSync(join(site.dir, '.siteorigin'))).toBe(false);
 
     expect(await store().binding(site)).toEqual({ state: 'bound', mailboxId: box.mailboxId });
     const authority = (await store().authority(site))!;
-    expect(authority).toMatchObject({ mailboxId: box.mailboxId, relay: RELAY, admin: ADMIN, grants: [] });
+    // Kept before the relay is asked for it, so a lost answer is asked again with the same keys.
+    expect(authority).toMatchObject({ mailboxId: box.mailboxId, relay: RELAY, provisioned: false, grants: [] });
+    await store().markProvisioned(site);
+    expect((await store().authority(site))?.provisioned).toBe(true);
     // The keys work: a key sealed to the owner's public key opens with the kept private one, and its signature verifies.
     const sealed = await sealBase(fromBase64Url(owner.encryption.publicKey)!, utf8('info'), utf8('aad'), utf8('content key'));
     expect(await openBase(sealed.enc, authority.owner.encryption, utf8('info'), utf8('aad'), sealed.ciphertext)).toEqual(
@@ -107,7 +113,6 @@ describe('keeping a mailbox', () => {
     mismatched.encryption = { ...mismatched.encryption, publicKey: owner.encryption.publicKey };
     await expect(store().enroll(other, mailbox(mismatched))).rejects.toBeInstanceOf(EditorialKeyError);
     await expect(store().enroll(other, { ...mailbox(owner), relay: 'ftp://relay.example' })).rejects.toThrow(/not a contributor mailbox/);
-    await expect(store().enroll(other, { ...mailbox(owner), admin: 'two\nlines' })).rejects.toThrow(/not a contributor mailbox/);
     expect(JSON.parse(readFileSync(file, 'utf8')).mailboxes).toHaveLength(1);
   });
 
@@ -179,7 +184,7 @@ describe('a copied or moved project folder', () => {
     await expect(store().putGrant(moved, {} as StoredGrant)).rejects.toBeInstanceOf(EditorialKeyError);
     await store().rebind(moved);
     expect(await store().binding(moved)).toEqual({ state: 'bound', mailboxId: box.mailboxId });
-    expect((await store().authority(moved))?.admin).toBe(ADMIN);
+    expect((await store().authority(moved))?.mailboxId).toBe(box.mailboxId);
     await expect(store().rebind(moved)).rejects.toThrow(/receives its contributions here already/);
     // A copy put back where it was is a copy of the moved one now.
     const back = project('site');
@@ -243,8 +248,11 @@ describe('grants', () => {
     const editor = (await createInvitation(world.editor.invitation, world.owner.signing)).registration;
     const grant = (registration: typeof writer, deviceKey: string | null = null): StoredGrant => ({
       registration,
+      briefs: registration.header.grant.assignments.length ? [world.brief] : [],
       deviceKey,
-      revoked: false
+      claimedBefore: deviceKey ? Date.now() : null,
+      revoked: false,
+      policy: NO_TRUST
     });
 
     // Two changes at once both land, from two stores open on the file as well as one: one is made after the other.
@@ -277,6 +285,68 @@ describe('grants', () => {
     await expect(store().putGrant(site, grant(elsewhere))).rejects.toThrow(/another mailbox/);
     await expect(store().putGrant(site, { ...grant(writer), deviceKey: 'nope' })).rejects.toThrow(/not a grant/);
     await expect(store().putGrant(project('copy'), grant(writer))).rejects.toThrow(/copy of the project/);
+    // Each grant's briefs are those of its assignments, in their order.
+    await expect(store().putGrant(site, { ...grant(writer), briefs: [] })).rejects.toThrow(/not a grant/);
+  });
+
+  it('keeps the owner’s trust in a grant apart from what was signed and issued, and never for a Contributor', async () => {
+    const contributor = await makeWorld();
+    const kept = project('kept', 'p_kept');
+    await store().enroll(kept, mailbox(await newOwnerKeys(), contributor.mailboxId));
+    const theirs = (await createInvitation(contributor.writer.invitation, contributor.owner.signing)).registration;
+    await store().putGrant(kept, {
+      registration: theirs,
+      briefs: [contributor.brief],
+      deviceKey: null,
+      claimedBefore: null,
+      revoked: false,
+      policy: NO_TRUST
+    });
+    await expect(
+      store().updateGrant(kept, theirs.header.grant.grantId, 1, (g) => void (g.policy = { autoAccept: true, autoDeploy: null }))
+    ).rejects.toThrow(/not a grant/);
+
+    const world = await makeWorld({ writerRole: 'author' });
+    const site = project('site');
+    await store().enroll(site, mailbox(await newOwnerKeys(), world.mailboxId));
+    const writer = (await createInvitation(world.writer.invitation, world.owner.signing)).registration;
+    const { grantId, generation } = writer.header.grant;
+    const stored: StoredGrant = {
+      registration: writer,
+      briefs: [world.brief],
+      deviceKey: null,
+      claimedBefore: null,
+      revoked: false,
+      policy: NO_TRUST
+    };
+    await store().putGrant(site, stored);
+    const trusted = { autoAccept: true, autoDeploy: { bindingId: 'b_main' } };
+    expect((await store().updateGrant(site, grantId, generation, (g) => void (g.policy = trusted))).policy).toEqual(trusted);
+    // Deploying unattended needs accepting unattended.
+    await expect(
+      store().updateGrant(site, grantId, generation, (g) => void (g.policy = { autoAccept: false, autoDeploy: { bindingId: 'b_main' } }))
+    ).rejects.toThrow(/not a grant/);
+    // What was issued is never changed by it, and a reissued grant's old generation is refused.
+    await expect(store().updateGrant(site, grantId, generation, (g) => void (g.briefs = []))).rejects.toThrow(/not a grant/);
+    await expect(
+      store().updateGrant(
+        site,
+        grantId,
+        generation,
+        (g) => void (g.registration = { ...g.registration, inviteDigest: g.registration.header.lookupId })
+      )
+    ).rejects.toThrow(/as they were issued/);
+    await expect(store().updateGrant(site, grantId, generation + 1, () => undefined)).rejects.toThrow(/reissued or removed/);
+    await expect(store().updateGrant(site, newId(), 1, () => undefined)).rejects.toThrow(/reissued or removed/);
+  });
+
+  it('holds a claimed grant to 30 days from its claim, taken as early as it could have been made', () => {
+    const grant = { registration: { header: { grant: { expiresAt: 10 * DAY } } }, claimedBefore: null } as unknown as StoredGrant;
+    expect(effectiveExpiry(grant)).toBe(10 * DAY);
+    expect(effectiveExpiry({ ...grant, claimedBefore: 1000 * DAY })).toBe(10 * DAY);
+    // Claimed under a challenge that lapsed at day 1: no later than 30 days from two minutes before it.
+    const claimed = { ...grant, registration: { header: { grant: { expiresAt: 400 * DAY } } } } as unknown as StoredGrant;
+    expect(effectiveExpiry({ ...claimed, claimedBefore: DAY })).toBe(DAY - MAILBOX_CHALLENGE_MS + CLAIMED_GRANT_MS);
   });
 
   it('forgets a mailbox and everything kept for it', async () => {

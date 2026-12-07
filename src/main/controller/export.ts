@@ -65,6 +65,7 @@ import {
 } from '../later-edits';
 import {
   PUBLISH_HISTORY_FILE,
+  publishSlot,
   publishStatus,
   publishVersionName,
   readPublishRecords,
@@ -320,6 +321,7 @@ import {
 } from './shared';
 import type { GitPublishing } from './git-publishing';
 import { HostingPublishing } from './hosting';
+import { deployBaseline } from '../editorial/deploy';
 
 /** Said with every editable project export: a statement, never a note to review, since nothing needs doing about it. */
 const PRIVATE_FILES_LEFT_OUT = 'Private files such as .env, keys and credentials were left out.';
@@ -3690,6 +3692,36 @@ export class ExportCoordinator {
   /** Read the publishing state again once the read under way has finished. */
   private publishingNext(s: ProjectSession) {
     void Promise.resolve().then(() => this.refreshPublishing(s));
+  }
+
+  /**
+   * Whether the site bound as `bindingId` serves exactly the open project as it is now (editorial/deploy.ts), so a
+   * contributor's approval can be deployed unattended (#4341): the deployment it may replace, or why there is none.
+   */
+  async editorialBaseline(s: ProjectSession, bindingId: string): Promise<{ baseline: string; authored: string } | { reason: string }> {
+    const mode = runsOnNode(s.state.site) ? 'full' : 'static';
+    const host = await this.hosting.hostingBinding(mode).then(
+      (r) => (r.ok ? r.binding : null),
+      () => null
+    );
+    // Written in turn with any record on its way, so what is read is what the last publish left.
+    await this.publishingWrites;
+    const { records } = await readPublishRecords(s.local(PUBLISH_HISTORY_FILE));
+    const print = websitePrint(s.state);
+    const authored = await s.authoredDigest(this.authoredHashes);
+    const smoke = host?.receipt?.smoke;
+    return deployBaseline({
+      record: records[publishSlot('host', mode)],
+      bindingId,
+      bound: host && {
+        bindingId: host.id,
+        last: host.receipt ? { delivery: host.receipt.deployId } : null,
+        ...(smoke && (smoke.status === 'failed' || appRestartPending(host.receipt!)) ? { checkFailed: smoke.status } : {})
+      },
+      dir: canonicalDir(s.dir),
+      print,
+      authored
+    });
   }
 
   /** Files of the open project may have changed: look at its publishing state, and its endpoints, once they have settled. */
