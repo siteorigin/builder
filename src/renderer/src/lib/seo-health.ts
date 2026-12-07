@@ -7,6 +7,7 @@ import type { ProjectState } from '@shared/types';
 import type { SeoFinding, SeoPillar } from '@shared/seo';
 import { SEO_PILLARS } from '@shared/seo';
 import { runSeoAudit } from '@pipeline/seo-audit';
+import { applyHealthRules, healthRulesOf } from '@shared/health-rules';
 
 /** Each pillar by the name the author reads, in SEO_PILLARS order. */
 export const SEO_PILLAR_NAMES: Record<SeoPillar, string> = {
@@ -24,9 +25,10 @@ export type SeoSeverityFilter = SeoSeverity | 'all';
 /** The audit's findings, or why it could not read the project: a damaged project is Project health's to report, never a reason it cannot open. */
 export type SeoAuditResult = { ok: true; findings: SeoFinding[] } | { ok: false; message: string };
 
+/** The audit as the project's Project health rules have it (#4553): a check turned off is gone, one changed is at its level. */
 export function auditForHealth(state: ProjectState): SeoAuditResult {
   try {
-    return { ok: true, findings: runSeoAudit(state) };
+    return { ok: true, findings: applyHealthRules(runSeoAudit(state), healthRulesOf(state.manifest)) };
   } catch (e) {
     return { ok: false, message: (e as Error)?.message || String(e) };
   }

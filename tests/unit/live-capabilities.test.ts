@@ -35,6 +35,7 @@ const REFUSED_OPERATIONS = [
   'site.update',
   'brief.update',
   'handover.update',
+  'health.setRule',
   // The project's to-do list is the host's alone (#1927).
   'task.add',
   'task.update',
@@ -372,6 +373,13 @@ describe('checking a batch', () => {
     expect(checkEditBatch('copy-editor', { operations: [{ type: 'theme.applyVariation', variationId: 'ink' }] })).toMatchObject({
       ok: false
     });
+  });
+
+  it('refuses a batch that would change the project’s Project health rules, whatever comes before it (#4553)', () => {
+    for (const role of ['collaborator', 'copy-editor'] as const) {
+      const result = checkEditBatch(role, { operations: [setText, { type: 'health.setRule', code: 'SECTION_EMPTY', level: 'off' }] });
+      expect(result).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED', operationIndex: 1 } });
+    }
   });
 
   it('accepts a collaborator’s visual edits and returns them as parsed, not as sent', () => {

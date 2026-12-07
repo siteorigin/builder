@@ -121,6 +121,7 @@ import {
   customToken,
   dropNotFoundLinks,
   handoverUpdate,
+  healthSetRule,
   siteUpdate,
   taskOp,
   tokenCreate,
@@ -419,6 +420,8 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
       return briefUpdate(state, op);
     case 'handover.update':
       return handoverUpdate(state, op);
+    case 'health.setRule':
+      return healthSetRule(state, op);
     case 'task.add':
     case 'task.update':
     case 'task.setDone':

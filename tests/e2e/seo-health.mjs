@@ -211,7 +211,13 @@ assert.equal(await row('A link says only “Click here!” in the shared header.
 assert.equal(await row('The site has no sharing image.').getByRole('button', { name: 'Go to sharing image' }).count(), 1);
 // Fixed by a link from elsewhere, not on the page itself: said, with no button that would mislead.
 const unlinked = row('No link on the rest of the site leads to “Kiln hire”.');
-assert.equal(await unlinked.getByRole('button').count(), 0, 'an unlinked page has no single place to fix it');
+// Its check's options (#4553) are the only button: turning the check off or changing its severity, not a fix.
+assert.equal(
+  await unlinked.getByRole('button').and(win.locator(':not(.health-rule-menu)')).count(),
+  0,
+  'an unlinked page has no single place to fix it'
+);
+assert.equal(await unlinked.getByRole('button', { name: /^Check options: / }).count(), 1);
 assert.match(await unlinked.innerText(), /Link to it from a menu or a related page\./, 'the row says why it matters and what to do');
 // The status bar's count stays the project's own: the readiness findings are not in it. It has the starter's sample
 // contact details beside the project's own warnings, as the Export dialog reviews them (#1633).

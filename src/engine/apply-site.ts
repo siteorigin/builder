@@ -15,12 +15,14 @@ import {
   type NotFoundLink,
   type ScalarPropSchema,
   type SiteIntegrations,
-  type SiteTextFields
+  type SiteTextFields,
+  type ProjectManifest
 } from '@shared/types';
 import { isSiteLanguage, siteTextLanguage, ownSiteTextFor, SITE_TEXT_KEYS, ownSiteText, SITE_TEXT_LIMITS } from '@shared/site-text';
 import { tooLongMessage } from '@shared/text-limits';
 import { notFoundLinkLabel, notFoundLinks } from '@shared/not-found';
 import { handoverPublication } from '@shared/handover-note';
+import { healthRuleLabel, isHealthRule, ruleLevels } from '@shared/health-rules';
 import { isMotionSpeed, isPageTransition } from '@shared/motion';
 import type { Op } from '@shared/ops';
 import { normalizeColorText } from '@shared/color-names';
@@ -503,6 +505,26 @@ export function handoverUpdate(state: ProjectState, op: Op<'handover.update'>): 
       note: op.note.trim() ? op.note : '',
       ...(published ? { published } : {})
     };
+  return {};
+}
+
+/**
+ * One of Project health's rules for this project (#4553): a check turned off, or shown at another severity, kept in the
+ * manifest; `null` puts it back as it reports itself. Only a check that can be tuned (shared/health-rules.ts), never one
+ * whose findings stop the website being made. Only the rule named changes: anything else the file holds, even an entry
+ * the app can't use, is left as it is. A manifest left with no rule keeps no `healthRules` at all.
+ */
+export function healthSetRule(state: ProjectState, op: Op<'health.setRule'>): OpResult {
+  if (!isHealthRule(op.code)) fail(`${op.code} is not a Project health check that can be turned off or changed.`);
+  if (op.level !== null && op.level !== 'off' && !ruleLevels(op.code).includes(op.level))
+    fail(`“${healthRuleLabel(op.code)}” can only be turned off or on, not shown as another severity.`);
+  const raw: unknown = state.manifest.healthRules;
+  const rules: Record<string, unknown> = raw && typeof raw === 'object' && !Array.isArray(raw) ? { ...raw } : {};
+  if (op.level === null) delete rules[op.code];
+  else rules[op.code] = op.level;
+  const { healthRules: _was, ...manifest } = state.manifest;
+  void _was;
+  state.manifest = Object.keys(rules).length ? { ...manifest, healthRules: rules as ProjectManifest['healthRules'] } : manifest;
   return {};
 }
 

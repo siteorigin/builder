@@ -21,6 +21,7 @@ import { PublishPostsLiveSetting } from './PublishPostsLiveSetting';
 import { CONTENT_MODE_HINT } from '../lib/content-mode';
 import { handoverNote, handoverPublication } from '@shared/handover-note';
 import { markHandoverDocSeen } from '../lib/handover-seen';
+import { TurnedOffRulesCard } from './health/HealthRules';
 
 /** One line under each field: where the summary shows, and the one rule for notes worth knowing before writing them. */
 const HINTS = {
@@ -152,6 +153,8 @@ function ProjectFields() {
         </h3>
         <PublishPostsLiveSetting id="project-publish-posts-live" />
       </div>
+      {/* The Project health checks this project has turned off (#4553), each turned on again here as in Project health. */}
+      <TurnedOffRulesCard />
     </div>
   );
 }

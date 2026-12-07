@@ -607,6 +607,7 @@ export const OP_REACH: Record<OperationType, OpReach> = {
   'site.update': 'wider',
   'brief.update': 'wider',
   'handover.update': 'wider',
+  'health.setRule': 'wider',
   'task.add': 'wider',
   'task.update': 'wider',
   'task.setDone': 'wider',

@@ -144,6 +144,7 @@ const LOOK: Record<OperationType, Look> = {
   'site.update': 'fields',
   'brief.update': 'none',
   'handover.update': 'none',
+  'health.setRule': 'none',
   'task.add': 'none',
   'task.update': 'none',
   'task.setDone': 'none',

@@ -1,3 +1,4 @@
+import { healthRulesOf, withoutTurnedOff } from '@shared/health-rules';
 import { z } from 'zod';
 import { splitRedirectTarget } from '@shared/redirects';
 import type { OwnerRef, ProjectState } from '@shared/types';
@@ -495,7 +496,10 @@ export async function runValidateProject(a: ValidateArgs, host: ValidationHost):
   }
   if (host.signal?.aborted) return toolError('CANCELLED', 'Stopped before validation finished.');
   const extra = profile === 'project' ? [...danglingAssetReferences(state), ...files] : [];
-  const all = [...host.diagnostics(), ...compiled, ...extra].filter((d) => d.severity === 'error' || d.severity === 'warning');
+  // Never a check the team turned off in Project health (#4553): the AI is not sent after what the project chose to ignore.
+  const all = withoutTurnedOff([...host.diagnostics(), ...compiled, ...extra], healthRulesOf(state.manifest)).filter(
+    (d) => d.severity === 'error' || d.severity === 'warning'
+  );
   const narrowed = isNarrowed(scope);
   const kept = narrowed ? all.filter((d) => inNarrowing(state, scope, d)) : all;
   const errorList = kept.filter((d) => d.severity === 'error');

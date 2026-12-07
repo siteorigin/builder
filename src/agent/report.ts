@@ -1385,6 +1385,9 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
       case 'handover.update':
         // Never sent by a run: the session refuses it from one.
         return plain(op, 'Changed the handover note', view({ kind: 'brief', field: 'handover' }));
+      case 'health.setRule':
+        // Never sent by a run either: the session refuses it from one.
+        return plain(op, 'Changed a Project health check');
       // The to-do list (#1928): each task by its title, linked to Notes & tasks, where the list is.
       case 'task.add':
         return add(op, `task:add:${op.taskId}`, () => `Added task ${quoted(cutTitle(op.title))}`, TASKS_LINK);

@@ -79,6 +79,7 @@ import { EXPORT_HISTORY_FILE, keptExports, writeExportHistory, type ExportHistor
 import { archivePages, deliveredArchives } from '@shared/archives';
 import { NOT_FOUND_FILE } from '@shared/not-found';
 import { placeholderImageCount, publicUrlNote } from '@generator/checks';
+import { isRuleOff } from '@shared/health-rules';
 import { otherHostsFiles, VERCEL_CONFIG_FILE } from '@generator/host-redirects';
 import { publishDeployTarget, runsOnNode } from '@shared/deploy-target';
 import { ownServerHook } from '../project/server-hook';
@@ -1160,19 +1161,21 @@ export class ExportCoordinator {
       // Its README and notices say what it has now: no drafts, no originals, no sources to sync.
       if (clean) await finishExportedSource(folder, handed, null, await this.hosting.handoverHost(s));
       // The forms the published site shows that visitors cannot send, each leading to its settings.
-      notes.push(...websiteFormNotes(snap.state));
+      notes.push(...websiteFormNotes(snap.state, { ruled: true }));
       // A Site search the published site shows that would ask SearchSocket with no address that works (#1903).
       const searchFails = searchSocketNote(snap.state);
       if (searchFails) notes.push(searchFails);
       warn(...hostRuleMessages(live));
+      // A check the project turned off in Project health (#4553) is not said here either.
+      const on = (code: string) => !isRuleOff(live.manifest, code);
       warn(
         ...(clean ? [] : draftSourceNotes(snap.state)),
         ...sectionLinkWarnings(live),
-        ...blankPageWarnings(live),
-        ...unlinkedButtonWarnings(live),
-        ...unlinkedMenuLinkWarnings(live),
-        ...emptySectionWarnings(live),
-        ...formNameWarnings(live),
+        ...(on('PAGE_EMPTY') ? blankPageWarnings(live) : []),
+        ...(on('BUTTON_UNLINKED') ? unlinkedButtonWarnings(live) : []),
+        ...(on('MENU_LINK_UNLINKED') ? unlinkedMenuLinkWarnings(live) : []),
+        ...(on('SECTION_EMPTY') ? emptySectionWarnings(live) : []),
+        ...(on('FORM_NAME_DUPLICATE') ? formNameWarnings(live) : []),
         ...runtimeFontWarnings(live)
       );
       // The library files only drafts use, which a build of the handoff would publish from static/ (#1450): held apart
@@ -2684,12 +2687,14 @@ export class ExportCoordinator {
     // Held, the website has neither (#2616).
     const searchFails = holding ? null : searchSocketNote(state);
     notes.unshift(
-      ...(holding ? [] : withHostFormNotes(websiteFormNotes(state), hostFormNotes(state, opts.deploy?.provider))),
+      ...(holding ? [] : withHostFormNotes(websiteFormNotes(state, { ruled: true }), hostFormNotes(state, opts.deploy?.provider))),
       ...(searchFails ? [searchFails] : [])
     );
     const noPublicUrl = publicUrlNote(state);
     if (noPublicUrl) notes.push(noPublicUrl);
-    const placeholders = placeholderImageCount(live);
+    // A check the project turned off in Project health (#4553) is not said here either.
+    const on = (code: string) => !isRuleOff(live.manifest, code);
+    const placeholders = on('IMAGE_UNFILLED') ? placeholderImageCount(live) : 0;
     if (placeholders)
       warn(
         placeholders === 1
@@ -2698,12 +2703,12 @@ export class ExportCoordinator {
       );
     // The holding page has no content of its own to be blank (#2616).
     warn(
-      ...(holding ? [] : blankPageWarnings(live)),
-      ...unlinkedButtonWarnings(live),
-      ...unlinkedMenuLinkWarnings(live),
-      ...emptySectionWarnings(live)
+      ...(holding || !on('PAGE_EMPTY') ? [] : blankPageWarnings(live)),
+      ...(on('BUTTON_UNLINKED') ? unlinkedButtonWarnings(live) : []),
+      ...(on('MENU_LINK_UNLINKED') ? unlinkedMenuLinkWarnings(live) : []),
+      ...(on('SECTION_EMPTY') ? emptySectionWarnings(live) : [])
     );
-    notes.push(...formNameNotes(live));
+    if (on('FORM_NAME_DUPLICATE')) notes.push(...formNameNotes(live));
     warn(...runtimeFontWarnings(live));
     const absent = new Set(missingFiles.filter((m) => m.missing.original).map((m) => m.asset.id));
     warn(...assetSizeWarnings(website, omitted, absent));

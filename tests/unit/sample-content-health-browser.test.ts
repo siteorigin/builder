@@ -30,20 +30,34 @@ const ENTRY = [
   // Opened at a section when a test asks, as the Export dialog's line opens it at its warnings (#4050).
   "flushSync(() => useStore.setState({ screen: 'editor', modal: window.__section ? { kind: 'health', section: window.__section } : { kind: 'health' }, keptSampleContent: [], snapshot: snapshot(window.__diagnostics) }));",
   "flushSync(() => createRoot(document.getElementById('root')).render(h(HealthModal)));",
-  // The project as main sends it again, without what was kept.
-  'window.__send = (diagnostics) => flushSync(() => useStore.setState({ snapshot: snapshot(diagnostics) }));',
+  // The project as main sends it again, without what was kept; `extra` sets its revision and History when a test needs them.
+  'window.__send = (diagnostics, extra) => flushSync(() => useStore.setState({ snapshot: { ...snapshot(diagnostics), ...extra } }));',
   'window.__kept = () => useStore.getState().keptSampleContent;',
   'window.__where = () => [useStore.getState().modal, useStore.getState().leftTab];'
 ].join('\n');
 
-/** The preload bridge: every call answers nothing, and each workspace state saved is recorded on window.__saved. */
+/**
+ * The preload bridge: every call answers nothing, and each workspace state saved is recorded on window.__saved; each
+ * edit applied (window.__applied) and History step undone (window.__undone) is recorded and answered as done.
+ */
 const BRIDGE = `
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
     apply: () => any('')
   });
   window.__saved = [];
-  const project = new Proxy({}, { get: (_, key) => (key === 'saveLocalState' ? async (state, key) => void window.__saved.push([state, key]) : any('project.' + String(key))) });
+  window.__applied = [];
+  window.__undone = [];
+  const own = {
+    saveLocalState: async (state, key) => void window.__saved.push([state, key]),
+    resolveConflict: async () => ({ ok: true, saved: [] }),
+    apply: async (batch, opts) => (window.__applied.push([batch, opts?.label]), { ok: true, revision: 2, entryId: 'e' + window.__applied.length }),
+    undoEntry: async (entryId, key) => (
+      window.__undone.push([entryId, key]),
+      window.__refuseUndo ? { ok: false, revision: 2, error: { code: 'CONFLICT', message: 'That step can’t be undone on its own.' } } : { ok: true, revision: 3 }
+    )
+  };
+  const project = new Proxy({}, { get: (_, key) => (Object.hasOwn(own, key) ? own[key] : any('project.' + String(key))) });
   window.builder = new Proxy({}, { get: (_, key) => (key === 'project' ? project : key === 'then' ? undefined : any(String(key))) });
 `;
 
@@ -128,6 +142,10 @@ describe.skipIf(!browserInstalled)('sample content in Project health (#1640)', {
   const items = () => panel().locator('.health-row');
   const row = (text: string) => items().filter({ hasText: text });
   const toggle = (place: string) => panel().locator('.sample-area-toggle', { hasText: place });
+  /** A row's own actions, without its check's options (#4553), which every advisory row ends with. */
+  const actions = (r: ReturnType<Page['locator']>) => r.getByRole('button').and(page.locator(':not(.health-rule-menu)'));
+  /** The footer's receipt that says something (the other stays mounted, empty, so its first words are said). */
+  const receipt = () => page.locator('.health-receipt-item:not(.empty) .health-receipt-text');
 
   it('lists each finding apart from the warnings, with the way to its field and a way to keep it, and remembers the one kept', async () => {
     await open();
@@ -145,9 +163,9 @@ describe.skipIf(!browserInstalled)('sample content in Project health (#1640)', {
     expect(await toggle('Home page').getAttribute('aria-expanded')).toBe('true');
     const heading = 'Calm, considered spaces for everyday life';
     const kept = found.find((d) => d.message.includes(heading))!;
-    await expect.poll(() => row(heading).getByRole('button').allTextContents()).toEqual(['Go to field', ' Fix with AI', 'Keep as is']);
+    await expect.poll(() => actions(row(heading)).allTextContents()).toEqual(['Go to field', ' Fix with AI', 'Keep as is']);
     expect(await row(heading).locator('.sample-what').textContent()).toBe('Heading');
-    expect(await row('Site description').getByRole('button').allTextContents()).toEqual([
+    expect(await actions(row('Site description')).allTextContents()).toEqual([
       'Go to Default search description',
       ' Fix with AI',
       'Keep as is'
@@ -172,7 +190,7 @@ describe.skipIf(!browserInstalled)('sample content in Project health (#1640)', {
 
   it('offers Site details for each contact detail the publisher has none of, and not once it has its own (#4114)', async () => {
     await open();
-    const buttons = async () => Promise.all((await review().all()).map((r) => r.getByRole('button').allTextContents()));
+    const buttons = async () => Promise.all((await review().all()).map((r) => actions(r).allTextContents()));
     const choices = ['Go to Site details', 'Replace everywhere…', 'Keep it'];
     expect(await buttons()).toEqual([choices, choices, choices]);
     // The publisher gives an email of its own while the pages still show the sample: that row is as before.
@@ -194,11 +212,147 @@ describe.skipIf(!browserInstalled)('sample content in Project health (#1640)', {
       `window.__send(${json([{ severity: 'warning', code: 'ASSET_LARGE', message: 'Tour is 10.7 MB.', owner: { kind: 'asset', id: 'a_tour' } }])})`
     );
     const large = warnings().filter({ hasText: 'Tour is 10.7 MB.' });
-    await expect.poll(() => large.getByRole('button').allTextContents()).toEqual(['Open in Assets']);
+    await expect.poll(() => actions(large).allTextContents()).toEqual(['Open in Assets']);
     await page.evaluate(`window.__shown = []; window.addEventListener('builder-show-asset', (e) => window.__shown.push(e.detail.assetId))`);
     await large.getByRole('button', { name: 'Open in Assets' }).click();
     expect(await page.evaluate('window.__shown')).toEqual(['a_tour']);
     expect(await page.evaluate('window.__where()')).toEqual([null, 'assets']);
+  });
+
+  it('offers a warning’s check options, and shows a check the project changed at its level or folds it away turned off (#4553)', async () => {
+    await open();
+    await page.evaluate(
+      `window.__project.assets.assets.a_tour = { id: 'a_tour', name: 'Tour', kind: 'video', mime: 'video/mp4', bytes: 11_200_000 }`
+    );
+    const large = { severity: 'warning', code: 'ASSET_LARGE', message: 'Tour is 10.7 MB.', owner: { kind: 'asset', id: 'a_tour' } };
+    await page.evaluate(`window.__send(${json([large])})`);
+    const tour = (group: string) => page.locator(`[data-group="${group}"] .health-row`).filter({ hasText: 'Tour is 10.7 MB.' });
+    await tour('warnings').getByRole('button', { name: 'Check options: Large files' }).click();
+    const menu = page.getByRole('menu');
+    await menu.waitFor();
+    expect(await menu.getByRole('menuitem', { name: /^Turn off/ }).count()).toBe(1);
+    expect(await menu.getByRole('menuitemradio').allTextContents()).toEqual(['Error', 'Warning', 'Info']);
+    expect(await menu.getByRole('menuitemradio', { name: 'Warning', checked: true }).count()).toBe(1);
+    await page.keyboard.press('Escape');
+    expect(await page.getByTestId('health-turned-off').count()).toBe(0);
+
+    // Choosing one saves it to the project, with its Undo in the footer, reachable while Project health is open.
+    await tour('warnings').getByRole('button', { name: 'Check options: Large files' }).click();
+    await page.getByRole('menuitem', { name: /^Turn off/ }).click();
+    await expect
+      .poll(() => page.evaluate('window.__applied'))
+      .toEqual([[{ operations: [{ type: 'health.setRule', code: 'ASSET_LARGE', level: 'off' }] }, 'Turn off “Large files”']]);
+    await expect.poll(() => receipt().textContent()).toBe('Turned off “Large files” for this project.');
+    // History's refusal is said in its place, and the change stays.
+    await page.evaluate('window.__refuseUndo = true');
+    await page.locator('.health-receipt').getByRole('button', { name: 'Undo' }).click();
+    await expect.poll(() => receipt().textContent()).toBe('That step can’t be undone on its own.');
+    expect(await page.locator('.health-receipt').getByRole('button', { name: 'Undo' }).count()).toBe(0);
+    expect(await page.evaluate('window.__undone')).toEqual([['e1', 'w1']]);
+    // A severity is kept as chosen, even the one the check reports, since one check can report both.
+    await tour('warnings').getByRole('button', { name: 'Check options: Large files' }).click();
+    await page.getByRole('menuitemradio', { name: 'Warning' }).click();
+    await expect
+      .poll(() => page.evaluate('window.__applied.at(-1)[0].operations'))
+      .toEqual([{ type: 'health.setRule', code: 'ASSET_LARGE', level: 'warning' }]);
+
+    // Shown as a problem: listed with the problems, its options still offered, since its check reports a warning.
+    await page.evaluate(
+      `window.__project.manifest = { ...window.__project.manifest, healthRules: { ASSET_LARGE: 'error' } }; window.__send(${json([large])})`
+    );
+    await expect.poll(() => tour('problems').count()).toBe(1);
+    expect(await tour('warnings').count()).toBe(0);
+    expect(await tour('problems').getByRole('button', { name: 'Check options: Large files' }).count()).toBe(1);
+
+    // Turned off: gone from every list, and listed last with a switch to turn it on again.
+    await page.evaluate(
+      `window.__project.manifest = { ...window.__project.manifest, healthRules: { ASSET_LARGE: 'off' } }; window.__send(${json([large])})`
+    );
+    await expect.poll(() => page.locator('.health-row').filter({ hasText: 'Tour is 10.7 MB.' }).count()).toBe(0);
+    const folded = page.getByTestId('health-turned-off');
+    expect(await folded.locator('summary').textContent()).toBe('Turned off (1)');
+    expect(await folded.getAttribute('open')).toBeNull();
+    await folded.locator('summary').click();
+    const again = folded.getByRole('switch', { name: 'Large files' });
+    expect(await again.getAttribute('aria-checked')).toBe('false');
+    expect(await again.isEnabled()).toBe(true);
+  });
+
+  it('offers a rule change’s Undo only while History can take it back, and says it undone once History has (#4553)', async () => {
+    await open();
+    const large = { severity: 'warning', code: 'ASSET_LARGE', message: 'Tour is 10.7 MB.', owner: { kind: 'asset', id: 'a_tour' } };
+    await page.evaluate(
+      `window.__project.assets.assets.a_tour = { id: 'a_tour', name: 'Tour', kind: 'video', mime: 'video/mp4', bytes: 11_200_000 }; window.__send(${json([large])})`
+    );
+    await page.getByRole('button', { name: 'Check options: Large files' }).click();
+    await page.getByRole('menuitem', { name: /^Turn off/ }).click();
+    await expect.poll(() => receipt().textContent()).toBe('Turned off “Large files” for this project.');
+    const undo = () => page.locator('.health-receipt').getByRole('button', { name: 'Undo' });
+    // The project arrives with the check off and the change as History's newest step: still offered back.
+    const entry = (id: string, applied: boolean) => ({ id, label: id, source: 'user', time: '', revision: 2, applied });
+    const send = (revision: number, entries: object[]) =>
+      page.evaluate(
+        `window.__project.manifest = { ...window.__project.manifest, healthRules: { ASSET_LARGE: 'off' } }; window.__send(${json([large])}, ${json({ revision, history: { canUndo: true, canRedo: false, entries } })})`
+      );
+    await send(2, [entry('e1', true)]);
+    expect(await page.locator('.health-row').filter({ hasText: 'Tour is 10.7 MB.' }).count()).toBe(0);
+    expect(await undo().count()).toBe(1);
+    // An edit made since is History's newest step: a rule change is only undone as the newest, so nothing is offered.
+    await send(3, [entry('e1', true), entry('e2', true)]);
+    await expect.poll(() => undo().count()).toBe(0);
+    expect(await receipt().count()).toBe(0);
+    // That edit undone, the rule change is the newest again.
+    await send(4, [entry('e1', true), entry('e2', false)]);
+    await expect.poll(() => undo().count()).toBe(1);
+    // Undone: said only once History has taken it back, and the receipt goes with it.
+    await undo().click();
+    await expect.poll(() => page.evaluate('window.__undone')).toEqual([['e1', 'w1']]);
+    await expect.poll(() => receipt().textContent()).toBe('Change undone.');
+    expect(await undo().count()).toBe(0);
+    await expect.poll(() => page.evaluate('document.activeElement?.classList.contains("health-summary")')).toBe(true);
+  });
+
+  it('takes back an earlier removal’s Undo once a rule change is History’s newest step (#4553)', async () => {
+    await open();
+    // A code component whose file was deleted outside the app, removed from the project here: its Undo takes back
+    // History's newest step.
+    const path = 'src/lib/components/Promo.svelte';
+    const conflict = {
+      path,
+      reason: 'Its file was deleted.',
+      kind: 'canonical',
+      diskMissing: true,
+      deletedCode: { definitionId: 'cmp_promo' }
+    };
+    const large = { severity: 'warning', code: 'ASSET_LARGE', message: 'Tour is 10.7 MB.', owner: { kind: 'asset', id: 'a_tour' } };
+    await page.evaluate(
+      `window.__project.components.cmp_promo = { id: 'cmp_promo', name: 'Promo', kind: 'code', sourcePath: ${json(path)}, props: [] };
+       window.__project.assets.assets.a_tour = { id: 'a_tour', name: 'Tour', kind: 'video', mime: 'video/mp4', bytes: 11_200_000 };
+       window.__send(${json([large])}, { conflicts: [${json(conflict)}] })`
+    );
+    await page.getByRole('button', { name: 'Remove Promo' }).click();
+    const undos = () => page.locator('.health-receipt').getByRole('button', { name: 'Undo' });
+    await expect.poll(() => receipt().allTextContents()).toEqual(['Promo was removed.']);
+    expect(await undos().count()).toBe(1);
+    // A rule changed since: History's newest step is the rule change, so only its own Undo is offered.
+    await page.getByRole('button', { name: 'Check options: Large files' }).click();
+    await page.getByRole('menuitem', { name: /^Turn off/ }).click();
+    await expect.poll(() => receipt().allTextContents()).toEqual(['Promo was removed.', 'Turned off “Large files” for this project.']);
+    expect(await undos().count()).toBe(1);
+    await undos().click();
+    await expect.poll(() => page.evaluate('window.__undone')).toEqual([['e1', 'w1']]);
+  });
+
+  it('lists a read-only project’s checks turned off with no way to change them (#4553)', async () => {
+    await open(true);
+    await page.evaluate(
+      `window.__project.manifest = { ...window.__project.manifest, healthRules: { SECTION_EMPTY: 'off' } }; window.__send([])`
+    );
+    const folded = page.getByTestId('health-turned-off');
+    await expect.poll(() => folded.locator('summary').textContent()).toBe('Turned off (1)');
+    await folded.locator('summary').click();
+    expect(await folded.getByRole('switch', { name: 'Empty sections' }).isDisabled()).toBe(true);
+    expect(await page.locator('.health-rule-menu').count()).toBe(0);
   });
 
   it('notes an image whose AI-written alt text is unchecked, with its name first, and opens it in Assets (#4263)', async () => {
@@ -212,7 +366,7 @@ describe.skipIf(!browserInstalled)('sample content in Project health (#1640)', {
     );
     const note = page.locator('[data-group="notes"] .health-row').filter({ hasText: message.slice('Door '.length) });
     await expect.poll(() => note.locator('strong').allTextContents()).toEqual(['Door']);
-    expect(await note.getByRole('button').allTextContents()).toEqual(['Open in Assets']);
+    expect(await actions(note).allTextContents()).toEqual(['Open in Assets']);
     await page.evaluate(`window.__shown = []; window.addEventListener('builder-show-asset', (e) => window.__shown.push(e.detail.assetId))`);
     await note.getByRole('button', { name: 'Open in Assets' }).click();
     expect(await page.evaluate('window.__shown')).toEqual(['a_door']);

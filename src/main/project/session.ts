@@ -2128,6 +2128,13 @@ export class ProjectSession extends EventEmitter {
               revision: this.revision,
               error: { code: 'SCOPE_MISMATCH', message: 'The site’s author profiles can only be changed in the editor.', recoverable: true }
             };
+          // Project health's rules (#4553) are the team's choice of what to be told about: changed in the editor alone.
+          if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'health.setRule'))
+            return {
+              ok: false,
+              revision: this.revision,
+              error: { code: 'SCOPE_MISMATCH', message: 'Project health checks can only be changed in the editor.', recoverable: true }
+            };
           // The handover note is the author's word to whoever the project goes to (#2406): written in the editor alone.
           if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'handover.update'))
             return {

@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import { CircleCheck, Info, TriangleAlert } from 'lucide-react';
+import { CircleAlert, CircleCheck, Info, TriangleAlert } from 'lucide-react';
 import {
   BUDGETED_KINDS,
   KIND_NAMES,
@@ -12,6 +12,21 @@ import { setState } from '../../store';
 import { AiHandoffButton } from '../../components/AiHandoff';
 import { Disclosure as Fold, Facts } from '../../components/ui';
 import { HealthRow, Disclosure } from './parts';
+
+/**
+ * A finding to look at (a warning, or a problem as a project's Project health rules may show one: #4553), as against a
+ * note. Out of date, it keeps its icon in neutral ink: it was found at the last export, not now.
+ */
+const raised = (f: PerformanceFinding) => f.severity !== 'info';
+function findingLook(f: PerformanceFinding, stale: boolean) {
+  const error = f.severity === 'error';
+  const warn = f.severity === 'warning';
+  return {
+    tone: stale || !(error || warn) ? ('quiet' as const) : error ? ('danger' as const) : ('warn' as const),
+    icon: error ? <CircleAlert /> : warn ? <TriangleAlert /> : <Info />,
+    said: error || warn ? `${error ? 'Problem' : 'Warning'}${stale ? ' at the last export' : ''}: ` : 'Note: '
+  };
+}
 
 /** What a finding is, in a few words, for the row it is on: the whole of it is in the row's details. */
 function findingLead(f: PerformanceFinding, p: PagePerformance | null, budgets: PerformanceStatus['report']['budgets']): string | null {
@@ -51,20 +66,21 @@ function SiteFindingRow({
   budgets: PerformanceStatus['report']['budgets'];
   stale: boolean;
 }) {
-  const warn = f.severity === 'warning';
+  const look = findingLook(f, stale);
   const lead = findingLead(f, null, budgets);
   if (!lead) return <PerformanceRow finding={f} stale={stale} />;
   return (
     <HealthRow
-      tone={warn && !stale ? 'warn' : 'quiet'}
-      icon={warn ? <TriangleAlert /> : <Info />}
+      tone={look.tone}
+      icon={look.icon}
+      rule={f}
       details={
         <Disclosure label="What to change" summaryLabel={`What to change: ${lead}`}>
           <p className="health-kept">{f.message}</p>
         </Disclosure>
       }
     >
-      <span className="sr-only">{warn ? (stale ? 'Warning at the last export: ' : 'Warning: ') : 'Note: '}</span>
+      <span className="sr-only">{look.said}</span>
       <strong>Whole website</strong>
       <span className="health-hint">{lead}</span>
     </HealthRow>
@@ -76,10 +92,10 @@ function SiteFindingRow({
  * triangle in neutral ink: it was found at the last export, not now.
  */
 function PerformanceRow({ finding: f, stale }: { finding: PerformanceFinding; stale: boolean }) {
-  const warn = f.severity === 'warning';
+  const look = findingLook(f, stale);
   return (
-    <HealthRow tone={warn && !stale ? 'warn' : 'quiet'} icon={warn ? <TriangleAlert /> : <Info />}>
-      <span className="sr-only">{warn ? (stale ? 'Warning at the last export: ' : 'Warning: ') : 'Note: '}</span>
+    <HealthRow tone={look.tone} icon={look.icon} rule={f}>
+      <span className="sr-only">{look.said}</span>
       {f.message}
     </HealthRow>
   );
@@ -99,7 +115,7 @@ function pageBytes(p: PagePerformance, budgets: PerformanceStatus['report']['bud
 export function performanceWarnings(status: PerformanceStatus | null): number {
   if (!status) return 0;
   const { report } = status;
-  return [...report.findings, ...report.pages.flatMap((p) => p.findings)].filter((f) => f.severity === 'warning').length;
+  return [...report.findings, ...report.pages.flatMap((p) => p.findings)].filter(raised).length;
 }
 
 /** One page of the report: its download by kind, and below it, its findings, largest files and fonts. */
@@ -112,7 +128,7 @@ function PerformancePage({
   budgets: PerformanceStatus['report']['budgets'];
   stale: boolean;
 }) {
-  const warnings = p.findings.filter((f) => f.severity === 'warning');
+  const warnings = p.findings.filter(raised);
   const leads = [...new Set(warnings.map((f) => findingLead(f, p, budgets) ?? f.message))];
   const name = p.title ? `${p.title} (${p.route})` : p.route;
   if (p.status === 'unmeasured')
@@ -225,7 +241,7 @@ export function PerformanceReadiness({ status }: { status: PerformanceStatus | n
   const { report, stale } = status;
   const warnings = performanceWarnings(status);
   // Pages with warnings, and those not measured or measured only in part, before the rest.
-  const flagged = report.pages.filter((p) => p.status === 'unmeasured' || !p.complete || p.findings.some((f) => f.severity === 'warning'));
+  const flagged = report.pages.filter((p) => p.status === 'unmeasured' || !p.complete || p.findings.some(raised));
   const fine = report.pages.filter((p) => !flagged.includes(p));
   // When the last export was: its time, with its day when that wasn't today.
   const at = new Date(report.measuredAt);

@@ -642,6 +642,20 @@
     width: 13px;
     height: 13px;
   }
+  /* A finding's check options (#4553): a quiet icon button after its row's actions. */
+  .health-actions .health-rule-menu {
+    padding-inline: 4px;
+    color: var(--text-2);
+  }
+  /* The checks this project has turned off, folded at the foot of Project health. */
+  .health-turned-off {
+    margin-top: 12px;
+  }
+  .health-turned-off-list {
+    display: grid;
+    gap: 6px;
+    margin-top: 6px;
+  }
   .health-path {
     display: block;
     width: fit-content;

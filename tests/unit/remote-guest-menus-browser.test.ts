@@ -275,7 +275,13 @@ describe.skipIf(!browserInstalled)('the Command Menu and Project health for a li
       warnings: await page.locator('[data-group="warnings"] .health-row').count(),
       buttons: new Set((await page.locator('.health-body button').allTextContents()).map((t) => t.trim())),
       keeps: await samples.locator('.sample-keep').count(),
-      siteRow: await samples.locator('.health-row', { hasText: 'Site description' }).getByRole('button').allTextContents()
+      // A row's own actions; its check's options (#4553) are counted on their own.
+      siteRow: await samples
+        .locator('.health-row', { hasText: 'Site description' })
+        .getByRole('button')
+        .and(page.locator(':not(.health-rule-menu)'))
+        .allTextContents(),
+      ruleMenus: await page.locator('.health-body .health-rule-menu').count()
     };
   };
 
@@ -294,6 +300,8 @@ describe.skipIf(!browserInstalled)('the Command Menu and Project health for a li
       for (const host of ['Open in Assets', 'Reinstall', 'Keep it', 'Keep as is', 'Keep all', 'Keep these', 'Fix with AI'])
         expect(seen.buttons.has(host), host).toBe(false);
       expect(seen.keeps).toBe(0);
+      // Turning a check off or changing its severity is the host's: the project's rules are the team's (#4553).
+      expect(seen.ruleMenus).toBe(0);
       // A site setting opens in Site styles, which a copy editor does not have.
       expect(seen.siteRow).toEqual(role === 'copy-editor' ? [] : ['Go to Default search description']);
       // Site details, where an empty publisher detail is entered (#4114), is offered where the role reaches it.
@@ -310,6 +318,7 @@ describe.skipIf(!browserInstalled)('the Command Menu and Project health for a li
     const seen = await health();
     for (const own of ['Open in Assets', 'Reinstall', 'Keep it', 'Show headings']) expect(seen.buttons.has(own), own).toBe(true);
     expect(seen.keeps).toBeGreaterThan(0);
+    expect(seen.ruleMenus).toBeGreaterThan(0);
     expect(seen.siteRow).toEqual(['Go to Default search description', ' Fix with AI', 'Keep as is']);
     expect(seen.buttons.has('Replace everywhere…') || seen.buttons.has('Replace on pages…')).toBe(true);
     expect(seen.buttons.has('Find on pages…')).toBe(false);

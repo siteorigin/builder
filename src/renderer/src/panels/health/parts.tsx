@@ -10,6 +10,8 @@ import { goToShellPart, pageOutOfSight, selectPage } from '../../lib/actions';
 import { openEditorDestination } from '../../lib/open-destination';
 import { guestCanSend, type SeoHandoff } from '@shared/seoHandoff';
 import { Disclosure as Fold, claimDialogFocus } from '../../components/ui';
+import type { RuledFinding } from '@shared/health-rules';
+import { HealthRuleMenu } from './HealthRules';
 
 export const capitalise = (s: string) => s.replace(/^\p{Ll}/u, (ch) => ch.toUpperCase());
 
@@ -86,7 +88,8 @@ export function HealthRow({
   details,
   children,
   sample,
-  item
+  item,
+  rule
 }: {
   tone: Tone;
   icon: ReactNode;
@@ -95,8 +98,10 @@ export function HealthRow({
   children: ReactNode;
   /** A sample item's key (keptSampleKey), to find its row again. */ sample?: string;
   /** What the row is about (`conflict:{path}`, `contact:{kind}`), for finding it again after the list changes. */ item?: string;
+  /** The finding whose check the row's menu turns off or shows at another severity (#4553), when it can be. */ rule?: RuledFinding;
 }) {
   const textId = useId();
+  const menu = rule ? <HealthRuleMenu finding={rule} /> : null;
   return (
     <li className={`health-row ${tone}`} data-sample={sample} data-item={item}>
       <span className="health-icon" aria-hidden="true">
@@ -105,9 +110,10 @@ export function HealthRow({
       <div className="health-text" id={textId}>
         {children}
       </div>
-      {actions && (
+      {(actions || menu) && (
         <div className="health-actions" role="group" aria-labelledby={textId}>
           {actions}
+          {menu}
         </div>
       )}
       {details && <div className="health-below">{details}</div>}

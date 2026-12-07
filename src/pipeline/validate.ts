@@ -1,4 +1,5 @@
 import type { ExportNote } from '@shared/api';
+import { healthRulesOf, withoutTurnedOff } from '@shared/health-rules';
 import { ASSET_ALT_UNCHECKED, altUnchecked } from '@shared/asset-alt';
 import { isLinkedFileKind } from '@shared/document-files';
 import { isCalendarDate, isDateFieldValue } from '@shared/dates';
@@ -2270,9 +2271,14 @@ function localLinkHost(value: unknown): string | null {
   }
 }
 
-/** The website's forms visitors cannot send (websiteFormProblems) as export notes, each leading to its form's settings. */
-export function websiteFormNotes(state: ProjectState): ExportNote[] {
-  return websiteFormProblems(state).flatMap((d): ExportNote[] =>
+/**
+ * The website's forms visitors cannot send (websiteFormProblems) as export notes, each leading to its form's settings.
+ * `ruled` leaves out a check the project turned off in Project health (#4553), for a note being made now; an earlier
+ * export's receipt reads them all, so a note turned off since is not taken for one fixed.
+ */
+export function websiteFormNotes(state: ProjectState, { ruled = false }: { ruled?: boolean } = {}): ExportNote[] {
+  const problems = websiteFormProblems(state);
+  return (ruled ? withoutTurnedOff(problems, healthRulesOf(state.manifest)) : problems).flatMap((d): ExportNote[] =>
     d.owner && d.nodeId
       ? [
           {
