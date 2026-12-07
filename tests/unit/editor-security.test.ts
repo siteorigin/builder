@@ -192,10 +192,42 @@ describe("the editor's content security policy", () => {
       expect(withEditorHeaders(new Response('<p>'), path).headers.get('content-security-policy'), path).toBe(editorCsp(false));
   });
 
+  it("is sent as a header with each of the built editor's worker scripts, which run under their own (#4277)", async () => {
+    for (const path of ['/out/renderer/assets/workers/project-state.worker-a1B2.js', 'C:\\app\\out\\renderer\\assets\\workers\\x-1.js']) {
+      const res = withEditorHeaders(new Response('export {}', { status: 200, headers: { 'Content-Type': 'text/javascript' } }), path);
+      expect(res.headers.get('content-security-policy'), path).toBe(editorCsp(false));
+      expect(res.headers.get('content-type'), path).toBe('text/javascript');
+      expect(await res.text()).toBe('export {}');
+    }
+  });
+
   it('leaves every other file exactly as it was fetched', () => {
     const script = new Response('export {}', { headers: { 'Content-Type': 'text/javascript' } });
-    expect(withEditorHeaders(script, '/out/renderer/assets/index-a1.js')).toBe(script);
-    expect(withEditorHeaders(script, '/out/renderer/assets/page.html.js')).toBe(script);
+    for (const path of [
+      '/out/renderer/assets/index-a1.js',
+      '/out/renderer/assets/page.html.js',
+      // Only the workers' own scripts: not their source maps, nor anything else that happens to be named for them.
+      '/out/renderer/assets/workers/project-state.worker-a1.js.map',
+      '/out/renderer/assets/workers/nested/x.js',
+      '/out/renderer/assets/my-workers/x.js'
+    ])
+      expect(withEditorHeaders(script, path), path).toBe(script);
+  });
+
+  it("has the development server send the development policy with each worker's script, and nothing else", () => {
+    let middleware: ((req: { url?: string }, res: { setHeader(n: string, v: string): void }, next: () => void) => void) | undefined;
+    editorCspPlugin().configureServer({ middlewares: { use: (fn) => void (middleware = fn) } });
+    const sent = (url: string) => {
+      const headers: Record<string, string> = {};
+      let next = false;
+      middleware!({ url }, { setHeader: (n, v) => void (headers[n] = v) }, () => void (next = true));
+      expect(next, url).toBe(true);
+      return headers['Content-Security-Policy'];
+    };
+    expect(sent('/src/lib/project-worker/project-state.worker.ts?worker_file&type=module')).toBe(editorCsp(true));
+    expect(sent('/src/lib/x.ts?type=module&worker_file')).toBe(editorCsp(true));
+    for (const url of ['/src/main.tsx', '/src/lib/project-worker/project-state.worker.ts', '/src/x.ts?worker_files', '/@vite/env'])
+      expect(sent(url), url).toBeUndefined();
   });
 
   it("is put first in the page's head, by the build, not written into index.html", () => {

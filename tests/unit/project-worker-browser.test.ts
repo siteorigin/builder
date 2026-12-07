@@ -156,12 +156,14 @@ describe.skipIf(!browserInstalled)('the project worker in a browser (#4277)', { 
   afterEach(async () => {
     await context?.close();
     context = null;
-    expect(errors).toEqual([]);
+    // The editor's own errors only: the worker refused another origin on purpose.
+    expect(errors.filter((e) => !/elsewhere\.test/.test(e))).toEqual([]);
     errors = [];
   });
 
   const load = async (url: string, serve?: (ctx: BrowserContext) => Promise<void>): Promise<Page> => {
     context = await browser.newContext();
+    await context.route('http://elsewhere.test/**', (route) => route.fulfill({ headers: { 'access-control-allow-origin': '*' }, body: 'reached' }));
     await serve?.(context);
     await context.addInitScript(BRIDGE);
     await context.addInitScript(({ project, packs }) => Object.assign(window, { __project: project, __packs: packs }), { project, packs });
@@ -181,15 +183,17 @@ describe.skipIf(!browserInstalled)('the project worker in a browser (#4277)', { 
       (u) => fetch(u).then((r) => ({ type: r.headers.get('content-type'), csp: r.headers.get('content-security-policy') })),
       url
     );
-  /** Whether the worker itself may evaluate a string: never, under the editor's policy. */
-  const evalIn = (w: Worker) =>
-    w.evaluate(() => {
-      try {
-        return String((0, eval)('1 + 1'));
-      } catch (e) {
-        return (e as Error).name;
-      }
-    });
+  /**
+   * Whether the worker itself may reach another origin: never, under the editor's policy (connect-src 'self'), which
+   * only the worker's own script can have brought it. The other origin answers anyone who reaches it.
+   */
+  const reachesElsewhere = (w: Worker) =>
+    w.evaluate(() =>
+      fetch('http://elsewhere.test/x').then(
+        (r) => r.text(),
+        (e: Error) => e.name
+      )
+    );
 
   /** The questions and lifecycle both servings must get right. */
   async function exercise(p: Page, workerUrl: RegExp, policy: string) {
@@ -209,7 +213,7 @@ describe.skipIf(!browserInstalled)('the project worker in a browser (#4277)', { 
     expect(p.workers()).toEqual([worker]);
     expect(worker.url()).toMatch(workerUrl);
     expect(await headersOf(p, worker.url())).toEqual({ type: expect.stringMatching(/^text\/javascript/), csp: policy });
-    expect(await evalIn(worker)).toBe('EvalError');
+    expect(await reachesElsewhere(worker)).toBe('TypeError');
 
     // It follows the project's changes.
     await call(p, 'rename', 'Riverside Workshop');
@@ -250,24 +254,37 @@ describe.skipIf(!browserInstalled)('the project worker in a browser (#4277)', { 
     expect(entry).not.toMatch(/blob:|data:text\/javascript/);
   });
 
+  /** The built page from SITE, as app://editor serves it, or with no policy sent with its files when `headers` is false. */
+  const served: string[] = [];
+  const serveBuilt = (headers: boolean) => (ctx: BrowserContext) =>
+    ctx.route(`${SITE}/**`, async (route) => {
+      const at = new URL(route.request().url()).pathname;
+      const file = at === '/' ? 'index.html' : at.slice(1);
+      const body = file === 'index.html' ? withEditorCsp(page('./assets/entry.js'), false) : files.get(file);
+      if (body === undefined) return route.fulfill({ status: 404, body: '' });
+      served.push(file);
+      const fetched = new Response(body as BodyInit, { headers: { 'content-type': typeOf(file) } });
+      // As app://editor serves it: the editor's policy as a header on its page and its workers' scripts.
+      const res = headers ? withEditorHeaders(fetched, `/app/out/renderer/${file}`) : fetched;
+      return route.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: Buffer.from(await res.arrayBuffer()) });
+    });
+
   it('runs built, from the editor’s origin, under the built editor’s policy', async () => {
-    const served: string[] = [];
-    const p = await load(`${SITE}/`, (ctx) =>
-      ctx.route(`${SITE}/**`, async (route) => {
-        const at = new URL(route.request().url()).pathname;
-        const file = at === '/' ? 'index.html' : at.slice(1);
-        const body = file === 'index.html' ? withEditorCsp(page('./assets/entry.js'), false) : files.get(file);
-        if (body === undefined) return route.fulfill({ status: 404, body: '' });
-        served.push(file);
-        // As app://editor serves it: the editor's policy as a header on its page and its workers' scripts.
-        const res = withEditorHeaders(new Response(body as BodyInit, { headers: { 'content-type': typeOf(file) } }), `/app/out/renderer/${file}`);
-        return route.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: Buffer.from(await res.arrayBuffer()) });
-      })
-    );
-    // The page itself is under the built editor's policy, header and meta alike.
+    served.length = 0;
+    const p = await load(`${SITE}/`, serveBuilt(true));
+    // The page itself is under the built editor's policy, header and meta alike, and nothing of the worker is fetched yet.
     expect(await headersOf(p, `${SITE}/`)).toEqual({ type: expect.stringMatching(/^text\/html/), csp: editorCsp(false) });
     expect(served.some((f) => f.startsWith('assets/workers/'))).toBe(false);
     await exercise(p, /^http:\/\/project-worker\.test\/assets\/workers\/project-state\.worker-[\w-]+\.js$/, editorCsp(false));
+  });
+
+  it('is held to the policy by its own script’s header, not its page’s', async () => {
+    // Served without it, the same worker under the same page reaches what the policy forbids.
+    const p = await load(`${SITE}/`, serveBuilt(false));
+    await call(p, 'open', 'w1');
+    const started = p.waitForEvent('worker');
+    expect((await call<Info>(p, 'info')).value?.name).toBe('Riverside Studio');
+    expect(await reachesElsewhere(await started)).toBe('reached');
   });
 
   describe('served by the development server', () => {
@@ -288,12 +305,13 @@ describe.skipIf(!browserInstalled)('the project worker in a browser (#4277)', { 
           entryPlugin('virtual:project-worker-dev', DEV_ENTRY),
           {
             name: 'project-worker-test-page',
-            configureServer: (s: ViteDevServer) =>
+            configureServer(s: ViteDevServer) {
               s.middlewares.use((req, res, next) => {
                 if (req.url !== '/') return next();
                 res.setHeader('Content-Type', 'text/html; charset=utf-8');
                 res.end(withEditorCsp(page('/@id/virtual:project-worker-dev'), true));
-              })
+              });
+            }
           }
         ]
       });

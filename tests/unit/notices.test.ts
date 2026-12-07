@@ -115,6 +115,29 @@ describe('the package that owns a bundled module', () => {
     expect(written.packages.length).toBe(6);
   });
 
+  it("records a worker's packages, bundled of its own during the build, with the build's (#4277)", () => {
+    files({
+      'node_modules/react/package.json': pkg('react', '19.3.1'),
+      'node_modules/zod/package.json': pkg('zod', '4.1.0')
+    });
+    const out = join(root, '.tmp/notices/renderer.json');
+    const plugin = notices.bundledPackagesPlugin('renderer', out);
+    plugin.configResolved({ root: join(root, 'src/renderer') });
+    plugin.buildStart();
+    // The worker is bundled while the build runs, and comes into it as its finished script alone.
+    plugin.worker().generateBundle({}, { 'assets/workers/w-1.js': { type: 'chunk', moduleIds: [join(root, 'node_modules/zod/index.js')] } });
+    plugin.generateBundle(
+      {},
+      {
+        'index.js': { type: 'chunk', moduleIds: [join(root, 'node_modules/react/index.js')] },
+        'assets/workers/w-1.js': { type: 'asset', originalFileNames: [] }
+      }
+    );
+    plugin.writeBundle();
+    const written = JSON.parse(readFileSync(out, 'utf8'));
+    expect(written.packages.map((p: { name: string }) => p.name)).toEqual(['react', 'zod']);
+  });
+
   it('refuses to package when a bundle has not been built', () => {
     files({
       '.tmp/notices/main.json': { target: 'main', packages: [] },
