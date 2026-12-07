@@ -10,6 +10,7 @@ import {
   gridTemplateShares,
   isStateStyleProp,
   pairSidesOverridden,
+  wrapApplies,
   parseCustomCss,
   parseRowSize,
   styleFallbackCss,
@@ -1683,5 +1684,16 @@ describe('pairSidesOverridden: the sides a spacing pair does not reach', () => {
   it('says nothing where the pair is not set, or for a style that is no pair', () => {
     expect(pairSidesOverridden(own({ base: { paddingBlockStart: '32px', paddingBlockEnd: '0' } }), 'paddingBlock')).toEqual({});
     expect(pairSidesOverridden(own({ base: { gap: '8px', rowGap: '2px' } }), 'gap')).toEqual({});
+  });
+});
+
+describe('wrapApplies (#4180)', () => {
+  it('offers Wrap for a stack or row and not for a grid, block or nothing', () => {
+    expect(wrapApplies(['stack'])).toBe(true);
+    expect(wrapApplies(['row'])).toBe(true);
+    expect(wrapApplies(['grid', 'stack'])).toBe(true);
+    expect(wrapApplies(['grid'])).toBe(false);
+    expect(wrapApplies(['flow'])).toBe(false);
+    expect(wrapApplies([])).toBe(false);
   });
 });

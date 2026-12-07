@@ -39,6 +39,7 @@ import {
   stylePropBindingError,
   validateStyleValue,
   withColumnSizes,
+  wrapApplies,
   type StyleLayer,
   type StylePropDef
 } from '@shared/styles';
@@ -604,7 +605,9 @@ export function StyleControls({
     if (setAnywhere(id)) return true;
     if (id === 'order') return false;
     if (id === 'columns' || id === 'gridTemplate' || id === 'gridAutoFlow' || id === 'gridAutoRows') return grid;
-    if (id === 'align' || id === 'justify' || id === 'gap' || id === 'wrap' || id === 'rowGap' || id === 'columnGap') return flexLike;
+    // Wrap is flex-wrap, which a grid ignores: it shows for a stack or row, or once set so it can be reset.
+    if (id === 'wrap') return wrapApplies(layouts);
+    if (id === 'align' || id === 'justify' || id === 'gap' || id === 'rowGap' || id === 'columnGap') return flexLike;
     // Offsets do nothing until the element is positioned.
     if (id === 'inset') return positioned;
     // An origin, duration or easing shows once what it refines is in effect.
