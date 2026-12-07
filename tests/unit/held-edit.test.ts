@@ -416,6 +416,26 @@ describe('held visitor text (issue #71)', () => {
 });
 
 describe('held edit row', () => {
+  it('offers only Copy text and Discard for an edit typed while a live session was offline, never Replace (#4650)', () => {
+    const offline = { text: 'Open Saturdays', cause: 'offline' as const };
+    expect(heldPrompt({ ...offline, phase: 'waiting' }, false)).toEqual({
+      message:
+        'Not sent yet: you’re offline from the live session. It is sent once the connection is back, unless the host changes this first.',
+      actions: ['copy', 'discard']
+    });
+    // Whatever the AI is doing: the host's AI is nothing this edit waits on.
+    expect(heldPrompt({ ...offline, phase: 'waiting' }, true, 'asking', true).actions).toEqual(['copy', 'discard']);
+    expect(heldPrompt({ ...offline, phase: 'waiting', uncertain: true }, false).message).toMatch(/^Not confirmed: the connection dropped/);
+    expect(heldPrompt({ ...offline, phase: 'changed', currentText: 'Closed' }, false)).toEqual({
+      message: 'Not sent: the host changed this while you were offline and it now holds “Closed”. Copy your text to keep it.',
+      actions: ['copy', 'discard']
+    });
+    expect(heldPrompt({ ...offline, phase: 'failed', note: 'No.' }, false).actions).toEqual(['retry', 'copy', 'discard']);
+    expect(heldPrompt({ ...offline, phase: 'gone', note: 'page' }, false).actions).toEqual(['copy', 'discard']);
+    // Nothing to copy, nothing offered to copy.
+    expect(heldPrompt({ ...offline, text: null, phase: 'changed' }, false).actions).toEqual(['discard']);
+  });
+
   it('offers Save now while the AI waits for an answer it can be saved beside, and only then (#1281)', () => {
     expect(heldPrompt({ phase: 'waiting', text: 'x' }, true, 'asking', true)).toEqual({
       message: 'Not saved yet: the AI is waiting for your answer.',

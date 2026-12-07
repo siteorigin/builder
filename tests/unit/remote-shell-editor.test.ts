@@ -1085,6 +1085,7 @@ describe('edits typed while the connection is down (#4650)', () => {
   it('holds an edit made while the host is away, keeps it for the join, and sends it once they are back', async () => {
     await shown();
     follow();
+    offs.push(...session.followRemote());
     session.applyRemoteState(admitted({ hostConnected: false }));
     expect(store.getState().snapshot.readOnly?.reason).toMatch(/host is reconnecting/);
     await typeTitle();
@@ -1186,6 +1187,7 @@ describe('edits typed while the connection is down (#4650)', () => {
     remoteApplyAnswer = { ok: true, revision: 8, results: [{}] };
     follow();
     await shown({ hostConnected: false });
+    offs.push(...session.followRemote());
     await until(() => offline().length === 1);
     expect(offline()[0]).toMatchObject({ phase: 'waiting', text: 'Open Saturdays' });
     remoteSnapshot = live(7);
@@ -1196,6 +1198,17 @@ describe('edits typed while the connection is down (#4650)', () => {
     expect(calls.remoteApply).toHaveLength(1);
     await flush();
     expect(keptDrafts.size).toBe(0);
+  });
+
+  it('says in the pill that changes wait while the connection is down, and nothing once it is back', () => {
+    for (const down of [{ hostConnected: false }, { reconnecting: true }]) {
+      const pill = view.remotePill(admitted(down), Date.now(), 2);
+      expect(pill.text).toBe('Offline · unsent changes');
+      expect(pill.detail).toMatch(/2 changes not sent yet: sent once the connection is back\.$/);
+      expect(pill.label).toMatch(/with changes not sent yet$/);
+      expect(view.remotePill(admitted(down), Date.now(), 0).text).not.toMatch(/unsent/);
+    }
+    expect(view.remotePill(admitted(), Date.now(), 2).text).not.toMatch(/unsent/);
   });
 
   it('keeps an edit still waiting to copy when the session ends, and nothing for the join', async () => {
