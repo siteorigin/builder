@@ -738,7 +738,12 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     await message.waitFor({ timeout: 15000 });
     const fits = await message.evaluate((el) => el.scrollWidth <= el.clientWidth + 1);
     expect(fits, 'the whole message shows').toBe(true);
+    // Still focused in the editor, so the hints would be drawn if they had room.
+    expect(await page.locator('.code-frame.focused').count()).toBe(1);
     expect(await page.locator('.code-status-keys.save').isVisible()).toBe(false);
+    // Escape arms the way out: that instruction is shown over the message, which is its own, short-lived state.
+    await page.keyboard.press('Escape');
+    await page.locator('.code-status-hint.active').waitFor();
     // The way out is still told to a screen reader.
     expect(await page.locator('.sr-only', { hasText: 'Escape, then Tab' }).count()).toBeGreaterThan(0);
   });
