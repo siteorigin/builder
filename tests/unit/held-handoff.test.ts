@@ -159,6 +159,8 @@ let store: StoreModule;
 let current: { session: ProjectSession; orch: Orchestrator; dir: string } | null = null;
 const stopCalls: string[] = [];
 let applyCalls = 0;
+/** The batches the author's edits sent to the project, in order. */
+const sentBatches: Array<{ operations: EditOperation[]; expectedRevision?: number }> = [];
 /** Runs once, just before the next write reaches the session: something that happens meanwhile. */
 let beforeApply: (() => Promise<void> | void) | null = null;
 const dirs: string[] = [];
@@ -203,6 +205,7 @@ beforeAll(async () => {
           opts?: { label?: string; coalesceKey?: string; opening?: string }
         ) => {
           applyCalls++;
+          sentBatches.push(batch);
           const meanwhile = beforeApply;
           beforeApply = null;
           // As the controller answers it (Controller.apply): a save that could not be written is a refusal that says so.
@@ -275,6 +278,7 @@ afterEach(async () => {
   current = null;
   stopCalls.length = 0;
   applyCalls = 0;
+  sentBatches.length = 0;
   beforeApply = null;
   store.setState({
     snapshot: null,
@@ -1122,18 +1126,109 @@ describe('the labels a page rename leaves behind (#28)', () => {
     expect(store.getState().toasts.filter((t) => t.kind === 'error')).toEqual([]);
   });
 
-  it('puts the offer away once the author leaves the page editor, for any workspace (#3107)', async () => {
+  it('keeps the offer while the author is out of the page editor, for any workspace, for back there (#4085)', async () => {
     const { about, session } = await setup([]);
     for (const workspace of ['site', 'seo', 'posts']) {
-      store.setState({ renameOffer: null });
+      // Renamed again before answering: the labels still say the name before every rename.
       await rename(about, session.state.pages[about].title, `Our story ${workspace}`);
-      expect(store.getState().renameOffer).toMatchObject({ to: `Our story ${workspace}` });
+      const offer = store.getState().renameOffer!;
+      expect(offer).toMatchObject({ from: 'About', to: `Our story ${workspace}` });
+      expect(renameLabels(session.state, about, offer.from)).toHaveLength(2);
       store.setState({ workspace });
-      expect(store.getState().renameOffer).toBeNull();
-      // Coming back does not bring it back.
+      expect(store.getState().renameOffer).toBe(offer);
+      // Back in the page editor, it is there to answer.
       store.setState({ workspace: null, snapshot: snapshot() });
-      expect(store.getState().renameOffer).toBeNull();
+      expect(store.getState().renameOffer).toBe(offer);
     }
+  });
+
+  it('updates the picked labels that still say the old name after a visit to Site settings, from the project as it is then (#4085)', async () => {
+    const { about, session } = await setup([]);
+    const contact = Object.values(session.state.pages).find((p) => p.title === 'Contact')!.id;
+    await rename(about, 'About', 'Our story');
+    const offer = store.getState().renameOffer!;
+    const left = renameLabels(session.state, about, 'About');
+    expect(left.map((l) => l.key.split(':')[0])).toEqual(['header', 'footer']);
+    // Site settings, a change saved there, then Close: the project has moved on from the revision the rename was saved at.
+    store.setState({ workspace: 'site' });
+    await elsewhere(session, [{ type: 'page.update', pageId: contact, title: 'Visit us' }]);
+    store.setState({ snapshot: snapshot() });
+    // Not answered from there: the card is out of sight.
+    const away = session.revision;
+    expect(await store.updateRenameLabels(offer, left, away)).toBe(false);
+    expect(session.revision).toBe(away);
+    store.setState({ workspace: null });
+    expect(store.getState().renameOffer).toBe(offer);
+    expect(session.revision).toBeGreaterThan(offer.revision);
+    // The card as it is then: the labels read from the project as it is, all but the header link picked, and answered
+    // against it in one save.
+    const shown = store.getState().snapshot!;
+    const offered = renameLabels(shown.state, about, offer.from);
+    expect(offered.map((l) => l.key)).toEqual(left.map((l) => l.key));
+    const picked = offered.filter((l) => !l.key.startsWith('header:'));
+    const calls = applyCalls;
+    expect(await store.updateRenameLabels(offer, picked, shown.revision)).toBe(true);
+    expect(applyCalls - calls).toBe(1);
+    expect(sentBatches.at(-1)).toEqual({ operations: picked.map((l) => l.op), expectedRevision: shown.revision });
+    expect(renameLabels(session.state, about, 'About').map((l) => l.key)).toEqual(
+      offered.filter((l) => l.key.startsWith('header:')).map((l) => l.key)
+    );
+    expect(headerLink(session, about).label).toBe('About');
+    expect(session.historyInfo().undoLabel).toBe('Update label to match page title');
+    expect(store.getState().renameOffer).toBeNull();
+    expect(store.getState().toasts.filter((t) => t.kind === 'error')).toEqual([]);
+  });
+
+  it('finishes an answer on its way when the author leaves the page editor, leaving a label rewritten meanwhile (#4085)', async () => {
+    const { about, session } = await setup([]);
+    const menuId = session.state.site.shell.header.rootIds[0];
+    await rename(about, 'About', 'Our story');
+    store.setState({ snapshot: snapshot() });
+    const offer = store.getState().renameOffer!;
+    const shown = store.getState().snapshot!;
+    const picked = renameLabels(shown.state, about, 'About');
+    const footer = picked.find((l) => l.key.startsWith('footer:'))!;
+    // Update is pressed, then Site settings opened while a save elsewhere rewrites the header link before it lands.
+    beforeApply = async () => {
+      store.setState({ workspace: 'site' });
+      await elsewhere(session, [
+        {
+          type: 'instance.setProp',
+          owner: { kind: 'shell', id: 'header' },
+          nodeId: menuId,
+          prop: 'links',
+          itemId: headerLink(session, about).id,
+          field: 'label',
+          value: 'Who we are'
+        }
+      ]);
+    };
+    expect(await store.updateRenameLabels(offer, picked, shown.revision)).toBe(true);
+    expect(headerLink(session, about).label).toBe('Who we are');
+    expect(renameLabels(session.state, about, 'About').map((l) => l.key)).not.toContain(footer.key);
+    expect(session.historyInfo().undoLabel).toBe('Update label to match page title');
+    expect(store.getState().renameOffer).toBeNull();
+    expect(store.getState().toasts.filter((t) => t.kind === 'error')).toEqual([]);
+  });
+
+  it('never retries an answer on its way once a newer rename’s offer has taken its place (#4085)', async () => {
+    const { about, session } = await setup([]);
+    const contact = Object.values(session.state.pages).find((p) => p.title === 'Contact')!.id;
+    await rename(about, 'About', 'Our story');
+    store.setState({ snapshot: snapshot() });
+    const offer = store.getState().renameOffer!;
+    const shown = store.getState().snapshot!;
+    const picked = renameLabels(shown.state, about, 'About');
+    // Update is pressed; before it lands, a save elsewhere moves the project on and Contact is renamed, whose offer
+    // replaces this one.
+    beforeApply = async () => {
+      await elsewhere(session, [{ type: 'page.update', pageId: about, seoTitle: 'Our story, told' }]);
+      await rename(contact, 'Contact', 'Visit us');
+    };
+    expect(await store.updateRenameLabels(offer, picked, shown.revision)).toBe(false);
+    expect(renameLabels(session.state, about, 'About').map((l) => l.key)).toEqual(picked.map((l) => l.key));
+    expect(store.getState().renameOffer).toMatchObject({ pageId: contact, from: 'Contact', to: 'Visit us' });
+    expect(store.getState().toasts.filter((t) => t.kind === 'error')).toEqual([]);
   });
 
   it('offers the labels of a page renamed beside a post’s preview, which is on the canvas (#3107)', async () => {
@@ -1152,16 +1247,26 @@ describe('the labels a page rename leaves behind (#28)', () => {
     expect(store.getState().renameOffer).toMatchObject({ to: 'Our story' });
   });
 
-  it('offers nothing for a rename saved once the author has left the page editor (#3107)', async () => {
+  it('keeps the offer of a rename saved once the author has left the page editor, for any workspace, for back there (#4085)', async () => {
     const { about, session } = await setup([]);
-    // The rename is on its way when the author opens Site settings (or leaves the title field for it).
-    beforeApply = () => store.setState({ workspace: 'site' });
-    await rename(about, 'About', 'Our story');
-    expect(session.state.pages[about].title).toBe('Our story');
-    expect(store.getState().renameOffer).toBeNull();
+    for (const workspace of ['site', 'seo', 'posts']) {
+      store.setState({ workspace: null, renameOffer: null, snapshot: snapshot() });
+      const from = session.state.pages[about].title;
+      // The rename is on its way when the author opens the workspace (the title field is left for it).
+      beforeApply = () => store.setState({ workspace });
+      await rename(about, from, `Our story ${workspace}`);
+      expect(session.state.pages[about].title).toBe(`Our story ${workspace}`);
+      expect(store.getState().renameOffer).toEqual({
+        opening: `${current!.dir}#1`,
+        pageId: about,
+        from,
+        to: `Our story ${workspace}`,
+        revision: session.revision
+      });
+    }
   });
 
-  it('offers nothing for a rename held while the AI worked and saved once the author has left the page editor (#3107)', async () => {
+  it('keeps the offer of a rename held while the AI worked and saved once the author has left the page editor (#4085)', async () => {
     const g = gate();
     const { about, send, session } = await setup([g.turn]);
     await send('Think about it');
@@ -1174,7 +1279,13 @@ describe('the labels a page rename leaves behind (#28)', () => {
     g.release();
     await applying;
     expect(session.state.pages[about].title).toBe('Our story');
-    expect(store.getState().renameOffer).toBeNull();
+    expect(store.getState().renameOffer).toEqual({
+      opening: `${current!.dir}#1`,
+      pageId: about,
+      from: 'About',
+      to: 'Our story',
+      revision: session.revision
+    });
   });
 
   it('keeps a refusal of a choice the project moved on from to the workspace it was made in (#3107)', async () => {
