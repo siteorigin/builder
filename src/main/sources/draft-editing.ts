@@ -74,7 +74,7 @@ export function draftFailureMessage(name: string, code: DraftRunError['code'], s
     case 'unknown':
       return 'Sanity did not say whether the change was made. The document has been read again: check it before trying again.';
     case 'too-large':
-      return `“${name}” has more documents than can be listed here.`;
+      return `“${name}” has more documents than can be listed here. Narrow its query to edit them here, or edit them in Sanity Studio.`;
     case 'invalid':
       return 'Sanity answered in a way SiteOrigin Builder does not read, so nothing more was done.';
     case 'timeout':

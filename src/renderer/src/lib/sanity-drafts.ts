@@ -31,6 +31,7 @@ export function formValue(field: DraftField, v: DraftValue | undefined): FormVal
  * (1e-7 as 0.0000001), never rounded.
  */
 export function plainNumber(n: number): string {
+  if (Object.is(n, -0)) return '-0';
   const s = String(n);
   const m = /^(-?)(\d)(?:\.(\d+))?e([+-]\d+)$/.exec(s);
   if (!m) return s;

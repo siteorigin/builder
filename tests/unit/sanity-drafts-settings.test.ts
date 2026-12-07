@@ -375,6 +375,7 @@ describe('the settings form', () => {
     expect(formValue(fields[1], 0.0000001)).toBe('0.0000001');
     for (const n of [1e-21, 1.2345678901234567e-8, 1.5e21, -2.5e-9, 4.5]) expect(Number(formValue(fields[1], n))).toBe(n);
     expect(formValue(fields[1], 1e-21)).toBe('0.000000000000000000001');
+    expect(Object.is(Number(formValue(fields[1], -0)), -0)).toBe(true);
     expect(saveValues([...fields], { ...was, 'value:rating': formValue(fields[1], 0.0000001) }, was, [])).toEqual({
       values: { 'value:rating': 0.0000001 }
     });

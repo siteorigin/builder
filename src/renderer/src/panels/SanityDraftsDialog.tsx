@@ -32,9 +32,17 @@ interface Shown {
   was: Record<string, FormValue>;
 }
 
-/** What a synced collection did after Publish or Unpublish, in words; empty when it synced. */
-const syncedWords = (synced: { ok: true } | { ok: false; message: string } | undefined) =>
-  synced && !synced.ok ? ` The collection did not sync: ${synced.message}` : '';
+type Synced = { ok: true } | { ok: false; message: string } | undefined;
+
+/** How the collection's sync went after a Publish or Unpublish, in words: one not run is said to be needed. */
+const syncedWords = (synced: Synced, ran = true) =>
+  synced
+    ? synced.ok
+      ? ' The collection synced.'
+      : ` The collection did not sync: ${synced.message}`
+    : ran
+      ? ''
+      : ' Sync the collection for the website to follow.';
 
 export function SanityDraftsDialog({
   collectionId,
@@ -168,7 +176,8 @@ export function SanityDraftsDialog({
 
   const committed = (r: Extract<SanityDraftResult, { kind: 'committed' }>, done: string) => {
     setHistory(null);
-    const synced = syncedWords(r.synced);
+    const syncs = r.action === 'publish' || r.action === 'unpublish';
+    const synced = syncs ? syncedWords(r.synced, false) : '';
     if (r.gone && shown) {
       // Its only version discarded: the document is gone from Sanity.
       const id = shown.document.id;
@@ -179,7 +188,7 @@ export function SanityDraftsDialog({
     }
     if (r.document) show(r.document);
     setNotice({
-      tone: synced ? 'error' : 'info',
+      tone: syncs && r.synced?.ok !== true ? 'error' : 'info',
       text: r.document ? `${done}${synced}` : `${done} It could not be read again.${synced}`,
       retry: !r.document
     });
@@ -235,7 +244,7 @@ export function SanityDraftsDialog({
       subject: title(doc)
     });
     if (!ok || !still(doc.id)) return;
-    await act('publish', { kind: 'publish', id: doc.id, base: doc.revisions }, 'Published in Sanity, and the collection synced.');
+    await act('publish', { kind: 'publish', id: doc.id, base: doc.revisions }, 'Published in Sanity.');
   };
 
   const discard = async () => {
@@ -285,7 +294,7 @@ export function SanityDraftsDialog({
       ]
     });
     if (!ok || !still(doc.id)) return;
-    await act('unpublish', { kind: 'unpublish', id: doc.id, base: doc.revisions }, 'Unpublished in Sanity, and the collection synced.');
+    await act('unpublish', { kind: 'unpublish', id: doc.id, base: doc.revisions }, 'Unpublished in Sanity.');
   };
 
   const loadHistory = async () => {

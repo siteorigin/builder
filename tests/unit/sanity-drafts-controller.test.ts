@@ -207,6 +207,30 @@ describe('editing a Sanity source’s drafts', () => {
     expect(env.sent.map((m) => m.action?.kind)).toEqual(['list']);
   });
 
+  it('asks the query about the entry’s own document only, and says when it could not', async () => {
+    const o = await savedToEdit();
+    env.records = [
+      { externalId: 'post-1', title: 'One' },
+      { externalId: 'post-3', title: 'Three' }
+    ];
+    expect(await o.c.syncSource('posts', o.c.openingKey!)).toMatchObject({ ok: true });
+    const list = (ids: string[]) => ({
+      ok: true,
+      draft: { kind: 'list', rows: ids.map((id) => ({ id, title: id, published: true, draft: false })), total: ids.length }
+    });
+    // The list's answer about another document authorizes nothing.
+    env.draft = (m) => (m.action?.kind === 'list' ? list(['post-1', 'post-2']) : { ok: true, draft: { kind: 'read', document: doc() } });
+    await o.c.sanityDraft('posts', { kind: 'read', id: 'post-1' }, o.c.openingKey!);
+    env.sent = [];
+    expect(await o.c.sanityDraft('posts', { kind: 'read', id: 'post-2' }, o.c.openingKey!)).toMatchObject({ code: 'unknown-document' });
+    expect(env.sent).toEqual([]);
+    // A list that failed (refused, or more documents than are checked here) is its own failure, never an absence.
+    env.draft = () => ({ ok: false, code: 'auth' });
+    expect(await o.c.sanityDraft('posts', { kind: 'read', id: 'post-3' }, o.c.openingKey!)).toMatchObject({ ok: false, code: 'auth' });
+    env.draft = () => ({ ok: false, code: 'too-large' });
+    expect(await o.c.sanityDraft('posts', { kind: 'read', id: 'post-3' }, o.c.openingKey!)).toMatchObject({ ok: false, code: 'too-large' });
+  });
+
   it('refuses to save an editing secret linked to an endpoint variable, which the site’s code reads', async () => {
     const o = await opened();
     await o.secrets.set(o.projectId, 'editor', { env: 'SANITY_EDITOR' });

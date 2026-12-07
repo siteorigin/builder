@@ -322,11 +322,24 @@ export class SourceCoordinator {
      */
     const clean = async (r: SanityDraftResult, withheld?: SanityDraftResult): Promise<SanityDraftResult> => {
       const kept = await stores.secrets.values(projectId).catch(() => null);
-      if (!current()) return ended();
+      // Ended meanwhile: nothing it read is shown. A change sent is still said, without the document, while the
+      // project is still the one it was sent from.
+      const ending = !current();
+      if (
+        ending &&
+        !(
+          withheld &&
+          writes &&
+          this.context.session === s &&
+          opening === this.peers.lifecycle.workspaceKey &&
+          !this.peers.lifecycle.closing
+        )
+      )
+        return ended();
       if (kept === null)
         return { ok: false, code: 'secrets', message: 'Your saved secrets could not be read to check what came back, so it is not shown.' };
       const all = [...new Set([...guarded, ...kept])];
-      if (!holdsSecret(JSON.stringify(r), all)) return r;
+      if (!ending && !holdsSecret(JSON.stringify(r), all)) return r;
       return withheld && !holdsSecret(JSON.stringify(withheld), all) ? withheld : leaked;
     };
     // Settings changed outside the app (where it points, which detail is read from where) never edit anything.
@@ -393,16 +406,24 @@ export class SourceCoordinator {
     };
     if (request.kind !== 'list' && !this.draftListed.get(listed)?.has(request.id)) {
       // Opened from one of its entries: acted on only once the source's query gives it now, as its list would. An entry
-      // an earlier sync made, of these settings or others, may share its ID with an unrelated document here.
+      // an earlier sync made, of these settings or others, may share its ID with an unrelated document here. Only the
+      // document asked about is taken from that answer.
       const entry = Object.values(collection.entries).some((e) => e.source?.sourceId === sourceId && e.source.externalId === request.id);
-      if (entry)
+      if (entry) {
+        if (!current()) return ended();
+        let l: Awaited<ReturnType<typeof ask>>;
         try {
-          const l = await ask({ kind: 'list' });
+          l = await ask({ kind: 'list' });
+        } catch (e) {
           if (!current()) return ended();
-          if (l.kind === 'list') remember(l.rows.map((r) => r.id));
-        } catch {
-          if (!current()) return ended();
+          // Not known either way: said as the list's own failure, never as a document it does not give.
+          const code = e instanceof DraftRunError ? e.code : 'failed';
+          return clean({ ok: false, code, message: draftFailureMessage(source.name, code, secret) });
         }
+        if (!current()) return ended();
+        if (l.kind === 'list' && l.rows.some((r) => r.id === request.id))
+          this.draftListed.set(listed, new Set([...(this.draftListed.get(listed) ?? []), request.id]));
+      }
       if (!this.draftListed.get(listed)?.has(request.id))
         return clean({
           ok: false,
@@ -676,17 +697,20 @@ export class SourceCoordinator {
       const stores = sourceStores(s);
       // Its editing secret is marked as one, so it never reads, from now on: only by a save, never by a Test.
       const editing = editsDrafts(saved) ? writeSecretName(saved) : null;
+      const problems: string[] = [];
       const marked =
         editing !== null &&
         (await stores.secrets.markWrite(s.state.manifest.projectId, editing).then(
           () => true,
-          (e: Error) => ((warning = `its drafts cannot be edited here yet: ${e.message}`), false)
+          (e: Error) => (problems.push(`its drafts cannot be edited here yet (${e.message})`), false)
         ));
       const approved = await stores.approvals.approve(s.state.manifest.projectId, saved, { write: marked }).then(
         () => true,
         () => false
       );
-      if (!approved) warning ??= 'it could not be allowed to sign in with your secrets on this computer. Save it again.';
+      if (!approved)
+        problems.push('it could not be allowed to sign in with your secrets on this computer, so it does not sync until saved again');
+      if (problems.length) warning = `${problems.join(', and ')}.`;
     }
     await kept;
     return { ok: true, revision: r.revision, ...(warning ? { warning } : {}) };
