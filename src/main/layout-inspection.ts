@@ -54,7 +54,53 @@ export interface LayoutDeps {
 
 /** How long a page that looked behind is given before it is loaded again. */
 export const RETRY_MS = 1500;
-const NOT_CAUGHT_UP = 'The preview has not caught up with the latest changes to this page.';
+export const NOT_CAUGHT_UP = 'The preview has not caught up with the latest changes to this page.';
+/** How long a check may take, from the request: a page may be loaded twice (two 20s attempts plus a pause). */
+export const INSPECT_DEADLINE_MS = 50000;
+
+/**
+ * Measure a page once the preview has published what it is measured at (`published`: at once when nothing was just
+ * written, else as soon as the change's files are in the preview's hands; `caughtUp` false when they were not in time),
+ * so its report says which project revision the preview served (`previewRevision`, on a report that is not an error).
+ * Past `deadlineMs` from the request, the check is called off (`measure`'s signal) and the answer is an error thrown;
+ * a request that could not be made is answered at once.
+ */
+export function measureWhenPublished(
+  published: () => Promise<{ previewRevision: number | null; caughtUp: boolean }>,
+  measure: (signal: AbortSignal) => Promise<unknown>,
+  deadlineMs = INSPECT_DEADLINE_MS
+): Promise<unknown> {
+  const stop = new AbortController();
+  return new Promise<unknown>((resolve, reject) => {
+    let done = false;
+    const timer = setTimeout(() => {
+      done = true;
+      // Its window goes with it: a check past its deadline is measured for no one.
+      stop.abort();
+      reject(new Error('The preview did not respond in time.'));
+    }, deadlineMs);
+    published()
+      .then(async ({ previewRevision, caughtUp }) => {
+        if (done) return;
+        if (!caughtUp) {
+          done = true;
+          clearTimeout(timer);
+          resolve({ error: NOT_CAUGHT_UP });
+          return;
+        }
+        const r = await measure(stop.signal);
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        resolve(r && typeof r === 'object' && !(r as { error?: unknown }).error && previewRevision !== null ? { ...r, previewRevision } : r);
+      })
+      .catch((e: unknown) => {
+        clearTimeout(timer);
+        if (!done) reject(e instanceof Error ? e : new Error(String(e)));
+        done = true;
+      });
+  });
+}
 
 /**
  * Measure a page for the AI at `req.width` CSS px. With `targets`, only those elements and what is inside them are

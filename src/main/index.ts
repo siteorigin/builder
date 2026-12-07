@@ -163,6 +163,7 @@ import { createReviewShooter } from './review-capture';
 import { createKeptPageCamera } from './kept-page-capture';
 import { createMotionChecker } from './motion-check-window';
 import { createLayoutInspector } from './layout-inspection-window';
+import { measureWhenPublished } from './layout-inspection';
 import { KeptPageStore } from './kept-page-store';
 import { KeptDraftStore } from './kept-drafts';
 import { buildIdentity } from './kept-page-inputs';
@@ -537,7 +538,6 @@ protocol.registerSchemesAsPrivileged([
  * it is a check that could not run, never one of the page from before the change.
  */
 const PUBLISH_WAIT_MS = 5000;
-const NOT_CAUGHT_UP = 'The preview has not caught up with the latest changes to this page.';
 
 /** The revision the preview serves (null without one), once it has published it; `caughtUp` false when it did not in time. */
 async function publishedPreview(): Promise<{ previewRevision: number | null; caughtUp: boolean }> {
@@ -611,50 +611,20 @@ function inspectLayout(pageId: string, width: number, opts: InspectLayoutOptions
   const requestId = Math.random().toString(36).slice(2);
   // One measurement, from the request to its answer (scripts/perf: the ai scenario); each load of it is marked by `req`.
   const end = perf.on ? perf.span('ai.inspect', { req: requestId, width, revision: controller.session?.revision ?? null }) : null;
-  const stop = new AbortController();
-  const answer = new Promise<unknown>((resolve, reject) => {
-    let done = false;
-    const timer = setTimeout(() => {
-      done = true;
-      // Its window goes with it: a check past its deadline is measured for no one.
-      stop.abort();
-      reject(new Error('The preview did not respond in time.'));
-    }, 50000); // A page may be loaded twice (two 20s attempts plus a pause) before it is answered.
-    // The deadline covers waiting for a private copy of the project to catch up too, and for a window to be free.
-    // The page is loaded once the preview has published what it is measured at: at once when nothing was just
-    // written, else as soon as the change's files are in the preview's hands.
-    publishedPreview()
-      .then(async ({ previewRevision, caughtUp }) => {
-        if (done) return;
-        if (!caughtUp) {
-          done = true;
-          clearTimeout(timer);
-          resolve({ error: NOT_CAUGHT_UP });
-          return;
-        }
-        const r = await layoutInspector.inspect(
-          {
-            requestId,
-            pageId,
-            width,
-            ...(opts.targets ? { targets: opts.targets } : {}),
-            ...(opts.focus ? { focus: opts.focus } : {}),
-            ...(opts.scheme ? { scheme: opts.scheme } : {})
-          },
-          stop.signal
-        );
-        if (done) return;
-        done = true;
-        clearTimeout(timer);
-        resolve(r && typeof r === 'object' && !(r as { error?: unknown }).error && previewRevision !== null ? { ...r, previewRevision } : r);
-      })
-      .catch((e: unknown) => {
-        // A request that could not be made is answered now, not at the deadline.
-        clearTimeout(timer);
-        if (!done) reject(e instanceof Error ? e : new Error(String(e)));
-        done = true;
-      });
-  });
+  // The deadline covers waiting for a private copy of the project to catch up too, and for a window to be free.
+  const answer = measureWhenPublished(publishedPreview, (signal) =>
+    layoutInspector.inspect(
+      {
+        requestId,
+        pageId,
+        width,
+        ...(opts.targets ? { targets: opts.targets } : {}),
+        ...(opts.focus ? { focus: opts.focus } : {}),
+        ...(opts.scheme ? { scheme: opts.scheme } : {})
+      },
+      signal
+    )
+  );
   if (end)
     answer.then(
       (r) => end({ ok: !!r && typeof r === 'object' && !(r as { error?: unknown }).error }),
