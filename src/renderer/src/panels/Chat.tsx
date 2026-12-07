@@ -320,13 +320,14 @@ export function Chat() {
     };
   }, []);
   // Whether the log follows its end (#4188). Only the reader leaves it, by scrolling up, however little: output arriving,
-  // a strip or card taking height, a turn growing or shrinking, all move the log without the reader, and the end stays
+  // a strip or card taking height, a turn growing or shrinking, all change the log without the reader, and the end stays
   // followed through them. It is followed again once the reader is back near the end, or sends, or jumps there.
   const following = useRef(true);
   // Where the log was last seen or put, which says how it has moved since.
   const lastTop = useRef(0);
-  // When the reader last scrolled the log themselves (a wheel, a scroll key, keyboard focus moving into it), and whether
-  // they are dragging on it now (its scrollbar, a selection). A move without them is the layout's.
+  // When the reader last scrolled the log by wheel or key, or moved keyboard focus into it, and whether they hold the
+  // pointer down on it now (its scrollbar, a selection). A move up found right after a change to the log, with none of
+  // these, is the layout's (a turn above it shrank), not theirs.
   const readerAt = useRef(-Infinity);
   const dragging = useRef(false);
   // A smooth Jump to latest on its way down, which lands by itself.
@@ -334,14 +335,12 @@ export function Chat() {
   // The details the reader last opened in a turn, kept in view as the log changes around them until the reader scrolls,
   // closes them, sends or jumps.
   const opened = useRef<{ trigger: HTMLElement; revealed: Element } | null>(null);
-  // A message the author sent, shown once it arrives: the conversation, and how many messages it had before.
-  const sent = useRef<{ id: string; count: number } | null>(null);
+  // A message the author sent, shown once it arrives: its conversation, how many messages that had before, and its text.
+  const sent = useRef<{ id: string; count: number; text: string } | null>(null);
   // A drag on the log (its scrollbar, a selection) ends wherever the pointer is let go.
   useEffect(() => {
     const done = () => {
-      if (!dragging.current) return;
       dragging.current = false;
-      readerAt.current = performance.now();
     };
     for (const type of ['pointerup', 'pointercancel', 'blur']) window.addEventListener(type, done);
     return () => {
@@ -636,7 +635,8 @@ export function Chat() {
       setAway(false);
     }
     // The author's own message has arrived: it is shown wherever the log was.
-    if (sent.current && sent.current.id === conversation?.id && msgs.length > sent.current.count) {
+    const own = sent.current;
+    if (own && own.id === conversation?.id && msgs.slice(own.count).some((m) => m.role === 'user' && !m.guest && m.text === own.text)) {
       sent.current = null;
       following.current = true;
       jumping.current = false;
@@ -672,7 +672,7 @@ export function Chat() {
     // Followed from here: the button goes at once and stays gone as a smooth jump passes through the turns above.
     following.current = true;
     opened.current = null;
-    jumping.current = !reducedMotion();
+    jumping.current = !reducedMotion() && el.scrollHeight - el.scrollTop - el.clientHeight > 1;
     setAway(false);
     el.scrollTo({ top: el.scrollHeight, behavior: reducedMotion() ? 'auto' : 'smooth' });
     // The button goes once used, so focus moves on to where the conversation continues: the composer, or the log
@@ -2135,7 +2135,11 @@ export function Chat() {
     // itself leaves the reader where they are.
     if (!opts?.keepFocus) {
       const shown = getState().conversation;
-      sent.current = { id: conversationId, count: (shown?.id === conversationId ? shown : conversation).messages.length };
+      sent.current = {
+        id: conversationId,
+        count: (shown?.id === conversationId ? shown : conversation).messages.length,
+        text: text.trim()
+      };
     }
     // A colour still being picked is saved before the AI takes the project, which would refuse it.
     sendPicksAhead();
@@ -2856,7 +2860,7 @@ export function Chat() {
           onPointerDown={(e) => {
             if ((e.target as Element).closest('button, a, input, textarea, select, label, [role="button"]')) return;
             dragging.current = true;
-            readerScroll(e.currentTarget, false);
+            jumping.current = false;
           }}
           onFocus={(e) => {
             if (e.target !== e.currentTarget && e.target.matches(':focus-visible')) readerAt.current = performance.now();
@@ -2873,22 +2877,22 @@ export function Chat() {
             const el = e.currentTarget;
             const below = el.scrollHeight - el.scrollTop - el.clientHeight;
             const moved = el.scrollTop - Math.min(lastTop.current, el.scrollHeight - el.clientHeight);
+            lastTop.current = el.scrollTop;
             if (below <= 1) jumping.current = false;
-            if (Math.abs(moved) > 1 && byReader()) {
-              // Moved up by the reader, the log leaves the end; moved back near it, it follows again. What they opened is
-              // theirs to keep in view from here.
-              lastTop.current = el.scrollTop;
+            // Moved up, by any means (wheel, key, scrollbar, assistive technology), the log leaves the end: a move up the
+            // layout made is put back where the change is handled, before its event arrives. Moved down by the reader,
+            // back near the end, it follows again. Either way, what they opened is theirs to keep in view from here.
+            const reader = moved < -1 || (moved > 1 && byReader());
+            if (reader) {
               opened.current = null;
               if (moved < 0) following.current = false;
               else if (below < FOLLOW_PX) following.current = true;
               // Scrolled back past the end, the reader stays put and Jump to latest appears.
               setAway(!following.current && below >= FOLLOW_PX);
-            } else if (msgs.length > 0) {
-              // Moved by the layout (a strip or card took height after the log was put at its end, a turn above shrank):
-              // the end stays followed.
-              lastTop.current = el.scrollTop;
-              keepEnd(el);
-            } else lastTop.current = el.scrollTop;
+            }
+            // Otherwise a gap opened under a log put at its end (a strip or card took height before this event was
+            // handled): the end is still followed.
+            else if (msgs.length > 0) keepEnd(el);
           }}
         >
           {msgs.length === 0 && (

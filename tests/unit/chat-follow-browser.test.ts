@@ -91,6 +91,8 @@ const ENTRY = [
   '    const more = (m, text) => ({ ...m, text, result: { ...m.result, summary: text } });',
   "    useStore.setState({ conversation: { ...c, messages: c.messages.map((m) => (m.id === 'm_a1' ? more(m, 'Renamed the site.') : m.id === 'm_a3' ? more(m, m.text + '\\n\\n' + long(8)) : m)) } });",
   '  }),',
+  // A collaborator's request lands in the conversation (#769).
+  "  guest: () => flushSync(() => applyAiEvent({ runId: 'run_guest', conversationId: 'c_f', kind: 'message', message: { id: 'm_guest', role: 'user', text: 'Make the footer darker', time, context: ctx(window.state, 'edit'), guest: { name: 'Sam', id: 'grant-1' } } })),",
   '  calls: (path) => window.calls.filter((c) => c[0] === path).map((c) => c[1]),',
   '};'
 ].join('\n');
@@ -297,9 +299,12 @@ describe.skipIf(!browserInstalled)('the AI log follows its end and shows what wa
     await box().press('Enter');
     await expect.poll(() => page.evaluate<number>("so.calls('ai.send').length")).toBe(1);
     await frames();
-    // The latest card changes size afterwards (History undoes it): the log stays where the reader put it.
+    // The latest card changes size afterwards (History undoes it), and a collaborator's request arrives: the log stays
+    // where the reader put it.
     await page.evaluate('so.undone()');
     await page.locator('[data-message-id="m_a3"]').getByRole('button', { name: 'Before the undo' }).waitFor();
+    await page.evaluate('so.guest()');
+    await page.locator('[data-message-id="m_guest"]').waitFor();
     await frames();
     expect(await standing()).toEqual({ below: expect.any(Number), top, jump: true });
   });
@@ -386,7 +391,27 @@ describe.skipIf(!browserInstalled)('the AI log follows its end and shows what wa
     expect(await standing()).toEqual({ below: expect.any(Number), top, jump: true });
   });
 
-  it('jumps to latest smoothly, with the button gone all the way down, and lands at the end', async () => {
+  for (const how of ['wheel', 'PageUp'] as const)
+    it(`keeps a reader who scrolls up by ${how} as output lands, before their scroll is handled`, async () => {
+      await open('edits');
+      await page.evaluate("so.started('Check layout spacing')");
+      await frames();
+      expect(await atEnd()).toBe(true);
+      // In one task: the reader's input, the scroll it makes, and a piece of the reply committing before that scroll's
+      // event is handled.
+      const top = await page.evaluate<number>(`(() => {
+        const log = document.querySelector('.chat-log');
+        log.dispatchEvent(${how === 'wheel' ? "new WheelEvent('wheel', { deltaY: -150, bubbles: true, cancelable: true })" : "new KeyboardEvent('keydown', { key: 'PageUp', bubbles: true, cancelable: true })"});
+        log.scrollTop -= 150;
+        const top = log.scrollTop;
+        so.stream(${JSON.stringify('A paragraph on the spacing it found. '.repeat(20))});
+        return top;
+      })()`);
+      await frames();
+      expect(await standing()).toEqual({ below: expect.any(Number), top, jump: true });
+    });
+
+  it('jumps to latest smoothly, with the button gone all the way down, and lands at the end it finds', async () => {
     await open('edits', 'no-preference');
     await scrollBack(null);
     await page.locator('.chat-jump').waitFor();
@@ -401,6 +426,8 @@ describe.skipIf(!browserInstalled)('the AI log follows its end and shows what wa
     })()`);
     await page.evaluate('window.watch.clicked = true');
     await page.locator('.chat-jump').click();
+    // The latest turn grows while the jump is on its way: it lands at the end as it is by then.
+    await page.evaluate('so.reshape()');
     await page.evaluate('window.watch.landed');
     const watch = await page.evaluate<{ tops: number[]; back: boolean }>('window.watch');
     expect(watch.back).toBe(false);
