@@ -1567,7 +1567,7 @@ export async function cleanWebsitePhotos(
     const inherited = credits.get(rel);
     const data = inherited ? addCredits(r.data, inherited) : r.data;
     // A new file renamed into place: a hard link back into the project is replaced, never written through.
-    if (data !== buf) await atomicWrite(path, data);
+    if (data !== buf) await atomicWrite(path, data, { replaceEntry: true });
   }
   return { located: [...located].sort(), failed: [...failed].sort() };
 }
@@ -1672,16 +1672,19 @@ const INLINE_IMAGE =
 const INLINE_MEDIA =
   /data(?::|&#0*58;|&#x0*3a;|&colon;)(video|audio)(?:\/|&#0*47;|&#x0*2f;|&sol;)(mp4|x-m4v|m4a|x-m4a|quicktime|webm|mpeg|mp3|ogg|opus|wav|wave|x-wav|vnd\.wave)([^,"'()\s]*),[\t\n\r ]*([A-Za-z0-9+/=%._~!$&*:;@-]+)([\t\n\r ]+[A-Za-z0-9+/=%])?/gi;
 
-/** Rewrite a built file, and any precompressed copy beside it, so no copy keeps the old bytes. */
+/**
+ * Rewrite a built file, and any precompressed copy beside it, so no copy keeps the old bytes: each a new file renamed
+ * into the staged copy's place, so a link or a file linked from elsewhere is replaced, never written through.
+ */
 async function rewriteBuilt(path: string, bytes: Buffer) {
-  await atomicWrite(path, bytes);
+  await atomicWrite(path, bytes, { replaceEntry: true });
   for (const ext of PRECOMPRESSED) {
     // Followed through a link on every system, as existsSync was: a link to nothing is no copy.
     const there = await fs.stat(path + ext).then(
       () => true,
       () => false
     );
-    if (there) await atomicWrite(path + ext, await precompress(ext, bytes));
+    if (there) await atomicWrite(path + ext, await precompress(ext, bytes), { replaceEntry: true });
   }
 }
 
@@ -2649,7 +2652,7 @@ function namesAnywhere(value: unknown, name: string): boolean {
 export async function nameExportedProject(dest: string, state: ProjectState): Promise<void> {
   // Written in place of the staged copy's file, with its permissions, only when it changes: a copied file may be read-only.
   const rewrite = async (path: string, text: string | null, next: string) => {
-    if (next !== text) await atomicWrite(path, next, { durable: false, mode: (await fs.stat(path)).mode & 0o777 });
+    if (next !== text) await atomicWrite(path, next, { durable: false, mode: (await fs.stat(path)).mode & 0o777, replaceEntry: true });
   };
   const manifestPath = join(dest, MANIFEST_FILE);
   const manifestText = await fs.readFile(manifestPath, 'utf8');

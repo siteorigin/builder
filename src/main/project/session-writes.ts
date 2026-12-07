@@ -40,6 +40,7 @@ import {
   readIfExists,
   removeDurable,
   removeEmptyDirs,
+  RenameConflict,
   safeJoin,
   safeJoinLooking,
   sha,
@@ -529,7 +530,10 @@ export async function writeState(session: WritesHost, next: ProjectState, opts: 
         // Each file is checked again just before it is replaced or removed: one saved outside the app since the check
         // above (while the journal was being written) is never replaced unseen.
         for (const [i, w] of writes.entries()) {
-          await staged[i].replace(() => unchangedOnDisk(w.path));
+          // One saved outside the app while its rename waited to be tried again is kept, as one the check found is.
+          await staged[i].replace(() => unchangedOnDisk(w.path)).catch((e: unknown) => {
+            throw e instanceof RenameConflict ? new DiskConflictError(w.path) : e;
+          });
           session.landing?.add(w.path);
           installed++;
         }
@@ -1275,8 +1279,9 @@ export async function publishGeneratedNow(
         const write = staged[i];
         written = await (isStaged(write) ? write.replace(replace).catch(again) : again(write.error));
       } catch (e) {
-        // A folder on the way that is now a file: what is in the way is someone else's, never a reason to stop.
-        if (initial || !['ENOTDIR', 'EEXIST'].includes(codeOf(e))) throw e;
+        // A folder on the way that is now a file, or a file saved outside the app while its rename waited to be tried
+        // again: what is in the way is someone else's, never a reason to stop.
+        if (initial || !(e instanceof RenameConflict || ['ENOTDIR', 'EEXIST'].includes(codeOf(e)))) throw e;
         theirs = true;
       }
       if (written) {

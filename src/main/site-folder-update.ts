@@ -13,7 +13,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream, promises as fs } from 'node:fs';
 import { basename, dirname, join, relative, sep, isAbsolute } from 'node:path';
-import { atomicWrite, renameReplacing, syncDir } from './project/fsutil';
+import { atomicWrite, RenameConflict, renameReplacing, RenameWithdrawn, syncDir } from './project/fsutil';
 
 /** One exported website folder: the project it came from, and each file delivered, by the contents it may hold. */
 export interface SiteFolderRecord {
@@ -387,8 +387,9 @@ export async function applySiteFolderUpdate(
         const still = async () =>
           (await folderIdentity(root)) === id && !(await blockedOnTheWay(root, rel)) && (await ours(rel, await current(root, rel)));
         if (!(await still())) throw new SiteFolderChanged(rel);
+        // Called off, or the file there changed while the rename waited to try again: either way, no longer ours.
         await renameReplacing(tmp, target, { again: still }).catch((e: unknown) => {
-          throw e instanceof Error && e.name === 'RenameWithdrawn' ? new SiteFolderChanged(rel) : e;
+          throw e instanceof RenameWithdrawn || e instanceof RenameConflict ? new SiteFolderChanged(rel) : e;
         });
         written.add(rel);
         for (let d = dir; d !== root && d.startsWith(root); d = dirname(d)) touched.add(d);

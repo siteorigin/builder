@@ -77,6 +77,12 @@ export const VERSION_DAMAGED = 'Part of this saved version is missing or damaged
 export const VERSIONS_LINKED =
   'The saved versions folder in .siteorigin is a link rather than a folder of its own, so versions can’t be saved there.';
 
+/**
+ * How the store writes its own files (atomicWrite): a link in a file's place is replaced, never written through, as its
+ * folders are never written through either (checkFolders). A link there could lead anywhere in the project, `.git` too.
+ */
+const STORE_FILE = { replaceEntry: true } as const;
+
 export interface SavedVersion {
   id: string;
   name: string;
@@ -465,7 +471,7 @@ export class VersionStore {
   async putBuffer(buf: Buffer): Promise<string> {
     const h = sha(buf);
     if (await this.has(h, buf.length)) return h;
-    await atomicWrite(this.objectPath(h), buf);
+    await atomicWrite(this.objectPath(h), buf, STORE_FILE);
     this.sizes.set(h, buf.length);
     this.sized++;
     this.verified.add(h);
@@ -559,7 +565,7 @@ export class VersionStore {
     // The list's own folders: renaming or deleting writes no object.
     await this.checkFolders(false);
     try {
-      await atomicWrite(this.indexPath, toJson({ format: VERSIONS_FORMAT, versions: next } satisfies VersionsFile));
+      await atomicWrite(this.indexPath, toJson({ format: VERSIONS_FORMAT, versions: next } satisfies VersionsFile), STORE_FILE);
     } catch (e) {
       // The new list may be on disk even so (only flushing its folder failed): whatever is there is what counts, so a
       // collection never takes what it names.
@@ -607,7 +613,7 @@ export class VersionStore {
       )
     )
       return true;
-    await atomicWrite(this.restoringPath, toJson({ version, backup, time: new Date().toISOString(), ...(op ? { op } : {}) }));
+    await atomicWrite(this.restoringPath, toJson({ version, backup, time: new Date().toISOString(), ...(op ? { op } : {}) }), STORE_FILE);
     return false;
   }
 
@@ -616,7 +622,7 @@ export class VersionStore {
    * be made: a stop now is told as that, not as a restore that may have left something out.
    */
   async settleRestoring(version: string, backup: string, op: string): Promise<void> {
-    await atomicWrite(this.restoringPath, toJson({ version, backup, time: new Date().toISOString(), op, settled: true }));
+    await atomicWrite(this.restoringPath, toJson({ version, backup, time: new Date().toISOString(), op, settled: true }), STORE_FILE);
   }
 
   async clearRestoring(): Promise<void> {
@@ -671,7 +677,7 @@ export class VersionStore {
   async writePending(p: PendingVersion): Promise<void> {
     if (this.problem) throw new Error(this.problem);
     await this.checkFolders(false);
-    await atomicWrite(this.pendingPath, toJson(p));
+    await atomicWrite(this.pendingPath, toJson(p), STORE_FILE);
   }
 
   /** Forget the version being recorded: listed, or never to be. */

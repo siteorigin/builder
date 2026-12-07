@@ -3,7 +3,7 @@
  * other for them.
  */
 import { app } from 'electron';
-import { existsSync } from 'node:fs';
+import { existsSync, lstatSync, realpathSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import type { ExportBrowserCheck, ExportNote, ExportResult, ExportStage } from '@shared/api';
 import type { ProjectState } from '@shared/types';
@@ -124,10 +124,15 @@ export const sameBinding = (a: RemoteBinding, b: RemoteBinding) => a.id === b.id
 
 /**
  * Would writing `path` write into the folder `dir`? Compared by real path, since a linked parent folder can lead
- * back into the project. The entry itself is never resolved (a link there is what gets replaced), and parents that
- * do not exist yet are resolved through the nearest one that does.
+ * back into the project, and so can a link at the path itself, which a write follows to its file (atomicWrite). Parents
+ * that do not exist yet are resolved through the nearest one that does.
  */
 export function isInside(dir: string, path: string): boolean {
+  try {
+    if (lstatSync(path).isSymbolicLink()) path = realpathSync(path);
+  } catch {
+    // Nothing there, or a link that leads nowhere, which no write follows: judged by its folder.
+  }
   let probe = dirname(path);
   let rest = basename(path);
   while (!existsSync(probe) && dirname(probe) !== probe) {
