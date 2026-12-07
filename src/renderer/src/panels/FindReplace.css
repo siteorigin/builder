@@ -48,8 +48,13 @@
     grid-column: 2;
     width: 100%;
   }
-  .find-case {
+  .find-options {
     grid-column: 3;
+    display: inline-flex;
+    align-items: center;
+    gap: 16px;
+  }
+  .find-case {
     display: inline-flex;
     align-items: center;
     gap: 8px;

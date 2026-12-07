@@ -466,6 +466,7 @@ interface KeptSearch {
   query: string;
   sample: SampleSearch | null;
   matchCase: boolean;
+  wholeWord: boolean;
   replacement: string;
   replacing: boolean;
   touched: boolean;
@@ -537,6 +538,7 @@ export function FindReplaceModal({
   );
   const [query, setQuery] = useState(initial ?? resumed?.query ?? '');
   const [matchCase, setMatchCase] = useState(resumed?.matchCase ?? false);
+  const [wholeWord, setWholeWord] = useState(resumed?.wholeWord ?? false);
   const [replacement, setReplacement] = useState(resumed?.replacement ?? '');
   // A sample's "Replace everywhere…" lands ready to type the replacement; the picked matches follow once the search settles.
   const [openedToReplace] = useState(() => !!forReplace && forSample !== undefined && initial !== undefined && !resumed);
@@ -571,15 +573,15 @@ export function FindReplaceModal({
   const found = useMemo(() => {
     if (!state) return [];
     if (sampleShown) return sampleContactMatches(state).find((g) => g.kind === sample!.kind)?.matches ?? [];
-    return findContent(state, searched, { matchCase }, fields);
-  }, [state, searched, matchCase, fields, sampleShown, sample]);
+    return findContent(state, searched, { matchCase, wholeWord }, fields);
+  }, [state, searched, matchCase, wholeWord, fields, sampleShown, sample]);
   const matches = useMemo(() => (state ? guestMatches(state, found, role, grant) : found), [state, found, role, grant]);
-  const search = `${sampleShown ? `sample:${sample!.kind}\u0000` : ''}${searched}\u0000${matchCase}`;
+  const search = `${sampleShown ? `sample:${sample!.kind}\u0000` : ''}${searched}\u0000${matchCase}\u0000${wholeWord}`;
   // The match opened last is marked only in the search it was opened from, and only until a replace changes the site.
   const openedIn = useRef(search);
   const recent = opened && search === openedIn.current ? opened : null;
   // The search as typed right now (not as last settled), so Undo and stale notes compare against what the author sees.
-  const liveSearch = `${sample && query === sample.query ? `sample:${sample.kind}\u0000` : ''}${query}\u0000${matchCase}`;
+  const liveSearch = `${sample && query === sample.query ? `sample:${sample.kind}\u0000` : ''}${query}\u0000${matchCase}\u0000${wholeWord}`;
   searchRef.current = liveSearch;
   // The list must show the search as typed: Replace never applies the matches of a search being replaced.
   const settled = searched === query;
@@ -826,6 +828,7 @@ export function FindReplaceModal({
           query,
           sample,
           matchCase,
+          wholeWord,
           replacement,
           replacing,
           touched,
@@ -992,8 +995,8 @@ export function FindReplaceModal({
   const empty = !!q && settled && !matches.length;
   // Nothing found with Match case on: how many it would find without it, so the way out is only offered when it leads somewhere.
   const caselessFound = useMemo(
-    () => (state && empty && matchCase && !sampleShown ? findContent(state, searched, { matchCase: false }, fields) : []),
-    [state, empty, matchCase, sampleShown, searched, fields]
+    () => (state && empty && matchCase && !sampleShown ? findContent(state, searched, { matchCase: false, wholeWord }, fields) : []),
+    [state, empty, matchCase, wholeWord, sampleShown, searched, fields]
   );
   const caseless = caselessFound.length;
   const differIn = caselessFound.every((m) => m.match.toLowerCase() === searched.trim().toLowerCase()) ? 'capitals' : 'capitals or accents';
@@ -1220,10 +1223,16 @@ export function FindReplaceModal({
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={onFindKey}
           />
-          <label className="find-case">
-            <input type="checkbox" checked={matchCase} disabled={sampleShown || busy} onChange={(e) => setMatchCase(e.target.checked)} />{' '}
-            Match case
-          </label>
+          <div className="find-options">
+            <label className="find-case">
+              <input type="checkbox" checked={matchCase} disabled={sampleShown || busy} onChange={(e) => setMatchCase(e.target.checked)} />{' '}
+              Match case
+            </label>
+            <label className="find-case">
+              <input type="checkbox" checked={wholeWord} disabled={sampleShown || busy} onChange={(e) => setWholeWord(e.target.checked)} />{' '}
+              Whole word
+            </label>
+          </div>
           {sampleShown && (
             <p className="find-hint" data-testid="find-sample-note">
               Every place the published website shows the starter’s sample{' '}
