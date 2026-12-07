@@ -327,7 +327,7 @@ import {
   type NoteToolName
 } from './note-tools';
 import { layoutLabel, OP_REACH, type AuthorityGrants, type RequestedScope } from './scope';
-import { collectionRouteOwner, hasArchivePages, hasDetailPages } from '@shared/collections';
+import { collectionRouteOwner, hasArchivePages, hasDetailPages, importBlogName } from '@shared/collections';
 import { importOffer } from '@pipeline/content-import';
 import {
   digestComponentInspection,
@@ -422,7 +422,7 @@ const OPEN_SOURCE_VIEWS: ReadonlySet<string> = new Set(['source_settings', 'impo
 const openViewText = (sources: boolean) =>
   `What to open: an entry of a collection in Content, a section on a page, a page's outline, Find and replace, a component in Component Studio, a collection's entry or index layout, a page's settings or its Search & sharing, ${sources ? "a collection's Connect external source, Import, " : ''}or one of the editor views.`;
 const openCollectionText = (sources: boolean) =>
-  `For entry, optional: the collection it is in, by ID or name. For entry_layout and archive_layout: the collection whose layout opens, by ID or name.${sources ? ' For source_settings: the collection whose Connect external source opens. For import, optional: the collection what is imported goes into (default Posts).' : ''}`;
+  `For entry, optional: the collection it is in, by ID or name. For entry_layout and archive_layout: the collection whose layout opens, by ID or name.${sources ? ' For source_settings: the collection whose Connect external source opens. For import, optional: the collection what is imported goes into (default the blog: Posts; without Posts, the first collection by ID that posts can be imported into; else a new Posts).' : ''}`;
 const openDescription = (sources: boolean) =>
   `Open something in the editor for the author, as its own control does, when they ask to go to, open, show or select it: an entry of a collection in Content (view "entry", target its ID, address or title, collection to narrow it), a section on a page, selected and scrolled into view (view "section", target its node ID or name, page when they name another page), a page's outline of headings (view "outline", page when they name one; never layers for it), Find and replace (view "find_replace", query the words to look for when they named any), one of the project's own components in Component Studio (view "component_studio", target its ID or name), a collection's layout on the canvas (view "entry_layout" for the layout its entries' pages show, "archive_layout" for its index layout, collection its ID or name), a page's own settings in the Inspector (view "page_settings", page) or its Search & sharing settings (view "page_seo", page; the SEO view is "seo"), ${sources ? 'a collection\'s Connect external source, where its source and the secrets it signs in with are set (view "source_settings", collection), Import, where the author drops or chooses a WordPress export or database dump, a folder of Markdown posts or a spreadsheet or JSON file of records and the editor tells which it is (view "import", collection the collection it goes into when the author names one), ' : ''}or a view: site_styles, site_settings (Site settings: the site name, default search description, Public URL, language, favicon, sharing image and publisher, and the groups for visibility (who can see the site, search engines and AI agents), site search, redirects, integrations and code, deployment and API endpoints, and visitor text and the not-found page), seo (the SEO view), content, pages, layers, insert (the Insert panel), assets, settings, project_health, history, versions, project_brief (the project summary, AI working notes, handover note and design lock, in Site settings > Project), export (the Publish dialog, which holds Publish to web and Export files), client_review (Client review pages, in Publish › Export files), share (the Share menu), redirects (Redirects, in Site settings), api_endpoints (API endpoints, in Site settings > Deployment and API endpoints, where the author types the local values of the endpoints' environment variables; with Developer mode on) or code_workspace (the code workspace, with Developer mode on). It changes nothing in the site. Publish, Client review pages and Share only open: the author chooses the folder, publishes, captures or starts sharing there. Find and replace only opens: it replaces nothing. ${sources ? 'import only opens: the author chooses the file and confirms. ' : ''}When nothing is found, or several things fit, nothing opens: say so, or ask which one. Say it was opened only after this succeeds.`;
 const openBrief = (sources: boolean) =>
@@ -3601,14 +3601,15 @@ function runOpenInEditor(a: z.infer<(typeof TOOL_ARGS)['open_in_editor']>, state
     );
   }
   if (a.view === 'import') {
-    // Into the collection named, as its own Import… imports into it; Posts otherwise (made by the import when there is
-    // none). What the file is, the editor tells from what it holds once the author drops or chooses it (#3695).
+    // Into the collection named, as its own Import… imports into it; the project's blog otherwise (#4200: Posts, made
+    // by the import when there is no collection of articles to take them). What the file is, the editor tells from what
+    // it holds once the author drops or chooses it (#3695).
     const into = a.collection?.trim() ? findCollectionToOpen(state, a.collection) : null;
     if (into && !into.ok) return toolError('INVALID_ARGUMENT', into.message);
     const collectionId = into?.ok ? into.value.collectionId : null;
     const offer = importOffer(state, { collectionId });
     if (offer.refused) return toolError('INVALID_ARGUMENT', `${offer.note} Nothing was opened: tell the author so.`);
-    const name = collectionId ? state.collections[collectionId].settings.name : 'Posts';
+    const name = collectionId ? state.collections[collectionId].settings.name : importBlogName(state);
     const what = offer.formats.includes('records')
       ? 'a spreadsheet (.csv) or JSON file of records'
       : offer.formats.includes('markdown')

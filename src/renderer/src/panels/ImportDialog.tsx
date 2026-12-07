@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type DragEvent, type FormEvent } fr
 import { FileDown, FileText, FolderOpen, LockKeyhole } from 'lucide-react';
 import type { BackupPasswordAsk, ContentImportResult, ContentImportSource, ContentImportTarget, ImportSiteChoice } from '@shared/api';
 import type { ProjectState } from '@shared/types';
-import { POSTS_COLLECTION_ID } from '@shared/collections';
+import { importBlogName, importDestination } from '@shared/collections';
 import { WORDPRESS_SOURCE_NAME, WORDPRESS_SOURCE_PICTURES, WORDPRESS_SOURCE_WHERE } from '@shared/wordpress-sources';
 import { importOffer, type ImportFormat } from '@pipeline/content-import';
 import { api, getState, setState, useStore } from '../store';
@@ -48,14 +48,10 @@ export function openSiteChoice(opening: string, choice: ImportSiteChoice, target
   setState({ modal: { kind: 'import-site', id: ++dialogs, opening, choice, target, opener } });
 }
 
-/** What Posts is called in `state`: its own name once the project has it. */
-const postsName = (state: ProjectState) =>
-  Object.hasOwn(state.collections, POSTS_COLLECTION_ID) ? state.collections[POSTS_COLLECTION_ID].settings.name : 'Posts';
-
 /** Where what Import reads goes, as the dialog says under its title. */
 function destination(state: ProjectState, target: ContentImportTarget): string {
-  if (target.pages) return `Into the site’s pages, with any posts into ${postsName(state)}`;
-  if (target.collectionId === null) return `Into ${postsName(state)}`;
+  if (target.pages) return `Into the site’s pages, with any posts into ${importBlogName(state)}`;
+  if (target.collectionId === null) return `Into ${importBlogName(state)}`;
   const c = Object.hasOwn(state.collections, target.collectionId) ? state.collections[target.collectionId] : undefined;
   return c ? `Into ${c.settings.name}` : 'Into a collection that is no longer in the project';
 }
@@ -63,10 +59,10 @@ function destination(state: ProjectState, target: ContentImportTarget): string {
 /** Each format as the dialog lists it: its name and where to get it. */
 function formatLine(f: ImportFormat, target: ContentImportTarget, state: ProjectState): { name: string; how: string } {
   if (f === 'wordpress') {
-    const pages =
-      target.pages || target.collectionId === null || target.collectionId === POSTS_COLLECTION_ID
-        ? ' Its pages come in as pages of the site.'
-        : '';
+    // An export's pages come only with an import into the blog (#1847): any other says so, and where they do come.
+    const pages = importDestination(state, target.pages ? null : target.collectionId).pages
+      ? ' Its pages come in as pages of the site.'
+      : ` Its pages are left out here: File › Import… or Import… in Pages’ options brings them in as pages of the site, with its posts into ${importBlogName(state)}.`;
     return {
       name: WORDPRESS_SOURCE_NAME,
       how: `${WORDPRESS_SOURCE_WHERE}${pages} ${WORDPRESS_SOURCE_PICTURES}`
@@ -75,7 +71,7 @@ function formatLine(f: ImportFormat, target: ContentImportTarget, state: Project
   if (f === 'markdown')
     return {
       name: 'A folder of Markdown posts',
-      how: `Jekyll, Hugo, Eleventy or Astro posts, with their pictures.${target.pages ? ` They come in as posts in ${postsName(state)}.` : ''}`
+      how: `Jekyll, Hugo, Eleventy or Astro posts, with their pictures.${target.pages ? ` They come in as posts in ${importBlogName(state)}.` : ''}`
     };
   return {
     name: 'A spreadsheet (.csv) or JSON file',

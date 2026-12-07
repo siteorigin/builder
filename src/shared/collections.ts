@@ -547,3 +547,44 @@ export function postImportTargetProblem(state: ProjectState, collectionId: strin
     return `The ${name} collection has no entry pages, so the posts would have no addresses. Turn its entry pages on, then import again.`;
   return null;
 }
+
+/**
+ * The project's blog for an import (#4200): where an import naming no collection brings posts, and the collection whose
+ * import brings a WordPress export's pages as pages of the site. Posts once the project has it, whatever it can take;
+ * else the first collection, by ID, that posts can be imported into (the Journal starter's Journal); else Posts, which
+ * the import makes.
+ */
+export function importBlogId(state: ProjectState): string {
+  if (Object.hasOwn(state.collections, POSTS_COLLECTION_ID)) return POSTS_COLLECTION_ID;
+  return (
+    Object.keys(state.collections)
+      .sort()
+      .find((id) => !postImportTargetProblem(state, id)) ?? POSTS_COLLECTION_ID
+  );
+}
+
+/** What the project's blog for an import is called: its own name once the project has it, else Posts, which the import makes. */
+export function importBlogName(state: ProjectState): string {
+  const id = importBlogId(state);
+  return Object.hasOwn(state.collections, id) ? state.collections[id].settings.name : 'Posts';
+}
+
+/** Where an import's posts go (null: Posts, made by the import when the project has none), and whether a WordPress export's pages come too. */
+export interface ImportDestination {
+  collectionId: string | null;
+  pages: boolean;
+}
+
+/**
+ * Where an import into `collectionId` (null: the blog) goes, as the project is now: the blog by its ID once the project
+ * has it (null while it is Posts and the project has none, which the import makes), so a review read again goes where
+ * it was first read for, or says its collection has gone; and whether a WordPress export's pages come too, as they do
+ * only with an import into the blog (#1847).
+ */
+export function importDestination(state: ProjectState, collectionId: string | null): ImportDestination {
+  const blog = importBlogId(state);
+  return {
+    collectionId: collectionId ?? (Object.hasOwn(state.collections, blog) ? blog : null),
+    pages: (collectionId ?? blog) === blog
+  };
+}

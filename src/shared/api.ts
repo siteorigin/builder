@@ -2554,9 +2554,9 @@ export type PostImportReviewResult = { ok: true; preview: PostImportPreview } | 
 export type RecordFileResult = { ok: true; table: RecordTable } | { ok: false; message?: string };
 
 /**
- * Where Import was opened (#3695), which only suggests where what it reads goes: collection `collectionId` (null:
- * Posts, made by the import when the project has none), from Content, or the site's pages from Pages' options, whose
- * WordPress export's posts go into Posts too.
+ * Where Import was opened (#3695), which only suggests where what it reads goes: collection `collectionId` (null: the
+ * project's blog, importBlogId #4200: Posts, made by the import when the project has no collection of articles to take
+ * them), from Content, or the site's pages from Pages' options, whose WordPress export's posts go into the blog too.
  */
 /**
  * A file Import reads as a WordPress site, given to Welcome to start a new project from (#3698): its path, its name, and

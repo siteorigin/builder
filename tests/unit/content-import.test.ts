@@ -1,11 +1,13 @@
 /**
  * What Import takes where it was opened (#3695): the formats it lists, and why a collection takes nothing, or only a
- * WordPress export's pages. Posts, when none is named, and Pages follow what the project's own Posts can take.
+ * WordPress export's pages. Posts, when none is named, and Pages follow what the project's own Posts can take. A project
+ * without Posts imports into its own collection of articles instead, the Journal starter's Journal among them (#4200).
  */
 import { describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { importOffer } from '@pipeline/content-import';
+import { importBlogId, importBlogName, importDestination } from '@shared/collections';
 import type { ProjectState } from '@shared/types';
 
 const starter = createStarterState('business', 'Offers', false);
@@ -83,5 +85,85 @@ describe('importOffer (#3695)', () => {
       note: expect.stringMatching(/no text of their own.* A WordPress export’s pages still come in as pages of the site\.$/),
       refused: false
     });
+  });
+});
+
+describe('the project’s blog for an import (#4200)', () => {
+  const journal = createStarterState('journal', 'Kitchen notes', false);
+  const [journalId] = Object.keys(journal.collections);
+  /** An article collection with entry text and pages, as Content's New collection makes one. */
+  const articles = (collectionId: string, name: string) => ({
+    type: 'collection.create' as const,
+    collectionId,
+    name,
+    kind: 'editorial' as const,
+    route: `/${collectionId}/`,
+    pages: { detail: true, archive: true }
+  });
+
+  it('is the Journal starter’s Journal, which takes what Posts would, and brings an export’s pages', () => {
+    expect(Object.keys(journal.collections)).toEqual([journalId]);
+    expect(journal.collections[journalId].settings.name).toBe('Journal');
+    expect(importBlogId(journal)).toBe(journalId);
+    expect(importBlogName(journal)).toBe('Journal');
+    expect(importDestination(journal, null)).toEqual({ collectionId: journalId, pages: true });
+    expect(importDestination(journal, journalId)).toEqual({ collectionId: journalId, pages: true });
+    expect(importOffer(journal, { collectionId: null })).toEqual({ formats: ['wordpress', 'markdown'], note: null, refused: false });
+    expect(importOffer(journal, { collectionId: null })).toEqual(importOffer(journal, { collectionId: journalId }));
+    expect(importOffer(journal, { collectionId: null, pages: true })).toEqual({
+      formats: ['wordpress', 'markdown'],
+      note: null,
+      refused: false
+    });
+  });
+
+  it('is Posts once the project has it, whatever it takes, and another collection of articles brings posts alone', () => {
+    const both = applyOperations(journal, [{ type: 'collection.create', collectionId: 'posts' }]).state;
+    expect(importBlogId(both)).toBe('posts');
+    // Named by its ID, as Journal is: a review read again goes there, or says it has gone.
+    expect(importDestination(both, null)).toEqual({ collectionId: 'posts', pages: true });
+    expect(importDestination(both, 'posts')).toEqual({ collectionId: 'posts', pages: true });
+    expect(importDestination(both, journalId)).toEqual({ collectionId: journalId, pages: false });
+    const textless = changed(both, 'posts', { hasBody: false });
+    expect(importBlogId(textless)).toBe('posts');
+    expect(importOffer(textless, { collectionId: journalId })).toEqual({ formats: ['wordpress', 'markdown'], note: null, refused: false });
+    expect(importOffer(textless, { collectionId: null })).toMatchObject({ formats: ['wordpress'], refused: false });
+    // Posts of records is still the blog, for an export's pages, beside a Journal that could take posts.
+    const records = changed(both, 'posts', { kind: 'structured' });
+    expect(importBlogId(records)).toBe('posts');
+    expect(importDestination(records, null)).toEqual({ collectionId: 'posts', pages: true });
+    expect(importOffer(records, { collectionId: null })).toEqual({ formats: ['records', 'wordpress'], note: null, refused: false });
+  });
+
+  it('is the first collection, by ID, that posts can go into, else Posts, which the import makes', () => {
+    // Records, and articles with no text of their own, can't take posts: the next that can is the blog.
+    const several = applyOperations(starter, [
+      {
+        type: 'collection.create',
+        collectionId: 'archive',
+        name: 'Archive',
+        kind: 'structured',
+        route: '/archive/',
+        pages: { detail: true, archive: true },
+        fields: { code: { type: 'string', label: 'Code', default: '' } }
+      },
+      { ...articles('bulletins', 'Bulletins'), hasBody: false },
+      // Made before News: the first by ID, not by when it was made.
+      articles('stories', 'Stories'),
+      articles('news', 'News')
+    ]).state;
+    expect(importBlogId(several)).toBe('news');
+    expect(importBlogName(several)).toBe('News');
+    expect(importDestination(several, null)).toEqual({ collectionId: 'news', pages: true });
+    expect(importDestination(several, 'stories')).toEqual({ collectionId: 'stories', pages: false });
+    expect(importOffer(several, { collectionId: 'bulletins' })).toMatchObject({ formats: [], refused: true });
+    // None can take posts: Posts, made by the import, as for a project with no collection at all.
+    const none = changed(changed(several, 'news', { hasBody: false }), 'stories', { sourceId: 'feed' });
+    expect(importBlogId(none)).toBe('posts');
+    expect(importBlogName(none)).toBe('Posts');
+    expect(importDestination(none, null)).toEqual({ collectionId: null, pages: true });
+    expect(importOffer(none, { collectionId: 'stories' })).toMatchObject({ formats: [], refused: true });
+    expect(importBlogId(starter)).toBe('posts');
+    expect(importDestination(starter, null)).toEqual({ collectionId: null, pages: true });
   });
 });

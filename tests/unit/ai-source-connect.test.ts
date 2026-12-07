@@ -981,7 +981,7 @@ describe('what a model is offered', () => {
     expect(names(small)).toEqual(expect.arrayContaining(['connect_external_source', 'sync_external_source', 'remove_external_source']));
   });
 
-  it('opens Import with no format chosen, Posts unless a collection is named, and never for a collaborator (#3695)', async () => {
+  it('opens Import with no format chosen, the blog unless a collection is named, and never for a collaborator (#3695, #4200)', async () => {
     const p = await project();
     const host = (delegated = false) =>
       ({ state: () => p.s.state, revision: () => p.s.revision, delegated: () => delegated }) as unknown as Parameters<
@@ -1052,6 +1052,30 @@ describe('what a model is offered', () => {
       ok: false,
       content: { error: { message: expect.stringMatching(/project's own computer/) } }
     });
+    // A project with no Posts imports into its own collection of articles (#4200): named so, and still opened unnamed,
+    // for the editor to settle where once the file is read.
+    expect(
+      (
+        await p.s.apply(
+          {
+            operations: [
+              {
+                type: 'collection.create',
+                collectionId: 'journal',
+                name: 'Journal',
+                kind: 'editorial',
+                route: '/journal/',
+                pages: { detail: true, archive: true }
+              }
+            ] as EditOperation[]
+          },
+          { label: 'Add journal' }
+        )
+      ).ok
+    ).toBe(true);
+    const journal = await open({ view: 'import' });
+    expect(journal).toMatchObject({ ok: true, content: { note: expect.stringMatching(/^.*Import is open for Journal: /) } });
+    expect((journal as { openEditor?: unknown }).openEditor).toEqual({ kind: 'import' });
   });
 
   it('opens the import of posts and source settings when asked for them, never for a question about how', () => {

@@ -238,6 +238,10 @@ describe.skipIf(!browserInstalled)('the imports each collection offers (#1917)',
     const dialog = page.getByRole('dialog', { name: 'Import', exact: true });
     await dialog.waitFor();
     expect(await dialog.getByText('Into Notices').count()).toBe(1);
+    // Posts is the project's blog: an import into Notices leaves an export's pages out, and says where they come in (#4200).
+    expect(await dialog.locator('.import-dialog-formats li').first().textContent()).toContain(
+      'Its pages are left out here: File › Import… or Import… in Pages’ options brings them in as pages of the site, with its posts into Posts.'
+    );
     expect(await dialog.locator('.import-dialog-formats b').allTextContents()).toEqual([
       'A WordPress export, database dump or backup',
       'A folder of Markdown posts'
@@ -274,6 +278,21 @@ describe.skipIf(!browserInstalled)('the imports each collection offers (#1917)',
     await expect.poll(() => so('asked')).toEqual([['reviewContentImport', 'w', { collectionId: null }, { choose: 'folder' }, READ]]);
     await page.keyboard.press('Escape');
     await dialog.waitFor({ state: 'detached' });
+  });
+
+  it('opens Import from the Journal starter’s Journal, its blog, which brings an export’s pages too (#4200)', async () => {
+    const journal = createStarterState('journal', 'Kitchen notes', false);
+    const [id] = Object.keys(journal.collections);
+    await mount(journal, id);
+    await (await options(id)).getByRole('menuitem', { name: /^Import…/ }).click();
+    const dialog = page.getByRole('dialog', { name: 'Import', exact: true });
+    await dialog.waitFor();
+    expect(await dialog.getByText('Into Journal').count()).toBe(1);
+    const wordpress = await dialog.locator('.import-dialog-formats li').first().textContent();
+    expect(wordpress).toContain('Its pages come in as pages of the site.');
+    expect(wordpress).not.toContain('left out');
+    await dialog.getByRole('button', { name: 'Choose a file…' }).click();
+    await expect.poll(() => so('asked')).toEqual([['reviewContentImport', 'w', { collectionId: id }, { choose: 'file' }, READ]]);
   });
 
   it('opens Import from an empty collection of articles, beside writing the first', async () => {
