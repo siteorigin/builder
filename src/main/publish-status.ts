@@ -46,6 +46,8 @@ export interface PublishRecord {
   unconfirmed?: true;
   /** Its version is not in Saved versions yet: sending the same delivery again lists it. */
   unlisted?: true;
+  /** The ID of the saved version listed for this delivery (#4216), once it is listed. */
+  version?: string;
 }
 
 export type PublishRecords = Partial<Record<PublishSlot, PublishRecord>>;
@@ -79,7 +81,8 @@ const RECORD = z
     authored: z.string().max(64).nullable(),
     delivery: z.string().min(1).max(256),
     unconfirmed: z.literal(true).optional(),
-    unlisted: z.literal(true).optional()
+    unlisted: z.literal(true).optional(),
+    version: z.string().min(1).max(64).optional()
   })
   .strict();
 
@@ -207,9 +210,34 @@ export function publishStatus(
       }
     : {};
   const when = at ? { publishedAt: at } : {};
+  // The saved version the publish target holds (#4216): the host's, which Publish changes sends to, whatever a Git
+  // repository was published to since; the repository's while no host is bound. Only from a delivery the target itself
+  // says it has now, heard to finish, with its version listed.
+  const liveBy: PublishBy = targets.host ? 'host' : 'git';
+  const live = known(liveBy).record;
+  const liveVersion =
+    live?.version && !live.unconfirmed && !live.unlisted && targets[liveBy]?.last?.delivery === live.delivery
+      ? {
+          liveVersion: {
+            id: live.version,
+            by: liveBy,
+            site: liveBy === 'git' ? repositoryName(targets.git!.url) : siteHost(live.url)
+          }
+        }
+      : {};
   if (by === 'git') {
     const git = targets.git!;
-    return { state, by, host: 'Git', site: repositoryName(git.url), address: git.url, branch: git.branch, ...hostTarget, ...when };
+    return {
+      state,
+      by,
+      host: 'Git',
+      site: repositoryName(git.url),
+      address: git.url,
+      branch: git.branch,
+      ...hostTarget,
+      ...when,
+      ...liveVersion
+    };
   }
   const host = targets.host!;
   // The address of the delivery spoken of: the binding's when it knows of a later one than the record.
@@ -222,6 +250,7 @@ export function publishStatus(
     address: url ?? host.siteName,
     ...(host.checkFailed && at ? { checkFailed: host.checkFailed } : {}),
     ...hostTarget,
-    ...when
+    ...when,
+    ...liveVersion
   };
 }

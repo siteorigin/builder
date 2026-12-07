@@ -3,8 +3,19 @@
  * (#2649), and what Versions calls what was published.
  */
 import { describe, expect, it } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { VERSION_NAME_MAX } from '@shared/version-review';
-import { publishSlot, publishStatus, publishVersionName, type PublishRecord, type PublishTargets } from '../../src/main/publish-status';
+import {
+  publishSlot,
+  publishStatus,
+  publishVersionName,
+  readPublishRecords,
+  writePublishRecords,
+  type PublishRecord,
+  type PublishTargets
+} from '../../src/main/publish-status';
 
 const print = { site: { h: 'one' } };
 const targets: PublishTargets = {
@@ -63,6 +74,62 @@ describe('publishStatus', () => {
     // Unknown with no record of what was delivered there.
     expect(status(targets, { git: newer })?.hostTarget).not.toHaveProperty('entries');
     expect(status({ ...targets, host: null }, { git: newer })?.hostTarget).toBeUndefined();
+  });
+
+  it('names the saved version the publish target has now, only from a delivery it says it has (#4216)', () => {
+    const at = '2026-05-03T10:00:00.000Z';
+    const hostRecord = record({ bindingId: 'hb_1', url: 'https://books.example/', delivery: 'd1', publishedAt: at, version: 'vhost0001' });
+    const gitRecord = record({ publishedAt: '2026-05-04T10:00:00.000Z', delivery: 'c1', version: 'vgit00001' });
+    const bound: PublishTargets = {
+      host: { ...targets.host!, url: 'https://books.example/', last: { delivery: 'd1', at } },
+      git: { ...targets.git!, last: { delivery: 'c1', at: gitRecord.publishedAt } }
+    };
+    // The host's, whatever a Git repository was published to since: Publish changes goes there.
+    expect(status(bound, { host: hostRecord, git: gitRecord })).toMatchObject({
+      by: 'git',
+      liveVersion: { id: 'vhost0001', by: 'host', site: 'books.example' }
+    });
+    // The host's full site, its own target (#2530), as well as its static one.
+    expect(status(bound, { hostFull: hostRecord })?.liveVersion).toMatchObject({ id: 'vhost0001', by: 'host' });
+    // The repository's while no host is bound.
+    expect(status({ ...bound, host: null }, { host: hostRecord, git: gitRecord })?.liveVersion).toEqual({
+      id: 'vgit00001',
+      by: 'git',
+      site: 'github.com/books/site'
+    });
+    // Edits since leave it where it is: the target still has that version.
+    expect(status(bound, { host: hostRecord }, { site: { h: 'two' } })).toMatchObject({
+      state: 'changes',
+      liveVersion: { id: 'vhost0001' }
+    });
+    // Not known: a publish since that was never heard to finish, one not listed yet, none listed, a delivery the
+    // target has that the record doesn't describe (a rollback, a publish elsewhere), or a target that says of none.
+    for (const records of [
+      { host: { ...hostRecord, unconfirmed: true as const } },
+      { host: { ...hostRecord, unlisted: true as const } },
+      { host: { ...hostRecord, version: undefined } },
+      { host: { ...hostRecord, delivery: 'd0' } },
+      { host: { ...hostRecord, dir: '/elsewhere' } },
+      { host: { ...hostRecord, bindingId: 'hb_2' } }
+    ])
+      expect(status(bound, records)).not.toHaveProperty('liveVersion');
+    expect(status({ ...bound, host: { ...bound.host!, last: null } }, { host: hostRecord })).not.toHaveProperty('liveVersion');
+    // A host bound but not published to: the repository's version is not said to be what visitors get.
+    expect(status({ ...bound, host: { ...bound.host!, last: null } }, { git: gitRecord })).not.toHaveProperty('liveVersion');
+  });
+
+  it('keeps the version a record names when it is written and read back (#4216)', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'so-publish-records-'));
+    try {
+      const path = join(dir, 'publish-history.json');
+      const host = record({ bindingId: 'hb_1', version: 'vhost0001' });
+      const hostFull = record({ bindingId: 'hb_1', delivery: 'd2', version: 'vfull0001' });
+      const git = record({ version: 'vgit00001' });
+      expect(await writePublishRecords(path, { host, hostFull, git })).toBe(true);
+      expect((await readPublishRecords(path)).records).toEqual({ host, hostFull, git });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('says the host’s own state and last publish, whatever a Git repository published to since says (#2898)', () => {

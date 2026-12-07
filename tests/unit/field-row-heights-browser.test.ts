@@ -37,12 +37,12 @@ const ENTRY = [
   `import { useStore } from ${renderer('store')};`,
   `import { registerPacks } from ${JSON.stringify(resolve('src/catalogue/index'))};`,
   'registerPacks(window.__packs);',
-  "flushSync(() => useStore.setState({ screen: 'editor', snapshot: { workspaceKey: 'w1', revision: 1, state: window.__project, conflicts: [], diagnostics: [], versions: window.__versions } }));",
+  "flushSync(() => useStore.setState({ screen: 'editor', snapshot: { workspaceKey: 'w1', revision: 1, state: window.__project, conflicts: [], diagnostics: [], versions: window.__versions, ...window.__extra } }));",
   'const def = window.__project.components[window.__definition];',
   'const panels = {',
   "  schema: () => h(CollectionSchemaDialog, { collectionId: 'posts', onClose: () => {} }),",
   "  contract: () => h('div', { className: 'insp', style: { width: 320 } }, h(PropertiesSection, { def, level: 3 }), h(VariantsSection, { def, level: 3, onStyle: () => {} }), h(UiStateSection, { def, level: 3 })),",
-  "  versions: () => h('div', { style: { width: 560 } }, h(SavedVersionsPanel, { active: true, foot: null, onBusy: () => {} }))",
+  "  versions: () => h('div', { style: { width: 560 } }, h(SavedVersionsPanel, { active: true, foot: document.getElementById('foot'), onBusy: () => {} }))",
   '};',
   "flushSync(() => createRoot(document.getElementById('root')).render(h(panels[window.__panel])));"
 ].join('\n');
@@ -126,7 +126,10 @@ describe.skipIf(!browserInstalled)('rows of fields and buttons share one height 
   const { state, definition } = project();
   const json = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
   const versions = {
-    list: [{ id: 'v1', name: 'Before launch', time: '2026-11-20T09:00:00.000Z', auto: false, pages: 1, bytes: 1000, missing: [] }]
+    list: [
+      { id: 'v1', name: 'Before launch', time: '2026-11-20T09:00:00.000Z', auto: false, pages: 1, bytes: 1000, missing: [] },
+      { id: 'v2', name: 'First draft', time: '2026-11-19T09:00:00.000Z', auto: false, pages: 1, bytes: 1000, missing: [] }
+    ]
   };
 
   beforeAll(async () => {
@@ -140,7 +143,7 @@ describe.skipIf(!browserInstalled)('rows of fields and buttons share one height 
     expect(errors).toEqual([]);
   });
 
-  async function open(panel: 'schema' | 'contract' | 'versions') {
+  async function open(panel: 'schema' | 'contract' | 'versions', extra: object = {}) {
     const context = await browser.newContext({ viewport: { width: 900, height: 1400 }, reducedMotion: 'reduce' });
     context.setDefaultTimeout(5_000);
     page = await context.newPage();
@@ -152,7 +155,7 @@ describe.skipIf(!browserInstalled)('rows of fields and buttons share one height 
       if (path === '/app.css') return route.fulfill({ contentType: 'text/css; charset=utf-8', body: built.styles });
       return route.fulfill({
         contentType: 'text/html; charset=utf-8',
-        body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}window.__panel = ${json(panel)}; window.__project = ${json(state)}; window.__definition = ${json(definition)}; window.__versions = ${json(versions)}; window.__packs = ${json(listThemes())};</script><script src="/app.js"></script>`
+        body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><footer id="foot"></footer><script>${BRIDGE}window.__panel = ${json(panel)}; window.__project = ${json(state)}; window.__definition = ${json(definition)}; window.__versions = ${json(versions)}; window.__extra = ${json(extra)}; window.__packs = ${json(listThemes())};</script><script src="/app.js"></script>`
       });
     });
     await page.goto(`${SITE}/`);
@@ -194,5 +197,57 @@ describe.skipIf(!browserInstalled)('rows of fields and buttons share one height 
     expect(await controlHeights(row)).toEqual([26, 26, 26, 26, 26, 26]);
     // Renaming keeps the row its height.
     expect((await row.boundingBox())!.height).toBe(before);
+  });
+
+  it('says in words which version the site matches and which one is live, as part of the row (#4216)', async () => {
+    const live = { id: 'v2', by: 'host', site: 'books.example' };
+    await open('versions', {
+      matchingVersions: ['v1'],
+      publishStatus: {
+        state: 'live',
+        by: 'host',
+        host: 'Netlify',
+        site: 'books.example',
+        address: 'https://books.example/',
+        liveVersion: live
+      }
+    });
+    const [first, second] = [page.locator('li[data-version="v1"]'), page.locator('li[data-version="v2"]')];
+    await first.waitFor();
+    // The site is the first; the host has the second. Each row says only its own.
+    expect(await first.locator('.version-marks').innerText()).toBe('Matches your site');
+    expect(await second.locator('.version-marks').innerText()).toBe('Live on books.example');
+    // Nothing to restore: its review is what the button offers, described by its mark.
+    const review = first.getByRole('button', { name: 'Review “Before launch”…' });
+    expect(await review.innerText()).toBe('Review…');
+    expect(await review.getAttribute('aria-describedby')).toBe('version-marks-v1');
+    // The live one can still be restored, and its button is described by its mark.
+    const restore = second.getByRole('button', { name: 'Restore “First draft”…' });
+    expect(await restore.innerText()).toBe('Restore…');
+    expect(await restore.getAttribute('aria-describedby')).toBe('version-marks-v2');
+    expect(await controlHeights(first)).toEqual([26, 26, 26, 26, 26]);
+    expect(await page.locator('.history-intro').innerText()).not.toContain('No saved version');
+  });
+
+  it('says when the site has moved on from every saved version, and claims no match while that isn’t known (#4216)', async () => {
+    await open('versions', { matchingVersions: [] });
+    await page.locator('.versions-list li').first().waitFor();
+    expect(await page.locator('.history-intro').innerText()).toContain('No saved version holds it as it is now.');
+    expect(await page.locator('.version-marks').count()).toBe(0);
+    await page.context().close();
+    await open('versions');
+    await page.locator('.versions-list li').first().waitFor();
+    expect(await page.locator('.history-intro').innerText()).not.toContain('No saved version');
+    expect(await page.getByRole('button', { name: /^Review / }).count()).toBe(0);
+  });
+
+  it('offers the review, not a restore, from the view of the version the site matches (#4216)', async () => {
+    await open('versions', { matchingVersions: ['v1'] });
+    const footerButton = page.getByTestId('view-restore');
+    await page.locator('li[data-version="v1"]').getByRole('button', { name: 'View “Before launch” as it was saved' }).click();
+    expect(await footerButton.innerText()).toBe('Review…');
+    await page.getByRole('button', { name: 'All saved versions' }).click();
+    await page.locator('li[data-version="v2"]').getByRole('button', { name: 'View “First draft” as it was saved' }).click();
+    expect(await footerButton.innerText()).toBe('Restore…');
   });
 });

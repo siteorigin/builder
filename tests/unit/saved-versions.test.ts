@@ -703,6 +703,92 @@ describe('saved versions', () => {
   });
 });
 
+describe('which saved versions the site matches (#4216)', () => {
+  const hashes = new Map<string, { text: string; hash: string }>();
+  const matching = (s: ProjectSession) => s.matchingVersions(hashes, () => false);
+  /** Every version is said to match exactly when its review finds nothing to restore and no other file differing. */
+  const agrees = async (s: ProjectSession) => {
+    const ids = (await matching(s))!;
+    for (const v of s.versionsInfo().list) {
+      const { review } = await ok(s.reviewVersion(v.id));
+      expect(ids.includes(v.id), `${v.name}: ${JSON.stringify(review)}`).toBe(!!review!.unchanged && !review!.others.length);
+    }
+    return ids;
+  };
+
+  both('follows saving, editing, undoing back to a version and restoring one', async () => {
+    const { s } = await make();
+    expect(await agrees(s)).toEqual([]);
+    const first = await ok(s.saveVersion('First'));
+    expect(await agrees(s)).toEqual([first.id]);
+    // Saved again unchanged: both hold the site as it is.
+    const twin = await ok(s.saveVersion('First again'));
+    expect((await agrees(s)).sort()).toEqual([first.id, twin.id].sort());
+
+    await describe1(s, 'Something new.', 'Describe');
+    expect(await agrees(s)).toEqual([]);
+    const second = await ok(s.saveVersion('Second'));
+    expect(await agrees(s)).toEqual([second.id]);
+    // Undone back to where the first was saved.
+    await ok(s.undo());
+    expect((await agrees(s)).sort()).toEqual([first.id, twin.id].sort());
+
+    await ok(s.redo());
+    const { review } = await ok(s.reviewVersion(first.id!));
+    await ok(s.restoreVersion(first.id!, review!.revision));
+    const ids = await agrees(s);
+    expect(ids).toEqual(expect.arrayContaining([first.id, twin.id]));
+    expect(ids).not.toContain(second.id);
+  });
+
+  both('turns on the media a restore would put back, not on the documents alone', async () => {
+    const { dir, s } = await make();
+    const a = picture(dir, 'photo', 1);
+    await ok(s.apply({ operations: [{ type: 'asset.add', asset: { id: 'a_photo', ...a.asset } }] }, { label: 'Import photo' }));
+    const saved = await ok(s.saveVersion('With the photo'));
+    expect(await agrees(s)).toEqual([saved.id]);
+    // The picture changed in place, outside the app, its original or a smaller copy: restoring would put it back.
+    for (const i of [0, 1]) {
+      writeFileSync(join(dir, a.files[i]), 'another picture');
+      expect(await agrees(s)).toEqual([]);
+      writeFileSync(join(dir, a.files[i]), a.bytes[i]);
+      expect(await agrees(s)).toEqual([saved.id]);
+    }
+    rmSync(join(dir, a.files[2]));
+    expect(await agrees(s)).toEqual([]);
+  });
+
+  both('counts a hand-written file of the site only for a version in Git, which holds the whole site (#1396)', async (mode) => {
+    const { dir, s } = await make();
+    const saved = await ok(s.saveVersion('Before the notes'));
+    mkdirSync(join(dir, 'static'), { recursive: true });
+    writeFileSync(join(dir, 'static/notes.txt'), 'Written by hand.');
+    // A restore leaves it either way; a version in Git says it differs, one in the plain store never held it.
+    expect(await agrees(s)).toEqual(mode === 'git' ? [] : [saved.id]);
+    rmSync(join(dir, 'static/notes.txt'));
+    expect(await agrees(s)).toEqual([saved.id]);
+  });
+
+  it('says nothing matches while the manifest is named otherwise than the site, as a restore would rename it', async () => {
+    const { s } = await make();
+    const saved = await ok(s.saveVersion('Named'));
+    expect(await matching(s)).toEqual([saved.id]);
+    // As a copy of the project made under another name is (duplicate-project.ts): its site keeps its own.
+    const state = s.state;
+    vi.spyOn(s, 'state', 'get').mockReturnValue({ ...state, manifest: { ...state.manifest, name: `${state.manifest.name} copy` } });
+    expect(await matching(s)).toEqual([]);
+  });
+
+  it('stops when asked, and leaves out the brief and the record of what was published', async () => {
+    const { dir, s } = await make();
+    const saved = await ok(s.saveVersion('Saved'));
+    expect(await s.matchingVersions(new Map(), () => true)).toBeNull();
+    await ok(s.apply({ operations: [{ type: 'brief.update', description: 'A bookshop on the harbour.' }] }, { label: 'Brief' }));
+    expect(existsSync(join(dir, BRIEF_PATH))).toBe(true);
+    expect(await matching(s)).toEqual([saved.id]);
+  });
+});
+
 describe('saved versions, guarded', () => {
   both('holds a file anywhere under static/ that a document names by its address, but not generated files', async (mode) => {
     const { dir, s } = await make();

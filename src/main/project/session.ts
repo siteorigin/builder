@@ -3179,6 +3179,17 @@ export class ProjectSession extends EventEmitter {
   savedVersionMedia(id: string, paths: readonly string[]): Promise<Map<string, Buffer> | null> {
     return savedVersions.savedVersionMedia(this.host, id, paths);
   }
+  /**
+   * What which saved versions match is worked out from (#4216): the documents and the list, each replaced whole when it
+   * changes, and the list's problem.
+   */
+  versionMatchInputs(): { docs: object; versions: readonly object[]; problem: string | null } {
+    return { docs: this.docs, versions: this.versions.versions, problem: this.versions.problem };
+  }
+  /** The saved versions the site matches as it is now (#4216), by ID; null once `stop` says it is no longer wanted. */
+  matchingVersions(hashes: Map<string, { text: string; hash: string }>, stop: () => boolean): Promise<string[] | null> {
+    return savedVersions.matchingVersions(this.host, hashes, stop);
+  }
   restoreVersion(
     id: string,
     expectedRevision: number,

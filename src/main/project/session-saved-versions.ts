@@ -80,9 +80,9 @@ import {
   sourcesFromDocs,
   stateToDocs
 } from './documents';
-import { perf } from '../perf';
+import { countMediaRead, perf } from '../perf';
 import { sameValue } from '@shared/held';
-import { readTextAt } from './stable-read';
+import { hashFileAt, readTextAt, stampOf, statTrusted } from './stable-read';
 import {
   type PendingOutcome,
   type SavedVersion,
@@ -1243,6 +1243,127 @@ export function reviewVersion(session: SavedVersionsHost, id: string): Promise<{
     review.unchanged = !differs && !plan.files.length;
     return { ok: true, review };
   }, false);
+}
+
+/**
+ * The documents a restore keeps as the project has them now, whichever version it restores (restorePlan): the brief,
+ * the record of what was published, and the manifest (its identity, named as the site it holds), so a version's match
+ * never turns on them.
+ */
+const KEPT_BY_RESTORE = new Set([BRIEF_FILE, PUBLISHED_FILE, MANIFEST_FILE]);
+
+/**
+ * The saved versions the site matches as it is now (#4216): those whose review would find nothing to restore and no
+ * other file of theirs differing, so the list can say which one the site is. Changes nothing. Worked out from what the
+ * list records rather than by reading each version: the documents by their hashes (`hashes` keeps each one's for the
+ * text it was worked out from, across calls), then, only for a version holding the same documents, the media a restore
+ * would put back, by the hashes of the files now, and for a version in Git the other files of the site. Null once
+ * `stop` says the answer is no longer wanted.
+ */
+export async function matchingVersions(
+  session: SavedVersionsHost,
+  hashes: Map<string, { text: string; hash: string }>,
+  stop: () => boolean
+): Promise<string[] | null> {
+  // Worked out between commands, never holding one up: after the save under way, and only kept when no command ran
+  // meanwhile (a restore half done), which the caller tells from the site having changed since (VersionMatch).
+  const settled = () => session.serialize(async () => undefined, false);
+  await settled();
+  if (stop()) return null;
+  const found = await matchingNow(session, hashes, stop);
+  await settled();
+  return stop() ? null : found;
+}
+
+async function matchingNow(
+  session: SavedVersionsHost,
+  hashes: Map<string, { text: string; hash: string }>,
+  stop: () => boolean
+): Promise<string[] | null> {
+  const store = session.versions;
+  if (store.problem) return [];
+  // A restore names the manifest as the site it holds is named: one named otherwise now is a change to every version.
+  if (session.state.manifest.name !== session.state.site.name) return [];
+  const docs = session.docs;
+  const now = new Map<string, string>();
+  for (const [path, text] of docs) {
+    if (KEPT_BY_RESTORE.has(path)) continue;
+    let known = hashes.get(path);
+    if (known?.text !== text) hashes.set(path, (known = { text, hash: sha(text) }));
+    now.set(path, known.hash);
+  }
+  for (const path of hashes.keys()) if (!docs.has(path)) hashes.delete(path);
+  const sameDocs = (v: SavedVersion) => {
+    let n = 0;
+    for (const [path, h] of Object.entries(v.docs)) {
+      if (KEPT_BY_RESTORE.has(path)) continue;
+      if (now.get(path) !== h) return false;
+      n++;
+    }
+    return n === now.size;
+  };
+  const candidates = store.versions.filter((v) => !isOtherFormat(v.schemaVersion) && sameDocs(v));
+  // Each file is hashed once however many versions name it: null when it is not a regular file of the project's own.
+  const files = new Map<string, Promise<string | null>>();
+  const fileHash = (path: string) => {
+    let found = files.get(path);
+    if (!found) files.set(path, (found = currentHash(session, path)));
+    return found;
+  };
+  // Versions in Git holding the same tree, and naming the same documents and media (which the comparison leaves to the
+  // review of each), differ from the folder in the same files: they are looked at once for them all.
+  const others = new Map<string, Promise<boolean>>();
+  const othersDiffer = (v: SavedVersion & { git: NonNullable<SavedVersion['git']> }) => {
+    const key = JSON.stringify([v.git.tree, Object.keys(v.docs).sort(), Object.keys(v.media).sort()]);
+    let found = others.get(key);
+    if (!found)
+      others.set(
+        key,
+        (found = session.otherFiles(v, docs, false).then(
+          (paths) => paths.length > 0,
+          () => true
+        ))
+      );
+    return found;
+  };
+  const out: string[] = [];
+  for (const v of [...candidates].reverse()) {
+    if (stop()) return null;
+    let same = true;
+    // As restorePlan finds the files to put back: a file the version held as missing is never one of them.
+    for (const [path, h] of Object.entries(v.media)) {
+      if (h === null || !heldAsMedia(path) || session.generated.files[path]) continue;
+      if ((await fileHash(path)) !== h) {
+        same = false;
+        break;
+      }
+    }
+    if (!same || stop()) continue;
+    // A version in Git holds the whole site: a hand-written file differing from its own is a difference too (#1396).
+    if (v.git && (await othersDiffer({ ...v, git: v.git }))) continue;
+    out.push(v.id);
+  }
+  return stop() ? null : out;
+}
+
+/** The SHA-256 of the project's file at `path` now, or null when it is not a regular file there (missing, a link, unreadable). */
+async function currentHash(session: SavedVersionsHost, path: string): Promise<string | null> {
+  let abs: string;
+  try {
+    abs = safeJoin(session.dir, path);
+  } catch {
+    return null;
+  }
+  const at = Date.now();
+  const st = await fs.lstat(abs, { bigint: true }).catch(() => null);
+  if (!st?.isFile()) return null;
+  const known = session.versionHashes.get(abs, stampOf(st));
+  if (known) return known;
+  const read = await hashFileAt(abs, countMediaRead);
+  if (typeof read !== 'object') return null;
+  // Kept, as a version's save keeps it, only when what was read is the file that was looked at and had settled.
+  if (read.stamp === stampOf(st) && statTrusted(st, at, session.settleMs)) session.versionHashes.keepSettled(abs, read.stamp, read.hash);
+  return read.hash;
 }
 
 /**
