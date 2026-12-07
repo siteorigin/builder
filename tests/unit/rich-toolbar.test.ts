@@ -529,6 +529,11 @@ describe.skipIf(!browserInstalled)('the formatting toolbar while rich text is ed
     await button('Quote').click();
     await expect.poll(rich).toBe('<p><strong>Said</strong> <a href="/about/">here</a></p><p>After</p>');
     expect(await button('Quote').getAttribute('aria-pressed')).toBe('false');
+    await undo();
+    await expect.poll(rich).toBe('<blockquote><p><strong>Said</strong> <a href="/about/">here</a></p></blockquote><p>After</p>');
+    await redo();
+    await expect.poll(rich).toBe('<p><strong>Said</strong> <a href="/about/">here</a></p><p>After</p>');
+    await select('here', 1);
     await button('Heading 3').click();
     await expect.poll(rich).toBe('<h3><strong>Said</strong> <a href="/about/">here</a></h3><p>After</p>');
     expect(await committed()).toEqual([
