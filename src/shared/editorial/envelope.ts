@@ -437,6 +437,55 @@ export interface DecisionAuthority {
 }
 
 /**
+ * What a decision's authority rests on about the submission it decides, once that submission has been checked: its
+ * mailbox, ID and envelope digest, the writer's grant it was made under (with the grant's X25519 key ID), and the
+ * assignment it answers with the reviewers the owner named for it. A relay keeps exactly this after the submission's
+ * ciphertext is gone, so it can still check a later decision about it.
+ */
+export interface DecisionSubject {
+  mailboxId: string;
+  submissionId: string;
+  envelopeDigest: string;
+  writer: { grantId: string; generation: number; keyId: string };
+  assignment: AssignmentScope;
+}
+
+/**
+ * Why a verified decision may not stand against its subject's facts, or null when it may: it is about exactly that
+ * submission, sealed to the owner and to no one but the submission's writer besides, and signed by the owner or by a
+ * current Editor grant the owner named as a reviewer of the subject's assignment. decisionAuthorityProblem checks the
+ * subject envelope itself first and then this; a relay holding only the subject's facts checks this alone.
+ */
+export function decisionSubjectProblem(
+  decision: DecisionEnvelope,
+  subject: DecisionSubject,
+  signers: Pick<DecisionAuthority, 'ownerSigningKeyId' | 'ownerKeyId' | 'signerGrant'>
+): string | null {
+  const { context } = decision;
+  if (context.mailboxId !== subject.mailboxId) return 'The decision is for another mailbox.';
+  if (context.subject.submissionId !== subject.submissionId || context.subject.envelopeDigest !== subject.envelopeDigest)
+    return 'The decision is about another submission, or another version of it.';
+  const owner = recipientKey({ kind: 'owner', keyId: signers.ownerKeyId });
+  const { writer } = subject;
+  const audience = new Set([
+    owner,
+    recipientKey({ kind: 'grant', grantId: writer.grantId, generation: writer.generation, keyId: writer.keyId })
+  ]);
+  const readers = decision.wraps.map((w) => recipientKey(w.recipient));
+  if (!readers.includes(owner) || readers.some((r) => !audience.has(r)))
+    return 'The decision is not sealed to the owner and, besides, to no one but the writer.';
+  const signer = context.signer;
+  if (signer.kind === 'owner') return signer.keyId === signers.ownerSigningKeyId ? null : 'The decision is not signed by the owner’s key.';
+  const grant = signers.signerGrant;
+  if (!grant || grant.grantId !== signer.grantId || grant.generation !== signer.generation) return 'The decision’s grant is not current.';
+  if (grant.role !== 'editor') return 'Only an Editor decides on a submission.';
+  const named = subject.assignment.reviewers.some(
+    (r) => r.grantId === grant.grantId && r.generation === grant.generation && r.keyId === grant.keyId
+  );
+  return named ? null : 'The Editor is not a reviewer the owner named for this assignment.';
+}
+
+/**
  * Why a verified decision may not stand, or null when it may. It must be about the exact submission it names (by ID
  * and envelope digest), a submission made under the writer's registered grant for one of its assignments and sealed
  * to exactly the owner and the reviewers the owner named for it; it must be sealed to the owner and to no one but the
@@ -450,7 +499,8 @@ export async function decisionAuthorityProblem(
 ): Promise<string | null> {
   const { context } = decision;
   if (context.mailboxId !== subject.context.mailboxId) return 'The decision is for another mailbox.';
-  if (context.subject.submissionId !== subject.context.submissionId || context.subject.envelopeDigest !== (await submissionDigest(subject)))
+  const envelopeDigest = await submissionDigest(subject);
+  if (context.subject.submissionId !== subject.context.submissionId || context.subject.envelopeDigest !== envelopeDigest)
     return 'The decision is about another submission, or another version of it.';
   const writer = authority.subjectGrant;
   if (subject.context.grantId !== writer.grantId || subject.context.generation !== writer.generation)
@@ -459,24 +509,17 @@ export async function decisionAuthorityProblem(
   if (!assignment) return 'The submission answers an assignment its grant does not hold.';
   const recipients = recipientsProblem(subject, authority.ownerKeyId, assignment);
   if (recipients) return recipients;
-  const owner = recipientKey({ kind: 'owner', keyId: authority.ownerKeyId });
-  const audience = new Set([
-    owner,
-    recipientKey({ kind: 'grant', grantId: writer.grantId, generation: writer.generation, keyId: writer.keyId })
-  ]);
-  const readers = decision.wraps.map((w) => recipientKey(w.recipient));
-  if (!readers.includes(owner) || readers.some((r) => !audience.has(r)))
-    return 'The decision is not sealed to the owner and, besides, to no one but the writer.';
-  const signer = context.signer;
-  if (signer.kind === 'owner')
-    return signer.keyId === authority.ownerSigningKeyId ? null : 'The decision is not signed by the owner’s key.';
-  const grant = authority.signerGrant;
-  if (!grant || grant.grantId !== signer.grantId || grant.generation !== signer.generation) return 'The decision’s grant is not current.';
-  if (grant.role !== 'editor') return 'Only an Editor decides on a submission.';
-  const named = assignment.reviewers.some(
-    (r) => r.grantId === grant.grantId && r.generation === grant.generation && r.keyId === grant.keyId
+  return decisionSubjectProblem(
+    decision,
+    {
+      mailboxId: subject.context.mailboxId,
+      submissionId: subject.context.submissionId,
+      envelopeDigest,
+      writer: { grantId: writer.grantId, generation: writer.generation, keyId: writer.keyId },
+      assignment
+    },
+    authority
   );
-  return named ? null : 'The Editor is not a reviewer the owner named for this assignment.';
 }
 
 /** What a reader trusts before opening a decision: its signer's key, the authority to decide, and the subject. */

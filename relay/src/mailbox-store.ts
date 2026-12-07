@@ -1,0 +1,1158 @@
+import { canonicalJson } from '../../src/shared/editorial/bytes';
+import { decisionSubjectProblem, type DecisionSubject } from '../../src/shared/editorial/envelope';
+import { EDITORIAL_VERSION, MAX_GRANT_LIFETIME_MS } from '../../src/shared/editorial/limits';
+import {
+  CLAIMED_GRANT_MS,
+  CONSUMER_LEASE_MS,
+  DEFAULT_PAGE_ITEMS,
+  GRANT_MESSAGES_PER_HOUR,
+  MAILBOX_CHALLENGE_MS,
+  MAILBOX_MESSAGES_PER_HOUR,
+  MAX_OPEN_CHALLENGES,
+  MESSAGE_RETENTION_MS,
+  RECEIPT_RETENTION_MS,
+  UNCLAIMED_LINK_MS,
+  type ClaimChallenge,
+  type ClaimResponse,
+  type GrantState,
+  type GrantStatus,
+  type Lease,
+  type MailboxError,
+  type MailboxLimit,
+  type MailboxMessage,
+  type MessageKind,
+  type OwnerChallenge,
+  type Page,
+  type Receipt,
+  type SignerProof
+} from '../../src/shared/editorial/mailbox';
+import { checkChallenge, checkClaim, checkReceipt, type ClaimState } from '../../src/shared/editorial/replay';
+import {
+  quotaExceeded,
+  type AssignmentScope,
+  type DecisionEnvelope,
+  type DeviceChallenge,
+  type GrantRegistration,
+  type GrantScope,
+  type SealedInvite,
+  type SignedDeviceClaim,
+  type SubmissionEnvelope
+} from '../../src/shared/editorial/wire';
+
+/**
+ * One contributor mailbox's state, in its EditorialMailbox object's SQLite database, and every change to it. Each
+ * change is one synchronous transaction that rereads whatever it depends on, so the object can verify signatures and
+ * ciphertext (which awaits) before it, and a request that raced another while it did can never act on what it saw
+ * then. Time is passed in, never read, so tests drive the clock.
+ *
+ * The mailbox holds no plaintext: the owner's public keys, each grant's public scope, the owner's signed registration
+ * of it and its sealed invitation (the brief it carries is encrypted), the claim that bound a device, challenges,
+ * sealed messages, and receipts (a message's ID, digest and times, kept after its ciphertext is gone).
+ *
+ * Mutable counts (bytes held, pending submissions, active grants, messages in the last hour) are worked out from the
+ * rows each time they are needed, never kept beside them, so they can never drift from what is stored.
+ */
+
+export type SqlValue = string | number | null | ArrayBuffer | Uint8Array;
+/** What the store needs of a SQL handle: Cloudflare's `ctx.storage.sql`, or node:sqlite in the store's own tests. */
+export interface Sql {
+  exec(query: string, ...bindings: SqlValue[]): { toArray(): Record<string, SqlValue>[] };
+}
+
+/** An answer to one operation: its status and its JSON body, or a refusal with its stable code. */
+export type Outcome<T = unknown> =
+  { ok: true; status: number; body: T } | { ok: false; status: number; error: MailboxError; limit?: MailboxLimit; retryAfter?: number };
+
+const done = <T>(status: number, body: T): Outcome<T> => ({ ok: true, status, body });
+/** A refusal; `limit` names the ceiling a quota or rate refusal passed, `retryAfter` when to try again, in seconds. */
+export const refuse = (status: number, error: MailboxError, extra: { limit?: MailboxLimit; retryAfter?: number } = {}): Outcome<never> => ({
+  ok: false,
+  status,
+  error,
+  ...extra
+});
+
+const HOUR = 60 * 60_000;
+const ACTIVE = "('unclaimed', 'claimed')";
+
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS mailbox (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  mailbox_id TEXT NOT NULL,
+  signing_key TEXT NOT NULL,
+  signing_key_id TEXT NOT NULL,
+  encryption_key TEXT NOT NULL,
+  encryption_key_id TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  last_seq INTEGER NOT NULL DEFAULT 0,
+  lease_generation INTEGER NOT NULL DEFAULT 0,
+  lease_holder TEXT,
+  lease_expires_at INTEGER
+);
+CREATE TABLE IF NOT EXISTS grants (
+  grant_id TEXT PRIMARY KEY,
+  generation INTEGER NOT NULL,
+  state TEXT NOT NULL,
+  scope TEXT NOT NULL,
+  registered_at INTEGER NOT NULL,
+  claimed_at INTEGER,
+  expires_at INTEGER NOT NULL,
+  forget_at INTEGER,
+  lookup_id TEXT UNIQUE,
+  invite TEXT,
+  invite_bytes INTEGER NOT NULL DEFAULT 0,
+  device_key TEXT,
+  device_key_id TEXT
+);
+CREATE INDEX IF NOT EXISTS grants_by_state ON grants (state, expires_at);
+CREATE TABLE IF NOT EXISTS grant_proofs (
+  grant_id TEXT NOT NULL,
+  generation INTEGER NOT NULL,
+  registration TEXT NOT NULL,
+  claim TEXT,
+  PRIMARY KEY (grant_id, generation)
+);
+CREATE TABLE IF NOT EXISTS challenges (
+  nonce TEXT PRIMARY KEY,
+  purpose TEXT NOT NULL,
+  grant_id TEXT,
+  generation INTEGER,
+  key_id TEXT,
+  request_digest TEXT,
+  expires_at INTEGER NOT NULL,
+  used INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS challenges_by_principal ON challenges (purpose, grant_id, used, expires_at);
+CREATE INDEX IF NOT EXISTS challenges_by_expiry ON challenges (expires_at);
+CREATE TABLE IF NOT EXISTS receipts (
+  seq INTEGER PRIMARY KEY,
+  kind TEXT NOT NULL,
+  message_id TEXT NOT NULL,
+  digest TEXT NOT NULL,
+  sender_grant_id TEXT,
+  sender_generation INTEGER,
+  counted INTEGER NOT NULL,
+  accepted_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  forget_at INTEGER NOT NULL,
+  host_acked_at INTEGER,
+  subject TEXT,
+  UNIQUE (kind, message_id)
+);
+CREATE INDEX IF NOT EXISTS receipts_by_sender ON receipts (counted, sender_grant_id, accepted_at);
+CREATE INDEX IF NOT EXISTS receipts_by_forget ON receipts (forget_at);
+CREATE TABLE IF NOT EXISTS messages (
+  seq INTEGER PRIMARY KEY,
+  envelope TEXT NOT NULL,
+  body TEXT NOT NULL,
+  cipher_bytes INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  host_pending INTEGER NOT NULL,
+  reviewers TEXT,
+  writer_grant_id TEXT,
+  writer_generation INTEGER,
+  writer_key_id TEXT
+);
+CREATE INDEX IF NOT EXISTS messages_by_pending ON messages (host_pending, seq);
+CREATE INDEX IF NOT EXISTS messages_by_writer ON messages (writer_grant_id, writer_generation, seq);
+CREATE INDEX IF NOT EXISTS messages_by_expiry ON messages (expires_at);
+`;
+
+interface MailboxRow {
+  mailbox_id: string;
+  signing_key: string;
+  signing_key_id: string;
+  encryption_key: string;
+  encryption_key_id: string;
+  last_seq: number;
+  lease_generation: number;
+  lease_holder: string | null;
+  lease_expires_at: number | null;
+}
+
+interface GrantRow {
+  grant_id: string;
+  generation: number;
+  state: GrantState;
+  scope: string;
+  registered_at: number;
+  claimed_at: number | null;
+  expires_at: number;
+  forget_at: number | null;
+  lookup_id: string | null;
+  invite: string | null;
+  invite_bytes: number;
+  device_key: string | null;
+  device_key_id: string | null;
+}
+
+interface ChallengeRow {
+  nonce: string;
+  purpose: 'owner' | 'device' | 'claim';
+  grant_id: string | null;
+  generation: number | null;
+  key_id: string | null;
+  request_digest: string | null;
+  expires_at: number;
+  used: number;
+}
+
+interface ReceiptRow {
+  seq: number;
+  kind: MessageKind;
+  message_id: string;
+  digest: string;
+  sender_grant_id: string | null;
+  sender_generation: number | null;
+  accepted_at: number;
+  expires_at: number;
+  host_acked_at: number | null;
+  subject: string | null;
+}
+
+interface MessageRow extends ReceiptRow {
+  envelope: string;
+  body: string;
+  cipher_bytes: number;
+  host_pending: number;
+  reviewers: string | null;
+  writer_grant_id: string | null;
+  writer_generation: number | null;
+  writer_key_id: string | null;
+}
+
+/** What the mailbox keeps of a submission for deciding it later: DecisionSubject, less the mailbox it is in. */
+type SubjectFacts = Omit<DecisionSubject, 'mailboxId'>;
+
+/** The owner's keys as the mailbox holds them. */
+export interface OwnerRecord {
+  mailboxId: string;
+  signingKey: string;
+  signingKeyId: string;
+  encryptionKey: string;
+  encryptionKeyId: string;
+}
+
+/** A device grant as the mailbox holds it, for checking a request its device signed. */
+export interface DeviceGrant {
+  grantId: string;
+  generation: number;
+  state: GrantState;
+  scope: GrantScope;
+  deviceKey: string | null;
+  deviceKeyId: string | null;
+  expiresAt: number;
+}
+
+/** A submission the object has verified, ready to be stored: its envelope, digest, body frames and ciphertext size. */
+export interface VerifiedSubmission {
+  envelope: SubmissionEnvelope;
+  digest: string;
+  body: readonly string[];
+  cipherBytes: number;
+}
+
+/** A decision the object has verified as signed by its signer: its envelope, digest, body frames and ciphertext size. */
+export interface VerifiedDecision {
+  envelope: DecisionEnvelope;
+  digest: string;
+  body: readonly string[];
+  cipherBytes: number;
+}
+
+/** The proof a request carried, once its signature verified: what is left is the challenge's own record. */
+export type CheckedProof = { kind: 'owner'; challenge: OwnerChallenge } | { kind: 'device'; challenge: DeviceChallenge };
+
+export class MailboxStore {
+  constructor(
+    private readonly sql: Sql,
+    private readonly transaction: <T>(fn: () => T) => T
+  ) {
+    for (const statement of SCHEMA.split(';')
+      .map((s) => s.trim())
+      .filter(Boolean))
+      this.sql.exec(statement);
+  }
+
+  private rows<T>(query: string, ...bindings: SqlValue[]): T[] {
+    return this.sql.exec(query, ...bindings).toArray() as unknown as T[];
+  }
+
+  private row<T>(query: string, ...bindings: SqlValue[]): T | null {
+    return this.rows<T>(query, ...bindings)[0] ?? null;
+  }
+
+  private count(query: string, ...bindings: SqlValue[]): number {
+    return Number(this.row<{ n: number }>(query, ...bindings)?.n ?? 0);
+  }
+
+  private mailbox(): MailboxRow | null {
+    return this.row<MailboxRow>('SELECT * FROM mailbox WHERE id = 1');
+  }
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // The mailbox and its owner
+
+  /** The owner's keys, or null before the mailbox is created. */
+  owner(): OwnerRecord | null {
+    const m = this.mailbox();
+    return m
+      ? {
+          mailboxId: m.mailbox_id,
+          signingKey: m.signing_key,
+          signingKeyId: m.signing_key_id,
+          encryptionKey: m.encryption_key,
+          encryptionKeyId: m.encryption_key_id
+        }
+      : null;
+  }
+
+  /** Create the mailbox for these verified keys: 201, or 200 when it already holds exactly them. Never resets anything. */
+  create(owner: OwnerRecord, now: number): Outcome<{ mailboxId: string }> {
+    return this.transaction(() => {
+      const existing = this.owner();
+      if (existing) {
+        const same =
+          existing.mailboxId === owner.mailboxId &&
+          existing.signingKey === owner.signingKey &&
+          existing.encryptionKey === owner.encryptionKey;
+        return same ? done(200, { mailboxId: owner.mailboxId }) : refuse(409, 'mailbox_exists');
+      }
+      this.sql.exec(
+        `INSERT INTO mailbox (id, mailbox_id, signing_key, signing_key_id, encryption_key, encryption_key_id, created_at)
+         VALUES (1, ?, ?, ?, ?, ?, ?)`,
+        owner.mailboxId,
+        owner.signingKey,
+        owner.signingKeyId,
+        owner.encryptionKey,
+        owner.encryptionKeyId,
+        now
+      );
+      return done(201, { mailboxId: owner.mailboxId });
+    });
+  }
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // Challenges and proofs
+
+  private openChallenges(purpose: ChallengeRow['purpose'], grantId: string | null, now: number): number {
+    return grantId === null
+      ? this.count(
+          'SELECT COUNT(*) AS n FROM challenges WHERE purpose = ? AND grant_id IS NULL AND used = 0 AND expires_at > ?',
+          purpose,
+          now
+        )
+      : this.count(
+          'SELECT COUNT(*) AS n FROM challenges WHERE purpose = ? AND grant_id = ? AND used = 0 AND expires_at > ?',
+          purpose,
+          grantId,
+          now
+        );
+  }
+
+  /** A challenge for the owner's next request, named by its digest. */
+  ownerChallenge(requestDigest: string, nonce: string, now: number): Outcome<OwnerChallenge> {
+    return this.transaction(() => {
+      const owner = this.owner();
+      if (!owner) return refuse(404, 'no_mailbox');
+      if (this.openChallenges('owner', null, now) >= MAX_OPEN_CHALLENGES)
+        return refuse(429, 'challenges_full', { retryAfter: MAILBOX_CHALLENGE_MS / 1000 });
+      const expiresAt = now + MAILBOX_CHALLENGE_MS;
+      this.sql.exec(
+        `INSERT INTO challenges (nonce, purpose, key_id, request_digest, expires_at) VALUES (?, 'owner', ?, ?, ?)`,
+        nonce,
+        owner.signingKeyId,
+        requestDigest,
+        expiresAt
+      );
+      return done<OwnerChallenge>(200, {
+        v: EDITORIAL_VERSION,
+        mailboxId: owner.mailboxId,
+        signingKeyId: owner.signingKeyId,
+        nonce,
+        expiresAt,
+        requestDigest
+      });
+    });
+  }
+
+  /** A challenge for a bound device's next request, named by its digest. Only for a live, claimed grant and its device. */
+  deviceChallenge(
+    principal: { grantId: string; generation: number; deviceKeyId: string },
+    requestDigest: string,
+    nonce: string,
+    now: number
+  ): Outcome<DeviceChallenge> {
+    return this.transaction(() => {
+      const owner = this.owner();
+      if (!owner) return refuse(404, 'no_mailbox');
+      const grant = this.grantRow(principal.grantId);
+      if (
+        !grant ||
+        grant.state !== 'claimed' ||
+        grant.expires_at <= now ||
+        grant.generation !== principal.generation ||
+        grant.device_key_id !== principal.deviceKeyId
+      )
+        return refuse(403, 'grant_unavailable');
+      if (this.openChallenges('device', grant.grant_id, now) >= MAX_OPEN_CHALLENGES)
+        return refuse(429, 'challenges_full', { retryAfter: MAILBOX_CHALLENGE_MS / 1000 });
+      const expiresAt = now + MAILBOX_CHALLENGE_MS;
+      this.sql.exec(
+        `INSERT INTO challenges (nonce, purpose, grant_id, generation, key_id, request_digest, expires_at) VALUES (?, 'device', ?, ?, ?, ?, ?)`,
+        nonce,
+        grant.grant_id,
+        grant.generation,
+        principal.deviceKeyId,
+        requestDigest,
+        expiresAt
+      );
+      return done<DeviceChallenge>(200, {
+        v: EDITORIAL_VERSION,
+        mailboxId: owner.mailboxId,
+        grantId: grant.grant_id,
+        generation: grant.generation,
+        deviceKeyId: principal.deviceKeyId,
+        nonce,
+        expiresAt,
+        requestDigest
+      });
+    });
+  }
+
+  /**
+   * Spend the challenge a verified proof answers, or say why it cannot be spent. Runs inside the operation's own
+   * transaction, so the operation sees the grant exactly as the challenge was checked against.
+   */
+  private spend(proof: CheckedProof, now: number): Outcome<GrantRow | null> {
+    const row = this.row<ChallengeRow>('SELECT * FROM challenges WHERE nonce = ?', proof.challenge.nonce);
+    if (proof.kind === 'owner') {
+      const c = proof.challenge;
+      const owner = this.owner();
+      if (
+        !owner ||
+        !row ||
+        row.purpose !== 'owner' ||
+        row.used ||
+        row.expires_at <= now ||
+        row.expires_at !== c.expiresAt ||
+        row.request_digest !== c.requestDigest ||
+        c.signingKeyId !== owner.signingKeyId ||
+        c.mailboxId !== owner.mailboxId
+      )
+        return refuse(401, 'unauthenticated');
+      this.sql.exec('UPDATE challenges SET used = 1 WHERE nonce = ?', row.nonce);
+      return done(200, null);
+    }
+    const c = proof.challenge;
+    const grant = this.grantRow(c.grantId);
+    if (!grant || c.mailboxId !== this.owner()?.mailboxId) return refuse(401, 'unauthenticated');
+    const issued =
+      row &&
+      row.purpose === 'device' &&
+      row.grant_id === c.grantId &&
+      row.generation === c.generation &&
+      row.request_digest === c.requestDigest
+        ? { nonce: row.nonce, expiresAt: row.expires_at, used: !!row.used }
+        : null;
+    const state: ClaimState = {
+      generation: grant.generation,
+      expiresAt: grant.expires_at,
+      revoked: grant.state === 'revoked' || grant.state === 'expired',
+      boundDeviceKeyId: grant.device_key_id,
+      challenge: issued
+    };
+    const fresh = checkChallenge(state, c, now);
+    if (!fresh.ok)
+      return fresh.reason === 'challenge' || fresh.reason === 'device' ? refuse(401, 'unauthenticated') : refuse(403, 'grant_unavailable');
+    this.sql.exec('UPDATE challenges SET used = 1 WHERE nonce = ?', c.nonce);
+    return done(200, grant);
+  }
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // Grants
+
+  private grantRow(grantId: string): GrantRow | null {
+    return this.row<GrantRow>('SELECT * FROM grants WHERE grant_id = ?', grantId);
+  }
+
+  private status(grant: GrantRow): GrantStatus {
+    return { grantId: grant.grant_id, generation: grant.generation, state: grant.state, expiresAt: grant.expires_at };
+  }
+
+  /** A grant's device record, for checking what its device signs. Null for a grant the mailbox does not hold. */
+  deviceGrant(grantId: string): DeviceGrant | null {
+    const g = this.grantRow(grantId);
+    return g
+      ? {
+          grantId: g.grant_id,
+          generation: g.generation,
+          state: g.state,
+          scope: JSON.parse(g.scope) as GrantScope,
+          deviceKey: g.device_key,
+          deviceKeyId: g.device_key_id,
+          expiresAt: g.expires_at
+        }
+      : null;
+  }
+
+  /** The bytes the mailbox holds now, its pending submissions and its active grants. */
+  usage(): { cipherBytes: number; pendingSubmissions: number; grants: number } {
+    const u = this.row<{ bytes: number; pending: number; grants: number }>(
+      `SELECT
+         (SELECT COALESCE(SUM(invite_bytes), 0) FROM grants) + (SELECT COALESCE(SUM(cipher_bytes), 0) FROM messages) AS bytes,
+         (SELECT COUNT(*) FROM messages m JOIN receipts r ON r.seq = m.seq WHERE r.kind = 'submission' AND m.host_pending = 1) AS pending,
+         (SELECT COUNT(*) FROM grants WHERE state IN ${ACTIVE}) AS grants`
+    )!;
+    return { cipherBytes: Number(u.bytes), pendingSubmissions: Number(u.pending), grants: Number(u.grants) };
+  }
+
+  /**
+   * Register a grant, or reissue it under a later generation, with its sealed invitation (verified by the caller: the
+   * owner's signature, this mailbox, and the invitation's digest). The same registration again is a retry and answered
+   * as it stands; another registration under the same generation, or an older one, is refused.
+   */
+  register(
+    proof: CheckedProof,
+    registration: GrantRegistration,
+    sealed: SealedInvite,
+    inviteBytes: number,
+    now: number
+  ): Outcome<GrantStatus> {
+    return this.transaction(() => {
+      const spent = this.spend(proof, now);
+      if (!spent.ok) return spent;
+      const scope = registration.header.grant;
+      const existing = this.grantRow(scope.grantId);
+      if (existing && existing.generation === scope.generation) {
+        const stored = this.row<{ registration: string }>(
+          'SELECT registration FROM grant_proofs WHERE grant_id = ? AND generation = ?',
+          scope.grantId,
+          scope.generation
+        );
+        const same = existing.state !== 'revoked' && stored !== null && stored.registration === canonicalJson(registration);
+        return same ? done(200, this.status(existing)) : refuse(409, 'conflict');
+      }
+      if (existing && existing.generation > scope.generation) return refuse(409, 'generation');
+      if (scope.expiresAt <= now || scope.expiresAt > now + MAX_GRANT_LIFETIME_MS) return refuse(400, 'bad_request');
+      const holder = this.row<{ grant_id: string }>('SELECT grant_id FROM grants WHERE lookup_id = ?', registration.header.lookupId);
+      if (holder && holder.grant_id !== scope.grantId) return refuse(409, 'conflict');
+      const usage = this.usage();
+      const replacing = existing && (existing.state === 'unclaimed' || existing.state === 'claimed');
+      const over = quotaExceeded(
+        { ...usage, cipherBytes: usage.cipherBytes - (existing?.invite_bytes ?? 0), grants: usage.grants - (replacing ? 1 : 0) },
+        { cipherBytes: inviteBytes, grants: 1 }
+      );
+      if (over) return refuse(409, 'quota_exceeded', { limit: over });
+      if (existing) this.retire(existing, null, now);
+      this.sql.exec(
+        `INSERT OR REPLACE INTO grants
+           (grant_id, generation, state, scope, registered_at, claimed_at, expires_at, forget_at, lookup_id, invite, invite_bytes, device_key, device_key_id)
+         VALUES (?, ?, 'unclaimed', ?, ?, NULL, ?, NULL, ?, ?, ?, NULL, NULL)`,
+        scope.grantId,
+        scope.generation,
+        canonicalJson(scope),
+        now,
+        Math.min(scope.expiresAt, now + UNCLAIMED_LINK_MS),
+        registration.header.lookupId,
+        canonicalJson(sealed),
+        inviteBytes
+      );
+      this.sql.exec(
+        'INSERT OR REPLACE INTO grant_proofs (grant_id, generation, registration, claim) VALUES (?, ?, ?, NULL)',
+        scope.grantId,
+        scope.generation,
+        canonicalJson(registration)
+      );
+      return done(201, this.status(this.grantRow(scope.grantId)!));
+    });
+  }
+
+  /** End a grant's current generation now. Revoking it again answers as the first time did. */
+  revoke(proof: CheckedProof, grantId: string, generation: number, now: number): Outcome<GrantStatus> {
+    return this.transaction(() => {
+      const spent = this.spend(proof, now);
+      if (!spent.ok) return spent;
+      const grant = this.grantRow(grantId);
+      if (!grant) return refuse(404, 'not_found');
+      if (grant.generation !== generation) return refuse(409, 'generation');
+      if (grant.state !== 'revoked') this.retire(grant, 'revoked', now);
+      return done(200, this.status(this.grantRow(grantId)!));
+    });
+  }
+
+  /**
+   * Take a grant's generation out of use: its link and sealed invitation go, its open challenges go, and the replies
+   * kept only for its writer go, as nothing can fetch them now. Messages it sent stay for the owner. `state` is what
+   * the grant is now (revoked or expired), or null when a reissue is about to replace the row.
+   */
+  private retire(grant: GrantRow, state: 'revoked' | 'expired' | null, now: number): void {
+    this.sql.exec('DELETE FROM challenges WHERE grant_id = ?', grant.grant_id);
+    this.sql.exec(
+      'DELETE FROM messages WHERE host_pending = 0 AND writer_grant_id = ? AND writer_generation = ?',
+      grant.grant_id,
+      grant.generation
+    );
+    if (state)
+      this.sql.exec(
+        `UPDATE grants SET state = ?, lookup_id = NULL, invite = NULL, invite_bytes = 0, forget_at = ? WHERE grant_id = ?`,
+        state,
+        now + RECEIPT_RETENTION_MS,
+        grant.grant_id
+      );
+  }
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // Links: opening and claiming
+
+  /** The grant a link's lookup ID names, while its link may still be claimed or a claim retried. */
+  private linkGrant(lookupId: string, now: number): GrantRow | null {
+    const g = this.row<GrantRow>(`SELECT * FROM grants WHERE lookup_id = ? AND state IN ${ACTIVE}`, lookupId);
+    return g && g.expires_at > now ? g : null;
+  }
+
+  /** The registration a link's current generation was registered with, for verifying a claim against it. */
+  linkRegistration(lookupId: string, now: number): GrantRegistration | null {
+    const g = this.linkGrant(lookupId, now);
+    if (!g) return null;
+    const proof = this.row<{ registration: string }>(
+      'SELECT registration FROM grant_proofs WHERE grant_id = ? AND generation = ?',
+      g.grant_id,
+      g.generation
+    );
+    return proof ? (JSON.parse(proof.registration) as GrantRegistration) : null;
+  }
+
+  /** What an unclaimed link opens: the owner's registration of its grant and its sealed invitation. Nothing once claimed. */
+  openInvite(lookupId: string, now: number): Outcome<{ registration: GrantRegistration; sealed: SealedInvite }> {
+    const g = this.linkGrant(lookupId, now);
+    if (!g || g.state !== 'unclaimed' || !g.invite) return refuse(404, 'not_found');
+    const registration = this.linkRegistration(lookupId, now);
+    if (!registration) return refuse(404, 'not_found');
+    return done(200, { registration, sealed: JSON.parse(g.invite) as SealedInvite });
+  }
+
+  /** A challenge for claiming a link, or for its bound device to retry a claim whose answer it lost. */
+  claimChallenge(lookupId: string, nonce: string, now: number): Outcome<ClaimChallenge> {
+    return this.transaction(() => {
+      const g = this.linkGrant(lookupId, now);
+      const registration = g && this.linkRegistration(lookupId, now);
+      if (!g || !registration) return refuse(404, 'not_found');
+      if (this.openChallenges('claim', g.grant_id, now) >= MAX_OPEN_CHALLENGES)
+        return refuse(429, 'challenges_full', { retryAfter: MAILBOX_CHALLENGE_MS / 1000 });
+      const challengeExpiresAt = Math.min(now + MAILBOX_CHALLENGE_MS, g.expires_at);
+      this.sql.exec(
+        `INSERT INTO challenges (nonce, purpose, grant_id, generation, expires_at) VALUES (?, 'claim', ?, ?, ?)`,
+        nonce,
+        g.grant_id,
+        g.generation,
+        challengeExpiresAt
+      );
+      return done<ClaimChallenge>(200, {
+        v: EDITORIAL_VERSION,
+        mailboxId: registration.header.mailboxId,
+        grantId: g.grant_id,
+        generation: g.generation,
+        lookupId,
+        inviteDigest: registration.inviteDigest,
+        nonce,
+        challengeExpiresAt
+      });
+    });
+  }
+
+  /**
+   * Bind a link's grant to the device whose claim the caller verified against the link's registration. The first claim
+   * on an open challenge wins; the bound device claiming again is answered as it was the first time; any other device
+   * is refused. The sealed invitation is let go once claimed: the device keeps what it opened.
+   */
+  claim(signed: SignedDeviceClaim, deviceKeyId: string, now: number): Outcome<ClaimResponse> {
+    return this.transaction(() => {
+      const { claim } = signed;
+      const g = this.linkGrant(claim.lookupId, now);
+      if (!g || g.grant_id !== claim.grantId) {
+        const known = this.grantRow(claim.grantId);
+        return known && (known.state === 'revoked' || known.state === 'expired')
+          ? refuse(403, 'grant_unavailable')
+          : refuse(404, 'not_found');
+      }
+      const row = this.row<ChallengeRow>(
+        "SELECT * FROM challenges WHERE nonce = ? AND purpose = 'claim' AND grant_id = ? AND generation = ?",
+        claim.nonce,
+        g.grant_id,
+        g.generation
+      );
+      const state: ClaimState = {
+        generation: g.generation,
+        expiresAt: g.expires_at,
+        revoked: false,
+        boundDeviceKeyId: g.device_key_id,
+        challenge: row ? { nonce: row.nonce, expiresAt: row.expires_at, used: !!row.used } : null
+      };
+      const fresh = checkClaim(state, claim, deviceKeyId, now);
+      if (!fresh.ok) {
+        if (fresh.reason === 'claimed') return refuse(409, 'claimed');
+        if (fresh.reason === 'generation') return refuse(409, 'generation');
+        return fresh.reason === 'challenge' ? refuse(401, 'unauthenticated') : refuse(403, 'grant_unavailable');
+      }
+      this.sql.exec('UPDATE challenges SET used = 1 WHERE nonce = ?', claim.nonce);
+      if (!fresh.retry) {
+        const scope = JSON.parse(g.scope) as GrantScope;
+        this.sql.exec(
+          `UPDATE grants SET state = 'claimed', claimed_at = ?, expires_at = ?, invite = NULL, invite_bytes = 0, device_key = ?, device_key_id = ?
+           WHERE grant_id = ?`,
+          now,
+          Math.min(scope.expiresAt, now + CLAIMED_GRANT_MS),
+          claim.deviceKey,
+          deviceKeyId,
+          g.grant_id
+        );
+        this.sql.exec(
+          'UPDATE grant_proofs SET claim = ? WHERE grant_id = ? AND generation = ?',
+          canonicalJson(signed),
+          g.grant_id,
+          g.generation
+        );
+      }
+      const bound = this.grantRow(g.grant_id)!;
+      return done(fresh.retry ? 200 : 201, {
+        grantId: bound.grant_id,
+        generation: bound.generation,
+        deviceKeyId: bound.device_key_id!,
+        claimedAt: bound.claimed_at!,
+        expiresAt: bound.expires_at
+      });
+    });
+  }
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // Messages
+
+  private receiptOf(r: ReceiptRow): Receipt {
+    return { kind: r.kind, messageId: r.message_id, digest: r.digest, seq: r.seq, acceptedAt: r.accepted_at, expiresAt: r.expires_at };
+  }
+
+  private receiptRow(kind: MessageKind, messageId: string): ReceiptRow | null {
+    return this.row<ReceiptRow>('SELECT * FROM receipts WHERE kind = ? AND message_id = ?', kind, messageId);
+  }
+
+  /**
+   * Why a grant may not send a new message now: its own hourly allowance, or the mailbox's, each counted over the
+   * hour before `now` from the messages accepted in it. A refusal says when the oldest of those leaves the hour.
+   */
+  private rateProblem(grantId: string, now: number): Outcome<never> | null {
+    const since = now - HOUR;
+    for (const [limit, max, where, bindings] of [
+      ['grant', GRANT_MESSAGES_PER_HOUR, 'AND sender_grant_id = ?', [grantId]],
+      ['mailbox', MAILBOX_MESSAGES_PER_HOUR, '', []]
+    ] as const) {
+      const window = this.row<{ n: number; oldest: number | null }>(
+        `SELECT COUNT(*) AS n, MIN(accepted_at) AS oldest FROM receipts WHERE counted = 1 AND accepted_at > ? ${where}`,
+        since,
+        ...bindings
+      )!;
+      if (Number(window.n) >= max)
+        return refuse(429, 'rate_limited', { limit, retryAfter: Math.max(1, Math.ceil((Number(window.oldest) + HOUR - now) / 1000)) });
+    }
+    return null;
+  }
+
+  private insertMessage(
+    receipt: Omit<ReceiptRow, 'seq' | 'host_acked_at' | 'expires_at'> & { counted: boolean },
+    message: Pick<
+      MessageRow,
+      'envelope' | 'body' | 'cipher_bytes' | 'reviewers' | 'writer_grant_id' | 'writer_generation' | 'writer_key_id'
+    >
+  ): Receipt {
+    const seq = this.mailbox()!.last_seq + 1;
+    const expiresAt = receipt.accepted_at + MESSAGE_RETENTION_MS;
+    this.sql.exec('UPDATE mailbox SET last_seq = ? WHERE id = 1', seq);
+    this.sql.exec(
+      `INSERT INTO receipts (seq, kind, message_id, digest, sender_grant_id, sender_generation, counted, accepted_at, expires_at, forget_at, subject)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      seq,
+      receipt.kind,
+      receipt.message_id,
+      receipt.digest,
+      receipt.sender_grant_id,
+      receipt.sender_generation,
+      receipt.counted ? 1 : 0,
+      receipt.accepted_at,
+      expiresAt,
+      receipt.accepted_at + RECEIPT_RETENTION_MS,
+      receipt.subject
+    );
+    this.sql.exec(
+      `INSERT INTO messages (seq, envelope, body, cipher_bytes, expires_at, host_pending, reviewers, writer_grant_id, writer_generation, writer_key_id)
+       VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?)`,
+      seq,
+      message.envelope,
+      message.body,
+      message.cipher_bytes,
+      expiresAt,
+      message.reviewers,
+      message.writer_grant_id,
+      message.writer_generation,
+      message.writer_key_id
+    );
+    return this.receiptOf(this.row<ReceiptRow>('SELECT * FROM receipts WHERE seq = ?', seq)!);
+  }
+
+  /**
+   * Queue a submission its grant's bound device signed, sealed to exactly the owner and the reviewers its assignment
+   * names, with frames matching its envelope (all checked by the caller). The same submission again is answered with
+   * its first receipt and counted once; the same ID with other content is refused.
+   */
+  submit(proof: CheckedProof, submission: VerifiedSubmission, now: number): Outcome<Receipt> {
+    return this.transaction(() => {
+      if (proof.kind !== 'device') return refuse(401, 'unauthenticated');
+      const spent = this.spend(proof, now);
+      if (!spent.ok) return spent;
+      const grant = spent.body!;
+      const { context } = submission.envelope;
+      if (context.grantId !== grant.grant_id || context.generation !== grant.generation || context.deviceKeyId !== grant.device_key_id)
+        return refuse(400, 'bad_request');
+      const seen = this.receiptRow('submission', context.submissionId);
+      const replay = checkReceipt(new Map(seen ? [[seen.message_id, seen.digest]] : []), context.submissionId, submission.digest);
+      if (!replay.ok) return refuse(409, 'conflict');
+      if (replay.retry) return done(200, this.receiptOf(seen!));
+      const scope = JSON.parse(grant.scope) as GrantScope;
+      const assignment = scope.assignments.find((a) => a.assignmentId === context.assignmentId);
+      if (!assignment) return refuse(422, 'invalid_message');
+      const limited = this.rateProblem(grant.grant_id, now);
+      if (limited) return limited;
+      const over = quotaExceeded(this.usage(), { cipherBytes: submission.cipherBytes, pendingSubmissions: 1 });
+      if (over) return refuse(409, 'quota_exceeded', { limit: over });
+      const subject: SubjectFacts = {
+        submissionId: context.submissionId,
+        envelopeDigest: submission.digest,
+        writer: { grantId: grant.grant_id, generation: grant.generation, keyId: scope.keyId },
+        assignment
+      };
+      return done(
+        201,
+        this.insertMessage(
+          {
+            kind: 'submission',
+            message_id: context.submissionId,
+            digest: submission.digest,
+            sender_grant_id: grant.grant_id,
+            sender_generation: grant.generation,
+            counted: true,
+            accepted_at: now,
+            subject: canonicalJson(subject)
+          },
+          {
+            envelope: canonicalJson(submission.envelope),
+            body: canonicalJson(submission.body),
+            cipher_bytes: submission.cipherBytes,
+            reviewers: canonicalJson(assignment.reviewers),
+            writer_grant_id: null,
+            writer_generation: null,
+            writer_key_id: null
+          }
+        )
+      );
+    });
+  }
+
+  /**
+   * Queue a review decision, signed by the owner or by an Editor grant's bound device (checked by the caller), about a
+   * submission this mailbox accepted. Whether its signer may decide it, and whom it is sealed to, is checked against
+   * what the mailbox kept of the submission, so a decision can come after the owner has collected it.
+   */
+  decide(proof: CheckedProof, decision: VerifiedDecision, now: number): Outcome<Receipt> {
+    return this.transaction(() => {
+      const spent = this.spend(proof, now);
+      if (!spent.ok) return spent;
+      const owner = this.owner()!;
+      const { context } = decision.envelope;
+      const signer = context.signer;
+      const grant = spent.body;
+      if (proof.kind === 'owner' ? signer.kind !== 'owner' : signer.kind !== 'grant' || signer.grantId !== grant?.grant_id)
+        return refuse(400, 'bad_request');
+      const seen = this.receiptRow('decision', context.decisionId);
+      const replay = checkReceipt(new Map(seen ? [[seen.message_id, seen.digest]] : []), context.decisionId, decision.digest);
+      if (!replay.ok) return refuse(409, 'conflict');
+      if (replay.retry) return done(200, this.receiptOf(seen!));
+      const subjectRow = this.receiptRow('submission', context.subject.submissionId);
+      if (!subjectRow?.subject) return refuse(422, 'invalid_message');
+      const facts = JSON.parse(subjectRow.subject) as SubjectFacts;
+      const signerGrant = grant && grant.state === 'claimed' ? (JSON.parse(grant.scope) as GrantScope) : undefined;
+      const problem = decisionSubjectProblem(
+        decision.envelope,
+        { mailboxId: owner.mailboxId, ...facts },
+        { ownerSigningKeyId: owner.signingKeyId, ownerKeyId: owner.encryptionKeyId, signerGrant }
+      );
+      if (problem) return refuse(422, 'invalid_message');
+      if (grant) {
+        const limited = this.rateProblem(grant.grant_id, now);
+        if (limited) return limited;
+      }
+      const over = quotaExceeded(this.usage(), { cipherBytes: decision.cipherBytes });
+      if (over) return refuse(409, 'quota_exceeded', { limit: over });
+      const writer = facts.writer;
+      const forWriter = decision.envelope.wraps.some(
+        (w) =>
+          w.recipient.kind === 'grant' &&
+          w.recipient.grantId === writer.grantId &&
+          w.recipient.generation === writer.generation &&
+          w.recipient.keyId === writer.keyId
+      );
+      return done(
+        201,
+        this.insertMessage(
+          {
+            kind: 'decision',
+            message_id: context.decisionId,
+            digest: decision.digest,
+            sender_grant_id: grant?.grant_id ?? null,
+            sender_generation: grant?.generation ?? null,
+            counted: !!grant,
+            accepted_at: now,
+            subject: null
+          },
+          {
+            envelope: canonicalJson(decision.envelope),
+            body: canonicalJson(decision.body),
+            cipher_bytes: decision.cipherBytes,
+            reviewers: null,
+            writer_grant_id: forWriter ? writer.grantId : null,
+            writer_generation: forWriter ? writer.generation : null,
+            writer_key_id: forWriter ? writer.keyId : null
+          }
+        )
+      );
+    });
+  }
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // Reading: the owner's inbox, an Editor's review queue and a writer's replies
+
+  private signerProof(r: ReceiptRow): SignerProof | null {
+    if (r.sender_grant_id === null) return null;
+    const p = this.row<{ registration: string; claim: string | null }>(
+      'SELECT registration, claim FROM grant_proofs WHERE grant_id = ? AND generation = ?',
+      r.sender_grant_id,
+      r.sender_generation
+    );
+    return p?.claim ? { registration: JSON.parse(p.registration), claim: JSON.parse(p.claim) } : null;
+  }
+
+  private messageOf(m: MessageRow): MailboxMessage {
+    return {
+      receipt: this.receiptOf(m),
+      envelope: JSON.parse(m.envelope),
+      body: JSON.parse(m.body),
+      signer: this.signerProof(m)
+    };
+  }
+
+  /** The messages one reader may see, oldest first: all of them, filtered by `visible`, by sequence number. */
+  private visibleMessages(where: string, bindings: SqlValue[], visible: (m: MessageRow) => boolean, now: number): MessageRow[] {
+    return this.rows<MessageRow>(
+      `SELECT r.*, m.envelope, m.body, m.cipher_bytes, m.host_pending, m.reviewers, m.writer_grant_id, m.writer_generation, m.writer_key_id
+       FROM messages m JOIN receipts r ON r.seq = m.seq WHERE m.expires_at > ? AND ${where} ORDER BY m.seq`,
+      now,
+      ...bindings
+    ).filter(visible);
+  }
+
+  private page(rows: MessageRow[], after: number, limit = DEFAULT_PAGE_ITEMS): Page {
+    const items = rows.filter((m) => m.seq > after).slice(0, limit);
+    return { items: items.map((m) => this.receiptOf(m)), next: items.length ? items[items.length - 1].seq : after };
+  }
+
+  private one(rows: MessageRow[], seq: number): Outcome<MailboxMessage> {
+    const m = rows.find((r) => r.seq === seq);
+    return m ? done(200, this.messageOf(m)) : refuse(404, 'not_found');
+  }
+
+  /** Who reads what: the owner its inbox, an Editor the submissions it was named to review, a writer the replies to it. */
+  private readable(proof: CheckedProof, queue: 'inbox' | 'review' | 'replies', now: number): Outcome<MessageRow[]> {
+    const spent = this.spend(proof, now);
+    if (!spent.ok) return spent;
+    if (queue === 'inbox') {
+      if (proof.kind !== 'owner') return refuse(401, 'unauthenticated');
+      return done(
+        200,
+        this.visibleMessages('m.host_pending = 1', [], () => true, now)
+      );
+    }
+    const grant = spent.body;
+    if (!grant) return refuse(401, 'unauthenticated');
+    const scope = JSON.parse(grant.scope) as GrantScope;
+    if (queue === 'review') {
+      if (scope.role !== 'editor') return refuse(403, 'grant_unavailable');
+      const me = (r: AssignmentScope['reviewers'][number]) =>
+        r.grantId === grant.grant_id && r.generation === grant.generation && r.keyId === scope.keyId;
+      return done(
+        200,
+        this.visibleMessages(
+          "m.host_pending = 1 AND r.kind = 'submission'",
+          [],
+          (m) => (JSON.parse(m.reviewers ?? '[]') as AssignmentScope['reviewers']).some(me),
+          now
+        )
+      );
+    }
+    return done(
+      200,
+      this.visibleMessages(
+        'm.writer_grant_id = ? AND m.writer_generation = ? AND m.writer_key_id = ?',
+        [grant.grant_id, grant.generation, scope.keyId],
+        () => true,
+        now
+      )
+    );
+  }
+
+  list(proof: CheckedProof, queue: 'inbox' | 'review' | 'replies', after: number, limit: number | undefined, now: number): Outcome<Page> {
+    return this.transaction(() => {
+      const rows = this.readable(proof, queue, now);
+      return rows.ok ? done(200, this.page(rows.body, after, limit)) : rows;
+    });
+  }
+
+  fetch(proof: CheckedProof, queue: 'inbox' | 'review' | 'replies', seq: number, now: number): Outcome<MailboxMessage> {
+    return this.transaction(() => {
+      const rows = this.readable(proof, queue, now);
+      return rows.ok ? this.one(rows.body, seq) : rows;
+    });
+  }
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // The owner's consumer lease and acknowledgements
+
+  private liveLease(m: MailboxRow, now: number): Lease | null {
+    return m.lease_holder !== null && m.lease_expires_at !== null && now < m.lease_expires_at
+      ? { holderId: m.lease_holder, generation: m.lease_generation }
+      : null;
+  }
+
+  private isCurrent(lease: Lease, now: number): boolean {
+    const live = this.liveLease(this.mailbox()!, now);
+    return !!live && live.holderId === lease.holderId && live.generation === lease.generation;
+  }
+
+  private leaseOut(): { lease: Lease; expiresAt: number } {
+    const m = this.mailbox()!;
+    return { lease: { holderId: m.lease_holder!, generation: m.lease_generation }, expiresAt: m.lease_expires_at! };
+  }
+
+  /**
+   * Take the lease when no one holds it (or its holder let it lapse), under a new fencing generation. The holder asking
+   * again while it holds it is answered with the lease it has, unchanged; anyone else is refused.
+   */
+  acquireLease(proof: CheckedProof, holderId: string, now: number): Outcome<{ lease: Lease; expiresAt: number }> {
+    return this.transaction(() => {
+      const spent = this.spend(proof, now);
+      if (!spent.ok) return spent;
+      const live = this.liveLease(this.mailbox()!, now);
+      if (live) return live.holderId === holderId ? done(200, this.leaseOut()) : refuse(409, 'lease_held');
+      this.sql.exec(
+        'UPDATE mailbox SET lease_generation = lease_generation + 1, lease_holder = ?, lease_expires_at = ? WHERE id = 1',
+        holderId,
+        now + CONSUMER_LEASE_MS
+      );
+      return done(200, this.leaseOut());
+    });
+  }
+
+  /** Renew the current lease for another full term under the next generation; the token it replaces is stale at once. */
+  renewLease(proof: CheckedProof, lease: Lease, now: number): Outcome<{ lease: Lease; expiresAt: number }> {
+    return this.transaction(() => {
+      const spent = this.spend(proof, now);
+      if (!spent.ok) return spent;
+      if (!this.isCurrent(lease, now)) return refuse(409, 'stale_lease');
+      this.sql.exec(
+        'UPDATE mailbox SET lease_generation = lease_generation + 1, lease_expires_at = ? WHERE id = 1',
+        now + CONSUMER_LEASE_MS
+      );
+      return done(200, this.leaseOut());
+    });
+  }
+
+  /** Give the current lease up, so another consumer may take it at once. The fencing generation is kept. */
+  releaseLease(proof: CheckedProof, lease: Lease, now: number): Outcome<null> {
+    return this.transaction(() => {
+      const spent = this.spend(proof, now);
+      if (!spent.ok) return spent;
+      if (!this.isCurrent(lease, now)) return refuse(409, 'stale_lease');
+      this.sql.exec('UPDATE mailbox SET lease_holder = NULL, lease_expires_at = NULL WHERE id = 1');
+      return done(204, null);
+    });
+  }
+
+  /**
+   * The owner has kept a message: let its ciphertext go. Only under the current lease, so a consumer that lost it can
+   * never acknowledge what another is now collecting. A submission goes at once. A decision goes too, unless it is
+   * also its writer's to read and the writer's grant is still live, when it stays for the writer until it expires.
+   * Acknowledging a message again, under the current lease, is answered as the first time.
+   */
+  ack(proof: CheckedProof, lease: Lease, seq: number, messageId: string, digest: string, now: number): Outcome<null> {
+    return this.transaction(() => {
+      const spent = this.spend(proof, now);
+      if (!spent.ok) return spent;
+      if (!this.isCurrent(lease, now)) return refuse(409, 'stale_lease');
+      const r = this.row<ReceiptRow>('SELECT * FROM receipts WHERE seq = ?', seq);
+      if (!r) return refuse(404, 'not_found');
+      if (r.message_id !== messageId || r.digest !== digest) return refuse(409, 'conflict');
+      if (r.host_acked_at !== null) return done(204, null);
+      const m = this.row<MessageRow>('SELECT * FROM messages WHERE seq = ? AND host_pending = 1 AND expires_at > ?', seq, now);
+      if (!m) return refuse(404, 'not_pending');
+      this.sql.exec('UPDATE receipts SET host_acked_at = ? WHERE seq = ?', now, seq);
+      const writer = m.writer_grant_id ? this.grantRow(m.writer_grant_id) : null;
+      const keepForWriter =
+        r.kind === 'decision' &&
+        !!writer &&
+        writer.state === 'claimed' &&
+        writer.generation === m.writer_generation &&
+        writer.expires_at > now;
+      if (keepForWriter) this.sql.exec('UPDATE messages SET host_pending = 0 WHERE seq = ?', seq);
+      else this.sql.exec('DELETE FROM messages WHERE seq = ?', seq);
+      return done(204, null);
+    });
+  }
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // Time
+
+  /**
+   * Everything due by `now`: lapsed grants retire, retired grants and spent challenges are forgotten, messages past
+   * their retention lose their ciphertext, receipts past theirs go, a lapsed lease is cleared, and a grant's proofs go
+   * once neither its current generation nor any kept message needs them. Running it twice changes nothing more.
+   */
+  expireDue(now: number): void {
+    this.transaction(() => {
+      for (const grant of this.rows<GrantRow>(`SELECT * FROM grants WHERE state IN ${ACTIVE} AND expires_at <= ?`, now))
+        this.retire(grant, 'expired', now);
+      this.sql.exec(`DELETE FROM grants WHERE state NOT IN ${ACTIVE} AND forget_at <= ?`, now);
+      this.sql.exec('DELETE FROM challenges WHERE expires_at <= ?', now);
+      this.sql.exec('DELETE FROM messages WHERE expires_at <= ?', now);
+      this.sql.exec('DELETE FROM receipts WHERE forget_at <= ?', now);
+      this.sql.exec('UPDATE mailbox SET lease_holder = NULL, lease_expires_at = NULL WHERE lease_expires_at <= ?', now);
+      this.sql.exec(
+        `DELETE FROM grant_proofs WHERE
+           NOT EXISTS (SELECT 1 FROM grants g WHERE g.grant_id = grant_proofs.grant_id AND g.generation = grant_proofs.generation AND g.state IN ${ACTIVE})
+           AND NOT EXISTS (SELECT 1 FROM messages m JOIN receipts r ON r.seq = m.seq
+                           WHERE r.sender_grant_id = grant_proofs.grant_id AND r.sender_generation = grant_proofs.generation)`
+      );
+    });
+  }
+
+  /** When the next thing falls due (expireDue), or null when nothing will. */
+  nextDeadline(): number | null {
+    const next = this.row<{ at: number | null }>(
+      `SELECT MIN(at) AS at FROM (
+         SELECT MIN(expires_at) AS at FROM grants WHERE state IN ${ACTIVE}
+         UNION ALL SELECT MIN(forget_at) FROM grants WHERE state NOT IN ${ACTIVE}
+         UNION ALL SELECT MIN(expires_at) FROM challenges
+         UNION ALL SELECT MIN(expires_at) FROM messages
+         UNION ALL SELECT MIN(forget_at) FROM receipts
+         UNION ALL SELECT lease_expires_at FROM mailbox WHERE lease_holder IS NOT NULL
+       )`
+    );
+    return next?.at === null || next?.at === undefined ? null : Number(next.at);
+  }
+}

@@ -1,9 +1,15 @@
 import { MAX_HOST_GRACE_MS } from '../../src/shared/live/limits';
+import type { EditorialMailbox } from './editorial-mailbox';
 import type { SessionRoom } from './session-room';
 
-/** What the Worker and its SessionRoom objects are given: wrangler.toml's bindings and vars, and the signing secret. */
+/** What the Worker and its objects are given: wrangler.toml's bindings and vars, and the signing secret. */
 export interface Env {
   ROOMS: DurableObjectNamespace<SessionRoom>;
+  /**
+   * Contributor mailboxes, one EditorialMailbox object per mailbox. Optional: an environment that does not bind it
+   * still serves live sessions, and answers the mailbox origin with 503.
+   */
+  MAILBOXES?: DurableObjectNamespace<EditorialMailbox>;
   /** The viewer's static files (relay/viewer/), which the Worker serves at the paths it names. */
   ASSETS: Fetcher;
   ROOM_CREATION_LIMITER: RateLimit;

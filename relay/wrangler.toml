@@ -16,9 +16,20 @@ run_worker_first = true
 name = "ROOMS"
 class_name = "SessionRoom"
 
+# Contributor mailboxes (README.md, Contributor mailboxes): one EditorialMailbox object per mailbox, answering on the
+# relay's `w.` host. Optional: a relay without this binding keeps serving live sessions and answers the `w.` host with
+# 503. The production environment binds it when contributor links are provisioned there.
+[[durable_objects.bindings]]
+name = "MAILBOXES"
+class_name = "EditorialMailbox"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["SessionRoom"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["EditorialMailbox"]
 
 # New rooms per client IP address. Counted per Cloudflare location and approximate: an abuse guardrail, not a quota.
 [[ratelimits]]

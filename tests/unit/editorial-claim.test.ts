@@ -248,12 +248,17 @@ describe('device claims', () => {
       generation: 1,
       deviceKeyId: await signingKeyId(world.writer.device.publicKey),
       nonce: toBase64Url(randomBytes(32)),
-      expiresAt: NOW + 60_000
+      expiresAt: NOW + 60_000,
+      requestDigest: toBase64Url(randomBytes(32))
     };
     const signature = await signDeviceChallenge(world.writer.device, challenge);
     expect(await verifyDeviceChallenge(world.writer.device.publicKey, challenge, signature)).toBe(true);
     expect(
       await verifyDeviceChallenge(world.writer.device.publicKey, { ...challenge, nonce: toBase64Url(randomBytes(32)) }, signature)
+    ).toBe(false);
+    // The answer authorizes one request only: the same signature over another request's digest is no answer.
+    expect(
+      await verifyDeviceChallenge(world.writer.device.publicKey, { ...challenge, requestDigest: toBase64Url(randomBytes(32)) }, signature)
     ).toBe(false);
     expect(await verifyDeviceChallenge(world.editor.device.publicKey, challenge, signature)).toBe(false);
     await expect(signDeviceChallenge(world.editor.device, challenge)).rejects.toThrow(/another device/);

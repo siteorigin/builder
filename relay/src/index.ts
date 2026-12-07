@@ -11,14 +11,24 @@ import {
   roomPreviewOrigin,
   roomSocketPath
 } from '../../src/shared/live/relay-url';
+import { fixedBytes } from '../../src/shared/editorial/bytes';
+import {
+  LARGE_OPERATIONS,
+  MAILBOX_API_PATH,
+  MAILBOX_OPERATIONS,
+  MAX_LARGE_REQUEST_BYTES,
+  MAX_SMALL_REQUEST_BYTES,
+  type MailboxOperation
+} from '../../src/shared/editorial/mailbox';
 import { MAX_ADMISSION_BODY_BYTES, previewCookieName, previewCookieValues } from './admission';
 import { hasSigningKey, relayOrigin, type Env } from './config';
 import { escapeHtml } from '../../src/shared/status-page';
-import { INTERNAL_HEADERS, isRefusal, readBoundedText, roomRequest, textResponse } from './http';
+import { INTERNAL_HEADERS, isRefusal, MAILBOX_HEADERS, mailboxJson, readBoundedText, roomRequest, textResponse } from './http';
 import { framedRefusalPage, refusalPage, varyByNegotiation, wantsFramedPage, wantsPage, type RefusalKind } from './pages';
 import { homePageHtml } from './home';
 
 export { SessionRoom } from './session-room';
+export { EditorialMailbox } from './editorial-mailbox';
 
 /**
  * The relay's front door. It allocates rooms, sends each room's traffic to that room's SessionRoom object, and turns
@@ -30,7 +40,8 @@ export { SessionRoom } from './session-room';
  * Its refusals are a line of text for the app and the viewer's script, and a page (pages.ts) for a browser opening the
  * address in a tab: a guest following a mistyped or ended link, or opening the preview on its own.
  *
- * Two kinds of host, and each serves only its own routes (src/shared/live/relay-url.ts names them):
+ * Three kinds of host, and each serves only its own routes (src/shared/live/relay-url.ts and
+ * src/shared/editorial/mailbox.ts name them):
  * - The relay's own host, where the viewer lives:
  *   - `GET /`: the home page (home.ts), which says what the relay is to anyone who lands on it.
  *   - `GET /ws/host` (WebSocket): open a new room; the host's first frame is room:create.
@@ -41,10 +52,18 @@ export { SessionRoom } from './session-room';
  *   - `POST /__siteorigin/admission`: an admitted guest's page redeems its preview ticket for the preview cookie.
  *   - `GET /__siteorigin/live.js`: the reload bridge the relay adds to the preview's pages in the viewer's frame.
  *   - `GET|HEAD /*`: the host's preview, tunnelled over the host's socket, for admitted guests.
+ * - The contributor mailbox origin, `w.<relay host>` (mailboxOrigin), where each owner's mailbox is its own
+ *   EditorialMailbox object (editorial-mailbox.ts):
+ *   - `PUT /__siteorigin/editorial/v1/mailboxes/:mailboxId`: the owner creates its mailbox.
+ *   - `POST /__siteorigin/editorial/v1/mailboxes/:mailboxId/<operation>`: everything else (MAILBOX_OPERATIONS).
+ *   It answers nothing else, and nothing on it is answered by the other two kinds of host. It is optional: a relay
+ *   without the MAILBOXES binding answers it with 503 and serves live sessions as before.
  *
  * Every room's preview is its own origin so that the site code running in it, which its host controls, can reach
- * neither another room's preview nor the viewer's pages. Both kinds of host share one registrable domain, used for
- * nothing else, so the preview cookie is first-party to the viewer's iframe in every browser.
+ * neither another room's preview nor the viewer's pages. The viewer and the previews share one registrable domain,
+ * used for nothing else, so the preview cookie is first-party to the viewer's iframe in every browser. The mailbox
+ * origin is its own too: a preview's site code is same-site with it, but can neither read its answers (no CORS) nor
+ * send it a request it would take (mailboxProblem), and it holds no cookie a preview could ride on.
  */
 export default {
   async fetch(request, env): Promise<Response> {
@@ -56,6 +75,8 @@ export default {
 async function answer(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
   const origin = relayOrigin(env);
+  // The mailbox origin first, and wholly apart: its answers are the API's own, never a page for a live session.
+  if (origin !== false && isMailboxHost(url, origin)) return mailboxRoute(request, env, url);
   const secure = origin ? toHttps(request, url, origin) : null;
   if (secure) return secure;
   const preview = origin === false ? null : previewHost(url, origin);
@@ -166,12 +187,73 @@ function previewHost(url: URL, origin: string | null): PreviewHost | null {
   const dot = url.hostname.indexOf('.');
   if (dot < 0 || !PREVIEW_HOST_LABEL_RE.test(url.hostname.slice(0, dot))) return null;
   const rest = url.hostname.slice(dot + 1);
-  // The viewer is never itself a preview: `p-<b>.p-<a>.…` would let room A's pages redeem tickets as B's viewer.
-  if (/^p-/.test(rest)) return null;
+  // The viewer is never itself a preview: `p-<b>.p-<a>.…` would let room A's pages redeem tickets as B's viewer. Nor
+  // is it the mailbox origin: `p-<label>.w.…` is no room's preview.
+  if (/^(p-|w\.)/.test(rest)) return null;
   const viewer = new URL(url.origin);
   viewer.hostname = rest;
   if (origin && viewer.origin !== origin) return null;
   return { label: url.hostname.slice(0, dot), viewerOrigin: viewer.origin };
+}
+
+/**
+ * Whether a request is for the relay's contributor mailbox origin, `w.<relay host>`. With RELAY_ORIGIN set (in
+ * production), only exactly that host, on the relay's scheme and port, is; without it (local development and tests),
+ * any host whose first label is `w` is, unless what follows is itself a preview or a mailbox host, so `w.p-<label>.…`
+ * and `w.w.…` are neither.
+ */
+function isMailboxHost(url: URL, origin: string | null): boolean {
+  if (origin) {
+    const mailbox = new URL(origin);
+    mailbox.hostname = `w.${mailbox.hostname}`;
+    return url.origin === mailbox.origin;
+  }
+  if (!url.hostname.startsWith('w.')) return false;
+  const rest = url.hostname.slice(2);
+  return rest.length > 0 && !/^(p-|w\.)/.test(rest);
+}
+
+/**
+ * The mailbox origin's one route: a mailbox (PUT creates it) or one of its operations (POST), checked as far as can
+ * be without the mailbox (its host, origin, method, type and size) and passed to the mailbox's own object. Anything
+ * else on this host is not found. Its answers are JSON for the owner's Builder and the browser writer, never a page.
+ */
+async function mailboxRoute(request: Request, env: Env, url: URL): Promise<Response> {
+  const prefix = `${MAILBOX_API_PATH}/mailboxes/`;
+  if (!url.pathname.startsWith(prefix)) return textResponse(404, 'Not found.');
+  if (!env.MAILBOXES) return mailboxJson(503, { error: 'mailbox_unavailable' });
+  if (mailboxProblem(request.headers, url.origin)) return mailboxJson(403, { error: 'forbidden_origin' });
+  const [mailboxId, ...rest] = url.pathname.slice(prefix.length).split('/');
+  const operation = rest.join('/');
+  if (url.search || !fixedBytes(mailboxId, 16) || (operation !== '' && !(MAILBOX_OPERATIONS as readonly string[]).includes(operation)))
+    return mailboxJson(404, { error: 'not_found' });
+  const method = operation ? 'POST' : 'PUT';
+  if (request.method !== method) return mailboxJson(405, { error: 'method_not_allowed' }, { allow: method });
+  if (!/^application\/json\s*(;|$)/i.test(request.headers.get('content-type') ?? ''))
+    return mailboxJson(415, { error: 'unsupported_media_type' });
+  const large = LARGE_OPERATIONS.has(operation as MailboxOperation);
+  const body = await readBoundedText(request, large ? MAX_LARGE_REQUEST_BYTES : MAX_SMALL_REQUEST_BYTES);
+  if (body === null) return mailboxJson(413, { error: 'too_large' });
+  // Built from scratch, as a room's requests are: only what was checked here reaches the object, and no cookie.
+  return env.MAILBOXES.get(env.MAILBOXES.idFromName(mailboxId)).fetch(
+    new Request(`https://editorial-mailbox/${operation}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', [MAILBOX_HEADERS.origin]: url.origin, [MAILBOX_HEADERS.mailbox]: mailboxId },
+      body
+    })
+  );
+}
+
+/**
+ * Whether a browser's request to the mailbox came from anywhere but the mailbox origin's own pages. A browser always
+ * names the page asking (Origin on a POST or PUT, and Fetch Metadata), so a preview's site code or any other page is
+ * refused before its request reaches a mailbox. The owner's Builder sends neither, and proves itself by signature.
+ */
+function mailboxProblem(headers: Headers, own: string): boolean {
+  const origin = headers.get('origin');
+  if (origin !== null && origin !== own) return true;
+  const site = headers.get('sec-fetch-site');
+  return site !== null && site !== 'same-origin';
 }
 
 async function previewRoute(request: Request, env: Env, url: URL, host: PreviewHost): Promise<Response> {

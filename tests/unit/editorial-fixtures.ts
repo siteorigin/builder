@@ -2,6 +2,7 @@ import { issueBrief, type Brief, type EntryDraft, type InvitationPayload, type S
 import { fromBase64Url, newId } from '../../src/shared/editorial/bytes';
 import { newRecipientKey, type ReaderKey } from '../../src/shared/editorial/envelope';
 import { importHpkePrivateKey } from '../../src/shared/editorial/hpke';
+import { mailboxIdForKeys } from '../../src/shared/editorial/mailbox';
 import { generateSigningKeyPair, type SigningKeyPair } from '../../src/shared/editorial/signatures';
 import type { GrantScope } from '../../src/shared/editorial/wire';
 
@@ -98,6 +99,47 @@ export function entryBrief(assignmentId = newId()): Promise<Brief> {
   });
 }
 
+/** A brief for a standalone prose page: an assigned privacy policy, its one region of text to revise. */
+export function documentPageBrief(assignmentId = newId()): Promise<Brief> {
+  return issueBrief({
+    v: 1,
+    assignmentId,
+    target: 'document-page',
+    title: 'Privacy policy',
+    instructions: 'Plain English.',
+    mode: 'assigned',
+    pageId: 'pg_privacy',
+    snapshot: {
+      title: 'Privacy',
+      routeHint: '/privacy-policy',
+      seo: { title: 'Privacy', description: '' },
+      regions: [{ regionId: 'body', label: 'Policy text', blocks: [{ type: 'p', spans: [{ text: 'We keep little.' }] }] }]
+    }
+  });
+}
+
+/** A brief for a page's copy: one section with a heading to rewrite. */
+export function pageCopyBrief(assignmentId = newId()): Promise<Brief> {
+  return issueBrief({
+    v: 1,
+    assignmentId,
+    target: 'page-copy',
+    title: 'Home page copy',
+    instructions: '',
+    pageId: 'pg_home',
+    pageTitle: 'Home',
+    sections: [
+      {
+        sectionId: 'hero',
+        label: 'Hero',
+        fields: [
+          { fieldId: 'f1', kind: 'text', label: 'Heading', value: 'Welcome', locator: { at: 'prop', nodeId: 'n1', prop: 'heading' } }
+        ]
+      }
+    ]
+  });
+}
+
 export interface Party {
   /** The grant's or owner's X25519 key, as a reader opens with it. */
   reader: ReaderKey;
@@ -122,22 +164,27 @@ async function party(kind: 'owner' | 'grant', grantId?: string): Promise<Party &
   return { reader: { recipient, keyPair }, publicKey: key.publicKey, privateKey: key.privateKey, keyId: key.keyId };
 }
 
-export async function makeWorld(): Promise<World> {
-  const mailboxId = newId();
+/**
+ * The world, as of `now` (NOW by default): its grants last 30 days from then. A `certified` world's mailbox ID is the
+ * one its owner's keys make (mailboxIdForKeys), as a relay's mailbox requires; otherwise it is random.
+ */
+export async function makeWorld(options: { now?: number; certified?: boolean; brief?: Brief } = {}): Promise<World> {
+  const now = options.now ?? NOW;
   const editorGrantId = newId();
   const writerGrantId = newId();
   const owner = await party('owner');
   const editor = await party('grant', editorGrantId);
   const writer = await party('grant', writerGrantId);
   const signing = await generateSigningKeyPair();
-  const brief = await entryBrief();
+  const brief = options.brief ?? (await entryBrief());
   const ownerKeys = { encryptionKey: owner.publicKey, signingKey: signing.publicKey };
+  const mailboxId = options.certified ? await mailboxIdForKeys(ownerKeys) : newId();
   const editorScope: GrantScope = {
     grantId: editorGrantId,
     generation: 1,
     role: 'editor',
     keyId: editor.keyId,
-    expiresAt: NOW + 30 * DAY,
+    expiresAt: now + 30 * DAY,
     assignments: []
   };
   const writerScope: GrantScope = {
@@ -145,7 +192,7 @@ export async function makeWorld(): Promise<World> {
     generation: 1,
     role: 'contributor',
     keyId: writer.keyId,
-    expiresAt: NOW + 30 * DAY,
+    expiresAt: now + 30 * DAY,
     assignments: [
       { assignmentId: brief.assignmentId, reviewers: [{ kind: 'grant', grantId: editorGrantId, generation: 1, keyId: editor.keyId }] }
     ]
@@ -166,7 +213,7 @@ export async function makeWorld(): Promise<World> {
         owner: ownerKeys,
         assignments: [],
         reviewing: [brief],
-        issuedAt: NOW
+        issuedAt: now
       }
     },
     writer: {
@@ -182,7 +229,7 @@ export async function makeWorld(): Promise<World> {
         owner: ownerKeys,
         assignments: [{ brief, reviewers: [{ grantId: editorGrantId, generation: 1, encryptionKey: editor.publicKey }] }],
         reviewing: [],
-        issuedAt: NOW
+        issuedAt: now
       }
     },
     brief
