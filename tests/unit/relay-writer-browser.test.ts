@@ -859,6 +859,9 @@ describe.skipIf(!browserInstalled)('the browser writer', { timeout: 120_000 }, (
       await writer.page.locator('.save-state[data-state="saved"]', { hasText: 'Saved in this browser' }).waitFor();
       await writer.page.getByRole('button', { name: 'Send to the site owner' }).click();
       await badge(writer.page, 'Queued for owner');
+      // The Editor's first tab holds revision 1 before revision 2 is sent.
+      await a.page.goto(editorAddress);
+      await a.page.locator('.review-item', { hasText: 'Revision 1' }).waitFor({ timeout: 30_000 });
       await writer.page.clock.setSystemTime(Date.now() - 3_600_000);
       await writer.page.locator('.title-input').fill('Spring open day, again');
       await writer.page.locator('.save-state[data-state="saved"]', { hasText: 'Saved in this browser' }).waitFor();
@@ -874,6 +877,15 @@ describe.skipIf(!browserInstalled)('the browser writer', { timeout: 120_000 }, (
       await stale.page.getByRole('button', { name: 'Send to the site owner' }).click();
       await stale.page.getByText('another tab saved a newer version of this draft').waitFor({ timeout: 20_000 });
       await stale.page.close();
+
+      // Revision 2 listed for the first tab but not fetched: revision 1 waits, since what came may be newer.
+      await a.page.route('**/review/fetch', (route) => route.abort('failed'));
+      await a.page.reload();
+      await a.page.getByText('One submission could not be fetched from the mailbox just now').waitFor({ timeout: 30_000 });
+      await a.page.locator('.review-item', { hasText: 'Revision 1' }).click();
+      await a.page.getByText('it may be a newer revision of this one').waitFor();
+      expect(await a.page.getByRole('button', { name: 'Approve this revision' }).count()).toBe(0);
+      await a.page.unroute('**/review/fetch');
 
       for (const t of [a, b]) {
         await t.page.goto(editorAddress);

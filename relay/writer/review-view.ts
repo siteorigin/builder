@@ -148,11 +148,17 @@ function checkNotes(grant: GrantRecord, check: QueueCheck | undefined, held: num
       h(
         'p',
         { class: 'muted small' },
-        plural(
-          check.unfetched,
-          'One submission could not be fetched from the mailbox just now. It is tried again every minute.',
-          '{n} submissions could not be fetched from the mailbox just now. They are tried again every minute.'
-        )
+        ended(grant)
+          ? plural(
+              check.unfetched,
+              'One submission could not be fetched from the mailbox before this link ended.',
+              '{n} submissions could not be fetched from the mailbox before this link ended.'
+            )
+          : plural(
+              check.unfetched,
+              'One submission could not be fetched from the mailbox just now. It is tried again every minute.',
+              '{n} submissions could not be fetched from the mailbox just now. They are tried again every minute.'
+            )
       )
     );
   if (check.refused)
@@ -816,6 +822,7 @@ export async function reviewDetail(
     drawDecision();
     try {
       review = await sendDecision(client, grant, review);
+      await refresh();
     } catch (error) {
       // Kept to send again: the next try, or the next time the page reaches the mailbox.
       console.error('Could not send the decision', error);
@@ -823,7 +830,6 @@ export async function reviewDetail(
       retrying = false;
       drawDecision();
     }
-    await refresh();
   }
 
   function drawDecision(): void {
