@@ -64,10 +64,10 @@ vi.mock('../../src/main/layout-inspection-page', () => ({
   measureLayoutPage: (_page: unknown, load: LayoutPageLoad, gone: AbortSignal) =>
     new Promise<LayoutPageResult>((resolve) => {
       gone.addEventListener('abort', () => resolve({ report: { error: 'stopped' }, answered: false }), { once: true });
-      void (load.admit ? load.admit() : Promise.resolve(undefined)).then(
-        (instead) => {
-          if (instead !== undefined) return resolve({ report: instead, answered: true });
-          loads.push({ load, answer: (r) => (load.onDone?.(r.report), resolve(r)) });
+      void (load.admit ? load.admit() : Promise.resolve({ url: load.url })).then(
+        (next) => {
+          if ('answer' in next) return resolve({ report: next.answer, answered: true });
+          loads.push({ load: { ...load, url: next.url }, answer: (r) => (load.onDone?.(r.report), resolve(r)) });
         },
         (e: unknown) => resolve({ report: { error: String(e) }, answered: false })
       );
@@ -251,7 +251,7 @@ describe('the windows of the AI’s layout checks', () => {
   });
 
   it('makes each load once it has a window, against the preview as it is then', async () => {
-    let preview = 'http://127.0.0.1:5173';
+    let preview: string | null = 'http://127.0.0.1:5173';
     const layout = createLayoutInspector({
       state: () => state,
       preview: () => preview,
@@ -269,6 +269,23 @@ describe('the windows of the AI’s layout checks', () => {
     expect(loads[3].load.url).toBe(`http://127.0.0.1:6000${state.pages[home].route}`);
     for (const l of loads.slice(1)) l.answer({ report: { issues: [], sections }, answered: true });
     await Promise.all(answers);
+    // Where the page is is read again once what the preview published is: it may restart while that is waited for.
+    let published: (v: unknown) => void = () => undefined;
+    const waiting = layout.inspect(req(5), new AbortController().signal, () => new Promise((r) => (published = r)));
+    await settle();
+    preview = 'http://127.0.0.1:7000';
+    published(undefined);
+    await settle();
+    expect(loads.at(-1)?.load).toMatchObject({ requestId: 'r5', url: `http://127.0.0.1:7000${state.pages[home].route}` });
+    loads.at(-1)!.answer({ report: { issues: [], sections }, answered: true });
+    expect(await waiting).toEqual({ issues: [] });
+    // One that stopped meanwhile is the answer, with nothing loaded.
+    const stopping = layout.inspect(req(6), new AbortController().signal, () => new Promise((r) => (published = r)));
+    await settle();
+    preview = null;
+    published(undefined);
+    expect(await stopping).toEqual({ error: 'The preview is not running.' });
+    expect(loads.map((l) => l.load.requestId)).not.toContain('r6');
     layout.dispose();
   });
 

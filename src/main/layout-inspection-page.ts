@@ -53,10 +53,11 @@ export interface LayoutPageLoad {
   /** The inspect command's payload, made once the page is ready: elements asked for are found against the project then. */
   command: () => Record<string, unknown>;
   /**
-   * Called once the window shows its empty page, just before the frame is given the page: undefined to go on, or the
-   * answer instead (main/layout-inspection measureWhenPublished: the preview had not caught up).
+   * Called once the window shows its empty page, just before the frame is given the page, with the load's own deadline
+   * off (what it waits for has its own, and `signal`): the page's address as it is then, or the answer instead (the
+   * preview had not caught up, main/layout-inspection measureWhenPublished, or is no longer running).
    */
-  admit?: () => Promise<unknown>;
+  admit?: () => Promise<{ url: string } | { answer: unknown }>;
   /** Timing marks (scripts/perf): the frame given its page, the page ready, and its report (or why there is none) as it came. */
   onLoad?: () => void;
   onReady?: () => void;
@@ -72,8 +73,8 @@ export interface LayoutPageResult {
 /** Stands in for the frame: the window's page checked that each message it passes on came from it. */
 const FRAME = { contentWindow: { postMessage() {} } };
 
-/** What runs in WORLD on the window's page to show `load` in its frame, passing the frame's messages on. */
-function hostScript(load: LayoutPageLoad, origin: string): string {
+/** What runs in WORLD on the window's page to show `url` in its frame, passing the frame's messages on. */
+function hostScript(load: LayoutPageLoad, url: string, origin: string): string {
   const style = measuringFrameStyle(load.width, load.scheme);
   return `(() => {
   const frame = document.createElement('iframe');
@@ -96,7 +97,7 @@ function hostScript(load: LayoutPageLoad, origin: string): string {
     if (typeof text === 'string' && text.length <= ${MAX_MESSAGE_CHARS}) relay(text);
   });
   window.__siteoriginPost = (m) => frame.contentWindow && frame.contentWindow.postMessage(m, origin);
-  frame.src = ${JSON.stringify(load.url)};
+  frame.src = ${JSON.stringify(url)};
   document.body.appendChild(frame);
   return true;
 })()`;
@@ -117,15 +118,17 @@ const within = (p: Promise<unknown>, ms: number): Promise<boolean> =>
   });
 
 /**
- * Load `load.url` in a measuring frame of the window `page` is the DevTools session of, and measure it as the editor
- * did: once its bridge says the page is ready, it is shown as visitors see it and asked to measure. Answered with the
- * report the bridge sent for this request from the load it last reported, or with an error once the load (LOAD_MS) or
- * the measurement (MEASURE_MS) takes too long, or `signal` ends, whatever DevTools command is still unanswered then (the
- * window, and its session, go after). Said in the palette it was measured in, and never in one it was not
- * (withMeasuredScheme).
+ * Load `load.url` (or where `admit` says the page is) in a measuring frame of the window `page` is the DevTools session
+ * of, and measure it as the editor did: once its bridge says the page is ready, it is shown as visitors see it and asked
+ * to measure. Answered with the report the bridge sent for this request from the load it last reported, or with an
+ * error once the load (LOAD_MS) or the measurement (MEASURE_MS) takes too long, or `signal` ends, whatever DevTools
+ * command is still unanswered then (the window, and its session, go after). Said in the palette it was measured in, and
+ * never in one it was not (withMeasuredScheme).
  */
 export async function measureLayoutPage(page: CdpPage, load: LayoutPageLoad, signal: AbortSignal): Promise<LayoutPageResult> {
-  const origin = new URL(load.url).origin;
+  /** Where the page is, as said once the window is ready for it (`admit`). */
+  let url = load.url;
+  let origin = new URL(url).origin;
   const media = { features: mediaOf(load) };
   let view: FrameView | null = null;
   /** The world the frame's messages come from, once made: nothing from anywhere else is taken. */
@@ -249,21 +252,28 @@ export async function measureLayoutPage(page: CdpPage, load: LayoutPageLoad, sig
     world = made.executionContextId;
     if (finished) return;
     if (load.admit) {
-      // What the preview has published is read as late as it can be: what the page is loaded at next.
-      const instead = await load.admit();
+      // What the preview has published, and where the page is, are read as late as they can be: what it is loaded at
+      // next. Its wait has a deadline of its own.
+      clearTimeout(timer);
+      const next = await load.admit();
       if (finished) return;
-      if (instead !== undefined) {
+      if ('answer' in next) {
         // Not a load of the page: answered as it is, with nothing marked, and its window fit for the next.
         finished = true;
-        clearTimeout(timer);
-        settle({ report: instead, answered: true });
+        settle({ report: next.answer, answered: true });
         return;
       }
-      // The page's own time to load starts as its frame is given it, as in the editor.
-      deadline(LOAD_MS, 'Timed out loading the page.');
+      url = next.url;
+      origin = new URL(url).origin;
     }
+    // The page's own time to load starts as its frame is given it, as in the editor.
+    deadline(LOAD_MS, 'Timed out loading the page.');
     load.onLoad?.();
-    const r = (await page.send('Runtime.evaluate', { expression: hostScript(load, origin), contextId: world, returnByValue: true })) as {
+    const r = (await page.send('Runtime.evaluate', {
+      expression: hostScript(load, url, origin),
+      contextId: world,
+      returnByValue: true
+    })) as {
       result?: { value?: unknown };
       exceptionDetails?: { text?: string };
     };

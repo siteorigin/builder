@@ -199,12 +199,13 @@ describe('a layout check’s load of a page', () => {
     expect(h.listeners.size).toBe(0);
   });
 
-  it('reads what the preview published just before the frame is given the page, and answers that instead when it says so', async () => {
+  it('asks where the page is just before the frame is given it, with no deadline of its own meanwhile, or answers that instead', async () => {
     vi.useFakeTimers();
     const f = fakePage();
     const order: string[] = [];
-    let go: (v: unknown) => void = () => undefined;
-    const inserted = () => f.sent.some((c) => String(c.params?.expression).includes("createElement('iframe')"));
+    let go: (v: { url: string }) => void = () => undefined;
+    const script = () => f.sent.find((c) => String(c.params?.expression).includes("createElement('iframe')"))?.params?.expression;
+    const inserted = () => script() !== undefined;
     const done = measureLayoutPage(
       f.page,
       load({
@@ -219,11 +220,15 @@ describe('a layout check’s load of a page', () => {
     // The window shows its empty page and the world is made; the frame waits for the answer.
     expect(order).toEqual(['admit after Page.createIsolatedWorld']);
     expect(inserted()).toBe(false);
-    await vi.advanceTimersByTimeAsync(LOAD_MS - 1000);
-    go(undefined);
+    // The preview's own wait (up to 5 s, and the check's deadline) is not cut short by the load's.
+    await vi.advanceTimersByTimeAsync(LOAD_MS * 2);
+    expect(settled).toBe(false);
+    // The preview restarted on another port meanwhile: the page is loaded where it is now, and only its messages taken.
+    go({ url: 'http://127.0.0.1:6000/about' });
     await vi.advanceTimersByTimeAsync(0);
     expect(order).toEqual(['admit after Page.createIsolatedWorld', 'load']);
-    expect(inserted()).toBe(true);
+    expect(script()).toContain('frame.src = "http://127.0.0.1:6000/about"');
+    expect(script()).toContain('const origin = "http://127.0.0.1:6000"');
     // The page's own 12 s start as its frame is given it, as in the editor.
     await vi.advanceTimersByTimeAsync(LOAD_MS - 1);
     expect(settled).toBe(false);
@@ -237,7 +242,7 @@ describe('a layout check’s load of a page', () => {
       g.page,
       load({
         scheme: 'dark',
-        admit: async () => ({ error: 'behind' }),
+        admit: async () => ({ answer: { error: 'behind' } }),
         onLoad: () => marks.push('load'),
         onDone: () => marks.push('done')
       }),

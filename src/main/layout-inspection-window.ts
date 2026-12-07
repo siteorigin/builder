@@ -36,7 +36,7 @@ export interface LayoutInspector {
    * Measure the page `req` names, once a lane is free; `signal` calls the check off, its window with it. `admitted`, for
    * the first load, once its window shows its empty page and just before the frame is given the page: undefined to go
    * on, or the answer instead (the preview had not caught up), so what the preview published is read as late as the page
-   * is loaded.
+   * is loaded, and where the page is read after it.
    */
   inspect(req: LayoutRequest, signal: AbortSignal, admitted?: () => Promise<unknown>): Promise<unknown>;
   /** Call off every check under way or waiting, and destroy every window, held ones included. */
@@ -86,7 +86,12 @@ export function createLayoutInspector(opts: LayoutInspectorOptions): LayoutInspe
     else lane.busy = false;
   };
 
-  const load = async (lane: Lane, l: LayoutLoad, signal: AbortSignal, admit?: () => Promise<unknown>): Promise<unknown> => {
+  const load = async (
+    lane: Lane,
+    l: LayoutLoad,
+    signal: AbortSignal,
+    admit: () => Promise<{ url: string } | { answer: unknown }>
+  ): Promise<unknown> => {
     if (signal.aborted) return STOPPED;
     const done = await inHiddenPage(
       { session: electronSession.defaultSession, width: l.width, height: HEIGHT, signal, open, guard: opts.guard },
@@ -103,7 +108,7 @@ export function createLayoutInspector(opts: LayoutInspectorOptions): LayoutInspe
             sessionId: MEASURING_SESSION_PREFIX + newSessionId(),
             requestId: l.requestId,
             command: l.command,
-            ...(admit ? { admit } : {}),
+            admit,
             onLoad: () => opts.mark?.('inspect.load', l),
             onReady: () => opts.mark?.('inspect.ready', l),
             // Marked as the report comes, as the editor marked it, before its window is put away.
@@ -154,7 +159,15 @@ export function createLayoutInspector(opts: LayoutInspectorOptions): LayoutInspe
             if (stop.aborted) return STOPPED;
             const l = prepare();
             if ('answer' in l) return l.answer;
-            return await load(lane, l, stop, attempt === 1 ? admitted : undefined);
+            // Once its window is ready for the page: what the preview published (the first load), then where the page is
+            // now, so a preview that restarted or a page that moved meanwhile is loaded where it is.
+            const admit = async () => {
+              const instead = attempt === 1 && admitted ? await admitted() : undefined;
+              if (instead !== undefined) return { answer: instead };
+              const now = prepare();
+              return 'answer' in now ? now : { url: now.url };
+            };
+            return await load(lane, l, stop, admit);
           } finally {
             release(lane);
           }
