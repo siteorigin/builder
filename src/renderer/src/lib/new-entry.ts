@@ -8,8 +8,10 @@
  * the writer, with what was typed meanwhile (#1394).
  */
 import { flushSync } from 'react-dom';
+import type { Collection, ProjectState } from '@shared/types';
 import { collectionHasBody } from '@shared/collections';
-import { entryNounLower, withArticle } from '@shared/content';
+import { entryNounLower, isReadOnlyCollection, withArticle } from '@shared/content';
+import { sourceOfCollection } from '@shared/sources';
 import { commitIfUnchanged, commitOps, getState, setState, shownAt, toast, useStore, markDraft, type State } from '../store';
 import { contentChoiceCount, noteContentChoice } from './actions';
 import { saveOpenPost, startOpenPost } from './post-draft';
@@ -74,7 +76,8 @@ export function newEntryAsk(s: State, collectionId: string, at: 'sidebar' | 'lis
   const opening = s.snapshot?.workspaceKey;
   if (!opening || !s.snapshot || !Object.hasOwn(s.snapshot.state.collections, collectionId)) return null;
   const d = newEntryOf(s);
-  if (d?.busy) return null;
+  // Nothing moves, and nothing new begins, while an entry is on its way: what is typed ahead for it keeps focus.
+  if (d?.busy || s.postOpening) return null;
   const seq = ++asks;
   if (d && d.title.trim()) {
     const cols = s.snapshot.state.collections;
@@ -89,6 +92,13 @@ export function newEntryAsk(s: State, collectionId: string, at: 'sidebar' | 'lis
   }
   return { newEntry: { opening, collectionId, title: '', at, busy: false, id: ++drafts, seq } };
 }
+
+/**
+ * Whether a new entry can be made in `collection` here: never in one synced from a source, nor one connected to a
+ * source whose first sync brings its entries in (#3187). A form shown for one stays, to cancel, with Create held.
+ */
+export const takesNewEntry = (state: ProjectState, collection: Collection | undefined): collection is Collection =>
+  !!collection && !isReadOnlyCollection(collection) && !sourceOfCollection(state, collection.settings.id);
 
 /** New ‹entry› from the sidebar or the main list (newEntryAsk), now. */
 export function startNewEntry(collectionId: string, at: 'sidebar' | 'list'): void {
@@ -164,6 +174,9 @@ async function createIn(d: NewEntryDraft, t: string, opening: object): Promise<v
   // Only ever into the collection it was typed for: one gone meanwhile (an Undo), or another project, keeps the title.
   if (s.workspaceKey !== d.opening || !Object.hasOwn(s.state.collections, target))
     return void (toast('The collection this was typed for is no longer in the project.', 'error'), notMade());
+  // Its entries come from a source now (one connected meanwhile): none is made here.
+  if (!takesNewEntry(s.state, s.state.collections[target]))
+    return void (toast(`${s.state.collections[target].settings.name} takes its entries from its source now.`, 'error'), notMade());
   const noun = entryNounLower(s.state.collections[target]);
   const { ops, ref } = newPostOps(s.state, target, t);
   const r = await commitOps(ops, `New ${noun}`);

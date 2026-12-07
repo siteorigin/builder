@@ -24,7 +24,7 @@ import {
   firstEntryLabel
 } from '../lib/entry-list';
 import { syncSourceNow } from '../lib/source-sync';
-import { cancelNewEntry, dropEmptyNewEntry, newEntryOf, newEntryShownAt, startNewEntry } from '../lib/new-entry';
+import { cancelNewEntry, dropEmptyNewEntry, newEntryOf, newEntryShownAt, startNewEntry, takesNewEntry } from '../lib/new-entry';
 import { openInContent } from '../lib/actions';
 import { entryPicture } from './PostsPanel';
 import { NewEntryForm } from './NewEntryForm';
@@ -102,7 +102,8 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
    * another's (its heading then names its own, as the sidebar's does over another collection's entries).
    */
   const draft = useStore((s) => (newEntryShownAt(s) === 'list' ? newEntryOf(s) : null));
-  const adding = !!draft;
+  /** The form shown here is this collection's own: its New opens and closes it. */
+  const adding = draft?.collectionId === collection.settings.id;
   // A main list on screen: a new entry begun in one shows its form here while it is, else the sidebar's does. Left with
   // nothing typed in it, the form goes with this list (another collection's list starts without it).
   useLayoutEffect(() => {
@@ -307,7 +308,7 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
       draft={draft}
       target={target}
       shown={collection}
-      canDraft={canAdd && !!target && !isReadOnlyCollection(target)}
+      canDraft={canAdd && takesNewEntry(state, target)}
       place="list"
       id={`${uid}-add`}
       onCancel={cancelAdd}
@@ -401,7 +402,9 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
             </span>
             <h3>{emptyCollectionTitle(collection)}</h3>
             {emptyNote && <p>{emptyNote}</p>}
-            {addForm || newButton(firstEntryLabel(collection))}
+            {addForm}
+            {/* Its first action, in the form's place while its own form shows; beside another collection's. */}
+            {!adding && newButton(firstEntryLabel(collection))}
             {syncButton(true)}
           </div>
         ) : (

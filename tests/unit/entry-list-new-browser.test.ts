@@ -242,10 +242,9 @@ describe.skipIf(!browserInstalled)('New ‹entry› in Content’s main list (#4
     await expect.poll(focused).toBe('main: New post title');
     await page.keyboard.press('Enter');
     await expect.poll(focused).toBe('main: Text for “Spring hours and more”');
-    await main()
-      .locator('form.entry-list-add')
-      .evaluate((f: HTMLFormElement) => f.requestSubmit());
-    await sidebar().getByRole('button', { name: 'New post', exact: true }).click();
+    await main().locator('form.entry-list-add').evaluate('(form) => form.requestSubmit()');
+    // The sidebar's New is held meanwhile: nothing begins, nothing moves.
+    expect(await sidebar().getByRole('button', { name: 'New post', exact: true }).isDisabled()).toBe(true);
     expect(await sidebar().getByLabel('New post title').count()).toBe(0);
     expect(await main().getByLabel('New post title').inputValue()).toBe('Spring hours and more');
     await release();
@@ -339,7 +338,7 @@ describe.skipIf(!browserInstalled)('New ‹entry› in Content’s main list (#4
     await main().getByRole('button', { name: 'New team member', exact: true }).waitFor();
     expect(await main().locator('.entry-list-add-heading').innerText()).toBe('New post in Posts');
     expect(await sidebar().getByLabel('New post title').count()).toBe(0);
-    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.evaluate('document.activeElement?.blur()');
     await main().getByRole('button', { name: 'New team member', exact: true }).click();
     await expect
       .poll(() => so<string[]>('toasts'))

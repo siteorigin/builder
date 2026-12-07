@@ -72,7 +72,16 @@ import {
 import { TermsManager, postTaxonomies, termsManagerTitle, termsOf } from './PostTerms';
 import { CollectionSchemaDialog } from './CollectionSchemaDialog';
 import { NewEntryForm } from './NewEntryForm';
-import { OPENING_NOW, cancelNewEntry, dropEmptyNewEntry, newEntryOf, newEntryShownAt, openSaved, startNewEntry } from '../lib/new-entry';
+import {
+  OPENING_NOW,
+  cancelNewEntry,
+  dropEmptyNewEntry,
+  newEntryOf,
+  newEntryShownAt,
+  openSaved,
+  startNewEntry,
+  takesNewEntry
+} from '../lib/new-entry';
 import { AddCollection } from './AddCollection';
 import { SourceSyncNote } from './SourceSyncNote';
 import { exportCollectionCsv } from './RecordImportDialog';
@@ -803,6 +812,8 @@ export function PostsPanel() {
   const draft = useStore(newEntryOf);
   const adding = useStore(newEntryShownAt) === 'sidebar';
   const title = draft?.title ?? '';
+  /** A new or copied entry on its way: no New begins another meanwhile, nor takes focus from what is typed ahead. */
+  const entryOpening = useStore((s) => !!s.postOpening);
   const [deleting, setDeleting] = useState<PostRef | null>(null);
   const [status, setStatus] = useState<PostStatus>('all');
   /** The term the list is narrowed to, as `grouping/term` (groupKey); empty for every post. */
@@ -2239,6 +2250,7 @@ export function PostsPanel() {
                 aria-expanded={adding}
                 aria-controls={adding ? `${uid}-add` : undefined}
                 aria-label={resumes ? `Continue draft: new ${entryNounLower(formTarget)} in ${formTarget!.settings.name}` : `New ${noun}`}
+                disabled={entryOpening}
                 onClick={() => (adding && !title.trim() ? cancelAdd() : openForm())}
               >
                 <Plus aria-hidden="true" /> <span className="posts-head-label">{resumes ? 'Continue draft' : `New ${noun}`}</span>
@@ -2403,7 +2415,7 @@ export function PostsPanel() {
               target={formTarget}
               shown={collection}
               // Never into one synced from a source meanwhile: its title stays in view, to cancel.
-              canDraft={canDraft && !isReadOnlyCollection(formTarget)}
+              canDraft={canDraft && takesNewEntry(state, formTarget)}
               place="sidebar"
               id={`${uid}-add`}
               onCancel={cancelAdd}
@@ -2426,7 +2438,7 @@ export function PostsPanel() {
                 : `No ${pluralNoun(noun)} yet.`}
             </p>
             {canDraft && !connectedUnsynced && (
-              <button className="btn btn-sm btn-primary" onClick={openForm}>
+              <button className="btn btn-sm btn-primary" disabled={entryOpening} onClick={openForm}>
                 <Plus aria-hidden="true" /> {isBlog ? `Write the first ${noun}` : `Add the first ${noun}`}
               </button>
             )}
