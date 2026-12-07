@@ -27,7 +27,7 @@ const ENTRY = [
   "import { createRoot } from 'react-dom/client';",
   "import { flushSync } from 'react-dom';",
   `import { Canvas } from ${src('renderer/src/panels/Canvas')};`,
-  `import { setOverlay, useStore } from ${src('renderer/src/store')};`,
+  `import { setOverlay, useStore, getOverlay, framedKey, framedRatio } from ${src('renderer/src/store')};`,
   `import { registerPacks } from ${src('catalogue/index')};`,
   'let root = null;',
   'window.mount = (state, packs) => {',
@@ -46,6 +46,10 @@ const ENTRY = [
   // What a Layers row sets as the pointer rests on it.
   '  hover: (ref) => flushSync(() => setOverlay({ hover: ref })),',
   '  select: (ref) => flushSync(() => useStore.setState({ selection: ref })),',
+  // The part whose picture a placement's Style → Part frames (#4219), and the shape the canvas has for it.
+  '  frame: (ref) => flushSync(() => useStore.setState({ framedPart: ref })),',
+  '  framed: (ref) => framedRatio(getOverlay(), framedKey(ref)),',
+  '  framedKey: (ref) => framedKey(ref),',
   "  serve: (url) => flushSync(() => useStore.setState({ runtime: { state: 'ready', url } })),",
   '  unmount: () => flushSync(() => root.unmount())',
   '};'
@@ -340,5 +344,46 @@ describe.skipIf(!browserInstalled)('the canvas on hover and scroll frames (#3885
     await rects({ hovered: [{ x: 40, y: 150, width: 300, height: 40 }], hoveredDesc: desc });
     await expect.poll(() => topOf(hoverBox())).toBe('150px');
     expect(await listens()).toEqual(before);
+  });
+
+  it('has the page measure the part a placement’s Style frames, first among the marks, while the placement stays selected (#4219)', async () => {
+    const home = state.pages[state.site.homePageId];
+    const heroId = Object.values(home.nodes).find(
+      (n) => n.kind === 'instance' && state.components[n.definitionId]?.name === 'Split hero'
+    )!.id;
+    const hero: ElementRef = { owner: { kind: 'page', id: home.id }, instancePath: [], nodeId: heroId };
+    const media: ElementRef = { owner: hero.owner, instancePath: [heroId], nodeId: 'media', partId: 'media' };
+    const so = <T>(name: string, arg: unknown) =>
+      page.evaluate(([n, a]) => (globalThis as unknown as { so: Record<string, (a: unknown) => T> }).so[n as string](a), [
+        name,
+        arg
+      ] as const);
+    let seen = (await tracks()).length;
+    await select(hero);
+    const selected = await tracked('selected', seen);
+    seen = (await tracks()).length;
+    await so('frame', media);
+    await expect.poll(async () => (await tracks()).length).toBeGreaterThan(seen);
+    const key = await so<string>('framedKey', media);
+    const sent = (await tracks()).at(-1)!.payload as { selected: Desc; marks: Array<{ key: string; desc: Desc | null }> };
+    // The placement is still what is outlined; the picture's part is measured under its own key.
+    expect(sent.selected).toEqual(selected);
+    expect(sent.marks[0]).toEqual({ key, desc: expect.objectContaining({ node: selected.node, part: 'media' }), point: null });
+    // The page's report for it is the shape the picture's focus is chosen in.
+    await send('rects', {
+      hovered: [],
+      selected: [{ x: 0, y: 0, width: 1000, height: 200 }],
+      revealed: [],
+      headers: [],
+      hoveredDesc: null,
+      selectedDesc: selected,
+      marks: [{ key, box: { x: 500, y: 0, width: 300, height: 100 } }]
+    });
+    await expect.poll(() => so<number | null>('framed', media)).toBe(3);
+    // Framing nothing: the next track measures it no more.
+    seen = (await tracks()).length;
+    await so('frame', null);
+    await expect.poll(async () => (await tracks()).length).toBeGreaterThan(seen);
+    expect(((await tracks()).at(-1)!.payload.marks as unknown[]).length).toBe(0);
   });
 });

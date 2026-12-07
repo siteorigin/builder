@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type RefObject } from 'react';
 import { Crosshair, Monitor, Smartphone, Tablet } from 'lucide-react';
-import type { ResponsiveScope, ResponsiveStyles, StyleScope, StyleValue } from '@shared/types';
+import type { ElementRef, ResponsiveScope, ResponsiveStyles, StyleScope, StyleValue } from '@shared/types';
 import { isContainerScope } from '@shared/types';
 import { CONTAINER_SCOPE_LABEL } from '@shared/styles';
 import {
@@ -43,6 +43,11 @@ export interface FocusImage {
    * aspect ratio): with no ratio set in these rules, the box the canvas draws for it is its shape.
    */
   codeBox?: boolean;
+  /**
+   * Where the canvas measures that box, when the selection is not the picture: a code placement's part styled from the
+   * placement's own Style (its Part menu), where the box the canvas outlines is the whole placement's.
+   */
+  box?: ElementRef & { partId: string };
 }
 
 const positive = (n: number | undefined): n is number => typeof n === 'number' && Number.isFinite(n) && n > 0;

@@ -14,6 +14,7 @@ import type {
 } from '@shared/types';
 import { isBinding } from '@shared/types';
 import { cascadeStyles } from '@shared/styles';
+import { codePartImage } from '@generator/checks';
 import type { EditOperation } from '@shared/ops';
 import { enclosingRepeatProp, getTree } from '@engine/tree';
 import { hoverPresetTarget } from '@engine/hover-presets';
@@ -98,6 +99,25 @@ export function focusImage(
   const asset = assetId && Object.hasOwn(state.assets.assets, assetId) ? state.assets.assets[assetId] : undefined;
   if (!asset) return { src: null, below, own, missing: 'No picture is chosen yet.' };
   return { src: assetUrl(devUrl, asset.file), width: asset.width, height: asset.height, below, own };
+}
+
+/**
+ * The picture a code placement's part shows, for choosing its focus on it (#2225), where `ref` is the part as the page
+ * shows it (one item's, for a part repeated in a list): the part's own Style and its placement's Part menu (#4219)
+ * show the same. The code's own rules are no style record, so nothing lies under `below`; the release's code always
+ * crops its pictures to a shape of its own, which the canvas measures (see FocusImage.codeBox). Only a release's code
+ * (or a Make unique copy of it, which keeps its pack) is known to crop its pictures that way: undefined for any other.
+ */
+export function codePartPicture(
+  state: ProjectState,
+  devUrl: string | null,
+  def: ComponentDefinition,
+  ref: ElementRef & { partId: string },
+  below: FocusImage['below'],
+  unknown: string
+): FocusImage | undefined {
+  const picture = def.owner === 'theme' || def.provenance?.pack ? codePartImage(def, ref.partId) : null;
+  return picture ? { ...focusImage(state, devUrl, shownImage(state, ref, picture), below, unknown), codeBox: true } : undefined;
 }
 
 /**

@@ -16,6 +16,7 @@ const SITE = 'http://bridge.test';
 const FRAME = `<!doctype html><html><head><style>body{margin:0}section{height:600px}#scroller{height:300px;overflow:auto}#scroller p{height:200px;margin:0}</style></head><body>
 <main id="main"><section data-so-ctx="page:home" data-so-node="one">One</section><section data-so-ctx="page:home" data-so-node="two">Two</section>
 <div id="scroller" data-so-ctx="page:home" data-so-node="list"><p>A</p><p data-so-ctx="page:home" data-so-node="inner">B</p><p>C</p></div></main>
+<div data-so-ctx="page:home" data-so-node="hero" data-so-code="true" style="position:absolute;top:0;left:0;width:700px"><div style="height:400px"><div data-so-part="media" style="width:300px;height:100px"></div></div></div>
 <script type="module" src="/bridge.js"></script></body></html>`;
 
 let browser: Browser;
@@ -101,6 +102,22 @@ describe.skipIf(!browserInstalled)('the others’ marks the preview reports (#76
       `document.querySelector('main').insertAdjacentHTML('afterbegin', '<div id="banner" style="height:50px">New</div>')`
     );
     await expect.poll(async () => (await marks())?.ann).toEqual([0, 650, 700, 600]);
+    await post('track', { selected: null, hovered: null, slots: [], marks: [] });
+    await expect.poll(marks).toEqual({});
+  });
+
+  it('measures a code placement’s part under its own key while the whole placement is selected (#4219)', async () => {
+    // The editor's own mark for the picture a section's Style → Part frames: the part's box, not the section's.
+    const hero = desc('hero');
+    await post('track', {
+      selected: hero,
+      hovered: null,
+      slots: [],
+      marks: [{ key: 'framed', desc: { ...hero, part: 'media' }, point: null }]
+    });
+    await expect.poll(async () => (await marks())?.framed?.slice(2)).toEqual([300, 100]);
+    const selected = (await page.evaluate(`window.seen.filter((m) => m.type === 'rects').at(-1)?.payload.selected`)) as Box[];
+    expect(selected.map((b) => [Math.round(b.width), Math.round(b.height)])).toEqual([[700, 400]]);
     await post('track', { selected: null, hovered: null, slots: [], marks: [] });
     await expect.poll(marks).toEqual({});
   });

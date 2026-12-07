@@ -29,13 +29,12 @@ import { CodeImportantNote, Header, LEVEL, Section, type Tokens } from './chrome
 import { SelectionActions, useDeletePartItems } from './selection-actions';
 import {
   changes,
+  codePartPicture,
   countStyles,
-  focusImage,
   inGroupAt,
   placementNoun,
   presetsAt,
   resetWords,
-  shownImage,
   styleAt,
   styleKey,
   styleResets,
@@ -108,27 +107,20 @@ export function CodePartInspector({
     return typeof t === 'string' && t.trim() ? `“${t.trim()}”` : `${listSchema?.itemLabel ?? 'Item'} ${i + 1}`;
   };
   const thisItem = canStyleItem ? itemName(listItems[itemIndex], itemIndex) : '';
-  // A picture the code crops chooses its focus on the picture itself (the selected item's, for a repeated one). The
-  // code's own rules are no style record, so nothing lies under the placement's; the release's code always crops its
-  // pictures to a shape of its own, which the canvas measures (see FocusImage.codeBox).
-  // Only a release's code (or a Make unique copy of it, which keeps its pack) is known to crop its pictures that way.
+  // A picture the code crops chooses its focus on the picture itself (the selected item's, for a repeated one).
   const devUrl = useDevUrl();
   const partImage = codePartImage(def, partId);
-  const pictureOf = def.owner === 'theme' || def.provenance?.pack ? partImage : null;
-  const codeImage = (below: FocusImage['below'], note?: string): FocusImage | undefined =>
-    pictureOf
-      ? {
-          ...focusImage(
-            state,
-            devUrl,
-            shownImage(state, selection, pictureOf),
-            below,
-            itemList && !itemId ? `Select one ${itemLabel} on the page to see its picture here.` : 'This picture can’t be shown here.'
-          ),
-          codeBox: true,
-          ...(note ? { note } : {})
-        }
-      : undefined;
+  const codeImage = (below: FocusImage['below'], note?: string): FocusImage | undefined => {
+    const image = codePartPicture(
+      state,
+      devUrl,
+      def,
+      selection,
+      below,
+      itemList && !itemId ? `Select one ${itemLabel} on the page to see its picture here.` : 'This picture can’t be shown here.'
+    );
+    return image && note ? { ...image, note } : image;
+  };
   // The picture shown for every item is the selected one's, as the canvas draws it: under its own styles, if any.
   const itemOwnNote = canStyleItem && countStyles(ownItemStyles) ? `${thisItem} has its own style, so its crop may differ.` : undefined;
   // Style reach, worded as a managed part's is.
