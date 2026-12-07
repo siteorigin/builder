@@ -62,11 +62,11 @@ assert.match(made[0], /^Edit .+ on Home$/, 'the text edit names the element and 
 assert.deepEqual(made.slice(1), ['Duplicate Gallery on Home', 'Move Gallery down on Home', 'Delete Gallery on Home']);
 
 step('History opens from the keyboard where History stands now, and a held Enter steps nothing');
-await win.locator('.toolbar-project').click();
-await win.locator('[role="menu"]').waitFor();
-await win.locator('[role="menu"] [role^="menuitem"]', { hasText: 'Version history…' }).focus();
+await win.keyboard.press(`${MOD}+k`);
+await win.getByRole('combobox', { name: 'Search pages, sections, content and commands' }).fill('Change history');
+await win.locator('[role="option"][aria-selected="true"]', { hasText: 'Change history…' }).waitFor();
 const opened = (await snapshot()).revision;
-// Enter chooses the menu item and is held down: its repeats reach the row focus starts on.
+// Enter chooses the command and is held down: its repeats reach the row focus starts on.
 await win.keyboard.down('Enter');
 await history.waitFor();
 await eventually(async () => assert.equal(await focusedLabel(), 'Delete Gallery on Home', 'focus starts on the current change'));

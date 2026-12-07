@@ -952,10 +952,20 @@ export function CommandMenu() {
       {
         id: 'history',
         label: 'Version history…',
-        keywords: 'history changes undo steps',
-        action: 'Open History',
+        keywords: 'history saved versions',
+        action: 'Open Saved versions',
         group: 'Project',
         icon: <History />,
+        run: () => setState({ modal: { kind: 'history', tab: 'versions' } })
+      },
+      // The undo list, named apart from the saved versions (#4217).
+      {
+        id: 'change-history',
+        label: 'Change history…',
+        keywords: 'history changes undo redo steps',
+        action: 'Open History at Changes',
+        group: 'Project',
+        icon: <Undo2 />,
         run: () => setState({ modal: { kind: 'history' } })
       },
       // With AI features off it opens at their switch (#3385), and leads a search for AI (rankOf).

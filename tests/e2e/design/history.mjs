@@ -196,6 +196,7 @@ function yourHistory(s, undone) {
 
 // ---- Changes ----
 await projectMenu('Version history…');
+await toTab('Changes');
 await shot('changes-real', '.history-step');
 // Only you, with runs of the same change: what most History lists look like.
 await show((s) => ({ ...s, history: yourHistory(s, 0) }));
@@ -366,6 +367,7 @@ await close();
 
 // ---- Switching between the two: the dialog stays, its height with it ----
 await projectMenu('Version history…');
+await toTab('Changes');
 await show((s) => ({ ...s, history: longHistory(s, 6, 0) }));
 const before = await win.locator('.modal').last().boundingBox();
 await toTab('Saved versions');

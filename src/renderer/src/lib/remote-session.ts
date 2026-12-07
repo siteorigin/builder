@@ -328,6 +328,8 @@ export const LOCAL_PROJECT_COMMANDS: ReadonlySet<string> = new Set([
   'open-project',
   'open-project-folder',
   'duplicate-project',
+  'version-history',
+  'save-version',
   'publish',
   'publish-changes',
   'export',

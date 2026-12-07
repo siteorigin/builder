@@ -437,6 +437,30 @@ describe('the menu while a dialog is open (#4119)', () => {
     appMenuTemplate(p, { projectOpen: true, developer: false, ...opts }, actions()).flatMap((m) =>
       Array.isArray(m.submenu) ? m.submenu : []
     );
+  it('offers Version History… and Save Version… in File, unavailable rather than hidden without a project (#4217)', () => {
+    for (const p of PLATFORMS) {
+      const a = actions();
+      const file = (options: Partial<AppMenuOptions>) =>
+        appMenuTemplate(p, { projectOpen: true, developer: false, ...options }, a).find((m) => m.label === 'File')!
+          .submenu as MenuItemConstructorOptions[];
+      for (const [id, label] of [
+        ['version-history', 'Version History…'],
+        ['save-version', 'Save Version…']
+      ]) {
+        const item = file({}).find((i) => i.id === id);
+        expect(item, p).toMatchObject({ label, enabled: true });
+        click(item);
+        expect(a.command).toHaveBeenLastCalledWith(id);
+        // Shown but unavailable with no project, and in another computer's live session, whose versions are the host's.
+        for (const options of [{ projectOpen: false }, { remoteActive: true }, { dialogOpen: true }])
+          expect(
+            file(options).find((i) => i.id === id),
+            `${p} ${JSON.stringify(options)}`
+          ).toMatchObject({ label, enabled: false });
+      }
+    }
+  });
+
   const byId = (items: MenuItemConstructorOptions[], id: string) => items.find((i) => i.id === id);
   const COMMANDS = [
     'new-project',
@@ -449,6 +473,8 @@ describe('the menu while a dialog is open (#4119)', () => {
     'export',
     'import',
     'duplicate-project',
+    'version-history',
+    'save-version',
     'close-project',
     'settings'
   ];
@@ -473,7 +499,16 @@ describe('the menu while a dialog is open (#4119)', () => {
         // With no dialog, as before: starting or choosing a project, joining and Settings always; the rest with a project.
         for (const id of ['new-project', 'open-project', 'join-live', 'settings'])
           expect(byId(free, id)?.enabled, `${where} ${id}`).toBe(true);
-        for (const id of ['publish', 'publish-changes', 'export', 'import', 'duplicate-project', 'close-project'])
+        for (const id of [
+          'publish',
+          'publish-changes',
+          'export',
+          'import',
+          'duplicate-project',
+          'version-history',
+          'save-version',
+          'close-project'
+        ])
           expect(byId(free, id)?.enabled, `${where} ${id}`).toBe(projectOpen);
         for (const id of VIEW_ITEMS) expect(byId(covered, id)?.enabled, `${where} ${id} under a dialog`).toBe(false);
         // The editor's panels and mode still show as they are.

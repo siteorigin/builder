@@ -150,6 +150,7 @@ describe.skipIf(!browserInstalled)('the Command Menu and Project health for a li
     'Add page…',
     'Publish or export your website…',
     'Version history…',
+    'Change history…',
     'Save version…',
     'Project brief',
     'Undo',

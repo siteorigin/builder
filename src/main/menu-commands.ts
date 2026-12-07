@@ -3,8 +3,8 @@
  * acts on a command only once it has loaded and shows the right screen, so a command chosen while there is no
  * window (macOS keeps the app running after the last one closes), or while the window's editor is still
  * starting or reloading, waits: a window is brought up and the command is sent when its editor says it is
- * ready. Only the latest command waits; choosing another replaces it. Publish, Export, Duplicate Project and Close Project act
- * on the project that was open when they were chosen, and are dropped if it closes or another opens first.
+ * ready. Only the latest command waits; choosing another replaces it. Publish, Export, Duplicate Project, Version History, Save Version and Close
+ * Project act on the project that was open when they were chosen, and are dropped if it closes or another opens first.
  *
  * The editor confirms each command as it receives it. Until then the command is offered again whenever the editor
  * says it is ready, so one sent to a page that crashed or was replaced before it arrived reaches the next one; the
@@ -27,6 +27,8 @@ export type MenuCommand =
   | 'export'
   | 'import'
   | 'duplicate-project'
+  | 'version-history'
+  | 'save-version'
   | 'close-project'
   | 'settings';
 
@@ -48,6 +50,8 @@ const PROJECT_COMMANDS: ReadonlySet<MenuCommand> = new Set([
   'export',
   'import',
   'duplicate-project',
+  'version-history',
+  'save-version',
   'close-project'
 ]);
 
