@@ -430,10 +430,13 @@ function listName(st: ProjectState, ref: ElementRef): string | null {
         : 'the top level of the page';
   const holder = tree.nodes[here.parentId];
   if (!holder) return null;
-  const name = layerLabel(st, holder).label;
+  const name = layerLabel(st, tree, holder, designOf(st, ref.owner)).label;
   const slot = holder.kind === 'instance' && here.slot ? st.components[holder.definitionId]?.slots?.[here.slot]?.label : undefined;
   return slot ? `${slot} of ${name}` : name;
 }
+
+/** The component whose design an owner's tree is, if it is one. */
+const designOf = (st: ProjectState, owner: OwnerRef) => (owner.kind === 'component' ? st.components[owner.id] : undefined);
 
 /** "H2" for a heading's level, shown before its words; null for anything else. */
 const headingTag = (kind: string) => /^Heading (\d)$/.exec(kind)?.[1] ?? null;
@@ -482,7 +485,7 @@ function rowNames(st: ProjectState, r: ItemRow): Array<string | undefined> {
   if (r.kind === 'part') return [n.kind === 'instance' ? st.components[n.definitionId]?.parts[r.pid]?.label : undefined];
   const ownerDef = r.owner.kind === 'component' ? st.components[r.owner.id] : undefined;
   if (ownerDef?.tree?.rootIds[0] === r.id) return [ownerDef.name ?? displayName(st, n)];
-  const label = layerLabel(st, n, ownerDef);
+  const label = layerLabel(st, r.tree, n, ownerDef);
   return [label.kind, label.empty ? undefined : label.excerpt];
 }
 
@@ -904,8 +907,9 @@ export function LayersPanel() {
       `${selection.owner.kind}:${selection.owner.id}` === was.owner &&
       was.ids.includes(selection.nodeId)
     ) {
-      const n = treeFor(snap.state, selection.owner)?.nodes[selection.nodeId];
-      if (n) announce(`Kept only ${layerLabel(snap.state, n).label}`);
+      const tree = treeFor(snap.state, selection.owner);
+      const n = tree?.nodes[selection.nodeId];
+      if (tree && n) announce(`Kept only ${layerLabel(snap.state, tree, n, designOf(snap.state, selection.owner)).label}`);
     }
     hadGroup.current =
       groupNow && snap ? { rev: snap.revision, owner: `${groupNow.owner.kind}:${groupNow.owner.id}`, ids: groupNow.ids } : null;
@@ -1182,7 +1186,9 @@ export function LayersPanel() {
       .filter((p): p is { before: string | null; ops: EditOperation[] } => !!p.ops);
     const where = listName(st, layerRef(g.owner, g.ids[0])) ?? 'this list';
     // Layers with the same name are told apart by their order ("Before Image (2 of 2)").
-    const fullNames = places.map((p) => (p.before && tree.nodes[p.before] ? layerLabel(st, tree.nodes[p.before]).label : ''));
+    const fullNames = places.map((p) =>
+      p.before && tree.nodes[p.before] ? layerLabel(st, tree, tree.nodes[p.before], designOf(st, g.owner)).label : ''
+    );
     const placeNames = fullNames.map((n) => clip(n || 'layer', 28));
     const within = (anchor: Anchor) =>
       menu.open(
@@ -1360,7 +1366,7 @@ export function LayersPanel() {
         : isDefRoot
           ? (st.components[ref.owner.id]?.name ?? 'Component')
           : node
-            ? layerLabel(st, node, ownerDef).label
+            ? layerLabel(st, tree, node, ownerDef).label
             : 'Layer';
     // Shared header and footer rows are shared across pages: they are not moved, duplicated or deleted here.
     // The root of a component being edited is the component itself: it is not moved, copied or deleted here.
@@ -1908,7 +1914,10 @@ export function LayersPanel() {
             )}
             {(() => {
               const tree = treeFor(st, picked.owner);
-              const keep = selection && tree?.nodes[selection.nodeId] ? layerLabel(st, tree.nodes[selection.nodeId]).label : 'one';
+              const keep =
+                selection && tree?.nodes[selection.nodeId]
+                  ? layerLabel(st, tree, tree.nodes[selection.nodeId], designOf(st, picked.owner)).label
+                  : 'one';
               return (
                 <Tooltip side="right" label={`Keep only ${keep}`} shortcut="stepOut">
                   <button
@@ -2226,7 +2235,7 @@ function LayerRowBody({
           kind: ownerDef?.name ?? displayName(state, n),
           full: ownerDef?.name ?? displayName(state, n)
         }
-      : layerLabel(state, n, ownerDef);
+      : layerLabel(state, tree, n, ownerDef);
   if (!n || !label) return null;
   // Open by hand, or holding the selection (the panel opens it already in the render that first shows the selection).
   const isOpen = open && expandable;
@@ -2416,7 +2425,7 @@ function LayerRowBody({
             d.ids.length > 1 && picked
               ? groupCount(picked)
               : tree.nodes[d.nodeId]
-                ? layerLabel(state, tree.nodes[d.nodeId]).label
+                ? layerLabel(state, tree, tree.nodes[d.nodeId], designOf(state, owner)).label
                 : 'Layer';
           const into = intoLabel ? `${intoLabel} in ${name}` : name;
           const to = where === 'inside' ? `to the end of ${into}` : where === 'first' ? `to the top of ${into}` : `${where} ${name}`;
@@ -2919,7 +2928,7 @@ function SlotRowBody({
   // A wrapper in the component's design that hides this slot's outlet in the preview hides what goes in it too.
   const size = useStore((s) => scopeForWidth(s.viewport));
   const placement = tree.nodes[placementId];
-  const outlet = placement?.kind === 'instance' ? slotHiddenBy(state, placement, slot, size) : null;
+  const outlet = placement?.kind === 'instance' ? slotHiddenBy(state, tree, placement, slot, size) : null;
   const picked = useContext(Picked);
   const [drop, setDrop] = useState(false);
   const empty = ids.length === 0;
@@ -2997,7 +3006,11 @@ function SlotRowBody({
         dragging = null;
         if (!d || !ops) return;
         const what =
-          d.ids.length > 1 && picked ? groupCount(picked) : tree.nodes[d.nodeId] ? layerLabel(state, tree.nodes[d.nodeId]).label : 'Layer';
+          d.ids.length > 1 && picked
+            ? groupCount(picked)
+            : tree.nodes[d.nodeId]
+              ? layerLabel(state, tree, tree.nodes[d.nodeId], designOf(state, owner)).label
+              : 'Layer';
         void applyOps(ops, `Move ${what} ${placeWords(state, owner)}`).then(
           (r) => r && say(`Moved ${what} to the end of ${label} in ${placementName}`)
         );

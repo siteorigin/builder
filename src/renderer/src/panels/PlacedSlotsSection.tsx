@@ -192,7 +192,9 @@ function SlotRows({ rows, state, owner, node, selection, onSelect }: Omit<Props,
                 <ul className="slot-content" aria-label={`In ${row.label}`}>
                   {row.children.map((child) => {
                     // As Layers names it, so two pieces of text are told apart by their words.
-                    const { label, full } = layerLabel(state, treeFor(state, owner)!.nodes[child]);
+                    const tree = treeFor(state, owner)!;
+                    const design = owner.kind === 'component' ? state.components[owner.id] : undefined;
+                    const { label, full } = layerLabel(state, tree, tree.nodes[child], design);
                     return (
                       <li key={child}>
                         <Tooltip label={`Select ${full}`}>

@@ -15,6 +15,7 @@ import type {
 import { propBindingSchema } from '@shared/bindings';
 import { isBinding, refKey } from '@shared/types';
 import { richTextToPlain, toRichText } from '@shared/richtext';
+import { sectionHeading } from '@shared/section-heading';
 import { selectedVariantStyles } from '@shared/variants';
 import { childLists, displayName, type ParentInfo } from '@engine/tree';
 
@@ -161,7 +162,7 @@ export interface LayerLabel {
   label: string;
   /** The type ("Text", "Heading 2", "Button"), or the layer's own name when it has one. */
   kind: string;
-  /** A short excerpt of the content, for an unnamed text or button ("empty" when it has none). */
+  /** A short excerpt of the content, for an unnamed text, button or placed section ("empty" for blank text). */
   excerpt?: string;
   /** The layer has no content at all (an empty paragraph). */
   empty?: boolean;
@@ -204,22 +205,24 @@ function boundTo(n: GraphNode, def: ComponentDefinition | undefined): string | n
 
 /**
  * The name Layers and the breadcrumb give a layer. A name the author gave always wins, whatever the content
- * says later. Otherwise text and buttons are told apart by their words, quoted ("Text “Meet the makers…”"), an
- * empty one says so ("Text (empty)"), words that only repeat the kind are not said twice, and one in a component's
- * design names the setting it shows ("Text (Heading)"). `def` is the component whose
- * design holds the node, if any.
+ * says later. Otherwise text and buttons are told apart by their words, quoted ("Text “Meet the makers…”"), and
+ * placed sections by their heading ("Testimonials “What clients say…”"); empty text says so ("Text (empty)"), words
+ * that only repeat the kind are not said twice, and one in a component's design names the setting it shows
+ * ("Text (Heading)"). `tree` is what holds the node, and `def` the component whose design that is, if any.
  */
-export function layerLabel(state: ProjectState, n: GraphNode, def?: ComponentDefinition): LayerLabel {
+export function layerLabel(state: ProjectState, tree: NodeTree, n: GraphNode, def?: ComponentDefinition): LayerLabel {
   const kind = displayName(state, n, def);
-  if (n.name) return { label: kind, kind, full: kind };
-  const words = contentText(n);
+  const plain = { label: kind, kind, full: kind };
+  if (n.name) return plain;
+  const heading = n.kind === 'instance' ? sectionHeading(state, tree, n, def) : null;
+  const words = heading && 'words' in heading ? heading.words : contentText(n);
   if (words === null) {
-    const prop = boundTo(n, def);
-    return prop ? { label: `${kind} (${prop})`, kind, excerpt: prop, full: `${kind} (${prop})` } : { label: kind, kind, full: kind };
+    const prop = heading && 'setting' in heading ? heading.setting : boundTo(n, def);
+    return prop ? { label: `${kind} (${prop})`, kind, excerpt: prop, full: `${kind} (${prop})` } : plain;
   }
   if (!words) return { label: `${kind} (empty)`, kind, excerpt: 'empty', empty: true, full: `${kind}, empty` };
   // Words that only repeat the kind (a button still reading "Button") add nothing: "Button", not "Button “Button”".
-  if (words.trim().toLocaleLowerCase() === kind.toLocaleLowerCase()) return { label: kind, kind, full: kind };
+  if (words.trim().toLocaleLowerCase() === kind.toLocaleLowerCase()) return plain;
   const excerpt = clip(words, EXCERPT_MAX);
   return { label: `${kind} “${excerpt}”`, kind, excerpt, full: `${kind}: ${clip(words, FULL_MAX)}` };
 }
@@ -485,7 +488,7 @@ export interface HiddenBy {
  * the design's own wrappers, with the placement's choices and overrides. The design's root is the placement
  * itself, which the caller checks.
  */
-function hiddenInPlacement(state: ProjectState, n: InstanceNode, nodeId: string, size: Size): HiddenBy | null {
+function hiddenInPlacement(state: ProjectState, tree: NodeTree, n: InstanceNode, nodeId: string, size: Size): HiddenBy | null {
   const def = defOf(state, n);
   const design = def?.tree;
   if (!def || !design) return null;
@@ -498,8 +501,8 @@ function hiddenInPlacement(state: ProjectState, n: InstanceNode, nodeId: string,
     const pid = partOf(def, q.parentId);
     const v = visibilityOf(placedStyles(def, n, q.parentId));
     if (v.hiddenAt.includes(size)) {
-      const placement = layerLabel(state, n).label;
-      const name = `${placement} › ${pid ? def.parts[pid].label : layerLabel(state, node, def).label}`;
+      const placement = layerLabel(state, tree, n).label;
+      const name = `${placement} › ${pid ? def.parts[pid].label : layerLabel(state, design, node, def).label}`;
       return {
         id: n.id,
         ...(pid ? { part: { id: pid, nodeId: q.parentId } } : {}),
@@ -525,12 +528,12 @@ export function hiddenAncestor(state: ProjectState, tree: NodeTree, nodeId: stri
     if (!up) break;
     if (up.kind === 'instance' && p.slot) {
       const slotNode = Object.values(defOf(state, up)?.tree?.nodes ?? {}).find((x) => x.kind === 'slot' && x.slot === p!.slot);
-      const inside = slotNode && hiddenInPlacement(state, up, slotNode.id, size);
+      const inside = slotNode && hiddenInPlacement(state, tree, up, slotNode.id, size);
       if (inside) return inside;
     }
     const v = ownVisibility(state, up);
     if (v.hiddenAt.includes(size)) {
-      const name = layerLabel(state, up).label;
+      const name = layerLabel(state, tree, up).label;
       return { id: up.id, name, target: name, sizes: v.hiddenAt };
     }
   }
@@ -538,9 +541,9 @@ export function hiddenAncestor(state: ProjectState, tree: NodeTree, nodeId: stri
 }
 
 /** The wrapper in a placement's design that hides the outlet of its slot `slot` at this size, if any. */
-export function slotHiddenBy(state: ProjectState, n: InstanceNode, slot: string, size: Size): HiddenBy | null {
+export function slotHiddenBy(state: ProjectState, tree: NodeTree, n: InstanceNode, slot: string, size: Size): HiddenBy | null {
   const slotNode = Object.values(defOf(state, n)?.tree?.nodes ?? {}).find((x) => x.kind === 'slot' && x.slot === slot);
-  return slotNode ? hiddenInPlacement(state, n, slotNode.id, size) : null;
+  return slotNode ? hiddenInPlacement(state, tree, n, slotNode.id, size) : null;
 }
 
 const listJoin = (items: string[]) =>
@@ -572,9 +575,9 @@ export function rowVisibility(state: ProjectState, tree: NodeTree, n: GraphNode,
       const nodeId = defOf(state, n)?.parts[partId]?.nodeId;
       const placement = ownVisibility(state, n);
       hiddenBy =
-        (nodeId ? hiddenInPlacement(state, n, nodeId, size) : null) ??
+        (nodeId ? hiddenInPlacement(state, tree, n, nodeId, size) : null) ??
         (placement.hiddenAt.includes(size)
-          ? { id: n.id, name: layerLabel(state, n).label, target: layerLabel(state, n).label, sizes: placement.hiddenAt }
+          ? { id: n.id, name: layerLabel(state, tree, n).label, target: layerLabel(state, tree, n).label, sizes: placement.hiddenAt }
           : hiddenAncestor(state, tree, n.id, size));
     } else hiddenBy = hiddenAncestor(state, tree, n.id, size);
   }

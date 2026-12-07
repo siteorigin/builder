@@ -5472,7 +5472,7 @@ const hiddenEverywhere = (...layers: Array<ResponsiveStyles | undefined>) => {
 };
 
 /** The tag a text node renders, as the generator decides it: a bound tag's value when it is one of its choice's text tags, else the choice's default. */
-function renderedTag(
+export function renderedTag(
   n: GraphNode & { kind: 'text' },
   scope: Scope,
   def: ComponentDefinition | undefined

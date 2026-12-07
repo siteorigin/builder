@@ -1204,7 +1204,7 @@ export function breadcrumb(state: ProjectState, ref: ElementRef): Crumb[] {
     const l = part
       ? { label: part, full: `${part}, part of ${res.def!.name}` }
       : res.node
-        ? layerLabel(state, res.node, res.def ?? (r.owner.kind === 'component' ? own(state.components, r.owner.id) : undefined))
+        ? layerLabel(state, res.tree!, res.node, res.def ?? (r.owner.kind === 'component' ? own(state.components, r.owner.id) : undefined))
         : { label: 'Element', full: 'Element' };
     // A placed component (also one that is a part of another) is marked as one.
     const def = res.node?.kind === 'instance' ? own(state.components, res.node.definitionId) : undefined;

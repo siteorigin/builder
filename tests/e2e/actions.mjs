@@ -36,7 +36,8 @@ const findLayer = (name) =>
   eventually(async () => {
     const observed = await snapshot({ scope: 'editor', maxNodes: 1000 });
     const matches = flatten(observed.editor.nodes).filter(
-      (node) => node.role === 'treeitem' && (node.name === name || node.name?.startsWith(`${name}, `))
+      // A section's row goes on to read its heading: "Logo strip: Trusted by…, …".
+      (node) => node.role === 'treeitem' && (node.name === name || [', ', ': '].some((end) => node.name?.startsWith(name + end)))
     );
     assert.equal(matches.length, 1, `one Layers row for ${name}`);
     assert.ok(matches[0].ref, `the Layers row for ${name} has a ref`);

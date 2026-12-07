@@ -136,6 +136,24 @@ describe.skipIf(!browserInstalled)('Layers rows (#971)', { timeout: 60_000 }, ()
     expect(await stops()).toEqual({ stops: [a], focused: a, selected: [a] });
   });
 
+  it('names a section’s row by its heading, and renames it when the heading changes (#4171)', async () => {
+    const row = sections().nth(0);
+    const hero = await row.getAttribute('data-node');
+    const heading = (words: string) =>
+      page.evaluate(`(() => {
+        const { snapshot } = window.store.getState();
+        const state = structuredClone(snapshot.state);
+        state.pages[state.site.homePageId].nodes['${hero}'].props.heading = ${JSON.stringify(words)};
+        window.store.setState({ snapshot: { ...snapshot, state, revision: snapshot.revision + 1 } });
+      })()`);
+    await heading('Rooms that work as hard as the people living in them');
+    await expect.poll(() => row.locator('.layer-name').textContent()).toBe('Split hero Rooms that work as hard as the people…');
+    expect(await row.getAttribute('aria-label')).toMatch(/^Split hero: Rooms that work as hard as the people living in them/);
+    await heading('');
+    await expect.poll(() => row.locator('.layer-name').textContent()).toBe('Split hero');
+    expect(await row.getAttribute('aria-label')).not.toContain('Rooms that work');
+  });
+
   /** The head's switcher, by what it names; the page rows of its menu, with whether each is chosen. */
   const subject = () => page.locator('.panel-head .layers-subject');
   const switcherRows = () =>
@@ -170,8 +188,13 @@ describe.skipIf(!browserInstalled)('Layers rows (#971)', { timeout: 60_000 }, ()
   });
 
   it('opens a right-clicked row’s menu where its keyboard menu opens, with Delete in view (#4157)', async () => {
-    // A sidebar's width, as in the app, so there is room beside it for the menu.
-    await page.addStyleTag({ content: '.side-panel-view { width: 300px; }' });
+    // A sidebar's width, as in the app, so there is room beside it for the menu, and its rows one line each however
+    // long their names are.
+    await page.addStyleTag({
+      content:
+        readFileSync(resolve('src/renderer/src/panels/LayersPanel.css'), 'utf8') +
+        '.side-panel-view { width: 300px; } .layers-tree [role="treeitem"] { display: flex; height: 30px; } .grow { flex: 1 1 0; min-width: 0; } .ellipsis { overflow: hidden; white-space: nowrap; }'
+    });
     const row = sections().nth(1);
     const menu = page.locator('[role="menu"]');
     const rect = () =>
