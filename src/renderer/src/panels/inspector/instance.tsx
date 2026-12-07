@@ -171,9 +171,7 @@ import { applyListOp, applyTableEdit, nodeAlive, propAlive, readProp, rowAlive }
 function formKeyNotes(def: ComponentDefinition, value: unknown): ((item: ListItem, index: number) => ListItemNote | undefined) | undefined {
   if (value !== undefined && !Array.isArray(value)) return undefined;
   const fields = formFieldsAsSent(def, value);
-  const list = def.properties.fields;
-  const placeholder = list?.type === 'list' ? list.fields.label?.default : undefined;
-  return (_item, i) => ({ field: 'name', ...formKeyNote(fields, i, placeholder) });
+  return (_item, i) => ({ field: 'name', ...formKeyNote(fields, i) });
 }
 
 /**

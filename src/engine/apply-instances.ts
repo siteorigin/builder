@@ -283,8 +283,8 @@ export function keepingFormKeys(
       op.type === 'instance.setProp' && op.itemId && op.field === 'name'
         ? placedItemIndex(after as ListItem[], op.owner, node.id, op.itemId)
         : -1;
-    const cleared = at >= 0 ? [(after as ListItem[])[at].id] : [];
-    node.props.fields = settleFormKeys(before, after as ListItem[], new Set(cleared), formDefaults(def));
+    const named = at >= 0 ? [(after as ListItem[])[at].id] : [];
+    node.props.fields = settleFormKeys(before, after as ListItem[], new Set(named), formDefaults(def));
     // A question removed, or no longer a dropdown or single choice, takes its collection connection with it.
     pruneChoiceSources(node, node.props.fields as ListItem[]);
   }

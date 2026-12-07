@@ -13,7 +13,15 @@ import type { Component } from 'svelte';
 import type { ComponentDefinition, InstanceNode, ListItem, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
-import { formFieldKey, formKeyClashes, formKeyNote, namesFormFields, formRefusesClashes, AMBIGUOUS_SOURCE } from '@shared/form-contract';
+import {
+  formFieldKey,
+  formKeyClashes,
+  formKeyNote,
+  namesFormFields,
+  formRefusesClashes,
+  AMBIGUOUS_SOURCE,
+  PLACEHOLDER_NAME
+} from '@shared/form-contract';
 import { getTheme } from '@catalogue/index';
 import { installComponent, makeInstance } from '@engine/install';
 import { applyOperations } from '@pipeline/apply';
@@ -314,13 +322,14 @@ describe('keys stay distinct and stable through edits', () => {
       s1,
       nodeId,
       { type: 'instance.setProp', itemId: a, field: 'label', value: 'Service' },
-      { type: 'instance.setProp', itemId: b, field: 'name', value: 'when' },
-      // A label with no words of its own makes no better key than the placeholder's.
+      // Typed, however much it looks like the placeholder's.
+      { type: 'instance.setProp', itemId: b, field: 'name', value: 'field-5' },
+      // A label without words makes no better key than the placeholder's, so the next one still may.
       { type: 'instance.setProp', itemId: c, field: 'label', value: '☎' }
     );
-    expect([a, b, c].map((id) => keysOf(s2, nodeId)[id])).toEqual(['service', 'when', 'field-3']);
+    expect([a, b, c].map((id) => keysOf(s2, nodeId)[id])).toEqual(['service', 'field-5', 'field-3']);
     // The hint under Field name says which key follows the label and which stays.
-    const hints = (s: ProjectState) => fieldsOf(s, nodeId).map((_, i, all) => formKeyNote(all, i, 'Field').hint);
+    const hints = (s: ProjectState) => fieldsOf(s, nodeId).map((_, i, all) => formKeyNote(all, i).hint);
     expect(hints(s1).slice(-3)).toEqual([
       'Sent as “field” until the field has a label of its own, which makes a new one.',
       'Sent as “field-2” until the field has a label of its own, which makes a new one.',
@@ -328,8 +337,8 @@ describe('keys stay distinct and stable through edits', () => {
     ]);
     expect(hints(s2).slice(-3)).toEqual([
       'Sent as “service”. Changing the label keeps it; clear it to make a new one from the label.',
-      'Sent as “when”. Changing the label keeps it; clear it to make a new one from the label.',
-      'Sent as “field-3”. Changing the label keeps it; clear it to make a new one from the label.'
+      'Sent as “field-5”. Changing the label keeps it; clear it to make a new one from the label.',
+      'Sent as “field-3” until the field has a label of its own, which makes a new one.'
     ]);
     // The key a real label made stays through the label going back to the placeholder and on to another.
     const s3 = edit(
@@ -337,10 +346,33 @@ describe('keys stay distinct and stable through edits', () => {
       nodeId,
       { type: 'instance.setProp', itemId: a, field: 'label', value: 'Field' },
       { type: 'instance.setProp', itemId: a, field: 'label', value: 'Type of service' },
-      { type: 'instance.setProp', itemId: b, field: 'label', value: 'Preferred date' }
+      { type: 'instance.setProp', itemId: b, field: 'label', value: 'Preferred date' },
+      { type: 'instance.setProp', itemId: c, field: 'label', value: 'Phone' }
     );
-    expect([a, b].map((id) => keysOf(s3, nodeId)[id])).toEqual(['service', 'when']);
+    expect([a, b, c].map((id) => keysOf(s3, nodeId)[id])).toEqual(['service', 'field-5', 'phone-2']);
+    expect(fieldsOf(s3, nodeId).some((f) => PLACEHOLDER_NAME in f)).toBe(false);
     expect(clashWarnings(s3)).toEqual([]);
+    // A key a label made keeps it, even one that reads like the placeholder's numbered.
+    const s4 = edit(s0, nodeId, { type: 'instance.listInsert', item: { label: 'Field 2' } });
+    const d = fieldsOf(s4, nodeId).at(-1)!.id;
+    expect(keysOf(s4, nodeId)[d]).toBe('field-2');
+    const s5 = edit(
+      s4,
+      nodeId,
+      { type: 'instance.setProp', itemId: d, field: 'label', value: 'Field' },
+      { type: 'instance.setProp', itemId: d, field: 'label', value: 'Service' }
+    );
+    expect(keysOf(s5, nodeId)[d]).toBe('field-2');
+  });
+
+  it('makes the key of a signup form field from its first label too (issue #4130)', () => {
+    const signup = structuredClone(getTheme('foundation').components.find((c) => c.componentId === 'block.signup')!);
+    const { s: s0, nodeId } = withForm([{ id: 'e', label: 'Email', name: 'email', type: 'email', required: true, placeholder: '' }], signup);
+    const s1 = edit(s0, nodeId, { type: 'instance.listInsert' });
+    const added = fieldsOf(s1, nodeId).at(-1)!;
+    expect(added).toMatchObject({ label: 'Field', name: 'field' });
+    const s2 = edit(s1, nodeId, { type: 'instance.setProp', itemId: added.id, field: 'label', value: 'First name' });
+    expect(fieldsOf(s2, nodeId).map((f) => f.name)).toEqual(['email', 'first-name']);
   });
 
   it('makes the key of a field the agent added from the label it gives it later (issue #4130)', () => {
@@ -616,21 +648,28 @@ describe('keys survive save, reopen and export', () => {
     }
   });
 
-  it('takes the key made from a first label back and forth with the label on undo and redo (issue #4130)', async () => {
+  it('keeps a placeholder key following the label through reopen, undo and redo (issue #4130)', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'so-form-keys-'));
     dirs.push(dir);
     const { s: start, nodeId } = withForm();
-    const session = await ProjectSession.create(dir, start);
+    const op = (o: Record<string, unknown>) => ({ owner: owner(start), nodeId, prop: 'fields', ...o }) as EditOperation;
+    const first = await ProjectSession.create(dir, start);
+    expect((await first.apply({ operations: [op({ type: 'instance.listInsert' })] }, { label: 'Add field' })).ok).toBe(true);
+    const added = fieldsOf(first.state, nodeId).at(-1)!.id;
+    await first.close();
+
+    const session = await ProjectSession.open(dir, 'test');
     try {
-      const op = (o: Record<string, unknown>) => ({ owner: owner(start), nodeId, prop: 'fields', ...o }) as EditOperation;
-      expect((await session.apply({ operations: [op({ type: 'instance.listInsert' })] }, { label: 'Add field' })).ok).toBe(true);
-      const added = fieldsOf(session.state, nodeId).at(-1)!.id;
+      const field = () => fieldsOf(session.state, nodeId).find((f) => f.id === added);
+      expect(field()).toMatchObject({ label: 'Field', name: 'field', [PLACEHOLDER_NAME]: true });
+      // The mark is the editor's: the exported form never sees it.
+      expect(generateProject(session.state).get('src/routes/+page.svelte')!).not.toContain(PLACEHOLDER_NAME);
       const label = op({ type: 'instance.setProp', itemId: added, field: 'label', value: 'Service' });
       expect((await session.apply({ operations: [label] }, { label: 'Edit field' })).ok).toBe(true);
-      const field = () => fieldsOf(session.state, nodeId).find((f) => f.id === added);
       expect(field()).toMatchObject({ label: 'Service', name: 'service' });
+      expect(field()).not.toHaveProperty(PLACEHOLDER_NAME);
       expect((await session.undo()).ok).toBe(true);
-      expect(field()).toMatchObject({ label: 'Field', name: 'field' });
+      expect(field()).toMatchObject({ label: 'Field', name: 'field', [PLACEHOLDER_NAME]: true });
       expect((await session.redo()).ok).toBe(true);
       expect(field()).toMatchObject({ label: 'Service', name: 'service' });
       expect(generateProject(session.state).get('src/routes/+page.svelte')!).toContain('"service"');

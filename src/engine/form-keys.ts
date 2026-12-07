@@ -9,8 +9,9 @@
  *   edit could move it;
  * - a new field, and one whose name was just cleared, gets a key of its own made from its label (or `field`),
  *   numbered past the keys the form's other fields use;
- * - so does a field still sent under the key its placeholder label made (`Field` sends `field`, `field-2`) once it
- *   is given a label with words of its own, since that key meant nothing (#4130). A name the same edit typed stays.
+ * - so does a field whose name the editor made from the placeholder label (`Field` sends `field`, `field-2`) once it
+ *   is given a label with words of its own, since that key meant nothing (#4130). The row says so itself
+ *   (`PLACEHOLDER_NAME`) until a label or a name of its own takes over, so a name typed as `field-3` stays as typed.
  * Fields that still share a key are reported by `validateState`, not refused, so names can be swapped one at a
  * time and older forms that already clash still open.
  */
@@ -18,9 +19,9 @@ import type { ComponentDefinition, ListItem } from '@shared/types';
 import {
   formFieldKey,
   formKeyFrom,
-  formKeyFromPlaceholder,
   formLabelMakesKey,
   formNameDecides,
+  PLACEHOLDER_NAME,
   type FormField
 } from '@shared/form-contract';
 
@@ -32,41 +33,43 @@ export function formDefaults(def: ComponentDefinition): { name?: unknown; label?
 
 /**
  * The fields after an edit, with keys settled. `before` is the list as it was, `after` the list the edit made,
- * and `cleared` the fields whose name the edit itself emptied, which get a fresh key from their label.
+ * and `named` the fields whose name the edit itself set: a name typed there stays, and one emptied there gets a fresh
+ * key from its label.
  */
 export function settleFormKeys(
   before: readonly FormField[],
   after: ListItem[],
-  cleared: ReadonlySet<string> = new Set(),
+  named: ReadonlySet<string> = new Set(),
   defaults: FormDefaults = {}
 ): ListItem[] {
   // Each field as the export sends it: a missing name or label is its default.
   const sent = (f: FormField): FormField => ({ name: f?.name ?? defaults.name, label: f?.label ?? defaults.label });
   const was = new Map<string, string>();
-  // The name each field had while it was still sent under its placeholder label's key.
+  // The fields whose name the editor made from the placeholder label, with that name.
   const placeholder = new Map<string, unknown>();
   before.forEach((f, i) => {
     if (!f || typeof f.id !== 'string') return;
-    const key = formFieldKey(sent(f), i);
-    was.set(f.id, key);
-    if (formKeyFromPlaceholder(sent(f), key, defaults.label)) placeholder.set(f.id, f.name);
+    was.set(f.id, formFieldKey(sent(f), i));
+    if (f[PLACEHOLDER_NAME] === true) placeholder.set(f.id, f.name);
   });
-  const out = after.map((f) => ({ ...f }));
+  // Only this settling says which names are still the placeholder's.
+  const out = after.map(({ [PLACEHOLDER_NAME]: _, ...f }) => f as ListItem);
   const fresh: number[] = [];
   out.forEach((f, i) => {
-    // Its first label of its own makes its key, unless this edit gave it a name (#4130).
-    if (
-      placeholder.has(f.id) &&
-      formLabelMakesKey(sent(f), defaults.label) &&
-      (f.name === placeholder.get(f.id) || !formNameDecides(sent(f)))
-    ) {
-      f.name = '';
-      fresh.push(i);
-      return;
+    // Still the placeholder's name unless this edit typed one, or sent another (an agent rewriting the list).
+    const typed = formNameDecides(sent(f)) && (named.has(f.id) || f.name !== placeholder.get(f.id));
+    if (placeholder.has(f.id) && !typed) {
+      // Its first label with words of its own makes its key (#4130); until then the name stays the placeholder's.
+      if (formLabelMakesKey(sent(f), defaults.label)) {
+        f.name = '';
+        fresh.push(i);
+        return;
+      }
+      f[PLACEHOLDER_NAME] = true;
     }
     if (formNameDecides(sent(f))) return;
     const kept = was.get(f.id);
-    if (kept !== undefined && !cleared.has(f.id)) f.name = kept;
+    if (kept !== undefined && !named.has(f.id)) f.name = kept;
     else fresh.push(i);
   });
   for (const i of fresh) {
@@ -79,6 +82,9 @@ export function settleFormKeys(
     let key = base;
     for (let n = 2; taken.has(key); n++) key = `${base}-${n}`;
     out[i].name = key;
+    // A key made from the placeholder label, or a label without words, waits for a label of its own.
+    if (formLabelMakesKey(sent(out[i]), defaults.label)) delete out[i][PLACEHOLDER_NAME];
+    else out[i][PLACEHOLDER_NAME] = true;
   }
   return out;
 }
