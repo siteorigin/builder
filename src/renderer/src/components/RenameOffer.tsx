@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pencil } from 'lucide-react';
 import { getState, inPageEditor, setState, updateRenameLabels, useStore } from '../store';
-import { renameLabels } from '../lib/page-navigation';
+import { renameAddressNote, renameLabels } from '../lib/page-navigation';
 import { handOffNoticeFocus } from './ui';
 import './RenameOffer.css';
 
@@ -59,6 +59,7 @@ export function RenameOffer() {
     await updateRenameLabels(offer, picked, snap.revision);
     setBusy(false);
   };
+  const address = renameAddressNote(snap.state, offer.pageId, offer.route);
   const id = `rename-offer-${offer.pageId}`;
   const one = found.length === 1;
   return (
@@ -109,7 +110,7 @@ export function RenameOffer() {
             );
           })}
         </ul>
-        <span className="rename-offer-note">The address stays {page.route}, so links already shared keep working.</span>
+        {address && <span className="rename-offer-note">{address}</span>}
         <span className="notice-later">Answer once this dialog is closed.</span>
         <span className="rename-offer-actions">
           <button className="btn btn-sm btn-primary" disabled={!picked.length || busy} onClick={() => void update()}>

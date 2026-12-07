@@ -341,6 +341,22 @@ const moveUp = headerList.getByRole('button', { name: /^Move .+ up$/ }).nth(1);
 await eventually(async () => assert.equal(await moveUp.getAttribute('aria-disabled'), null));
 assert.deepEqual(await menu(), ['Home', 'About', 'Lookbook', 'Shop', 'Contact'], 'switching back moves nothing');
 
+step('an address changed while the offer is open is no longer said to stay (#4235)');
+await pageMenu('Notes', 'Rename');
+await win.locator('input.pages-rename').fill('Journal');
+await win.locator('input.pages-rename').press('Enter');
+await offer.waitFor();
+assert.match(await offer.innerText(), /The address stays \/notes\//);
+await pageRow('Journal').click();
+await showRightPanel(win, 'inspect');
+const addressField = win.locator('#dock-panel-inspect').getByRole('textbox', { name: 'Page address', exact: true });
+await addressField.fill('/journal/');
+await addressField.press('Enter');
+await eventually(async () => assert.equal((await pageByTitle('Journal')).route, '/journal/'));
+// Never exported, so no redirect was kept: the card says nothing about the address.
+await eventually(async () => assert.equal(await offer.locator('.rename-offer-note').count(), 0));
+assert.equal(await offer.count(), 1, 'the offer stays open');
+
 assert.deepEqual(errors, [], 'no uncaught errors in the editor');
 await app.close();
 cleanup();

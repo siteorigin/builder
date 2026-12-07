@@ -384,6 +384,8 @@ export interface RenameOffer {
   pageId: string;
   from: string;
   to: string;
+  /** The page's address once the rename was saved: the first one's, for renames made while the offer was open. */
+  route: string;
   /** The project's revision once the rename was saved: a snapshot older than that does not show it yet. */
   revision: number;
   /** A title the rename replaced that was not `from`: one changed elsewhere while the author typed. Its labels are old too. */
@@ -397,7 +399,19 @@ export interface RenameOffer {
 export const inPageEditor = (s: State) => !canvasCovered(activeWorkspace(s));
 
 /** A rename on its way, for the edit to carry if it is held (see renamePage): its offer, before it is saved. */
-type PendingRename = Omit<RenameOffer, 'revision'>;
+type PendingRename = Omit<RenameOffer, 'revision'> & {
+  /** `route` comes from the offer this rename follows. Otherwise it is as the author saw it, until the save says. */
+  carried: boolean;
+};
+
+/**
+ * The offer a saved rename makes. The address is the one the save reports: an AI request undone before a held rename
+ * was saved may have had the page somewhere else when it was typed. A live session's guest is told none.
+ */
+function savedRename({ carried, ...rename }: PendingRename, saved: ApplyResult): RenameOffer {
+  const route = saved.results?.[0]?.route;
+  return { ...rename, revision: saved.revision, ...(!carried && typeof route === 'string' ? { route } : {}) };
+}
 
 /** Counts AI activity (every status the AI reports). An edit typed while it changed knows the AI ran meanwhile. */
 let aiEpoch = 0;
@@ -3261,7 +3275,7 @@ export async function applyHeld(id: number, opts: { replace?: boolean; stopRunId
         pendingSave,
         heldEdits: removeHeld(id),
         ...outcome('saved'),
-        ...landedRename(id, r.revision, shownField(h.operations[0], expected[0]))
+        ...landedRename(id, r, shownField(h.operations[0], expected[0]))
       });
     setState({ pendingSave });
     // Something else changed the project between the check and the write: check again.
@@ -3321,7 +3335,7 @@ export async function saveHeldNow(id: number): Promise<void> {
   // The project closed while the save was on its way.
   if (!live()) return setState({ pendingSave });
   if (r.ok) {
-    setState({ pendingSave, heldEdits: removeHeld(id), ...landedRename(id, r.revision, shownField(held.operations[0], held.base[0])) });
+    setState({ pendingSave, heldEdits: removeHeld(id), ...landedRename(id, r, shownField(held.operations[0], held.base[0])) });
     // Answered while it was saved, the AI is on its way again: only a question still waiting is said to be.
     toast(getState().runSaveable ? 'Your edit is saved. The AI is still waiting for your answer.' : 'Your edit is saved.', 'success');
     return;
@@ -3354,12 +3368,12 @@ export async function saveHeldNow(id: number): Promise<void> {
  * A rename held while the AI worked is saved now: its offer is made, shown in the page editor (saved once the author
  * has left it, it waits for them there).
  */
-function landedRename(heldId: number, revision: number, replaced: unknown): Partial<State> {
+function landedRename(heldId: number, saved: ApplyResult, replaced: unknown): Partial<State> {
   const rename = heldById(heldId)?.rename;
   if (!rename) return {};
   // Replacing a title changed elsewhere meanwhile: labels with that title are as old as the ones with the author's.
   const also = typeof replaced === 'string' && replaced && replaced !== rename.from && replaced !== rename.to ? { also: replaced } : {};
-  return { renameOffer: { ...rename, revision, ...also } };
+  return { renameOffer: { ...savedRename(rename, saved), ...also } };
 }
 
 /**
@@ -3370,8 +3384,10 @@ function landedRename(heldId: number, revision: number, replaced: unknown): Part
 export function renamePage(pageId: string, from: string, title: string): Promise<unknown> {
   const opening = getState().snapshot?.workspaceKey ?? '';
   const prev = getState().renameOffer;
-  const original = prev && prev.opening === opening && prev.pageId === pageId && prev.to === from ? prev.from : from;
-  const offer: PendingRename = { opening, pageId, from: original, to: title };
+  const open = prev && prev.opening === opening && prev.pageId === pageId && prev.to === from ? prev : null;
+  const original = open?.from ?? from;
+  const route = open?.route ?? getState().snapshot?.state.pages[pageId]?.route ?? '';
+  const offer: PendingRename = { opening, pageId, from: original, to: title, route, carried: !!open };
   const operations: EditOperation[] = [{ type: 'page.update', pageId, title }];
   // commitOps takes the rename with its typed edit before it awaits anything: an edit held while the AI works carries
   // the offer, shown once it is saved and dropped with it. A rename the project refused is not held, and offers nothing.
@@ -3386,7 +3402,7 @@ export function renamePage(pageId: string, from: string, title: string): Promise
   // there (#4085).
   return saved.then((r) => {
     if (r?.ok && original !== title && r.workspaceKey === opening && getState().snapshot?.workspaceKey === opening)
-      setState({ renameOffer: { ...offer, revision: r.revision } });
+      setState({ renameOffer: savedRename(offer, r) });
   });
 }
 

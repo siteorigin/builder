@@ -106,7 +106,7 @@ interface StoreState {
   runSaveable: boolean;
   pendingSave: number;
   toasts: Array<{ text: string; kind: string; action?: { label: string }; here?: true }>;
-  renameOffer: { opening: string; pageId: string; from: string; to: string; revision: number; also?: string } | null;
+  renameOffer: { opening: string; pageId: string; from: string; to: string; route: string; revision: number; also?: string } | null;
   workspace: string | null;
 }
 interface StoreModule {
@@ -883,14 +883,20 @@ describe('the labels a page rename leaves behind (#28)', () => {
       pageId: about,
       from: 'About',
       to: 'Our story',
+      route: '/about/',
       opening: `${current!.dir}#1`,
       revision: session.revision
     });
     expect(store.getState().heldEdits).toEqual([]);
-    // Renamed again before answering: the labels still say the name before both.
+    // Renamed again before answering: the labels still say the name before both, and the address is the one from before
+    // both too, though it moved in between (#4235).
+    expect(
+      (await session.apply({ operations: [{ type: 'page.update', pageId: about, route: '/story/' }] }, { label: 'Move', source: 'user' }))
+        .ok
+    ).toBe(true);
     store.setState({ snapshot: snapshot() });
     await rename(about, 'Our story', 'Our studio');
-    expect(store.getState().renameOffer).toMatchObject({ from: 'About', to: 'Our studio' });
+    expect(store.getState().renameOffer).toMatchObject({ from: 'About', to: 'Our studio', route: '/about/' });
   });
 
   it('offers a rename held while the AI works only once it is saved, and never one discarded', async () => {
@@ -918,8 +924,24 @@ describe('the labels a page rename leaves behind (#28)', () => {
       pageId: about,
       from: 'About',
       to: 'Our studio',
+      route: '/about/',
       revision: session.revision
     });
+  });
+
+  it('takes the offer’s address from the save, not from the page as an unfinished AI request had it (#4235)', async () => {
+    const g = gate();
+    const { about, send } = await setup([g.turn]);
+    await send('Think about it');
+    // The page as the author sees it while the request works: at an address that stopping it takes back.
+    const seen = snapshot()!;
+    seen.state.pages[about].route = '/temp/';
+    store.setState({ snapshot: seen });
+    await rename(about, 'About', 'Our story');
+    const applying = stopAndApply(store.getState().heldEdits.at(-1)!.id);
+    g.release();
+    await applying;
+    expect(store.getState().renameOffer).toMatchObject({ to: 'Our story', route: '/about/' });
   });
 
   it('offers a rename main held back because the AI had just started, once it is saved', async () => {
