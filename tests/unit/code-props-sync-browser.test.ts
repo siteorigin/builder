@@ -167,10 +167,10 @@ describe.skipIf(!browserInstalled)('declaring a new code component’s propertie
     });
     await page.goto(`${SITE}/`);
     await page.locator('.cm-content').waitFor();
-    const starter = await page.locator('.cm-content').textContent();
+    const starterCode = await page.locator('.cm-content').textContent();
     // The starter shows a slot as well as a styleable part (#4121).
-    expect(starter).toContain('{@render slot_content?.()}');
-    expect(starter).toContain('data-so-part="heading"');
+    expect(starterCode).toContain('{@render slot_content?.()}');
+    expect(starterCode).toContain('data-so-part="heading"');
     // An edit not created yet survives a visit to the Reference.
     await page.locator('.cm-content').click();
     await page.keyboard.press(process.platform === 'darwin' ? 'Meta+End' : 'Control+End');
