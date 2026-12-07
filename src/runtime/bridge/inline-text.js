@@ -426,7 +426,7 @@ function onEditInput() {
  * that is too large to copy.
  */
 export function editedForm(el, rich) {
-  if (!rich) return plainText(el).replace(/\s+/g, ' ').trim();
+  if (!rich) return [plainText(el), el.textContent].map((t) => t.replace(/\s+/g, ' ').trim()).join('\u0000');
   const copy = richCopy(el);
   return copy ? JSON.stringify(copy) : null;
 }

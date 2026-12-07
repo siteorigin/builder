@@ -255,19 +255,26 @@ export function chainFrom(target, parts = false) {
   }
   return chain;
 }
+let plainSheet = null;
 /**
  * The text of `el` as its words are, laid out (lines run apart as they show) but not as a style shows them: `innerText`
- * applies `text-transform`, so an element shown in capitals would read, and be saved, in capitals (#4057). The style
- * is set aside on the element and what is inside it for the reading and put back as it was, attribute and all.
+ * applies `text-transform`, so an element shown in capitals would read, and be saved, in capitals (#4057). The reading
+ * is made with a constructed style sheet that sets the transform aside for the page, taken off straight after: nothing
+ * in the page's own markup is touched, so no observer of it hears of the reading.
  */
 export function plainText(el) {
-  const all = [el, ...el.querySelectorAll('*')].filter((n) => n.style);
-  const saved = all.map((n) => n.getAttribute('style'));
+  const doc = el.ownerDocument;
   try {
-    for (const n of all) n.style.setProperty('text-transform', 'none', 'important');
+    plainSheet ??= new CSSStyleSheet();
+    plainSheet.replaceSync('*, *::before, *::after, *::first-line, *::first-letter { text-transform: none !important; }');
+    doc.adoptedStyleSheets = [...doc.adoptedStyleSheets, plainSheet];
+  } catch {
+    return el.innerText || '';
+  }
+  try {
     return el.innerText || '';
   } finally {
-    all.forEach((n, i) => (saved[i] === null ? n.removeAttribute('style') : n.setAttribute('style', saved[i])));
+    doc.adoptedStyleSheets = doc.adoptedStyleSheets.filter((x) => x !== plainSheet);
   }
 }
 export function textPreview(el) {
