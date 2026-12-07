@@ -297,7 +297,8 @@ describe.skipIf(!browserInstalled)('one credential for a source and the endpoint
     await row.getByRole('button', { name: 'Change value' }).click();
     expect(await row.textContent()).toContain('api-key signs in with this value too');
     await row.getByLabel('Where SEARCH_KEY’s value comes from').selectOption('cms-token');
-    expect(await row.getByLabel('Value of SEARCH_KEY').count()).toBe(0);
+    // Its whole label: Clear's, "Clear value of SEARCH_KEY", holds it too.
+    expect(await row.getByLabel('Value of SEARCH_KEY', { exact: true }).count()).toBe(0);
     await row.getByRole('button', { name: 'Save value' }).click();
     await expect.poll(async () => (await calls()).length).toBe(2);
     expect((await calls())[1]).toEqual(['changeEndpointVariable', { name: 'SEARCH_KEY', fromSourceSecret: 'cms-token' }, 'w1']);

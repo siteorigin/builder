@@ -224,9 +224,12 @@
     flex: none;
     gap: 4px;
   }
-  /* Keep the code frame still as Save's label changes. */
+  /* Save and Saved take one width, so the route and file beside them never wrap again as the first change is typed, and
+     the code under them stays where it is. */
   .ep-save {
-    min-inline-size: 5.5em;
+    flex: none;
+    box-sizing: border-box;
+    inline-size: 76px;
   }
   /* The code's status strip is the editor's own one-row strip wherever it fits (the Site settings card at its usual
      width), so a problem's count shows even while typing. Narrower (a card squeezed beside an open panel), the strip
@@ -261,7 +264,7 @@
     justify-content: center;
     gap: 5px;
     height: 26px;
-    padding: 0 8px;
+    padding: 0 4px;
     font-size: 12px;
     color: var(--text-2);
   }

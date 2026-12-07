@@ -330,7 +330,13 @@ describe.skipIf(!browserInstalled)('the API endpoint tester and Add endpoint (#3
 
   it("checks the method again when the endpoint's handlers change, keeping what was typed", async () => {
     await openPanel();
-    const bookHandlers = () => endpoint('/api/book').locator('.ep-methods').innerText();
+    // Each handler its own badge: read as one line.
+    const handlersOf = (route: string) =>
+      endpoint(route)
+        .locator('.ep-methods')
+        .innerText()
+        .then((t) => t.split(/\s+/).join(' '));
+    const bookHandlers = () => handlersOf('/api/book');
     /** The endpoints' handlers changed on disk (as by a save), then the list read again. */
     const handlersNow = async (book: string[], quote: string[]) => {
       await page.evaluate(
@@ -338,7 +344,7 @@ describe.skipIf(!browserInstalled)('the API endpoint tester and Add endpoint (#3
       );
       await page.getByRole('button', { name: 'Refresh list' }).click();
       // Pricing quote's row changes each time, so its text shows the list was read again.
-      await expect.poll(() => endpoint('/api/pricing-quote').locator('.ep-methods').innerText()).toBe(quote.join(' '));
+      await expect.poll(() => handlersOf('/api/pricing-quote')).toBe(quote.join(' '));
     };
     await choose('/api/book');
     await path().fill('/api/book?when=today');

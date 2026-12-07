@@ -270,12 +270,15 @@ export function EndpointTester({
             aria-invalid={(refused && unfilled) || undefined}
             onChange={(e) => setPath(e.target.value)}
           />
+          {/* Keyed apart, so Stop is never the same button turned Send under the click that stopped it, which would send
+              again as the click finishes. */}
           {sending ? (
-            <button type="button" className="btn ep-send" onClick={stop}>
+            <button key="stop" type="button" className="btn ep-send" onClick={stop}>
               Stop
             </button>
           ) : (
             <button
+              key="send"
               type="submit"
               className="btn btn-primary ep-send"
               disabled={!previewReady || !path.trim()}

@@ -155,6 +155,8 @@ export function sectionRefusal(section: SiteSettingsSection, s: Pick<State, 'rem
 
 /** Frames to wait for the workspace to show a field (built the first time it shows), before giving up quietly. */
 const REVEAL_FRAMES = 60;
+/** Frames to wait, its heading focused, for a section to load its code and be built again with it (panels/Deferred.tsx). */
+const LOAD_FRAMES = 600;
 /** Frames a section may stay open without its control before the control is given up for the section's own heading. */
 const CONTROL_FRAMES = 12;
 /** The newest request to show a field: an older one still waiting for its field gives way to it. */
@@ -215,6 +217,8 @@ export function openSiteSettings(
   if (!control && !section) return true;
   const opening = s.snapshot.workspaceKey;
   let frames = 0;
+  // Focus put on a section's heading while the section loads its code.
+  let landed = false;
   const step = () => {
     const now = getState();
     // Left, another project open, a newer request, or the group or section gone (access lost): this one is let go.
@@ -237,6 +241,8 @@ export function openSiteSettings(
         .map((c) => within.querySelector<HTMLElement>(c))
         .find((e) => e && e.getClientRects().length) ?? null;
     let el: HTMLElement | null = null;
+    // A section whose body is still loading its code (API endpoints, the first time; panels/Deferred.tsx).
+    let loading = false;
     if (section && box && box.getClientRects().length && (!opts.fold || beside)) {
       const within = beside ?? box;
       // Its body opens once it is built (a group is built the first time it shows): asked again until the control is there.
@@ -246,9 +252,8 @@ export function openSiteSettings(
       const fold = within.querySelector<HTMLElement>('.section-head');
       const head = fold ?? within;
       el = control ? find(within) : head;
-      // A section whose body is still loading its code (API endpoints, the first time; panels/Deferred.tsx) is waited
-      // for, the control asked for coming with it.
-      const loading = !!box.querySelector('.dialog-loading[role="status"]');
+      // Waited for, the control asked for coming with it.
+      loading = !!box.querySelector('.dialog-loading[role="status"]');
       if (
         (!el || !el.getClientRects().length) &&
         control &&
@@ -258,13 +263,20 @@ export function openSiteSettings(
       )
         el = head;
     } else if (!section && box && control) el = find(box);
-    if (el && el.getClientRects().length) {
+    // Its heading focused while its code loads, a section is built again as the code comes, with a heading of its own:
+    // focus that fell to the page with the old heading goes to the new one, and focus the author moved on stays there.
+    if (landed && (loading || document.activeElement !== document.body)) {
+      if (!loading) return;
+    } else if (el && el.getClientRects().length) {
       el.scrollIntoView({ block: 'center', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
       el.focus({ preventScroll: true });
       // A dialog closing may still hold the editor inert for a frame: focus is tried again until it lands.
-      if (document.activeElement === el) return;
+      if (document.activeElement === el) {
+        if (!loading) return;
+        landed = true;
+      }
     }
-    if (++frames < REVEAL_FRAMES) requestAnimationFrame(step);
+    if (++frames < (landed ? LOAD_FRAMES : REVEAL_FRAMES)) requestAnimationFrame(step);
   };
   requestAnimationFrame(step);
   return true;
