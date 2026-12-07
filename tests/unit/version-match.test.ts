@@ -91,6 +91,13 @@ describe('VersionMatch (#4216)', () => {
     expect(ids(s)).toBeUndefined();
     await until(() => told() === 3);
     expect(ids(s)).toEqual([]);
+    // Nor is “none matches” kept on screen once the files change: the site may be a saved version again.
+    s.answer = ['v1'];
+    m.filesChanged();
+    expect(told()).toBe(4);
+    expect(ids(s)).toBeUndefined();
+    await until(() => told() === 5);
+    expect(ids(s)).toEqual(['v1']);
   });
 
   it('works out an answer given while it worked as the site was, for the site as it is', async () => {

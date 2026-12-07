@@ -3804,6 +3804,15 @@ export class ExportCoordinator {
         const { unconfirmed: _unconfirmed, ...record } = records[by]!;
         return { ...records, [by]: record };
       });
+      // And what the editor is shown, at once: a publish called off before any later look still has its version live.
+      const now = this.publishState;
+      const kept = now?.session === s ? now.records[by] : undefined;
+      if (kept && kept.bindingId === bindingId && kept.unconfirmed) {
+        const before = JSON.stringify(this.publishStatusOf(s));
+        const { unconfirmed: _unconfirmed, ...record } = kept;
+        this.publishState = { ...now!, records: { ...now!.records, [by]: record } };
+        if (JSON.stringify(this.publishStatusOf(s)) !== before) this.context.broadcast();
+      }
     };
   }
 

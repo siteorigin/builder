@@ -64,9 +64,9 @@ export class VersionMatch {
   filesChanged() {
     this.files++;
     if (!this.shown) return;
-    // What the editor shows was worked out before the change: it is told at once, and no version is said to match
-    // until the site is looked at again.
-    const said = !!this.shown.ids?.length;
+    // What the editor shows was worked out before the change: it is told at once, and nothing is said of a match (that
+    // one does, or that none does) until the site is looked at again.
+    const said = !!this.shown.ids;
     // Once: the events of one burst after it have nothing more to take back.
     this.shown = null;
     this.soon();

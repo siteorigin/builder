@@ -3202,12 +3202,18 @@ describe('publishing a full site (#2522, #2524)', () => {
       backoffMs: [0]
     };
     const asked = new Promise<void>((resolve) => (asking = resolve));
+    // What the host has is the first publish's version (#4216).
+    const live = () => c.snapshot()!.publishStatus?.liveVersion;
+    const before = live();
+    expect(before).toMatchObject({ by: 'host', id: expect.any(String) });
     const run = publish(c, 's2');
     await asked;
     expect(c.hostingCancel('s2')).toBe('requested');
     expect(await run).toMatchObject({ ok: false, code: 'cancelled' });
     expect(host.deploys).toHaveLength(1);
     expect(((await c.hostingBinding()) as { binding: { receipt: unknown } }).binding.receipt).toEqual(first.receipt);
+    // Nothing was sent, so it still is, and the editor is told so without waiting for another look.
+    expect(live()).toEqual(before);
   });
 
   it('asks visitors again when the website is up to date, saying a site made private since (#2815)', async () => {
