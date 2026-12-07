@@ -561,24 +561,23 @@ describe.skipIf(!browserInstalled)('the cart, for a buyer in a browser', () => {
       await settled(two, 0);
       // The second tab's page goes on seeing localStorage as it was, and hears of no change to it, until it is let
       // through: as a page does when the cart's lock reaches it before what the tab before it stored there.
-      await two.evaluate(() => {
-        const w = window as unknown as { late: boolean };
+      await two.evaluate(`{
         const seen = new Map(Object.entries(localStorage));
         const { getItem, setItem, removeItem } = Storage.prototype;
-        w.late = true;
-        Storage.prototype.getItem = function (this: Storage, k: string) {
-          return w.late ? (seen.get(k) ?? null) : getItem.call(this, k);
+        window.late = true;
+        Storage.prototype.getItem = function (k) {
+          return window.late ? (seen.get(k) ?? null) : getItem.call(this, k);
         };
-        Storage.prototype.setItem = function (this: Storage, k: string, v: string) {
+        Storage.prototype.setItem = function (k, v) {
           seen.set(k, String(v));
           return setItem.call(this, k, v);
         };
-        Storage.prototype.removeItem = function (this: Storage, k: string) {
+        Storage.prototype.removeItem = function (k) {
           seen.delete(k);
           return removeItem.call(this, k);
         };
-        addEventListener('storage', (e) => w.late && e.stopImmediatePropagation(), true);
-      });
+        addEventListener('storage', (e) => window.late && e.stopImmediatePropagation(), true);
+      }`);
       await one.click('#add-sand');
       await settled(one, 1);
       await two.click('#add-ash');
@@ -589,7 +588,7 @@ describe.skipIf(!browserInstalled)('the cart, for a buyer in a browser', () => {
         'gid://shopify/Cart/hl-1?key=secret'
       ]);
       expect(store.quantities()).toEqual({ Sand: 1, Ash: 2 });
-      await two.evaluate(() => ((window as unknown as { late: boolean }).late = false));
+      await two.evaluate('window.late = false');
       await settled(one, 3);
       const kept = Object.fromEntries(await two.evaluate(() => Object.entries(localStorage)));
       expect(Object.values(kept)).toContain('gid://shopify/Cart/hl-1?key=secret');
@@ -604,13 +603,11 @@ describe.skipIf(!browserInstalled)('the cart, for a buyer in a browser', () => {
     const store = memoryStorefront();
     const { page, problems } = await open(store);
     try {
-      await page.context().addInitScript(() =>
-        Object.defineProperty(window, 'indexedDB', {
-          get() {
-            throw new DOMException('The user denied permission to access the database.', 'SecurityError');
-          }
-        })
-      );
+      await page
+        .context()
+        .addInitScript(
+          "Object.defineProperty(window, 'indexedDB', { get() { throw new DOMException('The user denied permission to access the database.', 'SecurityError'); } })"
+        );
       await page.reload();
       await expect.poll(() => page.evaluate('window.mounted === true')).toBe(true);
       await settled(page, 0);
