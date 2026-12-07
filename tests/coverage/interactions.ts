@@ -4797,10 +4797,18 @@ export const INTERACTIONS: Interaction[] = [
       'The region selector opens over the window; Escape or the application menu closes it with nothing taken; a dragged region joins the unsent message as a chip that opens larger and can be removed; sent, the model sees the picture with the page, width and region it was taken of (#4538)',
     scenario: 'Business starter · fake model adapter',
     proof: [
-      { test: 'tests/e2e/ai-screenshots.mjs', kind: 'e2e', step: 'the shortcut opens the selector, and Escape closes it with nothing taken' },
+      {
+        test: 'tests/e2e/ai-screenshots.mjs',
+        kind: 'e2e',
+        step: 'the shortcut opens the selector, and Escape closes it with nothing taken'
+      },
       { test: 'tests/e2e/ai-screenshots.mjs', kind: 'e2e', step: 'the chip opens the screenshot larger' },
       { test: 'tests/e2e/ai-screenshots.mjs', kind: 'e2e', step: 'the camera button takes another, which can be removed' },
-      { test: 'tests/e2e/ai-screenshots.mjs', kind: 'e2e', step: 'sent, the model sees the picture with the page, width and region it was taken of' }
+      {
+        test: 'tests/e2e/ai-screenshots.mjs',
+        kind: 'e2e',
+        step: 'sent, the model sees the picture with the page, width and region it was taken of'
+      }
     ]
   },
   {

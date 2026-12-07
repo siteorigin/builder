@@ -2263,7 +2263,11 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     // A stop of its own, so the long list scrolls from the keyboard, under what its pages mean.
     expect(await panel.getByRole('group', { name: 'Pages to check' }).getAttribute('tabindex')).toBe('0');
     expect(await panel.locator('h4').innerText()).toBe('Still to check');
-    expect(await panel.locator('li').last().innerText()).toBe('Post 600 /studio/posts/post-600/ · the export ran out of time to open it');
+    expect(await panel.locator('li').last().locator('.fact > :not(.sr-only)').allInnerTexts()).toEqual([
+      'Post 600',
+      '/studio/posts/post-600/',
+      'the export ran out of time to open it'
+    ]);
     await panel.getByRole('button', { name: 'Copy the 271 paths still to check' }).click();
     await expect.poll(() => panel.getByRole('status').innerText()).toBe('Copied 271 page paths to the clipboard.');
     const copied = (await page.evaluate<string>('window.__copied')).split('\n');
@@ -2311,7 +2315,11 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect(await row.innerText()).toContain(
       'Unzip the file, serve the unzipped folder from a web server, then open the page’s path after the server’s address in a browser to check that it shows its content.'
     );
-    expect(await row.locator('li').innerText()).toBe('About /about/ · the page did not finish starting in time');
+    expect(await row.locator('li .fact > :not(.sr-only)').allInnerTexts()).toEqual([
+      'About',
+      '/about/',
+      'the page did not finish starting in time'
+    ]);
     expect(await row.getByRole('button', { name: /Check/ }).count()).toBe(0);
   });
 
@@ -3218,7 +3226,9 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     await page.evaluate(`window.__check = { ok: true, relation: 'diverged', tip: '${OTHER}', local: null }; window.__holdCheck = true`);
     const before = (await calls('check')).length;
     await publishOver.click();
-    await expect.poll(() => section.locator('.git-publish-progress [role="status"]').innerText()).toContain('Asking the host what the branch holds');
+    await expect
+      .poll(() => section.locator('.git-publish-progress [role="status"]').innerText())
+      .toContain('Asking the host what the branch holds');
     // Its button goes while the push asks: a second click has nothing to land on.
     expect(await publishOver.count()).toBe(0);
     expect((await calls('check')).length).toBe(before + 1);

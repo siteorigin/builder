@@ -930,10 +930,12 @@ function BrowserCheckPages({
     const page = p.failed && sitePages ? Object.values(sitePages).find((pg) => pg.route === p.route) : undefined;
     return (
       <li key={p.route}>
-        <span className="export-browser-check-page">
-          {p.title && <span>{p.title}</span>} <code>{`${check.basePath}${p.route}`}</code>
-        </span>
-        <span className="export-browser-check-why"> · {p.detail}</span>
+        {/* The page, its address and what the check found, told apart by type and spacing (docs/ui-copy.md). */}
+        <Facts className="export-browser-check-page">
+          {p.title && p.title !== p.route ? <span>{p.title}</span> : ''}
+          <code>{`${check.basePath}${p.route}`}</code>
+          <span className="export-browser-check-why">{p.detail}</span>
+        </Facts>
         {page && (
           <>
             {' '}
