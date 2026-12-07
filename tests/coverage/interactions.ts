@@ -541,20 +541,25 @@ export const INTERACTIONS: Interaction[] = [
       'dialog:The editor stopped working › Close project'
     ],
     outcome:
-      'A crashed editor asks over its window to be loaded again, and Reload Editor brings back the same opening of the project; a screen that fails while rendering says so and reloads, or closes the project; an uncaught main-process error is reported in the app’s own words and the app keeps running',
+      'A crashed, hung or unloadable editor is loaded again on its own and brings back the same opening of the project, and past 3 reloads in a minute the window shows the recovery screen, whose Reload starts afresh; a screen that fails while rendering says so and reloads, or closes the project; an uncaught main-process error is reported in the app’s own words and the app keeps running',
     scenario: 'Business starter · none; browser and unit fixtures',
     proof: [
       {
         test: 'tests/e2e/crash-recovery.mjs',
         kind: 'e2e',
-        step: 'a crashed editor asks to be loaded again, and Reload Editor brings back the same project'
+        step: 'a crashed editor is loaded again on its own, and brings back the same project, asking nothing'
+      },
+      {
+        test: 'tests/e2e/crash-recovery.mjs',
+        kind: 'e2e',
+        step: 'past 3 reloads in a minute the window shows the recovery screen, and its Reload starts the allowance afresh'
       },
       {
         test: 'tests/e2e/crash-recovery.mjs',
         kind: 'e2e',
         step: 'an error the main process did not catch is reported in the app’s own words, and the editor keeps working'
       },
-      { test: 'tests/unit/editor-recovery.test.ts', kind: 'unit' },
+      { test: 'tests/unit/window-health.test.ts', kind: 'unit' },
       { test: 'tests/unit/main-errors.test.ts', kind: 'unit' },
       {
         test: 'tests/unit/render-failure-browser.test.ts',

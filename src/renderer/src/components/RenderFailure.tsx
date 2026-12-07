@@ -31,7 +31,7 @@ export function failureDetail(error: Error, where?: string): string | undefined 
   return where?.trim() ? `${stack}\n\nIn the editor:${where.replace(/\n\s*$/, '')}` : stack;
 }
 
-/** The one name for the editor failing, here and in the native crash question (src/main/editor-recovery.ts). */
+/** The one name for the editor failing, here and on the crash recovery screen (src/main/recovery-page.ts). */
 export const EDITOR_STOPPED = 'The editor stopped working';
 
 /** How many boundaries show a failure right now. */

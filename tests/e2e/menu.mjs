@@ -483,9 +483,9 @@ const inPage = (code) =>
     'Reading the page'
   );
 await inPage('window.beforeCrash = true');
-// The crash would ask to load the editor again (#886), and an unanswered question does. So New Project is chosen in the
-// crash's own turn, once the app has tidied up after it and before its question is due: the command is what loads the
-// editor again, and the question is withdrawn unasked.
+// A crashed editor is loaded again on its own a turn after the crash (#4570). New Project is chosen in the crash's own
+// turn, once the app has tidied up after it and before that load is due: the command is what loads the editor again,
+// and the crash's own load is never made.
 const crashMark = await desktopCursor(app);
 const crashed = await app.evaluate(({ BrowserWindow, Menu }) => {
   const editor = BrowserWindow.fromId(globalThis[Symbol.for('siteorigin.desktopFixtures')].editor);
@@ -524,7 +524,7 @@ await eventually(
 assert.deepEqual(
   (await choosersShown(app, crashMark)).filter((c) => c.message === 'The editor stopped working'),
   [],
-  'the File command loaded the editor again, so the crash was not asked about'
+  'the File command loaded the editor again, and nothing was asked'
 );
 
 assert.deepEqual(errors, [], 'no page errors');
