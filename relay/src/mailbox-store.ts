@@ -408,6 +408,8 @@ export interface ChunkSource {
 /** How long the first retry of a failed deletion waits; each one after waits twice as long, up to RETRY_MAX_MS. */
 const RETRY_BASE_MS = 30_000;
 const RETRY_MAX_MS = 60 * 60_000;
+/** How long a device is told to wait, in seconds, when the commit or chunk write it asks for is already under way. */
+const BUSY_RETRY_AFTER = 2;
 
 const stagingKey = (scope: string, uploadId: string, attachment: number, chunk: number, attempt: string) =>
   `${STAGING_PREFIX}${scope}/${uploadId}/${attachment}/${chunk}/${attempt}`;
@@ -1294,14 +1296,16 @@ export class MailboxStore {
    * must be one the envelope describes, exactly its size. A chunk already received is answered as stored when it has
    * the same digest, and refused when it has another: a received chunk is replaced only after a commit found it bad.
    * The key is new for every write, and journalled before it is written, so a write that never finishes, or finishes
-   * after its upload ended, never leaves an object the mailbox does not know of.
+   * after its upload ended, never leaves an object the mailbox does not know of. While another write of the same
+   * chunk is under way (`busy`), the request is refused, to try again, once its proof is spent and its upload checked.
    */
   chunkTarget(
     proof: CheckedProof,
     ref: UploadRef & ChunkPlace,
     frame: { bytes: number; digest: string },
     attempt: string,
-    now: number
+    now: number,
+    busy = false
   ): Outcome<{ stored: UploadStatus } | { target: ChunkTarget }> {
     return this.tx<{ stored: UploadStatus } | { target: ChunkTarget }>(now, () => {
       if (proof.kind !== 'device') return refuse(401, 'unauthenticated');
@@ -1320,6 +1324,7 @@ export class MailboxStore {
         ref.index
       );
       if (held) return held.digest === frame.digest ? done(200, { stored: this.uploadStatus(u) }) : refuse(409, 'conflict');
+      if (busy) return refuse(409, 'upload_busy', { retryAfter: BUSY_RETRY_AFTER });
       const key = stagingKey(this.scope, u.upload_id, attachment, ref.index, attempt);
       this.journal([key], u.upload_id, u.expires_at);
       return done(200, { target: { uploadId: u.upload_id, attachment, chunk: ref.index, key } });
@@ -1370,9 +1375,17 @@ export class MailboxStore {
   /**
    * Begin committing an upload, for its device's request (the proof is spent here): every chunk the envelope describes
    * must have arrived. Answers what the commit has to read back and write, each attachment's object under a key of its
-   * own for this attempt (journalled, as a chunk's are), or the receipt when the submission is already queued.
+   * own for this attempt (journalled, as a chunk's are), or the receipt when the submission is already queued. While
+   * another commit of the upload is under way (`busy`), the request is refused, to try again, once its proof is spent
+   * and its upload checked.
    */
-  commitPlan(proof: CheckedProof, ref: UploadRef, attempt: string, now: number): Outcome<{ receipt: Receipt } | { plan: CommitPlan }> {
+  commitPlan(
+    proof: CheckedProof,
+    ref: UploadRef,
+    attempt: string,
+    now: number,
+    busy = false
+  ): Outcome<{ receipt: Receipt } | { plan: CommitPlan }> {
     return this.tx<{ receipt: Receipt } | { plan: CommitPlan }>(now, () => {
       if (proof.kind !== 'device') return refuse(401, 'unauthenticated');
       const spent = this.spend(proof, now);
@@ -1382,6 +1395,7 @@ export class MailboxStore {
       if (queued) return done(200, { receipt: queued });
       const u = this.uploadFor(ref, grant);
       if (!u) return refuse(404, 'not_found');
+      if (busy) return refuse(409, 'upload_busy', { retryAfter: BUSY_RETRY_AFTER });
       if (this.uploadStatus(u).missing.length > 0) return refuse(409, 'upload_incomplete');
       const envelope = JSON.parse(u.envelope) as SubmissionEnvelope;
       const chunks = this.rows<ChunkRow>('SELECT * FROM upload_chunks WHERE upload_id = ? ORDER BY attachment, chunk', u.upload_id);

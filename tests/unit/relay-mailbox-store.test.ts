@@ -1262,6 +1262,10 @@ describe('attachments', () => {
     const a = attachments.commit(pa, u.ref);
     await vi.waitFor(() => expect(blobs.heldGets).toBe(1));
     expect(await attachments.commit(pb, u.ref)).toEqual({ ok: false, status: 409, error: 'upload_busy', retryAfter: 2 });
+    // Its proof was spent and its upload checked first: another device is told there is no such upload, and the same
+    // proof again is refused.
+    expect(await attachments.commit(await editor(), u.ref)).toMatchObject({ status: 404, error: 'not_found' });
+    expect(await attachments.commit(pb, u.ref)).toMatchObject({ status: 401 });
     blobs.release();
     const receipt = body(await a);
     expect(await commit(u)).toEqual({ ok: true, status: 200, body: receipt });

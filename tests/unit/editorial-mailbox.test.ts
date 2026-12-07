@@ -46,6 +46,8 @@ describe('the mailbox origin', () => {
     expect(UPLOAD_STATUS_SCHEMA.safeParse(status(Array.from({ length: MAX_ATTACHMENTS }, () => entry([0])))).success).toBe(true);
     expect(UPLOAD_STATUS_SCHEMA.safeParse(status([entry([MAX_ATTACHMENT_CHUNKS])])).success).toBe(false);
     expect(UPLOAD_STATUS_SCHEMA.safeParse(status([entry([])])).success).toBe(false);
+    const tooMany = Array.from({ length: MAX_ATTACHMENT_CHUNKS + 1 }, (_, i) => i % MAX_ATTACHMENT_CHUNKS);
+    expect(UPLOAD_STATUS_SCHEMA.safeParse(status([entry(tooMany)])).success).toBe(false);
     expect(UPLOAD_STATUS_SCHEMA.safeParse(status(Array.from({ length: MAX_ATTACHMENTS + 1 }, () => entry([0])))).success).toBe(false);
   });
 

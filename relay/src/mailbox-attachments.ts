@@ -5,6 +5,7 @@ import {
   refuse,
   type ChunkPlace,
   type CheckedProof,
+  type CommitPlan,
   type MailboxStore,
   type Outcome,
   type StagedChunk,
@@ -13,8 +14,6 @@ import {
 
 /** How long a client is told to wait before trying again when the blob store could not be reached, in seconds. */
 const STORAGE_RETRY_AFTER = 5;
-/** How long a client is told to wait before trying again while another request does the same work, in seconds. */
-const BUSY_RETRY_AFTER = 2;
 
 const unavailable = () => refuse(503, 'storage_unavailable', { retryAfter: STORAGE_RETRY_AFTER });
 
@@ -29,9 +28,10 @@ const unavailable = () => refuse(503, 'storage_unavailable', { retryAfter: STORA
  *   signed it, writes each attachment as one object while its upload is still open, and only then queues the
  *   submission, in one transaction.
  * - One request at a time commits an upload, or writes any one of its chunks: another for the same work while it is
- *   under way is refused at once, to try again shortly (upload_busy), so racing requests never write more copies than
- *   one would, and none waits holding a proof that could lapse. (Each attempt's keys are its own and the database
- *   decides between them, so this bounds storage; it is not what keeps them correct.)
+ *   under way is refused at once, once its proof is spent and its upload checked, to try again shortly (upload_busy),
+ *   so racing requests never write more copies than one would, and none waits holding a proof that could lapse. (Each
+ *   attempt's keys are its own and the database decides between them, so this bounds storage; it is not what keeps
+ *   them correct.)
  * - A read is served only for a submission its reader may see, before its deadline.
  * - Deletion is a queue in the database: whatever let objects go queued them in the same transaction, and drain()
  *   deletes them, putting off each one's next try before it starts, so one that fails or never reports back is tried
@@ -54,21 +54,15 @@ export class MailboxAttachments {
   /** One chunk of an open upload, from its device (its proof verified): stored, or why not. */
   async putChunk(proof: CheckedProof, ref: UploadRef & ChunkPlace, frame: Bytes): Promise<Outcome<UploadStatus>> {
     const arrived = { bytes: frame.length, digest: await digest64(frame) };
-    return this.exclusively(`chunk ${ref.uploadId} ${ref.attachmentId} ${ref.index}`, () => this.putChunkNow(proof, ref, frame, arrived));
-  }
-
-  private async putChunkNow(
-    proof: CheckedProof,
-    ref: UploadRef & ChunkPlace,
-    frame: Bytes,
-    arrived: { bytes: number; digest: string }
-  ): Promise<Outcome<UploadStatus>> {
-    const target = this.store.chunkTarget(proof, ref, arrived, newId(), this.now());
+    const name = `chunk ${ref.uploadId} ${ref.attachmentId} ${ref.index}`;
+    const target = this.store.chunkTarget(proof, ref, arrived, newId(), this.now(), this.busy.has(name));
     if (!target.ok) return target;
     if ('stored' in target.body) return { ok: true, status: 200, body: target.body.stored };
     const { target: where } = target.body;
-    if (!(await this.write(where.key, frame))) return unavailable();
-    return this.store.adoptChunk(where, arrived, this.now());
+    return this.holding(name, async () => {
+      if (!(await this.write(where.key, frame))) return unavailable();
+      return this.store.adoptChunk(where, arrived, this.now());
+    });
   }
 
   /**
@@ -77,14 +71,15 @@ export class MailboxAttachments {
    * and the commit refused; one the blob store could not be reached for leaves the upload as it was.
    */
   async commit(proof: CheckedProof, ref: UploadRef): Promise<Outcome<Receipt>> {
-    return this.exclusively(`commit ${ref.uploadId}`, () => this.commitNow(proof, ref));
-  }
-
-  private async commitNow(proof: CheckedProof, ref: UploadRef): Promise<Outcome<Receipt>> {
-    const planned = this.store.commitPlan(proof, ref, newId(), this.now());
+    const name = `commit ${ref.uploadId}`;
+    const planned = this.store.commitPlan(proof, ref, newId(), this.now(), this.busy.has(name));
     if (!planned.ok) return planned;
     if ('receipt' in planned.body) return { ok: true, status: 200, body: planned.body.receipt };
     const { plan } = planned.body;
+    return this.holding(name, () => this.commitPlanned(plan));
+  }
+
+  private async commitPlanned(plan: CommitPlan): Promise<Outcome<Receipt>> {
     const keys = plan.attachments.map((a) => a.key);
     // The blob store could not be reached: whatever this attempt wrote is let go, and the upload stays as it was. If
     // the upload was queued or ended meanwhile, that is the answer instead.
@@ -169,11 +164,10 @@ export class MailboxAttachments {
   }
 
   /**
-   * Run `work` unless other work under `name` is under way, which refuses it. Taken in the same turn as `work` checks
-   * the request (its proof and its upload), so a request that is refused there holds nothing.
+   * Run `work` as the work under way under `name`, which the store refuses another request for meanwhile. Taken in
+   * the same turn as the transaction that admitted the request, so no other request comes between the two.
    */
-  private async exclusively<T>(name: string, work: () => Promise<Outcome<T>>): Promise<Outcome<T>> {
-    if (this.busy.has(name)) return refuse(409, 'upload_busy', { retryAfter: BUSY_RETRY_AFTER });
+  private async holding<T>(name: string, work: () => Promise<T>): Promise<T> {
     this.busy.add(name);
     try {
       return await work();
