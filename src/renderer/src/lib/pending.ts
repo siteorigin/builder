@@ -40,9 +40,11 @@ const LEFT_OPEN: Record<string, string> = {
   [RECOVERED_DRAFT]: 'Text you typed earlier has not been saved yet.'
 };
 
-/** Something that can take focus back: the field whose text was refused. */
+/** Something that can take focus back: the field whose text was refused, or (once the field has gone) its place. */
 export interface Refocusable {
+  /** Shows it (its panel opened, or its place, when it is out of sight) and focuses it. */
   focus: () => void;
+  /** Whether it can still be gone back to: the field is in the page (in a panel that is closed, too), or its place is. */
   readonly isConnected: boolean;
   /** Whether the field is inside `root` (the element of a list about to be replaced). */
   inside?: (root: object) => boolean;
@@ -165,10 +167,37 @@ export function reportRefused(message: string, draftKey?: string, field?: Refocu
 }
 
 /** A field keeps text it refused as an unsaved draft, with its reason beside it, after the author has left it: a
- *  settle started later says so and returns there. Null once the text is corrected, saved or discarded. */
+ *  settle started later says so and returns there. `field` is where to go back to: the field, or once it has gone, its
+ *  place. Null once the text is corrected, saved or discarded. Those following the drafts (the toolbar) hear of a change
+ *  to what is said or to whether there is somewhere to go back to. */
 export function retainRefused(draftKey: string, message: string | null, field?: Refocusable): void {
+  const before = retained.get(draftKey);
   if (message) retained.set(draftKey, { message, field: field ?? null });
   else retained.delete(draftKey);
+  const after = retained.get(draftKey);
+  if (before?.message !== after?.message || !before?.field !== !after?.field) draftListeners.forEach((f) => f());
+}
+
+/**
+ * Text a field refused and keeps (see retainRefused), not saved yet: the first that can be gone back to (its field, in a
+ * panel that is closed too, or its place once the field has gone), else the first with nowhere to go (`field` null). What
+ * the toolbar's Not saved and an export it stopped lead to. Null when no field keeps any.
+ */
+export function heldRefusal(): { message: string; field: Refocusable | null } | null {
+  let first: { message: string; field: Refocusable | null } | null = null;
+  for (const [key, kept] of retained) {
+    if (!drafts.has(key)) continue;
+    if (kept.field?.isConnected) return { message: kept.message, field: kept.field };
+    first ??= { message: kept.message, field: null };
+  }
+  return first;
+}
+
+/** Where the text a draft keeps after its field refused it is gone back to now, if anywhere: a field that went while it
+ *  was being shown hands over to its place this way. */
+export function retainedField(draftKey: string): Refocusable | null {
+  const kept = retained.get(draftKey);
+  return drafts.has(draftKey) && kept?.field?.isConnected ? kept.field : null;
 }
 
 function report(message: string) {
@@ -299,7 +328,8 @@ export interface SettleDeps {
 export interface Settled {
   /** What could not be saved, in plain words; empty when everything typed is in the project. */
   problems: string[];
-  /** The field that refused its text, if one did and is still on screen: Keep editing returns there. */
+  /** The field that refused its text, if one did and can still be gone back to (in a panel that is closed, or its place
+   *  once it has gone): Keep editing returns there. */
   refused: Refocusable | null;
   /** End the settle once the author has decided: fields put back what is saved, except one being edited again. */
   finish: () => void;
@@ -382,15 +412,16 @@ export async function settle(deps: SettleDeps): Promise<Settled> {
 /**
  * Start `start` only once everything typed has been committed and every change on its way into the project has landed
  * (`settled`, as an explicit save does), so what it reads holds what is on screen: an export started while a canvas edit
- * or a field is still open includes it. When something could not be saved, `start` never runs and the reasons come back.
+ * or a field is still open includes it. When something could not be saved, `start` never runs and the reasons come back,
+ * with the field that refused its text to go back to (see Settled), if there is one.
  */
 export async function afterEditsSettle<T>(
   settled: () => Promise<Settled>,
   start: () => Promise<T>
-): Promise<{ ok: true; value: T } | { ok: false; problems: string[] }> {
-  const { problems, finish } = await settled();
+): Promise<{ ok: true; value: T } | { ok: false; problems: string[]; refused: Refocusable | null }> {
+  const { problems, refused, finish } = await settled();
   finish();
-  if (problems.length) return { ok: false, problems };
+  if (problems.length) return { ok: false, problems, refused };
   return { ok: true, value: await start() };
 }
 

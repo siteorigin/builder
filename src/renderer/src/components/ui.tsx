@@ -57,8 +57,10 @@ import {
   registerUnsent,
   reportRefused,
   retainRefused,
+  retainedField,
   type Refocusable
 } from '../lib/pending';
+import { usePanelReveal } from '../lib/hideable';
 import { holdsCredential, unkeptKey } from '@shared/draft-copies';
 import { fieldLabel } from '../lib/edit-label';
 import { heldHeading, heldPrompt, type HeldAction } from '@shared/held';
@@ -1068,9 +1070,13 @@ export function Section({
   );
 }
 
-/** A field to return to, opening the closed Section that keeps it first (Keep editing after leaving a project). */
-function revealable(el: HTMLElement, reveal?: () => void): Refocusable {
-  return {
+/**
+ * A field to return to (Keep editing after leaving a project, the toolbar's Not saved), its panel shown first when it is
+ * closed (`reveal`) and the closed Section that keeps it opened. Showing the panel can take the field away (the page it
+ * was for is not the one selected now): its text is kept for its place then, which `draftKey` goes on to.
+ */
+function revealable(el: HTMLElement, reveal?: (() => void) | null, draftKey?: string): Refocusable {
+  const self: Refocusable = {
     get isConnected() {
       return el.isConnected;
     },
@@ -1081,11 +1087,28 @@ function revealable(el: HTMLElement, reveal?: () => void): Refocusable {
       if (body?.id) document.querySelector<HTMLButtonElement>(`.section-head[aria-controls="${CSS.escape(body.id)}"]`)?.click();
       // What shows it renders over the next frames: keep trying until the field can take focus.
       const tryFocus = (frames: number) => {
+        if (!el.isConnected) {
+          const place = draftKey ? retainedField(draftKey) : null;
+          if (place && place !== self) place.focus();
+          return;
+        }
         el.focus();
         if (document.activeElement !== el && frames > 0) requestAnimationFrame(() => tryFocus(frames - 1));
       };
       tryFocus(10);
     }
+  };
+  return self;
+}
+
+/** A field's place to return to once its control has gone (another page is selected): `reopen` shows it again, a new
+ *  control there taking up the text, while `alive` says it is still in the project. */
+function reopenable(reopen: () => void, alive?: () => boolean): Refocusable {
+  return {
+    get isConnected() {
+      return alive?.() ?? true;
+    },
+    focus: reopen
   };
 }
 
@@ -2013,6 +2036,9 @@ interface DraftInputProps {
   /** With `keep`: whether what the field belongs to is still in the project. Kept text whose page, image or row is
    *  removed goes, offered to copy. */
   keepWhile?: () => boolean;
+  /** With `keep`: shows the field's place again (its page's settings) once this control has gone, so text `check` refused
+   *  and kept for the place is gone back to from Keep editing, the toolbar's Not saved and an export it stopped. */
+  reopen?: () => void;
   /**
    * Where this field's text belongs, lasting across a reload and a reopen (a property's place, a cell's row and column),
    * for a field without `keep`: what is typed and not saved yet is kept on this computer, and comes back in this field
@@ -2137,7 +2163,8 @@ function DraftField({
   check,
   onProblem,
   onDirty,
-  reveal,
+  reveal: ownReveal,
+  reopen,
   handle,
   inputRef,
   readOnly: ownReadOnly,
@@ -2153,6 +2180,11 @@ function DraftField({
   const dir = ownDir ?? (prose && content ? (prose === 'auto' ? 'auto' : content.dir) : undefined);
   const readOnly = useContext(LockedFieldsContext) || !!ownReadOnly;
   const autosaving = useContext(AutosaveFieldsContext);
+  // How the field is shown when it is out of sight: its own way (a section of Site settings), else its panel's.
+  const panelReveal = usePanelReveal();
+  const reveal = ownReveal ?? panelReveal;
+  const reopenRef = useRef(reopen);
+  reopenRef.current = reopen;
   // Where a copy of what is typed here is kept for a crash (lib/draft-copies.ts): only a field with a lasting place, never
   // one holding a credential or a password, read-only text, or anything inside NoDraftCopies (the post writer).
   const copiesOn = useContext(DraftCopiesContext);
@@ -2359,7 +2391,7 @@ function DraftField({
     if (!kept.current || !check || !el) return;
     const p = draftRef.current === valueRef.current ? null : check(draftRef.current);
     showProblem(p);
-    if (p) retainRefused(draftKey, named(el), revealable(el, reveal));
+    if (p) retainRefused(draftKey, named(el), revealable(el, reveal, draftKey));
     else retainRefused(draftKey, null);
   });
   const aiRan = (from: { ai: number }) => !!useStore.getState().snapshot?.aiBusy || aiActivity() !== from.ai;
@@ -2640,11 +2672,13 @@ function DraftField({
         markDraft(draftKey, true, over ? longReport(text) : unsavedReport(nameRef.current));
         return;
       }
-      // Refused by its check: it stays with the field's place too, still not saved, and leaving the project says why.
+      // Refused by its check: it stays with the field's place too, still not saved, and leaving the project says why, and
+      // goes back to the place when it can be shown again.
       if (fate === 'check') {
         stash(text, from!, 'check');
         markDraft(draftKey, true);
-        retainRefused(draftKey, refusedReport(nameRef.current));
+        const back = reopenRef.current;
+        retainRefused(draftKey, refusedReport(nameRef.current), back ? reopenable(back, keepWhile) : undefined);
         return;
       }
       // Refused text a newer control of the same place has taken up is that control's.
@@ -2715,7 +2749,7 @@ function DraftField({
     startedAt.current ??= from;
     mark(true);
     syncCopy();
-    retainRefused(draftKey, named(el), revealable(el, reveal));
+    retainRefused(draftKey, named(el), revealable(el, reveal, draftKey));
   };
   /** Hears whether the project refuses `text`, sent from `from`: refused while the project is being left, or again
    *  after that, it stays (see keepAfterRefusal); otherwise the saved value comes back, as for any refused change. */
@@ -2748,8 +2782,8 @@ function DraftField({
       stash(text, from!, 'check');
       mark(true);
       showProblem(problem);
-      retainRefused(draftKey, named(el), revealable(el, reveal));
-      reportRefused(named(el), draftKey, revealable(el, reveal));
+      retainRefused(draftKey, named(el), revealable(el, reveal, draftKey));
+      reportRefused(named(el), draftKey, revealable(el, reveal, draftKey));
       return;
     }
     const result = commit(text, whenRefused(text, from));

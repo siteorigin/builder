@@ -75,8 +75,8 @@ import {
   showArchiveLayout
 } from '../lib/actions';
 import { treeFor } from '@shared/model';
-import { settleEdits } from '../lib/leave';
-import { afterEditsSettle } from '../lib/pending';
+import { goToRefused, settleEdits } from '../lib/leave';
+import { afterEditsSettle, type Refocusable } from '../lib/pending';
 import type { SampleContactGroup, SampleIdentityField } from '@shared/find-content';
 import { sampleGroups, sampleWhere } from '../lib/sample-review';
 import { openContentMatch } from './FindReplace';
@@ -1320,7 +1320,8 @@ export function ExportModal() {
   const wantedMode: HostingPublishMode | null = wantedTarget && (wantedTarget === 'node' ? 'full' : 'static');
   // Each report carries its own id, shown on the result (data-report): the same report drawn again after a cancelled
   // retry keeps its id, a new one (even with the same words) gets another, so a test can tell them apart.
-  const [result, setResult] = useState<(ExportResult & { report: string; fixesListed?: FixLine[] }) | null>(null);
+  // `refused`: the field whose refused text stopped the export before it started (#4098), to go back to.
+  const [result, setResult] = useState<(ExportResult & { report: string; fixesListed?: FixLine[]; refused?: Refocusable }) | null>(null);
   const [format, setFormat] = useState<ExportFormat>('folder');
   // Published content only (#2140): the editable project without what the website keeps back. Chosen for this dialog
   // alone, so a later export starts from the complete project again.
@@ -1394,7 +1395,21 @@ export function ExportModal() {
   // The settings a failed build names as the cause (#1867) lead, the most direct one as the primary action: a page it
   // was building is only where the build stopped, not what to change.
   const fix =
-    shown && !shown.ok && shown.fixes?.length ? (
+    shown && !shown.ok && shown.refused?.isConnected ? (
+      // Text a field refused stopped it: the field, wherever it is (a panel that is closed, a page not selected).
+      <button
+        className="btn btn-sm btn-primary export-fix"
+        disabled={sideBusy}
+        onClick={() => {
+          const field = shown.refused;
+          claimDialogFocus();
+          setState({ modal: null });
+          void goToRefused(field);
+        }}
+      >
+        Go to the field
+      </button>
+    ) : shown && !shown.ok && shown.fixes?.length ? (
       <>
         {shown.fixes.map((d, i) => (
           <button
@@ -1630,7 +1645,7 @@ export function ExportModal() {
       }
       if (!started.ok) {
         settle.current = 'result';
-        setResult({ ok: false, message: NOT_STARTED, warnings: started.problems, report: newReportId() });
+        setResult({ ok: false, message: NOT_STARTED, warnings: started.problems, report: newReportId(), refused: started.refused ?? undefined });
         return;
       }
       const r = started.value;

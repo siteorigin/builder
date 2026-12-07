@@ -10,11 +10,14 @@ import {
   draftCount,
   isLeaving,
   isSettling,
+  heldRefusal,
   leavingEnded,
+  onDraftsChange,
   refusedWithin,
   reportRefused,
   resetPendingForTests,
   retainRefused,
+  retainedField,
   savesInFlight,
   setCanvasCommit,
   setDraft,
@@ -132,7 +135,7 @@ describe('an export settles pending edits first (#753)', () => {
       () => settle({ blur: () => undefined, wait }),
       async () => ++starts
     );
-    expect(started).toEqual({ ok: false, problems: ['That change could not be saved: ENOSPC'] });
+    expect(started).toEqual({ ok: false, problems: ['That change could not be saved: ENOSPC'], refused: null });
     expect(starts).toBe(0);
     expect(isSettling()).toBe(false);
   });
@@ -629,5 +632,75 @@ describe('save status announcements', () => {
 
   it('leaves the region alone when there is nothing to say', () => {
     expect(announcementText(null, 2)).toBeNull();
+  });
+});
+
+describe('text a field refused and keeps, out of sight (#4098)', () => {
+  /** A field in a panel that is closed, or (once it has gone) its place: either can be gone back to while it is there. */
+  const target = (there = true) => ({ focus: () => undefined, isConnected: there });
+
+  it('leads to the first that can be gone back to, past one with nowhere to go and one whose draft has closed', () => {
+    expect(heldRefusal()).toBeNull();
+    const color = target();
+    setDraft('title', true);
+    // Its field went with no place to show again: said, but nothing to go to.
+    retainRefused('title', 'What you typed in Title can’t be saved.');
+    expect(heldRefusal()).toEqual({ message: 'What you typed in Title can’t be saved.', field: null });
+    // Settled already (its draft closed): never led to, whatever it registered.
+    retainRefused('closed', 'What you typed in Label can’t be saved.', target());
+    setDraft('color', true);
+    retainRefused('color', 'What you typed in Brand color value can’t be saved.', color);
+    expect(heldRefusal()).toEqual({ message: 'What you typed in Brand color value can’t be saved.', field: color });
+    expect(retainedField('color')).toBe(color);
+    expect(retainedField('closed')).toBeNull();
+    expect(retainedField('title')).toBeNull();
+    // Corrected: the one left is said again, with nowhere to go.
+    retainRefused('color', null);
+    expect(heldRefusal()).toEqual({ message: 'What you typed in Title can’t be saved.', field: null });
+    expect(retainedField('color')).toBeNull();
+  });
+
+  it('says so to those following the drafts when what is said or where it leads changes, and only then', () => {
+    let heard = 0;
+    const stop = onDraftsChange(() => heard++);
+    try {
+      setDraft('color', true);
+      heard = 0;
+      retainRefused('color', 'What you typed in Brand color value can’t be saved.', target());
+      expect(heard).toBe(1);
+      // Checked again on every render of its field: the same reason, somewhere to go still, is nothing new.
+      retainRefused('color', 'What you typed in Brand color value can’t be saved.', target());
+      expect(heard).toBe(1);
+      // Its field went, kept for a place with no way back: there is nowhere to go now.
+      retainRefused('color', 'What you typed in Brand color value can’t be saved.');
+      expect(heard).toBe(2);
+      retainRefused('color', null);
+      expect(heard).toBe(3);
+      retainRefused('color', null);
+      expect(heard).toBe(3);
+    } finally {
+      stop();
+    }
+  });
+
+  it('hands an export it stopped the field to go back to, though it is out of sight', async () => {
+    // Refused in Site styles, which is closed now: the field is still in the page, so it can be shown again.
+    const color = target();
+    setDraft('color', true);
+    retainRefused('color', 'What you typed in Brand color value can’t be saved.', color);
+    let starts = 0;
+    const started = await afterEditsSettle(
+      () => settle({ blur: () => undefined, wait }),
+      async () => ++starts
+    );
+    expect(started).toEqual({ ok: false, problems: ['What you typed in Brand color value can’t be saved.'], refused: color });
+    expect(starts).toBe(0);
+    // A place that has gone (its page removed) is not led to, though its text is still said.
+    retainRefused('color', 'What you typed in Address can’t be saved.', target(false));
+    const again = await afterEditsSettle(
+      () => settle({ blur: () => undefined, wait }),
+      async () => ++starts
+    );
+    expect(again).toEqual({ ok: false, problems: ['What you typed in Address can’t be saved.'], refused: null });
   });
 });
