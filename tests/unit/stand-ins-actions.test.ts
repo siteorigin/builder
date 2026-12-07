@@ -47,7 +47,7 @@ interface EditorState {
   modal: unknown;
   selection: ElementRef | null;
   layerSet: unknown;
-  slotTarget: unknown;
+  slotTarget: { owner: OwnerRef; parentId: string; slot: string } | null;
   pageId: string | null;
   definitionMode: unknown;
   templateMode: unknown;
@@ -61,6 +61,7 @@ interface Sink {
 const load = (path: string) => import(/* @vite-ignore */ path);
 const actions = (await load('../../src/renderer/src/lib/actions')) as {
   deleteSelection: () => Promise<void>;
+  insert: (spec: { primitive: string }, label: string) => Promise<string | undefined>;
   duplicateSelection: () => Promise<void>;
   waitsForEarly: () => boolean;
 };
@@ -318,5 +319,62 @@ describe('a new element selected as the canvas shows it', () => {
     const text = (id: string) => JSON.stringify(session.state.pages[owner.id].nodes[id]);
     expect(text(list[2])).toContain('Ada');
     expect(text(list[2])).not.toContain('Bo');
+  });
+
+  it('deletes the copy once it lands when its selection is written again meanwhile, as a click on its stand-in does', async () => {
+    const { done, open, early } = await duplicateShown();
+    const deleting = actions.deleteSelection();
+    await tick();
+    // The same element, named afresh before the project has it: Delete still waits for it.
+    setState({ selection: { ...early! } });
+    await tick();
+    expect(children(stack)).toHaveLength(2);
+    open();
+    await done;
+    await deleting;
+    await settle();
+    expect(children(stack)).toEqual([a, b]);
+    expect(session.historyInfo().entries.at(-1)?.label).toMatch(/^Delete /);
+  });
+
+  it('pastes nothing when the copy a Paste waited for is not made', async () => {
+    setState({ selection: ref(b) });
+    expect(clipboard.copySelection()).toBe(true);
+    await settle();
+    const before = session.revision;
+    refuse = true;
+    const { done, open } = await duplicateShown();
+    expect(clipboard.copySelection()).toBe(true);
+    expect(clipboard.pasteCopy()).toBe(true);
+    open();
+    await done;
+    for (let i = 0; i < 5; i++) await settle();
+    expect(children(stack)).toEqual([a, b]);
+    expect(session.revision).toBe(before);
+  });
+
+  it('gives back the slot picked for Insert when what was inserted there is not made', async () => {
+    const [empty] = (
+      await session.apply(
+        { operations: [{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }] },
+        { label: 'Insert', source: 'user' }
+      )
+    ).results!.map((r) => r.nodeId as string);
+    refresh();
+    const picked = { owner, parentId: empty, slot: 'content' };
+    setState({ selection: null, slotTarget: picked });
+    refuse = true;
+    let open!: () => void;
+    gate = new Promise((r) => (open = r));
+    const inserting = actions.insert({ primitive: 'heading' }, 'Heading');
+    await tick();
+    standIns.standInReport(shownIds.at(-1)!, [0]);
+    // Selected as it shows, which lets the slot go meanwhile.
+    expect(getState().selection).not.toBeNull();
+    expect(getState().slotTarget).toBeNull();
+    open();
+    await inserting;
+    expect(getState().selection).toBeNull();
+    expect(getState().slotTarget).toBe(picked);
   });
 });

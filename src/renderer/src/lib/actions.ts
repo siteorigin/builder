@@ -279,8 +279,8 @@ export function afterEarly(): Promise<boolean> {
     };
     const timer = setTimeout(() => stop(false), 10000);
     const off = useStore.subscribe((s) => {
-      if (!sameRef(s.selection, asked)) stop(false);
-      else if (!waitsForEarly(s)) stop(true);
+      if (!s.snapshot || !s.selection || !sameRef(s.selection, asked)) stop(false);
+      else if (refExists(s.snapshot.state, s.selection)) stop(true);
     });
   });
 }
@@ -385,7 +385,7 @@ export async function duplicateSelection() {
   const ops: EditOperation[] = [{ type: 'node.duplicate', owner: t.owner, nodeId: t.nodeId, newNodeId: copy.nodeId }];
   // What was selected before is again, unless the author has picked something else meanwhile: the copy was not made,
   // or the page no longer shows it.
-  const back = () => getState().selection === copy && setState({ selection: s.selection });
+  const back = () => getState().selection === copy && setState({ selection: s.selection, layerSet: s.layerSet, slotTarget: s.slotTarget });
   const r = await saveWithStandIns(
     snap.state,
     ops,
@@ -613,7 +613,10 @@ export const asPlanned = (shown: LayersPlan | null, act: (plan: LayersPlan | nul
 
 /** Move the layers selected together one place up or down, in one change (the selection alone: moveSelection). */
 export async function moveLayers(dir: -1 | 1, plan = planLayers()): Promise<void> {
-  if (waitsForEarly()) return afterEarly().then((ok) => (ok ? moveLayers(dir) : undefined));
+  if (waitsForEarly()) {
+    const set = getState().layerSet;
+    return afterEarly().then((ok) => (ok && getState().layerSet === set ? moveLayers(dir) : undefined));
+  }
   if (!plan?.several) return moveSelection(dir);
   const why = lockedGroup(plan.snap.state, plan.group);
   if (why) return toast(why, 'error');
@@ -626,7 +629,10 @@ export async function moveLayers(dir: -1 | 1, plan = planLayers()): Promise<void
 /** Duplicate the layers selected together: the copies go together after the last of them, and are selected (with
  *  keyboard focus, when `follow`: asked for from Layers). */
 export async function duplicateLayers(plan = planLayers(), follow = focusInLayers()): Promise<void> {
-  if (waitsForEarly()) return afterEarly().then((ok) => (ok ? duplicateLayers(planLayers(), follow) : undefined));
+  if (waitsForEarly()) {
+    const set = getState().layerSet;
+    return afterEarly().then((ok) => (ok && getState().layerSet === set ? duplicateLayers(planLayers(), follow) : undefined));
+  }
   if (!plan?.several) return duplicateSelection();
   const why = lockedGroup(plan.snap.state, plan.group, false);
   if (why) return toast(why, 'error');
@@ -670,7 +676,10 @@ export async function duplicateLayers(plan = planLayers(), follow = focusInLayer
 
 /** Delete the layers selected together, in one change, with an Undo beside its notice (the selection alone: deleteSelection). */
 export async function deleteLayers(plan = planLayers()): Promise<void> {
-  if (waitsForEarly()) return afterEarly().then((ok) => (ok ? deleteLayers() : undefined));
+  if (waitsForEarly()) {
+    const set = getState().layerSet;
+    return afterEarly().then((ok) => (ok && getState().layerSet === set ? deleteLayers() : undefined));
+  }
   if (!plan?.several) return deleteSelection();
   const why = lockedGroup(plan.snap.state, plan.group);
   if (why) return toast(why, 'error');
@@ -1114,7 +1123,8 @@ export async function insert(
   // Shown on the canvas at once (lib/stand-ins, #4593), and selected there with the arrival cue, unless the place was
   // said beside the button and must be checked first. Not made, or no longer shown: what was selected before is again,
   // unless the author has picked something else meanwhile.
-  const back = () => getState().selection === ref && setState({ selection: from.selection });
+  const back = () =>
+    getState().selection === ref && setState({ selection: from.selection, layerSet: from.layerSet, slotTarget: from.slotTarget });
   const view = (v: State) =>
     [
       v.snapshot?.workspaceKey,
@@ -1221,7 +1231,8 @@ export async function insertHere(
   const ref: ElementRef = { owner: at.owner, instancePath: [], nodeId: insertSelection(ops, named) };
   // Shown on the canvas at once (lib/stand-ins, #4593), and selected there with the arrival cue. Not made, or no longer
   // shown: what was selected before is again, unless the author has picked something else meanwhile.
-  const back = () => getState().selection === ref && setState({ selection: from.selection });
+  const back = () =>
+    getState().selection === ref && setState({ selection: from.selection, layerSet: from.layerSet, slotTarget: from.slotTarget });
   const r = await saveWithStandIns(
     snap.state,
     ops,

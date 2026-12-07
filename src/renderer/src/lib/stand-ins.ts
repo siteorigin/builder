@@ -328,6 +328,8 @@ export function setStandInSink(s: StandInSink | null): void {
   sink = s;
 }
 
+/** How long a change's stand-ins are waited for without word from the page: a moment past the page's own 15 s. */
+const STAND_IN_EXPIRES_MS = 16000;
 /** The changes shown whose save is on its way, by id: what the page said it shows of each goes to its saver. */
 const heard = new Map<string, (shown: number[] | null) => void>();
 /**
@@ -355,6 +357,8 @@ export async function saveWithStandIns<R extends Pick<ApplyResult, 'ok' | 'revis
   const entries = sink && state ? standInEntries(state, ops) : null;
   const on = !!entries && !!sink?.show(id, entries);
   const pending: Pending = { live: on };
+  // The page's word may never come (its document replaced, the save never answering): its stand-ins go by then.
+  const expiry = on ? setTimeout(() => heard.get(id)?.(null), STAND_IN_EXPIRES_MS) : undefined;
   if (on)
     heard.set(id, (at) => {
       if (!at) {
@@ -377,6 +381,7 @@ export async function saveWithStandIns<R extends Pick<ApplyResult, 'ok' | 'revis
     return r;
   } finally {
     pending.live = false;
+    clearTimeout(expiry);
     if (on) {
       heard.delete(id);
       if (r?.ok) sink?.handoff(id, r.revision);

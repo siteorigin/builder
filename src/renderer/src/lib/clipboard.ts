@@ -219,12 +219,19 @@ export function restoreHeldCopy() {
 /** The opening of the project shown now, or null while none is (or one is closing). */
 const openingNow = () => getState().snapshot?.workspaceKey || null;
 
-/** A Copy or Cut asked for while the selection is a new element waiting for its save (actions' afterEarly): it copies
- *  once the project has the element, and a Paste asked for meanwhile waits for it, so it pastes that copy. */
-let deferred: Promise<unknown> | null = null;
+/** The Copies and Cuts asked for while the selection is a new element waiting for its save (actions' afterEarly), in
+ *  the order asked: each copies once the project has the element (true), or not at all (false). A Paste asked for
+ *  meanwhile waits for those before it, so it pastes their copy, and only while the author is still where they pressed. */
+let deferred: Promise<boolean> | null = null;
 function defer(run: () => unknown): true {
-  const d: Promise<unknown> = afterEarly()
-    .then((ok) => (ok ? run() : undefined))
+  const before = deferred ?? Promise.resolve(true);
+  const wait = afterEarly();
+  const d: Promise<boolean> = Promise.all([before, wait])
+    .then(([, ok]) => {
+      if (ok) run();
+      return ok;
+    })
+    .catch(() => false)
     .finally(() => {
       if (deferred === d) deferred = null;
     });
@@ -427,8 +434,14 @@ export function copyComponent(definitionId: string): boolean {
 export function pasteCopy(follow = focusInLayers()): boolean {
   const opening = openingNow();
   if (!opening) return false;
-  // A Copy or Cut asked for just before is pasted, once it has been taken.
-  if (deferred) return (void deferred.then(() => pasteCopy(follow)), true);
+  // A Copy or Cut asked for just before is pasted once it has been taken: not if it was dropped, or the author has
+  // moved on meanwhile.
+  if (deferred) {
+    const pressed = getState();
+    const owner = currentOwner();
+    void deferred.then((ok) => ok && unmovedSince(pressed, owner, opening) && pasteCopy(follow));
+    return true;
+  }
   leaveOtherOpenings(opening);
   // A copy that was refused is not one to paste (it has said so); a refused latest one falls back to the copy before it.
   if (copied && latest()) {

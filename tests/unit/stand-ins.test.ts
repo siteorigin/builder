@@ -4,7 +4,7 @@
  * how the page stands in for it meanwhile (built like it with the styles it will have, copied from what it shows, or
  * its place kept for a bar).
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { EditOperation } from '@shared/ops';
 import type { ElementRef, OwnerRef, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
@@ -370,8 +370,52 @@ describe('saving with stand-ins', () => {
       );
       expect(sent).toHaveLength(2);
       expect(heard).toEqual([[sent[1]]]);
+      await saveWithStandIns(
+        p.state,
+        ops,
+        async () => {
+          standInReport(id, [0, 1]);
+          return { ok: true as const, revision: 4 };
+        },
+        (shown) => heard.push(shown)
+      );
+      expect(heard.at(-1)).toEqual(sent);
     } finally {
       setStandInSink(null);
+    }
+  });
+
+  it('lets the stand-ins go when the page never says so and the save never answers', async () => {
+    vi.useFakeTimers();
+    const p = page();
+    const ops: EditOperation[] = [{ type: 'node.duplicate', owner: p.owner, nodeId: p.a, newNodeId: 'n_copy9' }];
+    let id = '';
+    const log: string[] = [];
+    setStandInSink({ show: (i) => ((id = i), true), handoff: () => log.push('handoff'), clear: () => log.push('clear') });
+    try {
+      const picked: ElementRef = { owner: p.owner, instancePath: [], nodeId: 'n_copy9' };
+      let answer!: (r: { ok: true; revision: number }) => void;
+      const saving = saveWithStandIns(
+        p.state,
+        ops,
+        () => new Promise((r) => (answer = r)),
+        (shown) => selectEarly(picked, shown[0].desc),
+        () => log.push('gone')
+      );
+      standInReport(id, [0]);
+      expect(earlyPending(picked)).toBe(true);
+      // The page's document was replaced, say: no word of its stand-ins comes.
+      await vi.advanceTimersByTimeAsync(15000);
+      expect(log).toEqual([]);
+      await vi.advanceTimersByTimeAsync(1500);
+      expect(log).toEqual(['gone']);
+      expect(earlyPending(picked)).toBe(false);
+      answer({ ok: true, revision: 5 });
+      await saving;
+      expect(log).toEqual(['gone', 'handoff']);
+    } finally {
+      setStandInSink(null);
+      vi.useRealTimers();
     }
   });
 

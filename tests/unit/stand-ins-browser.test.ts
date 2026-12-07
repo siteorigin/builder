@@ -375,6 +375,21 @@ describe.skipIf(!browserInstalled)('the page’s side of an element inserted or 
     await inFrame(`doc.getElementById('page').innerHTML = ''; await new Promise((r) => queueMicrotask(r));`);
     await settle();
     expect(await ended()).toEqual([lost]);
+    // The page renders the element itself somewhere else, and nothing where its stand-in was: not gone.
+    await inFrame(
+      `doc.getElementById('page').innerHTML = '<section data-so-ctx="page:p" data-so-node="a">A</section><section data-so-ctx="page:p" data-so-node="b">B</section>';`
+    );
+    await send('standIn', {
+      id: `s${++n}`,
+      entries: [{ desc: d('e'), to: [d('a'), d('e'), d('b')], at: 1, into: null, el: heading('e') }]
+    });
+    await inFrame(`
+      doc.getElementById('faqs').insertAdjacentHTML('beforeend', '<h2 data-so-ctx="page:p" data-so-node="e">E</h2>');
+      doc.getElementById('page').innerHTML = '';
+      await new Promise((r) => queueMicrotask(r));
+    `);
+    await settle();
+    expect(await ended()).toEqual([lost]);
     // Preview takes the rest away, and says so.
     await send('standIn', {
       id: `s${++n}`,
@@ -503,17 +518,19 @@ describe.skipIf(!browserInstalled)('the page’s side of an element inserted or 
       doc.getElementById('page').insertAdjacentHTML('beforeend',
         '<section data-so-ctx="page:p" data-so-node="w"><div><p><so-widget>W</so-widget></p></div></section>' +
         '<section data-so-ctx="page:p" data-so-node="u"><so-later>L</so-later></section>' +
-        '<section data-so-ctx="page:p" data-so-node="v"><button is="so-fancy">B</button></section>');
+        '<section data-so-ctx="page:p" data-so-node="v"><button is="so-fancy">B</button></section>' +
+        '<so-card data-so-ctx="page:p" data-so-node="t">T</so-card>');
       return window.widgets;
     `);
     expect(started).toBe(1);
-    const list = [d('w'), d('w2'), d('u'), d('u2'), d('v'), d('v2')];
+    const list = [d('w'), d('w2'), d('u'), d('u2'), d('v'), d('v2'), d('t'), d('t2')];
     await send('standIn', {
       id: `s${++n}`,
       entries: [
         { desc: d('w2'), to: list, at: 1, into: null, clone: [d('w')] },
         { desc: d('u2'), to: list, at: 3, into: null, clone: [d('u')] },
-        { desc: d('v2'), to: list, at: 5, into: null, clone: [d('v')] }
+        { desc: d('v2'), to: list, at: 5, into: null, clone: [d('v')] },
+        { desc: d('t2'), to: list, at: 7, into: null, clone: [d('t')] }
       ]
     });
     expect(await inFrame(`return { standIns: doc.querySelectorAll('[data-so-stand-in]').length, widgets: window.widgets };`)).toEqual({
@@ -524,10 +541,11 @@ describe.skipIf(!browserInstalled)('the page’s side of an element inserted or 
 
   it('copies a form whose controls are named as the form’s own properties', async () => {
     await inFrame(`doc.getElementById('page').insertAdjacentHTML('beforeend',
-      '<section data-so-ctx="page:p" data-so-node="f"><form id="sign"><input name="attributes"><input name="id"></form></section>');`);
+      '<section data-so-ctx="page:p" data-so-node="f"><form id="sign" onsubmit="window.sent = true"><input name="attributes"><input name="id"><input name="removeAttribute"></form></section>');`);
     await send('standIn', { id: `s${++n}`, entries: [{ desc: d('f2'), to: [d('f'), d('f2')], at: 1, into: null, clone: [d('f')] }] });
     expect(await shown('#page section')).toEqual(['a', 'b', 'c', 'f', 'f2*']);
     expect(await inFrame(`return doc.querySelector('[data-so-stand-in] form').getAttribute('id');`)).toMatch(/^sign--so-stand-in-\d+$/);
+    expect(await inFrame(`return doc.querySelector('[data-so-stand-in] form').hasAttribute('onsubmit');`)).toBe(false);
   });
 
   it('gives a built stand-in the styles the page will have for it, which go with it, and draws an icon as the page does', async () => {

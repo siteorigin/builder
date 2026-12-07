@@ -214,9 +214,9 @@ function copyOf(b, candidates, items) {
     const el = els.find((x) => itemsOf(x) === items) ?? els[0];
     if (!el) continue;
     const unit = outer(el);
-    if (!copyable(unit)) continue;
     let copy;
     try {
+      if (!copyable(unit)) continue;
       copy = copyUnit(unit, b.forms, `--so-stand-in-${++copies}`);
     } catch {
       continue;
@@ -319,12 +319,19 @@ function unplace(p) {
 /** Whether what `p` stands for is still where it was put: a stand-in, or the place its bar marks. */
 const stillThere = (p) => (p.el ? p.el.isConnected : p.parent.isConnected && (!p.before || p.before.parentNode === p.parent));
 
+/** The editor hears, once, that a change it shows is gone before its save was handed over. */
+function tell(b) {
+  if (b.told) return;
+  b.told = true;
+  send('standInShown', { id: b.id, ended: true });
+}
+
 /**
- * Take a change off the page: its stand-ins, bars, marks, styles and forms. `tell`: ended by anything but the editor's
+ * Take a change off the page: its stand-ins, bars, marks, styles and forms. `said`: ended by anything but the editor's
  * word or the page showing every element itself (its time running out, a build error, Preview, another page, the page
  * taking a stand-in away for good), which the editor hears: it may have selected an element no longer shown.
  */
-function end(b, tell = false) {
+function end(b, said = false) {
   shown.delete(b.id);
   clearTimeout(b.timer);
   clearTimeout(b.grace);
@@ -339,7 +346,7 @@ function end(b, tell = false) {
     for (const el of document.querySelectorAll(`[${STAND_IN_INTO}]`)) el.removeAttribute(STAND_IN_INTO);
     for (const el of document.querySelectorAll(`[${STAND_IN_BAR}], [${STAND_IN_CSS}]`)) el.remove();
   }
-  if (tell) send('standInShown', { id: b.id, ended: true });
+  if (said) tell(b);
   scheduleRects();
 }
 /** Take every change off the page (Preview, a build error, another page). */
@@ -398,15 +405,12 @@ export function reconcileStandIns() {
       if (lost && ++e.tries <= TRIES) place(b, e);
       if (!e.placed.length) {
         e.done = true;
-        // Taken away, and not to be shown again, with the page showing the element nowhere.
-        if (lost && !ownEls(e.spec.desc).length) e.gone = true;
+        // Taken away, and not to be shown again, with the page showing the element nowhere: said at once, whatever
+        // else of the change still shows.
+        if (lost && !ownEls(e.spec.desc).length) tell(b);
       }
     }
-    if (b.entries.every((e) => e.done))
-      end(
-        b,
-        b.entries.some((e) => e.gone)
-      );
+    if (b.entries.every((e) => e.done)) end(b);
     else if (b.barsShown) drawBars(b);
   }
 }
@@ -484,7 +488,8 @@ export function standInMessage(p, current) {
   const made = {
     id,
     navigationId: bridge.navigationId,
-    entries: entries.map((spec) => ({ spec, placed: [], rows: new Set(), tries: 0, done: false, gone: false })),
+    entries: entries.map((spec) => ({ spec, placed: [], rows: new Set(), tries: 0, done: false })),
+    told: false,
     until: null,
     timer: 0,
     grace: 0,
