@@ -165,6 +165,20 @@ describe.skipIf(!browserInstalled)('Find and replace for a live session’s gues
     expect(await details.innerText()).toContain('for the host only');
   });
 
+  it('offers Whole word beside Match case: a short search stops matching inside longer words (#4142)', async () => {
+    await open('copy-editor', false, { initial: 'Fri' });
+    const inFridays = page.locator('li.find-match', { hasText: 'fires on Fridays' });
+    await expect.poll(() => inFridays.count()).toBeGreaterThan(0);
+    const dialog = page.getByRole('dialog');
+    await dialog.getByLabel('Whole word').check();
+    await expect.poll(() => inFridays.count()).toBe(0);
+    // It combines with Match case, and both can be turned off again.
+    await dialog.getByLabel('Match case').check();
+    expect(await dialog.getByLabel('Whole word').isChecked()).toBe(true);
+    await dialog.getByLabel('Whole word').uncheck();
+    await expect.poll(() => inFridays.count()).toBeGreaterThan(0);
+  });
+
   it('holds a paused copy editor’s Replace, keeping its choices', async () => {
     await open('copy-editor', true);
     await replaceWith('Birch');
