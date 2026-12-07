@@ -45,6 +45,14 @@ export function RenameOffer() {
     focusedCard.current = null;
     if (!document.activeElement || document.activeElement === document.body) handOffNoticeFocus(el);
   }, [visible]);
+  // An update that did not go through keeps the card: focus that dropped as its buttons were disabled goes back to its
+  // answer, never staying on the page.
+  useEffect(() => {
+    const el = focusedCard.current;
+    if (busy || !el?.isConnected) return;
+    if (document.activeElement && document.activeElement !== document.body) return;
+    (el.querySelector<HTMLElement>('.btn-primary:not(:disabled)') ?? el.querySelector<HTMLElement>('button:not(:disabled)'))?.focus();
+  }, [busy]);
   if (!here || !offer || !snap || !page || !found.length) return null;
   const ticked = (key: string, preselect: boolean) => ticks.get(key) ?? preselect;
   const picked = found.filter((l) => ticked(l.key, l.preselect));

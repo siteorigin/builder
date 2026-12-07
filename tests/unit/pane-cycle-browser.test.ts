@@ -46,6 +46,7 @@ const PAGE = `<!doctype html><meta charset="utf-8"><body>
 <div class="toasts">
   <div class="toast-group" role="status"><div class="toast"><span>Page renamed</span><button id="undo">Undo</button><button class="toast-dismiss" id="dismiss">Dismiss</button></div></div>
   <div class="toast held" tabindex="-1" id="saving" hidden><span>Saving your edit</span></div>
+  <div class="toast held" tabindex="-1" id="held" hidden><button class="btn" id="held-discard">Discard</button><button class="btn btn-primary" id="held-apply">Apply my edit</button></div>
   <div class="toast rename-offer" role="group" id="offer" hidden><ul><li><label><input type="checkbox" id="offer-tick" checked>Footer link</label></li></ul><button class="btn btn-primary" id="offer-update">Update label</button><button class="btn" id="offer-keep">Keep as they are</button></div>
   <div class="toast live-request" role="group" id="request" hidden><button class="btn btn-primary" id="request-let-in">Let in</button><button class="btn" id="request-decline">Decline</button></div>
 </div>
@@ -305,6 +306,10 @@ describe.skipIf(!browserInstalled)('F6 moves between the editor’s panes', { ti
     await page.evaluate(`document.getElementById('request').hidden = false`);
     await page.locator('#rail-inspect').focus();
     expect(await walk('F6', 1)).toEqual(['request-let-in']);
+    // An edit held back instead: its expected answer, though Discard comes first.
+    await page.evaluate(`document.getElementById('request').hidden = true; document.getElementById('held').hidden = false`);
+    await page.locator('#rail-inspect').focus();
+    expect(await walk('F6', 1)).toEqual(['held-apply']);
   });
 
   it('does nothing outside the editor', async () => {
