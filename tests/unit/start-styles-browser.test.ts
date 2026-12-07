@@ -174,9 +174,16 @@ describe.skipIf(!browserInstalled)('starting styles in the Inspector (#4172)', {
     await textStyle.selectOption('token:text.h3');
     await expect.poll(async () => home(await project()).nodes.n_heading01.styles).toEqual({ base: { textStyle: { token: 'text.h3' } } });
     await expect.poll(() => count().textContent()).toBe('1 change');
-    expect(await scopes().getByRole('radio', { name: /^All sizes/ }).locator('.style-scope-dot').count()).toBe(1);
+    expect(
+      await scopes()
+        .getByRole('radio', { name: /^All sizes/ })
+        .locator('.style-scope-dot')
+        .count()
+    ).toBe(1);
     // The row's reset goes back to Heading 2, as the element started.
-    await row('textStyle').getByRole('button', { name: /^Reset Text style to Heading 2/ }).click();
+    await row('textStyle')
+      .getByRole('button', { name: /^Reset Text style to Heading 2/ })
+      .click();
     await expect.poll(async () => home(await project()).nodes.n_heading01.styles).toEqual({ base: { textStyle: { token: 'text.h2' } } });
     expect((await sent()).at(-1)).toMatchObject({
       type: 'node.setStyle',

@@ -202,7 +202,9 @@ describe('a basic element straight from Insert', () => {
   it('takes starting styles only for a basic element, checked as the Inspector checks a style', () => {
     const { s, owner } = blank();
     expect(() =>
-      applyOperations(s, [{ type: 'node.insert', owner, ...at(owner), componentId: 'layout.section', startStyles: { base: { gap: '1rem' } } }])
+      applyOperations(s, [
+        { type: 'node.insert', owner, ...at(owner), componentId: 'layout.section', startStyles: { base: { gap: '1rem' } } }
+      ])
     ).toThrow(/Only a basic element starts with styles/);
     expect(() =>
       applyOperations(s, [{ type: 'node.insert', owner, ...at(owner), primitive: 'grid', startStyles: { base: { columns: 'lots' } } }])
@@ -303,7 +305,9 @@ describe('content from a theme', () => {
   it('starts a new collection’s layout, and a new page from a layout, with no changes', () => {
     const s = createStarterState('blank', 'Test Studio', false, 'foundation');
     let r = applyOperations(s, [{ type: 'collection.create', collectionId: 'notes', name: 'Notes', kind: 'editorial' }]);
-    const template = Object.values(r.state.collections.notes.settings.template?.nodes ?? {}).filter((n) => n.kind !== 'instance' && n.styles);
+    const template = Object.values(r.state.collections.notes.settings.template?.nodes ?? {}).filter(
+      (n) => n.kind !== 'instance' && n.styles
+    );
     expect(template.length).toBeGreaterThan(0);
     for (const n of template) expect(changesOf(n)).toBe(0);
     r = applyOperations(r.state, [{ type: 'page.create', title: 'Loose', route: '/loose/', layoutId: 'loose-page' }]);

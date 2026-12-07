@@ -456,7 +456,15 @@ export function nodeInsert(state: ProjectState, op: Op<'node.insert'>): OpResult
     for (const [key, props] of Object.entries(op.startStyles)) {
       const at = parseStyleScopeKey(key) ?? fail(`"${key}" is not a size or a size and state.`);
       for (const [property, value] of Object.entries(props))
-        nodeSetStyle(state, { type: 'node.setStyle', owner: op.owner, nodeId: nodes[0].id, scope: at.scope, state: at.state, property, value });
+        nodeSetStyle(state, {
+          type: 'node.setStyle',
+          owner: op.owner,
+          nodeId: nodes[0].id,
+          scope: at.scope,
+          state: at.state,
+          property,
+          value
+        });
     }
     withStartStyles(nodes[0]);
   }
@@ -1200,7 +1208,18 @@ export function nodePaste(state: ProjectState, op: Op<'node.paste'>, clip: Clipb
     for (const t of styleTokens(n)) if (!tokens.has(t)) gone(`uses the site style "${t}"`);
     // How it started names a site style this project lacks: its reset could not bring that back, so every rule it has
     // counts as a change here (#4172).
-    if (n.kind !== 'instance' && Object.values(n.startStyles ?? {}).some((sc) => Object.values(sc ?? {}).some((v) => !!v && typeof v === 'object' && typeof (v as { token?: unknown }).token === 'string' && !tokens.has((v as { token: string }).token))))
+    if (
+      n.kind !== 'instance' &&
+      Object.values(n.startStyles ?? {}).some((sc) =>
+        Object.values(sc ?? {}).some(
+          (v) =>
+            !!v &&
+            typeof v === 'object' &&
+            typeof (v as { token?: unknown }).token === 'string' &&
+            !tokens.has((v as { token: string }).token)
+        )
+      )
+    )
       delete n.startStyles;
   }
   // Several copied together go in their order, from the place asked for (or each at the end).
