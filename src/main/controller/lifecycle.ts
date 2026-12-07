@@ -259,8 +259,7 @@ const PACKAGES_BUSY = 'The project’s packages are already being changed. Wait 
 const PACKAGES_STOPPED = 'Stopped. Nothing was changed.';
 /** Package work the author stopped once the files were written (#4634): they are put back. */
 const PACKAGES_STOPPED_LATE = 'Stopped.';
-const ROLLBACK_CHANGED =
-  'The project’s build settings changed after the change was made, so the package files weren’t put back over them.';
+const ROLLBACK_CHANGED = 'The project’s build settings changed after the change was made, so the package files weren’t put back over them.';
 const TOOLS_NOT_SET = ', but the website tools couldn’t be set up for them: Project health says why';
 /** The steps of a change to the project's packages, in order (#4634); putting the files back takes the last one's place. */
 const PACKAGE_STEPS: readonly PackageChangePhase[] = ['resolving', 'installing', 'verifying'];
@@ -304,7 +303,8 @@ interface PackageUndo {
 
 /** What was asked, as the review is titled (#4634). */
 function reviewTitle(reqs: readonly PackageAsk[], batch: boolean): string {
-  if (batch) return `Update ${reqs.length === 1 ? 'the project’s package' : `the project’s ${reqs.length} packages`} to their latest versions`;
+  if (batch)
+    return `Update ${reqs.length === 1 ? 'the project’s package' : `the project’s ${reqs.length} packages`} to their latest versions`;
   const { verb, name } = reqs[0];
   return verb === 'remove' ? `Remove “${name}”` : verb === 'add' ? `Add “${name}”` : `Update “${name}”`;
 }
@@ -313,7 +313,9 @@ function reviewTitle(reqs: readonly PackageAsk[], batch: boolean): string {
 function changeDone(reqs: readonly PackageAsk[], batch: boolean, files: PackageFiles, diff: readonly PackageDiffEntry[]): string {
   if (batch) {
     const n = diff.filter((d) => d.change === 'changed').length;
-    return n ? `Updated ${n === 1 ? '1 package' : `${n} packages`} to their latest versions.` : 'Updated the packages the project’s packages use.';
+    return n
+      ? `Updated ${n === 1 ? '1 package' : `${n} packages`} to their latest versions.`
+      : 'Updated the packages the project’s packages use.';
   }
   const { verb, name } = reqs[0];
   if (verb === 'remove') return `Removed “${name}”.`;
@@ -4087,35 +4089,38 @@ export class ProjectLifecycle {
     return work;
   }
 
-  /** Package work ended: its last progress is sent, and nothing more. */
+  /** Package work ended: output still waiting to be sent is sent, and nothing more. */
   private endPackageWork(work: PackageWork) {
-    if (work.timer) clearTimeout(work.timer);
-    work.timer = null;
+    if (work.timer) {
+      clearTimeout(work.timer);
+      this.sendPackageProgress(work);
+    }
     if (this.packageWork === work) this.packageWork = null;
   }
 
   /** Tell the editor where `work` has got to: at once for a new step, else at most every PROGRESS_EVERY_MS for its log. */
   private packageProgress(work: PackageWork, phase?: PackageChangePhase) {
-    const send = () => {
-      work.timer = null;
-      if (this.packageWork !== work) return;
-      this.context.send('packages:progress', {
-        opening: work.opening,
-        id: work.id,
-        phase: work.phase,
-        step: PACKAGE_STEPS.indexOf(work.phase === 'restoring' ? 'verifying' : work.phase) + 1,
-        total: PACKAGE_STEPS.length,
-        log: work.log.text(),
-        trimmed: work.log.trimmed,
-        cancellable: work.cancellable
-      } satisfies PackageChangeProgress);
-    };
+    if (this.packageWork !== work) return;
     if (phase) {
       work.phase = phase;
       if (work.timer) clearTimeout(work.timer);
-      return send();
+      return this.sendPackageProgress(work);
     }
-    work.timer ??= setTimeout(send, PROGRESS_EVERY_MS);
+    work.timer ??= setTimeout(() => this.sendPackageProgress(work), PROGRESS_EVERY_MS);
+  }
+
+  private sendPackageProgress(work: PackageWork) {
+    work.timer = null;
+    this.context.send('packages:progress', {
+      opening: work.opening,
+      id: work.id,
+      phase: work.phase,
+      step: PACKAGE_STEPS.indexOf(work.phase === 'restoring' ? 'verifying' : work.phase) + 1,
+      total: PACKAGE_STEPS.length,
+      log: work.log.text(),
+      trimmed: work.log.trimmed,
+      cancellable: work.cancellable
+    } satisfies PackageChangeProgress);
   }
 
   /** npm's line for `work`'s log, cleaned of secrets before it is kept. */
@@ -4144,11 +4149,11 @@ export class ProjectLifecycle {
   async reviewPackageChange(change: unknown, opening: unknown, id: unknown): Promise<PackageReviewResult> {
     const s = this.context.session;
     if (!s || typeof opening !== 'string' || opening !== this.workspaceKey) return { ok: false, message: PACKAGES_CLOSED };
+    const work = this.beginPackageWork(s, opening, id);
+    if (!work) return { ok: false, message: PACKAGES_BUSY };
     // A new review lets go of the one before, and of putting back the change before it.
     this.packageReviews.delete(s);
     this.packageUndos.delete(s);
-    const work = this.beginPackageWork(s, opening, id);
-    if (!work) return { ok: false, message: PACKAGES_BUSY };
     let result: PackageReviewResult = { ok: false, message: PACKAGES_CLOSED };
     try {
       this.packageProgress(work, 'resolving');
@@ -4161,7 +4166,12 @@ export class ProjectLifecycle {
     return result;
   }
 
-  private async reviewPackageChangeNow(s: ProjectSession, opening: string, change: unknown, work: PackageWork): Promise<PackageReviewResult> {
+  private async reviewPackageChangeNow(
+    s: ProjectSession,
+    opening: string,
+    change: unknown,
+    work: PackageWork
+  ): Promise<PackageReviewResult> {
     const closed = { ok: false as const, message: PACKAGES_CLOSED };
     // Registered before anything is waited for: a close or takeover from here on stops npm (prepareAbort), as it stops
     // an install, and so does a stop of the author's (cancelPackageChange).
@@ -4333,7 +4343,16 @@ export class ProjectLifecycle {
       if (work.abort.signal.aborted) return await this.putBack(s, opening, undo, work, PACKAGES_STOPPED_LATE);
       const problems = check.problems.filter((p) => !baseline.has(p));
       if (problems.length)
-        return { ...(await this.putBack(s, opening, undo, work, 'The code components’ imports were checked against the change, and some no longer work.')), problems };
+        return {
+          ...(await this.putBack(
+            s,
+            opening,
+            undo,
+            work,
+            'The code components’ imports were checked against the change, and some no longer work.'
+          )),
+          problems
+        };
       // Checked last with nothing waited for after it: a stop that came in time puts the change back, one after it is too late.
       if (work.abort.signal.aborted) return await this.putBack(s, opening, undo, work, PACKAGES_STOPPED_LATE);
       work.cancellable = false;
@@ -4366,9 +4385,20 @@ export class ProjectLifecycle {
    * Put the package files back as they were before the change `undo` made (#4634), for `why`, and say how that went.
    * No stop is taken from here.
    */
-  private async putBack(s: ProjectSession, opening: string, undo: PackageUndo, work: PackageWork, why: string): Promise<PackageChangeResult> {
+  private async putBack(
+    s: ProjectSession,
+    opening: string,
+    undo: PackageUndo,
+    work: PackageWork,
+    why: string
+  ): Promise<PackageChangeResult> {
     const r = await this.restorePackageFiles(s, opening, undo, work);
-    if (r.ok) return { ok: false, message: `${why} The package files were put back as they were${r.toolsSet ? '' : TOOLS_NOT_SET}.`, rolledBack: true };
+    if (r.ok)
+      return {
+        ok: false,
+        message: `${why} The package files were put back as they were${r.toolsSet ? '' : TOOLS_NOT_SET}.`,
+        rolledBack: true
+      };
     return { ok: false, message: `${why} ${r.message}`, ...(r.stillDiffer?.length ? { stillDiffer: r.stillDiffer } : {}) };
   }
 
@@ -4391,7 +4421,11 @@ export class ProjectLifecycle {
         if (this.context.session !== s || this.workspaceKey !== opening || this.closing) return;
         const r = await this.restorePackageFiles(s, opening, kept, work);
         result = r.ok
-          ? { ok: true, message: `Rolled the change back: the package files are as they were${r.toolsSet ? '' : TOOLS_NOT_SET}.`, rolledBack: true }
+          ? {
+              ok: true,
+              message: `Rolled the change back: the package files are as they were${r.toolsSet ? '' : TOOLS_NOT_SET}.`,
+              rolledBack: true
+            }
           : { ok: false, message: r.message, ...(r.stillDiffer?.length ? { stillDiffer: r.stillDiffer } : {}) };
         if (this.context.session === s && this.workspaceKey === opening && !this.closing) await this.startRuntimeNow();
       });

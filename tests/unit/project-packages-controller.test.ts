@@ -21,6 +21,7 @@ import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { PackageChangeProgress } from '@shared/api';
 import type { ProjectCheckRun } from '@shared/code-workspace';
 import { IPC, type IpcChannel } from '@shared/ipc-contract';
 
@@ -95,8 +96,9 @@ vi.mock('../../src/main/runtime/manager', async () => {
     // Set up while the marker the install leaves is for the package files as they are, as the real check has it.
     dependenciesReady: async (dir: string) =>
       existsSync(marker(dir)) && JSON.parse(readFileSync(marker(dir), 'utf8')).lockHash === lockHash(dir),
-    prepareDependencies: async (dir: string) => {
+    prepareDependencies: async (dir: string, onLine: (line: string) => void) => {
       npm.installs++;
+      onLine('npm warn deprecated old@1.0.0');
       npm.duringInstall?.(dir);
       if (npm.installFails) throw new Error('npm error network: the package could not be downloaded');
       mkdirSync(join(dir, '.siteorigin', 'cache'), { recursive: true });
@@ -107,9 +109,12 @@ vi.mock('../../src/main/runtime/manager', async () => {
       command: string,
       options: string[],
       spec: string,
-      signal?: AbortSignal
+      signal?: AbortSignal,
+      opts: { onLine?: (line: string) => void } = {}
     ) => {
       npm.runs.push({ command, options, spec, files });
+      opts.onLine?.(`npm http fetch GET 200 https://me:hunter22@registry.example.com/zod?token=s3cret 12ms`);
+      opts.onLine?.('added 1 package in 1s');
       // Stopped, it ends at once (npm's process is killed), held or not.
       if (npm.hold) await Promise.race([npm.hold, new Promise((stop) => signal?.addEventListener('abort', stop))]);
       if (signal?.aborted) {
@@ -173,6 +178,7 @@ afterEach(async () => {
   for (const c of controllers.splice(0)) await c.close();
   dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }));
   settings.trusted.clear();
+  sent.splice(0);
   Object.assign(settings, { developerMode: true, trusts: 0 });
   Object.assign(npm, { runs: [], answer: null, fail: null, hold: null, aborted: 0, installs: 0, duringInstall: null, installFails: false });
 });
@@ -182,7 +188,19 @@ const until = async (what: () => boolean) => {
   expect(what()).toBe(true);
 };
 
-const editor = { isDestroyed: () => false, webContents: { isDestroyed: () => false, send: () => undefined } };
+/** What the editor was sent, by channel. */
+const sent: Array<[string, unknown]> = [];
+const editor = {
+  isDestroyed: () => false,
+  webContents: { isDestroyed: () => false, send: (channel: string, payload: unknown) => void sent.push([channel, payload]) }
+};
+
+/** A change to the packages as the dialog makes it (#4634): worked out for review, then applied as reviewed. */
+async function changePackage(c: InstanceType<typeof Controller>, change: unknown, opening: string) {
+  const r = await c.reviewPackageChange(change, opening, 'review');
+  if (!r.ok || !r.review) return r;
+  return c.applyPackageChange(opening, r.review.token, 'apply');
+}
 
 /** What npm makes of the files for `zod@4.1.0`: the dependency in package.json and the lock, as `--save-exact` saves it. */
 const addZod = (files: Files): Files => {
@@ -222,8 +240,8 @@ describe('changing the project’s npm packages (#1480)', () => {
     const installs = npm.installs;
     npm.answer = addZod;
     const before = { pkg: read('package.json'), lock: read('package-lock.json') };
-    const r = await c.changeProjectPackage({ add: 'zod@4.1.0' }, opening);
-    expect(r).toEqual({ ok: true, message: 'Added “zod” 4.1.0.' });
+    const r = await changePackage(c, { add: 'zod@4.1.0' }, opening);
+    expect(r).toEqual({ ok: true, message: 'Added “zod” 4.1.0.', undo: expect.any(String) });
     // npm was asked for a registry install pinned to the version it gets, from the project's files as they were.
     expect(npm.runs).toHaveLength(1);
     expect(npm.runs[0]).toMatchObject({
@@ -266,7 +284,7 @@ describe('changing the project’s npm packages (#1480)', () => {
     const installs = npm.installs;
     const before = { pkg: read('package.json'), lock: read('package-lock.json') };
     npm.fail = Object.assign(new Error('Installing dependencies failed (exit 1). npm error 404 Not Found'), { code: 'E404' });
-    const r = await c.changeProjectPackage({ add: 'zodd' }, opening);
+    const r = await changePackage(c, { add: 'zodd' }, opening);
     expect(r).toEqual({ ok: false, message: 'npm has no package called “zodd”. Check its name, then try again.' });
     expect(read('package.json')).toBe(before.pkg);
     expect(read('package-lock.json')).toBe(before.lock);
@@ -277,17 +295,17 @@ describe('changing the project’s npm packages (#1480)', () => {
   it('refuses a change outside Developer mode, to the website’s own tools, and to build settings changed outside the app', async () => {
     const { c, dir, opening } = await opened();
     settings.developerMode = false;
-    expect((await c.changeProjectPackage({ add: 'zod' }, opening)).message).toMatch(/Developer mode/);
+    expect((await changePackage(c, { add: 'zod' }, opening)).message).toMatch(/Developer mode/);
     expect((await c.projectPackages()).locked).toMatch(/Developer mode/);
     settings.developerMode = true;
-    expect((await c.changeProjectPackage({ add: 'svelte@latest' }, opening)).message).toMatch(/one of the website’s own tools/);
-    expect((await c.changeProjectPackage({ remove: 'vite' }, opening)).message).toMatch(/one of the website’s own tools/);
-    expect((await c.changeProjectPackage({ add: 'github:sveltejs/svelte' }, opening)).message).toMatch(/isn’t a package from npm/);
-    expect((await c.changeProjectPackage({ remove: 'zod' }, opening)).message).toBe('The project doesn’t have the package “zod”.');
+    expect((await changePackage(c, { add: 'svelte@latest' }, opening)).message).toMatch(/one of the website’s own tools/);
+    expect((await changePackage(c, { remove: 'vite' }, opening)).message).toMatch(/one of the website’s own tools/);
+    expect((await changePackage(c, { add: 'github:sveltejs/svelte' }, opening)).message).toMatch(/isn’t a package from npm/);
+    expect((await changePackage(c, { remove: 'zod' }, opening)).message).toBe('The project doesn’t have the package “zod”.');
     // Settings edited elsewhere: reviewed on reopening, never changed further (nor trusted) from here.
     writeFileSync(join(dir, 'vite.config.js'), 'export default {};\n');
     const trusts = settings.trusts;
-    expect((await c.changeProjectPackage({ add: 'zod' }, opening)).message).toMatch(/build settings changed outside SiteOrigin Builder/);
+    expect((await changePackage(c, { add: 'zod' }, opening)).message).toMatch(/build settings changed outside SiteOrigin Builder/);
     expect((await c.projectPackages()).locked).toMatch(/build settings changed outside SiteOrigin Builder/);
     expect(npm.runs).toEqual([]);
     expect(settings.trusts).toBe(trusts);
@@ -300,7 +318,7 @@ describe('changing the project’s npm packages (#1480)', () => {
     npm.hold = new Promise<void>((r) => (release = r));
     const before = read('package.json');
     const trusts = settings.trusts;
-    const changing = c.changeProjectPackage({ add: 'zod@4.1.0' }, opening);
+    const changing = changePackage(c, { add: 'zod@4.1.0' }, opening);
     await until(() => npm.runs.length === 1);
     writeFileSync(join(dir, 'vite.config.js'), 'export default { plugins: [] };\n');
     release();
@@ -324,7 +342,7 @@ describe('changing the project’s npm packages (#1480)', () => {
         file === 'package.json'
           ? read('package.json').replace('"private": true', '"private": true, "description": "mine"')
           : 'registry=https://registry.example.com/\n';
-      const changing = c.changeProjectPackage({ add: 'zod@4.1.0' }, opening);
+      const changing = changePackage(c, { add: 'zod@4.1.0' }, opening);
       await until(() => npm.runs.length === 1);
       writeFileSync(join(dir, file), edited);
       const lock = read('package-lock.json');
@@ -339,14 +357,14 @@ describe('changing the project’s npm packages (#1480)', () => {
     const before = read('package.json');
     // npm settings of the author's own (save=false) leave the files as they were, and npm still succeeds.
     npm.answer = (files) => files;
-    expect(await c.changeProjectPackage({ add: 'zod' }, opening)).toEqual({
+    expect(await changePackage(c, { add: 'zod' }, opening)).toEqual({
       ok: false,
       message: 'npm didn’t change the project’s package files for “zod”, so nothing was changed. Check the project’s npm settings (.npmrc).'
     });
     npm.answer = addZod;
     let release = () => {};
     npm.hold = new Promise<void>((r) => (release = r));
-    const changing = c.changeProjectPackage({ add: 'zod@4.1.0' }, opening);
+    const changing = changePackage(c, { add: 'zod@4.1.0' }, opening);
     await until(() => npm.runs.length === 2);
     settings.developerMode = false;
     release();
@@ -376,7 +394,7 @@ describe('changing the project’s npm packages (#1480)', () => {
       next.dependencies = { three: '0.171.0' };
       return { 'package.json': JSON.stringify(next), 'package-lock.json': files['package-lock.json'] };
     };
-    expect((await c.changeProjectPackage({ add: 'three@latest' }, opening)).message).toMatch(
+    expect((await changePackage(c, { add: 'three@latest' }, opening)).message).toMatch(
       /npm would move “three” to another part of package\.json/
     );
     // Kept optional, it is updated.
@@ -384,7 +402,7 @@ describe('changing the project’s npm packages (#1480)', () => {
       'package.json': files['package.json'].replace('"three": "0.170.0"', '"three": "0.171.0"'),
       'package-lock.json': files['package-lock.json']
     });
-    expect(await c.changeProjectPackage({ add: 'three@latest' }, opening)).toEqual({ ok: true, message: 'Updated “three” 0.171.0.' });
+    expect(await changePackage(c, { add: 'three@latest' }, opening)).toMatchObject({ ok: true, message: 'Updated “three” 0.171.0.' });
     expect(read('package.json')).toBe(before.replace('"three": "0.170.0"', '"three": "0.171.0"'));
   });
 
@@ -392,7 +410,14 @@ describe('changing the project’s npm packages (#1480)', () => {
     const { c, dir, opening } = await opened();
     npm.answer = addZod;
     npm.duringInstall = (d) => writeFileSync(join(d, 'vite.config.js'), 'export default { plugins: [] };\n');
-    expect((await c.changeProjectPackage({ add: 'zod@4.1.0' }, opening)).ok).toBe(true);
+    // The setup fails at the trust check, and the files are never put back over the settings changed meanwhile.
+    expect(await changePackage(c, { add: 'zod@4.1.0' }, opening)).toEqual({
+      ok: false,
+      message: expect.stringMatching(
+        /website tools couldn’t be set up for the change[\s\S]*weren’t put back over them[\s\S]*package\.json and package-lock\.json still differ/
+      ),
+      stillDiffer: ['package.json', 'package-lock.json']
+    });
     expect(c.snapshot()?.runtime).toMatchObject({
       state: 'error',
       message: expect.stringMatching(/build settings changed outside SiteOrigin Builder/)
@@ -415,7 +440,7 @@ describe('changing the project’s npm packages (#1480)', () => {
   it('refuses a removal when code importing the package is saved while npm works it out', async () => {
     const { c, opening, read } = await opened();
     npm.answer = addZod;
-    expect((await c.changeProjectPackage({ add: 'zod@4.1.0' }, opening)).ok).toBe(true);
+    expect((await changePackage(c, { add: 'zod@4.1.0' }, opening)).ok).toBe(true);
     npm.answer = (files) => {
       const pkg = JSON.parse(files['package.json']);
       delete pkg.dependencies;
@@ -423,7 +448,7 @@ describe('changing the project’s npm packages (#1480)', () => {
     };
     let release = () => {};
     npm.hold = new Promise<void>((r) => (release = r));
-    const removing = c.changeProjectPackage({ remove: 'zod' }, opening);
+    const removing = changePackage(c, { remove: 'zod' }, opening);
     await until(() => npm.runs.length === 2);
     const source = `<script>\n\timport { z } from 'zod';\n</script>\n\n<p>{String(z)}</p>\n`;
     expect(
@@ -496,7 +521,7 @@ describe('changing the project’s npm packages (#1480)', () => {
   it('refuses to remove a package a code component imports, naming it, and removes it once nothing does', async () => {
     const { c, opening, read } = await opened();
     npm.answer = addZod;
-    expect((await c.changeProjectPackage({ add: 'zod@4.1.0' }, opening)).ok).toBe(true);
+    expect((await changePackage(c, { add: 'zod@4.1.0' }, opening)).ok).toBe(true);
     const source = `<script>\n\timport { z } from 'zod';\n</script>\n\n<p>{String(z)}</p>\n`;
     expect(
       await c.session!.apply(
@@ -504,7 +529,7 @@ describe('changing the project’s npm packages (#1480)', () => {
         { label: 'Create Schema', codeAllowed: true }
       )
     ).toMatchObject({ ok: true });
-    const r = await c.changeProjectPackage({ remove: 'zod' }, opening);
+    const r = await changePackage(c, { remove: 'zod' }, opening);
     expect(r).toEqual({ ok: false, message: '“zod” is still used by the code component “Schema”. Remove that use first.' });
     expect(npm.runs).toHaveLength(1);
     // Its import gone, it goes.
@@ -520,7 +545,7 @@ describe('changing the project’s npm packages (#1480)', () => {
       delete pkg.dependencies;
       return { 'package.json': `${JSON.stringify(pkg, null, 2)}\n`, 'package-lock.json': files['package-lock.json'] };
     };
-    expect(await c.changeProjectPackage({ remove: 'zod' }, opening)).toEqual({ ok: true, message: 'Removed “zod”.' });
+    expect(await changePackage(c, { remove: 'zod' }, opening)).toMatchObject({ ok: true, message: 'Removed “zod”.' });
     expect(npm.runs[1]).toMatchObject({ command: 'uninstall', options: [], spec: 'zod' });
     expect(JSON.parse(read('package.json')).dependencies).toBeUndefined();
   });
@@ -531,7 +556,7 @@ describe('changing the project’s npm packages (#1480)', () => {
     let release = () => {};
     npm.hold = new Promise<void>((r) => (release = r));
     const before = read('package.json');
-    const changing = c.changeProjectPackage({ add: 'zod' }, opening);
+    const changing = changePackage(c, { add: 'zod' }, opening);
     await until(() => npm.runs.length === 1);
     // Closing waits for the change, which it stops: npm is never let go.
     await c.close();
@@ -539,7 +564,7 @@ describe('changing the project’s npm packages (#1480)', () => {
     expect(npm.aborted).toBe(1);
     release();
     expect(readFileSync(join(dir, 'package.json'), 'utf8')).toBe(before);
-    expect(await c.changeProjectPackage({ add: 'zod' }, opening)).toEqual({
+    expect(await changePackage(c, { add: 'zod' }, opening)).toEqual({
       ok: false,
       message: 'The project was closed before its packages could be changed.'
     });
@@ -547,11 +572,256 @@ describe('changing the project’s npm packages (#1480)', () => {
     expect((await c.trustAndOpen(dir)).ok).toBe(true);
     await until(() => c.snapshot()?.runtime.state === 'ready');
     expect(c.snapshot()!.workspaceKey).not.toBe(opening);
-    expect(await c.changeProjectPackage({ add: 'zod' }, opening)).toEqual({
+    expect(await changePackage(c, { add: 'zod' }, opening)).toEqual({
       ok: false,
       message: 'The project was closed before its packages could be changed.'
     });
     expect(npm.runs).toHaveLength(1);
+  });
+});
+
+/** What npm makes of the files for `zod@5.0.0`, over the 4.1.0 addZod gives. */
+const updateZod = (files: Files): Files => {
+  const lock = JSON.parse(files['package-lock.json']);
+  lock.packages[''].dependencies.zod = '5.0.0';
+  lock.packages['node_modules/zod'].version = '5.0.0';
+  return {
+    'package.json': files['package.json'].replace('"zod": "4.1.0"', '"zod": "5.0.0"'),
+    'package-lock.json': `${JSON.stringify(lock, null, 2)}\n`
+  };
+};
+
+/** Zod as the website tools would set it up, its `exports` naming each path a project may import. */
+const setUpZod = (dir: string, version: string, exports: Record<string, string>) => {
+  const at = join(dir, 'node_modules', 'zod');
+  mkdirSync(at, { recursive: true });
+  writeFileSync(join(at, 'package.json'), JSON.stringify({ name: 'zod', version, exports }));
+  for (const file of new Set(Object.values(exports))) writeFileSync(join(at, file), 'export const z = {};\n');
+};
+
+/** The packages:progress events sent for the work named `id`. */
+const progressOf = (id: string) =>
+  sent
+    .filter(([channel, p]) => channel === 'packages:progress' && (p as PackageChangeProgress).id === id)
+    .map(([, p]) => p as PackageChangeProgress);
+
+describe('reviewing, following, checking and rolling back a change to the packages (#4634)', () => {
+  it('works a change out for review without touching the project, and makes it only once, as reviewed', async () => {
+    const { c, opening, read } = await opened();
+    npm.answer = addZod;
+    const before = { pkg: read('package.json'), lock: read('package-lock.json') };
+    const installs = npm.installs;
+    const trusts = settings.trusts;
+    const r = await c.reviewPackageChange({ add: 'zod@4.1.0' }, opening, 'r1');
+    expect(r).toEqual({
+      ok: true,
+      review: {
+        token: expect.any(String),
+        title: 'Add “zod”',
+        diff: [
+          {
+            name: 'zod',
+            change: 'added',
+            section: 'dependencies',
+            wantedBefore: null,
+            wantedAfter: '4.1.0',
+            resolvedBefore: null,
+            resolvedAfter: '4.1.0',
+            major: false
+          }
+        ]
+      }
+    });
+    // Nothing of the project changed: its files, its trust, its tools, its preview.
+    expect(read('package.json')).toBe(before.pkg);
+    expect(read('package-lock.json')).toBe(before.lock);
+    expect(npm.installs).toBe(installs);
+    expect(settings.trusts).toBe(trusts);
+    expect(c.snapshot()?.runtime.state).toBe('ready');
+    // A token it never gave is refused; its own makes the change once, with no second run of npm.
+    expect((await c.applyPackageChange(opening, 'not-it', 'a0')).message).toMatch(/no longer waiting to be made/);
+    const made = await c.applyPackageChange(opening, r.review!.token, 'a1');
+    expect(made).toMatchObject({ ok: true, message: 'Added “zod” 4.1.0.' });
+    expect(npm.runs).toHaveLength(1);
+    expect(read('package.json')).toBe(addZod({ 'package.json': before.pkg, 'package-lock.json': before.lock })['package.json']);
+    expect((await c.applyPackageChange(opening, r.review!.token, 'a2')).message).toMatch(/no longer waiting to be made/);
+  });
+
+  it('lets a review go when the dialog says so, and reviews nothing for a change npm makes no difference with', async () => {
+    const { c, opening } = await opened();
+    npm.answer = addZod;
+    const r = await c.reviewPackageChange({ add: 'zod@4.1.0' }, opening, 'r1');
+    c.cancelPackageChange(opening);
+    expect((await c.applyPackageChange(opening, r.review!.token, 'a1')).message).toMatch(/no longer waiting to be made/);
+    npm.answer = (files) => files;
+    expect(await c.reviewPackageChange({ remove: 'zod' }, opening, 'r2')).toEqual({
+      ok: false,
+      message: 'The project doesn’t have the package “zod”.'
+    });
+  });
+
+  it('sends each step with npm’s output cleaned of secrets', async () => {
+    const { c, opening } = await opened();
+    npm.answer = addZod;
+    const r = await c.reviewPackageChange({ add: 'zod@4.1.0' }, opening, 'r1');
+    await c.applyPackageChange(opening, r.review!.token, 'a1');
+    const review = progressOf('r1');
+    expect(review[0]).toMatchObject({ opening, phase: 'resolving', step: 1, total: 3, cancellable: true });
+    const applying = progressOf('a1');
+    expect(applying.map((p) => p.phase).filter((p, i, all) => all.indexOf(p) === i)).toEqual(['installing', 'verifying']);
+    expect(applying.find((p) => p.phase === 'verifying')).toMatchObject({ step: 3, total: 3 });
+    // npm's lines come as they are written (the last of them when the step ends), never with what a web address carries.
+    expect(review.at(-1)!.log).toBe('npm http fetch GET 200 https://…@registry.example.com/zod?… 12ms\nadded 1 package in 1s');
+    expect(applying.at(-1)!.log).toContain('npm warn deprecated old@1.0.0');
+    const log = [...review, ...applying].map((p) => p.log).join('\n');
+    expect(log).not.toMatch(/hunter22|s3cret|me:/);
+  });
+
+  it('stops npm when the author cancels while the change is worked out, changing nothing', async () => {
+    const { c, opening, read } = await opened();
+    npm.answer = addZod;
+    let release = () => {};
+    npm.hold = new Promise<void>((r) => (release = r));
+    const before = read('package.json');
+    const reviewing = c.reviewPackageChange({ add: 'zod@4.1.0' }, opening, 'r1');
+    await until(() => npm.runs.length === 1);
+    // Another's id stops nothing.
+    c.cancelPackageChange(opening, 'someone-else');
+    c.cancelPackageChange(opening, 'r1');
+    expect(await reviewing).toEqual({ ok: false, message: 'Stopped. Nothing was changed.' });
+    expect(npm.aborted).toBe(1);
+    release();
+    expect(read('package.json')).toBe(before);
+    expect(c.snapshot()?.runtime.state).toBe('ready');
+  });
+
+  it('puts the files back and sets the tools up again when the author cancels while the tools are set up', async () => {
+    const { c, opening, read } = await opened();
+    npm.answer = addZod;
+    const before = { pkg: read('package.json'), lock: read('package-lock.json') };
+    const r = await c.reviewPackageChange({ add: 'zod@4.1.0' }, opening, 'r1');
+    const installs = npm.installs;
+    npm.duringInstall = () => {
+      npm.duringInstall = null;
+      c.cancelPackageChange(opening, 'a1');
+    };
+    expect(await c.applyPackageChange(opening, r.review!.token, 'a1')).toEqual({
+      ok: false,
+      message: 'Stopped. The package files were put back as they were.',
+      rolledBack: true
+    });
+    expect(read('package.json')).toBe(before.pkg);
+    expect(read('package-lock.json')).toBe(before.lock);
+    // Set up for the new files, then for the old ones again, and trusted as they were.
+    expect(npm.installs).toBe(installs + 2);
+    expect(progressOf('a1').some((p) => p.phase === 'restoring' && !p.cancellable)).toBe(true);
+    expect(c.snapshot()?.runtime.state).toBe('ready');
+    expect((await c.projectPackages()).locked).toBeNull();
+  });
+
+  it('rolls an update back when the code components’ imports no longer find what they import', async () => {
+    const { c, dir, opening, read } = await opened();
+    npm.answer = addZod;
+    npm.duringInstall = (d) => setUpZod(d, '4.1.0', { '.': './index.js', './v4': './v4.js' });
+    expect((await changePackage(c, { add: 'zod@4.1.0' }, opening)).ok).toBe(true);
+    const source = `<script>\n\timport { z } from 'zod/v4';\n</script>\n\n<p>{String(z)}</p>\n`;
+    expect(
+      await c.session!.apply(
+        { operations: [{ type: 'component.createCode', name: 'Schema', source }] },
+        { label: 'Create Schema', codeAllowed: true }
+      )
+    ).toMatchObject({ ok: true });
+    const before = { pkg: read('package.json'), lock: read('package-lock.json') };
+    // Its next major version no longer exports the path the code imports.
+    npm.answer = updateZod;
+    npm.duringInstall = (d) => {
+      setUpZod(d, JSON.parse(readFileSync(join(d, 'package.json'), 'utf8')).dependencies.zod, { '.': './index.js' });
+    };
+    const r = await c.reviewPackageChange({ add: 'zod@latest' }, opening, 'r1');
+    expect(r.review?.diff).toEqual([expect.objectContaining({ name: 'zod', change: 'changed', wantedAfter: '5.0.0', major: true })]);
+    const made = await c.applyPackageChange(opening, r.review!.token, 'a1');
+    expect(made).toEqual({
+      ok: false,
+      message:
+        'The code components’ imports were checked against the change, and some no longer work. The package files were put back as they were.',
+      rolledBack: true,
+      problems: ['“Schema” imports “zod/v4”, which the project’s packages don’t have now.']
+    });
+    expect(read('package.json')).toBe(before.pkg);
+    expect(read('package-lock.json')).toBe(before.lock);
+    // The tools were set up for the files put back.
+    expect(JSON.parse(readFileSync(join(dir, 'node_modules', 'zod', 'package.json'), 'utf8')).version).toBe('4.1.0');
+    expect(c.snapshot()?.runtime.state).toBe('ready');
+  });
+
+  it('rolls the last change back at a click, once, and never over package files edited since', async () => {
+    const { c, dir, opening, read } = await opened();
+    npm.answer = addZod;
+    const before = { pkg: read('package.json'), lock: read('package-lock.json') };
+    const made = await changePackage(c, { add: 'zod@4.1.0' }, opening);
+    expect(made).toMatchObject({ ok: true, undo: expect.any(String) });
+    const undo = (made as { undo: string }).undo;
+    expect(await c.rollbackPackageChange(opening, undo, 'b1')).toEqual({
+      ok: true,
+      message: 'Rolled the change back: the package files are as they were.',
+      rolledBack: true
+    });
+    expect(read('package.json')).toBe(before.pkg);
+    expect(read('package-lock.json')).toBe(before.lock);
+    expect((await c.projectPackages()).locked).toBeNull();
+    expect(c.snapshot()?.runtime.state).toBe('ready');
+    expect((await c.rollbackPackageChange(opening, undo, 'b2')).message).toMatch(/can no longer be rolled back/);
+    // Changed again, then package.json edited outside the app: the edit is kept, and what still differs is named.
+    const again = (await changePackage(c, { add: 'zod@4.1.0' }, opening)) as { undo: string };
+    const edited = read('package.json').replace('"private": true', '"private": true, "description": "mine"');
+    writeFileSync(join(dir, 'package.json'), edited);
+    expect(await c.rollbackPackageChange(opening, again.undo, 'b3')).toEqual({
+      ok: false,
+      message: expect.stringMatching(
+        /weren’t put back over them\. package\.json and package-lock\.json still differ from before the change\./
+      ),
+      stillDiffer: ['package.json', 'package-lock.json']
+    });
+    expect(read('package.json')).toBe(edited);
+  });
+
+  it('updates every package of the project’s own to its latest version as one change, never a website tool', async () => {
+    const { c, opening, read } = await opened({
+      pkg: (m) => void (m.dependencies = { ...m.dependencies, zod: '4.1.0', marked: '^9.0.0' })
+    });
+    npm.answer = (files) => ({
+      'package.json': files['package.json'].replace('"zod": "4.1.0"', '"zod": "4.2.0"').replace('"marked": "^9.0.0"', '"marked": "16.0.0"'),
+      'package-lock.json': files['package-lock.json']
+    });
+    const r = await c.reviewPackageChange({ updateAll: true }, opening, 'r1');
+    expect(npm.runs).toEqual([
+      expect.objectContaining({ command: 'install', options: ['--save-exact'], spec: ['marked@latest', 'zod@latest'] })
+    ]);
+    expect(r.review?.title).toBe('Update the project’s 2 packages to their latest versions');
+    expect(r.review?.diff.map((d) => [d.name, d.wantedBefore, d.wantedAfter])).toEqual([
+      ['marked', '^9.0.0', '16.0.0'],
+      ['zod', '4.1.0', '4.2.0']
+    ]);
+    expect(await c.applyPackageChange(opening, r.review!.token, 'a1')).toMatchObject({
+      ok: true,
+      message: 'Updated 2 packages to their latest versions.'
+    });
+    expect(JSON.parse(read('package.json')).dependencies).toMatchObject({ zod: '4.2.0', marked: '16.0.0' });
+  });
+
+  it('refuses package work while other package work runs', async () => {
+    const { c, opening } = await opened();
+    npm.answer = addZod;
+    let release = () => {};
+    npm.hold = new Promise<void>((r) => (release = r));
+    const first = c.reviewPackageChange({ add: 'zod@4.1.0' }, opening, 'r1');
+    await until(() => npm.runs.length === 1);
+    expect(await c.reviewPackageChange({ add: 'zod@4.1.0' }, opening, 'r2')).toEqual({
+      ok: false,
+      message: 'The project’s packages are already being changed. Wait for that to finish, then try again.'
+    });
+    release();
+    expect((await first).ok).toBe(true);
   });
 });
 
@@ -897,7 +1167,10 @@ describe('the IPC of Packages (#4631)', () => {
   const main = readFileSync('src/main/index.ts', 'utf8');
   it.each([
     ['packages', 'controller.projectPackages()'],
-    ['changePackage', 'controller.changeProjectPackage(change, opening)'],
+    ['reviewPackageChange', 'controller.reviewPackageChange(change, opening, id)'],
+    ['applyPackageChange', 'controller.applyPackageChange(opening, token, id)'],
+    ['rollbackPackageChange', 'controller.rollbackPackageChange(opening, undo, id)'],
+    ['cancelPackageChange', 'controller.cancelPackageChange(opening, id)'],
     ['setPackageRegistryConsent', 'controller.setPackageRegistryConsent(opening, allowed)'],
     ['searchPackages', 'controller.searchPackages(opening, query)'],
     ['packageDetails', 'controller.packageDetails(opening, name, version)'],

@@ -129,8 +129,10 @@ describe('the IPC contract', () => {
     expect(checkIpcArgs('app:info', [])).toEqual([]);
     expect(checkIpcArgs('app:setSettings', [{ ai: { models: { local: undefined }, local: { contextWindow: null } } }])).toHaveLength(1);
     expect(checkIpcArgs('app:setSettings', [{ ai: { local: { contextWindow: 32_768 } } }])).toHaveLength(1);
-    expect(checkIpcArgs('project:changePackage', [{ add: 'marked' }, 'w1'])).toHaveLength(2);
-    expect(checkIpcArgs('project:changePackage', [{ remove: 'marked', add: undefined }, 'w1'])).toHaveLength(2);
+    expect(checkIpcArgs('project:reviewPackageChange', [{ add: 'marked' }, 'w1', 'p1'])).toHaveLength(3);
+    expect(checkIpcArgs('project:reviewPackageChange', [{ remove: 'marked', add: undefined }, 'w1', 'p1'])).toHaveLength(3);
+    expect(checkIpcArgs('project:reviewPackageChange', [{ updateAll: true }, 'w1', 'p1'])).toHaveLength(3);
+    expect(checkIpcArgs('project:cancelPackageChange', ['w1'])).toEqual(['w1']);
     const headers = [['Accept', 'application/json']];
     expect(checkIpcArgs('project:sendEndpointRequest', [{ method: 'GET', path: '/api/x', headers }, 'w1'])).toHaveLength(2);
     // The editor's workspace state, as it saves it, with every field the editor reads back.
@@ -216,8 +218,14 @@ describe('the IPC contract', () => {
     expect(refusal('project:redo', [{ workspaceKey: 'w1', entryId: 'e', revision: 1.5 }])).toMatchObject({ issues: [{ index: 0 }] });
     expect(refusal('project:downloadImages', ['w1', Array(1)])).toMatchObject({ issues: [{ index: 1 }] });
     // An object read before anything else checks it is of its method's type: one form or the other, not both or neither.
-    for (const change of [{ add: 'marked', remove: 42 }, { add: 'a', remove: 'b' }, {}])
-      expect(refusal('project:changePackage', [change, 'w1'])).toMatchObject({ issues: [{ index: 0 }] });
+    for (const change of [
+      { add: 'marked', remove: 42 },
+      { add: 'a', remove: 'b' },
+      {},
+      { updateAll: false },
+      { updateAll: true, add: 'a' }
+    ])
+      expect(refusal('project:reviewPackageChange', [change, 'w1', 'p1'])).toMatchObject({ issues: [{ index: 0 }] });
     expect(refusal('project:sendEndpointRequest', [{ method: 'GET', path: '/api/x', headers: [['X-Test']] }, 'w1'])).toMatchObject({
       issues: [{ index: 0 }]
     });

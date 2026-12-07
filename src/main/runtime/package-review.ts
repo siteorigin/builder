@@ -271,7 +271,8 @@ export async function checkPackageImports(
       const pkg = packageOf(spec);
       if (!pkg || !packages.has(pkg)) continue;
       if (opts.signal?.aborted || Date.now() > opts.deadline) return { problems, timedOut: !opts.signal?.aborted };
-      if (!(await importResolves(modules, spec))) problems.push(`“${name}” imports “${spec}”, which the project’s packages don’t have now.`);
+      if (!(await importResolves(modules, spec)))
+        problems.push(`“${name}” imports “${spec}”, which the project’s packages don’t have now.`);
     }
   }
   return { problems, timedOut: false };

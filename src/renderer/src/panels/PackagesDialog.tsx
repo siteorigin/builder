@@ -327,8 +327,8 @@ function ChangeReview({ review, onApply, onDismiss }: { review: PackageReview; o
         <p className="packages-caution">
           <TriangleAlert aria-hidden="true" />
           <span>
-            {majors === 1 ? 'A major update' : `${majors} major updates`} can change how a package works. After applying, the code components’
-            imports are checked, and the change rolls back if any no longer work.
+            {majors === 1 ? 'A major update' : `${majors} major updates`} can change how a package works. After applying, the code
+            components’ imports are checked, and the change rolls back if any no longer work.
           </span>
         </p>
       )}
@@ -1082,23 +1082,27 @@ export function PackagesDialog() {
                 cancelling={cancelling}
                 onCancel={cancel}
               />
-            ) : adding && changeable ? (
-              <AddPackage
-                opening={opening}
-                registryAllowed={registryAllowed}
-                ownRegistry={!!list?.ownRegistry}
-                held={held}
-                onConsent={(allowed) => void consent(allowed)}
-                onAdd={(spec) => change({ add: spec }, `Add “${spec}”`)}
-              />
-            ) : current ? (
-              <InstalledDetails key={current.name} p={current} opening={opening} registryAllowed={registryAllowed} actions={actions} />
-            ) : (
-              list && <p className="packages-none">Choose a package to see its details.</p>
-            )}
-            {current?.tool && !adding && flow.stage === 'idle' && (
-              <p className="packages-note">The website’s own tools stay at the versions the site was made with.</p>
-            )}
+            ) : null}
+            {/* Kept while a change runs, hidden, so what was typed to add stays to correct when it is refused. */}
+            <div className="packages-pane-body" hidden={flow.stage !== 'idle'}>
+              {adding && changeable ? (
+                <AddPackage
+                  opening={opening}
+                  registryAllowed={registryAllowed}
+                  ownRegistry={!!list?.ownRegistry}
+                  held={held}
+                  onConsent={(allowed) => void consent(allowed)}
+                  onAdd={(spec) => change({ add: spec }, `Add “${spec}”`)}
+                />
+              ) : current ? (
+                <InstalledDetails key={current.name} p={current} opening={opening} registryAllowed={registryAllowed} actions={actions} />
+              ) : (
+                list && <p className="packages-none">Choose a package to see its details.</p>
+              )}
+              {current?.tool && !adding && (
+                <p className="packages-note">The website’s own tools stay at the versions the site was made with.</p>
+              )}
+            </div>
           </div>
         </div>
         {stopUnsaved && !registryAllowed && list?.registryAllowed && (

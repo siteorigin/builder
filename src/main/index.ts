@@ -2405,7 +2405,9 @@ function registerIpc() {
   handle('project:reviewPackageChange', (change: unknown, opening: unknown, id: unknown) =>
     controller.reviewPackageChange(change, opening, id)
   );
-  handle('project:applyPackageChange', (opening: unknown, token: unknown, id: unknown) => controller.applyPackageChange(opening, token, id));
+  handle('project:applyPackageChange', (opening: unknown, token: unknown, id: unknown) =>
+    controller.applyPackageChange(opening, token, id)
+  );
   handle('project:rollbackPackageChange', (opening: unknown, undo: unknown, id: unknown) =>
     controller.rollbackPackageChange(opening, undo, id)
   );

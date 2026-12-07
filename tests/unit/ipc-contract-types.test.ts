@@ -58,7 +58,7 @@ async function mistakes() {
   // @ts-expect-error A method the contract has no channel for is not on the bridge.
   void app.releaseMemory;
   // @ts-expect-error A package change that both adds and removes.
-  await bridge.namespace('project').changePackage({ add: 'marked', remove: 'dompurify' }, 'w1');
+  await bridge.namespace('project').reviewPackageChange({ add: 'marked', remove: 'dompurify' }, 'w1', 'p1');
   // @ts-expect-error A channel's name is not a bridge method.
   void bridge.namespace('projects')['projects:open'];
   return [version, info, exact];

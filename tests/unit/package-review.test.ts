@@ -1,5 +1,16 @@
-import { describe, expect, it } from 'vitest';
-import { cleanLogLine, PACKAGE_LOG_LIMIT, PackageLog, packageDiff } from '../../src/main/runtime/package-review';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  checkPackageImports,
+  cleanLogLine,
+  exported,
+  importResolves,
+  PACKAGE_LOG_LIMIT,
+  PackageLog,
+  packageDiff
+} from '../../src/main/runtime/package-review';
 
 const pkg = (sections: Record<string, Record<string, string>>) => JSON.stringify({ name: 'site', ...sections });
 const lock = (versions: Record<string, string>) =>
@@ -65,8 +76,14 @@ describe('packageDiff', () => {
   });
 
   it('takes a new minor below 1.0 as a major change, and leaves out what did not change', () => {
-    const before = { 'package.json': pkg({ dependencies: { a: '0.3.0', b: '2.0.0' } }), 'package-lock.json': lock({ a: '0.3.0', b: '2.0.0' }) };
-    const after = { 'package.json': pkg({ dependencies: { a: '0.4.0', b: '2.0.0' } }), 'package-lock.json': lock({ a: '0.4.0', b: '2.0.0' }) };
+    const before = {
+      'package.json': pkg({ dependencies: { a: '0.3.0', b: '2.0.0' } }),
+      'package-lock.json': lock({ a: '0.3.0', b: '2.0.0' })
+    };
+    const after = {
+      'package.json': pkg({ dependencies: { a: '0.4.0', b: '2.0.0' } }),
+      'package-lock.json': lock({ a: '0.4.0', b: '2.0.0' })
+    };
     expect(packageDiff(before, after)).toEqual([expect.objectContaining({ name: 'a', major: true })]);
   });
 
@@ -86,6 +103,11 @@ describe('cleanLogLine', () => {
     expect(cleanLogLine('Authorization: Bearer abc.def')).toBe('Authorization: Bearer …');
   });
 
+  it('takes out a username alone, terminal colours, and what is left of an address npm clipped', () => {
+    expect(cleanLogLine('\u001b[31mfetch https://token@registry.example.com/x\u001b[0m')).toBe('fetch https://…@registry.example.com/x');
+    expect(cleanLogLine('GET https://me:a-very-long-password-npm-cut-off…')).toBe('GET https://…');
+  });
+
   it('leaves a line with no address as it is', () => {
     expect(cleanLogLine('added 12 packages in 3s')).toBe('added 12 packages in 3s');
   });
@@ -98,9 +120,87 @@ describe('PackageLog', () => {
     expect(log.add('https://x.test/a?secret=1')).toBe('https://x.test/a?…');
     const long = 'y'.repeat(1000);
     for (let i = 0; i < 100; i++) log.add(`${i} ${long}`);
-    expect(log.text().length).toBeLessThanOrEqual(PACKAGE_LOG_LIMIT);
-    expect(log.dropped).toBe(true);
+    expect(Buffer.byteLength(log.text())).toBeLessThanOrEqual(PACKAGE_LOG_LIMIT);
+    expect(log.trimmed).toBe(true);
     expect(log.text().endsWith(`99 ${long}`)).toBe(true);
     expect(log.text()).not.toContain('secret');
+  });
+});
+
+describe('PackageLog, in bytes', () => {
+  it('counts what it keeps in UTF-8 bytes, so lines of wide characters stay within 64 KiB', () => {
+    const log = new PackageLog();
+    for (let i = 0; i < 40; i++) log.add(`${i} ${'é'.repeat(1000)}`);
+    expect(Buffer.byteLength(log.text())).toBeLessThanOrEqual(PACKAGE_LOG_LIMIT);
+    expect(log.text().length).toBeLessThan(PACKAGE_LOG_LIMIT);
+    // One line longer than the whole log keeps its end, whole characters only.
+    const one = new PackageLog();
+    one.add(`start ${'€'.repeat(30_000)} end`);
+    expect(Buffer.byteLength(one.text())).toBeLessThanOrEqual(PACKAGE_LOG_LIMIT);
+    expect(one.text().endsWith(' end')).toBe(true);
+    expect(one.text()).not.toContain('\ufffd');
+  });
+});
+
+describe('exported', () => {
+  it('reads a package’s exports as the website build does, patterns and conditions included', () => {
+    const exports = {
+      '.': { types: './index.d.ts', import: './index.mjs', require: './index.cjs' },
+      './v4': { svelte: './v4.svelte.js', default: './v4.js' },
+      './locales/*': './locales/*.js',
+      './locales/private/*': null,
+      './package.json': './package.json'
+    };
+    expect(exported(exports, '.')).toBe('./index.mjs');
+    expect(exported(exports, './v4')).toBe('./v4.svelte.js');
+    expect(exported(exports, './locales/en')).toBe('./locales/en.js');
+    expect(exported(exports, './locales/private/x')).toBeNull();
+    expect(exported(exports, './v5')).toBeUndefined();
+    expect(exported('./main.js', '.')).toBe('./main.js');
+    expect(exported({ import: './a.mjs' }, '.')).toBe('./a.mjs');
+  });
+});
+
+describe('checking imports against the packages set up', () => {
+  const dirs: string[] = [];
+  afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));
+  const modules = (files: Record<string, string>) => {
+    const d = mkdtempSync(join(tmpdir(), 'so-imports-'));
+    dirs.push(d);
+    for (const [path, text] of Object.entries(files)) {
+      mkdirSync(dirname(join(d, path)), { recursive: true });
+      writeFileSync(join(d, path), text);
+    }
+    return d;
+  };
+
+  it('finds a path a package exports, or one it has when it exports nothing', async () => {
+    const m = modules({
+      'zod/package.json': JSON.stringify({ exports: { '.': './index.js', './v4': './v4/index.js' } }),
+      'zod/index.js': '',
+      'zod/v4/index.js': '',
+      '@scope/plain/package.json': JSON.stringify({ main: 'main.js' }),
+      '@scope/plain/dist/style.css': ''
+    });
+    expect(await importResolves(m, 'zod')).toBe(true);
+    expect(await importResolves(m, 'zod/v4')).toBe(true);
+    expect(await importResolves(m, 'zod/v3')).toBe(false);
+    expect(await importResolves(m, '@scope/plain')).toBe(true);
+    expect(await importResolves(m, '@scope/plain/dist/style.css')).toBe(true);
+    expect(await importResolves(m, '@scope/plain/dist/missing')).toBe(false);
+    expect(await importResolves(m, 'absent')).toBe(false);
+  });
+
+  it('names each import of a changed package that finds nothing, and checks no other package', async () => {
+    const m = modules({ 'zod/package.json': JSON.stringify({ exports: { '.': './index.js' } }), 'zod/index.js': '' });
+    const sources = [
+      { name: 'Schema', source: `<script>\n\timport { z } from 'zod/v4';\n\timport x from 'other/gone';\n</script>\n` },
+      { name: 'Plain', source: `<script>\n\timport { z } from 'zod';\n</script>\n` }
+    ];
+    expect(await checkPackageImports(m, sources, new Set(['zod']), { deadline: Date.now() + 10_000 })).toEqual({
+      problems: ['“Schema” imports “zod/v4”, which the project’s packages don’t have now.'],
+      timedOut: false
+    });
+    expect(await checkPackageImports(m, sources, new Set(['zod']), { deadline: Date.now() - 1 })).toEqual({ problems: [], timedOut: true });
   });
 });

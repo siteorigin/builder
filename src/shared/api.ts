@@ -1215,7 +1215,7 @@ export type PackageChange =
 
 /** What reviewPackageChange worked out (#4634): why not, nothing to change (`message`), or a change to review. */
 export type PackageReviewResult =
-  | { ok: false; message: string }
+  | { ok: false; message: string; review?: never }
   | { ok: true; message: string; review?: never }
   | { ok: true; review: PackageReview; message?: never };
 
