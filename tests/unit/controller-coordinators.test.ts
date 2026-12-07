@@ -74,7 +74,8 @@ const COORDINATORS: Array<{ file: string; cls: string; field: string; delegated:
       'runProjectCheck',
       'stopProjectCheck',
       'stopProjectChecks',
-      'previewLog'
+      'previewLog',
+      'codeIntel'
     ]
   },
   {

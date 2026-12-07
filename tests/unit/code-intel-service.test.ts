@@ -107,6 +107,23 @@ describe('code intelligence service', () => {
     expect(second.kind === 'diagnostics' && second.diagnostics).toEqual([]);
   });
 
+  it('resolves an import once the file it names is made', () => {
+    let clock = 1_000;
+    write('tsconfig.json', TSCONFIG);
+    write('src/lib/main.ts', '');
+    const svc = createCodeIntelService(ts, { now: () => clock });
+    const text = "import { later } from './later';\nexport const n: number = later;\n";
+    const codes = () => {
+      const d = svc.answer({ dir }, { kind: 'diagnostics', file: 'src/lib/main.ts', text });
+      return d.kind === 'diagnostics' ? d.diagnostics.map((x) => x.code) : [];
+    };
+    expect(codes()).toEqual([2307]);
+    write('src/lib/later.ts', "export const later = 'x';\n");
+    clock += RESCAN_MS;
+    // Found, and checked: a string is not a number.
+    expect(codes()).toEqual([2322]);
+  });
+
   it('never runs the project’s own TypeScript or plugins, and reads nothing outside the project', () => {
     const outside = mkdtempSync(join(tmpdir(), 'so-code-intel-outside-'));
     try {
