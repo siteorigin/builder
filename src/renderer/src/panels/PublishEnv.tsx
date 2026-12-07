@@ -38,6 +38,7 @@ import type { HostingState } from './PublishPanel';
 import { Tooltip } from '../components/Tooltip';
 import { Disclosure } from '../components/Disclosure';
 import { HostAllowMore } from '../components/HostSignIn';
+import { readInFlight, type EnvReadFlight } from './env-reads';
 
 /** Where a variable is set, as the dialog says it. */
 export type EnvPlace = 'host' | 'local' | 'none';
@@ -260,6 +261,10 @@ export function useHostingEnv(opening: string | undefined, hosting: HostingState
   held.current = hosting.held;
   // Each read's number: one asked before a later read, or before a variable was set since, is dropped.
   const reads = useRef(0);
+  // The refresh still on its way, so a further trigger for the same target and connection joins it (#4242).
+  const flight = useRef<EnvReadFlight | null>(null);
+  const connectionNow = useRef(connection);
+  connectionNow.current = connection;
   const savingNow = useRef<string | null>(null);
   const busy = useRef(hosting.busy);
   busy.current = hosting.busy;
@@ -300,8 +305,17 @@ export function useHostingEnv(opening: string | undefined, hosting: HostingState
     if (!at || busy.current) return;
     const kind = reviewNow.current;
     if (!kind) return;
+    // One already on its way for this target and connection answers for this trigger too (#4242): a second one
+    // would sign in to the host again while the first is still running.
+    const sig = `${kind}\n${at}\n${connectionNow.current}`;
+    if (readInFlight(flight.current, reads.current, sig)) return;
     const n = ++reads.current;
-    void readEnv(kind, at).then((r) => apply(at, n, r));
+    const mine = { sig, n };
+    flight.current = mine;
+    void readEnv(kind, at).then((r) => {
+      if (flight.current === mine) flight.current = null;
+      return apply(at, n, r);
+    });
   }, [apply]);
 
   // A new target or project starts again: nothing it said of another is kept.
