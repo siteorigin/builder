@@ -3104,6 +3104,8 @@ function sameFamily(a: string, b: string): boolean {
 const overlap = (a: string[], b: string[]) => a.some((x) => b.some((y) => x === y || covers(x, y) || covers(y, x)));
 /** Whether two sets of CSS properties set any property in common, a shorthand and its longhands included. */
 export const cssNamesOverlap = overlap;
+/** Whether a CSS property sets all of another: the same property, or a shorthand of it. */
+export const cssCovers = (a: string, b: string) => a === b || covers(a, b);
 /** The style properties a composite one also sets (Gap its row and column gaps), so inside one rule each beats it. */
 export const STYLE_SHORTHANDS: Readonly<Record<string, readonly string[]>> = SHORTHANDS;
 

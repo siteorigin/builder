@@ -4,6 +4,7 @@ import {
   SPACING_PAIRS,
   SELECTED_STATE_BOOST,
   STYLE_SHORTHANDS,
+  cssCovers,
   cssNames,
   cssNamesOverlap,
   cssRivals,
@@ -118,7 +119,7 @@ export function styleProvenance({ prop, layers, ownLayer, scope, state, preview,
     if (!names.length) return false;
     const custom = cssNames('customCss', v);
     if (!cssNamesOverlap(custom, names)) return false;
-    return names.every((n) => cssNamesOverlap(custom, [n])) ? 'all' : 'some';
+    return names.every((n) => custom.some((c) => cssCovers(c, n))) ? 'all' : 'some';
   };
   if (prop !== 'customCss') channel.add('customCss');
   const written = [...channel, ...parts].sort(inRule);
