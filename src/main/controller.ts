@@ -24,7 +24,6 @@ import type {
   PostImportKind,
   PostImportResult,
   PostImportReviewResult,
-  CreateProjectOptions,
   DuplicateProjectOptions,
   DuplicateProjectResult,
   ExportFormat,
@@ -60,7 +59,7 @@ import type {
   WebsiteStart,
   WordPressStart
 } from '@shared/api';
-import type { ApplyResult, EditBatch, EditOperation } from '@shared/ops';
+import type { ApplyResult, EditOperation } from '@shared/ops';
 import type { AltReview, AssetRecord, ElementRef } from '@shared/types';
 import type { ComponentCapture } from './app-clipboard';
 import type { ProjectChange } from '@shared/project-feed';
@@ -701,7 +700,7 @@ export class Controller {
   // Lifecycle and the preview (controller/lifecycle.ts)
   // -------------------------------------------------------------------------
 
-  create(opts: CreateProjectOptions): Promise<CreateResult> {
+  create(opts: unknown): Promise<CreateResult> {
     return this.lifecycle.create(opts);
   }
 
@@ -1019,14 +1018,11 @@ export class Controller {
   // Editing (controller/editing.ts)
   // -------------------------------------------------------------------------
 
-  apply(batch: EditBatch, opts: { label?: string; coalesceKey?: string; steps?: string[]; opening?: string } = {}): Promise<ApplyResult> {
+  apply(batch: unknown, opts: { label?: string; coalesceKey?: string; steps?: string[]; opening?: string } = {}): Promise<ApplyResult> {
     return this.editing.apply(batch, opts);
   }
 
-  saveWhileAsking(
-    batch: EditBatch,
-    opts: { runId?: unknown; base?: unknown; label?: string; opening?: string } = {}
-  ): Promise<ApplyResult> {
+  saveWhileAsking(batch: unknown, opts: { runId?: unknown; base?: unknown; label?: string; opening?: string } = {}): Promise<ApplyResult> {
     return this.editing.saveWhileAsking(batch, opts);
   }
 

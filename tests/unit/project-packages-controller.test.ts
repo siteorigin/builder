@@ -22,6 +22,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ProjectCheckRun } from '@shared/code-workspace';
+import { IPC, type IpcChannel } from '@shared/ipc-contract';
 
 vi.mock('electron', () => ({
   app: { isPackaged: false, getAppPath: () => process.cwd(), getPath: () => tmpdir(), getVersion: () => '0.0.0' },
@@ -839,7 +840,6 @@ describe('looking packages up on the npm registry (#4631)', () => {
 describe('the IPC of Packages (#4631)', () => {
   // The browser tests stand in for the bridge, and the controller tests call the controller: a method wired to another
   // channel, or a channel the main process never handles, would pass them all.
-  const preload = readFileSync('src/preload/index.ts', 'utf8');
   const main = readFileSync('src/main/index.ts', 'utf8');
   it.each([
     ['packages', 'controller.projectPackages()'],
@@ -849,7 +849,8 @@ describe('the IPC of Packages (#4631)', () => {
     ['packageDetails', 'controller.packageDetails(opening, name, version)'],
     ['cancelPackageLookups', 'controller.cancelPackageLookups(opening)']
   ])('project.%s invokes its own channel, which the main process hands to the controller', (method, call) => {
-    expect(preload).toContain(`    ${method}: invoke('project:${method}'),`);
+    // The preload builds each method from the contract (#4566), so the method's own channel is the contract's.
+    expect(IPC[`project:${method}` as IpcChannel].api).toBe(`project.${method}`);
     const at = main.indexOf(`handle('project:${method}'`);
     expect(at).toBeGreaterThan(-1);
     expect(main.indexOf(`handle('project:${method}'`, at + 1)).toBe(-1);

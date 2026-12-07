@@ -1165,7 +1165,7 @@ export interface PackageRegistryDetails {
 export type RegistryResult<T> = { ok: true; value: T } | { ok: false; message: string; retry: boolean };
 
 /** A change to a project's npm packages: add or update one (`name` or `name@version`), or remove one by name. */
-export type PackageChange = { add: string } | { remove: string };
+export type PackageChange = { add: string; remove?: never } | { remove: string; add?: never };
 
 export interface ProgressEvent {
   /** `preview`: the project opening in the editor, its website tools then set up behind it (#3830). */
@@ -3480,9 +3480,12 @@ export interface BuilderApi {
      * was confirmed in, and that step's id and revision as History showed it (#2192). Without it, or once History has
      * moved past it, a guest's step is refused with STALE_REVISION, changing nothing. `expected`: History as the
      * editor showed it for a press that waited behind another (#4058); refused with STALE_REVISION, changing nothing,
-     * once the project is not as it was shown.
+     * once the project is not as it was shown. Undefined when no project is open.
      */
-    undo(confirmed?: { workspaceKey: string; entryId: string; revision: number }, expected?: HistoryExpectation): Promise<ApplyResult>;
+    undo(
+      confirmed?: { workspaceKey: string; entryId: string; revision: number },
+      expected?: HistoryExpectation
+    ): Promise<ApplyResult | undefined>;
     /**
      * Undo one history entry (`ApplyResult.entryId`) of the opening `workspaceKey`, for an Undo offered beside that
      * change. The newest entry is undone like Undo; an older one is reversed on its own as a new change when later
@@ -3495,8 +3498,8 @@ export interface BuilderApi {
     aiTurnCaptures(entryId: string, workspaceKey: string): Promise<AiTurnCaptures>;
     /** Take an AI turn back on its own, keeping every later change, as reviewed at `expected.revision` (issue 164). */
     revertAiTurn(entryId: string, expected: { revision: number; history: string }, workspaceKey: string): Promise<ApplyResult>;
-    /** Redo the next History step. `expected` as for undo. */
-    redo(expected?: HistoryExpectation): Promise<ApplyResult>;
+    /** Redo the next History step. `expected` as for undo. Undefined when no project is open. */
+    redo(expected?: HistoryExpectation): Promise<ApplyResult | undefined>;
     /**
      * Step History of the opening `workspaceKey` to an entry chosen in it, in one change: `undo` undoes that entry and
      * every applied one after it, `redo` redoes every undone entry up to and including it. Refused with CONFLICT when
@@ -4351,9 +4354,8 @@ export interface BuilderApi {
      * main refuses any other.
      */
     saveGeneratedFile(conversationId: string, fileId: string, workspaceKey: string): Promise<GeneratedFileSaveResult>;
-    /** Stop the AI. Given the request's ID, resolves once that request has ended and its changes are
-     *  rolled back; `stopped` is false when it had already ended (or another request is running). */
-    stop(): Promise<void>;
+    /** Stop the AI's request `runId`: resolves once it has ended and its changes are rolled back; `stopped` is false
+     *  when it had already ended (or another request is running). */
     stop(runId: string): Promise<{ stopped: boolean; status?: RunStatus }>;
     /**
      * Answer the run's waiting question with text, or with one of the images it offered; false when that question is
@@ -4588,4 +4590,29 @@ export interface BuilderApi {
   /** 'asking' while the author decides about a change that cannot be saved; then 'leave' or 'stay'. */
   leaveResult(requestId: string, answer: 'leave' | 'stay' | 'asking'): void;
   pathForFile(file: File): string;
+}
+
+/**
+ * The development-only requests the end-to-end tests make in place of native save dialogs and window inspection
+ * (`window.builderTest`): the main process answers them only in an unpackaged build.
+ */
+export interface BuilderTestApi {
+  /** Build the static site to `dest`, as Export does once a folder or zip is chosen. */
+  exportStatic(dest: string, format?: ExportFormat): Promise<ExportResult>;
+  /** Export the project's source to `dest`, as Export does once a folder or zip is chosen. */
+  exportSource(dest: string, format?: ExportFormat, options?: { publishedOnly?: boolean }): Promise<ExportResult>;
+  /** Prepare the publication history (#1154), which has no window of its own yet. Its main-process shape. */
+  preparePublication(): Promise<unknown>;
+  /** The publication history's state. Its main-process shape. */
+  publicationStatus(): Promise<unknown>;
+  /** Render components as the component preview does, and measure them. */
+  previewComponent(steps: ComponentPreviewStep[]): Promise<ComponentPreviewResult[]>;
+  /** How many thumbnails the app has captured since it started. */
+  thumbCaptures(): Promise<number>;
+  /** The layout of a page at a width, as the inspector reads it. */
+  inspectLayout(pageId: string, width: number): Promise<unknown>;
+  /** Save a component as a package file at `dest`. */
+  exportComponent(definitionId: string, dest: string): Promise<ComponentExportResult>;
+  /** Import the component package at `path`, updating the project's own copy when `update`. */
+  importComponent(path: string, update?: boolean): Promise<ComponentImportResult>;
 }

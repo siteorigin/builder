@@ -9,6 +9,7 @@ import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProjectCheckRun } from '@shared/code-workspace';
 import type { CodeIntelQuery, CodeIntelReply } from '@shared/code-intel';
+import { IPC } from '@shared/ipc-contract';
 import { partOf } from './controller-parts';
 
 const env = vi.hoisted(() => ({ userData: '', trusted: true, toolsReady: true, trashed: [] as string[] }));
@@ -474,14 +475,13 @@ describe('the code workspace in the controller', () => {
 describe('the code workspace’s IPC for new, renamed and deleted files (#1873)', () => {
   // The browser tests stand in for the bridge, and the controller tests call the controller: a method wired to another
   // channel, or a channel the main process never handles, would pass them all.
-  const preload = readFileSync('src/preload/index.ts', 'utf8');
   const main = readFileSync('src/main/index.ts', 'utf8');
   it.each([
     ['createCodeFile', 'controller.createCodeFile(opening, path)'],
     ['renameCodeFile', 'controller.renameCodeFile(opening, from, to, expectedHash)'],
     ['deleteCodeFile', 'controller.deleteCodeFile(opening, path, expectedHash)']
   ])('project.%s invokes its own channel, which the main process hands to the controller', (method, call) => {
-    expect(preload).toContain(`    ${method}: invoke('project:${method}'),`);
+    expect(IPC[`project:${method}` as keyof typeof IPC]?.api).toBe(`project.${method}`);
     const at = main.indexOf(`handle('project:${method}'`);
     expect(at).toBeGreaterThan(-1);
     expect(main.indexOf(`handle('project:${method}'`, at + 1)).toBe(-1);

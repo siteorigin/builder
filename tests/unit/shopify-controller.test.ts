@@ -381,3 +381,25 @@ describe('a store’s pages in what the website export says it published (#3605)
     expect(await changing).toEqual({ ok: false, message: 'The site’s store connection changed before the store answered.' });
   });
 });
+
+describe('choosing a product again (#4566)', () => {
+  it('refuses a choice that could never be saved before asking the store anything', async () => {
+    const { c, key } = await openProject();
+    await connect(c, LIVE);
+    const f = store({ GetProduct: { data: { product: null } } });
+    const from = { kind: 'product', connectionId: 'shop-other', id: 'gid://shopify/Product/1', handle: 'mug' };
+    const id = 'gid://shopify/Product/2';
+    const remap = (path: unknown[], asked = id) =>
+      c.shopifyRemap({ connectionId: LIVE.connectionId, place: { definitionId: 'card', path }, from, id: asked }, key);
+    for (const [path, asked] of [
+      [[], id],
+      [['product', 1.5], id],
+      [['product'], `gid://shopify/Product/${'9'.repeat(300)}`]
+    ] as const)
+      expect(await remap([...path], asked)).toMatchObject({ ok: false, message: 'That product can’t be chosen there.' });
+    expect(f.sent).toHaveLength(0);
+    // One that could be is looked up in the store.
+    await remap(['product']);
+    expect(f.ops()).toEqual(['GetProduct']);
+  });
+});

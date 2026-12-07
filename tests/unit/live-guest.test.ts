@@ -648,6 +648,33 @@ describe('editing the host’s project', () => {
     }
   });
 
+  it('refuses an edit the host would refuse for its arguments here, sending nothing (#4566)', async () => {
+    const g = guest();
+    const joinId = await inRoom(g);
+    const before = g.socket().sent.length;
+    for (const batch of [
+      { operations: [{ type: 'page.update', pageId: 42 }] },
+      { operations: 'x' },
+      { operations: [], expectedRevision: 'x' }
+    ])
+      expect(await g.manager.apply(joinId, batch as never)).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
+    expect(g.socket().sent).toHaveLength(before);
+  });
+
+  it('checks an edit as the host will read it, written as JSON, and refuses one that can’t be written (#4566)', async () => {
+    const g = guest();
+    const joinId = await inRoom(g);
+    const before = g.socket().sent.length;
+    const owner = { kind: 'page', id: state.site.homePageId };
+    const big = { operations: [{ type: 'node.setContent', owner, nodeId: 'n_title', field: 'text', value: ['Welcome', 1n] }] };
+    expect(await g.manager.apply(joinId, big as never)).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
+    expect(g.socket().sent).toHaveLength(before);
+    // A field left undefined isn't written at all, so it is no reason to refuse the edit.
+    const edit = { type: 'page.update', pageId: state.site.homePageId, title: 'Welcome', note: undefined };
+    void g.manager.apply(joinId, { operations: [edit], expectedRevision: undefined } as never);
+    await until(() => g.socket().sent.some((f) => f.type === 'rpc:request' && f.method === 'project.apply'), 'the edit sent');
+  });
+
   it('refuses a viewer’s edit here, and every edit once the host makes the guest a viewer', async () => {
     const g = guest();
     const joinId = await inRoom(g, 'viewer');
@@ -752,6 +779,10 @@ describe('the host’s AI (#769)', () => {
     const joinId = await inRoom(g);
     g.socket().receive(aiEvent('ai:access', { allowed: true, turnsLeft: 2 }));
     expect(g.ai.at(-1)).toMatchObject({ joinId, access: { allowed: true, turnsLeft: 2 } });
+    // A request the host would refuse for its context is refused here, and nothing is sent (#4566).
+    const unsent = g.socket().sent.length;
+    expect(await g.manager.aiSend(joinId, 'Make it bigger', { ...PAGE, viewport: 'wide' } as never)).toMatchObject({ ok: false });
+    expect(g.socket().sent).toHaveLength(unsent);
     const sending = g.manager.aiSend(joinId, 'Make it bigger', PAGE);
     const ask = g.socket().last('rpc:request')!;
     expect(ask).toMatchObject({ method: 'ai.send', args: ['Make it bigger', PAGE] });
@@ -938,7 +969,7 @@ describe('ending', () => {
     it(`ends cleanly when ${what}`, async () => {
       const g = guest();
       const joinId = await inRoom(g);
-      const call = g.manager.apply(joinId, { operations: [] });
+      const call = g.manager.apply(joinId, { operations: [{ type: 'page.update', pageId: state.site.homePageId, title: 'Hi' }] });
       act(g.socket());
       expect(g.manager.state).toMatchObject({ phase: 'idle', ended: { reason } });
       expect(await call).toMatchObject({ ok: false, error: { code: 'UNAVAILABLE' } });

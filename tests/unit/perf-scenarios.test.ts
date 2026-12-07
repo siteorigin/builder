@@ -1336,9 +1336,9 @@ describe('edits metrics', () => {
       const rev = base + 1 + k;
       records.push(
         r('edit.requested', sent, { attrs: { revision: rev - 1, operations: 1 } }),
-        // The kth edit waited k × 10 ms for its turn, after 200 to 219 ms of its own work.
-        span('session.apply', sent + 299, 200 + (k % 20), { attrs: { revision: rev, ok: true } }),
-        span('controller.apply', sent + 300, 200 + (k % 20) + 10 * k, { attrs: { revision: rev, ok: true } }),
+        // The kth edit waited k × 10 ms for its turn, after 2 ms reading it first and before 200 to 219 ms of its own work.
+        span('session.apply', sent + 299, 200 + (k % 20), { attrs: { revision: rev, ok: true, checkMs: 2 } }),
+        span('controller.apply', sent + 300, 202 + (k % 20) + 10 * k, { attrs: { revision: rev, ok: true } }),
         m('controller.snapshotSent', sent + 301, { attrs: { revision: rev, bytes: 100 } }),
         // The kth save waited 5 + k ms for the preview to hold; the third's hold was never answered in time.
         span('runtime.hold', sent + 150, 5 + k, { attrs: { acked: k !== 2 } })
@@ -1394,7 +1394,7 @@ describe('edits metrics', () => {
       // The edits after the first waited 10 to 190 ms; all of them, 0 to 190.
       'edits.queueWait': '100 ms',
       'edits.queueWaitTotal': '1900 ms',
-      'edits.apply': '304.5 ms',
+      'edits.apply': '306.5 ms',
       'edits.sessionApply': '209.5 ms',
       'edits.sendGap': `${GAP} ms`,
       'edits.reloadFromDisk': `${EDITS - 3} count`,

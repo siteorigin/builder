@@ -39,6 +39,7 @@ import { withFontNotices, type LiveApplyResult, type LiveProjectChanged, type Li
 import { isGuestNotes, type GuestNotes, type LiveNoteResult } from '@shared/live/notes';
 import { parseInviteLink, relaySocketUrl, roomPreviewOrigin, roomSocketPath } from '@shared/live/relay-url';
 import { canCall, readsProject, type LiveMethod } from '@shared/live/roles';
+import { checkRpcRequest } from '@shared/live/capabilities';
 import { GuestPreviewServer, redeemPreviewTicket, REMOTE_PREVIEW_HEADER, type RedeemResult } from './guest-preview';
 import { isChunkPayload, SnapshotAssembly } from './snapshot-chunks';
 import type { LiveSocketFactory } from './host';
@@ -298,6 +299,18 @@ interface Join {
 }
 
 const unavailable = (message: string): RpcError => ({ code: 'UNAVAILABLE', message, recoverable: true });
+
+/**
+ * A call's arguments as the host receives them: written as JSON, so a field left undefined is not there at all. Null
+ * for arguments that can't be written (a BigInt, a cycle), which could never be sent.
+ */
+function asSent(args: unknown[]): unknown[] | null {
+  try {
+    return JSON.parse(JSON.stringify(args)) as unknown[];
+  } catch {
+    return null;
+  }
+}
 
 const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 
@@ -1063,6 +1076,17 @@ export class LiveGuestManager {
   private call(join: Join, method: LiveMethod, args: unknown[]): Promise<{ ok: true; result: unknown } | { ok: false; error: RpcError }> {
     if (join.ended || join.phase !== 'admitted')
       return Promise.resolve({ ok: false, error: unavailable('You are not in the live session.') });
+    // Arguments the host would refuse are refused here, with its words, and nothing is sent (#4566): as they will
+    // arrive, written as JSON. A method this guest's role may not call is still asked of the host, which may have
+    // changed the role since this guest heard.
+    const sent = asSent(args);
+    if (!sent)
+      return Promise.resolve({
+        ok: false,
+        error: { code: 'INVALID_ARGUMENT', message: 'That change could not be read, so nothing was sent.', recoverable: false }
+      });
+    const checked = checkRpcRequest(join.role, method, sent);
+    if (!checked.ok && checked.error.code === 'INVALID_ARGUMENT') return Promise.resolve({ ok: false, error: checked.error });
     const requestId = `g${++join.nextCall}`;
     return new Promise((resolve) => {
       const timer = setTimeout(() => {

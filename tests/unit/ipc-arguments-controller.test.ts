@@ -2,9 +2,9 @@
  * Requests the editor window sends the controller with arguments of the wrong shape (#1856): each is refused with a
  * reason, or ignored, before anything reads it, and never throws a TypeError in the main process.
  */
-import { existsSync, mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { partOf } from './controller-parts';
 
@@ -21,6 +21,7 @@ vi.mock('electron', () => ({
 const { Controller } = await import('../../src/main/controller');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { createStarterState } = await import('@catalogue/starters');
+const { samplesWanted } = await import('@engine/theme-content');
 
 type Attaching = { attach(s: unknown, workspace: object, runtime: object): Promise<void>; workspaceKey: string };
 const dirs: string[] = [];
@@ -146,6 +147,62 @@ describe('edits (#1856)', () => {
     expect(session.state.site.name).toBe('First');
   });
 
+  it('writes no sample picture for a batch the engine refuses, and writes them for one it saves (#4566)', async () => {
+    const { c, session, dir } = await opened();
+    const pictures = () =>
+      readdirSync(dir, { recursive: true, encoding: 'utf8' })
+        .filter((f) => /\.(webp|jpe?g|png|avif)$/i.test(f) && !f.includes('.siteorigin'))
+        .sort();
+    // A page laid out with the theme's pictures, which a project made without sample images doesn't have.
+    const layout = ['team', 'about', 'portfolio'].find(
+      (id) => samplesWanted(session.state, [{ type: 'page.create', title: 'P', route: '/p/', layoutId: id }]).length
+    );
+    expect(layout).toBeDefined();
+    const page = { type: 'page.create', title: 'Our team', route: '/our-team/', layoutId: layout };
+    const before = pictures();
+    // An operation that isn't one, and one the schema reads but that can't be saved as JSON.
+    for (const refused of [
+      { type: 'site.update', name: 42 },
+      { type: 'site.update', name: 'Big', extra: 1n }
+    ])
+      expect(await c.apply({ operations: [page, refused] } as never)).toMatchObject({
+        ok: false,
+        error: { code: 'INVALID_ARGUMENT' }
+      });
+    expect(pictures()).toEqual(before);
+    expect(Object.keys(session.state.pages).some((id) => session.state.pages[id].route === '/our-team/')).toBe(false);
+    // The same page alone is saved, with its pictures.
+    expect((await c.apply({ operations: [page] } as never)).ok).toBe(true);
+    expect(pictures().length).toBeGreaterThan(before.length);
+  });
+
+  it('refuses a batch the engine can’t read at once, never waiting its turn for the project’s files (#4566)', async () => {
+    const { c, session } = await opened();
+    // The project busy with other work until the test lets it go: an edit that waits its turn waits for that.
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const busy = (session as unknown as { serialize(fn: () => Promise<void>): Promise<void> }).serialize(() => gate);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const waited = new Promise((resolve) => (timer = setTimeout(() => resolve('waited'), 10_000)));
+    // One it can read waits its turn meanwhile, and is saved once it comes.
+    let saved = false;
+    const saving = c.apply(rename('Saved') as never).then((r) => ((saved = true), r));
+    try {
+      for (const op of [{ type: 'site.update', name: 42 }, { type: 'site.update', name: 'Big', extra: 1n }, { type: 'no.such' }])
+        expect(await Promise.race([c.apply({ operations: [op] } as never), waited])).toMatchObject({
+          ok: false,
+          error: { code: 'INVALID_ARGUMENT' }
+        });
+      expect(saved).toBe(false);
+    } finally {
+      clearTimeout(timer);
+      release();
+    }
+    await busy;
+    expect((await saving).ok).toBe(true);
+    expect(session.state.site.name).toBe('Saved');
+  });
+
   it('refuses operations that cannot be written as JSON instead of throwing', async () => {
     const { c, session } = await opened();
     const cycle: Record<string, unknown> = { type: 'site.update', name: 'Loop' };
@@ -186,5 +243,58 @@ describe('edits (#1856)', () => {
     expect(admit).not.toHaveBeenCalled();
     expect(session.state.site.name).toBe('Argument Checks');
     expect(existsSync(session.dir)).toBe(true);
+  });
+
+  it('refuses a held save the engine would refuse before admitting it, so no answer waits for it (#4566)', async () => {
+    const { c, session, key } = await opened();
+    const admit = vi.spyOn(c as unknown as { admitSave(runId: string): unknown }, 'admitSave');
+    for (const op of [
+      { type: 'site.update', name: 42 },
+      { type: 'site.update', name: 'Big', extra: 1n }
+    ])
+      expect(await c.saveWhileAsking({ operations: [op] } as never, { runId: 'run', base: [null], opening: key })).toMatchObject({
+        ok: false,
+        error: { code: 'INVALID_ARGUMENT' }
+      });
+    // Nor one that doesn't say what each field held before it.
+    expect(await c.saveWhileAsking(rename('Held') as never, { runId: 'run', base: [], opening: key })).toMatchObject({
+      ok: false,
+      error: { code: 'INVALID_ARGUMENT' }
+    });
+    expect(admit).not.toHaveBeenCalled();
+    // A batch the engine reads is admitted, and refused only because no request is waiting.
+    expect(await c.saveWhileAsking(rename('Held') as never, { runId: 'run', base: ['Argument Checks'], opening: key })).toMatchObject({
+      ok: false,
+      error: { code: 'BUSY' }
+    });
+    expect(admit).toHaveBeenCalledWith('run');
+    expect(session.state.site.name).toBe('Argument Checks');
+  });
+});
+
+describe('a recorded revision (#4566)', () => {
+  it('is none when it isn’t a whole number, opened either way, so the editor can send it back with each edit', async () => {
+    for (const [name, revision] of [
+      ['state.json', 1.5],
+      ['history.json', 2 ** 53]
+    ] as const) {
+      const dir = join(temp('project'), 'site');
+      const created = await ProjectSession.create(dir, createStarterState('business', 'Argument Checks', false));
+      const file = name === 'state.json' ? created.local('state.json') : created.local('history', 'history.json');
+      await created.close();
+      const prior = existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as object) : {};
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, JSON.stringify({ ...prior, revision }));
+      // Looked at first, which writes nothing, then opened to edit.
+      for (const open of [
+        () => ProjectSession.openReadOnly(dir, { reason: 'Looked at', canUnlock: false }),
+        () => ProjectSession.open(dir, 'this-window')
+      ]) {
+        const session = await open();
+        closing.push(() => session.close());
+        expect([name, Number.isSafeInteger(session.revision)]).toEqual([name, true]);
+        await session.close();
+      }
+    }
   });
 });

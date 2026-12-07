@@ -901,7 +901,7 @@ export class ProjectLifecycle {
     this.context.send('create:progress', p);
   }
 
-  async create(opts: CreateProjectOptions): Promise<CreateResult> {
+  async create(opts: unknown): Promise<CreateResult> {
     // Sent by the editor window: a request without a name, a folder and a starter this app offers makes nothing, and
     // changes nothing open.
     if (!createOptions(opts)) return { ok: false, message: 'The project could not be created: no name, folder or starter was given.' };

@@ -220,7 +220,7 @@ export function historyText(history: HistoryFile, revision: number | undefined):
 /** The project's revision History recorded as it was written (HistoryFile.revision), or 0 when it recorded none. */
 export function historyRevision(file: HistoryFile | null): number {
   const r = file?.revision;
-  return Number.isInteger(r) && r! >= 0 ? r! : 0;
+  return Number.isSafeInteger(r) && r! >= 0 ? r! : 0;
 }
 
 /** A file's text, or null when it is not there. Any other failure to read it is thrown: never taken for no file. */

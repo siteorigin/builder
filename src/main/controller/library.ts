@@ -20,7 +20,7 @@ import type { ApplyResult, EditBatch, EditOperation } from '@shared/ops';
 import { formRoutingReview } from '@engine/form-routing';
 import type { AssetRecord, FontSource, ProjectState } from '@shared/types';
 import type { ThemePack } from '@catalogue/pack';
-import { ProjectSession } from '../project/session';
+import { ProjectSession, operationsRefusal } from '../project/session';
 import type { CommitOptions } from '../project/session-types';
 import { importImageBytes } from '../project/assets';
 import type { AgentFontLibrary, AgentImages, AgentLibrary } from '@agent/orchestrator';
@@ -352,6 +352,8 @@ export class LibraryCoordinator {
         const wanted = samplesWanted(session.state, batch.operations);
         const stale = batch.expectedRevision !== undefined && batch.expectedRevision !== session.revision;
         if (!wanted.length || stale || session.readOnly || this.context.session !== session || this.context.aiBusy()) return save(batch);
+        // A batch the engine will refuse is refused before any picture is written for it (#4566).
+        if (operationsRefusal(batch.operations)) return save(batch);
         const theme = session.state.site.themeId;
         let added: Array<Extract<EditOperation, { type: 'asset.add' }>> = [];
         let problem: string | undefined;

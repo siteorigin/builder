@@ -4,7 +4,7 @@
  * product or collection again, and the assistant's Shopify tools.
  */
 import { app, dialog } from 'electron';
-import type { EditOperation } from '@shared/ops';
+import { type EditOperation, validateOperation } from '@shared/ops';
 import type { ShopifyCatalogueCount, ShopifyCatalogueResult } from '@shared/api';
 import { runsOnNode } from '@shared/deploy-target';
 import { ProjectSession } from '../project/session';
@@ -523,6 +523,10 @@ export class ShopifyCoordinator {
     const from = r.from;
     const type = from.kind === 'product' ? 'Product' : 'Collection';
     if (!isShopifyGid(r.id, type)) return { ok: false, message: `Choose a ${from.kind} of the store.` };
+    // A place the change could never be saved at is refused before the store is asked anything (#4566).
+    const asked = { kind: from.kind, connectionId: connection.connectionId, id: r.id, handle: from.handle };
+    if (!validateOperation({ type: 'shopify.remapBinding', place: r.place, from, to: asked }).ok)
+      return { ok: false, message: `That ${from.kind} can’t be chosen there.` };
     const revision = s.revision;
     const abort = new AbortController();
     this.shopifyRuns.add(abort);
