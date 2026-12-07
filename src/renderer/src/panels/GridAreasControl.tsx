@@ -20,7 +20,7 @@ const EDGES = [
 type Edge = (typeof EDGES)[number][0];
 
 /** Where an area sits, in words: "Column 1 to 2, row 1". */
-export function areaCells(r: GridAreaRect): string {
+function areaCells(r: GridAreaRect): string {
   const span = (a: number, b: number) => (a === b ? `${a}` : `${a} to ${b}`);
   return `${r.columnStart === r.columnEnd ? 'Column' : 'Columns'} ${span(r.columnStart, r.columnEnd)}, ${r.rowStart === r.rowEnd ? 'row' : 'rows'} ${span(r.rowStart, r.rowEnd)}`;
 }
