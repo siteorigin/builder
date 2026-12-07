@@ -6,7 +6,7 @@
  * Nothing is kept: the audio goes to the engine's process and nowhere else, and is gone once decoded.
  */
 import workletUrl from './capture-worklet.ts?worker&url';
-import { DICTATION_SAMPLE_RATE, type DictationEvent, type DictationStart } from '@shared/dictation';
+import { DICTATION_SAMPLE_RATE, type DictationEvent, type DictationStart, type DictationStartOptions } from '@shared/dictation';
 import { api } from '../../store';
 
 export interface DictationHandlers {
@@ -51,9 +51,14 @@ type Capture = { samples: Float32Array; level: number; last: boolean };
  * Start dictating with the tier and language in Settings. The session is the caller's once this answers `ok`: its
  * events come only from then, starting with `listening` once the microphone is connected. Every ending (Stop, the
  * engine's, the microphone going away, `signal` while starting) lets go of the microphone and the session in the main
- * process. `signal` gives up a start still under way (the surface that asked has gone).
+ * process. `signal` gives up a start still under way (the surface that asked has gone). `options` asks for previews
+ * of the stretch being spoken (the chat's composer, #4536).
  */
-export async function startDictation(handlers: DictationHandlers, signal?: AbortSignal): Promise<DictationStarted> {
+export async function startDictation(
+  handlers: DictationHandlers,
+  signal?: AbortSignal,
+  options?: DictationStartOptions
+): Promise<DictationStarted> {
   if (signal?.aborted) return STOPPED;
   let id: number | null = null;
   /** The caller holds the session (start answered `ok`): it hears its `ended`, whatever happens next. */
@@ -124,7 +129,7 @@ export async function startDictation(handlers: DictationHandlers, signal?: Abort
 
   let started: DictationStart;
   try {
-    started = await api.dictation.start();
+    started = await (options ? api.dictation.start(options) : api.dictation.start());
   } catch (e) {
     teardown();
     return { ok: false, reason: 'engine', message: `Dictation couldn’t start: ${(e as Error)?.message ?? e}` };

@@ -240,7 +240,10 @@ export class ComposerDictation {
     if (model.state !== 'downloading')
       this.host.download(tier).catch((e: unknown) => {
         if (!this.current(a)) return;
-        this.host.toast(`The ${DICTATION_TIER_INFO[tier].label} dictation model couldn’t be downloaded: ${(e as Error)?.message ?? e}`, 'error');
+        this.host.toast(
+          `The ${DICTATION_TIER_INFO[tier].label} dictation model couldn’t be downloaded: ${(e as Error)?.message ?? e}`,
+          'error'
+        );
         this.end(a);
       });
   }

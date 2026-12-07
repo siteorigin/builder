@@ -4,12 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import type { DictationEvent, DictationModelChange, DictationStatus, DictationTier } from '@shared/dictation';
 import { joinDictated, parseDictation } from '../../src/renderer/src/lib/dictation/commands';
-import {
-  ComposerDictation,
-  HOLD_MS,
-  type ComposerDictationHost,
-  type DictatedRange
-} from '../../src/renderer/src/lib/dictation/composer';
+import { ComposerDictation, HOLD_MS, type ComposerDictationHost, type DictatedRange } from '../../src/renderer/src/lib/dictation/composer';
 import type { DictationHandlers, DictationStarted } from '../../src/renderer/src/lib/dictation/session';
 
 describe('spoken commands', () => {
