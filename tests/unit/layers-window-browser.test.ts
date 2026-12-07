@@ -22,17 +22,24 @@ const ENTRY = [
   "import { flushSync } from 'react-dom';",
   `import { LayersPanel } from ${renderer('panels/LayersPanel')};`,
   `import { useStore } from ${renderer('store')};`,
+  `import { moveLayers } from ${renderer('lib/actions')};`,
+  "import { applyOperations } from '@pipeline/apply';",
   'const state = window.__project;',
   "flushSync(() => useStore.setState({ screen: 'editor', mode: 'edit', leftTab: 'layers', layersView: 'layers', pageId: window.__page, snapshot: { state, revision: 1, workspaceKey: 'w1' }, selection: null }));",
   "flushSync(() => createRoot(document.getElementById('root')).render(h('div', { className: 'side-panel-view' }, h(LayersPanel))));",
-  'window.store = useStore;'
+  'window.store = useStore;',
+  // ⇧⌘↑ and ⇧⌘↓ (the editor's own keys, not drawn here) and the menus' Move up and down.
+  'window.moveLayers = moveLayers;',
+  // Main's side of an edit: the change applied, and the project's new copy sent with the reply, or after it when
+  // `window.lateCopy` (the two take separate ways, in either order).
+  "window.__bridge = { 'project.apply': async (batch) => { const s = useStore.getState().snapshot; const revision = s.revision + 1; const next = { ...s, state: applyOperations(s.state, batch.operations).state, revision }; if (window.lateCopy) setTimeout(() => useStore.setState({ snapshot: next }), 30); else useStore.setState({ snapshot: next }); return { ok: true, revision, results: [] }; } };"
 ].join('\n');
 
-/** The preload bridge: every call answers nothing. */
+/** The preload bridge: every call answers nothing, but those the page answers itself (`window.__bridge`, by path). */
 const BRIDGE = `
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
-    apply: () => any('')
+    apply: (_, __, args) => (window.__bridge && window.__bridge[path] ? window.__bridge[path](...args) : any(''))
   });
   window.builder = any('');
 `;
@@ -336,6 +343,80 @@ describe.skipIf(!browserInstalled)('Layers on a long page (#3889)', { timeout: 6
     })()`);
     expect(after).not.toBeNull();
     expect(Math.abs(after! - before.top)).toBeLessThanOrEqual(2);
+  });
+
+  it('keeps a row moved up or down in view with the row it moves towards, and the view still while it is (#4169)', async () => {
+    const tree = `document.querySelector('.layers-tree')`;
+    const scrollTop = () => page.evaluate<number>(`${tree}.scrollTop`);
+    const order = () => page.evaluate<string[]>(`window.store.getState().snapshot.state.pages[${JSON.stringify(long.pageId)}].rootIds`);
+    /** The rows wholly in the tree's view, top to bottom. */
+    const shown = () =>
+      page.evaluate<string[]>(`(() => {
+        const box = ${tree}.getBoundingClientRect();
+        return [...document.querySelectorAll('.layers-tree [role="treeitem"]')]
+          .filter((r) => { const b = r.getBoundingClientRect(); return b.height > 0 && b.top >= box.top - 1 && b.bottom <= box.bottom + 1; })
+          .map((r) => r.dataset.node);
+      })()`);
+    const frames = () => page.evaluate(`new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))`);
+    const scrollTo = async (top: number) => {
+      await page.evaluate(`${tree}.scrollTop = ${top}`);
+      await settles(() => row(long.sections[0]).count()).toBe(0);
+      await frames();
+    };
+    const pick = async (nodeId: string, shift = false) => {
+      await row(nodeId)
+        .locator('.layer-name')
+        .click(shift ? { modifiers: ['Shift'] } : {});
+      // Past the panel's scroll of a new selection into view (60 ms after it), which a move must not need.
+      await page.waitForTimeout(150);
+    };
+    /** Move the selection one place, as ⇧⌘↑ / ⇧⌘↓ does, and wait for the tree to draw it there. */
+    const move = async (dir: -1 | 1) => {
+      const id = (await selected())!;
+      const to = (await order()).indexOf(id) + dir;
+      await page.evaluate(`window.moveLayers(${dir})`);
+      await settles(() => row(id).getAttribute('aria-posinset')).toBe(String(to + 1));
+      await frames();
+      return { id, to };
+    };
+    /** The moved row and the one beside it on the side it went are wholly in view. */
+    const followed = async ({ id, to }: { id: string; to: number }, dir: -1 | 1) => {
+      const beside = (await order())[to + dir];
+      expect(await shown()).toEqual(expect.arrayContaining([id, beside]));
+    };
+
+    // The project's new copy with the reply, then after it.
+    for (const late of [false, true]) {
+      await page.evaluate(`window.lateCopy = ${late}`);
+      // Up from near the top of the view, press after press.
+      await scrollTo(late ? 5000 : 3000);
+      const top = (await shown())[1];
+      await pick(top);
+      for (let i = 0; i < 4; i++) await followed(await move(-1), -1);
+      expect(await focused()).toBe(top);
+      // Down from near the bottom.
+      const near = await shown();
+      await pick(near[near.length - 2]);
+      for (let i = 0; i < 4; i++) await followed(await move(1), 1);
+    }
+
+    // A move that leaves the row in view, with room on the side it goes, leaves the view where it is.
+    await scrollTo(4000);
+    const view = await shown();
+    await pick(view[Math.floor(view.length / 2)]);
+    const still = await scrollTop();
+    await move(-1);
+    await move(1);
+    await move(1);
+    expect(await scrollTop()).toBe(still);
+
+    // Several moved together: the primary row is followed.
+    await scrollTo(2000);
+    const two = await shown();
+    await pick(two[1]);
+    await pick(two[2], true);
+    await settles(() => page.evaluate<number>(`document.querySelectorAll('.layers-tree [aria-selected="true"]').length`)).toBe(2);
+    for (let i = 0; i < 4; i++) await followed(await move(-1), -1);
   });
 
   it('opens the branches around a selection made elsewhere and scrolls its row into view, leaving focus where it is', async () => {
