@@ -193,8 +193,8 @@ describe('styleProvenance, rules that take part together', () => {
     const own = { base: { opacity: 0.5 }, 'cq-narrow': { opacity: 0.2 }, 'cq-medium': { opacity: 0.4 } } as ResponsiveStyles;
     const layers = [{ styles: own, strength: OWN }];
     expect(summary(trace('opacity', layers, { measuredRange: 'cq-narrow' }))).toEqual([
-      '0 cq-narrow opacity wins',
       '0 cq-medium opacity range',
+      '0 cq-narrow opacity wins',
       '0 base opacity beaten:narrower current'
     ]);
     // Editing one width reads that width, whatever the canvas measures.
@@ -265,6 +265,33 @@ describe('styleProvenance, rules that take part together', () => {
         ])
       )
     ).toEqual(['1 base paddingBlock wins current', '0 base paddingBlockStart beaten:side']);
+  });
+
+  it('names the rule that holds a side, when the strongest side rule loses it to the pair', () => {
+    const entries = trace('paddingBlock', [
+      { styles: { base: { paddingBlockStart: 'sm' } }, strength: 1 },
+      { styles: { base: { paddingBlockStart: 'md' } }, strength: 2 },
+      { styles: { base: { paddingBlock: 'xs' } }, strength: OWN }
+    ]);
+    const pair = entries.find((e) => e.prop === 'paddingBlock')!;
+    expect(pair.wins).toBe(true);
+    for (const e of entries.filter((x) => x.prop === 'paddingBlockStart'))
+      expect(e.loss?.kind === 'beaten' && e.loss.by.key).toBe(pair.key);
+  });
+
+  it('lets Custom CSS that sets one part of a composite take only that part', () => {
+    const entries = trace('gap', [{ styles: { base: { gap: 'md', customCss: 'row-gap: 24px;' } }, strength: OWN }]);
+    expect(summary(entries)).toEqual(['0 base customCss wins side', '0 base gap wins current']);
+    expect(entries[1].losesSides).toEqual(['customCss']);
+  });
+
+  it('lists container width rules in the order the stylesheet writes them, strongest first', () => {
+    const own = { 'cq-wide': { opacity: 0.6 }, 'cq-narrow': { opacity: 0.2 }, 'cq-medium': { opacity: 0.4 } } as ResponsiveStyles;
+    expect(summary(trace('opacity', [{ styles: own, strength: OWN }])).map((l) => l.split(' ')[1])).toEqual([
+      'cq-wide',
+      'cq-medium',
+      'cq-narrow'
+    ]);
   });
 
   it('names group states as rules in plain words', () => {

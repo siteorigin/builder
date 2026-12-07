@@ -2,7 +2,7 @@
 // What the browser computes for an element (#4605): the last row of the Style provenance popover
 // ---------------------------------------------------------------------------
 
-import { findAll, rectOf } from './dom.js';
+import { findAll, layoutItem, rectOf } from './dom.js';
 
 /** The most properties read for one request, and the longest value taken. */
 const MAX_NAMES = 12;
@@ -18,9 +18,9 @@ export function computedOf(desc, names) {
   const all = findAll(desc);
   let el = all.find((e) => rectOf(e)) ?? all[0];
   if (!el) return null;
-  // A wrapper that draws no box of its own (a code component's root, display: contents) passes its styles to the element
-  // inside it, which is what shows them.
-  for (let steps = 0; steps < 4 && el.firstElementChild && getComputedStyle(el).display === 'contents'; steps++) el = el.firstElementChild;
+  // A code placement's wrapper (the generator's display: contents box around it) draws nothing: its styles show on the
+  // box the component lays out as. Any other element is read as it is, display: contents included.
+  if (el.getAttribute('data-so-code') === 'true') el = layoutItem(el).item;
   const cs = getComputedStyle(el);
   const out = {};
   for (const name of (Array.isArray(names) ? names : []).slice(0, MAX_NAMES)) {
