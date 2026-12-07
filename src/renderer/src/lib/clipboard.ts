@@ -38,7 +38,7 @@ import { catalogueDefinition } from '@engine/install';
 import { insertAt, insertOps, insertRole, insertSelection, placeRefusal, placementOf, specPlace } from '@shared/insert-at';
 import { layerRef } from './layer-set';
 import type { InsertSpec } from '@shared/insert-search';
-import { refLabel, treeFor } from '@shared/model';
+import { refExists, refLabel, treeFor } from '@shared/model';
 import { newId } from '@shared/ids';
 import { findParent } from '@engine/tree';
 
@@ -438,11 +438,13 @@ export function pasteFromMenu(follow = false) {
 const taken = (entry: Copied): Promise<string | ComponentCopy | null> => (entry.kind === 'element' ? entry.clipboardId : entry.copy);
 
 /** Whether nothing but a Cut has changed where the author is since `s` (a Paste pressed then, waiting for the Cut):
- *  the same opening, view and page (or component, or layout), still editing, with the same layers selected or none (a
- *  Cut lets go of what it removes) and the same slot picked. */
+ *  the same opening, view and page (or component, or layout), still editing, with the same slot picked and the same
+ *  layers selected; or none, only where the Cut took away what was selected (a selection let go by hand is a change). */
 function unmovedSince(s: State, owner: InsertAt['owner'] | null, opening: string): boolean {
   const here = getState();
   const now = currentOwner();
+  const state = here.snapshot?.state;
+  const cutAway = here.selection === null && !!s.selection && !!state && !refExists(state, s.selection);
   return (
     openingNow() === opening &&
     here.mode === 'edit' &&
@@ -450,9 +452,8 @@ function unmovedSince(s: State, owner: InsertAt['owner'] | null, opening: string
     here.definitionMode?.studio?.board === s.definitionMode?.studio?.board &&
     now?.kind === owner?.kind &&
     now?.id === owner?.id &&
-    (here.selection === s.selection || here.selection === null) &&
-    here.layerSet === s.layerSet &&
-    here.slotTarget === s.slotTarget
+    here.slotTarget === s.slotTarget &&
+    ((here.selection === s.selection && here.layerSet === s.layerSet) || (cutAway && here.layerSet === null))
   );
 }
 

@@ -249,6 +249,37 @@ describe('Cut', () => {
     expect(roots()).toHaveLength(before - 1);
   });
 
+  it('pastes nothing when the selection was let go by hand while the Cut was on its way', async () => {
+    const [cut, other] = [roots()[1], roots()[3]];
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    bridge.project.copy = async (...args) => (await held, ownCopy(...args));
+    setState({ selection: ref(home(), cut) });
+    clipboard.cutSelection();
+    setState({ selection: ref(home(), other) });
+    expect(clipboard.pasteCopy()).toBe(true);
+    const before = roots().length;
+    // Escape: nothing selected, though the section the Paste was pressed beside is still there.
+    setState({ selection: null });
+    release();
+    await vi.waitFor(() => expect(roots()).not.toContain(cut));
+    await new Promise((r) => setTimeout(r, 50));
+    await pending;
+    expect(roots()).toHaveLength(before - 1);
+  });
+
+  it('pastes the layers selected together back when ⌘V follows their Cut at once', async () => {
+    const [a, b] = [roots()[1], roots()[2]];
+    const before = roots().length;
+    setState({ selection: ref(home(), a), layerSet: { owner: home(), ids: [a, b], anchor: a } });
+    clipboard.cutSelection();
+    expect(clipboard.pasteCopy()).toBe(true);
+    await vi.waitFor(() => expect(lastToast()?.text).toMatch(/^Cut /));
+    await vi.waitFor(() => expect(roots()).toHaveLength(before));
+    expect(roots()).not.toContain(a);
+    expect(roots()).not.toContain(b);
+  });
+
   it('cuts again when another Copy came between two Cuts of the same section still on their way', async () => {
     const [a, b] = [roots()[1], roots()[2]];
     let release!: () => void;
