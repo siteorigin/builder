@@ -3129,8 +3129,10 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     clockTime,
     locale,
     timezoneId,
-    developer = true
+    developer = true,
+    height = 900
   }: {
+    height?: number;
     state?: ProjectState;
     ask?: object;
     bridge?: string;
@@ -3143,7 +3145,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
   } = {}) => {
     page = await (
       await browser.newContext({
-        viewport: { width: 1100, height: 900 },
+        viewport: { width: 1100, height },
         reducedMotion: 'reduce',
         ...(locale ? { locale } : {}),
         ...(timezoneId ? { timezoneId } : {})
@@ -6547,20 +6549,17 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
   it('brings Client review pages’ first contents into view when it opens, asked for or toggled (#4210)', async () => {
     const inView = () =>
       page.evaluate(`(() => {
-        const box = document.querySelector('.client-review-pages legend')?.getBoundingClientRect();
-        const body = document.querySelector('.client-review-intro')?.getBoundingClientRect();
-        return !!box && !!body && body.top >= 0 && box.bottom <= innerHeight;
+        const legend = document.querySelector('.client-review-pages legend')?.getBoundingClientRect();
+        const intro = document.querySelector('.client-review-intro')?.getBoundingClientRect();
+        return !!legend && !!intro && intro.top >= 0 && legend.bottom <= innerHeight;
       })()`);
-    for (const [width, height] of [
-      [1280, 800],
-      [1100, 900]
-    ]) {
-      await open(width, height, { ask: { kind: 'export', section: 'review' } });
+    for (const height of [900, 800]) {
+      await open({ ask: { kind: 'export', section: 'review' }, height });
       await expect.poll(inView).toBe(true);
       expect(await page.evaluate('document.activeElement?.classList.contains("client-review-toggle")')).toBe(true);
       await page.context().close();
-      // Opened by its toggle, from the end of the dialog.
-      await open(width, height, { ask: { kind: 'export', tab: 'files' } });
+      // Unfolded by its toggle, from the end of the dialog.
+      await open({ ask: { kind: 'export', tab: 'files' }, height });
       const toggle = page.getByRole('button', { name: 'Client review pages' });
       await toggle.scrollIntoViewIfNeeded();
       await toggle.click();
