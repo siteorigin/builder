@@ -1002,15 +1002,29 @@ describe.each(ENGINES)('the phone menu in %s', (engineName, engine) => {
         expect(await expanded(page), `${name} back at a phone width`).toBe(false);
         expect(await menuOpen(page)).toBe(false);
 
-        // Opened from the menu button, which holds focus: closed as the button goes, focus stays in the header.
-        await page.evaluate("(() => { const t = document.querySelector('.so-header__toggle'); t.focus(); t.click(); })()");
-        await expect.poll(() => expanded(page)).toBe(true);
-        expect((await focus(page))?.toggle).toBe(true);
+        // Opened from the menu button, which holds focus: closed as the row hides the button, focus moves to the brand.
+        const openFromButton = async () => {
+          await page.evaluate("(() => { const t = document.querySelector('.so-header__toggle'); t.focus(); t.click(); })()");
+          await expect.poll(() => expanded(page)).toBe(true);
+          expect((await focus(page))?.toggle).toBe(true);
+        };
+        await openFromButton();
         await resize(page, 820);
         await expect.poll(() => expanded(page)).toBe(false);
-        const kept = await focus(page);
-        expect(kept?.inHeader, `${name}: focus moved to ${JSON.stringify(kept)}`).toBe(true);
-        expect(await page.evaluate('document.activeElement.checkVisibility()'), `${name}: focus on a control that shows`).toBe(true);
+        expect(await focus(page), `${name}: focus on the brand`).toMatchObject({ inHeader: true, toggle: false, text: 'Studio North' });
+        await resize(page, 390);
+        expect(await expanded(page)).toBe(false);
+        // The same when focus has left the hidden button for the page before the header hears that the page has
+        // widened (the resize is heard before the width query changes): Chromium takes it off as the layout hides the
+        // button, and WebKit is made to here.
+        await openFromButton();
+        await page.evaluate(
+          "addEventListener('resize', () => { document.querySelector('.so-header__toggle').blur(); window.lostFirst = document.activeElement === document.body; }, { once: true, capture: true })"
+        );
+        await resize(page, 820);
+        expect(await page.evaluate('window.lostFirst'), `${name}: focus on the page as the resize is heard`).toBe(true);
+        await expect.poll(() => expanded(page)).toBe(false);
+        expect(await focus(page), `${name}: focus on the brand`).toMatchObject({ inHeader: true, toggle: false, text: 'Studio North' });
         await resize(page, 390);
         expect(await expanded(page)).toBe(false);
 
@@ -1037,6 +1051,44 @@ describe.each(ENGINES)('the phone menu in %s', (engineName, engine) => {
       expect(await menuOpen(page), 'still open in the compact header').toBe(true);
       await resize(page, 390);
       expect(await menuOpen(page), 'still open back at a phone width').toBe(true);
+    });
+    // Served as plain HTML, a header whose row the estimate finds too long is compact from the server on.
+    await withSite('plain', { width: 390, height: 844 }, 'late', async (page) => {
+      await page.evaluate("document.querySelector('header.so-header').classList.add('so-header--compact')");
+      await page.locator('.so-header__toggle').tap();
+      await expect.poll(() => expanded(page)).toBe(true);
+      await resize(page, 820);
+      expect(await menuOpen(page), 'still open in the compact header').toBe(true);
+      await resize(page, 390);
+      expect(await menuOpen(page), 'still open back at a phone width').toBe(true);
+    });
+  }, 60_000);
+
+  it('hands focus in a submenu of the phone menu to its button as the page widens and the menu closes (#4137)', async () => {
+    await withSite('subs', { width: 390, height: 844 }, 'now', async (page) => {
+      await page.locator('.so-header__toggle').tap();
+      await expect.poll(() => expanded(page)).toBe(true);
+      await page.locator('.so-header__sub-toggle').first().tap();
+      const child = page.locator('.so-header__sub a', { hasText: 'Our team' });
+      await expect.poll(() => child.isVisible()).toBe(true);
+      await child.focus();
+      await resize(page, 1280, 800);
+      await expect.poll(() => expanded(page)).toBe(false);
+      expect(await child.isVisible(), 'the submenu folds away with the menu').toBe(false);
+      expect(await page.evaluate("document.activeElement === document.querySelector('.so-header__sub-toggle')"), 'focus on its button').toBe(true);
+    });
+  }, 60_000);
+
+  it('closes a menu left open where the row shows as the header’s script starts (#4137)', async () => {
+    await withSite('short', { width: 390, height: 844 }, 'late', async (page, start) => {
+      await page.locator('.so-header__toggle').tap();
+      await expect.poll(() => expanded(page)).toBe(true);
+      await resize(page, 820);
+      expect(await expanded(page), 'nothing closes it before the script runs').toBe(true);
+      await start();
+      await expect.poll(() => expanded(page)).toBe(false);
+      await resize(page, 390);
+      expect(await menuOpen(page)).toBe(false);
     });
   }, 60_000);
 
