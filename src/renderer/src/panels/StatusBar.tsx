@@ -1668,6 +1668,8 @@ export function HealthModal() {
   const frameReady = useStore((s) => s.frameReady);
   // Opened at Search & AI readiness (from the export dialog's preflight): its heading takes focus, not the summary.
   const atSeo = useStore((s) => s.modal?.kind === 'health' && s.modal.section === 'seo');
+  // Or at its warnings (from the export dialog's line, when it leads with them: #4050).
+  const atWarnings = useStore((s) => s.modal?.kind === 'health' && s.modal.section === 'warnings');
   // Or at its sample content (from the export dialog's line about it).
   const atSamples = useStore((s) => s.modal?.kind === 'health' && s.modal.section === 'samples');
   // Or at the theme's updates (from the Components tab).
@@ -1935,6 +1937,9 @@ export function HealthModal() {
   const toolsBusy = runtime.state === 'preparing' || runtime.state === 'starting';
   const failure = snap.saveFailure ? saveFailureNotice(snap.saveFailure, !readOnly) : null;
   const problems = errors.length + snap.conflicts.length + (toolsFailed || pageFailed ? 1 : 0) + (failure ? 1 : 0);
+  // Opened at the warnings while there are some, and no problem above them it would scroll past: at the summary, which
+  // leads to both, otherwise.
+  const toWarnings = atWarnings && warned > 0 && problems === 0;
   const updates = snap.themeUpdates?.available ?? [];
   const kept = snap.themeUpdates?.kept ?? [];
   // Two themes' "Hero split" read the same, so a component says its theme once the site mixes themes (#3802).
@@ -2267,7 +2272,7 @@ export function HealthModal() {
           ref={summaryRef}
           className={`health-summary ${tone}`}
           tabIndex={-1}
-          data-autofocus={(!atSeo && !atSamples && !atUpdates) || undefined}
+          data-autofocus={(!atSeo && !toWarnings && !atSamples && !atUpdates) || undefined}
         >
           <span className="health-badge" aria-hidden="true">
             {tone === 'danger' ? (
@@ -2417,7 +2422,7 @@ export function HealthModal() {
           </HealthGroup>
         )}
         {warned > 0 && (
-          <HealthGroup title="Warnings" count={warned} tone="warn" anchor="warnings">
+          <HealthGroup title="Warnings" count={warned} tone="warn" anchor="warnings" focusOnOpen={toWarnings}>
             {diagnosticRows(warnings, 'w')}
             {copies.length > 0 && (
               <li className="health-place">

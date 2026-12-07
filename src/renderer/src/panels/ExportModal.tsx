@@ -865,10 +865,10 @@ function FailedSyncs({
 }
 
 /**
- * Everything else Project health lists, as counted lines with the way there: the search and sharing findings and the
- * project's other notes, then the sample content the website still shows, in the words Project health and the status
- * bar count it in, leading to its own list. Each is dealt with in Project health, and none of them stops the export.
- * With nothing to count, there is no line.
+ * Everything else Project health lists, as counted lines with the way there: the project's own problems and warnings
+ * (#4050), with a warning's mark, then the search and sharing findings and the project's other notes, then the sample
+ * content the website still shows, in the words Project health and the status bar count it in, leading to its own list.
+ * Each is dealt with in Project health, and none of them stops the export. With nothing to count, there is no line.
  */
 function HealthSummary({ notes, disabled }: { notes: HealthNotes; disabled: boolean }) {
   const lineId = useId();
@@ -876,17 +876,29 @@ function HealthSummary({ notes, disabled }: { notes: HealthNotes; disabled: bool
   const text = healthNotesText(notes);
   const samples = sampleItemsText(notes.samples);
   if (!text && !samples) return null;
+  const due = notes.problems + notes.warnings > 0;
   return (
     <>
       {text && (
         <p className="export-health" data-testid="export-health-summary">
-          <span id={lineId}>{text}</span>
+          <span id={lineId}>
+            {due && <TriangleAlert className="export-health-mark" aria-hidden />}
+            {text}
+          </span>
           <button
             type="button"
             className="link-btn export-health-go"
             disabled={disabled}
             aria-describedby={lineId}
-            onClick={() => setState({ modal: notes.atSeo ? { kind: 'health', section: 'seo' } : { kind: 'health' } })}
+            onClick={() =>
+              setState({
+                modal: notes.atWarnings
+                  ? { kind: 'health', section: 'warnings' }
+                  : notes.atSeo
+                    ? { kind: 'health', section: 'seo' }
+                    : { kind: 'health' }
+              })
+            }
           >
             Review in Project health
             <ChevronRight size={13} aria-hidden />
@@ -1016,7 +1028,8 @@ function listedFixes(state: ProjectState, kept: readonly string[], diagnostics: 
   return dialogFixLines({
     samples: sampleGroups(state).flatMap((g) => (kept.includes(g.value) ? [] : [g.value])),
     seo: notes.seo,
-    other: notes.otherDue,
+    problems: notes.problems,
+    warnings: notes.warnings,
     content: notes.samples
   });
 }
@@ -1754,6 +1767,8 @@ export function ExportModal() {
     notices: noticeNotes.length,
     sourceSyncs: sourceSyncs.length,
     tasks: openTasks,
+    problems: health?.problems ?? 0,
+    warnings: health?.warnings ?? 0,
     seo: health?.seo ?? 0,
     other: health?.other ?? 0,
     samples: health?.samples ?? 0
@@ -2639,7 +2654,7 @@ export function ExportModal() {
       />
       {!locked && (checks.kinds > 0 || samplesKept.length > 0 || (plan && pagesText?.long && !held)) ? (
         <section
-          className={`publish-checks${checks.reach ? ' is-advisory' : ''}`}
+          className={`publish-checks${checks.advisory ? ' is-advisory' : ''}`}
           data-testid="publish-checks"
           aria-labelledby="publish-checks-title"
         >
@@ -2653,7 +2668,7 @@ export function ExportModal() {
             disabled={locked}
             onClick={() => setChecksOpen(!checksShown)}
           >
-            {checks.reach ? (
+            {checks.advisory ? (
               <TriangleAlert className="publish-checks-mark" aria-hidden />
             ) : (
               <ListChecks className="publish-checks-mark" aria-hidden />
