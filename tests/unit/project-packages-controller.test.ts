@@ -33,6 +33,24 @@ vi.mock('electron', () => ({
 
 /** What the author trusts, as the settings keep it, and whether Developer mode is on. */
 const settings = vi.hoisted(() => ({ trusted: new Map<string, string>(), developerMode: true, trusts: 0 }));
+// The registry is asked through safeFetch (#4573); the tests stand the network in with the global fetch they stub.
+vi.mock('../../src/main/safe-fetch', async (original) => ({
+  ...(await original<typeof import('../../src/main/safe-fetch')>()),
+  safeFetch: async (url: string, options: { signal?: AbortSignal }) => {
+    const res = await (globalThis.fetch as (u: string, i: RequestInit) => Promise<Response>)(url, { signal: options.signal });
+    return {
+      ok: true,
+      url,
+      status: res.status,
+      contentType: 'application/json',
+      sniffed: 'text',
+      size: 0,
+      bytes: Buffer.from(await res.arrayBuffer()),
+      redirected: false
+    };
+  }
+}));
+
 vi.mock('../../src/main/settings', () => ({
   addRecent: async () => undefined,
   renameRecent: async () => undefined,
