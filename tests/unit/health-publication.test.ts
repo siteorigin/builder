@@ -295,16 +295,23 @@ describe('where an image with no picture is chosen from (#4112)', () => {
     );
   });
 
-  it('is each item’s field of a design that repeats a list', () => {
-    const SHOWN: DesignSpec = {
-      ...TEAM,
-      componentId: 'project.team-shown',
-      name: 'Team shown',
-      build: (b) =>
-        b.el('root', 'section', { name: 'Section' }, [
-          b.repeat('members', 'people', [b.el('member', 'div', { name: 'Person' }, [b.image('portrait', item('portrait'), { name: 'Portrait' })])])
+  /** A Team whose people each show their portrait, picture or not. */
+  const SHOWN: DesignSpec = {
+    ...TEAM,
+    componentId: 'project.team-shown',
+    name: 'Team shown',
+    build: (b) =>
+      b.el('root', 'section', { name: 'Section' }, [
+        b.repeat('members', 'people', [
+          b.el('member', 'div', { name: 'Person' }, [
+            b.image('portrait', item('portrait'), { name: 'Portrait' }),
+            b.text('name', 'h3', item('name'), { name: 'Name' })
+          ])
         ])
-    };
+      ])
+  };
+
+  it('is each item’s field of a design that repeats a list', () => {
     const s = createStarterState('blank', 'Studio', true);
     const home: OwnerRef = { kind: 'page', id: s.site.homePageId };
     const t = run(s, { type: 'node.insert', newNodeId: 'n_team', owner: home, parentId: null, definitionId: projectDesign(s, SHOWN).id });
@@ -312,6 +319,30 @@ describe('where an image with no picture is chosen from (#4112)', () => {
     expect(unfilled(t, 'n_team').map((d) => destinationForDiagnostic(t, d))).toEqual(
       people.map((p) => ({ kind: 'prop', owner: home, nodeId: 'n_team', prop: 'people', itemId: p.id, field: 'portrait' }))
     );
+  });
+
+  it('is the section itself for a list a collection fills, whose rows are its entries', () => {
+    const s = createStarterState('blank', 'Studio', true);
+    const home: OwnerRef = { kind: 'page', id: s.site.homePageId };
+    const t = run(
+      s,
+      { type: 'collection.create', collectionId: 'staff' },
+      { type: 'entry.create', collectionId: 'staff', entryId: 'en_hannah', title: 'Hannah Wells', publishedAt: '2026-01-12', draft: false },
+      { type: 'node.insert', newNodeId: 'n_team', owner: home, parentId: null, definitionId: projectDesign(s, SHOWN).id },
+      {
+        type: 'instance.setListSource',
+        owner: home,
+        nodeId: 'n_team',
+        prop: 'people',
+        source: { query: { collectionId: 'staff' }, fields: { name: 'title' } }
+      }
+    );
+    // The entry's row shows the portrait's empty default, and the Inspector shows the connection, not that row.
+    const found = unfilled(t, 'n_team');
+    expect(found).toHaveLength(1);
+    expect(found[0].site).toContain('en_hannah');
+    expect(found[0].at).toBeUndefined();
+    expect(destinationForDiagnostic(t, found[0])).toBeNull();
   });
 
   it('is the element itself for a plain Image element, which has no field to fill', () => {
