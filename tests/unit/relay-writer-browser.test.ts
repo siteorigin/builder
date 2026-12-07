@@ -878,17 +878,17 @@ describe.skipIf(!browserInstalled)('the browser writer', { timeout: 120_000 }, (
       await stale.page.getByText('another tab saved a newer version of this draft').waitFor({ timeout: 20_000 });
       await stale.page.close();
 
-      // Revision 2 listed for the first tab but not fetched: revision 1 waits, since what came may be newer.
+      // Revision 2 listed for the first tab but not fetched: the queue says so rather than calling itself complete.
       await a.page.route('**/review/fetch', (route) => route.abort('failed'));
       await a.page.reload();
       await a.page.getByText('One submission could not be fetched from the mailbox just now').waitFor({ timeout: 30_000 });
-      await a.page.locator('.review-item', { hasText: 'Revision 1' }).click();
-      await a.page.getByText('it may be a newer revision of this one').waitFor();
-      expect(await a.page.getByRole('button', { name: 'Approve this revision' }).count()).toBe(0);
+      expect(await a.page.locator('.review-item', { hasText: 'Revision 1' }).count()).toBe(1);
       await a.page.unroute('**/review/fetch');
 
+      // Fetched once it can be: the first tab loaded again, the second opened on the link.
+      await a.page.reload();
+      await b.page.goto(editorAddress);
       for (const t of [a, b]) {
-        await t.page.goto(editorAddress);
         const latest = t.page.locator('.review-item', { hasText: 'Revision 2' });
         await latest.waitFor({ timeout: 30_000 });
         expect(await latest.textContent()).toContain('Spring open day, again');
@@ -933,6 +933,71 @@ describe.skipIf(!browserInstalled)('the browser writer', { timeout: 120_000 }, (
     } finally {
       await writer.context.close();
       await a.context.close();
+    }
+  });
+
+  it('keeps an older revision undecided once a newer one was read but could not be kept, even after the owner collects it', async () => {
+    const world = await makeWorld({ now: Date.now(), certified: true });
+    const owner = new Owner(world);
+    await owner.create();
+    const writerAddress = await owner.link();
+    const editorAddress = await owner.link(world, world.editor.invitation);
+    const writer = await tab();
+    const editor = await tab();
+    const saved = () => writer.page.locator('.save-state[data-state="saved"]', { hasText: 'Saved in this browser' }).waitFor();
+    // The queue read again now, as when the tab is shown again, rather than at the next minute.
+    const readAgain = async (shown: ReturnType<Page['getByText']>, count: number) =>
+      expect
+        .poll(
+          async () => {
+            await editor.page.evaluate("document.dispatchEvent(new Event('visibilitychange'))");
+            return shown.count();
+          },
+          { timeout: 30_000 }
+        )
+        .toBe(count);
+    try {
+      await writer.page.goto(writerAddress);
+      await writer.page.locator('.title-input').fill('Spring open day');
+      await writer.page.getByLabel('Subtitle').fill('A day in the garden');
+      await saved();
+      await writer.page.getByRole('button', { name: 'Send to the site owner' }).click();
+      await badge(writer.page, 'Queued for owner');
+      await editor.page.goto(editorAddress);
+      await editor.page.locator('.review-item', { hasText: 'Revision 1' }).waitFor({ timeout: 30_000 });
+
+      // Revision 2 comes while the Editor's storage is full: read and checked, but not kept.
+      await editor.page.evaluate(`(() => {
+        const transaction = IDBDatabase.prototype.transaction;
+        IDBDatabase.prototype.transaction = function (names, mode) {
+          if (mode === 'readwrite' && [].concat(names).includes('reviewPhotos'))
+            throw new DOMException('The storage is full.', 'QuotaExceededError');
+          return transaction.apply(this, arguments);
+        };
+      })()`);
+      await writer.page.locator('.title-input').fill('Spring open day, again');
+      await saved();
+      await writer.page.getByRole('button', { name: 'Send to the site owner' }).click();
+      await expect.poll(() => writer.page.locator('.badge[data-status="Queued for owner"]').count(), { timeout: 20_000 }).toBe(2);
+      const full = editor.page.getByText('One submission could not be kept in this browser');
+      await readAgain(full, 1);
+
+      // The owner's Builder collects revision 2, so the mailbox lists it to the Editor no more: revision 1 still waits.
+      const second = ((await owner.as('inbox/list', { after: 0 })).body.items as Receipt[]).filter((i) => i.kind === 'submission')[1];
+      await owner.as('inbox/fetch', { seq: second.seq });
+      const lease = (await owner.as('lease/acquire', { holderId: newId() })).body.lease;
+      expect((await owner.as('inbox/ack', { lease, seq: second.seq, messageId: second.messageId, digest: second.digest })).status).toBe(
+        204
+      );
+      await readAgain(full, 0);
+      await editor.page.locator('.review-item', { hasText: 'Revision 1' }).click();
+      await editor.page.getByText('The writer sent a newer revision, which this browser could not keep.').waitFor();
+      expect(await editor.page.getByRole('button', { name: 'Approve this revision' }).count()).toBe(0);
+      // Nothing logged but the revision that could not be kept.
+      expect([...writer.problems, ...editor.problems.filter((p) => !p.startsWith('Could not keep a submission for review'))]).toEqual([]);
+    } finally {
+      await writer.context.close();
+      await editor.context.close();
     }
   });
 });

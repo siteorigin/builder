@@ -62,8 +62,6 @@ export interface QueueCheck {
   refused: number;
   /** Submissions opened but not kept, this browser's storage being full or failing. */
   unsaved: number;
-  /** Those revisions, held in this page only: one newer than a stored revision keeps that one undecided. */
-  unkept: ReviewRecord[];
   /** Submissions listed but not fetched whole this time: tried again next time while they are listed. */
   unfetched: number;
 }
@@ -72,6 +70,13 @@ const checks = new Map<string, QueueCheck>();
 
 /** What the last reading of this link's queue found, in this page, or undefined before the first. */
 export const queueCheck = (grant: GrantRecord): QueueCheck | undefined => checks.get(grant.key);
+
+/**
+ * Revisions this page opened and verified but could not store, by review key: held in memory for as long as the page
+ * is open, even once the mailbox no longer lists them, since a newer revision among them keeps its older ones undecided.
+ */
+const unkeptHere = new Map<string, ReviewRecord>();
+const unkeptOf = (grant: GrantRecord): ReviewRecord[] => [...unkeptHere.values()].filter((r) => r.grantKey === grant.key);
 
 /**
  * Submissions refused for what they are, by link, message and digest: not fetched again while the page is open. One
@@ -90,7 +95,7 @@ export async function refreshReviews(client: MailboxClient, grant: GrantRecord):
   const identity = deviceIdentity(grant);
   const held = new Set((await all('reviews', { name: 'grantKey', value: grant.key })).map((r) => r.submissionId));
   let reader: Awaited<ReturnType<typeof importHpkePrivateKey>> | null = null;
-  const check: QueueCheck = { read: false, refused: 0, unsaved: 0, unkept: [], unfetched: 0 };
+  const check: QueueCheck = { read: false, refused: 0, unsaved: 0, unfetched: 0 };
   let kept = 0;
   let after = 0;
   try {
@@ -174,11 +179,12 @@ export async function refreshReviews(client: MailboxClient, grant: GrantRecord):
           // Storage full or failing: this one is tried again next time, and the rest still are now.
           console.error('Could not keep a submission for review', error);
           check.unsaved++;
-          check.unkept.push(record);
+          unkeptHere.set(record.key, record);
           continue;
         }
         // The grant removed from this browser meanwhile keeps nothing more.
         if (!stored) return kept;
+        unkeptHere.delete(record.key);
         held.add(record.submissionId);
         kept++;
       }
@@ -196,12 +202,9 @@ export function decisionProblem(grant: GrantRecord, review: ReviewRecord, held: 
   if (review.decision) return 'This revision is decided.';
   if (grant.claim.expiresAt <= now) return 'This link has ended: nothing more can be sent with it.';
   if (superseded(review, held)) return SUPERSEDED;
-  // What the last reading of the queue could not settle: a newer revision of this one may be among it.
-  const check = queueCheck(grant);
-  if (check && superseded(review, check.unkept))
+  // A newer revision this page read but could not store: the writer has moved on all the same.
+  if (superseded(review, unkeptOf(grant)))
     return 'The writer sent a newer revision, which this browser could not keep. Free some space, and review that one once it shows.';
-  if (check?.unfetched)
-    return 'A submission listed for this link could not be fetched yet, and it may be a newer revision of this one. It is tried again every minute.';
   return null;
 }
 
@@ -247,12 +250,7 @@ export async function decide(
       envelope: sealed.envelope,
       body: sealed.body
     };
-    const outcome = await installDecision(
-      grant.key,
-      review.key,
-      record,
-      (r, all) => !superseded(r, [...all, ...(queueCheck(grant)?.unkept ?? [])])
-    );
+    const outcome = await installDecision(grant.key, review.key, record, (r, all) => !superseded(r, [...all, ...unkeptOf(grant)]));
     if (!outcome.review) return REMOVED;
     if (!outcome.installed) return outcome.review.decision ? DECIDED_ELSEWHERE : SUPERSEDED;
     return outcome.review;

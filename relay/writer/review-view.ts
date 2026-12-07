@@ -128,7 +128,9 @@ function checkNotes(grant: GrantRecord, check: QueueCheck | undefined, held: num
       h(
         'div',
         { class: 'banner warning', role: 'status' },
-        'The mailbox could not be checked just now, so something new may be missing here. It is checked again every minute.'
+        ended(grant)
+          ? 'The mailbox could not be checked before this link ended, so something sent may be missing here.'
+          : 'The mailbox could not be checked just now, so something new may be missing here. It is checked again every minute.'
       )
     );
   if (check.unsaved)
@@ -136,11 +138,17 @@ function checkNotes(grant: GrantRecord, check: QueueCheck | undefined, held: num
       h(
         'div',
         { class: 'banner warning', role: 'status' },
-        plural(
-          check.unsaved,
-          'One submission could not be kept in this browser because its storage is full. Free some space and it is tried again.',
-          '{n} submissions could not be kept in this browser because its storage is full. Free some space and they are tried again.'
-        )
+        ended(grant)
+          ? plural(
+              check.unsaved,
+              'One submission could not be kept in this browser because its storage is full.',
+              '{n} submissions could not be kept in this browser because its storage is full.'
+            )
+          : plural(
+              check.unsaved,
+              'One submission could not be kept in this browser because its storage is full. Free some space and it is tried again.',
+              '{n} submissions could not be kept in this browser because its storage is full. Free some space and they are tried again.'
+            )
       )
     );
   if (check.unfetched)
