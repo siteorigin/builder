@@ -3,7 +3,7 @@
 // said as a toast. The controller runs against a stand-in for the composer and the dictation session.
 import { describe, expect, it } from 'vitest';
 import type { DictationEvent, DictationModelChange, DictationStatus, DictationTier } from '@shared/dictation';
-import { joinDictated, parseDictation } from '../../src/renderer/src/lib/dictation/commands';
+import { joinDictated, lastClause, parseDictation } from '../../src/renderer/src/lib/dictation/commands';
 import { ComposerDictation, HOLD_MS, type ComposerDictationHost, type DictatedRange } from '../../src/renderer/src/lib/dictation/composer';
 import type { DictationHandlers, DictationStarted } from '../../src/renderer/src/lib/dictation/types';
 
@@ -45,6 +45,8 @@ describe('spoken commands', () => {
     expect(parseDictation('Send. Make it blue.')).toEqual([{ kind: 'text', text: 'Send. Make it blue.' }]);
     expect(parseDictation('Use the label e.g. Send.')).toEqual([{ kind: 'text', text: 'Use the label e.g. Send.' }]);
     expect(parseDictation('Make it blue; send.')).toEqual([{ kind: 'text', text: 'Make it blue; send.' }]);
+    expect(lastClause('Use the label: Send.')).toBe('Send.');
+    expect(lastClause('Send')).toBe('Send');
     expect(parseDictation('Is it blue? Send!')).toEqual([
       { kind: 'text', text: 'Is it blue?' },
       { kind: 'command', command: 'send' }
@@ -404,6 +406,31 @@ describe('a dictation’s words in the composer', () => {
     quoted.say({ type: 'text', text: 'Call it "the hero".' });
     quoted.say({ type: 'text', text: 'Send.' });
     expect(quoted.log.submitted).toHaveLength(1);
+  });
+
+  it('sends after a command said between, and writes only the “send” when it is words', async () => {
+    const s = stand();
+    s.d.toggle();
+    await s.listening();
+    s.say({ type: 'text', text: 'Use the label:' });
+    s.say({ type: 'text', text: 'New line. Send.' });
+    expect(s.log.submitted).toEqual(['Use the label:\n\n']);
+    const scratched = stand();
+    scratched.d.toggle();
+    await scratched.listening();
+    scratched.say({ type: 'text', text: 'Use the label:' });
+    scratched.say({ type: 'text', text: 'Blue.' });
+    scratched.say({ type: 'text', text: 'Scratch that. Send.' });
+    expect(scratched.log.submitted).toEqual(['Use the label:']);
+    // After a quote opened inside a bracket, "send" is still a word.
+    const bracket = stand();
+    bracket.d.toggle();
+    await bracket.listening();
+    bracket.box.text = 'Use this label ("';
+    bracket.box.caret = bracket.box.text.length;
+    bracket.say({ type: 'text', text: 'Send.' });
+    expect(bracket.log.submitted).toEqual([]);
+    expect(bracket.box.text).toBe('Use this label ("Send.');
   });
 
   it('writes nothing once cancelled, a final still on its way included', async () => {

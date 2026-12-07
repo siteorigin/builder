@@ -18,7 +18,7 @@ import {
   type DictationStatus,
   type DictationTier
 } from '@shared/dictation';
-import { parseDictation, type DictationPart } from './commands';
+import { lastClause, parseDictation, type DictationPart } from './commands';
 import type { DictationHandlers, DictationSession, DictationStarted } from './types';
 
 /** A press held at least this long is hold-to-talk; a shorter one is a tap, which latches hands-free. */
@@ -85,7 +85,7 @@ const IDLE: ComposerDictationState = { phase: 'idle', mode: null, download: null
  * Words that lead into what follows them (a colon, an opening quote or bracket): a "send" after them is a word. A
  * straight quote opens only after a space or at the start; after a word it closes.
  */
-const opensQuote = (words: string) => /(?:[:“‘([{]|(?:^|\s)["'])\s*$/u.test(words);
+const opensQuote = (words: string) => /(?:[:“‘([{]|(?:^|[\s(\[{“‘])["'])[ \t]*$/u.test(words);
 
 const progressOf = (s: DictationModelStatus) =>
   s.state === 'ready' ? 1 : s.state === 'none' || !s.total ? 0 : Math.min(1, s.received / s.total);
@@ -362,8 +362,12 @@ export class ComposerDictation {
   /** A stretch's final words: written, and in hands-free, its commands carried out in the order they were said. */
   private final(a: Attempt, text: string): void {
     const parts: DictationPart[] = this.st.mode === 'hands-free' ? parseDictation(text) : [{ kind: 'text', text }];
+    /** The last part a command: what is before the caret was not said just before the "send". */
+    let afterCommand = false;
     for (const p of parts) {
       if (!this.current(a)) return;
+      const commandBefore = afterCommand;
+      afterCommand = p.kind === 'command';
       if (p.kind === 'text') {
         const r = this.host.write(p.text);
         if (r) this.wrote(r, true);
@@ -371,9 +375,9 @@ export class ComposerDictation {
         const r = this.host.writeBreak('\n\n');
         if (r) this.wrote(r, false);
       } else if (p.command === 'scratch') this.scratch();
-      else if (opensQuote(this.host.before())) {
-        // "Send" said alone after words that lead into it ("Use the label:", "Call it “"): the word it is.
-        const r = this.host.write(text.trim());
+      else if (!commandBefore && opensQuote(this.host.before())) {
+        // "Send" said just after words that lead into it ("Use the label:", "Call it “"): the word it is.
+        const r = this.host.write(lastClause(text));
         if (r) this.wrote(r, true);
       } else {
         // "Send": listening ends, whatever is still being said, and the message goes as Enter sends it.

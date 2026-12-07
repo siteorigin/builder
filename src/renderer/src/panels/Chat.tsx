@@ -4207,6 +4207,7 @@ export function Chat() {
               // A click in the box while interim words show puts them away until the next ones, so the words clicked
               // and selected are where the box has them.
               onPointerDown={() => {
+                // A click sets the caret: dictation's own is not put back over it.
                 if (dictatedTo.current) dictatedTo.current.pending = false;
                 if (interim) setInterimHidden(dictationState.partial);
               }}
@@ -4311,8 +4312,13 @@ export function Chat() {
               }}
               aria-keyshortcuts={!asking && chipKeys ? 'Alt+ArrowDown' : undefined}
               onKeyDown={(e) => {
-                // A caret moved by the author is where dictation's next words go.
-                if (dictatedTo.current) dictatedTo.current.pending = false;
+                // A key before dictation's caret is put back after its words: it is put back now, for the key to act on.
+                const last = dictatedTo.current;
+                if (last?.pending) {
+                  last.pending = false;
+                  if (last.draft === selectChatDraft(getState()) && e.currentTarget.value === shownDraft(last.draft).text)
+                    e.currentTarget.setSelectionRange(last.at, last.at);
+                }
                 if (!asking) mentionBox.keyDown(e);
                 // Alt+Down at a token or component chip opens its popover, as a click on it does (#4544).
                 if (
