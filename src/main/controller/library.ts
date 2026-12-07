@@ -354,8 +354,12 @@ export class LibraryCoordinator {
           added = [];
           problem = (e as Error).message || 'The sample pictures could not be added.';
         }
-        // One the library has gained meanwhile (an Undo or Redo put it back) is that one.
-        added = added.filter((op) => !Object.hasOwn(session.state.assets.assets, op.asset.id));
+        // Only those still wanted by the project as it is now: one an Undo or Redo has put back meanwhile is that one, and
+        // a theme the site has left meanwhile places its own content, without the last theme's pictures.
+        const still = new Set(
+          samplesWanted(session.state, batch.operations).flatMap(({ pack, media }) => media.map((id) => sampleAssetId(pack.id, id)))
+        );
+        added = added.filter((op) => still.has(op.asset.id));
         const r = await save({ ...batch, operations: [...added, ...batch.operations] });
         return {
           ...r,
@@ -370,13 +374,23 @@ export class LibraryCoordinator {
    * Write theme `pack`'s sample pictures `media` (by ID in the theme) to the project, and the operations that add them to
    * its library under their sample IDs, named and described as the theme's.
    */
-  private async samplePictures(s: ProjectSession, pack: ThemePack, media: string[]): Promise<Array<Extract<EditOperation, { type: 'asset.add' }>>> {
+  private async samplePictures(
+    s: ProjectSession,
+    pack: ThemePack,
+    media: string[]
+  ): Promise<Array<Extract<EditOperation, { type: 'asset.add' }>>> {
     const ops: Array<Extract<EditOperation, { type: 'asset.add' }>> = [];
     for (const id of media) {
       const m = pack.media?.find((x) => x.id === id);
       if (!m || !packFileInfo(pack.id, m.file)) continue;
       const bytes = await readPackFile(pack.id, m.file);
-      const made = await importImageBytes(s.dir, `${m.id}.webp`, bytes, Object.values(s.state.assets.assets), this.peers.assets.writeFence(s));
+      const made = await importImageBytes(
+        s.dir,
+        `${m.id}.webp`,
+        bytes,
+        Object.values(s.state.assets.assets),
+        this.peers.assets.writeFence(s)
+      );
       if (made.restored) await this.peers.external.checkAssetFiles(s);
       const { originalName: _o, ...record } = made.record;
       void _o;

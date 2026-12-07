@@ -359,14 +359,15 @@ export function contentMedia(value: unknown): string[] {
 /**
  * The sample pictures (by ID in their theme) that a batch's page layouts (page.create's `layoutId`) and patterns
  * (pattern.insert) show and the project's library doesn't have yet (#4055), by theme. The editor adds them in the same
- * change as the content that shows them. An operation naming a theme, layout or pattern the project can't find adds
- * none: applying it refuses the batch.
+ * change as the content that shows them. One the batch adds itself (asset.add) is not wanted again. An operation naming
+ * a theme, layout or pattern the project can't find adds none: applying it refuses the batch.
  */
 export function samplesWanted(state: ProjectState, operations: readonly unknown[]): Array<{ pack: ThemePack; media: string[] }> {
   const wanted = new Map<string, { pack: ThemePack; media: Set<string> }>();
   const text = (v: unknown) => (typeof v === 'string' ? v : undefined);
-  for (const o of operations) {
-    const op = (o && typeof o === 'object' ? o : {}) as Record<string, unknown>;
+  const ops = operations.map((o) => (o && typeof o === 'object' ? o : {}) as Record<string, unknown>);
+  const adding = new Set(ops.flatMap((op) => (op.type === 'asset.add' ? (text((op.asset as { id?: unknown } | null)?.id) ?? []) : [])));
+  for (const op of ops) {
     const layoutId = op.type === 'page.create' ? text(op.layoutId) : undefined;
     const patternId = op.type === 'pattern.insert' ? text(op.patternId) : undefined;
     if (!layoutId && !patternId) continue;
@@ -378,7 +379,8 @@ export function samplesWanted(state: ProjectState, operations: readonly unknown[
     }
     const content = layoutId ? pack.pageLayouts?.find((l) => l.id === layoutId) : pack.patterns?.find((p) => p.id === patternId);
     for (const id of content ? contentMedia(content.tree) : []) {
-      if (!pack.media?.some((m) => m.id === id) || own(state.assets.assets, sampleAssetId(pack.id, id))) continue;
+      const asset = sampleAssetId(pack.id, id);
+      if (!pack.media?.some((m) => m.id === id) || own(state.assets.assets, asset) || adding.has(asset)) continue;
       const entry = wanted.get(pack.id) ?? { pack, media: new Set<string>() };
       entry.media.add(id);
       wanted.set(pack.id, entry);

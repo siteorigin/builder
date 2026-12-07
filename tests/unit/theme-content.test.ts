@@ -391,6 +391,8 @@ describe('the sample pictures a batch places (engine/theme-content.ts samplesWan
     const room = sampleAssetId('foundation', 'room');
     const held = { ...s, assets: { ...s.assets, assets: { ...s.assets.assets, [room]: { id: room } as never } } };
     expect(wanted([about], held)).toEqual([]);
+    // So is one the batch adds itself.
+    expect(wanted([{ type: 'asset.add', asset: { id: room } }, about])).toEqual([]);
   });
 });
 

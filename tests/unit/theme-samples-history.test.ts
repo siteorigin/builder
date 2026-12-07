@@ -97,7 +97,12 @@ describe('placing theme content that shows sample pictures (#4055)', () => {
     // An edit on Home, then a picture imported and chosen for the hero.
     const owner = { kind: 'page' as const, id: home.id };
     expect(
-      (await c.apply({ operations: [{ type: 'instance.setProp', owner, nodeId: hero, prop: 'heading', value: 'Fired by hand' }] }, { opening })).ok
+      (
+        await c.apply(
+          { operations: [{ type: 'instance.setProp', owner, nodeId: hero, prop: 'heading', value: 'Fired by hand' }] },
+          { opening }
+        )
+      ).ok
     ).toBe(true);
     const bytes = await sharp({ create: { width: 64, height: 48, channels: 3, background: '#a04020' } })
       .png()
@@ -108,7 +113,11 @@ describe('placing theme content that shows sample pictures (#4055)', () => {
     expect(
       (
         await c.apply(
-          { operations: [{ type: 'instance.setProp', owner, nodeId: hero, prop: 'image', value: { assetId: made.record.id, alt: 'A kiln' } }] },
+          {
+            operations: [
+              { type: 'instance.setProp', owner, nodeId: hero, prop: 'image', value: { assetId: made.record.id, alt: 'A kiln' } }
+            ]
+          },
           { label: 'Choose image', opening }
         )
       ).ok
@@ -191,7 +200,7 @@ describe('placing theme content that shows sample pictures (#4055)', () => {
     expect(libraryFile(dir)).toBe(withFirst);
     expect(s.historyInfo().entries).toHaveLength(steps + 2);
     expect((await c.undo())?.ok).toBe(true);
-    expect(second.results![0].nodeId as string in s.state.pages[owner.id].nodes).toBe(false);
+    expect((second.results![0].nodeId as string) in s.state.pages[owner.id].nodes).toBe(false);
     for (const id of GALLERY) expect(s.state.assets.assets[id]?.kind).toBe('image');
 
     // The first one's Undo takes back the pictures it brought.
