@@ -199,7 +199,9 @@ export function ColorPick({
           colorFromPicker(base, toHex6(hsvToRgb(next)), last === undefined ? rgba : undefined, alpha);
     if (text === base) return;
     setDraft(text);
-    const shown = onPreview?.(text) || null;
+    // Only what is a shown colour is handed the save: a preview may return anything else (or nothing).
+    const told: unknown = onPreview?.(text);
+    const shown = told && typeof (told as PickShown).handOver === 'function' ? (told as PickShown) : null;
     const mine = { text };
     inflight.current.push(mine);
     clearTimeout(timer.current);

@@ -364,7 +364,13 @@ function SizeControl({
             setOrder(false);
             onCommit(v);
           }}
-          onLive={onLive && ((s) => ((v) => onLive(v === 'order' ? null : v))(boundValue(i, s)))}
+          onLive={
+            onLive &&
+            ((s) => {
+              const v = boundValue(i, s);
+              onLive(v === 'order' ? null : v);
+            })
+          }
           onRevert={revert}
         />
         <span className="ss-unit">px</span>
@@ -514,7 +520,13 @@ function BorderControl({
               if (n === null) return false;
               onCommit(build(String(n), m[2], color.id));
             }}
-            onLive={onLive && ((s) => ((n) => onLive(n === null ? null : build(String(n), m[2], color.id)))(parseNum(s)))}
+            onLive={
+              onLive &&
+              ((s) => {
+                const n = parseNum(s);
+                onLive(n === null ? null : build(String(n), m[2], color.id));
+              })
+            }
             onRevert={revert}
           />
           <span className="ss-unit">px</span>
