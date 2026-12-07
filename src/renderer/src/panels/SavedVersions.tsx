@@ -64,6 +64,11 @@ export function SavedVersionsPanel({
   const runStatus = useStore((s) => s.runStatus);
   const info = snap?.versions;
   const list = info?.list ?? [];
+  // Git is spoken of only once it matters (#1153): while snapshots are on, or a listed version is in Git (#4218).
+  const gitOn = useStore((s) => s.settings?.gitSnapshots);
+  // A version in Git is the one whose size can't be told (SavedVersionInfo.bytes).
+  const inGit = (v: SavedVersionInfo) => v.bytes === null;
+  const sayGit = gitOn !== undefined && !info?.problem && (gitOn || list.some(inGit));
   const twins = twinsOf(list);
   const [name, setName] = useState('');
   const [busy, setBusyState] = useState(false);
@@ -505,6 +510,21 @@ export function SavedVersionsPanel({
                 {busy && !renaming ? <Spinner decorative /> : <BookmarkPlus />} Save version
               </button>
             </form>
+            {sayGit && (
+              <p className="history-intro" data-testid="versions-git">
+                {gitOn
+                  ? 'Git snapshots is on: new versions are saved to SiteOrigin Builder’s own Git history inside this project, not the project’s .git.'
+                  : 'Git snapshots is off: new versions are saved inside this project without Git. Those marked “In Git” are in SiteOrigin Builder’s own Git history there, not the project’s .git.'}{' '}
+                <button
+                  type="button"
+                  className="link"
+                  disabled={busy}
+                  onClick={() => setState({ modal: { kind: 'settings', tab: 'general', focus: 'git-snapshots' } })}
+                >
+                  Git snapshots setting
+                </button>
+              </p>
+            )}
           </div>
           <div className="history-scroll" ref={scrollRef} onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 0)}>
             {list.length === 0 ? (
@@ -569,6 +589,7 @@ export function SavedVersionsPanel({
                             {/* Versions sharing a name are told apart by the second each was saved. */}
                             {twin ? savedAt(v.time).replace(/\d{1,2}:\d{2}(\s?[AP]M)?$/i, twin.precise) : savedAt(v.time)} ·{' '}
                             {plural(v.pages, 'page', 'pages')}
+                            {inGit(v) ? ' · In Git' : ''}
                             {twin ? ` · ${twin.place}` : ''}
                             {v.missing.length ? ` · ${plural(v.missing.length, 'file', 'files')} missing` : ''}
                           </small>
