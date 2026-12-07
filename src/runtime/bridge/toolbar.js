@@ -8,7 +8,7 @@ import { commitEdit, endEditByKey, noteChanged } from './inline-text.js';
 import { coveredTop } from './header.js';
 import { CHROME_CSS, CHROME_EDGE, CHROME_GAP, editorHost, glyph, keyName, placeChrome } from './chrome.js';
 import { closeLinkEditor, coveredText, linkAt, openLinkEditor } from './link-editor.js';
-import { addItem, caretAt, markLists, moveItem, offsetIn, removeItem, toggleList } from './lists.js';
+import { addItem, markLists, moveItem, removeItem, toggleList } from './lists.js';
 
 /**
  * The toolbar's groups, in the Inspector's order (RichTextField GROUPS): marks, the link, subheadings and quotes, the
@@ -366,48 +366,17 @@ function onToolbarKey(e) {
     endEditByKey(commitEdit);
   }
 }
-const HOLDERS = 'h1, h2, h3, h4, h5, h6, blockquote';
 const BLOCK_CHILD = /^(P|DIV|H[1-6]|BLOCKQUOTE|UL|OL|PRE|FIGURE|TABLE)$/;
 /**
  * The blocks the selection covers become subheadings or quotes of `cmd`, or paragraphs again when they already are (`on`),
- * with the browser's own command: one Undo step. A quote around paragraphs (as pasted text can have) is one the
- * browser's command leaves in place, changing only the paragraph inside: it is taken off by putting the whole text back
- * without it, still one Undo step, with the selection on the same words.
+ * with the browser's own command: one Undo step. A quote around paragraphs (as pasted text can have) is one that command
+ * leaves in place, changing only the paragraph inside: Outdent takes it off instead, keeping the paragraphs.
  */
 function toggleBlock(cmd, on) {
-  const el = bridge.editing.el;
   const r = bridge.toolbar.range;
-  const holders = on && r ? [...new Set(coveredBlocks(r).map((b) => b.holder))].filter(Boolean) : [];
-  if (!holders.some((h) => [...h.children].some((c) => BLOCK_CHILD.test(c.tagName))))
-    return document.execCommand('formatBlock', false, on ? 'p' : cmd);
-  const all = [...el.querySelectorAll(HOLDERS)];
-  const copy = el.cloneNode(true);
-  const twins = [...copy.querySelectorAll(HOLDERS)];
-  for (const h of holders) {
-    const twin = twins[all.indexOf(h)];
-    if (!twin) continue;
-    if ([...twin.children].some((c) => BLOCK_CHILD.test(c.tagName))) twin.replaceWith(...twin.childNodes);
-    else {
-      const para = document.createElement('p');
-      para.append(...twin.childNodes);
-      twin.replaceWith(para);
-    }
-  }
-  const from = offsetIn(el, r.startContainer, r.startOffset);
-  const to = offsetIn(el, r.endContainer, r.endOffset);
-  const backward = bridge.toolbar.backward;
-  const whole = document.createRange();
-  whole.selectNodeContents(el);
-  const s = getSelection();
-  s.removeAllRanges();
-  s.addRange(whole);
-  document.execCommand('insertHTML', false, copy.innerHTML);
-  caretAt(el, from);
-  const start = s.getRangeAt(0);
-  caretAt(el, to);
-  const end = s.getRangeAt(0);
-  if (backward) s.setBaseAndExtent(end.startContainer, end.startOffset, start.startContainer, start.startOffset);
-  else s.setBaseAndExtent(start.startContainer, start.startOffset, end.startContainer, end.startOffset);
+  const holders = on && r ? coveredBlocks(r).map((b) => b.holder) : [];
+  const wrapped = holders.some((h) => h && h.tagName === 'BLOCKQUOTE' && [...h.children].some((c) => BLOCK_CHILD.test(c.tagName)));
+  document.execCommand(wrapped ? 'outdent' : 'formatBlock', false, wrapped ? undefined : on ? 'p' : cmd);
 }
 /** Each command is one step of the text's own Undo while editing; the whole edit is one step once it is done. */
 function runToolbarCommand(cmd) {
