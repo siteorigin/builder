@@ -306,6 +306,8 @@ export function InstanceInspector({
   const host = useStore((s) => s.snapshot?.publishStatus?.hostTarget?.provider);
   // Its design can't be changed from here: read-only, in Content mode (#2403), or as a live session's guest.
   const designLocked = useStore((s) => !!s.snapshot?.readOnly || contentMode(s.snapshot) || isRemoteShell(s));
+  // Its Style can't be changed: read-only, or hidden in Content mode. A live session's guest that may edit styles it.
+  const styleLocked = useStore((s) => !!s.snapshot?.readOnly || contentMode(s.snapshot));
   const devUrl = useDevUrl();
   // Which declared part of a code component the Style section edits.
   const [codePart, setCodePart] = useState('root');
@@ -648,10 +650,10 @@ export function InstanceInspector({
         }
       : undefined;
   // A picture property one part shows just as the placement holds it, where that part's Style frames it (aspect ratio,
-  // fit, focus): its card goes there in one step, to this placement's Style on that part (#4219). Not where Style is
-  // hidden or can't be changed, nor for a card with no picture in it. A list's rows are #4094.
+  // fit, focus): its card goes there in one step, to this placement's Style on that part at rest, where those rows show
+  // (#4219). Not where Style is hidden or can't be changed, nor for a card with no picture in it. A list's rows are #4094.
   const framingAction = (prop: string, value: unknown) => {
-    if (!codeStyled || designLocked || !(def.owner === 'theme' || def.provenance?.pack) || !(value as ImageValue | null)?.assetId)
+    if (!codeStyled || styleLocked || !(def.owner === 'theme' || def.provenance?.pack) || !(value as ImageValue | null)?.assetId)
       return undefined;
     const framing = Object.keys(def.parts).flatMap((p) => {
       const pic = codePartImage(def, p);
@@ -671,6 +673,8 @@ export function InstanceInspector({
       label: 'Adjust framing',
       run: () => {
         setCodePart(part);
+        // A state chosen for this same part stays chosen otherwise (another part's goes as Part changes), and hides them.
+        setState({ styleState: null, styleStatePart: null });
         openSection('style', {
           focus: `.style-row[data-prop="${row}"] .style-control :is(select, input, textarea, button:not(:disabled))`
         });

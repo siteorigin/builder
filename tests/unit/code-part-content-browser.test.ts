@@ -33,6 +33,8 @@ const ENTRY = [
   // What the canvas would measure, and the part the Inspector asks it to measure (see framedPart).
   'window.measured = (patch) => flushSync(() => setOverlay(patch));',
   'window.framed = () => { const r = useStore.getState().framedPart; return r ? { ref: r, key: framedKey(r) } : null; };',
+  'window.store = (patch) => flushSync(() => useStore.setState(patch));',
+  'window.styleState = () => useStore.getState().styleState;',
   "const root = createRoot(document.getElementById('root'));",
   'window.show = (state, patch, snap) => {',
   "  flushSync(() => useStore.setState({ snapshot: { workspaceKey: 'w', dir: '/project', revision: 1, state, history: { canUndo: false, canRedo: false, entries: [] }, diagnostics: [], recoveryNotes: [], aiBusy: false, assetUsage: {}, missingAssets: [], conflicts: [], localState: {}, recentExports: [], ...snap }, pageId: state.site.homePageId, selection: null, leftTab: null, mode: 'edit', post: null, postPreviewAt: null, seoSubject: null, ...patch }));",
@@ -145,6 +147,14 @@ describe.skipIf(!browserInstalled)('a theme section’s picture and button offer
   /** What the canvas measured: the selection's box and the marks' boxes, by key. */
   const measured = (patch: Record<string, unknown>) =>
     page.evaluate((p) => (globalThis as unknown as { measured: (p: unknown) => void }).measured(p), patch);
+  /** Whether keyboard focus is inside the Style row for `prop`. */
+  const focusedIn = (prop: string) =>
+    !!(
+      globalThis as unknown as { document: { activeElement: { closest: (s: string) => unknown } | null } }
+    ).document.activeElement?.closest(`[data-prop="${prop}"]`);
+  /** Sets the editor's store, as the Inspector's own controls would. */
+  const store = (patch: Record<string, unknown>) =>
+    page.evaluate((p) => (globalThis as unknown as { store: (p: unknown) => void }).store(p), patch);
   /** The Split hero itself, selected as a whole: its own Inspector, with the Part menu in its Style. */
   const section: ElementRef = { owner, instancePath: [], nodeId: hero.id };
   /** Opens a section that starts closed. */
@@ -288,8 +298,11 @@ describe.skipIf(!browserInstalled)('a theme section’s picture and button offer
     });
     const crop = style.locator('.focus-window');
     await crop.waitFor({ state: 'attached' });
-    const height = await crop.evaluate((el) => parseFloat((el as unknown as { style: { height: string } }).style.height));
-    expect(height).toBeCloseTo((0.8 / 3) * 100, 3);
+    const height = () => crop.evaluate((el) => parseFloat((el as unknown as { style: { height: string } }).style.height));
+    expect(await height()).toBeCloseTo((0.8 / 3) * 100, 3);
+    // The image box measured again at 2:1, the section's unchanged: the crop follows the image's.
+    await measured({ marks: { [target!.key]: { x: 500, y: 0, width: 240, height: 120 } } });
+    await expect.poll(height).toBeCloseTo(40, 3);
     // The whole section styled again: its picture is no longer measured.
     await style.getByLabel('Part', { exact: true }).selectOption('root');
     await page.waitForFunction(() => (globalThis as unknown as { framed: () => unknown }).framed() === null);
@@ -306,7 +319,7 @@ describe.skipIf(!browserInstalled)('a theme section’s picture and button offer
     expect(await page.locator('[data-section="style"] .section-head').getAttribute('aria-expanded')).toBe('true');
     expect(await style.getByLabel('Part', { exact: true }).inputValue()).toBe('media');
     // The first of its framing rows takes focus: the aspect ratio, then fit and focus below it.
-    await page.waitForFunction(() => !!document.activeElement?.closest('[data-prop="aspectRatio"]'));
+    await page.waitForFunction(focusedIn, 'aspectRatio');
     for (const prop of ['aspectRatio', 'objectFit', 'objectPosition'])
       expect(await style.locator(`.style-row[data-prop="${prop}"]`).count(), prop).toBe(1);
     // Only the Inspector moved: the section stays selected and nothing was sent to the project.
@@ -314,10 +327,33 @@ describe.skipIf(!browserInstalled)('a theme section’s picture and button offer
     expect(await page.locator('[data-section="part-style"]').count()).toBe(0);
   });
 
+  it('shows the framing rows at rest when the picture was being styled in a state', async () => {
+    await show(section, state, 'style');
+    await open('style');
+    const style = page.locator('[data-section="style"]');
+    await style.getByLabel('Part', { exact: true }).selectOption('media');
+    await style.locator('.style-row[data-prop="aspectRatio"]').waitFor();
+    // Hover chosen for the picture: its framing rows aren't among what a state styles.
+    await store({ styleState: 'hover', styleStatePart: 'media' });
+    await expect.poll(() => style.locator('.style-row[data-prop="aspectRatio"]').count()).toBe(0);
+    await page
+      .locator('[data-section="content"] [data-field="image"]')
+      .getByRole('button', { name: 'Adjust framing', exact: true })
+      .click();
+    await page.waitForFunction(focusedIn, 'aspectRatio');
+    expect(await page.evaluate(() => (globalThis as unknown as { styleState: () => unknown }).styleState())).toBeNull();
+  });
+
   it('offers no way to framing where the design can’t be changed, nor with no picture to frame', async () => {
-    await show(section, state, 'content', { readOnly: true });
+    await show(section, state, 'content', { readOnly: { reason: 'Opened read-only', canUnlock: false } });
     const card = page.locator('[data-section="content"] [data-field="image"]');
     await card.waitFor();
+    expect(await card.getByRole('button', { name: 'Adjust framing' }).count()).toBe(0);
+    // Content mode keeps the picture's card and hides Style, so nothing leads there.
+    await show(section, { ...state, manifest: { ...state.manifest, editingMode: 'content' } }, 'content');
+    await card.waitFor();
+    expect(await page.locator('[data-section="style"]').count()).toBe(0);
+    expect(await card.getByRole('button', { name: 'Change…', exact: true }).count()).toBe(1);
     expect(await card.getByRole('button', { name: 'Adjust framing' }).count()).toBe(0);
     const empty = applyOperations(state, [
       { type: 'instance.setProp', owner, nodeId: hero.id, prop: 'image', value: { assetId: null, alt: '' } }
