@@ -278,3 +278,39 @@ describe('a pinned project on the Recent projects list (#259)', () => {
     expect(await settings.recents()).toEqual([expect.not.objectContaining({ pinned: expect.anything() })]);
   });
 });
+
+describe('the menus that list the recent projects (#4146)', () => {
+  it('hear of every change to the list, wherever it was made, and nothing else', async () => {
+    const a = site('alpha');
+    const b = site('beta');
+    await settings.addRecent(a, 'Alpha', 'pa');
+    let heard = 0;
+    const stop = settings.onRecentsChanged(() => heard++);
+    await settings.addRecent(b, 'Beta', 'pb');
+    expect(heard).toBe(1);
+    await settings.pinRecent(a, true);
+    expect(heard).toBe(2);
+    // A rename made in the project (lifecycle's renameRecent), and the same name again, which changes nothing.
+    await settings.renameRecent(b, 'Beta Studio');
+    expect(heard).toBe(3);
+    await settings.renameRecent(b, 'Beta Studio');
+    expect(heard).toBe(3);
+    await settings.removeRecent(a);
+    expect(heard).toBe(4);
+    // Another setting saved leaves the list as it was.
+    await settings.rememberProjectParent(root);
+    expect(heard).toBe(4);
+    expect(await settings.recentChoices()).toEqual([{ dir: b, name: 'Beta Studio', missing: false }]);
+    stop();
+    await settings.addRecent(a, 'Alpha', 'pa');
+    expect(heard).toBe(4);
+  });
+
+  it('list a project whose folder has gone as missing, with nothing a card alone reads', async () => {
+    const a = site('alpha');
+    await settings.addRecent(a, 'Alpha', 'pa');
+    await settings.pinRecent(a, true);
+    rmSync(a, { recursive: true, force: true });
+    expect(await settings.recentChoices()).toEqual([{ dir: a, name: 'Alpha', pinned: true, missing: true }]);
+  });
+});

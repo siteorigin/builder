@@ -31,6 +31,32 @@ function setup({ window = null as Win | null, opening = null as string | null } 
 }
 
 describe('File menu commands', () => {
+  it('carries Open Recent’s project to the editor, through a window brought up for it and past an older choice (#4146)', () => {
+    const sent: { cmd: MenuCommand; id: number; dir?: string }[] = [];
+    const state = { window: null as Win | null, opens: 0 };
+    const router = createMenuCommands<Win>({
+      window: () => state.window,
+      openWindow: () => void state.opens++,
+      opening: () => null,
+      send: (_w, command) => void sent.push(command)
+    });
+    router.run('open-recent', '/sites/first');
+    router.run('open-recent', '/sites/second');
+    expect(state.opens).toBe(2);
+    const w = { id: 1 };
+    state.window = w;
+    router.ready(w);
+    // Only the latest choice, with its own project; offered again until the editor says it has it.
+    expect(sent).toEqual([{ cmd: 'open-recent', id: 2, dir: '/sites/second' }]);
+    router.unready(w);
+    router.ready(w);
+    expect(sent.map((c) => c.dir)).toEqual(['/sites/second', '/sites/second']);
+    router.received(2);
+    router.run('open-project');
+    // Any other command carries no project.
+    expect(sent[2]).toEqual({ cmd: 'open-project', id: 3 });
+  });
+
   it('sends at once to a window whose editor is ready', () => {
     const w = { id: 1 };
     const { router, state, sent, ready } = setup({ window: w });
