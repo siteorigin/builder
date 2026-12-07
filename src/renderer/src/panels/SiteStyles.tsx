@@ -851,7 +851,14 @@ function VariationTile({
     <Tooltip state={state} silent={!state}>
       {/* Choosing the look the site is on again changes nothing, so it does nothing; a changed one is put back as it was,
         and one the site's values only happen to match becomes the one it starts from. */}
-      <button type="button" className="ss-variation" aria-pressed={selected} disabled={disabled} onClick={current ? undefined : onApply}>
+      <button
+        type="button"
+        className="ss-variation"
+        data-current={current ? '' : undefined}
+        aria-pressed={selected}
+        disabled={disabled}
+        onClick={current ? undefined : onApply}
+      >
         {shot ? (
           <img src={shot} alt="" draggable={false} />
         ) : (

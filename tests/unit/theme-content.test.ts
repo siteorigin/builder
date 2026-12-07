@@ -475,7 +475,13 @@ describe('the variation a site’s styles start from (#4064)', () => {
     expect(validateState(s).some((d) => /style variation recorded/.test(d.message))).toBe(true);
     (s.tokens as { variation?: unknown }).variation = { id: 'ink', name: 'Ink', tokens: { 'color.brand': { token: { toString: null } } } };
     expect(validateState(s).some((d) => /style variation recorded/.test(d.message))).toBe(true);
-    (s.tokens as { variation?: unknown }).variation = { id: 'ink', name: 'Ink', tokens: { 'color.brand': '#112233' } };
+    (s.tokens as { variation?: unknown }).variation = { id: 'ink', name: 'Ink', tokens: { 'space.section': { toString: 'bad' } } };
+    expect(validateState(s).some((d) => /style variation recorded/.test(d.message))).toBe(true);
+    (s.tokens as { variation?: unknown }).variation = {
+      id: 'ink',
+      name: 'Ink',
+      tokens: { 'color.brand': '#112233', 'text.h1': { family: { token: 'font.display' }, size: '3rem', weight: 700 } }
+    };
     expect(validateState(s).some((d) => /style variation recorded/.test(d.message))).toBe(false);
   });
 });

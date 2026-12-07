@@ -241,6 +241,10 @@
   .ss-variation[aria-pressed='true']:hover:not(:disabled) {
     box-shadow: inset 0 0 0 1.5px var(--accent);
   }
+  /* The look the site is on: choosing it again does nothing. */
+  .ss-variation[data-current] {
+    cursor: default;
+  }
   .ss-variation-mark {
     position: absolute;
     top: 8px;
