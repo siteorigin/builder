@@ -1177,6 +1177,20 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   const [editing, setEditing] = useState(false);
   const [converting, setConverting] = useState<{ asset: AssetRecord; opening: string } | null>(null);
   const [convertBusy, setConvertBusy] = useState(false);
+  /** Why the last conversion left the image as it was, shown in the dialog until another format is chosen or it closes. */
+  const [convertError, setConvertError] = useState<string | null>(null);
+  // The dialog is for the picture it opened on: one that has changed since (relinked, undone, removed, another opening)
+  // closes it, so it never offers to convert what is no longer there.
+  const convertingNow = converting && snap?.state.assets.assets[converting.asset.id];
+  const convertingGone =
+    !!converting &&
+    (snap?.workspaceKey !== converting.opening ||
+      convertingNow?.file !== converting.asset.file ||
+      convertingNow?.hash !== converting.asset.hash);
+  useEffect(() => {
+    if (convertingGone && !convertBusy) setConverting(null);
+  }, [convertingGone, convertBusy]);
+  useEffect(() => setConvertError(null), [converting]);
   // A project closed or opened again meanwhile closes the dialog: its image is no longer this one.
   useEffect(() => {
     if (cropping && snap?.workspaceKey !== cropping.opening) setCropping(null);
@@ -1671,9 +1685,14 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
       // Nothing is said about a project that has been closed or opened again since.
       if (getState().snapshot?.workspaceKey !== at.opening) return;
       if (!r.ok) {
-        toast(r.message ?? `${name} could not be converted.`, 'error');
+        const message = r.message ?? `${name} could not be converted.`;
         const now = getState().snapshot?.state.assets.assets[at.asset.id];
-        if (!now || now.hash !== at.asset.hash || now.file !== at.asset.file) setConverting(null);
+        // The image changed: the dialog closes, and says why where it can still be read. Otherwise it stays open with
+        // the reason, so the other format can be tried.
+        if (!now || now.hash !== at.asset.hash || now.file !== at.asset.file) {
+          setConverting(null);
+          toast(message, 'error');
+        } else setConvertError(message);
         return;
       }
       setConverting(null);
@@ -3270,7 +3289,12 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
           <ConvertFormatDialog
             asset={converting.asset}
             busy={convertBusy}
-            onConvert={(target) => void applyConvert(converting, target)}
+            error={convertError}
+            onChoose={() => setConvertError(null)}
+            onConvert={(target) => {
+              setConvertError(null);
+              void applyConvert(converting, target);
+            }}
             onClose={() => setConverting(null)}
           />
         )}

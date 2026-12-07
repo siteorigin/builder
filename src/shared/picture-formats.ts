@@ -60,5 +60,9 @@ export function convertTargets(a: { kind?: string; mime: string; file: string; w
     overPixelLimit(a.mime, a.width, a.height)
   )
     return [];
-  return MODERN_FORMATS.filter((m) => m !== a.mime);
+  // A WebP is at most 16,383 pixels on either side.
+  return MODERN_FORMATS.filter((m) => m !== a.mime && (m !== 'image/webp' || Math.max(a.width!, a.height!) <= WEBP_MAX_SIDE));
 }
+
+/** The longest side a WebP can have. */
+export const WEBP_MAX_SIDE = 16_383;

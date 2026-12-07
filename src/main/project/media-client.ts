@@ -26,7 +26,7 @@ export const CONVERT_TIMEOUT_MS = 30_000;
  * The worker's reason for refusing to convert a picture that moves, or has several pages, which a single frame in
  * another format would not be.
  */
-export const CONVERT_NOT_STILL = 'Only a still JPEG, PNG, WebP or AVIF picture can be converted.';
+export const CONVERT_NOT_STILL = 'Only a single still JPEG, PNG, WebP or AVIF picture can be converted.';
 
 /** The worker's reason for refusing to convert a picture whose file holds more than the one picture a conversion keeps (holdsMorePictures). */
 export const CONVERT_MORE_PICTURES = 'The picture holds more than one image, which a conversion would leave out.';

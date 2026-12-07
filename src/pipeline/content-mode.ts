@@ -264,6 +264,9 @@ function operationProblem(
       return Object.keys(op).every((k) => ASSET_FIELDS.has(k)) ? null : 'Fonts are part of the site’s design.';
     case 'asset.replace':
       return replaceProblem(state, op, formDestination);
+    // The same picture in a lighter format (#4635): every place it shows looks as it did, so a client may convert it.
+    case 'asset.convert':
+      return null;
     default:
       return op.type.startsWith('token.') ||
         op.type.startsWith('theme.') ||

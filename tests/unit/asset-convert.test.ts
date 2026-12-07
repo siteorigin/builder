@@ -52,7 +52,8 @@ vi.mock('electron', () => ({
 }));
 
 const { importAsset, storeImageConversion, stopMediaWorker } = await import('../../src/main/project/assets');
-const { holdsMorePictures, renderConvert } = await import('../../src/main/project/image-variants');
+const { handleVariantRequest, holdsMorePictures, renderConvert } = await import('../../src/main/project/image-variants');
+const { contentModeRefusal } = await import('@pipeline/content-mode');
 const { CONVERT_NOT_STILL, CONVERT_MORE_PICTURES, createVariantClient } = await import('../../src/main/project/media-client');
 const { cleanPhoto, copyColourProfile } = await import('../../src/main/project/photo-metadata');
 const { ProjectSession } = await import('../../src/main/project/session');
@@ -216,6 +217,35 @@ describe('making the converted picture', () => {
   });
 });
 
+describe('pictures that hold more than the one a conversion keeps', () => {
+  it('reads a WebP marked as an animation by its flag, even with one frame, and refuses it in the worker before decoding', async () => {
+    // An extended WebP (its credits make it one), still: the flag is off.
+    const still = await sharp({ create: { width: 16, height: 16, channels: 3, background: '#c03' } })
+      .withExif({ IFD0: { Artist: 'Ana Field' } })
+      .webp()
+      .toBuffer();
+    expect(still.toString('latin1', 12, 16)).toBe('VP8X');
+    expect(holdsMorePictures(still, 'image/webp')).toBe(false);
+    const flagged = Buffer.from(still);
+    flagged[20] |= 0x02;
+    expect(holdsMorePictures(flagged, 'image/webp')).toBe(true);
+    // The worker says why from the bytes, before the decoder can call the picture unreadable for some other reason.
+    const bytes = (b: Buffer) => new Uint8Array(b.buffer, b.byteOffset, b.byteLength);
+    expect(
+      await handleVariantRequest({ id: 7, kind: 'convert', data: bytes(flagged), mime: 'image/webp', width: 0, target: 'image/avif' })
+    ).toEqual({ id: 7, ok: false, error: CONVERT_MORE_PICTURES });
+    const reply = await handleVariantRequest({
+      id: 8,
+      kind: 'convert',
+      data: bytes(still),
+      mime: 'image/webp',
+      width: 0,
+      target: 'image/avif'
+    });
+    expect(reply).toMatchObject({ id: 8, ok: true, converted: { width: 16, height: 16 } });
+  });
+});
+
 describe('which images can be converted', () => {
   const image = (over: Partial<AssetRecord> = {}): AssetRecord => ({
     id: 'a_photo',
@@ -244,6 +274,12 @@ describe('which images can be converted', () => {
     expect(convertTargets(image({ width: undefined, height: undefined }))).toEqual([]);
     expect(convertTargets(image({ width: 20_000, height: 10_000 }))).toEqual([]);
     expect(convertTargets(image({ file: 'static/other/team.jpg' }))).toEqual([]);
+    // Each part on its own.
+    expect(convertTargets(image({ kind: 'video' }))).toEqual([]);
+    expect(convertTargets(image({ height: 0 }))).toEqual([]);
+    // A WebP is at most 16,383 pixels on a side: a long panorama can only become an AVIF.
+    expect(convertTargets(image({ width: 16_384, height: 100 }))).toEqual(['image/avif']);
+    expect(convertTargets(image({ width: 16_383, height: 100 }))).toEqual(['image/avif', 'image/webp']);
     expect(convertTargets(image({ kind: 'document', mime: 'application/pdf', file: 'static/assets/a-1a2b3c4d.pdf' }))).toEqual([]);
   });
 });
@@ -304,10 +340,23 @@ describe('the asset.convert operation', () => {
     });
   });
 
+  it('waits for copies only when the op says so, leaves the project it was given alone, and is content in Content mode', () => {
+    const before = state({ copiesPending: true });
+    const was = structuredClone(before.assets.assets.a_photo);
+    const { state: after } = applyOperations(before, [op({ copiesPending: undefined })]);
+    expect(after.assets.assets.a_photo.copiesPending).toBeUndefined();
+    expect(before.assets.assets.a_photo).toEqual(was);
+    // The same picture in a lighter format looks the same everywhere it is used: a client may convert it.
+    const content = state();
+    content.manifest.editingMode = 'content';
+    expect(contentModeRefusal(content, [op()])).toBeNull();
+  });
+
   it('refuses the same format, another size, a file named for another format, and anything but an image', () => {
     const fails = (o: EditOperation, message: RegExp, s = state()) => expect(() => applyOperations(s, [o])).toThrow(message);
     fails(op(), /already in that format/, state({ mime: 'image/avif', file: 'static/assets/team-1a2b3c4d.avif' }));
     fails(op({ width: 401 }), /must keep its size/);
+    fails(op({ height: 299 }), /must keep its size/);
     fails(op({ file: 'static/assets/team-5e6f7a8b.webp' }), /named for its format/);
     fails(op(), /can't be converted/, state({ kind: 'document', mime: 'application/pdf', file: 'static/assets/team-1a2b3c4d.pdf' }));
     expect(validateOperation({ ...op(), mime: 'image/png' } as EditOperation)).toMatchObject({ ok: false });
@@ -367,7 +416,10 @@ describe('storing the converted picture', () => {
     const was = files();
     // Changed on disk after it was read, before the new file is written: the old file would no longer be what Undo shows.
     const swap = async (write: () => Promise<void>) => {
-      writeFileSync(join(dir, record.file), Buffer.concat([jpeg, Buffer.from([0])]));
+      // The same length: only its stamp says it is another file.
+      const other = Buffer.from(jpeg);
+      other[other.length - 3] ^= 0xff;
+      writeFileSync(join(dir, record.file), other);
       await write();
       return true;
     };

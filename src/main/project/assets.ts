@@ -36,6 +36,7 @@ import { fontInfo, heifBrands, heifHasAlpha, imageInfo, imageProblem, isAnimated
 import {
   CONVERT_MORE_PICTURES,
   CONVERT_NOT_STILL,
+  CONVERT_TIMEOUT_MS,
   createVariantClient,
   MAX_VARIANT_PIXELS,
   WEB_EDGE,
@@ -2080,7 +2081,7 @@ export async function storeImageConversion(
   if (!isConvertMime(target) || !convertTargets(record).includes(target) || !isLibraryImageFile(record))
     throw new Error(`${name} can't be converted to ${format}: only a JPEG, PNG, WebP or AVIF picture in another format can.`);
   const at = safeJoin(projectDir, record.file);
-  const before = await fs.stat(at, { bigint: true }).catch(() => null);
+  const before = await fs.lstat(at, { bigint: true }).catch(() => null);
   const buf = before?.isFile() ? await readRegularFile(at, CONVERT_MAX_BYTES).catch(() => null) : null;
   if (!before || !buf)
     throw new Error(`The file of ${name} is missing from the project folder, so it can't be converted. Locate it first.`);
@@ -2089,12 +2090,17 @@ export async function storeImageConversion(
   if (!made.ok) {
     if (made.unreadable) throw new Error(`${name} could not be converted because ${unusableReason('damaged', record.mime)}`);
     // A moving picture, or one holding more, is refused whatever the format: trying again would not help.
-    if (made.error === CONVERT_NOT_STILL) throw new Error(`${name} can't be converted: it moves, and only a still picture can be.`);
+    if (made.error === CONVERT_NOT_STILL)
+      throw new Error(`${name} can't be converted: it moves or has several pages, and only a single still picture can be.`);
     if (made.error === CONVERT_MORE_PICTURES)
       throw new Error(
         `${name} can't be converted: its file holds more than one picture (such as an HDR gain map), which ${format} would leave out.`
       );
-    throw new Error(`${name} could not be converted to ${format}: it took too long, or the converter stopped. It was left as it is.`);
+    // The converter answered with an error of its own (the encoder refused the picture): the other format may still take it.
+    if (made.error) throw new Error(`${name} could not be converted to ${format}. It was left as it is.`);
+    throw new Error(
+      `${name} could not be converted to ${format}: it took longer than ${CONVERT_TIMEOUT_MS / 1000} seconds, or the converter stopped. It was left as it is.`
+    );
   }
   // The worker's own reading of the picture: one of another size is not the picture the library recorded.
   if (made.picture.width !== record.width || made.picture.height !== record.height)
@@ -2112,7 +2118,7 @@ export async function storeImageConversion(
   const gone = new Error(`The file of ${name} changed while it was being converted, so it was left as it is. Try again.`);
   const written = await fence(async () => {
     // The old file stays for Undo: it must still be the one the picture was made from.
-    const now = await fs.stat(at, { bigint: true }).catch(() => null);
+    const now = await fs.lstat(at, { bigint: true }).catch(() => null);
     if (!now?.isFile() || stampOf(now) !== stampOf(before)) throw gone;
     await writeMadePicture(
       projectDir,

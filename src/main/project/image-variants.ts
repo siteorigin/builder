@@ -514,6 +514,18 @@ export interface ConvertedPicture {
 }
 
 /**
+ * Why a picture can't be converted to `target`, read from its bytes without decoding them (#4635), or null: one that
+ * moves, one holding more than one picture, or one already in that format. Asked before the decoder, which may refuse
+ * such a picture for another reason and hide this one.
+ */
+export function convertRefusal(buf: Buffer, mime: string, target: string): string | null {
+  if (!isCopyMime(mime) || (mime === 'image/png' && isAnimatedPng(buf)) || (mime === 'image/avif' && avifBrands(buf).includes('avis')))
+    return CONVERT_NOT_STILL;
+  if (holdsMorePictures(buf, mime)) return CONVERT_MORE_PICTURES;
+  return mime === target ? 'The picture is already in that format.' : null;
+}
+
+/**
  * A library image converted in place to AVIF or WebP (#4635): the same picture at its full size, turned the way its
  * orientation says, in sRGB or, for a wide-gamut picture, in its own colours with its cleaned profile (keptProfile),
  * with its credits (author, copyright, XMP) and no other metadata. See-through pixels stay see-through: a PNG that has
@@ -559,10 +571,8 @@ export async function renderConvert(
   target: 'image/avif' | 'image/webp',
   tally?: Tally
 ): Promise<ConvertedPicture> {
-  if (!isCopyMime(mime) || (mime === 'image/png' && isAnimatedPng(buf)) || (mime === 'image/avif' && avifBrands(buf).includes('avis')))
-    throw new Error(CONVERT_NOT_STILL);
-  if (holdsMorePictures(buf, mime)) throw new Error(CONVERT_MORE_PICTURES);
-  if (mime === target) throw new Error('The picture is already in that format.');
+  const refused = convertRefusal(buf, mime, target);
+  if (refused) throw new Error(refused);
   const open = () => sharp(buf, { limitInputPixels: MAX_VARIANT_PIXELS, failOn: 'error' });
   const meta = await open().metadata();
   if ((meta.pages ?? 1) > 1) throw new Error(CONVERT_NOT_STILL);
@@ -861,7 +871,10 @@ async function handle(m: VariantRequest, tally?: Tally, post?: (early: VariantRe
       };
     }
     if (m.kind === 'convert' && m.target) {
-      // A picture the decoder refuses is said to be unreadable; anything failing after that (one that moves) is the conversion's.
+      // What the bytes alone say first; then a picture the decoder refuses is said to be unreadable, and anything failing
+      // after that (one with several pages, the encoder) is the conversion's.
+      const refused = convertRefusal(buf, m.mime, m.target);
+      if (refused) return { id: m.id, ok: false, error: refused };
       if (!(await isReadable(buf, m.mime, tally)))
         return { id: m.id, ok: false, error: 'The picture could not be decoded.', unreadable: true };
       const made = await renderConvert(buf, m.mime, m.target, tally);

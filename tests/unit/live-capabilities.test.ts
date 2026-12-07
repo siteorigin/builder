@@ -128,6 +128,8 @@ const HOST_ONLY_METHODS = [
   'project.deleteReviewEdition',
   'project.exportComponent',
   'project.importComponent',
+  // A library image converted in place (#4635) is the host's to make, as a crop is.
+  'project.convertImage',
   // Site settings > Shopify (#3218): the store, its endpoints and private token, and a demo's delivery are the host's.
   'project.shopifyStatus',
   'project.shopifyTest',
