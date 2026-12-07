@@ -606,28 +606,19 @@ describe.skipIf(!HOST_AVAILABLE && !process.env.CI)('publishing to a Git reposit
     expect(h.git(['for-each-ref', '--format=%(refname) %(objectname)']).trim()).toBe(`refs/heads/main ${published.commit}`);
     expect(await c.repository(dir).resolveRef(PUBLISH_BRANCH)).toBe(published.commit);
     expect(await c.gitRemoteCheck(bindingId)).toEqual({ ok: true, relation: 'current', tip: published.commit, local: published.commit });
+    // A check stopped as a push checking the branch first is (#4623): called off, holding nothing up after it.
+    const stoppedCheck = c.gitRemoteCheck(bindingId);
+    c.gitRemoteCancel();
+    expect(await stoppedCheck).toEqual({ ok: false, code: 'cancelled', message: 'Checking the branch was stopped.' });
+    expect(await c.gitRemoteCheck(bindingId)).toMatchObject({ ok: true, relation: 'current' });
     expect(await c.gitRemoteStatus()).toMatchObject({
       ok: true,
       remote: { bindingId, branch: 'main', acknowledged: { commit: published.commit } }
     });
     // The addresses it delivered are recorded, so a page or post that moves from one keeps it working (#3093).
     expect(c.snapshot()!.state.published?.pages).toMatchObject({ '/': c.snapshot()!.state.site.homePageId });
-    // `main` holds commits now: pushing to it again is refused until the author says yes (#4623), before anything is
-    // prepared or sent.
-    const posts = h.requests.filter((r) => r.method === 'POST').length;
-    expect(await c.gitRemotePublish({ opening: c.snapshot()!.workspaceKey, bindingId })).toEqual({
-      ok: false,
-      code: 'confirm-shared',
-      message: 'The branch “main” holds commits that others may build from, so nothing was sent. Push again to confirm pushing to it.',
-      actual: published.commit
-    });
-    expect(
-      h.requests.filter((r) => r.method === 'POST'),
-      'nothing was sent'
-    ).toHaveLength(posts);
-    expect(await c.repository(dir).resolveRef(PUBLISH_BRANCH), 'nothing was prepared').toBe(published.commit);
-    expect(h.git(['rev-parse', 'refs/heads/main']).trim()).toBe(published.commit);
     // Nothing changed: nothing is sent.
+    const posts = h.requests.filter((r) => r.method === 'POST').length;
     expect(await c.gitRemotePublish({ opening: c.snapshot()!.workspaceKey, bindingId, sharedBranchConfirmed: true })).toEqual({
       ok: true,
       commit: published.commit,
@@ -640,6 +631,28 @@ describe.skipIf(!HOST_AVAILABLE && !process.env.CI)('publishing to a Git reposit
       (await c.apply({ operations: [{ type: 'page.update', pageId: c.snapshot()!.state.site.homePageId, title: 'Welcome to the shop' }] }))
         .ok
     ).toBe(true);
+    // `main` holds commits: pushing to it is refused until the author says yes (#4623), as plainly as `true`, before
+    // anything is prepared or sent.
+    for (const sharedBranchConfirmed of [undefined, 'yes', 1]) {
+      expect(
+        await c.gitRemotePublish({
+          opening: c.snapshot()!.workspaceKey,
+          bindingId,
+          ...(sharedBranchConfirmed ? { sharedBranchConfirmed } : {})
+        } as never)
+      ).toEqual({
+        ok: false,
+        code: 'confirm-shared',
+        message: 'The branch “main” holds commits that others may build from, so nothing was sent. Push again to confirm pushing to it.',
+        actual: published.commit
+      });
+    }
+    expect(
+      h.requests.filter((r) => r.method === 'POST'),
+      'nothing was sent'
+    ).toHaveLength(posts);
+    expect(await c.repository(dir).resolveRef(PUBLISH_BRANCH), 'nothing was prepared').toBe(published.commit);
+    expect(h.git(['rev-parse', 'refs/heads/main']).trim()).toBe(published.commit);
     const next = await c.gitRemotePublish({ opening: c.snapshot()!.workspaceKey, bindingId, sharedBranchConfirmed: true });
     expect(next).toMatchObject({ ok: true, uploaded: true });
     if (!next.ok) throw new Error(next.message);

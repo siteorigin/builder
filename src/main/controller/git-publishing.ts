@@ -460,10 +460,17 @@ export class GitPublishing {
 
   /** The publish to a Git repository under way: called off when its project closes, is taken over, or its editor goes away, or at the author's word (gitRemoteCancel). */
   gitPublishRun: AbortController | null = null;
+  /** The checks of the branch asked for and not yet answered: a push checking it again first is stopped with them (#4623). */
+  private gitCheckRuns = new Set<AbortController>();
 
-  /** Stop the publish to a Git repository under way, at the author's word: a push the host already took is said as unknown, never as stopped. */
+  /**
+   * Stop the publish to a Git repository under way, at the author's word: a push the host already took is said as
+   * unknown, never as stopped. The checks of the branch waiting or under way are called off too, so a push stopped while
+   * it checked the branch leaves nothing holding the queue (#4623).
+   */
   gitRemoteCancel(): void {
     this.gitPublishRun?.abort(STOPPED);
+    for (const run of this.gitCheckRuns) run.abort(STOPPED);
   }
 
   /** The Git repository the open project publishes to, and what the host last acknowledged, or null: never a credential. */
@@ -549,41 +556,49 @@ export class GitPublishing {
    */
   gitRemoteCheck(bindingId: unknown): Promise<GitRemoteCheckResult> {
     const s = this.context.session;
-    return this.exports.onePublication(async (): Promise<GitRemoteCheckResult> => {
-      if (!s || this.context.session !== s || this.context.closing) return { ok: false, code: 'closed', message: 'No project open.' };
-      let state: RemoteState | null;
-      try {
-        state = await readRemoteState(s.dir);
-      } catch (e) {
-        return shownRemoteFailure(remoteFailed(e));
-      }
-      if (!state) return { ok: false, code: 'not-bound', message: 'This project is not connected to a Git repository.' };
-      if (state.binding.id !== bindingId) return { ok: false, code: 'not-bound', message: BINDING_CHANGED };
-      const { binding } = state;
-      let credential: Awaited<ReturnType<RemoteCredentialStore['resolve']>>;
-      try {
-        credential = await this.remoteCredentials.resolve(binding.id, this.credentialOwner(s, binding));
-      } catch (e) {
-        return shownRemoteFailure(remoteFailed(e));
-      }
-      if (!credential)
-        return {
-          ok: false,
-          code: 'auth-rejected',
-          message: 'No credential is saved for this project here, so the host was not asked. Connect the project to its repository again.'
-        };
-      try {
-        const c = await this.remoteTransport.compare(s.dir, {
-          endpoint: binding.url,
-          binding: binding.id,
-          ref: publishBranchRef(binding.branch),
-          credentials: async (url) => (url === binding.url ? credential : null)
-        });
-        return { ok: true, relation: c.relation, tip: c.tip, local: c.local };
-      } catch (e) {
-        return shownRemoteFailure(remoteFailed(e, [credential.token]));
-      }
-    });
+    const run = new AbortController();
+    this.gitCheckRuns.add(run);
+    const stopped: GitRemoteFailure = { ok: false, code: 'cancelled', message: 'Checking the branch was stopped.' };
+    return this.exports
+      .onePublication(async (): Promise<GitRemoteCheckResult> => {
+        if (run.signal.aborted) return stopped;
+        if (!s || this.context.session !== s || this.context.closing) return { ok: false, code: 'closed', message: 'No project open.' };
+        let state: RemoteState | null;
+        try {
+          state = await readRemoteState(s.dir);
+        } catch (e) {
+          return shownRemoteFailure(remoteFailed(e));
+        }
+        if (!state) return { ok: false, code: 'not-bound', message: 'This project is not connected to a Git repository.' };
+        if (state.binding.id !== bindingId) return { ok: false, code: 'not-bound', message: BINDING_CHANGED };
+        const { binding } = state;
+        let credential: Awaited<ReturnType<RemoteCredentialStore['resolve']>>;
+        try {
+          credential = await this.remoteCredentials.resolve(binding.id, this.credentialOwner(s, binding));
+        } catch (e) {
+          return shownRemoteFailure(remoteFailed(e));
+        }
+        if (!credential)
+          return {
+            ok: false,
+            code: 'auth-rejected',
+            message: 'No credential is saved for this project here, so the host was not asked. Connect the project to its repository again.'
+          };
+        try {
+          const c = await this.remoteTransport.compare(s.dir, {
+            endpoint: binding.url,
+            binding: binding.id,
+            ref: publishBranchRef(binding.branch),
+            credentials: async (url) => (url === binding.url ? credential : null),
+            signal: run.signal
+          });
+          return { ok: true, relation: c.relation, tip: c.tip, local: c.local };
+        } catch (e) {
+          if (run.signal.aborted) return stopped;
+          return shownRemoteFailure(remoteFailed(e, [credential.token]));
+        }
+      })
+      .finally(() => this.gitCheckRuns.delete(run));
   }
 
   /**

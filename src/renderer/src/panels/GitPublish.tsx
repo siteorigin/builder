@@ -104,8 +104,7 @@ function openSharedBranchKey(remote: GitRemote): string | null {
   const snap = getState().snapshot;
   return snap ? sharedBranchKey(snap.state.manifest.projectId, snap.dir, remote) : null;
 }
-function sharedBranchRemembered(remote: GitRemote): boolean {
-  const k = openSharedBranchKey(remote);
+function sharedBranchRemembered(k: string | null): boolean {
   try {
     return !!k && localStorage.getItem(k) === '1';
   } catch {
@@ -113,8 +112,7 @@ function sharedBranchRemembered(remote: GitRemote): boolean {
     return false;
   }
 }
-function rememberSharedBranch(remote: GitRemote) {
-  const k = openSharedBranchKey(remote);
+function rememberSharedBranch(k: string | null) {
   try {
     if (k) localStorage.setItem(k, '1');
   } catch {
@@ -202,7 +200,13 @@ export function GitPublish({
   // The publish under way, each its own: whether the author asked to stop it (one whose edits are still being saved is
   // then never asked for, even once another has started), whether it was asked of the main process, and how one still
   // waiting on its edits is ended at once.
-  const attempt = useRef<{ stopped: boolean; asked: boolean; end: () => void } | null>(null);
+  const attempt = useRef<{ stopped: boolean; asked: boolean; checking: boolean; end: () => void } | null>(null);
+  // Whether the section is still there: a push whose check of the branch comes back once it is gone asks nothing (#4623).
+  const live = useRef(true);
+  useEffect(() => {
+    live.current = true;
+    return () => void (live.current = false);
+  }, []);
   // An answer for a project no longer open is never shown.
   const key = useRef(workspaceKey);
   key.current = workspaceKey;
@@ -387,7 +391,11 @@ export function GitPublish({
     // Publishing over the host's history is asked every time; a shared branch holding commits, until the author says to
     // stop asking for it (#4623). Either is checked again first, so the question is about the branch as it is now.
     const shared = !over && isSharedBranch(shown.branch);
-    const remembered = shared && sharedBranchRemembered(shown);
+    // Taken as it starts: a yes is kept for the project it was asked in, whatever is open by the time it comes.
+    const rememberKey = shared ? openSharedBranchKey(shown) : null;
+    const remembered = shared && sharedBranchRemembered(rememberKey);
+    // Where focus goes back to once a question is cancelled, should what had it (Stop pushing) be gone by then.
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const asks = !!over || (shared && !remembered);
     onBusy('publish');
     setImporting(host ?? null);
@@ -396,21 +404,31 @@ export function GitPublish({
     else say(null);
     const STOPPED_EARLY: GitRemoteFailure = { ok: false, code: 'cancelled', message: 'Pushing was stopped, so nothing was sent.' };
     // Stopped while the edits are still being saved: the section is free again at once, and the publish never asked for.
-    const mine = { stopped: false, asked: false, end: () => undefined as void };
+    const mine = { stopped: false, asked: false, checking: false, end: () => undefined as void };
     attempt.current = mine;
     const waiting = new Promise<'stopped'>((resolve) => (mine.end = () => resolve('stopped')));
     // Whether this attempt is still the one the author is looking at.
-    const current = () => !mine.stopped && attempt.current === mine && key.current === opening && getState().modal === dialog && !!opening;
+    const current = () =>
+      !mine.stopped &&
+      live.current &&
+      attempt.current === mine &&
+      !!opening &&
+      key.current === opening &&
+      getState().snapshot?.workspaceKey === opening &&
+      getState().modal === dialog;
     /** Check the branch again and ask about it (#4623): nothing is prepared or sent before a yes. */
     const consent = async (): Promise<Consent> => {
       let r: GitRemoteCheckResult;
+      mine.checking = true;
       try {
         r = await api.project.gitRemoteCheck(shown.bindingId);
       } catch {
+        mine.checking = false;
         return current()
           ? { kind: 'said', outcome: { tone: 'danger', message: 'The repository could not be checked.' } }
           : { kind: 'cancel' };
       }
+      mine.checking = false;
       if (!current()) return { kind: 'cancel' };
       if (!r.ok) {
         if (r.code === 'not-bound') void load(opening);
@@ -449,7 +467,7 @@ export function GitPublish({
         return yes === true && current() ? { kind: 'go', over: r.tip, shared: false } : { kind: 'cancel' };
       }
       // Nothing there yet: pushing makes it, and there is nothing to ask about.
-      if (r.relation === 'absent' || !r.tip) return { kind: 'go', shared: false };
+      if (!r.tip) return { kind: 'go', shared: false };
       // History of its own: the push would be refused, so what can be done is said instead.
       if (r.relation === 'diverged') return found();
       const tip = shortCommit(r.tip);
@@ -468,7 +486,7 @@ export function GitPublish({
         key: CONFIRM_KEY
       });
       if (answer.ok !== true || !current()) return { kind: 'cancel' };
-      if (answer.remember) rememberSharedBranch(shown);
+      if (answer.remember) rememberSharedBranch(rememberKey);
       return { kind: 'go', shared: true };
     };
     try {
@@ -481,8 +499,14 @@ export function GitPublish({
           say({ tone: 'info', message: STOPPED_EARLY.message });
           return;
         }
-        // Cancelled, dismissed, or asked of a section or project no longer shown: nothing changes.
-        if (said.kind === 'cancel') return;
+        // Cancelled, dismissed, or asked of a section or project no longer shown: nothing changes. Focus goes back to
+        // what started it when what the dialog would hand it to (Stop pushing) is gone.
+        if (said.kind === 'cancel') {
+          requestAnimationFrame(() => {
+            if (opener?.isConnected && (!document.activeElement || document.activeElement === document.body)) opener.focus();
+          });
+          return;
+        }
         if (said.kind === 'said') {
           say(said.outcome);
           return;
@@ -630,7 +654,11 @@ export function GitPublish({
     if (!current) return;
     current.stopped = true;
     setStopping(true);
-    if (!current.asked) return current.end();
+    if (!current.asked) {
+      // Stopped while the branch is checked again (#4623): the check is called off too, so it holds nothing up.
+      if (current.checking) void api.project.gitRemoteCancel().catch(() => undefined);
+      return current.end();
+    }
     void api.project.gitRemoteCancel().catch(() => setStopping(false));
   };
   if (stopper) stopper.current = stop;
