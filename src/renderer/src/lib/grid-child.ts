@@ -1,6 +1,7 @@
 /**
- * Whether what the Inspector styles sits directly in a grid, and the style rows that follow from it: a grid item's
- * Column start, Column span and Row span show in the Layout group itself rather than behind its "more" toggle.
+ * Whether what the Inspector styles sits directly in a grid or stack, and the style rows that follow from it: a grid
+ * item's Column start, Column span and Row span show in the Layout group itself rather than behind its "more" toggle,
+ * and an item of a grid or stack offers Order.
  */
 import type {
   Binding,
@@ -25,6 +26,10 @@ import { treeFor } from '@shared/model';
 
 /** The styles that place an item in its parent grid. */
 export const GRID_CHILD_PROPS: readonly string[] = ['columnStart', 'columnSpan', 'rowSpan'];
+
+/** The layouts whose items `order` moves: a grid, and a vertical or horizontal stack. */
+const ORDERED_LAYOUTS: readonly string[] = ['grid', 'stack', 'row'];
+const GRID_LAYOUTS: readonly string[] = ['grid'];
 
 /** One tree on the way to the styled element: its owner's own, or a design as one placement shows it. */
 interface Frame {
@@ -157,11 +162,12 @@ function inQueryContainer(walk: Walk, frame: Frame, nodeId: string, depth = 0): 
   return inQueryContainer(walk, frame, node.id, depth + 1);
 }
 
-/** Whether the element that renders directly around a node is a grid at any of `sizes`. */
-function parentIsGrid(
+/** Whether the element that renders directly around a node has one of `wanted` layouts at any of `sizes`. */
+function parentLayoutIs(
   walk: Walk,
   frame: Frame,
   nodeId: string,
+  wanted: readonly string[],
   sizes: ReadonlyArray<'phone' | 'tablet' | 'desktop'>,
   depth = 0,
   ranged = false
@@ -171,31 +177,32 @@ function parentIsGrid(
   if (!parent) return false;
   if (parent.parentId === null) {
     // A design's root renders where its placement sits.
-    return !!frame.outer && !!frame.placement && parentIsGrid(walk, frame.outer, frame.placement.id, sizes, depth + 1, ranged);
+    return !!frame.outer && !!frame.placement && parentLayoutIs(walk, frame.outer, frame.placement.id, wanted, sizes, depth + 1, ranged);
   }
   const node = nodeOf(frame.tree, parent.parentId);
   if (!node) return false;
   if (node.kind === 'element') {
     const layers = boxLayers(walk, frame, node);
     const styles = cascadeStyles(layers);
-    if (sizes.some((size) => styles[size]?.layout === 'grid')) return true;
+    const is = (layout: unknown) => typeof layout === 'string' && wanted.includes(layout);
+    if (sizes.some((size) => is(styles[size]?.layout))) return true;
     // Editing a container width: a parent that is a grid in some container width, at some screen size, may be one where
     // this one's width holds. Its container rules apply only inside a query container of its own.
     return (
       ranged &&
-      sizes.some((size) => CONTAINER_SCOPES.some((c) => styleWinnerInRange(layers, size, c, 'layout')?.value === 'grid')) &&
+      sizes.some((size) => CONTAINER_SCOPES.some((c) => is(styleWinnerInRange(layers, size, c, 'layout')?.value))) &&
       inQueryContainer(walk, frame, node.id)
     );
   }
   // Repeats and slot outlets render no element of their own.
-  if (node.kind === 'repeat' || node.kind === 'slot') return parentIsGrid(walk, frame, node.id, sizes, depth + 1, ranged);
+  if (node.kind === 'repeat' || node.kind === 'slot') return parentLayoutIs(walk, frame, node.id, wanted, sizes, depth + 1, ranged);
   if (node.kind !== 'instance') return false;
   // Content in a placement's slot renders where the placement's design shows that slot.
   const design = inside(walk, frame, node);
   return (
     !!design &&
     Object.values(design.tree.nodes).some(
-      (n) => n.kind === 'slot' && n.slot === parent.slot && parentIsGrid(walk, design, n.id, sizes, depth + 1, ranged)
+      (n) => n.kind === 'slot' && n.slot === parent.slot && parentLayoutIs(walk, design, n.id, wanted, sizes, depth + 1, ranged)
     )
   );
 }
@@ -225,12 +232,12 @@ function wrapped(state: ProjectState, tree: NodeTree, node: GraphNode, depth = 0
 }
 
 /**
- * Whether the element `ref` styles is a direct item of a grid at the size being edited: the box around it as the site
- * renders it, whatever repeats and slots lie between. Under All sizes or a container width, a grid at any screen size
- * counts. `look` is
- * the look a design's own node is styled in. False where it cannot be told, as inside a code component.
+ * Whether the element `ref` styles is a direct item of a box with one of `wanted` layouts at the size being edited: the
+ * box around it as the site renders it, whatever repeats and slots lie between. Under All sizes or a container width,
+ * any screen size counts. `look` is the look a design's own node is styled in. False where it cannot be told, as inside
+ * a code component.
  */
-export function isGridChild(state: ProjectState, ref: ElementRef, scope: StyleScope, look?: EditedLook): boolean {
+function isChildOf(wanted: readonly string[], state: ProjectState, ref: ElementRef, scope: StyleScope, look?: EditedLook): boolean {
   const tree = treeFor(state, ref.owner);
   if (!tree) return false;
   const walk: Walk = { state, look, itemId: ref.itemPath?.[ref.itemPath.length - 1] };
@@ -246,14 +253,25 @@ export function isGridChild(state: ProjectState, ref: ElementRef, scope: StyleSc
   const node = nodeOf(frame.tree, ref.nodeId);
   if (!node || node.kind === 'repeat' || node.kind === 'slot' || wrapped(state, frame.tree, node)) return false;
   // A container width applies at whichever screen size the element sits in a container that wide, so any counts.
-  return parentIsGrid(
+  return parentLayoutIs(
     walk,
     frame,
     node.id,
+    wanted,
     scope === 'base' || isContainerScope(scope) ? ['phone', 'tablet', 'desktop'] : [scope],
     0,
     isContainerScope(scope)
   );
+}
+
+/** Whether the element `ref` styles is a direct item of a grid, so its column and row placement does something. */
+export function isGridChild(state: ProjectState, ref: ElementRef, scope: StyleScope, look?: EditedLook): boolean {
+  return isChildOf(GRID_LAYOUTS, state, ref, scope, look);
+}
+
+/** Whether the element `ref` styles is a direct item of a grid or stack, so Order moves it among its neighbours. */
+export function isOrderedChild(state: ProjectState, ref: ElementRef, scope: StyleScope, look?: EditedLook): boolean {
+  return isChildOf(ORDERED_LAYOUTS, state, ref, scope, look);
 }
 
 /**
@@ -265,10 +283,14 @@ export function designGridRef(selection: ElementRef | null, design: OwnerRef, no
   return { owner: design, instancePath: [], nodeId };
 }
 
-/** The style controls a grid item offers: a design's own list, with a grid item's controls added so the first one can be set. */
-export function withGridChildProps(allowed: string[] | undefined, gridChild: boolean): string[] | undefined {
-  if (!gridChild || !allowed?.length) return allowed;
-  const missing = GRID_CHILD_PROPS.filter((p) => !allowed.includes(p));
+/**
+ * The style controls an item of a grid or stack offers: a design's own list, with a grid item's placement controls and
+ * Order added so the first value can be set.
+ */
+export function withChildProps(allowed: string[] | undefined, gridChild: boolean, orderedChild: boolean): string[] | undefined {
+  if (!allowed?.length) return allowed;
+  const wanted = [...(gridChild ? GRID_CHILD_PROPS : []), ...(orderedChild ? ['order'] : [])];
+  const missing = wanted.filter((p) => !allowed.includes(p));
   return missing.length ? [...allowed, ...missing] : allowed;
 }
 
@@ -284,25 +306,27 @@ export interface StyleRowGroup {
 /**
  * The inspector's style rows by group, in the order the properties come. A long list shows the common rows of its
  * first two groups, a group of a single row and anything set at any size; the rest are tucked behind their group's heading. A grid item's
- * placement controls always show, and neither make a list long nor take another group's place among the first two.
+ * placement controls always show. Neither they nor Order make a list long or take another group's place among the first two.
  */
 export function styleRowGroups(
   props: StylePropDef[],
   { relevant, setAnywhere, gridChild }: { relevant: (id: string) => boolean; setAnywhere: (id: string) => boolean; gridChild?: boolean }
 ): StyleRowGroup[] {
   const promoted = (id: string) => !!gridChild && GRID_CHILD_PROPS.includes(id);
+  // What places an item in its parent says nothing about how long the element's own list is.
+  const placing = (id: string) => promoted(id) || id === 'order';
   const groups = new Map<StylePropDef['group'], StylePropDef[]>();
   for (const p of props) groups.set(p.group, [...(groups.get(p.group) ?? []), p]);
   const entries = [...groups.entries()];
-  const long = props.filter((p) => !promoted(p.id) && relevant(p.id)).length > 10;
+  const long = props.filter((p) => !placing(p.id) && relevant(p.id)).length > 10;
   const primary = new Set(
     entries
-      .filter(([, list]) => list.some((p) => !promoted(p.id)))
+      .filter(([, list]) => list.some((p) => !placing(p.id)))
       .slice(0, 2)
       .map(([g]) => g)
   );
   // A list that held no layout control of its own leads with Layout, where its spans are.
-  const added = entries.findIndex(([g, list]) => g === 'layout' && list.every((p) => promoted(p.id)));
+  const added = entries.findIndex(([g, list]) => g === 'layout' && list.some((p) => promoted(p.id)) && list.every((p) => placing(p.id)));
   if (added > 0) entries.unshift(...entries.splice(added, 1));
   const tucked = (g: StylePropDef['group'], p: StylePropDef) =>
     long && !promoted(p.id) && !(primary.has(g) && !p.advanced) && !setAnywhere(p.id);

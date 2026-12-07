@@ -23,7 +23,6 @@ import type {
   StyleValue
 } from '@shared/types';
 import { CONTAINER_SCOPES, STYLE_STATES, isContainerScope, parseStyleScopeKey, styleScopeKey } from '@shared/types';
-import { GRID_CHILD_PROPS } from './grid-child';
 import {
   CONTAINER_SCOPE_LABEL,
   STYLE_PROP_MAP,
@@ -597,9 +596,9 @@ export function planStylePaste(
       if (!target) skip(missing);
       else if (!def) skip('This version of the builder doesn’t know this style.');
       else if (property === 'customCss') skip('Custom CSS can set several properties at once, so it isn’t pasted. Copy it by hand.');
-      // A placement takes spans whatever its design lists: they place it in the box around it. Whether that box is a
-      // grid can change with this same paste, and outside one they do nothing. (An element's own set offers them.)
-      else if (!target.offered.includes(property) && !(target.partId && GRID_CHILD_PROPS.includes(property)))
+      // A placement takes spans and Order whatever its design lists: they place it in the box around it. Whether that box
+      // is a grid or stack can change with this same paste, and outside one they do nothing. (An element's own set offers them.)
+      else if (!target.offered.includes(property) && !(target.partId && PLACEMENT_PROPS.includes(property)))
         skip(
           `${destination.kind === 'section' ? `${destination.label}’s ${target.label.toLowerCase()}` : destination.label} doesn’t offer ${label.toLowerCase()}.`
         );

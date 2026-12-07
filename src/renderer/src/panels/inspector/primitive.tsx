@@ -11,7 +11,7 @@ import { wordsCapable } from '@engine/schema';
 import { contentLabel, refTo, forLabel, styleLabel } from '../../lib/edit-label';
 import { useStore, type PendingEdit, applyWith, setState, applyOps, commitOps } from '../../store';
 import { Field, DraftInput, FieldHome } from '../../components/ui';
-import { isGridChild } from '../../lib/grid-child';
+import { isGridChild, isOrderedChild } from '../../lib/grid-child';
 import { TagField } from '../TagField';
 import { ImageEditor, LinkEditor, IconPicker } from '../PropEditors';
 import { StyleControls } from '../StyleControls';
@@ -326,6 +326,7 @@ export function PrimitiveInspector({
             inherited={undefined}
             allowed={styleSetFor(node)}
             gridChild={isGridChild(state, selection, scope)}
+            orderedChild={isOrderedChild(state, selection, scope)}
             measured
             grouped={inGroupAt(state, owner, node.id)}
             ownStates={ownStatesOf(node)}

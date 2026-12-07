@@ -235,4 +235,44 @@ describe.skipIf(!browserInstalled)('starting styles in the Inspector (#4172)', {
       .toEqual({ layout: 'stack', gap: { token: 'space.md' } });
     await expect.poll(() => count().count()).toBe(0);
   });
+
+  it('offers Order on a column for Phone alone, with the per-size marks and reset, and not outside a grid or stack (#4134)', async () => {
+    const second = (s.pages[owner.id].nodes.n_columns01 as ElementNode).children[1];
+    await show(second);
+    // Shown with the Layout group closed, and nothing is changed yet.
+    const order = row('order').getByRole('textbox', { name: /^Order/ });
+    await expect.poll(() => order.count()).toBe(1);
+    await scopes().getByRole('radio', { name: 'Phone', exact: true }).click();
+    await order.fill('-1');
+    await order.press('Enter');
+    await expect.poll(async () => home(await project()).nodes[second].styles?.phone?.order).toBe(-1);
+    const stored = home(await project()).nodes[second].styles!;
+    expect([stored.base?.order, stored.tablet?.order, stored.desktop?.order]).toEqual([undefined, undefined, undefined]);
+    await expect
+      .poll(() =>
+        scopes()
+          .getByRole('radio', { name: /^Phone/ })
+          .locator('.style-scope-dot')
+          .count()
+      )
+      .toBe(1);
+    await row('order')
+      .getByRole('button', { name: /^Reset Order/ })
+      .click();
+    await expect.poll(async () => home(await project()).nodes[second].styles?.phone?.order).toBeUndefined();
+
+    // A column of a box that is no grid or stack: no group of its Style offers it.
+    const flow = applyOperations(s, [
+      { type: 'node.setStyle', owner, nodeId: 'n_columns01', scope: 'base', property: 'layout', value: 'block' }
+    ]).state;
+    await page.evaluate(([state, sel]) => (globalThis as unknown as Editor).show(state, sel), [
+      flow,
+      { owner, instancePath: [], nodeId: second }
+    ] as const);
+    await expect.poll(() => page.locator('.style-group').count()).toBeGreaterThan(0);
+    // Opening a group takes it out of the closed ones, so the first still closed is asked for each time.
+    const closed = page.locator('.style-group-toggle[aria-expanded="false"]');
+    while (await closed.count()) await closed.first().click();
+    expect(await row('order').count()).toBe(0);
+  });
 });
