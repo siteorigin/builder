@@ -1,3 +1,7 @@
+import { fromBase64Url, toBase64Url } from '../base64url';
+
+export { fromBase64Url, toBase64Url };
+
 /**
  * Byte helpers for the editorial protocol's cryptography. Web Crypto only, so the Electron main process, the relay
  * Worker and the browser writer run the same code; nothing here may import `node:*` or a DOM-only type.
@@ -111,4 +115,94 @@ export async function hkdfExpand(prk: Uint8Array, info: Uint8Array, length: numb
     at += 32;
   }
   return out;
+}
+
+
+/** The unpadded base64url length of `bytes` bytes. */
+export const b64Length = (bytes: number): number => Math.ceil((bytes * 4) / 3);
+
+/** Canonical base64url of exactly `length` bytes as those bytes, or null for any other text. */
+export function fixedBytes(text: unknown, length: number): Bytes | null {
+  if (typeof text !== 'string' || text.length !== b64Length(length)) return null;
+  const bytes = fromBase64Url(text);
+  return bytes && bytes.length === length ? bytes : null;
+}
+
+/** Bytes of an opaque protocol ID: mailboxes, grants, assignments, submissions, decisions and attachments. */
+export const ID_BYTES = 16;
+/** A fresh opaque protocol ID: 16 random bytes, 22 characters of base64url. */
+export const newId = (): string => toBase64Url(randomBytes(ID_BYTES));
+
+/** SHA-256 of `bytes` as base64url (43 characters): key IDs, digests of ciphertext and of signed transcripts. */
+export async function digest64(bytes: Uint8Array): Promise<string> {
+  return toBase64Url(await sha256(bytes));
+}
+
+/** How deep a canonical JSON value may nest. */
+const MAX_JSON_DEPTH = 32;
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+
+/**
+ * `value` as RFC 8785 canonical JSON (JCS), for the values this protocol signs and seals: null, booleans, finite
+ * numbers, strings with no lone surrogate, arrays and plain objects, each object's members sorted by their names'
+ * UTF-16 code units. A member whose value is undefined is left out, as JSON.stringify leaves it out. Throws on
+ * anything else, so two parties that hold the same value always write the same bytes.
+ */
+export function canonicalJson(value: unknown, depth = 0): string {
+  if (depth > MAX_JSON_DEPTH) throw new Error('Value nests too deeply.');
+  if (value === null || typeof value === 'boolean') return JSON.stringify(value);
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) throw new Error('Not a finite number.');
+    return JSON.stringify(value);
+  }
+  if (typeof value === 'string') {
+    if (LONE_SURROGATE.test(value)) throw new Error('Text holds a lone surrogate.');
+    return JSON.stringify(value);
+  }
+  if (Array.isArray(value)) return `[${value.map((v) => canonicalJson(v, depth + 1)).join(',')}]`;
+  if (typeof value === 'object' && (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null)) {
+    const record = value as Record<string, unknown>;
+    const members = Object.keys(record)
+      .filter((k) => record[k] !== undefined)
+      .sort()
+      .map((k) => `${canonicalJson(k, depth + 1)}:${canonicalJson(record[k], depth + 1)}`);
+    return `{${members.join(',')}}`;
+  }
+  throw new Error('Not a JSON value.');
+}
+
+/** `value` as canonical JSON in UTF-8. */
+export const canonicalBytes = (value: unknown): Bytes => utf8(canonicalJson(value));
+
+/**
+ * The parsed value of canonical JSON bytes, or null unless they are exactly that: at most `maxBytes`, valid UTF-8,
+ * JSON, and written as canonicalJson writes it (which also refuses a member named twice, which JSON.parse would let
+ * the last one win). What a reader then checks with a schema is what the sender sealed, and nothing else reads it.
+ */
+export function readCanonicalJson(bytes: Uint8Array, maxBytes: number): unknown {
+  if (!(bytes instanceof Uint8Array) || bytes.length > maxBytes) return null;
+  let text: string;
+  try {
+    text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+  } catch {
+    return null;
+  }
+  try {
+    const value: unknown = JSON.parse(text);
+    return canonicalJson(value) === text ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The fixed start of every label the protocol hashes, signs or binds, so none is ever valid for anything else. */
+export const TRANSCRIPT_PREFIX = 'siteorigin-editorial/v1/';
+
+/**
+ * The exact bytes the protocol signs or binds for one purpose: its label, a zero byte, then the value as canonical
+ * JSON. Labels never hold a zero byte, so no transcript for one label is ever one for another.
+ */
+export function transcript(label: string, value: unknown): Bytes {
+  if (!/^[a-z][a-z0-9-]*$/.test(label)) throw new Error('Not a transcript label.');
+  return concat(utf8(TRANSCRIPT_PREFIX + label), Uint8Array.of(0), canonicalBytes(value));
 }

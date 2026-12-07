@@ -2,6 +2,7 @@ import {
   bytesEqual,
   concat,
   copy,
+  fromBase64Url,
   hkdfExpand,
   hkdfExtract,
   i2osp,
@@ -76,7 +77,7 @@ export async function importHpkePrivateKey(privateKey: Uint8Array, extractable =
   const open = await crypto.subtle.importKey('pkcs8', pkcs8, 'X25519', true, ['deriveBits']);
   const jwk = await crypto.subtle.exportKey('jwk', open);
   const x = typeof jwk === 'object' && jwk && 'x' in jwk && typeof jwk.x === 'string' ? jwk.x : null;
-  const publicKey = x ? base64UrlBytes(x) : null;
+  const publicKey = x ? fromBase64Url(x) : null;
   if (!publicKey || publicKey.length !== X25519_KEY_BYTES) throw new Error('X25519 private key export did not give its public key.');
   const key = extractable ? open : await crypto.subtle.importKey('pkcs8', pkcs8, 'X25519', false, ['deriveBits']);
   return { privateKey: key, publicKey };
@@ -90,17 +91,6 @@ export async function exportHpkePrivateKey(pair: HpkeKeyPair): Promise<Bytes> {
   if (bytes.length !== X25519_PKCS8_PREFIX.length + X25519_KEY_BYTES || !bytesEqual(bytes.subarray(0, X25519_PKCS8_PREFIX.length), X25519_PKCS8_PREFIX))
     throw new Error('X25519 private key export is not the expected PKCS #8 form.');
   return copy(bytes.subarray(X25519_PKCS8_PREFIX.length));
-}
-
-/** Unpadded base64url as bytes (a JWK's own encoding), or null. */
-function base64UrlBytes(text: string): Bytes | null {
-  if (!/^[A-Za-z0-9_-]*$/.test(text)) return null;
-  const b64 = text.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (text.length % 4)) % 4);
-  try {
-    return copy(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)));
-  } catch {
-    return null;
-  }
 }
 
 /** RFC 9180's DeriveKeyPair for DHKEM(X25519): the private scalar from input keying material, then the pair. */
