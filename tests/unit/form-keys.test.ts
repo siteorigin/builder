@@ -412,7 +412,7 @@ describe('keys stay distinct and stable through edits', () => {
         type: 'component.setPropSchema',
         definitionId: copy,
         prop: 'fields',
-        schema: { ...(schema as Record<string, unknown>), itemLabel: 'Question' }
+        schema: { ...(schema as unknown as Record<string, unknown>), itemLabel: 'Question' }
       }
     ]).state;
     expect(s2.components[copy].properties.fields).toMatchObject({ itemLabel: 'Question' });
