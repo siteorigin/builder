@@ -118,16 +118,15 @@ export function StyleParts({
     const own = !variable && written.toLowerCase() !== 'currentcolor';
     return (
       <div className="style-part style-part-color">
-        <span className="style-part-name" aria-hidden="true">
-          Color
+        <span>
+          <ColorPick
+            className="md"
+            value={site ? paint(site.id) : written}
+            label={`${label} custom color`}
+            propId="color"
+            onPick={(next) => edit({ color: next })}
+          />
         </span>
-        <ColorPick
-          className="md"
-          value={site ? paint(site.id) : written}
-          label={`${label} custom color`}
-          propId="color"
-          onPick={(next) => edit({ color: next })}
-        />
         <select
           className={`select sm grow style-select${value ? ' is-set' : ' is-inherited'}`}
           value={own ? 'own' : site ? tokenVar(site.id) : (variable ?? 'currentcolor')}

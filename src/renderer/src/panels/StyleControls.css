@@ -751,10 +751,10 @@
   .style-custom > .font-select-group {
     flex: 1 0 100%;
   }
-  /* A border's or shadow's parts (#4178): two to a row, the colour and anything said about a field across both. */
+  /* A border's or shadow's parts (#4178): one to a row, each readable at the dock's width. */
   .style-parts {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    display: flex;
+    flex-direction: column;
     gap: 6px;
     flex: 1 0 100%;
     min-width: 0;
@@ -780,15 +780,19 @@
     font-size: 12px;
     color: var(--text-2);
   }
-  .style-part-color,
   .style-parts > .style-custom-error {
-    grid-column: 1 / -1;
+    flex: none;
+  }
+  /* The colour's swatch stands where the other rows have their name, so its list has the room. */
+  .style-part-color > :first-child {
+    flex: 0 0 40px;
+    display: flex;
+    justify-content: center;
   }
   .style-part-check {
     display: flex;
     align-items: center;
     gap: 6px;
-    grid-column: 1 / -1;
     font-size: 12px;
   }
   .style-custom-error {
