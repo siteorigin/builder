@@ -221,6 +221,10 @@ function componentPreview(state: ProjectState, spec: ComponentPreviewSpec, opts:
     }
   // What the preview's page needs to know of the site: the language its text is in, and the way that text runs.
   files.set(PREVIEW_META, JSON.stringify({ lang: siteLanguage(shown.site), dir: spec.dir ?? siteDirection(shown.site) }));
+  // The surroundings of the placement Component Studio was opened from (#4533), which the preview's page sets before
+  // the component goes on it: only what previewSurround keeps.
+  const surround = previewSurround(spec.surround);
+  if (surround) files.set(PREVIEW_SURROUND, JSON.stringify(surround));
   return { files, definitionId: def.id, name: def.name };
 }
 

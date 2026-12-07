@@ -15,8 +15,8 @@ import { StudioLoads } from '@shared/studio';
 import { api, useStore } from '../store';
 import { Spinner } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
-import { acceptMessage, newSessionId, postToFrame, viewAfter, type FrameView } from '../lib/bridge';
-import { MEASURING_SESSION_PREFIX } from '../lib/measuring-frame';
+import { acceptMessage, newSessionId, postToFrame, viewAfter, type FrameView } from '@shared/bridge';
+import { MEASURING_SESSION_PREFIX } from '@shared/measuring-frame';
 import { savedAt } from '../lib/versions';
 import { fullWhen, lowerDay } from '../lib/when';
 
