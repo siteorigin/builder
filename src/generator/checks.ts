@@ -3,6 +3,7 @@
  */
 import { hasBackgroundImage } from '@shared/background-image';
 import type {
+  ListItem,
   Binding,
   Collection,
   CollectionDoc,
@@ -48,6 +49,7 @@ import {
   type RichText
 } from '@shared/richtext';
 import { cellSpans, publishesTable } from '@shared/table-cells';
+import { itemActionHidden } from '@engine/item-actions';
 import type { EditOperation } from '@shared/ops';
 import { slugify } from '@shared/routes';
 import { displayWinner, rangeDisplay } from '@shared/styles';
@@ -4365,8 +4367,17 @@ function codeLinks(
       const title = item[schema.titleField ?? 'label'];
       // A list item's link is named by the item's title (a menu item's words), else by the field's name.
       const named = typeof title === 'string' && !!title.trim();
+      // A link the item's click action doesn't follow is never rendered (#4093).
+      const unused = itemActionHidden(def, key, item as ListItem);
       for (const [f, fs] of Object.entries(schema.fields))
-        take(schema.fields, item, f, { text: named ? title : fs.label, shown: named }, `${placement}:${key}:${String(item.id ?? i)}:${f}`);
+        if (!unused.includes(f))
+          take(
+            schema.fields,
+            item,
+            f,
+            { text: named ? title : fs.label, shown: named },
+            `${placement}:${key}:${String(item.id ?? i)}:${f}`
+          );
     });
   }
 }

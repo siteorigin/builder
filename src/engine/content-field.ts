@@ -1,4 +1,5 @@
-import type { GraphNode, ProjectState } from '@shared/types';
+import type { GraphNode, ListItem, ProjectState } from '@shared/types';
+import { itemActionHidden } from './item-actions';
 
 /**
  * One content field of a node, as the Inspector edits it: a placement's property, one field of an object property
@@ -48,8 +49,10 @@ export function contentFieldsHolding(state: ProjectState, node: GraphNode | unde
     if (schema.type === 'list' && Array.isArray(v)) {
       for (const item of v as Array<Record<string, unknown>>) {
         if (!item || typeof item !== 'object' || typeof item.id !== 'string') continue;
+        // A link the item's click action doesn't follow renders nothing, so it holds nothing shown (#4093).
+        const unused = itemActionHidden(def, prop, item as ListItem);
         for (const f of Object.keys(schema.fields))
-          if (Object.hasOwn(item, f) && within(item[f], holds)) out.push({ prop, itemId: item.id, field: f });
+          if (!unused.includes(f) && Object.hasOwn(item, f) && within(item[f], holds)) out.push({ prop, itemId: item.id, field: f });
       }
     } else if (schema.type === 'object' && v && typeof v === 'object' && !Array.isArray(v) && !holds(v)) {
       const o = v as Record<string, unknown>;

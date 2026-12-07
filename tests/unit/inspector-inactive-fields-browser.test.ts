@@ -1,6 +1,7 @@
 /**
  * The Inspector leaves out the settings that change nothing as the others stand (#2176): an Embed's height while its
- * shape keeps an aspect ratio, and a Video's playback unless the video is a file. Each comes back with the value it had.
+ * shape keeps an aspect ratio, a Video's playback unless the video is a file, and a Gallery image's Link unless clicking it
+ * follows the link (#4093). Each comes back with the value it had.
  * The real Inspector and store run in a real browser, over a project the engine made.
  */
 import { existsSync } from 'node:fs';
@@ -74,7 +75,8 @@ function project() {
   const home = s0.site.homePageId;
   const r = applyOperations(s0, [
     { type: 'node.insert', owner: { kind: 'page', id: home }, parentId: null, index: 0, componentId: 'media.embed' },
-    { type: 'node.insert', owner: { kind: 'page', id: home }, parentId: null, index: 0, componentId: 'media.video' }
+    { type: 'node.insert', owner: { kind: 'page', id: home }, parentId: null, index: 0, componentId: 'media.video' },
+    { type: 'node.insert', owner: { kind: 'page', id: home }, parentId: null, index: 0, componentId: 'media.gallery' }
   ]);
   const s: ProjectState = r.state;
   s.assets.assets.v_tour = {
@@ -87,7 +89,7 @@ function project() {
     kind: 'video',
     createdAt: '2026-01-01T00:00:00Z'
   };
-  return { s, home, embed: r.results[0].nodeId as string, video: r.results[1].nodeId as string };
+  return { s, home, embed: r.results[0].nodeId as string, video: r.results[1].nodeId as string, gallery: r.results[2].nodeId as string };
 }
 
 describe.skipIf(!browserInstalled)('inactive Embed and Video settings (#2176)', { timeout: 30_000 }, () => {
@@ -96,7 +98,7 @@ describe.skipIf(!browserInstalled)('inactive Embed and Video settings (#2176)', 
   let context: BrowserContext;
   let page: Page;
   let errors: string[];
-  const { s, home, embed, video } = project();
+  const { s, home, embed, video, gallery } = project();
 
   beforeAll(async () => {
     [script, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
@@ -158,5 +160,45 @@ describe.skipIf(!browserInstalled)('inactive Embed and Video settings (#2176)', 
     }
     for (const url of [{ assetId: 'v_tour' }, { url: 'https://media.example.com/tour.mp4' }])
       expect(await labels(video, { url, playback: 'loop' }, 'Video title')).toContain('File playback');
+  });
+
+  it('shows a Gallery image’s Link only while clicking it follows the link, with the link it had (#4093)', async () => {
+    const row = (id: string, caption: string, action?: string) => ({
+      id,
+      image: { assetId: null, alt: '' },
+      caption,
+      link: { type: 'url', target: `https://example.com/${id}` },
+      ...(action ? { action } : {})
+    });
+    /** The labels and the Link field's text in each item's open row, every row opened. */
+    const rows = async (images: unknown[]) => {
+      await labels(gallery, { images }, 'Heading');
+      const out: Record<string, { labels: string[]; field: boolean; link: string | null }> = {};
+      for (const it of images as Array<{ id: string }>) {
+        const head = page.locator(`#list-head-${it.id}`);
+        if ((await head.getAttribute('aria-expanded')) !== 'true') await head.click();
+        const body = page.locator(`#list-item-${it.id}`);
+        await body.getByText('When clicked', { exact: true }).first().waitFor();
+        const address = body.getByRole('textbox', { name: /Web address/ });
+        out[it.id] = {
+          labels: (await body.locator('label').allInnerTexts()).map((l) => l.trim()),
+          field: (await body.getByText('Link', { exact: true }).count()) > 0,
+          link: (await address.count()) ? await address.first().inputValue() : null
+        };
+      }
+      return out;
+    };
+    // Show full image (the default, set or not) and Nothing leave the link out; Follow link shows it, kept as it was.
+    // Each row by its own action, whichever comes first.
+    for (const action of [undefined, 'image', 'none']) {
+      const shown = await rows([row('b', 'Loft', 'link'), row('a', 'Kitchen', action), row('c', 'Porch', 'link')]);
+      expect(shown.a.labels).toContain('When clicked');
+      expect(shown.a).toMatchObject({ field: false, link: null });
+      expect(shown.b).toMatchObject({ field: true, link: 'https://example.com/b' });
+      expect(shown.c).toMatchObject({ field: true, link: 'https://example.com/c' });
+    }
+    const back = await rows([row('a', 'Kitchen', 'link'), row('d', 'Garden', 'image')]);
+    expect(back.a).toMatchObject({ field: true, link: 'https://example.com/a' });
+    expect(back.d).toMatchObject({ field: false, link: null });
   });
 });
