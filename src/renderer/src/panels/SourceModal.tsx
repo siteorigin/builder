@@ -677,7 +677,7 @@ export function ComponentSourceEditor({
     reloadProps();
   };
   const save = async () => {
-    if (!src?.editable || !dirty || saving || aiFix.fixing || refused) return;
+    if (!src?.editable || !dirty || saving || aiFix.busy() || refused) return;
     setErrors([]);
     setSaved(false);
     if (propsStale) return setTab('manifest');
@@ -774,7 +774,7 @@ export function ComponentSourceEditor({
     setTab('source');
   };
   const reviewErrors = () => {
-    if (saving || aiFix.fixing) return;
+    if (saving || aiFix.busy()) return;
     const line = firstLine(errors);
     if (line) return goToLine(line);
     void reviewCode(code, alive, manifest, {
@@ -787,7 +787,7 @@ export function ComponentSourceEditor({
   // Cmd/Ctrl+S from a Properties field saves what is typed in it. An edit the live check has not reported on yet
   // goes to the real check, which decides on the code as it is now. While Save is disabled, so is the shortcut.
   const requestSave = () => {
-    if (!src?.editable || blocked || aiFix.fixing) return;
+    if (!src?.editable || blocked || aiFix.busy()) return;
     // Newer properties are waiting: Save takes you to the notice that settles it.
     if (propsStale) {
       setTab('manifest');
@@ -854,7 +854,7 @@ export function ComponentSourceEditor({
           Close
         </button>
         {(fixable || aiFix.fixing) && (
-          <AiFixButton fixing={aiFix.fixing} disabled={saving || !!aiFix.offer} onClick={() => aiFix.ask()} />
+          <AiFixButton fixing={aiFix.fixing} disabled={saving || !!aiFix.offer} onClick={() => !saving && aiFix.ask()} />
         )}
         {/* While a save runs the button keeps focus (aria-disabled), so the keyboard is never dropped mid-save. */}
         <Tooltip shortcut="save" side="top">
@@ -1007,7 +1007,7 @@ export function ComponentSourceEditor({
             rows={rows}
             taken={taken?.props && sameCode(taken.source, code) ? { source: taken.source, props: taken.props } : null}
             // A newer version of the code or the properties on its way, or one refused: settle that first.
-            disabled={saving || loading || refreshFailed || !!refused || codeStale || propsStale || behind}
+            disabled={saving || aiFix.fixing || loading || refreshFailed || !!refused || codeStale || propsStale || behind}
             onRows={syncRows}
             onCode={syncCode}
             onReview={() => setTab('manifest')}
@@ -1315,7 +1315,7 @@ export function NewCodeComponentModal() {
     setTimeout(() => editor.current?.goTo(line));
   };
   const create = async () => {
-    if (saving || aiFix.fixing) return;
+    if (saving || aiFix.busy()) return;
     const title = name.trim();
     if (!title) return nameInput.current?.focus();
     setErrors([]);
@@ -1362,7 +1362,7 @@ export function NewCodeComponentModal() {
     setTab('source');
   };
   const reviewErrors = () => {
-    if (saving || aiFix.fixing) return;
+    if (saving || aiFix.busy()) return;
     const line = firstLine(errors);
     if (line) return goToLine(line);
     void reviewCode(source, alive, manifest, {
@@ -1373,7 +1373,7 @@ export function NewCodeComponentModal() {
     });
   };
   const requestCreate = () => {
-    if (blocked || aiFix.fixing) return;
+    if (blocked || aiFix.busy()) return;
     if (reviewing && !editor.current?.checking()) return reviewErrors();
     const field = commitField();
     if (!field) return void create();
@@ -1419,7 +1419,7 @@ export function NewCodeComponentModal() {
             Cancel
           </button>
           {(fixable || aiFix.fixing) && (
-            <AiFixButton fixing={aiFix.fixing} disabled={saving || !!aiFix.offer} onClick={() => aiFix.ask()} />
+            <AiFixButton fixing={aiFix.fixing} disabled={saving || !!aiFix.offer} onClick={() => !saving && aiFix.ask()} />
           )}
           <Tooltip shortcut="save" side="top">
             <SaveButton
@@ -1507,7 +1507,7 @@ export function NewCodeComponentModal() {
         <CodePropsNote
           rows={rows}
           taken={taken?.props && sameCode(taken.source, source) ? { source: taken.source, props: taken.props } : null}
-          disabled={saving}
+          disabled={saving || aiFix.fixing}
           onCode={(next) => {
             setSource(next);
             setCheckedOk(false);

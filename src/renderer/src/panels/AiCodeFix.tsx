@@ -1,64 +1,27 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Sparkles } from 'lucide-react';
 import { fixCodeWithAi, type AiFix } from '../lib/code';
-import { lineDiff } from '../lib/conflict-versions';
+import { fixLines } from '../lib/conflict-versions';
+import { Tooltip } from '../components/Tooltip';
 
 /** Code as the editor holds it, with its line endings made one. */
 const sameCode = (a: string, b: string) => a.replace(/\r\n?/g, '\n') === b.replace(/\r\n?/g, '\n');
 
-/** One line of a fix as it is shown: taken out of the author's code, or put in by the AI. */
-export interface FixLine {
-  kind: 'removed' | 'added';
-  /** 1-based, in the version the line belongs to. */
-  line: number;
-  text: string;
-  /** Unchanged lines come before this one since the line shown before it. */
-  gap: boolean;
-}
-
-/** Past this many changed lines, the rest is counted rather than listed. */
-const SHOWN = 80;
-
-/** What the fix changes, line by line, in reading order: each run of the author's lines it takes out, then what it puts in. */
-export function fixLines(from: string, to: string): { lines: FixLine[]; more: number } {
-  const a = from.replace(/\r\n?/g, '\n');
-  const b = to.replace(/\r\n?/g, '\n');
-  const removed = lineDiff(a, b).changed;
-  const added = lineDiff(b, a).changed;
-  const al = a.split('\n');
-  const bl = b.split('\n');
-  const lines: FixLine[] = [];
-  let i = 0;
-  let j = 0;
-  let gap = false;
-  let total = 0;
-  while (i < al.length || j < bl.length) {
-    if (removed.has(i)) {
-      if (total++ < SHOWN) lines.push({ kind: 'removed', line: i + 1, text: al[i], gap });
-      gap = false;
-      i++;
-    } else if (added.has(j)) {
-      if (total++ < SHOWN) lines.push({ kind: 'added', line: j + 1, text: bl[j], gap });
-      gap = false;
-      j++;
-    } else {
-      // A line both versions share: the matching walk keeps them in step.
-      gap = gap || lines.length > 0;
-      i++;
-      j++;
-    }
-  }
-  return { lines, more: Math.max(0, total - SHOWN) };
-}
-
 /**
  * Asking the AI to fix code with errors (#4118): only ever on the author's request, and the fix is only offered,
- * never saved. `offer` is the last answer while the code is still what was sent: any change to the code drops it.
+ * never saved. The answer belongs to the code that was sent: one that arrives after the code changed is dropped, and
+ * any later change to the code drops the answer shown (an Undo back to the same text does not bring it back).
  */
 export function useAiCodeFix(code: string, alive: () => boolean, definitionId?: string) {
   const [fixing, setFixing] = useState(false);
   const [answer, setAnswer] = useState<{ from: string; fix: AiFix } | null>(null);
+  // Set the moment a fix is asked for, so a save pressed before the next render still sees it.
   const asking = useRef(false);
+  const now = useRef(code);
+  now.current = code;
+  useEffect(() => {
+    if (answer && !sameCode(answer.from, code)) setAnswer(null);
+  }, [answer, code]);
   const offer = answer && sameCode(answer.from, code) ? answer : null;
   const ask = async () => {
     if (asking.current) return;
@@ -68,26 +31,35 @@ export function useAiCodeFix(code: string, alive: () => boolean, definitionId?: 
     setFixing(true);
     try {
       const fix = await fixCodeWithAi(from, definitionId);
-      // Closed, or stopped: there is nothing to offer.
-      if (!alive() || (!fix.ok && fix.cancelled)) return;
+      // Closed, stopped, or the code changed meanwhile (a Properties action, a newer version taken): nothing to offer.
+      if (!alive() || (!fix.ok && fix.cancelled) || !sameCode(now.current, from)) return;
       setAnswer({ from, fix });
     } catch {
-      if (alive()) setAnswer({ from, fix: { ok: false, message: 'The AI could not be reached. Try again.' } });
+      if (alive() && sameCode(now.current, from)) setAnswer({ from, fix: { ok: false, message: 'The AI could not be reached. Try again.' } });
     } finally {
       asking.current = false;
       if (alive()) setFixing(false);
     }
   };
-  return { fixing, offer, ask: () => void ask(), dismiss: () => setAnswer(null) };
+  return {
+    fixing,
+    /** True from the moment a fix is asked for until its answer is in: nothing is saved meanwhile. */
+    busy: () => asking.current,
+    offer,
+    ask: () => void ask(),
+    dismiss: () => setAnswer(null)
+  };
 }
 
-/** The footer's way to ask the AI for a fix, marked as the AI's. */
+/** The footer's way to ask the AI for a fix, marked as the AI's, and saying where the code goes. */
 export function AiFixButton({ fixing, disabled, onClick }: { fixing: boolean; disabled: boolean; onClick: () => void }) {
   return (
-    <button className="btn code-ai-fix-btn" disabled={disabled} aria-disabled={fixing || undefined} onClick={() => !fixing && onClick()}>
-      <Sparkles aria-hidden="true" />
-      {fixing ? 'Fixing…' : 'Fix with AI'}
-    </button>
+    <Tooltip label="Sends this code to your AI provider. You see its fix before anything is saved." side="top">
+      <button className="btn code-ai-fix-btn" disabled={disabled} aria-disabled={fixing || undefined} onClick={() => !fixing && onClick()}>
+        <Sparkles aria-hidden="true" />
+        {fixing ? 'Fixing…' : 'Fix with AI'}
+      </button>
+    </Tooltip>
   );
 }
 
@@ -108,8 +80,11 @@ export function AiFixOffer({
 }) {
   const headId = useId();
   const box = useRef<HTMLElement>(null);
-  // The answer takes focus from the Fix with AI button, which it replaces.
-  useEffect(() => box.current?.focus(), [offer]);
+  // The answer takes focus from the Fix with AI button it answers; focus the author moved elsewhere stays there.
+  useEffect(() => {
+    const at = document.activeElement;
+    if (!at || at === document.body || at.closest('.code-ai-fix-btn')) box.current?.focus();
+  }, [offer]);
   const { fix } = offer;
   if (!fix.ok)
     return (
