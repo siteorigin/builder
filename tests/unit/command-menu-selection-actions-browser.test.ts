@@ -266,11 +266,16 @@ describe.skipIf(!browserInstalled)('the selection’s actions in the command men
     expect(errors).toEqual([]);
   });
 
-  it('never runs Delete for a search that only holds part of one of its words', async () => {
+  it('finds Delete by its name alone, never for a word near another', async () => {
     await select('n_section');
     await open('move');
     await row('Move down').waitFor();
     expect(await row('Delete').count()).toBe(0);
+    for (const word of ['crash', 'remove']) {
+      await search().fill(word);
+      await page.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))');
+      expect(await row('Delete').count(), word).toBe(0);
+    }
   });
 
   it('hands focus on to what it made when opened from Layers', async () => {

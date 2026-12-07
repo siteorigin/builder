@@ -175,8 +175,8 @@ const SELECTION_COMMANDS: ReadonlyArray<{ command: SelectionCommand; label: stri
   { command: 'ungroup', label: 'Ungroup', keywords: 'unwrap', icon: <Ungroup /> },
   { command: 'moveUp', label: 'Move up', keywords: 'reorder', icon: <ArrowUp /> },
   { command: 'moveDown', label: 'Move down', keywords: 'reorder', icon: <ArrowDown /> },
-  // Never a word another search holds ("remove" holds "move"): Enter on it would delete.
-  { command: 'delete', label: 'Delete', keywords: 'trash erase', icon: <Trash2 /> }
+  // Found by its name alone: another word would let a search near it ("move" in "remove", "crash" for "trash") delete.
+  { command: 'delete', label: 'Delete', keywords: '', icon: <Trash2 /> }
 ];
 /** The AI's own commands, which AI features off take away (#3385). The working notes stay saved in Site settings. */
 const AI_COMMANDS: ReadonlySet<string> = new Set(['ai', 'ai:new', 'ai:manage', 'ai:ask', 'ai:site', 'brief-notes']);
