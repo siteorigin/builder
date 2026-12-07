@@ -161,6 +161,34 @@ describe.skipIf(!browserInstalled)("an entry's list in the Content form (#2940)"
     expect(sent[2]).toBe('Add a question to questions');
   });
 
+  it('scrolls a newly added row into view and focuses its first field (#4194)', async () => {
+    const many = Array.from({ length: 12 }, (_, i) => ({ id: `i_${i}`, question: `Question ${i}` }));
+    await page.addStyleTag({ content: '#root { height: 400px; overflow-y: auto; }' });
+    // A required list keeps the new row staged in the form, so it lands at once.
+    await mount(site(many, { required: true }));
+    // Some rows above are open, some closed.
+    await page.locator('#list-head-i_2').click();
+    await page.getByRole('button', { name: /Add question/i }).click();
+    const field = page.locator('.list-editor-body:not([hidden])').getByRole('textbox', { name: /^Question/ });
+    await field.waitFor();
+    await expect
+      .poll(() =>
+        page.evaluate(
+          "document.activeElement === document.querySelector('.list-editor-body:not([hidden]) input, .list-editor-body:not([hidden]) textarea')"
+        )
+      )
+      .toBe(true);
+    await expect
+      .poll(() =>
+        page.evaluate(
+          `(() => { const root = document.getElementById('root').getBoundingClientRect();
+            const r = document.querySelector('.list-editor-body:not([hidden])').getBoundingClientRect();
+            return r.top >= root.top - 1 && r.bottom <= root.bottom + 1; })()`
+        )
+      )
+      .toBe(true);
+  });
+
   it('lets each row title follow its own text direction (#3124)', async () => {
     await mount(site(ROWS));
     const names = page.locator('.list-editor-name');
