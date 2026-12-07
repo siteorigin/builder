@@ -81,12 +81,18 @@ await panel
   .locator('.cmp-group[data-group="own"] .cmp-empty')
   .getByRole('button', { name: /^(Start blank|New component)$/ })
   .waitFor();
-const section = Object.values(st.pages[homeId].nodes).find((n) => n.kind === 'instance' && st.pages[homeId].rootIds.includes(n.id));
-const [made] = await apply(
-  [{ type: 'component.createFromNode', owner: { kind: 'page', id: homeId }, nodeId: section.id, name: 'Harbour band' }],
-  'Create component Harbour band'
-);
-assert.ok(made.definitionId, 'the component is made');
+// A section selected in Layers stays selected here, where the empty group offers to make a component of it (#4160).
+// Not the first, so what is made is seen to be the one selected.
+const sectionId = st.pages[homeId].rootIds[1];
+await rail('Layers').click();
+await win.locator(`.layers-tree [data-node="${sectionId}"]`).click();
+await rail('Components').click();
+await panel.getByRole('button', { name: 'Create from selection…' }).click();
+const dialog = win.getByRole('dialog');
+await dialog.getByLabel('Component name').fill('Harbour band');
+await dialog.getByRole('button', { name: 'Create component', exact: true }).click();
+await dialog.waitFor({ state: 'detached' });
+assert.ok(!(await snapshot()).pages[homeId].rootIds.includes(sectionId), 'the selected section is what became the component');
 await search.fill('harbour band');
 const mine = card('Your components', 'Harbour band');
 await mine.waitFor();
