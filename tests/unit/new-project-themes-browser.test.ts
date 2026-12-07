@@ -33,7 +33,8 @@ const ENTRY = [
 
 /**
  * The preload bridge: what the form asks for on opening, answered; anything else answers nothing. The theme
- * thumbnails asked for are kept in `window.__previews`, by file, and with `window.__drawPreviews` set each is answered
+ * thumbnails asked for are kept in `window.__previews`, by file; with `window.__drawPreviews` set to 'hold' none is
+ * answered, and with it true each is answered
  * with a picture that names its file, a dark band across a light ground.
  */
 const BRIDGE = `
@@ -45,6 +46,7 @@ const BRIDGE = `
     apply: (_, __, args) => {
       if (path === 'app.packPreview') {
         window.__previews.push(args[1]);
+        if (window.__drawPreviews === 'hold') return new Promise(() => {});
         if (window.__drawPreviews) return Promise.resolve(picture(args[1]));
       }
       return path === 'on' ? () => undefined : Promise.resolve(answers[path] ?? null);
@@ -144,7 +146,7 @@ describe.skipIf(!browserInstalled)('New project’s theme switcher (#3756)', { t
     await browser?.close();
   }, 60_000);
 
-  async function open(height = 700, themes = six, motion: 'reduce' | 'no-preference' = 'reduce', draw = false) {
+  async function open(height = 700, themes = six, motion: 'reduce' | 'no-preference' = 'reduce', draw: boolean | 'hold' = false) {
     context = await browser.newContext({ viewport: { width: 1100, height }, reducedMotion: motion });
     context.setDefaultTimeout(5_000);
     page = await context.newPage();
@@ -154,7 +156,7 @@ describe.skipIf(!browserInstalled)('New project’s theme switcher (#3756)', { t
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
         : route.fulfill({
             contentType: 'text/html; charset=utf-8',
-            body: `<!doctype html><meta charset="utf-8"><style>${css}</style><body><div id="root"></div><script>${draw ? 'window.__drawPreviews = true;' : ''}${BRIDGE}window.__packs = ${themes};</script><script src="/app.js"></script>`
+            body: `<!doctype html><meta charset="utf-8"><style>${css}</style><body><div id="root"></div><script>window.__drawPreviews = ${JSON.stringify(draw)};${BRIDGE}window.__packs = ${themes};</script><script src="/app.js"></script>`
           })
     );
     await page.goto(`${SITE}/`);
@@ -377,5 +379,31 @@ describe.skipIf(!browserInstalled)('New project’s theme switcher (#3756)', { t
     // Back to the theme's own look.
     await page.getByRole('radiogroup', { name: 'Style' }).getByRole('radio', { name: 'Foundation default', exact: true }).click();
     await expect.poll(drawn).toEqual({ files: shots(), loading: false });
+  });
+
+  it('stops waiting on a theme’s thumbnails once another theme takes its place (#4053)', async () => {
+    const foundation = getTheme('foundation');
+    const kit = foundation.siteKits!.find((k) => k.id === foundation.defaults?.siteKit) ?? foundation.siteKits![0];
+    // The same kit with Home alone: the side sheets Foundation was still drawing go, and nothing stands in for them.
+    const short = {
+      ...foundation,
+      id: 'short',
+      name: 'Short',
+      components: [],
+      baseCss: '',
+      styleVariations: [],
+      siteKits: [{ ...kit, pages: kit.pages.slice(0, 1) }],
+      defaults: { ...foundation.defaults, siteKit: kit.id }
+    };
+    // No thumbnail arrives until Foundation's sheets are gone.
+    await open(700, json([foundation, short]), 'reduce', 'hold');
+    const art = page.locator(`.starter-card[aria-labelledby="starter-${kit.id}-name"] .starter-art`);
+    expect(await art.locator('.sheet.side').count()).toBeGreaterThan(0);
+    await expect.poll(() => art.getAttribute('data-loading')).toBe('');
+    await page.evaluate('window.__drawPreviews = true');
+    await card('Short').click();
+    await expect.poll(() => art.getAttribute('data-theme')).toBe('short');
+    await expect.poll(() => art.locator('.sheet.side').count()).toBe(0);
+    await expect.poll(() => art.getAttribute('data-loading')).toBeNull();
   });
 });

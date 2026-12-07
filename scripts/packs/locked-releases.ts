@@ -313,7 +313,7 @@ export function missingPreviews(pack: ThemePack): string[] {
     if (!p?.default) out.push(def.componentId);
     for (const [axis, a] of Object.entries(def.variantAxes ?? {}))
       for (const option of Object.keys(a.options))
-        if (option !== a.default && !p?.variants?.[axis]?.[option]) out.push(`${def.componentId} ${axis}=${option}`);
+        if (option !== a.default && !own(own(p?.variants, axis), option)) out.push(`${def.componentId} ${axis}=${option}`);
   }
   for (const v of pack.styleVariations ?? [])
     for (const c of kitSheetCases(pack)) {

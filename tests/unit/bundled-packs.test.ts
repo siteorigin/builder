@@ -126,6 +126,7 @@ async function stage(theme: AuthoredPack, dir: string): Promise<StagedRelease> {
 const COMMIT = 'a'.repeat(40);
 
 describe('a third bundled pack', () => {
+  // Each refresh stages every release's thumbnails, those drawn in its style variations too (#4053): more than the default time.
   it('refreshes into its folder beside the others, pinned by the lock, and loads in the declared order', async () => {
     // The fixture is a pack the app does not declare.
     expect(BUNDLED_PACK_IDS).not.toContain(THIRD);
@@ -166,8 +167,9 @@ describe('a third bundled pack', () => {
     expect(existsSync(join(root, 'resources', 'packs', '.staging-1'))).toBe(true);
     expect(await committedReleaseProblems(root, RELEASES)).toEqual([]);
     expect(removeUnshipped(root, RELEASES)).toEqual([]);
-  });
+  }, 60_000);
 
+  // Each refresh stages every release's thumbnails, those drawn in its style variations too (#4053): more than the default time.
   it('is refused when builder-themes does not bundle exactly the declared packs, or disagrees on a fixture, and nothing is replaced', async () => {
     const root = tmp();
     await refreshReleases(root, COMMIT, IDS.map(authored), stage, RELEASES, ACCEPT_ALL);
@@ -255,7 +257,7 @@ describe('a third bundled pack', () => {
     await expect(escaping).rejects.toThrow(/"\.\.\/aurora" are not valid pack IDs/);
     for (const folder of ['packs', 'packs-dev']) expect(existsSync(join(root, 'resources', folder, STAGING))).toBe(false);
     expect(await committedReleaseProblems(root, RELEASES)).toEqual([]);
-  });
+  }, 60_000);
 
   it('keeps its ID from an installed pack, even when its release is missing', async () => {
     const root = tmp();

@@ -128,13 +128,22 @@ describe('the pages a style variation’s thumbnails are drawn from (#4053)', ()
   it('are refused when two looks would be drawn to one file, before anything is drawn', async () => {
     const pack = findTheme('foundation')!;
     const banner = pack.components.find((c) => c.componentId === 'cta.banner')!;
-    // A component whose ID reads like the banner's Dark option names the same file.
-    const twin = { ...banner, id: `${banner.id}--tone-inverse`, componentId: 'cta.banner--tone-inverse', name: 'Banner twin' };
-    const clash = { ...pack, components: [...pack.components.filter((c) => c.category === 'shell' || c === banner), twin] };
+    const beside = (componentId: string) => ({
+      ...pack,
+      components: [
+        ...pack.components.filter((c) => c.category === 'shell' || c === banner),
+        { ...banner, id: `${banner.id}-${componentId}`, componentId, name: 'Banner twin' }
+      ]
+    });
     const cache = mkdtempSync(join(tmpdir(), 'so-pack-previews-test-'));
     dirs.push(cache);
-    await expect(renderPreviews(clash, new Map(), cache)).rejects.toThrow(
+    // A component whose ID reads like the banner's Dark option names the same file.
+    await expect(renderPreviews(beside('cta.banner--tone-inverse'), new Map(), cache)).rejects.toThrow(
       'foundation: cta.banner tone=inverse and cta.banner--tone-inverse would both be drawn to previews/cta.banner--tone-inverse.webp.'
+    );
+    // And one whose ID reads like the banner's Dark option in the Night style.
+    await expect(renderPreviews(beside('night_cta.banner--tone-inverse'), new Map(), cache)).rejects.toThrow(
+      'foundation: night_cta.banner--tone-inverse and night cta.banner tone=inverse would both be drawn to previews/night_cta.banner--tone-inverse.webp.'
     );
   });
 });

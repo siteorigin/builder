@@ -60,13 +60,14 @@ describe('a kit’s sheets', () => {
     expect(missingPreviews(pack)).toEqual([]);
     const variations = pack.styleVariations!.map((v) => v.id);
     expect(variations.length).toBeGreaterThan(0);
-    // The last style's, so a check of the first style alone would pass it by.
-    const last = variations[variations.length - 1];
-    const banner = structuredClone(pack.previews!['cta.banner']);
-    delete banner.variations![last].variants;
-    expect(missingPreviews({ ...pack, previews: { ...pack.previews, 'cta.banner': banner } })).toEqual([
-      `cta.banner tone=inverse in ${last}`
-    ]);
+    // Each style's in turn, so a check of any one style alone would pass the others by.
+    for (const v of variations) {
+      const banner = structuredClone(pack.previews!['cta.banner']);
+      delete banner.variations![v].variants;
+      expect(missingPreviews({ ...pack, previews: { ...pack.previews, 'cta.banner': banner } })).toEqual([
+        `cta.banner tone=inverse in ${v}`
+      ]);
+    }
   });
 });
 
