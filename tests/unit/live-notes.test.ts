@@ -632,8 +632,8 @@ describe('keeping notes', () => {
     const file = join(dir, 'notes.json');
     writeFileSync(file, JSON.stringify({ notes }));
     const store = new NotesStore(file, owner);
-    // 139 emoji are fewer characters than 280 letters, and over 550 bytes: more than is left.
-    expect(await store.edit('last', '😀'.repeat(NOTE_TEXT_MAX / 2))).toMatchObject({
+    // Emoji: as many characters (and, in UTF-16, fewer units) as the room left in bytes, but four bytes each.
+    expect(await store.edit('last', '😀'.repeat(Math.min(NOTE_TEXT_MAX / 2 - 1, Math.floor((room + 1) / 2))))).toMatchObject({
       ok: false,
       message: expect.stringMatching(/too large/)
     });

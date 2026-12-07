@@ -855,24 +855,15 @@ function NoteForm({
  * A host's note's text changed in its row (#4036): held to what a new note's is, saved with Enter or the button,
  * put away with Escape. A refused change is toasted and the note stays as it was, the field kept for another try.
  */
-/** Notes being edited (#4036), by opening and note: the draft and the text it began from, so a row that moves between the lists (resolved meanwhile) or a window that is reopened keeps it. */
-const noteEdits = new Map<string, { text: string; base: string }>();
-
 function NoteEditor({
   note,
   edit,
-  focus,
   onChange,
-  onSaved,
   onDone
 }: {
   note: LiveNote;
   edit: { text: string; base: string };
-  /** Take the focus on opening: when the host chose to edit, not when a draft came back with the window. */
-  focus: boolean;
   onChange: (text: string) => void;
-  /** The text kept: the draft is let go of unless words were typed since in a row that came back. */
-  onSaved: (kept: string) => void;
   onDone: () => void;
 }) {
   const { text, base } = edit;
@@ -881,7 +872,6 @@ function NoteEditor({
   const field = useRef<HTMLTextAreaElement>(null);
   // The menu that opened this puts its focus back on its button as it closes: taken once that is done.
   useEffect(() => {
-    if (!focus) return;
     let second = 0;
     const first = requestAnimationFrame(() => {
       second = requestAnimationFrame(() => field.current?.focus());
@@ -890,7 +880,7 @@ function NoteEditor({
       cancelAnimationFrame(first);
       cancelAnimationFrame(second);
     };
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- once, as it opens
+  }, []);
   const length = [...text.normalize('NFC').replace(/\s+/gu, ' ').trim()].length;
   const over = length > NOTE_TEXT_MAX;
   const usable = normalizeNoteText(text) !== null;
@@ -901,7 +891,7 @@ function NoteEditor({
     setSaving(true);
     const ok = await editNote(note.id, text);
     setSaving(false);
-    if (ok) onSaved(text);
+    if (ok) onDone();
   };
   return (
     <form
@@ -998,24 +988,7 @@ function NoteRow({
   const [busy, setBusy] = useState(false);
   // The host's own note's text, changed in the row (#4036): never a guest's, which stays as it was written.
   const canEdit = manage && tasksOpen && note.authorRole === 'host';
-  const opening = useStore((s) => s.snapshot?.workspaceKey ?? '');
-  const editKey = `${opening}:${note.id}`;
-  const [editing, setEditingNow] = useState<{ text: string; base: string } | null>(() => noteEdits.get(editKey) ?? null);
-  const opened = useRef(false);
-  const finish = () => {
-    // Not through this row's state alone: it may have gone with the list it was in.
-    noteEdits.delete(editKey);
-    setEditingNow(null);
-    requestAnimationFrame(() => {
-      const row = rowRef.current;
-      (row?.querySelector<HTMLElement>('.note-more') ?? row?.querySelector<HTMLElement>('.notes-jump'))?.focus();
-    });
-  };
-  const setEditing = (next: { text: string; base: string } | null) => {
-    if (next) noteEdits.set(editKey, next);
-    else noteEdits.delete(editKey);
-    setEditingNow(next);
-  };
+  const [editing, setEditing] = useState<{ text: string; base: string } | null>(null);
   const rowRef = useRef<HTMLLIElement>(null);
   /**
    * Resolve, open again, or delete; then, if the focus went with the row, put it where the keyboard left off: on this
@@ -1108,10 +1081,7 @@ function NoteRow({
             {
               label: 'Edit note',
               icon: <Pencil />,
-              onSelect: () => {
-                opened.current = true;
-                setEditing({ text: note.text, base: note.text });
-              }
+              onSelect: () => setEditing({ text: note.text, base: note.text })
             } as MenuItem
           ]
         : []),
@@ -1148,15 +1118,14 @@ function NoteRow({
         <NoteEditor
           note={note}
           edit={editing}
-          focus={opened.current}
           onChange={(text) => setEditing({ ...editing, text })}
-          onSaved={(kept) => {
-            // A window closed and reopened during the save has this note's draft in a row of its own, kept if it has more.
-            const now = noteEdits.get(editKey);
-            if (now && now.text !== kept) return;
-            finish();
+          onDone={() => {
+            setEditing(null);
+            requestAnimationFrame(() => {
+              const row = rowRef.current;
+              (row?.querySelector<HTMLElement>('.note-more') ?? row?.querySelector<HTMLElement>('.notes-jump'))?.focus();
+            });
           }}
-          onDone={finish}
         />
       ) : (
         /* No tooltip: the row already prints where it goes, and one would only cover the next row. */
@@ -1208,7 +1177,8 @@ function NoteRow({
               className="icon-btn sm note-resolve"
               aria-pressed={note.resolved}
               aria-label={note.resolved ? `Resolved: ${note.text}. Open it again` : `Resolve: ${note.text}`}
-              disabled={busy}
+              // A note moves between the lists when resolved, which would take its row's draft with it.
+              disabled={busy || editing !== null}
               onClick={() => void run(() => resolveNote(note.id, !note.resolved), 'follow')}
             >
               {note.resolved ? (
