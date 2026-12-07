@@ -4204,6 +4204,35 @@ export const INTERACTIONS: Interaction[] = [
     gaps: []
   },
   {
+    id: 'export.publish-variables',
+    area: 'export',
+    intent: 'Give the host each variable the site’s code reads, and replace or remove one it already has',
+    start: 'A site with a server publishing to a host that can read and set its variables, some of them missing there',
+    routes: [
+      'dialog:Publish › Publish to web › Variables › Send from .env',
+      'dialog:Publish › Publish to web › Variables › Set value',
+      'item:PublishEnv:Replace with the value in .env',
+      'item:PublishEnv:Enter a new value…',
+      'item:PublishEnv:Remove from *…'
+    ],
+    outcome:
+      'Each variable says where it is set; a row the host lacks offers Send from .env and Set value, and one the host has keeps replacing and removing it in a menu; a replacement or removal is confirmed naming the variable and the host, and no value is ever shown',
+    scenario: 'Business starter · fake Netlify that reads and sets variables (hosting test hook)',
+    proof: [
+      {
+        test: 'tests/unit/export-modal-actions-browser.test.ts',
+        kind: 'unit',
+        step: 'says where each variable is set, sets one typed or sent from .env only when asked, and never shows a value'
+      },
+      {
+        test: 'tests/unit/export-modal-actions-browser.test.ts',
+        kind: 'unit',
+        step: 'removes a variable the host has only once the author confirms it, saying what live endpoints may do (#3202)'
+      }
+    ],
+    gaps: [{ missing: 'No e2e script replaces or removes a variable from its row’s menu', owner: 'export' }]
+  },
+  {
     id: 'export.zip',
     area: 'export',
     intent: 'Hand the editable project to someone as a ZIP file, and find it on disk',

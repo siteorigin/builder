@@ -1298,8 +1298,7 @@ export function GitPublish({
           <>
             {branchForm || (
               <p className="host-panel-text git-publish-where" data-testid="git-publish-binding">
-                Pushes to the branch <strong>{remote.branch}</strong> of{' '}
-                <span title={remote.url}>{remote.url.replace(/^https:\/\//, '')}</span>
+                Pushes to the branch <strong>{remote.branch}</strong> of <span>{remote.url.replace(/^https:\/\//, '')}</span>
                 {remote.acknowledged
                   ? `, last pushed ${takenAt(remote.acknowledged.at)} (${shortCommit(remote.acknowledged.commit)}).`
                   : '. Nothing pushed yet.'}{' '}

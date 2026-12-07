@@ -670,7 +670,7 @@ export function WebServerPanel({
         }
         aria-disabled={off || browse?.status === 'loading' || undefined}
         aria-busy={saving || undefined}
-        aria-describedby={described(problem && `${ids}-problem`, app && noNode && `${ids}-no-node`, `${ids}-submit-note`)}
+        aria-describedby={described(problem && `${ids}-problem`, !!(app && noNode) && `${ids}-no-node`, `${ids}-submit-note`)}
       >
         <span className={saving ? 'is-hidden' : undefined}>{submitLabel}</span>
         <span className={saving ? undefined : 'is-hidden'}>
