@@ -178,6 +178,11 @@ const ACTION_PATTERNS: Record<TaskAction, RegExp[]> = {
     new RegExp(
       String.raw`${OPENS}(?:add|create|make|write|log|record|file|open|raise|start)\s+(?:(?:a|an|one|two|three|four|five|some|new|more|separate|\d+)\s+)*${ITEM}`,
       'i'
+    ),
+    // "turn my open notes into tasks" (#4031)
+    new RegExp(
+      String.raw`${OPENS}(?:turn|convert)\s+${WORDS(5)}notes?\b[^.?!\n,;:]{0,60}?\s+(?:in)?to\s+(?:(?:a|an|new|separate|project)\s+)*(?:${ITEM}|(?:to[-\s]?do|task)\s+list\b${NOT_A_TASK})`,
+      'i'
     )
   ],
   complete: [
@@ -245,7 +250,7 @@ const JOINT = /(\s*[,;:]\s*(?:(?:and|then|but)\s+)?|\s+\b(?:and|then|but)\b\s+)/
  * in them ('We'll remove all tasks'), backticks, fenced blocks (``` or ~~~) and quoted lines (> …). Each is replaced by
  * as many characters, so a sentence masked this way divides where the sentence itself does.
  */
-function masked(text: string): string {
+export function masked(text: string): string {
   const blank = (m: string) => m.replace(/[^\n]/g, 'Q');
   return text
     .replace(/```[\s\S]*?```|~~~[\s\S]*?~~~/g, blank)

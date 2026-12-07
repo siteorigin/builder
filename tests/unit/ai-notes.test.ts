@@ -199,6 +199,53 @@ describe('which requests read and change pinned notes (#2000)', () => {
       expect(notesAsked(copy), copy).toEqual({ list: false, resolve: false, pin: false });
   });
 
+  it('reads the notes an author names in their own natural words (#4031)', () => {
+    for (const ask of ['Check my notes and fix them', 'Fix the notes on Home'])
+      expect(notesAsked(ask), ask).toEqual({ list: true, resolve: true, pin: false });
+    for (const ask of ['What notes are on this page?', 'What notes do I have on this page?', 'Are there any notes?'])
+      expect(notesAsked(ask), ask).toEqual({ list: true, resolve: false, pin: false });
+    expect(notesAsked('Look at the notes and update the hero')).toEqual({ list: true, resolve: false, pin: false });
+    // A fix of something else settles none of them.
+    expect(notesAsked('Check the notes, then fix the hero')).toEqual({ list: true, resolve: false, pin: false });
+    expect(notesAsked('Can you read my notes and resolve the ones you fix?')).toEqual({ list: true, resolve: true, pin: false });
+    expect(notesAsked('Go through the notes on the About page')).toEqual({ list: true, resolve: true, pin: false });
+    expect(notesAsked('Check my notes and fix them, but leave them open')).toEqual({ list: true, resolve: false, pin: false });
+    // What the new tasks are for settles nothing; asked besides, it does.
+    expect(notesAsked('Make tasks from the open notes to fix the Pricing page')).toEqual({ list: true, resolve: false, pin: false });
+    expect(notesAsked('Turn my notes into tasks and resolve them')).toEqual({ list: true, resolve: true, pin: false });
+    for (const ask of ['Turn my open notes into tasks', 'Make tasks from the notes on Home'])
+      expect(notesAsked(ask), ask).toEqual({ list: true, resolve: false, pin: false });
+  });
+
+  it('leaves other kinds of notes alone (#4031)', () => {
+    for (const other of [
+      'Check the release notes and fix them',
+      'Fix the tasting notes on Home',
+      'Fix the footnotes on this page',
+      'What author notes are on this page?',
+      'Check my working notes',
+      'Look at the notes in my brief and update the hero',
+      'Fix the task notes',
+      'Update the notes on that task',
+      'Check the handover note',
+      'Fix the notes section',
+      'Fix the Notes page',
+      'What is on the page called Notes?',
+      'Add my notes to the About page',
+      'Add a notes section about our process',
+      'Our notes from the field blog needs a new heading',
+      'Fix the notes at the bottom of the menu',
+      'Check the notes on the contact form task',
+      'Change the heading to "Check my notes"',
+      "Set the button label to 'Fix the notes'",
+      'Don’t check my notes, just rewrite the hero',
+      'Fix the notes on mobile',
+      'Add a task: fix the notes',
+      'Are there any notes in the brief?'
+    ])
+      expect(notesAsked(other), other).toEqual({ list: false, resolve: false, pin: false });
+  });
+
   it('reads notes named by the live session roles that wrote them (#2768)', () => {
     expect(notesAsked('Summarize the two viewer notes by page and identify the precise approved correction. Do not edit.')).toEqual({
       list: true,
@@ -461,6 +508,25 @@ describe('pinned notes in AI chat (#2000)', () => {
     await q.run('Which pinned notes are open? Resolve them if you can.', { mode: 'ask' } as Partial<ChatContext>);
     expect(asked).toContain('list_notes');
     expect(asked).not.toContain('resolve_notes');
+  });
+
+  it('offers reading the notes with adding tasks to a request to turn them into tasks (#4031)', async () => {
+    let offered: CanonicalModelRequest['tools'] = [];
+    const env = await setup(
+      [
+        (req) => {
+          offered = req.tools;
+          return finish('Done.');
+        }
+      ],
+      (s) => [guestNote('n-tasks001', home(s), 'Bigger photo')]
+    );
+    await env.run('Turn my notes into tasks');
+    const names = offered.map((t) => t.name);
+    expect(names).toContain('list_notes');
+    expect(names).not.toContain('resolve_notes');
+    const tasks = offered.find((t) => t.name === 'update_project_tasks')!;
+    expect(JSON.stringify(tasks.parameters)).toContain('"enum":["add"]');
   });
 
   it('resolves only the note a request names by ID', async () => {

@@ -172,6 +172,26 @@ describe('what the author asks of the to-do list (#1928)', () => {
     ]);
   });
 
+  it('adds tasks when asked to turn notes into them (#4031)', () => {
+    for (const ask of [
+      'Turn my open notes into tasks',
+      'Make tasks from the notes on Home',
+      'Convert the pinned notes into tasks',
+      'Can you turn the client notes into to-do items?',
+      'Create a task for each note'
+    ])
+      expect(actions(ask), ask).toEqual(['add']);
+    for (const text of [
+      'Turn the release notes into a task list section',
+      'Turn the open notes into a checklist section on Home',
+      'Don’t turn my notes into tasks',
+      'How do I turn notes into tasks?'
+    ])
+      expect(actions(text), text).toEqual([]);
+    // The conversion is no page work: only what is asked of the website stays.
+    expect(withoutTaskAsks('Turn my open notes into tasks and rewrite the hero')).toBe('and rewrite the hero');
+  });
+
   it('asks nothing of the list for site work, questions, quotes or a "don’t"', () => {
     for (const text of [
       'Audit the site',
