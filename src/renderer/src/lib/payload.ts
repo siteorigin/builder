@@ -9,6 +9,8 @@ export interface FrameRect {
   y: number;
   width: number;
   height: number;
+  /** Where a selection with no size sits, not a box of its own (#4515): drawn as a hairline, with nothing placed on it. */
+  anchor?: true;
 }
 
 const MAX_RECTS = 500;
@@ -30,7 +32,9 @@ export function isRect(v: unknown): v is FrameRect {
  */
 export function sameRects<T extends FrameRect>(next: T[], was: T[]): T[] {
   return next.length === was.length &&
-    next.every((r, i) => r.x === was[i].x && r.y === was[i].y && r.width === was[i].width && r.height === was[i].height)
+    next.every(
+      (r, i) => r.x === was[i].x && r.y === was[i].y && r.width === was[i].width && r.height === was[i].height && r.anchor === was[i].anchor
+    )
     ? was
     : next;
 }
@@ -40,7 +44,13 @@ export function rectList(v: unknown): FrameRect[] {
   if (!Array.isArray(v)) return [];
   return Array.from(v.slice(0, MAX_RECTS))
     .filter(isRect)
-    .map((r) => ({ x: r.x, y: r.y, width: r.width, height: r.height }));
+    .map((r) => ({
+      x: r.x,
+      y: r.y,
+      width: r.width,
+      height: r.height,
+      ...((r as { anchor?: unknown }).anchor === true ? { anchor: true as const } : {})
+    }));
 }
 
 export interface FrameSides {

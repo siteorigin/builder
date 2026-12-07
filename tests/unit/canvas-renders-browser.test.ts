@@ -113,7 +113,7 @@ async function bundle(): Promise<string> {
 
 type Command = { type: string; payload: Record<string, unknown> };
 type Desc = Record<string, unknown>;
-type Box = { x: number; y: number; width: number; height: number };
+type Box = { x: number; y: number; width: number; height: number; anchor?: true };
 
 describe.skipIf(!browserInstalled)('the canvas on hover and scroll frames (#3885)', { timeout: 60_000 }, () => {
   let browser: Browser;
@@ -310,6 +310,44 @@ describe.skipIf(!browserInstalled)('the canvas on hover and scroll frames (#3885
     await page.evaluate('so.unmount()');
     const after = await listens();
     expect(after.added - after.removed).toBe(0);
+  });
+
+  it('marks a selection with no size with a hairline and its chip, and draws its ring in the same place once it has one (#4515)', async () => {
+    const seen = (await tracks()).length;
+    await select(refs[1]);
+    const desc = await tracked('selected', seen);
+    const ring = page.locator('.ov-selected');
+    const geometry = () =>
+      ring.evaluateAll((els) =>
+        els.map((el) => {
+          const s = (el as unknown as { style: Record<string, string> }).style;
+          return {
+            hair: (el as unknown as { classList: { contains(c: string): boolean } }).classList.contains('hairline'),
+            top: s.top,
+            left: s.left,
+            width: s.width,
+            height: s.height
+          };
+        })
+      );
+    // An empty wrapper, where its content would go: a line across, centred on its place, with the selection's chip.
+    await rects({ selected: [{ x: 20, y: 200, width: 500, height: 0, anchor: true }], selectedDesc: desc });
+    await expect.poll(geometry).toEqual([{ hair: true, top: '199px', left: '20px', width: '500px', height: '2px' }]);
+    await page.locator('.ov-chip').waitFor();
+    // Nothing is added around a place with no box.
+    expect(await page.locator('[data-testid="canvas-add"]').count()).toBe(0);
+    await ring.first().evaluate((el) => ((el as unknown as { dataset: Record<string, string> }).dataset.probe = '1'));
+    // An element with no size either way: a short tick from where it sits.
+    await rects({ selected: [{ x: 60, y: 300, width: 0, height: 0, anchor: true }], selectedDesc: desc });
+    await expect.poll(geometry).toEqual([{ hair: true, top: '299px', left: '60px', width: '16px', height: '2px' }]);
+    // One with a height and no width: a line down.
+    await rects({ selected: [{ x: 60, y: 300, width: 0, height: 80 }], selectedDesc: desc });
+    await expect.poll(geometry).toEqual([{ hair: true, top: '300px', left: '59px', width: '2px', height: '80px' }]);
+    // Given content, the same outline becomes its ring, and the chip stays.
+    await rects({ selected: [{ x: 20, y: 200, width: 500, height: 120 }], selectedDesc: desc });
+    await expect.poll(geometry).toEqual([{ hair: false, top: '200px', left: '20px', width: '500px', height: '120px' }]);
+    expect(await ring.first().evaluate((el) => (el as unknown as { dataset: Record<string, string> }).dataset.probe)).toBe('1');
+    expect(await page.locator('.ov-chip').count()).toBe(1);
   });
 
   it('tells a page loaded again in full the canvas zoom before it asks it to show the selection (#4173)', async () => {

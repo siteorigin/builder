@@ -4,7 +4,7 @@
 // ---------------------------------------------------------------------------
 
 import { bridge } from './state.js';
-import { emptyArea, findAll, headerBoxes, rectOf, sameDesc, selectedTexts, send } from './dom.js';
+import { anchorOf, emptyArea, findAll, headerBoxes, rectOf, sameDesc, selectedTexts, send } from './dom.js';
 import { placeGhost } from './ghost.js';
 import { layoutReport, spacingOf } from './spacing.js';
 import { keepInView, sampleSelection } from './keep-in-view.js';
@@ -89,6 +89,10 @@ export function sendRects() {
   const selBoxes = selEls.map(rectOf);
   sampleSelection(selEls, selBoxes);
   const sel = selBoxes.filter(Boolean);
+  // A selection with no size anywhere (an empty container, a wrapper with nothing in it) is reported where it sits, marked
+  // as such (#4515): the editor draws a hairline and its chip there. Nothing else is measured on it: it has no box to
+  // keep in view, outline while scrolling, space or add around.
+  const anchors = sel.length ? [] : selEls.flatMap((el) => anchorOf(el) ?? []).map((b) => ({ ...b, anchor: true }));
   const headers = headerBoxes();
   placeGhost(sel, headers);
   // A slot's placeholder is outlined where it first shows: a copy hidden at this width (a layout's mobile copy on
@@ -159,7 +163,7 @@ export function sendRects() {
   // The marked text an Edit text from the editor's controls begins on (selectedTexts), when there is any.
   const texts = first >= 0 && bridge.selected.slot === undefined ? selectedTexts(selEls[first]) : [];
   const report = {
-    selected: sel,
+    selected: sel.length ? sel : anchors,
     selectedDesc: bridge.selected,
     ...(texts.length ? { selectedTexts: texts } : {}),
     hovered: hov,

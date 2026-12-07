@@ -287,6 +287,8 @@ export interface Rect {
   y: number;
   width: number;
   height: number;
+  /** Where a selection with no size sits, not a box of its own (#4515): see FrameRect. */
+  anchor?: true;
 }
 
 /**
