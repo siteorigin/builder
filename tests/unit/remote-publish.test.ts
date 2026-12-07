@@ -612,9 +612,20 @@ describe.skipIf(!HOST_AVAILABLE && !process.env.CI)('publishing to a Git reposit
     });
     // The addresses it delivered are recorded, so a page or post that moves from one keeps it working (#3093).
     expect(c.snapshot()!.state.published?.pages).toMatchObject({ '/': c.snapshot()!.state.site.homePageId });
-    // Nothing changed: nothing is sent.
+    // `main` holds commits now: pushing to it again is refused until the author says yes (#4623), before anything is
+    // prepared or sent.
     const posts = h.requests.filter((r) => r.method === 'POST').length;
     expect(await c.gitRemotePublish({ opening: c.snapshot()!.workspaceKey, bindingId })).toEqual({
+      ok: false,
+      code: 'confirm-shared',
+      message: 'The branch “main” holds commits that others may build from, so nothing was sent. Push again to confirm pushing to it.',
+      actual: published.commit
+    });
+    expect(h.requests.filter((r) => r.method === 'POST'), 'nothing was sent').toHaveLength(posts);
+    expect(await c.repository(dir).resolveRef(PUBLISH_BRANCH), 'nothing was prepared').toBe(published.commit);
+    expect(h.git(['rev-parse', 'refs/heads/main']).trim()).toBe(published.commit);
+    // Nothing changed: nothing is sent.
+    expect(await c.gitRemotePublish({ opening: c.snapshot()!.workspaceKey, bindingId, sharedBranchConfirmed: true })).toEqual({
       ok: true,
       commit: published.commit,
       uploaded: false,
@@ -626,7 +637,7 @@ describe.skipIf(!HOST_AVAILABLE && !process.env.CI)('publishing to a Git reposit
       (await c.apply({ operations: [{ type: 'page.update', pageId: c.snapshot()!.state.site.homePageId, title: 'Welcome to the shop' }] }))
         .ok
     ).toBe(true);
-    const next = await c.gitRemotePublish({ opening: c.snapshot()!.workspaceKey, bindingId });
+    const next = await c.gitRemotePublish({ opening: c.snapshot()!.workspaceKey, bindingId, sharedBranchConfirmed: true });
     expect(next).toMatchObject({ ok: true, uploaded: true });
     if (!next.ok) throw new Error(next.message);
     expect(h.git(['rev-parse', 'refs/heads/main']).trim()).toBe(next.commit);
