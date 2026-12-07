@@ -57,6 +57,22 @@ describe('preview page readiness', () => {
     expect(request.mock.calls[1][0].search).toBe('');
   });
 
+  it('renders the page once and asks only the browser manifest again while its loaders catch up (#4402)', async () => {
+    const page =
+      '<script>const app = await import("../@fs/site/.svelte-kit/generated/dev/client/app.js"); hydrate({ node_ids: [0, 6] });</script>';
+    const oldApp = 'export const nodes = [() => import("./nodes/0.js"), () => import("./nodes/1.js")];';
+    const newApp = 'export const nodes = [() => import("./nodes/0.js"), () => import("./nodes/6.js")];';
+    let manifests = 0;
+    const request = vi.fn(async (url: URL) => {
+      if (!url.pathname.endsWith('/app.js')) return new Response(page);
+      return new Response(++manifests < 4 ? oldApp : newApp);
+    });
+    await waitForPreviewPage('http://127.0.0.1:12345', '/about/', request as unknown as typeof fetch);
+    const pages = request.mock.calls.filter(([u]) => !u.pathname.endsWith('/app.js'));
+    expect(pages).toHaveLength(1);
+    expect(manifests).toBe(4);
+  });
+
   it('waits through a temporary server error before exposing the preview', async () => {
     const request = vi
       .fn()
