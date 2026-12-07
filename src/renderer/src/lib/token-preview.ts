@@ -80,7 +80,8 @@ export function tokenPreviewRules(
   for (const op of ops) {
     const t = tokens.find((x) => x.id === op.tokenId);
     if (!t) return null;
-    const names = t.group === 'text' ? TEXT_METRICS.map((k) => `${tokenVar(t.id)}-${k}`) : [tokenVar(t.id)];
+    // A text style's family is never shown early (below), so it is declared only if it changed, and then refused.
+    const names = t.group === 'text' ? TEXT_METRICS.filter((k) => k !== 'family').map((k) => `${tokenVar(t.id)}-${k}`) : [tokenVar(t.id)];
     for (const name of names) touched[op.scheme === 'dark' ? 'dark' : 'light'].add(name);
   }
   const was = new Map(before.root);

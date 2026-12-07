@@ -28,6 +28,17 @@ const TOKEN_RULES = new Set([
 const TOKEN_NAME = /^--so-[a-zA-Z0-9-]+$/;
 /** A value as the token stylesheet writes one: words, numbers, units, var(), calc(), clamp(), color-mix() and colours. */
 const TOKEN_VALUE = /^[a-zA-Z0-9 #%.,()+\-*/_]+$/;
+/** Comments, and functions that load remote content, as the generator refuses them (shared/styles, isSafeCssValue). */
+const TOKEN_INJECTION = /\/\*|\*\/|url\(|src\(|image-set\(|image\(|element\(|paint\(|cross-fade\(|expression\(/i;
+/** Brackets must close, or the rest of the rule is read as part of the value. */
+function balanced(value) {
+  let depth = 0;
+  for (const ch of value) {
+    if (ch === '(') depth++;
+    else if (ch === ')' && --depth < 0) return false;
+  }
+  return depth === 0;
+}
 /** How long after the save is on the page a change that still differs from it is kept: then the page shows the save. */
 const TOKEN_HANDOFF_MS = 1500;
 /** How long a change shows at most, its save not handed over (a save that never answers). */
@@ -47,6 +58,7 @@ function validTokenRules(rules) {
       const [name, value] = d;
       if (typeof name !== 'string' || !TOKEN_NAME.test(name)) return null;
       if (typeof value !== 'string' || !value.trim() || value.length > 300 || !TOKEN_VALUE.test(value)) return null;
+      if (TOKEN_INJECTION.test(value) || !balanced(value)) return null;
       decls.push([name, value]);
     }
     if ((count += decls.length) > MAX_TOKEN_DECLS) return null;
