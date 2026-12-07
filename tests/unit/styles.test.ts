@@ -17,7 +17,8 @@ import {
   styleSetFor,
   styleToCss,
   validateStyleValue,
-  wideOnlyStyle
+  wideOnlyStyle,
+  winningRival
 } from '@shared/styles';
 import { createStarterState } from '@catalogue/starters';
 import { getTheme } from '@catalogue/index';
@@ -1695,5 +1696,23 @@ describe('wrapApplies (#4180)', () => {
     expect(wrapApplies(['grid'])).toBe(false);
     expect(wrapApplies(['flow'])).toBe(false);
     expect(wrapApplies([])).toBe(false);
+  });
+});
+
+describe('winningRival', () => {
+  const split = { base: { gridTemplate: '2fr 1fr' }, desktop: { columns: 2 } } as ResponsiveStyles;
+  it('names no size as using Columns when Column sizes for All sizes replace its count (#4230)', () => {
+    expect(winningRival('gridTemplate', 'desktop', split)).toBeUndefined();
+    expect(winningRival('gridTemplate', 'tablet', split)).toBeUndefined();
+  });
+  it('still says the Columns count uses Column sizes instead', () => {
+    expect(winningRival('columns', 'desktop', split)).toBe('gridTemplate');
+  });
+  it('keeps the note where a rival really wins', () => {
+    const own = { base: { gridTemplate: '2fr 1fr' }, desktop: { columns: 2, gridTemplate: '1fr 1fr 1fr' } } as ResponsiveStyles;
+    expect(winningRival('columns', 'desktop', own)).toBe('gridTemplate');
+    const unset = { desktop: { gridTemplate: '1fr 2fr' } } as ResponsiveStyles;
+    expect(winningRival('columns', 'desktop', unset)).toBe('gridTemplate');
+    expect(winningRival('gridTemplate', 'desktop', { desktop: { columns: 2 } } as ResponsiveStyles)).toBe('columns');
   });
 });

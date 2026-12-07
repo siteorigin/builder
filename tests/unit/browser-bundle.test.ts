@@ -64,6 +64,15 @@ describe('browserBundlePlugin', () => {
     expect((await load(`${FIXTURES}/entry.js?raw`)).out).toBeNull();
   });
 
+  it('keeps a bundle out of the module cache Vitest keeps between runs, which knows only its entry', () => {
+    const generators: ((ctx: { id: string }) => unknown)[] = [];
+    plugin.configureVitest({ defineCacheKeyGenerator: (g: (ctx: { id: string }) => unknown) => generators.push(g) } as never);
+    expect(generators).toHaveLength(1);
+    expect(generators[0]({ id: `${FIXTURES}/entry.js?bundle` })).toBe(false);
+    expect(generators[0]({ id: `${FIXTURES}/entry.js` })).toBeUndefined();
+    expect(generators[0]({ id: `${FIXTURES}/entry.js?raw` })).toBeUndefined();
+  });
+
   it('refuses to bundle a package, whose notices the app would not ship', async () => {
     await expect(bundleBrowserScript(`${FIXTURES}/package.js`)).rejects.toThrow(/would bundle .*esm-env.*the app's own modules/);
   });

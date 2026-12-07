@@ -47,9 +47,14 @@ const ENTRY = [
 
 /** The preload bridge: every call answers nothing. */
 const BRIDGE = `
+  window.edits = [];
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
-    apply: () => any('')
+    apply: (_, __, args) => {
+      if (path !== 'project.apply') return any('');
+      window.edits.push(args[0].operations);
+      return Promise.resolve({ ok: true, revision: 2, results: [{}] });
+    }
   });
   window.builder = any('');
 `;
@@ -92,6 +97,11 @@ async function bundle(): Promise<{ script: string; styles: string }> {
 const json = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
 const colorIds = (s: ProjectState) => (findTheme(s.site.themeId)?.tokens ?? []).filter((t) => t.group === 'color').map((t) => t.id);
 const business = createStarterState('business', 'Harbour Lane Studio', false);
+// A site whose Pages list runs on past the sidebar, so the header menu's order note lands at its foot.
+const longList = applyOperations(
+  business,
+  Array.from({ length: 8 }, (_, i): EditOperation => ({ type: 'page.create', title: `Extra ${i + 1}`, route: `/extra-${i + 1}/` }))
+).state;
 // The issue's site: three collections listed under the pages.
 const collections = applyOperations(
   business,
@@ -409,6 +419,39 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
       await page.locator('.get-started').waitFor();
       expect(await last.getAttribute('aria-expanded')).toBe('true');
       expect(await page.evaluate<number>(`document.querySelector('.pages-panel .panel-body').scrollTop`)).toBe(0);
+    } finally {
+      await page.context().close();
+    }
+  });
+
+  // #4056: the header menu's order note opened at the foot of a list that runs under the card, cutting its last buttons off.
+  it('brings the header menu order note into view above the card', async () => {
+    const page = await open(longList, 280, 820, false, 1440);
+    try {
+      const ids = longList.site.pageOrder;
+      // A page the header menu links to, moved down: the note follows the list, wherever the page lands.
+      const moving = page.locator(`.pages-list [data-page="${ids[1]}"]`);
+      await moving.focus();
+      await moving.press(`${process.platform === 'darwin' ? 'Meta' : 'Control'}+Shift+ArrowDown`);
+      await page.waitForFunction(`window.edits.length === 1`);
+      const moved = (await page.evaluate<Array<Array<{ pageIds: string[] }>>>('window.edits'))[0][0].pageIds;
+      await page.evaluate(
+        `window.store.setState((s) => ({ snapshot: { ...s.snapshot, revision: 2, state: { ...s.snapshot.state, site: { ...s.snapshot.state.site, pageOrder: ${json(moved)} } } } }))`
+      );
+      await page.locator('.pages-order-note').waitFor();
+      await page.waitForTimeout(150);
+      const seen = await page.evaluate<{ whole: boolean; buttons: boolean[] }>(`(() => {
+        const note = document.querySelector('.pages-order-note');
+        const port = note.closest('.panel-body').getBoundingClientRect();
+        const r = note.getBoundingClientRect();
+        return {
+          whole: r.top >= port.top - 0.5 && r.bottom <= port.bottom + 0.5,
+          buttons: [...note.querySelectorAll('button')].map((b) => (${HIT})(b))
+        };
+      })()`);
+      expect(seen.whole).toBe(true);
+      expect(seen.buttons.length).toBeGreaterThanOrEqual(3);
+      expect(seen.buttons.every(Boolean)).toBe(true);
     } finally {
       await page.context().close();
     }

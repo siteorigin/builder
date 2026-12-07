@@ -632,6 +632,9 @@ function retryTarget(
       definitionMode: {
         definitionId: def.id,
         returnPageId: now.definitionMode?.returnPageId ?? now.pageId ?? pageId,
+        ...(now.definitionMode?.definitionId === def.id && now.definitionMode.returnSelection
+          ? { returnSelection: now.definitionMode.returnSelection }
+          : {}),
         ...(studio ? { studio } : {})
       },
       // The studio shows the design's own items only: one of a placement's is the design's node, in every item.

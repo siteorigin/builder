@@ -7,6 +7,7 @@ import { STATE_WORDS } from '@shared/styles';
 import { placeRoot } from '@engine/alt-review';
 import { galleryRows } from '@shared/gallery-field';
 import { listFieldCells } from '@shared/list-field';
+import { projectAuthors } from '@shared/authors';
 import { allTrees, displayName } from '@engine/tree';
 import type { EntryDoc, EntryPlace, GraphNode, ImageUseTarget, OwnerRef, ProjectState, ValuePlace } from '@shared/types';
 
@@ -253,6 +254,9 @@ export function imageUseRows(state: ProjectState, assetId: string): ImageUseRow[
     if (!u.place) {
       if (t?.kind === 'pageSharing')
         return { key, target: t, icon: 'page', where: state.pages[t.pageId].title, what: 'Sharing image', setting: { pageId: t.pageId } };
+      // An author's portrait (#4325): no editor shows the author directory yet, so there is nowhere to open.
+      if (t?.kind === 'authorAvatar')
+        return { key, target: t, icon: 'site', where: projectAuthors(state)[t.authorId]?.name || 'Author', what: 'Author portrait' };
       const what =
         t?.kind === 'site' && t.field === 'favicon'
           ? 'Browser tab icon'

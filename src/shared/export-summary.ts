@@ -1,4 +1,5 @@
 import { hasArchivePages, isDraftEntry, routeOwners, type SiteEntry } from '@shared/collections';
+import { archivePages, type ArchivePage } from '@shared/archives';
 import { resolveRedirects } from '@shared/redirects';
 import type { SeoFinding } from '@shared/seo';
 import type { Diagnostic, ExportBrowserCheck, ExportFormat, ExportLayoutTarget } from '@shared/api';
@@ -153,13 +154,48 @@ function storeParts(store: StorePages): { published: string; after: string } {
 /** "A and B", or "A, and B" when A already has an "and" in it (a collection's name may). */
 const andAfter = (a: string, b: string) => (a && b ? `${a}${/ and /i.test(a) ? ',' : ''} and ${b}` : a || b);
 
+/** A collection's index the website publishes with no published entry to list (#4213): the collection's name, and the index's address. */
+export interface EmptyIndex {
+  name: string;
+  route: string;
+}
+
 /**
- * What the website publishes besides pages, in the sentences that follow the pages': its entries and the store's pages
- * (#3605), and how the store's other pages are made. Empty when there are neither.
+ * The collection indexes the website `live` (the published project) publishes with nothing on them (#4213): each is a
+ * page of its own, in the sitemap, though no entry of its collection goes out. Read from the archive pages the build
+ * makes (`archives`, when they are read already), so an index whose address something else holds is none.
  */
-export function alsoPublishedText(entries: SiteEntry[], store: StorePages | null): string {
+export function emptyCollectionIndexes(live: ProjectState, archives: readonly ArchivePage[] = archivePages(live)): EmptyIndex[] {
+  return archives
+    .filter((p) => p.page === 1 && p.term === undefined && !p.entryIds.length)
+    .map((p) => {
+      const name: unknown = live.collections?.[p.collectionId]?.settings?.name;
+      return { name: (typeof name === 'string' ? name.trim() : '') || p.collectionId, route: p.route };
+    });
+}
+
+/**
+ * The empty indexes, as the summary and an export's result name them: "an empty index for Posts at /blog/", "empty
+ * indexes for Posts at /blog/ and News at /news/", or counted when there are many or their names run long, "4 empty
+ * collection indexes". Empty when there are none.
+ */
+export function emptyIndexesText(indexes: readonly EmptyIndex[]): string {
+  if (!indexes.length) return '';
+  const each = indexes.map((i) => `${i.name} at ${i.route}`);
+  if (indexes.length === 1) return `an empty index for ${each[0]}`;
+  return indexes.length <= MAX_NAMED_COLLECTIONS && each.reduce((n, e) => n + e.length, 0) <= MAX_NAME_CHARS
+    ? `empty indexes for ${joinAnd(each)}`
+    : `${indexes.length} empty collection indexes`;
+}
+
+/**
+ * What the website publishes besides pages, in the sentences that follow the pages': its entries, the collection
+ * indexes it publishes with nothing on them (#4213), and the store's pages (#3605), and how the store's other pages
+ * are made. Empty when there are none of them.
+ */
+export function alsoPublishedText(entries: SiteEntry[], store: StorePages | null, indexes: readonly EmptyIndex[] = []): string {
   const parts = store ? storeParts(store) : { published: '', after: '' };
-  const also = andAfter(entries.length ? entryCounts(entries, 'entry') : '', parts.published);
+  const also = andAfter(andAfter(entries.length ? entryCounts(entries, 'entry') : '', emptyIndexesText(indexes)), parts.published);
   return [also ? `It also publishes ${also}.` : '', parts.after].filter(Boolean).join(' ');
 }
 
@@ -187,18 +223,20 @@ export interface PagesSummaryText {
 /**
  * The words of the summary: pages named when the list is short and counted when it is long, and collection entries
  * (blog posts, say) counted by their collection after them, so a published post is seen to go out and a draft post to
- * stay behind. A site without entries reads as its pages alone.
+ * stay behind. A collection index published with no entry on it (`indexes`, #4213) is named with them, so a collection
+ * whose entries are all drafts is not taken to publish nothing. A site without entries reads as its pages alone.
  */
 export function pagesSummaryText(
   plan: { published: PageDoc[]; drafts: PageDoc[]; publishedEntries: SiteEntry[]; draftEntries: SiteEntry[] },
-  store: StorePages | null = null
+  store: StorePages | null = null,
+  indexes: readonly EmptyIndex[] = []
 ): PagesSummaryText {
   const { published, drafts, publishedEntries, draftEntries } = plan;
   const all = [...published, ...drafts];
   // Counted, not named, when there are many pages or their names, as the summary would write them, would run long: the
   // website card it is written on stays in view in the dialog's footer.
   const long = all.length > LONG_PAGE_LIST || listTitles(published, all).length + listTitles(drafts, all).length > LONG_TITLES;
-  const alsoPublished = alsoPublishedText(publishedEntries, store);
+  const alsoPublished = alsoPublishedText(publishedEntries, store, indexes);
   const line: SummaryLine = {
     lead: `The website publishes ${published.length === 1 ? '1 page' : `${published.length} pages`}${long ? '.' : ':'}`,
     rest: `${long ? '' : ` ${listTitles(published, all)}.`}${alsoPublished && ` ${alsoPublished}`}`
@@ -245,10 +283,14 @@ const formKey = (d: Diagnostic) => `${d.code}|${d.owner?.kind ?? ''}:${d.owner?.
 export interface HealthNotes {
   /** The search and sharing findings that keep the website from being found or shared (problems and warnings). */
   seo: number;
-  /** Everything else Project health lists: the search audit's suggestions and the project's own diagnostics. */
+  /** Everything else Project health lists as a note: the search audit's suggestions and the project's own notes. */
   other: number;
-  /** The project's own problems and warnings among `other`: worth checking before publishing, unlike a suggestion. */
-  otherDue: number;
+  /**
+   * The project's own problems and warnings (#4050), apart from the notes: worth checking before publishing, unlike a
+   * suggestion, and said in the words Project health and the status bar count them in.
+   */
+  problems: number;
+  warnings: number;
   /**
    * The sample content the website still shows (pipeline/sample-content.ts), counted apart from `other` as Project health
    * lists it apart: the author's to replace or keep, not a note about something wrong.
@@ -259,6 +301,11 @@ export interface HealthNotes {
    * warning of the project's own comes first, in the summary above it, so the dialog opens there instead.
    */
   atSeo: boolean;
+  /**
+   * Project health opens at its Warnings (#4050): the line leads with them and no problem of the project's own is listed
+   * above them. With a problem too, it opens at the summary, which leads to both.
+   */
+  atWarnings: boolean;
 }
 
 /**
@@ -269,11 +316,17 @@ export interface HealthNotes {
 export function healthNotes({
   seo,
   diagnostics,
-  shown
+  shown,
+  review
 }: {
   seo: readonly SeoFinding[];
   diagnostics: readonly Diagnostic[];
   shown: readonly Diagnostic[];
+  /**
+   * A warning the status bar and Project health set apart as review before publishing, not a warning (#4080): a new
+   * site's empty Home page, say. Counted with the notes, in neutral ink, as they list it.
+   */
+  review?: (d: Diagnostic) => boolean;
 }): HealthNotes {
   const seoKeys = new Set(seo.map(diagnosticKey));
   const shownKeys = new Set(shown.map(formKey));
@@ -283,13 +336,16 @@ export function healthNotes({
   );
   const rest = listed.filter((d) => !isSampleFinding(d));
   const due = seo.filter((f) => f.severity !== 'info').length;
-  const restDue = rest.filter((d) => d.severity !== 'info');
+  const problems = rest.filter((d) => d.severity === 'error').length;
+  const warnings = rest.filter((d) => d.severity === 'warning' && !review?.(d)).length;
   return {
     seo: due,
-    other: seo.length - due + rest.length,
-    otherDue: restDue.length,
+    other: seo.length - due + rest.length - problems - warnings,
+    problems,
+    warnings,
     samples: listed.length - rest.length,
-    atSeo: !restDue.length && (due > 0 || rest.length === 0)
+    atSeo: !problems && !warnings && (due > 0 || rest.length === 0),
+    atWarnings: !problems && warnings > 0
   };
 }
 
@@ -300,11 +356,23 @@ export function sampleItemsText(n: number): string {
   return n ? `${count(n, 'sample item')} to replace or keep.` : '';
 }
 
-/** "2 search and sharing suggestions and 3 more notes.", or whichever of them there are; empty when there are none. */
-export function healthNotesText({ seo, other }: Pick<HealthNotes, 'seo' | 'other'>): string {
-  const lead = seo ? count(seo, 'search and sharing suggestion') : '';
-  const rest = other ? `${other} ${seo ? 'more ' : ''}${other === 1 ? 'note' : 'notes'}` : '';
-  return lead || rest ? `${joinAnd([lead, rest].filter(Boolean))}.` : '';
+/** "1 problem and 3 warnings": the project's own, as the status bar and Project health count them; empty with neither. */
+export function dueText({ problems, warnings }: Pick<HealthNotes, 'problems' | 'warnings'>): string {
+  return joinAnd([problems ? count(problems, 'problem') : '', warnings ? count(warnings, 'warning') : ''].filter(Boolean));
+}
+
+/**
+ * "3 warnings, 2 search and sharing suggestions and 3 more notes.", or whichever of them there are; empty when there
+ * are none. The project's own problems and warnings lead (#4050): they are what Project health says needs fixing.
+ */
+export function healthNotesText({ seo, other, problems, warnings }: Pick<HealthNotes, 'seo' | 'other' | 'problems' | 'warnings'>): string {
+  const lead = [
+    problems ? count(problems, 'problem') : '',
+    warnings ? count(warnings, 'warning') : '',
+    seo ? count(seo, 'search and sharing suggestion') : ''
+  ].filter(Boolean);
+  const rest = other ? `${other} ${lead.length ? 'more ' : ''}${other === 1 ? 'note' : 'notes'}` : '';
+  return lead.length || rest ? `${joinAnd([...lead, rest].filter(Boolean))}.` : '';
 }
 
 /**
@@ -313,17 +381,17 @@ export function healthNotesText({ seo, other }: Pick<HealthNotes, 'seo' | 'other
  * and warnings in Project health. Suggestions are not something to fix, so an export's result says "Nothing to fix."
  * over them, and only when this is empty.
  */
-export function dialogFixes(listed: { samples: string[]; seo: number; other?: number; content?: number }): string[] {
+export function dialogFixes(listed: { samples: string[]; seo: number; problems?: number; warnings?: number; content?: number }): string[] {
   return dialogFixLines(listed).map((l) => l.text);
 }
 
 /**
  * One of the lines an export's result lists of what is still to check (dialogFixLines): the starter's sample contact
- * details (a warning: visitors who use them reach no one), the search and sharing findings, the project's own notes, or
- * the sample content still on the website, each leading to where it is dealt with.
+ * details (a warning: visitors who use them reach no one), the search and sharing findings, the project's own problems
+ * and warnings, or the sample content still on the website, each leading to where it is dealt with.
  */
 export interface FixLine {
-  kind: 'contacts' | 'seo' | 'notes' | 'samples';
+  kind: 'contacts' | 'seo' | 'warnings' | 'samples';
   text: string;
 }
 
@@ -331,19 +399,23 @@ export interface FixLine {
 export function dialogFixLines({
   samples,
   seo,
-  other = 0,
+  problems = 0,
+  warnings = 0,
   content = 0
 }: {
   samples: string[];
   seo: number;
-  other?: number;
+  problems?: number;
+  warnings?: number;
   content?: number;
 }): FixLine[] {
   const inHealth = (n: number) => (n === 1 ? 'is' : 'are') + ' in Project health.';
+  // The project's own, called what the status bar and Project health call them (#4050).
+  const due = dueText({ problems, warnings });
   return [
     ...(samples.length ? [{ kind: 'contacts' as const, text: sampleContactsLine(samples) }] : []),
     ...(seo ? [{ kind: 'seo' as const, text: `${count(seo, 'search and sharing suggestion')} ${inHealth(seo)}` }] : []),
-    ...(other ? [{ kind: 'notes' as const, text: `${count(other, 'note')} to check ${inHealth(other)}` }] : []),
+    ...(due ? [{ kind: 'warnings' as const, text: `${due} to check ${inHealth(problems + warnings)}` }] : []),
     // Sample content last, in the words Project health and the status bar count it in.
     ...(content ? [{ kind: 'samples' as const, text: `${count(content, 'sample item')} to replace or keep ${inHealth(content)}` }] : [])
   ];
@@ -378,10 +450,19 @@ export function builtStore(site: SiteDoc, routes: readonly string[], built: Iter
 
 /**
  * What a website export says it published: "3 pages", "3 pages and 3 entries from Posts", as the dialog counts them,
+ * the collection indexes it published with nothing on them, "4 pages and an empty index for Posts at /blog/" (#4213),
  * and the store's pages the build made: "3 pages and the shop, with pages for 48 products and 7 collections".
  */
-export function exportedCounts(pages: number, entries: SiteEntry[], store: BuiltStore | null = null): string {
-  const counted = `${pages} page${pages === 1 ? '' : 's'}${entries.length ? ` and ${entryCounts(entries, 'entry')}` : ''}`;
+export function exportedCounts(
+  pages: number,
+  entries: SiteEntry[],
+  store: BuiltStore | null = null,
+  indexes: readonly EmptyIndex[] = []
+): string {
+  const counted = andAfter(
+    `${pages} page${pages === 1 ? '' : 's'}${entries.length ? ` and ${entryCounts(entries, 'entry')}` : ''}`,
+    emptyIndexesText(indexes)
+  );
   if (!store) return counted;
   const made = catalogueCounts({
     products: { count: store.products, more: false },
@@ -544,6 +625,9 @@ export interface PublishChecks {
   sourceSyncs: number;
   /** Open tasks on the project's to-do list. */
   tasks: number;
+  /** The project's own problems and warnings, as Project health and the status bar count them (#4050). */
+  problems: number;
+  warnings: number;
   /** Search and sharing suggestions, other notes, and sample items, as Project health counts them. */
   seo: number;
   other: number;
@@ -551,11 +635,20 @@ export interface PublishChecks {
 }
 
 /**
- * The folded summary of what to check before publishing: a lead sentence for what matters most (what keeps visitors
- * from reaching the author, else the first thing listed), and the rest counted on a quieter line. `kinds` is how many
- * kinds there are; `text` is both, for a reader that takes one line.
+ * The folded summary of what to check before publishing: a lead sentence for what visitors would meet (#4050): the
+ * project's own problems and warnings, what keeps visitors from reaching the author, and the sample content the pages
+ * still show; else the first thing listed. The rest is counted on a quieter line. `kinds` is how many kinds there are;
+ * `text` is both, for a reader that takes one line. `advisory` is whether the lead carries a warning's weight: sample
+ * content alone does not, as the status bar sets it apart from its warnings.
  */
-export function publishChecksText(c: PublishChecks): { kinds: number; lead: string; also: string[]; text: string; reach: boolean } {
+export function publishChecksText(c: PublishChecks): {
+  kinds: number;
+  lead: string;
+  also: string[];
+  text: string;
+  advisory: boolean;
+} {
+  const due = [c.problems ? count(c.problems, 'problem') : '', c.warnings ? count(c.warnings, 'warning') : ''].filter(Boolean);
   const reach = [
     c.forms ? `${count(c.forms, 'form')} visitors can’t send yet` : '',
     c.sampleContacts ? `${count(c.sampleContacts, 'contact detail')} ${c.sampleContacts === 1 ? 'is' : 'are'} still from the starter` : '',
@@ -569,17 +662,17 @@ export function publishChecksText(c: PublishChecks): { kinds: number; lead: stri
     c.notices ? count(c.notices, 'expired header notice') : '',
     c.tasks ? count(c.tasks, 'open task') : '',
     c.seo ? count(c.seo, 'search suggestion') : '',
-    c.other ? count(c.other, 'note') : '',
-    c.samples ? `${count(c.samples, 'sample item')} to replace or keep` : ''
+    c.other ? count(c.other, 'note') : ''
   ].filter(Boolean);
-  const head = reach.length ? joinAnd(reach) : (rest[0] ?? '');
-  const also = reach.length ? rest : rest.slice(1);
+  const named = [...due, ...reach, ...(c.samples ? [`${count(c.samples, 'sample item')} to replace or keep`] : [])];
+  const head = named.length ? joinAnd(named) : (rest[0] ?? '');
+  const also = named.length ? rest : rest.slice(1);
   const lead = head ? `${head[0].toUpperCase()}${head.slice(1)}.` : '';
   return {
-    kinds: reach.length + rest.length,
+    kinds: named.length + rest.length,
     lead,
     also,
     text: [lead, also.length ? `Also ${joinAnd(also)}.` : ''].filter(Boolean).join(' '),
-    reach: reach.length > 0
+    advisory: due.length + reach.length > 0
   };
 }

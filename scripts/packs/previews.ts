@@ -17,10 +17,11 @@ import type { GraphNode, ProjectState } from '@shared/types';
 import { SHOP_SLOTS } from '@catalogue/showcase';
 import { registerPacks } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
-import { previewFile, type ComponentPreviews, type ThemePack } from '@catalogue/pack';
+import { previewFile, previewFiles, type ComponentPreviews, type ThemePack } from '@catalogue/pack';
+import { kitSheetCases, type SheetSection } from '@catalogue/kit-sheets';
 import { installComponent, makeInstance } from '@engine/install';
 import { collectionCreate, entryCreate } from '@engine/collections';
-import { sampleAssetId } from '@engine/theme-content';
+import { applyVariation, sampleAssetId } from '@engine/theme-content';
 import { POSTS_COLLECTION_ID } from '@shared/collections';
 import { STYLES_DIR, generateProject, pageFile } from '@generator/index';
 import { thumbCrop, type Box } from '../../src/main/runtime/component-thumbs';
@@ -53,6 +54,8 @@ interface Case {
   block: boolean;
   axis?: string;
   option?: string;
+  /** The style variation it is drawn in; none for the theme's own look. */
+  variation?: string;
   pageId: string;
 }
 
@@ -130,10 +133,19 @@ function samplePictures(state: ProjectState, pack: ThemePack): string[] {
   });
 }
 
-/** A project holding one page per thumbnail, each with a single section. */
-export function previewProject(pack: ThemePack): { state: ProjectState; cases: Case[] } {
+/**
+ * A project holding one page per thumbnail, each with a single section: every component and variant option of the
+ * pack, or with `variation`, the site in that style variation and only the looks in `only` (the kit sheets' cases).
+ */
+export function previewProject(
+  pack: ThemePack,
+  opts: { variation?: string; only?: readonly SheetSection[] } = {}
+): { state: ProjectState; cases: Case[] } {
   const state = createStarterState('blank', 'Studio', false);
   state.site.themeId = pack.id;
+  // The variation's tokens become the site's own, as a project made with it has them.
+  if (opts.variation) applyVariation(state, pack, opts.variation);
+  const wanted = opts.only && new Set(opts.only.map((c) => `${c.componentId}\n${c.axis ?? ''}\n${c.option ?? ''}`));
   // Entry feeds draw their cards from published entries instead of a property's defaults.
   if (pack.components.some((def) => Object.values(def.properties).some((prop) => prop.type === 'list' && prop.feed === 'entries'))) {
     collectionCreate(state, { type: 'collection.create', collectionId: POSTS_COLLECTION_ID });
@@ -159,6 +171,7 @@ export function previewProject(pack: ThemePack): { state: ProjectState; cases: C
   const cases: Case[] = [];
   // Every section and block the pack ships.
   for (const entry of pack.components.filter((c) => c.category !== 'shell')) {
+    // Every component is installed even when only some are drawn, so the stylesheet is the theme's whole one.
     const def = state.components[installComponent(state, entry.componentId)];
     const options = [
       undefined,
@@ -167,7 +180,7 @@ export function previewProject(pack: ThemePack): { state: ProjectState; cases: C
           .filter((o) => o !== a.default)
           .map((option) => ({ axis, option }))
       )
-    ];
+    ].filter((o) => !wanted || wanted.has(`${entry.componentId}\n${o?.axis ?? ''}\n${o?.option ?? ''}`));
     for (const o of options) {
       const pageId = `pg_preview${cases.length}`;
       const node = makeInstance(def, {}, o ? { [o.axis]: o.option } : undefined);
@@ -195,7 +208,13 @@ export function previewProject(pack: ThemePack): { state: ProjectState; cases: C
         nodes
       };
       state.site.pageOrder.push(pageId);
-      cases.push({ componentId: entry.componentId, block: def.insertAs === 'element', ...o, pageId });
+      cases.push({
+        componentId: entry.componentId,
+        block: def.insertAs === 'element',
+        ...o,
+        ...(opts.variation ? { variation: opts.variation } : {}),
+        pageId
+      });
     }
   }
   return { state, cases };
@@ -372,11 +391,34 @@ export async function renderPreviews(
   opts: { require?: boolean; media?: ReadonlyMap<string, Buffer> } = {}
 ): Promise<{ previews: Record<string, ComponentPreviews>; bytes: Map<string, Buffer>; drawn: number }> {
   registerPacks([pack]);
-  const { state, cases } = withFixedIds(() => previewProject(pack));
-  // Shop components draw sample products: a thumbnail reads no store.
-  const generated = generateProject(state, { shopSamples: true });
-  const pageFiles = cases.map((c) => pageFile(state.pages[c.pageId]));
-  const rendered = await renderPages(generated, pageFiles, { blocks: new Set(pageFiles.filter((_, i) => cases[i].block)) });
+  // The theme's own look of everything, then the looks its kits show in New project once per style variation.
+  const sheets = kitSheetCases(pack).filter((c) => pack.components.some((d) => d.componentId === c.componentId));
+  const projects = [
+    withFixedIds(() => previewProject(pack)),
+    ...(sheets.length ? (pack.styleVariations ?? []) : []).map((v) =>
+      withFixedIds(() => previewProject(pack, { variation: v.id, only: sheets }))
+    )
+  ];
+  // Every look has a file of its own: two that would share one are refused rather than one drawn over the other.
+  const named = new Map<string, Case>();
+  for (const c of projects.flatMap((p) => p.cases)) {
+    const file = previewFile(c.componentId, c.axis, c.option, c.variation);
+    const other = named.get(file);
+    if (other)
+      throw new Error(
+        `${pack.id}: ${[other, c].map((x) => [x.variation, x.componentId, x.axis && `${x.axis}=${x.option}`].filter(Boolean).join(' ')).join(' and ')} would both be drawn to ${file}.`
+      );
+    named.set(file, c);
+  }
+  const cases: Case[] = [];
+  const rendered: string[] = [];
+  for (const { state, cases: own } of projects) {
+    // Shop components draw sample products: a thumbnail reads no store.
+    const generated = generateProject(state, { shopSamples: true });
+    const pageFiles = own.map((c) => pageFile(state.pages[c.pageId]));
+    cases.push(...own);
+    rendered.push(...(await renderPages(generated, pageFiles, { blocks: new Set(pageFiles.filter((_, i) => own[i].block)) })));
+  }
   const fontBytes = new Map(
     [...files].filter(([rel]) => rel.startsWith('fonts/')).map(([rel, abs]) => [rel.slice('fonts/'.length), readFileSync(abs)])
   );
@@ -452,7 +494,7 @@ export async function renderPreviews(
           `[...document.images].filter((i) => { const u = new URL(i.currentSrc || i.src, location.href); return !i.naturalWidth && u.origin === location.origin && u.pathname.startsWith('/samples/'); }).length`
         );
         if (broken) {
-          const message = `${previewFile(d.c.componentId, d.c.axis, d.c.option)}: ${broken} picture${broken === 1 ? '' : 's'} did not load.`;
+          const message = `${previewFile(d.c.componentId, d.c.axis, d.c.option, d.c.variation)}: ${broken} picture${broken === 1 ? '' : 's'} did not load.`;
           if (opts.require) throw new Error(message);
           console.warn(`${pack.id}: ${message} Building without that thumbnail.`);
           continue;
@@ -465,24 +507,27 @@ export async function renderPreviews(
     }
   }
 
+  // Own entries only, so a style or an option named like an Object property (`constructor`) is an entry like any other.
+  const slot = <T>(dict: Record<string, T>, key: string, make: () => T): T => (Object.hasOwn(dict, key) ? dict[key] : (dict[key] = make()));
   const previews: Record<string, ComponentPreviews> = {};
   const bytes = new Map<string, Buffer>();
   for (const { c, cached } of docs) {
     if (!existsSync(cached)) continue;
-    const file = previewFile(c.componentId, c.axis, c.option);
+    const file = previewFile(c.componentId, c.axis, c.option, c.variation);
     bytes.set(file, readFileSync(cached));
-    if (!c.axis) previews[c.componentId] = { ...previews[c.componentId], default: file };
-    else (((previews[c.componentId] ??= { default: '' }).variants ??= {})[c.axis] ??= {})[c.option!] = file;
+    const entry = slot<ComponentPreviews>(previews, c.componentId, () => ({ default: '' }));
+    const into: { default?: string; variants?: ComponentPreviews['variants'] } = c.variation
+      ? slot<NonNullable<ComponentPreviews['variations']>[string]>((entry.variations ??= {}), c.variation, () => ({}))
+      : entry;
+    if (!c.axis) into.default = file;
+    else slot<Record<string, string>>((into.variants ??= {}), c.axis, () => ({}))[c.option!] = file;
   }
-  // A variant's thumbnail is only listed beside its section's own.
+  // A variant's thumbnail, or a variation's, is only listed beside its section's own.
   for (const [id, p] of Object.entries(previews)) if (!p.default) delete previews[id];
+  const listed = new Set(Object.values(previews).flatMap(previewFiles));
   return {
     previews,
-    bytes: new Map(
-      [...bytes].filter(([f]) =>
-        Object.values(previews).some((p) => p.default === f || Object.values(p.variants ?? {}).some((o) => Object.values(o).includes(f)))
-      )
-    ),
+    bytes: new Map([...bytes].filter(([f]) => listed.has(f))),
     drawn: browser ? missing.length : 0
   };
 }

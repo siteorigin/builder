@@ -572,6 +572,17 @@ describe('planSplit: column dividers', () => {
     expect(planSplit(s, t, 'desktop', 'tablet', grid([300, 300]), EDGES)).toBeNull();
   });
 
+  it('offers no All sizes dividers on a tablet that has fewer columns than desktop (#4136)', () => {
+    const { s, t } = withSection({ layout: 'grid', columns: 1 });
+    const insert = structuredClone(t);
+    insert.styles = { base: { layout: 'grid', columns: 1 }, tablet: { columns: 2 }, desktop: { columns: 3 } };
+    expect(planSplit(s, insert, 'base', 'tablet', grid([300, 300]), EDGES)).toBeNull();
+    // Tablet's own scope sizes tablet alone, so it stays offered; so does All sizes when desktop has the same count.
+    expect(planSplit(s, insert, 'tablet', 'tablet', grid([300, 300]), EDGES)).toMatchObject({ shares: [1, 1] });
+    insert.styles = { base: { layout: 'grid', columns: 1 }, tablet: { columns: 2 }, desktop: { columns: 2 } };
+    expect(planSplit(s, insert, 'base', 'tablet', grid([300, 300]), EDGES)).toMatchObject({ shares: [1, 1] });
+  });
+
   it('shows dividers for Phone’s own column sizes while Phone is edited and shown', () => {
     const { s, n } = withSection({ layout: 'grid' });
     const phone = applyOperations(s, [

@@ -451,6 +451,9 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           if (s.mode === 'preview' && !nav.current.request) recoverySeq.current++;
           // Scheduled once the frame's page is known, which the baseline belongs to.
           if (!elsewhere) notePageWorking();
+          // Each document starts at 100%: told the canvas zoom before it is asked to show anything, so the room it keeps
+          // under the site's header is at the editor's size from the first scroll (#4173). Canvas tells it of a change.
+          post('chromeScale', { scale: currentZoom() });
           // A page loaded in full while the frame was already up (Try again, a load that could not go in place) shows the
           // selection, as an arrival in place does (`navigated`); the first load scrolls to it once the frame is ready.
           if (

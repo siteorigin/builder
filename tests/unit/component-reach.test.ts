@@ -415,3 +415,60 @@ describe('componentReachText (#3471)', () => {
     expect(componentReachText(nested, defId)).toBe('1 placement, shown 2 times on 1 page');
   });
 });
+
+describe('a shared part a page hides (#4159)', () => {
+  const inFooter = () => {
+    const { s, defId, home, pageIds } = made(['About', 'Contact']);
+    const footer: OwnerRef = { kind: 'shell', id: 'footer' };
+    return { s: place(s, footer, defId), defId, home, pageIds, footer };
+  };
+  const hide = (s: ProjectState, id: string, part: 'showHeader' | 'showFooter' = 'showFooter') =>
+    applyOperations(s, [{ type: 'page.update', pageId: id, [part]: false } as unknown as EditOperation]).state;
+
+  it('keeps "every page" while no page hides it', () => {
+    const { s, defId } = inFooter();
+    const r = reachOf(
+      s,
+      placesOf(s, defId).filter((p) => p.owner.kind === 'shell')
+    );
+    expect(r.everyPage).toBe(true);
+    expect(componentReachText(s, defId)).toContain('every page');
+  });
+
+  it('names the pages that show it once one hides it', () => {
+    const { s, defId, pageIds } = inFooter();
+    const hidden = hide(s, pageIds[1]);
+    expect(hidden.pages[pageIds[1]].showFooter).toBe(false);
+    const r = reachOf(
+      hidden,
+      placesOf(hidden, defId).filter((p) => p.owner.kind === 'shell')
+    );
+    expect(r.everyPage).toBe(false);
+    expect(r.pages).toBe(2);
+    expect(r.titles).toEqual(['Home', 'About']);
+    expect(r.text).toBe('1 placement on 2 pages');
+    expect(componentReachText(hidden, defId)).not.toContain('every page');
+  });
+
+  it('still says every page for the header while only the footer is hidden', () => {
+    const { s, pageIds } = inFooter();
+    const hidden = hide(s, pageIds[0]);
+    const header = { kind: 'shell', id: 'header' } as OwnerRef;
+    expect(reachOf(hidden, [{ owner: header, label: 'Header', nodeIds: ['x'] }]).everyPage).toBe(true);
+    const hiddenHeader = hide(s, pageIds[0], 'showHeader');
+    expect(reachOf(hiddenHeader, [{ owner: header, label: 'Header', nodeIds: ['x'] }]).everyPage).toBe(false);
+  });
+
+  it('counts a nested placement in the part once for each page that shows it', () => {
+    const { s, defId, home, pageIds } = made(['About', 'Contact']);
+    let r = applyOperations(s, [{ type: 'node.insert', owner: home, parentId: null, componentId: 'layout.section' }]);
+    const outer = r.results[0].nodeId as string;
+    r = applyOperations(r.state, [{ type: 'node.insert', owner: home, parentId: outer, slot: 'content', definitionId: defId }]);
+    r = applyOperations(r.state, [{ type: 'component.createFromNode', owner: home, nodeId: outer, name: 'Wrapper' }]);
+    const wrapperId = r.results[0].definitionId as string;
+    const inFooterToo = place(r.state, { kind: 'shell', id: 'footer' }, wrapperId);
+    const hidden = hide(inFooterToo, pageIds[1]);
+    // Promo on Home twice (alone, and inside Wrapper), and inside the footer’s Wrapper on Home and About.
+    expect(reachOf(hidden, placesOf(hidden, defId)).appears).toBe(2 + 2);
+  });
+});

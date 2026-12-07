@@ -20,12 +20,14 @@
  */
 import { holdingMode, passwordDeliveryStop, SITE_VISIBILITY_LABELS } from '@shared/site-visibility';
 import { assetIconValue } from '@shared/asset-icons';
+import { isShopifyConnection } from '@shared/shopify/connection';
 import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { basename, dirname, join, sep } from 'node:path';
 import type { ComponentDefinition, NodeTree, ProjectState } from '@shared/types';
 import { holdsSecretValue, isSensitiveName, MIN_SECRET_LENGTH } from '@shared/sources';
 import { keptPublishedAddresses } from '@shared/collections';
+import { authorAvatarIds } from '@shared/authors';
 import { getTheme } from '@catalogue/index';
 import { redirectKey } from '@generator/checks';
 import { webMcpFormFile } from '@generator/index';
@@ -244,6 +246,18 @@ export function publicationState(state: ProjectState): ProjectState {
   return { ...rest, manifest, site, collections };
 }
 
+/** The files of the library images the author directory shows as portraits (#4325): each one's original and its copies. */
+function portraitFiles(state: ProjectState): Set<string> {
+  const out = new Set<string>();
+  for (const id of authorAvatarIds(state)) {
+    const a = Object.hasOwn(state.assets.assets, id) ? state.assets.assets[id] : undefined;
+    // Whatever its kind: a record the directory names ships (libraryAsShipped), so its file does too. One that is no
+    // picture (a hand edit) is Project health's to report.
+    if (a) for (const f of [a.file, ...(a.variants ?? []).map((v) => v.file)]) out.add(f);
+  }
+  return out;
+}
+
 /** The text of `state`'s canonical documents other than its library's, where a record in use is named by its ID. */
 const namingDocsText = (state: ProjectState) =>
   [...stateToDocs({ ...state, assets: { ...state.assets, assets: {} } })].map(([, t]) => t).join('\n');
@@ -385,7 +399,7 @@ async function leaveOutSyncScript(dir: string): Promise<void> {
 }
 
 /** The words a top-level canonical document's name is made of (siteorigin/site.json, theme-lock.json, ...). */
-const DOCUMENT_WORDS = new Set(['site', 'tokens', 'assets', 'theme', 'lock', 'brief', 'tasks', 'published']);
+const DOCUMENT_WORDS = new Set(['site', 'tokens', 'assets', 'theme', 'lock', 'brief', 'tasks', 'published', 'authors']);
 
 /**
  * Whether `rel` in the staged copy `dir` is a copy of a canonical document that is no document itself, which may still
@@ -678,7 +692,8 @@ export async function projectPublication(dir: string, state: ProjectState): Prom
   const missing = (await missingWebsiteAssets(dir, projected)).filter((m) => m.used);
   if (missing.length) return { ok: false, ...missingAssetsStop(missing), assetId: missing[0].asset.id };
   const credits = await variantCredits(dir, projected);
-  await pruneWebsiteAssets(dir, projected);
+  // The author directory goes with the site, so its portraits do too, though no page shows one yet (#4325).
+  await pruneWebsiteAssets(dir, projected, portraitFiles(projected));
   const photos = await cleanWebsitePhotos(dir, projected, credits);
   const unclean = uncleanableMessage(photos, await cleanWebsiteMedia(dir, projected));
   if (unclean) return stop(unclean);
@@ -700,7 +715,10 @@ export async function projectPublication(dir: string, state: ProjectState): Prom
         false,
         false,
         null,
-        runsOnNode(projected.site)
+        runsOnNode(projected.site),
+        false,
+        '',
+        isShopifyConnection(projected.site.shopify)
       )
     );
   const listed = await publicationFiles(dir);

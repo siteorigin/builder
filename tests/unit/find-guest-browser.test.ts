@@ -24,6 +24,7 @@ const ENTRY = [
   "import { flushSync } from 'react-dom';",
   `import { FindReplaceModal } from ${renderer('panels/FindReplace')};`,
   `import { useStore } from ${renderer('store')};`,
+  'window.__store = useStore;',
   `import { remoteOpening, COPY_ONLY_REASON } from ${JSON.stringify(resolve('src/shared/remote-snapshot'))};`,
   // The editor as a guest admitted to the host's project shows it: the join's opening, and a copy editor's grant.
   'const { state, role, paused } = window.project;',
@@ -67,7 +68,7 @@ async function bundle(): Promise<string> {
   return chunk.code;
 }
 
-/** The business starter named for Acme, with a post naming it, and a paragraph of the home page's own that does. */
+/** The business starter named for Acme, with a published post and a draft naming it, and a paragraph of the home page's own that does. */
 function site(): ProjectState {
   let s = applyOperations(createStarterState('business', 'Acme Kilns', false), [
     { type: 'collection.create', collectionId: 'posts', name: 'Posts' },
@@ -78,7 +79,8 @@ function site(): ProjectState {
       title: 'Launching Acme Kilns',
       draft: false,
       publishedAt: '2026-01-02'
-    }
+    },
+    { type: 'entry.create', collectionId: 'posts', entryId: 'en_plans', title: 'Planning at Acme Kilns' }
   ]).state;
   const owner = { kind: 'page' as const, id: s.site.homePageId };
   s = applyOperations(s, [{ type: 'node.insert', owner, parentId: null, primitive: 'paragraph', text: 'Acme fires on Fridays.' }]).state;
@@ -171,7 +173,7 @@ describe.skipIf(!browserInstalled)('Find and replace for a live session’s gues
     expect(await page.locator('.foot-blocked').innerText()).toContain('The host is reconnecting.');
   });
 
-  it('starts a collaborator’s host-only matches held and unticked, and turns off an Open that leads nowhere it can go, but not an entry’s (#2187)', async () => {
+  it('starts a collaborator’s host-only matches held and unticked, and turns off an Open that leads nowhere it can go, but not an entry’s (#2187, #4323)', async () => {
     await open('collaborator');
     await replaceWith('Birch');
     await expect.poll(() => replaceButton().isEnabled()).toBe(true);
@@ -179,18 +181,20 @@ describe.skipIf(!browserInstalled)('Find and replace for a live session’s gues
     expect(await details.locator('li.find-match').count()).toBeGreaterThan(0);
     expect(await details.locator('li.find-match:not(.blocked)').count()).toBe(0);
     expect(await details.locator('li input:checked').count()).toBe(0);
-    // An entry's words are a collaborator's (#2187), and open in the post writer.
+    // A draft's words are a collaborator's (#2187), and open in the post writer.
     expect(
-      await groupOf(/Launching/)
+      await groupOf(/Planning/)
         .locator('li.find-match:not(.blocked)')
         .count()
     ).toBeGreaterThan(0);
-    expect(
-      await groupOf(/Launching/)
-        .getByRole('button', { name: /^Open .* in the post writer$/ })
-        .first()
-        .isEnabled()
-    ).toBe(true);
+    // A published post's are the host's (#4323): held, unticked, with why, and still open in the post writer to read.
+    const live = groupOf(/Launching/);
+    expect(await live.locator('li.find-match').count()).toBeGreaterThan(0);
+    expect(await live.locator('li.find-match:not(.blocked)').count()).toBe(0);
+    expect(await live.locator('li input:checked').count()).toBe(0);
+    expect(await live.innerText()).toContain('Only the host can change a published entry.');
+    const openLive = live.getByRole('button', { name: /^Open .* in the post writer$/ }).first();
+    expect(await openLive.isEnabled()).toBe(true);
     // Nor are the site's details, whose fields in Site styles would only fail to save.
     expect(
       await groupOf(/Site details/)
@@ -206,5 +210,12 @@ describe.skipIf(!browserInstalled)('Find and replace for a live session’s gues
         .isEnabled()
     ).toBe(true);
     expect(await page.getByRole('dialog').innerText()).toMatch(/\d+ for the host only/);
+    // The published post opens, to read.
+    await openLive.click();
+    await expect
+      .poll(() =>
+        page.evaluate(() => (globalThis as unknown as { __store: { getState: () => { post: unknown } } }).__store.getState().post)
+      )
+      .toEqual({ collectionId: 'posts', entryId: 'en_launch' });
   });
 });

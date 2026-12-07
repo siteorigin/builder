@@ -9,7 +9,7 @@ import type { EditOperation } from '@shared/ops';
 import type { ProjectState } from '@shared/types';
 import { definitionRole } from '@engine/insert-role';
 import { shownSlots } from '@engine/slots';
-import { insertOps, placeFor, slotRefusal, type InsertAt } from '@shared/insert-at';
+import { insertOps, placeFor, placeRefusal, specPlace, type InsertAt } from '@shared/insert-at';
 import { stableHash } from '@shared/ids';
 
 /** The guidance a run hears when its request has a copied component attached. */
@@ -92,10 +92,10 @@ export function attachedPlacement(
       ? { owner, parentId: null, index: Math.min(place.index, page.rootIds.length) }
       : place.slot !== undefined && sel
         ? { owner, parentId: sel.nodeId, slot: place.slot }
-        : placeFor(state, owner, role, sel, def.id);
+        : specPlace(state, placeFor(state, owner, role, sel, def.id), { definitionId: def.id });
   if (!at) return { ok: false, message: `There is no place there for ${def.name}.` };
   const spec = { definitionId: def.id };
-  const refusal = slotRefusal(state, at, spec);
+  const refusal = placeRefusal(state, at, spec);
   if (refusal) return { ok: false, message: `${def.name} can't go there. ${refusal}` };
   // Insert names its new nodes at random; here each is named from the call, so a call made again is the same change.
   const made = insertOps(at, spec, role, PLACED);

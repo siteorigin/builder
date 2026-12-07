@@ -43,6 +43,17 @@ import { integration, type IntegrationId } from './integrations';
 import { VERIFICATION_INPUT_MAX, VERIFICATION_SERVICES } from './site-verification';
 import { MAX_CACHE_SECONDS } from './storefront/cache';
 import { TASK_ID, TASK_NOTE, TASK_TARGET, TASK_TITLE } from './tasks';
+import {
+  AUTHOR_AVATAR,
+  AUTHOR_BIO,
+  AUTHOR_ID,
+  AUTHOR_IMPORTED,
+  AUTHOR_NAME,
+  AUTHOR_ROLE,
+  AUTHOR_SAME_AS,
+  AUTHOR_SLUG,
+  AUTHOR_URL
+} from './authors';
 
 /**
  * An integration's settings in site.update (shared/integrations.ts): each field it asks for, at most as long as it
@@ -185,7 +196,8 @@ const IMAGE_USE = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('node'), owner, nodeId: z.string(), path: USE_PATH }),
   z.object({ kind: z.literal('default'), definitionId: z.string(), path: USE_PATH }),
   z.object({ kind: z.literal('pageSharing'), pageId: z.string() }),
-  z.object({ kind: z.literal('site'), field: z.enum(['favicon', 'socialImage', 'logo']) })
+  z.object({ kind: z.literal('site'), field: z.enum(['favicon', 'socialImage', 'logo']) }),
+  z.object({ kind: z.literal('authorAvatar'), authorId: AUTHOR_ID })
 ]);
 
 const scope = z
@@ -2305,6 +2317,35 @@ export const OPERATION_SCHEMAS = {
   'task.move': z.object({ type: z.literal('task.move'), taskId: TASK_ID, anchorId: TASK_ID, side: z.enum(['before', 'after']) }),
   'task.remove': z.object({ type: z.literal('task.remove'), taskId: TASK_ID }),
   'task.clearCompleted': z.object({ type: z.literal('task.clearCompleted') }),
+  // Editor only: the site's public author directory (#4325), which a live session's guests never change. A profile
+  // credits a writer; it grants no editing.
+  'author.create': z.object({
+    type: z.literal('author.create'),
+    authorId: AUTHOR_ID.optional().describe('Internal: lets one batch create an author and name it. Not offered to the model.'),
+    name: AUTHOR_NAME,
+    slug: AUTHOR_SLUG.optional().describe('Its part of an address; one made from the name, unused by any other author, without it.'),
+    role: AUTHOR_ROLE.optional(),
+    bio: AUTHOR_BIO.optional(),
+    avatar: AUTHOR_AVATAR.optional().describe('A library image, by ID.'),
+    url: AUTHOR_URL.optional(),
+    sameAs: AUTHOR_SAME_AS.optional(),
+    retired: z.boolean().optional(),
+    imported: AUTHOR_IMPORTED.optional().describe('Internal: the WordPress user an import made it from.')
+  }),
+  'author.update': z.object({
+    type: z.literal('author.update'),
+    authorId: AUTHOR_ID,
+    name: AUTHOR_NAME.optional(),
+    slug: AUTHOR_SLUG.optional(),
+    role: AUTHOR_ROLE.nullable().optional().describe('null or "" takes it away.'),
+    bio: AUTHOR_BIO.nullable().optional().describe('null or "" takes it away.'),
+    avatar: AUTHOR_AVATAR.nullable().optional().describe('A library image, by ID; null or "" takes it away.'),
+    url: AUTHOR_URL.nullable().optional().describe('null or "" takes it away.'),
+    sameAs: AUTHOR_SAME_AS.nullable().optional().describe('The whole list; null or [] takes them all away.'),
+    retired: z.boolean().optional(),
+    imported: AUTHOR_IMPORTED.nullable().optional().describe('Internal: null takes the record of an import away.')
+  }),
+  'author.remove': z.object({ type: z.literal('author.remove'), authorId: AUTHOR_ID }),
 
   'storefront.customize': z
     .object({ type: z.literal('storefront.customize'), kind: z.enum(['product', 'collection']) })

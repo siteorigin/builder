@@ -6,11 +6,11 @@
  */
 import { basename } from 'node:path';
 import type { WordPressStart } from '@shared/api';
+import { WORDPRESS_SOURCE_KINDS } from '@shared/wordpress-sources';
 import { decodeHead, identifyImport, wordpressHead, type ImportKind } from './import-kind';
 
 /** What Welcome takes, said whenever something given to it is neither. */
-export const WELCOME_TAKES =
-  'Welcome opens a SiteOrigin Builder project (its folder or ZIP file), and starts a new project from a WordPress export.';
+export const WELCOME_TAKES = `Welcome opens a SiteOrigin Builder project (its folder or ZIP file), and starts a new project from ${WORDPRESS_SOURCE_KINDS}.`;
 /** A ZIP file dropped on Welcome that is neither a project nor a WordPress site. */
 export const NEITHER_ZIP = `That ZIP file is neither a SiteOrigin Builder project nor a WordPress site. ${WELCOME_TAKES}`;
 

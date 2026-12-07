@@ -830,7 +830,12 @@ describe('what replacing keeps safe', () => {
       ctaLink: { type: 'none', target: '' }
     });
     expect(findContent(s, 'Book now')).toEqual([]);
-    expect(findContent(s, 'Test Studio').filter((m) => m.field.where === 'Header')).toEqual([]);
+    // The logo shown alone names the site by its alt text (#4140); beside the name it is decorative, and not listed.
+    expect(
+      findContent(s, 'Test Studio')
+        .filter((m) => m.field.where === 'Header')
+        .map((m) => m.field.label)
+    ).toEqual(['Logo › Alt text']);
     header.props.ctaLink = { type: 'email', target: 'books@example.org' };
     header.props.showSiteName = true;
     expect(findContent(s, 'Book now').map((m) => m.field.label)).toEqual(['Action label']);

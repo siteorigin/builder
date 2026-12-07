@@ -23,7 +23,7 @@ import { marksOf, sameMarks, scheduleRects, sendRects } from './rects.js';
 import { clearSpacing, measureSpace, settleSpacing, showSpacing, spacingShown } from './spacing.js';
 import { clearStyle, stylePreviewMessage } from './style-preview.js';
 import { stopKeeping } from './keep-in-view.js';
-import { comfortable, REVISION_WAIT_MS, SCROLL_WAIT_MS, scrollToDesc, shownTarget, stopShowing } from './scroll-to.js';
+import { clearTop, comfortable, landsAt, REVISION_WAIT_MS, SCROLL_WAIT_MS, scrollToDesc, shownTarget, stopShowing } from './scroll-to.js';
 import { applyOverlaysShown } from './overlays.js';
 import { reconcileReveal, setReveal, setTyped } from './reveal.js';
 import { liveTestForm } from './forms.js';
@@ -61,10 +61,11 @@ export function installCommands() {
         if (leftBehind(m)) break;
         const target = m.payload.desc ? shownTarget(m.payload.desc) : null;
         const r = target ? target.getBoundingClientRect() : null;
-        // Where it is with the page at its top. One not comfortably in view there is centred (scrollToDesc), which moves
-        // a page at its top only when its middle is below the screen's.
-        const at = r && { top: r.top + scrollY, bottom: r.bottom + scrollY };
-        const fits = !!at && (comfortable(at) || (at.top + at.bottom) / 2 - innerHeight / 2 <= 0.5);
+        // Where it is with the page at its top. One not comfortably in view there is centred (scrollToDesc), clear of
+        // the site's header, which moves a page at its top only when that puts its top lower than it is.
+        const at = r && { top: r.top + scrollY, bottom: r.bottom + scrollY, height: r.height };
+        const clear = target ? clearTop(target) : 0;
+        const fits = !!at && (comfortable(at, clear) || at.top - landsAt(target, at, false, clear) <= 0.5);
         send('placeAtTop', { key: String(m.payload.key ?? ''), fits });
         break;
       }
