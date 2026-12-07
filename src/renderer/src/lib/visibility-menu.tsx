@@ -77,7 +77,7 @@ export function visibilityCommands(
 export function selectionVisibilityMenu(state: ProjectState, ref: ElementRef | null, several = false): MenuItem[] {
   const snap = getState().snapshot;
   if (!ref || several || !snap || snap.readOnly || contentMode(snap) || !structureOffered(getState())) return [];
-  if (ref.instancePath.length || ref.slot !== undefined || ref.partId || ref.owner.kind === 'shell') return [];
+  if (ref.instancePath.length || ref.slot !== undefined || ref.owner.kind === 'shell') return [];
   const tree = treeFor(state, ref.owner);
   const node = tree?.nodes[ref.nodeId];
   if (!tree || !node || !hideable(state, node) || structuralLockWhy(state, ref)) return [];

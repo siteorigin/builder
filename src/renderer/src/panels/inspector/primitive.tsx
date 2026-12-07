@@ -37,7 +37,7 @@ import { LoopSourceControls } from '../CollectionListControls';
 import { elementKind, Header, LEVEL, Problem, Problems, Section, type Tokens } from './chrome';
 import { changes, focusImage, inGroupAt, presetsAt, resetWords, shownImage, styleAt, styleKey, styleResets, useDevUrl } from './styling';
 import { revealContentField, useFieldReveal } from './reveal';
-import { clipboardActions, groupedItems, lockMenu, SelectionActions, visibilityMenu, wrapMenu } from './selection-actions';
+import { clipboardActions, groupedItems, lockMenu, SelectionActions, useVisibilityMenu, wrapMenu } from './selection-actions';
 import { GroupScope, OwnerScope } from './scopes';
 import { carouselOffered, CarouselSwitch, DividerShapeFields, EntryNoteSection, GroupSwitch, UnstyledStructure } from './element-controls';
 import { nodeAlive } from './edits';
@@ -91,6 +91,7 @@ export function PrimitiveInspector({
   const removable = !!t && owner.kind !== 'shell' && !node.anchor;
   // With other layers selected with it, Copy style stays this one's, and Paste style goes onto all of them (#2306).
   const styleItems = useStyleCopyItems(selection, !!plan?.several);
+  const visibility = useVisibilityMenu(state, selection, !!plan?.several);
   const groupStyle = useGroupStyleItems(
     plan?.several ? plan.group.ids.map((id) => layerRef(plan.group.owner, id)) : null,
     plan?.several ? groupCount(plan.group) : '',
@@ -115,7 +116,7 @@ export function PrimitiveInspector({
           ]
         : []),
       ...styleItems,
-      ...visibilityMenu(state, selection, !!plan?.several),
+      ...visibility,
       ...lockMenu(state, selection)
     ],
     structural

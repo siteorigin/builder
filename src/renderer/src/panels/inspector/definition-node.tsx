@@ -55,7 +55,7 @@ import {
   styleResets,
   useDevUrl
 } from './styling';
-import { SelectionActions, wrapMenu } from './selection-actions';
+import { SelectionActions, useVisibilityMenu, wrapMenu } from './selection-actions';
 import { focusName, revealContentField, selectAndFocus } from './reveal';
 import { DoneButton, EverywhereScope, PlacementRoleSection, styleLook } from './definition-parts';
 import { ColumnLayout, PartsButton } from './scopes';
@@ -200,6 +200,7 @@ export function DefinitionNodeInspector({
   const designRef: ElementRef = { owner, instancePath: [], nodeId: node.id };
   const designPlan = isRoot ? null : planFor(designRef);
   const designWraps = wrapMenu(designPlan, false);
+  const visibility = useVisibilityMenu(state, designRef, !!designPlan?.several);
   const designItems: MenuItem[] = [
     ...(create
       ? [
@@ -230,7 +231,9 @@ export function DefinitionNodeInspector({
         ]
       : []),
     ...((create || repeat || slot) && designWraps.length ? [{ separator: true }] : []),
-    ...designWraps
+    ...designWraps,
+    // The helper leads with a separator; the first group here needs none.
+    ...(designItems0(create, repeat, slot, designWraps) ? visibility : visibility.slice(1))
   ];
   const title =
     partId && partId !== 'root'

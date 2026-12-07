@@ -275,7 +275,7 @@ export function openCanvasContextMenu(
       ],
       // Lock it against every change, or unlock it (#2404): inside a locked section, that section is unlocked by name.
       lock: [
-        ...(mode === 'edit' ? selectionVisibilityMenu(state, ref) : []),
+        ...(mode === 'edit' ? selectionVisibilityMenu(state, ref, !!getState().layerSet) : []),
         ...(lockCmd
           ? [
               { separator: true },

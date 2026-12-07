@@ -41,7 +41,9 @@ export function lockMenu(state: ProjectState, selection: ElementRef | null): Men
 }
 
 /** Hide and Show for the selection, as Layers offers them on its row (none for what Layers can't hide, or with layers selected together). */
-export function visibilityMenu(state: ProjectState, selection: ElementRef | null, several = false): MenuItem[] {
+export function useVisibilityMenu(state: ProjectState, selection: ElementRef | null, several = false): MenuItem[] {
+  // Followed, so the commands name the size being previewed now and not the one when the Inspector last rendered.
+  useStore((s) => s.viewport);
   return selectionVisibilityMenu(state, selection, several);
 }
 
