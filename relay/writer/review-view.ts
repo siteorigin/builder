@@ -4,7 +4,7 @@ import type { ReviewDecision } from '../../src/shared/editorial/limits';
 import type { MailboxClient } from './api';
 import { all, get, type GrantRecord, type ReviewRecord } from './db';
 import { confirmDialog } from './dialogs';
-import { announce, h, uid } from './dom';
+import { announce, h, replace, uid } from './dom';
 import {
   compareRevision,
   changeCount,
@@ -608,7 +608,8 @@ export async function reviewDetail(
         : d.refused
           ? (d.problem ?? 'The mailbox refused it.')
           : (d.problem ?? 'Signed for this exact revision and on its way to the site owner and the writer.');
-      decisionArea.replaceChildren(
+      replace(
+        decisionArea,
         title,
         h(
           'div',
@@ -639,12 +640,13 @@ export async function reviewDetail(
       return;
     }
     if (problem) {
-      decisionArea.replaceChildren(title, h('p', { class: 'muted' }, problem));
+      replace(decisionArea, title, h('p', { class: 'muted' }, problem));
       return;
     }
     const button = (label: string, decision: ReviewDecision, cls: string) =>
       h('button', { type: 'button', class: cls, disabled: deciding, on: { click: () => void decideNow(decision) } }, label);
-    decisionArea.replaceChildren(
+    replace(
+      decisionArea,
       title,
       h(
         'div',

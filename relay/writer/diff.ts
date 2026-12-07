@@ -212,7 +212,9 @@ export type ItemDiff =
 
 /** One block of rich text, compared: kept, added, removed, or changed in place with its words marked. */
 export type BlockDiff =
-  | { op: 'same' | 'add' | 'del'; block: Block }
+  | { op: 'same'; block: Block }
+  | { op: 'add'; block: Block }
+  | { op: 'del'; block: Block }
   | {
       op: 'change';
       before: Block;

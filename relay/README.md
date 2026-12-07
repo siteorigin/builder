@@ -113,6 +113,19 @@ mailbox's last week. The page then shows each submission as queued for the owner
 go), received in Builder, or decided on (changes requested, approved, declined), from signed decisions it opens
 itself. Brief kinds other than an entry show a card saying this version cannot write them.
 
+An Editor's link opens its review queue. Each sync lists the submissions waiting in the mailbox that name this
+Editor's grant among their reviewers, and opens one only after checking the writer's registration against the owner's
+key, that the Editor reviews its brief (the assignment and its base digest, from the Editor's own sealed invitation),
+that the writer's assignment names this Editor, and that the envelope, its frames and its photos are the ones
+received. Each verified revision is kept in this browser, so it stays readable after the owner collects it and the
+mailbox drops its ciphertext. A revision is compared with the brief's starting content, or with an earlier revision
+the Editor decided on, across an entry's fields, a prose page's regions and a page's copy fields, its attached photos
+shown before and after. The Editor can request changes (with feedback), reject, or approve: each decision is signed
+by the Editor's device for the revision's exact submission ID and envelope digest, sealed for the owner and the
+writer, saved before it is sent, and resent with the same bytes until the mailbox takes it. A revision with a newer one
+after it in the same thread cannot be decided. The owner names the writers in the Editor's invitation, so the queue
+says whose work it is.
+
 Its page runs under a policy that allows only its own script, styles and API, `blob:` pictures and Trusted Types with
 no policy, so nothing a brief or draft holds can become markup. The script is TypeScript bundled with esbuild into
 `relay/viewer/writer.js` (`scripts/build-writer.mjs`, not committed): Wrangler's `[build]` runs it before
@@ -224,8 +237,8 @@ relay.
 `tests/unit/relay-*.test.ts` run the relay in Cloudflare's local simulator (workerd, through wrangler) as part of
 `npm test`, its R2 bucket simulated too; `relay-mailbox-store.test.ts` runs the mailbox's state machine and its
 attachments on Node's own SQLite and an in-memory blob store, with the clock in the test's hands;
-`relay-writer-browser.test.ts` drives the browser writer in headless Chromium against the simulator, playing the owner
-from Node. They need no Cloudflare account and no network. `relay/tsconfig.json` type-checks the Worker with the
+`relay-writer-browser.test.ts` drives the browser writer in headless Chromium against the simulator, a writer and an
+Editor each in a browser of their own, playing the owner from Node. They need no Cloudflare account and no network. `relay/tsconfig.json` type-checks the Worker with the
 Workers types, as part of `npm run typecheck`.
 
 ## Configuration
