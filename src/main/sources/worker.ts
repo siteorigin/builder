@@ -19,7 +19,8 @@ port.on('message', async ({ data: m }) => {
   let reply: WorkerReply;
   try {
     // Editing a Sanity source's drafts (#4651) reads and fetches nothing a sync does: no records, no pictures.
-    reply = m?.mode === 'draft' ? await runDraftRequest(m) : await runSync(m, { adapters: ADAPTERS, fetchImage: fetchSyncImage, checkHost });
+    reply =
+      m?.mode === 'draft' ? await runDraftRequest(m) : await runSync(m, { adapters: ADAPTERS, fetchImage: fetchSyncImage, checkHost });
   } catch {
     reply = { id: m?.id ?? 0, ok: false, code: 'failed' };
   }
