@@ -221,3 +221,22 @@ describe('where an insert from the command menu lands', () => {
     ).toEqual({ refused: 'Nowhere to insert' });
   });
 });
+
+describe('a block from the command menu with a Badge selected (#4135)', () => {
+  it('lands beside the Badge, as its Insert tile does, while inline content still goes inside', () => {
+    const state = createStarterState('blank', 'Badges', false);
+    const owner: OwnerRef = { kind: 'page', id: state.site.homePageId };
+    let out = applyOperations(state, [{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }]);
+    const section = out.results[0].nodeId as string;
+    out = applyOperations(out.state, [{ type: 'node.insert', owner, parentId: section, slot: 'content', primitive: 'badge' }]);
+    const badge: ElementRef = { owner, instancePath: [], nodeId: out.results[0].nodeId as string };
+    expect(insertLanding(out.state, owner, badge, { primitive: 'grid', columns: 2 })).toEqual({ where: 'after Badge' });
+    expect(insertLanding(out.state, owner, badge, { componentId: 'block.feature' })).toEqual({ where: 'after Badge' });
+    expect(insertLanding(out.state, owner, badge, { primitive: 'button' })).toEqual({ where: 'inside Badge' });
+    // In a design whose root is the Badge there is no beside: said before it is chosen.
+    const made = applyOperations(out.state, [{ type: 'component.createFromNode', owner, nodeId: badge.nodeId, name: 'Pill' }]);
+    const design: OwnerRef = { kind: 'component', id: made.results[0].definitionId as string };
+    expect(insertLanding(made.state, design, null, { primitive: 'image' })).toEqual({ refused: 'Only inline content goes there' });
+    expect(insertLanding(made.state, design, null, { primitive: 'icon' })).toMatchObject({ where: expect.any(String) });
+  });
+});

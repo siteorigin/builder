@@ -39,7 +39,7 @@ import { headCodeChange } from '@engine/head-code-review';
 import { searchServiceChange } from '@engine/search-review';
 import { consentChange } from '@pipeline/consent-review';
 import { filledSlots } from '@engine/definitions';
-import { type CoreValidation, type Diagnostic, introducedDiagnostics } from '@pipeline/validate';
+import { type CoreValidation, type Diagnostic, introducedDiagnostics, refusalText } from '@pipeline/validate';
 import { developerModeRefusal } from '@pipeline/developer-mode';
 import { CONTENT_MODE_UNLOCK, contentModeOn, contentModeRefusal } from '@pipeline/content-mode';
 import { libraryFiles } from './asset-files';
@@ -2505,6 +2505,8 @@ export class ProjectSession extends EventEmitter {
           }
           // An import is checked place by place: a problem in what it brings is new even if another component has the same.
           let introduced: Diagnostic[];
+          // The project as the step whose problems are said leaves it.
+          let refusedAt = next;
           const validating = perf.span('session.validateState');
           try {
             introduced = importing
@@ -2514,11 +2516,13 @@ export class ProjectSession extends EventEmitter {
             const asked: ReadonlyArray<{ type: string; definitionId?: unknown }> = ops;
             introduced = introduced.filter((d) => !madeRequiredBy(this.state, next, asked, d));
             // Each step is one Undo can go back to: none may leave a problem the step before it did not have.
-            for (let i = 0; stepStates && !introduced.length && i < stepStates.length; i++)
+            for (let i = 0; stepStates && !introduced.length && i < stepStates.length; i++) {
               introduced = introducedDiagnostics(
                 this.savingProblems(i ? stepStates[i - 1] : this.state),
                 this.savingProblems(stepStates[i])
               );
+              refusedAt = stepStates[i];
+            }
           } catch (e) {
             if (!importing) throw e;
             return {
@@ -2538,7 +2542,7 @@ export class ProjectSession extends EventEmitter {
               revision: this.revision,
               error: {
                 code: 'VALIDATION_FAILED',
-                message: introduced.map((d) => d.message).join(' '),
+                message: refusalText(refusedAt, introduced),
                 recoverable: true,
                 details: introduced
               }

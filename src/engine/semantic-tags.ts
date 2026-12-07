@@ -594,11 +594,20 @@ function cardProblem(structure: Structure, owner: OwnerRef, nodeId: string, tag:
  * container, which holds only inline content: there, inserted text is inline text.
  */
 export function insertsInline(state: ProjectState, owner: OwnerRef, parentId: string, slot?: string): boolean {
+  return inlineHolder(state, owner, parentId, slot) !== null;
+}
+
+/**
+ * The inline-only container content placed in `parentId` (in its `slot`, for a placed component) renders inside, as
+ * insertsInline reads it: 'p' for a paragraph container (named first, as the stricter), 'span' for a span container,
+ * null for neither.
+ */
+export function inlineHolder(state: ProjectState, owner: OwnerRef, parentId: string, slot?: string): 'p' | 'span' | null {
   const structure = new Structure(state);
   const reader = new Reader(structure);
   const ctx = structure.ctx(owner, getTree(state, owner));
   const node = Object.hasOwn(ctx.tree.nodes, parentId) ? ctx.tree.nodes[parentId] : undefined;
-  if (!node) return false;
+  if (!node) return null;
   let around: Around[] = [];
   if (node.kind === 'element') around = [{ ctx, id: parentId }, ...structure.ancestors(ctx, parentId)];
   else if (node.kind === 'repeat' || node.kind === 'slot') around = structure.ancestors(ctx, parentId);
@@ -607,7 +616,26 @@ export function insertsInline(state: ProjectState, owner: OwnerRef, parentId: st
     for (const outlet of Object.values(inner?.tree.nodes ?? {}))
       if (inner && outlet.kind === 'slot' && outlet.slot === slot) around.push(...structure.ancestors(inner, outlet.id));
   }
-  return around.some((a) => some(reader.around(a).tags, ['p', 'span']));
+  const tags = around.map((a) => reader.around(a).tags);
+  return tags.some((t) => some(t, ['p'])) ? 'p' : tags.some((t) => some(t, ['span'])) ? 'span' : null;
+}
+
+/**
+ * Whether a placement of `def` renders only inline content, so a paragraph or span container can hold it: what its
+ * design's root renders, and everything else the design shows, as the nesting rules read a placed component. `def`
+ * need not be installed yet (a theme's component, before its first placement): the components it places are read
+ * from the project.
+ */
+export function placementInline(state: ProjectState, def: ComponentDefinition): boolean {
+  const known = Object.hasOwn(state.components, def.id) ? state.components[def.id] : undefined;
+  const read = known === def ? state : { ...state, components: { ...state.components, [def.id]: def } };
+  const reader = new Reader(new Structure(read));
+  const inner = reader.structure.defCtx(def.id);
+  if (!inner) return false;
+  // Read as a placement of it would be, through any component its root places in turn.
+  const probe: GraphNode = { id: '', kind: 'instance', definitionId: def.id, props: {} };
+  const r = reader.rendered(inner, probe);
+  return inline(r) && (r?.via ?? []).every((d) => reader.designInline(d));
 }
 
 /**

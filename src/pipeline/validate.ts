@@ -247,6 +247,50 @@ export function introducedDiagnostics(before: readonly Diagnostic[], after: read
   });
 }
 
+/** The nesting rules a block breaks by sitting in a paragraph or span container: everything inside it breaks the same one. */
+const INLINE_RULES = ['in-paragraph', 'in-span'];
+
+/**
+ * What a refused change is told, from the problems it would bring in (see introducedDiagnostics), in `after`, the
+ * project as the change would leave it: each one's message, but a block inside a paragraph or span container only once
+ * for all it holds. A layout put inside a Badge is named by its outermost element, not again for each column inside
+ * it, when the change brings that one in too.
+ */
+export function refusalText(after: ProjectState, introduced: readonly Diagnostic[]): string {
+  const key = (d: Diagnostic, nodeId: string, rule: string) => `${d.owner?.kind ?? ''}:${d.owner?.id ?? ''}|${nodeId}|${rule}`;
+  const ruleOf = (d: Diagnostic) =>
+    d.code === 'TAG_NESTING' && d.nodeId !== undefined ? INLINE_RULES.find((r) => d.site === `${d.nodeId}|${r}`) : undefined;
+  const broken = new Set(introduced.flatMap((d) => (ruleOf(d) ? [key(d, d.nodeId!, ruleOf(d)!)] : [])));
+  // Each document's parents, read only when a problem in it could be held by another.
+  const parents = new Map<string, Map<string, string>>();
+  const parentsIn = (owner: { kind: string; id: string }) => {
+    const k = `${owner.kind}:${owner.id}`;
+    let map = parents.get(k);
+    if (!map) {
+      map = new Map();
+      const tree = allTrees(after).find((t) => t.owner.kind === owner.kind && t.owner.id === owner.id)?.tree;
+      for (const n of Object.values(tree?.nodes ?? {})) for (const list of childLists(n)) for (const id of list.ids) map.set(id, n.id);
+      parents.set(k, map);
+    }
+    return map;
+  };
+  const held = (d: Diagnostic) => {
+    const rule = ruleOf(d);
+    if (!rule || !d.owner) return false;
+    const up = parentsIn(d.owner);
+    const seen = new Set<string>();
+    for (let p = up.get(d.nodeId!); p !== undefined && !seen.has(p); p = up.get(p)) {
+      if (broken.has(key(d, p, rule))) return true;
+      seen.add(p);
+    }
+    return false;
+  };
+  return introduced
+    .filter((d) => !held(d))
+    .map((d) => d.message)
+    .join(' ');
+}
+
 /** "Home", "Home and About", "Home, About and Contact". */
 const listed = (names: string[]) =>
   names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : (names[0] ?? '');

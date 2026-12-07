@@ -60,11 +60,11 @@ import { canDuplicate } from '../lib/duplicate-component';
 import {
   catalogueRole,
   elementWhere,
-  listPlace,
   nodeLabel,
+  placeRefusal,
   sectionWhere,
-  slotRefusal,
   slotWhere,
+  specPlace,
   whereFor,
   type InsertAt,
   type InsertRole
@@ -1767,8 +1767,9 @@ export function InsertPanel() {
           : as === 'element'
             ? { role: 'element' as const, at: elementAt }
             : insertPlan(it.spec, snap);
-      // A list goes beside a selected repeat, never into it: one list cannot hold another.
-      const list = as === 'element' ? listPlace(st, at, it.spec) : at;
+      // A list goes beside a selected repeat, never into it: one list cannot hold another. A block goes beside a
+      // selected paragraph or span container (a Badge), which holds only inline content (see specPlace).
+      const list = as === 'element' ? specPlace(st, at, it.spec) : at;
       if (list !== at) {
         p = { role, at: list, where: elementWhere(st, list) };
         plans.set(it.key, p);
@@ -1792,17 +1793,21 @@ export function InsertPanel() {
     return p;
   };
   const whereOf = (it: Item): Where => planOf(it).where;
+  /** Whether an element or block goes somewhere other than its group's line says (see specPlace). */
+  const ownPlace = (it: Item) =>
+    (it.kind === 'element' || it.kind === 'block') && it.spec.primitive !== 'slot' && planOf(it).at !== elementAt;
   /** Whether an element would go in a new Section of its own (a page with nowhere to put it): the peek's map, which
    *  shows the page's own list, leaves it out rather than show it among the sections. */
   const wrapped = (p: { role: InsertRole; at: InsertAt | null }) => p.role === 'element' && p.at?.owner.kind === 'page' && !p.at.parentId;
-  // Why a click would not put an item where it goes: a slot that does not take it, or has no room (see slotRefusal).
-  // The tile stays, since it can still be dragged somewhere else.
+  // Why a click would not put an item where it goes: a slot that does not take it, or has no room, or a place that
+  // holds only inline content with no way out of it for a block (see placeRefusal). The tile stays, since it can still
+  // be dragged somewhere else.
   const refusals = new Map<string, string | null>();
   const refusalOf = (it: Item): string | null => {
     if (!refusals.has(it.key))
       refusals.set(
         it.key,
-        it.saved || it.pattern ? null : (foreignRootRefusal(it.spec, planOf(it)) ?? slotRefusal(st, planOf(it).at, it.spec))
+        it.saved || it.pattern ? null : (foreignRootRefusal(it.spec, planOf(it)) ?? placeRefusal(st, planOf(it).at, it.spec))
       );
     return refusals.get(it.key)!;
   };
@@ -1822,9 +1827,8 @@ export function InsertPanel() {
   // and put both in one place.
   const add = async (it: Item, tile?: HTMLElement) => {
     if (adding.current) return;
-    // Said here rather than tried: the slot it would go into does not take it.
-    const refused = refusalOf(it);
-    if (refused) return void toast(`${fullName(it)} can’t go here. ${refused}`, 'error');
+    // Not tried: the tile, its tooltip and the line under the search already say why it can't go where it would.
+    if (refusalOf(it)) return;
     adding.current = true;
     clearTimeout(peekTimer.current);
     setPeek(null);
@@ -2062,11 +2066,12 @@ export function InsertPanel() {
     }
   });
   const descId = (it: Item) => `${id}-d-${it.key}`;
-  // Components, saved ones and slots each say where they go; other items share their group's line.
+  // Components, saved ones, slots and anything going somewhere other than its group (a block beside a selected Badge)
+  // each say where they go; other items share their group's line.
   const describedBy = (it: Item) =>
     refusalOf(it)
       ? descId(it)
-      : `${id}-to-${it.kind === 'component' || it.kind === 'saved' || it.spec.primitive === 'slot' ? it.key : it.kind}${it.description || it.usage ? ` ${descId(it)}` : ''}`;
+      : `${id}-to-${it.kind === 'component' || it.kind === 'saved' || it.spec.primitive === 'slot' || ownPlace(it) ? it.key : it.kind}${it.description || it.usage ? ` ${descId(it)}` : ''}`;
   // A saved component's description also says, in full, where it is used: the row shows only the start of it.
   const usageText = (u?: Usage) =>
     !u
@@ -3007,7 +3012,7 @@ export function InsertPanel() {
           {where[k] ? `${KIND_SUBJECT[k]} ${where[k]!.lead} ${placeText(where[k]!)}` : ''}
         </span>
       ))}
-      {[...mine, ...savedItems, ...slotItems].map((it) => {
+      {[...mine, ...savedItems, ...slotItems, ...elements.filter(ownPlace), ...allSections.filter(ownPlace)].map((it) => {
         const w = whereOf(it);
         return (
           <span key={it.key} id={`${id}-to-${it.key}`} hidden>

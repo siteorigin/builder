@@ -3,7 +3,7 @@ import type { ElementNode, ElementRef, InstanceNode, OwnerRef, PageDoc, ProjectS
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
-import { validateState } from '@pipeline/validate';
+import { blocksSaving, introducedDiagnostics, refusalText, validateState } from '@pipeline/validate';
 import { catalogueRole, inferredRole, placementRole } from '@engine/insert-role';
 import { findParent } from '@engine/tree';
 import { quickItems } from '../../src/renderer/src/lib/inline-insert';
@@ -18,16 +18,18 @@ import {
   insertRole,
   insertSelection,
   LAYOUT_STARTERS,
-  listPlace,
   nodeBefore,
   nodeLabel,
   placeFor,
+  placeRefusal,
   placementOf,
   sectionWhere,
+  specInline,
+  specPlace,
   whereFor,
   type InsertAt
 } from '@shared/insert-at';
-import { BASICS, basicSpec, type LayoutStarter } from '@shared/insert-search';
+import { BASICS, basicSpec, type InsertSpec, type LayoutStarter } from '@shared/insert-search';
 import { getTheme } from '@catalogue/index';
 import { projectDesign } from './fixtures/packs';
 import { SECTION } from './fixtures/insert-at-designs';
@@ -1028,7 +1030,7 @@ describe('an element inserted with a repeat selected goes inside the loop (#3117
     const p = looped();
     const at = insertAt(p.state, p.owner, 'element', ref(p.owner, p.loop));
     const spec = { primitive: 'stack' as const, loop: 'homes' };
-    const beside = listPlace(p.state, at, spec)!;
+    const beside = specPlace(p.state, at, spec)!;
     expect(beside).toEqual({ owner: p.owner, parentId: p.box, slot: undefined, index: 2 });
     const out = apply(p.state, insertOps(beside, spec, 'element'));
     expect((home(out.state).nodes[p.box] as ElementNode).children).toEqual([expect.any(String), p.loop, out.results[0].nodeId]);
@@ -1036,8 +1038,179 @@ describe('an element inserted with a repeat selected goes inside the loop (#3117
     // Put into the loop itself, the engine refuses it: what the move beside it avoids.
     expect(() => apply(p.state, insertOps(at!, spec, 'element'))).toThrow(/another list/);
     // Anything else, and anywhere else, keeps its place.
-    expect(listPlace(p.state, at, { primitive: 'heading' })).toBe(at);
+    expect(specPlace(p.state, at, { primitive: 'heading' })).toBe(at);
     const inBox = insertAt(p.state, p.owner, 'element', ref(p.owner, p.box));
-    expect(listPlace(p.state, inBox, spec)).toBe(inBox);
+    expect(specPlace(p.state, inBox, spec)).toBe(inBox);
+  });
+});
+
+describe('a block inserted with a span or paragraph container selected goes beside it, never inside (#4135)', () => {
+  /** A page whose Section holds a Stack with a Badge (a span container) in it, made as Insert makes them. */
+  function badged() {
+    let state = createStarterState('blank', 'Badges', false);
+    const owner: OwnerRef = { kind: 'page', id: state.site.homePageId };
+    let out = apply(state, [{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }]);
+    const section = out.results[0].nodeId as string;
+    out = apply(out.state, [{ type: 'node.insert', owner, parentId: section, slot: 'content', primitive: 'stack' }]);
+    const stack = out.results[0].nodeId as string;
+    out = apply(out.state, [
+      { type: 'node.insert', owner, parentId: stack, primitive: 'heading', text: 'Offers' },
+      { type: 'node.insert', owner, parentId: stack, primitive: 'badge' }
+    ]);
+    const [heading, badge] = out.results.map((r) => r.nodeId as string);
+    state = out.state;
+    const label = (home(state).nodes[badge] as ElementNode).children[0];
+    return { state, owner, section, stack, heading, badge, label };
+  }
+  const errors = (st: ProjectState) => validateState(st).filter((d) => d.severity === 'error');
+  /** Where a click on `spec`'s tile puts it, with `nodeId` selected (see insertPlan). */
+  const clicked = (st: ProjectState, owner: OwnerRef, nodeId: string | null, spec: InsertSpec) =>
+    specPlace(st, insertAt(st, owner, insertRole(st, spec), nodeId ? ref(owner, nodeId) : null, spec.definitionId), spec);
+  const BLOCKS: InsertSpec[] = [
+    { primitive: 'grid', columns: 2 },
+    { primitive: 'image' },
+    { primitive: 'stack' },
+    { primitive: 'figure' },
+    { primitive: 'divider' },
+    { primitive: 'richtext', text: '- One' },
+    { componentId: 'block.feature' }
+  ];
+  const INLINE: InsertSpec[] = [
+    { primitive: 'heading' },
+    { primitive: 'paragraph' },
+    { primitive: 'button' },
+    { primitive: 'icon' },
+    { primitive: 'badge' }
+  ];
+
+  it('puts a block just after a selected Badge, in its own list, and it lands with no problem', () => {
+    const p = badged();
+    expect(errors(p.state)).toEqual([]);
+    const beside = { owner: p.owner, parentId: p.stack, slot: undefined, index: 2 };
+    for (const spec of BLOCKS) {
+      const at = clicked(p.state, p.owner, p.badge, spec);
+      expect(at, JSON.stringify(spec)).toEqual(beside);
+      expect(placeRefusal(p.state, at, spec)).toBeNull();
+      expect(elementWhere(p.state, at)).toMatchObject({ lead: 'after', target: nodeLabel(p.state, p.owner, p.badge) });
+      const out = apply(p.state, insertOps(at!, spec, 'element'));
+      expect(errors(out.state), JSON.stringify(spec)).toEqual([]);
+      expect((home(out.state).nodes[p.stack] as ElementNode).children.indexOf(p.badge)).toBe(1);
+    }
+    // With the Badge's own label selected, the same: beside the Badge, not beside its label.
+    expect(clicked(p.state, p.owner, p.label, { primitive: 'image' })).toEqual(beside);
+  });
+
+  it('still puts text, a button, an icon and another badge inside the Badge', () => {
+    const p = badged();
+    for (const spec of INLINE) {
+      const at = clicked(p.state, p.owner, p.badge, spec);
+      expect(at, JSON.stringify(spec)).toEqual({ owner: p.owner, parentId: p.badge });
+      expect(placeRefusal(p.state, at, spec)).toBeNull();
+      const out = apply(p.state, insertOps(at!, spec, 'element'));
+      expect(errors(out.state), JSON.stringify(spec)).toEqual([]);
+      expect((home(out.state).nodes[p.badge] as ElementNode).children).toHaveLength(2);
+    }
+    // A component of the project's own made from a Badge is inline too, so it goes inside; one made from a Stack does not.
+    const made = apply(p.state, [{ type: 'component.createFromNode', owner: p.owner, nodeId: p.badge, name: 'Pill' }]);
+    const pill = made.results[0].definitionId as string;
+    expect(specInline(made.state, { definitionId: pill })).toBe(true);
+    expect(specInline(made.state, { componentId: 'block.feature' })).toBe(false);
+    const again = apply(made.state, [{ type: 'node.insert', owner: p.owner, parentId: p.stack, primitive: 'badge' }]);
+    const second = again.results[0].nodeId as string;
+    expect(clicked(again.state, p.owner, second, { definitionId: pill })).toEqual({ owner: p.owner, parentId: second });
+    expect(errors(apply(again.state, insertOps({ owner: p.owner, parentId: second }, { definitionId: pill }, 'element')).state)).toEqual(
+      []
+    );
+  });
+
+  it('goes beside the outermost paragraph container around a selected Badge, before a figure’s caption', () => {
+    const p = badged();
+    // The Stack made a paragraph container, holding inline text and the Badge, with a Container after it.
+    const para = apply(p.state, [
+      { type: 'node.insert', owner: p.owner, parentId: p.section, slot: 'content', primitive: 'container' },
+      { type: 'node.setContent', owner: p.owner, nodeId: p.heading, field: 'tag', value: 'strong' },
+      { type: 'node.setContent', owner: p.owner, nodeId: p.stack, field: 'tag', value: 'p' }
+    ]);
+    expect(errors(para.state)).toEqual([]);
+    const after = { owner: p.owner, parentId: p.section, slot: 'content', index: 1 };
+    expect(clicked(para.state, p.owner, p.badge, { primitive: 'image' })).toEqual(after);
+    expect(clicked(para.state, p.owner, p.label, { primitive: 'grid', columns: 2 })).toEqual(after);
+    expect(clicked(para.state, p.owner, p.stack, { primitive: 'grid', columns: 2 })).toEqual(after);
+    // Inline content still goes in.
+    expect(clicked(para.state, p.owner, p.stack, { primitive: 'button' })).toEqual({ owner: p.owner, parentId: p.stack });
+    // A Badge in a figure goes before the figure's caption, and a block beside it stays before the caption too.
+    const fig = apply(p.state, [{ type: 'node.insert', owner: p.owner, parentId: p.stack, primitive: 'figure' }]);
+    const figure = fig.results[0].nodeId as string;
+    const inFig = apply(
+      fig.state,
+      insertOps(insertAt(fig.state, p.owner, 'element', ref(p.owner, figure))!, { primitive: 'badge' }, 'element')
+    );
+    const figBadge = inFig.results[0].nodeId as string;
+    const kids = (home(inFig.state).nodes[figure] as ElementNode).children;
+    expect(kids.indexOf(figBadge)).toBe(kids.length - 2);
+    const at = clicked(inFig.state, p.owner, figBadge, { primitive: 'image' })!;
+    expect(at).toEqual({ owner: p.owner, parentId: figure, slot: undefined, index: kids.length - 1 });
+    expect(errors(apply(inFig.state, insertOps(at, { primitive: 'image' }, 'element')).state)).toEqual([]);
+  });
+
+  it('says up front why a block can’t go into a design whose root is a span container, where there is no beside', () => {
+    const p = badged();
+    const made = apply(p.state, [{ type: 'component.createFromNode', owner: p.owner, nodeId: p.badge, name: 'Pill' }]);
+    const design: OwnerRef = { kind: 'component', id: made.results[0].definitionId as string };
+    const root = made.state.components[design.id].tree!.rootIds[0];
+    for (const spec of BLOCKS) {
+      const at = clicked(made.state, design, null, spec);
+      expect(at, JSON.stringify(spec)).toEqual({ owner: design, parentId: root });
+      expect(placeRefusal(made.state, at, spec)).toBe(
+        'It would be inside a span container, which holds only inline text, buttons, links and icons.'
+      );
+    }
+    // Even with its label selected: nothing goes beside the design's one root.
+    expect(
+      clicked(made.state, design, (made.state.components[design.id].tree!.nodes[root] as ElementNode).children[0], { primitive: 'image' })
+    ).toMatchObject({
+      owner: design,
+      parentId: root
+    });
+    for (const spec of INLINE) expect(placeRefusal(made.state, clicked(made.state, design, null, spec), spec)).toBeNull();
+  });
+
+  it('a collection list goes beside the Badge too', () => {
+    const p = badged();
+    const withList = apply(p.state, [
+      {
+        type: 'collection.create',
+        collectionId: 'news',
+        name: 'News',
+        kind: 'structured',
+        route: '/news/',
+        fields: {}
+      } as EditOperation
+    ]);
+    const spec: InsertSpec = { primitive: 'stack', loop: 'news' };
+    const at = clicked(withList.state, p.owner, p.badge, spec)!;
+    expect(at).toEqual({ owner: p.owner, parentId: p.stack, slot: undefined, index: 2 });
+    expect(errors(apply(withList.state, insertOps(at, spec, 'element')).state)).toEqual([]);
+  });
+
+  it('a refusal that does happen names the layout once, not once for each column inside it', () => {
+    const p = badged();
+    const spec: InsertSpec = { primitive: 'grid', columns: 2 };
+    // Put inside the Badge anyway (as a drop or the assistant can ask), the change is refused.
+    const out = apply(p.state, insertOps({ owner: p.owner, parentId: p.badge }, spec, 'element'));
+    const saving = (st: ProjectState) => validateState(st, { sectionLinks: false }).filter(blocksSaving);
+    const introduced = introducedDiagnostics(saving(p.state), saving(out.state));
+    expect(introduced.map((d) => d.site?.split('|')[1])).toEqual(['in-span', 'in-span', 'in-span']);
+    expect(refusalText(out.state, introduced)).toBe(
+      'Home: “Columns” can’t go inside a span container, which holds only inline text, buttons, links and icons.'
+    );
+    // Two blocks side by side are each named.
+    const two = apply(p.state, [
+      { type: 'node.insert', owner: p.owner, parentId: p.badge, primitive: 'image' },
+      { type: 'node.insert', owner: p.owner, parentId: p.badge, primitive: 'divider' }
+    ]);
+    const both = introducedDiagnostics(saving(p.state), saving(two.state));
+    expect(both.filter((d) => d.code === 'TAG_NESTING')).toHaveLength(2);
+    expect(refusalText(two.state, both)).toBe(both.map((d) => d.message).join(' '));
   });
 });

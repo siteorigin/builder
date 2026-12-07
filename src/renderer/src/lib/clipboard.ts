@@ -31,7 +31,7 @@ import { markArrival } from './arrival';
 import { isRemoteShell } from './remote-session';
 import { isVersionOf, originOf, themeCopyHere, themeCopyRefusal } from '@shared/component-lineage';
 import { catalogueDefinition } from '@engine/install';
-import { insertAt, insertOps, insertRole, insertSelection, listPlace, placementOf, slotRefusal } from '@shared/insert-at';
+import { insertAt, insertOps, insertRole, insertSelection, placeRefusal, placementOf, specPlace } from '@shared/insert-at';
 import { layerRef } from './layer-set';
 import type { InsertSpec } from '@shared/insert-search';
 import { refLabel, treeFor } from '@shared/model';
@@ -443,8 +443,8 @@ async function pasteCopied(latest: Copied, opening: string, follow: boolean) {
  * Where a fresh placement of the component `definitionId` goes for a Paste (#3467), with the editor as `s` has it
  * (`spec` names it by its theme's componentId when this project doesn't have it yet, #3480):
  * where its Insert tile would put it, by its role (a section, or a block that goes inside one), the selection and a
- * slot picked for Insert (see insertPlan). Why it can't go there, when the slot refuses it; null `at` when there is
- * nowhere for it.
+ * slot picked for Insert (see insertPlan). Why it can't go there, when the place refuses it (see placeRefusal); null
+ * `at` when there is nowhere for it.
  */
 export function componentPastePlace(
   definitionId: string,
@@ -458,8 +458,8 @@ export function componentPastePlace(
   // list, whatever the original's role: never inside the version's slot, nor after the section holding it. A slot
   // picked for Insert keeps its own place.
   const beside = s.slotTarget ? null : versionBeside(state, owner, s.selection, definitionId);
-  const at = beside ?? listPlace(state, insertAt(state, owner, insertRole(state, spec), s.selection, definitionId, s.slotTarget), spec);
-  return { at, refusal: slotRefusal(state, at, spec) };
+  const at = beside ?? specPlace(state, insertAt(state, owner, insertRole(state, spec), s.selection, definitionId, s.slotTarget), spec);
+  return { at, refusal: placeRefusal(state, at, spec) };
 }
 
 /** The place just after the placement of the author's own version of `definitionId` the selection is on (see isVersionOf), if it is on one. */
