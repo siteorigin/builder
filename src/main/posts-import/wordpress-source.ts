@@ -1331,15 +1331,17 @@ function wordpressFolders(options: ReadonlyMap<string, string> | undefined): Wor
   const indexed = /^\/*index\.php/.test(structure);
   // WP_Rewrite's root: what an address without the front starts with.
   const root = indexed ? 'index.php/' : '';
+  // Joined as WP_Rewrite joins them, with nothing between (`/blog/` and `category`, `` and `/thema`).
   const folder = (base: string, own: string): string | null => {
     const chosen = base.trim();
-    const parts = `${chosen && !indexed ? root : front}/${chosen || own}`.split('/').filter(Boolean).map(decodeSlug);
+    const parts = `${chosen && !indexed ? root : front}${chosen || own}`.split('/').filter(Boolean).map(decodeSlug);
     return parts.length && parts.every((p) => !p.includes('/') && p !== '.' && p !== '..') ? parts.join('/') : null;
   };
-  const category = folder(options.get('category_base') ?? '', 'category');
-  const tag = folder(options.get('tag_base') ?? '', 'tag');
-  const author = folder('', 'author');
-  return category && tag && author ? { category, tag, author } : null;
+  return {
+    category: folder(options.get('category_base') ?? '', 'category'),
+    tag: folder(options.get('tag_base') ?? '', 'tag'),
+    author: folder('', 'author')
+  };
 }
 
 /**

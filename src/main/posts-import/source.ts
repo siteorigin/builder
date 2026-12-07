@@ -346,11 +346,14 @@ export interface SourceSettings {
   front?: 'page' | 'posts';
 }
 
-/** The folders of a WordPress site's archives under its installation, each its parts joined by `/`, never empty. */
+/**
+ * The folders of a WordPress site's archives under its installation, each its parts joined by `/`, never empty; null
+ * for one no address can spell (a base that reads as two parts once decoded), whose archives have none to keep.
+ */
 export interface WordPressFolders {
-  category: string;
-  tag: string;
-  author: string;
+  category: string | null;
+  tag: string | null;
+  author: string | null;
 }
 
 export interface ParsedSource {

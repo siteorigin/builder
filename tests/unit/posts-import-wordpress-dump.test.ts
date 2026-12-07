@@ -716,6 +716,18 @@ describe('a WordPress database dump read into the site model (#3700)', () => {
       '/index.php/schlagwort/bread/',
       '/index.php/author/sam/'
     ]);
+    // The front joined to WordPress's folders as WordPress joins them, with nothing put between.
+    expect((await redirectsOf('/journal%postname%/', [['category_base', '']])).kept.map(([from]) => from)).toEqual([
+      '/journalcategory/news/events/',
+      '/journalcategory/events/',
+      '/journalcategory/news/',
+      '/journaltag/bread/',
+      '/journalauthor/sam/'
+    ]);
+    // A base no route spells as the old site did is said to be lost, never kept at another spelling; the rest are kept.
+    const spaced = await redirectsOf('/%postname%/', [['category_base', '/les%20themes']]);
+    expect(spaced.lost).toEqual(['/les themes/news/events/', '/les themes/events/', '/les themes/news/']);
+    expect(spaced.kept.map(([from]) => from)).toEqual(['/tag/bread/', '/author/sam/']);
     // Plain addresses (`/?cat=2`) have no archive addresses to keep.
     const plain = await redirectsOf('', bases);
     expect([plain.kept, plain.lost]).toEqual([[], []]);
