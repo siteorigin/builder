@@ -99,8 +99,13 @@ export async function applyPageProposal(
     r.conflicts?.length ? { status: 'conflict', reason: r.problem, conflicts: r.conflicts } : { status: 'refused', reason: r.problem };
   // Checked against the page before any picture is written, as the save will check it: each attached picture stands
   // in for the library record it will be, so a proposal the page moved on from, or one the save would refuse, costs
-  // the library nothing.
-  const stand = attachments.map((id, i): AssetRecord => ({ ...STAND_IN, id: `as_pending${i}`, hash: id }));
+  // the library nothing. Each stand-in is named for its attachment, which no library record is.
+  const stand = attachments.map((id): AssetRecord => ({
+    ...STAND_IN,
+    id: `as_attachment_${id}`,
+    file: `static/assets/${id}.png`,
+    hash: id
+  }));
   const first = host.state();
   const tried = await compilePageProposal(first, proposal, new Map(attachments.map((id, i) => [id, stand[i].id])), create);
   if (!tried.ok) return answer(tried);
@@ -131,7 +136,8 @@ export async function applyPageProposal(
     if (!existing) {
       added.push(record);
       known.push(record);
-    } else reused.set(record.id, record.hash);
+      // The library's already, not one this proposal brought (the same picture attached twice).
+    } else if (!added.some((a) => a.id === record.id)) reused.set(record.id, record.hash);
     promoted.set(attachmentId, record.id);
   }
   const assetOps = added.map((asset) => ({ type: 'asset.add', asset }) as EditOperation);
@@ -162,7 +168,7 @@ const refusal = (message: string): ToolError => ({ code: 'CANCELLED', message, r
 const STAND_IN: AssetRecord = {
   id: 'as_pending',
   name: 'Picture',
-  file: 'pending.png',
+  file: 'static/assets/pending.png',
   mime: 'image/png',
   bytes: 1,
   hash: '',
