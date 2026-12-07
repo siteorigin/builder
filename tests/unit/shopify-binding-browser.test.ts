@@ -58,6 +58,7 @@ window.__site(undefined);
 // Where the editor was sent, and who it is for: a read-only project, a live session's guest.
 window.__where = () => ({ leftTab: useStore.getState().leftTab, group: useStore.getState().siteSettingsGroup });
 window.__access = (readOnly, remote) => flushSync(() => useStore.setState((s) => ({ snapshot: { ...s.snapshot, readOnly }, remote: remote ?? { phase: 'idle', ended: null } })));
+window.__editing = (editingMode) => flushSync(() => useStore.setState((s) => ({ snapshot: { ...s.snapshot, state: { ...s.snapshot.state, manifest: { editingMode } } } })));
 const root = createRoot(document.getElementById('root'));
 root.render(h(Host));
 // The whole Inspector, over a project of the test's own.
@@ -256,10 +257,15 @@ describe.skipIf(!browserInstalled)('the Inspector’s Shopify product field (#32
     const go = page.getByRole('button', { name: 'Open Shopify store settings' });
     await go.click();
     expect(await page.evaluate('window.__where()')).toEqual({ leftTab: 'site', group: 'commerce' });
-    // A read-only project, or a live session's guest (the store is the host's), is told where and nothing more.
+    // A read-only project, or a live session's guest (the store is the host's), is told where and nothing more; Content
+    // mode, why Site settings is shut, as Site settings itself says.
     await page.evaluate('window.__access(true)');
     await page.getByText(words).waitFor();
     expect(await go.count()).toBe(0);
+    await page.evaluate(`window.__access(false); window.__editing('content')`);
+    await page.getByText(`${words} The site’s settings are part of how it is set up.`).waitFor();
+    expect(await go.count()).toBe(0);
+    await page.evaluate(`window.__editing('design')`);
     await page.evaluate(`window.__access(false, { phase: 'admitted', joinId: 'join-1', role: 'collaborator' })`);
     await page.getByText('Ask the host to connect a Shopify store to the site, then choose a product.').waitFor();
     expect(await go.count()).toBe(0);

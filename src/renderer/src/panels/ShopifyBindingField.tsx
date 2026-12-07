@@ -6,7 +6,8 @@ import { isShopifyConnection, shopifyBindingProblem, type ShopifyBinding } from 
 import type { CatalogueKind } from '@shared/storefront/routes';
 import type { ProjectState, ShopifyBindingProp } from '@shared/types';
 import { Spinner, useLockedFields } from '../components/ui';
-import { openSiteSettings, siteSettingsGroupShown } from '../lib/site-settings';
+import { contentMode } from '../lib/content-mode';
+import { openSiteSettings, SITE_SETTINGS_CONTENT_MODE, siteSettingsGroupShown } from '../lib/site-settings';
 import { api, getState, useStore, type PendingEdit } from '../store';
 
 type Item = Extract<ShopifyCatalogueResult, { ok: true }>['items'][number];
@@ -29,11 +30,13 @@ const CONNECT_CONTROL = '.shopify-connect [role="radio"][aria-checked="true"]';
 /**
  * What a Shopify product or collection field, or a list of them, says while the site has no store (#4225): where one is
  * connected, and a way straight there while this editor can open it. A live session's guest never can (the store is kept
- * on the host's computer), and Content mode or a read-only project keeps Site settings shut, so those are told where
- * alone. `id` names the words, which describe the control they are for; `before` comes ahead of them.
+ * on the host's computer), Content mode keeps Site settings shut (and says why, as Site settings itself would), and a
+ * read-only project can't connect one, so those are told where alone. `id` names the words, which describe the control
+ * they are for; `before` comes ahead of them.
  */
 export function ConnectStoreNote({ id, then, before }: { id?: string; then: string; before?: string }) {
   const guest = useStore((s) => s.remote.phase === 'admitted');
+  const locked = useStore((s) => contentMode(s.snapshot));
   const opens = useStore((s) => !s.snapshot?.readOnly && siteSettingsGroupShown('commerce', s));
   return (
     <p className="field-hint insp-note">
@@ -42,6 +45,7 @@ export function ConnectStoreNote({ id, then, before }: { id?: string; then: stri
         {guest
           ? `Ask the host to connect a Shopify store to the site, then ${then}.`
           : `Connect a Shopify store to the site in Site settings > Shopify store, then ${then}.`}
+        {!guest && locked && ` ${SITE_SETTINGS_CONTENT_MODE}`}
       </span>
       {opens && (
         <>
