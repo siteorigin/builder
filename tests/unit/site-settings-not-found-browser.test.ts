@@ -146,6 +146,21 @@ describe.skipIf(!browserInstalled)('Site settings’ Not-found page (#2174)', { 
   const addLink = () => page.locator('#site-not-found-add-link');
   const saved = () => page.evaluate('window.calls.flatMap((c) => c.operations).map((o) => o.notFoundLinks)');
 
+  it('puts the preview after every setting of the card in the document, matching where it shows (#4088)', async () => {
+    await open(createStarterState('blank', 'Test Studio', false));
+    const lastInCard = await page.evaluate(`(() => {
+      const section = document.querySelector("[data-section='site-not-found']");
+      const figure = section.querySelector('figure.nf-preview');
+      const control = section.querySelector('#site-not-found-preview');
+      const follows = (a, b) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+      return {
+        afterButton: follows(control, figure),
+        nothingAfter: ![...section.querySelectorAll('input, select, button, textarea')].some((e) => follows(figure, e))
+      };
+    })()`);
+    expect(lastInCard).toEqual({ afterButton: true, nothingAfter: true });
+  });
+
   it('saves the wording typed in Heading as the site’s not-found heading, and shows it in the card', async () => {
     await open(createStarterState('blank', 'Test Studio', false));
     await page.getByRole('textbox', { name: 'Heading' }).fill('Lost?');

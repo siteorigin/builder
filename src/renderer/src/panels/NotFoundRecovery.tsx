@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import type { NotFoundLink, ProjectState } from '@shared/types';
 import { isHomeVersion, siteDirection, siteLanguage } from '@shared/languages';
 import {
@@ -374,11 +374,14 @@ const pickerName = (code: string) => (languageName(code) !== code ? `${languageN
 export function NotFoundFields({
   state,
   onCommit,
-  say
+  say,
+  children
 }: {
   state: ProjectState;
   onCommit: (language: string, key: NotFoundTextKey, value: string) => unknown;
   /** Said in the workspace's status region. */ say: (text: string) => void;
+  /** The card's other settings, read before the picture that sums them up. */
+  children?: ReactNode;
 }) {
   const { site } = state;
   const siteCode = siteLanguage(site);
@@ -450,6 +453,7 @@ export function NotFoundFields({
           }}
         />
       ))}
+      {children}
       <figure className="nf-preview" aria-label="How the page reads">
         <figcaption className="ss-group-label">How the page reads</figcaption>
         <div className="nf-page" lang={language} dir={choice.dir}>
