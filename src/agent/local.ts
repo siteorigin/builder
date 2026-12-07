@@ -19,10 +19,10 @@ import type {
   ModelCapabilities,
   ModelErrorCode,
   ModelEvent,
+  ModelImage,
   StopReason,
   ToolCall,
-  ToolDefinition,
-  ToolImage
+  ToolDefinition
 } from './types';
 import type { JsonSchema } from './strict-schema';
 import { redact } from './types';
@@ -38,6 +38,7 @@ import {
 } from './constrained';
 import { localModelProfile, localWindow, thinksInPrompt, type LocalModelProfile } from '@shared/local-models';
 import { MIN_OUTPUT_TOKENS, WORKING_WINDOW_TOKENS } from './budget';
+import { noVisionMessage } from './models';
 import { safeJson, SseParser } from './sse';
 
 /** A loaded model can take minutes to read a long prompt before its first token. */
@@ -147,6 +148,7 @@ type LocalError = {
   context?: ReturnType<typeof contextOverflow>;
   setup?: 'server' | 'chat';
   stalled?: true;
+  noVision?: true;
 };
 type TurnResult =
   | { kind: 'done'; event: Extract<ModelEvent, { type: 'done' }> }
@@ -178,10 +180,13 @@ function joined(a: ChatMessage['content'], b: ChatMessage['content']): ChatMessa
   return [...first, ...second];
 }
 
-/** A tool result's picture as a Chat Completions part. */
-function imagePart(image: ToolImage): ContentPart {
+/** A picture as a Chat Completions part. */
+function imagePart(image: ModelImage): ContentPart {
   return { type: 'image_url', image_url: { url: `data:${image.mediaType};base64,${image.data}` } };
 }
+
+/** Whether a message as sent carries a picture. */
+const showsPicture = (m: ChatMessage) => Array.isArray(m.content) && m.content.some((p) => p.type === 'image_url');
 
 const CANCELLED: LocalError = { code: 'cancelled', message: 'Canceled' };
 
@@ -634,7 +639,9 @@ export class LocalAdapter implements AgentModelAdapter {
     };
     for (const it of items) {
       if (it.kind !== 'tool_result') showPictures();
-      if (it.kind === 'user') out.push({ role: 'user', content: it.text });
+      if (it.kind === 'user')
+        // A picture the message shows (#4261) leads it, then its text; streamTurn refuses one this model can't see.
+        out.push({ role: 'user', content: it.image && this.vision ? [imagePart(it.image), { type: 'text', text: it.text }] : it.text });
       else if (it.kind === 'assistant') {
         // A finish is replayed as an envelope too, so a repair turn still shows the format the model must use.
         const envelope = constrained ? (it.providerData as { envelope?: string } | undefined)?.envelope : undefined;
@@ -681,10 +688,12 @@ export class LocalAdapter implements AgentModelAdapter {
   }
 
   private body(req: CanonicalModelRequest, constrained: boolean, corrections: ChatMessage[], replyCap = Infinity): Record<string, unknown> {
+    // A request with no instructions (a picture read on its own, #4261) sends no empty system message.
+    const system = constrained ? req.system + envelopeInstructions(req.tools) : req.system;
     const body: Record<string, unknown> = {
       model: req.model,
       messages: alternate([
-        { role: 'system', content: constrained ? req.system + envelopeInstructions(req.tools) : req.system },
+        ...(system ? [{ role: 'system' as const, content: system }] : []),
         ...this.messages(req.items, constrained),
         ...corrections
       ]),
@@ -722,14 +731,13 @@ export class LocalAdapter implements AgentModelAdapter {
   }
 
   /**
-   * Whether a failed request was refused for the picture it carried (#3864): its error names images, or the message
-   * content a picture made a list of parts, rather than an option the server can do without, or the context's size.
-   * llama.cpp answers a model loaded without its vision part with a 500. A refused key, a busy server or one still
-   * loading keeps its own handling, whatever it says.
+   * Whether a failed request was refused for the picture it carried (#3864, #4261), a tool result's or a message's own:
+   * its error names images, or the message content a picture made a list of parts, rather than an option the server can
+   * do without, or the context's size. llama.cpp answers a model loaded without its vision part with a 500. A refused
+   * key, a busy server or one still loading keeps its own handling, whatever it says.
    */
-  private refusesPicture(status: number, body: string, sent: ChatMessage[], items: CanonicalItem[]): boolean {
-    if (![400, 404, 415, 422, 500].includes(status) || !this.vision || !items.some((it) => it.kind === 'tool_result' && !!it.image))
-      return false;
+  private refusesPicture(status: number, body: string, sent: ChatMessage[]): boolean {
+    if (![400, 404, 415, 422, 500].includes(status) || !sent.some(showsPicture)) return false;
     const text = serverMessage(body);
     const param = serverParam(body);
     if (CONTEXT_FULL.test(text) || /loading/i.test(text) || /^(?:response_format|stream_options)\b/.test(param)) return false;
@@ -783,6 +791,11 @@ export class LocalAdapter implements AgentModelAdapter {
       if (event.setup) this.opts.onCheck?.({ ok: false, stage: event.setup, message: event.message });
       return event;
     };
+    // A picture the message shows is refused, never sent as its text alone, to a model that takes none (#4261).
+    if (!this.vision && req.items.some((it) => it.kind === 'user' && it.image)) {
+      yield fail({ code: 'invalid_request', message: noVisionMessage('local', req.model || this.endpoint.model), noVision: true });
+      return;
+    }
     if (!this.url.ok) {
       yield fail({ code: 'invalid_request', message: this.url.message, setup: 'server' });
       return;
@@ -847,11 +860,13 @@ export class LocalAdapter implements AgentModelAdapter {
       }
       if (result.kind === 'http') {
         // A picture the server will not take is the run's to leave out (#3864): it asks the same step again without it.
-        if (this.refusesPicture(result.status, result.body, body.messages as ChatMessage[], req.items)) {
+        // A request that is only about the picture (#4261) learns the model can't see it.
+        if (this.refusesPicture(result.status, result.body, body.messages as ChatMessage[])) {
           yield fail(
             {
               code: 'invalid_request',
-              message: `The local server would not take the image: ${serverMessage(result.body, this.endpoint.apiKey) || `status ${result.status}`}`
+              message: `The local server would not take the image: ${serverMessage(result.body, this.endpoint.apiKey) || `status ${result.status}`}`,
+              noVision: true
             },
             corrections.length > 0
           );

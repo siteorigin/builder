@@ -12,7 +12,7 @@ import type {
 import { checkFailure, classifyHttpError, stableToolCount, systemParts, withoutEnv } from './types';
 import type { ProviderTestResult } from '@shared/api';
 import { wireSchema } from './wire-schema';
-import { modelInfo, modelSees } from './models';
+import { modelInfo, modelSees, noVisionMessage } from './models';
 
 /** A prompt cache breakpoint, kept for five minutes from its last read: a run's turns are seconds apart. */
 const CACHED = { cache_control: { type: 'ephemeral' as const } };
@@ -74,9 +74,17 @@ export class AnthropicAdapter implements AgentModelAdapter {
     const messages: Array<{ role: 'user' | 'assistant'; content: unknown }> = [];
     for (const it of req.items) {
       if (it.kind === 'user') {
+        // A picture the message shows (#4261) leads it, then its text, as Anthropic advises; streamTurn refuses one this
+        // model can't see.
+        const blocks = [
+          ...(it.image && sees
+            ? [{ type: 'image', source: { type: 'base64', media_type: it.image.mediaType, data: it.image.data } }]
+            : []),
+          { type: 'text', text: it.text }
+        ];
         const last = messages[messages.length - 1];
-        if (last?.role === 'user' && Array.isArray(last.content)) (last.content as unknown[]).push({ type: 'text', text: it.text });
-        else messages.push({ role: 'user', content: [{ type: 'text', text: it.text }] });
+        if (last?.role === 'user' && Array.isArray(last.content)) (last.content as unknown[]).push(...blocks);
+        else messages.push({ role: 'user', content: blocks });
       } else if (it.kind === 'assistant') {
         const content = Array.isArray(it.providerData)
           ? it.providerData
@@ -109,6 +117,11 @@ export class AnthropicAdapter implements AgentModelAdapter {
   }
 
   async *streamTurn(req: CanonicalModelRequest, signal: AbortSignal, note?: (n: AdapterNote) => void): AsyncIterable<ModelEvent> {
+    // A picture the message shows is refused, never sent as its text alone, to a model the app can't tell sees it (#4261).
+    if (req.items.some((it) => it.kind === 'user' && it.image) && !modelSees('anthropic', req.model)) {
+      yield { type: 'error', code: 'invalid_request', message: noVisionMessage('anthropic', req.model), noVision: true };
+      return;
+    }
     for (let attempt = 0; ; attempt++) {
       let text = '';
       let yielded = false;

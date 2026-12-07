@@ -3,6 +3,7 @@ import { retryAfter, serviceFailure, SiteOriginAdapter, SiteOriginAuthError, tes
 import type { CanonicalModelRequest, ModelEvent } from '@agent/types';
 import { SITEORIGIN_AI_MODEL, serviceOrigin, type ServiceCheck } from '@shared/siteorigin-ai';
 import { modelProfile, modelSees } from '@agent/models';
+import { readImage } from '@agent/read-image';
 
 const ORIGIN = 'http://127.0.0.1:9999';
 const enc = new TextEncoder();
@@ -242,6 +243,30 @@ describe('a streamed turn', () => {
     const fetch = vi.fn();
     const events = await run(new SiteOriginAdapter({ origin: ORIGIN, auth: a, fetch }), request({ model: 'gpt-6.2-sol' }));
     expect(events).toEqual([{ type: 'error', code: 'invalid_request', message: expect.stringMatching(/serves Qwen 4 35B-A4B only/) }]);
+    expect(a.asked).toBe(0);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+});
+
+describe('a picture in a request of its own (#4261)', () => {
+  const ask = { instruction: 'Describe this picture for its alt text.', image: { mediaType: 'image/png' as const, data: 'iVBORw0K' } };
+
+  it('is refused as text-only before a session is asked for, through readImage or the adapter', async () => {
+    const a = auth();
+    const fetch = vi.fn();
+    const adapter = new SiteOriginAdapter({ origin: ORIGIN, auth: a, fetch });
+    expect(await readImage({ adapter, model: SITEORIGIN_AI_MODEL.id, provider: 'siteorigin' }, ask, new AbortController().signal)).toEqual({
+      ok: false,
+      reason: 'no-vision',
+      message: expect.stringMatching(/free SiteOrigin AI model reads text only/)
+    });
+    const events = await run(
+      adapter,
+      request({ system: '', tools: [], items: [{ kind: 'user', text: ask.instruction, image: ask.image }] })
+    );
+    expect(events).toEqual([
+      { type: 'error', code: 'invalid_request', message: expect.stringMatching(/reads text only/), noVision: true }
+    ]);
     expect(a.asked).toBe(0);
     expect(fetch).not.toHaveBeenCalled();
   });
