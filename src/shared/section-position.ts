@@ -5,9 +5,11 @@
  * with neither (Height at Fits its content) it is exactly as tall as its content and Content position has nothing to
  * move, so the placement's Design leaves it out, as its Content leaves out the settings that change nothing (#2176).
  * The choice keeps its value for when the room comes back, and a Height bound to data, only known where the page
- * renders, leaves it in.
+ * renders, leaves it in. Inside a design, a Section can also get its Min height from the design's placements or looks
+ * (sectionHiddenAxesInDesign).
  */
-import type { ComponentDefinition, InstanceNode, StyleValue } from './types';
+import type { ComponentDefinition, InstanceNode, ResponsiveStyles, StyleValue } from './types';
+import { axesOf } from './variants';
 
 export const SECTION_COMPONENT_ID = 'layout.section';
 
@@ -16,7 +18,11 @@ const FITS_CONTENT = 'default';
 
 /** Whether a Min height leaves the band no taller than its content: unset, `auto`, `none` or a zero length. */
 const makesNoRoom = (v: StyleValue | undefined): boolean =>
-  v === undefined || v === null || v === 0 || (typeof v === 'string' && /^\s*(auto|none|0+(\.0*)?[a-z%]*)?\s*$/i.test(v));
+  v === undefined || v === null || v === 0 || (typeof v === 'string' && /^\s*(auto|none|[-+]?(0+\.?0*|\.0+)[a-z%]*)?\s*$/i.test(v));
+
+/** Whether styles give a Min height that makes room at some size. Only resting rules count: a state's are not where it stands. */
+const makesRoom = (styles: ResponsiveStyles | undefined): boolean =>
+  Object.entries(styles ?? {}).some(([scope, props]) => !scope.includes(':') && !makesNoRoom(props?.minHeight));
 
 /** The axes of a placed Section its Design leaves out because, as it stands, they change nothing: Content position. */
 export function sectionHiddenAxes(
@@ -32,8 +38,25 @@ export function sectionHiddenAxes(
   // A choice the axis no longer offers shows the axis default, as the generated site does.
   const chosen = own !== undefined && Object.hasOwn(height.options, own) ? own : height.default;
   if (chosen !== FITS_CONTENT) return [];
-  // A Min height at any size makes room there. Only resting rules count: a state's rules are not where it stands.
-  const root = node.overrides && Object.hasOwn(node.overrides, 'root') ? node.overrides.root : undefined;
-  const room = Object.entries(root ?? {}).some(([scope, props]) => !scope.includes(':') && !makesNoRoom(props?.minHeight));
-  return room ? [] : ['position'];
+  // A Min height at any size makes room there.
+  return makesRoom(node.overrides && Object.hasOwn(node.overrides, 'root') ? node.overrides.root : undefined) ? [] : ['position'];
+}
+
+/**
+ * The same for a Section placed in a managed design (`design`), whose Design sets it for every placement of the design.
+ * A Section at the design's root takes each placement's whole-section styles (a Min height among them), and one of the
+ * design's own options may give it a Min height, so either leaves Content position in.
+ */
+export function sectionHiddenAxesInDesign(
+  design: Pick<ComponentDefinition, 'kind' | 'tree' | 'variantAxes'>,
+  def: Pick<ComponentDefinition, 'componentId' | 'provenance' | 'variantAxes'> | undefined,
+  node: Pick<InstanceNode, 'id' | 'variants' | 'overrides'>
+): string[] {
+  const hidden = sectionHiddenAxes(def, node);
+  if (!hidden.length || design.kind !== 'managed') return hidden;
+  if (design.tree?.rootIds[0] === node.id) return [];
+  const looks = axesOf(design).some(([, a]) =>
+    Object.values(a.options).some((o) => makesRoom(o.styles && Object.hasOwn(o.styles, node.id) ? o.styles[node.id] : undefined))
+  );
+  return looks ? [] : hidden;
 }

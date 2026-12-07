@@ -41,10 +41,12 @@ async function pageHtml(files: Map<string, string>): Promise<string> {
 }
 
 interface Placement {
-  /** The section's height, and the room above and below its content inside its padding. */
+  /** The section's height, and the room above and below its content inside its padding, and either side of it. */
   height: number;
   above: number;
   below: number;
+  start: number;
+  end: number;
 }
 
 afterAll(removeRendered);
@@ -75,7 +77,9 @@ describe.skipIf(!browserInstalled)('Foundation’s Section made tall by its Min 
         return {
           height: b.height,
           above: i.top - b.top - parseFloat(cs.paddingTop),
-          below: b.bottom - parseFloat(cs.paddingBottom) - i.bottom
+          below: b.bottom - parseFloat(cs.paddingBottom) - i.bottom,
+          start: i.left - b.left - parseFloat(cs.paddingLeft),
+          end: b.right - parseFloat(cs.paddingRight) - i.right
         };
       })()`)) as Placement;
     } finally {
@@ -89,29 +93,33 @@ describe.skipIf(!browserInstalled)('Foundation’s Section made tall by its Min 
     // Room both sides, and the same room: the content sits in the middle, not at the top.
     expect(p.above).toBeGreaterThan(40);
     expect(Math.abs(p.above - p.below)).toBeLessThanOrEqual(1);
+    // Still centred across the band at its own width, as a block would be.
+    expect(Math.abs(p.start - p.end)).toBeLessThanOrEqual(1);
   }, 60_000);
 
   it('puts its content at the foot when Content position is Bottom', async () => {
     const p = await placement({ position: 'end' });
     expect(p.height).toBeGreaterThanOrEqual(559);
-    expect(p.below).toBeLessThanOrEqual(1);
+    expect(Math.abs(p.below)).toBeLessThanOrEqual(1);
     expect(p.above).toBeGreaterThan(40);
   }, 60_000);
 
   it('keeps its content at the top when no Content position is chosen', async () => {
     const p = await placement({});
     expect(p.height).toBeGreaterThanOrEqual(559);
-    expect(p.above).toBeLessThanOrEqual(1);
+    expect(Math.abs(p.above)).toBeLessThanOrEqual(1);
     expect(p.below).toBeGreaterThan(40);
   }, 60_000);
 
   it('keeps a named Height’s content at the top when no Content position is chosen, and moves it when one is', async () => {
-    const top = await placement({ height: 'tall' }, null);
-    expect(top.above).toBeLessThanOrEqual(1);
-    expect(top.below).toBeGreaterThan(40);
-    const foot = await placement({ height: 'tall', position: 'end' }, null);
-    expect(foot.below).toBeLessThanOrEqual(1);
-    expect(foot.above).toBeGreaterThan(40);
+    for (const height of ['medium', 'tall']) {
+      const top = await placement({ height }, null);
+      expect(Math.abs(top.above), height).toBeLessThanOrEqual(1);
+      expect(top.below, height).toBeGreaterThan(40);
+      const foot = await placement({ height, position: 'end' }, null);
+      expect(Math.abs(foot.below), height).toBeLessThanOrEqual(1);
+      expect(foot.above, height).toBeGreaterThan(40);
+    }
   }, 60_000);
 
   it('centres its content where a desktop-only Min height makes room, and changes nothing at phone width', async () => {

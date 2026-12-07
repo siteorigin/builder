@@ -1,8 +1,9 @@
 /**
  * A placed Section's Design offers Content position only while the Section can be taller than its content (#4067): a
  * Section that fits its content leaves it out, a Min height in its styles or a named Height brings it back, and the
- * choice made keeps its value while it is left out. The real Inspector and store run in a real browser, over a project
- * the engine made.
+ * choice made keeps its value while it is left out. A Section made into a component offers it under Edit everywhere,
+ * since each placement's whole-section styles reach it. The real Inspector and store run in a real browser, over a
+ * project the engine made.
  */
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -169,5 +170,22 @@ describe.skipIf(!browserInstalled)('a placed Section’s Content position in the
     expect(await variants()).toMatchObject({ position: 'end' });
     await height().selectOption('tall');
     await expect.poll(() => shown(position)).toBe('end');
+  });
+
+  it('offers it on a Section made into a component, whose placements can give it a Min height', async () => {
+    const made = applyOperations(s, [
+      { type: 'component.createFromNode', owner: { kind: 'page', id: home }, nodeId: 'n_band', name: 'Visit band' }
+    ] as EditOperation[]);
+    const definitionId = made.results[0].definitionId as string;
+    const root = made.state.components[definitionId].tree!.rootIds[0];
+    await page.evaluate(([state, patch]) => (globalThis as unknown as { show: (s: unknown, p: unknown) => void }).show(state, patch), [
+      made.state,
+      {
+        definitionMode: { definitionId, returnPageId: home },
+        selection: { owner: { kind: 'component', id: definitionId }, instancePath: [], nodeId: root }
+      }
+    ] as const);
+    await expect.poll(() => shown(height)).toBe('default');
+    await expect.poll(() => shown(position)).toBe('start');
   });
 });
