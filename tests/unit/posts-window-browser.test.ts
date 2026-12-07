@@ -20,15 +20,18 @@ import '../../src/renderer/src/components/WindowedRows.tsx?raw';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://posts-window.test';
+/** A box on the page, as getBoundingClientRect gives it. */
+type Box = { top: number; bottom: number; height: number };
 const src = (path: string) => JSON.stringify(resolve('src', path));
 
 const ENTRY = [
-  "import { createElement as h } from 'react';",
+  "import { createElement as h, useState } from 'react';",
   "import { createRoot } from 'react-dom/client';",
   "import { flushSync } from 'react-dom';",
   `import { PostsPanel } from ${src('renderer/src/panels/PostsPanel')};`,
   `import { ConfirmHost } from ${src('renderer/src/components/ConfirmDialog')};`,
   `import { useStore } from ${src('renderer/src/store')};`,
+  `import { Hideable } from ${src('renderer/src/lib/hideable')};`,
   `import { applyOperations } from ${src('pipeline/apply')};`,
   'window.mount = (state, assetUsage) => {',
   '  flushSync(() => useStore.setState({',
@@ -36,7 +39,12 @@ const ENTRY = [
   "    leftTab: 'posts', post: null, postView: 'write', contentCollection: 'posts'",
   '  }));',
   // The sidebar's view: hidden while another panel shows, as the editor hides it (never unmounted).
-  "  flushSync(() => createRoot(document.getElementById('root')).render(h('div', { className: 'side-panel-view', id: 'view' }, h(PostsPanel), h(ConfirmHost))));",
+  '  const View = () => {',
+  '    const [hidden, setHidden] = useState(false);',
+  '    window.setHidden = (v) => flushSync(() => setHidden(v));',
+  "    return h('div', { className: 'side-panel-view', id: 'view', hidden }, h(Hideable, { hidden }, h(PostsPanel)), h(ConfirmHost));",
+  '  };',
+  "  flushSync(() => createRoot(document.getElementById('root')).render(h(View)));",
   '};',
   // Main's side of an edit: applied by the engine, the project sent on.
   'window.edit = async (batch) => {',
@@ -154,8 +162,7 @@ describe.skipIf(!browserInstalled)('the Posts list of a large blog (#4302)', { t
   /** Whether a post's row is in the page and inside the list's view. */
   const inView = (post: string) =>
     page.evaluate((post) => {
-      const doc = (globalThis as unknown as { document: { querySelector(s: string): { getBoundingClientRect(): DOMRect } | null } })
-        .document;
+      const doc = (globalThis as unknown as { document: { querySelector(s: string): { getBoundingClientRect(): Box } | null } }).document;
       const row = doc.querySelector(`[data-post="${post}"]`);
       const body = doc.querySelector('.posts-panel > .panel-body');
       if (!row || !body) return false;
@@ -164,6 +171,13 @@ describe.skipIf(!browserInstalled)('the Posts list of a large blog (#4302)', { t
       return r.height > 0 && r.top >= b.top - 1 && r.bottom <= b.bottom + 1;
     }, post);
   const body = () => page.locator('.posts-panel > .panel-body');
+  /** Scroll the list's body: halfway, to its end, or to a place in px; and where it is scrolled to. */
+  const scroll = (to: 'half' | 'end' | number) =>
+    body().evaluate((el, to) => {
+      const b = el as unknown as { scrollTop: number; scrollHeight: number };
+      b.scrollTop = to === 'half' ? b.scrollHeight / 2 : to === 'end' ? b.scrollHeight : to;
+    }, to);
+  const scrolled = () => body().evaluate((el) => (el as unknown as { scrollTop: number }).scrollTop);
   /** The rows drawn, in the page's order: each one's post, its place in the list and the list's size as it says them,
    *  and whether it is in the list's view. */
   const rows = () =>
@@ -172,8 +186,8 @@ describe.skipIf(!browserInstalled)('the Posts list of a large blog (#4302)', { t
         const row = el as unknown as {
           dataset: Record<string, string>;
           getAttribute(n: string): string | null;
-          getBoundingClientRect(): DOMRect;
-          closest(s: string): { getBoundingClientRect(): DOMRect } | null;
+          getBoundingClientRect(): Box;
+          closest(s: string): { getBoundingClientRect(): Box } | null;
         };
         const view = row.closest('.panel-body')!.getBoundingClientRect();
         const r = row.getBoundingClientRect();
@@ -234,20 +248,20 @@ describe.skipIf(!browserInstalled)('the Posts list of a large blog (#4302)', { t
     expect((await rows())[0]).toMatchObject({ post: id(POSTS), pos: 1, size: POSTS });
     expect(await page.locator(`[data-post="${id(1)}"]`).count()).toBe(0);
     // The body is as tall as the whole list, so its scrollbar is the whole list's.
-    expect(await body().evaluate((el) => el.scrollHeight)).toBeGreaterThan(POSTS * 30);
+    expect(await body().evaluate((el) => (el as unknown as { scrollHeight: number }).scrollHeight)).toBeGreaterThan(POSTS * 30);
     // Scrolled halfway: the posts there are drawn, at their places, and the first ones are not (but the tab stop's).
-    await body().evaluate((el) => (el.scrollTop = el.scrollHeight / 2));
+    await scroll('half');
     await expect.poll(async () => inRange(await rows(), 200, 320)).toBe(true);
     expect(await drawsOf(NEWEST)).toBe(true);
     expect(await page.locator(`[data-post="${id(POSTS - 1)}"]`).count()).toBe(0);
     expect(await drawn()).toBeLessThan(60);
     // Scrolled to the end: the last posts are drawn, and still only a few dozen rows.
-    await body().evaluate((el) => (el.scrollTop = el.scrollHeight));
+    await scroll('end');
     await expect.poll(() => inView(id(1))).toBe(true);
     expect(await drawsOf(NEWEST)).toBe(true);
     expect(await drawn()).toBeLessThan(60);
     // A find that matches over a hundred posts draws a few dozen of them, at their places in what it found.
-    await body().evaluate((el) => (el.scrollTop = 0));
+    await scroll(0);
     await page.locator('input[aria-label^="Find "]').fill('Post 1');
     expect(FOUND).toHaveLength(111);
     await expect.poll(() => drawsOf(FOUND)).toBe(true);
@@ -258,7 +272,7 @@ describe.skipIf(!browserInstalled)('the Posts list of a large blog (#4302)', { t
     await mount();
     await page.locator('[role="option"]').first().focus();
     // Scrolled away from the focused row: the row after it is no longer drawn, and Down still reaches it.
-    await body().evaluate((el) => (el.scrollTop = el.scrollHeight / 2));
+    await scroll('half');
     await expect.poll(() => page.locator(`[data-post="${id(POSTS - 1)}"]`).count()).toBe(0);
     await page.keyboard.press('ArrowDown');
     await expect.poll(focused).toEqual({ post: id(POSTS - 1), pos: '2' });
@@ -266,6 +280,9 @@ describe.skipIf(!browserInstalled)('the Posts list of a large blog (#4302)', { t
     await page.keyboard.press('End');
     await expect.poll(focused).toEqual({ post: id(1), pos: String(POSTS) });
     expect(await inView(id(1))).toBe(true);
+    // Scrolled back to the top: Up still reaches the row before the last, no longer drawn.
+    await scroll(0);
+    await expect.poll(() => page.locator(`[data-post="${id(2)}"]`).count()).toBe(0);
     await page.keyboard.press('ArrowUp');
     await expect.poll(focused).toEqual({ post: id(2), pos: String(POSTS - 1) });
     await page.keyboard.press('Home');
@@ -287,15 +304,18 @@ describe.skipIf(!browserInstalled)('the Posts list of a large blog (#4302)', { t
         .evaluateAll((els) => els.map((e) => (e as unknown as { dataset: Record<string, string> }).dataset.post));
     await page.locator('[role="option"]').first().focus();
     // Scrolled away from the focused row: Shift+Down picks it and the next, which was not drawn.
-    await body().evaluate((el) => (el.scrollTop = el.scrollHeight / 2));
+    await scroll('half');
     await expect.poll(() => page.locator(`[data-post="${id(POSTS - 1)}"]`).count()).toBe(0);
     await page.keyboard.press('Shift+ArrowDown');
     await expect.poll(picked).toEqual([id(POSTS), id(POSTS - 1)]);
     await expect.poll(focused).toEqual({ post: id(POSTS - 1), pos: '2' });
+    // The range runs on from where it started.
+    await page.keyboard.press('Shift+ArrowDown');
+    await expect.poll(picked).toEqual([id(POSTS), id(POSTS - 1), id(POSTS - 2)]);
     await page.keyboard.press('Meta+a');
     await expect.poll(() => page.getByRole('group', { name: /selected/ }).getAttribute('aria-label')).toBe(`${POSTS} posts selected`);
     // Every drawn row is marked picked, wherever the list is scrolled.
-    await body().evaluate((el) => (el.scrollTop = el.scrollHeight / 2));
+    await scroll('half');
     await expect.poll(() => page.locator('[role="option"][aria-selected="false"]').count()).toBe(0);
     await page.getByTestId('posts-bulk-actions').click();
     await page.getByRole('menuitem', { name: 'Add to next publish' }).click();
@@ -321,18 +341,23 @@ describe.skipIf(!browserInstalled)('the Posts list of a large blog (#4302)', { t
     ).toBe(true);
     // Scrolled on by hand, then hidden as another panel shows, and shown again: scrolled where it was, with the rows
     // there drawn.
-    await body().evaluate((el) => (el.scrollTop = 8000));
+    await scroll(8000);
     await expect.poll(async () => inRange(await rows(), 100, POSTS)).toBe(true);
-    const top = await body().evaluate((el) => el.scrollTop);
+    const top = await scrolled();
     const shown = await firstShown();
     expect(shown).not.toBe(null);
-    const view = page.locator('#view');
-    await view.evaluate((el) => ((el as unknown as { hidden: boolean }).hidden = true));
+    await page.evaluate(() => (globalThis as unknown as { setHidden(v: boolean): void }).setHidden(true));
     await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-    await view.evaluate((el) => ((el as unknown as { hidden: boolean }).hidden = false));
-    await expect.poll(() => body().evaluate((el) => el.scrollTop)).toBe(top);
+    await page.evaluate(() => (globalThis as unknown as { setHidden(v: boolean): void }).setHidden(false));
+    await expect.poll(scrolled).toBe(top);
     await expect.poll(firstShown).toBe(shown);
     expect(await drawsOf(NEWEST)).toBe(true);
     expect(await drawn()).toBeLessThan(60);
+    // A post opened while the panel is hidden is brought into view once it shows again.
+    await page.evaluate(() => (globalThis as unknown as { setHidden(v: boolean): void }).setHidden(true));
+    await so('setPost', { collectionId: 'posts', entryId: id(300) });
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    await page.evaluate(() => (globalThis as unknown as { setHidden(v: boolean): void }).setHidden(false));
+    await expect.poll(() => inView(id(300))).toBe(true);
   });
 });

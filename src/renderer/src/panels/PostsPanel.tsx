@@ -1136,7 +1136,7 @@ export function PostsPanel() {
   const shownId = collection?.settings.id;
   const reveal = useRef<string | null>(null);
   useEffect(() => {
-    if (!post?.entryId) return;
+    if (!post?.entryId) return void (reveal.current = null);
     reveal.current = post.entryId;
     if (!collection || post.collectionId !== collection.settings.id || rows.some((r) => r.id === post.entryId)) return;
     const e = Object.hasOwn(collection.entries, post.entryId) ? collection.entries[post.entryId] : undefined;
@@ -1153,8 +1153,11 @@ export function PostsPanel() {
   // (the spacers above a far row can still grow in the commit that draws it), and put in the page if it is not there.
   const revealFrame = useRef(0);
   useEffect(() => {
+    // The entry to reveal now: a frame asked for by an earlier render gives way to it.
     const id = reveal.current;
-    if (!id || revealFrame.current || !listRef.current?.offsetParent || !rowIndex.has(id)) return;
+    cancelAnimationFrame(revealFrame.current);
+    revealFrame.current = 0;
+    if (!id || !listRef.current?.offsetParent || !rowIndex.has(id)) return;
     revealFrame.current = requestAnimationFrame(() => {
       revealFrame.current = 0;
       if (reveal.current !== id || !listRef.current?.offsetParent) return;
@@ -2102,7 +2105,12 @@ export function PostsPanel() {
     const label = several ? `${many(chosen.length)} selected` : `${r.title} options`;
     // Focus goes back to the row when the menu closes, put in the page again if the list let it go meanwhile (a change
     // elsewhere moved it far from the view).
-    const back = () => (rowIndex.has(r.id) ? rowAt(r.id) : null);
+    const back = () => {
+      const row = rowIndex.has(r.id) ? rowAt(r.id) : null;
+      // Focus comes back without scrolling: the row is brought into view first.
+      row?.scrollIntoView({ block: 'nearest' });
+      return row;
+    };
     if (at instanceof HTMLElement) rowMenu.openAt(at, items, label, { returnTo: () => (at.isConnected ? at : back()) });
     else rowMenu.open(at.x, at.y, items, label, () => (at.row.isConnected ? at.row : back()));
   };
