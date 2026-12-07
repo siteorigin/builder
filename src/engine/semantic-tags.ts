@@ -623,12 +623,15 @@ export function inlineHolder(state: ProjectState, owner: OwnerRef, parentId: str
 /**
  * Whether a placement of `def` renders only inline content, so a paragraph or span container can hold it: what its
  * design's root renders, and everything else the design shows, as the nesting rules read a placed component. `def`
- * need not be installed yet (a theme's component, before its first placement): the components it places are read
- * from the project.
+ * need not be installed yet (a theme's component, before its first placement): `with` names what its installation
+ * would bring along (see themeCatalogueDependencies), and the rest it places is read from the project.
  */
-export function placementInline(state: ProjectState, def: ComponentDefinition): boolean {
-  const known = Object.hasOwn(state.components, def.id) ? state.components[def.id] : undefined;
-  const read = known === def ? state : { ...state, components: { ...state.components, [def.id]: def } };
+export function placementInline(state: ProjectState, def: ComponentDefinition, withDefs: readonly ComponentDefinition[] = []): boolean {
+  // What the project has wins, as installing it would keep it.
+  const missing = [def, ...withDefs].filter((d) => !Object.hasOwn(state.components, d.id));
+  const read = missing.length
+    ? { ...state, components: { ...state.components, ...Object.fromEntries(missing.map((d) => [d.id, d])) } }
+    : state;
   const reader = new Reader(new Structure(read));
   const inner = reader.structure.defCtx(def.id);
   if (!inner) return false;

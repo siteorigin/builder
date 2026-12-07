@@ -1801,18 +1801,17 @@ export function InsertPanel() {
   const wrapped = (p: { role: InsertRole; at: InsertAt | null }) => p.role === 'element' && p.at?.owner.kind === 'page' && !p.at.parentId;
   // Why a click would not put an item where it goes: a slot that does not take it, or has no room, or a place that
   // holds only inline content with no way out of it for a block (see placeRefusal). The tile stays, since it can still
-  // be dragged somewhere else. A saved component, whose design is read only once it is imported, is refused only by
-  // what holds for any block: a full slot, or nowhere but inside a span or paragraph container.
+  // be dragged somewhere else. A saved component, whose design is read only once it is imported, and a pattern, whose
+  // tile names only the section it shows, are refused only by what holds for any block: a full slot, or nowhere but
+  // inside a span or paragraph container.
   const refusals = new Map<string, string | null>();
   const refusalOf = (it: Item): string | null => {
     if (!refusals.has(it.key))
       refusals.set(
         it.key,
-        it.pattern
-          ? null
-          : it.saved
-            ? placeRefusal(st, planOf(it).at, it.spec)
-            : (foreignRootRefusal(it.spec, planOf(it)) ?? placeRefusal(st, planOf(it).at, it.spec))
+        it.saved || it.pattern
+          ? placeRefusal(st, planOf(it).at, {})
+          : (foreignRootRefusal(it.spec, planOf(it)) ?? placeRefusal(st, planOf(it).at, it.spec))
       );
     return refusals.get(it.key)!;
   };
@@ -1820,7 +1819,10 @@ export function InsertPanel() {
   const componentTo = groupWhere(mine.map(whereOf));
   const slotsTo = groupWhere(slotItems.map(whereOf));
   const savedTo = groupWhere(savedItems.map(whereOf));
-  const where: Record<Kind, Where> = { section: sectionTo, block: elementTo, element: elementTo, component: componentTo, saved: savedTo };
+  // The blocks shown go where elements do, unless they go beside a selected Badge (see specPlace): said only when they agree.
+  const blocksShown = sections.filter((it) => it.kind === 'block');
+  const blockTo = blocksShown.length ? groupWhere(blocksShown.map(whereOf)) : elementTo;
+  const where: Record<Kind, Where> = { section: sectionTo, block: blockTo, element: elementTo, component: componentTo, saved: savedTo };
   // Your components, and the saved ones beside them, lead the panel once there is any (or code can be written).
   // An empty library waits after the palette, its way in beside it, whatever else there is.
   const lead = mine.length > 0;

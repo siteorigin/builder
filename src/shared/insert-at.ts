@@ -21,7 +21,7 @@ import { childLists, findParent } from '@engine/tree';
 import { restrictsKinds, shownOnceIn, shownOnceSlots, slotAccepts, slotDecl, slotFill, takesComponent } from '@engine/slots';
 import { ownerLabel, refLabel, treeFor } from '@shared/model';
 import type { InsertSpec, LayoutStarter, Primitive } from '@shared/insert-search';
-import { catalogueRole, definitionRole, themeCatalogueComponent, type InsertRole } from '@engine/insert-role';
+import { catalogueRole, definitionRole, themeCatalogueComponent, themeCatalogueDependencies, type InsertRole } from '@engine/insert-role';
 import { inlineHolder, insertsInline, placementInline } from '@engine/semantic-tags';
 import { slotLabel, slotTargetHolds, type SlotTarget } from '@shared/slot-target';
 
@@ -240,19 +240,23 @@ const INLINE_PRIMITIVES: ReadonlySet<Primitive> = new Set<Primitive>(['heading',
 export function specInline(state: ProjectState, spec: InsertSpec): boolean {
   if (spec.loop !== undefined || spec.rows !== undefined) return false;
   if (spec.primitive) return INLINE_PRIMITIVES.has(spec.primitive);
-  // A theme component as the site's theme has it (the copy installed from it, else the theme's own), as slotRefusal reads it.
-  const themed = !spec.definitionId && spec.componentId ? themeCatalogueComponent(state, spec.componentId, spec.packId) : undefined;
-  const def = spec.definitionId
-    ? own(state.components, spec.definitionId)
-    : themed
-      ? (own(state.components, themed.id) ?? themed)
-      : undefined;
-  return !!def && placementInline(state, def);
+  if (spec.definitionId) {
+    const def = own(state.components, spec.definitionId);
+    return !!def && placementInline(state, def);
+  }
+  // A theme component as the site's theme has it (the copy installed from it, else the theme's own, read with what
+  // installing it brings along), as slotRefusal reads it.
+  const themed = spec.componentId ? themeCatalogueComponent(state, spec.componentId, spec.packId) : undefined;
+  if (!themed) return false;
+  const installed = own(state.components, themed.id);
+  return installed
+    ? placementInline(state, installed)
+    : placementInline(state, themed, themeCatalogueDependencies(state, spec.componentId!, spec.packId));
 }
 
 /**
  * Where `spec` goes for `at`. A list (a collection's, or an entry's rows) never goes inside another, so one put into a
- * selected repeat goes just after that repeat, in its own list, instead. A block never goes inside a paragraph or span
+ * selected repeat, or anywhere inside one, goes just after that repeat, in its own list, instead. A block never goes inside a paragraph or span
  * container, which holds only inline content (a selected Badge), so one goes just after the outermost such container
  * around the place instead, beside it. Never out of a design's one root, nor out of a placed component's slot: what
  * is still refused there is said by placeRefusal. Anything else, and anywhere else, at itself.
@@ -267,13 +271,23 @@ export function specPlace(state: ProjectState, at: InsertAt | null, spec: Insert
     if (!place || !tree || !parent || seen.has(parent.id)) return place;
     seen.add(parent.id);
     const out =
-      (list && parent.kind === 'repeat') ||
+      (list && (parent.kind === 'repeat' || inRepeat(tree, parent.id))) ||
       (parent.kind === 'element' && insertsInline(state, place.owner, parent.id) && !(inline ??= specInline(state, spec)));
     const info = out ? findParent(tree, parent.id) : null;
     // A component has one top-level element: nothing goes beside its root.
     if (!info || (info.parentId === null && place.owner.kind === 'component')) return place;
     place = { owner: place.owner, parentId: info.parentId, slot: info.slot, index: captionSafe(tree, info.parentId, info.index + 1) };
   }
+}
+
+/** Whether a repeat holds `id`, however deep, in its own tree: a list inside it would be one list inside another. */
+function inRepeat(tree: NodeTree, id: string): boolean {
+  const seen = new Set<string>();
+  for (let p = findParent(tree, id); p?.parentId && !seen.has(p.parentId); p = findParent(tree, p.parentId)) {
+    if (own(tree.nodes, p.parentId)?.kind === 'repeat') return true;
+    seen.add(p.parentId);
+  }
+  return false;
 }
 
 /**

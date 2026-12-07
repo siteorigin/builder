@@ -458,7 +458,7 @@ export function componentPastePlace(
   // list, whatever the original's role: never inside the version's slot, nor after the section holding it. A slot
   // picked for Insert keeps its own place.
   const beside = s.slotTarget ? null : versionBeside(state, owner, s.selection, definitionId);
-  const at = beside ?? specPlace(state, insertAt(state, owner, insertRole(state, spec), s.selection, definitionId, s.slotTarget), spec);
+  const at = specPlace(state, beside ?? insertAt(state, owner, insertRole(state, spec), s.selection, definitionId, s.slotTarget), spec);
   return { at, refusal: placeRefusal(state, at, spec) };
 }
 
@@ -556,10 +556,14 @@ async function pasteElsewhere(copy: ComponentCopy, pressed: State, follow: boole
     if (planned.refusal) return void toast(`${copy.label} can’t go here. ${planned.refusal}`, 'error');
     at = planned.at;
   } else {
-    at = owner ? insertAt(snap.state, owner, copy.role, pressed.selection, undefined, pressed.slotTarget) : null;
+    // Its design is read once it is imported: until then it is a block, which goes beside a selected paragraph or span
+    // container rather than into it (see specPlace).
+    at = owner ? specPlace(snap.state, insertAt(snap.state, owner, copy.role, pressed.selection, undefined, pressed.slotTarget), {}) : null;
     // Beside the selected placement instead, should it land as the component placed there; main knows whether it does.
     const same = owner && at ? sameHere(snap, copy, pressed.selection) : undefined;
-    const beside = same ? insertAt(snap.state, owner!, copy.role, pressed.selection, same, pressed.slotTarget) : null;
+    const beside = same
+      ? specPlace(snap.state, insertAt(snap.state, owner!, copy.role, pressed.selection, same, pressed.slotTarget), {})
+      : null;
     again =
       same && beside && at && JSON.stringify(placeOf(beside)) !== JSON.stringify(placeOf(at))
         ? { definitionId: same, place: placeOf(beside) }
