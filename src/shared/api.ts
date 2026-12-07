@@ -575,6 +575,8 @@ export interface VersionReview {
   library: boolean;
   /** The project's to-do list changes: the version holds other tasks, or none (#1927). */
   tasks: boolean;
+  /** The site's author directory changes: the version holds other author profiles, or none (#4325). */
+  authors: boolean;
   /** A document none of the other fields names changes: the review still says so, never an empty list (#2281). */
   other: boolean;
   /** Any of the project's documents change, so the restore is a History step that Undo takes back (#1947); otherwise it puts back files only. */
@@ -929,7 +931,8 @@ export interface DuplicateProjectOptions {
  * compares with the version it places there (#3480). One of the project's own is captured as it was copied, with what it places, its styles and its pictures, which the app
  * keeps for a Paste into another project (#3475): `id` names that capture, `role` how Insert places it there, and
  * `origin` where the component first came from (engine/component-package originOf), which a component it lands as there
- * shares. `stays` says why one can't go into another project, when it can't.
+ * shares. `stays` says why one can't go into another project, when it can't. `inline`: everything it renders is inline,
+ * so a Paste into another project puts it inside a selected paragraph or span container, as any other goes beside one.
  */
 export type HeldCopy =
   | { kind: 'element'; dir: string; projectId: string }
@@ -941,6 +944,7 @@ export type HeldCopy =
       definitionId: string;
       label: string;
       role: 'section' | 'element';
+      inline?: true;
       origin?: string;
       stays?: string;
       theme?: ThemeOrigin;
@@ -1191,6 +1195,11 @@ export type EditorDestination =
       field: 'title' | 'excerpt' | 'seoTitle' | 'seoDescription' | 'canonical' | 'structuredType' | 'body';
       picture?: number;
     }
+  /**
+   * A collection, listed in Content with its entries, whose options hold its settings (the switch for its index page
+   * among them): where an index with nothing on it is put right, by publishing an entry or turning the index off (#4213).
+   */
+  | { kind: 'collection'; collectionId: string }
   | { kind: 'element'; owner: OwnerRef; nodeId: string; entryId?: string }
   /** Colors in Site styles, showing one of the site's palettes, with a colour's row (`token`) focused when there is one. */
   | { kind: 'colors'; scheme: 'light' | 'dark'; token?: string }

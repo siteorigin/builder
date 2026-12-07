@@ -130,6 +130,7 @@ import {
   tokenSetDark,
   tokenSetMotion
 } from '@engine/apply-site';
+import { authorOp } from '@engine/apply-authors';
 import {
   componentCreate,
   copyDefinition,
@@ -422,6 +423,10 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
     case 'task.remove':
     case 'task.clearCompleted':
       return taskOp(state, op);
+    case 'author.create':
+    case 'author.update':
+    case 'author.remove':
+      return authorOp(state, op);
     case 'storefront.customize':
       return storefrontCustomize(state, op);
     case 'component.create':

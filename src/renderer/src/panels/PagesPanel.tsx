@@ -351,6 +351,17 @@ export function PagesPanel() {
   // A menu that follows the pages moved with them, in the same change: there is nothing to say or offer.
   const following = !!movedIn && followsPageOrder(movedIn.state);
   const orderPlan = inMenu && !following ? headerOrderPlan(movedIn!.state) : null;
+  const noteRef = useRef<HTMLDivElement>(null);
+  const noteShown = !!(canEdit && orderPlan);
+  // The note lands at the foot of the list, under Get started when its card is open: scroll it into view when it appears (#4056).
+  useLayoutEffect(() => {
+    if (!noteShown) return;
+    const reveal = () => noteRef.current && revealNote(noteRef.current);
+    reveal();
+    // A move's own scroll to its row runs after the note is drawn, and can lift the note out again.
+    const frame = requestAnimationFrame(() => requestAnimationFrame(reveal));
+    return () => cancelAnimationFrame(frame);
+  }, [noteShown]);
   useEffect(() => {
     if (!lastMove) return;
     if (snap?.workspaceKey !== lastMove.opening) return setLastMove(null);
@@ -1883,7 +1894,7 @@ export function PagesPanel() {
           {canEdit && orderPlan ? `Moved in Pages only. The header menu still lists ${orderPlan.before.join(', ')}.` : ''}
         </span>
         {canEdit && orderPlan && (
-          <div className="pages-order-note" role="group" aria-label="Header menu order">
+          <div className="pages-order-note" ref={noteRef} role="group" aria-label="Header menu order">
             <p>
               <strong>Moved in Pages only.</strong> The header menu has its own order and still lists {orderPlan.before.join(' · ')}.
             </p>
@@ -1941,6 +1952,21 @@ function saveIndexOpen(dir: string, collectionId: string | null) {
   } catch {
     // Not kept: the settings start closed next time.
   }
+}
+
+/**
+ * Scrolls the list so the header menu order note just drawn at its foot shows whole, with its first line still in view
+ * when it is taller than the list (#4056).
+ */
+function revealNote(note: HTMLElement) {
+  const port = note.closest<HTMLElement>('.panel-body');
+  if (!port) return;
+  const top = port.getBoundingClientRect().top + port.clientTop;
+  const bottom = top + port.clientHeight;
+  const r = note.getBoundingClientRect();
+  if (r.top >= top - 0.5 && r.bottom <= bottom + 0.5) return;
+  const by = r.top < top ? r.top - top : Math.min(r.bottom - bottom, r.top - top);
+  port.scrollBy({ top: by, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 }
 
 /**

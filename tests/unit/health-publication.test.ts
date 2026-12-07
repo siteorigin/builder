@@ -136,7 +136,9 @@ describe('links on the published website to drafts', () => {
     const samples = without.filter(isSampleFinding);
     expect(samples.length).toBeGreaterThan(0);
     expect(notes.samples).toBe(samples.length);
-    expect(notes.otherDue).toBe(without.filter((d) => d.severity !== 'info' && !isSampleFinding(d)).length + 1);
+    const own = without.filter((d) => !isSampleFinding(d));
+    expect(notes.problems).toBe(own.filter((d) => d.severity === 'error').length);
+    expect(notes.warnings).toBe(own.filter((d) => d.severity === 'warning').length + 1);
   });
 });
 

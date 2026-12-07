@@ -10,9 +10,9 @@ export const isFileDrag = (types: Iterable<string>): boolean => [...types].inclu
 
 /** What dropping is asked to say when it opens nothing. */
 export const ONE_AT_A_TIME =
-  'Drop one project at a time: its folder, or the ZIP file it came in. Or drop one WordPress export to start a new project from.';
+  'Drop one project at a time: its folder, or the ZIP file it came in. Or drop one WordPress export, database dump or backup to start a new project from.';
 export const NO_PATH =
-  'That can’t be opened from here. Drop a project folder, a project ZIP file or a WordPress export from your computer, or choose Open project….';
+  'That can’t be opened from here. Drop a project folder, a project ZIP file, or a WordPress export, database dump or backup from your computer, or choose Open project….';
 
 /**
  * What a drop on Welcome opens: the one dropped item's path, or the message saying why nothing is opened. `paths` are

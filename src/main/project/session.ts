@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { type ComponentDefinition, type ProjectState, SCHEMA_VERSION } from '@shared/types';
 import { type BriefWriteGrant, briefWriteRefusal } from '@shared/brief';
 import { isTaskOp, type TaskWriteGrant, taskWriteRefusal } from '@shared/tasks';
+import { isAuthorOp } from '@shared/authors';
 import { isShopifyOp, type ShopifyWriteGrant } from '@shared/shopify-setup';
 import { shopifyGrantRefusal, unverifiedShopifyBindings } from '@engine/shopify-bindings';
 import { collectionGrantRefusal, type CollectionWriteGrant } from '@shared/collection-grant';
@@ -39,7 +40,7 @@ import { headCodeChange } from '@engine/head-code-review';
 import { searchServiceChange } from '@engine/search-review';
 import { consentChange } from '@pipeline/consent-review';
 import { filledSlots } from '@engine/definitions';
-import { type CoreValidation, type Diagnostic, introducedDiagnostics } from '@pipeline/validate';
+import { type CoreValidation, type Diagnostic, introducedDiagnostics, refusalText } from '@pipeline/validate';
 import { developerModeRefusal } from '@pipeline/developer-mode';
 import { CONTENT_MODE_UNLOCK, contentModeOn, contentModeRefusal } from '@pipeline/content-mode';
 import { libraryFiles } from './asset-files';
@@ -2075,6 +2076,13 @@ export class ProjectSession extends EventEmitter {
             if (refused)
               return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: refused, recoverable: true } };
           }
+          // The site's author directory (#4325) is changed in the editor alone until the assistant has tools of its own for it.
+          if ((opts.source === 'ai' || opts.runId) && ops.some(isAuthorOp))
+            return {
+              ok: false,
+              revision: this.revision,
+              error: { code: 'SCOPE_MISMATCH', message: 'The site’s author profiles can only be changed in the editor.', recoverable: true }
+            };
           // The handover note is the author's word to whoever the project goes to (#2406): written in the editor alone.
           if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'handover.update'))
             return {
@@ -2505,6 +2513,8 @@ export class ProjectSession extends EventEmitter {
           }
           // An import is checked place by place: a problem in what it brings is new even if another component has the same.
           let introduced: Diagnostic[];
+          // The project as the step whose problems are said leaves it.
+          let refusedAt = next;
           const validating = perf.span('session.validateState');
           try {
             introduced = importing
@@ -2514,11 +2524,13 @@ export class ProjectSession extends EventEmitter {
             const asked: ReadonlyArray<{ type: string; definitionId?: unknown }> = ops;
             introduced = introduced.filter((d) => !madeRequiredBy(this.state, next, asked, d));
             // Each step is one Undo can go back to: none may leave a problem the step before it did not have.
-            for (let i = 0; stepStates && !introduced.length && i < stepStates.length; i++)
+            for (let i = 0; stepStates && !introduced.length && i < stepStates.length; i++) {
               introduced = introducedDiagnostics(
                 this.savingProblems(i ? stepStates[i - 1] : this.state),
                 this.savingProblems(stepStates[i])
               );
+              refusedAt = stepStates[i];
+            }
           } catch (e) {
             if (!importing) throw e;
             return {
@@ -2538,7 +2550,7 @@ export class ProjectSession extends EventEmitter {
               revision: this.revision,
               error: {
                 code: 'VALIDATION_FAILED',
-                message: introduced.map((d) => d.message).join(' '),
+                message: refusalText(refusedAt, introduced),
                 recoverable: true,
                 details: introduced
               }
@@ -3604,7 +3616,8 @@ function docsCopied(prev: ProjectState, next: ProjectState): number {
   const each = <T>(a: Record<string, T> | undefined, b: Record<string, T> | undefined, fn: (x: T | undefined, y: T) => void) => {
     for (const k of Object.keys(b ?? {})) fn(a && Object.hasOwn(a, k) ? a[k] : undefined, b![k]);
   };
-  for (const k of ['manifest', 'site', 'tokens', 'assets', 'themeLock', 'brief', 'tasks', 'published'] as const) one(prev[k], next[k]);
+  for (const k of ['manifest', 'site', 'tokens', 'assets', 'themeLock', 'brief', 'tasks', 'published', 'authors'] as const)
+    one(prev[k], next[k]);
   each(prev.pages, next.pages, one);
   each(prev.components, next.components, one);
   each(prev.sources, next.sources, one);

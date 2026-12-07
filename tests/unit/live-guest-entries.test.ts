@@ -24,10 +24,10 @@ const asset = (id: string): AssetRecord => ({
   createdAt: '2026-01-01T00:00:00.000Z'
 });
 
-/** A blank site with a blog holding a published post and a draft, and a structured collection of services with fields. */
+/** A blank site with a blog holding a published post and a draft, both pictured, and a structured collection of services with fields. */
 function project(): ProjectState {
   let state = createStarterState('blank', 'Guests', false);
-  state = { ...state, assets: { ...state.assets, assets: { ...state.assets.assets, pic1: asset('pic1') } } };
+  state = { ...state, assets: { ...state.assets, assets: { ...state.assets.assets, pic1: asset('pic1'), pic2: asset('pic2') } } };
   const r = applyOperations(state, [
     { type: 'collection.create', collectionId: 'posts' },
     {
@@ -39,7 +39,7 @@ function project(): ProjectState {
       featuredImage: 'pic1'
     },
     { type: 'entry.update', collectionId: 'posts', entryId: 'en_live01', draft: false, publishedAt: '2026-03-01' },
-    { type: 'entry.create', collectionId: 'posts', entryId: 'en_draft1', title: 'Summer plans' },
+    { type: 'entry.create', collectionId: 'posts', entryId: 'en_draft1', title: 'Summer plans', featuredImage: 'pic1' },
     {
       type: 'collection.create',
       collectionId: 'services',
@@ -227,14 +227,14 @@ describe('what the host lets a copy editor save (#2187)', () => {
     expect(forged((s) => (s.pages[home(s)].title = 'Renamed'))).not.toBeNull();
   });
 
-  it('saves a published entry’s words and search text, and a field of words, and leaves it published', () => {
+  it('saves a draft’s words and search text, and a field of words, and leaves it a draft', () => {
     const state = project();
     expect(
       copyEdit(state, [
         {
           type: 'entry.update',
           collectionId: 'posts',
-          entryId: 'en_live01',
+          entryId: 'en_draft1',
           title: 'Spring is here',
           body: 'We open in **April**.',
           excerpt: 'April.',
@@ -323,13 +323,14 @@ describe('what the host lets a copy editor save (#2187)', () => {
 });
 
 describe('what the host lets any guest save of an entry (#2187)', () => {
-  it('lets a guest write an entry and add a draft', () => {
+  it('lets a guest write a draft and add one', () => {
     const state = project();
     const r = applyOperations(state, [
-      { type: 'entry.update', collectionId: 'posts', entryId: 'en_live01', title: 'Spring', featuredImage: 'pic1', seoTitle: 'Spring' },
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_draft1', title: 'Summer', featuredImage: 'pic2', seoTitle: 'Summer' },
       { type: 'entry.create', collectionId: 'posts', entryId: 'en_new001', title: 'Autumn' }
     ]);
     expect(guestEditProblem(state, r.state)).toBeNull();
+    expect(r.state.collections.posts.entries.en_draft1).toMatchObject({ title: 'Summer', featuredImage: 'pic2', draft: true });
   });
 
   it('refuses a published entry, an entry unpublished, redated, moved or deleted, and a new collection', () => {
@@ -367,5 +368,95 @@ describe('what the host lets any guest save of an entry (#2187)', () => {
         applyOperations(delivered, [{ type: 'entry.create', collectionId: 'posts', entryId: 'en_gone01', title: 'Old post' }]).state
       )
     ).toMatch(/taken/);
+  });
+});
+
+describe('a published entry is the host’s alone (#4323)', () => {
+  /** Why the host refuses a guest's batch, applied to the project as it is now, for either writing role; null when it is allowed. */
+  const refused = (state: ProjectState, ops: EditOperation[]) => guestEditProblem(state, applyOperations(state, ops).state);
+
+  it('refuses any change to a published entry’s words, pictures, fields or search text', () => {
+    const state = project();
+    for (const field of [
+      { title: 'Spring is here' },
+      { body: 'We open in **April**.' },
+      { excerpt: 'April.' },
+      { author: 'Ana' },
+      { seoTitle: 'Open in April' },
+      { description: 'Doors open.' },
+      { featuredImageAlt: 'The front door' },
+      { featuredImageDecorative: true },
+      { featuredImage: null },
+      { socialImage: 'pic1' }
+    ] as const)
+      expect(
+        refused(state, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_live01', ...field } as EditOperation]),
+        JSON.stringify(field)
+      ).toMatch(/published/);
+    // The copy editor's own check never lets it through either.
+    expect(copyEdit(state, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_live01', title: 'Spring is here' }])).toMatch(
+      /published/
+    );
+    // A record published in a collection of records is as much the host's.
+    const record = applyOperations(state, [{ type: 'entry.update', collectionId: 'services', entryId: 'en_serv01', draft: false }]).state;
+    expect(
+      refused(record, [{ type: 'entry.update', collectionId: 'services', entryId: 'en_serv01', values: { summary: 'Mended.' } }])
+    ).toMatch(/published/);
+  });
+
+  it('refuses a batch that writes a draft and a published entry whole', () => {
+    const state = project();
+    const draft: EditOperation = { type: 'entry.update', collectionId: 'posts', entryId: 'en_draft1', title: 'Summer plans, revised' };
+    const live: EditOperation = { type: 'entry.update', collectionId: 'posts', entryId: 'en_live01', body: 'Rewritten.' };
+    expect(refused(state, [draft])).toBeNull();
+    expect(refused(state, [draft, live])).toMatch(/published/);
+    expect(refused(state, [live, draft])).toMatch(/published/);
+    // A new draft beside it does not carry the published entry's change either.
+    expect(refused(state, [{ type: 'entry.create', collectionId: 'posts', entryId: 'en_new001', title: 'Autumn' }, live])).toMatch(
+      /published/
+    );
+    // Nor a draft in one collection the published record of another.
+    const record = applyOperations(state, [{ type: 'entry.update', collectionId: 'services', entryId: 'en_serv01', draft: false }]).state;
+    const mended: EditOperation = { type: 'entry.update', collectionId: 'services', entryId: 'en_serv01', values: { summary: 'Mended.' } };
+    expect(refused(record, [draft])).toBeNull();
+    expect(refused(record, [draft, mended])).toMatch(/published/);
+  });
+
+  it('refuses an edit written against a draft the host has published since', () => {
+    const state = project();
+    const ops: EditOperation[] = [
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_draft1', title: 'Summer plans', body: 'Late changes.' }
+    ];
+    expect(refused(state, ops)).toBeNull();
+    // The host publishes the draft before the guest's edit is saved: the edit lands on a published entry, and is refused.
+    const published = applyOperations(state, [
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_draft1', draft: false, publishedAt: '2026-06-01' }
+    ]).state;
+    expect(refused(published, ops)).toMatch(/published/);
+    expect(copyEdit(published, ops)).toMatch(/published/);
+  });
+
+  it('still lets either role write a draft and add one, and leaves a published entry nobody touched alone', () => {
+    const state = project();
+    const ops: EditOperation[] = [
+      {
+        type: 'entry.update',
+        collectionId: 'posts',
+        entryId: 'en_draft1',
+        title: 'Summer plans',
+        body: 'We open in **June**.',
+        excerpt: 'June.',
+        seoTitle: 'Open in June',
+        description: 'Doors open.'
+      },
+      { type: 'entry.update', collectionId: 'services', entryId: 'en_serv01', values: { summary: 'We mend things.' } },
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_new001', title: 'Autumn', draft: true },
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_new001', body: 'Leaves fall.' }
+    ];
+    expect(refused(state, ops)).toBeNull();
+    expect(copyEdit(state, ops)).toBeNull();
+    expect(applyOperations(state, ops).state.collections.posts.entries.en_live01).toBe(state.collections.posts.entries.en_live01);
+    // A published entry the batch leaves as it was, though not the very same object, is not changed by it.
+    expect(guestEditProblem(state, structuredClone(state))).toBeNull();
   });
 });
