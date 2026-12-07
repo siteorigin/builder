@@ -405,8 +405,8 @@ type StarterStyles = Partial<Record<'base' | 'tablet' | 'desktop', Record<string
 type Layout = { name: string; styles: StarterStyles; cells: Array<{ name: string; styles?: StarterStyles }> };
 
 /**
- * The uneven layout starters. Each stacks its cells in one column on phones (and tablets, for the bento), as any Grid
- * starts. Column sizes for all sizes apply from tablet up, in place of the Grid's own desktop column count (see
+ * The uneven layout starters. Each stacks its cells in one column on phones as any Grid
+ * starts (the bento goes two to a row on tablets). Column sizes for all sizes apply from tablet up, in place of the Grid's own desktop column count (see
  * withColumnSizes); that count is two, so taking the sizes away later leaves two even columns rather than two cells in
  * three. Spans are set for desktop alone, where the bento has its three columns, so a narrower grid never grows tracks
  * to fit them.
@@ -415,7 +415,7 @@ export const LAYOUT_STARTERS: Record<LayoutStarter, Layout> = {
   // Three columns: a featured tile two wide and a tile two tall beside it, with two tiles under the featured one.
   bento: {
     name: 'Bento grid',
-    styles: { desktop: { columns: 3 } },
+    styles: { tablet: { columns: 2 }, desktop: { columns: 3 } },
     cells: [
       { name: 'Featured tile', styles: { desktop: { columnSpan: '2' } } },
       { name: 'Tall tile', styles: { desktop: { rowSpan: '2' } } },
@@ -445,7 +445,8 @@ function starterLayout(columns: number | undefined, starter: LayoutStarter | und
   if (columns === undefined || !Number.isInteger(columns) || columns < 2 || columns > 4) return null;
   return {
     name: 'Columns',
-    styles: { desktop: { columns } },
+    // Two to a row on tablets, which sit between phone and desktop widths; one on phones, the Grid's own start.
+    styles: { tablet: { columns: 2 }, desktop: { columns } },
     cells: Array.from({ length: columns }, (_, i) => ({ name: `Column ${i + 1}` }))
   };
 }
