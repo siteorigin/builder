@@ -250,10 +250,11 @@ function scriptSpecs(code: string): Found[] {
  */
 function sassWithoutComments(text: string): string {
   const blank = (s: string) => s.replace(/[^\n]/g, ' ');
-  // One pass, so whichever comment starts first wins: a `/*` inside a line comment opens nothing.
+  // One pass, so whichever starts first wins: a `/*` inside a line comment opens nothing, and a string is kept whole.
   return text.replace(
-    /(\/\*[\s\S]*?(?:\*\/|(?![\s\S])))|(^|[\s;{}])(\/\/[^\n]*)/gm,
-    (all, block?: string, before?: string, line?: string) => (block ? blank(block) : line ? (before ?? '') + blank(line) : all)
+    /("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')|(\/\*[\s\S]*?(?:\*\/|(?![\s\S])))|(^|[\s;{}])(\/\/[^\n]*)/gm,
+    (all, str?: string, block?: string, before?: string, line?: string) =>
+      str ? str : block ? blank(block) : line ? (before ?? '') + blank(line) : all
   );
 }
 
@@ -481,7 +482,7 @@ export function scriptCommands(script: string): ScriptCommand[] {
           const installed = /^(?:\.\/)?node_modules\//.exec(load.word);
           if (installed) out.push({ at: load.at + installed[0].length, word: load.word.slice(installed[0].length), pkg: true });
           else if (!/^[./]/.test(load.word)) out.push({ at: load.at, word: load.word, pkg: true });
-        } else if (NODE_VALUED.has(word)) i++;
+        } else if (NODE_VALUED.has(word) && words[i + 1] && !words[i + 1].op) i++;
         // Node's options end at the script it runs, or at `--`: the rest are the script's.
         else if (!word.startsWith('-') || word === '--') current = null;
       }

@@ -243,12 +243,13 @@ describe('scanPackageUsage (#4633)', () => {
 
   it('reads Sass’s comments as comments but never an unquoted url’s slashes as one', async () => {
     const dir = project({
-      'src/styles/app.scss': `$logo: url(https://example.com/logo.svg); @use "sass-kit";\n/* @use "block-comment"; */\n// a /* in a line comment\n@use "after-comment";\n`
+      'src/styles/app.scss': `$logo: url(https://example.com/logo.svg); @use "sass-kit";\n/* @use "block-comment"; */\n// a /* in a line comment\n@use "after-comment";\n$x: "a // b"; /*\n*/ @use "after-string";\n`
     });
     const scan = await scanPackageUsage({ dir, appWrites: none, components: {} });
     expect(scan.spots.map((s) => [s.name, s.line, s.column])).toEqual([
       ['sass-kit', 1, 49],
-      ['after-comment', 4, 7]
+      ['after-comment', 4, 7],
+      ['after-string', 6, 10]
     ]);
   });
 
@@ -263,7 +264,8 @@ describe('scanPackageUsage (#4633)', () => {
           go: 'pnpm exec eslint .',
           env: 'node -r ./node_modules/dotenv/config.js app.js',
           cli: 'node cli.js -- --import vitest',
-          cond: 'node --conditions custom --require tsx app.js'
+          cond: 'node --conditions custom --require tsx app.js',
+          fallback: 'node --conditions || eslint .'
         },
         devDependencies: { lint: '1.0.0', tsx: '4.0.0', eslint: '9.0.0', dotenv: '16.0.0', vitest: '3.0.0' }
       }),
@@ -277,7 +279,7 @@ describe('scanPackageUsage (#4633)', () => {
     expect(usageOf(scan, 'lint')).toMatchObject({ spots: [], complete: true });
     expect(usageOf(scan, 'tsx').spots.map((s) => s.script)).toEqual(['seed', 'cond']);
     // `pnpm exec` runs the command, not the script of that name.
-    expect(usageOf(scan, 'eslint').spots.map((s) => s.script)).toEqual(['go']);
+    expect(usageOf(scan, 'eslint').spots.map((s) => s.script)).toEqual(['go', 'fallback']);
     expect(usageOf(scan, 'dotenv').spots.map((s) => [s.script, s.subpath])).toEqual([['env', 'config.js']]);
     // What follows the script Node runs is the script's.
     expect(usageOf(scan, 'vitest').spots).toEqual([]);
