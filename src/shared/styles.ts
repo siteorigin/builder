@@ -100,9 +100,9 @@ export interface StylePropDef {
 }
 
 /** A text style's metric a length can follow by its variable: its size, its line height or its letter spacing. */
-export type TokenMetric = 'size' | 'line-height' | 'tracking';
+type TokenMetric = 'size' | 'line-height' | 'tracking';
 /** A whole value that is one site style's variable and nothing else (`var(--so-text-h1-size)`). */
-export const BARE_TOKEN_VAR_RE = /^var\(\s*--so-[a-z0-9-]+\s*\)$/i;
+const BARE_TOKEN_VAR_RE = /^var\(\s*--so-[a-z0-9-]+\s*\)$/i;
 
 /** How far a shift can move an element, by unit. */
 export const TRANSLATE_LIMITS = { px: 500, rem: 32, em: 32, '%': 100 } as const;
@@ -2972,8 +2972,10 @@ export function validateStyleValue(propId: string, value: StyleValue): string | 
           : `"${s.slice(0, 40)}" is not a valid rule width. Use 0 or one length such as 1px or 0.25rem, at most ${OUTLINE_LIMITS.px}px.`;
       // A column's width is a length of its own: CSS takes no share of the box for it.
       if (propId === 'columnWidth' && s.includes('%')) return `${def.label} cannot be a percentage. Use a length such as 18rem.`;
-      // A site style's variable on its own (#4530): a text style's size, or a spacing size written into the value.
-      if (FN_RE.test(s) || BARE_TOKEN_VAR_RE.test(s)) return null;
+      if (FN_RE.test(s)) return null;
+      // A text style's one metric on its own (#4530): Size as `var(--so-text-h1-size)`. Any other bare variable is still
+      // not a length; a site style is linked whole, or read inside math.
+      if (def.tokenMetric && BARE_TOKEN_VAR_RE.test(s)) return null;
       if (s === 'auto') return AUTO_LENGTHS.has(propId) ? null : `${def.label} cannot be auto. Use a length such as 24px.`;
       const length = LENGTH_RE.test(s);
       const number = /^-?\d*\.?\d+$/.test(s);

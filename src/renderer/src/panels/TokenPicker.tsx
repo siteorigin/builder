@@ -87,7 +87,7 @@ export function tokenRows(tokens: TokenDef[], listed: TokenDef[], metric?: strin
 }
 
 /** A style's swatch or specimen, before its name. */
-export function TokenSpecimen({ row, color }: { row: TokenRow; color?: string }) {
+function TokenSpecimen({ row, color }: { row: TokenRow; color?: string }) {
   const p = row.preview;
   if (p?.kind === 'color') return <ColorChip className="token-specimen" color={color ?? p.value} />;
   const style: CSSProperties | undefined =

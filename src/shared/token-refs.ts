@@ -1,8 +1,6 @@
 import type { TokenDef } from './types';
 import { TEXT_VAR_SUFFIXES, tokenVar } from './styles';
 
-export { BARE_TOKEN_VAR_RE, type TokenMetric } from './styles';
-
 /**
  * Site styles named inside a Style value's CSS text (#4530): `calc(var(--so-space-md) + 1rem)`, or a text style's one
  * metric, `var(--so-text-h1-size)`. The editor draws each as a chip of the style's name; the text stays plain CSS, so
