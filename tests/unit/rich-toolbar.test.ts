@@ -565,7 +565,8 @@ describe.skipIf(!browserInstalled)('the formatting toolbar while rich text is ed
       await expect.poll(() => button(name).getAttribute('aria-disabled')).toBe('true');
       expect(await button(name).getAttribute('aria-pressed')).toBe('false');
     }
-    await button('Heading 3').click();
+    await button('Heading 3').click({ force: true });
+    expect(await rich()).toBe(RICH);
     // A selection from a paragraph into the list is in the list too.
     await frame.evaluate(`(() => {
       const el = document.querySelector('[data-so-node="r"]');
@@ -575,7 +576,8 @@ describe.skipIf(!browserInstalled)('the formatting toolbar while rich text is ed
       getSelection().removeAllRanges();
       getSelection().addRange(r);
     })()`);
-    await button('Quote').click();
+    await expect.poll(() => button('Quote').getAttribute('aria-disabled')).toBe('true');
+    await button('Quote').click({ force: true });
     expect(await rich()).toBe(RICH);
     await select('Outro', 1);
     await expect.poll(() => button('Quote').getAttribute('aria-disabled')).toBeNull();

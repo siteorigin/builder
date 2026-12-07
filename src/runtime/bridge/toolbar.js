@@ -8,7 +8,7 @@ import { commitEdit, endEditByKey, noteChanged } from './inline-text.js';
 import { coveredTop } from './header.js';
 import { CHROME_CSS, CHROME_EDGE, CHROME_GAP, editorHost, glyph, keyName, placeChrome } from './chrome.js';
 import { closeLinkEditor, coveredText, linkAt, openLinkEditor } from './link-editor.js';
-import { addItem, markLists, moveItem, removeItem, toggleList } from './lists.js';
+import { addItem, caretAt, markLists, moveItem, offsetIn, removeItem, toggleList } from './lists.js';
 
 /**
  * The toolbar's groups, in the Inspector's order (RichTextField GROUPS): marks, the link, subheadings and quotes, the
@@ -166,25 +166,25 @@ function markOn(r, sel, command) {
   return any;
 }
 /**
- * The kind of each block the selection covers (at a caret, the one it is in): 'h3', 'h4', 'blockquote', 'p', or 'li'
- * for words in a list, as the editor reads them back.
+ * Each block the selection covers (at a caret, the one it is in), as the editor reads it back: its kind ('h3', 'h4',
+ * 'blockquote', 'p', or 'li' for words in a list) and the element that makes it a subheading or quote, if any.
  */
 function coveredBlocks(r) {
   const el = bridge.editing.el;
-  const kindOf = (n) => {
-    let kind = null;
+  const blockOf = (n) => {
+    let holder = null;
     for (let at = elementOf(n); at && at !== el && el.contains(at); at = at.parentElement) {
-      if (at.tagName === 'LI' || at.tagName === 'UL' || at.tagName === 'OL') return 'li';
-      if (!kind && Object.hasOwn(TEXT_BLOCKS, at.tagName)) kind = TEXT_BLOCKS[at.tagName];
+      if (at.tagName === 'LI' || at.tagName === 'UL' || at.tagName === 'OL') return { kind: 'li', holder: null };
+      if (!holder && Object.hasOwn(TEXT_BLOCKS, at.tagName)) holder = at;
     }
-    return kind || 'p';
+    return { kind: holder ? TEXT_BLOCKS[holder.tagName] : 'p', holder };
   };
   if (!r) return [];
-  if (r.collapsed) return [kindOf(r.startContainer)];
-  const kinds = [];
+  if (r.collapsed) return [blockOf(r.startContainer)];
+  const out = [];
   const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-  for (let t = walker.nextNode(); t; t = walker.nextNode()) if (coveredText(r, t).trim()) kinds.push(kindOf(t));
-  return kinds.length ? kinds : [kindOf(r.startContainer)];
+  for (let t = walker.nextNode(); t; t = walker.nextNode()) if (coveredText(r, t).trim()) out.push(blockOf(t));
+  return out.length ? out : [blockOf(r.startContainer)];
 }
 /** A subheading or quote button's state: pressed when every block the selection covers is one; unavailable in a list. */
 function blockButton(kinds, cmd, label) {
@@ -197,7 +197,7 @@ function blockButton(kinds, cmd, label) {
 }
 function toolbarState() {
   const r = bridge.toolbar.range;
-  const kinds = coveredBlocks(r);
+  const kinds = coveredBlocks(r).map((b) => b.kind);
   const inLink = !!r && !!linkAt(r);
   const li = currentItem();
   const list = li && li.parentElement;
@@ -366,12 +366,48 @@ function onToolbarKey(e) {
     endEditByKey(commitEdit);
   }
 }
+const HOLDERS = 'h1, h2, h3, h4, h5, h6, blockquote';
+const BLOCK_CHILD = /^(P|DIV|H[1-6]|BLOCKQUOTE|UL|OL|PRE|FIGURE|TABLE)$/;
 /**
  * The blocks the selection covers become subheadings or quotes of `cmd`, or paragraphs again when they already are (`on`),
- * with the browser's own command: one Undo step.
+ * with the browser's own command: one Undo step. A quote around paragraphs (as pasted text can have) is one the
+ * browser's command leaves in place, changing only the paragraph inside: it is taken off by putting the whole text back
+ * without it, still one Undo step, with the selection on the same words.
  */
 function toggleBlock(cmd, on) {
-  document.execCommand('formatBlock', false, on ? 'p' : cmd);
+  const el = bridge.editing.el;
+  const r = bridge.toolbar.range;
+  const holders = on && r ? [...new Set(coveredBlocks(r).map((b) => b.holder))].filter(Boolean) : [];
+  if (!holders.some((h) => [...h.children].some((c) => BLOCK_CHILD.test(c.tagName))))
+    return document.execCommand('formatBlock', false, on ? 'p' : cmd);
+  const all = [...el.querySelectorAll(HOLDERS)];
+  const copy = el.cloneNode(true);
+  const twins = [...copy.querySelectorAll(HOLDERS)];
+  for (const h of holders) {
+    const twin = twins[all.indexOf(h)];
+    if (!twin) continue;
+    if ([...twin.children].some((c) => BLOCK_CHILD.test(c.tagName))) twin.replaceWith(...twin.childNodes);
+    else {
+      const para = document.createElement('p');
+      para.append(...twin.childNodes);
+      twin.replaceWith(para);
+    }
+  }
+  const from = offsetIn(el, r.startContainer, r.startOffset);
+  const to = offsetIn(el, r.endContainer, r.endOffset);
+  const backward = bridge.toolbar.backward;
+  const whole = document.createRange();
+  whole.selectNodeContents(el);
+  const s = getSelection();
+  s.removeAllRanges();
+  s.addRange(whole);
+  document.execCommand('insertHTML', false, copy.innerHTML);
+  caretAt(el, from);
+  const start = s.getRangeAt(0);
+  caretAt(el, to);
+  const end = s.getRangeAt(0);
+  if (backward) s.setBaseAndExtent(end.startContainer, end.startOffset, start.startContainer, start.startOffset);
+  else s.setBaseAndExtent(start.startContainer, start.startOffset, end.startContainer, end.startOffset);
 }
 /** Each command is one step of the text's own Undo while editing; the whole edit is one step once it is done. */
 function runToolbarCommand(cmd) {
