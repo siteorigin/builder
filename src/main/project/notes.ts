@@ -33,7 +33,7 @@ const FILE_SCHEMA = z.object({ notes: z.array(NOTE_SCHEMA).max(MAX_NOTES) }).str
  * A change to the notes, or why it was not made (shown to whoever asked). `unavailable`: nothing was wrong with the
  * change; the notes could not be read or saved now.
  */
-export type NotesChange = { ok: true; notes: readonly LiveNote[] } | { ok: false; message: string; unavailable?: true };
+export type NotesChange = { ok: true; notes: readonly LiveNote[]; added?: string } | { ok: false; message: string; unavailable?: true };
 /**
  * Asked as a change's turn comes, and again just before it is written: null while whoever asked may still make it, or
  * why not now (their access changed while it waited).

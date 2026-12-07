@@ -20,7 +20,8 @@ import {
   type LiveNoteResult,
   type LiveNotes,
   type NoteAuthorRole,
-  type NoteDraft
+  type NoteDraft,
+  type NotesChangedEvent
 } from '@shared/live/notes';
 import type { ControllerContext, Coordinators } from './context';
 
@@ -115,7 +116,7 @@ export class PinnedNotes {
     if (typeof place === 'string') return Promise.resolve({ ok: false, message: place });
     const note = makeNote(draft, place, author);
     if (typeof note === 'string') return Promise.resolve({ ok: false, message: note });
-    return store.add(note, authorize);
+    return store.add(note, authorize).then((r) => (r.ok && author.role !== 'host' ? { ...r, added: note.id } : r));
   }
 
   /** Make a change to the notes of the opening `key`; once it is kept, the editor and the session's guests are told. */
@@ -128,7 +129,7 @@ export class PinnedNotes {
     if (!held) return { ok: false, message: 'The project is not open.', unavailable: true };
     if (held.session.readOnly) return { ok: false, message: READ_ONLY_NOTES };
     const result = await change(held.session, held.store, authorize);
-    if (result.ok && this.notesHeld(key, held)) this.notesChanged(result.notes);
+    if (result.ok && this.notesHeld(key, held)) this.notesChanged(result.notes, result.added);
     return result;
   }
 
@@ -208,8 +209,12 @@ export class PinnedNotes {
   }
 
   /** The notes changed: the editor is sent them, and the live session's guests are told. */
-  private notesChanged(notes: readonly LiveNote[]): void {
-    this.context.send('notes:changed', { notes: [...notes], guestNotes: this.context.live.guestNotes } satisfies LiveNotes);
+  private notesChanged(notes: readonly LiveNote[], added?: string): void {
+    this.context.send('notes:changed', {
+      notes: [...notes],
+      guestNotes: this.context.live.guestNotes,
+      ...(added ? { added } : {})
+    } satisfies NotesChangedEvent);
     this.context.live.notesChanged();
   }
 }
