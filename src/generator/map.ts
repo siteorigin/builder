@@ -50,7 +50,8 @@ const GOOGLE_HOST = /^(?:maps\.)?google\.(?:com|[a-z]{2}|co\.[a-z]{2}|com\.[a-z]
 function isMapLink(raw) {
 	const text = raw.trim();
 	if (!text || text.length > 8192) return false;
-	if (/^<iframe\b/i.test(text)) return true;
+	if (/^<iframe\b/i.test(text) || /^geo:/i.test(text)) return true;
+	if (/\s/.test(text)) return false;
 	const schemed = /^https?:\/\//i.test(text) || text.startsWith('//');
 	if (!schemed && !/^(?:www\.)?(?:maps\.)?(?:google|openstreetmap|osm|bing|maps\.apple|maps\.app\.goo|goo|g)\.[a-z.]+[/?#]/i.test(text)) return false;
 	let u;

@@ -75,7 +75,9 @@ export function cleanAddress(raw: unknown): string {
 export function isMapLink(raw: string): boolean {
   const text = raw.trim();
   if (!text || text.length > 8192) return false;
-  if (/^<iframe\b/i.test(text)) return true;
+  if (/^<iframe\b/i.test(text) || /^geo:/i.test(text)) return true;
+  // A link has no spaces: “osm.org Cafe, 12 Harbour Street” is a place's name and address.
+  if (/\s/.test(text)) return false;
   const schemed = /^https?:\/\//i.test(text) || text.startsWith('//');
   if (!schemed && !/^(?:www\.)?(?:maps\.)?(?:google|openstreetmap|osm|bing|maps\.apple|maps\.app\.goo|goo|g)\.[a-z.]+[/?#]/i.test(text))
     return false;
@@ -480,5 +482,7 @@ export function pastedMapProps(
     out.longitude = coordinateText(longitude);
   }
   if (address && (!coords || into === 'address' || blank(props.address))) out.address = address;
+  // A map link left in Address would keep the map unset, whichever field the place went into.
+  else if (typeof props.address === 'string' && isMapLink(props.address)) out.address = '';
   return out;
 }

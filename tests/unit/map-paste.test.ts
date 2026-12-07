@@ -180,6 +180,11 @@ describe('Site details’ Map position', () => {
 
 describe('a Map section’s place fields', () => {
   it('sets the position from a pair or link pasted into either coordinate, and the address only where it has none', () => {
+    expect(pastedMapProps('51.4545, -2.5879', { address: 'https://maps.app.goo.gl/abc123' }, 'latitude')).toEqual({
+      latitude: '51.4545',
+      longitude: '-2.5879',
+      address: ''
+    });
     expect(pastedMapProps('-33.9285, 18.4112', {}, 'latitude')).toEqual({ latitude: '-33.9285', longitude: '18.4112' });
     expect(pastedMapProps('https://www.google.com/maps/place/Table+Mountain/@-33.9285,18.4112,17z', {}, 'longitude')).toEqual({
       latitude: '-33.9285',
