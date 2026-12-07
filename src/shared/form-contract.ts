@@ -575,6 +575,23 @@ export function formKeyFrom(text: string): string {
   return !name ? '' : RESERVED_KEYS.includes(name) ? `${name}-field` : name;
 }
 
+/**
+ * Whether a field still has the label a new field starts with (`placeholder`, the list's default: `Field`) and is sent
+ * under the key that label makes, numbered or not (`field`, `field-2`). That key carries no meaning of its own, so the
+ * first label the field is given makes its key instead (#4130); a key made from any other label stays (#198).
+ */
+export function formKeyFromPlaceholder(field: FormField, key: string, placeholder: unknown): boolean {
+  const base = formKeyFrom(text(placeholder ?? ''));
+  if (!base || formKeyFrom(text(field.label ?? '')) !== base) return false;
+  return key === base || (key.startsWith(`${base}-`) && /^[1-9]\d*$/.test(key.slice(base.length + 1)));
+}
+
+/** Whether a field's label makes a key of its own: it has words, and they are not the placeholder label's. */
+export function formLabelMakesKey(field: FormField, placeholder: unknown): boolean {
+  const own = formKeyFrom(text(field.label ?? ''));
+  return !!own && own !== formKeyFrom(text(placeholder ?? ''));
+}
+
 /** Whether a field's own name decides its key, rather than its label or its position in the form. */
 export function formNameDecides(field: FormField): boolean {
   return !!field.name && !!formKeyFrom(String(field.name));
@@ -604,13 +621,18 @@ export function formFieldTitles(fields: readonly FormField[], indexes: readonly 
   return names.length < 2 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 }
 
-/** What the field editor says under a field's name: the key it is sent under, and any other field sent under it too. */
-export function formKeyNote(fields: readonly FormField[], index: number): { hint: string; error?: string } {
+/**
+ * What the field editor says under a field's name: the key it is sent under, and any other field sent under it too.
+ * `placeholder` is the label a new field starts with: a field still sent under its key gets one from its next label.
+ */
+export function formKeyNote(fields: readonly FormField[], index: number, placeholder?: unknown): { hint: string; error?: string } {
   const key = formFieldKey(fields[index] ?? {}, index);
   const clash = formKeyClashes(fields).find((c) => c.indexes.includes(index));
   const others = clash?.indexes.filter((j) => j !== index) ?? [];
   return {
-    hint: `Sent as “${key}”. Changing the label keeps it; clear it to make a new one from the label.`,
+    hint: formKeyFromPlaceholder(fields[index] ?? {}, key, placeholder)
+      ? `Sent as “${key}” until the field has a label of its own, which makes a new one.`
+      : `Sent as “${key}”. Changing the label keeps it; clear it to make a new one from the label.`,
     error: others.length
       ? `${formFieldTitles(
           fields,

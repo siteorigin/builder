@@ -319,6 +319,18 @@ describe('keys stay distinct and stable through edits', () => {
       { type: 'instance.setProp', itemId: c, field: 'label', value: '☎' }
     );
     expect([a, b, c].map((id) => keysOf(s2, nodeId)[id])).toEqual(['service', 'when', 'field-3']);
+    // The hint under Field name says which key follows the label and which stays.
+    const hints = (s: ProjectState) => fieldsOf(s, nodeId).map((_, i, all) => formKeyNote(all, i, 'Field').hint);
+    expect(hints(s1).slice(-3)).toEqual([
+      'Sent as “field” until the field has a label of its own, which makes a new one.',
+      'Sent as “field-2” until the field has a label of its own, which makes a new one.',
+      'Sent as “field-3” until the field has a label of its own, which makes a new one.'
+    ]);
+    expect(hints(s2).slice(-3)).toEqual([
+      'Sent as “service”. Changing the label keeps it; clear it to make a new one from the label.',
+      'Sent as “when”. Changing the label keeps it; clear it to make a new one from the label.',
+      'Sent as “field-3”. Changing the label keeps it; clear it to make a new one from the label.'
+    ]);
     // The key a real label made stays through the label going back to the placeholder and on to another.
     const s3 = edit(
       s2,

@@ -8,12 +8,21 @@
  * - any other field that was already there gets the key it was sent under written into its name, before the
  *   edit could move it;
  * - a new field, and one whose name was just cleared, gets a key of its own made from its label (or `field`),
- *   numbered past the keys the form's other fields use.
+ *   numbered past the keys the form's other fields use;
+ * - so does a field still sent under the key its placeholder label made (`Field` sends `field`, `field-2`) once it
+ *   is given a label with words of its own, since that key meant nothing (#4130). A name the same edit typed stays.
  * Fields that still share a key are reported by `validateState`, not refused, so names can be swapped one at a
  * time and older forms that already clash still open.
  */
 import type { ComponentDefinition, ListItem } from '@shared/types';
-import { formFieldKey, formKeyFrom, formNameDecides, type FormField } from '@shared/form-contract';
+import {
+  formFieldKey,
+  formKeyFrom,
+  formKeyFromPlaceholder,
+  formLabelMakesKey,
+  formNameDecides,
+  type FormField
+} from '@shared/form-contract';
 
 /** The name and label a form field without its own gets on export. */
 export function formDefaults(def: ComponentDefinition): { name?: unknown; label?: unknown } {
@@ -34,12 +43,27 @@ export function settleFormKeys(
   // Each field as the export sends it: a missing name or label is its default.
   const sent = (f: FormField): FormField => ({ name: f?.name ?? defaults.name, label: f?.label ?? defaults.label });
   const was = new Map<string, string>();
+  // The name each field had while it was still sent under its placeholder label's key.
+  const placeholder = new Map<string, unknown>();
   before.forEach((f, i) => {
-    if (f && typeof f.id === 'string') was.set(f.id, formFieldKey(sent(f), i));
+    if (!f || typeof f.id !== 'string') return;
+    const key = formFieldKey(sent(f), i);
+    was.set(f.id, key);
+    if (formKeyFromPlaceholder(sent(f), key, defaults.label)) placeholder.set(f.id, f.name);
   });
   const out = after.map((f) => ({ ...f }));
   const fresh: number[] = [];
   out.forEach((f, i) => {
+    // Its first label of its own makes its key, unless this edit gave it a name (#4130).
+    if (
+      placeholder.has(f.id) &&
+      formLabelMakesKey(sent(f), defaults.label) &&
+      (f.name === placeholder.get(f.id) || !formNameDecides(sent(f)))
+    ) {
+      f.name = '';
+      fresh.push(i);
+      return;
+    }
     if (formNameDecides(sent(f))) return;
     const kept = was.get(f.id);
     if (kept !== undefined && !cleared.has(f.id)) f.name = kept;
