@@ -221,6 +221,48 @@ export function partDesc(el) {
   const item = partItemOf(el, owner, part);
   return { ...descOf(owner), part, ...(item ? { partItem: item } : {}) };
 }
+const FRAME_TAGS = new Set(['IFRAME', 'EMBED', 'OBJECT']);
+// The elements' own accessors: a form control named like one ("children") shadows it on its form.
+const CHILDREN = Object.getOwnPropertyDescriptor(Element.prototype, 'children').get;
+const RECT = Element.prototype.getBoundingClientRect;
+/**
+ * The embedded frames (iframes, embeds and objects) shown as `el`'s own content: its children, and the children of a
+ * code placement's wrapper among them, which has no box of its own (`display: contents`, see the generator). Only
+ * attributes and tag names are read.
+ */
+function ownFrames(el, out) {
+  for (const child of CHILDREN.call(el)) {
+    if (FRAME_TAGS.has(child.tagName)) out.push(child);
+    else if (HAS_ATTRIBUTE.call(child, 'data-so-code') && HAS_ATTRIBUTE.call(child, 'data-so-node')) ownFrames(child, out);
+  }
+  return out;
+}
+/**
+ * What is at (x, y), given the element the browser found there: that element, or the embedded frame shown as its own
+ * content at the point. Edit takes the pointer from every frame (bridge.client.js), so the browser finds the box
+ * behind one, which need not be the frame's own placement: a code component whose root is the frame has a wrapper
+ * with no box. A frame inside another box of its own would have had that box found, and is not looked for; only the
+ * frames found are measured, and one that is hidden (`visibility`, a closed disclosure) is not there.
+ */
+export function frameAt(target, x, y) {
+  if (!(target instanceof Element)) return target;
+  let hit = null;
+  for (const frame of ownFrames(target, [])) {
+    const r = RECT.call(frame);
+    if (x < r.left || x >= r.right || y < r.top || y >= r.bottom) continue;
+    if (typeof frame.checkVisibility === 'function' && !frame.checkVisibility({ visibilityProperty: true })) continue;
+    hit = frame;
+  }
+  return hit || target;
+}
+/**
+ * What a pointer event in Edit is on (see frameAt). A click with no pointer (Enter or Space on a control, or one the
+ * page's own code made) has no point: it is on its target.
+ */
+export function eventTarget(e) {
+  if (e.type === 'click' && !e.pointerType) return e.target;
+  return frameAt(e.target, e.clientX, e.clientY);
+}
 /**
  * What the pointer is on, as the editor names it: the innermost marked part of a code placement or editor element
  * at `target`, with its descriptor; null when there is none.

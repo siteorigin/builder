@@ -99,6 +99,10 @@ style.textContent =
   // A link a theme stretches over its card (`so-stretched-link`, a whole-card tap for touch) takes no click in Edit
   // beyond its own box, so the card's picture and text stay pickable on a touch-screen computer too.
   ' html[data-so-editing] .so-stretched-link::before, html[data-so-editing] .so-stretched-link::after { pointer-events: none; }' +
+  // A frame embedded in the page (a video, a map, another site's embed) is a document of its own, which would take the
+  // pointer from the bridge: in Edit it takes none, so a hover outlines its component and a click selects it. Preview
+  // hands it back, so the author can play the video or move the map.
+  ' html[data-so-editing] :is(iframe, embed, object):not(#so-editor) { pointer-events: none !important; }' +
   ' html:not([data-so-editing]) :is([data-so-unlinked], [data-so-editor-only]):not(#so-editor) { display: none !important; }' +
   // A blog feed that lists nothing is left off the website (the theme's base styles); Edit shows it, to be changed.
   " html[data-so-editing] :is([class$='-blog-posts__root'], [class*='-blog-posts__root ']):not(:has(li)):not(#so-editor)," +
