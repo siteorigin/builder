@@ -191,7 +191,7 @@ describe.skipIf(!browserInstalled)('moving a header menu link in the Inspector (
   it('adds a link under Services with room at the top level, at the end of its submenu', async () => {
     expect(await list().getByRole('button', { name: 'Add link', exact: true }).getAttribute('aria-disabled')).toBeNull();
     await list().getByRole('button', { name: 'Add a link under Services' }).click();
-    await expect.poll(menu).toEqual(['Home', 'Contact', 'Services', '  Web', '  Link', 'About']);
+    await expect.poll(menu).toEqual(['Home', 'Contact', 'Services', '  Web', '  Page', 'About']);
     expect((await applies())[0].expectedRevision).toBe(1);
   });
 
