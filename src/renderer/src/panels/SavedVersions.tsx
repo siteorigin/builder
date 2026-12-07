@@ -510,23 +510,25 @@ export function SavedVersionsPanel({
                 {busy && !renaming ? <Spinner decorative /> : <BookmarkPlus />} Save version
               </button>
             </form>
+          </div>
+          <div className="history-scroll" ref={scrollRef} onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 0)}>
+            {/* Scrolls with the list: pinned, it would leave a short dialog no room for the versions. */}
             {sayGit && (
-              <p className="history-intro" data-testid="versions-git">
+              <p className="history-intro versions-git" data-testid="versions-git">
                 {gitOn
-                  ? 'Git snapshots is on: new versions are saved to SiteOrigin Builder’s own Git history inside this project, not the project’s .git.'
-                  : 'Git snapshots is off: new versions are saved inside this project without Git. Those marked “In Git” are in SiteOrigin Builder’s own Git history there, not the project’s .git.'}{' '}
+                  ? 'Git snapshots is on: versions you save go into SiteOrigin Builder’s own Git history inside this project, not the project’s .git.'
+                  : 'Git snapshots is off: versions you save stay inside this project, without Git. Those marked “In Git” are in SiteOrigin Builder’s own Git history there, not the project’s .git.'}{' '}
+                {/* A name still being saved keeps History open: leaving would lose it, and why, if it failed. */}
                 <button
                   type="button"
-                  className="link"
-                  disabled={busy}
-                  onClick={() => setState({ modal: { kind: 'settings', tab: 'general', focus: 'git-snapshots' } })}
+                  className="link-btn"
+                  aria-disabled={busy || savingName || undefined}
+                  onClick={() => !busy && !savingName && setState({ modal: { kind: 'settings', tab: 'general', focus: 'git-snapshots' } })}
                 >
                   Git snapshots setting
                 </button>
               </p>
             )}
-          </div>
-          <div className="history-scroll" ref={scrollRef} onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 0)}>
             {list.length === 0 ? (
               // When the list could not be read, its note says so: an empty list here would read as "none saved".
               !info?.problem && (

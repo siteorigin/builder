@@ -87,7 +87,7 @@ async function run(mode) {
     assert.equal((await snapshot()).versions.list[0].bytes === null, inGit, 'a version in Git frees nothing when deleted');
     const gitNote = history.getByTestId('versions-git');
     if (inGit) {
-      assert.match(await gitNote.innerText(), /Git snapshots is on.*not the project’s \.git/);
+      await eventually(async () => assert.match(await gitNote.innerText(), /Git snapshots is on.*not the project’s \.git/));
       await eventually(async () => assert.match(await row.innerText(), /In Git/, 'the row says it is in Git'));
     } else assert.doesNotMatch(await history.innerText(), /\bGit\b/, 'nothing of Git with the setting off (#1153)');
 
@@ -194,7 +194,7 @@ async function run(mode) {
       await settings.waitFor({ state: 'detached' });
       await projectMenu('Version history…');
       await history.getByRole('tab', { name: 'Saved versions' }).click();
-      assert.match(await gitNote.innerText(), /Git snapshots is off/, 'versions still in Git are spoken of');
+      await eventually(async () => assert.match(await gitNote.innerText(), /Git snapshots is off/, 'versions still in Git are spoken of'));
       assert.ok((await apply([{ type: 'site.update', name: 'Third' }], 'Rename again')).ok);
       await history.getByRole('button', { name: 'Restore “Before restoring “Approved by client””…' }).click();
       await eventually(async () => assert.match(await review.innerText(), /Changes site settings/));

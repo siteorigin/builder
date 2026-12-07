@@ -81,6 +81,7 @@ const version = (id: string, name: string, bytes: number | null) => ({
 });
 const PLAIN = version('v1', 'Plain copy', 1000);
 const IN_GIT = version('v2', 'Git copy', null);
+const SETTING = { kind: 'settings', tab: 'general', focus: 'git-snapshots' };
 
 describe.skipIf(!browserInstalled)('Saved versions and Git (#4218)', { timeout: 60_000 }, () => {
   let browser: Browser;
@@ -130,22 +131,27 @@ describe.skipIf(!browserInstalled)('Saved versions and Git (#4218)', { timeout: 
   it('says where new saves go while snapshots are on, and leads to the setting', async () => {
     await open(true, []);
     expect(await note().innerText()).toContain(
-      'Git snapshots is on: new versions are saved to SiteOrigin Builder’s own Git history inside this project, not the project’s .git.'
+      'Git snapshots is on: versions you save go into SiteOrigin Builder’s own Git history inside this project, not the project’s .git.'
     );
     await note().getByRole('button', { name: 'Git snapshots setting' }).click();
-    expect(await page.evaluate(() => (window as unknown as { __modal: () => unknown }).__modal())).toEqual({
-      kind: 'settings',
-      tab: 'general',
-      focus: 'git-snapshots'
-    });
+    expect(await page.evaluate('window.__modal()')).toEqual(SETTING);
+  });
+
+  it('keeps a plain version unmarked while snapshots are on', async () => {
+    await open(true, [IN_GIT, PLAIN]);
+    expect(await details('v2')).toContain('In Git');
+    expect(await details('v1')).not.toContain('In Git');
   });
 
   it('tells the versions in Git apart, and says new saves skip Git once snapshots are off', async () => {
-    await open(false, [IN_GIT, PLAIN]);
-    expect(await note().innerText()).toContain('Git snapshots is off: new versions are saved inside this project without Git.');
+    // The version in Git sits under a newer plain one.
+    await open(false, [PLAIN, IN_GIT]);
+    expect(await note().innerText()).toContain('Git snapshots is off: versions you save stay inside this project, without Git.');
     expect(await note().innerText()).toContain('not the project’s .git');
     expect(await details('v2')).toContain('In Git');
     expect(await details('v1')).not.toContain('In Git');
+    await note().getByRole('button', { name: 'Git snapshots setting' }).click();
+    expect(await page.evaluate('window.__modal()')).toEqual(SETTING);
   });
 
   it('says nothing about new saves when the list could not be read', async () => {

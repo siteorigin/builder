@@ -12,7 +12,7 @@ const held = {
     models: { openai: 'gpt-6.2-sol', anthropic: 'claude-sonnet-5-5', local: 'qwen' },
     routing: 'automatic',
     frontier: 'anthropic',
-    local: { ...shownLocal, baseURL: 'http://10.0.0.5:8080/v1' }
+    local: { ...shownLocal, baseURL: 'http://10.0.0.5:8080/v1', allowRemote: false }
   }
 };
 vi.stubGlobal('window', {
@@ -49,6 +49,7 @@ describe('a settings save that fails', () => {
     await expect(store.saveSettings({ ai: { local: { baseURL: 'http://10.0.0.5:8080/v1' } } })).rejects.toThrow('disk full');
     const { ai } = store.getState().settings;
     expect(ai.provider).toBe('local');
+    expect(ai).toMatchObject({ models: held.ai.models });
     expect(ai.local.baseURL).toBe('http://10.0.0.5:8080/v1');
     // Whether a request may go to a paid frontier model is what main holds too (#3866).
     expect(ai).toMatchObject({ routing: 'automatic', frontier: 'anthropic' });
@@ -56,5 +57,14 @@ describe('a settings save that fails', () => {
     expect(store.getState().settings.gitSnapshots).toBe(true);
     // The rest still shows what Settings showed.
     expect(ai.local.allowRemote).toBe(true);
+  });
+
+  it('shows where main saves the next version when the Git snapshots change itself could not be written', async () => {
+    for (const next of [false, true]) {
+      held.gitSnapshots = next;
+      store.setState({ settings: { ...store.getState().settings, gitSnapshots: !next } });
+      await expect(store.saveSettings({ gitSnapshots: next })).rejects.toThrow('disk full');
+      expect(store.getState().settings.gitSnapshots).toBe(next);
+    }
   });
 });
