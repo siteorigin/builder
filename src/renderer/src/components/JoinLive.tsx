@@ -6,7 +6,7 @@ import { normalizeDisplayName } from '@shared/live/names';
 import { formatInviteLink, parsePastedInviteLink } from '@shared/live/relay-url';
 import { projectDisplayName } from '@shared/project-name';
 import { getState, setState, useStore, whenThemesReady } from '../store';
-import { isRemoteShell, joinLive, leaveLive } from '../lib/remote-session';
+import { isRemoteShell, joinLive, leaveLive, showsRemotePreview } from '../lib/remote-session';
 import { Field, Modal, Spinner } from './ui';
 
 /**
@@ -56,10 +56,12 @@ export function joinProblems(inviteLink: string, displayName: string): { link?: 
 
 export function JoinLiveDialog() {
   const asked = useStore((s) => s.joinOpen);
-  const shell = useStore(isRemoteShell);
+  // In: the host's project shown in the editor, or the host's preview in its place for a viewer, which is never sent
+  // the project (#4324), and for one made more than a viewer while the project is on its way (RemoteViewer).
+  const shell = useStore((s) => isRemoteShell(s) || showsRemotePreview(s));
   // A join under way always shows its dialog, also over an editor that was loaded again meanwhile, so the waiting
   // room is never left without a way to stop asking.
-  const joining = useStore((s) => s.remote.phase !== 'idle' && !isRemoteShell(s));
+  const joining = useStore((s) => s.remote.phase !== 'idle' && !isRemoteShell(s) && !showsRemotePreview(s));
   const open = asked || joining;
   const joinId = useStore((s) => (s.remote.phase !== 'idle' ? s.remote.joinId : null));
   // A request found under way when the editor loads again (no dialog asked for it) becomes this dialog's own, so its
@@ -73,7 +75,7 @@ export function JoinLiveDialog() {
       setState({ joinOpen: true });
     }
   }, [joinId, asked, shell]);
-  // Once the host's project is shown, the dialog has done its work.
+  // Once the host's project is shown (a viewer's preview), the dialog has done its work.
   useEffect(() => {
     if (asked && shell) setState({ joinOpen: false });
   }, [asked, shell]);

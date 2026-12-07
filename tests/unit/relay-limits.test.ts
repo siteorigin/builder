@@ -54,7 +54,8 @@ describe('frame sizes', () => {
   it('leaves a guest room for the ID the relay adds, and closes a guest that sends more', async () => {
     expect(frameLimit('guest-to-relay')).toBe(MAX_FRAME_BYTES - GUEST_FRAME_HEADROOM_BYTES);
     const room = await openRoom(relay);
-    const ann = await admittedGuest(relay, room);
+    // One that reads the project, so its call for it reaches the host (a viewer's never does, #4324).
+    const ann = await admittedGuest(relay, room, 'Ann', 'copy-editor');
     // Exactly at the limit, the call reaches the host whole, with the guest's ID added, still within the host's limit.
     const atLimit = callOfSize(frameLimit('guest-to-relay'));
     ann.guest.sendRaw(atLimit);
@@ -81,7 +82,8 @@ describe('frame sizes', () => {
 
   it('takes a host frame at the limit and closes a host that sends one byte more', async () => {
     const room = await openRoom(relay);
-    const ann = await admittedGuest(relay, room);
+    // One that is sent the project's documents: a viewer never is (#4324).
+    const ann = await admittedGuest(relay, room, 'Ann', 'copy-editor');
     const event = (bytes: number) => {
       const empty = JSON.stringify({ type: 'rpc:event', event: 'project:changed', payload: '' });
       return JSON.stringify({ type: 'rpc:event', event: 'project:changed', payload: 'x'.repeat(bytes - empty.length) });
@@ -118,7 +120,7 @@ describe('frame sizes', () => {
     ann.guest.sendRaw(JSON.stringify({ type: 'guest:admit', guestId: ann.guestId, role: 'collaborator', guestExpiresAt: null }));
     expect((await ann.guest.next('protocol:error')).code).toBe('INVALID_FRAME');
     // Still a working connection.
-    ann.guest.send('guest-to-relay', { type: 'rpc:request', requestId: 'still-here', method: 'project.snapshot', args: [] });
+    ann.guest.send('guest-to-relay', { type: 'rpc:request', requestId: 'still-here', method: 'notes.list', args: [] });
     expect(await room.host.next('rpc:request')).toMatchObject({ requestId: 'still-here', guestId: ann.guestId });
     expect(ann.guest.closeEvent).toBeNull();
     room.host.close();

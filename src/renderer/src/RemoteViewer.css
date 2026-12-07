@@ -1,0 +1,228 @@
+@layer components {
+  /* A viewer's window in another computer's live session (#4324): the session's bar, the host's preview, and the
+     project's notes beside it. The bar clears the window's own controls (the traffic lights on macOS, the menu and
+     caption buttons elsewhere) as the editor's toolbar does, and is the window's drag strip. */
+  .remote-viewer {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    background: var(--bg);
+    color: var(--text);
+  }
+  .remote-viewer-bar {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    min-height: max(var(--toolbar-h), env(titlebar-area-height, 0px));
+    padding: 1px calc(12px + var(--chrome-end, 0px)) 0 calc(12px + var(--chrome-start, 0px));
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+  }
+  .remote-viewer-title {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    font-size: 14px;
+    font-weight: 600;
+  }
+  .remote-viewer-bar .remote-session {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+  /* The editor's guest pill (RemoteSession.css), as a statement here: there is no roster to open without the project. */
+  .remote-viewer-bar .remote-pill {
+    --live-edge: 80%;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 28px;
+    padding: 0 10px 0 8px;
+    max-width: 260px;
+    min-width: 0;
+    border: 1px solid var(--border-control);
+    border-radius: 6px;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+  :where(:root[data-appearance='dark']) .remote-viewer-bar .remote-pill {
+    --live-edge: 60%;
+  }
+  .remote-viewer-bar .remote-pill .remote-glyph {
+    width: 15px;
+    height: 15px;
+    flex: none;
+  }
+  .remote-viewer-bar .remote-pill.live {
+    background: var(--green-soft);
+    border-color: color-mix(in srgb, var(--green) var(--live-edge), transparent);
+  }
+  .remote-viewer-bar .remote-pill.live .remote-glyph {
+    color: var(--green);
+  }
+  .remote-viewer-bar .remote-pill:is(.reconnecting, .away) {
+    background: var(--amber-soft);
+    border-color: color-mix(in srgb, var(--amber) var(--live-edge), transparent);
+  }
+  .remote-viewer-bar .remote-pill:is(.reconnecting, .away) .remote-glyph {
+    color: var(--amber);
+  }
+  .remote-viewer-follow {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  .remote-viewer-bar .remote-leave {
+    height: 28px;
+    gap: 5px;
+    flex: none;
+  }
+  .remote-viewer-bar .remote-leave svg {
+    width: 14px;
+    height: 14px;
+  }
+
+  .remote-viewer-banner {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 14px;
+    background: var(--panel-2);
+    border-bottom: 1px solid var(--border);
+    font-size: 12px;
+    line-height: 1.4;
+  }
+  .remote-viewer-banner svg {
+    width: 15px;
+    height: 15px;
+    flex: none;
+  }
+  .remote-viewer-body {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+  }
+  .remote-viewer-stage {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    background: var(--canvas);
+  }
+  .remote-viewer-stage iframe {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border: 0;
+    background: #fff;
+    opacity: 0;
+  }
+  .remote-viewer-stage iframe.shown {
+    opacity: 1;
+  }
+  .remote-viewer-loading,
+  .remote-viewer-note {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 24px;
+    text-align: center;
+    color: var(--text-2);
+  }
+  .remote-viewer-note p {
+    max-width: 44ch;
+    margin: 0;
+    line-height: 1.45;
+  }
+  .remote-viewer-note svg {
+    width: 20px;
+    height: 20px;
+  }
+
+  .remote-viewer-notes {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    width: 300px;
+    flex: none;
+    padding: 14px;
+    overflow-y: auto;
+    background: var(--panel);
+    border-left: 1px solid var(--border);
+  }
+  .remote-viewer-notes h2 {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .remote-viewer-notes h2 svg {
+    width: 15px;
+    height: 15px;
+  }
+  .remote-viewer-notes .muted {
+    color: var(--text-2);
+    font-size: 12px;
+  }
+  .remote-viewer-note-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .remote-viewer-note-item {
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--panel-2);
+  }
+  .remote-viewer-note-item p {
+    margin: 0 0 4px;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+  .remote-viewer-done summary {
+    cursor: default;
+    font-size: 12px;
+    color: var(--text-2);
+    margin-bottom: 8px;
+  }
+  .remote-viewer-note-form {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: auto;
+  }
+  .remote-viewer-note-form label {
+    font-size: 12px;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+  .remote-viewer-note-form textarea {
+    resize: vertical;
+  }
+  .remote-viewer-note-actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .remote-viewer-note-actions [data-over='true'] {
+    color: var(--red-ink);
+  }
+  .remote-viewer-error {
+    margin: 0;
+    color: var(--red-ink);
+    font-size: 12px;
+  }
+}

@@ -113,7 +113,7 @@ import type { ElementTarget, Participant, Presence, Spotlight } from './live/mes
 import type { LiveEditBatch } from './live/capabilities';
 import type { LiveApplyResult, LiveProjectSnapshot } from './live/snapshot';
 import type { LiveAiAccess, LiveAiContext, LiveAiTurn } from './live/ai';
-import type { LiveNoteResult, LiveNotes, NoteDraft } from './live/notes';
+import type { GuestNotes, LiveNoteResult, LiveNotes, NoteDraft } from './live/notes';
 
 export type Appearance = 'system' | 'light' | 'dark';
 /** `siteorigin`: the free tier SiteOrigin hosts (#3865), used without a key (shared/siteorigin-ai.ts). */
@@ -4173,8 +4173,11 @@ export interface BuilderApi {
     aiStop(joinId: string, runId: string): Promise<boolean>;
     /** Answer the question this app's request is waiting on, in words or with an image it offered; false when it is no longer waiting. */
     aiAnswer(joinId: string, runId: string, questionId: string, answer: string | { assetId: string }): Promise<boolean>;
-    /** The host's pinned notes: the copy last received, or asked for now. Null when not admitted. */
-    notes(joinId: string): Promise<LiveNotes | null>;
+    /**
+     * The host's pinned notes, with where each is in words (for a viewer, which holds none of the project to name them
+     * from): the copy last received, or asked for now. Null when not admitted.
+     */
+    notes(joinId: string): Promise<GuestNotes | null>;
     /** Leave, resolve or delete a note in the host's project, as far as this guest's role allows. */
     addNote(joinId: string, draft: NoteDraft): Promise<LiveNoteResult>;
     resolveNote(joinId: string, id: string, resolved: boolean): Promise<LiveNoteResult>;
@@ -4263,7 +4266,7 @@ export interface BuilderApi {
   /** This app's requests to the host's AI changed: access, a request's progress, or its end (#769). */
   on(channel: 'remote:ai', cb: (ai: RemoteAi) => void): () => void;
   /** The host's pinned notes changed, or whether guests may leave them. */
-  on(channel: 'remote:notes', cb: (notes: { joinId: string; notes: LiveNotes }) => void): () => void;
+  on(channel: 'remote:notes', cb: (notes: { joinId: string; notes: GuestNotes }) => void): () => void;
   /** The host undid one of this app's changes in its live session (#2192), named as the host's History names it. */
   on(channel: 'remote:undone', cb: (undone: { joinId: string; label: string }) => void): () => void;
   /** The shown project's pinned notes changed, or whether guests may leave them (#770). */

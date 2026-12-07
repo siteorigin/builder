@@ -38,6 +38,10 @@ function remotePause(remote: AdmittedRemote, live: LiveProjectSnapshot): string 
   return null;
 }
 
+/** Why a viewer edits nothing of the host's project. */
+export const VIEWER_REASON =
+  'You joined this live session as a viewer: you can follow the host’s work, but not edit it. Ask the host to make you a collaborator.';
+
 /**
  * How this guest can edit the host's project right now: not at all (a viewer, or editing paused, with why), only its
  * copy (a copy editor: read-only but for what its grant names, paused or not), or as the host can (null).
@@ -47,10 +51,7 @@ export function remoteReadOnly(remote: AdmittedRemote, live: LiveProjectSnapshot
     const pause = remotePause(remote, live);
     return { reason: pause ?? COPY_ONLY_REASON, canUnlock: false, copyOnly: { props: live.copyEditable, paused: pause !== null } };
   }
-  const reason =
-    remote.role !== 'collaborator'
-      ? 'You joined this live session as a viewer: you can follow the host’s work, but not edit it. Ask the host to make you a collaborator.'
-      : remotePause(remote, live);
+  const reason = remote.role !== 'collaborator' ? VIEWER_REASON : remotePause(remote, live);
   return reason ? { reason, canUnlock: false } : null;
 }
 

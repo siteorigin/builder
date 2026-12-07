@@ -708,21 +708,38 @@ describe('following the session', () => {
     expect(await store.api.project.undo()).toMatchObject({ ok: false, error: { message: expect.stringMatching(/the host’s/) } });
   });
 
-  it('follows the host’s changes, never an older one or another join’s, and goes read-only at once when made a viewer', async () => {
+  it('follows the host’s changes, never an older one or another join’s, and lets the project go at once when made a viewer', async () => {
     const events = await shown();
     offs.push(...session.followRemote());
     emit('remote:changed', { joinId: 'join-1', snapshot: live(9) });
     emit('remote:changed', { joinId: 'join-1', snapshot: live(8) });
     emit('remote:changed', { joinId: 'join-0', snapshot: live(12) });
     expect(events.changed.map((s) => s.revision)).toEqual([7, 9]);
+    // A collaborator whose project has not come yet waits in the join's dialog, not the viewer's window.
+    expect(session.showsRemotePreview({ ...store.getState(), snapshot: null })).toBe(false);
+    // Made a viewer, the guest holds none of the host's project (#4324): the editor closes it, and the window shows the
+    // host's preview in its place.
     emit('remote:state', admitted({ role: 'viewer' }));
-    expect(events.changed.at(-1)).toMatchObject({ revision: 9, readOnly: { reason: expect.stringMatching(/as a viewer/) } });
-    // A deadline moving changes nothing the editor shows.
+    expect(events.closed()).toBe(1);
+    expect(await store.api.project.snapshot()).toBeNull();
+    store.setState({ snapshot: null });
+    expect(session.isRemoteViewer(store.getState())).toBe(true);
+    expect(session.showsRemotePreview(store.getState())).toBe(true);
+    // Nothing of the project is taken while a viewer, even should a change reach it.
     const count = events.changed.length;
+    emit('remote:changed', { joinId: 'join-1', snapshot: live(10) });
     emit('remote:state', admitted({ role: 'viewer', sessionExpiresAt: Date.now() + 7_200_000 }));
     expect(events.changed).toHaveLength(count);
+    expect(events.closed()).toBe(1);
+    // Made a collaborator again, it asks for the project afresh, and the editor opens it as it is now; until then the
+    // window goes on showing the host's preview, never the join's waiting room.
+    const asked = calls.snapshots.length;
+    remoteSnapshot = live(11);
     emit('remote:state', admitted({ role: 'collaborator' }));
-    expect(events.changed.at(-1)?.readOnly).toBeNull();
+    expect(session.showsRemotePreview(store.getState())).toBe(true);
+    await flush();
+    expect(calls.snapshots.length).toBe(asked + 1);
+    expect(events.changed.at(-1)).toMatchObject({ workspaceKey: 'remote:join-1', revision: 11, readOnly: null });
   });
 
   it('asks the canvas to reload, and counts a page loaded now as the revision the host’s preview serves', async () => {
@@ -1043,6 +1060,36 @@ describe('text the guest typed when the session ends without them (#1462)', () =
       ...(u.uncertain ? { uncertain: true } : {})
     }));
 
+  it('keeps what a guest typed to copy when the host makes it a viewer, and its AI request for the join (#4324)', async () => {
+    const events = await shown();
+    offs.push(
+      pending.registerUnsent(() => ({ key: 'field-1', label: 'Edit Eyebrow in Split hero on Home', text: 'Open Saturdays 9 till 1' }))
+    );
+    store.setState({ remoteAiDraft: { joinId: 'join-1', text: 'Make the heading bigger', pinned: null, mode: 'edit' } });
+    session.applyRemoteState(admitted({ role: 'viewer' }));
+    // The editor closes the host's project, and what was typed in it is kept to copy, with why.
+    expect(events.closed()).toBe(1);
+    expect(kept()).toEqual([
+      {
+        label: 'Edit Eyebrow in Split hero on Home',
+        text: 'Open Saturdays 9 till 1',
+        project: 'Acme',
+        why: 'The host made you a viewer, so this wasn’t sent.'
+      }
+    ]);
+    // The request to the host's AI stays the guest's, for the join, as it did before (#1841).
+    expect(store.getState().remoteAiDraft?.text).toBe('Make the heading bigger');
+    // An edit made now is refused plainly, without asking the host.
+    expect(
+      await store.api.project.apply({ operations: [{ type: 'page.update', pageId: home, title: 'Again' }] }, { opening: 'remote:join-1' })
+    ).toMatchObject({ ok: false, error: { code: 'CANCELLED', message: expect.stringMatching(/as a viewer/) } });
+    expect(calls.remoteApply).toEqual([]);
+    // The session ending with no editor of the host's project open still keeps the AI request to copy.
+    store.setState({ snapshot: null, unsentTexts: [] });
+    session.applyRemoteState({ phase: 'idle', ended: HOST_ENDED });
+    expect(kept()).toEqual([{ label: 'AI request', text: 'Make the heading bigger', project: 'Acme', why: HOST_ENDED.message }]);
+  });
+
   it('keeps a held edit, a field being typed in and a Copy text offer to copy, with why, in place of the notice', async () => {
     await shown();
     const off = pending.registerUnsent(() => ({
@@ -1095,6 +1142,86 @@ describe('text the guest typed when the session ends without them (#1462)', () =
     offs.push(pending.registerUnsent(() => ({ key: 'field-1', label: 'Edit Heading in Split hero on Home', text: 'Newer words' })));
     session.applyRemoteState({ phase: 'idle', ended: HOST_ENDED });
     expect(kept().map((k: { text: string }) => k.text)).toEqual(['Same words', 'Same words', 'Newer words']);
+  });
+
+  it('keeps an edit on its way once when the guest is made a viewer, and never acts on its late answer (#4324)', async () => {
+    const events = await shown();
+    offs.push(...session.followRemote());
+    let answer: (r: unknown) => void = () => undefined;
+    remoteApplyAnswer = new Promise((r) => (answer = r));
+    const applying = pending.sendTyped('Repairs while you wait', () =>
+      store.api.project.apply(
+        { operations: [{ type: 'page.update', pageId: home, title: 'Repairs while you wait' }] },
+        { opening: 'remote:join-1', label: 'Rename Home' }
+      )
+    );
+    await flush();
+    const why = 'The host made you a viewer, so this wasn’t sent.';
+    emit('remote:state', admitted({ role: 'viewer' }));
+    expect(kept()).toEqual([{ label: 'Rename Home', text: 'Repairs while you wait', project: 'Acme', why, uncertain: true }]);
+    // Made an editor and a viewer again before the host answers: the edit is kept once, not again.
+    const reopen = async (revision: number) => {
+      remoteSnapshot = live(revision);
+      emit('remote:state', admitted({ role: 'collaborator' }));
+      await flush();
+      store.setState({ snapshot: events.changed.at(-1) });
+    };
+    await reopen(9);
+    emit('remote:state', admitted({ role: 'viewer' }));
+    expect(kept()).toHaveLength(1);
+    // An editor once more, with the project open again, when the answer comes: it is of a time gone, so it says it was
+    // said already, and nothing of it reaches the editor or asks the host for the project again.
+    await reopen(10);
+    const changes = events.changed.length;
+    const asked = calls.snapshots.length;
+    answer({ ...APPLIED, revision: 12 });
+    expect(await applying).toMatchObject({
+      ok: false,
+      error: { code: 'CANCELLED', message: expect.stringMatching(/made you a viewer/), details: store.SAID_ELSEWHERE }
+    });
+    await flush();
+    expect(events.changed).toHaveLength(changes);
+    expect(calls.snapshots).toHaveLength(asked);
+  });
+
+  it('asks nothing more for an edit the host made once the guest is made a viewer while it waits for it (#4324)', async () => {
+    const events = await shown();
+    offs.push(...session.followRemote());
+    // Made at a revision the editor does not hold yet: the edit waits for it to come.
+    remoteApplyAnswer = { ...APPLIED, revision: 12 };
+    const applying = store.api.project.apply(
+      { operations: [{ type: 'page.update', pageId: home, noindex: true }] },
+      { opening: 'remote:join-1', label: 'Hide Home from search' }
+    );
+    await flush();
+    const asked = calls.snapshots.length;
+    emit('remote:state', admitted({ role: 'viewer' }));
+    expect(await applying).toMatchObject({ ok: false, error: { code: 'CANCELLED', message: expect.stringMatching(/made you a viewer/) } });
+    await flush();
+    expect(calls.snapshots).toHaveLength(asked);
+    void events;
+  });
+
+  it('goes on showing the host’s preview to a viewer made an editor until the project comes (#4324)', async () => {
+    const events = listen();
+    // A viewer is answered nothing, as the main process answers it (it never asks the host).
+    remoteSnapshot = null;
+    session.applyRemoteState(admitted({ role: 'viewer' }));
+    await flush();
+    expect(events.changed).toEqual([]);
+    expect(session.showsRemotePreview(store.getState())).toBe(true);
+    // Made a collaborator, the project is asked for again, and takes its time.
+    let send: (live: LiveProjectSnapshot) => void = () => undefined;
+    remoteSnapshot = new Promise<LiveProjectSnapshot>((r) => (send = r)) as never;
+    session.applyRemoteState(admitted({ role: 'collaborator' }));
+    await flush();
+    expect(calls.snapshots).toEqual(['join-1', 'join-1']);
+    expect(session.showsRemotePreview(store.getState())).toBe(true);
+    send(live(7));
+    await flush();
+    store.setState({ snapshot: events.changed.at(-1) });
+    expect(session.showsRemotePreview(store.getState())).toBe(false);
+    expect(session.isRemoteShell(store.getState())).toBe(true);
   });
 
   it('says an edit on its way may have reached the host, and says it only once', async () => {
@@ -1683,15 +1810,13 @@ describe('the host’s AI (#769)', () => {
             ai: { typed: {}, from: 'inline' }
           })
         );
-      for (const role of ['viewer', 'copy-editor'] as const) {
-        await shown({ role });
-        store.setState({ remoteAi: ai('join-1') });
-        expect(session.aiHandoffOffered(store.getState())).toBe(false);
-        // A copy editor writes search text in the SEO view (#2187); a viewer has none.
-        if (role === 'viewer') expect(render()).not.toContain('Open in SEO view');
-        else expect(render()).toContain('Open in SEO view');
-        expect(field()).toBe('');
-      }
+      // A copy editor writes search text in the SEO view (#2187), with no AI. A viewer has no editor of the host's project
+      // to offer either in: it is never sent the project (#4324).
+      await shown({ role: 'copy-editor' });
+      store.setState({ remoteAi: ai('join-1') });
+      expect(session.aiHandoffOffered(store.getState())).toBe(false);
+      expect(render()).toContain('Open in SEO view');
+      expect(field()).toBe('');
       await shown();
       store.setState({ remoteAi: null });
       expect(render()).toContain('Open in SEO view');
@@ -1718,15 +1843,10 @@ describe('the host’s AI (#769)', () => {
       expect(field()).toMatch(/<button(?=[^>]*aria-disabled="true")[^>]*aria-description="You have used all the AI requests/);
     });
 
-    it('opens the SEO view for a guest who writes search text, never a viewer (#2187)', async () => {
+    it('opens the SEO view for a guest who writes search text (#2187)', async () => {
       const actions = await import(/* @vite-ignore */ PATHS.actions);
-      await shown({ role: 'viewer' });
-      reset();
-      expect(actions.openSeoView({ kind: 'page', pageId: home })).toBe(false);
+      // A viewer has no editor to open it in: it is never sent the host's project (#4324).
       let left = 0;
-      expect(actions.openSeoViewFrom({ kind: 'page', pageId: home }, { leave: () => void left++, refused: () => null })).toBe(false);
-      expect(left).toBe(0);
-      expect(store.getState().leftTab).toBe('pages');
       for (const role of ['collaborator', 'copy-editor'] as const) {
         await shown({ role });
         reset();

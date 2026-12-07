@@ -33,6 +33,7 @@ import {
   type LiveAiTurnEvent
 } from '@shared/live/ai';
 import { checkRpcRequest, type LiveCall, type LiveEditBatch } from '@shared/live/capabilities';
+import { readsProject } from '@shared/live/roles';
 import { LIVE_CLOSE_CODES } from '@shared/live/close-codes';
 import { protocolErrorMessage } from '@shared/live/protocol-error';
 import { generateHostKeyPair, signHostChallenge, type HostKeyPair } from '@shared/live/crypto';
@@ -459,6 +460,11 @@ interface Run {
   /** The admitted guests the host's presence was last sent with them listed, so a newcomer is sent it once. */
   presentedTo: Set<string>;
   /**
+   * The viewers, there now, told what the preview is doing since they arrived, were made viewers or the room was taken
+   * back (#4324): a viewer has no project to read it from, and a change of it is sent only once, to those there then.
+   */
+  viewersTold: Set<string>;
+  /**
    * The latest end asked for that the relay has not confirmed yet (and when, monotonic), so a second extension is
    * never earlier than the first: the relay applies them in order.
    */
@@ -645,6 +651,7 @@ export class LiveHostManager {
       reloadDue: false,
       publishedRevision: null,
       presentedTo: new Set(),
+      viewersTold: new Set(),
       asked: null,
       announced: new Set(),
       hostPresence: null,
@@ -900,6 +907,8 @@ export class LiveHostManager {
         this.roomFacts(run, frame);
         if (run.phase === 'stopping') return;
         this.armExpiry(run);
+        // A room given more time may let a viewer in that the last roster found out of time (#4324).
+        if (conn.stage === 'host') this.tellViewers(run, conn);
         return this.publish();
       }
       case 'preview:request':
@@ -1023,6 +1032,9 @@ export class LiveHostManager {
     }
     // Ending: nobody is let in or told about any more.
     if (run.phase === 'stopping') return;
+    // Whatever changed while the room was away reached no viewer.
+    if (first && conn.kind === 'reclaim') run.viewersTold.clear();
+    this.tellViewers(run, conn);
     if (!first) {
       this.publish();
       this.presentToNewcomers(run, conn);
@@ -1245,9 +1257,29 @@ export class LiveHostManager {
   private presentToNewcomers(run: Run, conn: Connection): void {
     // A guest back from a dropped connection is a newcomer again: it heard nothing while it was away.
     const admitted = run.room!.participants.filter((p) => p.status === 'admitted' && p.connected).map((p) => p.guestId);
-    const fresh = admitted.some((id) => !run.presentedTo.has(id));
+    const fresh = admitted.filter((id) => !run.presentedTo.has(id));
     run.presentedTo = new Set(admitted);
-    if (fresh && run.hostPresence?.selection) this.sendOn(conn, { type: 'presence:update', presence: run.hostPresence });
+    if (fresh.length && run.hostPresence?.selection) this.sendOn(conn, { type: 'presence:update', presence: run.hostPresence });
+  }
+
+  /**
+   * Each viewer the roster shows there, and not told since it arrived or was made a viewer, hears what the preview is
+   * doing now (#4324). Anyone else reads it with the project it asks for; a viewer has none to read it from, and one let
+   * in while the preview had a problem, or back after it was fixed, would show the wrong one. One away is told again
+   * once back: it heard nothing meanwhile.
+   */
+  private tellViewers(run: Run, conn: Connection): void {
+    const viewers: string[] = [];
+    for (const p of run.room!.participants) {
+      if (p.status !== 'admitted' || !p.connected) continue;
+      const grant = this.grantOf(run, p.guestId);
+      if (!('code' in grant) && !readsProject(grant.role)) viewers.push(p.guestId);
+    }
+    const untold = viewers.filter((id) => !run.viewersTold.has(id));
+    const runtime = untold.length ? this.ctx.guestSnapshot?.(run.workspaceKey)?.runtime : undefined;
+    for (const guestId of runtime ? untold : [])
+      this.sendOn(conn, { type: 'rpc:event', event: 'runtime:status', payload: runtime, guestId });
+    run.viewersTold = new Set(runtime ? viewers : viewers.filter((id) => run.viewersTold.has(id)));
   }
 
   /** The latest revision the preview is known to serve: what it last published, as the editor or this session heard it. */
@@ -1352,7 +1384,15 @@ export class LiveHostManager {
           resend({ type: 'guest:kick', guestId: p.guestId });
           continue;
         }
-        if (p.status !== 'admitted') continue;
+        if (p.status !== 'admitted') {
+          // Let in by a command the relay never had: let in again, as the host decided, or not at all once too late.
+          const grant = p.status === 'pending' ? run.grants.get(p.guestId) : undefined;
+          if (!grant) continue;
+          const until = checkGuestExpiry(grant.guestExpiresAt, room.expiresAt, now);
+          if (until.ok) resend({ type: 'guest:admit', guestId: p.guestId, role: grant.role, guestExpiresAt: until.expiresAt });
+          else run.grants.delete(p.guestId);
+          continue;
+        }
         const grant = run.grants.get(p.guestId);
         // In the room with nothing the host let it in with: let go.
         if (!grant) {
@@ -1843,7 +1883,12 @@ export class LiveHostManager {
     // Only to guests the host still lets in. When the relay lists one the host has removed, or whose access has ended
     // on the host's reckoning (a command the relay has not had yet, or refused), each of the others is sent its own.
     const listed = run.room!.participants.filter((p) => p.status === 'admitted');
-    const granted = listed.filter((p) => !('code' in this.grantOf(run, p.guestId)));
+    const roles = new Map<string, GuestRole>();
+    for (const p of listed) {
+      const grant = this.grantOf(run, p.guestId);
+      if (!('code' in grant)) roles.set(p.guestId, grant.role);
+    }
+    const granted = listed.filter((p) => roles.has(p.guestId));
     // Nobody to tell: a guest let in later asks for the project itself.
     if (!granted.length) return;
     // Still sending what went before (a large project goes in parts, to each guest in turn when not all are sent it):
@@ -1865,10 +1910,15 @@ export class LiveHostManager {
     }
     const snapshot = this.ctx.guestSnapshot?.(run.workspaceKey);
     if (!snapshot || snapshot === run.sentSnapshot) return;
-    const to: Array<string | undefined> = granted.length === listed.length ? [undefined] : granted.map((p) => p.guestId);
+    // The preview's state goes to every guest let in; the project's documents only to those that read them, never to a
+    // viewer (#4324), by the least role it holds as the host reckons it (grantOf): one being made a viewer is sent
+    // nothing more from the moment the host decides it.
+    const readers = granted.filter((p) => readsProject(roles.get(p.guestId)!));
+    const everyone = (among: Participant[]): Array<string | undefined> =>
+      among.length === listed.length ? [undefined] : among.map((p) => p.guestId);
     const send = (event: 'runtime:status' | 'project:changed', payload: unknown): boolean | FrameError => {
       let sent = true;
-      for (const guestId of to) {
+      for (const guestId of everyone(event === 'project:changed' ? readers : granted)) {
         const encoded = encodeFrame('host-to-relay', { type: 'rpc:event', event, payload, ...(guestId ? { guestId } : {}) });
         if (!encoded.ok) return encoded.error;
         sent = this.write(conn, encoded.frame) && sent;
@@ -1877,13 +1927,15 @@ export class LiveHostManager {
     };
     if (snapshot.runtime.state !== run.sentRuntime && send('runtime:status', snapshot.runtime) === true)
       run.sentRuntime = snapshot.runtime.state;
+    // Nobody to send the documents to: a guest made a reader later asks for the project itself.
+    if (!readers.length) return;
     const tooLarge = (sent: boolean | FrameError) => typeof sent === 'object' && sent.code === 'TOO_LARGE';
     let sent: boolean | FrameError = true;
     // A project:changed payload already written as JSON (#4296), to every guest: each guest's frame is made before any is
     // sent, so a guest is never sent a snapshot whole and then in parts too.
     const sendJson = (text: string, bytes: number): boolean | FrameError => {
       const frames: string[] = [];
-      for (const guestId of to) {
+      for (const guestId of everyone(readers)) {
         const encoded = encodeWith(
           { type: 'rpc:event', event: 'project:changed', payload: null, ...(guestId ? { guestId } : {}) },
           'payload',
@@ -2305,7 +2357,12 @@ export class LiveHostManager {
       const guest = this.guest(room, guestId);
       if (typeof guest === 'string') return guest;
       if (current.kicked.has(guest.guestId)) return 'That guest has been removed from the live session.';
-      if (guest.status !== 'pending') return 'That guest has already been let in.';
+      // Let in already, by a command the relay has not answered yet: a second would leave the host deciding one role
+      // and the relay holding the other. One whose end of access had passed by the time it got there was refused, and
+      // the guest is still waiting: it is let in afresh.
+      const sent = guest.status === 'pending' ? current.grants.get(guest.guestId) : undefined;
+      if (sent && !checkGuestExpiry(sent.guestExpiresAt, room.expiresAt, now).ok) current.grants.delete(guest.guestId);
+      if (guest.status !== 'pending' || current.grants.has(guest.guestId)) return 'That guest has already been let in.';
       if (!isRole(role)) return 'Choose a role for the guest.';
       const until = checkGuestExpiry(guestExpiresAt ?? null, room.expiresAt, now);
       if (!until.ok) return until.message;
@@ -2314,10 +2371,13 @@ export class LiveHostManager {
   }
 
   decline(run: unknown, guestId: unknown): LiveCommandResult {
-    return this.command(run, (_run, room) => {
+    return this.command(run, (current, room) => {
       const guest = this.guest(room, guestId);
       if (typeof guest === 'string') return guest;
-      if (guest.status !== 'pending') return 'That guest has already been let in; remove them instead.';
+      // Let in by a command the relay has not answered yet counts as let in: the relay would refuse a decline after it,
+      // and taking the room back lets the guest in again.
+      if (guest.status !== 'pending' || current.grants.has(guest.guestId))
+        return 'That guest has already been let in; remove them instead.';
       return { type: 'guest:decline', guestId: guest.guestId };
     });
   }

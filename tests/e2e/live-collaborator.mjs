@@ -3,11 +3,13 @@
 // joins through the invite link the host shows and becomes a remote shell over the host's project once the host lets
 // it in and makes it a Collaborator. Its selection shows as an outline on the host's canvas; a visual edit it makes in
 // its Inspector is written to the host's project on disk, shows in the host's History as the collaborator's, and
-// reaches a viewer in the same room (played over the relay's own socket, as a browser would join); it resolves a note
+// reaches a viewer in the same room (played over the relay's own socket, as a browser would join) as a reload of the
+// preview alone, never the project's documents (#4324); it resolves a note
 // that viewer pinned; it browses the site's components read-only, with no way to change a definition, and View on page
 // takes it from About to the Split hero on Home (#3472); a code edit it sends is refused by the host, and its remote
 // shell refuses an export, which never reaches the host; once the host makes it a Viewer, its next edit is refused at
-// once, while it keeps browsing components; and made a Copy editor, the Components tab goes.
+// once and its editor lets the host's project go for the host's preview and notes (#4324); and made a Copy editor, the
+// project opens again, with no Components tab.
 //
 // Both apps run headless (no window shown, no focus taken) with no AI provider keys, so no paid AI call can be made.
 //
@@ -268,11 +270,12 @@ try {
   assert.ok(box && box.width > 0 && box.height > 0, 'the outline has a size on the host’s canvas');
   await hw.screenshot({ path: join(SHOTS, 'live-collaborator-outline.png') });
 
-  step('the collaborator’s visual edit is written to the host’s disk, shows in its History and reaches the viewer');
+  step('the collaborator’s visual edit is written to the host’s disk, shows in its History and reaches the viewer’s preview');
   const before = await hostSnap();
   const beforeIds = new Set(before.history.entries.map((e) => e.id));
   const marker = `Rooms planned with Ann ${Date.now().toString(36)}`;
   viewer.discard('rpc:event');
+  viewer.discard('preview:reload');
   await openInspector(gw);
   const heading = gw.locator('#dock-panel-inspect').getByRole('textbox', { name: 'Heading', exact: true });
   await heading.waitFor();
@@ -289,21 +292,12 @@ try {
   assert.equal(made.entry.source, 'user');
   assert.equal(made.entry.applied, true);
   assert.match(made.entry.label, /\(Ann\)$/, `the step's label names the collaborator: ${made.entry.label}`);
-  // The viewer hears of the project with the edit in it.
-  await eventually(
-    () =>
-      assert.ok(
-        viewer.take(
-          'rpc:event',
-          (f) =>
-            f.event === 'project:changed' &&
-            f.payload?.kind === 'snapshot' &&
-            f.payload.snapshot.revision >= made.entry.revision &&
-            f.payload.snapshot.state.pages[homeId]?.nodes[heroId]?.props?.heading === marker
-        ),
-        'the viewer receives the project with the collaborator’s heading'
-      ),
-    15000
+  // The viewer sees it in the preview, which is told to reload, and is never sent the project's documents (#4324).
+  await viewer.next('preview:reload', 15000);
+  assert.equal(
+    viewer.take('rpc:event', (f) => f.event === 'project:changed'),
+    undefined,
+    'the viewer is sent none of the project'
   );
   // And the host's History shows whose it is.
   await hw.locator('.toolbar-project').click();
@@ -483,18 +477,18 @@ try {
   assert.equal(last.revision, after.revision, 'no edit landed after the demotion');
   await closeShare();
 
-  step('made a Viewer, it keeps browsing components, and View on page still goes to the Split hero');
-  // The editor itself shows the guest as a viewer now, and the tab, still open from before, stays with its card selected.
-  await eventually(
-    async () => assert.match(await gw.locator('.toolbar .remote-pill').innerText(), /Viewer/, 'the second app shows it is a viewer'),
-    15000
-  );
-  assert.equal(await railTab('Components').getAttribute('aria-pressed'), 'true', 'the viewer keeps the Components tab open');
-  assert.equal(await heroCard().getAttribute('aria-pressed'), 'true', 'with the Split hero’s card selected');
-  await viewHeroOnHome('the viewer');
-  assert.equal((await hostSnap()).revision, after.revision, 'the viewer’s browsing changed nothing');
+  step('made a Viewer, its editor lets the host’s project go, and the window shows the host’s preview and notes');
+  // A viewer is sent none of the project (#4324): the editor closes it, and the host's preview takes its place.
+  const viewerWindow = gw.locator('.remote-viewer');
+  await viewerWindow.waitFor({ timeout: 15000 });
+  assert.match(await viewerWindow.locator('.remote-pill').innerText(), /Viewer/, 'the second app shows it is a viewer');
+  assert.equal(await gw.locator('.toolbar').count(), 0, 'no editor of the host’s project is left open');
+  assert.equal(await gw.evaluate((id) => window.builder.remote.snapshot(id), joinId), null, 'the main process holds none of it');
+  await viewerWindow.locator('.remote-viewer-stage iframe.shown').waitFor({ timeout: 30000 });
+  await viewerWindow.getByRole('heading', { name: 'Notes' }).waitFor();
+  assert.equal((await hostSnap()).revision, after.revision, 'the viewer’s window changed nothing');
 
-  step('made a Copy editor, the Components tab goes and the sidebar shows Pages');
+  step('made a Copy editor, the project opens again, with no Components tab and the sidebar on Pages');
   dialog = await openShare();
   await dialog.getByLabel('Role for Ann').selectOption('copy-editor');
   await eventually(async () => assert.equal((await remoteState()).role, 'copy-editor', 'the second app hears it is a copy editor'), 15000);

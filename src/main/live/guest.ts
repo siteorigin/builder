@@ -27,9 +27,9 @@ import {
   type RpcError
 } from '@shared/live/messages';
 import { withFontNotices, type LiveApplyResult, type LiveProjectChanged, type LiveProjectSnapshot } from '@shared/live/snapshot';
-import { isGuestNotes, type GuestNotes, type LiveNoteResult, type LiveNotes } from '@shared/live/notes';
+import { isGuestNotes, type GuestNotes, type LiveNoteResult } from '@shared/live/notes';
 import { parseInviteLink, relaySocketUrl, roomPreviewOrigin, roomSocketPath } from '@shared/live/relay-url';
-import { canCall, type LiveMethod } from '@shared/live/roles';
+import { canCall, readsProject, type LiveMethod } from '@shared/live/roles';
 import { GuestPreviewServer, redeemPreviewTicket, REMOTE_PREVIEW_HEADER, type RedeemResult } from './guest-preview';
 import { isChunkPayload, SnapshotAssembly } from './snapshot-chunks';
 import type { LiveSocketFactory } from './host';
@@ -62,7 +62,7 @@ export interface LiveGuestContext {
   emit(channel: 'remote:reload', payload: { joinId: string; revision: number | null }): void;
   emit(channel: 'remote:presence', payload: RemotePresence): void;
   emit(channel: 'remote:ai', payload: RemoteAi): void;
-  emit(channel: 'remote:notes', payload: { joinId: string; notes: LiveNotes }): void;
+  emit(channel: 'remote:notes', payload: { joinId: string; notes: GuestNotes }): void;
   emit(channel: 'remote:undone', payload: { joinId: string; label: string }): void;
 }
 
@@ -218,6 +218,11 @@ interface Join {
   fetchFailed: boolean;
   fetching: Promise<LiveProjectSnapshot | null> | null;
   refetch: boolean;
+  /**
+   * Each time this guest is made a viewer it counts up (#4324): an answer to a request made before that is of a time
+   * the guest no longer reads, even once it reads the project again.
+   */
+  readings: number;
   busyTimer: ReturnType<typeof setTimeout> | null;
   /** Requests for the project in a row that could not be answered after it was opened, for the delay before the next. */
   behindRetries: number;
@@ -230,10 +235,10 @@ interface Join {
    * The host's pinned notes (#770) as last received, once the editor has asked for them (null before), and the request
    * for them under way: asked again whenever the host says they changed, and on coming back.
    */
-  notes: LiveNotes | null;
+  notes: GuestNotes | null;
   /** The editor has asked for the notes this join: from then on they are kept read, also after a read that failed. */
   notesWanted: boolean;
-  notesFetch: Promise<LiveNotes | null> | null;
+  notesFetch: Promise<GuestNotes | null> | null;
   notesRefetch: boolean;
   /** Asks again for notes that could not be read (BUSY, the relay's backlog), a few times, each later than the last. */
   notesTimer: ReturnType<typeof setTimeout> | null;
@@ -444,6 +449,7 @@ export class LiveGuestManager {
       fetchFailed: false,
       fetching: null,
       refetch: false,
+      readings: 0,
       busyTimer: null,
       behindRetries: 0,
       availabilityOn: -1,
@@ -729,6 +735,8 @@ export class LiveGuestManager {
         const returning = join.phase === 'admitted';
         // Only a collaborator shares where it is: any other role stops sending it.
         const demoted = join.role === 'collaborator' && frame.role !== 'collaborator';
+        // Made a viewer: the host's project is no longer this guest's to read (#4324).
+        const unread = returning && readsProject(join.role) && !readsProject(frame.role);
         join.phase = 'admitted';
         join.guestId = frame.guestId;
         join.role = frame.role;
@@ -747,8 +755,10 @@ export class LiveGuestManager {
           // Only a collaborator has AI: the host has stopped this guest's request, and turned AI off until it says otherwise.
           this.loseAi(join, `The host made you ${frame.role === 'viewer' ? 'a viewer' : 'a copy editor'}, so this request was stopped.`);
         } else this.schedulePresence(join);
+        if (unread) this.forgetProject(join);
         // On first admission, and on taking the place back after a drop (changes may have been missed), the host's
-        // project is asked for; a role or deadline changing on a live connection needs no new copy.
+        // project is asked for; a role or deadline changing on a live connection needs no new copy, but a viewer made
+        // one that reads the project (holding none) asks for it. A viewer never does (fetchSnapshot).
         if (!returning || back || !join.latest) void this.fetchSnapshot(join);
         // Notes the editor already holds may have changed while the connection was down.
         if (join.notesWanted && back) {
@@ -826,6 +836,8 @@ export class LiveGuestManager {
       }
       return;
     }
+    // The project's documents are not a viewer's (#4324): any that reach one anyway are passed over.
+    if (frame.event === 'project:changed' && !readsProject(join.role)) return;
     const changed = frame.payload as LiveProjectChanged | null;
     if (changed?.kind === 'chunk') return this.onPart(join, changed);
     if (changed?.kind === 'snapshot' && isSnapshot(changed.snapshot)) return this.accept(join, changed.snapshot);
@@ -839,6 +851,33 @@ export class LiveGuestManager {
       this.dropPush(join);
       void this.fetchSnapshot(join);
     }
+  }
+
+  /**
+   * Made a viewer (#4324): everything of the host's project this guest held or was being sent is let go, and the
+   * editor is told by the state it is sent (a viewer's has no project). A request for it still waiting is answered as
+   * refused, so nothing it brings is kept; a change arriving in parts is given up, and the rest of it passed over.
+   */
+  private forgetProject(join: Join): void {
+    join.readings++;
+    this.dropPush(join);
+    for (const [requestId, call] of join.calls) {
+      if (call.method !== 'project.snapshot') continue;
+      join.calls.delete(requestId);
+      clearTimeout(call.timer);
+      call.resolve({
+        ok: false,
+        error: { code: 'PERMISSION_DENIED', message: 'The host made you a viewer: you follow the preview.', recoverable: false }
+      });
+    }
+    if (join.busyTimer) clearTimeout(join.busyTimer);
+    join.busyTimer = null;
+    join.behindRetries = 0;
+    join.refetch = false;
+    join.latest = null;
+    join.opened = false;
+    join.fetchFailed = false;
+    join.tooLarge = false;
   }
 
   /**
@@ -882,7 +921,7 @@ export class LiveGuestManager {
 
   /** Take a snapshot of the host's project, unless it is older than the one already shown. */
   private accept(join: Join, snapshot: LiveProjectSnapshot): void {
-    if (join.ended || this.current !== join) return;
+    if (join.ended || this.current !== join || !readsProject(join.role)) return;
     if (join.latest && snapshot.revision < join.latest.revision) return;
     withFontNotices(snapshot);
     const runtimeChanged = join.hostRuntime !== snapshot.runtime.state;
@@ -901,6 +940,8 @@ export class LiveGuestManager {
    * time; asked for again meanwhile, it is asked once more when the first is answered.
    */
   private fetchSnapshot(join: Join): Promise<LiveProjectSnapshot | null> {
+    // A viewer follows the preview and is never sent the project (#4324): nothing is asked for.
+    if (!readsProject(join.role)) return Promise.resolve(null);
     if (join.fetching) {
       join.refetch = true;
       return join.fetching;
@@ -908,8 +949,14 @@ export class LiveGuestManager {
     const run = (async (): Promise<LiveProjectSnapshot | null> => {
       for (;;) {
         join.refetch = false;
+        const reading = join.readings;
         const answer = await this.call(join, 'project.snapshot', []);
         if (join.ended || this.current !== join) return null;
+        // Made a viewer while it was asked for: whatever came is not kept, and nothing is asked again.
+        if (!readsProject(join.role)) return null;
+        // Made a viewer and then more than one again before the answer was taken: it is of the time before, and the
+        // project is asked for afresh.
+        if (join.readings !== reading) continue;
         join.fetchFailed = !(answer.ok && isSnapshot(answer.result));
         if (answer.ok && isSnapshot(answer.result)) {
           // Answered: a request still waiting its turn to ask again is not needed.
@@ -1023,7 +1070,7 @@ export class LiveGuestManager {
   /** The host's project as guests are given it: the copy last received, else asked for now. Null when not in a session. */
   async snapshot(joinId: unknown, fresh: unknown = false): Promise<LiveProjectSnapshot | null> {
     const join = this.current;
-    if (!join || join.joinId !== joinId || join.phase !== 'admitted') return null;
+    if (!join || join.joinId !== joinId || join.phase !== 'admitted' || !readsProject(join.role)) return null;
     // Asked fresh (an edit refused as out of date checks what the host has now), the host is asked again; and the
     // project is handed over only once the host has answered for it (`opened`).
     if (fresh === true || !join.opened) {
@@ -1191,23 +1238,24 @@ export class LiveGuestManager {
   // Pinned notes (#770)
 
   /** Ask the host for its notes now, one request at a time; asked for again meanwhile, once more after. */
-  private fetchNotes(join: Join): Promise<LiveNotes | null> {
+  private fetchNotes(join: Join): Promise<GuestNotes | null> {
     if (join.notesFetch) {
       join.notesRefetch = true;
       return join.notesFetch;
     }
-    const run = (async (): Promise<LiveNotes | null> => {
+    const run = (async (): Promise<GuestNotes | null> => {
       for (;;) {
         join.notesRefetch = false;
         const answer = await this.call(join, 'notes.list', []);
         if (join.ended || this.current !== join) return null;
-        // The host names each note's place for guests in the browser; this editor names them from its own copy.
+        // With where each note is, in words, as the host names it: an editor names them from its own copy of the
+        // project, but a viewer holds none (#4324), and its window lists them by these.
         const read = answer.ok && isGuestNotes(answer.result);
         join.notesStale = !read;
         if (read) {
           join.notesRetries = 0;
-          const { notes, guestNotes } = answer.result as GuestNotes;
-          this.takeNotes(join, { notes, guestNotes });
+          const { notes, guestNotes, places } = answer.result as GuestNotes;
+          this.takeNotes(join, { notes, guestNotes, places });
         }
         // Not read: asked again shortly, so a change the host told of is never missed for good. While the host or this
         // connection is away, its return asks instead.
@@ -1236,13 +1284,13 @@ export class LiveGuestManager {
     return run;
   }
 
-  private takeNotes(join: Join, notes: LiveNotes): void {
+  private takeNotes(join: Join, notes: GuestNotes): void {
     join.notes = notes;
     this.ctx.emit('remote:notes', { joinId: join.joinId, notes });
   }
 
   /** The host's notes: the copy last received, else asked for now. Null when not in a session, or they could not be read. */
-  async notes(joinId: unknown): Promise<LiveNotes | null> {
+  async notes(joinId: unknown): Promise<GuestNotes | null> {
     const join = this.current;
     if (!join || join.joinId !== joinId || join.phase !== 'admitted') return null;
     join.notesWanted = true;

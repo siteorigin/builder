@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { LiveHostState, LiveJoinRequest, LiveRun } from '../../src/shared/api';
 import { parseInviteLink, resolveRelayUrl } from '../../src/shared/live/relay-url';
-import { MAX_FRAME_BYTES, MAX_SNAPSHOT_BYTES } from '../../src/shared/live/limits';
+import { MAX_FRAME_BYTES, MAX_SNAPSHOT_BYTES, type GuestRole } from '../../src/shared/live/limits';
 import type { LiveProjectSnapshot } from '../../src/shared/live/snapshot';
 import { LiveHostManager, type LiveHostTimings } from '../../src/main/live/host';
 import { SnapshotAssembly } from '../../src/main/live/snapshot-chunks';
@@ -134,13 +134,7 @@ async function started(h: ReturnType<typeof host>, duration: '30m' | '2h' | 'pro
 }
 
 /** A guest the host has let in, holding a working preview cookie. */
-async function admitted(
-  h: ReturnType<typeof host>,
-  run: LiveRun,
-  roomId: string,
-  name = 'Ann',
-  role: 'viewer' | 'collaborator' = 'viewer'
-) {
+async function admitted(h: ReturnType<typeof host>, run: LiveRun, roomId: string, name = 'Ann', role: GuestRole = 'viewer') {
   const joined = await joinGuest(relay, roomId, name);
   await until(() => h.requests.find((r) => r.guestId === joined.guestId), `${name}'s join request`);
   expect(h.manager.admit(run, joined.guestId, role)).toEqual({ ok: true });
@@ -214,8 +208,10 @@ describe('a project too large for one frame (#3888)', () => {
     // A fresh copy each time, as the editor makes one for every change.
     const h = host({ snapshot: () => ({ ...shared }), timings: { eventsMs: 5 } });
     const { state, run } = await started(h);
-    const ann = await admitted(h, run, state.roomId, 'Ann');
-    const bea = await admitted(h, run, state.roomId, 'Bea');
+    const ann = await admitted(h, run, state.roomId, 'Ann', 'copy-editor');
+    const bea = await admitted(h, run, state.roomId, 'Bea', 'collaborator');
+    // A viewer in the same room is sent none of it (#4324).
+    const cy = await admitted(h, run, state.roomId, 'Cy', 'viewer');
     const whole = (parts: unknown[]) => {
       const assembly = SnapshotAssembly.start(parts[0])!;
       let last: ReturnType<SnapshotAssembly['add']> | undefined;
@@ -249,6 +245,9 @@ describe('a project too large for one frame (#3888)', () => {
       } while (!parts.length || parts.length < parts[0].count);
       expect(whole(parts)).toEqual({ ...big, revision: 8 });
     }
+    cy.guest.send('guest-to-relay', { type: 'rpc:request', requestId: 'c1', method: 'project.snapshot', args: [] });
+    expect(await cy.guest.next('rpc:response')).toMatchObject({ requestId: 'c1', ok: false, error: { code: 'PERMISSION_DENIED' } });
+    expect(cy.guest.take('rpc:event', (e) => e.event === 'project:changed')).toBeUndefined();
 
     // Past the limit even in parts: said to be, in one frame.
     shared = { ...big, revision: 9, state: { pad: 'x'.repeat(MAX_SNAPSHOT_BYTES) } as never };

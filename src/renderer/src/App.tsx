@@ -43,7 +43,8 @@ import { prefetchKeptPage } from './lib/kept-page';
 import { startEditorFonts } from './lib/editor-fonts';
 import { isAskAiKey } from './lib/ask-ai-key';
 import { followLive, syncPresence } from './lib/live-host';
-import { followRemote, syncRemotePresence } from './lib/remote-session';
+import { followRemote, showsRemotePreview, syncRemotePresence } from './lib/remote-session';
+import { RemoteViewer } from './RemoteViewer';
 import { aiFeaturesOn } from './lib/ai-features';
 import { followNotes } from './lib/notes-feed';
 import { JoinLiveDialog } from './components/JoinLive';
@@ -106,6 +107,7 @@ export function App() {
   const directOpen = useStore((s) => s.openingProject);
   const shown: Presented =
     screen === 'editor' && ((editor && packsReady) || editorFailed) ? 'editor' : screen === 'editor' || directOpen ? 'opening' : 'welcome';
+  const remotePreview = useStore(showsRemotePreview);
   const openingName = useStore(
     (s) => s.openingProject?.name ?? (s.screen === 'editor' && s.snapshot ? projectDisplayName(s.snapshot.state) : null)
   );
@@ -396,7 +398,11 @@ export function App() {
           key={shown === 'editor' ? 'editor' : 'welcome'}
           onCloseProject={shown === 'editor' ? () => void closeProject() : undefined}
         >
-          {shown !== 'editor' ? (
+          {shown === 'welcome' && remotePreview ? (
+            // Let into another computer's live session with none of its project in the editor: as a viewer, which is
+            // never sent it (#4324), or while it is on its way. The host's preview shows in Welcome's place.
+            <RemoteViewer />
+          ) : shown !== 'editor' ? (
             <>
               <Welcome covered={shown === 'opening'} />
               {shown === 'opening' && <EditorSkeleton name={openingName} />}
