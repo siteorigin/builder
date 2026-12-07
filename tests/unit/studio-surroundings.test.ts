@@ -147,6 +147,7 @@ describe('Component Studio: surroundings taken from a page (#4533)', () => {
         '--ok': '1px',
         'not-custom': 'x',
         '--a b': 'x',
+        '--a\u0001b': 'x',
         '--accentué': 'teal',
         '--brand\u00a0tone': 'navy',
         '--num': 3,

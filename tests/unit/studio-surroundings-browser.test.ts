@@ -206,10 +206,14 @@ describe.skipIf(!browserInstalled)('a placement’s surroundings, from the page 
 
   it('measures what shows through a page with no background of its own: the dark canvas in a dark scheme', async () => {
     const frame = page.frames()[1];
-    await page.emulateMedia({ colorScheme: 'dark' });
+    // A page that takes either palette, asked for the light one: the light canvas.
     await frame.evaluate(`document.body.style.setProperty('background', 'transparent', 'important');
-      document.documentElement.style.colorScheme = 'dark';`);
+      document.documentElement.style.colorScheme = 'light dark';`);
     try {
+      const light = await measure('plain', 'either');
+      expect(light.surround.surface['background-color']).toBe('rgb(255, 255, 255)');
+      await page.emulateMedia({ colorScheme: 'dark' });
+      await frame.evaluate(`document.documentElement.style.colorScheme = 'dark';`);
       const { surround } = await measure('plain', 'canvas');
       expect(surround.surface).toEqual({ 'background-color': 'rgb(18, 18, 18)', 'background-image': 'none' });
       // Measured in the dark palette, and named so.

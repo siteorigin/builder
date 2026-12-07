@@ -1427,7 +1427,8 @@ export function Canvas() {
     const asked = surroundAsked;
     if (!asked) return;
     if (surroundBy.current?.asked !== asked) surroundBy.current = { asked, at: Date.now() + SURROUND_WAIT_MS };
-    const left = surroundBy.current.at - Date.now();
+    const by = surroundBy.current.at;
+    const left = by - Date.now();
     const s = getState();
     const st = s.snapshot?.state;
     const placement = [placementRef.current, s.definitionMode?.returnSelection].find(shownPlacement);
@@ -1450,14 +1451,18 @@ export function Canvas() {
     const tryAsk = () => {
       if (done || sent) return;
       const now = getState().snapshot?.state;
+      // A check held up past the deadline (a busy editor) asks nothing: the timer settles it.
+      if (Date.now() >= by) return finish(null);
       if (!now || !shownPlacement(placement) || showsStudio()) return finish(null);
       // That page, ready in this frame, with the latest save on it: measured before it, a move undone could still show.
       const route = routeNow.current;
       if (!readyNow.current || readySession.current !== session || !route || !samePath(route, frameAt.current) || pageBehind()) return;
       sent = true;
-      // In the palette the page says it measured them in, else the one the canvas shows as it is asked.
+      // In the palette the page says it measured them in, else the one the canvas shows as it is asked; named as the
+      // page is named then.
       const scheme = studioSchemeNow.current;
-      measureWaiters.current.set(requestId, (raw) => finish(surroundAnswer(raw, page.title, scheme)));
+      const title = Object.hasOwn(now.pages, page.id) ? now.pages[page.id].title : page.title;
+      measureWaiters.current.set(requestId, (raw) => finish(surroundAnswer(raw, title, scheme)));
       post('measureSurroundings', { requestId, desc: descOf(now, placement) });
     };
     const timer = setTimeout(() => finish(null), left);

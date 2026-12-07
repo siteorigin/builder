@@ -37,6 +37,7 @@ const PICTURE = ['background-image', 'background-position', 'background-repeat',
 const MAX_VARS = 400;
 const MAX_VALUE = 8000;
 const MAX_CHARS = 64000;
+const MAX_NAME = 122;
 const CONTROL = /[\u0000-\u001f\u007f]/;
 
 /** An element's parent as the DOM has it: a form's control named `parentElement` never stands in for it. */
@@ -94,10 +95,11 @@ export function surroundingsOf(desc) {
   const cs = getComputedStyle(parent);
   const root = getComputedStyle(document.documentElement);
   let budget = MAX_CHARS;
-  // A control character is never taken (the editor's preview would leave it out), so the answer's text, quoted as a
-  // message, is at most twice the budget.
+  // A control character is never taken, in a name or a value, nor a name longer than the preview takes (it would leave
+  // them out), so the answer's text, quoted as a message, is at most twice the budget.
   const fits = (name, value) => {
-    if (!value || value.length > MAX_VALUE || CONTROL.test(value) || name.length + value.length > budget) return false;
+    if (!value || value.length > MAX_VALUE || name.length > MAX_NAME || CONTROL.test(name) || CONTROL.test(value)) return false;
+    if (name.length + value.length > budget) return false;
     budget -= name.length + value.length;
     return true;
   };
