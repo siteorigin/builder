@@ -1065,7 +1065,11 @@ export class AssetCoordinator {
                 ok: false,
                 message: `${name} is back, but ${missingParts({ original: false, variants: found.failed })} could not be made again. Make the copies again in Assets.`
               };
-            return { ok: true, message: `${name} is back in the project folder.` };
+            // A present image given its own picture again (Replace file) had nothing to put back.
+            return {
+              ok: true,
+              message: found.written.length ? `${name} is back in the project folder.` : `${name} already has that file.`
+            };
           }
           const carried = await this.carryEdit(s, record, found.stored, this.assetFence(s, record, at));
           if (carried.unchanged) {
@@ -1154,7 +1158,14 @@ export class AssetCoordinator {
     const cleared = (why: string) => ({ op: plain, note: `. Its crop and rotation were cleared: ${why}.` });
     if (!isCopyMime(stored.mime) || !stored.width || !stored.height)
       return cleared('only a JPEG, PNG, WebP or AVIF picture can be cropped or turned');
-    const source = { file: stored.file, mime: stored.mime, bytes: stored.bytes, hash: stored.hash, width: stored.width, height: stored.height };
+    const source = {
+      file: stored.file,
+      mime: stored.mime,
+      bytes: stored.bytes,
+      hash: stored.hash,
+      width: stored.width,
+      height: stored.height
+    };
     const fitted = fitEdit(edit, edit.source, source);
     if (!fitted) return cleared(`they don’t fit the new picture, which is ${source.width} × ${source.height}`);
     // The new picture cropped to the whole of itself: shown as it is.

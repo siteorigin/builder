@@ -3,6 +3,7 @@ import {
   cropHandles,
   dragRect,
   editProblem,
+  fitEdit,
   fitRatio,
   nextTurn,
   parseImageEdit,
@@ -184,6 +185,46 @@ describe('image edit geometry (#1932)', () => {
       expect(dragRect(start, 'se', -500, -500, bounds, 2)).toEqual({ x: 100, y: 100, width: 32, height: 16 });
       expect(cropHandles(1)).toEqual(['nw', 'ne', 'sw', 'se']);
       expect(cropHandles(null)).toHaveLength(8);
+    });
+  });
+});
+
+describe('an edit carried over to a new picture (#4640)', () => {
+  const from = { width: 4000, height: 3000 };
+  it('keeps a turn on any picture, and a crop on one of the same size as it is', () => {
+    expect(fitEdit({ rotate: 90 }, from, { width: 17, height: 900 })).toEqual({ edit: { rotate: 90 } });
+    const crop = { rotate: 0 as const, crop: { x: 100, y: 200, width: 1600, height: 900 } };
+    expect(fitEdit(crop, from, from)).toEqual({ edit: crop });
+  });
+
+  it('scales a crop to a picture of the same shape, so it cuts the same part, turned or not', () => {
+    const crop = { rotate: 0 as const, crop: { x: 100, y: 200, width: 1600, height: 900 } };
+    expect(fitEdit(crop, from, { width: 2000, height: 1500 })).toEqual({
+      edit: { rotate: 0, crop: { x: 50, y: 100, width: 800, height: 450 } }
+    });
+    // The crop is in the turned picture's pixels: 3000 × 4000, halved to 1500 × 2000.
+    const turned = { rotate: 90 as const, crop: { x: 300, y: 1000, width: 1200, height: 2000 } };
+    expect(fitEdit(turned, from, { width: 2000, height: 1500 })).toEqual({
+      edit: { rotate: 90, crop: { x: 150, y: 500, width: 600, height: 1000 } }
+    });
+    // A side a pixel off from the exact scale (an export rounded down) is still the same shape.
+    expect(fitEdit(crop, from, { width: 1333, height: 1000 })?.edit?.crop).toEqual({ x: 33, y: 67, width: 533, height: 300 });
+  });
+
+  it('no longer fits a picture of another shape, or one so small the crop would be under the smallest crop', () => {
+    const crop = { rotate: 0 as const, crop: { x: 100, y: 200, width: 1600, height: 900 } };
+    expect(fitEdit(crop, from, { width: 3000, height: 3000 })).toBeNull();
+    expect(fitEdit(crop, from, { width: 3000, height: 4000 })).toBeNull();
+    expect(fitEdit({ rotate: 0, crop: { x: 0, y: 0, width: 200, height: 150 } }, from, { width: 40, height: 30 })).toBeNull();
+    expect(fitEdit(crop, from, { width: 0, height: 0 })).toBeNull();
+  });
+
+  it('settles what it makes: a crop that covers the whole new picture is none', () => {
+    expect(fitEdit({ rotate: 0, crop: { x: 0, y: 0, width: 4000, height: 3000 } }, from, { width: 800, height: 600 })).toEqual({
+      edit: null
+    });
+    expect(fitEdit({ rotate: 180, crop: { x: 0, y: 0, width: 4000, height: 3000 } }, from, { width: 800, height: 600 })).toEqual({
+      edit: { rotate: 180 }
     });
   });
 });

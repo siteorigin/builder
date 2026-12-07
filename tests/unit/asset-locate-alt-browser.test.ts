@@ -2,7 +2,8 @@
  * Locate file with a different picture gives a missing image a new file everywhere it is used, and the alt text each
  * use carries over was written for the old picture (#1385). The real Assets panel and store run in a real browser:
  * the image's details list those uses to check, as Replace everywhere does, until the change is undone. The same
- * picture put back lists nothing.
+ * picture put back lists nothing. A present image gets a new file the same way with Replace file, and a drop of more
+ * files than Assets takes at once is refused before any of them is looked at (#4640).
  */
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -42,14 +43,17 @@ const ENTRY = [
 
 /**
  * Every call to main answers nothing, but Locate file, which answers what the test sets in `window.located`. Saved
- * workspace state is kept, merged as main merges it, in `window.saved`.
+ * workspace state is kept, merged as main merges it, in `window.saved`. Each dropped file's path asked for is counted
+ * in `window.lookups`, and has none.
  */
 const BRIDGE = `
   window.saved = {};
+  window.lookups = 0;
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(path ? path + '.' + key : key)),
     apply: (_, __, args) => {
       if (path === 'project.saveLocalState') window.saved = { ...window.saved, ...args[0] };
+      if (path === 'pathForFile') return (window.lookups++, '');
       return path === 'on' ? () => {} : path === 'project.locateAsset' ? Promise.resolve(window.located) : Promise.resolve(undefined);
     }
   });
@@ -244,5 +248,65 @@ describe.skipIf(!browserInstalled)('Locate file with a different picture, in the
     await expect.poll(toasts).toContainEqual({ text: 'Tide pools is back in the project folder.', action: null });
     await receive(state, { revision: 1, assetUsage: { a_tide: 3 }, missingAssets: [] });
     expect(await page.getByTestId('asset-alt-review').count()).toBe(0);
+  });
+
+  it('offers Replace file for a present image, and its new picture lists the alt text to check, with Undo', async () => {
+    const state = tidePools();
+    const relinked = applyOperations(state, [
+      {
+        type: 'asset.relink',
+        assetId: 'a_tide',
+        file: 'static/assets/mussels-9f8e7d6c.png',
+        mime: 'image/png',
+        bytes: 3000,
+        hash: 'mussels',
+        width: 1200,
+        height: 800
+      }
+    ]);
+    await page.evaluate((r) => ((globalThis as unknown as { located: unknown }).located = r), {
+      ok: true,
+      message: 'mussels.png now shows wherever Tide pools is used.',
+      entryId: 'e_relink',
+      revision: 2,
+      altReview: relinked.results[0].altReview,
+      hash: 'mussels'
+    });
+    await mount(state, { revision: 1, assetUsage: { a_tide: 3 } });
+    await page.evaluate('so.show("a_tide")');
+    const replace = page.getByRole('button', { name: 'Replace file…' });
+    await replace.waitFor();
+    // Locate file is for a missing file only.
+    expect(await page.getByRole('button', { name: 'Locate file…' }).count()).toBe(0);
+    await replace.click();
+    await expect.poll(toasts).toContainEqual({
+      text: 'mussels.png now shows wherever Tide pools is used. Check the alt text in 2 places below.',
+      action: 'Undo'
+    });
+    await receive(relinked.state, { revision: 2, assetUsage: { a_tide: 3 }, history: history(true) });
+    await page.getByTestId('asset-alt-review').waitFor();
+    // The button stays, and has focus again once the reply is in.
+    await expect.poll(() => page.evaluate(() => document.activeElement?.textContent ?? '')).toBe('Replace file…');
+  });
+
+  it('refuses a drop of more than 100 files at once, before looking at any of them', async () => {
+    await mount(tidePools(), { revision: 1, assetUsage: { a_tide: 3 } });
+    const drop = (n: number) =>
+      page.evaluate((count) => {
+        const data = new DataTransfer();
+        for (let i = 0; i < count; i++) data.items.add(new File(['x'], `photo-${i}.jpg`, { type: 'image/jpeg' }));
+        document
+          .querySelector('.asset-host')!
+          .dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: data }));
+      }, n);
+    await drop(101);
+    await expect
+      .poll(toasts)
+      .toContainEqual({ text: 'Drop up to 100 files at a time. 101 files were dropped, so none were added.', action: null });
+    expect(await page.evaluate('window.lookups')).toBe(0);
+    // A hundred is within the limit: each file's path is looked for.
+    await drop(100);
+    await expect.poll(() => page.evaluate('window.lookups')).toBe(100);
+    expect(await toasts()).toHaveLength(1);
   });
 });
