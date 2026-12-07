@@ -52,10 +52,15 @@ export function summarize(f: FileChange): FileChangeSummary {
   };
 }
 
-/** Read the project in `dir`, or say plainly why it cannot be (INVALID_PROJECT). */
-export async function readSnapshot(dir: string, opts: ReadOptions = {}): Promise<Snapshot> {
+/** That `dir` is a project at all (its manifest is there), or INVALID_PROJECT. */
+export function requireProject(dir: string): void {
   if (!existsSync(join(dir, MANIFEST_FILE)))
     throw new CliError('INVALID_PROJECT', `${dir} is not a SiteOrigin Builder project: it has no ${MANIFEST_FILE}.`);
+}
+
+/** Read the project in `dir`, or say plainly why it cannot be (INVALID_PROJECT). */
+export async function readSnapshot(dir: string, opts: ReadOptions = {}): Promise<Snapshot> {
+  requireProject(dir);
   const other = await foreignDocument(dir);
   if (other) throw new CliError('INVALID_PROJECT', formatRefusal(other.path, other.version), { paths: [other.path] });
   try {
@@ -90,7 +95,15 @@ async function changedFiles(snapshot: Snapshot, next: ProjectState): Promise<Fil
     const now = await diskBytes(snapshot.dir, path);
     const text = after.get(path);
     const then = text === undefined ? null : Buffer.from(text, 'utf8');
-    if (now === null ? then === null : then !== null && now.equals(then)) continue;
+    if (now === null ? then === null : then !== null && now.equals(then)) {
+      // Already as the change leaves it, so not written: only if it was so when the project was read. A file that came
+      // to hold it since (and may go back before the write) changed after the read, and is a conflict like any other.
+      if ((snapshot.raw.get(path) ?? null) !== (text ?? null))
+        throw new CliError('CONFLICT', `${path} changed after the project was read, so nothing was changed. Plan the change again.`, {
+          paths: [path]
+        });
+      continue;
+    }
     // A file there that the project was not read from (a cloud drive's conflict copy, say) is never written over.
     if (now !== null && !snapshot.raw.has(path))
       throw new CliError('CONFLICT', `${path} is there, but is not part of the project as it reads, so the CLI does not write over it.`, {
@@ -106,6 +119,7 @@ const NEEDS_APP: Partial<Record<OperationType, string>> = {
   'asset.add': 'adds a library file, which only the app imports',
   'asset.relink': 'gives a library item a new file, which only the app imports',
   'asset.edit': 'crops or turns a library image, which only the app draws',
+  'asset.convert': 'gives a library image a converted file, which only the app makes',
   'component.import': 'lands a component package the app has read and checked',
   'component.upsert': 'builds a design the app compiles before saving it',
   'node.paste': "places what the editor copied, which the CLI doesn't have",
@@ -144,6 +158,14 @@ function identities(bytes: Buffer | null): Set<string> {
     // goes takes its value out of every entry.
     if (o.fields && typeof o.fields === 'object' && !Array.isArray(o.fields))
       for (const k of Object.keys(o.fields)) out.add(`field:${at}/fields/${JSON.stringify(k)}`);
+    // So are a collection's groupings and each grouping's terms, keyed by ID: one that goes is taken off every entry
+    // filed under it. (An entry's own `terms`, lists of the IDs it is filed under, are values, not identities.)
+    for (const key of ['taxonomies', 'terms'] as const) {
+      const map = o[key];
+      if (map && typeof map === 'object' && !Array.isArray(map))
+        for (const [k, v] of Object.entries(map))
+          if (v && typeof v === 'object' && !Array.isArray(v)) out.add(`${key}:${at}/${key}/${JSON.stringify(k)}`);
+    }
     for (const [k, x] of Object.entries(o)) walk(x, `${at}/${JSON.stringify(k)}`, depth + 1);
   };
   walk(doc, '', 0);

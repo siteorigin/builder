@@ -81,6 +81,21 @@ async function acquire(dir: string): Promise<Held> {
 }
 
 /**
+ * Who holds the project's lock now and is still there (a lock CLI writes would refuse as LOCKED), or null when no one
+ * does: no lock, or one a process on this computer left behind.
+ */
+export async function liveLockHost(dir: string): Promise<string | null> {
+  const path = lockPathOf(dir);
+  const seen = await readLock(path).catch(() => null);
+  if (!seen) return null;
+  const verdict = verdictOf(path, seen, `cli-${randomBytes(6).toString('hex')}`);
+  return verdict.stale ? null : verdict.owner.host;
+}
+
+/** What the CLI says of a project whose lock someone else holds. */
+export const lockedError = (host: string) => new CliError('LOCKED', lockedMessage(host));
+
+/**
  * strictLockVerdict, and also a lock file that has held no owner for a minute: one a command was killed between
  * creating and writing (createExclusive writes it after making it), which no owner will ever come back to.
  */

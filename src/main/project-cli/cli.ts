@@ -39,17 +39,33 @@ interface Parsed {
   json: boolean;
 }
 
-async function parse(argv: readonly string[], io: CliIo): Promise<Parsed | { help: true; json: boolean }> {
+/**
+ * Read `argv` into a command and its arguments. `seen` is told the command as soon as the words name one, so an error in
+ * its arguments still says which command it was.
+ */
+async function parse(argv: readonly string[], io: CliIo, seen: { name: string | null }): Promise<Parsed | { help: true; json: boolean }> {
   const json = argv.includes('--json');
   const words = argv.filter((a) => a !== '--json');
   if (!words.length || words[0] === 'help' || words.includes('--help') || words.includes('-h')) return { help: true, json };
   const found = findCommand(words);
   if (!found) throw new CliError('USAGE', `Unknown command "${words.slice(0, 2).join(' ')}". Run \`siteorigin help\` for the commands.`);
+  seen.name = found.name;
   const spec = commandNamed(found.name)!;
   const shape = spec.args.shape as Record<string, z.ZodType>;
-  const args: Record<string, unknown> = {};
+  // Only the schema's own options: an inherited name (`--__proto__`, `--constructor`) is no option, and arguments are
+  // kept where nothing can be inherited, so no switch is ever read from anywhere but the words given.
+  const option = (key: string) => (Object.hasOwn(shape, key) ? shape[key] : undefined);
+  const args: Record<string, unknown> = Object.create(null);
   const positionals: string[] = [];
   let file: string | undefined;
+  let source: string | undefined;
+  /** A flag's value: given inline (`--name=x`, which may start with `--`), or the next word unless that is an option. */
+  const valueOf = (flag: string, inline: string | undefined, i: number): string => {
+    const value = inline ?? found.rest[i];
+    if (value === undefined || (inline === undefined && value.startsWith('--')))
+      throw new CliError('USAGE', `--${flag} needs a value (give one that starts with -- as --${flag}=<value>).`);
+    return value;
+  };
   for (let i = 0; i < found.rest.length; i++) {
     const word = found.rest[i];
     if (!word.startsWith('--') || word === '-') {
@@ -57,17 +73,22 @@ async function parse(argv: readonly string[], io: CliIo): Promise<Parsed | { hel
       continue;
     }
     const [flag, inline] = word.slice(2).split(/=(.*)/s, 2) as [string, string | undefined];
-    const negated = flag.startsWith('no-') && shape[camel(flag.slice(3))] && flagKind(shape[camel(flag.slice(3))]) === 'boolean';
+    const unnegated = flag.startsWith('no-') ? option(camel(flag.slice(3))) : undefined;
+    const negated = !!unnegated && flagKind(unnegated) === 'boolean';
     const key = camel(negated ? flag.slice(3) : flag);
     if (spec.name === 'apply' && (key === 'file' || key === 'ops')) {
-      const value = inline ?? found.rest[++i];
-      if (value === undefined) throw new CliError('USAGE', `--${flag} needs a value.`);
+      // One source of operations: two would leave which one is used to the order they were typed in.
+      if (source !== undefined) throw new CliError('USAGE', `Give the operations once: --${source} or --${flag}, not both.`);
+      source = flag;
+      const value = valueOf(flag, inline, inline === undefined ? ++i : i);
       if (key === 'file') file = value;
       else args.operations = readJson(value, '--ops');
       continue;
     }
-    if (!shape[key]) throw new CliError('USAGE', `Unknown option --${flag} for \`${found.name.replace('.', ' ')}\`.`);
-    const kind = flagKind(shape[key]);
+    const schema = option(key);
+    if (!schema) throw new CliError('USAGE', `Unknown option --${flag} for \`${found.name.replace('.', ' ')}\`.`);
+    if (Object.hasOwn(args, key)) throw new CliError('USAGE', `--${flag} is given twice.`);
+    const kind = flagKind(schema);
     if (kind === 'boolean') {
       // A switch takes no value, or exactly true or false: anything else (an empty variable, `--apply=0`) is a mistake,
       // never a yes.
@@ -76,8 +97,7 @@ async function parse(argv: readonly string[], io: CliIo): Promise<Parsed | { hel
       args[key] = inline === undefined ? !negated : inline === 'true';
       continue;
     }
-    const value = inline ?? found.rest[++i];
-    if (value === undefined) throw new CliError('USAGE', `--${flag} needs a value.`);
+    const value = valueOf(flag, inline, inline === undefined ? ++i : i);
     args[key] = kind === 'json' ? readJson(value, `--${flag}`) : value;
   }
   const names = spec.positionals ?? [];
@@ -86,7 +106,12 @@ async function parse(argv: readonly string[], io: CliIo): Promise<Parsed | { hel
       'USAGE',
       `Too many arguments for \`${found.name.replace('.', ' ')}\`: ${positionals.slice(names.length).join(' ')}.`
     );
-  positionals.forEach((p, i) => (args[names[i]] = p));
+  positionals.forEach((p, i) => {
+    // Given by position and by name, one would silently win: which, the caller can't tell.
+    if (Object.hasOwn(args, names[i]))
+      throw new CliError('USAGE', `${p} and --${kebab(names[i])} both give the ${kebab(names[i])}: give it once.`);
+    args[names[i]] = p;
+  });
   if (spec.name === 'apply' && file !== undefined) {
     let text: string;
     try {
@@ -164,7 +189,11 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
   let dryRun = false;
   let env: Envelope;
   try {
-    const parsed = await parse(argv, io);
+    const seen = { name: null as string | null };
+    const parsed = await parse(argv, io, seen).catch((e: unknown) => {
+      name = seen.name;
+      throw e;
+    });
     if ('help' in parsed) {
       io.stdout(`${usage()}\n`);
       return 0;

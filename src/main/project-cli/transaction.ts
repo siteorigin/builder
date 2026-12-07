@@ -15,15 +15,28 @@ import { randomBytes } from 'node:crypto';
 import { promises as fs, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { isCanonicalPath, DOC_DIR } from '../project/documents';
-import { atomicWrite, ensureDir, removeEmptyDirs, safeJoin, sha, stageWrite, syncDir, toJson, type StagedWrite } from '../project/fsutil';
+import {
+  atomicWrite,
+  ensureDir,
+  RenameConflict,
+  removeEmptyDirs,
+  safeJoin,
+  sha,
+  stageWrite,
+  syncDir,
+  toJson,
+  type StagedWrite
+} from '../project/fsutil';
 import { contentModeOn } from '@shared/content-mode';
 import { CliError } from './envelope';
 import { diskBytes, gate, readSnapshot, shaOf, type FileChange, type Snapshot } from './plan';
-import { LOCAL_DIR } from './lock';
+import { LOCAL_DIR, liveLockHost, lockedError } from './lock';
 
 export const JOURNAL_DIR = `${LOCAL_DIR}/cli-journal`;
 const HISTORY_FILE = 'history.json';
 const PENDING_FILE = 'pending.json';
+/** The last change that was put back whole after a failure: it marks the journal moved (cliJournalMark). */
+const ROLLED_BACK_FILE = 'rolled-back.json';
 /** How many changes `undo` can go back through. */
 export const MAX_ENTRIES = 20;
 const JOURNAL_SCHEMA = 1;
@@ -160,10 +173,16 @@ async function settled(dir: string, pending: Pending): Promise<boolean> {
   return true;
 }
 
-/** A change of the CLI's own that was cut short: nothing else is written until `undo --apply` has put its files back. */
-export async function refusePending(dir: string): Promise<void> {
+/**
+ * A change of the CLI's own that was cut short: nothing else is written until `undo --apply` has put its files back.
+ * Outside the lock (`holding` false), a record while someone holds the lock is that one's change still being made, so
+ * the project is locked rather than a change cut short.
+ */
+export async function refusePending(dir: string, opts: { holding?: boolean } = {}): Promise<void> {
   const pending = await readPending(dir);
   if (!pending || (await settled(dir, pending))) return;
+  const host = opts.holding ? null : await liveLockHost(dir);
+  if (host !== null) throw lockedError(host);
   throw new CliError(
     'INTERRUPTED',
     'An earlier change made with the CLI was cut short. Run `siteorigin undo --apply` to put its files back first.',
@@ -228,9 +247,13 @@ async function removePending(dir: string, id: string, owned: () => Promise<boole
     return null;
   });
   if (now?.id !== id) return;
-  await fs.rm(journalPath(dir, PENDING_FILE), { force: true }).catch((e: unknown) => {
-    if (strict) throw e;
-  });
+  // Durably: a record that comes back after a power cut would hold the project as cut short again.
+  await fs
+    .rm(journalPath(dir, PENDING_FILE), { force: true })
+    .then(() => syncDir(join(dir, JOURNAL_DIR)))
+    .catch((e: unknown) => {
+      if (strict) throw e;
+    });
 }
 
 /** Signals that arrive while files are being written wait for the write to finish or be put back. */
@@ -270,6 +293,9 @@ export async function commit(
     if (!(await owned())) throw lost();
     // Made durably, each folder recorded in its parent, before any document is replaced: the record must survive what they do.
     await ensureDir(join(dir, JOURNAL_DIR), { durable: true });
+    // Folders an earlier command made, and was stopped before recording in their parents, are recorded now.
+    await syncDir(join(dir, LOCAL_DIR));
+    await syncDir(dir);
     await writeJournal(dir, PENDING_FILE, { schemaVersion: JOURNAL_SCHEMA, id, action, files: journal } satisfies Pending);
     const staged = new Map<string, StagedWrite>();
     const done: JournalFile[] = [];
@@ -284,7 +310,12 @@ export async function commit(
           done.push(journal[i]);
           await removeFile(dir, f.path);
         } else {
-          if (!(await staged.get(f.path)!.replace(unchanged))) throw conflict(f.path);
+          // Changed by another program while a rename Windows refused waited to be tried again: a conflict as well.
+          const replaced = await staged
+            .get(f.path)!
+            .replace(unchanged)
+            .catch((e: unknown) => Promise.reject(e instanceof RenameConflict ? conflict(f.path) : e));
+          if (!replaced) throw conflict(f.path);
           done.push(journal[i]);
         }
       }
@@ -308,8 +339,11 @@ export async function commit(
         return;
       }
       const conflicts = await rollBack(dir, done);
-      if (!conflicts.length) await removePending(dir, id, owned);
-      else
+      if (!conflicts.length) {
+        // Its files may have been read part way by an app reading without the lock: the mark it compares moves.
+        await writeJournal(dir, ROLLED_BACK_FILE, { schemaVersion: JOURNAL_SCHEMA, id }).catch(() => undefined);
+        await removePending(dir, id, owned);
+      } else
         throw new CliError(
           'CONFLICT',
           `The change failed part way (${(e as Error).message}) and could not put back ${conflicts.join(', ')}, which changed meanwhile. Check those files, then run \`siteorigin undo --apply\`.`,
@@ -466,7 +500,9 @@ export async function cliJournalMark(dir: string): Promise<string | null> {
   );
   const pending = await readPending(dir).catch(() => ({ id: '\0damaged' }));
   const history = await readHistory(dir).catch(() => ({ lastTransactionId: '\0damaged' }));
-  return JSON.stringify([folder, pending?.id ?? null, history.lastTransactionId]);
+  // And the last change put back whole, which the folder's time alone may not show where its clock is coarse.
+  const back = (await readJournalJson(dir, ROLLED_BACK_FILE).catch(() => ({ id: '\0damaged' }))) as { id?: unknown } | undefined;
+  return JSON.stringify([folder, pending?.id ?? null, history.lastTransactionId, back?.id ?? null]);
 }
 
 /** What the app says when a CLI change ran while it read the project without its lock. */

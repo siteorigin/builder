@@ -474,6 +474,25 @@ describe('what the warm start guards against', () => {
     expect(c.session?.readOnly).toBeFalsy();
   });
 
+  it('starts nothing for a project a CLI change was cut short in after the checks, before the lock was taken (#4576)', async () => {
+    const c = controller();
+    const dir = await recentProject(c, 'cli-cut-short');
+    const real = ProjectSession.lease.bind(ProjectSession);
+    vi.spyOn(ProjectSession, 'lease').mockImplementation(async (d: string, id: string) => {
+      // A siteorigin command ran between the checks and the lease, and was stopped part way: its record is left.
+      mkdirSync(join(d, '.siteorigin', 'cli-journal'), { recursive: true });
+      writeFileSync(
+        join(d, '.siteorigin', 'cli-journal', 'pending.json'),
+        JSON.stringify({ schemaVersion: 1, id: 'cafe', action: 'apply', files: [] })
+      );
+      return real(d, id);
+    });
+    c.warm(dir);
+    await until(() => !c.isWarm, 'the warm start to give up');
+    expect(forkedIn(dir)).toHaveLength(1);
+    expect(existsSync(lockPath(dir))).toBe(false);
+  });
+
   it('never runs a configuration changed while its checks were running', async () => {
     const c = controller();
     const dir = await recentProject(c, 'edited');

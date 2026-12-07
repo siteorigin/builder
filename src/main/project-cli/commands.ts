@@ -18,6 +18,7 @@ import {
   planOperations,
   readSnapshot,
   removesSomething,
+  requireProject,
   summarize,
   type FileChange
 } from './plan';
@@ -84,7 +85,7 @@ async function edit(
     });
   await withProjectLock(dir, async (owned) => {
     refuseAppPending(dir);
-    await refusePending(dir);
+    await refusePending(dir, { holding: true });
     await checkUnchanged(snapshot);
     await commit(
       dir,
@@ -122,11 +123,14 @@ function missingCode(state: ProjectState, raw: ReadonlyMap<string, string>): Dia
 
 const sorted = <T>(rows: T[], key: (r: T) => string) => rows.sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0));
 
-/** A read of the project: its state, read as the app reads it. */
+/** A read of the project: its state, read as the app reads it, never with a change of the CLI's part way. */
 const reading =
   <S extends z.ZodObject<{ project: typeof project }>>(name: string, fn: (state: ProjectState, args: z.infer<S>) => unknown) =>
-  async (args: z.infer<S>) =>
-    okEnvelope(name, fn((await readSnapshot(resolve(args.project))).state, args));
+  async (args: z.infer<S>) => {
+    const dir = resolve(args.project);
+    await refusePending(dir);
+    return okEnvelope(name, fn((await readSnapshot(dir)).state, args));
+  };
 
 const operationTypes = Object.keys(OPERATION_SCHEMAS).sort() as OperationType[];
 
@@ -371,6 +375,8 @@ export const COMMANDS: CommandSpec[] = [
     args: z.object(writeArgs),
     run: async (args) => {
       const dir = resolve(args.project);
+      // A folder that is no project has nothing to undo because it is no project, which is said as such.
+      requireProject(dir);
       const plan = await planUndo(dir);
       if (plan.kind === 'nothing')
         return okEnvelope(
