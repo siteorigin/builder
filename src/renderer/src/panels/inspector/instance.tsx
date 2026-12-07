@@ -656,7 +656,12 @@ export function InstanceInspector({
     const framing = Object.keys(def.parts).flatMap((p) => {
       const pic = codePartImage(def, p);
       const rows = FRAMING_ROWS.filter((r) => placementStyleControls(def, p, codeStyled)?.includes(r));
-      return pic && '$prop' in pic && pic.$prop === prop && pic.field === undefined && rows.length && codePartImageProps(def, p).includes(prop)
+      return pic &&
+        '$prop' in pic &&
+        pic.$prop === prop &&
+        pic.field === undefined &&
+        rows.length &&
+        codePartImageProps(def, p).includes(prop)
         ? [{ part: p, row: rows[0] }]
         : [];
     });
@@ -666,7 +671,9 @@ export function InstanceInspector({
       label: 'Adjust framing',
       run: () => {
         setCodePart(part);
-        openSection('style', { focus: `.style-row[data-prop="${row}"] .style-control :is(select, input, textarea, button:not(:disabled))` });
+        openSection('style', {
+          focus: `.style-row[data-prop="${row}"] .style-control :is(select, input, textarea, button:not(:disabled))`
+        });
       }
     };
   };
@@ -1020,7 +1027,9 @@ export function InstanceInspector({
                     sameTab={key === 'redirect' && isFormDefinition(def)}
                     linkPairs={schema.type === 'list' ? itemLinkPairs(def, key) : undefined}
                     error={found ? unlinkedNote({ hide: own?.hide }) : fieldNote(key)?.error}
-                    action={hideAction(own) ?? (schema.type === 'image' ? framingAction(key, node.props[key] ?? schema.default) : undefined)}
+                    action={
+                      hideAction(own) ?? (schema.type === 'image' ? framingAction(key, node.props[key] ?? schema.default) : undefined)
+                    }
                     place={schema.type === 'list' ? { ref: selection, list: key } : undefined}
                     typedAt={def.kind === 'code' ? selection : undefined}
                     pickImages={pickImagesField(def, key, schema)}
