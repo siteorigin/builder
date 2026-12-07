@@ -949,10 +949,17 @@ describe('guests’ editor calls', () => {
     // Every JSON.stringify that writes the project's documents, wherever in a frame they are.
     const reaches = (v: unknown, depth = 4): boolean =>
       v === state || v === small || (depth > 0 && !!v && typeof v === 'object' && Object.values(v).some((x) => reaches(x, depth - 1)));
+    // And every one that writes a part of it, whose frame is made from the part's data as it was cut.
+    const part = (v: unknown, depth = 3): boolean =>
+      !!v &&
+      typeof v === 'object' &&
+      ((v as { kind?: unknown }).kind === 'chunk' || (depth > 0 && Object.values(v).some((x) => part(x, depth - 1))));
     const original = JSON.stringify;
     let written = 0;
+    let partsWritten = 0;
     const spy = vi.spyOn(JSON, 'stringify').mockImplementation(((...args: Parameters<typeof JSON.stringify>) => {
       if (reaches(args[0])) written++;
+      if (part(args[0])) partsWritten++;
       return original.apply(JSON, args);
     }) as typeof JSON.stringify);
     const parts = (requestId: string | null) =>
@@ -987,6 +994,7 @@ describe('guests’ editor calls', () => {
       call(socket, 'q3', 'project.snapshot');
       expect(whole(await parts('q3'))).toEqual({ ...big, previewRevision: 10 });
       expect(written).toBe(1);
+      expect(partsWritten).toBe(0);
       // Another snapshot is written again, once, whether sent whole or asked for.
       h.env.snapshot = { ...SNAPSHOT, revision: 11, state: small };
       call(socket, 'q4', 'project.snapshot');
@@ -1665,16 +1673,18 @@ describe('the host’s AI for collaborators (#769)', () => {
 
   it('names a request’s page by its title alone, never making the whole project over for guests to read it (#4296)', async () => {
     const titles: Array<[string, string]> = [];
-    const h = editor({ guestPageTitle: (opening, pageId) => (titles.push([opening, pageId]), 'Opening hours') });
+    const h = editor({
+      guestPageTitle: (opening, pageId) => (titles.push([opening, pageId]), pageId === 'pg_hours' ? 'Opening hours' : 'Another page')
+    });
     const ai = withAi(h);
     const { socket, run } = await letIn(h);
     expect(h.manager.setAi(run, 'g1', { allowed: true, turnLimit: null })).toEqual({ ok: true });
-    aiCall(socket, 's1', 'ai.send', ['Make the heading bigger', PAGE_REQUEST]);
-    const sent = await until(() => ai.sends[0], 'the request');
     const reads = h.env.reads;
+    aiCall(socket, 's1', 'ai.send', ['Make the heading bigger', { ...PAGE_REQUEST, pageId: 'pg_hours' }]);
+    const sent = await until(() => ai.sends[0], 'the request');
     expect(sent.start('run-1')).toBeNull();
     expect(h.env.reads).toBe(reads);
-    expect(titles).toEqual([['/sites/acme#1', 'pg_home']]);
+    expect(titles).toEqual([['/sites/acme#1', 'pg_hours']]);
     h.manager.aiEvent(event('run-1', { kind: 'message', message: reply('run-1', 'Bigger now.') }));
     expect(aiEvents(socket, 'ai:turn').at(-1)!.payload).toMatchObject({ turn: { about: { scope: 'page', page: 'Opening hours' } } });
   });

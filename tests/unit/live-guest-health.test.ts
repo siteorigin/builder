@@ -124,9 +124,11 @@ describe('a page’s title as a guest’s AI request names it (#4296)', () => {
     const title = feed.guestPageTitle(opening, home);
     expect(made).not.toHaveBeenCalled();
     made.mockRestore();
-    // The very title guests are sent, with this computer's paths taken out of it.
+    // The very title guests are sent, with this computer's paths taken out of it, and the one the live session reads.
     expect(title).toBe(c.guestSnapshot(opening)!.state.pages[home].title);
     expect(title).not.toContain(session.dir);
+    const live = (c.live as unknown as { ctx: { guestPageTitle?(opening: string, pageId: string): string } }).ctx;
+    expect(live.guestPageTitle?.(opening, home)).toBe(title);
     // Another opening, a page that is not there, or a name every object has: no title.
     expect(feed.guestPageTitle(`${opening}-other`, home)).toBe('');
     expect(feed.guestPageTitle(opening, 'pg_missing')).toBe('');

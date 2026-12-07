@@ -96,7 +96,7 @@ import {
   type ResolvedRelayUrl
 } from '@shared/live/relay-url';
 import { PreviewProxy, type LoopbackPreview } from './preview-proxy';
-import { encodeWith, SnapshotWire } from './snapshot-wire';
+import { chunkJson, encodeWith, SnapshotWire } from './snapshot-wire';
 
 /**
  * The host's side of a live session, in the main process. A session belongs to one opening of one project: the host
@@ -1705,7 +1705,7 @@ export class LiveHostManager {
           ok: false,
           error: { code: 'BUSY', message: 'The host is busy sending. Try again shortly.', recoverable: true }
         });
-      const parts = this.partFrames(chunks, (chunk) => ({ ...head, ok: true, result: chunk }));
+      const parts = this.partFrames(chunks, { ...head, ok: true, result: null }, 'result');
       if (!parts) continue;
       for (const part of parts) if (!this.write(conn, part)) return;
       return;
@@ -1713,11 +1713,15 @@ export class LiveHostManager {
     this.refuseAnswer(conn, head, failed ?? { code: 'TOO_LARGE', message: 'The snapshot is too large.' });
   }
 
-  /** A snapshot's parts (#3888) as the text of the frames that carry them, each checked as encodeFrame checks any frame; null when one cannot be sent. */
-  private partFrames(chunks: readonly LiveSnapshotChunk[], frame: (chunk: LiveSnapshotChunk) => HostToRelay): string[] | null {
+  /**
+   * A snapshot's parts (#3888) as the text of the frames that carry them, each in `envelope`'s `field` (encodeWith), so
+   * kept parts are never written again nor read back (#4296); null when one cannot be sent.
+   */
+  private partFrames(chunks: readonly LiveSnapshotChunk[], envelope: HostToRelay, field: 'payload' | 'result'): string[] | null {
     const frames: string[] = [];
     for (const chunk of chunks) {
-      const encoded = encodeFrame('host-to-relay', frame(chunk));
+      const json = chunkJson(chunk);
+      const encoded = encodeWith(envelope, field, json, json.length);
       if (!encoded.ok) return null;
       frames.push(encoded.frame);
     }
@@ -1870,11 +1874,9 @@ export class LiveHostManager {
       run.sentRuntime = snapshot.runtime.state;
     const tooLarge = (sent: boolean | FrameError) => typeof sent === 'object' && sent.code === 'TOO_LARGE';
     let sent: boolean | FrameError = true;
-    // The whole snapshot to every guest, its JSON written once (#4296): each guest's frame is made before any is sent,
-    // so a guest is never sent it whole and then in parts too.
-    const sendWhole = (json: { text: string; bytes: number }): boolean | FrameError => {
-      const text = `${SNAPSHOT_PAYLOAD_HEAD}${json.text}}`;
-      const bytes = SNAPSHOT_PAYLOAD_HEAD.length + json.bytes + 1;
+    // A project:changed payload already written as JSON (#4296), to every guest: each guest's frame is made before any is
+    // sent, so a guest is never sent a snapshot whole and then in parts too.
+    const sendJson = (text: string, bytes: number): boolean | FrameError => {
       const frames: string[] = [];
       for (const guestId of to) {
         const encoded = encodeWith(
@@ -1895,12 +1897,13 @@ export class LiveHostManager {
     // them when they would not fit even in parts.
     for (const candidate of this.wireOf(snapshot).candidates()) {
       const json = candidate.json();
-      sent = json.ok ? sendWhole(json) : json.error;
+      sent = json.ok ? sendJson(`${SNAPSHOT_PAYLOAD_HEAD}${json.text}}`, SNAPSHOT_PAYLOAD_HEAD.length + json.bytes + 1) : json.error;
       if (!tooLarge(sent)) break;
       const chunks = candidate.chunks(null);
       if (!chunks) continue;
       for (const chunk of chunks) {
-        sent = send('project:changed', chunk satisfies LiveProjectChanged);
+        const part = chunkJson(chunk);
+        sent = sendJson(part, part.length);
         if (sent !== true) break;
       }
       break;

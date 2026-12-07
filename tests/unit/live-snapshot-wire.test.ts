@@ -5,9 +5,16 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MAX_FRAME_BYTES, MAX_SNAPSHOT_BYTES } from '../../src/shared/live/limits';
 import { encodeFrame, parseFrame, type HostToRelay } from '../../src/shared/live/messages';
-import { smallerSnapshots, type LiveProjectSnapshot } from '../../src/shared/live/snapshot';
+import type { LiveProjectSnapshot } from '../../src/shared/live/snapshot';
 import { snapshotChunks } from '../../src/main/live/snapshot-chunks';
-import { encodeWith, PREVIEW_REVISION_ROOM_BYTES, SnapshotWire, WireCandidate } from '../../src/main/live/snapshot-wire';
+import {
+  chunkJson,
+  encodeWith,
+  MAX_WIRE_SNAPSHOT_BYTES,
+  PREVIEW_REVISION_ROOM_BYTES,
+  SnapshotWire,
+  WireCandidate
+} from '../../src/main/live/snapshot-wire';
 
 const SNAPSHOT: LiveProjectSnapshot = {
   revision: 3,
@@ -109,7 +116,8 @@ describe('a snapshot’s wire', () => {
   it('writes the snapshot once, as every guest is sent it and as each answer adds the preview’s revision', () => {
     const revisions = [null, 4, 5] as const;
     const expected = revisions.map((r) => JSON.stringify(r === null ? SNAPSHOT : { ...SNAPSHOT, previewRevision: r }));
-    const counter = countWrites(SNAPSHOT);
+    // Watched by its documents, which every copy of it (an answer's spread) still holds.
+    const counter = countWrites(SNAPSHOT.state);
     const candidate = new WireCandidate(SNAPSHOT);
     const json = candidate.json();
     const answers = revisions.map((r) => candidate.answer(r) as { text: string; bytes: number });
@@ -143,6 +151,20 @@ describe('a snapshot’s wire', () => {
     expect(next).not.toBe(answered);
     expect(candidate.chunks(null)).toBe(base);
     expect(candidate.chunks(13)).toBe(next);
+    // A newer preview revision's parts replace the older's, which are cut again if ever asked for.
+    expect(candidate.chunks(12)).not.toBe(answered);
+    expect(candidate.chunks(12)).toEqual(answered);
+    // Each part's JSON, made without writing its data again, is what JSON.stringify writes.
+    for (const part of [...base!, ...answered!]) expect(chunkJson(part)).toBe(JSON.stringify(part));
+  });
+
+  it('keeps an answer’s parts when every guest’s are cut after them, as a request before the first change does', () => {
+    const big = { ...SNAPSHOT, state: { pad: 'é'.repeat(700 * 1024) } as never };
+    const candidate = new WireCandidate(big);
+    const answered = candidate.chunks(8);
+    const base = candidate.chunks(null);
+    expect(candidate.chunks(8)).toBe(answered);
+    expect(candidate.chunks(null)).toBe(base);
   });
 
   it('keeps the room for the preview’s revision: a snapshot that fills it is sent in parts, one byte more is not', () => {
@@ -165,6 +187,17 @@ describe('a snapshot’s wire', () => {
     expect(huge.json()).toMatchObject({ ok: false, error: { code: 'TOO_LARGE' } });
     expect(huge.answer(3)).toMatchObject({ ok: false, error: { code: 'TOO_LARGE' } });
     expect(huge.chunks(null)).toBeNull();
+    // Within the snapshot limit, but without room for the preview's revision: never sent, so never kept either.
+    const shell = JSON.stringify({ ...SNAPSHOT, state: { pad: '' } }).length;
+    const close = new WireCandidate({ ...SNAPSHOT, state: { pad: 'x'.repeat(MAX_WIRE_SNAPSHOT_BYTES + 1 - shell) } as never });
+    expect(close.json()).toMatchObject({ ok: false, error: { code: 'TOO_LARGE' } });
+    // Short enough in characters, too large in bytes.
+    const wide = new WireCandidate({
+      ...SNAPSHOT,
+      state: { pad: 'é'.repeat(Math.floor((MAX_WIRE_SNAPSHOT_BYTES - shell) / 2) + 1) } as never
+    });
+    expect(JSON.stringify(wide.snapshot).length).toBeLessThan(MAX_WIRE_SNAPSHOT_BYTES);
+    expect(wide.json()).toMatchObject({ ok: false, error: { code: 'TOO_LARGE' } });
     const cyclic: Record<string, unknown> = {};
     cyclic.self = cyclic;
     const unwritable = new WireCandidate({ ...SNAPSHOT, state: cyclic as never });
@@ -175,7 +208,9 @@ describe('a snapshot’s wire', () => {
   it('tries the whole snapshot, then without its findings, then without the sections vouched for, each made once', () => {
     const wire = new SnapshotWire(SNAPSHOT);
     const first = [...wire.candidates()];
-    expect(first.map((c) => c.snapshot)).toEqual([SNAPSHOT, ...smallerSnapshots(SNAPSHOT)]);
+    const { diagnostics: _diagnostics, ...withoutFindings } = SNAPSHOT;
+    const { shipped: _shipped, ...withoutEither } = withoutFindings;
+    expect(first.map((c) => c.snapshot)).toEqual([SNAPSHOT, withoutFindings, withoutEither]);
     expect(first[0].snapshot).toBe(SNAPSHOT);
     const again = [...wire.candidates()];
     for (const [i, c] of again.entries()) expect(c).toBe(first[i]);

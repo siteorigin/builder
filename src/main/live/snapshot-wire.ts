@@ -13,12 +13,19 @@ import { snapshotChunksOf } from './snapshot-chunks';
 /** What a snapshot sent as an answer may add to its JSON: the preview's revision (`,"previewRevision":` and a number). */
 export const PREVIEW_REVISION_ROOM_BYTES = 64;
 
+/**
+ * The most a snapshot's own JSON may be to be sent at all: whole in a frame (far smaller), or in parts with room left for
+ * the preview's revision an answer adds. A change sent to every guest is held to the same, so a guest let in next can
+ * always be answered with what the guests already in were sent.
+ */
+export const MAX_WIRE_SNAPSHOT_BYTES = MAX_SNAPSHOT_BYTES - PREVIEW_REVISION_ROOM_BYTES;
+
 /** A snapshot's JSON as written, with its size in UTF-8 bytes; or why it cannot be sent at all. */
 export type WrittenSnapshot = { ok: true; text: string; bytes: number } | { ok: false; error: FrameError };
 
 const TOO_LARGE: WrittenSnapshot = {
   ok: false,
-  error: { code: 'TOO_LARGE', message: `Snapshots are at most ${MAX_SNAPSHOT_BYTES} bytes as written.` }
+  error: { code: 'TOO_LARGE', message: `Snapshots are at most ${MAX_WIRE_SNAPSHOT_BYTES} bytes as written.` }
 };
 const UNWRITABLE: WrittenSnapshot = { ok: false, error: { code: 'INVALID', message: 'The snapshot cannot be written as JSON.' } };
 
@@ -38,8 +45,8 @@ export class WireCandidate {
   }
 
   /**
-   * Its JSON, written the first time it is asked for. One larger than any snapshot is sent, even in parts, is too large,
-   * and its text is let go.
+   * Its JSON, written the first time it is asked for. One larger than any snapshot is sent (MAX_WIRE_SNAPSHOT_BYTES) is
+   * too large however it would go, and its text is let go.
    */
   json(): WrittenSnapshot {
     if (this.written) return this.written;
@@ -52,9 +59,9 @@ export class WireCandidate {
     // An object's JSON, so an answer's preview revision goes in before its last brace.
     if (typeof text !== 'string' || !text.startsWith('{')) return (this.written = UNWRITABLE);
     // Every UTF-16 unit is at least one byte, so a string longer than the limit is too large without counting.
-    if (text.length > MAX_SNAPSHOT_BYTES) return (this.written = TOO_LARGE);
+    if (text.length > MAX_WIRE_SNAPSHOT_BYTES) return (this.written = TOO_LARGE);
     const bytes = Buffer.byteLength(text, 'utf8');
-    return (this.written = bytes > MAX_SNAPSHOT_BYTES ? TOO_LARGE : { ok: true, text, bytes });
+    return (this.written = bytes > MAX_WIRE_SNAPSHOT_BYTES ? TOO_LARGE : { ok: true, text, bytes });
   }
 
   /** Its JSON as a `project.snapshot` answer's result: the preview's revision added after its own fields. */
@@ -67,19 +74,17 @@ export class WireCandidate {
 
   /**
    * Its parts (#3888), as every guest is sent them (`previewRevision` null) or as an answer with the preview's revision,
-   * or null when it is too large even in parts. Within what a guest asking for it could be answered with, its preview's
-   * revision added: a project sent to the guests already in is never one a guest let in next could not open. Made once
-   * for each; an answer's for the latest preview revision alone.
+   * or null when it is too large even in parts (MAX_WIRE_SNAPSHOT_BYTES, the answer's preview revision on top). Made once
+   * for each: every guest's kept beside the answer's for the latest preview revision.
    */
   chunks(previewRevision: number | null): LiveSnapshotChunk[] | null {
     const suffix = previewSuffix(previewRevision);
     const kept = this.parts.get(suffix);
     if (kept !== undefined) return kept;
     const json = this.answer(previewRevision);
-    const chunks = json.ok
-      ? snapshotChunksOf(json.text, this.snapshot.revision, MAX_SNAPSHOT_BYTES - PREVIEW_REVISION_ROOM_BYTES + suffix.length)
-      : null;
-    for (const key of this.parts.keys()) if (key) this.parts.delete(key);
+    const chunks = json.ok ? snapshotChunksOf(json.text, this.snapshot.revision, MAX_WIRE_SNAPSHOT_BYTES + suffix.length) : null;
+    // A newer preview revision's answer replaces the one before; every guest's parts stay whatever the answers do.
+    if (suffix) for (const key of this.parts.keys()) if (key) this.parts.delete(key);
     this.parts.set(suffix, chunks);
     return chunks;
   }
@@ -100,6 +105,13 @@ export class SnapshotWire {
     yield* this.smaller;
   }
 }
+
+/**
+ * A part's JSON as JSON.stringify writes it, made without writing its data again: numbers, and base64url data, which
+ * JSON holds as it is.
+ */
+export const chunkJson = (chunk: LiveSnapshotChunk): string =>
+  `{"kind":"chunk","revision":${chunk.revision},"seq":${chunk.seq},"count":${chunk.count},"bytes":${chunk.bytes},"data":"${chunk.data}"}`;
 
 /**
  * `frame` as encodeFrame writes it, with `json` (a value's JSON, `bytes` long, written once already) as its last field,
