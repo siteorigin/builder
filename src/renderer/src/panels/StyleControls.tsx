@@ -2930,6 +2930,11 @@ function TokenValueInput({
   // Where the caret was in the typed text when the picker opened: a style goes in there, in this field or in the chip
   // field that takes over once the text is saved with a style in it.
   const caret = useRef<{ from: number; to: number; lead: number } | null>(null);
+  // The chip field's code loads as soon as a field that can hand over to it shows, so a style picked into typed text
+  // never finds it still loading (and the handle still pointing at this field).
+  useEffect(() => {
+    void TokenExprField.load().catch(() => {});
+  }, []);
   // The saved text is trimmed: the selection moves with it.
   const shift = caret.current ? caret.current.lead - (field.value.length - field.value.trimStart().length) : 0;
   const handed = caret.current && {
