@@ -97,8 +97,12 @@ const EMBEDS: [string, string][] = [
     'https://open.spotify.com/embed-podcast/episode/512ojhOuo1ktJprKbVcKyQ',
     'https://open.spotify.com/embed-podcast/episode/512ojhOuo1ktJprKbVcKyQ'
   ],
+  ['https://open.spotify.com/embed/album/1DFixLWuPkv3KT3TnV35m3/', 'https://open.spotify.com/embed/album/1DFixLWuPkv3KT3TnV35m3/'],
+  ['https://open.spotify.com/embed-podcast/show/abc#x', 'https://open.spotify.com/embed-podcast/show/abc#x'],
+  ['https://open.spotify.com/intl-pt-BR/TRACK/AbC123', 'https://open.spotify.com/embed/track/AbC123'],
   // Spotify's other addresses are another site's.
-  ['https://spotify.link/abc', 'https://spotify.link/abc']
+  ['https://spotify.link/abc', 'https://spotify.link/abc'],
+  ['https://notopen.spotify.com/search/jazz', 'https://notopen.spotify.com/search/jazz']
 ];
 /** Pastes both readers refuse. */
 const NOT_EMBEDS = [
@@ -114,6 +118,9 @@ const NOT_EMBEDS = [
   'https://open.spotify.com/artist/0OdUWJ0sBjDrqHygGUXeCF',
   'https://open.spotify.com/embed',
   'https://open.spotify.com/embed/iframe-api/v1',
+  'https://open.spotify.com/embed/track/abc/extra',
+  'https://open.spotify.com/embed/track/',
+  'https://open.spotify.com/EMBED/track/abc',
   'https://open.spotify.com/intl-de/embed/track/abc',
   'spotify:track:4uLU6hMCjMI75M1A2tKUQC',
   '   ',
