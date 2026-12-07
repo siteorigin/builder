@@ -96,8 +96,8 @@ function referenceSource(platform: string, askAi: string): { title: string; rows
         // The same key, pressed inside the AI column, hides it (#2895).
         { ...row('Hide AI, from inside it', [shortcutHint(askAi)]), ai: true },
         named('findReplace', 'Find and replace', ['⇧⌘F']),
-        row('Move to the next pane', ['F6']),
-        row('Move to the previous pane', ['⇧F6']),
+        row('Move to the next pane or waiting notice', ['F6']),
+        row('Move to the previous pane or waiting notice', ['⇧F6']),
         named('toggleSidebar', 'Show or hide the sidebar', ['⌘\\']),
         named('toggleRightPanel', 'Show or hide the right panel', ['⇧⌘\\']),
         // The menu button stands in for a menu bar off macOS.

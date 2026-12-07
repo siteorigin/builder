@@ -1,18 +1,30 @@
 /**
  * F6 and Shift+F6 move focus between the editor's panes (#2267), as they do between a browser's or an office app's:
  * the toolbar, the rail and sidebar, the canvas (or the post writer, SEO view or Site settings over it), the right panel, the AI
- * column (#2895) and the right rail (#2965). Each
+ * column (#2895) and the right rail (#2965), then the notices that wait for an answer (#4150) while one shows. Each
  * press lands on the place in that pane focus last left, or on the pane's first stop, and a pane that is closed,
  * hidden or inert is passed over.
  */
 
-export type Pane = 'toolbar' | 'sidebar' | 'main' | 'dock' | 'ai' | 'rightRail';
-export const PANES: readonly Pane[] = ['toolbar', 'sidebar', 'main', 'dock', 'ai', 'rightRail'];
+export type Pane = 'toolbar' | 'sidebar' | 'main' | 'dock' | 'ai' | 'rightRail' | 'notices';
+export const PANES: readonly Pane[] = ['toolbar', 'sidebar', 'main', 'dock', 'ai', 'rightRail', 'notices'];
 
 const FOCUSABLE = 'button, [href], input, select, textarea, iframe, [tabindex], [contenteditable="true"]';
 
+/**
+ * The notices that wait for an answer (a page rename's label offer, a live session's join request, an edit held back),
+ * drawn with the notifications outside the editor (components/ui.tsx, Toasts). Status notices are not among them: they
+ * go by themselves, and Tab still reaches them.
+ */
+const DECISIONS = '.toasts .toast:is(.held, .rename-offer, .live-request)';
+
+/** Whether focus can rest on this control and be come back to: Tab reaches it now. */
+const tabStop = (el: Element | null | undefined): el is HTMLElement => canFocus(el) && el.matches(FOCUSABLE) && el.tabIndex >= 0;
+
 /** The pane an element is in, or null outside them (the status bar, a dialog, the page itself). */
 export function paneOf(el: Element | null): Pane | null {
+  // The notices are drawn outside the editor, and are its stop only while it is showing.
+  if (el?.closest(DECISIONS)) return el.ownerDocument.querySelector('.editor') ? 'notices' : null;
   if (!el?.closest('.editor')) return null;
   // A mode band sits under the toolbar and is part of it.
   if (el.closest('.toolbar, .mode-band')) return 'toolbar';
@@ -53,6 +65,9 @@ const last = new WeakMap<Document, Partial<Record<Pane, HTMLElement>>>();
 /** Remember where focus is now, for its pane. Called as focus moves (see the editor's focusin listener). */
 export function notePaneFocus(el: Element | null): void {
   const pane = paneOf(el);
+  // A notice is come back to only on a control that can still be pressed, never a card left with none (an edit
+  // being saved).
+  if (pane === 'notices' && !tabStop(el)) return;
   // The page itself is remembered as the canvas around it: its own controls are the site's.
   // Nor a view's holder, focused only for want of a control: once it has one, F6 lands there instead.
   if (
@@ -72,7 +87,17 @@ export function paneTarget(pane: Pane, doc: Document = document): HTMLElement | 
   if (!editor || editor.closest('[inert]')) return null;
   const kept = last.get(doc)?.[pane];
   // Not once its view has closed or been covered (the canvas goes inert under the post writer).
-  if (kept && paneOf(kept) === pane && canFocus(kept)) return kept;
+  if (kept && paneOf(kept) === pane && (pane === 'notices' ? tabStop(kept) : canFocus(kept))) return kept;
+  if (pane === 'notices') {
+    // The first decision's expected answer, else its first answer, as a decision that goes hands focus on
+    // (handOffNoticeFocus); a card with nothing to press is passed over.
+    for (const card of doc.querySelectorAll(DECISIONS)) {
+      const buttons = [...card.querySelectorAll<HTMLElement>('button')].filter(tabStop);
+      const answer = buttons.find((b) => b.matches('.btn-primary')) ?? buttons[0];
+      if (answer) return answer;
+    }
+    return null;
+  }
   if (pane === 'toolbar') {
     const bar = editor.querySelector('.toolbar');
     // The Page menu, where the page being edited is named, else the Project menu, else the first control (the App menu).

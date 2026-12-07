@@ -119,7 +119,7 @@ describe('the reference', () => {
     expect(win.get('Keyboard shortcuts')).toBe('Ctrl+/');
     expect(win.get('Find and replace')).toBe('Ctrl+Shift+F');
     expect(win.get('Move up or down')).toBe('Ctrl+Shift+↑ or Ctrl+Shift+↓');
-    expect(win.get('Move to the previous pane')).toBe('Shift+F6');
+    expect(win.get('Move to the previous pane or waiting notice')).toBe('Shift+F6');
     expect(win.get('Leave the code editor')).toBe('Esc then Tab');
     expect(win.get('Step by 10%')).toBe('Shift+↑ or Shift+↓');
   });
