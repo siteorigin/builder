@@ -340,15 +340,16 @@ export function editedDraft(
 ): { draft: string; caret: number } {
   const shown = shownDraft(draft);
   const prev = shown.text;
-  if (prev === next) return { draft, caret: draftOffset(shown, opts.caret ?? next.length) };
   const k = opts.known;
   let start: number;
   let end: number;
   let words: string;
+  // Checked first: a mention put over another of the same name leaves the box's text as it was.
   if (k && k.start >= 0 && k.start <= k.end && k.end <= prev.length && next === prev.slice(0, k.start) + k.shown + prev.slice(k.end)) {
     ({ start, end } = k);
     words = k.draft;
-  } else {
+  } else if (prev === next) return { draft, caret: draftOffset(shown, opts.caret ?? next.length) };
+  else {
     let tail = 0;
     const most = Math.min(prev.length, next.length);
     while (tail < most && prev[prev.length - 1 - tail] === next[next.length - 1 - tail]) tail++;

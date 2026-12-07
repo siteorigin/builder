@@ -2003,14 +2003,14 @@ export function Chat() {
   /** What the composer does with each change to its text: the answer to a waiting question, or the draft. */
   /** What the composer held after the author's last edit of it (typing, a cut, the field's own Undo), or null before any. */
   const typedValue = useRef<string | null>(null);
-  const typed = (box: HTMLTextAreaElement) => {
+  const typed = (box: HTMLTextAreaElement, input?: string) => {
     typedValue.current = box.value;
     if (asking && askingKey) setAnswerBox({ key: askingKey, text: box.value });
     else {
       // Editing the message that came back makes its next Enter a deliberate send.
       answeredAt.current = 0;
       const typedAt = box.selectionStart === box.selectionEnd ? box.selectionStart : null;
-      const next = mentionBox.read(box.value, typedAt, selectChatDraft(getState()));
+      const next = mentionBox.read(box.value, typedAt, selectChatDraft(getState()), input);
       setChatDraft(conversation?.id, next.draft);
       const at = next.caret;
       if (next.shown.text !== box.value && at !== null) caretAfterPick.current = { text: next.shown.text, caret: at };
@@ -3705,7 +3705,12 @@ export function Chat() {
               // Until the project's conversation has loaded, there is no thread to write in.
               readOnly={!conversation}
               // Each keystroke timed with the render it sets off, while marks are on (scripts/perf: the chat scenario).
-              onChange={perfOn ? (e) => perfWork('chat.keystroke', () => typed(e.target)) : (e) => typed(e.target)}
+              onChange={(e) => {
+                // What kind of edit it was: the box's own Undo and Redo bring back the mentions the text had.
+                const input = (e.nativeEvent as Partial<InputEvent>).inputType;
+                if (perfOn) perfWork('chat.keystroke', () => typed(e.target, input));
+                else typed(e.target, input);
+              }}
               // An image pasted here (a screenshot, a copied picture) is imported into Assets and attached, as a dropped
               // one is (#1410). Text pastes as it always has.
               onCopy={(e) => !asking && mentionBox.copy(e, false)}

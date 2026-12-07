@@ -368,6 +368,12 @@ describe('the box shows each mention by its name (#4187)', () => {
     const typed = 'Link @Spl';
     const known = { start: 5, end: 9, shown: '@Split hero ', draft: `${H} ` };
     expect(editedDraft(typed, 'Link @Split hero ', { caret: 17, known })).toEqual({ draft: `Link ${H} `, caret: 5 + H.length + 1 });
+    // One mention put over another of the same name changes the draft, though not the box.
+    const roof1 = mentionToken({ kind: 'asset', assetId: 'a_1', label: 'Roof' });
+    const roof2 = mentionToken({ kind: 'asset', assetId: 'a_2', label: 'Roof' });
+    expect(editedDraft(`See ${roof1}`, 'See @Roof', { known: { start: 4, end: 9, shown: '@Roof', draft: roof2 } }).draft).toBe(
+      `See ${roof2}`
+    );
     // A paste the box changed on the way in is read as plain words.
     expect(editedDraft(typed, 'Link @Split  hero ', { caret: 18, known }).draft).toBe('Link @Split  hero ');
   });

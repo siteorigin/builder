@@ -358,8 +358,10 @@ describe.skipIf(!browserInstalled)('the composer’s @ menu (#1999)', { timeout:
     await expect.poll(draft).toBe('Fix  now');
     await undo();
     await expect.poll(draft).toBe(`Fix ${token} now`);
-    // Undo of the choice itself takes the mention out and leaves what was typed after the @.
-    await undo();
+    // Undo of the choice itself takes the mention out and leaves what was typed after the @ (however the letters typed
+    // since were grouped into steps).
+    for (let i = 0; i < 4 && (await shownBox()) !== `Fix @${other.title} `; i++) await undo();
+    expect(await draft()).toBe(`Fix ${token} `);
     await undo();
     await expect.poll(shownBox).toBe(`Fix @${other.title.slice(0, 4)}`);
     expect(await draft()).toBe(`Fix @${other.title.slice(0, 4)}`);
@@ -424,6 +426,43 @@ describe.skipIf(!browserInstalled)('the composer’s @ menu (#1999)', { timeout:
     });
     await expect.poll(draft).toBe(`@Roof install Use  here${roof}`);
     expect(await marks()).toEqual(['@Roof install']);
+  });
+
+  it('tells two same-named mentions apart through Undo and Redo, and through a paste of one over the other', async () => {
+    const roof1 = mentionToken({ kind: 'asset', assetId: 'a_roof1', label: 'Roof install' });
+    const roof2 = mentionToken({ kind: 'asset', assetId: 'a_roof2', label: 'Roof install' });
+    await mount(`Use ${roof1} here`);
+    await caretTo('Use @Roof install'.length);
+    await box().press('Backspace');
+    await expect.poll(draft).toBe('Use  here');
+    // The other image of the same name, chosen in the same place: the box reads as it did with the first.
+    await box().pressSequentially('@roo');
+    await menu().waitFor();
+    await menu()
+      .getByRole('option', { name: /a_roof2/ })
+      .click();
+    await expect.poll(draft).toBe(`Use ${roof2} here`);
+    expect(await shownBox()).toBe('Use @Roof install here');
+    // Undo goes back through the typing to the first image, not the second that read the same; Redo comes forward again.
+    for (let i = 0; i < 8 && (await draft()) !== 'Use  here'; i++) await undo();
+    expect(await draft()).toBe('Use  here');
+    await undo();
+    await expect.poll(draft).toBe(`Use ${roof1} here`);
+    for (let i = 0; i < 8 && (await draft()) !== `Use ${roof2} here`; i++) await redo();
+    expect(await draft()).toBe(`Use ${roof2} here`);
+    // One pasted over the other of its name takes its place, though the box's words stay the same.
+    await page.evaluate((words) => {
+      const ta = document.querySelector('textarea')!;
+      ta.focus();
+      ta.setSelectionRange(4, 'Use @Roof install'.length);
+      const data = new DataTransfer();
+      data.setData('text/plain', '@Roof install');
+      data.setData('application/x-siteorigin-chat-draft', words);
+      if (ta.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true })))
+        document.execCommand('insertText', false, '@Roof install');
+    }, roof1);
+    await expect.poll(draft).toBe(`Use ${roof1} here`);
+    expect(await shownBox()).toBe('Use @Roof install here');
   });
 
   it('shows a sent message’s mentions as chips of their names, not their tokens', async () => {

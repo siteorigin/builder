@@ -135,55 +135,76 @@ export function MentionMenu({
 
 /** The clipboard type a copy from the composer carries its mentions in, beside the plain words, for a paste back into it. */
 const DRAFT_TYPE = 'application/x-siteorigin-chat-draft';
-/** The most texts the box remembers the mentions of, for Undo and Redo to bring back. */
-const REMEMBERED = 100;
+/** The most drafts the box keeps for its Undo and Redo to bring back. */
+const STEPS = 100;
 
 /**
  * The composer's box with each mention of the draft shown by its name (#4187): what the box shows, and the handlers
  * that read each edit of it back onto the draft. A mention chosen from the menu goes in as an edit of the box's own,
  * so its Undo takes the mention out and Redo puts it back; Backspace or Delete into a mention takes it out whole; a copy
- * keeps the mentions it holds for a paste back into the box; and a text the box showed before, as Undo and Redo bring
- * back, comes back with the mentions it had.
+ * keeps the mentions it holds for a paste back into the box; and the box's Undo and Redo bring back the draft that
+ * showed as the text they bring back, mentions and all.
  */
 export function useMentionBox(draft: string, conversationId: string | null | undefined) {
   const shown = useMemo(() => shownDraft(draft), [draft]);
   /** An edit the box is about to make whose words are known: a mention chosen, or one pasted. */
   const known = useRef<KnownEdit | null>(null);
-  /** The drafts with mentions the box has shown since its text was last set from elsewhere, by the text it showed. */
-  const seen = useRef<{ conversationId: string | null | undefined; last: string | null; drafts: Map<string, string> }>({
+  /**
+   * The drafts the box has held, in order, since its text was last set from elsewhere (a message sent, recalled or
+   * put back, which the box's own Undo never goes back past), and which of them it holds now. Undo looks back from there
+   * for the nearest draft that showed as the text it brings back, and Redo forward: by place, so two drafts that read
+   * the same (one mention put over another of its name) stay apart, and by text, so letters the box undoes as one step
+   * are passed over together.
+   */
+  const steps = useRef<{ conversationId: string | null | undefined; drafts: string[]; at: number }>({
     conversationId: undefined,
-    last: null,
-    drafts: new Map()
+    drafts: [],
+    at: -1
   });
 
-  const remember = (d: string, s: ShownDraft = shownDraft(d)) => {
-    if (!s.mentions.length) return;
-    const drafts = seen.current.drafts;
-    drafts.delete(s.text);
-    drafts.set(s.text, d);
-    if (drafts.size > REMEMBERED) drafts.delete(drafts.keys().next().value as string);
+  /** The box's history from `prev`, the draft it holds now. */
+  const history = (prev: string) => {
+    const h = steps.current;
+    if (h.conversationId !== conversationId || h.drafts[h.at] !== prev) {
+      h.conversationId = conversationId;
+      h.drafts = [prev];
+      h.at = 0;
+    }
+    return h;
+  };
+  /** A new draft after the one held now, which ends any Redo past it. */
+  const took = (prev: string, next: string) => {
+    const h = history(prev);
+    if (next === prev) return;
+    h.drafts = [...h.drafts.slice(Math.max(0, h.at + 2 - STEPS), h.at + 1), next];
+    h.at = h.drafts.length - 1;
   };
 
   /**
-   * The draft once the box reads `value` after an edit (the draft being `prev` before it), what the box shows for it,
-   * and where its caret goes. The box shows `value` unless the edit wrote a token out in full (typed or pasted), which
-   * then shows by its name too.
+   * The draft once the box reads `value` after an edit (`input` being the edit's kind, as its input event names it, and
+   * the draft being `prev` before it), what the box shows for it, and where its caret goes. The box shows `value` unless
+   * the edit wrote a token out in full (typed or pasted), which then shows by its name too.
    */
-  const read = (value: string, caret: number | null, prev: string): { draft: string; shown: ShownDraft; caret: number | null } => {
+  const read = (
+    value: string,
+    caret: number | null,
+    prev: string,
+    input?: string
+  ): { draft: string; shown: ShownDraft; caret: number | null } => {
     const k = known.current;
     known.current = null;
-    const memo = seen.current;
-    // Text set from elsewhere (a message sent, recalled or put back) has an Undo of its own, never one of these.
-    if (memo.conversationId !== conversationId || memo.last !== prev) memo.drafts.clear();
-    memo.conversationId = conversationId;
-    remember(prev);
-    const back = k ? undefined : memo.drafts.get(value);
-    const next = back ?? editedDraft(prev, value, { caret, known: k });
-    const d = typeof next === 'string' ? next : next.draft;
-    const s = shownDraft(d);
-    remember(d, s);
-    memo.last = d;
-    return { draft: d, shown: s, caret: s.text === value || typeof next === 'string' ? caret : shownOffset(s, next.caret) };
+    const h = history(prev);
+    const step = input === 'historyUndo' ? -1 : input === 'historyRedo' ? 1 : 0;
+    for (let i = h.at + step; step && i >= 0 && i < h.drafts.length; i += step) {
+      const s = shownDraft(h.drafts[i]);
+      if (s.text !== value) continue;
+      h.at = i;
+      return { draft: h.drafts[i], shown: s, caret };
+    }
+    const next = editedDraft(prev, value, { caret, known: k });
+    took(prev, next.draft);
+    const s = shownDraft(next.draft);
+    return { draft: next.draft, shown: s, caret: s.text === value ? caret : shownOffset(s, next.caret) };
   };
 
   /**
@@ -236,8 +257,15 @@ export function useMentionBox(draft: string, conversationId: string | null | und
       const box = e.currentTarget;
       const words = e.clipboardData.getData(DRAFT_TYPE);
       const plain = e.clipboardData.getData('text/plain');
-      if (!words || box.value !== shown.text || shownDraft(words).text !== plain) return;
-      known.current = { start: box.selectionStart, end: box.selectionEnd, shown: plain, draft: words };
+      if (!words || box.readOnly || box.value !== shown.text || shownDraft(words).text !== plain) return;
+      const edit = { start: box.selectionStart, end: box.selectionEnd, shown: plain, draft: words };
+      if (box.value.slice(edit.start, edit.end) !== plain) return void (known.current = edit);
+      // Over the same words (a mention put over another of its name), the box would not change, and an edit that changes
+      // nothing in it is never reported: the draft takes it here.
+      e.preventDefault();
+      const next = editedDraft(draft, box.value, { known: edit }).draft;
+      took(draft, next);
+      setChatDraft(conversationId, next);
     }
   };
 }
