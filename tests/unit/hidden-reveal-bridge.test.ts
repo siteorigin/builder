@@ -342,8 +342,9 @@ describe.skipIf(!browserInstalled)('an element selected inside something that hi
     const html = (await frame.evaluate(`${q('in-c')}.outerHTML`)) as string;
     await frame.evaluate(`${q('in-c')}.remove()`);
     await settle();
-    // Other changes to the page meanwhile do not end the wait.
+    // Other changes to the page meanwhile, or a press on the page, do not end the wait.
     await frame.evaluate(`document.body.append(document.createElement('i'))`);
+    await frame.evaluate(`window.dispatchEvent(new PointerEvent('pointerdown'))`);
     await settle();
     expect(await marked('panel-c')).toBe(true);
     await frame.evaluate(`${q('panel-c')}.insertAdjacentHTML('beforeend', ${JSON.stringify(html)})`);
@@ -515,5 +516,18 @@ describe.skipIf(!browserInstalled)('an element selected inside something that hi
     expect(await shownMark()).toBe(false);
     await item(false);
     await select('top');
+    // The inspector's disclosure rendered afresh, closed, as the inspector lets go of it: the selection still shows it.
+    await item(true);
+    await expect.poll(open).toBe(true);
+    await jumpAnswer();
+    await expect.poll(seen).toBe(true);
+    await frame.evaluate(
+      `(() => { const d = document.querySelector('[data-so-node="item"]'); const fresh = d.cloneNode(true); fresh.open = false; window.stale = d; d.replaceWith(fresh); })()`
+    );
+    await item(false);
+    await expect.poll(shownMark).toBe(true);
+    expect(await seen()).toBe(true);
+    await select('top');
+    await expect.poll(shownMark).toBe(false);
   });
 });

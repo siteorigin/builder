@@ -61,10 +61,7 @@ export const hiddenWatched = () => revealed.size > 0 || !!(asked && asked.pendin
  * The page hiding again, in place, something shown here (a code component closing its dialog, an update setting the
  * attribute afresh): no element of the page is added or removed, so the page's own watch never hears of it.
  */
-const watcher = new MutationObserver(() => {
-  bridge.hiddenDirty = true;
-  scheduleRects();
-});
+let watcher = null;
 const WATCHED = ['open', 'hidden', 'class', SHOWN_ATTR, 'data-so-peek'];
 
 /**
@@ -177,6 +174,13 @@ function show(want) {
 
 /** Watches what is shown here, and nothing else. */
 function watchShown() {
+  if (!watcher) {
+    if (!revealed.size) return;
+    watcher = new MutationObserver(() => {
+      bridge.hiddenDirty = true;
+      scheduleRects();
+    });
+  }
   watcher.disconnect();
   for (const a of revealed.keys()) if (a.isConnected) watcher.observe(a, { attributes: true, attributeFilter: WATCHED });
 }
@@ -225,6 +229,7 @@ export function reconcileHidden() {
     const els = findAll(asked.desc);
     // Not on the page yet: what is shown stays shown while it is waited for, if it is being rendered again inside.
     if (els.length || !asked.held) release();
+    else for (const [a, recs] of revealed) for (const r of recs) keepShown(a, r);
     if (els.length) {
       asked.pending = false;
       // Each copy in turn (one in each row of a list) until one shows; what shows none is put back.
@@ -283,18 +288,20 @@ export function declineHidden(a, kind) {
 
 /**
  * The bridge itself closed a disclosure the element asked for is in (the inspector's reveal closing one it opened,
- * reveal.js): it is looked for again, as one rendered afresh is. The page hiding it by itself is not.
+ * reveal.js), or one taken off the page (its copy rendered afresh may hold it): it is looked for again, as one rendered
+ * afresh is. The page hiding it by itself is not.
  */
 export function lookAgain(d) {
-  if (!asked || asked.pending || !findAll(asked.desc).some((el) => d.contains(el))) return;
+  if (!asked || asked.pending || (d.isConnected && !findAll(asked.desc).some((el) => d.contains(el)))) return;
   pend(SCROLL_WAIT_MS);
   bridge.hiddenDirty = true;
 }
 
-/** The author took the page over (scrolled it, pressed in it): an element still waited for is no longer shown. */
+/**
+ * The author took the page over (scrolled it, pressed in it): an element the editor asked for and is still waited for
+ * shows nothing new once it arrives. What is shown already stays as it is under the author's press, and so does what
+ * is shown for the selection while it is rendered again inside it.
+ */
 export function endHiddenWait() {
-  if (!asked || !asked.pending) return;
-  asked = null;
-  bridge.hiddenDirty = true;
-  scheduleRects();
+  if (asked && asked.pending && !asked.held) asked = null;
 }
