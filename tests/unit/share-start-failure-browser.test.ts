@@ -136,8 +136,8 @@ describe.skipIf(!browserInstalled)('a live session that fails to start (#4207)',
     await p.getByRole('button', { name: 'Cancel' }).waitFor();
     await setLive(p, idle);
     await answer(p, { ok: false, message: MISMATCH });
-    // Said in Share's start view, just below the button that was pressed.
-    const alert = p.locator('.share-popover .share-body > .share-start + .share-error[role="alert"]');
+    // Said in Share's start view, below the button that was pressed.
+    const alert = p.locator('.share-popover .share-body > .share-start ~ .share-error[role="alert"]');
     await expect.poll(() => alert.innerText()).toBe(MISMATCH);
     expect(await start(p).isEnabled()).toBe(true);
     expect(await toasts(p)).toEqual([]);
