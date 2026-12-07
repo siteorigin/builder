@@ -17,7 +17,7 @@ describe('the Journal starter’s groupings', () => {
 
   it('files every sample post under a category and tags that exist', () => {
     const entries = Object.values(journal.entries);
-    expect(entries.length).toBeGreaterThan(0);
+    expect(entries).toHaveLength(3);
     for (const entry of entries) {
       expect(entry.terms?.categories?.length).toBeGreaterThan(0);
       expect(entry.terms?.tags?.length).toBeGreaterThan(0);
@@ -27,11 +27,14 @@ describe('the Journal starter’s groupings', () => {
   });
 
   it('gives the site category and tag archive pages', () => {
-    const taxonomies = new Set(
-      archivePages(publishedState(state))
-        .filter((p) => p.collectionId === 'journal')
-        .flatMap((p) => (p.term ? [p.term.taxonomy] : []))
+    const filed = (grouping: string) => new Set(Object.values(journal.entries).flatMap((e) => e.terms?.[grouping] ?? []));
+    expect(filed('categories').size).toBeGreaterThan(1);
+    expect(filed('tags').size).toBeGreaterThan(1);
+    const terms = archivePages(publishedState(state))
+      .filter((p) => p.collectionId === 'journal' && p.term)
+      .map((p) => `${p.term!.taxonomy}:${p.term!.id}`);
+    expect(new Set(terms)).toEqual(
+      new Set([...filed('categories')].map((t) => `categories:${t}`).concat([...filed('tags')].map((t) => `tags:${t}`)))
     );
-    expect(taxonomies).toEqual(new Set(['categories', 'tags']));
   });
 });
