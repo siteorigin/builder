@@ -17,7 +17,14 @@ import { isRichBlock } from '@shared/richtext';
 import { entryBody, entryBrief, makeWorld } from './editorial-fixtures';
 
 type EntrySubmission = Extract<SubmissionBody, { target: 'entry' }>;
-const manifestFor = (body: SubmissionBody) => body.attachments.map((a) => ({ attachmentId: a.attachmentId, plainBytes: a.bytes, totalChunks: 1, cipherBytes: a.bytes + 16, cipherDigest: '' }));
+const manifestFor = (body: SubmissionBody) =>
+  body.attachments.map((a) => ({
+    attachmentId: a.attachmentId,
+    plainBytes: a.bytes,
+    totalChunks: 1,
+    cipherBytes: a.bytes + 16,
+    cipherDigest: ''
+  }));
 
 describe('base digests', () => {
   it('cover what the writer starts from, salted per brief, and not the brief’s wording', async () => {
@@ -63,16 +70,34 @@ describe('base digests', () => {
           label: 'Hero',
           fields: [
             { fieldId: 'f1', kind: 'text', label: 'Heading', value: 'Welcome', locator: { at: 'prop', nodeId: 'n1', prop: 'heading' } },
-            { fieldId: 'f2', kind: 'image', label: 'Photo', value: { source: { assetId: 'as_hero' }, alt: 'Hall' }, locator: { at: 'prop', nodeId: 'n1', prop: 'image' } }
+            {
+              fieldId: 'f2',
+              kind: 'image',
+              label: 'Photo',
+              value: { source: { assetId: 'as_hero' }, alt: 'Hall' },
+              locator: { at: 'prop', nodeId: 'n1', prop: 'image' }
+            }
           ]
         },
         {
           sectionId: 'prices',
           label: 'Prices',
           fields: [
-            { fieldId: 'f3', kind: 'cell', label: 'Adult', value: [{ text: '$10' }], locator: { at: 'table-cell', nodeId: 'n2', rowId: 'r1', columnId: 'c2' } },
+            {
+              fieldId: 'f3',
+              kind: 'cell',
+              label: 'Adult',
+              value: [{ text: '$10' }],
+              locator: { at: 'table-cell', nodeId: 'n2', rowId: 'r1', columnId: 'c2' }
+            },
             { fieldId: 'f4', kind: 'text', label: 'Column', value: 'Price', locator: { at: 'table-column', nodeId: 'n2', columnId: 'c2' } },
-            { fieldId: 'f5', kind: 'text', label: 'Item', value: 'Tour', locator: { at: 'list-item', nodeId: 'n3', prop: 'items', itemId: 'i1', field: 'title' } },
+            {
+              fieldId: 'f5',
+              kind: 'text',
+              label: 'Item',
+              value: 'Tour',
+              locator: { at: 'list-item', nodeId: 'n3', prop: 'items', itemId: 'i1', field: 'title' }
+            },
             { fieldId: 'f6', kind: 'text', label: 'Search title', value: '', locator: { at: 'page', field: 'seoTitle' } }
           ]
         }
@@ -81,8 +106,20 @@ describe('base digests', () => {
     expect(await checkBriefDigest(page)).toBe(true);
     expect(await checkBriefDigest(copy)).toBe(true);
     const body = (draft: unknown, brief: Brief) =>
-      SUBMISSION_BODY_SCHEMA.parse({ v: 1, target: brief.target, assignmentId: brief.assignmentId, baseDigest: brief.baseDigest, attachments: [], draft });
-    const pageDraft = { title: 'Privacy', routeHint: '/privacy', seo: { title: 'Privacy', description: 'How we use data' }, regions: [{ regionId: 'body', blocks: [] }] };
+      SUBMISSION_BODY_SCHEMA.parse({
+        v: 1,
+        target: brief.target,
+        assignmentId: brief.assignmentId,
+        baseDigest: brief.baseDigest,
+        attachments: [],
+        draft
+      });
+    const pageDraft = {
+      title: 'Privacy',
+      routeHint: '/privacy',
+      seo: { title: 'Privacy', description: 'How we use data' },
+      regions: [{ regionId: 'body', blocks: [] }]
+    };
     expect(submissionProblem(page, body(pageDraft, page), [])).toBeNull();
     expect(submissionProblem(page, body({ ...pageDraft, regions: [{ regionId: 'sidebar', blocks: [] }] }, page), [])).toMatch(/region/);
     const changes = [
@@ -93,7 +130,9 @@ describe('base digests', () => {
     expect(submissionProblem(copy, body({ changes }, copy), [])).toBeNull();
     expect(submissionProblem(copy, body({ changes: [{ fieldId: 'f9', value: 'x' }] }, copy), [])).toMatch(/no field/);
     expect(submissionProblem(copy, body({ changes: [{ fieldId: 'f3', value: 'plain text for a cell' }] }, copy), [])).toMatch(/f3/);
-    expect(submissionProblem(copy, body({ changes: [{ fieldId: 'f2', value: { source: { assetId: 'as_other' }, alt: '' } }] }, copy), [])).toMatch(/offers/);
+    expect(
+      submissionProblem(copy, body({ changes: [{ fieldId: 'f2', value: { source: { assetId: 'as_other' }, alt: '' } }] }, copy), [])
+    ).toMatch(/offers/);
     expect(() => body({ changes: [changes[0], changes[0]] }, copy)).toThrow();
   });
 });
@@ -101,10 +140,22 @@ describe('base digests', () => {
 describe('page-copy fields', () => {
   it('hold only the kinds their place holds, and a current value of their kind', () => {
     const field = { fieldId: 'f', label: 'L', value: 'x' };
-    expect(COPY_FIELD_SCHEMA.safeParse({ ...field, kind: 'text', locator: { at: 'table-column', nodeId: 'n', columnId: 'c' } }).success).toBe(true);
-    expect(COPY_FIELD_SCHEMA.safeParse({ ...field, kind: 'image', locator: { at: 'table-cell', nodeId: 'n', rowId: 'r', columnId: 'c' } }).success).toBe(false);
+    expect(
+      COPY_FIELD_SCHEMA.safeParse({ ...field, kind: 'text', locator: { at: 'table-column', nodeId: 'n', columnId: 'c' } }).success
+    ).toBe(true);
+    expect(
+      COPY_FIELD_SCHEMA.safeParse({ ...field, kind: 'image', locator: { at: 'table-cell', nodeId: 'n', rowId: 'r', columnId: 'c' } })
+        .success
+    ).toBe(false);
     expect(COPY_FIELD_SCHEMA.safeParse({ ...field, kind: 'richtext', locator: { at: 'page', field: 'description' } }).success).toBe(false);
-    expect(COPY_FIELD_SCHEMA.safeParse({ ...field, kind: 'cell', value: 'x', locator: { at: 'table-cell', nodeId: 'n', rowId: 'r', columnId: 'c' } }).success).toBe(false);
+    expect(
+      COPY_FIELD_SCHEMA.safeParse({
+        ...field,
+        kind: 'cell',
+        value: 'x',
+        locator: { at: 'table-cell', nodeId: 'n', rowId: 'r', columnId: 'c' }
+      }).success
+    ).toBe(false);
     expect(COPY_FIELD_SCHEMA.safeParse({ ...field, kind: 'text', locator: { at: 'page', field: 'slug' } }).success).toBe(false);
   });
 });
@@ -134,7 +185,11 @@ describe('entry submissions against their brief', () => {
       ['a line break in a one-line field', (b) => (b.draft.values = { subtitle: 'a\nb' }), /subtitle/],
       ['a list row with an unknown cell', (b) => (b.draft.values = { facts: [{ id: 'r', values: { other: 'x' } }] }), /facts/],
       ['a picture attached nowhere', (b) => (b.draft.featuredImage = { source: { attachmentId: newId() }, alt: '' }), /attachment/],
-      ['a library picture the brief never showed', (b) => (b.draft.featuredImage = { source: { assetId: 'as_private' }, alt: '' }), /offers/],
+      [
+        'a library picture the brief never showed',
+        (b) => (b.draft.featuredImage = { source: { assetId: 'as_private' }, alt: '' }),
+        /offers/
+      ],
       ['another assignment', (b) => (b.assignmentId = newId()), /assignment/],
       ['another base', (b) => (b.baseDigest = world.brief.baseSalt), /base/],
       ['attachments not the envelope’s', (b) => (b.attachments[0].bytes = 11), /attachments/]
@@ -162,11 +217,24 @@ describe('editorial rich text', () => {
   it('takes the project’s own blocks (pictures aside), and each passes the project’s check', () => {
     const blocks = [
       { type: 'h2', spans: [{ text: 'Heading' }] },
-      { type: 'p', spans: [{ text: 'A ', em: true }, { text: 'link', link: { type: 'url', target: 'https://example.com', rel: ['nofollow'] } }] },
+      {
+        type: 'p',
+        spans: [
+          { text: 'A ', em: true },
+          { text: 'link', link: { type: 'url', target: 'https://example.com', rel: ['nofollow'] } }
+        ]
+      },
       { type: 'pre', spans: [{ text: 'npm ci' }], lang: 'bash' },
       { type: 'ul', items: [[{ text: 'one' }], [{ text: 'two' }]] },
       { type: 'ol', items: [[{ text: 'nested' }]], depth: 1 },
-      { type: 'table', rows: [[[{ text: 'a' }], [{ text: 'b' }]], [[{ text: 'c' }], []]], head: true },
+      {
+        type: 'table',
+        rows: [
+          [[{ text: 'a' }], [{ text: 'b' }]],
+          [[{ text: 'c' }], []]
+        ],
+        head: true
+      },
       { type: 'hr' }
     ];
     expect(RICH_TEXT_SCHEMA.safeParse(blocks).success).toBe(true);
@@ -193,6 +261,7 @@ describe('briefs', () => {
     expect(BRIEF_SCHEMA.safeParse({ ...brief, extra: true }).success).toBe(false);
     expect(BRIEF_SCHEMA.safeParse({ ...brief, entryId: 'en_abcd1234' }).success).toBe(false);
     expect(BRIEF_SCHEMA.safeParse({ ...brief, mode: 'assigned', entryId: 'en_abcd1234' }).success).toBe(true);
-    for (const key of ['__proto__', 'constructor', 'prototype', '', '-x', 'a b']) expect(PROJECT_KEY_SCHEMA.safeParse(key).success, key).toBe(false);
+    for (const key of ['__proto__', 'constructor', 'prototype', '', '-x', 'a b'])
+      expect(PROJECT_KEY_SCHEMA.safeParse(key).success, key).toBe(false);
   });
 });

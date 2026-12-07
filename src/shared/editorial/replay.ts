@@ -31,7 +31,12 @@ export type ClaimRefusal = 'revoked' | 'expired' | 'generation' | 'claimed' | 'c
  * bound (its first answer was lost) is a retry; a claim by any other device once the link is claimed is refused, so
  * the link binds one device only.
  */
-export function checkClaim(state: ClaimState, claim: Pick<DeviceClaim, 'generation' | 'nonce' | 'challengeExpiresAt'>, deviceKeyId: string, now: number): Freshness<ClaimRefusal> {
+export function checkClaim(
+  state: ClaimState,
+  claim: Pick<DeviceClaim, 'generation' | 'nonce' | 'challengeExpiresAt'>,
+  deviceKeyId: string,
+  now: number
+): Freshness<ClaimRefusal> {
   if (state.revoked) return { ok: false, reason: 'revoked' };
   if (now >= state.expiresAt) return { ok: false, reason: 'expired' };
   if (claim.generation !== state.generation) return { ok: false, reason: 'generation' };
@@ -45,7 +50,8 @@ export function checkClaim(state: ClaimState, claim: Pick<DeviceClaim, 'generati
     c.expiresAt - now > MAX_CHALLENGE_LIFETIME_MS
   )
     return { ok: false, reason: 'challenge' };
-  if (state.boundDeviceKeyId !== null) return state.boundDeviceKeyId === deviceKeyId ? { ok: true, retry: true } : { ok: false, reason: 'claimed' };
+  if (state.boundDeviceKeyId !== null)
+    return state.boundDeviceKeyId === deviceKeyId ? { ok: true, retry: true } : { ok: false, reason: 'claimed' };
   return { ok: true, retry: false };
 }
 

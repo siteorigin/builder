@@ -135,7 +135,9 @@ const inviteAad = (header: InviteHeader) => transcript('invite', header);
  * A new link for an invitation: its fragment (the secret, for the owner to hand the writer and never send anywhere
  * else), the header to register with the relay, and the sealed invitation to store beside it.
  */
-export async function createInvitation(payload: InvitationPayload): Promise<{ fragment: string; header: InviteHeader; sealed: SealedInvite }> {
+export async function createInvitation(
+  payload: InvitationPayload
+): Promise<{ fragment: string; header: InviteHeader; sealed: SealedInvite }> {
   const valid = INVITATION_PAYLOAD_SCHEMA.parse(payload);
   const secret = newBootstrapSecret();
   const keys = await deriveBootstrapKeys(secret, valid.mailboxId);

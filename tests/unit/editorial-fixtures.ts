@@ -50,13 +50,35 @@ export function entryBrief(assignmentId = newId()): Promise<Brief> {
     fields: [
       { name: 'subtitle', label: 'Subtitle', kind: 'string' },
       { name: 'rating', label: 'Rating', kind: 'number', min: 1, max: 5, integer: true },
-      { name: 'tone', label: 'Tone', kind: 'enum', options: [{ value: 'warm', label: 'Warm' }, { value: 'formal', label: 'Formal' }] },
-      { name: 'related', label: 'Related', kind: 'reference', collectionId: 'posts', multiple: true, choices: [{ entryId: 'en_abcd1234', label: 'Last year' }] },
+      {
+        name: 'tone',
+        label: 'Tone',
+        kind: 'enum',
+        options: [
+          { value: 'warm', label: 'Warm' },
+          { value: 'formal', label: 'Formal' }
+        ]
+      },
+      {
+        name: 'related',
+        label: 'Related',
+        kind: 'reference',
+        collectionId: 'posts',
+        multiple: true,
+        choices: [{ entryId: 'en_abcd1234', label: 'Last year' }]
+      },
       { name: 'facts', label: 'Key facts', kind: 'list', itemLabel: 'Fact', fields: [{ name: 'text', label: 'Text', kind: 'string' }] },
       { name: 'hero', label: 'Hero', kind: 'image', required: false }
     ],
     taxonomies: [
-      { id: 'categories', label: 'Categories', terms: [{ id: 'news', label: 'News' }, { id: 'events', label: 'Events' }] },
+      {
+        id: 'categories',
+        label: 'Categories',
+        terms: [
+          { id: 'news', label: 'News' },
+          { id: 'events', label: 'Events' }
+        ]
+      },
       { id: 'tags', label: 'Tags', terms: [{ id: 'spring', label: 'Spring' }] }
     ],
     credits: [{ authorId: 'jane', name: 'Jane Doe' }, { credit: 'Guest Writer' }],
@@ -83,7 +105,10 @@ export interface World {
 async function party(kind: 'owner' | 'grant', grantId?: string): Promise<Party & { privateKey: string; keyId: string }> {
   const key = await newRecipientKey();
   const keyPair = await importHpkePrivateKey(fromBase64Url(key.privateKey)!);
-  const recipient = kind === 'owner' ? { kind: 'owner' as const, keyId: key.keyId } : { kind: 'grant' as const, grantId: grantId!, generation: 1, keyId: key.keyId };
+  const recipient =
+    kind === 'owner'
+      ? { kind: 'owner' as const, keyId: key.keyId }
+      : { kind: 'grant' as const, grantId: grantId!, generation: 1, keyId: key.keyId };
   return { reader: { recipient, keyPair }, publicKey: key.publicKey, privateKey: key.privateKey, keyId: key.keyId };
 }
 
@@ -97,14 +122,23 @@ export async function makeWorld(): Promise<World> {
   const signing = await generateSigningKeyPair();
   const brief = await entryBrief();
   const ownerKeys = { encryptionKey: owner.publicKey, signingKey: signing.publicKey };
-  const editorScope: GrantScope = { grantId: editorGrantId, generation: 1, role: 'editor', keyId: editor.keyId, expiresAt: NOW + 30 * DAY, assignments: [] };
+  const editorScope: GrantScope = {
+    grantId: editorGrantId,
+    generation: 1,
+    role: 'editor',
+    keyId: editor.keyId,
+    expiresAt: NOW + 30 * DAY,
+    assignments: []
+  };
   const writerScope: GrantScope = {
     grantId: writerGrantId,
     generation: 1,
     role: 'contributor',
     keyId: writer.keyId,
     expiresAt: NOW + 30 * DAY,
-    assignments: [{ assignmentId: brief.assignmentId, reviewers: [{ kind: 'grant', grantId: editorGrantId, generation: 1, keyId: editor.keyId }] }]
+    assignments: [
+      { assignmentId: brief.assignmentId, reviewers: [{ kind: 'grant', grantId: editorGrantId, generation: 1, keyId: editor.keyId }] }
+    ]
   };
   return {
     mailboxId,
@@ -146,7 +180,10 @@ export async function makeWorld(): Promise<World> {
 }
 
 /** A draft answering the world's brief, with a photo attached and placed twice. */
-export function entryBody(world: World, attachments: Array<{ attachmentId: string; kind: 'png' | 'jpeg' | 'webp'; bytes: number }>): SubmissionBody {
+export function entryBody(
+  world: World,
+  attachments: Array<{ attachmentId: string; kind: 'png' | 'jpeg' | 'webp'; bytes: number }>
+): SubmissionBody {
   const first = attachments[0]?.attachmentId;
   return {
     v: 1,
@@ -154,7 +191,12 @@ export function entryBody(world: World, attachments: Array<{ attachmentId: strin
     assignmentId: world.brief.assignmentId,
     baseDigest: world.brief.baseDigest,
     note: 'Photos are mine.',
-    attachments: attachments.map((a, i) => ({ attachmentId: a.attachmentId, mediaType: `image/${a.kind}` as const, name: `photo-${i}.${a.kind}`, bytes: a.bytes })),
+    attachments: attachments.map((a, i) => ({
+      attachmentId: a.attachmentId,
+      mediaType: `image/${a.kind}` as const,
+      name: `photo-${i}.${a.kind}`,
+      bytes: a.bytes
+    })),
     draft: {
       title: 'Spring open day',
       excerpt: 'What we saw.',
@@ -165,7 +207,13 @@ export function entryBody(world: World, attachments: Array<{ attachmentId: strin
       featuredImage: first ? { source: { attachmentId: first }, alt: 'The hall' } : { source: { assetId: 'as_logo' }, alt: 'Logo' },
       credits: [{ credit: 'Guest Writer' }, { authorId: 'jane' }],
       terms: { categories: ['news', 'events'] },
-      values: { subtitle: 'A morning out', rating: 4, tone: 'warm', related: ['en_abcd1234'], facts: [{ id: 'f1', values: { text: 'Free entry' } }] },
+      values: {
+        subtitle: 'A morning out',
+        rating: 4,
+        tone: 'warm',
+        related: ['en_abcd1234'],
+        facts: [{ id: 'f1', values: { text: 'Free entry' } }]
+      },
       seo: { title: 'Spring open day', description: 'A morning out.' }
     }
   };

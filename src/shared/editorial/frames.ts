@@ -45,7 +45,12 @@ export function descriptorConsistent(d: Pick<StreamDescriptor, 'plainBytes' | 't
 const STREAM_SALT = utf8('siteorigin-editorial/v1/streams');
 
 /** A stream's own AES-256-GCM key: HKDF-SHA256 of the content key, bound to the message's context and the stream. */
-async function streamKey(contentKey: Uint8Array, context: unknown, stream: StreamRef, usage: 'encrypt' | 'decrypt'): Promise<EditorialCryptoKey> {
+async function streamKey(
+  contentKey: Uint8Array,
+  context: unknown,
+  stream: StreamRef,
+  usage: 'encrypt' | 'decrypt'
+): Promise<EditorialCryptoKey> {
   if (!(contentKey instanceof Uint8Array) || contentKey.length !== 32) throw new Error('Not a 32-byte content key.');
   const prk = await hkdfExtract(STREAM_SALT, contentKey);
   const raw = await hkdfExpand(prk, transcript('stream-key', { context, stream }), 32);
@@ -82,11 +87,21 @@ export async function sealStream(
   const frames: Bytes[] = [];
   for (let i = 0; i < totalChunks; i++) {
     const chunk = copy(plaintext.subarray(i * CHUNK_BYTES, Math.min(plainBytes, (i + 1) * CHUNK_BYTES)));
-    const params = { name: 'AES-GCM', iv: frameNonce(i), additionalData: frameAad(context, stream, i, totalChunks, plainBytes), tagLength: 8 * GCM_TAG_BYTES };
+    const params = {
+      name: 'AES-GCM',
+      iv: frameNonce(i),
+      additionalData: frameAad(context, stream, i, totalChunks, plainBytes),
+      tagLength: 8 * GCM_TAG_BYTES
+    };
     frames.push(new Uint8Array(await crypto.subtle.encrypt(params, key, chunk)));
   }
   return {
-    descriptor: { plainBytes, totalChunks, cipherBytes: plainBytes + GCM_TAG_BYTES * totalChunks, cipherDigest: await framesDigest(frames) },
+    descriptor: {
+      plainBytes,
+      totalChunks,
+      cipherBytes: plainBytes + GCM_TAG_BYTES * totalChunks,
+      cipherDigest: await framesDigest(frames)
+    },
     frames
   };
 }
@@ -114,7 +129,12 @@ export async function openStream(
   const { plainBytes, totalChunks } = descriptor;
   const out = new Uint8Array(plainBytes);
   for (let i = 0; i < totalChunks; i++) {
-    const params = { name: 'AES-GCM', iv: frameNonce(i), additionalData: frameAad(context, stream, i, totalChunks, plainBytes), tagLength: 8 * GCM_TAG_BYTES };
+    const params = {
+      name: 'AES-GCM',
+      iv: frameNonce(i),
+      additionalData: frameAad(context, stream, i, totalChunks, plainBytes),
+      tagLength: 8 * GCM_TAG_BYTES
+    };
     try {
       out.set(new Uint8Array(await crypto.subtle.decrypt(params, key, copy(frames[i]))), i * CHUNK_BYTES);
     } catch {

@@ -8,7 +8,18 @@ import {
   type InvitationPayload,
   type SubmissionBody
 } from './briefs';
-import { canonicalBytes, canonicalJson, digest64, fromBase64Url, newId, randomBytes, readCanonicalJson, toBase64Url, transcript, type Bytes } from './bytes';
+import {
+  canonicalBytes,
+  canonicalJson,
+  digest64,
+  fromBase64Url,
+  newId,
+  randomBytes,
+  readCanonicalJson,
+  toBase64Url,
+  transcript,
+  type Bytes
+} from './bytes';
 import { checkStreamFrames, openStream, sealStream, type StreamDescriptor } from './frames';
 import { exportHpkePrivateKey, generateHpkeKeyPair, openBase, sealBase, type HpkeKeyPair } from './hpke';
 import { EDITORIAL_VERSION, MAX_STRUCTURED_BYTES, type AttachmentMediaType } from './limits';
@@ -41,7 +52,11 @@ const fail = (problem: string): { ok: false; problem: string } => ({ ok: false, 
 /** A fresh X25519 key for the owner or a grant: its private scalar and public key as base64url, and its ID. */
 export async function newRecipientKey(): Promise<{ privateKey: string; publicKey: string; keyId: string }> {
   const pair = await generateHpkeKeyPair(true);
-  return { privateKey: toBase64Url(await exportHpkePrivateKey(pair)), publicKey: toBase64Url(pair.publicKey), keyId: await digest64(pair.publicKey) };
+  return {
+    privateKey: toBase64Url(await exportHpkePrivateKey(pair)),
+    publicKey: toBase64Url(pair.publicKey),
+    keyId: await digest64(pair.publicKey)
+  };
 }
 
 /** An X25519 public key's ID: SHA-256 of its raw bytes, base64url. */
@@ -83,7 +98,12 @@ async function sealWraps(
   const wraps: Wrap[] = [];
   for (const { recipient, publicKey } of recipients) {
     if ((await recipientKeyId(publicKey)) !== recipient.keyId) throw new Error('A recipient’s key is not the one its ID names.');
-    const sealed = await sealBase(fromBase64Url(publicKey)!, wrapInfo(context, recipient), wrapAad(context, recipient, body, attachments), contentKey);
+    const sealed = await sealBase(
+      fromBase64Url(publicKey)!,
+      wrapInfo(context, recipient),
+      wrapAad(context, recipient, body, attachments),
+      contentKey
+    );
     wraps.push({ recipient, enc: toBase64Url(sealed.enc), key: toBase64Url(sealed.ciphertext) });
   }
   return wraps.sort((a, b) => (a.recipient.keyId < b.recipient.keyId ? -1 : 1));
@@ -122,7 +142,12 @@ export interface SealedSubmission {
   attachments: Bytes[][];
 }
 
-const unsignedSubmission = (e: Omit<SubmissionEnvelope, 'signature'>) => ({ context: e.context, body: e.body, attachments: e.attachments, wraps: e.wraps });
+const unsignedSubmission = (e: Omit<SubmissionEnvelope, 'signature'>) => ({
+  context: e.context,
+  body: e.body,
+  attachments: e.attachments,
+  wraps: e.wraps
+});
 const submissionTranscript = (e: Omit<SubmissionEnvelope, 'signature'>) => transcript('submission-envelope', unsignedSubmission(e));
 
 /** A submission's identity for replay and for decisions: SHA-256 of what its signature covers. */
@@ -188,7 +213,10 @@ export async function sealSubmission(input: SubmissionInput): Promise<SealedSubm
       frames.push(s.frames);
     }
     const recipients: RecipientKey[] = [
-      { recipient: { kind: 'owner', keyId: await recipientKeyId(invitation.owner.encryptionKey) }, publicKey: invitation.owner.encryptionKey },
+      {
+        recipient: { kind: 'owner', keyId: await recipientKeyId(invitation.owner.encryptionKey) },
+        publicKey: invitation.owner.encryptionKey
+      },
       ...(await Promise.all(
         reviewers.map(async (r) => ({
           recipient: { kind: 'grant' as const, grantId: r.grantId, generation: r.generation, keyId: await recipientKeyId(r.encryptionKey) },
@@ -222,7 +250,11 @@ export async function verifySubmissionEnvelope(envelope: unknown, deviceKey: str
 }
 
 /** Whether a submission's frames are exactly the ones its envelope describes, stream by stream, without any key. */
-export async function checkSubmissionFrames(envelope: SubmissionEnvelope, body: readonly Uint8Array[], attachments: readonly (readonly Uint8Array[])[]): Promise<boolean> {
+export async function checkSubmissionFrames(
+  envelope: SubmissionEnvelope,
+  body: readonly Uint8Array[],
+  attachments: readonly (readonly Uint8Array[])[]
+): Promise<boolean> {
   if (!(await checkStreamFrames(envelope.body, body)) || attachments.length !== envelope.attachments.length) return false;
   for (const [i, d] of envelope.attachments.entries()) if (!(await checkStreamFrames(d, attachments[i]))) return false;
   return true;
@@ -232,10 +264,16 @@ export async function checkSubmissionFrames(envelope: SubmissionEnvelope, body: 
  * Why a submission's sealed keys are not exactly for the owner and the reviewers the owner named for its assignment,
  * or null when they are. A writer can neither leave a named reviewer out nor add one of its own choosing.
  */
-export function recipientsProblem(envelope: Pick<SubmissionEnvelope, 'wraps'>, ownerKeyId: string, assignment: AssignmentScope): string | null {
+export function recipientsProblem(
+  envelope: Pick<SubmissionEnvelope, 'wraps'>,
+  ownerKeyId: string,
+  assignment: AssignmentScope
+): string | null {
   const expected = [{ kind: 'owner' as const, keyId: ownerKeyId }, ...assignment.reviewers].map(recipientKey).sort();
   const actual = envelope.wraps.map((w) => recipientKey(w.recipient)).sort();
-  return canonicalJson(expected) === canonicalJson(actual) ? null : 'The submission is not sealed to exactly the recipients its assignment names.';
+  return canonicalJson(expected) === canonicalJson(actual)
+    ? null
+    : 'The submission is not sealed to exactly the recipients its assignment names.';
 }
 
 /** What a reader trusts about a submission before opening it, from its own records rather than the relay's word. */
@@ -271,14 +309,17 @@ export async function openSubmission(
   const envelope = await verifySubmissionEnvelope(sealed.envelope, trust.deviceKey);
   if (!envelope) return fail('The envelope is not one the writer’s device signed.');
   const { context } = envelope;
-  if (context.mailboxId !== trust.mailboxId || context.grantId !== trust.grant.grantId) return fail('The submission is for another mailbox or grant.');
+  if (context.mailboxId !== trust.mailboxId || context.grantId !== trust.grant.grantId)
+    return fail('The submission is for another mailbox or grant.');
   if (context.generation !== trust.grant.generation) return fail('The submission was made under another generation of its grant.');
   const assignment = trust.grant.assignments.find((a) => a.assignmentId === context.assignmentId);
-  if (!assignment || trust.brief.assignmentId !== context.assignmentId) return fail('The submission answers an assignment its grant does not hold.');
+  if (!assignment || trust.brief.assignmentId !== context.assignmentId)
+    return fail('The submission answers an assignment its grant does not hold.');
   if (context.baseDigest !== trust.brief.baseDigest) return fail('The submission starts from another base.');
   const recipients = recipientsProblem(envelope, trust.ownerKeyId, assignment);
   if (recipients) return fail(recipients);
-  if (!(await checkSubmissionFrames(envelope, sealed.body, sealed.attachments))) return fail('The frames are not the ones the envelope describes.');
+  if (!(await checkSubmissionFrames(envelope, sealed.body, sealed.attachments)))
+    return fail('The frames are not the ones the envelope describes.');
   const contentKey = await openWrap(envelope.wraps, context, reader, envelope.body, envelope.attachments);
   if (!contentKey) return fail('No sealed key opens for this reader.');
   try {
@@ -336,7 +377,12 @@ export async function sealDecision(input: DecisionInput): Promise<SealedDecision
     signer:
       input.signer.kind === 'owner'
         ? { kind: 'owner', keyId: await signingKeyId(signerKey.publicKey) }
-        : { kind: 'grant', grantId: input.signer.grantId, generation: input.signer.generation, deviceKeyId: await signingKeyId(signerKey.publicKey) },
+        : {
+            kind: 'grant',
+            grantId: input.signer.grantId,
+            generation: input.signer.generation,
+            deviceKeyId: await signingKeyId(signerKey.publicKey)
+          },
     decisionId: newId(),
     subject: input.subject,
     createdAt: input.now ?? Date.now()
@@ -378,15 +424,23 @@ export async function decisionAuthorityProblem(
   authority: { ownerSigningKeyId: string; signerGrant?: GrantScope }
 ): Promise<string | null> {
   if (decision.context.mailboxId !== subject.context.mailboxId) return 'The decision is for another mailbox.';
-  if (decision.context.subject.submissionId !== subject.context.submissionId || decision.context.subject.envelopeDigest !== (await submissionDigest(subject)))
+  if (
+    decision.context.subject.submissionId !== subject.context.submissionId ||
+    decision.context.subject.envelopeDigest !== (await submissionDigest(subject))
+  )
     return 'The decision is about another submission, or another version of it.';
   const signer = decision.context.signer;
-  if (signer.kind === 'owner') return signer.keyId === authority.ownerSigningKeyId ? null : 'The decision is not signed by the owner’s key.';
+  if (signer.kind === 'owner')
+    return signer.keyId === authority.ownerSigningKeyId ? null : 'The decision is not signed by the owner’s key.';
   const grant = authority.signerGrant;
   if (!grant || grant.grantId !== signer.grantId || grant.generation !== signer.generation) return 'The decision’s grant is not current.';
   if (grant.role !== 'editor') return 'Only an Editor decides on a submission.';
   const named = subject.wraps.some(
-    (w) => w.recipient.kind === 'grant' && w.recipient.grantId === grant.grantId && w.recipient.generation === grant.generation && w.recipient.keyId === grant.keyId
+    (w) =>
+      w.recipient.kind === 'grant' &&
+      w.recipient.grantId === grant.grantId &&
+      w.recipient.generation === grant.generation &&
+      w.recipient.keyId === grant.keyId
   );
   return named ? null : 'The Editor is not a reviewer of this submission.';
 }
@@ -403,7 +457,8 @@ export async function openDecision(
   const envelope = await verifyDecisionEnvelope(sealed.envelope, trust.signerKey);
   if (!envelope) return fail('The envelope is not one the signer signed.');
   if (envelope.context.mailboxId !== trust.mailboxId) return fail('The decision is for another mailbox.');
-  if (trust.subject && canonicalJson(trust.subject) !== canonicalJson(envelope.context.subject)) return fail('The decision is about another submission.');
+  if (trust.subject && canonicalJson(trust.subject) !== canonicalJson(envelope.context.subject))
+    return fail('The decision is about another submission.');
   if (!(await checkStreamFrames(envelope.body, sealed.body))) return fail('The frames are not the ones the envelope describes.');
   const contentKey = await openWrap(envelope.wraps, envelope.context, reader, envelope.body, []);
   if (!contentKey) return fail('No sealed key opens for this reader.');

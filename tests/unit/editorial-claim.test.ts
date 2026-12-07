@@ -23,8 +23,13 @@ const ED25519_PKCS8_PREFIX = fromHex('302e020100300506032b657004220420')!;
 const ED25519_SPKI_PREFIX = fromHex('302a300506032b6570032100')!;
 const P256_N = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551n;
 
-const nodeEd25519Public = (raw: Uint8Array) => createPublicKey({ key: Buffer.from(concat(ED25519_SPKI_PREFIX, raw)), format: 'der', type: 'spki' });
-const nodeP256Public = (raw: Uint8Array) => createPublicKey({ key: { kty: 'EC', crv: 'P-256', x: toBase64Url(raw.subarray(1, 33)), y: toBase64Url(raw.subarray(33)) }, format: 'jwk' });
+const nodeEd25519Public = (raw: Uint8Array) =>
+  createPublicKey({ key: Buffer.from(concat(ED25519_SPKI_PREFIX, raw)), format: 'der', type: 'spki' });
+const nodeP256Public = (raw: Uint8Array) =>
+  createPublicKey({
+    key: { kty: 'EC', crv: 'P-256', x: toBase64Url(raw.subarray(1, 33)), y: toBase64Url(raw.subarray(33)) },
+    format: 'jwk'
+  });
 
 describe('link fragments', () => {
   it('write the secret one way only, after a version prefix', () => {
@@ -33,7 +38,16 @@ describe('link fragments', () => {
     expect(fragment).toMatch(/^v1\.[A-Za-z0-9_-]{43}$/);
     expect(parseFragment(fragment)).toEqual(secret);
     expect(parseFragment(`#${fragment}`)).toEqual(secret);
-    for (const bad of [fragment.slice(3), `v2.${fragment.slice(3)}`, `${fragment}=`, `${fragment}A`, fragment.slice(0, -1), `${fragment}&x=1`, `##${fragment}`, 7])
+    for (const bad of [
+      fragment.slice(3),
+      `v2.${fragment.slice(3)}`,
+      `${fragment}=`,
+      `${fragment}A`,
+      fragment.slice(0, -1),
+      `${fragment}&x=1`,
+      `##${fragment}`,
+      7
+    ])
       expect(parseFragment(bad)).toBeNull();
     // The last character carries four spare bits, which must be zero.
     const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
@@ -122,9 +136,19 @@ describe('device claims', () => {
   it('verify against the registered verifier and the device key they bind, in Web Crypto and in node:crypto', async () => {
     const { header, claim, signed } = await claimed();
     expect(await verifyDeviceClaim(header.claimVerifier, signed)).toEqual(signed);
-    const ed = nodeVerify(null, transcript('bootstrap-claim', claim), nodeEd25519Public(fromBase64Url(header.claimVerifier)!), fromBase64Url(signed.bootstrapSignature)!);
+    const ed = nodeVerify(
+      null,
+      transcript('bootstrap-claim', claim),
+      nodeEd25519Public(fromBase64Url(header.claimVerifier)!),
+      fromBase64Url(signed.bootstrapSignature)!
+    );
     expect(ed).toBe(true);
-    const device = nodeVerify('sha256', transcript('device-claim', claim), { key: nodeP256Public(fromBase64Url(claim.deviceKey)!), dsaEncoding: 'ieee-p1363' }, fromBase64Url(signed.deviceSignature)!);
+    const device = nodeVerify(
+      'sha256',
+      transcript('device-claim', claim),
+      { key: nodeP256Public(fromBase64Url(claim.deviceKey)!), dsaEncoding: 'ieee-p1363' },
+      fromBase64Url(signed.deviceSignature)!
+    );
     expect(device).toBe(true);
   });
 
@@ -141,11 +165,16 @@ describe('device claims', () => {
       ['challengeExpiresAt', claim.challengeExpiresAt + 1],
       ['deviceKey', other.publicKey]
     ];
-    for (const [field, value] of changed) expect(await verifyDeviceClaim(header.claimVerifier, { ...signed, claim: { ...claim, [field]: value } }), field).toBeNull();
+    for (const [field, value] of changed)
+      expect(await verifyDeviceClaim(header.claimVerifier, { ...signed, claim: { ...claim, [field]: value } }), field).toBeNull();
     expect(await verifyDeviceClaim(header.claimVerifier, { ...signed, bootstrapSignature: signed.deviceSignature })).toBeNull();
     // A device key swapped in with its own good signature still lacks the link's.
     const swapped = { ...claim, deviceKey: other.publicKey };
-    const resigned = { claim: swapped, bootstrapSignature: signed.bootstrapSignature, deviceSignature: await signBytes(other.privateKey, transcript('device-claim', swapped)) };
+    const resigned = {
+      claim: swapped,
+      bootstrapSignature: signed.bootstrapSignature,
+      deviceSignature: await signBytes(other.privateKey, transcript('device-claim', swapped))
+    };
     expect(await verifyDeviceClaim(header.claimVerifier, resigned)).toBeNull();
     const elsewhere = await createInvitation(world.editor.invitation);
     expect(await verifyDeviceClaim(elsewhere.header.claimVerifier, signed)).toBeNull();
@@ -170,7 +199,9 @@ describe('device claims', () => {
     };
     const signature = await signDeviceChallenge(world.writer.device, challenge);
     expect(await verifyDeviceChallenge(world.writer.device.publicKey, challenge, signature)).toBe(true);
-    expect(await verifyDeviceChallenge(world.writer.device.publicKey, { ...challenge, nonce: toBase64Url(randomBytes(32)) }, signature)).toBe(false);
+    expect(
+      await verifyDeviceChallenge(world.writer.device.publicKey, { ...challenge, nonce: toBase64Url(randomBytes(32)) }, signature)
+    ).toBe(false);
     expect(await verifyDeviceChallenge(world.editor.device.publicKey, challenge, signature)).toBe(false);
     await expect(signDeviceChallenge(world.editor.device, challenge)).rejects.toThrow(/another device/);
   });
@@ -194,7 +225,9 @@ describe('P-256 signatures', () => {
     for (let i = 0; i < 8; i++) {
       const sig = fromBase64Url(await signBytes(key.privateKey, message))!;
       expect(s(sig) <= P256_N >> 1n).toBe(true);
-      expect(nodeVerify('sha256', message, { key: nodeP256Public(fromBase64Url(key.publicKey)!), dsaEncoding: 'ieee-p1363' }, sig)).toBe(true);
+      expect(nodeVerify('sha256', message, { key: nodeP256Public(fromBase64Url(key.publicKey)!), dsaEncoding: 'ieee-p1363' }, sig)).toBe(
+        true
+      );
       expect(await verifySignature(key.publicKey, message, toBase64Url(sig))).toBe(true);
       expect(await verifySignature(key.publicKey, message, toBase64Url(twin(sig)))).toBe(false);
     }

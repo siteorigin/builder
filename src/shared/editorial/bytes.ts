@@ -41,7 +41,8 @@ export function concat(...parts: readonly Uint8Array[]): Bytes {
 
 /** `value` as `length` big-endian bytes (RFC 8017's I2OSP). Refuses a value that does not fit. */
 export function i2osp(value: number, length: number): Bytes {
-  if (!Number.isSafeInteger(value) || value < 0 || (length < 7 && value >= 2 ** (8 * length))) throw new RangeError('Integer does not fit.');
+  if (!Number.isSafeInteger(value) || value < 0 || (length < 7 && value >= 2 ** (8 * length)))
+    throw new RangeError('Integer does not fit.');
   const out = new Uint8Array(length);
   let v = value;
   for (let i = length - 1; i >= 0 && v > 0; i--) {
@@ -116,7 +117,6 @@ export async function hkdfExpand(prk: Uint8Array, info: Uint8Array, length: numb
   }
   return out;
 }
-
 
 /** The unpadded base64url length of `bytes` bytes. */
 export const b64Length = (bytes: number): number => Math.ceil((bytes * 4) / 3);

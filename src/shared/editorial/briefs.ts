@@ -169,7 +169,13 @@ export type DocumentPageBrief = z.infer<typeof DOCUMENT_PAGE_BRIEF_SCHEMA>;
 export const COPY_LOCATOR_SCHEMA = z.discriminatedUnion('at', [
   z.strictObject({ at: z.literal('node'), nodeId: PROJECT_KEY_SCHEMA }),
   z.strictObject({ at: z.literal('prop'), nodeId: PROJECT_KEY_SCHEMA, prop: PROJECT_KEY_SCHEMA }),
-  z.strictObject({ at: z.literal('list-item'), nodeId: PROJECT_KEY_SCHEMA, prop: PROJECT_KEY_SCHEMA, itemId: PROJECT_KEY_SCHEMA, field: PROJECT_KEY_SCHEMA }),
+  z.strictObject({
+    at: z.literal('list-item'),
+    nodeId: PROJECT_KEY_SCHEMA,
+    prop: PROJECT_KEY_SCHEMA,
+    itemId: PROJECT_KEY_SCHEMA,
+    field: PROJECT_KEY_SCHEMA
+  }),
   z.strictObject({ at: z.literal('table-cell'), nodeId: PROJECT_KEY_SCHEMA, rowId: PROJECT_KEY_SCHEMA, columnId: PROJECT_KEY_SCHEMA }),
   z.strictObject({ at: z.literal('table-column'), nodeId: PROJECT_KEY_SCHEMA, columnId: PROJECT_KEY_SCHEMA }),
   z.strictObject({ at: z.literal('page'), field: z.enum(['seoTitle', 'description']) })
@@ -249,7 +255,13 @@ export function briefProjection(brief: Brief): unknown {
     case 'document-page':
       return { mode: brief.mode, pageId: brief.pageId, snapshot: brief.snapshot };
     case 'page-copy':
-      return { pageId: brief.pageId, sections: brief.sections.map((s) => ({ sectionId: s.sectionId, fields: s.fields.map((f) => ({ fieldId: f.fieldId, kind: f.kind, value: f.value, locator: f.locator })) })) };
+      return {
+        pageId: brief.pageId,
+        sections: brief.sections.map((s) => ({
+          sectionId: s.sectionId,
+          fields: s.fields.map((f) => ({ fieldId: f.fieldId, kind: f.kind, value: f.value, locator: f.locator }))
+        }))
+      };
   }
 }
 

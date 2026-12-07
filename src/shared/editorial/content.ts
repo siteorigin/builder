@@ -113,12 +113,16 @@ export type EditorialRichText = z.infer<typeof RICH_TEXT_SCHEMA>;
 export const CREDIT_SCHEMA = z.union([z.strictObject({ authorId: PROJECT_KEY_SCHEMA }), z.strictObject({ credit: label })]);
 export type Credit = z.infer<typeof CREDIT_SCHEMA>;
 /** A credit a brief offers: a site author with the name the writer sees, or a literal credit. */
-export const CREDIT_OPTION_SCHEMA = z.union([z.strictObject({ authorId: PROJECT_KEY_SCHEMA, name: label }), z.strictObject({ credit: label })]);
+export const CREDIT_OPTION_SCHEMA = z.union([
+  z.strictObject({ authorId: PROJECT_KEY_SCHEMA, name: label }),
+  z.strictObject({ credit: label })
+]);
 export type CreditOption = z.infer<typeof CREDIT_OPTION_SCHEMA>;
 /** A credit's identity, for comparing a submission's credits with a brief's offers. */
 export const creditKey = (c: { authorId: string } | { credit: string }): string => ('authorId' in c ? `a:${c.authorId}` : `c:${c.credit}`);
 
-const choice = <K extends string>(key: K) => z.strictObject({ [key]: PROJECT_KEY_SCHEMA, label } as { [P in K]: typeof PROJECT_KEY_SCHEMA } & { label: typeof label });
+const choice = <K extends string>(key: K) =>
+  z.strictObject({ [key]: PROJECT_KEY_SCHEMA, label } as { [P in K]: typeof PROJECT_KEY_SCHEMA } & { label: typeof label });
 
 const fieldBase = {
   /** The field's name in the collection. */
@@ -164,7 +168,11 @@ const referenceField = z.strictObject({
     .max(MAX_CHOICES)
     .refine((c) => unique(c.map((x) => x.entryId)), 'An entry is offered twice.')
 });
-const galleryField = z.strictObject({ ...fieldBase, kind: z.literal('gallery'), max: z.number().int().min(1).max(MAX_GALLERY_PHOTOS).optional() });
+const galleryField = z.strictObject({
+  ...fieldBase,
+  kind: z.literal('gallery'),
+  max: z.number().int().min(1).max(MAX_GALLERY_PHOTOS).optional()
+});
 const audioField = z.strictObject({
   ...fieldBase,
   kind: z.literal('audio'),
@@ -174,7 +182,16 @@ const audioField = z.strictObject({
     .refine((c) => unique(c.map((x) => x.assetId)), 'A recording is offered twice.')
 });
 /** What one cell of a list field's rows can be: single values only, never a list inside a list. */
-const cellField = z.discriminatedUnion('kind', [stringField, numberField, booleanField, enumField, imageField, linkField, richTextField, audioField]);
+const cellField = z.discriminatedUnion('kind', [
+  stringField,
+  numberField,
+  booleanField,
+  enumField,
+  imageField,
+  linkField,
+  richTextField,
+  audioField
+]);
 const listField = z
   .strictObject({
     ...fieldBase,
@@ -245,10 +262,7 @@ export function fieldValueSchema(d: FieldDescriptor | CellDescriptor): z.ZodType
     case 'reference': {
       const ids = d.choices.map((c) => c.entryId);
       return d.multiple
-        ? z
-            .array(inSet(ids, 'entries'))
-            .max(ids.length)
-            .refine(unique, 'An entry is named twice.')
+        ? z.array(inSet(ids, 'entries')).max(ids.length).refine(unique, 'An entry is named twice.')
         : z.union([z.literal(''), inSet(ids, 'entries')]);
     }
     case 'gallery':

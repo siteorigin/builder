@@ -47,7 +47,8 @@ export async function generateSigningKeyPair(extractable = false): Promise<Signi
   if (!('privateKey' in pair) || !('publicKey' in pair)) throw new Error('P-256 key generation did not make a key pair.');
   // Worker types say exportKey may give a JWK; a raw export never does.
   const raw = await crypto.subtle.exportKey('raw', pair.publicKey);
-  if (!(raw instanceof ArrayBuffer) || raw.byteLength !== P256_PUBLIC_KEY_BYTES) throw new Error('P-256 public key export did not give raw bytes.');
+  if (!(raw instanceof ArrayBuffer) || raw.byteLength !== P256_PUBLIC_KEY_BYTES)
+    throw new Error('P-256 public key export did not give raw bytes.');
   return { privateKey: pair.privateKey, publicKey: toBase64Url(new Uint8Array(raw)) };
 }
 

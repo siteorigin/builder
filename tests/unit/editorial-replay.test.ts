@@ -8,7 +8,13 @@ import { DAY, entryBody, makeWorld, NOW } from './editorial-fixtures';
 const nonce = () => toBase64Url(randomBytes(32));
 
 describe('checkClaim', () => {
-  const open = (challenge: ClaimState['challenge']): ClaimState => ({ generation: 1, expiresAt: NOW + DAY, revoked: false, boundDeviceKeyId: null, challenge });
+  const open = (challenge: ClaimState['challenge']): ClaimState => ({
+    generation: 1,
+    expiresAt: NOW + DAY,
+    revoked: false,
+    boundDeviceKeyId: null,
+    challenge
+  });
 
   it('binds the first device to answer the open challenge, and only that device after it', () => {
     const n = nonce();
@@ -35,7 +41,10 @@ describe('checkClaim', () => {
     expect(checkClaim(state, { ...claim, nonce: nonce() }, 'd', NOW).ok).toBe(false);
     expect(checkClaim(state, { ...claim, challengeExpiresAt: NOW + 60_001 }, 'd', NOW).ok).toBe(false);
     expect(checkClaim(state, claim, 'd', NOW + 60_000)).toEqual({ ok: false, reason: 'challenge' });
-    expect(checkClaim(open({ nonce: n, expiresAt: NOW + 6 * 60_000, used: false }), { ...claim, challengeExpiresAt: NOW + 6 * 60_000 }, 'd', NOW).ok).toBe(false);
+    expect(
+      checkClaim(open({ nonce: n, expiresAt: NOW + 6 * 60_000, used: false }), { ...claim, challengeExpiresAt: NOW + 6 * 60_000 }, 'd', NOW)
+        .ok
+    ).toBe(false);
     expect(checkClaim(open(null), claim, 'd', NOW)).toEqual({ ok: false, reason: 'challenge' });
     expect(checkClaim({ ...state, revoked: true }, claim, 'd', NOW)).toEqual({ ok: false, reason: 'revoked' });
     expect(checkClaim({ ...state, expiresAt: NOW }, claim, 'd', NOW)).toEqual({ ok: false, reason: 'expired' });
@@ -62,7 +71,12 @@ describe('checkMessage', () => {
     const state = (): MessageState => ({ generation: 1, expiresAt: NOW + DAY, revoked: false, deviceKeyId, receipts });
     const asMessage = async (sealed: typeof first) => {
       const envelope = (await verifySubmissionEnvelope(sealed.envelope, world.writer.device.publicKey))!;
-      return { messageId: envelope.context.submissionId, generation: envelope.context.generation, deviceKeyId: envelope.context.deviceKeyId, digest: await submissionDigest(envelope) };
+      return {
+        messageId: envelope.context.submissionId,
+        generation: envelope.context.generation,
+        deviceKeyId: envelope.context.deviceKeyId,
+        digest: await submissionDigest(envelope)
+      };
     };
     // The second written arrives first.
     for (const sealed of [second, first]) {
@@ -73,7 +87,10 @@ describe('checkMessage', () => {
     // Sent again after its answer was lost (and after the owner took it from the queue): accepted, not stored twice.
     expect(checkMessage(state(), await asMessage(first), NOW + 1000)).toEqual({ ok: true, retry: true });
     // The same ID with other contents: refused.
-    expect(checkMessage(state(), { ...(await asMessage(first)), digest: toBase64Url(randomBytes(32)) }, NOW)).toEqual({ ok: false, reason: 'conflict' });
+    expect(checkMessage(state(), { ...(await asMessage(first)), digest: toBase64Url(randomBytes(32)) }, NOW)).toEqual({
+      ok: false,
+      reason: 'conflict'
+    });
     expect(receipts.size).toBe(2);
   });
 

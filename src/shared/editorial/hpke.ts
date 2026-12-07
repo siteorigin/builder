@@ -56,7 +56,8 @@ export interface HpkeKeyPair {
 async function rawPublicKey(publicKey: EditorialCryptoKey): Promise<Bytes> {
   // Worker types say exportKey may give a JWK; a raw export never does.
   const raw = await crypto.subtle.exportKey('raw', publicKey);
-  if (!(raw instanceof ArrayBuffer) || raw.byteLength !== X25519_KEY_BYTES) throw new Error('X25519 public key export did not give 32 raw bytes.');
+  if (!(raw instanceof ArrayBuffer) || raw.byteLength !== X25519_KEY_BYTES)
+    throw new Error('X25519 public key export did not give 32 raw bytes.');
   return new Uint8Array(raw);
 }
 
@@ -88,7 +89,10 @@ export async function exportHpkePrivateKey(pair: HpkeKeyPair): Promise<Bytes> {
   const pkcs8 = await crypto.subtle.exportKey('pkcs8', pair.privateKey);
   if (!(pkcs8 instanceof ArrayBuffer)) throw new Error('X25519 private key export did not give PKCS #8 bytes.');
   const bytes = new Uint8Array(pkcs8);
-  if (bytes.length !== X25519_PKCS8_PREFIX.length + X25519_KEY_BYTES || !bytesEqual(bytes.subarray(0, X25519_PKCS8_PREFIX.length), X25519_PKCS8_PREFIX))
+  if (
+    bytes.length !== X25519_PKCS8_PREFIX.length + X25519_KEY_BYTES ||
+    !bytesEqual(bytes.subarray(0, X25519_PKCS8_PREFIX.length), X25519_PKCS8_PREFIX)
+  )
     throw new Error('X25519 private key export is not the expected PKCS #8 form.');
   return copy(bytes.subarray(X25519_PKCS8_PREFIX.length));
 }
@@ -162,7 +166,8 @@ export async function setupBaseSender(
   /** The ephemeral key pair to use; a fresh one unless a test pins it to a known vector. */
   ephemeral?: HpkeKeyPair
 ): Promise<{ enc: Bytes; context: HpkeContext }> {
-  if (!(recipientPublicKey instanceof Uint8Array) || recipientPublicKey.length !== X25519_KEY_BYTES) throw new Error('Not an X25519 public key.');
+  if (!(recipientPublicKey instanceof Uint8Array) || recipientPublicKey.length !== X25519_KEY_BYTES)
+    throw new Error('Not an X25519 public key.');
   const pairE = ephemeral ?? (await generateHpkeKeyPair());
   const dhValue = await dh(pairE.privateKey, recipientPublicKey);
   const enc = copy(pairE.publicKey);
@@ -226,7 +231,13 @@ export async function sealBase(
 }
 
 /** Single-shot Open: the plaintext, or null when anything it is bound to differs or the recipient is not the one it was sealed to. */
-export async function openBase(enc: Uint8Array, recipient: HpkeKeyPair, info: Uint8Array, aad: Uint8Array, ciphertext: Uint8Array): Promise<Bytes | null> {
+export async function openBase(
+  enc: Uint8Array,
+  recipient: HpkeKeyPair,
+  info: Uint8Array,
+  aad: Uint8Array,
+  ciphertext: Uint8Array
+): Promise<Bytes | null> {
   let context: HpkeContext;
   try {
     context = await setupBaseRecipient(enc, recipient, info);

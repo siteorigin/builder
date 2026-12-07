@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { createCipheriv, createDecipheriv, createHmac, createPrivateKey, createPublicKey, diffieHellman, generateKeyPairSync } from 'node:crypto';
+import {
+  createCipheriv,
+  createDecipheriv,
+  createHmac,
+  createPrivateKey,
+  createPublicKey,
+  diffieHellman,
+  generateKeyPairSync
+} from 'node:crypto';
 import { concat, fromHex, toHex, utf8 } from '@shared/editorial/bytes';
 import {
   contextExport,
@@ -36,8 +44,16 @@ const A11 = {
     { seq: 1, aad: '436f756e742d31', ct: 'af2d7e9ac9ae7e270f46ba1f975be53c09f8d875bdc8535458c2494e8a6eab251c03d0c22a56b8ca42c2063b84' },
     { seq: 2, aad: '436f756e742d32', ct: '498dfcabd92e8acedc281e85af1cb4e3e31c7dc394a1ca20e173cb72516491588d96a19ad4a683518973dcc180' },
     { seq: 4, aad: '436f756e742d34', ct: '583bd32bc67a5994bb8ceaca813d369bca7b2a42408cddef5e22f880b631215a09fc0012bc69fccaa251c0246d' },
-    { seq: 255, aad: '436f756e742d323535', ct: '7175db9717964058640a3a11fb9007941a5d1757fda1a6935c805c21af32505bf106deefec4a49ac38d71c9e0a' },
-    { seq: 256, aad: '436f756e742d323536', ct: '957f9800542b0b8891badb026d79cc54597cb2d225b54c00c5238c25d05c30e3fbeda97d2e0e1aba483a2df9f2' }
+    {
+      seq: 255,
+      aad: '436f756e742d323535',
+      ct: '7175db9717964058640a3a11fb9007941a5d1757fda1a6935c805c21af32505bf106deefec4a49ac38d71c9e0a'
+    },
+    {
+      seq: 256,
+      aad: '436f756e742d323536',
+      ct: '957f9800542b0b8891badb026d79cc54597cb2d225b54c00c5238c25d05c30e3fbeda97d2e0e1aba483a2df9f2'
+    }
   ],
   exports: [
     { context: '', value: '3853fe2b4035195a573ffc53856e77058e15d9ea064de3e59f4961d0095250ee' },
@@ -89,8 +105,14 @@ const X25519_PKCS8_PREFIX = hex('302e020100300506032b656e04220420');
 const node = (() => {
   const kemSuite = concat(utf8('KEM'), hex('0020'));
   const hpkeSuite = concat(utf8('HPKE'), hex('002000010001'));
-  const hmac = (key: Uint8Array, data: Uint8Array) => new Uint8Array(createHmac('sha256', key.length ? key : new Uint8Array(32)).update(data).digest());
-  const extract = (s: Uint8Array, salt: Uint8Array, label: string, ikm: Uint8Array) => hmac(salt, concat(utf8('HPKE-v1'), s, utf8(label), ikm));
+  const hmac = (key: Uint8Array, data: Uint8Array) =>
+    new Uint8Array(
+      createHmac('sha256', key.length ? key : new Uint8Array(32))
+        .update(data)
+        .digest()
+    );
+  const extract = (s: Uint8Array, salt: Uint8Array, label: string, ikm: Uint8Array) =>
+    hmac(salt, concat(utf8('HPKE-v1'), s, utf8(label), ikm));
   const expand = (s: Uint8Array, prk: Uint8Array, label: string, info: Uint8Array, length: number) => {
     const full = concat(Uint8Array.of(length >> 8, length & 0xff), utf8('HPKE-v1'), s, utf8(label), info);
     const out = new Uint8Array(length);
@@ -101,8 +123,10 @@ const node = (() => {
     }
     return out;
   };
-  const publicKey = (raw: Uint8Array) => createPublicKey({ key: Buffer.from(concat(X25519_SPKI_PREFIX, raw)), format: 'der', type: 'spki' });
-  const privateKey = (raw: Uint8Array) => createPrivateKey({ key: Buffer.from(concat(X25519_PKCS8_PREFIX, raw)), format: 'der', type: 'pkcs8' });
+  const publicKey = (raw: Uint8Array) =>
+    createPublicKey({ key: Buffer.from(concat(X25519_SPKI_PREFIX, raw)), format: 'der', type: 'spki' });
+  const privateKey = (raw: Uint8Array) =>
+    createPrivateKey({ key: Buffer.from(concat(X25519_PKCS8_PREFIX, raw)), format: 'der', type: 'pkcs8' });
   const rawPublic = (key: ReturnType<typeof createPublicKey>) => new Uint8Array(key.export({ format: 'der', type: 'spki' })).subarray(12);
   const schedule = (dh: Uint8Array, enc: Uint8Array, pkR: Uint8Array, info: Uint8Array) => {
     const shared = expand(kemSuite, extract(kemSuite, new Uint8Array(0), 'eae_prk', dh), 'shared_secret', concat(enc, pkR), 32);

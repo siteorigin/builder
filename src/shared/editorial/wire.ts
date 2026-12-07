@@ -42,7 +42,11 @@ export const SIGNATURE_SCHEMA = b64(SIGNATURE_BYTES);
 /** A relay's challenge nonce: 32 random bytes. */
 export const NONCE_SCHEMA = b64(32);
 /** A grant's generation: 1 when first issued, one more each time the owner reissues or revokes it. */
-export const GENERATION_SCHEMA = z.number().int().min(1).max(2 ** 31 - 1);
+export const GENERATION_SCHEMA = z
+  .number()
+  .int()
+  .min(1)
+  .max(2 ** 31 - 1);
 /** A time in Unix milliseconds. */
 export const TIME_SCHEMA = z.number().int().min(0).max(8.64e15);
 export const VERSION_SCHEMA = z.literal(EDITORIAL_VERSION);
@@ -59,7 +63,10 @@ export const GRANT_RECIPIENT_SCHEMA = z.strictObject({
 });
 export type GrantRecipient = z.infer<typeof GRANT_RECIPIENT_SCHEMA>;
 /** Who a sealed key is for: the owner, or a grant's holder. */
-export const RECIPIENT_SCHEMA = z.discriminatedUnion('kind', [z.strictObject({ kind: z.literal('owner'), keyId: DIGEST_SCHEMA }), GRANT_RECIPIENT_SCHEMA]);
+export const RECIPIENT_SCHEMA = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('owner'), keyId: DIGEST_SCHEMA }),
+  GRANT_RECIPIENT_SCHEMA
+]);
 export type Recipient = z.infer<typeof RECIPIENT_SCHEMA>;
 
 /**
@@ -91,7 +98,10 @@ export const GRANT_SCOPE_SCHEMA = z
     assignments: z.array(ASSIGNMENT_SCOPE_SCHEMA).max(MAX_ASSIGNMENTS_PER_GRANT)
   })
   .refine((g) => unique(g.assignments.map((a) => a.assignmentId)), 'An assignment is named twice.')
-  .refine((g) => g.assignments.every((a) => a.reviewers.every((r) => r.grantId !== g.grantId)), 'A grant never reviews its own submissions.');
+  .refine(
+    (g) => g.assignments.every((a) => a.reviewers.every((r) => r.grantId !== g.grantId)),
+    'A grant never reviews its own submissions.'
+  );
 export type GrantScope = z.infer<typeof GRANT_SCOPE_SCHEMA>;
 
 /**
@@ -225,11 +235,17 @@ export const SUBMISSION_ENVELOPE_SCHEMA = z
     context: SUBMISSION_CONTEXT_SCHEMA,
     body: BODY_DESCRIPTOR_SCHEMA,
     attachments: z.array(ATTACHMENT_DESCRIPTOR_SCHEMA).max(MAX_ATTACHMENTS),
-    wraps: z.array(WRAP_SCHEMA).min(1).max(1 + MAX_REVIEWERS_PER_ASSIGNMENT),
+    wraps: z
+      .array(WRAP_SCHEMA)
+      .min(1)
+      .max(1 + MAX_REVIEWERS_PER_ASSIGNMENT),
     signature: SIGNATURE_SCHEMA
   })
   .refine((e) => unique(e.attachments.map((a) => a.attachmentId)), 'An attachment is named twice.')
-  .refine((e) => e.attachments.reduce((n, a) => n + a.plainBytes, 0) <= MAX_ATTACHMENT_TOTAL_BYTES, 'The attachments are too large together.')
+  .refine(
+    (e) => e.attachments.reduce((n, a) => n + a.plainBytes, 0) <= MAX_ATTACHMENT_TOTAL_BYTES,
+    'The attachments are too large together.'
+  )
   .refine((e) => wrapsCanonical(e.wraps), 'The sealed keys are not in their one order with one for the owner.');
 export type SubmissionEnvelope = z.infer<typeof SUBMISSION_ENVELOPE_SCHEMA>;
 
@@ -238,7 +254,10 @@ export const DECISION_ENVELOPE_SCHEMA = z
   .strictObject({
     context: DECISION_CONTEXT_SCHEMA,
     body: BODY_DESCRIPTOR_SCHEMA,
-    wraps: z.array(WRAP_SCHEMA).min(1).max(2 + MAX_REVIEWERS_PER_ASSIGNMENT),
+    wraps: z
+      .array(WRAP_SCHEMA)
+      .min(1)
+      .max(2 + MAX_REVIEWERS_PER_ASSIGNMENT),
     signature: SIGNATURE_SCHEMA
   })
   .refine((e) => wrapsCanonical(e.wraps), 'The sealed keys are not in their one order with one for the owner.');
@@ -246,7 +265,11 @@ export type DecisionEnvelope = z.infer<typeof DECISION_ENVELOPE_SCHEMA>;
 
 /** The ciphertext a sealed submission keeps in a mailbox: its streams and its sealed keys. */
 export function submissionCipherBytes(envelope: Pick<SubmissionEnvelope, 'body' | 'attachments' | 'wraps'>): number {
-  return envelope.body.cipherBytes + envelope.attachments.reduce((n, a) => n + a.cipherBytes, 0) + envelope.wraps.length * (32 + 32 + GCM_TAG_BYTES);
+  return (
+    envelope.body.cipherBytes +
+    envelope.attachments.reduce((n, a) => n + a.cipherBytes, 0) +
+    envelope.wraps.length * (32 + 32 + GCM_TAG_BYTES)
+  );
 }
 
 /** What one mailbox holds now. */
