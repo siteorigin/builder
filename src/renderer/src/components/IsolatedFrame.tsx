@@ -205,6 +205,18 @@ export function IsolatedFrame({
     return () => clearInterval(again);
   }, [fit, trying, ready]);
 
+  // A new width or height lays the page out again (Desktop to Phone, a board resized): measured again once it has, and
+  // once more as what reflowed settles, so the fitted height follows rather than keeping the last layout's.
+  useEffect(() => {
+    if (!fit) return;
+    const soon = setTimeout(() => remeasure.current?.(), 150);
+    const later = setTimeout(() => remeasure.current?.(), 900);
+    return () => {
+      clearTimeout(soon);
+      clearTimeout(later);
+    };
+  }, [fit, viewport, height]);
+
   // Fitted: the component's own height, never under a floor that keeps the frame's state readable, never over the room.
   const whole = height * scale;
   const shownHeight = fit

@@ -54,7 +54,7 @@ import {
   useDevUrl
 } from './styling';
 import { focusName, openList, revealContentField, selectAndFocus, useFieldRefusals } from './reveal';
-import { DoneButton, EverywhereScope, ForwardedDefault } from './definition-parts';
+import { EverywhereScope, ForwardedDefault } from './definition-parts';
 import { OwnerScope, PartsButton } from './scopes';
 import { applyListOp, applyTableEdit, nodeAlive, propAlive, readProp, rowAlive } from './edits';
 
@@ -327,9 +327,8 @@ export function PartInspector({
         tone={everywhere ? 'definition' : owner.kind === 'shell' || owner.kind === 'template' ? 'shared' : 'local'}
         icon={kind.icon}
         actions={
-          everywhere ? (
-            <DoneButton />
-          ) : (
+          // Editing everywhere, the band's Done editing is the way out; the heading names the part, not a second exit.
+          !everywhere && (
             <SelectionActions
               title={title}
               selection={selection}

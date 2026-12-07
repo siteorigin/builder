@@ -92,7 +92,7 @@ assert.equal((await snapshot()).revision, revisionBefore + 1, 'one change');
 assert.equal((await snapshot()).state.pages[pageId].nodes[second.nodeId].props.monthly, '', 'the empty label stays');
 assert.deepEqual(await errorToasts(), [], 'turning it on is not refused');
 await win.screenshot({ path: join(SHOTS, 'required-1-switch.png') });
-await inspector.getByRole('button', { name: 'Done editing' }).first().click();
+await win.locator('.mode-band-done').click();
 await win.locator('.mode-band').waitFor({ state: 'detached' });
 
 step('clearing a filled label is refused at the field, which keeps it');

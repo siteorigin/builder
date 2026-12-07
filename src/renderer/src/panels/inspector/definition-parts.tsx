@@ -16,7 +16,6 @@ import { type ContentField, reachText, defaultReach, propDefaultOp } from '../..
 import { DefaultTableField } from '../DefaultTableField';
 import { styleVariant } from '../ContractControls';
 import type { StyleTarget } from '../../lib/component-contract';
-import { doneEditing } from './reveal';
 import { LEVEL, Scope, Section } from './chrome';
 
 /** Where a component is used, in words: "Home and About", "Home, About and 3 more". */
@@ -27,12 +26,6 @@ function placesText(state: ProjectState, def: ComponentDefinition): string {
   if (places.length <= 3) return `${places.slice(0, -1).join(', ')} and ${places[places.length - 1]}`;
   return `${places.slice(0, 2).join(', ')} and ${places.length - 2} more`;
 }
-
-export const DoneButton = () => (
-  <button className="btn btn-sm" onClick={doneEditing}>
-    Done editing
-  </button>
-);
 
 const ROLE_WORDS: Record<InsertRole, string> = { section: 'Page section', element: 'Subcomponent / inside layouts' };
 

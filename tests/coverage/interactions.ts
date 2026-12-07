@@ -2423,7 +2423,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'components',
     intent: 'Change a component everywhere it is placed',
     start: 'Business site, a placed component selected',
-    routes: ['item:Inspector:Edit everywhere…', 'item:Insert:Edit everywhere', 'inspector:Done'],
+    routes: ['item:Inspector:Edit everywhere…', 'item:Insert:Edit everywhere', 'toolbar:Done editing'],
     outcome: 'The canvas, Layers and the Inspector agree on the design being edited; a change reaches every placement',
     scenario: 'Business starter · none',
     proof: [
@@ -2437,7 +2437,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'components',
     intent: 'Work on a component on its own, with sample content and variants',
     start: 'Blank site with a project component no page places',
-    routes: ['item:Insert:Open in Component Studio', 'command:studio:*', 'inspector:Done editing'],
+    routes: ['item:Insert:Open in Component Studio', 'command:studio:*', 'toolbar:Done editing'],
     outcome:
       'The component opens alone in the isolated preview; variant options, sample content and width change only the preview; a click picks its own part, styled there with Undo and Redo; its placement role is chosen in one undoable step; Done goes back to the page',
     scenario: 'Blank starter · none',

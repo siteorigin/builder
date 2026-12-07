@@ -59,6 +59,22 @@ describe('Component Studio: the board of a variant axis', () => {
     expect(board.frames).toHaveLength(STUDIO_BOARD_MAX);
     expect(board.hidden).toBe(3);
     expect(board.frames.map((f) => f.option)).toEqual(Array.from({ length: STUDIO_BOARD_MAX }, (_, i) => `o${i}`));
+    expect([board.page, board.pages, board.from, board.to, board.total, board.pinned]).toEqual([0, 2, 1, 6, 9, false]);
+  });
+
+  it('opens on the run of options holding the one the canvas shows, and pages through the rest', () => {
+    const def = withOptions(STUDIO_BOARD_MAX + 3);
+    const view = { ...NEW_STUDIO, board: 'tone', variants: { tone: 'o8' } };
+    const opened = studioBoard(def, view)!;
+    expect(opened.frames.map((f) => f.option)).toEqual(['o6', 'o7', 'o8']);
+    expect([opened.page, opened.from, opened.to, opened.hidden, opened.pinned]).toEqual([1, 7, 9, 6, false]);
+    // Another run keeps the option on the canvas, after its own options.
+    const first = studioBoard(def, { ...view, boardPage: 0 })!;
+    expect(first.frames.map((f) => f.option)).toEqual(['o0', 'o1', 'o2', 'o3', 'o4', 'o5', 'o8']);
+    expect(first.frames.map((f) => f.current)).toEqual([false, false, false, false, false, false, true]);
+    expect([first.page, first.from, first.to, first.hidden, first.pinned]).toEqual([0, 1, 6, 2, true]);
+    // A run past the end is the last one.
+    expect(studioBoard(def, { ...view, boardPage: 9 })!.page).toBe(1);
   });
 
   it('gives each frame its own option while a look on that axis is styled, and keeps a look styled on another', () => {
