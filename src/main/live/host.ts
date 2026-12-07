@@ -1691,12 +1691,10 @@ export class LiveHostManager {
     let failed: FrameError | null = null;
     for (const candidate of this.wireOf(snapshot).candidates()) {
       const json = candidate.answer(previewRevision);
-      if (json.ok) {
-        const whole = encodeWith({ ...head, ok: true, result: null }, 'result', json.text, json.bytes);
-        if (whole.ok) return void this.write(conn, whole.frame);
-        failed ??= whole.error;
-        if (whole.error.code !== 'TOO_LARGE') break;
-      } else failed ??= json.error;
+      const whole = json.ok ? encodeWith({ ...head, ok: true, result: null }, 'result', json.text, json.bytes) : json;
+      if (whole.ok) return void this.write(conn, whole.frame);
+      failed ??= whole.error;
+      if (whole.error.code !== 'TOO_LARGE') break;
       const chunks = candidate.chunks(previewRevision);
       if (!chunks) continue;
       // A guest asking again and again for a large project waits its turn rather than piling it up on the socket:
