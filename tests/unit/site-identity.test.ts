@@ -496,13 +496,11 @@ describe('the publisher in the connected graph', () => {
       identity: {
         businessType: 'HomeAndConstructionBusiness',
         address: '142 Oak Street, Portland, OR 97204',
-        postalAddress: {
-          streetAddress: '142 Oak Street',
-          addressLocality: 'Portland',
-          addressRegion: 'OR',
-          postalCode: '97204',
-          addressCountry: 'US'
-        }
+        streetAddress: '142 Oak Street',
+        addressLocality: 'Portland',
+        addressRegion: 'OR',
+        postalCode: '97204',
+        addressCountry: 'US'
       }
     });
     const g = homeGraph(s);
@@ -550,7 +548,7 @@ describe('the publisher in the connected graph', () => {
       '142 Oak Street, Portland, OR 97204'
     );
     expect(refusal(state, { type: 'site.update', identity: { kind: 'Organization', addressLocality: 'Portland' } })).toMatch(
-      /The parts of a postal address .* are said of a local business/
+      /^The parts of a postal address, .* are said of a local business/
     );
     // A hand edit that leaves them on another kind says nothing of them; a damaged part is left out without the rest.
     const handEdited = copy(s);
