@@ -97,9 +97,16 @@ describe('filter, blend mode and outline styles', () => {
   });
 
   it('keep outline colours to ones a browser paints, in any hue unit', () => {
-    for (const ok of ['hsl(0.5turn 70% 50%)', 'rgb(255 0 0 / 1e-7)', 'rgb(0%, 50%, 0%)', 'currentcolor'])
+    for (const ok of [
+      'hsl(0.5turn 70% 50%)',
+      'rgb(255 0 0 / 1e-7)',
+      'rgb(0%, 50%, 0%)',
+      'rgb(none 255 0 / 0.5)',
+      'oklch(0.7 0.1 none)',
+      'currentcolor'
+    ])
       expect(validateStyleValue('outlineColor', ok), ok).toBeNull();
-    expect(validateStyleValue('outlineColor', 'rgb(0, 50%, 0)')).toBeTruthy();
+    for (const bad of ['rgb(0, 50%, 0)', 'rgb(none, 255, 0)']) expect(validateStyleValue('outlineColor', bad), bad).toBeTruthy();
     expect(() => set(withBoxes(), 'outlineColor', 'var(--so-color-nope)')).toThrow(/not one of the site's colors/);
   });
 

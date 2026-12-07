@@ -2032,7 +2032,7 @@ function isScrimColor(raw: string, mixed = false): boolean {
       !more.length &&
       !wide[2].includes(',') &&
       parts.length === 3 &&
-      parts.every((x, i) => (hued && i === 2 ? SCRIM_CHANNEL.hue : SCRIM_CHANNEL.number).test(x)) &&
+      parts.every((x, i) => x === 'none' || (hued && i === 2 ? SCRIM_CHANNEL.hue : SCRIM_CHANNEL.number).test(x)) &&
       (alpha === undefined || SCRIM_CHANNEL.number.test(alpha.trim()))
     );
   }
@@ -2048,8 +2048,8 @@ function isScrimColor(raw: string, mixed = false): boolean {
       : [SCRIM_CHANNEL.number, SCRIM_CHANNEL.number, SCRIM_CHANNEL.number];
   const fits = (channels: string[], alpha: string | undefined, spaced: boolean) =>
     channels.length === 3 &&
-    channels.every((x, i) => kinds(spaced)[i].test(x)) &&
-    (alpha === undefined || SCRIM_CHANNEL.number.test(alpha));
+    channels.every((x, i) => (spaced && x === 'none') || kinds(spaced)[i].test(x)) &&
+    (alpha === undefined || (spaced && alpha === 'none') || SCRIM_CHANNEL.number.test(alpha));
   // Commas between every channel, or spaces with the alpha after a slash: never the two mixed.
   if (m[2].includes(',')) {
     const parts = m[2].split(',').map((x) => x.trim());

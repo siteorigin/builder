@@ -259,6 +259,25 @@ describe('text whose own colours disappear into its background (#1489)', () => {
     ).toEqual([]);
   });
 
+  it('stays quiet under a filter or blend that changes the colours, not under one that changes nothing (#4522)', () => {
+    const warnings = (styles: Record<string, unknown>) =>
+      contrast(
+        page([el('n_card', { base: { background: CARD, ...styles } }, ['n_t']), text('n_t', undefined, { base: { color: ACCENT } })])
+      ).length;
+    const filter = (amount: number) => ({
+      filter: {
+        layers: [
+          { kind: 'brightness', amount },
+          { kind: 'grayscale', amount: 0 }
+        ]
+      }
+    });
+    expect(warnings({})).toBe(1);
+    expect(warnings(filter(1))).toBe(1);
+    expect(warnings(filter(0.5))).toBe(0);
+    expect(warnings({ mixBlendMode: 'multiply' })).toBe(0);
+  });
+
   it('leaves alone text that may not show: empty, bound, conditional, in a collection’s items, or a button', () => {
     const inCard = (...nodes: GraphNode[]) =>
       contrast(page([el('n_card', { base: { background: CARD, color: ACCENT } }, [nodes[0].id]), ...nodes]));

@@ -370,6 +370,9 @@ function whereText(keys: Key[], schemes: PaletteScheme[]): string {
   return text ? `${text[0].toUpperCase()}${text.slice(1)}, ` : '';
 }
 
+/** Filter functions at the amount that leaves every colour and pixel as it was. */
+const NEUTRAL_FILTERS = /(?:brightness|contrast|saturate)\(1\)|(?:grayscale|sepia)\(0\)|hue-rotate\(0deg\)|blur\(0(?:px|r?em)?\)/g;
+
 /**
  * Whether a theme's stylesheet paints the page as contrast.ts assumes: its `body` rule sets the page background and the
  * text colour from the site's Background and Primary text styles.
@@ -770,7 +773,9 @@ function treeContrast(
         if (blur !== undefined && blur !== 'none' && Number.parseFloat(String(blur)) !== 0) next.off = true;
         // Filtered or blended, it shows other colours than the ones set.
         const [filter] = at.filter === undefined ? [] : styleToCss('filter', at.filter);
-        if ((filter && filter !== 'filter: none') || (at.mixBlendMode !== undefined && String(at.mixBlendMode).trim() !== 'normal'))
+        // A layer set to change nothing (brightness at 100%) leaves them as set.
+        const changes = filter?.replace(NEUTRAL_FILTERS, '').replace(/ /g, '');
+        if ((changes && changes !== 'filter:none') || (at.mixBlendMode !== undefined && String(at.mixBlendMode).trim() !== 'normal'))
           next.off = true;
         // Placed or moved away from where it sits, it may be over anything.
         const position = at.position;
