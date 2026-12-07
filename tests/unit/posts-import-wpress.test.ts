@@ -17,6 +17,8 @@ import { readWpressBackup } from '../../src/main/posts-import/wpress-backup';
 import { openPictures } from '../../src/main/posts-import/pictures';
 import { BackupLocked, type NetworkRead, type ParsedSource, type WordPressBackup } from '../../src/main/posts-import/source';
 import { archiveStamp } from '../../src/main/posts-import/files';
+import { planPostImport } from '../../src/main/posts-import/plan';
+import { postImportPreview } from '../../src/main/posts-import/preview';
 import { siteFolder } from '../../src/main/posts-import/review-store';
 import { WPRESS_HEADER, scanWpress, type WpressMember } from '../../src/main/wpress';
 import {
@@ -760,6 +762,18 @@ describe('a backup of a WordPress network, one of its sites chosen (#3710)', () 
     } finally {
       await reader.close();
     }
+  });
+
+  it('gives the site chosen its pages without its own folder, and names it by its whole address in the review (#4102)', async () => {
+    const { source } = await read(backup(networkFiles(MAIN, OWN)), { site: '2' });
+    expect(source.pages?.map((p) => p.oldPath)).toEqual(['/kitchen/about/', '/kitchen/about/team/']);
+    const plan = planPostImport(createStarterState('blank', 'Kitchen', false), source, '2026-12-07');
+    expect(plan.pages.map((p) => [p.title, p.route, p.redirectFrom])).toEqual([
+      ['About us', '/about/', '/kitchen/about/'],
+      ['Team', '/about/team/', '/kitchen/about/team/']
+    ]);
+    // The site's own address, not the network's.
+    expect(postImportPreview('r', plan).site).toBe(KITCHEN);
   });
 
   it('reads the main site without another site’s pictures', async () => {

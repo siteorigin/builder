@@ -384,6 +384,12 @@ export interface ParsedSource {
   folder?: string;
   /** The old site's address, when the export says. */
   site?: string;
+  /**
+   * The page that listed a WordPress site's latest posts (`page_for_posts`, #4102), which only its database names, by
+   * its ID and its old address (none for a site whose addresses are queries): left out of its pages, as the
+   * collection's index is that page here.
+   */
+  postsPage?: { id: string; oldPath?: string };
   /** A WordPress site read from a database dump rather than an export (#3701). */
   dump?: true;
   /** The old site as its posts' IDs belong to it (its address with its installation's path), when the export says. */
