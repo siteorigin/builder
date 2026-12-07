@@ -165,10 +165,10 @@ describe.skipIf(!browserInstalled)('moving a header menu link in the Inspector (
   const list = () => page.locator('[data-list="links"]');
   const said = () => list().locator('[role="status"]').textContent();
   const focused = () => page.evaluate<string | undefined>('document.activeElement?.id');
-  const showMenu = (st: ProjectState) =>
+  const showMenu = (shown: { s: ProjectState; nodeId: string }) =>
     page.evaluate(
       ([state, selection]) => (globalThis as unknown as { show: (s: unknown, p: unknown) => void }).show(state, { selection }),
-      [st, { owner: { kind: 'shell', id: 'header' }, instancePath: [], nodeId }] as const
+      [shown.s, { owner: { kind: 'shell', id: 'header' }, instancePath: [], nodeId: shown.nodeId }] as const
     );
 
   it('moves Services up with Web still under it, as one change', async () => {
@@ -223,10 +223,12 @@ describe.skipIf(!browserInstalled)('moving a header menu link in the Inspector (
   });
 
   it('adds a link under Services once the top level is full too', async () => {
-    await showMenu(project(6).s);
+    await showMenu(project(6));
     await expect.poll(() => list().getByRole('button', { name: 'Add link', exact: true }).getAttribute('aria-disabled')).toBe('true');
     await list().getByRole('button', { name: 'Add a link under Services' }).click();
-    await expect.poll(async () => (await menu()).slice(0, 6)).toEqual(['Home', 'Contact', 'Services', '  Web', '  Page', 'About']);
+    await expect
+      .poll(menu)
+      .toEqual(['Home', 'Contact', 'Services', '  Web', '  Page', 'About', ...[1, 2, 3, 4, 5, 6].map((k) => `More ${k}`)]);
   });
 
   it('adds a link under Services with room at the top level, at the end of its submenu', async () => {

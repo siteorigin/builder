@@ -447,9 +447,9 @@ export function ListEditor({
   const addNote =
     addLimitNote(items.length, schema.itemLabel, schema.max, schema.min) ??
     (room ? topLevelFullNote(room.topLevel, room.maxTopLevel, schema.itemLabel, room.sub) : null);
-  // Each link at the top level takes a new one at the end of its submenu while the menu has room for another link,
-  // whether or not its top level is full (#4084).
-  const addUnder = grouped && menuRoom(schema, items).sub;
+  // In a header menu each link at the top level takes a new one at the end of its submenu while the menu has room for
+  // another link, whether or not its top level is full (#4084); in another menu, once its top level is full.
+  const addUnder = grouped ? menuRoom(schema, items).sub : !!room && !room.top && room.sub;
   const removeNote = removeLimitNote(items.length, schema.itemLabel, schema.min, schema.max);
   // A fixed-size list gives one reason for both actions.
   const removeNoteShared = removeNote !== null && removeNote === addNote;
