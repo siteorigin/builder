@@ -148,7 +148,7 @@ describe('the bindings in a project', () => {
         .map((d) => d.message);
     const asked = (s: ProjectState) =>
       (
-        runInspectUnresolvedShopify({}, { state: () => s, revision: () => 1 } as never) as {
+        runInspectUnresolvedShopify({}, { state: () => s, revision: () => 1 } as never) as unknown as {
           content: { findings: Array<{ handle: string }> };
         }
       ).content.findings.map((f) => f.handle);

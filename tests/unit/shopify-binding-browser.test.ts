@@ -284,6 +284,11 @@ describe.skipIf(!browserInstalled)('the Inspector’s Shopify product field (#32
     expect(await go.count()).toBe(0);
     await page.evaluate('window.__access(false)');
     await go.waitFor();
+    // The press with no store left nothing waiting to open once one is connected.
+    await page.evaluate(`window.__site(${JSON.stringify(STORE)})`);
+    await settled();
+    expect(await page.evaluate('window.__asked.length')).toBe(0);
+    expect(await trigger.getAttribute('aria-expanded')).toBe('false');
     expect(errors).toEqual([]);
   });
 
