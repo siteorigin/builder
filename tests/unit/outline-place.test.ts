@@ -159,6 +159,10 @@ describe('selectionPlace in designs and slots', () => {
     expect(find(s, inDesign('list'))).toEqual(['First step', 'inside']);
     expect(find(s, inDesign('body', [second.id]))).toEqual(['Second step', 'before']);
     expect(find(s, inDesign('body', [third.id]))).toEqual(['Second step', 'before']);
+    // The first list's title, not the same item's below in the second showing of it.
+    const { rows } = pageOutline(s, owner.id);
+    const found = selectionPlace(s, owner, rows, inDesign('body', [second.id]))!;
+    expect(rows.find((r) => r.key === found.key)!.heading.defNodeId).toBe('title');
   });
 
   it('orders a design’s slots by where it shows them, not how it declares them', () => {
@@ -182,6 +186,21 @@ describe('selectionPlace in designs and slots', () => {
     add('trail', 'heading', 'Below');
     expect(find(s, { owner, instancePath: [], nodeId: note })).toBeNull();
     expect(find(s, { owner, instancePath: [], nodeId: placed.result.nodeId, slot: 'trail' })).toEqual(['Below', 'inside']);
+  });
+
+  it('does not take a design’s heading below an empty slot as before it', () => {
+    let { s, owner } = blank();
+    const made = apply(s, {
+      type: 'component.upsert',
+      name: 'Capped',
+      insertAs: 'element',
+      properties: {},
+      nodes: [box('root', ['lead', 'title']), { kind: 'slot', id: 'lead', slot: 'lead' }, text('title', 'h2', 'Under the slot')],
+      slots: { lead: { label: 'Lead' } }
+    });
+    const placed = apply(made.s, { type: 'node.insert', owner, definitionId: made.result.definitionId });
+    s = placed.s;
+    expect(find(s, { owner, instancePath: [], nodeId: placed.result.nodeId, slot: 'lead' })).toBeNull();
   });
 
   it('takes a text block holding subheadings as holding them, not as one of them', () => {
