@@ -73,6 +73,12 @@ describe.skipIf(!browserInstalled)('a page loaded again, taken back to where the
   beforeEach(async () => {
     await page.evaluate(`window.replies = []; frames[0].location.reload();`);
     await expect.poll(async () => (await replies('ready')).length, { timeout: 10_000 }).toBe(1);
+    // A message the document before sent as it went (a scroll back it ended) is not this one's.
+    await page.evaluate(`{
+      const doc = (id) => String(id).split('.')[0];
+      const ready = window.replies.find((m) => m.type === 'ready');
+      window.replies = window.replies.filter((m) => doc(m.navigationId) === doc(ready.navigationId));
+    }`);
     frame = page.frames()[1];
   });
 

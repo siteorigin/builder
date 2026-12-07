@@ -12,8 +12,9 @@ import { samePath } from './frame-nav';
  * taken for the page that was working.
  */
 export interface ScrollMemory {
-  /** The last healthy place: the workspace and the address it was on, and how far down the page was scrolled. */
-  kept: { workspace: string; path: string; y: number } | null;
+  /** The last healthy place: the workspace and the address it was on, how far down the page was scrolled, and the
+   *  page's width then (when its report said). */
+  kept: { workspace: string; path: string; y: number; width?: number } | null;
   /** The document whose reports are kept: the last one that said it was ready. */
   current: string | null;
   /** The document asked to scroll back, until it says it is done (or RESTORE_HOLD_MS has passed): what it reports
@@ -124,11 +125,21 @@ export const restoring = (memory: ScrollMemory, doc: string | null, now: number)
  */
 export function noteScroll(
   memory: ScrollMemory,
-  at: { doc: string | null; workspace: string; path: string; y: unknown; now: number }
+  at: { doc: string | null; workspace: string; path: string; y: unknown; width?: unknown; now: number }
 ): void {
   if (!at.doc || at.doc !== memory.current || restoring(memory, at.doc, at.now)) return;
   if (typeof at.y !== 'number' || !Number.isFinite(at.y) || at.y < 0) return;
-  memory.kept = { workspace: at.workspace, path: at.path, y: at.y };
+  memory.kept = { workspace: at.workspace, path: at.path, y: at.y, ...(typeof at.width === 'number' ? { width: at.width } : {}) };
+}
+
+/**
+ * The page `doc`, showing a placement's note, reports it is `width` wide: at another width than the place was kept at,
+ * the place is forgotten (where the page was at the last width is no place at this one).
+ */
+export function brokenAtWidth(memory: ScrollMemory, doc: string | null, width: unknown): void {
+  const kept = memory.kept;
+  if (!doc || doc !== memory.current || !kept || kept.width === undefined || typeof width !== 'number') return;
+  if (width !== kept.width) memory.kept = null;
 }
 
 /** The page `doc` finished scrolling back (it got there, the author took over, or its wait ran out). */

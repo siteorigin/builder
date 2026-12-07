@@ -372,12 +372,13 @@ export function noteHealthyScroll() {
   if (!bridge.renderBroken && !restore) healthy = { y: scrollY, navigationId: bridge.navigationId, at: here() };
 }
 /**
- * The page moved where the author or the site wanted it (a key with a modifier, Back or Forward, a #section, another
- * width): a scroll back on its way ends, and the place kept for a note's going is forgotten.
+ * The page moved where the author or the site wanted it (a key with a modifier, Back or Forward, a #section, what the
+ * editor shows): a scroll back on its way ends, and while a note shows, the place kept for its going is forgotten. A
+ * page that works keeps its place: where it scrolls to next is noted as it scrolls.
  */
 export function giveWay() {
   endRestore();
-  healthy = null;
+  if (bridge.renderBroken) healthy = null;
 }
 /** The author set another width: a scroll back gives way, and the place is where the page is at this width, or none
  *  while a note shows (where the page was at the last width is no place at this one). */

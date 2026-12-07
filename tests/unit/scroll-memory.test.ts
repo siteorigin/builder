@@ -9,6 +9,7 @@ import {
   arrived,
   arrivedBroken,
   arrivedRestored,
+  brokenAtWidth,
   navigatedIn,
   documentOf,
   leaving,
@@ -226,6 +227,17 @@ describe('the place the canvas’s page keeps (#4511)', () => {
   it('keeps each workspace’s place to itself', () => {
     const m = working();
     expect(arrived(m, at('s:b', '/', { workspace: 'other' }))).toBeNull();
+  });
+
+  it('forgets the place when a page showing a note is set to another width', () => {
+    const m = newScrollMemory();
+    arrived(m, at('s:a'));
+    noteScroll(m, { doc: 's:a', workspace: W, path: '/', y: 900, width: 900, now: 0 });
+    brokenAtWidth(m, 's:a', 900);
+    brokenAtWidth(m, 's:other', 700);
+    expect(m.kept?.y).toBe(900);
+    brokenAtWidth(m, 's:a', 700);
+    expect(m.kept).toBeNull();
   });
 
   it('keeps no report that is not a distance down the page', () => {

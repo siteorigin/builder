@@ -37,7 +37,16 @@ import { blocksFromDom, richDom } from '../../lib/richtext';
 import { collectionIndexRoutes, linkRoutes } from '@shared/archives';
 import { gatedPick, type PageGate } from '../../lib/page-gate';
 import { followed, followReport, samePath, type FrameNav } from '../../lib/frame-nav';
-import { arrived, arrivedBroken, documentOf, navigatedIn, noteScroll, restoreEnded, type ScrollMemory } from '../../lib/scroll-memory';
+import {
+  arrived,
+  arrivedBroken,
+  brokenAtWidth,
+  documentOf,
+  navigatedIn,
+  noteScroll,
+  restoreEnded,
+  type ScrollMemory
+} from '../../lib/scroll-memory';
 import { inlineLinkProblem } from '../../lib/link-problems';
 import type { RevealTarget } from '../../lib/reveal';
 import { arrivalShown, takeArrival } from '../../lib/arrival';
@@ -343,12 +352,12 @@ export function useBridgeMessages(ctx: BridgeContext): void {
      * The page reports it is scrolled `y` down: kept as where the author has it (#4511) while the page is working, ready
      * and showing the editor's page or a visitor's, not Component Studio's preview or a problem.
      */
-    const keepScroll = (navigationId: unknown, y: unknown) => {
+    const keepScroll = (navigationId: unknown, y: unknown, width?: unknown) => {
       const s = getState();
       const path = frameAt.current;
       const workspace = s.snapshot?.workspaceKey;
       if (!path || !workspace || !s.frameReady || frameLoadFailed.current || s.previewIssue || showsStudio()) return;
-      noteScroll(scrollMemory.current, { doc: documentOf(session, navigationId), workspace, path, y, now: Date.now() });
+      noteScroll(scrollMemory.current, { doc: documentOf(session, navigationId), workspace, path, y, width, now: Date.now() });
     };
     const handle = (m: BridgeMessage, unmeasured: boolean, held?: HeldPick) => {
       const s = getState();
@@ -415,7 +424,7 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           // author had (#4511): what it reports is not kept, and the place stays for the page once it works.
           // A page that is there with a placement's note in it (answered as an error for it) is the page, and goes back
           // where the author had it: its reports say it is broken until the note goes (#1526).
-          const brokenPage = errorPage || (typeof p.status === 'number' && p.status >= 400 && p.broken !== true);
+          const brokenPage = errorPage || (typeof p.status === 'number' && p.status >= 400 && !(p.status >= 500 && p.broken === true));
           if (brokenPage) arrivedBroken(scrollMemory.current, documentOf(session, m.navigationId), path);
           if (intended?.route && samePath(intended.route, path) && errorPage) {
             frameLoadFailed.current = true;
@@ -493,8 +502,11 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           // the page where they wanted it. Any other page starts at its top.
           const doc = documentOf(session, m.navigationId);
           const workspace = s.snapshot?.workspaceKey;
+          // A new frame on its way to the address a visitor's link opened (a post previewed, below): this page is only
+          // passing, and the place is the one there, given back when it arrives.
+          const passing = !sameFrame && !!visitWanted && !samePath(visitWanted, path);
           const restoreTo =
-            !studio && !brokenPage && doc && workspace
+            !studio && !brokenPage && !passing && doc && workspace
               ? arrived(scrollMemory.current, {
                   doc,
                   workspace,
@@ -696,8 +708,10 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           break;
         case 'rects': {
           {
-            const at = p.viewport as { scrollY?: unknown; broken?: unknown } | undefined;
-            if (at?.broken !== true) keepScroll(m.navigationId, at?.scrollY);
+            const at = p.viewport as { scrollY?: unknown; width?: unknown; broken?: unknown } | undefined;
+            if (at?.broken !== true) keepScroll(m.navigationId, at?.scrollY, at?.width);
+            // Another width while a note shows: the place kept at the last one is no place at this one.
+            else brokenAtWidth(scrollMemory.current, documentOf(session, m.navigationId), at.width);
           }
           if (perfOn) {
             perfCount('canvas.rectReports');
