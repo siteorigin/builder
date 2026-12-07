@@ -115,10 +115,23 @@
     background: var(--red);
   }
   .crumbs {
+    position: relative;
     display: flex;
     align-items: center;
     min-width: 0;
     overflow: hidden;
+  }
+  /* The whole path at its natural width, out of sight, so the status bar can fold it by the room it has (#4075). */
+  .crumbs ol.crumbs-measure {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: max-content;
+    visibility: hidden;
+    pointer-events: none;
+  }
+  .crumbs ol.crumbs-measure li {
+    flex: none;
   }
   .crumbs ol {
     display: flex;
@@ -162,7 +175,8 @@
   .status-bar .crumbs button:hover {
     color: var(--text);
   }
-  .status-bar .crumbs button[aria-current] {
+  .status-bar .crumbs button[aria-current],
+  .status-bar .crumbs .crumbs-measure button.current {
     color: var(--text);
     font-weight: 600;
   }

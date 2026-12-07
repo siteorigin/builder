@@ -1,5 +1,16 @@
 import './StatusBar.css';
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FocusEvent, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type FocusEvent,
+  type ReactNode
+} from 'react';
 import {
   Archive,
   ArrowDown,
@@ -287,6 +298,190 @@ function useHealthAnnouncement(quietConflicts: () => boolean, quietSamples?: (co
   });
 }
 
+/** The class a crumb's button takes: the component being edited everywhere, a placed component, one made in this project. */
+const crumbClass = (c: Crumb & { def?: boolean }) =>
+  [c.def && 'def', c.component && 'component', c.component === 'custom' && 'custom'].filter(Boolean).join(' ') || undefined;
+
+/**
+ * Of the path after its first item, how many of the last items fit beside the first and the `…` button in `room`
+ * pixels; every one of them (`Infinity`) when the whole path fits unfolded. `widths` are the items' natural widths in
+ * order, `more` the `…` button's and `gap` the space between items. The selection's parent folds last, and only when
+ * the selection alone fits beside the first item; when nothing fits, the path folds to the selection if the ancestors
+ * that would fold are wider than the `…` button, and the stylesheet's ellipses take the rest.
+ */
+export function pathFit(widths: number[], more: number, gap: number, room: number): number {
+  const span = (ws: number[]) => ws.reduce((a, b) => a + b, 0) + gap * Math.max(0, ws.length - 1);
+  const folded = (keep: number) => span([widths[0], more, ...widths.slice(-keep)]);
+  // A hair of slack, for widths the browser rounds differently from their sum.
+  const fits = (w: number) => w <= room + 0.05;
+  if (fits(span(widths))) return Infinity;
+  for (let keep = widths.length - 2; keep >= 1; keep--) if (fits(folded(keep))) return keep;
+  // Nothing fits. The ancestors shrink and the `…` button does not, so fold to the selection only when the ancestors it
+  // holds are wider than the button itself: a short parent squeezes better than the button that would replace it, and
+  // a long run of ancestors is better reached through the menu than drawn on top of each other.
+  return widths.length > 2 && span(widths) - folded(1) >= more ? 1 : Infinity;
+}
+
+/**
+ * The selected element's path (#4075). Every item shows while the path fits the room the status bar gives it; when it
+ * does not, the items after the first fold into one `…` menu from the top down, so the first item and the selection's
+ * own end of the path stay. A hidden copy of the whole path measures each item as it would draw, and the fold follows
+ * the window, the side panels and the names as they change.
+ */
+function SelectionPath({ crumbs, count }: { crumbs: Array<Crumb & { def?: boolean }>; count: string | null }) {
+  const menu = useMenu();
+  /** The parent elements the open menu offers, as of this render, and the path it was opened from. */
+  const parentRows = useRef<MenuItem[]>([]);
+  const navRef = useRef<HTMLElement>(null);
+  const measureRef = useRef<HTMLOListElement>(null);
+  /** The path's item that last had focus, so focus can follow it into the `…` button when it folds away. */
+  const focused = useRef<HTMLElement | null>(null);
+  const [fit, setFit] = useState(Infinity);
+  const measure = useCallback(() => {
+    const nav = navRef.current;
+    const list = measureRef.current;
+    if (!nav || !list) return;
+    const [more, ...items] = [...list.children].map((el) => el.getBoundingClientRect().width);
+    // The count of layers selected together shares the path's room.
+    const tally = nav.querySelector<HTMLElement>(':scope > .crumbs-count');
+    const style = tally && getComputedStyle(tally);
+    const taken = tally && style ? tally.getBoundingClientRect().width + parseFloat(style.marginLeft) + parseFloat(style.marginRight) : 0;
+    setFit(pathFit(items, more, parseFloat(getComputedStyle(list).columnGap) || 0, nav.getBoundingClientRect().width - taken));
+  }, []);
+  // A path of two has nothing to fold.
+  const keep = crumbs.length > 2 ? Math.max(1, Math.min(fit, crumbs.length - 1)) : crumbs.length - 1;
+  const hidden = crumbs.slice(1, crumbs.length - keep);
+  const shown = hidden.length ? [crumbs[0], null, ...crumbs.slice(-keep)] : crumbs;
+  // What each item selects as well as how it draws: a new selection whose names match the old still renews the buttons.
+  const pathKey = crumbs.map((c) => `${c.ref ? refKey(c.ref) : ''}\u0000${c.label}\u0000${crumbClass(c) ?? ''}`).join('\u0001');
+  // Measured before the browser paints, so a new selection never shows a frame folded for the old one.
+  useLayoutEffect(measure, [measure, pathKey, count]);
+  // The window, a side panel, the count beside the path or a font that loads late (which can change one name's width
+  // and not the whole path's) changes the room or the widths.
+  useEffect(() => {
+    const nav = navRef.current;
+    if (typeof ResizeObserver === 'undefined' || !nav || !measureRef.current) return;
+    const observer = new ResizeObserver(() => measure());
+    for (const el of [nav, ...measureRef.current.children, nav.querySelector(':scope > .crumbs-count')]) if (el) observer.observe(el);
+    return () => observer.disconnect();
+  }, [measure, pathKey, count]);
+  /** Where focus goes from the path when what had it is gone: the `…` button, else the selection's own item. */
+  const pathFocus = () =>
+    navRef.current?.querySelector<HTMLElement>(':scope > ol:not(.crumbs-measure) button.more') ??
+    navRef.current?.querySelector<HTMLElement>('[aria-current]') ??
+    null;
+  const folded = hidden.length;
+  const lastPath = useRef(pathKey);
+  useLayoutEffect(() => {
+    const samePath = lastPath.current === pathKey;
+    lastPath.current = pathKey;
+    const was = focused.current;
+    if (!was || was.isConnected) return;
+    // Gone either way: a later fold must not take focus back for it.
+    focused.current = null;
+    // A focused item that folded away (the path itself unchanged) hands focus to the `…` button that now holds it,
+    // never to the page's body. A new selection's path is select()'s to focus, or whatever chose it.
+    const active = document.activeElement;
+    if (samePath && (!active || active === document.body)) pathFocus()?.focus();
+  }, [folded, pathKey]);
+  // Selecting a crumb can shorten the path under the focused button: keep focus on the path's current item,
+  // or, when the page itself was chosen and the path is gone, on the page preview.
+  const select = (ref: Crumb['ref']) => {
+    const nav = navRef.current;
+    setState({ selection: ref });
+    requestAnimationFrame(() => {
+      const active = document.activeElement;
+      if (!nav || !(nav.contains(active) || !active || active === document.body)) return;
+      (nav.querySelector<HTMLElement>('[aria-current]') ?? document.querySelector<HTMLElement>('main.canvas'))?.focus();
+    });
+  };
+  // The open parent-elements menu reads this each render, so it offers the path as it is now, never an element an
+  // edit has since moved or removed; when the path no longer needs the menu, its button goes and the menu closes.
+  parentRows.current = hidden.map((h, i): MenuItem => ({
+    id: h.ref ? refKey(h.ref) : String(i),
+    label: h.label,
+    icon: h.component ? <Component /> : undefined,
+    hint: h.component === 'custom' ? 'Custom' : undefined,
+    onSelect: () => select(h.ref)
+  }));
+  return (
+    <>
+      <nav
+        className="crumbs grow"
+        aria-label="Selected element"
+        ref={navRef}
+        onFocus={(e) => (focused.current = e.target as HTMLElement)}
+        // Focus moved on (a click elsewhere, a Tab out) rather than its item folding away.
+        onBlur={(e) => {
+          if ((e.target as HTMLElement).isConnected && !e.currentTarget.contains(e.relatedTarget as Node | null)) focused.current = null;
+        }}
+      >
+        <ol>
+          {shown.map((c, i) => (
+            // Keyed by what each item selects, so the overflow button is never reused as a crumb.
+            <li key={c ? (c.ref ? refKey(c.ref) : 'start') : 'more'}>
+              {i > 0 && <ChevronRight aria-hidden="true" />}
+              {c ? (
+                <Tooltip side="top" label={c.full}>
+                  <button
+                    className={crumbClass(c)}
+                    aria-current={i === shown.length - 1 ? 'location' : undefined}
+                    aria-label={c.full !== c.label ? c.full : undefined}
+                    onClick={() => select(c.ref)}
+                  >
+                    {/* A placed component's boundary, plum when it was made in this project. */}
+                    {c.component && <Component className="crumb-mark" aria-hidden="true" />}
+                    {c.label}
+                  </button>
+                </Tooltip>
+              ) : (
+                <Tooltip side="top" label={hidden.map((h) => h.label).join(' › ')}>
+                  <button
+                    className="more"
+                    {...menu.triggerProps()}
+                    aria-label={`${hidden.length} more parent elements`}
+                    onClick={(e) =>
+                      // The path can unfold under the open menu and take this button with it: focus then returns to the
+                      // selection's own item.
+                      menu.openAt(e.currentTarget, () => parentRows.current, 'Parent elements', { returnTo: pathFocus })
+                    }
+                  >
+                    <Ellipsis />
+                  </button>
+                </Tooltip>
+              )}
+            </li>
+          ))}
+        </ol>
+        {/* The whole path as it would draw unfolded, out of sight, of the pointer and of assistive tech: the `…` button
+            first, then each item, so each can be measured whatever the fold. */}
+        <ol className="crumbs-measure" ref={measureRef} aria-hidden="true" inert>
+          <li>
+            <ChevronRight />
+            <button className="more" tabIndex={-1}>
+              <Ellipsis />
+            </button>
+          </li>
+          {crumbs.map((c, i) => (
+            <li key={i}>
+              {i > 0 && <ChevronRight />}
+              <button
+                className={[crumbClass(c), i === crumbs.length - 1 && 'current'].filter(Boolean).join(' ') || undefined}
+                tabIndex={-1}
+              >
+                {c.component && <Component className="crumb-mark" />}
+                {c.label}
+              </button>
+            </li>
+          ))}
+        </ol>
+        {count && <span className="crumbs-count">{count} selected</span>}
+      </nav>
+      {menu.node}
+    </>
+  );
+}
+
 export function StatusBar() {
   const snap = useStore((s) => s.snapshot);
   const runtime = useStore((s) => s.runtime);
@@ -302,10 +497,6 @@ export function StatusBar() {
   // The post writer or the SEO view covers the canvas: no path leads to what is selected under it (#578, #700).
   const covered = useStore((s) => canvasCovered(activeWorkspace(s)));
   const frameReady = useStore((s) => s.frameReady);
-  const menu = useMenu();
-  /** The parent elements the open menu offers, as of this render, and the path it was opened from. */
-  const parentRows = useRef<MenuItem[]>([]);
-  const parentsNav = useRef<HTMLElement | null>(null);
   // The toolbar says when a conflict appears or clears.
   const announce = useHealthAnnouncement(() => true, undefined, true);
   // The preview's button becomes text once it recovers: if it had focus, the Project health count takes it.
@@ -365,29 +556,6 @@ export function StatusBar() {
     : selection && !stylesOpen && !covered
       ? breadcrumb(snap.state, selection)
       : [];
-  // A deep path keeps its first item and the last two (the selection and its parent); the ones between
-  // collapse into one menu button.
-  const hidden = crumbs.length > 4 ? crumbs.slice(1, -2) : [];
-  const shown = hidden.length ? [crumbs[0], null, ...crumbs.slice(-2)] : crumbs;
-  // Selecting a crumb can shorten the path under the focused button: keep focus on the path's current item,
-  // or, when the page itself was chosen and the path is gone, on the page preview.
-  const select = (ref: Crumb['ref'], nav: HTMLElement | null) => {
-    setState({ selection: ref });
-    requestAnimationFrame(() => {
-      const active = document.activeElement;
-      if (!nav || !(nav.contains(active) || !active || active === document.body)) return;
-      (nav.querySelector<HTMLElement>('[aria-current]') ?? document.querySelector<HTMLElement>('main.canvas'))?.focus();
-    });
-  };
-  // The open parent-elements menu reads this each render, so it offers the path as it is now, never an element an
-  // edit has since moved or removed; when the path no longer needs the menu, its button goes and the menu closes.
-  parentRows.current = hidden.map((h, i): MenuItem => ({
-    id: h.ref ? refKey(h.ref) : String(i),
-    label: h.label,
-    icon: h.component ? <Component /> : undefined,
-    hint: h.component === 'custom' ? 'Custom' : undefined,
-    onSelect: () => select(h.ref, parentsNav.current)
-  }));
   // Several layers selected together in Layers: the path is the selection's, and the count says the rest come too.
   const picked = crumbs.length ? liveGroup({ snapshot: snap, selection, layerSet, pageId, definitionMode }) : null;
   const openHealth = () => setState({ modal: { kind: 'health' } });
@@ -464,48 +632,7 @@ export function StatusBar() {
       )}
       {crumbs.length > 0 && <span className="status-sep" aria-hidden="true" />}
       {crumbs.length > 0 ? (
-        <nav className="crumbs grow" aria-label="Selected element">
-          <ol>
-            {shown.map((c, i) => (
-              // Keyed by what each item selects, so the overflow button is never reused as a crumb.
-              <li key={c ? (c.ref ? refKey(c.ref) : 'start') : 'more'}>
-                {i > 0 && <ChevronRight aria-hidden="true" />}
-                {c ? (
-                  <Tooltip side="top" label={c.full}>
-                    <button
-                      className={
-                        [c.def && 'def', c.component && 'component', c.component === 'custom' && 'custom'].filter(Boolean).join(' ') ||
-                        undefined
-                      }
-                      aria-current={i === shown.length - 1 ? 'location' : undefined}
-                      aria-label={c.full !== c.label ? c.full : undefined}
-                      onClick={(e) => select(c.ref, e.currentTarget.closest('nav'))}
-                    >
-                      {/* A placed component's boundary, plum when it was made in this project. */}
-                      {c.component && <Component className="crumb-mark" aria-hidden="true" />}
-                      {c.label}
-                    </button>
-                  </Tooltip>
-                ) : (
-                  <Tooltip side="top" label={hidden.map((h) => h.label).join(' › ')}>
-                    <button
-                      className="more"
-                      {...menu.triggerProps()}
-                      aria-label={`${hidden.length} more parent elements`}
-                      onClick={(e) => {
-                        parentsNav.current = e.currentTarget.closest('nav');
-                        menu.openAt(e.currentTarget, () => parentRows.current, 'Parent elements');
-                      }}
-                    >
-                      <Ellipsis />
-                    </button>
-                  </Tooltip>
-                )}
-              </li>
-            ))}
-          </ol>
-          {picked && <span className="crumbs-count">{groupCount(picked)} selected</span>}
-        </nav>
+        <SelectionPath crumbs={crumbs} count={picked ? groupCount(picked) : null} />
       ) : (
         <span className="grow" aria-hidden="true" />
       )}
@@ -550,7 +677,6 @@ export function StatusBar() {
           <span className="faint">rev {snap.revision}</span>
         </Tooltip>
       )}
-      {menu.node}
     </footer>
   );
 }
