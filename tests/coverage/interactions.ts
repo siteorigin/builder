@@ -3333,7 +3333,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'assets',
     intent: 'Build a gallery from pictures still on disk',
     start: 'Business site, a Gallery selected',
-    routes: ['inspector:Choose images… › Import…', 'drop:Image files on Choose images'],
+    routes: ['inspector:Choose images… › Import…', 'inspector:Drop image files on Choose images'],
     outcome:
       'Pictures imported or dropped on the picker join Assets and come in chosen, within the gallery’s limit; nothing is added until Add images',
     scenario: 'Business starter · none',

@@ -50,7 +50,7 @@ const ENTRY = [
   // The picker as the list editor draws it, following the project as it changes.
   'function Live({ schema, items }) {',
   '  const state = useStore((s) => s.snapshot.state);',
-  '  return h(ImagesPicker, { schema, items, state, onAdd: async (ids) => { window.added = ids; return true; }, onClose: () => {} });',
+  '  return h(ImagesPicker, { schema, items, state, onAdd: async (ids) => { window.added = ids; return true; }, onClose: () => window.unmount() });',
   '}',
   'window.live = (state, schema, items) => {',
   "  flushSync(() => useStore.setState({ screen: 'editor', snapshot: snapshot(state) }));",
@@ -353,16 +353,22 @@ describe.skipIf(!browserInstalled)(
           `(() => { const dt = new DataTransfer(); for (const n of ${JSON.stringify(names)}) dt.items.add(new File(['x'], n, { type: 'image/png' })); document.querySelector('.insp-pick-many').dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true })); })()`
         );
       const addButton = () => page.locator('.insp-pick-foot .btn-primary');
+      const onImport = () => page.evaluate<boolean>("!!document.activeElement?.classList.contains('insp-pick-import')");
+      /** Whether the picker takes files held over it: without this the browser never sends it the drop. */
+      const takesFiles = () =>
+        page.evaluate<boolean>(
+          `(() => { const dt = new DataTransfer(); dt.items.add(new File(['x'], 'a.png', { type: 'image/png' })); const e = new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true }); document.querySelector('.insp-pick-many').dispatchEvent(e); return e.defaultPrevented; })()`
+        );
 
       it('imports from the chooser into an empty library and chooses what arrives', async () => {
         await open([], true);
         const button = page.getByRole('button', { name: 'Import…' });
-        await expect.poll(() => button.evaluate((el) => el === document.activeElement)).toBe(true);
+        await expect.poll(onImport).toBe(true);
         await button.click();
         await expect.poll(imports).toEqual([['/a.png', '/b.png']]);
         await finish('one', 'two');
         await expect.poll(orderNames).toEqual(['Imported one', 'Imported two']);
-        expect(await button.evaluate((el) => el === document.activeElement)).toBe(true);
+        expect(await onImport()).toBe(true);
         expect(await page.evaluate('window.added')).toBeUndefined();
         await addButton().click();
         await expect.poll(() => page.evaluate('window.added')).toEqual(['one', 'two']);
@@ -372,8 +378,11 @@ describe.skipIf(!browserInstalled)(
         await open();
         await page.locator('.insp-pick-grid [role="option"][aria-posinset="1"]').click();
         await page.getByRole('searchbox', { name: 'Search images' }).fill('Picture 05');
+        expect(await takesFiles()).toBe(true);
         await drop('c.png');
         await expect.poll(imports).toEqual([['/dropped/c.png']]);
+        // An image focused meanwhile keeps focus when the search it was found by is cleared.
+        await page.locator('.insp-pick-grid [role="option"]').first().focus();
         expect(await addButton().getAttribute('aria-disabled')).toBe('true');
         await addButton().click({ force: true });
         // A second drop while one is running starts nothing.
@@ -384,6 +393,7 @@ describe.skipIf(!browserInstalled)(
         expect(await page.getByRole('searchbox', { name: 'Search images' }).inputValue()).toBe('');
         expect(await page.evaluate('window.added')).toBeUndefined();
         expect(await addButton().getAttribute('aria-disabled')).toBeNull();
+        await expect.poll(() => page.evaluate("document.activeElement?.getAttribute('role')")).toBe('option');
       });
 
       it('chooses only what the list has room for, and says so', async () => {
@@ -396,13 +406,14 @@ describe.skipIf(!browserInstalled)(
         expect(await page.locator('.insp-pick-unchosen').textContent()).toContain('no room for 2 imported images');
       });
 
-      it('says the files are in Assets when the picker was closed meanwhile', async () => {
-        await open([], true);
+      it('can be cancelled while it imports, and says the files are in Assets', async () => {
+        await open();
         await drop('a.png');
         await expect.poll(imports).toHaveLength(1);
-        await page.evaluate('window.unmount()');
+        await page.getByRole('button', { name: 'Cancel' }).click();
+        await expect.poll(() => page.locator('.insp-pick-many').count()).toBe(0);
         await finish('a');
-        await expect.poll(() => page.evaluate('window.toasts()')).toContain('1 image was added to Assets.');
+        await expect.poll(() => page.evaluate('window.toasts()')).toContain('1 image is in Assets.');
       });
     });
   }

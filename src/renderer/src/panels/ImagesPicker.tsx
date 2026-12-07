@@ -241,7 +241,8 @@ export function ImagesPicker({
       if (!added) return;
       // Closed or moved on from meanwhile: the pictures stay in Assets.
       if (!alive.current) {
-        toast(added.length === 1 ? '1 image was added to Assets.' : `${added.length} images were added to Assets.`, 'info');
+        // "Are in", not "were added": a file matching one already there adds nothing.
+        toast(added.length === 1 ? '1 image is in Assets.' : `${added.length} images are in Assets.`, 'info');
         return;
       }
       const snap = getState().snapshot;
@@ -267,9 +268,16 @@ export function ImagesPicker({
       );
       const joined = next.length - live.length;
       if (joined) setSaid(`${joined} ${joined === 1 ? 'image' : 'images'} imported and chosen.`);
-      // A search or series chosen before would hide what just arrived.
+      // A search or series chosen before would hide what just arrived. Clearing it draws the grid again, so focus on
+      // one of its images moves to the new grid's.
+      const inGrid = !!document.activeElement?.closest('.insp-pick-grid') && !!root.current?.contains(document.activeElement);
       setQ('');
       series.choose('');
+      if (inGrid)
+        requestAnimationFrame(() => {
+          if (!root.current?.contains(document.activeElement))
+            root.current?.querySelector<HTMLElement>('.insp-pick-tile[tabindex="0"]')?.focus();
+        });
     } finally {
       importRun.current = false;
       if (alive.current) setImporting(false);

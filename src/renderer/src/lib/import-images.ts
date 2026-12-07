@@ -2,6 +2,9 @@ import { api, getState, setState, toast } from '../store';
 import { trackApply, type ApplyOutcome } from './pending';
 import { assetArrived, reviewImport } from './import-review';
 
+/** Longer than the usual wait: a record not here yet would be left out of the choice without a word. */
+const ARRIVAL_MS = 15_000;
+
 /**
  * Import pictures from disk (through the file chooser when no `paths` are given) into Assets, as Assets does, and give
  * back the images that arrived, in the order of their files; one already in the library is among them. Null when nothing
@@ -32,7 +35,7 @@ export async function importImages(paths: string[] | undefined, wanted: () => bo
   const { opening } = plan.choices;
   // The new records reach this window with the next snapshot. Each is waited for: a file already in the library is
   // listed before the new ones arrive.
-  await Promise.all(r.assetIds.map((id) => assetArrived(id, opening)));
+  await Promise.all(r.assetIds.map((id) => assetArrived(id, opening, ARRIVAL_MS)));
   const snap = getState().snapshot;
   if (snap?.workspaceKey !== opening) return null;
   const assets = snap.state.assets.assets;
