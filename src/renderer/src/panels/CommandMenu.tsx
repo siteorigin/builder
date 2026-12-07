@@ -121,7 +121,6 @@ import { platformKeys } from './CopyPaste';
 import { pageChoices, matchesWords, matchesNear, commandText, exactDetailFirst, isAddress } from '../lib/page-switch';
 import { fold, folded } from '@shared/fold';
 import { Runs } from '../components/ListText';
-import { VIEWPORT_PRESETS } from '@shared/styles';
 import { runCanvasCommand } from '../lib/canvas-commands';
 import { LucideIcon } from '../components/InsertIcon';
 import { openContentMatch } from './FindReplace';
