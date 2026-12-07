@@ -43,7 +43,7 @@ const PAGE = `<main id="page">${sections(['a', 'b', 'c'])}</main>
 <div style="display: contents" data-so-ctx="page:p" data-so-node="card" data-so-code="true"><div class="inner"><span class="so-slot-empty" data-so-editor-only="" data-so-slot-empty="body" data-so-slot-ctx="page:p" data-so-slot-node="card"><strong>Body</strong></span></div></div>
 <div style="display: contents" data-so-ctx="page:p" data-so-node="split" data-so-code="true"><div class="cols"><div class="col left">${card('k1')}</div><div class="col right">${card('k2')}</div></div></div>
 <div style="display: contents" data-so-ctx="page:p" data-so-node="dup" data-so-code="true"><div class="near"><section data-so-ctx="page:p" data-so-node="k4">k4</section><div class="phone" style="display: none">${slotMark('dup', 'body')}</div></div><div class="desk">${slotMark('dup', 'body')}</div></div>
-<div class="resp"><div class="desk2"><p data-so-ctx="page:p" data-so-node="k3">k3</p></div><div class="phone2" style="display: none"><p data-so-ctx="page:p" data-so-node="k3">k3</p></div></div>`;
+<div class="resp"><div class="phone2" style="display: none"><p data-so-ctx="page:p" data-so-node="k3">k3 phone</p></div><div class="desk2"><p data-so-ctx="page:p" data-so-node="k3">k3 desk</p></div></div>`;
 
 const HOST = `<!doctype html><title>host</title>
 <iframe name="so-test" src="/frame" style="width:800px;height:900px;border:0;display:block"></iframe>
@@ -188,7 +188,7 @@ describe.skipIf(!browserInstalled)('the page’s side of a move dropped on the c
     expect(await leftovers()).toBe(0);
     // The later revision there before the save's answer: the answer ends it.
     await moveA();
-    await send('revision', { revision: revision + 4 });
+    await send('revision', { revision: revision + 5 });
     expect(await shown('#page section')).toEqual(['b', 'a*', 'c']);
     await send('movePreview', { id: `m${n}`, handoff: revision + 3 });
     expect(await leftovers()).toBe(0);
@@ -219,9 +219,9 @@ describe.skipIf(!browserInstalled)('the page’s side of a move dropped on the c
         gradient: copy.querySelector('linearGradient').id,
         fill: copy.querySelector('rect').getAttribute('fill'),
         src: copy.querySelector('iframe').getAttribute('src'),
-        // Its radio button is in no group or form, so the page's own stays checked, and its button and label are of its
-        // own dialog and control.
-        radio: copy.querySelector('input').hasAttribute('name'),
+        // Its radio button keeps its name but is in the bridge's own form, so the page's own stays checked, and its button
+        // and label are of its own dialog and control.
+        radio: copy.querySelector('input').name + ' in ' + copy.querySelector('input').form.id,
         checked: doc.querySelector('[data-so-move-hidden] input').checked,
         controls: copy.querySelector('button').getAttribute('aria-controls'),
         dialog: copy.querySelector('dialog').id,
@@ -234,12 +234,14 @@ describe.skipIf(!browserInstalled)('the page’s side of a move dropped on the c
       gradient: 'g--so-move',
       fill: 'url(#g--so-move)',
       src: null,
-      radio: false,
+      radio: 'pick in so-move-form',
       checked: true,
       controls: 'dlg--so-move',
       dialog: 'dlg--so-move',
       label: 'pickc--so-move'
     });
+    await send('movePreview', { id: `m${n}`, clear: true });
+    expect(await inFrame(`return !!doc.getElementById('so-move-form');`)).toBe(false);
   });
 
   it('lands beside the one card of another slot, outside that card’s link, and leaves with its own link', async () => {
@@ -281,6 +283,8 @@ describe.skipIf(!browserInstalled)('the page’s side of a move dropped on the c
   it('shows an element the page shows in two layouts once where it lands, both hidden where they were', async () => {
     await send('movePreview', { id: `m${++n}`, at: 0, to: [d('k3')], from: [], into: d('box'), out: null });
     expect(await shown('#box p')).toEqual(['k3*']);
+    // Copied from the one the page shows, though the hidden one comes first.
+    expect(await inFrame(`return doc.querySelector('#box [data-so-move-copy]').textContent;`)).toBe('k3 desk');
     expect(await shown('.resp p')).toEqual([]);
     // Placed once, not again on every pass over the page.
     await settle();
@@ -295,7 +299,9 @@ describe.skipIf(!browserInstalled)('the page’s side of a move dropped on the c
     await settle();
     expect(await shown('#box section')).toEqual(['b*']);
     await send('movePreview', { id: `m${n}`, clear: true });
-    // A keyed list moving b ahead of the hidden a shows the move itself: the copy goes.
+    // A keyed list moving b ahead of the hidden a (past the anchor its framework keeps after it) shows the move itself:
+    // the copy goes.
+    await inFrame(`doc.querySelector('#page > section[data-so-node="a"]').after(doc.createComment('anchor'));`);
     await moveA();
     await inFrame(
       `const main = doc.getElementById('page'); main.insertBefore(main.querySelector('section[data-so-node="b"]'), main.firstChild);`
@@ -320,6 +326,30 @@ describe.skipIf(!browserInstalled)('the page’s side of a move dropped on the c
     expect(await shown('#rows li')).toEqual(['y', 'x*', 'y', 'x*', 'y', 'x*']);
   });
 
+  it('keeps the copy through text rewritten beside it and a list rewritten around it', async () => {
+    await moveA();
+    // A clock beside the hidden element, its text replaced many times over: nothing the move placed has moved.
+    await inFrame(`
+      let t = doc.createTextNode('0');
+      doc.querySelector('#page > section[data-so-node="a"]').after(t);
+      for (let i = 1; i <= 30; i++) {
+        const next = doc.createTextNode(String(i));
+        t.replaceWith(next);
+        t = next;
+        await new Promise((r) => setTimeout(r));
+      }
+    `);
+    expect(await shown('#page section')).toEqual(['b', 'a*', 'c']);
+    // Rendered twice where it lands, the list's own elements kept and the copy dropped: it is placed again each time.
+    for (let i = 0; i < 2; i++) {
+      await inFrame(
+        `const main = doc.getElementById('page'); main.replaceChildren(...[...main.children].filter((el) => !el.hasAttribute('data-so-move-copy')));`
+      );
+      await settle();
+      expect(await shown('#page section')).toEqual(['b', 'a*', 'c']);
+    }
+  });
+
   it('gives up on a page that takes the copy away, rather than put it back for ever', async () => {
     await inFrame(`
       window.taken = 0;
@@ -330,8 +360,8 @@ describe.skipIf(!browserInstalled)('the page’s side of a move dropped on the c
     `);
     await moveA();
     const taken = await inFrame<number>(`window.keeper.disconnect(); return window.taken;`);
-    // Placed once more, in case the page had rendered only where it lands, then left.
-    expect(taken).toBe(2);
+    // Placed again twice, in case the page had rendered only where it lands, then left.
+    expect(taken).toBe(3);
     expect(await shown('#page section')).toEqual(['a', 'b', 'c']);
     expect(await leftovers()).toBe(0);
   });
@@ -359,6 +389,14 @@ describe.skipIf(!browserInstalled)('the page’s side of a move dropped on the c
     await settle();
     expect(await leftovers()).toBe(0);
     await inFrame(`history.pushState({}, '', '/frame'); dispatchEvent(new Event('siteorigin:navigated'));`);
+
+    // A carousel keeps the hidden element aside, out of the page, when the move ends: back in the page, it shows.
+    await moveA();
+    await inFrame(`window.aside = doc.createDocumentFragment(); window.aside.append(doc.querySelector('[data-so-move-hidden]'));`);
+    await settle();
+    await send('movePreview', { id: `m${n}`, clear: true });
+    await inFrame(`doc.getElementById('page').prepend(window.aside);`);
+    expect(await shown('#page section')).toEqual(['a', 'b', 'c']);
   });
 
   it('lands in an empty slot in place of its placeholder, and in an empty container without its empty frame', async () => {

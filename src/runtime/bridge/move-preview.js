@@ -21,25 +21,34 @@ export const MOVE_SHOW_MS = 15000;
 export const MOVE_HANDOFF_MS = 1000;
 /** How many times a move is shown again over a page that keeps changing around it before the page is left as it is. */
 const MOVE_TRIES = 20;
-/** Form controls, which a copy keeps out of every form and radio group: it has no name and names no form. */
+/**
+ * Form controls, which a copy keeps out of the page's forms and radio groups: each belongs to the bridge's own hidden
+ * form (MOVE_FORM), keeping its name for the page's styles.
+ */
 const CONTROLS = new Set(['button', 'fieldset', 'input', 'object', 'output', 'select', 'textarea']);
-/** Through the prototype: a form's control named "closest" or "matches" would hide the form's own. */
+const MOVE_FORM = 'so-move-form';
+/** How many times the page may take a copy away from one place before the move ends there (see reconcileMove). */
+const MOVE_LOSSES = 2;
+/** Through the prototype: a form's control named "closest", "matches" or a sibling would hide the form's own. */
 const CLOSEST = Element.prototype.closest;
 const MATCHES = Element.prototype.matches;
+const PREV = Object.getOwnPropertyDescriptor(Element.prototype, 'previousElementSibling').get;
+const NEXT = Object.getOwnPropertyDescriptor(Element.prototype, 'nextElementSibling').get;
 const inCopy = (el) => !!CLOSEST.call(el, `[${MOVE_COPY}]`);
 /** Attributes naming other elements by id, which a copy's own renamed ids are named by. */
 const ID_REFS = ['aria-controls', 'aria-describedby', 'aria-labelledby', 'aria-owns', 'aria-activedescendant', 'for', 'list'];
 
 /**
  * The move being shown, or null: { id, to, at, from, into, out, navigationId, shown: [{ copy, dest, before, hidden,
- * spots, into }], count, tries, lost, until, timer, grace }.
+ * spots, into }], copies, count, tries, lost, until, timer, grace }.
  * `to` is the list it lands in as it reads once saved, as the page finds each of its elements (null for one it shows
  * none of), the moved one at `at`; `from` the list it leaves, when that is another one; `into` and `out` what holds
  * those (null for the owner's top level; a placement's slot is found by its empty placeholder). `shown` is what is on
  * the page for it: for each copy of the element the page shows (one in every row of a list it is repeated in), the copy,
- * where it put it, and the page's own elements it hides with where each of those was. `count` is how many of the
- * element the page showed when it was placed, `tries` how many times it has been placed, `lost` the places the page
- * took a copy away from, and `navigationId` the page it was shown on.
+ * where it put it, and the page's own elements it hides, with the elements beside each of those and the copy
+ * (`spots`). `copies` are the copies it shows, `count` how many of the element the page showed when they were placed,
+ * `tries` how many times they have been placed, `lost` the places the page took a copy away from and how often, and
+ * `navigationId` the page it was shown on.
  */
 let move = null;
 
@@ -68,20 +77,20 @@ function unitIn(el, parent) {
   return n;
 }
 /**
- * Of `els`, the one nearest `el` on the page (inside the same copy of what repeats them). For an `el` the page shows,
- * one it shows too wherever it is, before one it hides at this width (a component that shows a slot in a desktop and
- * a phone layout).
+ * Of `els`, the one nearest `el` on the page (inside the same copy of what repeats them), and of two as near, one the
+ * page shows at this width before one it hides (a component that shows a slot in a desktop and a phone layout). With
+ * `showing`, where a move lands from elsewhere, one the page shows wins wherever it is.
  */
-function nearest(els, el, shown) {
+function nearest(els, el, showing) {
   if (els.length < 2) return els[0] || null;
-  const showing = shown ? els.filter((c) => rectOf(c)) : [];
+  const shownEls = els.filter((c) => rectOf(c));
   let best = null;
-  let depth = -1;
-  for (const c of showing.length ? showing : els) {
-    const d = ancestors(shared([c, el])).length;
-    if (d > depth) {
+  let score = -1;
+  for (const c of showing && shownEls.length ? shownEls : els) {
+    const d = ancestors(shared([c, el])).length * 2 + (shownEls.includes(c) ? 1 : 0);
+    if (d > score) {
       best = c;
-      depth = d;
+      score = d;
     }
   }
   return best;
@@ -92,10 +101,10 @@ function outer(el) {
   for (let p = n.parentNode; p && p.nodeType === 1 && MATCHES.call(p, '.so-action:not([data-so-node])'); p = p.parentNode) n = p;
   return n;
 }
-/** The node after `n`, past any of the bridge's copies. */
-function nextOf(n) {
-  let s = n.nextSibling;
-  while (s && s.nodeType === 1 && s.hasAttribute(MOVE_COPY)) s = s.nextSibling;
+/** The element before or after `el` (`step`: PREV or NEXT), past the copies the move shows. */
+function besideOf(m, el, step) {
+  let s = step.call(el);
+  while (s && m.copies.has(s)) s = step.call(s);
   return s;
 }
 /** Whether each of `els` comes after the one before it on the page. */
@@ -111,18 +120,19 @@ function inOrder(els) {
  */
 function planFor(m, a, ownOf) {
   const items = itemsOf(a);
-  const shown = !!rectOf(a);
+  // Where it lands from another list, the page's showing of that list, for an element the page shows.
+  const showing = !m.same && !!rectOf(a);
   // The same row's elements: the moved one's siblings share the rows of the lists around them.
-  const find = (d) => {
+  const find = (d, lands) => {
     const els = d ? ownOf(d).filter((el) => itemsOf(el) === items) : [];
-    return els.length ? nearest(els, a, shown) : null;
+    return els.length ? nearest(els, a, lands && showing) : null;
   };
-  const holder = (h) => (h && h.slot === undefined ? find(h) : null);
+  const holder = (h, lands) => (h && h.slot === undefined ? find(h, lands) : null);
   const at = m.at;
-  const els = m.to.map((d, i) => (i === at ? a : find(d)));
+  const els = m.to.map((d, i) => (i === at ? a : find(d, true)));
   const peers = els.filter((el, i) => el && i !== at);
-  const into = holder(m.into);
-  const slotMark = m.into && m.into.slot !== undefined ? placeholderFor(m, a, items, shown) : null;
+  const into = holder(m.into, true);
+  const slotMark = m.into && m.into.slot !== undefined ? placeholderFor(m, a, items, showing) : null;
   // The parent the list's elements sit in, read from those it shows; an empty container is its own. One element alone
   // sits in its container, or (a placement's slot, which has no element of its own) beside its own wrapper.
   const listParent = (shownEls, box) => {
@@ -165,25 +175,30 @@ function planFor(m, a, ownOf) {
     before = null;
   } else return null;
   // What it moves out of: the element, with any wrapper of its own in the list it leaves.
-  const from = m.same ? els.filter(Boolean) : (m.from || []).map(find).filter(Boolean).concat(a);
-  const source = m.same ? target : listParent(from, holder(m.out));
+  const from = m.same
+    ? els.filter(Boolean)
+    : (m.from || [])
+        .map((d) => find(d, false))
+        .filter(Boolean)
+        .concat(a);
+  const source = m.same ? target : listParent(from, holder(m.out, false));
   const unit = source && source.contains(a) ? unitIn(a, source) : a;
   if (!unit || unit === dest || unit.contains(dest) || (before && unit.contains(before))) return null;
   // Beside the others it lands among, never around one of them.
   if (peers.some((el) => unit.contains(el))) return null;
   return { unit, dest, before: before || null, slotMark, into: next || prev || slotMark ? null : into };
 }
-function placeholderFor(m, a, items, shown) {
+function placeholderFor(m, a, items, showing) {
   const sel = `[data-so-slot-empty="${cssEscape(m.into.slot)}"][data-so-slot-ctx="${cssEscape(m.into.ctx)}"][data-so-slot-node="${cssEscape(m.into.node)}"]`;
   const marks = [...document.querySelectorAll(sel)].filter((el) => (el.getAttribute('data-so-slot-items') || '') === items && !inCopy(el));
-  return marks.length ? nearest(marks, a, shown) : null;
+  return marks.length ? nearest(marks, a, showing) : null;
 }
 
 /**
  * A copy of `unit` to show in its place: nothing in it plays or loads (a video, a map's frame), the ids in it are its
  * own, so a picture's gradient or symbol, or a button's dialog, inside it is found in it rather than in the hidden
- * element, and its form controls are in no form or radio group, so a checked one never unchecks the page's own and a
- * form sends nothing of it.
+ * element, and its form controls are in the bridge's own form, so a checked one never unchecks the page's own and no
+ * form of the page sends or checks it.
  */
 function copyOf(unit) {
   const copy = unit.cloneNode(true);
@@ -201,8 +216,14 @@ function copyOf(unit) {
       el.setAttribute('preload', 'none');
     }
     if (CONTROLS.has(tag)) {
-      el.removeAttribute('name');
-      el.removeAttribute('form');
+      // The form they belong to, in the page before they are.
+      if (!document.getElementById(MOVE_FORM)) {
+        const form = document.createElement('form');
+        form.id = MOVE_FORM;
+        form.hidden = true;
+        document.body.append(form);
+      }
+      el.setAttribute('form', MOVE_FORM);
     }
     if (el.id) {
       renamed.set(el.id, `${el.id}--so-move`);
@@ -231,17 +252,17 @@ function copyOf(unit) {
 function project(m, plan) {
   const copy = copyOf(plan.unit);
   plan.dest.insertBefore(copy, plan.before);
+  m.copies.add(copy);
   const hidden = [plan.unit, ...plan.also, ...(plan.slotMark ? [plan.slotMark] : [])];
   for (const el of hidden) el.setAttribute(MOVE_HIDDEN, '');
   if (plan.into) plan.into.setAttribute(MOVE_INTO, '');
-  const spots = hidden.map((el) => ({ parent: el.parentNode, next: nextOf(el) }));
-  m.shown.push({ copy, dest: plan.dest, before: plan.before, hidden, spots, into: plan.into });
+  m.shown.push({ copy, dest: plan.dest, before: plan.before, hidden, spots: [], into: plan.into });
 }
+/** Where an element stands: its parent and the elements beside it (text a page rewrites beside it never moves it). */
+const spotOf = (m, el) => ({ parent: el.parentNode, prev: besideOf(m, el, PREV), next: besideOf(m, el, NEXT) });
+const sameSpot = (a, b) => a.parent === b.parent && a.prev === b.prev && a.next === b.next;
 /** Whether a copy and what it hides are where the move put them. */
-const inPlace = (s) =>
-  s.copy.parentNode === s.dest &&
-  nextOf(s.copy) === s.before &&
-  s.hidden.every((el, i) => el.parentNode === s.spots[i].parent && nextOf(el) === s.spots[i].next);
+const inPlace = (m, s) => [s.copy, ...s.hidden].every((el, i) => sameSpot(spotOf(m, el), s.spots[i]));
 /**
  * Take every copy and mark off the page: those it made, wherever the page has put them since (a looping carousel
  * that keeps a slide aside), and any the page's own script copied with an element.
@@ -253,6 +274,8 @@ function unproject(m) {
     if (s.into) s.into.removeAttribute(MOVE_INTO);
   }
   m.shown = [];
+  m.copies = new Set();
+  document.getElementById(MOVE_FORM)?.remove();
   for (const el of document.querySelectorAll(`[${MOVE_COPY}]`)) el.remove();
   for (const el of document.querySelectorAll(`[${MOVE_HIDDEN}]`)) el.removeAttribute(MOVE_HIDDEN);
   for (const el of document.querySelectorAll(`[${MOVE_INTO}]`)) el.removeAttribute(MOVE_INTO);
@@ -277,9 +300,9 @@ export function endMove() {
  * added) or moved any of it, the page is read afresh: a copy of the element it shows where the move puts it needs no
  * copy, and one it still shows where it was is copied again; when none needs one, the move is over. Run before the
  * page is painted, so the page never shows the element twice or back where it was. A copy the page takes away while
- * leaving what it hid alone is placed again once (the page rendered only where it lands); taken away again from the
- * same place, the page keeps only its own elements there (a script that does), and the move ends rather than be put
- * back for ever. Another page arriving in place ends it too.
+ * leaving what it hid alone is placed again (the page rendered only where it lands); taken away from the same place
+ * more than MOVE_LOSSES times, the page keeps only its own elements there (a script that does), and the move ends
+ * rather than be put back for ever. Another page arriving in place ends it too.
  */
 export function reconcileMove() {
   const m = move;
@@ -287,9 +310,12 @@ export function reconcileMove() {
   if (bridge.navigationId !== m.navigationId) return endMove();
   const kept = m.shown.length > 0 && m.shown.every((s) => s.hidden.every((el) => el.isConnected));
   const lost = kept ? m.shown.filter((s) => !s.copy.isConnected) : [];
-  if (lost.some((s) => m.lost.some((l) => l.dest === s.dest && l.before === s.before))) return endMove();
-  for (const s of lost) m.lost.push({ dest: s.dest, before: s.before });
-  if (kept && !lost.length && m.shown.every(inPlace) && own(m.to[m.at]).length === m.count) return;
+  for (const s of lost) {
+    const at = m.lost.find((l) => l.dest === s.dest && l.before === s.before);
+    if (!at) m.lost.push({ dest: s.dest, before: s.before, times: 1 });
+    else if (++at.times > MOVE_LOSSES) return endMove();
+  }
+  if (kept && !lost.length && m.shown.every((s) => inPlace(m, s)) && own(m.to[m.at]).length === m.count) return;
   if (++m.tries > MOVE_TRIES) return endMove();
   unproject(m);
   // Each element of the lists is looked up once a pass, however many rows repeat it.
@@ -315,6 +341,8 @@ export function reconcileMove() {
     } else same.also.push(plan.unit);
   }
   for (const plan of plans) project(m, plan);
+  // Where each stands once every copy is in.
+  for (const s of m.shown) s.spots = [s.copy, ...s.hidden].map((el) => spotOf(m, el));
   if (!m.shown.length) return endMove();
   scheduleRects();
 }
@@ -370,6 +398,7 @@ export function movePreviewMessage(p, current) {
     out: holderOf(p.out),
     navigationId: bridge.navigationId,
     shown: [],
+    copies: new Set(),
     count: 0,
     tries: 0,
     lost: [],
