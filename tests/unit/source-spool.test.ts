@@ -130,7 +130,9 @@ describe('writing a picture as it arrives (#4329)', () => {
         yield Buffer.alloc(4, 1);
       }
     }
-    await expect(spool.write(0, endless(), 10)).rejects.toBeInstanceOf(SpoolSizeError);
+    const over = spool.write(0, endless(), 10);
+    await expect(over).rejects.toThrow(/larger than it said/);
+    await expect(over).rejects.toBeInstanceOf(SpoolSizeError);
     expect(asked).toBe(3);
     await expect(spool.write(1, pieces(Buffer.from('short')), 9)).rejects.toThrow(/smaller than it said/);
     await expect(spool.write(1, pieces(Buffer.from('short')), 9)).rejects.toBeInstanceOf(SpoolSizeError);
