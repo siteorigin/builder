@@ -145,7 +145,7 @@ export function embedFrameSvelte(instrument = false): string {
 	<div class={['so-embed', 'so-embed--empty', className]} data-so-editor-only="">
 		<p class="so-embed__message">
 			{String(url ?? '').trim()
-				? 'This isn’t an HTTPS address or embed code with one <iframe>, so visitors won’t see anything here. Check it in the inspector.'
+				? 'This address can’t be embedded, so visitors won’t see anything here. The inspector says why.'
 				: 'Nothing embedded yet. Paste the address or embed code of a booking calendar, player or form in the inspector. Visitors won’t see this box.'}
 		</p>
 	</div>`
