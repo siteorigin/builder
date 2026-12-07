@@ -57,8 +57,9 @@ const store = (await load('../../src/renderer/src/store')) as {
   setViewport: (w: number) => void;
   setZoom: (z: number | 'fit') => void;
   projectHistory: (action: 'undo' | 'redo', repeat?: boolean) => void;
-  noteInput: () => void;
+  noteInput: (e?: { isTrusted: boolean }) => void;
   interruptHistory: () => void;
+  historyInterruptions: () => number;
   getConfirm: () => { title: string; body: string; subject?: string; confirmLabel: string; resolve: (ok: boolean | null) => void } | null;
   confirmDialog: (req: { title: string; body: string; confirmLabel: string }) => Promise<boolean | null>;
   pendingConfirms: () => ReadonlyArray<{ title: string }>;
@@ -67,7 +68,7 @@ const store = (await load('../../src/renderer/src/store')) as {
 };
 const { saveNow } = (await load('../../src/renderer/src/lib/leave')) as { saveNow: () => Promise<void> };
 const pending = (await load('../../src/renderer/src/lib/pending')) as {
-  trackApply: (p: Promise<{ ok: boolean }>) => void;
+  trackApply: (p: Promise<{ ok: boolean }>, begun?: boolean) => void;
   setDraft: (key: string, on: boolean) => boolean;
   savesInFlight: () => number;
   isSettling: () => boolean;
@@ -808,6 +809,32 @@ describe('Separate presses of Undo or Redo in quick succession (#4058)', () => {
     store.projectHistory('undo');
     await step(12, 4);
     expect(sent).toEqual(['undo', 'undo', 'undo']);
+  });
+
+  it('counts every change started, for a press still saving the post writer’s typing first, but no change of its own', () => {
+    const count = store.historyInterruptions();
+    // Text typed earlier being saved, and Undo and Redo themselves, start no change.
+    pending.trackApply(Promise.resolve({ ok: true }), false);
+    // Nor does input the editor dispatches itself (filling a search box).
+    store.noteInput({ isTrusted: false });
+    expect(store.historyInterruptions()).toBe(count);
+    pending.trackApply(Promise.resolve({ ok: true }));
+    expect(store.historyInterruptions()).toBe(count + 1);
+    store.noteInput({ isTrusted: true });
+    pending.setDraft('field-2', true);
+    // Leaving the project (lib/leave prepareToLeave).
+    store.interruptHistory();
+    expect(store.historyInterruptions()).toBe(count + 4);
+  });
+
+  it('keeps the presses waiting through input the editor dispatches itself', async () => {
+    open('opening#a');
+    at(10, applied(6));
+    store.projectHistory('undo');
+    store.projectHistory('undo');
+    store.noteInput({ isTrusted: false });
+    await step(11, 5);
+    expect(sent).toEqual(['undo', 'undo']);
   });
 
   it('drops the presses waiting when another change shows before the step’s reply says where it left the project', async () => {

@@ -1731,7 +1731,7 @@ export function trackHistory<T extends ApplyResult | null | undefined>(start: ()
       ok: !r || r.ok || r.error?.code === 'INVALID_ARGUMENT' || (!!press?.guarded && r.error?.code === 'STALE_REVISION'),
       message: r?.error?.message
     })),
-    !!press
+    !press
   );
   return run;
 }
@@ -1776,23 +1776,26 @@ function dropPresses() {
   pressesLanded = null;
 }
 
+/** Counts interruptHistory: a press made before a count moved (one still saving the writer's typing first) is dropped. */
+let interruptions = 0;
+export const historyInterruptions = () => interruptions;
+
 /**
  * The author started a change (an edit on its way, text typed, a control changed), or the project is being left: the
  * presses waiting are dropped, and so are presses made until the step on its way is done, so none made before the
  * change is taken after it (#4058). The next press after that step starts from History as it then stands.
  */
 export function interruptHistory() {
+  interruptions++;
   dropPresses();
   historyQueue = null;
 }
 onEditBegun(interruptHistory);
 
-/** Counts the author's typing and changes to controls anywhere in the editor (noteInput). */
-let inputsMade = 0;
-export const inputCount = () => inputsMade;
-/** The author typed into a field or changed a control (an `input` event, which a change made by the editor never fires). */
-export function noteInput() {
-  inputsMade++;
+/** The author typed into a field or changed a control (an `input` event they made: one the editor dispatches itself,
+ *  filling a search box, is none). */
+export function noteInput(e?: Event) {
+  if (e && !e.isTrusted) return;
   interruptHistory();
 }
 
@@ -1824,7 +1827,7 @@ function releaseHistory() {
 export function projectHistory(action: 'undo' | 'redo', repeat = false) {
   if (historyBusy) {
     if (repeat || !historyQueue) return;
-    if (!historyQueue.length) trackApply(new Promise<ApplyOutcome>((r) => (pressesLanded = () => r({ ok: true }))), true);
+    if (!historyQueue.length) trackApply(new Promise<ApplyOutcome>((r) => (pressesLanded = () => r({ ok: true }))), false);
     historyQueue.push(action);
     return;
   }

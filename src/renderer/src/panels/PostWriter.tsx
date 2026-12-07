@@ -85,7 +85,7 @@ import {
   getState,
   markDraft,
   projectHistory,
-  inputCount,
+  historyInterruptions,
   setState,
   toast,
   toggleFocusWriting,
@@ -860,13 +860,15 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
             { unsent }
           );
           // Followed as a save in flight: Save and leaving the project wait for it. Several steps refused together are
-          // saved again one at a time, which says which one could not be.
+          // saved again one at a time, which says which one could not be. Text typed before now is no change started
+          // now: the typing itself said so (an input event), and an Undo that saves it first goes on after it.
           trackApply(
             outcome.then((o) =>
               o.kind === 'applied' || o.kind === 'unchanged' || (o.kind === 'failed' && o.refused && steps.length > 1)
                 ? { ok: true }
                 : { ok: false, message: o.kind === 'failed' ? o.message : undefined }
-            )
+            ),
+            false
           );
           const o = await outcome;
           await committed.catch(() => undefined);
@@ -1159,12 +1161,12 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     const el = root.current;
     caretAfterHistory.current = el ? caretIn(el) : null;
     const typed = draft.changes;
-    const inputs = inputCount();
+    const interruptions = historyInterruptions();
     const saved = await draft.flush();
     if (!saved && draft.dirty) return;
-    // A change made after the press (typing saved with what came before it, a control changed elsewhere) is never what
-    // the press takes back (#4058).
-    if (draft.changes !== typed || inputCount() !== inputs) return;
+    // A change made after the press (typing saved with what came before it, a change started elsewhere, the project
+    // being left) is never what the press takes back (#4058).
+    if (draft.changes !== typed || historyInterruptions() !== interruptions) return;
     draft.newStep();
     projectHistory(action, repeat);
   }
