@@ -133,9 +133,13 @@ export function VercelHost({
   // The saved token a read of the sites found refused: held until a read or a token takes it, so a replacement being
   // tested or called off still shows it refused.
   const [listRefused, setListRefused] = useState(false);
-  // A connection Vercel accepted just now, shown next: the projects read for it say which targets publish with it again,
-  // as Check again's do. Connected again after a disconnect, it is the one a refused target names (#4428).
-  const keptNow = useRef(false);
+  /**
+   * A connection Vercel accepted just now: a target that publishes with it is no longer held as refused, as Cloudflare's
+   * and Netlify's are. Connected again after a disconnect, it is the connection a refused target names (#4428).
+   */
+  const accepted = (id: string | undefined) => {
+    if (id) for (const m of HOSTING_PUBLISH_MODES) if (bindingsNow.current[m]?.connectionId === id) refusedNow.current(false, m);
+  };
 
   /** Read the projects; `retry`: Try again, whose answer says whether Vercel takes a token it refused again. */
   const load = useCallback(
@@ -208,11 +212,7 @@ export function VercelHost({
     setScope('');
     setPicked('');
     if (!connectionId) setName(null);
-    else {
-      const retry = keptNow.current;
-      keptNow.current = false;
-      void load(retry);
-    }
+    else void load();
   }, [connectionId, load]);
 
   useEffect(() => {
@@ -310,10 +310,9 @@ export function VercelHost({
         if (r.connectionId) who.choose(r.connectionId);
         who.setAdding(false);
         if (replacing) setListRefused(false);
-        // A token in place of a refused one, or the account shown connected again: its projects say which teams it
-        // reaches, and only their targets go out again. Another account's is read so once it is shown.
-        if (replacing || r.connectionId === connectionId) void loadRef.current(true);
-        else if (r.connectionId) keptNow.current = true;
+        // A token in place of a refused one: its projects say which teams it reaches, and only their targets go out again.
+        if (replacing) void loadRef.current(true);
+        else accepted(r.connectionId);
         setReplacing(false);
         focusNext.current = 'scope';
         setVerified('The token works.');
@@ -336,10 +335,9 @@ export function VercelHost({
     who.setAdding(false);
     focusNext.current = 'scope';
     setVerified('Signed in.');
-    // The same connection shown still: nothing else reads its projects again. Either way, the projects read for it say
-    // which targets publish with it again (#4428).
-    if (r.connectionId && r.connectionId === connectionId) void loadRef.current(true);
-    else if (r.connectionId) keptNow.current = true;
+    accepted(r.connectionId);
+    // The same connection shown still: nothing else reads its projects again.
+    if (r.connectionId && r.connectionId === connectionId) void loadRef.current();
     void refresh();
   };
 

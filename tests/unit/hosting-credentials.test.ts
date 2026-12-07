@@ -759,14 +759,14 @@ describe('the hosting credential store', () => {
     );
     expect([both.id, fewer.id]).not.toContain(partial.id);
     await store.forget(partial.id);
-    // The latest forgotten first: the token reaching only acc-a was forgotten after the one reaching both.
+    // The one that reached exactly the same accounts first, though the token reaching only acc-a was forgotten after it.
     const again = await store.connect('cloudflare', 'Studio', { kind: 'token', token: VERCEL }, { reach: ['acc-a', 'acc-b'] });
-    expect(again.id).toBe(fewer.id);
+    expect(again.id).toBe(both.id);
     await store.forget(again.id);
-    // Two to take back: the latest goes first, and the next connection that reaches it all takes the other.
+    // Two to take back: the same accounts first again, and the next connection that reaches them all takes the other.
     const first = await store.connect('cloudflare', 'Studio', { kind: 'token', token: VERCEL }, { reach: ['acc-a', 'acc-b'] });
     const second = await store.connect('cloudflare', 'Studio', { kind: 'token', token: NETLIFY }, { reach: ['acc-a', 'acc-b'] });
-    expect([first.id, second.id]).toEqual([fewer.id, both.id]);
+    expect([first.id, second.id]).toEqual([both.id, fewer.id]);
     expect(JSON.parse(readFileSync(file, 'utf8')).forgotten).toBeUndefined();
   });
 
@@ -839,7 +839,7 @@ describe('the hosting credential store', () => {
       { connections: [entry], forgotten: [{ ...gone, token: VERCEL }] },
       { connections: [entry], forgotten: [{ ...gone, id: '../etc' }] },
       { connections: [entry], forgotten: [{ ...gone, provider: 'heroku' }] },
-      { connections: [entry], forgotten: Array.from({ length: 21 }, () => gone) },
+      { connections: [entry], forgotten: Array.from({ length: 21 }, (_, i) => ({ ...gone, id: `hc_${String(i).padStart(24, '0')}` })) },
       { connections: [entry], forgotten: gone },
       { connections: [entry], forgotten: [gone, gone] },
       { connections: [entry], forgotten: [{ ...gone, id: entry.id }] }
