@@ -839,7 +839,7 @@ describe.skipIf(!browserInstalled)('the composer’s @ menu (#1999)', { timeout:
       const pop = page.getByRole('dialog', { name: 'Color tokens' });
       await pop.waitFor();
       const chip = (await page.locator('.composer-marks mark').first().boundingBox())!;
-      await expect.poll(async () => (await pop.evaluate((el) => getComputedStyle(el).opacity)) !== '0').toBe(true);
+      await expect.poll(() => page.evaluate<string>("getComputedStyle(document.querySelector('.chip-popover')).opacity")).not.toBe('0');
       const at = (await pop.boundingBox())!;
       // Room for it on the chip's left, so nothing pushes it off its chip.
       expect(chip.x + chip.width - at.width).toBeGreaterThan(8);
