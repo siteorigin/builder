@@ -419,21 +419,36 @@ describe('publishing to the author’s own web server', () => {
     const app = await c.hostingSetWebServer(
       at.request({ mode: 'full', folder: 'apps/books', appRoot: 'apps/books', publicUrl: 'https://example.com' })
     );
-    expect(app).toMatchObject({ ok: false, code: 'invalid', message: expect.stringContaining('reach the app at') });
+    expect(app).toMatchObject({
+      ok: false,
+      code: 'invalid',
+      message: 'example.com is a placeholder address that is nobody’s website. Enter the address visitors reach the app at, such as https://www.yourbusiness.com.'
+    });
     expect(host.signIns).toHaveLength(0);
-    expect((await c.hostingBinding('static')).binding ?? null).toBeNull();
+    expect(await c.hostingBinding('static')).toMatchObject({ ok: true, binding: null });
   });
 
-  it('publishes nothing to a folder saved at a placeholder address, even with the same Public URL, naming Website address (#4728)', async () => {
-    const at = await site({ url: 'https://example.com' });
-    const { c, dir, host } = at;
-    const binding = await trusted(at);
-    const owner = { projectId: c.snapshot()!.state.manifest.projectId, dir: canonicalDir(dir) };
-    await writeDeployBinding(dir, owner, {
-      ...binding,
-      siteName: 'example.com',
-      server: { ...binding.server!, publicUrl: 'https://example.com' }
-    });
+  it('publishes nothing to a folder saved at a placeholder address, with that Public URL or another, naming Website address (#4728)', async () => {
+    for (const url of ['https://example.com', 'https://books.co.za']) {
+      const at = await site({ url });
+      const { c, dir, host } = at;
+      const binding = await trusted(at);
+      const owner = { projectId: c.snapshot()!.state.manifest.projectId, dir: canonicalDir(dir) };
+      await writeDeployBinding(dir, owner, {
+        ...binding,
+        siteName: 'example.com',
+        server: { ...binding.server!, publicUrl: 'https://example.com' }
+      });
+      const signedIn = host.signIns.length;
+      const r = await publish(c);
+      expect(r).toMatchObject({ ok: false, code: 'invalid' });
+      if (r.ok) throw new Error('published');
+      expect(r.message).toBe(
+        'The web server folder is reached at https://example.com, and example.com is a placeholder address that is nobody’s website, so nothing was published. Change its Website address under Web server, then publish again.'
+      );
+      expect(host.signIns).toHaveLength(signedIn);
+    }
+  });
     const signedIn = host.signIns.length;
     const r = await publish(c);
     expect(r).toMatchObject({ ok: false, code: 'invalid' });

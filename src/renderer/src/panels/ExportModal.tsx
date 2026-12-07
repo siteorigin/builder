@@ -2053,6 +2053,7 @@ export function ExportModal() {
       publishOutcomeRef.current ??
       refusedRow(rootRef.current) ??
       rootRef.current?.querySelector<HTMLElement>('[data-testid="publish-ask-url"] :is(input, button)') ??
+      rootRef.current?.querySelector<HTMLElement>('[data-testid="publish-change-address"] button:not(:disabled)') ??
       rootRef.current?.querySelector<HTMLElement>('[data-testid="publish-url-mismatch"] button:not(:disabled)') ??
       rootRef.current?.querySelector<HTMLElement>('[data-testid="publish-static-blocked"]') ??
       rootRef.current?.querySelector<HTMLElement>('[data-testid="publish-mode-picked"]') ??

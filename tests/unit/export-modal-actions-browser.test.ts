@@ -5440,8 +5440,11 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await lastPublish()).toMatchObject({ publicUrl: '' });
   });
 
-  for (const saved of ['https://example.com', 'https://books.co.za'])
-    it(`sends a web server folder saved at a placeholder address to Website address, offering nothing that can’t publish, with ${saved} as the Public URL (#4728)`, async () => {
+  for (const [saved, stand, said] of [
+    ['https://example.com', 'https://example.com', 'example.com is a placeholder address that is nobody’s website'],
+    ['https://books.co.za', 'https://studio.test', 'studio.test is a placeholder address that is nobody’s website']
+  ] as const)
+    it(`sends a web server folder saved at ${stand} to Website address, offering nothing that can’t publish, with ${saved} as the Public URL (#4728)`, async () => {
       const folder = {
         id: 'hb_5e5e5e5e5e5e5e5e5e5e5e5e',
         connectionId: 'hc_5e5e5e5e5e5e5e5e5e5e5e5e',
@@ -5449,7 +5452,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
         accountId: 'sftp://books@ftp.example.com:22',
         kind: 'folder',
         siteId: 'public_html',
-        siteName: 'example.com',
+        siteName: stand.replace('https://', ''),
         mode: 'static',
         receipt: null,
         replaces: null,
@@ -5459,26 +5462,28 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
           port: 22,
           username: 'books',
           folder: 'public_html',
-          publicUrl: 'https://example.com',
+          publicUrl: stand,
           auth: 'password',
           trustedFingerprint: null
         }
       };
       await open({
         state: blank(saved),
-        setup: `window.__webServerTargets = { folder: { modes: ['static'], env: false, domains: false } }; window.__binding = ${JSON.stringify(folder)}; window.__live = 'https://example.com';`
+        setup: `window.__webServerTargets = { folder: { modes: ['static'], env: false, domains: false } }; window.__binding = ${JSON.stringify(folder)}; window.__live = '${stand}';`
       });
       await publishWhenReady();
       const note = page.getByTestId('publish-change-address');
       await note.waitFor();
-      expect(await note.innerText()).toContain('example.com is a placeholder address that is nobody’s website');
+      expect(await note.innerText()).toContain(said);
       expect(await page.getByTestId('publish-ask-url').count()).toBe(0);
       expect(await note.getByRole('button').allInnerTexts()).toEqual(['Change Website address']);
+      // Publish stopped here: focus goes to the one thing that gets past it.
+      await expect.poll(() => note.getByRole('button').evaluate('(el) => el === document.activeElement')).toBe(true);
       await note.getByRole('button', { name: 'Change Website address' }).click();
       const address = page.getByTestId('publish-host').getByLabel('Website address');
-      await expect.poll(() => address.evaluate((el) => el === document.activeElement)).toBe(true);
-      expect(await address.inputValue()).toBe('https://example.com');
-      expect(await page.getByTestId('publish-host').getByRole('alert').innerText()).toContain('example.com is a placeholder address');
+      await expect.poll(() => address.evaluate('(el) => el === document.activeElement')).toBe(true);
+      expect(await address.inputValue()).toBe(stand);
+      expect(await page.getByTestId('publish-host').getByRole('alert').innerText()).toContain(said);
       expect(await note.count()).toBe(0);
       expect(await applied()).toEqual([]);
       expect(await publishes()).toBe(0);

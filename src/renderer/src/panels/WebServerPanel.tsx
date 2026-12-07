@@ -263,10 +263,8 @@ export function WebServerPanel({
   useEffect(() => {
     if (!changeAddress || !server) return;
     changeAddressTaken?.();
-    closeBrowse();
-    setDraft(fresh());
-    setOffer(null);
-    setNewIn(null);
+    // Nothing asked of an earlier attempt (an identity shown, a folder to make) stays to answer.
+    reset();
     setEditing(true);
     setProblem('');
     setNote('');

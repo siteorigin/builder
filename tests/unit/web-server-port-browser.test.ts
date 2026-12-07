@@ -231,6 +231,7 @@ describe.skipIf(!browserInstalled)('the web server form refuses a stand-in Websi
   const calls = () =>
     page.evaluate(() => ((globalThis as unknown as { __calls?: string[] }).__calls ?? []).filter((c) => c.includes('hosting')));
   const address = () => page.getByLabel('Website address', { exact: true });
+  const focused = () => address().evaluate('(el) => el === document.activeElement');
   const problem = () => page.locator('[id$="-url-problem"]');
 
   it('says why under Website address, focuses it, and asks the server nothing', async () => {
@@ -248,7 +249,7 @@ describe.skipIf(!browserInstalled)('the web server form refuses a stand-in Websi
       await expect.poll(() => problem().innerText()).toContain(said);
       expect(await problem().innerText()).toContain('Enter the address visitors reach the folder at');
       expect(await address().getAttribute('aria-invalid')).toBe('true');
-      await expect.poll(() => address().evaluate((el) => el === document.activeElement)).toBe(true);
+      await expect.poll(() => focused()).toBe(true);
       expect(await calls()).toEqual([]);
     }
     // Its own hint names no address that would be refused.
@@ -257,7 +258,7 @@ describe.skipIf(!browserInstalled)('the web server form refuses a stand-in Websi
 
   it('opens on Website address when Publish asks for it, saying why a saved stand-in can’t be published', async () => {
     await render({ publicUrl: 'https://example.com' }, { changeAddress: 1 });
-    await expect.poll(() => address().evaluate((el) => el === document.activeElement)).toBe(true);
+    await expect.poll(() => focused()).toBe(true);
     expect(await address().inputValue()).toBe('https://example.com');
     expect(await problem().innerText()).toContain('example.com is a placeholder address that is nobody’s website');
   });
