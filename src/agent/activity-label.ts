@@ -186,6 +186,13 @@ const LABELS: { [K in ToolName]: (args: Args, ctx: LabelContext) => string } = {
     return name ? `Reading the ${name} component` : 'Reading a component';
   },
   search_assets: () => 'Looking through assets',
+  // The library picture by its name (#4267): what the author called it, never its file or ID.
+  describe_image: (a, { state }) => {
+    const asset =
+      typeof a.assetId === 'string' && Object.hasOwn(state.assets.assets, a.assetId) ? state.assets.assets[a.assetId] : undefined;
+    const name = asset?.kind === 'image' ? text(asset.name, 60) : '';
+    return name ? `Describing “${name}”` : 'Describing a picture';
+  },
   import_remote_image: (a) => {
     // Its site alone: an address can be long, and can hold more than its name.
     const host = typeof a.url === 'string' && URL.canParse(a.url) ? text(new URL(a.url).hostname, 60) : '';

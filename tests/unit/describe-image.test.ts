@@ -9,6 +9,7 @@ import {
   DESCRIBER_MODELS,
   DESCRIBER_SETUP,
   describeInstruction,
+  describerDestination,
   describerPlan,
   parseDescription,
   type DescriberFacts
@@ -18,7 +19,13 @@ import { LOCAL_MODEL_PROFILES } from '@shared/local-models';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import type { AgentModelAdapter, CanonicalModelRequest, ModelCapabilities, ModelEvent } from '@agent/types';
 import type { AssetRecord, ProjectState } from '@shared/types';
-import { createImageDescriber, describeTarget, type DescriberDeps, type DescribeTarget } from '../../src/main/image-describer';
+import {
+  createImageDescriber,
+  describeTarget,
+  SETTINGS_CHANGED,
+  type DescriberDeps,
+  type DescribeTarget
+} from '../../src/main/image-describer';
 import type { ModelCopyResult } from '../../src/main/project/media-client';
 
 const facts = (over: Partial<DescriberFacts> = {}): DescriberFacts => ({
@@ -883,5 +890,82 @@ describe('naming the model before a run, and keeping to it (#4266)', () => {
     expect(await choosing).toMatchObject({ ok: false });
     expect(slow.log.some((l) => l.startsWith('key:') || l.startsWith('open:'))).toBe(false);
     expect(describer.running).toBe(0);
+  });
+});
+
+describe('where a picture goes to be described, as the assistant is told (#4267)', () => {
+  it('names each model tried, in order, and where it runs', () => {
+    expect(describerDestination([{ provider: 'openai', model: DESCRIBER_MODELS.openai }], null)).toBe(
+      "GPT-6 Luna, OpenAI's light model, over the internet"
+    );
+    expect(describerDestination([{ provider: 'anthropic', model: DESCRIBER_MODELS.anthropic }], null)).toMatch(
+      /^Claude Haiku 5\.5, Anthropic's light model, over the internet$/
+    );
+    expect(
+      describerDestination(
+        [
+          { provider: 'local', model: 'builder-tuned', fineTuned: true },
+          { provider: 'openai', model: DESCRIBER_MODELS.openai }
+        ],
+        'http://127.0.0.1:11434'
+      )
+    ).toBe(
+      "the fine-tuned local model builder-tuned, at a loopback address on this computer, or when that one cannot, GPT-6 Luna, OpenAI's light model, over the internet"
+    );
+    // A local model on another machine says so, and the server's first model is named as that.
+    expect(describerDestination([{ provider: 'local', model: '', fineTuned: false }], 'https://models.example.com/v1')).toBe(
+      'the local model the server serves first, at the server at models.example.com, not this computer'
+    );
+  });
+});
+
+describe('describing only where the assistant said a picture goes (#4267)', () => {
+  it('describes with the pinned models alone, never planning from Settings as they are now', async () => {
+    // Settings now name Anthropic, though the run was told OpenAI: OpenAI describes it, and Settings are not read.
+    const moved = deps({}, { provider: 'anthropic' });
+    expect(
+      await createImageDescriber(moved.d).describe(target, {
+        pinned: { tries: [{ provider: 'openai', model: DESCRIBER_MODELS.openai }], local: async () => 'endpoint-pinned' }
+      })
+    ).toMatchObject({ ok: true, by: { provider: 'openai', model: DESCRIBER_MODELS.openai } });
+    expect(moved.log).not.toContain('facts');
+    expect(moved.anthropic.sent).toHaveLength(0);
+    // The chat's own local model on its own server, as pinned: no hosted fallback is tried when it can't.
+    const here = deps({
+      openLocal: async (m, server) => (here.log.push(`local:${m}@${String(server)}`), { error: 'Could not reach the local server.' })
+    });
+    expect(
+      await createImageDescriber(here.d).describe(target, {
+        pinned: { tries: [{ provider: 'local', model: 'qwen3.5:4b', fineTuned: false }], local: async () => 'endpoint-pinned' }
+      })
+    ).toMatchObject({ ok: false, reason: 'unavailable', unavailable: 'local-unavailable' });
+    expect(here.log).toContain('local:qwen3.5:4b@endpoint-pinned');
+    expect(here.log).not.toContain('facts');
+    expect([here.openai.sent.length, here.anthropic.sent.length]).toEqual([0, 0]);
+  });
+
+  it('sends nothing when the local server moved, or is withdrawn while it is read', async () => {
+    const tries = [{ provider: 'local' as const, model: 'qwen3.5:4b', fineTuned: false }];
+    const moved = deps({ openLocal: async (m, server) => (moved.log.push(`local:${m}@${String(server)}`), { error: 'unreachable' }) });
+    expect(await createImageDescriber(moved.d).describe(target, { pinned: { tries, local: async () => null } })).toMatchObject({
+      ok: false,
+      reason: 'failed',
+      message: SETTINGS_CHANGED
+    });
+    expect(moved.log.some((l) => l.startsWith('local:'))).toBe(false);
+    // Withdrawn after the description started, while the server's address and key are read: it is stopped.
+    const raced = deps({ openLocal: async (m, server) => (raced.log.push(`local:${m}@${String(server)}`), { error: 'unreachable' }) });
+    const describer = createImageDescriber(raced.d);
+    const result = describer.describe(target, {
+      pinned: {
+        tries,
+        local: async () => {
+          describer.stopProvider('local');
+          return 'endpoint-old';
+        }
+      }
+    });
+    expect(await result).toMatchObject({ ok: false, reason: 'cancelled' });
+    expect(raced.log.some((l) => l.startsWith('local:'))).toBe(false);
   });
 });

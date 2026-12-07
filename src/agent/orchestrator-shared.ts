@@ -8,6 +8,7 @@ import {
   type ChatMessage,
   type ChatMode,
   type Conversation,
+  type DescribeImageResult,
   type InspectLayoutOptions,
   type ProviderId,
   type RunStatus,
@@ -386,6 +387,23 @@ export interface OrchestratorDeps {
    * (inspect_website, #3273), ended with `signal`. Without it the tool is never offered.
    */
   inspectWebsite?(url: string, opts: { signal?: AbortSignal; picture: boolean }): Promise<WebsitePageResult>;
+  /**
+   * Where a library picture would go to be described now (#4267), for a run whose chat goes to `chat` (its provider,
+   * model and local server), in words the prompts give the model, or null when no image describer is available: nothing
+   * is sent to find out. A picture goes only where the chat itself goes. With describeImage, describe_image is offered.
+   */
+  describer?(chat: { provider: ProviderId; model: string; localServer?: string | null }): Promise<string | null>;
+  /**
+   * Describe a library picture of `session`'s project for its alt text with the image describer (#4262), ended with
+   * `signal`: a small copy goes to the describer's model, never the chat's. It changes nothing. `disclosed` is where
+   * the run told the model a picture goes (from `describer`): a describer that would send it anywhere else now refuses.
+   */
+  describeImage?(
+    session: RunSession,
+    request: { assetId: string; pageId?: string; collectionId?: string; entryId?: string },
+    signal: AbortSignal,
+    disclosed: string
+  ): Promise<DescribeImageResult>;
   /**
    * The open project's external sources as the source tools read, test, connect and sync them (#680, #1964), ended
    * with `signal`; a sync lands as a change of run `runId`. Without it the tools say they cannot run.

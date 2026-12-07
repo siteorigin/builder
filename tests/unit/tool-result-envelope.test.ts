@@ -371,6 +371,8 @@ const CASES = {
     code: 'VALIDATION_FAILED'
   },
   search_assets: { where: 'site', ok: () => ({ query: 'kiln' }), fail: () => ({ limit: 0 }), code: 'INVALID_ARGUMENT' },
+  // A library picture described for its alt text (#4267), from a question as from an edit: one not in the library is refused.
+  describe_image: { where: 'ask', ok: () => ({ assetId: PHOTO.id }), fail: () => ({ assetId: 'a_missing' }), code: 'INVALID_ARGUMENT' },
   // Words across the whole site (#1948): the site's name is found wherever it shows, and replaced in one batch.
   search_site_content: {
     where: 'site',
@@ -1364,6 +1366,11 @@ function hostFor(session: ProjectSession, where: Where, design: string): ToolHos
         ? { result: inspectedPage(url), seesPictures: false, compact: false }
         : { refused: `${url} is not a page the author named.` },
     makeDownload: (f) => ({ ok: true, file: { id: 'gf_envelope', name: f.name, format: f.format, bytes: f.bytes } }),
+    // As a run with an image describer describes a library picture (#4267), and refuses one not in the library.
+    describeImage: async (a) =>
+      Object.hasOwn(session.state.assets.assets, a.assetId)
+        ? { ok: true, description: { kind: 'alt', text: 'A kiln glowing orange' }, by: { provider: 'openai', model: 'gpt-6-luna' } }
+        : { ok: false, reason: 'image', message: 'That image is no longer in the library.' },
     diagnostics: () => session.diagnostics(),
     apply: (operations, expectedRevision, label, key, grants) =>
       session.apply(
@@ -1639,6 +1646,11 @@ function runner(
     captureReviewEdition: async () => ({ ok: false, message: 'Review pages cannot be captured here.' }),
     notes: notesOf(session),
     inspectWebsite: async (url) => inspectedPage(url),
+    describer: async () => "GPT-6 Luna, OpenAI's light model, over the internet",
+    describeImage: async (s, request) =>
+      Object.hasOwn(s.state.assets.assets, request.assetId)
+        ? { ok: true, description: { kind: 'alt', text: 'A kiln glowing orange' }, by: { provider: 'openai', model: 'gpt-6-luna' } }
+        : { ok: false, reason: 'image', message: 'That image is no longer in the library.' },
     ...extra
   });
   const run = async (text: string, ctx: Partial<ChatContext> = {}) => {

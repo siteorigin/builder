@@ -72,6 +72,21 @@ export interface DescribeOptions {
   current?: () => boolean;
 }
 
+/**
+ * The models to describe with, in order, instead of planning from Settings now (#4267): the assistant's are those of the
+ * chat the request goes to, which its model was told, so Settings changed since never send the picture anywhere else.
+ * `local` reads the local server as Settings name it once the description is under way (so a server withdrawn from then
+ * on stops it), or null when it is no longer the one named.
+ */
+export interface PinnedDescriber<L = unknown> {
+  tries: Describer[];
+  local: () => Promise<L | null>;
+}
+
+/** What a description says when Settings changed since its caller named where it would go (#4267). */
+export const SETTINGS_CHANGED =
+  'The AI settings changed after this request started, so the picture was not sent. Describe it in a new message.';
+
 const CANCELLED: DescribeImageResult = { ok: false, reason: 'cancelled', message: 'Canceled' };
 /** A run's model is no longer the one Settings describe with: nothing is sent to another. */
 /** A choice of model stopped before it was made (AI turned off, the project closing). */
@@ -225,16 +240,23 @@ export function createImageDescriber<L>(deps: DescriberDeps<L>) {
     at: { provider: ProviderId | null },
     current: () => boolean,
     revokedAt: ReadonlyMap<ProviderId, number>,
-    route?: DescriberRoute
+    route?: DescriberRoute,
+    pinned?: PinnedDescriber<L>
   ): Promise<DescribeImageResult> {
     const signal = ctl.signal;
     /** Whether `provider` has been withdrawn since this description was asked for, or its key is being removed now. */
     const withdrawn = (provider: ProviderId) =>
       (changing.get(provider) ?? 0) > 0 || (revoked.get(provider) ?? 0) !== (revokedAt.get(provider) ?? 0);
-    const { facts, local } = await deps.facts();
+    // A pinned description (#4267) never plans from Settings: its models are the ones its caller named, and the local
+    // server is read now, once this description is registered, so one withdrawn from here on stops it.
+    const read = pinned ? null : await deps.facts();
     if (signal.aborted) return CANCELLED;
-    const plan = planFor(facts, route);
+    const plan: ReturnType<typeof describerPlan> = pinned ? { tries: pinned.tries } : planFor(read!.facts, route);
     if ('unavailable' in plan) return { ok: false as const, reason: 'unavailable' as const, ...plan };
+    const pinnedLocal = pinned ? await pinned.local() : null;
+    if (signal.aborted) return CANCELLED;
+    if (pinned && pinnedLocal === null) return { ok: false as const, reason: 'failed' as const, message: SETTINGS_CHANGED };
+    const local = pinned ? (pinnedLocal as L) : read!.local;
     // The copy is made while a model is opened: it is needed whichever one takes it.
     const copying = deps.copy(target.dir, target.asset, signal);
     const instruction = describeInstruction(target);
@@ -292,7 +314,7 @@ export function createImageDescriber<L>(deps: DescriberDeps<L>) {
      * side; `current` is asked before the picture is sent and once the answer is back, and false (the project closed or
      * another opened) cancels it. Never rejects.
      */
-    async describe(target: DescribeTarget, opts: DescribeOptions = {}): Promise<DescribeImageResult> {
+    async describe(target: DescribeTarget, opts: DescribeOptions & { pinned?: PinnedDescriber<L> } = {}): Promise<DescribeImageResult> {
       if (!deps.aiOn()) return { ok: false, reason: 'unavailable', unavailable: 'ai-off', message: AI_OFF_MESSAGE };
       const { requestId } = opts;
       if (requestId !== undefined && byRequest.has(requestId))
@@ -309,7 +331,7 @@ export function createImageDescriber<L>(deps: DescriberDeps<L>) {
       if (opts.signal?.aborted) ctl.abort();
       else opts.signal?.addEventListener('abort', stop, { once: true });
       try {
-        return await run(target, ctl, at, opts.current ?? (() => true), revokedAt, opts.route);
+        return await run(target, ctl, at, opts.current ?? (() => true), revokedAt, opts.route, opts.pinned);
       } catch (e) {
         return ctl.signal.aborted ? CANCELLED : { ok: false, reason: 'failed', message: e instanceof Error ? e.message : String(e) };
       } finally {

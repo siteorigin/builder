@@ -258,7 +258,17 @@ import {
 } from './completeness';
 import { blueprintSection, exampleSection, retrieveBlueprints, retrieveExamples } from './examples';
 import { changedComponents, introducedReusability, reusabilityNudge } from './reusability';
-import { introducedMissingAlt, missingAltCheck, missingAltNudge } from './alt-text';
+import {
+  describedAltChecks,
+  introducedMissingAlt,
+  missingAltCheck,
+  missingAltNudge,
+  asksDecorative,
+  newlyDecorative,
+  noteDescription,
+  type Described
+} from './alt-text';
+import { describedBy } from './describe-tool';
 import { modelInfo } from './models';
 import { chooseRoute, routeFacts, type Route, type RouteTarget } from './routing';
 import { ESCALATION_TEXT, type EscalationReason } from '@shared/ai-routing';
@@ -1892,6 +1902,39 @@ export class Orchestrator extends ConversationStore {
     // The site's Shopify store (#3222): never for a collaborator, whose request never reaches which store the site sells
     // from, and only in the project the run started in.
     const shopifyHost = !delegation && this.deps.shopify ? this.deps.shopify(session, runId, signal) : null;
+    // The image describer (#4267): where it would send a picture, read once for the run's prompts, and never a
+    // collaborator's, whose request would send the host's pictures from the host's computer.
+    const describer =
+      !delegation && this.deps.describer && this.deps.describeImage
+        ? await this.deps
+            .describer({ provider: ad.provider, model: ad.model, localServer: ad.provider === 'local' ? (ad.localServer ?? null) : null })
+            .catch(() => null)
+        : null;
+    /** What the describer made of each library picture this run had described, for the result card. */
+    const described = new Map<string, Described>();
+    /** The author asked for a picture to be decorative, in their request or an answer to the run's question. */
+    // This request's own words and answers, read as the guard asks (an answer given during this run counts), and, for a
+    // Continue that carries a request on (`continuing`, below), that request's words and every answer since it: an
+    // earlier request's say-so is about another picture.
+    const saidDecorative = () => {
+      const since = continuing ? earlier.slice(earlier.findLastIndex((m) => m.role === 'user' && m.text === request) + 1) : [];
+      const mentions = (t: string) => /\bdecorative\b/i.test(t);
+      // An answer is about decorative when its question was ("No" to "Mark it decorative?" is a no). A picture chosen in
+      // answer (its name may say anything) is not words about it.
+      const said = (m: ChatMessage) =>
+        (Array.isArray(m.questions) ? m.questions : [])
+          .filter((q) => !q.answeredAssetId && typeof q.answered === 'string')
+          .map((q) => ({ about: mentions(q.text ?? '') || mentions(q.answered!), yes: asksDecorative(q.answered!) }));
+      const text = (t: string) => ({ about: mentions(t), yes: asksDecorative(t) });
+      // In the order the author said them: the latest words about decorative decide, so a later no undoes an earlier yes.
+      const words = [
+        text(continuing ? (request ?? '') : ''),
+        ...since.flatMap(said),
+        text(withoutNoteFeedback(userMsg.text)),
+        ...said(msg)
+      ];
+      return words.findLast((w) => w.about)?.yes === true;
+    };
     /**
      * A run the user could turn Developer mode on for, whose answer says the request needs it, offers Settings at that
      * switch. So does one that changed nothing after a question on the way said so ("Build a static version instead?",
@@ -2140,6 +2183,7 @@ export class Orchestrator extends ConversationStore {
               ...(open('capture_review_edition') ? { captureRequest: true } : {}),
               ...(open('download') ? { downloadRequest: true } : {}),
               ...(webPages?.named() && this.deps.inspectWebsite ? { websiteRequest: true } : {}),
+              ...(describer ? { describer } : {}),
               ...(notesWanted?.list ? { notesRequest: notesWanted } : {}),
               attachedImages: !!userMsg.images?.length,
               attachedFiles: attachedFiles.size > 0,
@@ -2183,7 +2227,11 @@ export class Orchestrator extends ConversationStore {
     const runTools = (): RunTools => {
       const actual = buildTools(groupOpen);
       // Make it my own (#3478) keeps to its own tools, whatever the request's words or the run's reach would add.
-      if (rebuild) return { ...actual, tools: actual.tools.filter((t) => REBUILD_TOOLS.includes(t.name as ToolName)), rebuild };
+      // Its prompt names no describer either: describe_image is not among them.
+      if (rebuild) {
+        const { describer: _describer, ...kept } = actual;
+        return { ...kept, tools: actual.tools.filter((t) => REBUILD_TOOLS.includes(t.name as ToolName)), rebuild };
+      }
       const menu = groupMenu(actual);
       return menu.length ? { ...actual, tools: [...actual.tools, requestToolsTool(menu, !!actual.focused || constrainedJson)] } : actual;
     };
@@ -2580,6 +2628,8 @@ export class Orchestrator extends ConversationStore {
             ]
           : []),
         ...blankAlt.map((d): ChatCheck => ({ status: 'issue', text: missingAltCheck(d) })),
+        // Alt text written from a description is named for the author to check (#4267), and a decorative verdict offered.
+        ...describedAltChecks(startState, session.state, described),
         ...(remaining ? [{ status: 'issue' as const, text: `${remaining} pre-existing issue${remaining === 1 ? '' : 's'} remain.` }] : [])
       ];
     };
@@ -3600,11 +3650,24 @@ export class Orchestrator extends ConversationStore {
             }
           : undefined;
         // Nor may any change take away a use of a library file the author chose to keep, or to replace (#2838).
-        const guard =
+        const kept =
           guest || [...assetRemovals.values()].some((d) => d.choice !== 'remove')
             ? (next: ProjectState | null): ToolError | null =>
                 guest?.(next) ?? (next ? assetUseLoss(assetRemovals, session.state, next, operations) : null)
             : undefined;
+        // Nor mark a picture decorative because the describer found it so (#4267): that verdict is only offered, and the
+        // author's own words (their request, or an answer they gave) are what mark one.
+        const decorativeOffered = (next: ProjectState | null): ToolError | null => {
+          const assetId = next && described.size ? newlyDecorative(session.state, next, described) : null;
+          if (!assetId || saidDecorative()) return null;
+          const name = Object.hasOwn(next!.assets.assets, assetId) ? next!.assets.assets[assetId].name : assetId;
+          return {
+            code: 'SCOPE_MISMATCH',
+            message: `${name} looks decorative to the image describer, but that is only an offer: never mark it decorative yourself. Leave it as it is and say in your reply that it looks decorative and the author can mark it so, or ask them with request_clarification. Nothing in this batch was applied.`,
+            recoverable: true
+          };
+        };
+        const guard = kept || described.size ? (next: ProjectState | null) => kept?.(next) ?? decorativeOffered(next) : undefined;
         let res: Awaited<ReturnType<typeof session.apply>>;
         try {
           // A layout's run writes that layout: the grant is the run's own authority, never the model's (see shared/collection-grant).
@@ -3719,6 +3782,16 @@ export class Orchestrator extends ConversationStore {
               // Stop never waits for the window to be set up or cleared: the inspector, told by the signal, ends on its own.
               const result = await untilStopped(this.deps.inspectWebsite!(named, { signal, picture: seesPictures }), signal);
               return { result, seesPictures, compact };
+            }
+          }
+        : {}),
+      ...(describer
+        ? {
+            describeImage: async (args: { assetId: string; pageId?: string; collectionId?: string; entryId?: string }) => {
+              // Stop never waits for the describer: it is told by the signal, and sends nothing after.
+              const r = await untilStopped(this.deps.describeImage!(session, args, signal, describer), signal);
+              if (r.ok) noteDescription(described, args.assetId, r.description, describedBy(r.by));
+              return r;
             }
           }
         : {}),
@@ -5107,8 +5180,12 @@ export class Orchestrator extends ConversationStore {
             }
             // Pictures the run placed without alt text (#3967) are sent back once, while the model can ask the author what
             // they show: it cannot see them. What it still leaves blank is listed on the result, never refused.
+            const describes = current.tools.some((t) => t.name === 'describe_image');
             const blankAlt =
-              !unfinished.length && !altNudged && roomToFix() && current.tools.some((t) => t.name === 'request_clarification')
+              !unfinished.length &&
+              !altNudged &&
+              roomToFix() &&
+              (describes || current.tools.some((t) => t.name === 'request_clarification'))
                 ? introducedMissingAlt(startDiagnostics, diags, startState, session.state)
                 : [];
             if (blankAlt.length) {
@@ -5117,7 +5194,7 @@ export class Orchestrator extends ConversationStore {
               msg.text = '';
               this.setStatus('running');
               addActivity('Checking the pictures have alt text', 'completeness').status = 'done';
-              items.push({ kind: 'user', text: missingAltNudge(blankAlt) });
+              items.push({ kind: 'user', text: missingAltNudge(blankAlt, describes ? { state: session.state } : undefined) });
               continue outer;
             }
             // After the reusability repair is decided, which the shop sections never hold up.

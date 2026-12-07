@@ -103,6 +103,22 @@ export function describerPlan(
   return tries.length ? { tries, otherwise: none } : none;
 }
 
+/**
+ * Where a picture goes to be described, in words the assistant can repeat to the author (#4267): each model of `tries`
+ * in order, the next named for when the one before can't describe it. `server` is the local server as Settings name it.
+ */
+export function describerDestination(tries: readonly Describer[], server: string | null): string {
+  const host = remoteServerHost(server);
+  const one = (t: Describer) => {
+    if (t.provider !== 'local')
+      return `${modelInfo(t.provider, t.model).label}, ${PROVIDER_NAMES[t.provider]}'s light model, over the internet`;
+    const kind = t.fineTuned ? 'the fine-tuned local model' : 'the local model';
+    const model = t.model ? `${kind} ${modelInfo('local', t.model).label || t.model}` : `${kind} the server serves first`;
+    return `${model}, ${host ? `at the server at ${host}, not this computer` : 'at a loopback address on this computer'}`;
+  };
+  return tries.map(one).join(', or when that one cannot, ');
+}
+
 export { NEARBY_TEXT_LIMIT } from '@shared/api';
 
 /** The length the model is asked to keep to: well inside the limit the project keeps, which it may still reach. */
