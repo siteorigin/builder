@@ -27,10 +27,10 @@ const ENTRY = [
   `import { PostsPanel } from ${renderer('panels/PostsPanel')};`,
   `import { PostWriter } from ${renderer('panels/PostWriter')};`,
   `import { useStore } from ${renderer('store')};`,
-  `import { addNote, notePlaceNow, notePlaceNowLabel } from ${renderer('lib/notes')};`,
+  `import { addNote, notePlaceNow } from ${renderer('lib/notes')};`,
   `import { readUnsent } from ${renderer('lib/pending')};`,
   `import { saveOpenPost } from ${renderer('lib/post-draft')};`,
-  'Object.assign(window, { __store: useStore, __notes: { addNote, notePlaceNow, notePlaceNowLabel }, __readUnsent: readUnsent, __saveOpenPost: saveOpenPost });',
+  'Object.assign(window, { __store: useStore, __notes: { addNote, notePlaceNow }, __readUnsent: readUnsent, __saveOpenPost: saveOpenPost });',
   `import { registerPacks } from ${JSON.stringify(resolve('src/catalogue/index'))};`,
   'registerPacks(window.__packs);',
   'const role = window.__role;',
@@ -222,7 +222,6 @@ describe.skipIf(!browserInstalled)('the Content view for a live session’s gues
     __notes: {
       addNote: (text: string) => Promise<boolean>;
       notePlaceNow: () => unknown;
-      notePlaceNowLabel: (state: unknown, place: unknown) => string;
     };
     __readUnsent: () => Array<{ key?: string; label: string; text: string }>;
     __saveOpenPost: () => Promise<boolean>;
@@ -295,12 +294,6 @@ describe.skipIf(!browserInstalled)('the Content view for a live session’s gues
     };
     expect(place).toMatchObject({ collectionId: 'posts', entryId: 'en_live01', target: null });
     expect(placeAtPath(state, place.previewPath)).toEqual({ collectionId: 'posts', entryId: 'en_live01', target: null });
-    expect(
-      await page.evaluate(
-        (p) => (globalThis as unknown as Win).__notes.notePlaceNowLabel((globalThis as unknown as { __project: unknown }).__project, p),
-        place
-      )
-    ).toBe(state.collections.posts.entries.en_live01.title);
     await page.evaluate(() => void (globalThis as unknown as Win).__notes.addNote('Say when it opens.').catch(() => undefined));
     const sent = await page.evaluate(() => (globalThis as unknown as Win).__calls.filter((c) => c.path === 'notes.add'));
     expect(sent).toEqual([
