@@ -450,7 +450,7 @@ export function Canvas() {
   /** Which way the selection's siblings sit on the page at the size being previewed (side by side, or stacked), for what
    *  the Move commands are called; an answer stands for its selection until the project or width changes and it is measured again. */
   const menuAsked = useRef(0);
-  const [siblingAxis, setSiblingAxis] = useState<{ sel: string; axis: MoveAxis } | null>(null);
+  const [siblingAxis, setSiblingAxis] = useState<{ sel: string; key: string; axis: MoveAxis } | null>(null);
   const axisKey = selection ? `${refKey(selection)}@${snapshot?.revision ?? 0}@${viewport}@${applied}` : '';
   useEffect(() => {
     const sel = getState().selection;
@@ -464,7 +464,7 @@ export function Canvas() {
       if (!live) return;
       const axis = await measureAxisFor(sel, requests);
       for (const id of requests) measureWaiters.current.delete(id);
-      if (live && axis) setSiblingAxis({ sel: refKey(sel), axis });
+      if (live && axis) setSiblingAxis({ sel: refKey(sel), key: axisKey, axis });
     })();
     return () => {
       live = false;
@@ -2281,13 +2281,15 @@ export function Canvas() {
     // A menu on an element other than the selection (a right-click that selects it) names its moves by measuring its own
     // siblings first, not by the last selection's.
     const asked = ++menuAsked.current;
-    if (!ref || (selection && sameRef(ref, selection))) open(moveAxisNow);
+    if (!ref || (selection && sameRef(ref, selection) && siblingAxis?.key === axisKey)) open(moveAxisNow);
     else {
+      const page = getState().pageId;
       const requests: string[] = [];
       void measureAxisFor(ref, requests).then((axis) => {
         for (const id of requests) measureWaiters.current.delete(id);
         // Another menu asked for meanwhile is the one that opens.
-        if (menuAsked.current === asked) open(axis ?? 'vertical');
+        const now = getState();
+        if (menuAsked.current === asked && now.pageId === page && now.snapshot && refExists(now.snapshot.state, ref)) open(axis ?? 'vertical');
       });
     }
   }
