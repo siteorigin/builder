@@ -606,8 +606,9 @@ export class PostsImport {
   /**
    * Read the WordPress export or folder of Markdown posts at `path` in the import reader, and plan the import into
    * collection `collectionId` (null: the project's blog, importBlogId: Posts, made when the project has no collection of
-   * articles to take them), writing nothing; an import into the blog brings a WordPress export's pages too (#4200). The review replaces any
-   * earlier one. `requestId` names the read's progress events and its cancel (#3691). With `zip`, `path` is a ZIP file
+   * articles to take them), writing nothing; an import into the blog brings a WordPress export's pages too (#4200). The
+   * review replaces any earlier one. `requestId` names the read's progress events and its cancel (#3691). With `zip`,
+   * `path` is a ZIP file
    * holding a WordPress export (that member) and its uploads, read in place (#3702). With `dump`, `path` is a WordPress
    * database dump, imported as its export would be (#3701). With `backup`, `path` is a backup of the whole WordPress site,
    * as Import recognised it (#3704). A network's backup has its site chosen in Import (reviewContentImport, #3710), and
