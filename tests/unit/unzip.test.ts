@@ -422,7 +422,7 @@ describe('an archive that could do harm', () => {
       }
       return null;
     };
-    for (const raw of ['a.', 'wp-admin/aux.php', 'a:b', 'tab\tname', 'x'.repeat(4200), './'])
+    for (const raw of ['a.', 'wp-admin/aux.php', 'ab:c', 'tab\tname', 'x'.repeat(4200), './'])
       expect(thrown(raw), raw).toBeInstanceOf(UnusableName);
     expect(thrown('a\\b', true)).toBeInstanceOf(UnusableName);
     for (const raw of ['../a.', '../aux.php', '/etc/x.', 'C:/a:b', 'a/../../b\u0001', `../${'x'.repeat(5000)}`]) {
