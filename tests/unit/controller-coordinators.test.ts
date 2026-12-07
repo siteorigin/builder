@@ -140,6 +140,7 @@ const COORDINATORS: Array<{ file: string; cls: string; field: string; delegated:
       'ensureHostTools',
       'projectPackages',
       'changeProjectPackage',
+      'checkCreateDestination',
       'mayLeave',
       'closeProject',
       'close',
@@ -241,6 +242,7 @@ const COORDINATORS: Array<{ file: string; cls: string; field: string; delegated:
     field: 'posts',
     delegated: [
       'chooseWordPress',
+      'chooseWebsiteFolder',
       'reviewContentImport',
       'chooseImportSite',
       'unlockBackup',

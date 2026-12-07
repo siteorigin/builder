@@ -9,7 +9,7 @@ import type { RichText } from '@shared/types';
 import type { SoSection } from './siteorigin';
 import type { SourceFields } from './wordpress-fields';
 
-export type SourceKind = 'wordpress' | 'markdown';
+export type SourceKind = 'wordpress' | 'markdown' | 'static-site';
 
 /** Told how far a read has got as the reader works (#3691): the import reader sends it on, a little at a time. */
 export type ReportProgress = (progress: PostReadProgress) => void;
@@ -414,6 +414,31 @@ export interface ParsedSource {
   skipped: string[];
   /** The site's own settings, when the source knows them: a database's, never an export's (#3705). */
   settings?: SourceSettings;
+  /**
+   * A plain website's own files that no page shows (#4562): its stylesheets, kept in Assets in one ZIP file, and the
+   * fonts and pictures they use, added to Assets on their own.
+   */
+  siteFiles?: SourceSiteFiles;
+}
+
+/** A file of a plain website's folder (#4562), as the review found it: its path from the folder's top, and where it is. */
+export interface SiteFile {
+  rel: string;
+  /** Inside the folder, checked to be (SourceMedia.path). */
+  path: string;
+  stamp?: string;
+}
+
+/** The ZIP file in Assets that keeps a plain website's stylesheets (#4562), as the review and the summary name it. */
+export const WEBSITE_STYLESHEETS = 'Website stylesheets.zip';
+/** The largest stylesheet of a plain website kept. */
+export const MAX_STYLESHEET_BYTES = 1024 * 1024;
+
+/** A plain website's stylesheets, and the fonts and pictures they use (#4562). */
+export interface SourceSiteFiles {
+  stylesheets: SiteFile[];
+  fonts: SiteFile[];
+  pictures: SiteFile[];
 }
 
 /**

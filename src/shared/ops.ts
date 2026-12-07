@@ -1153,7 +1153,7 @@ export const OPERATION_SCHEMAS = {
         .string()
         .regex(/^pg_wp[0-9a-f]{24}$/)
         .optional()
-        .describe('Internal: the WordPress page a posts import filled this page with.'),
+        .describe('Internal: the WordPress page, or plain website page, a posts import filled this page with.'),
       liveAddress: z
         .literal(true)
         .optional()

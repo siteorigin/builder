@@ -87,6 +87,7 @@ import {
   type SourcePost,
   type SourceSeo,
   type SourceSettings,
+  type SourceSiteFiles,
   type SourceTerm,
   type SourceWidget
 } from './source';
@@ -321,8 +322,10 @@ export interface PostImportPlan {
   /** The groupings the import adds to a collection that is already there. */
   addedTaxonomies: TaxonomyId[];
   posts: PlannedPost[];
-  /** A WordPress export's ordinary pages (#1847), whichever way the posts already here go. */
+  /** A WordPress export's ordinary pages (#1847), or a plain website's (#4562), whichever way the posts already here go. */
   pages: PlannedPage[];
+  /** A plain website's stylesheets, and the fonts and pictures they use, which the import adds to Assets (#4562). */
+  siteFiles?: SourceSiteFiles;
   /**
    * The old site's front page, when the import can put it on the Home page: whether this plan does, and how many
    * sections Home has already, which stay.
@@ -471,6 +474,15 @@ function homeOf(siteKey: string): string | null {
 function onWebsite(mount: string, path: string): string | null {
   if (!mount) return path;
   return path.startsWith(`${mount}/`) ? path.slice(mount.length) : null;
+}
+
+/**
+ * The page address an old page address reads as: a web page's file (`/About.html`, a plain website's, #4562) is the
+ * page at `/about/`, spelled as routes are, where it is wanted, its own address kept working beside it. Any other
+ * address is itself.
+ */
+function pageAddress(at: string | null): string | null {
+  return at !== null && isFileAddress(at) && /\.html?$/i.test(at) ? normalizeRoute(at.replace(/\.html?$/i, '/')) : at;
 }
 
 /** The website's own route for an old address, as routes spell it, or null for one outside `mount`. */
@@ -1009,8 +1021,9 @@ export function planPostImport(
   const pagesHere = new Set<string>();
   // The pages an earlier import filled that have an ID of their own (Home), by the ID the import knows them by.
   const filled = new Map(Object.values(state.pages).flatMap((x) => (x.importedFrom ? [[x.importedFrom, x.id] as const] : [])));
+  // A WordPress page by its site and ID; a plain website's page by its folder and file (#4562).
   const wordpressId = (p: SourcePage) =>
-    source.kind === 'wordpress' && source.siteKey && p.postId ? importedPageId(source.siteKey, p.postId) : null;
+    source.kind !== 'markdown' && source.siteKey && p.postId ? importedPageId(source.siteKey, p.postId) : null;
   for (const p of sourcePages) {
     const own = wordpressId(p);
     const known = own && !Object.hasOwn(state.pages, own) ? (filled.get(own) ?? own) : own;
@@ -1065,23 +1078,34 @@ export function planPostImport(
   // A new page whose old address is that of a page the starter made, untouched since, can take its place (#3097): its
   // ID, so the menus and buttons linking to it lead to the import, at the same address. Only a page that is published
   // there and the only one of the export with that address, and never over Home or a page anyone has changed.
-  const claims = new Map<string, number>();
+  // A page's own address (a folder's page at `/about/`) claims it before a page file's (`/about.html`) made into it.
+  const claims = new Map<string, { own: number; made: number }>();
   for (const p of sourcePages) {
-    const at = !pagesHere.has(p.key) && p !== intoHome && p.oldPath ? onWebsite(mount, p.oldPath) : null;
-    if (at) claims.set(lower(at), (claims.get(lower(at)) ?? 0) + 1);
+    const was = !pagesHere.has(p.key) && p !== intoHome && p.oldPath ? onWebsite(mount, p.oldPath) : null;
+    const at = pageAddress(was);
+    if (!at) continue;
+    const c = claims.get(lower(at)) ?? { own: 0, made: 0 };
+    if (at === was) c.own++;
+    else c.made++;
+    claims.set(lower(at), c);
   }
+  const soleClaim = (was: string, at: string) => {
+    const c = claims.get(lower(at));
+    return !!c && (at === was ? c.own === 1 : c.own === 0 && c.made === 1);
+  };
   // Exported before as a page of its own (and since undone), it keeps its own ID, so the addresses it had come back.
   const exported = new Set(state.published?.pages && typeof state.published.pages === 'object' ? Object.values(state.published.pages) : []);
   const starterOffers = sourcePages.flatMap((p) => {
     const id = wordpressId(p);
     if (!id || pagesHere.has(p.key) || p === intoHome || p.draft || p.unread || !p.oldPath || exported.has(id)) return [];
-    const at = onWebsite(mount, p.oldPath);
+    const was = onWebsite(mount, p.oldPath);
+    const at = pageAddress(was);
     const held = at ? taken.get(lower(at)) : undefined;
     // Spelled as the starter page's address is, so the address the old site had is the one the website keeps.
     if (
       !at ||
       at === '/' ||
-      claims.get(lower(at)) !== 1 ||
+      !soleClaim(was!, at) ||
       held?.kind !== 'page' ||
       held.route !== at ||
       [...pageIds.values()].includes(held.pageId) ||
@@ -1190,15 +1214,17 @@ export function planPostImport(
       pageRoute.set(p.key, starter.route);
       continue;
     }
+    // A page's file (`/about.html`) wants the page address it reads as only once every page that had that very
+    // address (`about/index.html`) is at it: it is placed with the rest, below.
     const at = oldAt(p);
-    if (at !== null && freeForPage(at, pageIds.get(p.key))) {
+    if (at !== null && pageAddress(at) === at && freeForPage(at, pageIds.get(p.key))) {
       pageRoutes.set(lower(at), p.key);
       pageRoute.set(p.key, at);
     }
   }
   for (const p of sourcePages) {
     if (pageRoute.has(p.key)) continue;
-    const at = oldAt(p);
+    const at = pageAddress(oldAt(p));
     const id = pageIds.get(p.key);
     const wanted = at !== null && at !== '/' ? normalizeRoute(at) : null;
     let r = wanted && freeForPage(wanted, id) && !postsOld.has(lower(wanted)) ? wanted : null;
@@ -1739,13 +1765,13 @@ export function planPostImport(
       const k = lower(at);
       // One an export delivered for this very page comes back with it, while nothing else has its address since.
       const own = ownAddress(at, pageId);
-      const device = at.slice(1, -1).split('/').find(isDeviceName);
+      const device = isFileAddress(at) ? undefined : at.slice(1, -1).split('/').find(isDeviceName);
       // A draft keeps its old address as a published page does: the website sends visitors there once it is published.
       // An old address may be deeper than a page's can be (see redirectSourceProblem), but kept only as it is spelled.
       const why =
         at === '/'
           ? 'it is the Home page'
-          : normalizeRoute(at) !== at
+          : !isFileAddress(at) && normalizeRoute(at) !== at
             ? `${validateRoute(at) ?? `it is not spelled as the website’s addresses are (${normalizeRoute(at)})`}`
             : withPosts && !target && k === lower(route)
               ? `it is the address of the ${name} collection`
@@ -2322,6 +2348,7 @@ export function planPostImport(
     addedTaxonomies,
     posts,
     pages: inMenuOrder(state, sourcePages, pages),
+    ...(source.siteFiles && content ? { siteFiles: source.siteFiles } : {}),
     pageText: textSection ?? {},
     pageGallery: gallerySection ? { props: gallerySection.props, captions: gallerySection.captions, min: gallerySection.min } : null,
     media: source.media.filter((m) => used.has(m.key)),

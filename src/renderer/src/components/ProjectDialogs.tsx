@@ -7,6 +7,7 @@ import {
   CopyCheck,
   FileArchive,
   FolderOpen,
+  Globe,
   Import,
   Info,
   LayoutTemplate,
@@ -21,6 +22,7 @@ import type {
   TrustRequest,
   Unpacking,
   WebsiteTools,
+  WebsiteStart,
   WordPressStart
 } from '@shared/api';
 import { trustSummaryText } from '@shared/trust-summary';
@@ -1139,8 +1141,14 @@ function problemOf(message: string): Problem {
   if (/^The preview can’t run from a folder/.test(message)) return { about: 'location', text: message };
   // A folder by this name is already there: a new name or another folder answers it.
   if (/already exists and is not empty|^Enter a project name/i.test(message)) return { about: 'name', text: message };
-  // The chosen folder cannot be written to, or is inside the open project: only another folder answers it.
-  if (/does not have permission to write|outside the open project/i.test(message)) return { about: 'location', text: message };
+  // The chosen folder cannot be written to, is inside the open project, or inside what the project starts from (#4562),
+  // or is no folder: only another folder answers it.
+  if (
+    /does not have permission to write|outside the open project|^The project can’t be made inside |is not a folder\. Choose another folder/i.test(
+      message
+    )
+  )
+    return { about: 'location', text: message };
   return { about: 'other', text: message };
 }
 
@@ -1234,15 +1242,25 @@ function ThemeSwitcher({ themes, value, onChange }: { themes: ThemePack[]; value
 /** New project, once the themes it offers have arrived: Welcome shows, and takes New project, before they have. */
 /**
  * New project. `wordpress`: started from a WordPress site on Welcome (#3698), whose import review the new project opens
- * on; its site's name is suggested for the project.
+ * on; its site's name is suggested for the project. `website`: from a plain website's folder (#4562), the same way.
  */
-export function NewProjectModal({ onClose, redesign, wordpress }: { onClose: () => void; redesign?: boolean; wordpress?: WordPressStart }) {
+export function NewProjectModal({
+  onClose,
+  redesign,
+  wordpress,
+  website
+}: {
+  onClose: () => void;
+  redesign?: boolean;
+  wordpress?: WordPressStart;
+  website?: WebsiteStart;
+}) {
   const ready = useStore((s) => s.packs.ready);
   // The editor's code loads while the form is filled in, so the new project shows as soon as it is made.
   useEffect(() => void loadEditor().catch(() => undefined), []);
-  if (ready) return <NewProjectForm onClose={onClose} redesign={redesign} wordpress={wordpress} />;
+  if (ready) return <NewProjectForm onClose={onClose} redesign={redesign} wordpress={wordpress} website={website} />;
   return (
-    <Modal title={wordpress ? NEW_FROM_WORDPRESS : 'New project'} icon={<LayoutTemplate />} onClose={onClose}>
+    <Modal title={wordpress ? NEW_FROM_WORDPRESS : website ? NEW_FROM_WEBSITE : 'New project'} icon={<LayoutTemplate />} onClose={onClose}>
       <p className="muted" role="status">
         <Spinner decorative /> Loading themes…
       </p>
@@ -1250,13 +1268,29 @@ export function NewProjectModal({ onClose, redesign, wordpress }: { onClose: () 
   );
 }
 
-/** The New project dialog's title when it starts from a WordPress site (#3698). */
+/** The New project dialog's title when it starts from a WordPress site (#3698), or a website's folder (#4562). */
 const NEW_FROM_WORDPRESS = 'New project from WordPress';
+const NEW_FROM_WEBSITE = 'New project from a website';
 
-function NewProjectForm({ onClose, redesign, wordpress }: { onClose: () => void; redesign?: boolean; wordpress?: WordPressStart }) {
+/** How long typing pauses before New project checks where the project would go (#4562). */
+const DESTINATION_CHECK_MS = 250;
+
+function NewProjectForm({
+  onClose,
+  redesign,
+  wordpress,
+  website
+}: {
+  onClose: () => void;
+  redesign?: boolean;
+  wordpress?: WordPressStart;
+  website?: WebsiteStart;
+}) {
   const openName = useStore((s) => s.snapshot?.state.site.name ?? '');
   const openTheme = useStore((s) => s.snapshot?.state.site.themeId);
-  const [name, setName] = useState(() => (redesign ? openName : (wordpress?.siteName ?? '')).slice(0, MAX_COPY_NAME));
+  const [name, setName] = useState(() => (redesign ? openName : (wordpress?.siteName ?? website?.siteName ?? '')).slice(0, MAX_COPY_NAME));
+  // What the project starts from, which is only read: the project is never made inside it.
+  const source = wordpress?.path ?? website?.path;
   const [parent, setParent] = useState('');
   // Development fixtures are offered only when the app is not packaged; until that is known, none is.
   const [dev, setDev] = useState(false);
@@ -1429,12 +1463,40 @@ function NewProjectForm({ onClose, redesign, wordpress }: { onClose: () => void;
 
   const separator = isWindowsPath(parent) ? '\\' : '/';
   const target = parent && name.trim() ? `${parent.endsWith(separator) ? parent : parent + separator}${slug}` : parent;
+  // Where the project would go, checked as it is typed (#4562): a folder of its name already taken, a folder that can't
+  // be written or served, or one inside what it starts from is said before Create is pressed. Only the answer for the
+  // name and folder now in the form counts; Create checks it all again.
+  const [checked, setChecked] = useState<{ target: string; problem: Problem | null } | null>(null);
+  // Bumped each time a folder is chosen, the same one again included: what is there may have changed meanwhile.
+  const [chosenAgain, setChosenAgain] = useState(0);
+  useEffect(() => {
+    if (!name.trim() || !parent || progress) return;
+    let current = true;
+    const timer = setTimeout(() => {
+      Promise.resolve()
+        .then(() => api.projects.checkCreateDestination(name.trim(), parent, source))
+        .then(
+          (p) => current && setChecked({ target, problem: p ? { about: p.about, text: p.message, target } : null }),
+          () => current && setChecked({ target, problem: null })
+        );
+    }, DESTINATION_CHECK_MS);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [name, parent, source, target, progress, chosenAgain]);
+  const liveProblem = checked?.target === target && name.trim() && parent ? checked.problem : null;
   // A folder that is already there stays the problem while the name still leads to it, and goes when it doesn't; it
   // comes back if the name returns to it. Choosing a folder again asks afresh, in case it was emptied meanwhile.
-  const shown = problem?.about === 'name' && problem.target && problem.target !== target ? null : problem;
+  const shown = (problem?.about === 'name' && problem.target && problem.target !== target ? null : problem) ?? liveProblem;
   // The author learns whether anything is downloaded before committing to it, by the button or by Enter, and is not
   // offered the same folder again once it was found taken.
-  const canCreate = !!name.trim() && !!parent && tools !== null && !(shown?.about === 'name' && shown.target === target);
+  const canCreate =
+    !!name.trim() &&
+    !!parent &&
+    tools !== null &&
+    !(shown?.about === 'name' && shown.target === target) &&
+    !(shown === liveProblem && liveProblem?.about === 'location');
   const idx = progress ? STEPS.findIndex((s) => s.id === progress.step) : -1;
   // One line per step for a screen reader, in a region that is already there when the form gives way to progress.
   const announce =
@@ -1483,6 +1545,7 @@ function NewProjectForm({ onClose, redesign, wordpress }: { onClose: () => void;
         themeId: theme.id,
         ...(variation && starter !== 'showcase' && theme.styleVariations?.some((v) => v.id === variation) ? { variation } : {}),
         ...(redesign ? { redesign: true } : {}),
+        ...(source ? { source } : {}),
         attempt: id
       });
     } catch (e) {
@@ -1493,6 +1556,8 @@ function NewProjectForm({ onClose, redesign, wordpress }: { onClose: () => void;
     // Made from a WordPress site (#3698): the project it made opens on its review, whether or not this dialog is still here.
     // Only remembered here; the editor reads it and shows the review (lib/wordpress-start.ts), so Welcome never loads Import.
     if (r.ok && wordpress && r.workspaceKey) importOnceOpen(wordpress.path, r.workspaceKey);
+    // So does one made from a website's folder (#4562).
+    if (r.ok && website && r.workspaceKey) importOnceOpen(website.path, r.workspaceKey, 'static-site');
     // The dialog went with the project it was over (the switch happened), so a failure after that is told here.
     if (!live.current) {
       if (!r.ok && r.message) toast(r.message, 'error');
@@ -1609,7 +1674,7 @@ function NewProjectForm({ onClose, redesign, wordpress }: { onClose: () => void;
   const oneTheme = themes.length <= 1;
   return (
     <Modal
-      title={redesign ? 'Redesign with another theme' : wordpress ? NEW_FROM_WORDPRESS : 'New project'}
+      title={redesign ? 'Redesign with another theme' : wordpress ? NEW_FROM_WORDPRESS : website ? NEW_FROM_WEBSITE : 'New project'}
       icon={<LayoutTemplate />}
       onClose={onClose}
       footer={
@@ -1655,6 +1720,15 @@ function NewProjectForm({ onClose, redesign, wordpress }: { onClose: () => void;
           <span>
             Starts from <b>{wordpress.file}</b>. Once the project is made, its posts and pages are shown for review before anything is
             imported.
+          </span>
+        </p>
+      )}
+      {website && (
+        <p className="np-wordpress" data-testid="new-project-website">
+          <Globe aria-hidden="true" />
+          <span>
+            Starts from the folder <b>{website.folder}</b>. Once the project is made, its pages are shown for review before anything is
+            imported. The folder isn’t changed.
           </span>
         </p>
       )}
@@ -1704,6 +1778,8 @@ function NewProjectForm({ onClose, redesign, wordpress }: { onClose: () => void;
                   if (d) {
                     chosenParent.current = true;
                     setParent(d);
+                    setChecked(null);
+                    setChosenAgain((n) => n + 1);
                     if (problem && problem.about !== 'other') setProblem(null);
                   }
                 }}

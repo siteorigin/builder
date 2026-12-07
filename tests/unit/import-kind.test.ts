@@ -96,6 +96,49 @@ describe('identifyImport (#3695)', () => {
     expect(await identifyImport(at('project'), 'win32')).toMatchObject({ instead: 'To open it, choose File › Open Project Folder…' });
   });
 
+  it('knows a plain static HTML website folder by its index page, never as a Markdown folder (#4562)', async () => {
+    mkdirSync(at('plain-site', 'css'), { recursive: true });
+    mkdirSync(at('plain-site', 'images'), { recursive: true });
+    writeFileSync(at('plain-site', 'index.html'), '<!DOCTYPE html><html><head><title>Bakery</title></head><body><h1>Hi</h1></body></html>');
+    writeFileSync(at('plain-site', 'about.html'), '<!DOCTYPE html><html><body><p>About</p></body></html>');
+    writeFileSync(at('plain-site', 'css', 'style.css'), 'body { color: red; }');
+    writeFileSync(at('plain-site', 'images', 'logo.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+    // A README beside the pages is the site's notes, not a post.
+    writeFileSync(at('plain-site', 'README.md'), '# Notes');
+    expect(await identifyImport(at('plain-site'))).toEqual({ kind: 'static-site' });
+    // An index page in any case, or as .htm.
+    mkdirSync(at('htm-site'));
+    writeFileSync(at('htm-site', 'INDEX.HTM'), '<html><body>Hi</body></html>');
+    expect(await identifyImport(at('htm-site'))).toEqual({ kind: 'static-site' });
+    // A site generator's source keeps its index page as a template beside its posts: still read for Markdown posts.
+    mkdirSync(at('jekyll', '_posts'), { recursive: true });
+    writeFileSync(at('jekyll', 'index.html'), '---\nlayout: home\n---\n');
+    writeFileSync(at('jekyll', '_config.yml'), 'title: Blog\n');
+    writeFileSync(at('jekyll', '_posts', '2020-01-01-hello.md'), '# Hello');
+    expect(await identifyImport(at('jekyll'))).toEqual({ kind: 'markdown' });
+    // Each sign apart: a home page written as a template (front matter) alone, a generator's settings alone, Markdown
+    // posts at the top alone, and Hugo's older settings name, in JSON, beside its content folder.
+    mkdirSync(at('front-matter'));
+    writeFileSync(at('front-matter', 'index.html'), '\uFEFF+++\ntitle = "Home"\n+++\n<p>Hi</p>');
+    expect(await identifyImport(at('front-matter'))).toEqual({ kind: 'markdown' });
+    mkdirSync(at('eleventy'));
+    writeFileSync(at('eleventy', 'index.html'), '<html><body>Hi</body></html>');
+    writeFileSync(at('eleventy', 'eleventy.config.js'), 'export default {};');
+    expect(await identifyImport(at('eleventy'))).toEqual({ kind: 'markdown' });
+    mkdirSync(at('posts-beside'));
+    writeFileSync(at('posts-beside', 'index.html'), '<html><body>Hi</body></html>');
+    writeFileSync(at('posts-beside', 'hello.md'), '# Hello');
+    expect(await identifyImport(at('posts-beside'))).toEqual({ kind: 'markdown' });
+    mkdirSync(at('hugo-json', 'content', 'posts'), { recursive: true });
+    writeFileSync(at('hugo-json', 'index.html'), '<html><body>Hi</body></html>');
+    writeFileSync(at('hugo-json', 'config.json'), '{"title":"Blog"}');
+    expect(await identifyImport(at('hugo-json'))).toEqual({ kind: 'markdown' });
+    // Pages without an index page at the top are no site's home: read as before.
+    mkdirSync(at('no-index'));
+    writeFileSync(at('no-index', 'about.html'), '<html><body>About</body></html>');
+    expect(await identifyImport(at('no-index'))).toEqual({ kind: 'markdown' });
+  });
+
   it('knows a spreadsheet and a JSON file of records by their contents', async () => {
     expect(await identifyImport(write('courses.csv', 'title,code\nBotany,B-1\n'))).toEqual({ kind: 'records', format: 'csv' });
     expect(await identifyImport(write('courses.txt', 'title;code\nBotany;B-1\n'))).toEqual({ kind: 'records', format: 'csv' });

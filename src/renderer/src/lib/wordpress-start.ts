@@ -2,7 +2,8 @@
  * Start from a WordPress site (#3698): a project made on Welcome from a WordPress export opens straight on that
  * export's import review, as Import in Pages' options would open it: the site's pages become its pages, and its posts
  * go into Posts. Nothing is imported until the author confirms the review; cancelling it leaves the project as it was
- * made. New project hands the site over through lib/wordpress-start-pending.ts, so Welcome never loads this module.
+ * made. New project hands the site over through lib/wordpress-start-pending.ts, so Welcome never loads this module. A
+ * project made from a plain website's folder (#4562) opens on that folder's review the same way.
  */
 import { useEffect } from 'react';
 import type { ContentImportResult, ContentImportTarget } from '@shared/api';
@@ -25,8 +26,11 @@ const free = (opening: string) => {
 /** Whether `start`'s read is still the one waited for: another start, or none, has taken its place once it is not. */
 const current = (start: Start) => {
   const now = getState().wordpressImport;
-  return now?.path === start.path && now.opening === start.opening && now.reading === true;
+  return now?.path === start.path && now.opening === start.opening && now.kind === start.kind && now.reading === true;
 };
+
+/** `start` waiting again to be read, once the editor is free. */
+const again = (start: Start): Start => ({ path: start.path, opening: start.opening, ...(start.kind ? { kind: start.kind } : {}) });
 
 /**
  * Read the WordPress site of `start` for its opening and show its review. One that comes while something else is on
@@ -39,7 +43,7 @@ async function read(start: Start): Promise<void> {
   // Cancelled by the author (the status bar's Cancel): nothing more comes of it.
   let cancelled = false;
   try {
-    const read = await withPostRead(start.opening, 'wordpress', (requestId) =>
+    const read = await withPostRead(start.opening, start.kind ?? 'wordpress', (requestId) =>
       api.project.reviewContentImport(start.opening, WORDPRESS_START_TARGET, { path: start.path }, requestId)
     );
     cancelled = read === null;
@@ -54,25 +58,39 @@ async function read(start: Start): Promise<void> {
   // A backup protected by a password (#3709): Import asks for it, as it would for one chosen there, and its review
   // opens from there. With something else on screen, it is let go of and read again once the editor is free.
   if (!r.ok && r.password) {
+    // A website's folder never asks for one: what is there now is something else, and is let go of.
+    if (start.kind === 'static-site') {
+      void api.project.forgetBackupPassword(r.password.id);
+      if (mine)
+        toast('The project was made, but its website folder has changed since it was chosen. Import it from Pages’ options.', 'error');
+      return;
+    }
     if (mine && free(start.opening) && openImport(WORDPRESS_START_TARGET, start.opening, null, r.password)) return;
     void api.project.forgetBackupPassword(r.password.id);
-    if (mine && !getState().snapshot?.readOnly) setState({ wordpressImport: { path: start.path, opening: start.opening } });
+    if (mine && !getState().snapshot?.readOnly) setState({ wordpressImport: again(start) });
     return;
   }
   if (!r.ok) {
     // Taken over by another read (Import, asked for meanwhile) rather than refused: read again once the editor is free.
-    if (mine && !r.message && !cancelled && !getState().snapshot?.readOnly)
-      return void setState({ wordpressImport: { path: start.path, opening: start.opening } });
-    if (mine && r.message) toast(`The project was made, but its WordPress site couldn’t be read. ${r.message}`, 'error');
+    if (mine && !r.message && !cancelled && !getState().snapshot?.readOnly) return void setState({ wordpressImport: again(start) });
+    if (mine && r.message)
+      toast(
+        `The project was made, but its ${start.kind === 'static-site' ? 'website folder' : 'WordPress site'} couldn’t be read. ${r.message}`,
+        'error'
+      );
     return;
   }
   // Only a WordPress site's review, or a WordPress network's sites to choose from (#3710): the file may have been swapped
   // for something else since it was chosen.
-  const wordpress = r.kind === 'sites' || (r.kind === 'posts' && r.preview.kind === 'wordpress');
+  // A website's folder only ever as one (#4562).
+  const wordpress =
+    start.kind === 'static-site'
+      ? r.kind === 'posts' && r.preview.kind === 'static-site'
+      : r.kind === 'sites' || (r.kind === 'posts' && r.preview.kind === 'wordpress');
   if (!wordpress || !mine || !free(start.opening)) {
     if (r.kind !== 'records') void api.project.cancelPostImport(r.kind === 'posts' ? r.preview.id : r.choice.id);
     // Something else on screen in the same project: it is read again once that has gone.
-    if (mine && wordpress && !getState().snapshot?.readOnly) setState({ wordpressImport: { path: start.path, opening: start.opening } });
+    if (mine && wordpress && !getState().snapshot?.readOnly) setState({ wordpressImport: again(start) });
     return;
   }
   if (r.kind === 'sites') openSiteChoice(start.opening, r.choice, WORDPRESS_START_TARGET, null);
@@ -95,7 +113,7 @@ export function useWordPressStart(): void {
     // A project that opened read-only (another app has it) is never offered the import.
     if (readOnly) return void setState({ wordpressImport: null });
     if (blocked || dialog || !free(opening)) return;
-    const reading: Start = { path: start.path, opening, reading: true };
+    const reading: Start = { ...again(start), reading: true };
     setState({ wordpressImport: reading });
     void read(reading);
   }, [start, opening, readOnly, blocked, dialog]);

@@ -14,7 +14,7 @@ import './ImportDialog.css';
  * Import (#3695): the one dialog every import of content starts from, wherever it was asked for (Content's header,
  * its empty state, a collection's options, Pages' options, the assistant). The author drops or chooses a file or a
  * folder; the main process tells what it is from what it holds and reads it, and its own review takes the dialog's
- * place: a WordPress export, database dump or backup, or a folder of Markdown posts, the posts review, a spreadsheet or JSON file of records the
+ * place: a WordPress export, database dump or backup, a folder of Markdown posts, or a plain website's folder (#4562), the posts review, a spreadsheet or JSON file of records the
  * records review. Anything else is named in the dialog, which stays for another try. Where it was opened only suggests
  * where what it reads goes. A backup protected by a password asks for it here (#3709), whichever plugin made it: the
  * password is typed into the field and sent with the try, never kept by the editor.
@@ -72,6 +72,11 @@ function formatLine(f: ImportFormat, target: ContentImportTarget, state: Project
     return {
       name: 'A folder of Markdown posts',
       how: `Jekyll, Hugo, Eleventy or Astro posts, with their pictures.${target.pages ? ` They come in as posts in ${importBlogName(state)}.` : ''}`
+    };
+  if (f === 'static-site')
+    return {
+      name: 'A website’s folder',
+      how: 'Plain HTML pages (its index.html and the pages beside it), with their pictures, come in as pages of the site. Its stylesheets are kept in Assets.'
     };
   return {
     name: 'A spreadsheet (.csv) or JSON file',

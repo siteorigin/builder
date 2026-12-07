@@ -63,6 +63,8 @@ describe('what the status bar says of a read', () => {
     expect(t({ phase: 'folder', done: 1 }, 'markdown')).toBe('Looking through the folder · 1 file or folder');
     expect(t({ phase: 'folder', done: 1240 }, 'markdown')).toBe('Looking through the folder · 1,240 files and folders');
     expect(t({ phase: 'files', done: 4, total: 8 }, 'markdown')).toBe('Reading post files · 4 of 8');
+    // A website's folder is read for its pages (#4562).
+    expect(t({ phase: 'files', done: 4, total: 8 }, 'static-site')).toBe('Reading pages · 4 of 8');
     expect(t({ phase: 'index', done: 10, total: 30 }, 'wordpress')).toBe('Sorting out what is there · 10 of 30');
     expect(t({ phase: 'keep', done: 1, total: 4 }, 'wordpress')).toBe('Keeping what was read for the review · 25%');
     // A step whose size is not known says how much is done, never a share of nothing.

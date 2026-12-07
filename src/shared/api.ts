@@ -910,6 +910,11 @@ export interface CreateProjectOptions {
   redesign?: boolean;
   /** Names this attempt in its progress events, so a dialog follows only its own (another may still be running). */
   attempt?: string;
+  /**
+   * The folder or file the project starts from (a WordPress site's, or a website's folder, #4562): only read, so the
+   * project is never made inside it.
+   */
+  source?: string;
 }
 
 /** A copy of the open project, made in `parentDir` in a folder named after `name` (#176). */
@@ -2228,9 +2233,10 @@ export interface SavedInsertResult extends ComponentImportResult {
 
 /**
  * Where posts are imported from (#399): a WordPress site (its export, .xml, a database dump, or a backup of it:
- * Duplicator's .zip, All-in-One WP Migration's .wpress) or a folder of Markdown posts.
+ * Duplicator's .zip, All-in-One WP Migration's .wpress), a folder of Markdown posts, or a plain static website's
+ * folder, whose pages alone are imported (#4562).
  */
-export type PostImportKind = 'wordpress' | 'markdown';
+export type PostImportKind = 'wordpress' | 'markdown' | 'static-site';
 
 /**
  * The steps of an import's read, in the order a read takes them (#3691): a reader skips those it has no use for, and
@@ -2476,6 +2482,12 @@ export interface PostImportPreview {
   /** What is not imported at all. */
   skipped: string[];
   /**
+   * A plain website's own files (#4562), added to Assets with its pages: its stylesheets (by their paths in the
+   * folder), kept together in one ZIP file, since the pages take the theme's design; and how many fonts and pictures
+   * they use come on their own.
+   */
+  siteFiles?: { stylesheets: string[]; fonts: number; pictures: number };
+  /**
    * The old site's addresses the posts and new pages still link to, each with how many posts (and pages) link to it,
    * most linked first. `to` is where the import keeps it working: an old category's or tag's archive (`pending` while
    * no published post is filed under it, so the archive is not there yet), or an imported post's new address (`post`;
@@ -2581,6 +2593,15 @@ export interface WordPressStart {
   file: string;
   siteName: string | null;
 }
+/**
+ * A folder Import reads as a plain static website, given to Welcome to start a new project from (#4562): its path, its
+ * name, and the site's own name when its home page's title says it (suggested for the project).
+ */
+export interface WebsiteStart {
+  path: string;
+  folder: string;
+  siteName: string | null;
+}
 export interface ContentImportTarget {
   collectionId: string | null;
   pages?: boolean;
@@ -2683,6 +2704,11 @@ export interface PostImportResult {
    * `linked` for a file the posts link to (#3876), whose links go to the old site instead.
    */
   notes?: Array<{ file: string; posts: string[]; reason: string; linked?: true }>;
+  /**
+   * A plain website's own files (#4562): those added to Assets (its stylesheets' ZIP file, and the fonts and pictures
+   * they use), by name, and each that could not be, with why.
+   */
+  siteFiles?: { added: string[]; failed: Array<{ file: string; reason: string }> };
   message?: string;
 }
 
@@ -3175,6 +3201,16 @@ export interface BuilderApi {
     pinRecent(dir: string, pinned: boolean): Promise<boolean>;
     /** Make a project and open it; `workspaceKey`: the opening it made, once it is open (#3698). */
     create(opts: CreateProjectOptions): Promise<{ ok: boolean; message?: string; workspaceKey?: string }>;
+    /**
+     * Why a new project named `name` can't be made in `parentDir`, as Create would say it, or null (#4562): checked while
+     * New project is filled in. `about`: the name to change (a folder of it is there), or the folder. `source`: the
+     * folder or file it starts from, which the project is never made inside.
+     */
+    checkCreateDestination(
+      name: string,
+      parentDir: string,
+      source?: string
+    ): Promise<{ about: 'name' | 'location'; message: string } | null>;
     cancelCreate(): Promise<void>;
     /** Whether creating a project downloads website tools, checked the way setup checks it. */
     websiteTools(): Promise<WebsiteTools>;
@@ -3197,12 +3233,18 @@ export interface BuilderApi {
       nearby?: NearbyProject;
       damaged?: DamagedProject;
       wordpress?: WordPressStart;
+      website?: WebsiteStart;
     }>;
     /**
      * Start from a WordPress site (#3698): the author chooses a file, which comes back when Import reads it as a WordPress
      * site, for a new project to start from. Otherwise `message` says what it is; neither: the chooser was closed.
      */
     chooseWordPress(): Promise<{ ok: true; wordpress: WordPressStart } | { ok: false; message?: string }>;
+    /**
+     * Start from a website folder (#4562): the author chooses a folder, which comes back when Import reads it as a plain
+     * static website, for a new project to start from. Otherwise `message` says what it is; neither: the chooser was closed.
+     */
+    chooseWebsiteFolder(): Promise<{ ok: true; website: WebsiteStart } | { ok: false; message?: string }>;
     /**
      * The picture kept of the first page of the project at `dir` (#1766), as it is on disk, to have ready while it
      * opens: shown only once the opening's snapshot names it (`keptPage`). Asking also begins the check of it.

@@ -4,7 +4,7 @@
  */
 import { app } from 'electron';
 import { join } from 'node:path';
-import type { DamagedProject, NearbyProject, TrustRequest, WordPressStart } from '@shared/api';
+import type { DamagedProject, NearbyProject, TrustRequest, WebsiteStart, WordPressStart } from '@shared/api';
 import type { EditOperation } from '@shared/ops';
 import type { FontCategory, FontSource } from '@shared/types';
 import { ProjectSession } from '../project/session';
@@ -52,6 +52,7 @@ export type OpenResult = {
   nearby?: NearbyProject;
   damaged?: DamagedProject;
   wordpress?: WordPressStart;
+  website?: WebsiteStart;
 };
 
 /** The AI request a package lands for (#1970): its run, and its signal, aborted when it is stopped. */

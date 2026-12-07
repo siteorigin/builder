@@ -2,7 +2,8 @@
  * Start from a WordPress site on Welcome (#3698): the entry chooses a file and opens New project for it, a WordPress
  * export dropped on Welcome does the same, a project ZIP file dropped there still opens as a project, and a ZIP file
  * that is neither is refused with the main process's message. Once the new project is open, its review of the export
- * opens, into the site's pages. The real App and Welcome run in a real browser, over a stand-in for the preload.
+ * opens, into the site's pages. Start from a website folder (#4562) does the same for a plain website's folder. The real
+ * App and Welcome run in a real browser, over a stand-in for the preload.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -77,7 +78,8 @@ const BRIDGE = `
         warm: async () => {},
         websiteTools: async () => 'local',
         open: (dir, opts) => ask('open', [dir ?? null, opts ?? null]),
-        chooseWordPress: () => ask('chooseWordPress', [])
+        chooseWordPress: () => ask('chooseWordPress', []),
+        chooseWebsiteFolder: () => ask('chooseWebsiteFolder', [])
       })
     },
     { get: (t, k) => (k in t ? t[k] : typeof k === 'symbol' || k === 'then' ? undefined : ns({})) }
@@ -274,6 +276,82 @@ describe.skipIf(!browserInstalled)('starting a new project from a WordPress site
     await answer('open', { ok: false, message });
     await expect.poll(() => page.getByText(message).count()).toBe(1);
     expect(await newProject().count()).toBe(0);
+  });
+
+  const SITE_FOLDER = { path: '/drops/riverside-site', folder: 'riverside-site', siteName: 'Riverside Bakery' };
+  const fromWebsite = () => page.getByRole('dialog', { name: 'New project from a website' });
+
+  it('offers Start from a website folder, which chooses a folder and opens New project from a website for it, as a drop does (#4562)', async () => {
+    const start = page.getByRole('button', { name: /Website folder/ });
+    expect((await start.innerText()).replace(/\s+/g, ' ')).toContain('plain HTML site');
+    await start.click();
+    await expect.poll(() => calls('chooseWebsiteFolder')).toHaveLength(1);
+    expect(await start.isDisabled()).toBe(true);
+    // Anything else is said, and nothing opens.
+    await answer('chooseWebsiteFolder', { ok: false, message: '“notes” isn’t a website’s folder.' });
+    await expect.poll(() => page.getByText('“notes” isn’t a website’s folder.').count()).toBe(1);
+    expect(await fromWebsite().count()).toBe(0);
+    await start.click();
+    await expect.poll(() => calls('chooseWebsiteFolder')).toHaveLength(2);
+    await answer('chooseWebsiteFolder', { ok: true, website: SITE_FOLDER });
+    await fromWebsite().waitFor();
+    await page.keyboard.press('Escape');
+    await expect.poll(() => fromWebsite().count()).toBe(0);
+    // The File menu starts it too.
+    await page.evaluate(() =>
+      (globalThis as unknown as { dispatchEvent: (e: unknown) => void }).dispatchEvent(
+        new (globalThis as unknown as { CustomEvent: new (t: string, o: unknown) => unknown }).CustomEvent('builder-command', {
+          detail: 'start-from-website-folder'
+        })
+      )
+    );
+    await expect.poll(() => calls('chooseWebsiteFolder')).toHaveLength(3);
+    await answer('chooseWebsiteFolder', { ok: false });
+    // Dropped on Welcome, a website's folder opens New project for it.
+    await so('packsReady');
+    await drop(['riverside-site']);
+    await expect.poll(() => calls('open')).toEqual([['open', '/drops/riverside-site', { dropped: true }]]);
+    await so('packsReady', false);
+    await answer('open', { ok: false, website: SITE_FOLDER });
+    await fromWebsite().waitFor();
+    expect(await newProject().count()).toBe(0);
+  });
+
+  it('reads a website’s folder once its project is open, and shows its review only as a website’s (#4562)', async () => {
+    await so('mountEditor');
+    await so('set', { wordpressImport: { path: SITE_FOLDER.path, opening: '/sites/riverside#2', kind: 'static-site' } });
+    await so('openSnapshot', '/sites/riverside#2');
+    await expect
+      .poll(() => calls('reviewContentImport'))
+      .toEqual([['reviewContentImport', '/sites/riverside#2', { collectionId: null, pages: true }, { path: SITE_FOLDER.path }]]);
+    // A folder that reads as anything else since it was chosen: its review is let go of.
+    await answer('reviewContentImport', { ok: true, kind: 'posts', preview: { id: 'review-1', kind: 'markdown' } });
+    await expect.poll(() => calls('cancelPostImport')).toEqual([['cancelPostImport', 'review-1']]);
+    expect(await so('modal')).toBeNull();
+    await so('set', { wordpressImport: { path: SITE_FOLDER.path, opening: '/sites/riverside#3', kind: 'static-site' } });
+    await so('openSnapshot', '/sites/riverside#3');
+    await expect.poll(() => calls('reviewContentImport')).toHaveLength(2);
+    await answer('reviewContentImport', { ok: true, kind: 'posts', preview: { id: 'review-2', kind: 'static-site' } });
+    await expect
+      .poll(() => so('modal'))
+      .toEqual({ kind: 'post-import', opening: '/sites/riverside#3', target: { collectionId: null, pages: true }, preview: 'review-2' });
+    expect(await so('pending')).toBeNull();
+    // A folder swapped for a backup asking for its password: let go of, never handed to Import.
+    await so('set', { modal: null, wordpressImport: { path: SITE_FOLDER.path, opening: '/sites/riverside#5', kind: 'static-site' } });
+    await so('openSnapshot', '/sites/riverside#5');
+    await expect.poll(() => calls('reviewContentImport')).toHaveLength(3);
+    await answer('reviewContentImport', { ok: false, password: { id: 'pw-1', name: 'backup.zip', wrong: false } });
+    await expect.poll(() => calls('forgetBackupPassword')).toEqual([['forgetBackupPassword', 'pw-1']]);
+    expect(await so('modal')).toBeNull();
+    expect(await so('pending')).toBeNull();
+    // One that can't be read says so as a website folder's.
+    await so('set', { modal: null, wordpressImport: { path: SITE_FOLDER.path, opening: '/sites/riverside#4', kind: 'static-site' } });
+    await so('openSnapshot', '/sites/riverside#4');
+    await expect.poll(() => calls('reviewContentImport')).toHaveLength(4);
+    await answer('reviewContentImport', { ok: false, message: 'It has no web pages.' });
+    await expect
+      .poll(() => page.getByText('The project was made, but its website folder couldn’t be read. It has no web pages.').count())
+      .toBe(1);
   });
 
   const PREVIEW = { id: 'review-1', kind: 'wordpress' };

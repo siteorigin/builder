@@ -5,7 +5,9 @@
 import { app, dialog } from 'electron';
 import { basename, extname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import type { WordPressStart } from '@shared/api';
+import { promises as fs } from 'node:fs';
+import { tmpdir } from 'node:os';
+import type { WebsiteStart, WordPressStart } from '@shared/api';
 import type {
   ContentImportResult,
   ContentImportSource,
@@ -24,7 +26,16 @@ import type {
 } from '@shared/api';
 import type { AssetRecord, ProjectState } from '@shared/types';
 import { ProjectSession } from '../project/session';
-import { importFileBytes, importPackageImage, libraryFileKind, originalNameOf, pictureMime } from '../project/assets';
+import {
+  importAssetBatch,
+  importFileBytes,
+  importPackageImage,
+  libraryFileKind,
+  originalNameOf,
+  pictureMime,
+  type WriteFence
+} from '../project/assets';
+import { zipEntries } from '../zip';
 import { postReader } from '../posts-import/process';
 import { ReadStopped } from '../posts-import/client';
 import { BackupLocked } from '../posts-import/source';
@@ -53,7 +64,11 @@ import { folderReader, openPictures, type PictureReader } from '../posts-import/
 import { isImageBlock } from '@shared/richtext';
 import {
   MAX_PICTURE_BYTES,
+  MAX_STYLESHEET_BYTES,
+  WEBSITE_STYLESHEETS,
   pictureFile,
+  type SiteFile,
+  type SourceSiteFiles,
   type ParsedSource,
   type PictureOrigin,
   type SourceMedia,
@@ -65,6 +80,8 @@ import {
 import { collectionKind, importBlogId, importDestination, type ImportDestination } from '@shared/collections';
 import { identifyImport, type ImportKind } from '../import-kind';
 import { wordpressStart } from '../wordpress-start';
+import { websiteStart } from '../website-start';
+import { WEBSITE_FOLDER } from '../near-project';
 import { WORDPRESS_SOURCE_KINDS, WORDPRESS_SOURCE_WHERE } from '@shared/wordpress-sources';
 import { importOffer } from '@pipeline/content-import';
 import { defaultAssetName } from '@shared/asset-name';
@@ -353,6 +370,40 @@ export class PostsImport {
   }
 
   /**
+   * Start from a website folder on Welcome (#4562): the author chooses a folder, told apart by what it holds as Import
+   * tells it. One Import reads as a plain static website comes back for a new project to start from; anything else says
+   * what it is. Nothing is read beyond the folder's top and the start of its home page, and nothing in it changes.
+   */
+  async chooseWebsiteFolder(): Promise<{ ok: true; website: WebsiteStart } | { ok: false; message?: string }> {
+    const win = this.context.getWindow();
+    if (!win) return { ok: false };
+    const r = await dialog.showOpenDialog(win, {
+      title: 'Start from a website folder',
+      message: 'Choose the folder that holds the website’s index.html to start a new project from. The folder is not changed.',
+      buttonLabel: 'Choose',
+      properties: ['openDirectory']
+    });
+    if (r.canceled || !r.filePaths[0]) return { ok: false };
+    const path = r.filePaths[0];
+    let kind: ImportKind;
+    try {
+      kind = await identifyImport(path);
+    } catch (e) {
+      return { ok: false, message: unreadable(path, e) };
+    }
+    const website = await websiteStart(path, kind).catch(() => null);
+    if (website) return { ok: true, website };
+    if (kind.kind === 'static-site') return { ok: false, message: WEBSITE_FOLDER };
+    return {
+      ok: false,
+      message:
+        kind.kind === 'other'
+          ? `${kind.looks} To start from a website, choose the folder that holds its index.html.`
+          : `“${basename(path)}” isn’t a website’s folder: it has no index.html at its top, or it is a site generator’s source. To start from a website, choose the folder that holds its index.html.`
+    };
+  }
+
+  /**
    * Import (#3695): the file or folder at `source` (dropped on Import, or chosen in its chooser for one) is told apart by
    * what it holds, never its name, and read by its own import for `target`, writing nothing. A WordPress export or a
    * folder of Markdown posts is reviewed for import into `target.collectionId` (null: the project's blog, importBlogId,
@@ -424,7 +475,13 @@ export class PostsImport {
     if (kind.kind === 'other')
       return {
         ok: false,
-        message: `${kind.looks} ${kind.instead ?? (records ? 'Import takes a spreadsheet (.csv) or JSON file of records here.' : 'Import takes a WordPress export, database dump or backup, or a folder of Markdown posts, here.')}`
+        message: `${kind.looks} ${kind.instead ?? (records ? 'Import takes a spreadsheet (.csv) or JSON file of records here.' : target.pages ? 'Import takes a WordPress export, database dump or backup, a folder of Markdown posts, or a website’s folder, here.' : 'Import takes a WordPress export, database dump or backup, or a folder of Markdown posts, here.')}`
+      };
+    // A plain website's pages (#4562) are the site's: they come in from Pages, never into a collection.
+    if (kind.kind === 'static-site' && !target.pages)
+      return {
+        ok: false,
+        message: `“${basename(path)}” looks like a website’s folder. Its pages are imported as pages of the site: choose Import… in Pages’ options.`
       };
     if (kind.kind === 'records') {
       const what = `“${basename(path)}” looks like ${kind.format === 'json' ? 'a JSON file' : 'a spreadsheet'} of records.`;
@@ -661,7 +718,9 @@ export class PostsImport {
     // export's pages too (#1847, #4200), which need nothing of it: one of pages alone still comes in, and the review says
     // why the posts of any other can't.
     const target = postImportTargetProblem(s.state, collectionId);
-    if (target && !(kind === 'wordpress' && pagesMayCome(s.state, { collectionId, pages }))) return { ok: false, message: target };
+    if (target && !(kind === 'static-site' || (kind === 'wordpress' && pagesMayCome(s.state, { collectionId, pages })))) {
+      return { ok: false, message: target };
+    }
     this.setPostImport(null);
     const generation = ++this.postReviews;
     // A read for an earlier review is no one's now: its reader goes at once, not when it finishes.
@@ -721,7 +780,12 @@ export class PostsImport {
     // One read again at a time: the first decides what the review becomes.
     if (pending.refreshing) return { ok: false, message: 'The review is already being updated.' };
     const offered = new Set(pending.read.postTypes);
-    if (pending.read.kind !== 'wordpress' || postTypes.some((t) => !offered.has(t)))
+    // A WordPress export's alone has post types to choose; a website's (#4562) is read again for its Home and starter
+    // page choices, with none.
+    if (
+      (pending.read.kind !== 'wordpress' && (pending.read.kind !== 'static-site' || postTypes.length)) ||
+      postTypes.some((t) => !offered.has(t))
+    )
       return { ok: false, message: 'Those post types can’t be imported.' };
     // The custom fields ticked (#3879), among those the review offered; left out, the ones it brings.
     const fieldsOffered = new Set([...pending.read.customFields, ...pending.read.chosenFields]);
@@ -733,7 +797,7 @@ export class PostsImport {
     const urls = download ? pending.offer[download] : undefined;
     if (urls && !urls.length) return { ok: false, message: 'There are no pictures to download from the old site.' };
     const target = postImportTargetProblem(s.state, pending.read.collectionId);
-    if (target && !pagesMayCome(s.state, pending.read)) return { ok: false, message: target };
+    if (target && !(pending.read.kind === 'static-site' || pagesMayCome(s.state, pending.read))) return { ok: false, message: target };
     const generation = this.postReviews;
     // Read again, it is never imported as it was: the author is choosing other types (#2132).
     pending.refreshing = true;
@@ -1259,6 +1323,7 @@ export class PostsImport {
         const refused = new Map<string, { note: NonNullable<PostImportResult['notes']>[number]; keys: Set<string> }>();
         const added: AssetRecord[] = [];
         const notes: NonNullable<PostImportResult['notes']> = [];
+        let siteFiles: PostImportResult['siteFiles'];
         // The posts and pages each picture is shown in, so a picture that can't be added says where it is missing, and
         // those that link to each file (#3876).
         // Each post's and page's file links read once, however many files could not be added.
@@ -1371,6 +1436,20 @@ export class PostsImport {
               notes.push(note);
             }
           }
+          // A plain website's own files (#4562), each read from the very file the review found.
+          if (plan.siteFiles) {
+            const r = await this.addSiteFiles(s.dir, plan.siteFiles, () => (opened ??= openPictures(pending.pictures, password)), {
+              known,
+              byFile,
+              createdAt,
+              open,
+              stillOpen,
+              fence: () => this.peers.assets.writeFence(s)
+            });
+            if (r === null) return closed;
+            added.push(...r.added);
+            siteFiles = { added: r.added.map((a) => a.name), failed: r.failed };
+          }
         } finally {
           if (opened) await opened.then((r) => r.close()).catch(() => undefined);
         }
@@ -1461,9 +1540,124 @@ export class PostsImport {
           ...(withMenus ? { menus: chosenNames } : {}),
           ...(typeof joined === 'boolean' ? { addedToNavigation: joined } : {}),
           ...(typeof footer === 'boolean' ? { addedToFooter: footer } : {}),
-          ...(notes.length ? { notes } : {})
+          ...(notes.length ? { notes } : {}),
+          ...(siteFiles ? { siteFiles } : {})
         };
       })
     );
+  }
+
+  /**
+   * Add a plain website's own files to the library (#4562): its stylesheets, together in one ZIP file under their paths
+   * in the folder, and the fonts and pictures they use, each on its own. Each is read from the very file the review
+   * found (`reader`), and one that changed since, or the library refuses, is said with why while the rest come. A
+   * picture a page shows too is the one record (`byFile`). Null once the project began closing.
+   */
+  private async addSiteFiles(
+    dir: string,
+    files: SourceSiteFiles,
+    reader: () => Promise<PictureReader>,
+    ctx: {
+      known: AssetRecord[];
+      byFile: Map<string, string>;
+      createdAt: string;
+      open: () => boolean;
+      stillOpen: () => void;
+      fence: () => WriteFence;
+    }
+  ): Promise<{ added: AssetRecord[]; failed: Array<{ file: string; reason: string }> } | null> {
+    const added: AssetRecord[] = [];
+    const failed: Array<{ file: string; reason: string }> = [];
+    const reason = (e: unknown) => {
+      const message = (e as Error).message;
+      const said = /^.*? was not imported(?::| because)\s*/.exec(message);
+      return said ? message.slice(said[0].length) : message;
+    };
+    const keep = (record: AssetRecord, existing: boolean, name: string) => {
+      if (existing) return;
+      record.originalName = originalNameOf(name);
+      record.name = defaultAssetName(record);
+      added.push(record);
+      ctx.known.push(record);
+    };
+    const read = (f: SiteFile, max: number) => reader().then((r) => r.read(f.path, f.stamp, max));
+    // The stylesheets, as the folder names them: one ZIP file keeps them all.
+    const sheets: Array<{ name: string; data: Buffer }> = [];
+    for (const f of files.stylesheets) {
+      if (!ctx.open()) return null;
+      try {
+        sheets.push({ name: f.rel, data: (await read(f, MAX_STYLESHEET_BYTES)).bytes });
+      } catch (e) {
+        failed.push({ file: f.rel, reason: reason(e) });
+      }
+    }
+    if (sheets.length) {
+      try {
+        const bytes = await zipEntries(sheets);
+        const { record, existing } = await importFileBytes(
+          dir,
+          WEBSITE_STYLESHEETS,
+          bytes,
+          ctx.known,
+          ctx.fence(),
+          ctx.stillOpen,
+          ctx.createdAt
+        );
+        keep(record, existing, WEBSITE_STYLESHEETS);
+      } catch (e) {
+        if (!ctx.open()) return null;
+        failed.push({ file: WEBSITE_STYLESHEETS, reason: reason(e) });
+      }
+    }
+    // The pictures they use, as a page's are added: one a page shows too is already in.
+    for (const f of files.pictures) {
+      if (!ctx.open()) return null;
+      const at = `source\n${f.path}\n${f.stamp ?? ''}`;
+      if (ctx.byFile.has(at)) continue;
+      const ext = extname(f.path).toLowerCase();
+      try {
+        const mime = pictureMime(ext);
+        if (!mime) throw new Error('it is not a picture the library takes.');
+        const got = await read(f, MAX_PICTURE_BYTES);
+        if (!ctx.open()) return null;
+        const name = basename(f.path).slice(0, -ext.length).replace(/[-_]+/g, ' ').trim() || 'Image';
+        const { record, existing } =
+          mime === 'image/svg+xml'
+            ? await importFileBytes(dir, got.name, got.bytes, ctx.known, ctx.fence(), ctx.stillOpen, ctx.createdAt)
+            : await importPackageImage(dir, { name, mime, ext, bytes: got.bytes }, ctx.known, ctx.fence(), ctx.createdAt);
+        keep(record, existing, got.name);
+        ctx.byFile.set(at, record.id);
+      } catch (e) {
+        failed.push({ file: f.rel, reason: reason(e) });
+      }
+    }
+    // The fonts, as Assets adds a font file: read as the review found it, and checked for its family, weight and style.
+    if (files.fonts.length) {
+      const temp = await fs.mkdtemp(join(tmpdir(), 'siteorigin-fonts-'));
+      try {
+        for (const [i, f] of files.fonts.entries()) {
+          if (!ctx.open()) return null;
+          try {
+            const got = await read(f, MAX_PICTURE_BYTES);
+            const at = join(temp, String(i));
+            await fs.mkdir(at);
+            const path = join(at, got.name);
+            await fs.writeFile(path, got.bytes);
+            const [out] = await importAssetBatch(dir, [{ path, opts: { createdAt: ctx.createdAt } }], ctx.known, ctx.fence(), {
+              parallel: 1,
+              go: ctx.open
+            });
+            if (!out) return null;
+            if ('error' in out) throw out.error;
+            keep(out.record, out.existing, got.name);
+          } catch (e) {
+            failed.push({ file: f.rel, reason: reason(e) });
+          }
+        }
+      } finally {
+        await fs.rm(temp, { recursive: true, force: true }).catch(() => undefined);
+      }
+    }
+    return { added, failed };
   }
 }
