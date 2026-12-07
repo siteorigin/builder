@@ -6,6 +6,7 @@
  * exactly that batch through (see shared/collection-grant), so it goes through the same scope check, validation and
  * undo group as any other edit. Every schema is closed and plain, so a grammar-constrained local model can call them.
  */
+import { entryByline, soleWrittenCredit, writtenCredits } from '@shared/authors';
 import { z } from 'zod';
 import { MAX_BROWSE_KEYS } from '@shared/collection-browse';
 import type {
@@ -216,7 +217,13 @@ export const UPSERT_ENTRY_ARGS = z
     publishedAt: z.string().max(10).optional().describe('YYYY-MM-DD.'),
     updatedAt: z.string().max(10).optional().describe('When it was last revised, YYYY-MM-DD. "" removes it.'),
     draft: z.boolean().optional().describe('false publishes it.'),
-    author: z.string().max(80).optional().describe('The byline. "" removes it.'),
+    author: z
+      .string()
+      .max(80)
+      .optional()
+      .describe(
+        'The byline: one name, written as it is shown. "" credits no one; left out of a new entry, it is credited to the collection\'s default author, if it has one.'
+      ),
     excerpt: z.string().max(320).optional().describe('"" removes it.'),
     seoTitle: z.string().max(TEXT_LIMITS.seoTitle).optional().describe('Search title, used as written. "" goes back to the title.'),
     seoDescription: z
@@ -794,7 +801,8 @@ export function runReadEntry(args: ReadEntryArgs, host: ToolHost): ToolOutcome {
             title: entry.title,
             publishedAt: entry.publishedAt,
             ...(entry.updatedAt ? { updatedAt: entry.updatedAt } : {}),
-            ...(entry.author ? { author: entry.author } : {}),
+            // Its byline as visitors read it (#4327): the names of the site's authors it credits, and any written out.
+            ...(entryByline(state, entry) ? { author: entryByline(state, entry) } : {}),
             draft: entry.draft !== false,
             ...(entry.excerpt ? { excerpt: entry.excerpt } : {}),
             // Its own search settings, where it has them: without one, its title or excerpt is shown.
@@ -1498,7 +1506,20 @@ export async function runUpsertEntry(args: UpsertEntryArgs, host: ToolHost, call
   }
   // An emptied author or excerpt is the operation's null: the entry keeps none.
   if (fields.excerpt !== undefined && !String(fields.excerpt).trim()) fields.excerpt = null;
-  if (fields.author !== undefined) fields.author = String(fields.author).trim() || null;
+  // The byline is one name written out (#4327), "" for no one; left out of a new entry, it takes its collection's default
+  // author. One that credits an author of the site's directory or several names is the author's to change in the post's
+  // details: sent back as read, it changes nothing.
+  if (fields.author !== undefined) {
+    const author = String(fields.author).replace(/\s+/g, ' ').trim();
+    delete fields.author;
+    if (entry && soleWrittenCredit(entry) === null) {
+      if (author !== entryByline(state, entry))
+        issues.push({
+          field: 'author',
+          message: `this entry's byline credits an author of the site's directory or several names ("${entryByline(state, entry)}"), which only the author changes, in the post's details: leave author out`
+        });
+    } else if (!entry || author !== soleWrittenCredit(entry)) fields.authors = writtenCredits(author);
+  }
   if (fields.slug !== undefined) fields.slug = String(fields.slug).trim();
   const terms = termsValue(collection, categories, groupings, issues);
   if (terms) fields.terms = terms.terms;

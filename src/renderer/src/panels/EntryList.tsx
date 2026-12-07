@@ -120,7 +120,11 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
   /** The row keyboard focus last sat on, which keeps the list's one tab stop. */
   const [focused, setFocused] = useState<string | null>(back?.entryId ?? null);
   const collections = state?.collections;
-  const view = useMemo(() => entryListView(collection, query, status, collections), [collection, query, status, collections]);
+  const authors = state?.authors;
+  const view = useMemo(
+    () => entryListView(collection, query, status, collections, { authors }),
+    [collection, query, status, collections, authors]
+  );
   const summaries = useMemo(
     () => (state ? postSummaries(state, collection, Object.keys(collection.entries)) : new Map()),
     [state, collection]

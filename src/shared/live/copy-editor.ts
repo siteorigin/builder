@@ -53,7 +53,8 @@ export const COPY_EDITOR_PAGE_FIELDS = ['seoTitle', 'description'] as const;
  */
 export const COPY_EDITOR_ENTRY_FIELDS = [
   'title',
-  'author',
+  // Names written out; never which authors of the directory it credits (guestEntryChange).
+  'authors',
   'excerpt',
   'body',
   'featuredImageAlt',

@@ -1,3 +1,4 @@
+import { authorReferenceKey, danglingAuthorReferences, danglingAuthorsMessage } from '@shared/authors';
 import type { ProjectState, ListItem, ValuePlace, OwnerRef } from '@shared/types';
 import { type EditOperation, propertiesHash } from '@shared/ops';
 import { parentFirstOrder, type RouteMove } from '@shared/page-tree';
@@ -590,7 +591,7 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
     case 'collection.removeTerm':
       return termRemove(state, op);
     case 'entry.create':
-      return entryCreate(state, op, ctx.sourceSync);
+      return entryCreate(state, op, ctx.sourceSync, { guest: ctx.guest });
     case 'entry.update':
       return entryUpdate(state, op, ctx.entryAddressesAtStart, ctx.sourceSync);
     case 'entry.reorder':
@@ -768,6 +769,19 @@ export function applyOperations(
   step = span('apply.syncedEntries');
   const synced = syncedEntryChange(state, draft, ctx.sourceSync?.collectionId);
   if (synced) throw new EngineError('VALIDATION_FAILED', `This ${synced}`);
+  step();
+  // An author the project names (a post's credit, a collection's default for new posts) stays in the directory (#4327):
+  // a batch that removes one credits their posts elsewhere, whichever order its operations take, or is refused whole.
+  // Names the project already had of authors it lacks (a hand edit) are left to validation to report.
+  step = span('apply.authorReferences');
+  if (draft.authors !== state.authors || draft.collections !== state.collections) {
+    const dangling = danglingAuthorReferences(draft);
+    if (dangling.length) {
+      const had = new Set(danglingAuthorReferences(state).map(authorReferenceKey));
+      const added = dangling.filter((r) => !had.has(authorReferenceKey(r)));
+      if (added.length) throw new EngineError('VALIDATION_FAILED', danglingAuthorsMessage(state, added));
+    }
+  }
   step();
   // Linked collections, and linked entries, stay one version a language, whichever operation would put two in one: a
   // collection's own language or address, or a translated Home (whose language collections under it take) drafted,

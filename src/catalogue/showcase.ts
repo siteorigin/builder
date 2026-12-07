@@ -270,7 +270,13 @@ export function buildShowcase(state: ProjectState, homeId: string, photos: Start
   if (kinds.some((k) => k.components.some((c) => hasFeed(c, 'entries'))) && !Object.hasOwn(state.collections, POSTS_COLLECTION_ID)) {
     collectionCreate(state, { type: 'collection.create', collectionId: POSTS_COLLECTION_ID, route: POSTS_ROUTE });
     for (const post of SAMPLE_POSTS)
-      entryCreate(state, { type: 'entry.create', collectionId: POSTS_COLLECTION_ID, ...post, author: 'Studio team', draft: false });
+      entryCreate(state, {
+        type: 'entry.create',
+        collectionId: POSTS_COLLECTION_ID,
+        ...post,
+        authors: [{ credit: 'Studio team' }],
+        draft: false
+      });
   }
 
   return {

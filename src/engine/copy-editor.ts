@@ -644,7 +644,7 @@ function changedOnly(was: unknown, now: unknown, keys: ReadonlySet<string>): boo
 /** The details of an entry a copy editor's operation names, as the entry stores them. */
 const ENTRY_LEAVES: Record<string, keyof EntryDoc> = {
   title: 'title',
-  author: 'author',
+  authors: 'authors',
   excerpt: 'excerpt',
   body: 'body',
   featuredImageAlt: 'featuredImageAlt'

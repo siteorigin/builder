@@ -5,6 +5,7 @@
  * before anything changes, and turns into one batch of operations: one change in the project's history, undone in one
  * step.
  */
+import { soleWrittenCredit, writtenCredits } from '@shared/authors';
 import type {
   AssetRecord,
   CollectionFieldSchema,
@@ -195,9 +196,10 @@ export interface PlannedPost {
    * The entry it was imported as before (#1519), which `entryId`, `slug` and `route` are: skipped, or updated in place
    * (see selectPlan). `existing.draft` is the entry's own; `draft` is what updating leaves it: a WordPress post takes
    * its status at the source (#2276), a Markdown file's post stays a draft that is one. `unread`: its text could not
-   * be read this time, so it is never put over the entry.
+   * be read this time, so it is never put over the entry. `keepCredits`: its byline credits an author of the site's
+   * directory or several names (#4327), which the source's one name never replaces.
    */
-  existing?: { draft: boolean; unread?: true };
+  existing?: { draft: boolean; unread?: true; keepCredits?: true };
   /** Its featured picture was not found: an update leaves the entry's own as it is. */
   keepFeatured?: true;
   /** The search settings a new entry is given, or that updating puts over the entry's own, within the project's limits. */
@@ -1636,7 +1638,15 @@ export function planPostImport(
       ...(lostAddresses ? { lostAddresses } : {}),
       ...(p.oldPath ? { oldPath: p.oldPath } : {}),
       ...(was ? {} : importedFrom(source, p, sourceAddress)),
-      ...(was ? { existing: { draft: was.draft, ...(p.unread ? { unread: true as const } : {}) } } : {}),
+      ...(was
+        ? {
+            existing: {
+              draft: was.draft,
+              ...(p.unread ? { unread: true as const } : {}),
+              ...(soleWrittenCredit(was) === null ? { keepCredits: true as const } : {})
+            }
+          }
+        : {}),
       ...(keepFeatured ? { keepFeatured: true as const } : {}),
       ...(seo && Object.keys(seo).length ? { seo } : {}),
       notes
@@ -3914,7 +3924,8 @@ export function planOperations(
       slug: p.slug,
       publishedAt: p.date,
       draft: p.draft,
-      ...(p.author ? { author: p.author } : {}),
+      // The source's author as one name written out (#4327); one without is credited to no one, never the collection's default.
+      authors: writtenCredits(p.author),
       ...(p.updatedAt ? { updatedAt: p.updatedAt } : {}),
       ...(p.excerpt ? { excerpt: p.excerpt } : {}),
       ...(featured ? { featuredImage: featured, ...(p.featuredAlt ? { featuredImageAlt: p.featuredAlt } : {}) } : {}),
@@ -3942,7 +3953,7 @@ export function planOperations(
         title: p.title,
         ...(p.dateAssigned ? {} : { publishedAt: p.date }),
         ...(p.draft !== p.existing.draft ? { draft: p.draft } : {}),
-        author: p.author ?? null,
+        ...(p.existing.keepCredits ? {} : { authors: writtenCredits(p.author) }),
         ...(p.updatedAt ? { updatedAt: p.updatedAt } : {}),
         excerpt: p.excerpt ?? null,
         // The source's description goes with its picture; one it doesn't describe goes back to the library's suggestion.

@@ -538,7 +538,7 @@ const blogSetup = await win.evaluate(
             title: 'Opening hours',
             publishedAt: '2026-01-12',
             draft: false,
-            author: 'Ana Ruiz',
+            authors: [{ credit: 'Ana Ruiz' }],
             excerpt: 'When the studio is open.',
             body: ['Open **Tuesday to Saturday**.'],
             imported: { kind: 'wordpress', site: 'https://old.example', postId: '1', address: '/blog/opening-hours/' }

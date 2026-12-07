@@ -1,3 +1,4 @@
+import { HOST_AUTHOR_CREDITS, isProfileCredit } from '../authors';
 import { z } from 'zod';
 import type { BuilderApi } from '../api';
 import type { ElementRef } from '../types';
@@ -130,7 +131,8 @@ export const COLLABORATOR_PAGE_FIELDS = [
  */
 export const COLLABORATOR_ENTRY_FIELDS = [
   'title',
-  'author',
+  // Names written out on a draft; an author of the directory is the host's to credit (guestEntryChange).
+  'authors',
   'excerpt',
   'featuredImage',
   'featuredImageAlt',
@@ -199,6 +201,9 @@ function beyondGuestGrant(op: EditOperation): string | null {
     const other = fields.filter((k) => !(COLLABORATOR_ENTRY_FIELDS as readonly string[]).includes(k));
     if (other.includes('draft')) return 'Only the host can publish or unpublish an entry.';
     if (other.length) return `Only the host can change an entry’s ${other.join(', ').slice(0, 120)}.`;
+    // A new entry's byline names no author of the directory (#4327): crediting one is the host's. Which ones an existing
+    // entry credits, and in what order, is held to the project as the batch leaves it (guestEntryChange).
+    if (create && op.authors?.some(isProfileCredit)) return HOST_AUTHOR_CREDITS;
   }
   return null;
 }

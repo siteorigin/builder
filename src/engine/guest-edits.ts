@@ -9,6 +9,7 @@ import type { GraphNode, OwnerKind, ProjectState } from '@shared/types';
 import { EMPTY_ROUTING as EMPTY, formDestinationProps, propDefault as defaultOf, routingText as text } from './form-destinations';
 import { allTrees } from './tree';
 import { sameValue } from '@shared/same';
+import { entryAuthorIds, HOST_AUTHOR_CREDITS } from '@shared/authors';
 
 type Instance = Extract<GraphNode, { kind: 'instance' }>;
 
@@ -119,7 +120,8 @@ export function publishedEntryEdit(state: ProjectState, operations: readonly Edi
 /**
  * Why `after` changes what only the host decides of a collection's entries (#2187), or null when it does not. Guests
  * write drafts' words, pictures and search text, and add drafts: never a collection, never an entry deleted, never an
- * entry's address, dates, publication, origin, or search engines' treatment, and nothing of an entry published as the
+ * entry's address, dates, publication, origin, search engines' treatment or which of the directory's authors it credits
+ * in what order (#4327, names written out are words like any other), and nothing of an entry published as the
  * batch found it (#4323), which the next export or publish would put on the website unreviewed. That is the project the
  * batch is saved over, so a draft the host published while a guest's edit was on its way is the host's by then. A new
  * entry is a draft with none of those set, under an ID nothing in the project has ever named: an old address kept
@@ -148,8 +150,11 @@ export function guestEntryChange(before: ProjectState, after: ProjectState): str
           HOST_ENTRY_SEO.some((k) => entry.seo?.[k] !== undefined)
         )
           return 'Only the host can set that on a new entry.';
+        if (entryAuthorIds(entry).length) return HOST_AUTHOR_CREDITS;
         continue;
       }
+      // The directory's authors it credits, in their order, are the host's (#4327); names written out around them are not.
+      if (!sameValue(entryAuthorIds(prior), entryAuthorIds(entry))) return HOST_AUTHOR_CREDITS;
       for (const k of HOST_ENTRY_FIELDS)
         if (!sameValue(prior[k], entry[k]))
           return k === 'draft' ? 'Only the host can publish or unpublish an entry.' : `Only the host can change an entry’s ${k}.`;

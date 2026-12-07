@@ -27,7 +27,7 @@ import { basename, dirname, join, sep } from 'node:path';
 import type { ComponentDefinition, NodeTree, ProjectState } from '@shared/types';
 import { holdsSecretValue, isSensitiveName, MIN_SECRET_LENGTH } from '@shared/sources';
 import { keptPublishedAddresses } from '@shared/collections';
-import { authorAvatarIds } from '@shared/authors';
+import { authorAvatarIds, creditedAuthorIds, projectAuthors } from '@shared/authors';
 import { getTheme } from '@catalogue/index';
 import { redirectKey } from '@generator/checks';
 import { webMcpFormFile } from '@generator/index';
@@ -175,8 +175,9 @@ export function generatedWithSources(projected: ProjectState, live: ProjectState
 /**
  * The project as it is published: the published pages and entries alone (publishedState), every collection detached
  * from its external source as Detach does it (no `sourceId`, no entry's `source`), so its entries read as the site's
- * own and nothing names a connector the publication does not carry; no sources, no brief; and the library without the
- * records `omitted` names (asset IDs none of whose files the website uses).
+ * own and nothing names a connector the publication does not carry; no sources, no brief; the author directory as
+ * its published entries credit it, with no collection's default author for new posts (#4327); and the library without
+ * the records `omitted` names (asset IDs none of whose files the website uses).
  */
 export function publicationState(state: ProjectState): ProjectState {
   // The author's own name for this copy, and the addresses earlier exports delivered, are the project's, not the site's.
@@ -195,8 +196,10 @@ export function publicationState(state: ProjectState): ProjectState {
   const unnamed = <T>(v: T): T => (typeof v === 'string' ? ('' as T) : ((v as unknown[]).filter((x) => !withheld.has(x as string)) as T));
   const collections = Object.fromEntries(
     Object.entries(live.collections ?? {}).map(([id, c]) => {
-      const { sourceId: _sourceId, ...settings } = c.settings;
+      // Nor who new posts are credited to (#4327): a setting of the editor's, naming an author no post may credit.
+      const { sourceId: _sourceId, defaultAuthorId: _defaultAuthorId, ...settings } = c.settings;
       void _sourceId;
+      void _defaultAuthorId;
       const refs = Object.entries(settings.fields ?? {}).flatMap(([k, f]) => (f?.type === 'reference' ? [k] : []));
       if (refs.some((k) => named((settings.fields[k] as { default: unknown }).default)))
         settings.fields = Object.fromEntries(
@@ -237,13 +240,24 @@ export function publicationState(state: ProjectState): ProjectState {
   ];
   const site = redirects.length ? { ...shownSite, redirects } : shownSite;
   // Nor the handover note (#2406), which is for whoever edits the project, never for visitors.
-  const { brief: _brief, tasks: _tasks, handover: _handover, sources: _sources, published: _published, ...rest } = live;
+  const { brief: _brief, tasks: _tasks, handover: _handover, sources: _sources, published: _published, authors: _authors, ...rest } = live;
   void _handover;
   void _brief;
   void _tasks;
   void _sources;
   void _published;
-  return { ...rest, manifest, site, collections };
+  void _authors;
+  // The author directory as the published site credits it (#4327): an author only a draft, or only a collection's
+  // default, names is no one's byline yet, so their profile, and the portrait only they show, stay in the project.
+  const credited = creditedAuthorIds(live);
+  const authors = Object.fromEntries(Object.entries(projectAuthors(live)).filter(([id]) => credited.has(id)));
+  return {
+    ...rest,
+    manifest,
+    site,
+    collections,
+    ...(Object.keys(authors).length ? { authors: { schemaVersion: live.authors!.schemaVersion, authors } } : {})
+  };
 }
 
 /** The files of the library images the author directory shows as portraits (#4325): each one's original and its copies. */
@@ -692,7 +706,8 @@ export async function projectPublication(dir: string, state: ProjectState): Prom
   const missing = (await missingWebsiteAssets(dir, projected)).filter((m) => m.used);
   if (missing.length) return { ok: false, ...missingAssetsStop(missing), assetId: missing[0].asset.id };
   const credits = await variantCredits(dir, projected);
-  // The author directory goes with the site, so its portraits do too, though no page shows one yet (#4325).
+  // The author directory goes with the site, as the published posts credit it (#4327), so their portraits do too,
+  // though no page shows one yet (#4325); one only a pruned profile showed goes unless the site uses it elsewhere.
   await pruneWebsiteAssets(dir, projected, portraitFiles(projected));
   const photos = await cleanWebsitePhotos(dir, projected, credits);
   const unclean = uncleanableMessage(photos, await cleanWebsiteMedia(dir, projected));

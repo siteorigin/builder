@@ -1842,6 +1842,11 @@ export class ProjectSession extends EventEmitter {
        * new to both, saved into both the same way.
        */
       asking?: { runId: string; base: unknown[] } | { runId: string; imports: true };
+      /**
+       * A live session guest's change, made by them or by the AI for them (the host's word): an entry it adds takes no
+       * author it was not given, not even its collection's default (#4327), as crediting an author is the host's.
+       */
+      guest?: boolean;
     }
   ): Promise<ApplyResult> {
     // A form routing grant is good for one call at most, whichever way it goes, even one that never gets its turn.
@@ -2044,7 +2049,8 @@ export class ProjectSession extends EventEmitter {
             ...(opts.sourceSync ? { sourceSync: opts.sourceSync } : {}),
             ...(perf.on ? { span: (name: string) => perf.span(name) } : {}),
             // Who made it, from how it reached the session: the components it creates record it (#3461).
-            author: opts.source === 'ai' || opts.runId ? ('ai' as const) : ('user' as const)
+            author: opts.source === 'ai' || opts.runId ? ('ai' as const) : ('user' as const),
+            ...(opts.guest || opts.guestName ? { guest: true } : {})
           };
           const code = opts.codeAllowed === false ? developerModeRefusal(this.state, ops, context) : null;
           if (code)
