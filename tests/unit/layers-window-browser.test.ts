@@ -381,6 +381,8 @@ describe.skipIf(!browserInstalled)('Layers on a long page (#3889)', { timeout: 6
   });
 
   it('keeps a row moved up or down in view with the row it moves towards, and the view still while it is (#4169)', async () => {
+    // Room below the tree for a row's menu opened at its bottom.
+    await page.setViewportSize({ width: 1280, height: 1200 });
     const tree = `document.querySelector('.layers-tree')`;
     const scrollTop = () => page.evaluate<number>(`${tree}.scrollTop`);
     const order = () => page.evaluate<string[]>(`window.store.getState().snapshot.state.pages[${JSON.stringify(long.pageId)}].rootIds`);
