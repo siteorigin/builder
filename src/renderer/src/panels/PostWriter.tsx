@@ -201,7 +201,7 @@ import {
 } from '../lib/posts';
 import { boundSite, carriedByRun, liveUpdateTarget, sayWebsiteChange } from '../lib/publish-changes';
 import { PostTermFields, TermsManager, postTaxonomies, termsManagerTitle } from './PostTerms';
-import { entryTermLabels } from '@shared/entry-fields';
+import { cardPicture, entryTermLabels } from '@shared/entry-fields';
 import type { EditOperation } from '@shared/ops';
 import { closeOpenEntry, importIntoSite, openLayout, openSeoView, setMode, showContentIndex } from '../lib/actions';
 import { CollectionSchemaDialog } from './CollectionSchemaDialog';
@@ -2214,6 +2214,18 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   // a collection without entry pages has no address, preview or search settings; a synced one is only read here.
   const structured = collectionKind(collection.settings) === 'structured';
   const paged = hasDetailPages(collection.settings);
+  // A record without a featured image is pictured on its cards by its first filled picture field (#4124): said where
+  // the featured image is chosen, naming the field that stands in now.
+  const pictureFields = structured
+    ? Object.entries(collection.settings.fields ?? {}).filter(([, f]) => f && typeof f === 'object' && f.type === 'image')
+    : [];
+  const standIn = pictureFields.length ? cardPicture(state, collection, entry).field : undefined;
+  const standInLabel = standIn ? collection.settings.fields?.[standIn]?.label?.trim() || standIn : '';
+  const pictureFallback = !pictureFields.length
+    ? ''
+    : standInLabel
+      ? ` With no featured image, its ${standInLabel} is shown.`
+      : ' With no featured image, its first picture field that has a picture is shown.';
   const synced = isReadOnlyCollection(collection);
   const guest = role !== null;
   // What visitors read is the host's to change (#4323): published, a writing guest's entry is only read here, however
@@ -2974,6 +2986,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
                       {paged
                         ? `The summary and picture shown in lists, and when the ${nounLower}’s page is shared.`
                         : `The summary and picture a section shows for each ${nounLower}.`}
+                      {pictureFallback}
                     </p>
                     <div className="post-fields">
                       {excerptField}

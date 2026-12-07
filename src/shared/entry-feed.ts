@@ -19,7 +19,7 @@ import {
   isDraftEntry,
   siteEntries
 } from './collections';
-import { entryFieldPresent, entryFieldValue, type EntryReadContext } from './entry-fields';
+import { cardPicture, entryFieldPresent, entryFieldValue, type EntryReadContext } from './entry-fields';
 
 /** The properties a placement of an entry feed chooses its entries with. */
 export const ENTRY_QUERY_PROPS = ['collection', 'category', 'tag', 'entry', 'count'] as const;
@@ -302,7 +302,7 @@ export function entryRow(state: ProjectState, collection: Collection, entry: Ent
     dateLabel: text('publishedAt'),
     byline: text('author'),
     excerpt: text('excerpt'),
-    image: entryFieldValue(ctx, 'featuredImage') as ImageValue,
+    image: cardPicture(state, collection, entry).picture,
     category: text('categories')
   };
 }

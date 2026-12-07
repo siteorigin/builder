@@ -330,6 +330,7 @@ function textNote(
 const IMAGE_LABELS: Record<SeoImageStatus, string> = {
   own: 'Its own',
   featured: 'Featured image',
+  field: 'Picture field',
   site: 'Site image',
   none: 'None',
   gone: 'Missing from Assets'

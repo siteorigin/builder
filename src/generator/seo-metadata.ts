@@ -14,7 +14,7 @@ import type { AssetRecord, Collection, EntryDoc, EntrySeo, PageDoc, PageSeo, Pro
 import { storedCanonical, type ArchiveSeo, type EffectiveSeo, type SeoImageSource, type SeoSubject, type SeoVisibility } from '@shared/seo';
 import { pageSharing } from '@shared/sharing';
 import { libraryAlt } from '@shared/asset-alt';
-import { featuredPicture } from '@shared/entry-fields';
+import { cardPicture } from '@shared/entry-fields';
 import { publicUrl } from '@shared/public-url';
 import { crawlerPathClosed, crawlerRules } from '@shared/crawler-policy';
 import { routeUrl } from '@shared/routes';
@@ -139,14 +139,16 @@ export function entryMetadata(state: ProjectState, collectionId: string, entryId
     return a?.kind === 'image' ? a : undefined;
   };
   // The entry's own sharing image stands even when the library has since lost it, as a page's does: it is not quietly
-  // given another. A featured image that is no picture leaves the choice to the site's, as the generated page does.
+  // given another. Else the picture its cards show: its featured image, or a record's photo in a field of its own
+  // (#4124); one that is no picture leaves the choice to the site's, as the generated page does.
   const chosen = set(seo.socialImage) || null;
-  const featured = picture(entry.featuredImage);
+  const card = cardPicture(state, collection, entry);
+  const featured = picture(card.picture.assetId);
   const siteImage = text(site.socialImage) || null;
   const [imageId, image, imageSource]: [string | null, AssetRecord | undefined, SeoImageSource] = chosen
     ? [chosen, picture(chosen), 'own']
     : featured
-      ? [featured.id, featured, 'featured']
+      ? [featured.id, featured, card.field ? 'field' : 'featured']
       : siteImage
         ? [siteImage, picture(siteImage), 'site']
         : [null, undefined, 'none'];
@@ -171,9 +173,9 @@ export function entryMetadata(state: ProjectState, collectionId: string, entryId
     image,
     imageSource,
     imageUrl: base && image ? fileUrl(base, image) : null,
-    // The featured image is shared with the words the entry's page shows it with; an image chosen for sharing, even the
+    // The card picture is shared with the words the entry's page shows it with; an image chosen for sharing, even the
     // same file, with the library's.
-    imageAlt: imageSource === 'featured' ? featuredPicture(state, entry).alt : libraryAlt(image),
+    imageAlt: imageSource === 'featured' || imageSource === 'field' ? card.picture.alt : libraryAlt(image),
     published: day(entry.publishedAt),
     modified: day(entry.updatedAt),
     author: entryByline(state, entry),

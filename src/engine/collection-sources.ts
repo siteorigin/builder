@@ -90,8 +90,11 @@ const propLabel = (state: ProjectState, n: InstanceNode, prop: string) =>
 
 /** The fields a query filters and sorts by that are not an entry's (see shared/collection-query.ts). */
 const QUERY_ONLY = new Set(['id', 'slug']);
-/** A row's fields no query reads: a link to the entry's page is the row's, not a value to filter or sort by. */
-const UNQUERIED = new Set(['entryLink']);
+/**
+ * A row's fields no query reads: a link to the entry's page is the row's, not a value to filter or sort by, and a card's
+ * picture is worked out from several fields, which the site's own filtering cannot do.
+ */
+const UNQUERIED = new Set(['entryLink', 'cardImage']);
 /** Whether `field` reads a list field's rows, which no query filters or sorts by. */
 const listRows = (collection: Collection, field: string) =>
   field.startsWith('field.') && own(collection.settings.fields, field.slice(6))?.type === 'list';
@@ -905,7 +908,9 @@ export function starterArchiveLayout(state: ProjectState, collection: Collection
   const muted = { base: { color: { token: 'color.muted' } } };
   const records = collectionKind(collection.settings) === 'structured';
   const { layout, show } = preset;
-  const pictured = layout !== 'text' && has('featuredImage');
+  // A record's card shows its card picture, which is its own photo field while it has no featured image (#4124).
+  const picture = records ? 'cardImage' : 'featuredImage';
+  const pictured = layout !== 'text' && has(picture);
   // Beside the text from tablets; on a phone the picture stays on top. Alternating starts each where reading starts.
   const side = pictured && (layout === 'image-left' || layout === 'image-right' || layout === 'alternating');
   const atEnd =
@@ -986,9 +991,9 @@ export function starterArchiveLayout(state: ProjectState, collection: Collection
   const image = pictured
     ? add({
         kind: 'image',
-        name: 'Featured image',
-        image: { $item: 'featuredImage' },
-        when: { $item: 'featuredImage' },
+        name: records ? 'Picture' : 'Featured image',
+        image: { $item: picture },
+        when: { $item: picture },
         // Masonry and Full post leave each picture its own shape.
         styles: {
           base: { width: 'fill', ...(preset.shape && layout !== 'masonry' ? { aspectRatio: preset.shape, objectFit: 'cover' } : {}) }
@@ -1002,7 +1007,7 @@ export function starterArchiveLayout(state: ProjectState, collection: Collection
       tag: 'div',
       name: 'Picture',
       children: [image!],
-      when: { $item: 'featuredImage' },
+      when: { $item: picture },
       styles: { base: { width: '40%', flexShrink: 0, ...(atEnd ? { order: 1 } : {}) }, phone: { width: 'fill', order: 0 } }
     });
     const words = add({

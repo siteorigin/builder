@@ -182,7 +182,15 @@ export function previewArchive(state: ProjectState, archive: ArchivePage, ownDes
 function previewOf(state: ProjectState, meta: DocumentPreview['meta'], what: string, own: DocumentPreview['own']): DocumentPreview {
   const date = resultDate(meta.published, meta.language);
   const picture = meta.image?.kind === 'image' ? meta.image : undefined;
-  const whose = meta.imageSource === 'own' ? `this ${what}’s own` : meta.imageSource === 'featured' ? 'its featured image' : 'the site’s';
+  const whose =
+    meta.imageSource === 'own'
+      ? `this ${what}’s own`
+      : meta.imageSource === 'featured'
+        ? 'its featured image'
+        : meta.imageSource === 'field'
+          ? 'the picture its cards show'
+          : 'the site’s';
+  const inherited = meta.imageSource === 'featured' || meta.imageSource === 'field';
   let host: string | undefined;
   try {
     host = meta.canonical ? new URL(meta.canonical).host : undefined;
@@ -205,7 +213,7 @@ function previewOf(state: ProjectState, meta: DocumentPreview['meta'], what: str
       image: picture,
       imageAlt: picture ? meta.imageAlt : '',
       imageSaid: picture
-        ? `Picture: ${nameOf(state, meta.imageId) ?? picture.name}, ${meta.imageSource === 'featured' ? whose : `${whose} sharing image`}.`
+        ? `Picture: ${nameOf(state, meta.imageId) ?? picture.name}, ${inherited ? whose : `${whose} sharing image`}.`
         : meta.imageId
           ? `No sharing image: the one chosen (${whose}) isn’t a picture in Assets.`
           : 'No sharing image.',
