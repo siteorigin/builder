@@ -6,8 +6,10 @@
  * size and CRC-32 the index gives for it. Memory follows the number of members, never the archive's size.
  *
  * The archive is untrusted, so names are held to the project reader's rules (unzip.ts): a name that would leave its
- * folder, cannot be used safely, or collides with another once normalised refuses the whole archive. Links are
- * listed, never read. Encrypted members, and members compressed in ways Builder cannot read, are listed as such and
+ * folder, or collides with another once normalised, refuses the whole archive. A name that only can't be used safely on
+ * this computer (one ending in a dot, as a WordPress installed by wp-cli keeps, #4105) leaves its member out of the list,
+ * since an import writes nothing under a member's name: what it reads by name is then not there, and the rest reads as
+ * ever. Its bytes still count where the archive's members are checked against each other. Links are listed, never read. Encrypted members, and members compressed in ways Builder cannot read, are listed as such and
  * refused only when read. Open Project's reader (unzip.ts) and its limits are separate and unchanged.
  *
  * An archive opened with a password (a Duplicator backup protected by one, #3711) reads its WinZip AES members too:
@@ -23,7 +25,7 @@ import { promises as fs } from 'node:fs';
 import { addAbortSignal, pipeline, Readable } from 'node:stream';
 import { promisify } from 'node:util';
 import { createInflateRaw, crc32 } from 'node:zlib';
-import { decodeName, entryShape, NameTree, ZipError } from './unzip';
+import { decodeName, entryShape, NameTree, UnusableName, ZipError } from './unzip';
 
 const END_RECORD = 0x06054b50;
 const ZIP64_END_RECORD = 0x06064b50;
@@ -326,7 +328,23 @@ function extraField(extra: Buffer, id: number): Buffer | null {
   return null;
 }
 
-/** The members a central directory lists, every name checked and every limit kept before any member is read. */
+/**
+ * What a central directory entry is (entryShape), or null when its name can't be used safely on this computer, though it
+ * stays inside its folder: the import passes that member over (#4105).
+ */
+function usableShape(versionMadeBy: number, external: number, raw: string): ReturnType<typeof entryShape> | null {
+  try {
+    return entryShape(versionMadeBy, external, raw);
+  } catch (e) {
+    if (e instanceof UnusableName) return null;
+    throw e;
+  }
+}
+
+/**
+ * The members a central directory lists, every name checked and every limit kept before any member is read. A member
+ * whose name can't be used (usableShape) is left out of them, its bytes still checked against its neighbours'.
+ */
 async function readIndex(
   source: ZipSource,
   dir: Directory,
@@ -339,6 +357,8 @@ async function readIndex(
   const reader = directoryReader(source, dir.offset, dir.size, signal, onRead);
   const members: ZipMember[] = [];
   const placements = new Map<ZipMember, Placement>();
+  /** Where every entry's bytes are, those passed over too: none may share or overlap another's. */
+  const spans: Array<{ offset: number; end: number; placement?: Placement }> = [];
   const tree = new NameTree();
   for (let n = 0; n < dir.count; n++) {
     const header = await reader.take(46);
@@ -377,7 +397,7 @@ async function readIndex(
     }
     if (diskStart !== 0) throw new ZipError(SPLIT);
     const raw = decodeName(rawName, (flags & 0x800) !== 0, extra);
-    const { path, directory, special } = entryShape(versionMadeBy, external, raw);
+    const shape = usableShape(versionMadeBy, external, raw);
     let method = storedMethod;
     let encrypted: ZipEncryption | null = null;
     let aesBits: number | null = null;
@@ -404,24 +424,30 @@ async function readIndex(
     else if (flags & 0x01) encrypted = 'zipcrypto';
     // A stored member's two sizes are the same, unless encryption adds its header.
     if (storedMethod === 0 && !encrypted && compressedSize !== size) throw new ZipError(DAMAGED);
-    if (offset + 30 + nameLength + compressedSize > dir.offset) throw new ZipError(DAMAGED);
-    const parts = path.split('/');
-    tree.add(parts, directory);
+    const end = offset + 30 + nameLength + compressedSize;
+    if (end > dir.offset) throw new ZipError(DAMAGED);
+    if (!shape) {
+      spans.push({ offset, end });
+      continue;
+    }
+    const { path, directory, special } = shape;
+    tree.add(path.split('/'), directory);
     if (tree.nodes > MAX_NAMES) throw new ZipError(TOO_MANY);
     const member: ZipMember = Object.freeze({ path, directory, special, encrypted, aesBits, method, crc, size, compressedSize, offset });
+    const placement: Placement = { nameLength, limit: dir.offset, ...(aesVersion ? { aes: aesVersion } : {}) };
     members.push(member);
-    placements.set(member, { nameLength, limit: dir.offset, ...(aesVersion ? { aes: aesVersion } : {}) });
+    placements.set(member, placement);
+    spans.push({ offset, end, placement });
   }
   // The directory must hold exactly what its end record says.
   if (!reader.done) throw new ZipError(DAMAGED);
-  // Each member's bytes must end before the next member starts: members that share or overlap their bytes (a ZIP bomb
-  // trick) mean the archive is not what it says it is.
-  const byOffset = [...members].sort((a, b) => a.offset - b.offset);
-  for (let i = 0; i < byOffset.length; i++) {
-    const member = byOffset[i];
-    const placement = placements.get(member)!;
-    if (i + 1 < byOffset.length) placement.limit = byOffset[i + 1].offset;
-    if (member.offset + 30 + placement.nameLength + member.compressedSize > placement.limit) throw new ZipError(DAMAGED);
+  // Each member's bytes must end before the next member starts, one passed over included: members that share or overlap
+  // their bytes (a ZIP bomb trick) mean the archive is not what it says it is.
+  spans.sort((a, b) => a.offset - b.offset);
+  for (let i = 0; i < spans.length; i++) {
+    const limit = i + 1 < spans.length ? spans[i + 1].offset : dir.offset;
+    if (spans[i].placement) spans[i].placement!.limit = limit;
+    if (spans[i].end > limit) throw new ZipError(DAMAGED);
   }
   return { members, placements };
 }

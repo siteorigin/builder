@@ -664,10 +664,15 @@ describe('damage and refusals', () => {
     expect(await refusal(openZipArchive(tempFile(short)))).toMatch(/damaged/);
   });
 
-  it('refuses members that share or overlap their bytes', async () => {
+  // Either member may be one passed over for its name (#4105) too: its bytes still count.
+  it.each([
+    ['a.txt', 'b.txt'],
+    ['a.txt', 'b.'],
+    ['a.', 'b.txt']
+  ])('refuses members that share or overlap their bytes (named %j and %j)', async (a, b) => {
     const l = layout([
-      { name: 'a.txt', data: 'alpha' },
-      { name: 'b.txt', data: 'beta' }
+      { name: a, data: 'alpha' },
+      { name: b, data: 'beta' }
     ]);
     const v = bytesOf(l);
     const second = v.lastIndexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]));
@@ -676,8 +681,8 @@ describe('damage and refusals', () => {
     // A first member whose recorded bytes run on into the second's header, at a different offset.
     const crossing = bytesOf(
       layout([
-        { name: 'a.txt', data: 'alpha' },
-        { name: 'b.txt', data: 'beta' }
+        { name: a, data: 'alpha' },
+        { name: b, data: 'beta' }
       ])
     );
     const first = crossing.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]));
@@ -686,22 +691,31 @@ describe('damage and refusals', () => {
     expect(await refusal(openZipArchive(tempFile(crossing)))).toMatch(/damaged/);
   });
 
-  it('names a member whose local header pushes its bytes into the next member as damaged, and reads the next', async () => {
-    const v = bytesOf(
-      layout([
-        { name: 'a.txt', data: 'alpha' },
-        { name: 'b.txt', data: 'beta' }
-      ])
-    );
-    v.writeUInt16LE(40, 28);
-    const archive = await openZipArchive(tempFile(v));
-    try {
-      expect(await refusal(archive.readBuffer(archive.members[0], { maxBytes: 100 }))).toMatch(/"a\.txt" in that ZIP file is damaged/);
-      expect(await archive.readText(archive.members[1], { maxBytes: 100 })).toBe('beta');
-    } finally {
-      await archive.close();
+  it.each(['b.txt', 'b.'])(
+    'names a member whose local header pushes its bytes into the next member as damaged, and reads the next (named %j)',
+    async (b) => {
+      const v = bytesOf(
+        layout([
+          { name: 'a.txt', data: 'alpha' },
+          { name: b, data: 'beta' }
+        ])
+      );
+      // One byte of extra field: what a.txt then holds runs one byte into the next member's header, and its CRC-32 is
+      // made to match, so only where the next member starts tells it is damaged.
+      v.writeUInt16LE(1, 28);
+      const crc = crc32(v.subarray(36, 41)) >>> 0;
+      v.writeUInt32LE(crc, 14);
+      v.writeUInt32LE(crc, v.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02])) + 16);
+      const archive = await openZipArchive(tempFile(v));
+      try {
+        expect(await refusal(archive.readBuffer(archive.members[0], { maxBytes: 100 }))).toMatch(/"a\.txt" in that ZIP file is damaged/);
+        if (b === 'b.txt') expect(await archive.readText(archive.members[1], { maxBytes: 100 })).toBe('beta');
+        else expect(archive.members.map((m) => m.path)).toEqual(['a.txt']);
+      } finally {
+        await archive.close();
+      }
     }
-  });
+  );
 
   it('names a deflated member cut short as damaged, even when what it gave matches its size and CRC', async () => {
     for (const data of [Buffer.alloc(1024, 97), Buffer.alloc(0)]) {
@@ -843,6 +857,55 @@ describe('damage and refusals', () => {
         ])
       )
     ).toMatch(/both as a file and as a folder/);
+  });
+
+  it('passes over a member whose name can’t be used safely on this computer, and reads the rest (#4105)', async () => {
+    // As a WordPress installed with `wp core download` keeps one of its files, its name cut to end in a dot.
+    const dotted = 'wp-includes/php-ai-client/src/Providers/Http/Contracts/WithRequestAuthenticationInterface.';
+    const archive = await open([
+      { name: 'index.php', data: 'silence' },
+      { name: dotted, data: '<?php' },
+      { name: 'wp-admin/includes/aux.php', data: 'x' },
+      { name: 'wp-content/plugins/a:b.php', data: 'x' },
+      { name: 'wp-content/plugins/tab\tname.php', data: 'x' },
+      { name: 'odd. /', data: '' },
+      { name: 'odd. /inside.php', data: 'x' },
+      { name: 'wp-content/uploads/2026/03/loaf.jpg', data: 'loaf' }
+    ]);
+    try {
+      expect(archive.members.map((m) => m.path)).toEqual(['index.php', 'wp-content/uploads/2026/03/loaf.jpg']);
+      expect(archive.get(dotted)).toBeUndefined();
+      expect(archive.get('wp-includes/php-ai-client/src/Providers/Http/Contracts/WithRequestAuthenticationInterface')).toBeUndefined();
+      expect(await texts(archive)).toEqual({ 'index.php': 'silence', 'wp-content/uploads/2026/03/loaf.jpg': 'loaf' });
+    } finally {
+      await archive.close();
+    }
+    // Passed over, its directory entry is still held to what one says: a stored member whose two sizes differ is damage.
+    const unequal = bytesOf(
+      layout([
+        { name: 'a.', data: 'alpha' },
+        { name: 'b.txt', data: 'beta' }
+      ])
+    );
+    unequal.writeUInt32LE(4, unequal.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02])) + 20);
+    expect(await refusal(openZipArchive(tempFile(unequal)))).toMatch(/damaged/);
+    // Passed over, it is not one of two files a disk can't tell apart.
+    const beside = await open([
+      { name: 'Aux.php', data: 'a' },
+      { name: 'aux.php', data: 'b' },
+      { name: 'x.txt', data: 'x' }
+    ]);
+    try {
+      expect(beside.members.map((m) => m.path)).toEqual(['x.txt']);
+    } finally {
+      await beside.close();
+    }
+  });
+
+  it('still refuses a name that would leave its folder, whatever else is wrong with it', async () => {
+    for (const name of ['../wp-config.php.', '../aux.php', '/etc/passwd.', 'C:/x:y', 'a/../../b\u0001', `../${'x'.repeat(5000)}`]) {
+      expect(await refusal(open([{ name, data: 'x' }])), name).toMatch(/outside its folder/);
+    }
   });
 
   it('lists links but never reads them', async () => {

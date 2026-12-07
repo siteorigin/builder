@@ -41,6 +41,13 @@ export const MANIFEST = 'siteorigin.project.json';
 /** A ZIP file that cannot be opened as it is, with a message that says why in words the author can act on. */
 export class ZipError extends Error {}
 
+/**
+ * A ZipError for a name that cannot be used safely on this computer, though it stays inside its folder: Open Project,
+ * which writes every file it extracts, refuses the archive for it, and an import, which reads only a few files and
+ * writes none under their names, passes over the file it names (#4105).
+ */
+export class UnusableName extends ZipError {}
+
 export interface ZipEntry {
   /** The entry's path in the archive, with forward slashes, checked to stay inside the folder it is extracted to. */
   path: string;
@@ -87,25 +94,26 @@ const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(\..*)
 /**
  * A ZIP entry's name as a safe relative path, or a ZipError. In archives made on Windows (`dosSeparators`) a backslash
  * is a folder separator. Elsewhere it is part of a name: kept as it is on macOS and Linux, and refused on Windows,
- * which would read it as a folder. Absolute paths, drive letters, `..`, control characters, empty, overlong or deeply
- * nested names, and names Windows would read as something else are refused too. The spelling is kept as it is
- * (decomposed accents stay decomposed).
+ * which would read it as a folder. Absolute paths, drive letters and `..` are refused as leaving the folder, whatever
+ * else is wrong with the name; control characters, empty, overlong or deeply nested names, and names Windows would read
+ * as something else as UnusableName. The spelling is kept as it is (decomposed accents stay decomposed).
  */
 export function safeEntryPath(raw: string, dosSeparators = false, windows = process.platform === 'win32'): string {
   const quoted = JSON.stringify(raw.slice(0, 120));
   const outside = () =>
     new ZipError(`That ZIP file contains a file that would be saved outside its folder (${quoted}), so it was not opened.`);
   const unusable = () =>
-    new ZipError(`That ZIP file contains a file name that cannot be used safely on this computer (${quoted}), so it was not opened.`);
-  // eslint-disable-next-line no-control-regex
-  if (/[\u0000-\u001f\u007f]/.test(raw) || raw.length > MAX_PATH_LENGTH) throw unusable();
-  if (raw.includes('\\') && !dosSeparators && windows) throw unusable();
+    new UnusableName(`That ZIP file contains a file name that cannot be used safely on this computer (${quoted}), so it was not opened.`);
+  // Told only once the name is known not to leave its folder, which refuses it first (an import passes over only this).
+  const unsafe =
+    // eslint-disable-next-line no-control-regex
+    /[\u0000-\u001f\u007f]/.test(raw) || raw.length > MAX_PATH_LENGTH || (raw.includes('\\') && !dosSeparators && windows);
   const name = dosSeparators ? raw.replace(/\\/g, '/') : raw;
   if (name.startsWith('/') || /^[a-zA-Z]:/.test(name)) throw outside();
   // A directory entry ends with a slash, and a doubled slash or a `.` changes nothing: those parts are dropped.
   const kept = name.split('/').filter((p) => p !== '' && p !== '.');
   if (kept.some((p) => p === '..')) throw outside();
-  if (!kept.length) throw unusable();
+  if (unsafe || !kept.length) throw unusable();
   if (kept.some((p) => p.includes(':') || WINDOWS_RESERVED.test(p) || /[. ]$/.test(p))) throw unusable();
   return kept.join('/');
 }

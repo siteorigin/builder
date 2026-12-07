@@ -23,14 +23,15 @@
  * key. The glob's hash, of what it holds, tells a glob that was changed. The password is held only by the open archive.
  *
  * The archive is untrusted: names are held to the project reader's rules (unzip.ts), sizes to what the file holds, and
- * a header that is not one ends the read as damaged. Nothing here depends on Electron, so it is unit tested directly.
+ * a header that is not one ends the read as damaged. As in a ZIP file (zip-members.ts), a name that only can't be used
+ * safely on this computer leaves its file or folder out of the list (#4105), its globs still walked. Nothing here depends on Electron, so it is unit tested directly.
  */
 import { createDecipheriv, createHash } from 'node:crypto';
 import { Readable, addAbortSignal } from 'node:stream';
 import { promisify } from 'node:util';
 import { crc32, inflateRaw, type ZlibOptions } from 'node:zlib';
 import { shaCryptMatches } from './sha-crypt';
-import { NameTree, ZipError, safeEntryPath } from './unzip';
+import { NameTree, UnusableName, ZipError, safeEntryPath } from './unzip';
 import {
   ArchivePasswordWrong,
   MAX_MEMBERS,
@@ -262,8 +263,11 @@ export async function dupArchiveHeader(head: Buffer): Promise<'readable' | 'lock
   }
 }
 
-/** A header's path (`<RPL>` bytes long), checked as the project reader checks a name, and its closing tags. */
-async function readPath(c: Cursor, close: string): Promise<string> {
+/**
+ * A header's path (`<RPL>` bytes long), checked as the project reader checks a name, and its closing tags: null for a
+ * name that can't be used safely on this computer, though it stays inside its folder, which is passed over (#4105).
+ */
+async function readPath(c: Cursor, close: string): Promise<string | null> {
   const length = await c.number('RPL');
   if (length < 1 || length > MAX_PATH_BYTES) throw c.fail();
   await c.expect('<RP>');
@@ -272,6 +276,7 @@ async function readPath(c: Cursor, close: string): Promise<string> {
   try {
     return safeEntryPath(raw);
   } catch (e) {
+    if (e instanceof UnusableName) return null;
     throw e instanceof ZipError ? new ZipError(e.message.replace(/^That ZIP file/, 'That backup')) : e;
   }
 }
@@ -298,12 +303,15 @@ async function readGlob(c: Cursor, size: number, held: number, flags: number): P
   return { original, stored, hash: hash.toLowerCase() };
 }
 
-/** A file's header after its `<F>`: its size, flags (its own from version 5, else the archive's), CRC-32 field and path. */
+/**
+ * A file's header after its `<F>`: its size, flags (its own from version 5, else the archive's), CRC-32 field and path,
+ * null when it is passed over (readPath).
+ */
 async function readFileHeader(
   c: Cursor,
   v5: boolean,
   archiveFlags: number
-): Promise<{ size: number; flags: number; hash: string; path: string }> {
+): Promise<{ size: number; flags: number; hash: string; path: string | null }> {
   const size = await c.number('FS');
   await c.field('MT');
   await c.field('P');
@@ -351,13 +359,17 @@ async function readIndex(
   const members: ZipMember[] = [];
   const placements = new Map<ZipMember, Placement>();
   const tree = new NameTree();
-  const add = (path: string, directory: boolean) => {
+  /** Every file and folder walked, those passed over too. */
+  let walked = 0;
+  const add = (path: string | null, directory: boolean) => {
+    if (++walked > MAX_MEMBERS) throw new ZipError(TOO_MANY);
+    if (path === null) return;
     try {
       tree.add(path.split('/'), directory);
     } catch (e) {
       throw e instanceof ZipError ? new ZipError(e.message.replace(/^That ZIP file/, 'That backup')) : e;
     }
-    if (tree.nodes > MAX_NAMES || members.length >= MAX_MEMBERS) throw new ZipError(TOO_MANY);
+    if (tree.nodes > MAX_NAMES) throw new ZipError(TOO_MANY);
   };
   while (c.left > 0) {
     const offset = c.at;
@@ -367,6 +379,7 @@ async function readIndex(
       await c.field('P');
       const path = await readPath(c, '</D>');
       add(path, true);
+      if (path === null) continue;
       members.push(
         Object.freeze({
           path,
@@ -396,7 +409,8 @@ async function readIndex(
       held += glob.original;
       compressedSize += glob.stored;
     }
-    const { member, crc } = fileMember(header, offset, compressedSize);
+    if (path === null) continue;
+    const { member, crc } = fileMember({ ...header, path }, offset, compressedSize);
     members.push(member);
     placements.set(member, { first, crc });
   }
@@ -497,7 +511,8 @@ export async function readDupArchive(
       const c = cursor(source, { start: offset, window: 4096 });
       await c.expect('<F>');
       const header = await readFileHeader(c, v5, archiveFlags);
-      const { member, crc } = fileMember(header, offset, 0);
+      if (header.path === null) return undefined;
+      const { member, crc } = fileMember({ ...header, path: header.path }, offset, 0);
       listed.add(member);
       placements.set(member, { first: c.at, crc });
       return member;

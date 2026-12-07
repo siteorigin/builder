@@ -943,3 +943,61 @@ describe('a Duplicator backup of a WordPress network, one of its sites chosen (#
     );
   });
 });
+
+describe('a Duplicator backup holding a file whose name can’t be used on every computer (#4105)', () => {
+  // wp-cli's tar extraction cuts WordPress's names at 100 characters, so a site installed with `wp core download` keeps
+  // this file under a name ending in a dot, and every backup of it carries it. The import never reads it.
+  const CORE = 'wp-includes/php-ai-client/src/Providers/Http/Contracts/WithRequestAuthenticationInterface.';
+  const ODD = {
+    ...PICTURES,
+    [CORE]: Buffer.from('<?php\n'),
+    'wp-admin/includes/aux.php': Buffer.from('<?php\n'),
+    'wp-content/plugins/x/a:b.php': Buffer.from('<?php\n')
+  };
+
+  const daf = async (f: DuplicatorFixture) => {
+    const file = join(scratch, `${++n}-riverside_archive.daf`);
+    writeFileSync(file, duplicatorDaf({ ...f, pictures: ODD }));
+    return file;
+  };
+  const zip = (f: DuplicatorFixture) => backup({ ...f, pictures: ODD });
+  it.each([
+    ['a ZIP file', zip, { layout: 'foldered' }],
+    ['a ZIP file protected by a password', zip, { layout: 'hashed', password: PASSWORD }],
+    ['a .daf file', daf, { layout: 'foldered', perTable: true }]
+  ] as Array<[string, (f: DuplicatorFixture) => Promise<string>, DuplicatorFixture]>)(
+    'is taken and read from %s, the file passed over',
+    async (_, make, f) => {
+      const file = await make(f);
+      const password = f.password;
+      const { source } = await read(file, password ? { password } : {});
+      expect(source.posts.map((p) => p.title).sort()).toEqual(['Gone', 'Summer loaf']);
+      expect(
+        source.media
+          .filter((m) => m.path)
+          .map((m) => m.path)
+          .sort()
+      ).toEqual(['wp-content/uploads/2026/03/loaf.jpg', 'wp-content/uploads/2026/03/snow.jpg']);
+      // Indexed, it lists every file of the backup but the three, under no other name.
+      const { archive } = await openImportZip(file, { dupArchive: 'index', ...(password ? { password } : {}) });
+      try {
+        const listed = archive.members.filter((m) => !m.directory).map((m) => m.path);
+        expect(listed.filter((p) => p !== '__dup__archive__index.json').sort()).toEqual(
+          backupFiles({ ...f, pictures: PICTURES })
+            .map((b) => b.name)
+            .sort()
+        );
+      } finally {
+        await archive.close();
+      }
+      // Its pictures are read again as the review found them.
+      const loaf = source.media.find((m) => m.path === 'wp-content/uploads/2026/03/loaf.jpg')!;
+      const reader = await openPictures(source.pictures, password);
+      try {
+        expect(await reader.read(loaf.path!, loaf.stamp, 1024 * 1024)).toEqual({ bytes: LOAF, name: 'loaf.jpg' });
+      } finally {
+        await reader.close();
+      }
+    }
+  );
+});
