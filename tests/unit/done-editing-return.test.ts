@@ -9,8 +9,13 @@ import { createStarterState } from '@catalogue/starters';
 
 const setup = async () => {
   vi.stubGlobal('requestAnimationFrame', () => 0);
-  const { doneEditing } = await import('../../src/renderer/src/panels/inspector/reveal');
-  const { getState, setState } = await import('../../src/renderer/src/store');
+  // Loaded by a computed path: the renderer's DOM types stay out of the Node project's type check.
+  const load = (path: string) => import(/* @vite-ignore */ path);
+  const { doneEditing } = (await load('../../src/renderer/src/panels/inspector/reveal')) as { doneEditing: () => void };
+  const { getState, setState } = (await load('../../src/renderer/src/store')) as {
+    getState: () => { definitionMode: unknown; selection: ElementRef | null };
+    setState: (s: Record<string, unknown>) => void;
+  };
   const state = createStarterState('business', 'Studio', false);
   const page = state.pages[state.site.homePageId];
   const node = Object.values(page.nodes).find((n): n is InstanceNode => n.kind === 'instance')!;
