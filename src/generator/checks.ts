@@ -2284,6 +2284,8 @@ export interface RenderedContent {
    * which a change writes back whole with its new words.
    */
   alt?: ImageValue;
+  /** With `alts: 'all'`: an image a screen reader passes over, marked decorative or made so where it shows (#4143). */
+  decorative?: true;
 }
 
 /** The theme packs whose code sections the checks read: Foundation, and the development fixture built from it. */
@@ -2693,7 +2695,8 @@ export function renderedContent(state: ProjectState, tree: NodeTree, opts: Rende
  * out, a custom one's listed as `custom`.
  */
 export interface RenderedOptions {
-  alts?: boolean;
+  /** `'all'`: every image with a picture chosen, decorative or without words too (the alt text list, #4143). */
+  alts?: boolean | 'all';
 }
 
 /** An image value whose alternative text a visitor's screen reader reads: words of its own, and not decorative. */
@@ -2703,6 +2706,21 @@ export function describedImage(v: unknown): ImageValue | null {
   if (!('assetId' in image) || image.decorative === true || typeof image.alt !== 'string' || !image.alt.trim()) return null;
   return v as ImageValue;
 }
+
+/**
+ * An image value a visitor sees a picture for, whatever its words: one with a picture chosen, decorative or without
+ * alt text included (#4143), or one that says something (describedImage).
+ */
+export function pictureImage(v: unknown): ImageValue | null {
+  const described = describedImage(v);
+  if (described) return described;
+  if (!v || typeof v !== 'object' || isBinding(v)) return null;
+  const id = (v as Partial<ImageValue>).assetId;
+  return typeof id === 'string' && id ? (v as ImageValue) : null;
+}
+
+/** An image's words as text: none when they are not a string. */
+const altWords = (image: ImageValue): string => (typeof image.alt === 'string' ? image.alt : '');
 
 /**
  * Whether a value is read from a computed list's row: an item field inside a post card, or what a design is handed
@@ -2722,6 +2740,8 @@ export function renderedContentKnown(
   { alts = false }: RenderedOptions = {}
 ): { content: RenderedContent[]; known: Set<RenderedContent> } {
   const out: RenderedContent[] = [];
+  // The images listed: those that say something, or with `all`, every one with a picture (#4143).
+  const imageOf = alts === 'all' ? pictureImage : describedImage;
   const known = new Set<RenderedContent>();
   const guarded = new Set<string>();
   const keyOf = (c: RenderedContent) =>
@@ -2814,7 +2834,7 @@ export function renderedContentKnown(
     ...(alts
       ? {
           image: (n: GraphNode & { kind: 'image' }, scope: Scope, reportId: string, inDef: boolean) => {
-            const image = describedImage(shownImage(state, n, scope));
+            const image = imageOf(shownImage(state, n, scope));
             // A list of posts shows its entries' pictures, and a layout its entry's: each is found with its entry.
             if (!image || fromRow(n.image, scope) || (!inDef && isBinding(n.image))) return;
             const { source, ...where } = from(n.image, 'image', scope, n.id, inDef);
@@ -2824,8 +2844,9 @@ export function renderedContentKnown(
             push({
               nodeId: reportId,
               kind: 'text',
-              value: image.alt,
+              value: altWords(image),
               alt: image,
+              ...(image.decorative === true ? { decorative: true as const } : {}),
               ...where,
               ...(source && placed ? { source } : { at: `${scope.trail ?? ''}|${n.id}|${(scope.path ?? []).join(',')}|image` })
             });
@@ -3042,7 +3063,7 @@ export function renderedContentKnown(
         }
       }
       if (alts)
-        codeAlts(def, props, fieldOf, fromRows, (alt, path, source, at) => {
+        codeAlts(def, props, fieldOf, fromRows, imageOf, (alt, path, source, at) => {
           // What its markup hands to a picture shows its words; anything else a theme's code does with an image (a
           // video's poster) shows none, and custom code may do anything with it.
           const tags = soImageReads(def).get(path);
@@ -3055,14 +3076,17 @@ export function renderedContentKnown(
           // Beside the site's name the header's logo is decorative, so the brand is announced once: its markup's
           // `nameShown`, `!!name && (showSiteName || !logo?.src)`, on the trimmed name.
           const siteName = typeof props.siteName === 'string' ? props.siteName.trim() : '';
-          if (which === 'shell.header' && path === 'logo' && siteName && (props.showSiteName !== false || !shown(props.logo, state)))
-            return;
+          const besideName =
+            which === 'shell.header' && path === 'logo' && !!siteName && (props.showSiteName !== false || !shown(props.logo, state));
+          // Listing every picture, that logo is one a screen reader passes over (#4143).
+          if (besideName && alts !== 'all') return;
           if (inherited(reportId, source, alt)) return;
           push({
             nodeId: reportId,
             kind: 'text',
-            value: alt.alt,
+            value: altWords(alt),
             alt,
+            ...(besideName || alt.decorative === true ? { decorative: true as const } : {}),
             ...(source ? { source: { kind: 'prop', ...source } } : { at: `${placement}|${at}|alt` }),
             ...(handed ? {} : { custom: true }),
             ...(inDef ? { direct: false } : {})
@@ -3093,6 +3117,7 @@ function codeAlts(
   props: Record<string, unknown>,
   fieldOf: (key: string) => PlacementField | undefined,
   fromRows: (key: string) => boolean,
+  imageOf: (v: unknown) => ImageValue | null,
   found: (alt: ImageValue, path: string, source: PlacementField | undefined, at: string) => void
 ): void {
   const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -3101,13 +3126,13 @@ function codeAlts(
     const field = fieldOf(key);
     const whole = field && field.itemId === undefined && field.field === undefined ? field : undefined;
     if (schema.type === 'image') {
-      const alt = describedImage(props[key]);
+      const alt = imageOf(props[key]);
       if (alt) found(alt, key, field, key);
     } else if (schema.type === 'object') {
       const value = props[key];
       if (!record(value)) continue;
       for (const [f, fs] of Object.entries(schema.fields)) {
-        const alt = fs?.type === 'image' ? describedImage(Object.hasOwn(value, f) ? value[f] : fs.default) : null;
+        const alt = fs?.type === 'image' ? imageOf(Object.hasOwn(value, f) ? value[f] : fs.default) : null;
         if (alt) found(alt, `${key}.${f}`, whole ? { prop: whole.prop, field: f } : undefined, `${key}|${f}`);
       }
     } else if (schema.type === 'list' && !schema.feed) {
@@ -3117,7 +3142,7 @@ function codeAlts(
         if (!record(item)) continue;
         const itemId = typeof item.id === 'string' && item.id ? item.id : undefined;
         for (const [f, fs] of images) {
-          const alt = describedImage(Object.hasOwn(item, f) ? item[f] : (fs as { default?: unknown }).default);
+          const alt = imageOf(Object.hasOwn(item, f) ? item[f] : (fs as { default?: unknown }).default);
           if (alt)
             found(alt, `${key}.${f}`, whole && itemId ? { prop: whole.prop, itemId, field: f } : undefined, `${key}|${itemId ?? ''}|${f}`);
         }
