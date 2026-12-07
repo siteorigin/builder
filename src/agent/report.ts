@@ -9,7 +9,7 @@ import { findEntry, hasArchivePages, hasDetailPages } from '@shared/collections'
 import { entryFieldLabel } from '@shared/entry-fields';
 import { normalizeCollectionQuery } from '@shared/collection-query';
 import { listEmptyMessage, normalizeConnection } from '@shared/collection-rows';
-import { STYLE_PROPS } from '@shared/styles';
+import { STYLE_PROPS, type ViewportPreset } from '@shared/styles';
 import { HOVER_PRESET_LABELS } from '@shared/hover-presets';
 import { catalogueComponent, findTheme, getTheme } from '@catalogue/index';
 import { effectiveMotion, themeMotion } from '@catalogue/motion';
@@ -1444,7 +1444,10 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
 // Checks: the final result of each check the run made, said once
 // ---------------------------------------------------------------------------
 
-export type Viewport = 'phone' | 'tablet' | 'desktop';
+/** A preset width the run measures pages at, by name (VIEWPORT_PRESETS): Wide desktop is 1440px (#4730). */
+export type Viewport = ViewportPreset;
+/** A preset width in the words a check says it in: "at wide desktop width". */
+export const viewportWords = (viewport: unknown): string => (viewport === 'wide' ? 'wide desktop' : String(viewport));
 
 /** What the preview bridge reports about the page's images (see runtime/bridge/layout.js). */
 interface ImageSummary {
@@ -1522,7 +1525,7 @@ const schemeOf = (content: unknown): 'light' | 'dark' => ((content as { scheme?:
 
 export function inspectionChecks(ok: boolean, content: unknown, onPage = ''): ChatCheck[] {
   const c = (content ?? {}) as InspectionContent;
-  const at = `at ${c.viewport ?? 'that'} width${onPage}${inScheme(c.scheme)}`;
+  const at = `at ${c.viewport ? viewportWords(c.viewport) : 'that'} width${onPage}${inScheme(c.scheme)}`;
   if (!ok || !c.report) return [{ status: 'unverified', text: `Couldn't check the layout ${at}.` }];
   const issues = c.report.issues ?? [];
   const kinds = new Set(issues.map((i) => i.kind));

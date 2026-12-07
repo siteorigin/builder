@@ -155,7 +155,7 @@ import {
   type ToolName
 } from './tools';
 import { serializeResult, stamp, toolError, type ResultOutcome } from './result';
-import { checksReached, inTurns, MEASURE_AT_ONCE, PreviewCheck, schemesOf, slots } from './preview-check';
+import { checksReached, inTurns, MEASURE_AT_ONCE, PreviewCheck, schemesOf, slots, WIDTH_ORDER } from './preview-check';
 import { isSampleFinding } from '@pipeline/sample-content';
 import { asksAboutLivePage, newWebRoom } from './web-page-tool';
 import { designReferenceScale } from './theme-design-reference';
@@ -4061,7 +4061,7 @@ export class Orchestrator extends ConversationStore {
       const checkedPages = [...new Set(targets.map((t) => t.pageId))];
       const schemes = schemesOf(session.state);
       const latest = checkedPages.flatMap((pageId) =>
-        (['phone', 'tablet', 'desktop'] as const).flatMap((viewport) =>
+        WIDTH_ORDER.flatMap((viewport) =>
           schemes.map((scheme) => ({ pageId, viewport, ...(scheme ? { scheme } : {}), m: inspections.fresh(pageId, viewport, scheme) }))
         )
       );

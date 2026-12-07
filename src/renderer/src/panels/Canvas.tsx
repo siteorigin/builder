@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 import { findParent } from '@engine/tree';
 import { newId } from '@shared/ids';
-import { VIEWPORT_PRESETS } from '@shared/styles';
+import { presetForWidth } from '@shared/styles';
 import { applyOps } from '../store';
 import { REPLAY_ENTRANCE_EVENT, type ReplayEntranceDetail } from '../lib/entrance-replay';
 import { activeWorkspace, canvasCovered } from '../lib/workspace';
@@ -4249,7 +4249,7 @@ export function Canvas() {
     a.slot === b.slot;
   const device = viewport < 768 ? 'Phone' : viewport < 1024 ? 'Tablet' : 'Desktop';
   const scalePct = Math.round(z * 100);
-  const customWidth = viewport !== VIEWPORT_PRESETS.desktop && viewport !== VIEWPORT_PRESETS.tablet && viewport !== VIEWPORT_PRESETS.phone;
+  const customWidth = presetForWidth(viewport) === null;
   const fullLabel = (
     <>
       <b>{viewport}</b>&nbsp;px, {device.toLowerCase()}

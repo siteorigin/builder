@@ -2462,11 +2462,29 @@ export function containerStyleError(prop: string): string | null {
     : null;
 }
 
+/**
+ * The preview's preset widths, widest first. Wide desktop (#4730) is a width to check a page at, not a screen size of
+ * its own: 1440 falls in desktop (scopeForWidth), so choosing it styles what Desktop styles. Desktop stays the default.
+ */
 export const VIEWPORT_PRESETS = {
+  wide: 1440,
   desktop: 1280,
   tablet: 834,
   phone: 390
 } as const;
+export type ViewportPreset = keyof typeof VIEWPORT_PRESETS;
+/** Each preset width as the editor names it: the toolbar's buttons, note widths. */
+export const VIEWPORT_PRESET_NAMES: Readonly<Record<ViewportPreset, string>> = {
+  wide: 'Wide desktop',
+  desktop: 'Desktop',
+  tablet: 'Tablet',
+  phone: 'Phone'
+};
+
+/** The preset `width` is, or null for a width no preset names. */
+export function presetForWidth(width: number): ViewportPreset | null {
+  return (Object.keys(VIEWPORT_PRESETS) as ViewportPreset[]).find((p) => VIEWPORT_PRESETS[p] === width) ?? null;
+}
 
 export function scopeForWidth(width: number): 'phone' | 'tablet' | 'desktop' {
   if (width < 768) return 'phone';

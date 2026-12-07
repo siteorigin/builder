@@ -1,6 +1,6 @@
 import type { ElementRef, ProjectState } from '@shared/types';
 import type { LiveNote, LiveNoteResult, NoteDraft } from '@shared/live/notes';
-import { VIEWPORT_PRESETS } from '@shared/styles';
+import { VIEWPORT_PRESET_NAMES, presetForWidth } from '@shared/styles';
 import { api, getState, setState, setViewport, showLayer, toast, type State } from '../store';
 import { VIEWPORT_LIMITS } from './layout';
 import { selectPage, setMode } from './actions';
@@ -167,16 +167,10 @@ export function showNoteWidth(note: Pick<LiveNote, 'viewportWidth'>): void {
   setViewport(width);
 }
 
-const WIDTH_NAMES: Record<number, string> = {
-  [VIEWPORT_PRESETS.desktop]: 'Desktop',
-  [VIEWPORT_PRESETS.tablet]: 'Tablet',
-  [VIEWPORT_PRESETS.phone]: 'Phone'
-};
-
 /** The width a note was written at, in words: a preset's name and its pixels, or the pixels alone (#2188). */
 export function noteWidthLabel(width: number): string {
-  const name = Object.hasOwn(WIDTH_NAMES, width) ? WIDTH_NAMES[width] : null;
-  return name ? `${name}, ${width} px` : `${width} px`;
+  const preset = presetForWidth(width);
+  return preset ? `${VIEWPORT_PRESET_NAMES[preset]}, ${width} px` : `${width} px`;
 }
 
 /** How long ago a note was left: moments, minutes and hours, then the day and time. */

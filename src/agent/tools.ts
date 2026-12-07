@@ -39,7 +39,7 @@ import {
   propertiesHash,
   type OperationType
 } from '@shared/ops';
-import { BLUR_LIMITS, MAX_GRID_TRACKS, STYLE_PROPS, TRANSLATE_LIMITS, type StylePropDef } from '@shared/styles';
+import { BLUR_LIMITS, MAX_GRID_TRACKS, STYLE_PROPS, TRANSLATE_LIMITS, VIEWPORT_PRESETS, type StylePropDef } from '@shared/styles';
 import { addressSlug, normalizeRoute } from '@shared/routes';
 import { COMPACT_PAGE_TOOL_WINDOW_TOKENS, FOCUSED_WINDOW_TOKENS } from '@shared/tokens';
 import { TEXT_LIMITS } from '@shared/text-limits';
@@ -519,7 +519,9 @@ export const TOOL_ARGS = {
   }),
   inspect_layout: z.object({
     pageId: z.string(),
-    viewport: z.enum(['phone', 'tablet', 'desktop']),
+    viewport: z
+      .enum(['phone', 'tablet', 'desktop', 'wide'])
+      .describe('Phone 390px, tablet 834px, desktop 1280px or wide (Wide desktop) 1440px.'),
     refs: z
       .array(LAYOUT_TARGET)
       .min(1)
@@ -798,7 +800,10 @@ export const TOOL_ARGS = {
   }),
   update_theme_component: UPDATE_THEME_COMPONENT_ARGS,
   set_preview: z.object({
-    viewport: z.enum(['desktop', 'tablet', 'phone']).optional().describe('A width preset: desktop 1280px, tablet 834px, phone 390px.'),
+    viewport: z
+      .enum(['wide', 'desktop', 'tablet', 'phone'])
+      .optional()
+      .describe('A width preset: wide (Wide desktop) 1440px, desktop 1280px, tablet 834px, phone 390px.'),
     width: z.number().int().min(VIEWPORT_WIDTHS.min).max(VIEWPORT_WIDTHS.max).optional().describe('Or a width in CSS px.'),
     scheme: z
       .enum(['light', 'dark', 'system'])
@@ -3470,7 +3475,8 @@ export interface ImportedImage {
   revision: number;
 }
 
-const WIDTHS = { phone: 390, tablet: 834, desktop: 1280 };
+/** The widths inspect_layout measures at, by preset: the toolbar's own (#4730). */
+const WIDTHS = VIEWPORT_PRESETS;
 
 /** What each editor view is called on screen, for open_in_editor's answer. */
 const VIEW_LABELS: Record<EditorView, string> = {
