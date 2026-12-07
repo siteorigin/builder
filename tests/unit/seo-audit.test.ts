@@ -1282,8 +1282,18 @@ describe('issue 1635: placeholder addresses, canonical URLs, collection indexes 
     expect(local({ telephone: '+27 21 555 0134', openingHours: ['Mo-Fr 09:00-17:00'] }).map((f) => f.message)).toEqual([
       'The site is published by a local business with no address or service area.'
     ]);
-    // The parts of a postal address are an address its structured data gives, without the line the site shows (#4107).
+    // The parts of a postal address are an address its structured data gives, without the line the site shows (#4107),
+    // once they place the business: a street, a town or a postal code, each on its own. A region or a country does not.
     expect(local({ telephone: '+27 21 555 0134', streetAddress: '12 River Road', addressLocality: 'Riverside' })).toEqual([]);
+    for (const part of [{ streetAddress: '12 River Road' }, { addressLocality: 'Riverside' }, { postalCode: '7700' }])
+      expect(local({ telephone: '+27 21 555 0134', ...part }), Object.keys(part)[0]).toEqual([]);
+    expect(local({ telephone: '+27 21 555 0134', addressRegion: 'Western Cape', addressCountry: 'ZA' }).map((f) => f.message)).toEqual([
+      'The site is published by a local business with no address or service area.'
+    ]);
+    // A business placed by them still needs a way to reach it.
+    expect(local({ streetAddress: '12 River Road', postalCode: '7700' }).map((f) => f.message)).toEqual([
+      'The site is published by a local business with no telephone number or opening hours.'
+    ]);
     // A business that works where its customers are names the areas it serves instead of a street address (#2161).
     expect(local({ telephone: '+27 21 555 0134', areaServed: ['Cape Town Southern Suburbs', 'Atlantic Seaboard'] })).toEqual([]);
     expect(local({ areaServed: ['Cape Town Southern Suburbs'], openingHours: ['Mo-Fr 08:00-17:00'] })).toEqual([]);

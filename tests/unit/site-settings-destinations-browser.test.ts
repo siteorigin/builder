@@ -253,36 +253,50 @@ describe.skipIf(!browserInstalled)('Site settings’ destinations (#2894)', { ti
   });
 
   it('takes a local business’s address in parts for search engines, each saved on its own beside the line the site shows (#4107)', async () => {
+    const identity = (value: Record<string, unknown>) =>
+      page.evaluate(
+        `window.__store.setState((s) => ({ snapshot: { ...s.snapshot, state: { ...s.snapshot.state, site: { ...s.snapshot.state.site, identity: ${JSON.stringify(value)} } } } }))`
+      );
+    const LINE = 'Unit 4, The Old Mill, 142 Oak St · Portland';
+    await identity({ kind: 'Organization', address: LINE });
     await page.evaluate(`window.go(${JSON.stringify({ kind: 'site', field: 'identity' })})`);
     await landed('site-identity-kind');
-    const PARTS = [
+    const view = page.locator('.site-settings-view');
+    const PARTS: Array<[string, string, string]> = [
+      ['Street address', 'streetAddress', '142 Oak Street'],
+      ['City or locality', 'addressLocality', 'Portland'],
+      ['Region', 'addressRegion', 'OR'],
+      ['Postal code', 'postalCode', '97204'],
+      ['Country', 'addressCountry', 'US']
+    ];
+    // An organization gives none.
+    for (const [label] of PARTS) expect(await view.getByRole('textbox', { name: label, exact: true }).count(), label).toBe(0);
+    await identity({ kind: 'LocalBusiness', address: LINE });
+    await expect.poll(() => view.getByRole('textbox', { name: 'Street address', exact: true }).count()).toBe(1);
+    // Beside the address line, in order, before the telephone number.
+    expect(
+      await page.evaluate(
+        "[...document.querySelectorAll('.site-settings-view input')].map((e) => e.id).filter((id) => /^site-identity-(address|street|locality|region|postal-code|country|telephone)$/.test(id))"
+      )
+    ).toEqual([
+      'site-identity-address',
       'site-identity-street',
       'site-identity-locality',
       'site-identity-region',
       'site-identity-postal-code',
-      'site-identity-country'
-    ];
-    // An organization gives none.
-    expect(await page.locator(PARTS.map((id) => `#${id}`).join(', ')).count()).toBe(0);
-    await page.evaluate(
-      "window.__store.setState((s) => ({ snapshot: { ...s.snapshot, state: { ...s.snapshot.state, site: { ...s.snapshot.state.site, identity: { kind: 'LocalBusiness', address: '142 Oak Street, Portland, OR 97204' } } } } }))"
-    );
-    await expect.poll(() => page.locator('#site-identity-street').count()).toBe(1);
-    expect(
-      await page.evaluate(`${JSON.stringify(PARTS)}.map((id) => document.querySelector('label[for="' + id + '"]')?.textContent)`)
-    ).toEqual(['Street address', 'City or locality', 'Region', 'Postal code', 'Country']);
-    await page.locator('#site-identity-street').fill('142 Oak Street');
-    await page.locator('#site-identity-street').press('Tab');
-    await page.locator('#site-identity-country').fill('US');
-    await page.locator('#site-identity-country').press('Tab');
+      'site-identity-country',
+      'site-identity-telephone'
+    ]);
+    for (const [label, , value] of PARTS) {
+      const field = view.getByRole('textbox', { name: label, exact: true });
+      await field.fill(value);
+      await field.press('Tab');
+    }
     await expect
       .poll(() => page.evaluate('window.calls.flatMap((c) => c.operations)'))
-      .toEqual([
-        { type: 'site.update', identity: { streetAddress: '142 Oak Street' } },
-        { type: 'site.update', identity: { addressCountry: 'US' } }
-      ]);
+      .toEqual(PARTS.map(([, part, value]) => ({ type: 'site.update', identity: { [part]: value } })));
     // The line the site shows stays as the author wrote it.
-    expect(await page.locator('#site-identity-address').inputValue()).toBe('142 Oak Street, Portland, OR 97204');
+    expect(await page.locator('#site-identity-address').inputValue()).toBe(LINE);
   });
 
   it('links Site details to the header logo, on the canvas with its Logo field asked for (#3777)', async () => {

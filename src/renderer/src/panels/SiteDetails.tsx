@@ -216,7 +216,7 @@ const ADDRESS_PART_FIELDS: Record<AddressPart, { label: string; id: string; hint
   streetAddress: {
     label: 'Street address',
     id: 'site-identity-street',
-    info: 'The address in parts, for search engines and maps: Google needs them to show a local business’s details. The site still shows the Address above, as you wrote it.'
+    info: 'Optional: the address in parts, which search engines and maps read as where the business is. Google’s business details in search results take an address given this way. The site still shows the Address above, as you wrote it.'
   },
   addressLocality: { label: 'City or locality', id: 'site-identity-locality' },
   addressRegion: { label: 'Region', id: 'site-identity-region', info: 'The state, province or region, such as OR or Western Cape.' },
@@ -352,6 +352,23 @@ function IdentityFields({
           onCommit={(v) => onPatch({ address: v.trim() || null })}
         />
       </Field>
+      {/* A local business's address in parts, beside the line the site shows (#4107). Keyed by the project's opening, so
+          a draft one project refused never shows in the next. */}
+      {kind === 'LocalBusiness' &&
+        ADDRESS_PARTS.map((part) => {
+          const { label, id, hint, info } = ADDRESS_PART_FIELDS[part];
+          return (
+            <Field key={key(part)} label={label} hint={hint} info={info}>
+              <DraftInput
+                id={id}
+                value={textOf(identity[part])}
+                limit={IDENTITY_LIMITS[part]}
+                quietCount
+                onCommit={(v) => onPatch({ [part]: v.trim() || null } as IdentityPatch)}
+              />
+            </Field>
+          );
+        })}
       <CheckedField
         key={key('telephone')}
         id="site-identity-telephone"
@@ -377,20 +394,6 @@ function IdentityFields({
       {kind === 'LocalBusiness' && (
         <>
           <h4 className="ssv-card-part">Local business</h4>
-          {ADDRESS_PARTS.map((part) => {
-            const { label, id, hint, info } = ADDRESS_PART_FIELDS[part];
-            return (
-              <Field key={part} label={label} hint={hint} info={info}>
-                <DraftInput
-                  id={id}
-                  value={textOf(identity[part])}
-                  limit={IDENTITY_LIMITS[part]}
-                  quietCount
-                  onCommit={(v) => onPatch({ [part]: v.trim() || null } as IdentityPatch)}
-                />
-              </Field>
-            );
-          })}
           <CheckedField
             key={key('areas')}
             id="site-identity-areas"
