@@ -1246,9 +1246,19 @@ export class LiveHostManager {
   private presentToNewcomers(run: Run, conn: Connection): void {
     // A guest back from a dropped connection is a newcomer again: it heard nothing while it was away.
     const admitted = run.room!.participants.filter((p) => p.status === 'admitted' && p.connected).map((p) => p.guestId);
-    const fresh = admitted.some((id) => !run.presentedTo.has(id));
+    const fresh = admitted.filter((id) => !run.presentedTo.has(id));
     run.presentedTo = new Set(admitted);
-    if (fresh && run.hostPresence?.selection) this.sendOn(conn, { type: 'presence:update', presence: run.hostPresence });
+    if (fresh.length && run.hostPresence?.selection) this.sendOn(conn, { type: 'presence:update', presence: run.hostPresence });
+    // What the preview is doing now, which a change of it tells only those already in. Anyone else reads it with the
+    // project it asks for on arriving; a viewer has no project to read it from (#4324), and one let in while the preview
+    // had a problem, or back after it was fixed, would show the wrong one.
+    const runtime = fresh.length ? this.ctx.guestSnapshot?.(run.workspaceKey)?.runtime : undefined;
+    if (runtime)
+      for (const guestId of fresh) {
+        const grant = this.grantOf(run, guestId);
+        if (!('code' in grant) && !readsProject(grant.role))
+          this.sendOn(conn, { type: 'rpc:event', event: 'runtime:status', payload: runtime, guestId });
+      }
   }
 
   /** The latest revision the preview is known to serve: what it last published, as the editor or this session heard it. */
@@ -2318,7 +2328,9 @@ export class LiveHostManager {
       const guest = this.guest(room, guestId);
       if (typeof guest === 'string') return guest;
       if (current.kicked.has(guest.guestId)) return 'That guest has been removed from the live session.';
-      if (guest.status !== 'pending') return 'That guest has already been let in.';
+      // Let in already, by a command the relay has not answered yet: a second would leave the host deciding one role
+      // and the relay holding the other.
+      if (guest.status !== 'pending' || current.grants.has(guest.guestId)) return 'That guest has already been let in.';
       if (!isRole(role)) return 'Choose a role for the guest.';
       const until = checkGuestExpiry(guestExpiresAt ?? null, room.expiresAt, now);
       if (!until.ok) return until.message;

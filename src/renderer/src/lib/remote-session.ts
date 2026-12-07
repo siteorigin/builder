@@ -58,6 +58,16 @@ interface Shown {
    * editor holds none of it and the window shows the host's preview instead (RemoteViewer).
    */
   reads: boolean;
+  /**
+   * Counts the times the editor let the host's project go for the guest being made a viewer: an answer to anything
+   * asked before that (the project, an edit) is of a time gone, even once the guest is made an editor again.
+   */
+  period: number;
+  /**
+   * Whether the window has shown the host's preview in the editor's place in this join (a viewer's, #4324): it goes on
+   * doing so, rather than the join's waiting room, while a project the guest may read again is on its way.
+   */
+  watched: boolean;
   live: LiveProjectSnapshot | null;
   snapshot: ProjectSnapshot | null;
   /** Edits the host has made, waiting for the editor to hold the project at their revision (remoteApi's apply). */
@@ -86,10 +96,14 @@ export const isRemoteShell = (s: Pick<State, 'remote' | 'snapshot'>) =>
 export const isRemoteViewer = (s: Pick<State, 'remote'>) => s.remote.phase === 'admitted' && !readsProject(s.remote.role);
 /**
  * Whether the window shows the host's preview, with its notes, in place of an editor (RemoteViewer): let into a live
- * session with no editor of the host's project open. A viewer's always, since it holds none of the project; anyone
- * else's while the project is on its way, on joining or once made more than a viewer.
+ * session with no editor of the host's project open, as a viewer, which holds none of the project; or made more than
+ * a viewer since, while the project is on its way (or too large to come). A guest let in to edit waits for the
+ * project in the join's own dialog instead (JoinLive).
  */
-export const showsRemotePreview = (s: Pick<State, 'remote' | 'snapshot'>) => s.remote.phase === 'admitted' && !isRemoteShell(s);
+export const showsRemotePreview = (s: Pick<State, 'remote' | 'snapshot'>) =>
+  s.remote.phase === 'admitted' &&
+  !isRemoteShell(s) &&
+  (!readsProject(s.remote.role) || (shown?.joinId === s.remote.joinId && shown.watched));
 
 /**
  * The sidebar views a guest has: the host's pages, their layers, what can be inserted from the host's project, the
@@ -447,6 +461,8 @@ async function show(admitted: AdmittedRemote): Promise<void> {
     joinId,
     remote: remoteApi(joinId),
     reads: readsProject(admitted.role),
+    period: 0,
+    watched: !readsProject(admitted.role),
     live: null,
     snapshot: null,
     waiters: [],
@@ -473,14 +489,17 @@ async function show(admitted: AdmittedRemote): Promise<void> {
     .then((ai) => shown === entry && ai && setState({ remoteAi: ai }))
     .catch(() => undefined);
   // A viewer is never sent the project (the main process answers nothing): the window shows the host's preview.
-  const live = await api.remote.snapshot(joinId).catch(() => null);
-  if (shown === entry && live) takeLive(entry, live);
+  await reopen(entry);
 }
 
-/** Made more than a viewer again (#4324): the host's project is asked for afresh, and the editor opens it once it is here. */
+/** Whether `entry` is still the join shown, in the editing period `period`. */
+const current = (entry: Shown, period: number) => shown === entry && entry.period === period;
+
+/** Ask for the host's project and show it (made more than a viewer again too, #4324), unless the period it was asked in has gone. */
 async function reopen(entry: Shown): Promise<void> {
+  const period = entry.period;
   const live = await api.remote.snapshot(entry.joinId).catch(() => null);
-  if (shown === entry && live) takeLive(entry, live);
+  if (current(entry, period) && live) takeLive(entry, live);
 }
 
 /**
@@ -489,6 +508,9 @@ async function reopen(entry: Shown): Promise<void> {
  * (RemoteViewer). What the guest typed that the host never had is kept to copy, since a viewer edits nothing.
  */
 function unread(entry: Shown, projectName: string): void {
+  // Whatever was asked before now is answered into a period gone, even if nothing had arrived yet.
+  entry.period++;
+  entry.watched = true;
   if (!entry.live && !entry.snapshot) return;
   // A request to the host's AI being written stays with the join (#1841): it is the guest's again if the host makes it
   // a collaborator once more, and kept to copy if the session ends first.
@@ -523,12 +545,16 @@ function takeLive(entry: Shown, live: LiveProjectSnapshot): void {
  */
 function endedFirst(entry: Shown, sending: Sending | null): ApplyResult {
   const kept = !!sending && entry.keptSending.has(sending);
+  // Still in the session, the guest was made a viewer meanwhile (#4324).
+  const viewer = shown === entry;
   return {
     ok: false,
     revision: 0,
     error: {
       code: 'CANCELLED',
-      message: 'The live session ended before the host answered. Your change may have been made there.',
+      message: viewer
+        ? 'The host made you a viewer before it answered. Your change may have been made there.'
+        : 'The live session ended before the host answered. Your change may have been made there.',
       recoverable: false,
       ...(kept ? { details: SAID_ELSEWHERE } : {})
     }
@@ -543,10 +569,11 @@ export const REMOTE_EDIT_ARRIVAL_MS = 5000;
  * passes first (false).
  */
 function arrival(entry: Shown, revision: number): Promise<boolean> {
-  if (shown !== entry) return Promise.resolve(false);
+  const period = entry.period;
+  if (shown !== entry || !entry.reads) return Promise.resolve(false);
   if (entry.live && entry.live.revision >= revision) return Promise.resolve(true);
   return new Promise((resolve) => {
-    const waiter = { revision, resolve: () => (clearTimeout(timer), resolve(shown === entry)) };
+    const waiter = { revision, resolve: () => (clearTimeout(timer), resolve(current(entry, period))) };
     const timer = setTimeout(() => {
       entry.waiters = entry.waiters.filter((w) => w !== waiter);
       resolve(false);
@@ -557,9 +584,11 @@ function arrival(entry: Shown, revision: number): Promise<boolean> {
 
 /** Ask the host for its project as it is now, for the join shown; false when it could not be read. */
 async function refreshFrom(entry: Shown): Promise<boolean> {
+  const period = entry.period;
   const live = await api.remote.snapshot(entry.joinId, true).catch(() => null);
-  if (live && shown === entry) takeLive(entry, live);
-  return !!live && shown === entry;
+  if (!current(entry, period)) return false;
+  if (live) takeLive(entry, live);
+  return !!live;
 }
 
 /** Something that decides what the editor may do changed (a role, the host's connection): the snapshot says so again. */
@@ -598,8 +627,11 @@ function unsentIn(entry: Shown): UnsentText[] {
   // With no editor of the host's project open (a viewer's window, #4324), only a request to its AI is the guest's.
   if (s.snapshot?.workspaceKey !== opening) return aiRequestsIn(s, entry.joinId);
   const found: UnsentText[] = [
-    // On its way to the host as the session ended: unanswered, it may have arrived, so it is said to be uncertain.
-    ...[...entry.sending].map(({ refused, ...t }) => ({ ...t, ...(refused ? {} : { uncertain: true }) })),
+    // On its way to the host as the session ended: unanswered, it may have arrived, so it is said to be uncertain. One
+    // already kept to copy (the guest made a viewer meanwhile) is kept once.
+    ...[...entry.sending]
+      .filter((t) => !entry.keptSending.has(t))
+      .map(({ refused, ...t }) => ({ ...t, ...(refused ? {} : { uncertain: true }) })),
     // A held edit being written is the send above while the host has not answered; once it has, the host has it.
     ...s.heldEdits
       .filter((h) => h.workspace === opening && h.text !== null && !(h.writing && ![...entry.sending].some((t) => t.key === h.key)))
@@ -799,6 +831,9 @@ export function remoteApi(joinId: string): RemoteApi {
           ? { key: fieldKey(batch.operations), label: opts?.label ?? 'Something you typed', text: typed }
           : null;
         if (sending) entry.sending.add(sending);
+        // An answer that comes once the guest has been made a viewer (#4324), or the session has ended, is not acted on.
+        const period = entry.period;
+        const gone = () => mine() !== entry || entry.period !== period;
         try {
           const result = await api.remote.apply(joinId, {
             operations: batch.operations,
@@ -806,7 +841,7 @@ export function remoteApi(joinId: string): RemoteApi {
             ...(label ? { label } : {})
           });
           // An answer for a join that has ended meanwhile is never acted on as this computer's project's.
-          if (mine() !== entry) return endedFirst(entry, sending);
+          if (gone()) return endedFirst(entry, sending);
           // The host has it: nothing is left to keep.
           if (sending && result.ok) entry.sending.delete(sending);
           else if (sending) sending.refused = true;
@@ -814,10 +849,10 @@ export function remoteApi(joinId: string): RemoteApi {
           // project that does not come in time, or an edit refused as out of date, is read from the host as it is now.
           // Tried a few times over: a change event lost and a read that failed should not leave the caller without it.
           if (result.ok)
-            for (let tries = 0; tries < 3 && mine() === entry && !(await arrival(entry, result.revision)); tries++)
+            for (let tries = 0; tries < 3 && !gone() && !(await arrival(entry, result.revision)); tries++)
               if (await refreshFrom(entry)) break;
           if (!result.ok && result.error.code === 'STALE_REVISION') await refreshFrom(entry);
-          if (mine() !== entry) return endedFirst(entry, sending);
+          if (gone()) return endedFirst(entry, sending);
           return remoteApplyResult(result, revision());
         } finally {
           if (sending) entry.sending.delete(sending);

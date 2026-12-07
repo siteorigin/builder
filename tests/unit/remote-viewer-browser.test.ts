@@ -23,7 +23,7 @@ const ENTRY = [
   `import { RemoteViewer } from ${renderer('RemoteViewer')};`,
   `import { useStore } from ${renderer('store')};`,
   'window.__store = useStore;',
-  "flushSync(() => useStore.setState({ screen: 'welcome', snapshot: null, remote: window.__remote }));",
+  "flushSync(() => useStore.setState({ screen: 'welcome', snapshot: null, remote: window.__remote, remotePresence: window.__presence }));",
   "flushSync(() => createRoot(document.getElementById('root')).render(h(RemoteViewer)));"
 ].join('\n');
 
@@ -159,7 +159,14 @@ describe.skipIf(!browserInstalled)('a viewer’s window in a live session (#4324
     expect(errors).toEqual([]);
   });
 
-  const open = async (remote: Record<string, unknown> = admitted()) => {
+  /** Where the host is, as its presence says, from the start. */
+  const hostAt = (previewPath: string) => ({
+    joinId: 'join-1',
+    host: { pageId: null, viewportWidth: 1280, selection: null, previewPath },
+    guests: {},
+    activity: {}
+  });
+  const open = async (remote: Record<string, unknown> = admitted(), presence: unknown = null) => {
     page = await (await browser.newContext({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' })).newPage();
     errors = [];
     previewLoads = [];
@@ -176,7 +183,7 @@ describe.skipIf(!browserInstalled)('a viewer’s window in a live session (#4324
       if (path === '/app.css') return route.fulfill({ contentType: 'text/css; charset=utf-8', body: built.styles });
       return route.fulfill({
         contentType: 'text/html; charset=utf-8',
-        body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}window.__remote = ${JSON.stringify(remote)}; window.__notes = ${JSON.stringify(NOTES)};
+        body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}window.__remote = ${JSON.stringify(remote)}; window.__presence = ${JSON.stringify(presence)}; window.__notes = ${JSON.stringify(NOTES)};
           window.__answer = (path, args) => {
             if (path === 'remote.notes') return window.__notes;
             if (path === 'remote.addNote') return { ok: true };
@@ -217,9 +224,13 @@ describe.skipIf(!browserInstalled)('a viewer’s window in a live session (#4324
     // A note is left on the page the frame says it shows.
     await expect.poll(() => page.locator('.remote-viewer-note-form label').textContent()).toBe('Leave a note on this page (/)');
 
-    // The viewer follows a link: the page it is on now is the one a reload shows, and the one a note is left on.
+    // The viewer follows a link: the page it is on now is the one a reload shows, and the one a note is left on. The
+    // link is loaded once, by the frame itself: the frame is not sent there again.
     await (await previewFrame()).click('#about');
     await expect.poll(() => page.locator('.remote-viewer-note-form label').textContent()).toBe('Leave a note on this page (/about)');
+    await page.waitForTimeout(300);
+    expect(previewLoads).toEqual(['/', '/about']);
+    expect(await frame.getAttribute('src')).toBe(`${PREVIEW}/`);
     const before = await frameName();
     await page.evaluate(() => {
       const store = (globalThis as unknown as { __store: { getState(): { remoteReload: { seq: number } }; setState(s: unknown): void } })
@@ -228,10 +239,17 @@ describe.skipIf(!browserInstalled)('a viewer’s window in a live session (#4324
     });
     await expect.poll(frameName).not.toBe(before);
     expect(await frame.getAttribute('src')).toBe(`${PREVIEW}/about`);
-    await expect.poll(() => previewLoads.at(-1)).toBe('/about');
+    await expect.poll(() => previewLoads).toEqual(['/', '/about', '/about']);
     await expect
       .poll(async () => (await previewFrame()).evaluate(() => (globalThis as unknown as { __mode: string }).__mode))
       .toBe('preview');
+  });
+
+  it('opens where the host is', async () => {
+    await open(admitted(), hostAt('/services'));
+    expect(await page.locator('.remote-viewer-stage iframe').getAttribute('src')).toBe(`${PREVIEW}/services`);
+    await expect.poll(() => page.locator('.remote-viewer-note-form label').textContent()).toBe('Leave a note on this page (/services)');
+    expect(previewLoads).toEqual(['/services']);
   });
 
   it('goes where the host goes while following, and stays where the viewer is once it is not', async () => {
@@ -261,6 +279,76 @@ describe.skipIf(!browserInstalled)('a viewer’s window in a live session (#4324
     expect(await page.locator('.remote-viewer-stage iframe').getAttribute('src')).toBe(`${PREVIEW}/services`);
     await page.getByLabel('Follow the host').check();
     await expect.poll(() => page.locator('.remote-viewer-stage iframe').getAttribute('src')).toBe(`${PREVIEW}/contact`);
+    // A note begun on a page stays on it while the host takes the preview elsewhere.
+    await expect.poll(() => page.locator('.remote-viewer-note-form label').textContent()).toBe('Leave a note on this page (/contact)');
+    await page.locator('.remote-viewer-note-form textarea').fill('Opening hours are wrong');
+    await setHostPath('/team');
+    await expect.poll(() => page.locator('.remote-viewer-stage iframe').getAttribute('src')).toBe(`${PREVIEW}/team`);
+    await page.waitForTimeout(200);
+    expect(await page.locator('.remote-viewer-note-form label').textContent()).toBe('Leave a note on this page (/contact)');
+    await page.getByRole('button', { name: 'Send note' }).click();
+    await expect.poll(() => page.locator('.remote-viewer-note-form textarea').inputValue()).toBe('');
+    const added = await page.evaluate(() =>
+      (globalThis as unknown as { __calls: unknown[][] }).__calls.filter((c) => c[0] === 'remote.addNote')
+    );
+    expect(added).toEqual([
+      ['remote.addNote', 'join-1', expect.objectContaining({ text: 'Opening hours are wrong', previewPath: '/contact' })]
+    ]);
+    // Sent, the next note is on the page the preview shows.
+    await expect.poll(() => page.locator('.remote-viewer-note-form label').textContent()).toBe('Leave a note on this page (/team)');
+  });
+
+  for (const [ending, kept] of [
+    [{ reason: 'ended', message: 'The host ended the live session.' }, true],
+    [{ reason: 'left', message: 'You left the live session.' }, false]
+  ] as const)
+    it(`${kept ? 'keeps' : 'lets go of'} a note not sent when the session ${ending.reason === 'left' ? 'is left' : 'ends'}`, async () => {
+      await open();
+      await page.locator('.remote-viewer-note-form textarea').fill('  The map pin is in the wrong street ');
+      await page.evaluate(
+        (ended) =>
+          (globalThis as unknown as { __store: { setState(s: unknown): void } }).__store.setState({ remote: { phase: 'idle', ended } }),
+        ending
+      );
+      await expect.poll(() => page.locator('.remote-viewer').count()).toBe(0);
+      const unsent = await page.evaluate(() =>
+        (globalThis as unknown as { __store: { getState(): { unsentTexts: Array<Record<string, unknown>> } } }).__store
+          .getState()
+          .unsentTexts.map(({ label, text, why, project }) => ({ label, text, why, project }))
+      );
+      expect(unsent).toEqual(
+        kept ? [{ label: 'Note', text: 'The map pin is in the wrong street', why: ending.message, project: 'Harbour Lane Studio' }] : []
+      );
+    });
+
+  it('says the project is on its way to a guest made more than a viewer, or too large to come, over the preview', async () => {
+    await open(admitted({ role: 'copy-editor' }));
+    expect(await page.textContent('.remote-viewer-banner')).toBe('Opening Harbour Lane Studio…');
+    await page.locator('.remote-viewer-stage iframe.shown').waitFor();
+    await page.evaluate(() => {
+      const store = (globalThis as unknown as { __store: { getState(): { remote: object }; setState(s: unknown): void } }).__store;
+      store.setState({ remote: { ...store.getState().remote, tooLarge: true } });
+    });
+    await expect
+      .poll(() => page.textContent('.remote-viewer-banner'))
+      .toMatch(/too large to share .* You can go on following its preview\.$/);
+    expect(await page.locator('.remote-viewer-stage iframe.shown').count()).toBe(1);
+  });
+
+  it('shows a page that never says it is ready, once it has loaded', async () => {
+    await open();
+    await page.unroute(`${PREVIEW}/**`);
+    await page.route(`${PREVIEW}/**`, (route) =>
+      route.fulfill({ contentType: 'text/html; charset=utf-8', body: '<!doctype html><h1>Starting…</h1>' })
+    );
+    await page.evaluate(() => {
+      const store = (globalThis as unknown as { __store: { getState(): { remoteReload: { seq: number } }; setState(s: unknown): void } })
+        .__store;
+      store.setState({ remoteReload: { seq: store.getState().remoteReload.seq + 1, revision: 9 } });
+    });
+    await expect.poll(() => page.locator('.remote-viewer-loading').count()).toBe(1);
+    await expect.poll(() => page.locator('.remote-viewer-stage iframe').getAttribute('class'), { timeout: 5000 }).toBe('shown');
+    expect(await page.locator('.remote-viewer-loading').count()).toBe(0);
   });
 
   it('lists the notes with where each is, and leaves one on the page the preview shows', async () => {

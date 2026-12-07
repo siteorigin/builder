@@ -782,6 +782,38 @@ describe('guests’ editor calls', () => {
     expect(h.edits).toEqual([]);
   });
 
+  it('tells a viewer let in, or back, what the host’s preview is doing now, as it has no project to read it from (#4324)', async () => {
+    const h = editor();
+    h.env.snapshot = { ...SNAPSHOT, runtime: { state: 'starting' } };
+    const { socket, run } = await opened(h, [
+      { guestId: 'g1', displayName: 'Ann', status: 'pending' },
+      { guestId: 'g2', displayName: 'Bea', status: 'pending' }
+    ]);
+    h.manager.admit(run, 'g1', 'viewer');
+    h.manager.admit(run, 'g2', 'collaborator');
+    const both = (annConnected = true) => ({
+      type: 'room:roster' as const,
+      participants: [admittedAs('g1', 'Ann', 'viewer', null, annConnected), admittedAs('g2', 'Bea', 'collaborator')]
+    });
+    socket.receive(both());
+    const told = () => socket.sent.filter((f) => f.type === 'rpc:event' && f.event === 'runtime:status');
+    // The collaborator reads it with the project it asks for.
+    expect(told()).toEqual([{ type: 'rpc:event', event: 'runtime:status', payload: { state: 'starting' }, guestId: 'g1' }]);
+    // The viewer's connection drops and comes back: it heard nothing meanwhile, so it is told again, as things are now.
+    socket.receive(both(false));
+    h.env.snapshot = { ...SNAPSHOT, runtime: { state: 'ready' } };
+    socket.receive(both());
+    expect(told().slice(1)).toEqual([{ type: 'rpc:event', event: 'runtime:status', payload: { state: 'ready' }, guestId: 'g1' }]);
+  });
+
+  it('lets a guest in once: a second admission before the relay answers the first is refused', async () => {
+    const h = editor();
+    const o = await opened(h, [{ guestId: 'g1', displayName: 'Ann', status: 'pending' }]);
+    expect(h.manager.admit(o.run, 'g1', 'copy-editor')).toEqual({ ok: true });
+    expect(h.manager.admit(o.run, 'g1', 'viewer')).toEqual({ ok: false, message: 'That guest has already been let in.' });
+    expect(o.socket.sent.filter((f) => f.type === 'guest:admit')).toHaveLength(1);
+  });
+
   it('makes a collaborator’s edit with exactly the batch that was checked, naming the guest', async () => {
     const h = editor();
     const { socket } = await letIn(h);
@@ -2488,6 +2520,8 @@ describe('guests’ notes (#770)', () => {
     h.manager.admit(o.run, 'g1', 'viewer');
     h.manager.admit(o.run, 'g2', 'viewer');
     o.socket.receive({ type: 'room:roster', participants: [admittedAs('g1', 'Ann', 'viewer'), admittedAs('g2', 'Bo', 'viewer')] });
+    // Each viewer let in is told what the preview is doing (#4324): what is said after is the subject here.
+    o.socket.sent.length = 0;
     h.manager.notesChanged();
     expect(o.socket.sent.filter((f) => f.type === 'rpc:event')).toEqual([
       { type: 'rpc:event', event: 'notes:changed', payload: NOTES_CHANGED }

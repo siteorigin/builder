@@ -5,7 +5,8 @@ import type { GuestNotes, LiveNote } from '@shared/live/notes';
 import { NOTE_TEXT_MAX } from '@shared/live/notes';
 import { MAX_VIEWPORT_WIDTH, MIN_VIEWPORT_WIDTH } from '@shared/live/limits';
 import { externalLink } from '@shared/links';
-import { api, memoryRelease, setState, toast, useStore } from './store';
+import { api, getState, keepUnsent, memoryRelease, setState, toast, useStore } from './store';
+import { readsProject } from '@shared/live/roles';
 import { acceptMessage, newSessionId, postToFrame } from './lib/bridge';
 import { confirmOpenExternal } from './lib/open-external';
 import { admittedRemote, confirmLeaveLive, LOCAL_PROJECT_COMMANDS } from './lib/remote-session';
@@ -46,9 +47,25 @@ export function RemoteViewer() {
   return (
     <div className="remote-viewer">
       <ViewerBar follow={follow} onFollow={setFollow} />
+      {readsProject(remote.role) && (
+        // Made more than a viewer: the editor opens the host's project once it has come (lib/remote-session.ts).
+        <div className="remote-viewer-banner" role="status">
+          {remote.tooLarge ? (
+            <>
+              <CircleAlert aria-hidden="true" />
+              The host’s project is too large to share in a live session, so it can’t be opened here. You can go on following its preview.
+            </>
+          ) : (
+            <>
+              <Spinner decorative />
+              Opening {remote.projectName}…
+            </>
+          )}
+        </div>
+      )}
       <div className="remote-viewer-body">
         <ViewerPreview key={remote.joinId} follow={follow} onPath={setPath} />
-        <ViewerNotes key={`notes-${remote.joinId}`} joinId={remote.joinId} path={path} />
+        <ViewerNotes key={`notes-${remote.joinId}`} joinId={remote.joinId} projectName={remote.projectName} path={path} />
       </div>
       {modal?.kind === 'settings' && <SettingsModal />}
     </div>
@@ -92,6 +109,8 @@ function ViewerBar({ follow, onFollow }: { follow: boolean; onFollow: (follow: b
 
 /** A name for each loading of the preview's page, as its bridge reports under (the frame's own name). */
 const newSession = newSessionId;
+/** How long a loaded page has to say it is ready before it is shown as it is. */
+const REVEAL_MS = 1500;
 
 /** The address `path` has in the preview at `base`: only a path within it, never another site's. */
 export function viewerAddress(base: string, path: string | null): string {
@@ -129,6 +148,9 @@ function ViewerPreview({ follow, onPath }: { follow: boolean; onPath: (path: str
   // The page the frame was last on, as its bridge said: a reload shows the same page. It opens where the host is.
   const path = useRef<string | null>(follow ? hostPath : null);
   const [loaded, setLoaded] = useState(false);
+  // A page that never says it is ready (one the preview could not serve, with no bridge on it) is shown anyway.
+  const reveal = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => void (reveal.current && clearTimeout(reveal.current)), []);
   const problem = viewerProblem(remote);
   const base = problem ? null : remote.previewUrl;
   const origin = useMemo(() => {
@@ -138,6 +160,10 @@ function ViewerPreview({ follow, onPath }: { follow: boolean; onPath: (path: str
       return null;
     }
   }, [base]);
+  // The address each load starts at, fixed for it: where the visitor goes within it is the frame's own, so following a
+  // link is never loaded a second time (or loses what its address holds beyond the path).
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const src = useMemo(() => (base ? viewerAddress(base, path.current) : null), [session, base]);
   useEffect(() => {
     if (reloadSeq) setSession(newSession());
   }, [reloadSeq]);
@@ -192,7 +218,7 @@ function ViewerPreview({ follow, onPath }: { follow: boolean; onPath: (path: str
           <CircleAlert aria-hidden="true" />
           <p>{problem}</p>
         </div>
-      ) : base ? (
+      ) : src ? (
         <>
           <iframe
             key={session}
@@ -200,8 +226,12 @@ function ViewerPreview({ follow, onPath }: { follow: boolean; onPath: (path: str
             name={session}
             title={`Preview of ${remote.projectName}`}
             className={loaded ? 'shown' : undefined}
-            src={viewerAddress(base, path.current)}
+            src={src}
             sandbox="allow-scripts allow-same-origin allow-forms"
+            onLoad={() => {
+              if (reveal.current) clearTimeout(reveal.current);
+              reveal.current = setTimeout(() => setLoaded(true), REVEAL_MS);
+            }}
           />
           {!loaded && (
             <div className="remote-viewer-loading" aria-hidden="true">
@@ -223,9 +253,25 @@ function ViewerPreview({ follow, onPath }: { follow: boolean; onPath: (path: str
 const noteLength = (text: string) => [...text.trim()].length;
 
 /** The project's pinned notes, read and left as a viewer may (#770): open ones first, then the resolved, folded. */
-function ViewerNotes({ joinId, path }: { joinId: string; path: string | null }) {
+function ViewerNotes({ joinId, projectName, path }: { joinId: string; projectName: string; path: string | null }) {
   const [notes, setNotes] = useState<GuestNotes | null>(null);
   const [text, setText] = useState('');
+  // The page a note is on is the one it was begun on, wherever the preview (following the host) goes meanwhile.
+  const [begunOn, setBegunOn] = useState<string | null>(null);
+  const notePath = begunOn ?? path;
+  // A note not sent when the window gives way (the editor opening, the session ending) is kept to copy.
+  const unsent = useRef({ text: '', projectName });
+  unsent.current = { text, projectName };
+  useEffect(
+    () => () => {
+      const { text: left, projectName: name } = unsent.current;
+      const r = getState().remote;
+      if (!left.trim() || (r.phase === 'idle' && r.ended?.reason === 'left')) return;
+      const why = r.phase === 'idle' ? (r.ended?.message ?? 'The live session ended.') : 'The host let you edit, so this note wasn’t sent.';
+      keepUnsent([{ label: 'Note', text: left.trim() }], why, name);
+    },
+    []
+  );
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [said, setSaid] = useState('');
@@ -252,7 +298,7 @@ function ViewerNotes({ joinId, path }: { joinId: string; path: string | null }) 
 
   const send = async (e: FormEvent) => {
     e.preventDefault();
-    if (sending || !path) return;
+    if (sending || !notePath) return;
     if (!length) return setError('Write something in the note first.');
     if (length > NOTE_TEXT_MAX) return setError(`Keep a note to ${NOTE_TEXT_MAX} characters.`);
     setError(null);
@@ -262,13 +308,14 @@ function ViewerNotes({ joinId, path }: { joinId: string; path: string | null }) 
     const result = await api.remote
       .addNote(joinId, {
         text: text.trim(),
-        previewPath: path,
+        previewPath: notePath,
         ...(width >= MIN_VIEWPORT_WIDTH && width <= MAX_VIEWPORT_WIDTH ? { viewportWidth: width } : {})
       })
       .catch(() => ({ ok: false as const, message: 'The note could not be sent.' }));
     setSending(false);
     if (!result.ok) return setError(result.message);
     setText('');
+    setBegunOn(null);
     setSaid('Note sent to the host.');
     if (result.notes) setNotes((was) => ({ ...result.notes!, places: was?.places ?? {} }));
   };
@@ -303,7 +350,7 @@ function ViewerNotes({ joinId, path }: { joinId: string; path: string | null }) 
       )}
       {allowed ? (
         <form className="remote-viewer-note-form" noValidate onSubmit={(e) => void send(e)}>
-          <label htmlFor={fieldId}>{path ? `Leave a note on this page (${path})` : 'Leave a note on this page'}</label>
+          <label htmlFor={fieldId}>{notePath ? `Leave a note on this page (${notePath})` : 'Leave a note on this page'}</label>
           <textarea
             id={fieldId}
             className="input"
@@ -313,6 +360,7 @@ function ViewerNotes({ joinId, path }: { joinId: string; path: string | null }) 
             aria-invalid={error ? true : undefined}
             onChange={(e) => {
               setText(e.target.value);
+              setBegunOn(e.target.value.trim() ? (begunOn ?? path) : null);
               setError(null);
               setSaid('');
             }}
@@ -326,7 +374,7 @@ function ViewerNotes({ joinId, path }: { joinId: string; path: string | null }) 
             <span className="muted" data-over={length > NOTE_TEXT_MAX}>
               {length}/{NOTE_TEXT_MAX}
             </span>
-            <button type="submit" className="btn btn-primary btn-sm" disabled={sending || !path || !length}>
+            <button type="submit" className="btn btn-primary btn-sm" disabled={sending || !notePath || !length}>
               {sending ? 'Sending…' : 'Send note'}
             </button>
           </div>

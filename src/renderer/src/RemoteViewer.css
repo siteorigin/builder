@@ -85,6 +85,21 @@
     height: 14px;
   }
 
+  .remote-viewer-banner {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 14px;
+    background: var(--panel-2);
+    border-bottom: 1px solid var(--border);
+    font-size: 12px;
+    line-height: 1.4;
+  }
+  .remote-viewer-banner svg {
+    width: 15px;
+    height: 15px;
+    flex: none;
+  }
   .remote-viewer-body {
     display: flex;
     flex: 1;

@@ -218,6 +218,11 @@ interface Join {
   fetchFailed: boolean;
   fetching: Promise<LiveProjectSnapshot | null> | null;
   refetch: boolean;
+  /**
+   * Each time this guest is made a viewer it counts up (#4324): an answer to a request made before that is of a time
+   * the guest no longer reads, even once it reads the project again.
+   */
+  readings: number;
   busyTimer: ReturnType<typeof setTimeout> | null;
   /** Requests for the project in a row that could not be answered after it was opened, for the delay before the next. */
   behindRetries: number;
@@ -444,6 +449,7 @@ export class LiveGuestManager {
       fetchFailed: false,
       fetching: null,
       refetch: false,
+      readings: 0,
       busyTimer: null,
       behindRetries: 0,
       availabilityOn: -1,
@@ -853,6 +859,7 @@ export class LiveGuestManager {
    * refused, so nothing it brings is kept; a change arriving in parts is given up, and the rest of it passed over.
    */
   private forgetProject(join: Join): void {
+    join.readings++;
     this.dropPush(join);
     for (const [requestId, call] of join.calls) {
       if (call.method !== 'project.snapshot') continue;
@@ -942,10 +949,14 @@ export class LiveGuestManager {
     const run = (async (): Promise<LiveProjectSnapshot | null> => {
       for (;;) {
         join.refetch = false;
+        const reading = join.readings;
         const answer = await this.call(join, 'project.snapshot', []);
         if (join.ended || this.current !== join) return null;
         // Made a viewer while it was asked for: whatever came is not kept, and nothing is asked again.
         if (!readsProject(join.role)) return null;
+        // Made a viewer and then more than one again before the answer was taken: it is of the time before, and the
+        // project is asked for afresh.
+        if (join.readings !== reading) continue;
         join.fetchFailed = !(answer.ok && isSnapshot(answer.result));
         if (answer.ok && isSnapshot(answer.result)) {
           // Answered: a request still waiting its turn to ask again is not needed.

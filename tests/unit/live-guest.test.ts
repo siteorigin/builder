@@ -506,9 +506,10 @@ describe('a project too large for one frame, in parts (#3888)', () => {
       requestId: g.socket().last('rpc:request')!.requestId,
       method: 'notes.list',
       ok: true,
-      result: { notes: [], guestNotes: true, places: {} }
+      result: { notes: [], guestNotes: true, places: { n1: 'Home' } }
     });
-    expect(await notes).toEqual({ notes: [], guestNotes: true, places: {} });
+    // With where each note is, as the host names it: a viewer has no project to name it from.
+    expect(await notes).toEqual({ notes: [], guestNotes: true, places: { n1: 'Home' } });
   });
 
   for (const role of ['collaborator', 'copy-editor'] as const)
@@ -551,6 +552,24 @@ describe('a project too large for one frame, in parts (#3888)', () => {
       expect(g.changed[1].snapshot.revision).toBe(7);
       expect(await g.manager.snapshot(joinId)).toMatchObject({ revision: 7 });
     });
+
+  it('never hands over an answer that came before the guest was made a viewer, even once made an editor again (#4324)', async () => {
+    const g = guest();
+    const joinId = await inRoom(g, 'copy-editor');
+    const fresh = g.manager.snapshot(joinId, true);
+    expect(asks(g)).toHaveLength(2);
+    // The answer arrives, and before it is taken the host makes the guest a viewer and then a copy editor again.
+    answer(g, asks(g)[1].requestId, { ...snapshotAt(5), previewRevision: 5 });
+    g.socket().receive(admitted({ role: 'viewer' }));
+    g.socket().receive(admitted({ role: 'copy-editor' }));
+    // Nothing of revision 5 is handed over: the project is asked for afresh, and that answer is the one taken.
+    await until(() => asks(g).length === 3, 'the project asked for afresh');
+    expect(g.changed.map((c) => c.snapshot.revision)).toEqual([3]);
+    answer(g, asks(g)[2].requestId, { ...snapshotAt(6), previewRevision: 6 });
+    await until(() => g.changed.length === 2, 'the fresh project handed over');
+    expect(g.changed.map((c) => c.snapshot.revision)).toEqual([3, 6]);
+    expect(await fresh).toMatchObject({ revision: 6 });
+  });
 
   it('lets a change part way through arriving go when the connection drops, and when the session ends', async () => {
     const g = guest({ partsMs: 60_000 });
