@@ -280,17 +280,21 @@ const PUNCTUATION_CODES: Record<string, string> = {
 };
 
 /**
- * A chord's last key as the page reads it (`key` and `code`), as Playwright's US layout gives it for the press: the
- * character the key types, with Shift held its shifted one; a named key by its own name.
+ * A chord's last key as the page reads it (`key` and `code`), as Playwright's US layout gives it for the press: a key
+ * named by its place (KeyA, Digit1) types its character, shifted with Shift held; a character is itself either way, on
+ * the key that types it; any other key goes by its own name.
  */
 export function keyDescription(key: string, shift: boolean): { key: string; code: string } {
   if (key === 'Space' || key === ' ') return { key: ' ', code: 'Space' };
   const place = /^(?:Key([A-Z])|Digit([0-9]))$/.exec(key);
-  if (!place && key.length > 1) return { key, code: key };
-  const typed = place ? (place[1]?.toLowerCase() ?? place[2]) : key;
-  const base = UNSHIFTED[typed] ?? typed.toLowerCase();
+  if (place) {
+    const typed = place[1]?.toLowerCase() ?? place[2];
+    return { key: shift ? (SHIFTED[typed] ?? typed.toUpperCase()) : typed, code: key };
+  }
+  if (key.length > 1) return { key, code: key };
+  const base = UNSHIFTED[key] ?? key.toLowerCase();
   const code = /^[a-z]$/.test(base) ? `Key${base.toUpperCase()}` : /^[0-9]$/.test(base) ? `Digit${base}` : PUNCTUATION_CODES[base];
-  return { key: shift ? (SHIFTED[base] ?? base.toUpperCase()) : typed, code };
+  return { key, code };
 }
 
 /**
@@ -321,7 +325,7 @@ export function windowKeys(chord: Chord, platform: NodeJS.Platform = process.pla
  */
 export function raiseWindowKeys(w: Dom, inputs: WindowKey[]): boolean {
   const contents = w.webContents;
-  if (!contents || contents.isDestroyed()) return false;
+  if (!contents || contents.isDestroyed()) throw new Error('[window-closed] The editor window has closed.');
   let kept = false;
   for (const input of inputs) {
     const state = { prevented: false };
@@ -1839,21 +1843,42 @@ function frameFocusedIn(): boolean {
  * the press here, once. (`webContents.sendInputEvent` raises them too, but delivers the key to the editor's own
  * document even while a page in a frame has the focus.)
  *
- * The order keeps either side's reaction from changing where the key goes, as a real press decides where it goes
- * before anything reacts. While a frame has the focus the key goes to its page first: an editor shortcut the handlers
- * pass on (F6, Command+K) moves the focus out of the frame, and a key sent after that would reach the editor as well.
- * A key the handlers keep (F10 opening the menu) has then reached the page too, which a real press's would not.
- * Otherwise the handlers are told first, while the editor still has the focus (it ignores what they pass on then, since
- * its own key handler sees the key), and a key they keep goes no further.
+ * The order keeps either side's reaction from changing where the key goes down, as a real press decides that before
+ * anything reacts. While a frame has the focus the key goes down in its page first, and the handlers are told while it
+ * is held: an editor shortcut they pass on (F6, Command+K) moves the focus out of the frame, and a key sent after that
+ * would reach the editor as well. It comes up wherever the focus is by then, as a real key's release does. A key the
+ * handlers keep (F10 opening the menu) has then reached the page too, which a real press's would not. Otherwise the
+ * handlers are told first, while the editor still has the focus (it ignores what they pass on then, since its own key
+ * handler sees the key), and a key they keep goes no further.
  */
 export async function pressChord(env: Pick<ActEnv, 'page' | 'platform' | 'raiseKeys'>, chord: Chord): Promise<void> {
   const { page, raiseKeys } = env;
   if (!raiseKeys) return page.keyboard.press(chord.text);
   const inputs = windowKeys(chord, env.platform ?? process.platform);
-  if (await page.evaluate(frameFocusedIn)) {
-    await page.keyboard.press(chord.text);
-    await raiseKeys(inputs);
-  } else if (!(await raiseKeys(inputs))) await page.keyboard.press(chord.text);
+  if (!(await page.evaluate(frameFocusedIn))) {
+    if (!(await raiseKeys(inputs))) await page.keyboard.press(chord.text);
+    return;
+  }
+  const held: string[] = [];
+  try {
+    for (const k of [...chord.modifiers, chord.key]) {
+      await page.keyboard.down(k);
+      held.push(k);
+    }
+    try {
+      await raiseKeys(inputs);
+    } catch (e) {
+      // The page has the key: whatever happens next, the press is not sent again.
+      const closed = page.isClosed() || /\[window-closed\]/.test(e instanceof Error ? e.message : String(e));
+      throw new DriverError(
+        closed ? 'WINDOW_CLOSED' : 'OP_FAILED',
+        `The key reached the page, but the editor window ${closed ? 'closed before it was' : 'could not be'} told of it.`,
+        { retryable: false, details: { dispatched: 'partial' } }
+      );
+    }
+  } finally {
+    for (const k of held.reverse()) await page.keyboard.up(k).catch(() => undefined);
+  }
 }
 
 async function keys(
