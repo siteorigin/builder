@@ -91,6 +91,7 @@ import { aiFeaturesOn } from '../lib/ai-features';
 import { canSetContentMode, contentMode, CONTENT_MODE_HINT, setContentMode } from '../lib/content-mode';
 import { shownLive } from '../lib/live-host';
 import { PublishControls } from './PublishChanges';
+import { ProjectName } from './ProjectName';
 
 /**
  * Where a keyboard user on a toolbar control that went away lands: the Page menu, else the Project menu while it shows
@@ -844,7 +845,7 @@ export function Toolbar() {
                   {...menu.triggerProps('project')}
                   onClick={(e) => menu.openAt(e.currentTarget, () => projectRows.current, projectName)}
                 >
-                  <strong className="site ellipsis">{projectName}</strong>
+                  <ProjectName name={projectName} split={projectName !== siteName} />
                   {/* A working copy shows its site's name too, so two copies of different sites never read alike. */}
                   {projectName !== siteName && (
                     <span className="brand ellipsis">
