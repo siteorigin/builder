@@ -4,7 +4,20 @@
 
 import { bridge, parentWin, PROTOCOL, sessionId } from './state.js';
 import { ASKED_KEY, askedFor, leftBehind, shownPath } from './navigation.js';
-import { chainFrom, findAll, innermost, keepTyped, layoutItem, ownOrder, plainText, rectOf, sameDesc, send, setEmptySpace, TEXT_ATTR } from './dom.js';
+import {
+  chainFrom,
+  findAll,
+  innermost,
+  keepTyped,
+  layoutItem,
+  ownOrder,
+  plainText,
+  rectOf,
+  sameDesc,
+  send,
+  setEmptySpace,
+  TEXT_ATTR
+} from './dom.js';
 import { dropGhost, ghostSpecOf, ghostWanted } from './ghost.js';
 import { marksOf, sameMarks, scheduleRects, sendRects } from './rects.js';
 import { clearSpacing, measureSpace, settleSpacing, showSpacing, spacingShown } from './spacing.js';

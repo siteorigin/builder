@@ -142,7 +142,9 @@ describe.skipIf(!browserInstalled)('an inline edit says when its text has change
   });
 
   it.each(['uppercase', 'lowercase', 'capitalize'])('commits the casing typed under a %s style (#4057)', async (style) => {
-    await frame.evaluate(`document.querySelector('[data-so-node="e"]').style.textTransform = '${style}'; document.querySelector('[data-so-node="e"]').textContent = 'Studio'`);
+    await frame.evaluate(
+      `document.querySelector('[data-so-node="e"]').style.textTransform = '${style}'; document.querySelector('[data-so-node="e"]').textContent = 'Studio'`
+    );
     await beginEdit('e');
     await page.keyboard.press('ControlOrMeta+a');
     await page.keyboard.type('Bespoke INTERIOR architecture');
