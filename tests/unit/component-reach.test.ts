@@ -427,7 +427,10 @@ describe('a shared part a page hides (#4159)', () => {
 
   it('keeps "every page" while no page hides it', () => {
     const { s, defId } = inFooter();
-    const r = reachOf(s, placesOf(s, defId).filter((p) => p.owner.kind === 'shell'));
+    const r = reachOf(
+      s,
+      placesOf(s, defId).filter((p) => p.owner.kind === 'shell')
+    );
     expect(r.everyPage).toBe(true);
     expect(componentReachText(s, defId)).toContain('every page');
   });
@@ -436,7 +439,10 @@ describe('a shared part a page hides (#4159)', () => {
     const { s, defId, pageIds } = inFooter();
     const hidden = hide(s, pageIds[1]);
     expect(hidden.pages[pageIds[1]].showFooter).toBe(false);
-    const r = reachOf(hidden, placesOf(hidden, defId).filter((p) => p.owner.kind === 'shell'));
+    const r = reachOf(
+      hidden,
+      placesOf(hidden, defId).filter((p) => p.owner.kind === 'shell')
+    );
     expect(r.everyPage).toBe(false);
     expect(r.pages).toBe(2);
     expect(r.titles).toEqual(['Home', 'About']);

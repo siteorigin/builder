@@ -96,8 +96,7 @@ export function reachOf(st: ProjectState, places: ReturnType<typeof placesOf>) {
           for (const route of r.routes) routes.add(route);
           for (const [k, v] of r.layouts) layouts.set(k, v);
         }
-      }
-      else if (p.owner.kind === 'template' || p.owner.kind === 'archive') {
+      } else if (p.owner.kind === 'template' || p.owner.kind === 'archive') {
         const reached = layoutRoutes(st, p.owner);
         for (const r of reached) routes.add(r);
         if (reached.length) layouts.set(`${p.owner.kind}:${p.owner.id}`, layoutTitle(st, p.owner));
