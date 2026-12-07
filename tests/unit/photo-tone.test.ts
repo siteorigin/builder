@@ -88,6 +88,7 @@ describe('an overlay that darkens the picture (#4089)', () => {
     expect(darkensPicture('radial-gradient(black 0%, transparent 0%)')).toBe(false);
     expect(darkensPicture('linear-gradient(90deg, rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0.7))')).toBe(false);
     expect(darkensPicture('radial-gradient(closest-side, black, black 100%, transparent 120%)')).toBe(false);
+    expect(darkensPicture('radial-gradient(closest-side, black 110%, transparent 120%, black 130%)')).toBe(false);
     expect(darkensPicture('linear-gradient(rgb(0 0 0 / 80%) 0, transparent 400px)')).toBe(false);
     expect(darkensPicture('var(--so-color-inverse)')).toBe(false);
     expect(darkensPicture('rgba(255, 255, 255, 0.6)')).toBe(false);

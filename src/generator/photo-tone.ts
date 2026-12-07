@@ -55,19 +55,14 @@ export function darkensPicture(scrim: string): boolean {
   if (!read || !stops?.length || stops.some((s) => s.color === null)) return false;
   const colors = stops as Array<{ color: Rgba; at: string[] }>;
   if (!colors.every(({ color: c }) => c.a === 0 || relativeLuminance(c) <= DARKEST)) return false;
-  const marks = read.kind === 'color' ? null : placed(colors);
-  // Top to bottom, across the middle. Any other way, the faintest the section shows: along the line from its start to
-  // its end (a radial one's last colour carries on past it), or, with a stop placed in pixels, any stop's.
+  const marks = read.kind === 'linear' ? placed(colors) : null;
+  // Top to bottom, across the middle. Across, the faintest along the line from its start to its end. A radial one, which
+  // may reach past its last stop's place, or one with a stop placed in pixels: any stop's.
   const cover = !marks
     ? Math.min(...colors.map((s) => s.color.a))
-    : read.kind === 'linear' && upright(read.lead)
+    : upright(read.lead)
       ? alphaAt(marks, 0.5)
-      : Math.min(
-          alphaAt(marks, 0),
-          alphaAt(marks, 1),
-          ...(read.kind === 'radial' ? [marks[marks.length - 1].a] : []),
-          ...marks.filter((m) => m.at >= 0 && m.at <= 1).map((m) => m.a)
-        );
+      : Math.min(alphaAt(marks, 0), alphaAt(marks, 1), ...marks.filter((m) => m.at >= 0 && m.at <= 1).map((m) => m.a));
   // The tolerance is for the sums: Darken toward the bottom is 40% in the middle, which adds up to a hair under it.
   return cover >= MIN_COVER - 1e-9;
 }
