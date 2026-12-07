@@ -33,6 +33,7 @@ import { readUnsent, sameUnsent, typedBeingSent, type UnsentText } from './pendi
 import { fieldKey } from '@shared/held';
 import { keptDraftsIn } from './kept-drafts';
 import { aiFeaturesOn } from './ai-features';
+import { postAt, type PostRef } from './posts';
 import type { RemoteApi } from './transport';
 
 /** The AI features switch (#3385) every AI gate here reads; a state without settings counts as on. */
@@ -193,6 +194,14 @@ export const REMOTE_MODALS: ReadonlySet<string> = new Set([
 /** The guest's role while the editor shows the host's project; null over this computer's own project. */
 export const shellRole = (s: Pick<State, 'remote' | 'snapshot'>): GuestRole | null =>
   isRemoteShell(s) && s.remote.phase === 'admitted' ? s.remote.role : null;
+/**
+ * Whether a live session's writing guest (a collaborator or a copy editor) only reads this post (#4323): it is
+ * published, so what visitors read of it is the host's to change. The guest previews it and leaves a note on it instead.
+ */
+export const guestReadsPost = (s: Pick<State, 'remote' | 'snapshot'>, post: PostRef | null | undefined): boolean => {
+  const role = shellRole(s);
+  return (role === 'collaborator' || role === 'copy-editor') && !!s.snapshot && postAt(s.snapshot.state, post)?.draft === false;
+};
 /**
  * Whether the editor offers Edit with AI (#2778): over this computer's own project, or to a guest whose role has the
  * AI view (a collaborator, which says there when the host hasn't allowed it). A viewer and a copy editor have none.

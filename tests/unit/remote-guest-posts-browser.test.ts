@@ -223,6 +223,28 @@ describe.skipIf(!browserInstalled)('the Content view for a live session’s gues
     await readsOnly();
   });
 
+  it('keeps Preview open to a guest whose unsaved text the host’s publish left behind, for a note on the post (#4323)', async () => {
+    await load('collaborator', 'en_draft1');
+    await page.locator('.post-writer .post-body').click();
+    await page.keyboard.type('Late words.');
+    const published = applyOperations(state, [
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_draft1', draft: false, publishedAt: '2026-06-01' }
+    ]).state;
+    type Store = { getState: () => { snapshot: object; postView: string }; setState: (p: object) => void };
+    await page.evaluate((s) => {
+      const store = (window as unknown as { __store: Store }).__store;
+      store.setState({ workspace: 'posts', snapshot: { ...store.getState().snapshot, state: s, revision: 2 } });
+    }, published);
+    await page.getByTestId('post-host-published').waitFor();
+    // What was typed is still in the writer to copy, and nothing offers to save it again.
+    expect(await page.locator('.post-writer .post-body').innerText()).toContain('Late words.');
+    expect(await page.getByRole('button', { name: 'Try again' }).count()).toBe(0);
+    const preview = bar().getByRole('button', { name: /Preview/ });
+    expect(await preview.isEnabled()).toBe(true);
+    await preview.click();
+    await expect.poll(() => page.evaluate(() => (window as unknown as { __store: Store }).__store.getState().postView)).toBe('preview');
+  });
+
   it('leaves the featured image to a collaborator and the host, never a copy editor', async () => {
     // The featured image's picker comes before the sharing image's.
     const picker = () => page.locator('button', { hasText: 'Choose image…' }).first();

@@ -111,7 +111,7 @@ import {
   useMenu,
   type MenuItem
 } from '../components/ui';
-import { guestHeld, shellRole } from '../lib/remote-session';
+import { guestHeld, guestReadsPost, shellRole } from '../lib/remote-session';
 import { noteRights } from '../lib/notes';
 import {
   canSetPublishPostsLive,
@@ -2042,8 +2042,9 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     const key = getState().snapshot?.workspaceKey;
     const from = document.activeElement;
     const away = putAway.current;
-    // The preview shows what is saved: text that could not be saved stays in view with its note.
-    if (!(await saveAll()))
+    // The preview shows what is saved: text that could not be saved stays in view with its note. A guest's published
+    // post saves nothing, so it previews as it is, for a note on it (#4323), whatever was typed before it was published.
+    if (!guestReadsPost(getState(), post) && !(await saveAll()))
       return notSaved(`Part of the ${entryNounLower(collection)} is not saved yet, so the preview would not show it.`);
     // Another post (or project) opened while this one saved: the preview was this post's, so it does not start (#578).
     // Nor once the writer was put away meanwhile (another panel, the SEO view), even if it is back: the author went
@@ -2107,7 +2108,25 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     });
     if (ok) draft.reset();
   };
-  /** The post is gone: its unsaved text copied, said either way, so a copy that failed is never taken for one made. */
+  /**
+   * The post was published while a guest wrote it (#4323), so only the host can change it: the guest lets its text go,
+   * asked first, and the writer shows the published text.
+   */
+  const letGo = async () => {
+    const ok = await confirmDialog({
+      title: 'Discard your text?',
+      body: `This ${entryNounLower(collection)} is published, so only the host can change it, and what you typed is the only copy. Copy it first if you want to keep it.`,
+      confirmLabel: 'Discard text',
+      stayLabel: 'Keep my text',
+      danger: true,
+      icon: 'discard'
+    });
+    if (ok) showSaved();
+  };
+  /**
+   * Text that can't be saved here (the post gone, or published while a guest wrote it): copied, said either way, so a
+   * copy that failed is never taken for one made.
+   */
   const copyText = () =>
     void (
       navigator.clipboard?.writeText(
@@ -2674,7 +2693,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
             )}
             {paged && (
               <Tooltip state={`See the ${nounLower} on the canvas as visitors will, in the site’s header and footer`}>
-                <button className="btn btn-sm post-preview-btn" disabled={held} onClick={() => void preview()}>
+                {/* A guest's published post saves nothing, so its unsaved text never holds Preview, the way to a note (#4323). */}
+                <button className="btn btn-sm post-preview-btn" disabled={held && !hostsOwn} onClick={() => void preview()}>
                   <Eye aria-hidden="true" />
                   <span>
                     Preview<span className="post-preview-where"> in site</span>
@@ -2739,8 +2759,22 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
           ) : (
             <TriangleAlert aria-hidden="true" />
           )}
-          <p>{problemText(problem, nounLower)}</p>
-          {problem.kind === 'changed' && (
+          <p>
+            {hostsOwn && (problem.kind === 'failed' || problem.kind === 'changed')
+              ? `This ${nounLower} was published, so only the host can change it. Your text is still here: copy it to keep it, or let it go.`
+              : problemText(problem, nounLower)}
+          </p>
+          {hostsOwn && (problem.kind === 'failed' || problem.kind === 'changed') ? (
+            <div className="post-problem-actions">
+              <button className={`btn btn-sm${liveRunning ? '' : ' btn-primary'}`} onClick={copyText}>
+                Copy text
+              </button>
+              <button className="btn btn-sm btn-danger" onClick={() => void letGo()}>
+                Discard my text
+              </button>
+            </div>
+          ) : null}
+          {!hostsOwn && problem.kind === 'changed' && (
             <div className="post-problem-actions">
               {/* Keeping the author's text replaces the one saved elsewhere: reading that one first is the way offered. */}
               <button className={`btn btn-sm${liveRunning ? '' : ' btn-primary'}`} onClick={() => setReviewing(true)}>
@@ -2751,7 +2785,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
               </button>
             </div>
           )}
-          {problem.kind === 'failed' && (
+          {!hostsOwn && problem.kind === 'failed' && (
             <div className="post-problem-actions">
               <button className="btn btn-sm" onClick={() => void draft.retry()}>
                 Try again
