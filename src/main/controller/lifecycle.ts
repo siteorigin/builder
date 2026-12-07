@@ -930,9 +930,10 @@ export class ProjectLifecycle {
     if (inside) return { about: 'location', message: inside };
     // A folder not made yet (the projects folder before the first project) is made by Create in the nearest folder up
     // that is there: that one must be a folder this app may write to.
+    // Only one that is not there at all: a link that leads nowhere is there, and no folder.
     let there = parentDir;
     let parent = await fs.stat(there).catch(() => null);
-    while (!parent && dirname(there) !== there) {
+    while (!parent && dirname(there) !== there && !(await fs.lstat(there).catch(() => null))) {
       there = dirname(there);
       parent = await fs.stat(there).catch(() => null);
     }

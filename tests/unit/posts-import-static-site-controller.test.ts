@@ -4,7 +4,18 @@
  * site's own files into Assets (its stylesheets as one ZIP file, the fonts and pictures they use), saying what could not
  * come. The folder itself never changes. New project's destination check refuses a project inside the folder.
  */
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -175,6 +186,9 @@ describe('importing a plain website’s folder through the controller (#4562)', 
     });
     // A folder not made yet is made by Create where the nearest folder up is: as the projects folder is, the first time.
     expect(await c.checkCreateDestination('Riverside Bakery', join(parent, 'not', 'made', 'yet'))).toBeNull();
+    // A link that leads nowhere is there, and no folder: Create could not make the folder through it.
+    symlinkSync(join(parent, 'gone'), join(parent, 'dangling'));
+    expect(await c.checkCreateDestination('Riverside Bakery', join(parent, 'dangling', 'sub'))).toMatchObject({ about: 'location' });
     // A file where the folder would be is no folder.
     write(parent, 'notes.txt', 'hi');
     expect(await c.checkCreateDestination('Riverside Bakery', join(parent, 'notes.txt', 'sub'))).toMatchObject({ about: 'location' });

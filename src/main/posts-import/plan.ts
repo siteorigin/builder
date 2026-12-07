@@ -1078,23 +1078,34 @@ export function planPostImport(
   // A new page whose old address is that of a page the starter made, untouched since, can take its place (#3097): its
   // ID, so the menus and buttons linking to it lead to the import, at the same address. Only a page that is published
   // there and the only one of the export with that address, and never over Home or a page anyone has changed.
-  const claims = new Map<string, number>();
+  // A page's own address (a folder's page at `/about/`) claims it before a page file's (`/about.html`) made into it.
+  const claims = new Map<string, { own: number; made: number }>();
   for (const p of sourcePages) {
-    const at = pageAddress(!pagesHere.has(p.key) && p !== intoHome && p.oldPath ? onWebsite(mount, p.oldPath) : null);
-    if (at) claims.set(lower(at), (claims.get(lower(at)) ?? 0) + 1);
+    const was = !pagesHere.has(p.key) && p !== intoHome && p.oldPath ? onWebsite(mount, p.oldPath) : null;
+    const at = pageAddress(was);
+    if (!at) continue;
+    const c = claims.get(lower(at)) ?? { own: 0, made: 0 };
+    if (at === was) c.own++;
+    else c.made++;
+    claims.set(lower(at), c);
   }
+  const soleClaim = (was: string, at: string) => {
+    const c = claims.get(lower(at));
+    return !!c && (at === was ? c.own === 1 : c.own === 0 && c.made === 1);
+  };
   // Exported before as a page of its own (and since undone), it keeps its own ID, so the addresses it had come back.
   const exported = new Set(state.published?.pages && typeof state.published.pages === 'object' ? Object.values(state.published.pages) : []);
   const starterOffers = sourcePages.flatMap((p) => {
     const id = wordpressId(p);
     if (!id || pagesHere.has(p.key) || p === intoHome || p.draft || p.unread || !p.oldPath || exported.has(id)) return [];
-    const at = pageAddress(onWebsite(mount, p.oldPath));
+    const was = onWebsite(mount, p.oldPath);
+    const at = pageAddress(was);
     const held = at ? taken.get(lower(at)) : undefined;
     // Spelled as the starter page's address is, so the address the old site had is the one the website keeps.
     if (
       !at ||
       at === '/' ||
-      claims.get(lower(at)) !== 1 ||
+      !soleClaim(was!, at) ||
       held?.kind !== 'page' ||
       held.route !== at ||
       [...pageIds.values()].includes(held.pageId) ||

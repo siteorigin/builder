@@ -116,11 +116,32 @@ function inside(html: string, tag: string, last = false): string | null {
   return close ? rest.slice(0, close.index) : rest;
 }
 
+/**
+ * A page's markup less what is never its own markup: its comments and the text of its scripts, read from the start as a
+ * browser does (a script's string holding `<!--` hides nothing, and a comment holding `<script>` is no script), each to
+ * its end or the page's. With `all`, its styles, templates (innermost first, as they nest) and what shows only without
+ * scripts go too, so a script's string or a template holding `<main>` is none of the page's text; without it, a
+ * script's own tag is kept, for the file it names.
+ */
+function ownMarkup(html: string, all: boolean): string {
+  let text = html.replace(
+    all
+      ? /<!--[^]*?(?:-->|$)|(<(script|style|noscript)\b[^>]*>)[^]*?(?:<\/\2\s*>|$)/gi
+      : /<!--[^]*?(?:-->|$)|(<(script)\b[^>]*>)[^]*?(?:<\/\2\s*>|$)/gi,
+    (_m, open: string | undefined, tag: string | undefined) => (!all && tag ? open! : '')
+  );
+  if (all)
+    for (let was = ''; was !== text;) {
+      was = text;
+      text = text.replace(/<template\b[^>]*>(?:(?!<template\b)[^])*?(?:<\/template\s*>|$)/gi, '');
+    }
+  return text;
+}
+
 /** What a page holds for its import: its title, description, the HTML of its text, and where it sends visitors on. */
 export function pageParts(html: string): { title: string; description: string; body: string; refresh: string | null } {
-  // Comments hide what they hold, and so do scripts, styles, templates and what shows only without scripts: never a
-  // title, a text or a link (a script's string holding `<main>` is none of the page's).
-  const text = html.replace(/<!--[^]*?(?:-->|$)/g, '').replace(/<(script|style|template|noscript)\b[^>]*>[^]*?<\/\1\s*>/gi, '');
+  // Never a title, a text or a link from what isn't shown as the page's.
+  const text = ownMarkup(html, true);
   const head = inside(text, 'head') ?? '';
   const title = htmlToPlain(inside(head || text, 'title') ?? '', { autop: false });
   let description = '';
@@ -146,7 +167,7 @@ export function pageParts(html: string): { title: string; description: string; b
  * address it reads every other one from (`<base href>`), when it sets one.
  */
 function pageFiles(html: string): { stylesheets: string[]; scripts: string[]; base: string | null } {
-  const text = html.replace(/<!--[^]*?(?:-->|$)/g, '');
+  const text = ownMarkup(html, false);
   const stylesheets: string[] = [];
   const scripts: string[] = [];
   const baseTag = /<base\b[^>]*>/i.exec(text);
@@ -354,15 +375,22 @@ export async function readStaticSite(root: string, pages: RichPages, progress?: 
       );
     const parts = pageParts(text);
     const files = pageFiles(text);
-    // Where its addresses are read from: its own folder, or the one its `<base href>` names in the site.
+    // Where its addresses are read from: its own folder, or the one its `<base href>` names in the site (a folder when
+    // it ends in `/`, `.` or `..`; else the folder of the file it names, and that file for a link of a query alone).
     let dir = f.dir;
+    let basePath: string | null = null;
     if (files.base !== null) {
       const b = isLocal(files.base) ? splitHref(files.base).path : '';
       const to = b ? within(f.dir, b) : null;
-      if (to) dir = b.endsWith('/') ? to : to.slice(0, -1);
-      else
+      if (to) {
+        const folder = !to.length || /(?:^|\/)(?:\.\.?)?$/.test(b);
+        dir = folder ? to : to.slice(0, -1);
+        basePath = b;
+      } else
         notes.push(
-          'It reads its addresses from another site’s (its base address), which the import doesn’t follow: check its links and pictures.'
+          b
+            ? 'It reads its addresses from outside the chosen folder (its base address), which the import doesn’t follow: check its links and pictures.'
+            : 'It reads its addresses from another site’s (its base address), which the import doesn’t follow: check its links and pictures.'
         );
     }
     for (const s of files.stylesheets)
@@ -392,8 +420,8 @@ export async function readStaticSite(root: string, pages: RichPages, progress?: 
         return kept?.type === 'collection' || kept?.type === 'entry' || kept?.type === 'document' ? null : kept;
       }
       const { path, query, section } = splitHref(t);
-      // Only a query (`?print=1`): this very page.
-      const page = path ? pageAt(dir, path) : f.key;
+      // Only a query (`?print=1`): this very page, or the one its base address names.
+      const page = path ? pageAt(dir, path) : basePath !== null ? (pageAt(f.dir, basePath) ?? f.key) : f.key;
       if (page) return importedPageLink(page, t, query, section, newTab, links);
       // A file the library takes (a PDF menu, a recording): it comes into Assets, and the link downloads it there.
       const segs = within(dir, path);

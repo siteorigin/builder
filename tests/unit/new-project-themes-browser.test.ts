@@ -207,9 +207,11 @@ describe.skipIf(!browserInstalled)('New project’s theme switcher (#3756)', { t
     expect(await page.evaluate(`window.__checks.at(-1).slice(0, 2)`)).toEqual(['Riverside', '/Users/test/Sites']);
     // Focus stays where the author is typing.
     expect(await page.evaluate(`document.activeElement.id`)).toBe('new-project-name');
-    // Emptied meanwhile, and the same folder chosen again: checked afresh.
+    // Emptied meanwhile, and the same folder chosen again: checked afresh, not cleared on the old answer.
+    const asked = await page.evaluate(`window.__checks.length`);
     await page.evaluate(`window.__destination = null; window.__folder = '/Users/test/Sites'`);
     await page.getByRole('button', { name: 'Choose…' }).click();
+    await expect.poll(() => page.evaluate(`window.__checks.length`)).toBeGreaterThan(asked as number);
     await expect.poll(() => page.locator('#new-project-error').count()).toBe(0);
     expect(await create.isDisabled()).toBe(false);
     await page.locator('#new-project-name').fill('Riverside Bakery');

@@ -187,6 +187,11 @@ describe('reading a plain static website (#4562)', () => {
         '<head><script>const x = "<main>Loading</main>";</script></head><body><template><main>T</main></template><main><p>Real</p></main></body>'
       ).body
     ).toBe('<p>Real</p>');
+    // A template in a template is hidden whole; a script never closed hides the rest of the page; a script's string
+    // holding `<!--` hides nothing after the script.
+    expect(pageParts('<template><template>a</template><main>Hidden</main></template><main><p>Shown</p></main>').body).toBe('<p>Shown</p>');
+    expect(pageParts('<main><p>Shown</p></main><script>const m = "<main>Hidden</main>";').body).toBe('<p>Shown</p>');
+    expect(pageParts('<script>const c = "<!--";</script><main><p>Shown</p></main>').body).toBe('<p>Shown</p>');
     // In a folder too, `index.html` is its page before `index.htm`.
     const nested = mkdtempSync(join(scratch, 'nested-'));
     write(nested, 'index.html', '<p>Home</p>');
@@ -222,6 +227,32 @@ describe('reading a plain static website (#4562)', () => {
     expect(linksOf(about.body)).toEqual([['this page', { type: 'page', target: 'page:html:about.html' }]]);
     expect(linksOf(team.body)).toEqual([['about', { type: 'page', target: 'page:html:about.html' }]]);
     expect(source.media.find((m) => m.ref === 'images/logo.jpg')).toMatchObject({ path: join(root, 'images', 'logo.jpg') });
+  });
+
+  it('reads a base address of `.` as its own folder, one naming a page as that page, and none from a script’s string', async () => {
+    const root = mkdtempSync(join(scratch, 'bases-'));
+    write(root, 'index.html', '<p>Home</p>');
+    write(root, 'about.html', '<p>About</p>');
+    write(root, 'blog/other.html', '<p>Other</p>');
+    write(root, 'blog/dot.html', '<html><head><base href="."></head><body><p>See <a href="other.html">other</a>.</p></body></html>');
+    write(
+      root,
+      'blog/named.html',
+      '<html><head><base href="/about.html"></head><body><p>Print <a href="?print=1">it</a>.</p></body></html>'
+    );
+    write(root, 'blog/up.html', '<html><head><base href="../../"></head><body><p>Up</p></body></html>');
+    write(
+      root,
+      'blog/scripted.html',
+      `<html><head><script>document.write('<base href="/">');</script></head><body><p>See <a href="other.html">other</a>.</p></body></html>`
+    );
+    const source = await readStaticSite(root, {});
+    const by = new Map(source.pages!.map((p) => [p.from, p]));
+    expect(linksOf(by.get('blog/dot.html')!.body)).toEqual([['other', { type: 'page', target: 'page:html:blog/other.html' }]]);
+    expect(linksOf(by.get('blog/named.html')!.body)).toEqual([['it', { type: 'page', target: 'page:html:about.html' }]]);
+    expect(by.get('blog/up.html')!.notes.join(' ')).toContain('It reads its addresses from outside the chosen folder (its base address)');
+    expect(linksOf(by.get('blog/scripted.html')!.body)).toEqual([['other', { type: 'page', target: 'page:html:blog/other.html' }]]);
+    expect(by.get('blog/scripted.html')!.notes.join(' ')).not.toContain('base address');
   });
 
   it('says a stylesheet too large to keep is too large, and counts only new pages toward the most an import brings', async () => {
@@ -325,6 +356,28 @@ describe('planning a plain static website into a project (#4562)', () => {
       redirectFrom: '/Café Menu.html'
     });
     commit(state, again);
+  });
+
+  it('gives a starter’s page at a folder’s address to that folder’s page, not a page file made into the same address', async () => {
+    const root = mkdtempSync(join(scratch, 'starter-'));
+    write(root, 'index.html', '<p>Home</p>');
+    write(root, 'about.html', '<html><head><title>About file</title></head><body><p>File</p></body></html>');
+    write(root, 'about/index.html', '<html><head><title>About folder</title></head><body><p>Folder</p></body></html>');
+    const state = createStarterState('business', 'Riverside Bakery', false);
+    const starterAbout = Object.values(state.pages).find((p) => p.route === '/about/')!;
+    expect(starterAbout).toBeDefined();
+    const offered = planPostImport(state, await readStaticSite(root, {}), '2026-12-07');
+    const offers = (offered.starterPages ?? []).filter((o) => o.route === '/about/');
+    expect(offers.map((o) => o.title)).toEqual(['About folder']);
+    const plan = selectPlan(
+      planPostImport(state, await readStaticSite(root, {}), '2026-12-07', { replaceStarter: [offers[0].key] }),
+      'skip'
+    );
+    const at = new Map(plan.pages.map((p) => [p.from, [p.route, p.redirectFrom ?? null]]));
+    expect(at.get('about/index.html')).toEqual(['/about/', null]);
+    expect(at.get('about.html')).toEqual(['/about-2/', '/about.html']);
+    const after = commit(state, plan);
+    expect(after.pages[starterAbout.id]).toMatchObject({ route: '/about/', title: 'About folder' });
   });
 
   it('brings the same pages again as the same pages, wherever they have moved', async () => {

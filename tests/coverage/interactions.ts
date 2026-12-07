@@ -5160,7 +5160,7 @@ export const INTERACTIONS: Interaction[] = [
   {
     id: 'posts.import',
     area: 'posts',
-    intent: 'Bring my blog over from WordPress or a folder of Markdown',
+    intent: 'Bring my blog over from WordPress or a folder of Markdown, or my old website from its folder',
     start: 'Business site, a WordPress export with its uploads folder and a folder of Markdown posts',
     routes: [
       'panel:Posts › Import…',
@@ -5172,6 +5172,8 @@ export const INTERACTIONS: Interaction[] = [
       'dialog:Import › Drop a file or folder',
       'menu:File > Import…',
       'menu:File > New Project from WordPress Site…',
+      'menu:File > New Project from Website Folder…',
+      'welcome:Start from a website folder…',
       'command:import',
       'item:Toolbar:Import…'
     ],
@@ -5209,7 +5211,18 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/unit/pages-options-browser.test.ts', kind: 'unit' },
       { test: 'tests/unit/import-kind.test.ts', kind: 'unit' },
       { test: 'tests/unit/posts-import-menu.test.ts', kind: 'unit' },
-      { test: 'tests/unit/collection-import-menu-browser.test.ts', kind: 'unit' }
+      { test: 'tests/unit/collection-import-menu-browser.test.ts', kind: 'unit' },
+      // A plain website's folder (#4562): its pages, pictures and own files, from Pages' options or a new project.
+      { test: 'tests/unit/posts-import-static-site.test.ts', kind: 'unit' },
+      { test: 'tests/unit/posts-import-static-site-controller.test.ts', kind: 'unit' },
+      { test: 'tests/unit/welcome-wordpress-browser.test.ts', kind: 'unit' }
+    ],
+    gaps: [
+      {
+        missing:
+          'No e2e script imports a website’s folder through the built app, from Pages’ options or from Welcome’s Start from a website folder…',
+        owner: 'posts'
+      }
     ]
   },
   {
