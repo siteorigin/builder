@@ -3536,9 +3536,23 @@ export const INTERACTIONS: Interaction[] = [
     area: 'preview',
     intent: 'Zoom the canvas in or out',
     start: 'Business site open',
-    routes: ['toolbar:Zoom', 'item:Toolbar:Fit to window', 'item:Toolbar:*%'],
+    routes: [
+      'toolbar:Zoom',
+      'item:Toolbar:Zoom in',
+      'item:Toolbar:Zoom out',
+      'item:Toolbar:Fit to window',
+      'item:Toolbar:*%',
+      'menu:View > Zoom In',
+      'menu:View > Zoom Out',
+      'menu:View > Fit to Window',
+      'menu:View > Zoom to 100%',
+      'command:zoom-in',
+      'command:zoom-out',
+      'command:zoom-fit',
+      'command:zoom-100'
+    ],
     outcome:
-      'The zoom menu offers Fit to window and fixed levels with the current one checked; a level draws the preview at that scale and is remembered; in a zoomed-in interface Zoom moves into a labelled More menu',
+      'The zoom menu offers Zoom in and Zoom out, then Fit to window and fixed levels with the current one checked; a level draws the preview at that scale and is remembered; a step goes to the next level past the scale shown, from Fit too, and nowhere past 50% or 125%; View, the command menu and ⇧⌘9, ⇧⌘8, ⇧⌘1 and ⇧⌘0 (Ctrl+Shift elsewhere) do the same, from the page as well, never from text being typed; in a zoomed-in interface Zoom moves into a labelled More menu',
     scenario: 'Blank and Business starters · none',
     proof: [
       {
@@ -3546,7 +3560,14 @@ export const INTERACTIONS: Interaction[] = [
         kind: 'e2e',
         step: 'a zoomed-in interface combines Zoom and Preview colors, and App settings stay in the App menu'
       },
-      { test: 'tests/e2e/layout.mjs', kind: 'e2e', step: 'the preview width and zoom are remembered wherever they are chosen' }
+      {
+        test: 'tests/e2e/layout.mjs',
+        kind: 'e2e',
+        step: 'the canvas’s keys zoom it a step, to 100% and back to Fit, and switch Edit and Preview, from the editor and the page (#4198)'
+      },
+      { test: 'tests/e2e/layout.mjs', kind: 'e2e', step: 'the preview width and zoom are remembered wherever they are chosen' },
+      { test: 'tests/unit/view-menu.test.ts', kind: 'unit' },
+      { test: 'tests/unit/command-menu-search-browser.test.ts', kind: 'unit' }
     ]
   },
   {

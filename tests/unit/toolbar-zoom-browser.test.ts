@@ -27,7 +27,8 @@ const ENTRY = [
   'const state = window.__project;',
   "flushSync(() => useStore.setState({ screen: 'editor', mode: 'edit', leftTab: 'layers', dockOpen: true, pageId: state.site.homePageId, snapshot: { state, revision: 1, workspaceKey: 'w1', conflicts: [], history: { canUndo: false, canRedo: false } }, selection: null }));",
   "flushSync(() => createRoot(document.getElementById('root')).render(h('div', { className: 'editor' }, h(Toolbar), h('div', { className: 'workspace' }), h('div'))));",
-  'window.set = (patch) => flushSync(() => useStore.setState(patch));'
+  'window.set = (patch) => flushSync(() => useStore.setState(patch));',
+  'window.zoom = () => useStore.getState().zoom;'
 ].join('\n');
 
 /** The preload bridge: every call answers nothing; the platform is the one each case names. */
@@ -303,6 +304,32 @@ describe.skipIf(!browserInstalled)('Toolbar under View zoom (#1367)', { timeout:
     expect(await page.locator('.toolbar-more').count()).toBe(0);
     expect(await page.locator('.toolbar').getByRole('button', { name: 'AI', exact: true }).count()).toBe(0);
     await page.context().close();
+  });
+
+  it('offers Zoom in and Zoom out above the levels, and names their keys and those of Fit and 100% (#4198)', async () => {
+    const page = await open('darwin', 1600);
+    await page.evaluate("window.set({ zoom: 'fit', fitScale: 63 })");
+    const norm = (t: string) => t.replace(/\s+/g, ' ').trim();
+    const zoom = page.locator('.toolbar').getByRole('button', { name: /^Zoom: / });
+    const menu = page.getByRole('menu', { name: 'Zoom', exact: true });
+    const choose = async (name: string) => {
+      await zoom.click();
+      await menu.getByRole('menuitem', { name: new RegExp(`^${name}`) }).click();
+      return page.evaluate('window.zoom()');
+    };
+    await zoom.click();
+    expect((await menu.getByRole('menuitem').allInnerTexts()).map(norm)).toEqual(['Zoom in ⇧⌘9', 'Zoom out ⇧⌘8']);
+    expect(norm(await menu.getByRole('menuitemradio', { name: /^Fit to window/ }).innerText())).toContain('⇧⌘1');
+    expect(norm(await menu.getByRole('menuitemradio', { name: /^100%/ }).innerText())).toBe('100% ⇧⌘0');
+    expect(norm(await menu.getByRole('menuitemradio', { name: /^75%/ }).innerText())).toBe('75%');
+    await page.keyboard.press('Escape');
+    // From Fit's 63%, a step in is 75%; then out to 50%, the last level, where Zoom out has nowhere to go.
+    expect(await choose('Zoom in')).toBe(0.75);
+    expect(await choose('Zoom out')).toBe(0.5);
+    await zoom.click();
+    expect(await menu.getByRole('menuitem', { name: /^Zoom out/ }).getAttribute('aria-disabled')).toBe('true');
+    expect(await menu.getByRole('menuitem', { name: /^Zoom in/ }).getAttribute('aria-disabled')).not.toBe('true');
+    await page.keyboard.press('Escape');
   });
 
   it('stays one 52px row at the 1100px minimum window and wider', async () => {

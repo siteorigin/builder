@@ -229,10 +229,15 @@ assert.equal(
 );
 const fitChoice = win.getByRole('menuitemradio', { name: /^Fit to window/ });
 assert.equal(await fitChoice.getAttribute('aria-checked'), 'true', 'the current zoom is checked');
-for (const label of ['50%', '75%', '100%', '125%', 'This computer’s setting', 'Light colors', 'Dark colors']) {
+for (const label of ['50%', '75%', '125%', 'This computer’s setting', 'Light colors', 'Dark colors']) {
   assert.equal(await menu.getByRole('menuitemradio', { name: label, exact: true }).count(), 1, label);
 }
-assert.equal(await menu.getByRole('menuitem').count(), 0, 'App settings stay in App');
+// 100% names its key (#4198), as Zoom in and Zoom out do.
+assert.equal(await menu.getByRole('menuitemradio', { name: /^100%/ }).count(), 1, '100%');
+const steps = (await menu.getByRole('menuitem').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim());
+assert.equal(steps.length, 2, 'the zoom steps are the menu’s only actions: App settings stay in App');
+assert.match(steps[0], /^Zoom in (⇧⌘9|Ctrl\+Shift\+9)$/);
+assert.match(steps[1], /^Zoom out (⇧⌘8|Ctrl\+Shift\+8)$/);
 await menu.getByRole('menuitemradio', { name: '125%' }).click();
 await eventually(async () => assert.equal((await layout()).frame.width, 1600, 'choosing 125% zooms the preview'));
 await combinedZoom.click();
@@ -254,6 +259,81 @@ await eventually(async () =>
 await combinedZoom.click();
 await win.getByRole('menuitemradio', { name: /^Fit to window/ }).click();
 await eventually(async () => assert.equal(await combinedZoom.innerText(), await fittedScale()));
+
+step('the canvas’s keys zoom it a step, to 100% and back to Fit, and switch Edit and Preview, from the editor and the page (#4198)');
+const zoomShows = (text) => eventually(async () => assert.equal(await combinedZoom.innerText(), text));
+const modeIs = (name) =>
+  eventually(async () => assert.equal(await win.getByRole('radio', { name, exact: true }).getAttribute('aria-checked'), 'true', name));
+// Fit draws at a scale of its own: the level above it is the next one past what Zoom shows.
+const levelAbove = async () => {
+  const shown = parseInt(await fittedScale(), 10);
+  return `${[50, 75, 100, 125].find((z) => z > shown)}%`;
+};
+const fitted = () =>
+  eventually(async () => {
+    const x = await layout();
+    assert.equal(x.frame.width, x.canvas.width - 56, 'Fit fits the preview to the canvas');
+    assert.equal(await combinedZoom.innerText(), await fittedScale());
+  });
+// Zoom's own Zoom in steps from Fit.
+const above = await levelAbove();
+await combinedZoom.click();
+await win.getByRole('menuitem', { name: /^Zoom in/ }).click();
+await zoomShows(above);
+await combinedZoom.focus();
+await win.keyboard.press(`${MOD}+Shift+Digit0`);
+await zoomShows('100%');
+await win.keyboard.press(`${MOD}+Shift+Digit9`);
+await zoomShows('125%');
+await win.keyboard.press(`${MOD}+Shift+Digit8`);
+await zoomShows('100%');
+await win.keyboard.press(`${MOD}+Shift+Digit9`);
+await zoomShows('125%');
+await win.keyboard.press(`${MOD}+Shift+Digit1`);
+await fitted();
+// Never from text being typed in the editor.
+await win.evaluate(() => {
+  const field = document.createElement('input');
+  field.id = 'typing-4198';
+  document.body.append(field);
+  field.focus();
+});
+for (const key of ['Digit0', 'Digit9', 'KeyP']) await win.keyboard.press(`${MOD}+Shift+${key}`);
+await win.waitForTimeout(300);
+await fitted();
+await modeIs('Edit');
+await win.evaluate(() => document.getElementById('typing-4198').remove());
+await combinedZoom.focus();
+await win.keyboard.press(`${MOD}+Shift+KeyP`);
+await modeIs('Preview');
+// With the page focused the editor never sees the key: the main process passes the real key press on.
+await win.locator('.frame-box iframe').evaluate((f) => f.contentWindow.focus());
+await eventually(async () =>
+  assert.equal(await win.evaluate(() => document.activeElement?.tagName), 'IFRAME', 'the preview frame has focus')
+);
+const pressOnPage = (keyCode) =>
+  nativeWindow.evaluate(
+    ({ webContents: wc }, { mac, keyCode }) => {
+      const modifiers = [mac ? 'meta' : 'control', 'shift'];
+      wc.sendInputEvent({ type: 'keyDown', keyCode, modifiers });
+      wc.sendInputEvent({ type: 'keyUp', keyCode, modifiers });
+    },
+    { mac: process.platform === 'darwin', keyCode }
+  );
+// The page never sees them: they are the editor's over the canvas.
+const page = await (await win.$('.frame-box iframe')).contentFrame();
+await page.evaluate(() => {
+  window.__keysSeen = [];
+  addEventListener('keydown', (e) => window.__keysSeen.push(e.code), true);
+});
+const abovePreview = await levelAbove();
+await pressOnPage('9');
+await zoomShows(abovePreview);
+await pressOnPage('1');
+await fitted();
+await pressOnPage('P');
+await modeIs('Edit');
+assert.deepEqual(await page.evaluate(() => window.__keysSeen), [], 'the page never sees the canvas’s keys');
 await button('App').click();
 await win.getByRole('menuitem', { name: 'App settings…' }).click();
 await win.getByRole('dialog', { name: 'App settings' }).waitFor();

@@ -1,0 +1,275 @@
+/**
+ * The canvas's keys (#4198): ⇧⌘9 and ⇧⌘8 zoom it a step in and out, ⇧⌘1 fits it to the window, ⇧⌘0 shows it at 100%,
+ * and ⇧⌘P switches it between Edit and Preview, from the editor and from the preview frame alike, never from text being
+ * typed, while app zoom keeps ⌘+, ⌘− and ⌘0. Each is listed in the keyboard shortcuts reference, and Edit with AI can't
+ * be recorded on one.
+ */
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { CANVAS_SHORTCUTS, canvasCommandKey, shortcutConflict, type CanvasCommand, type ShortcutChord } from '@shared/shortcuts';
+import { canvasKeyRoute, forwardsKey } from '../../src/main/history-keys';
+import { forwardedCanvasCommandRuns, forwardedKeyRuns, type HistoryContext } from '../../src/renderer/src/lib/history';
+import { steppedZoom } from '../../src/renderer/src/lib/layout';
+
+type Group = { title: string; rows: { action: string; keys: string[]; join: 'or' | 'then' }[] };
+let runCanvasCommand: (command: CanvasCommand, repeat?: boolean) => boolean;
+let canvasKeyFree: (e: { target: unknown; defaultPrevented: boolean; isComposing: boolean }) => boolean;
+let shortcutReference: (platform: string, askAi: string) => Group[];
+let controlShortcut: (id: string, platform: string, askAi: string) => { keys: string[]; aria?: string } | undefined;
+let getState: () => Record<string, any>;
+let setState: (patch: Record<string, unknown>) => void;
+const saveLocalState = vi.fn(async () => undefined);
+
+beforeAll(async () => {
+  // The renderer modules read the preload bridge at import time, so they are loaded once it is stubbed.
+  vi.stubGlobal('window', {
+    builder: { platform: 'darwin', project: { saveLocalState } },
+    addEventListener: () => {},
+    removeEventListener: () => {}
+  });
+  const load = (path: string) => import(/* @vite-ignore */ path);
+  ({ runCanvasCommand, canvasKeyFree } = await load('../../src/renderer/src/lib/canvas-commands'));
+  ({ shortcutReference, controlShortcut } = await load('../../src/renderer/src/lib/shortcut-reference'));
+  ({ getState, setState } = await load('../../src/renderer/src/store'));
+});
+
+const chord = (over: Partial<ShortcutChord> = {}): ShortcutChord => ({
+  key: '(',
+  code: 'Digit9',
+  meta: true,
+  ctrl: false,
+  shift: true,
+  alt: false,
+  ...over
+});
+const canvas: HistoryContext = { editor: true, mode: 'edit', inlineEdit: false, frameText: false, overlay: false, focus: 'canvas' };
+
+describe('the canvas’s keys', () => {
+  it('are Cmd+Shift on a Mac and Ctrl+Shift elsewhere, with a number on any layout or P', () => {
+    // US: Shift types the symbol on the number row, so the number is read from the key's place.
+    expect(canvasCommandKey(chord(), true)).toBe('zoom-in');
+    expect(canvasCommandKey(chord({ key: '*', code: 'Digit8' }), true)).toBe('zoom-out');
+    expect(canvasCommandKey(chord({ key: '!', code: 'Digit1' }), true)).toBe('zoom-fit');
+    expect(canvasCommandKey(chord({ key: ')', code: 'Digit0' }), true)).toBe('zoom-100');
+    expect(canvasCommandKey(chord({ key: 'P', code: 'KeyP' }), true)).toBe('switch-mode');
+    // AZERTY types the number itself with Shift held; German puts "=" on Shift+0.
+    expect(canvasCommandKey(chord({ key: '9', code: 'Digit9' }), true)).toBe('zoom-in');
+    expect(canvasCommandKey(chord({ key: '=', code: 'Digit0' }), true)).toBe('zoom-100');
+    // Ctrl is the modifier off macOS, and only there.
+    expect(canvasCommandKey(chord({ meta: false, ctrl: true }), false)).toBe('zoom-in');
+    expect(canvasCommandKey(chord({ meta: false, ctrl: true }), true)).toBeNull();
+    expect(canvasCommandKey(chord(), false)).toBeNull();
+  });
+
+  it('are never app zoom’s keys, nor the same keys without Shift, with Alt (AltGr) or with both modifiers', () => {
+    // ⌘=, ⌘+ (⇧⌘= on a US keyboard), ⌘− and ⌘0 stay app zoom’s.
+    expect(canvasCommandKey(chord({ key: '=', code: 'Equal', shift: false }), true)).toBeNull();
+    expect(canvasCommandKey(chord({ key: '+', code: 'Equal' }), true)).toBeNull();
+    expect(canvasCommandKey(chord({ key: '-', code: 'Minus', shift: false }), true)).toBeNull();
+    expect(canvasCommandKey(chord({ key: '0', code: 'Digit0', shift: false }), true)).toBeNull();
+    expect(canvasCommandKey(chord({ key: '9', shift: false }), true)).toBeNull();
+    expect(canvasCommandKey(chord({ key: 'p', code: 'KeyP', shift: false }), true)).toBeNull();
+    expect(canvasCommandKey(chord({ alt: true }), true)).toBeNull();
+    expect(canvasCommandKey(chord({ ctrl: true }), true)).toBeNull();
+    expect(canvasCommandKey(chord({ meta: false }), true)).toBeNull();
+  });
+
+  it('can’t be recorded for Edit with AI, which names what has each', () => {
+    for (const p of ['darwin', 'win32', 'linux']) {
+      for (const { binding, name } of Object.values(CANVAS_SHORTCUTS))
+        expect(shortcutConflict(binding, p), `${p} ${binding}`).toBe(`It’s already the shortcut for ${name}.`);
+    }
+    expect(shortcutConflict('Mod+Shift+P', 'darwin')).toBe('It’s already the shortcut for switching between Edit and Preview.');
+    // Its neighbours are still free.
+    expect(shortcutConflict('Mod+Shift+7', 'darwin')).toBeNull();
+    expect(shortcutConflict('Mod+P', 'darwin')).toBeNull();
+  });
+});
+
+describe('a step of the canvas’s zoom', () => {
+  it('goes to the next of the menu’s levels past the scale it draws at, and nowhere past the last', () => {
+    expect(steppedZoom(0.5, null, 1)).toBe(0.75);
+    expect(steppedZoom(0.75, null, 1)).toBe(1);
+    expect(steppedZoom(1, null, 1)).toBe(1.25);
+    expect(steppedZoom(1.25, null, 1)).toBeNull();
+    expect(steppedZoom(1.25, null, -1)).toBe(1);
+    expect(steppedZoom(1, null, -1)).toBe(0.75);
+    expect(steppedZoom(0.75, null, -1)).toBe(0.5);
+    expect(steppedZoom(0.5, null, -1)).toBeNull();
+  });
+
+  it('goes from Fit by the scale Fit draws at, as Zoom shows it', () => {
+    // Between levels: the nearest past it either way.
+    expect(steppedZoom('fit', 63, 1)).toBe(0.75);
+    expect(steppedZoom('fit', 63, -1)).toBe(0.5);
+    // On a level: the next one, never the same scale again.
+    expect(steppedZoom('fit', 75, 1)).toBe(1);
+    expect(steppedZoom('fit', 75, -1)).toBe(0.5);
+    // Fit never draws past 100%.
+    expect(steppedZoom('fit', 100, 1)).toBe(1.25);
+    expect(steppedZoom('fit', 100, -1)).toBe(0.75);
+    // Below the smallest level there is nothing smaller.
+    expect(steppedZoom('fit', 42, -1)).toBeNull();
+    expect(steppedZoom('fit', 42, 1)).toBe(0.5);
+    // Before the canvas has measured itself, Fit's scale is not known: no step.
+    expect(steppedZoom('fit', null, 1)).toBeNull();
+    expect(steppedZoom('fit', null, -1)).toBeNull();
+  });
+});
+
+describe('a canvas command', () => {
+  beforeEach(() => {
+    saveLocalState.mockClear();
+    setState({
+      screen: 'editor',
+      leaving: false,
+      snapshot: { workspaceKey: '/site#1', revision: 1 },
+      leftTab: 'pages',
+      post: null,
+      workspace: null,
+      mode: 'edit',
+      selection: null,
+      definitionMode: null,
+      zoom: 'fit',
+      fitScale: 63,
+      modal: null
+    });
+  });
+
+  it('steps the zoom in and out through the levels and remembers it for the project', () => {
+    const zooms: unknown[] = [];
+    for (const c of ['zoom-in', 'zoom-in', 'zoom-in', 'zoom-in', 'zoom-out'] as const) {
+      expect(runCanvasCommand(c)).toBe(true);
+      zooms.push(getState().zoom);
+    }
+    // At 125% a step in does nothing; out comes back to 100%.
+    expect(zooms).toEqual([0.75, 1, 1.25, 1.25, 1]);
+    expect(saveLocalState.mock.calls.map((c) => (c as unknown[])[0])).toEqual([{ zoom: 0.75 }, { zoom: 1 }, { zoom: 1.25 }, { zoom: 1 }]);
+  });
+
+  it('fits the canvas to the window and shows it at 100%', () => {
+    setState({ zoom: 0.5 });
+    expect(runCanvasCommand('zoom-fit')).toBe(true);
+    expect(getState().zoom).toBe('fit');
+    expect(runCanvasCommand('zoom-100')).toBe(true);
+    expect(getState().zoom).toBe(1);
+    // Already there, nothing is saved again.
+    saveLocalState.mockClear();
+    expect(runCanvasCommand('zoom-100')).toBe(true);
+    setState({ zoom: 'fit' });
+    expect(runCanvasCommand('zoom-fit')).toBe(true);
+    expect(saveLocalState).not.toHaveBeenCalled();
+  });
+
+  it('switches between Edit and Preview once per press, however long the key is held', () => {
+    expect(runCanvasCommand('switch-mode')).toBe(true);
+    expect(getState().mode).toBe('preview');
+    expect(runCanvasCommand('switch-mode', true)).toBe(true);
+    expect(getState().mode).toBe('preview');
+    expect(runCanvasCommand('switch-mode')).toBe(true);
+    expect(getState().mode).toBe('edit');
+  });
+
+  it('does nothing while another workspace covers the canvas, or the project is being left, and lets the key go on', () => {
+    setState({ leftTab: 'seo' });
+    for (const c of Object.keys(CANVAS_SHORTCUTS) as CanvasCommand[]) expect(runCanvasCommand(c), c).toBe(false);
+    expect(getState()).toMatchObject({ zoom: 'fit', mode: 'edit' });
+    setState({ leftTab: 'pages', leaving: true });
+    expect(runCanvasCommand('zoom-in')).toBe(false);
+    expect(runCanvasCommand('switch-mode')).toBe(false);
+    // Nor from Welcome, with no canvas at all.
+    setState({ leaving: false, screen: 'welcome' });
+    for (const c of Object.keys(CANVAS_SHORTCUTS) as CanvasCommand[]) expect(runCanvasCommand(c), c).toBe(false);
+    expect(getState()).toMatchObject({ zoom: 'fit', mode: 'edit' });
+    expect(saveLocalState).not.toHaveBeenCalled();
+  });
+
+  it('is never run from the editor’s text being typed, mid-composition, or from a key a control used', () => {
+    const el = (tagName: string, isContentEditable = false, more = {}) => ({ tagName, isContentEditable, ...more });
+    const press = (target: unknown, over = {}) => ({ target, defaultPrevented: false, isComposing: false, ...over });
+    expect(canvasKeyFree(press(el('BUTTON')))).toBe(true);
+    expect(canvasKeyFree(press(el('BODY')))).toBe(true);
+    expect(canvasKeyFree(press(null))).toBe(true);
+    // Fields that take typing.
+    for (const type of ['text', 'search', 'number', 'email']) expect(canvasKeyFree(press(el('INPUT', false, { type }))), type).toBe(false);
+    expect(canvasKeyFree(press(el('TEXTAREA')))).toBe(false);
+    // The AI chat's composer is somewhere being typed even while empty, where Undo is the project's.
+    const composer = el('TEXTAREA', false, { value: '', dataset: { emptyHistory: 'project' } });
+    expect(canvasKeyFree(press(composer))).toBe(false);
+    // The code editor's text is an editable region.
+    expect(canvasKeyFree(press(el('DIV', true)))).toBe(false);
+    // A checkbox, a slider, a color well or a select takes no typing: the keys work from there.
+    for (const type of ['checkbox', 'radio', 'range', 'color']) expect(canvasKeyFree(press(el('INPUT', false, { type }))), type).toBe(true);
+    expect(canvasKeyFree(press(el('SELECT')))).toBe(true);
+    expect(canvasKeyFree(press(el('BUTTON'), { defaultPrevented: true }))).toBe(false);
+    expect(canvasKeyFree(press(el('BUTTON'), { isComposing: true }))).toBe(false);
+  });
+});
+
+describe('the canvas’s keys from the preview frame', () => {
+  it('are the editor’s alone when a frame on the page has focus, and its keydown handler’s otherwise', () => {
+    // From the page: kept from the page and the menu, and sent to the editor.
+    expect(canvasKeyRoute(chord(), true, true)).toBe('forward');
+    expect(canvasKeyRoute(chord({ key: 'P', code: 'KeyP' }), true, true)).toBe('forward');
+    expect(canvasKeyRoute(chord({ meta: false, ctrl: true, key: ')', code: 'Digit0' }), false, true)).toBe('forward');
+    // From the editor's own document: no copy, which focus moving into the page could run a second time.
+    expect(canvasKeyRoute(chord(), true, false)).toBe('editor');
+    expect(canvasKeyRoute(chord({ meta: false, ctrl: true, key: '!', code: 'Digit1' }), false, false)).toBe('editor');
+    // App zoom's keys, and any other key, go on as before.
+    for (const framed of [true, false]) {
+      expect(canvasKeyRoute(chord({ key: '=', code: 'Equal', shift: false }), true, framed)).toBe(null);
+      expect(canvasKeyRoute(chord({ key: '0', code: 'Digit0', shift: false }), true, framed)).toBe(null);
+      expect(canvasKeyRoute(chord({ key: 'k', code: 'KeyK', shift: false }), true, framed)).toBe(null);
+    }
+    expect(forwardsKey(chord({ key: 'k', code: 'KeyK', shift: false }), 'Mod+J', true)).toBe(true);
+  });
+
+  it('run from the page in Edit and in Preview, never from text being typed there or under a menu or dialog', () => {
+    expect(forwardedCanvasCommandRuns(canvas)).toBe(true);
+    expect(forwardedCanvasCommandRuns({ ...canvas, mode: 'preview' })).toBe(true);
+    // A visitor's field, or site copy being edited on the page.
+    expect(forwardedCanvasCommandRuns({ ...canvas, mode: 'preview', frameText: true })).toBe(false);
+    expect(forwardedCanvasCommandRuns({ ...canvas, frameText: true })).toBe(false);
+    expect(forwardedCanvasCommandRuns({ ...canvas, inlineEdit: true })).toBe(false);
+    expect(forwardedCanvasCommandRuns({ ...canvas, overlay: true })).toBe(false);
+    // Focus elsewhere: the editor's own handler has the key, or a theme component shown on its own keeps it.
+    for (const focus of ['other', 'text', 'frame', 'component'] as const)
+      expect(forwardedCanvasCommandRuns({ ...canvas, focus }), focus).toBe(false);
+    expect(forwardedCanvasCommandRuns({ ...canvas, editor: false })).toBe(false);
+    // The existing forwarded keys are as they were.
+    expect(forwardedKeyRuns({ ...canvas, mode: 'preview' }, 'k', true)).toBe(true);
+    expect(forwardedKeyRuns({ ...canvas, mode: 'preview' }, 'p', true)).toBe(false);
+  });
+});
+
+describe('the canvas’s keys in the reference and on controls', () => {
+  it('are listed together, as each platform writes them', () => {
+    const rows = (p: string) => shortcutReference(p, 'Mod+J').find((g) => g.title === 'Canvas')?.rows;
+    expect(rows('darwin')).toEqual([
+      { action: 'Zoom in or out', keys: ['⇧⌘9', '⇧⌘8'], join: 'or' },
+      { action: 'Fit to window', keys: ['⇧⌘1'], join: 'or' },
+      { action: 'Zoom to 100%', keys: ['⇧⌘0'], join: 'or' },
+      { action: 'Switch between Edit and Preview', keys: ['⇧⌘P'], join: 'or' }
+    ]);
+    expect(rows('win32')?.map((r) => r.keys)).toEqual([
+      ['Ctrl+Shift+9', 'Ctrl+Shift+8'],
+      ['Ctrl+Shift+1'],
+      ['Ctrl+Shift+0'],
+      ['Ctrl+Shift+P']
+    ]);
+    expect(rows('linux')?.map((r) => r.keys)).toEqual([
+      ['Ctrl+Shift+9', 'Ctrl+Shift+8'],
+      ['Ctrl+Shift+1'],
+      ['Ctrl+Shift+0'],
+      ['Ctrl+Shift+P']
+    ]);
+  });
+
+  it('name each control’s own key and its aria-keyshortcuts', () => {
+    expect(controlShortcut('switchMode', 'darwin', 'Mod+J')).toMatchObject({ keys: ['⇧⌘P'], aria: 'Meta+Shift+P' });
+    expect(controlShortcut('switchMode', 'win32', 'Mod+J')).toMatchObject({ keys: ['Ctrl+Shift+P'], aria: 'Control+Shift+P' });
+    expect(controlShortcut('zoomIn', 'darwin', 'Mod+J')).toMatchObject({ keys: ['⇧⌘9'], aria: 'Meta+Shift+9' });
+    expect(controlShortcut('zoomOut', 'darwin', 'Mod+J')).toMatchObject({ keys: ['⇧⌘8'], aria: 'Meta+Shift+8' });
+    expect(controlShortcut('zoomFit', 'linux', 'Mod+J')).toMatchObject({ keys: ['Ctrl+Shift+1'], aria: 'Control+Shift+1' });
+    expect(controlShortcut('zoom100', 'darwin', 'Mod+J')).toMatchObject({ keys: ['⇧⌘0'], aria: 'Meta+Shift+0' });
+  });
+});

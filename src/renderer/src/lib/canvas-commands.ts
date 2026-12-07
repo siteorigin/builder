@@ -1,0 +1,50 @@
+/**
+ * The canvas's own commands (#4198): its zoom and the switch between Edit and Preview, from their keys, the View menu,
+ * the Command menu and the toolbar's Zoom menu alike.
+ */
+import type { CanvasCommand } from '@shared/shortcuts';
+import { getState, setZoom } from '../store';
+import { setMode } from './actions';
+import { focusedSurface } from './history';
+import { steppedZoom } from './layout';
+import { activeWorkspace, canvasCovered } from './workspace';
+
+/**
+ * Carry out a canvas command. They are the canvas's, as the toolbar's Zoom and Mode switch are: while another
+ * workspace covers the canvas (#2887), or the project is being left, nothing happens and the result is false, so a
+ * key goes on as it would have. A step past the last level in its direction does nothing. `repeat`: the key is held
+ * down; a held zoom key steps on, but Edit and Preview switch once per press.
+ */
+export function runCanvasCommand(command: CanvasCommand, repeat = false): boolean {
+  const s = getState();
+  if (s.leaving || s.screen !== 'editor' || canvasCovered(activeWorkspace(s))) return false;
+  switch (command) {
+    case 'zoom-in':
+    case 'zoom-out': {
+      const next = steppedZoom(s.zoom, s.fitScale, command === 'zoom-in' ? 1 : -1);
+      if (next !== null) setZoom(next);
+      return true;
+    }
+    case 'zoom-fit':
+      if (s.zoom !== 'fit') setZoom('fit');
+      return true;
+    case 'zoom-100':
+      if (s.zoom !== 1) setZoom(1);
+      return true;
+    case 'switch-mode':
+      if (!repeat) setMode(s.mode === 'edit' ? 'preview' : 'edit');
+      return true;
+  }
+}
+
+/**
+ * Whether a key press in the editor's own document is free to be a canvas command: never from text being typed (a
+ * field that takes typing, the code editor or any other editable region, an empty chat composer too), mid-composition,
+ * or a key a control already used. A checkbox, a select or a slider takes no typing, so the keys work from there.
+ */
+export function canvasKeyFree(e: { target: EventTarget | null; defaultPrevented: boolean; isComposing: boolean }): boolean {
+  const t = e.target as HTMLInputElement | null;
+  // As focusedSurface sees it, but an empty chat composer is still somewhere being typed.
+  const typing = !!t && focusedSurface({ tagName: t.tagName, type: t.type, isContentEditable: t.isContentEditable }) === 'text';
+  return !typing && !e.defaultPrevented && !e.isComposing;
+}

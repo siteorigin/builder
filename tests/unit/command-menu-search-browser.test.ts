@@ -31,8 +31,8 @@ const ENTRY = [
   'const state = window.__project;',
   "flushSync(() => useStore.setState({ screen: 'editor', modal: { kind: 'cmdk' }, dockOpen: false, keptSamples: [], snapshot: { state, revision: 1, workspaceKey: 'w1', conflicts: [], recentExports: [], diagnostics: [] } }));",
   // The test reads the store, and opens the menu again for the next search.
-  'window.__store = () => { const s = useStore.getState(); return { modal: s.modal, shareOpen: s.shareOpen, rightTab: s.rightTab, dockOpen: s.dockOpen, workspace: s.workspace, group: s.siteSettingsGroup, section: document.activeElement?.closest?.("[data-section]")?.dataset.section ?? null, focused: document.activeElement?.id || document.activeElement?.closest?.("[id]")?.id || null }; };',
-  "window.__reopen = () => flushSync(() => useStore.setState({ modal: { kind: 'cmdk' }, shareOpen: false, rightTab: 'inspect', dockOpen: false, leftTab: 'pages', siteSettingsGroup: 'details' }));",
+  'window.__store = () => { const s = useStore.getState(); return { modal: s.modal, zoom: s.zoom, mode: s.mode, shareOpen: s.shareOpen, rightTab: s.rightTab, dockOpen: s.dockOpen, workspace: s.workspace, group: s.siteSettingsGroup, section: document.activeElement?.closest?.("[data-section]")?.dataset.section ?? null, focused: document.activeElement?.id || document.activeElement?.closest?.("[id]")?.id || null }; };',
+  "window.__reopen = () => flushSync(() => useStore.setState({ modal: { kind: 'cmdk' }, zoom: 'fit', fitScale: 63, mode: 'edit', shareOpen: false, rightTab: 'inspect', dockOpen: false, leftTab: 'pages', siteSettingsGroup: 'details' }));",
   // What the project's history can step, as the main process says it (#4154).
   'window.__history = (history) => flushSync(() => useStore.setState((s) => ({ snapshot: { ...s.snapshot, history } })));',
   // The project open again under another key, which mounts Export's Client review afresh.
@@ -113,6 +113,8 @@ function withAccentedPages(state: ProjectState): ProjectState {
 
 type Seen = {
   modal: { kind: string; tab?: string; section?: string } | null;
+  zoom: number | 'fit';
+  mode: string;
   shareOpen: boolean;
   rightTab: string;
   dockOpen: boolean;
@@ -177,6 +179,34 @@ describe.skipIf(!browserInstalled)('Command menu search (#1809)', { timeout: 60_
   // The undo list has a command of its own, named for what it lists (#4217).
   it.each(['Change history', 'undo steps'])('"%s" opens History at Changes', async (query) => {
     expect((await pick(query)).modal).toEqual({ kind: 'history' });
+    expect(errors).toEqual([]);
+  });
+
+  it.each([
+    ['Zoom in', 0.75],
+    ['Zoom out', 0.5],
+    ['Zoom to 100%', 1]
+  ] as const)('"%s" zooms the canvas from Fit at 63%% to %s, as its key does (#4198)', async (query, zoom) => {
+    expect((await pick(query)).zoom).toBe(zoom);
+    expect(errors).toEqual([]);
+  });
+
+  it('names the keys of the canvas’s zoom and of the switch to Preview on their rows (#4198)', async () => {
+    const keys = async (query: string, label: string) => {
+      await page.evaluate('window.__reopen()');
+      await page.getByRole('combobox', { name: 'Search pages, sections, content and commands' }).fill(query);
+      const row = page.locator('[role="option"]', { has: page.locator('.cmdk-label', { hasText: new RegExp(`^\\s*${label}\\s*$`) }) });
+      const kbd = ((await row.first().locator('kbd').textContent()) ?? '').replace(/\s+/g, '');
+      // Closed again, so the next search starts from an empty box.
+      await page.keyboard.press('Escape');
+      await expect.poll(async () => ((await page.evaluate('window.__store()')) as Seen).modal).toBeNull();
+      return kbd;
+    };
+    expect(await keys('Zoom in', 'Zoom in')).toMatch(/9$/);
+    expect(await keys('Zoom out', 'Zoom out')).toMatch(/8$/);
+    expect(await keys('Zoom to fit', 'Zoom to fit the window')).toMatch(/1$/);
+    expect(await keys('Zoom to 100', 'Zoom to 100%')).toMatch(/0$/);
+    expect(await keys('Switch to preview', 'Switch to preview')).toMatch(/P$/);
     expect(errors).toEqual([]);
   });
 

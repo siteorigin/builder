@@ -69,7 +69,11 @@ import {
   PanelLeft,
   PanelTop,
   LockOpen,
-  FileDown
+  FileDown,
+  ZoomIn,
+  ZoomOut,
+  Scan,
+  Percent
 } from 'lucide-react';
 import { useDialogFocus, sendCommand } from '../components/ui';
 import { closeProject } from '../lib/leave';
@@ -117,6 +121,7 @@ import { platformKeys } from './CopyPaste';
 import { pageChoices, matchesWords, matchesNear, commandText, exactDetailFirst, isAddress } from '../lib/page-switch';
 import { fold, folded } from '@shared/fold';
 import { Runs } from '../components/ListText';
+import { runCanvasCommand } from '../lib/canvas-commands';
 import { LucideIcon } from '../components/InsertIcon';
 import { openContentMatch } from './FindReplace';
 import { contentFields, entryTextAt, findContent, placedSections, sectionMatches } from '@shared/find-content';
@@ -142,6 +147,7 @@ import {
 import { guestCanSend } from '@shared/seoHandoff';
 import type { ContentField } from '@shared/find-content';
 import { Tooltip } from '../components/Tooltip';
+
 
 /**
  * Commands Content mode (#2403) leaves out: each adds to a page, makes a component, or opens Site styles or Site settings,
@@ -854,12 +860,50 @@ export function CommandMenu() {
         : [
             {
               id: 'preview',
+              shortcut: 'switchMode' as const,
               label: mode === 'edit' ? 'Switch to preview' : 'Switch to editing',
               keywords: 'edit preview mode',
               action: undefined,
               group: 'View',
               icon: <Eye />,
               run: () => setMode(useStore.getState().mode === 'edit' ? 'preview' : 'edit')
+            },
+            // The canvas's zoom (#4198), as the toolbar's Zoom menu and its keys set it, from the zoom when chosen.
+            {
+              id: 'zoom-in',
+              shortcut: 'zoomIn' as const,
+              label: 'Zoom in',
+              keywords: 'canvas zoom bigger larger magnify scale',
+              group: 'View',
+              icon: <ZoomIn />,
+              run: () => void runCanvasCommand('zoom-in')
+            },
+            {
+              id: 'zoom-out',
+              shortcut: 'zoomOut' as const,
+              label: 'Zoom out',
+              keywords: 'canvas zoom smaller scale',
+              group: 'View',
+              icon: <ZoomOut />,
+              run: () => void runCanvasCommand('zoom-out')
+            },
+            {
+              id: 'zoom-fit',
+              shortcut: 'zoomFit' as const,
+              label: 'Zoom to fit the window',
+              keywords: 'canvas zoom fit window scale',
+              group: 'View',
+              icon: <Scan />,
+              run: () => void runCanvasCommand('zoom-fit')
+            },
+            {
+              id: 'zoom-100',
+              shortcut: 'zoom100' as const,
+              label: 'Zoom to 100%',
+              keywords: 'canvas zoom actual size 100 percent scale',
+              group: 'View',
+              icon: <Percent />,
+              run: () => void runCanvasCommand('zoom-100')
             }
           ]),
       {

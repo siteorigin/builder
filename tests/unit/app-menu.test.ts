@@ -404,6 +404,53 @@ describe('the application menu (#810)', () => {
     }
   });
 
+  it('offers the canvas’s zoom in View, and shows the keys for it and for switching between Edit and Preview (#4198)', () => {
+    const byId = (items: MenuItemConstructorOptions[], id: string) => items.find((i) => i.id === id)!;
+    const zoomIds = ['view-zoom-in', 'view-zoom-out', 'view-zoom-fit', 'view-zoom-100'] as const;
+    for (const p of PLATFORMS) {
+      const a = actions();
+      const items = menu(p, 'View', false, a, { view: { sidebar: false, rightPanel: false, ai: false, mode: 'edit' } })!;
+      // The editor runs each key, from the page too: the menu shows it without taking it.
+      expect(
+        zoomIds.map((id) => byId(items, id)).map((i) => [i.label, i.accelerator, i.registerAccelerator, i.enabled]),
+        p
+      ).toEqual([
+        ['Zoom In', 'CmdOrCtrl+Shift+9', false, true],
+        ['Zoom Out', 'CmdOrCtrl+Shift+8', false, true],
+        ['Fit to Window', 'CmdOrCtrl+Shift+1', false, true],
+        ['Zoom to 100%', 'CmdOrCtrl+Shift+0', false, true]
+      ]);
+      for (const id of ['view-edit', 'view-preview'])
+        expect(byId(items, id), `${p} ${id}`).toMatchObject({ accelerator: 'CmdOrCtrl+Shift+P', registerAccelerator: false });
+      // Each dispatches its own action once.
+      a.viewClick.mockClear();
+      for (const id of zoomIds) click(byId(items, id));
+      expect(a.viewClick.mock.calls, p).toEqual([['zoom-in'], ['zoom-out'], ['zoom-fit'], ['zoom-100']]);
+      // Between Open in Browser and app zoom, which keeps Electron’s roles and keys apart from them.
+      const order = items.map((i) => i.id ?? i.role ?? i.type);
+      expect(order.indexOf('view-zoom-in'), p).toBeGreaterThan(order.indexOf('view-open-in-browser'));
+      expect(order.indexOf('view-zoom-100'), p).toBeLessThan(order.indexOf('resetZoom'));
+      for (const role of ['resetZoom', 'zoomIn', 'zoomOut'])
+        expect(items.find((i) => i.role === role)?.accelerator, `${p} ${role}`).toBeUndefined();
+      // As the toolbar's Zoom, only while the canvas shows, and as the other editor items, not with no editor or under a dialog.
+      const covered = menu(p, 'View', false, a, { view: { sidebar: true, rightPanel: false, ai: false, mode: 'other' } })!;
+      for (const id of zoomIds) expect(byId(covered, id).enabled, `${p} covered ${id}`).toBe(false);
+      const none = menu(p, 'View', false, a, { view: null })!;
+      for (const id of zoomIds) expect(byId(none, id).enabled, `${p} no editor ${id}`).toBe(false);
+      const welcome = appMenuTemplate(p, { projectOpen: false, developer: false }, a).find((m) => m.label === 'View')!
+        .submenu as MenuItemConstructorOptions[];
+      for (const id of zoomIds) expect(byId(welcome, id).enabled, `${p} Welcome ${id}`).toBe(false);
+      // A live session's guest zooms their own view of the canvas.
+      const guest = menu(p, 'View', false, a, {
+        projectOpen: false,
+        remoteActive: true,
+        guestRole: 'viewer',
+        view: { sidebar: false, rightPanel: false, ai: false, mode: 'preview' }
+      })!;
+      for (const id of zoomIds) expect(byId(guest, id).enabled, `${p} guest ${id}`).toBe(true);
+    }
+  });
+
   it('disables View panel and mode items when no project is open, while joining, or with no mounted editor window (#2889)', () => {
     const viewIds = ['view-sidebar', 'view-right-panel', 'view-ai', 'view-edit', 'view-preview'] as const;
     const cases: Array<[string, AppMenuOptions]> = [
@@ -520,7 +567,18 @@ describe('the menu while a dialog is open (#4119)', () => {
     'settings',
     'keyboard-shortcuts'
   ];
-  const VIEW_ITEMS = ['view-sidebar', 'view-right-panel', 'view-ai', 'view-edit', 'view-preview', 'view-open-in-browser'];
+  const VIEW_ITEMS = [
+    'view-sidebar',
+    'view-right-panel',
+    'view-ai',
+    'view-edit',
+    'view-preview',
+    'view-open-in-browser',
+    'view-zoom-in',
+    'view-zoom-out',
+    'view-zoom-fit',
+    'view-zoom-100'
+  ];
   const shown = { sidebar: true, rightPanel: false, ai: true, mode: 'edit' as const };
 
   it('offers none of the commands Welcome or the editor would drop, nor the View menu’s, keeping their check marks', () => {

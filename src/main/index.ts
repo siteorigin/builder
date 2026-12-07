@@ -69,13 +69,19 @@ import { createPacksGate } from './packs/gate';
 import { usePackThreads } from './packs/loader';
 import { createCloudProviders } from './cloud-providers';
 import { createLeaveGate, type LeaveAnswer } from './leave-gate';
-import { forwardsKey, historyExpectation, menuKeyCopy } from './history-keys';
+import { canvasKeyRoute, forwardsKey, historyExpectation, menuKeyCopy } from './history-keys';
 import { createMenuCommands, type MenuCommand } from './menu-commands';
 import { appMenuTemplate, menuCommandsOffered, noticesFile, offersDeveloperItems, viewMenuAiAvailable, viewMenuItems } from './app-menu';
 import { replaceAppImage, startAfterExit, startAppUpdates, type AppUpdates, type Updater } from './app-updates';
 import type { GuestRole } from '@shared/live/limits';
 import { DEFAULT_SHORTCUTS } from '@shared/shortcuts';
-import { isEditorViewMenuSnapshot, type EditorViewMenuSnapshot, type EditorViewMenuState, type ViewMenuAction } from '@shared/view-menu';
+import {
+  CANVAS_ZOOM_ACTIONS,
+  isEditorViewMenuSnapshot,
+  type EditorViewMenuSnapshot,
+  type EditorViewMenuState,
+  type ViewMenuAction
+} from '@shared/view-menu';
 import { createMenuPopups } from './app-menu-popup';
 import { DEFAULT_WINDOW, opensMenuKey, popupPoint, titleBarOverlay, windowChrome, windowChromeOptions } from '@shared/window-chrome';
 import { buildDetailsText, buildLabel, buildVersion, type BuildStamp } from './build-info';
@@ -2942,6 +2948,15 @@ async function createWindow() {
   win.webContents.on('before-input-event', (e, input) => {
     if (input.type !== 'keyDown') return;
     const chord = { key: input.key, code: input.code, meta: input.meta, ctrl: input.control, shift: input.shift, alt: input.alt };
+    // The canvas's zoom and Edit and Preview keys (#4198): from a frame on the page, the editor's alone.
+    const canvasRoute = canvasKeyRoute(chord, process.platform === 'darwin', !!editorContents.focusedFrame?.parent);
+    if (canvasRoute) {
+      if (canvasRoute === 'forward') {
+        e.preventDefault();
+        controller.send('input:key', { ...chord, repeat: input.isAutoRepeat });
+      }
+      return;
+    }
     // Edit with AI's key is no editor shortcut while AI features are off (#3385): it goes where it was pressed.
     // With whether the key is held down repeating: a held Undo's repeats are dropped while a step is on its way, where
     // separate presses each take one (#4058).
@@ -3466,7 +3481,12 @@ function buildMenu() {
     if (!current.view || !current.target || !win || win.isDestroyed()) return;
     if (activePopupTarget !== undefined && current.target !== activePopupTarget) return;
     if (action === 'ai' && (!aiFeaturesOn || !viewMenuAiAvailable(current.guestRole))) return;
-    if ((action === 'edit' || action === 'preview' || action === 'open-in-browser') && current.view.mode === 'other') return;
+    const canvasAction =
+      action === 'edit' ||
+      action === 'preview' ||
+      action === 'open-in-browser' ||
+      (CANVAS_ZOOM_ACTIONS as readonly string[]).includes(action);
+    if (canvasAction && current.view.mode === 'other') return;
     if (action === 'open-in-browser' && current.guestRole) return;
     win.webContents.send('menu:view-command', { action, target: current.target });
   };

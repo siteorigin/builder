@@ -165,6 +165,8 @@ import {
 import { closeProject, endEditingHold, saveNow } from './lib/leave';
 import { shortcutLabel } from './lib/shortcut-keys';
 import { askAiHint, isAskAiKey } from './lib/ask-ai-key';
+import { canvasCommandKey } from '@shared/shortcuts';
+import { canvasKeyFree, runCanvasCommand } from './lib/canvas-commands';
 import { contentMode, setContentMode } from './lib/content-mode';
 import { publishChanges } from './lib/publish-changes';
 import { aiFeaturesOn } from './lib/ai-features';
@@ -983,6 +985,17 @@ export function Editor() {
       if (dir && getState().mode === 'preview' && !canvasCovered(activeWorkspace(getState())) && !isTyping(e) && !e.defaultPrevented) {
         e.preventDefault();
         if (!getState().leaving) stepVisitor(dir);
+        return;
+      }
+      // The canvas's zoom and the switch between Edit and Preview (#4198), from anywhere in the editor but text being
+      // typed (a field, the code editor) and a key a control already used. Covered by another workspace, the canvas
+      // takes none of them, and the key goes on.
+      const canvasCommand = canvasCommandKey(
+        { key: e.key, code: e.code, meta: e.metaKey, ctrl: e.ctrlKey, shift: e.shiftKey, alt: e.altKey },
+        api.platform === 'darwin'
+      );
+      if (canvasCommand) {
+        if (canvasKeyFree(e) && runCanvasCommand(canvasCommand, e.repeat)) e.preventDefault();
         return;
       }
       // Undo and Redo from a control without text history of its own (a select, a checkbox, the empty chat composer) undo

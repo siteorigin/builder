@@ -1,4 +1,4 @@
-import { matchesShortcut, type ShortcutChord } from '@shared/shortcuts';
+import { canvasCommandKey, matchesShortcut, type ShortcutChord } from '@shared/shortcuts';
 import { visitorStepKey } from '@shared/preview-keys';
 import type { HistoryExpectation } from '@shared/api';
 
@@ -53,4 +53,16 @@ export function forwardsKey(k: ShortcutChord, askAi: string, mac: boolean): bool
     // Back and Forward through a visitor's journey in Preview.
     !!visitorStepKey(k, mac)
   );
+}
+
+/**
+ * What the main process does with a key press that is a canvas command (#4198), or null for any other key. Pressed
+ * with a frame on the page focused (`framed`: the preview, say), it is the editor's alone: the page never sees it, nor
+ * does the menu when the page leaves it (on macOS a slow page can hand it on after Command is let go, when the menu
+ * would take it for a choice and run it again), and the editor is sent it ('forward'). Pressed in the editor's own
+ * document, its keydown handler has it ('editor'), and no copy is sent that focus moving into the page could run again.
+ */
+export function canvasKeyRoute(k: ShortcutChord, mac: boolean, framed: boolean): 'forward' | 'editor' | null {
+  if (!canvasCommandKey(k, mac)) return null;
+  return framed ? 'forward' : 'editor';
 }

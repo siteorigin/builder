@@ -259,7 +259,7 @@ export function aiChatUnavailable(s: Pick<State, 'remote' | 'snapshot'>): string
     : 'AI isn’t part of a viewer’s role in this live session. Ask the host to make you a collaborator.';
 }
 /**
- * The Command Menu's commands every guest has (#1853): going to a page, looking at it at another width or in Preview,
+ * The Command Menu's commands every guest has (#1853): going to a page, looking at it at another width or zoom or in Preview,
  * the panels' toggles, Find and replace, this computer's Settings, Project health, and leaving. Undo, Redo, Copy and
  * Paste are the host's project's own history and clipboard; exporting, versions, the brief, components and opening
  * another project are the host's, or this computer's once the guest has left.
@@ -271,6 +271,11 @@ const GUEST_COMMANDS: ReadonlySet<string> = new Set([
   'desktop',
   'tablet',
   'phone',
+  // The canvas's zoom (#4198): the guest's own view of it.
+  'zoom-in',
+  'zoom-out',
+  'zoom-fit',
+  'zoom-100',
   'outline',
   'sidebar',
   'dock',

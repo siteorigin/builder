@@ -54,6 +54,7 @@ import { showsPart } from '@shared/page-shell';
 import { collectionLanguage, pageLanguage, siteLanguage } from '@shared/languages';
 import { shownShellRoots } from '@shared/shell-languages';
 import { scopeForWidth } from '@shared/styles';
+import { canvasCommandKey } from '@shared/shortcuts';
 import { resolveEntrance } from '@engine/entrance';
 import { childLists, codeTakesOverrides, displayName, findParent, subtreeIds } from '@engine/tree';
 import {
@@ -1766,9 +1767,15 @@ export function LayersPanel() {
   };
 
   // Keys in an empty section's place are its buttons', not the tree's; Undo and Redo still reach the editor, as from
-  // anywhere in Layers. Paste (⌘V) too: the page may be waiting for its first section from a copy.
+  // anywhere in Layers. Paste (⌘V) too: the page may be waiting for its first section from a copy. So do the canvas's
+  // zoom and Edit and Preview keys (#4198), which work from anywhere in the editor.
   const emptyKeys = (e: React.KeyboardEvent) =>
-    !((e.metaKey || e.ctrlKey) && ['z', 'y', 'v'].includes(e.key.toLowerCase())) && e.stopPropagation();
+    !((e.metaKey || e.ctrlKey) && ['z', 'y', 'v'].includes(e.key.toLowerCase())) &&
+    !canvasCommandKey(
+      { key: e.key, code: e.code, meta: e.metaKey, ctrl: e.ctrlKey, shift: e.shiftKey, alt: e.altKey },
+      api.platform === 'darwin'
+    ) &&
+    e.stopPropagation();
   const emptyOf = (which: Section['empty']) =>
     which === 'code' ? (
       <div className="layers-empty" role="none">
