@@ -411,8 +411,9 @@ function formatBlockHere(cmd, on) {
     const s = getSelection();
     const b = s.rangeCount ? coveredBlocks(s.getRangeAt(0))[0] : null;
     if (!b || b.kind === 'li' || (on ? b.kind !== cmd : b.kind === cmd)) return;
-    // The whole block: from a caret the browser would change only its line, a line break ending the rest.
-    if (b.block.nodeType === 1) {
+    // The whole block: from a caret the browser would change only its line, a line break ending the rest. Not one that
+    // holds blocks of its own (a list in a quote), which the command would reach too.
+    if (b.block.nodeType === 1 && ![...b.block.querySelectorAll('*')].some((c) => BLOCK_CHILD.test(c.tagName) || c.tagName === 'LI')) {
       const whole = document.createRange();
       whole.selectNodeContents(b.block);
       s.removeAllRanges();
@@ -452,12 +453,16 @@ function toggleBlock(cmd, on) {
   const ends = [
     [r.startContainer, r.startOffset],
     [r.endContainer, r.endOffset]
-  ].map(([node, offset]) => ({ n: offsetIn(el, node, offset), after: !(node.nodeType === 3 && offset > 0) }));
+  ].map(([node, offset], i) => ({
+    n: offsetIn(el, node, offset),
+    // A caret keeps to the words before it; a selection's start between two blocks is in the block after.
+    after: offset === 0 || (node.nodeType !== 3 && i === 0 && !r.collapsed)
+  }));
   const backward = bridge.toolbar.backward;
   if (r.collapsed) formatBlockHere(cmd, on);
   else {
     // A point one character into each block's first covered words: the blocks change, their words don't.
-    for (const at of coveredBlocks(r).map((b) => (b.kind === 'li' ? null : offsetIn(el, b.node, 1)))) {
+    for (const at of coveredBlocks(r).map((b) => (b.kind === 'li' || b.node.nodeType !== 3 ? null : offsetIn(el, b.node, 1)))) {
       if (at === null) continue;
       caretAt(el, at);
       formatBlockHere(cmd, on);

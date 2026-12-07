@@ -634,6 +634,24 @@ describe.skipIf(!browserInstalled)('the formatting toolbar while rich text is ed
     expect(await button('Remove item').isHidden()).toBe(true);
   });
 
+  it('keeps a caret at the end of a block before a list there, and leaves a list inside a quote alone', async () => {
+    await setRich('<p>One</p><ul class="so-rich--bullet"><li>Keep</li></ul>');
+    await beginEdit('r');
+    await frame.evaluate(`getSelection().collapse(document.querySelector('[data-so-node="r"] p'), 1)`);
+    await button('Heading 3').click();
+    await expect.poll(rich).toBe('<h3>One</h3><ul class="so-rich--bullet"><li>Keep</li></ul>');
+    expect(await frame.evaluate(`getSelection().anchorNode.textContent`)).toBe('One');
+    expect(await button('Remove item').isHidden()).toBe(true);
+    await post('commitTextEdit', {});
+    await setRich('<blockquote><ul class="so-rich--bullet"><li>Keep</li></ul>Tail</blockquote>');
+    await beginEdit('r');
+    await select('Tail', 2);
+    await button('Heading 3').click();
+    await expect.poll(rich).toContain('<li>Keep</li>');
+    expect(await rich()).toMatch(/<ul class="so-rich--bullet"><li>Keep<\/li><\/ul>/);
+    expect(await rich()).toMatch(/<h3>Tail<\/h3>/);
+  });
+
   it('shows the block the caret is in as Edit text leaves it, at the end of the text', async () => {
     // The page's own markup ends with a comment where Svelte renders a list of blocks.
     await setRich('<p>First</p><h3>Last heading</h3><!---->');
