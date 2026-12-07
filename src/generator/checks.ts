@@ -2443,7 +2443,8 @@ const FOUNDATION_GATES: Record<string, Record<string, (c: GateContext) => boolea
     'items.time': (c) => !c.hidden(['item', 'time']),
     'items.title': (c) => !c.hidden(['item', 'title']),
     'items.details': (c) => !c.hidden(['item']),
-    'items.place': (c) => !c.hidden(['item'])
+    'items.place': (c) => !c.hidden(['item']),
+    actionLabel: (c) => !c.hidden(['action'])
   },
   'block.testimonial': { initials: ({ state, props }) => !shown(props.portrait, state) }
 };

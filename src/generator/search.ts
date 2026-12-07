@@ -323,7 +323,9 @@ function shownWords(
           props.lead,
           ...days.flatMap((d) => [d.label, ...d.items.flatMap((it) => [it.time, it.title, it.details, it.place])]),
           // Its button, unless it goes nowhere or the placement hides it, as the site leaves it out.
-          !codePartsHidden(def, n, ['action']) && resolveLink(props.actionLink as LinkValue | undefined, { state }) ? props.actionLabel : ''
+          !codePartsHidden(def, n, ['root', 'action']) && resolveLink(props.actionLink as LinkValue | undefined, { state })
+            ? props.actionLabel
+            : ''
         ]);
       } else if (dataTable) add(extras, reportId, tableWords(props.table));
     }

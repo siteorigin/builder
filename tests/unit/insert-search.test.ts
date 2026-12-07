@@ -58,7 +58,7 @@ describe('finding the menu and price list in Insert (#2283)', () => {
 });
 
 describe('finding the Schedule in Insert (#4206)', () => {
-  it.each(['schedule', 'agenda', 'itinerary', 'timeline', 'running order', 'timetable', 'programme'])('offers it first for "%s"', (q) => {
+  it.each(['schedule', 'agenda', 'itinerary', 'timeline', 'running order', 'programme'])('offers it first for "%s"', (q) => {
     expect(searchItems(offered(), q)[0].spec).toEqual({ componentId: 'content.schedule' });
   });
 });

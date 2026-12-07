@@ -763,6 +763,19 @@ describe('reporting buttons without a destination', () => {
     expect(unlinkedAt(s1, owner, pricing.id).map((b) => b.link?.itemId)).toEqual(plans.slice(1).map((p) => p.id));
   });
 
+  it('reports a shipped Schedule’s button given words and no destination (#4206)', () => {
+    const s = fresh();
+    const def = s.components[installComponent(s, 'content.schedule')];
+    const schedule = place(s, def);
+    const owner = { kind: 'page' as const, id: s.site.homePageId };
+    // It ships without words for its button, so it shows none to report.
+    expect(unlinkedAt(s, owner, schedule.id)).toEqual([]);
+    schedule.props.actionLabel = 'Get tickets';
+    expect(unlinkedAt(s, owner, schedule.id).map((b) => [b.link, b.hide])).toEqual([[{ prop: 'actionLink' }, { prop: 'actionLabel' }]]);
+    schedule.props.actionLink = { type: 'url', target: 'https://tickets.example.com/' };
+    expect(unlinkedAt(s, owner, schedule.id)).toEqual([]);
+  });
+
   it('reports a shipped Pricing comparison’s plan actions, leaving out a third or fourth plan with no name', () => {
     const s = fresh();
     const def = s.components[installComponent(s, 'pricing.compare')];

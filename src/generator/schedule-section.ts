@@ -39,7 +39,8 @@ export const isScheduleSection = (def: ComponentDefinition): boolean => def.comp
 
 /** What a placement of it shows with these effective values, less the parts the placement hides at every size. */
 export function scheduleSection(def: ComponentDefinition, props: Readonly<Record<string, unknown>>, n: InstanceNode): ScheduleSection {
-  const hidden = (...parts: string[]) => codePartsHidden(def, n, parts);
+  // Each part inside the section, so hiding the section at some sizes and the part at the others hides it at all.
+  const hidden = (...parts: string[]) => codePartsHidden(def, n, ['root', ...parts]);
   const schema = def.properties.items;
   const fields = schema?.type === 'list' ? schema.fields : {};
   // A row's value the placement never set is its field's default, as the site fills it in; a list handed in by the

@@ -25,7 +25,7 @@ function withSchedule(props: Record<string, unknown> = {}) {
       type: 'node.insert',
       owner,
       componentId: 'content.schedule',
-      props: { eyebrow: '', heading: 'Late programme', lead: '', items: ITEMS, ...props }
+      props: { eyebrow: 'Programme', heading: 'Late programme', lead: 'All in the garden', items: ITEMS, ...props }
     } as EditOperation
   ]);
   const home = r.state.pages[r.state.site.homePageId];
@@ -45,6 +45,7 @@ describe('the Schedule outside its code (#4206)', () => {
     const md = markdown(withSchedule().state);
     const depth = (words: string) => new RegExp(`(#+) ${words}\\n`).exec(md)![1].length;
     expect(depth('Sunday')).toBe(depth('Late programme') + 1);
+    expect(md).toMatch(/Programme\n\n#+ Late programme\n\nAll in the garden\n\n#+ Saturday\n/);
     expect(md).toMatch(
       /\n#+ Saturday\n\n- \*\*23:30\*\* — Last set Bring a coat \(Garden\)\n\n#+ Sunday\n\n- \*\*00:15\*\* — Silent disco\n\n- \*\*After the talk\*\* — Questions \(Bar\)\n\n#+ saturday\n\n- \*\*23:45\*\* — Encore/
     );
@@ -52,7 +53,9 @@ describe('the Schedule outside its code (#4206)', () => {
 
   it('gives the site’s search every word it shows, in the order the page shows them', () => {
     expect(searched(withSchedule().state)).toEqual([
+      'Programme',
       'Late programme',
+      'All in the garden',
       'Saturday',
       '23:30',
       'Last set',
@@ -73,9 +76,32 @@ describe('the Schedule outside its code (#4206)', () => {
   it('writes its button only where it goes somewhere', () => {
     expect(searched(withSchedule({ actionLabel: 'Get tickets' }).state)).not.toContain('Get tickets');
     expect(markdown(withSchedule({ actionLabel: 'Get tickets' }).state)).not.toContain('Get tickets');
-    const linked = withSchedule({ actionLabel: 'Get tickets', actionLink: { type: 'url', target: 'https://tickets.test/' } }).state;
+    const {
+      state: linked,
+      owner,
+      node
+    } = withSchedule({
+      actionLabel: 'Get tickets',
+      actionLink: { type: 'url', target: 'https://tickets.test/' }
+    });
     expect(searched(linked).at(-1)).toBe('Get tickets');
     expect(markdown(linked)).toContain('[Get tickets](https://tickets.test/)');
+    // Hidden by its placement, at every size or by the section on a phone and the button on the larger sizes.
+    const split = applyOperations(
+      linked,
+      [
+        ['root', 'phone'],
+        ['action', 'tablet'],
+        ['action', 'desktop']
+      ].map(
+        ([partId, scope]) =>
+          ({ type: 'node.setStyle', owner, nodeId: node.id, partId, scope, property: 'hidden', value: true }) as EditOperation
+      )
+    ).state;
+    for (const s of [hide(linked, owner, node.id, 'action'), split]) {
+      expect(searched(s)).not.toContain('Get tickets');
+      expect(markdown(s)).not.toContain('Get tickets');
+    }
   });
 
   it('lists its heading and each run’s day in the page’s outline, one level below it', () => {
@@ -96,6 +122,9 @@ describe('the Schedule outside its code (#4206)', () => {
     const untimed = hide(state, owner, node.id, 'time');
     expect(searched(untimed)).not.toContain('23:30');
     expect(markdown(untimed)).toContain('- Last set Bring a coat (Garden)');
+    const untitled = hide(state, owner, node.id, 'title');
+    expect(searched(untitled)).not.toContain('Last set');
+    expect(markdown(untitled)).toContain('- **23:30** Bring a coat (Garden)');
     const undated = hide(state, owner, node.id, 'day');
     expect(
       headingOutline(undated, owner.id)
