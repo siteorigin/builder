@@ -71,6 +71,8 @@ export interface SampledImage {
   copyWidths?: number[];
   /** Some of it is on the first screen. */
   inView: boolean;
+  /** How the browser loads it: `lazy` only when the image's `loading` is lazy, else it is fetched eagerly. */
+  loading: 'lazy' | 'eager';
 }
 
 /**
@@ -100,6 +102,7 @@ export type PerformanceCode =
   | 'PERF_SIZES_MISMATCH'
   | 'PERF_IMAGE_OVERSIZED'
   | 'PERF_IMAGE_UNDERSIZED'
+  | 'PERF_OFFSCREEN_EAGER'
   | 'PERF_PAGE_UNMEASURED'
   | 'PERF_CACHE_NO_RULE'
   | 'PERF_CACHE_SHORT'
@@ -320,10 +323,22 @@ export function pagePerformance(
   // each sizes and width that gives it there (so one the website writes never hides one the author does).
   const seenFiles = new Set<string>();
   const seenSizes = new Set<string>();
+  const seenEager = new Set<string>();
   for (const img of sample.images) {
     const space = `${img.url} ${Math.round(img.neededWidth)}`;
     const size = bytesOf.has(img.url) ? ` (${bytesText(bytesOf.get(img.url)!)})` : '';
     const name = fileName(img.url);
+    // Below the first screen, a picture the page does not load lazily is downloaded before the visitor can see it.
+    if (!img.inView && img.loading !== 'lazy' && !seenEager.has(img.url)) {
+      seenEager.add(img.url);
+      findings.push({
+        code: 'PERF_OFFSCREEN_EAGER',
+        severity: 'warning',
+        route,
+        message: `${name}${size} is below the first screen on ${route} but loads eagerly, so visitors download it before they scroll to it. Setting its loading to lazy would leave that bandwidth to the first screen.`,
+        ...at(img.url)
+      });
+    }
     const needed = img.neededWidth * PERFORMANCE_VIEWPORT.deviceScaleFactor;
     let fileWidth = img.fileWidth;
     // Judged by the copy a sizes that fitted would choose, not the one the browser chose (see below).

@@ -35,6 +35,7 @@ const image = (url: string, at: Partial<SampledImage> = {}): SampledImage => ({
   slotWidth: 600,
   sizes: '(min-width: 48rem) 600px, 100vw',
   inView: true,
+  loading: 'eager',
   ...at
 });
 const sample = (over: Partial<PageSample> = {}): PageSample => ({
@@ -320,6 +321,28 @@ describe('a page’s part of the performance report', () => {
     expect(
       codes(sample({ images: [image('/assets/a.jpg', { neededWidth: 300, fileWidth: null, slotWidth: null, sizes: null })] }))
     ).toEqual([]);
+  });
+
+  it('warns of a picture below the first screen that loads eagerly, once, with its file, size and route (#4554)', () => {
+    const below = image('/assets/foot-640.jpg', { inView: false, loading: 'eager', slotWidth: null, sizes: null, fileWidth: null });
+    const s = sample({
+      resources: [file('/', 'html', 4000), file('/assets/foot-640.jpg', 'images', 54_000)],
+      images: [below, below]
+    });
+    const found = pagePerformance('/about/', 'About', s).findings.filter((f) => f.code === 'PERF_OFFSCREEN_EAGER');
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ severity: 'warning', route: '/about/', url: '/assets/foot-640.jpg' });
+    expect(found[0].message).toContain('foot-640.jpg');
+    expect(found[0].message).toContain('/about/');
+    expect(found[0].message).toMatch(/\d+(\.\d+)? ?(KB|kB|KiB)/i);
+  });
+
+  it('never flags a first-screen picture or a lazy one as eager offscreen (#4554)', () => {
+    const only = (at: Partial<SampledImage>) => codes(sample({ images: [image('/assets/a.jpg', { slotWidth: null, sizes: null, fileWidth: null, ...at })] }));
+    expect(only({ inView: true, loading: 'eager' })).not.toContain('PERF_OFFSCREEN_EAGER');
+    expect(only({ inView: false, loading: 'lazy' })).not.toContain('PERF_OFFSCREEN_EAGER');
+    expect(only({ inView: true, loading: 'lazy' })).not.toContain('PERF_OFFSCREEN_EAGER');
+    expect(only({ inView: false, loading: 'eager' })).toContain('PERF_OFFSCREEN_EAGER');
   });
 
   it('shows another host’s files by their host and kind of file alone, and the website’s own without a query', () => {
