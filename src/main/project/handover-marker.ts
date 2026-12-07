@@ -20,7 +20,7 @@ const TEXT = 'SiteOrigin Builder saves this project as it was handed over, then 
 export async function markHandover(dir: string): Promise<void> {
   // A folder by the mark's name (a ZIP can hold one) is replaced too, rather than stopping the unpacking.
   await fs.rm(join(dir, HANDOVER_MARKER), { recursive: true, force: true });
-  await atomicWrite(join(dir, HANDOVER_MARKER), TEXT);
+  await atomicWrite(join(dir, HANDOVER_MARKER), TEXT, { replaceEntry: true });
 }
 
 /** Whether the project in `dir` is marked: by a plain file only, never a link or a folder of that name. */
@@ -48,6 +48,7 @@ export async function stampHandover(dir: string, contents: Iterable<readonly [st
   const path = join(dir, HANDOVER_MARKER);
   const noted = STAMP.exec(await fs.readFile(path, 'utf8'))?.[1];
   if (noted) return noted === digest;
-  await atomicWrite(path, `${TEXT}documents: ${digest}\n`).catch(() => clearHandoverMark(dir));
+  // The mark is the app's own: a link in its place (a project can come with one) is replaced, never written through.
+  await atomicWrite(path, `${TEXT}documents: ${digest}\n`, { replaceEntry: true }).catch(() => clearHandoverMark(dir));
   return true;
 }

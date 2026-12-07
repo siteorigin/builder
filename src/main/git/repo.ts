@@ -22,7 +22,7 @@ import { basename, dirname, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { constants as zlibConstants, createDeflate, deflateSync, inflateSync } from 'node:zlib';
 import git from 'isomorphic-git';
-import { eachAtMost, ensureDir, renameReplacing, safeJoinLooking, syncDir } from '../project/fsutil';
+import { eachAtMost, ensureDir, RenameConflict, renameReplacing, safeJoinLooking, syncDir } from '../project/fsutil';
 import { openRegularFile, readAtMost } from '../regular-file';
 import { HOST, repoFs, TMP_PREFIX, type Fault, type RepoFs } from './fs';
 import {
@@ -1306,7 +1306,11 @@ export function openRepo(root: string, opts: RepoOptions = {}): Repo {
             const actual = await readRef(ref);
             if (actual !== expected) throw new GitError('conflict', 'The branch moved since it was read; it was not moved again.', actual);
             check(token);
-            await renameReplacing(lock, path);
+            // The branch saved by another program while the rename waited to try again: moved since it was read.
+            await renameReplacing(lock, path).catch(async (e: unknown) => {
+              if (!(e instanceof RenameConflict)) throw e;
+              throw new GitError('conflict', 'The branch moved since it was read; it was not moved again.', await readRef(ref));
+            });
             renamed = true;
             if (opts.fault) await opts.fault('ref-renamed', path);
             try {

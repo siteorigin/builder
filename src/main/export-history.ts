@@ -174,7 +174,10 @@ export async function readExportHistory(path: string): Promise<{ history: Export
 export async function writeExportHistory(path: string, history: ExportHistory): Promise<boolean> {
   const dir = await fs.lstat(dirname(path)).catch(() => null);
   if (!dir?.isDirectory()) return false;
-  return atomicWrite(path, toJson({ exports: keptExports(history.exports), ...(history.website ? { website: history.website } : {}) }));
+  // A link there is no history of this app's (readExportHistory): it is replaced, never written through.
+  return atomicWrite(path, toJson({ exports: keptExports(history.exports), ...(history.website ? { website: history.website } : {}) }), {
+    replaceEntry: true
+  });
 }
 
 /** The exports as they are kept: the newest few, without the opening's preview or the browser check it reruns. */

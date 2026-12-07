@@ -29,6 +29,7 @@ import {
   atomicWrite,
   FolderPass,
   inBatches,
+  landingDir,
   type Looked,
   readIfExists,
   removeDurable,
@@ -1356,7 +1357,9 @@ export async function recoverJournal(
       session.holdConflict(w.path, contents.get(w.path)!, 'Changed outside SiteOrigin Builder while a save was interrupted.');
       continue;
     }
-    await atomicWrite(safeJoin(session.dir, w.path), contents.get(w.path)!);
+    // One it may not replace as it is now (read-only, say) stops the opening with that refusal, the journal kept, so
+    // reopening once it can be replaced finishes the save (and an AI run's rollback after it) as it was.
+    await atomicWrite(safeJoin(session.dir, w.path), contents.get(w.path)!, { within: session.dir });
     replayed?.add(w.path);
   }
   // Sources are deleted before the definitions that name them, so a definition already gone while its source is
@@ -1705,7 +1708,11 @@ export async function recoverInterruptedRun(session: ConflictsHost, strict = fal
  */
 export async function syncFoldersOf(session: ConflictsHost, paths: string[]) {
   const dirs = new Set<string>();
-  for (const p of paths)
-    for (let d = dirname(safeJoin(session.dir, p)); d.startsWith(session.dir) && !dirs.has(d); d = dirname(d)) dirs.add(d);
+  for (const p of paths) {
+    const abs = safeJoin(session.dir, p);
+    for (let d = dirname(abs); d.startsWith(session.dir) && !dirs.has(d); d = dirname(d)) dirs.add(d);
+    // A link written through put its file in the folder of the file it leads to: that folder took the rename.
+    dirs.add(await landingDir(abs, session.dir));
+  }
   for (const dir of dirs) if (existsSync(dir)) await syncDir(dir);
 }

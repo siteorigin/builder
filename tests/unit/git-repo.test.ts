@@ -11,6 +11,7 @@
 import { createHash } from 'node:crypto';
 import {
   existsSync,
+  promises as fsp,
   linkSync,
   lstatSync,
   mkdirSync,
@@ -26,7 +27,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { deflateSync } from 'node:zlib';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { openRepo, type RepoOptions } from '../../src/main/git/repo';
 import { GitError, VERSIONS_BRANCH, type FileInput, type Identity } from '../../src/main/git/protocol';
 import { HOST, type FaultPoint } from '../../src/main/git/fs';
@@ -677,6 +678,34 @@ describe('moving a branch', () => {
     await moving;
     expect(await setup.resolveRef(VERSIONS_BRANCH)).toBe(a);
     expect(lockFiles()).toEqual([]);
+    expect(existsSync(refLock())).toBe(false);
+  });
+
+  it('calls the branch moved when another program saves it while its move waits to be tried again (#4571)', async () => {
+    const repo = openRepo(root);
+    await repo.init();
+    const a = await snapshot(repo);
+    const b = await snapshot(repo, [{ path: 'b', bytes: text('b') }], [a]);
+    const c = await snapshot(repo, [{ path: 'c', bytes: text('c') }], [a]);
+    await repo.advanceRef(VERSIONS_BRANCH, a, null);
+    const ref = refLock().slice(0, -'.lock'.length);
+    const rename = fsp.rename.bind(fsp);
+    let held = 0;
+    const spy = vi.spyOn(fsp, 'rename').mockImplementation(async (from, to) => {
+      if (to === ref && held++ === 0) {
+        // Another Git moves the branch while this rename is held for a moment.
+        writeFileSync(ref, `${c}\n`);
+        throw Object.assign(new Error('EBUSY: resource busy or locked, rename'), { code: 'EBUSY' });
+      }
+      return rename(from, to);
+    });
+    try {
+      await expect(repo.advanceRef(VERSIONS_BRANCH, b, a)).rejects.toMatchObject({ code: 'conflict', actual: c });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(held).toBe(1);
+    expect(await openRepo(root).resolveRef(VERSIONS_BRANCH)).toBe(c);
     expect(existsSync(refLock())).toBe(false);
   });
 

@@ -3,7 +3,7 @@
  * other for them.
  */
 import { app } from 'electron';
-import { existsSync } from 'node:fs';
+import { existsSync, lstatSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import type { ExportBrowserCheck, ExportNote, ExportResult, ExportStage } from '@shared/api';
 import type { ProjectState } from '@shared/types';
@@ -13,7 +13,7 @@ import type { ExportedVersion } from '../project/session';
 import type { RemoteBinding } from '../remote/binding';
 import type { StagedServerBuild } from '../hosting/provider';
 import type { HostingPublishMode, HostingBinding } from '@shared/hosting';
-import { readIfExists, sha } from '../project/fsutil';
+import { readIfExists, realPath, sha } from '../project/fsutil';
 import { canonicalDir } from '../../runtime/policy';
 
 export const READ_ONLY = 'This project is read-only.';
@@ -124,10 +124,21 @@ export const sameBinding = (a: RemoteBinding, b: RemoteBinding) => a.id === b.id
 
 /**
  * Would writing `path` write into the folder `dir`? Compared by real path, since a linked parent folder can lead
- * back into the project. The entry itself is never resolved (a link there is what gets replaced), and parents that
- * do not exist yet are resolved through the nearest one that does.
+ * back into the project. Parents that do not exist yet are resolved through the nearest one that does. A link at the
+ * path itself counts both ways: a write that replaces it (a ZIP, a review sheet) puts a file where the link is, and one
+ * that follows it (atomicWrite) writes the file it leads to.
  */
 export function isInside(dir: string, path: string): boolean {
+  if (entryInside(dir, path)) return true;
+  try {
+    return lstatSync(path).isSymbolicLink() && entryInside(dir, realPath(path));
+  } catch {
+    // Nothing there, or a link that leads nowhere, which no write follows.
+    return false;
+  }
+}
+
+function entryInside(dir: string, path: string): boolean {
   let probe = dirname(path);
   let rest = basename(path);
   while (!existsSync(probe) && dirname(probe) !== probe) {
