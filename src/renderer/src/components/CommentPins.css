@@ -51,6 +51,14 @@
     cursor: grabbing;
     opacity: 0.85;
   }
+  /* A marker pressed (CommentPins.tsx, Marker): the page's frame lets the pointer through until it is let go. */
+  html.pin-dragging .frame-box iframe {
+    pointer-events: none;
+  }
+  html.pin-dragging,
+  html.pin-dragging * {
+    cursor: grabbing !important;
+  }
   .comment-pin.cropping {
     animation: comment-pin-busy 1s ease-in-out infinite alternate;
   }

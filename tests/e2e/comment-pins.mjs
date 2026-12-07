@@ -147,12 +147,46 @@ try {
   await editor().waitFor({ state: 'detached' });
   assert.match(await markers().first().getAttribute('aria-label'), /Make the heading shorter/);
 
+  step('dragged onto the lead paragraph, the pin moves there with its words, and its crop is taken again');
+  const from = await markers().first().boundingBox();
+  const to = await (
+    await frame
+      .getByText(/designs homes and small workplaces/)
+      .first()
+      .elementHandle()
+  ).evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return { x: r.x + r.width / 3, y: r.y + r.height / 2 };
+  });
+  const iframe = await win.locator('.frame-box iframe').boundingBox();
+  const zoom = iframe.width / (await win.locator('.frame-box iframe').evaluate((el) => el.offsetWidth));
+  const target = { x: iframe.x + to.x * zoom, y: iframe.y + to.y * zoom };
+  await win.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await win.mouse.down();
+  await win.mouse.move(target.x, target.y, { steps: 8 });
+  assert.equal(await win.locator('.comment-pin.dragging').count(), 1, 'the marker follows the pointer');
+  await win.mouse.up();
+  await eventually(async () => assert.doesNotMatch(await markers().first().getAttribute('aria-label'), /^Pin 1 on Heading/));
+  assert.match(await markers().first().getAttribute('aria-label'), /^Pin 1 on .*Make the heading shorter/);
+  assert.equal(await editor().count(), 0, 'a drag opens nothing');
+  const marker = await markers().first().boundingBox();
+  assert.ok(Math.hypot(marker.x - target.x, marker.y + marker.height - target.y) < 40, 'the marker is where it was let go');
+  let movedCrop = null;
+  await eventually(() => {
+    const pins = workspace().commentPins?.pins ?? [];
+    assert.equal(pins.length, 1);
+    assert.notEqual(pins[0].target.nodeId === 'heading' && pins[0].target.partId === 'heading', true, 'anchored to another element');
+    movedCrop = pins[0].saved.crop?.id;
+    assert.match(movedCrop ?? '', /^s_[a-z0-9]{8}$/);
+    assert.notEqual(movedCrop, cropId, 'a new crop');
+  }, 15000);
+
   step('the pins are kept with the project and come back after a restart');
   await eventually(() => {
     const pins = workspace().commentPins?.pins ?? [];
     assert.equal(pins.length, 1);
     assert.equal(pins[0].saved.text, 'Make the heading shorter');
-    assert.equal(pins[0].saved.crop.id, cropId);
+    assert.equal(pins[0].saved.crop.id, movedCrop);
   });
   await app.close();
   allErrors.push(...errors);
@@ -167,7 +201,7 @@ try {
   await settled();
   await eventually(async () => assert.equal(await markers().count(), 1), 20000);
   assert.match(await markers().first().getAttribute('aria-label'), /Make the heading shorter/);
-  assert.ok(existsSync(cropFile), 'the opening’s tidy-up kept the pin’s crop');
+  assert.ok(existsSync(join(folder, `${movedCrop}.png`)), 'the opening’s tidy-up kept the pin’s crop');
 
   step('Send hands the pins to the AI as one message, with the crop beside the pin’s facts');
   const before = posts().length;

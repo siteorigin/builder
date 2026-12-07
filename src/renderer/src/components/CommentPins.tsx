@@ -122,10 +122,16 @@ function Marker({
   const dragged = useRef(false);
   const cropping = useStore((s) => !!s.pinCrops[pin.id]);
   const style: CSSProperties = { left: x, top: y, ...(drag ? { transform: `translate(${drag.dx}px, ${drag.dy}px)` } : {}) };
+  // While it is pressed, the page's frame lets the pointer through: over the page, the frame would take the moves and
+  // the release, which a marker's capture can't keep from it (Canvas.css, as a drag from Insert does).
+  const holding = (on: boolean) => document.documentElement.classList.toggle('pin-dragging', on);
+  useEffect(() => () => void (press.current && holding(false)), []);
   const down = (e: PointerEvent<HTMLButtonElement>) => {
     if (e.button !== 0) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     press.current = { x: e.clientX, y: e.clientY, id: e.pointerId, moved: false };
+    dragged.current = false;
+    holding(true);
   };
   const move = (e: PointerEvent<HTMLButtonElement>) => {
     const p = press.current;
@@ -138,8 +144,9 @@ function Marker({
   };
   const up = (e: PointerEvent<HTMLButtonElement>) => {
     const p = press.current;
-    press.current = null;
     if (!p || p.id !== e.pointerId) return;
+    press.current = null;
+    holding(false);
     if (!p.moved) return;
     dragged.current = true;
     // Let go over the page: the page says what is there, and the pin moves onto it; anywhere else it stays.
@@ -165,6 +172,7 @@ function Marker({
         onPointerMove={move}
         onPointerUp={up}
         onPointerCancel={() => {
+          if (press.current) holding(false);
           press.current = null;
           setDrag(null);
         }}
