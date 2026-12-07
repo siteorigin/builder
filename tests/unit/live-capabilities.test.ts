@@ -222,6 +222,9 @@ const HOST_ONLY_METHODS = [
   'ai.undoTurn',
   'ai.fixCode',
   'ai.cancelFix',
+  // Describing a library image sends its picture to the host's provider (#4262).
+  'ai.describeImage',
+  'ai.cancelDescribeImage',
   'on',
   'platform',
   'constructor',

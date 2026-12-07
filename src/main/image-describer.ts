@@ -52,6 +52,8 @@ export interface DescriberDeps {
   copy(dir: string, asset: AssetRecord, signal: AbortSignal): Promise<ModelCopyResult>;
   /** Null when a request may go to a model now, or why it may not (a test's request cap): asked just before each one. */
   admit(): string | null;
+  /** The local models' profiles, which say which is fine-tuned for Builder (the app's own when omitted). */
+  profiles?: Parameters<typeof describerPlan>[1];
 }
 
 /** What a description is told by its caller: its ID (an editor request), a signal of its own, and whether its project is still the one open. */
@@ -110,7 +112,7 @@ export function createImageDescriber(deps: DescriberDeps) {
     const signal = ctl.signal;
     const facts = await deps.facts();
     if (signal.aborted) return CANCELLED;
-    const plan = describerPlan(facts);
+    const plan = describerPlan(facts, deps.profiles);
     if ('unavailable' in plan) return { ok: false as const, reason: 'unavailable' as const, ...plan };
     // The copy is made while a model is opened: it is needed whichever one takes it.
     const copying = deps.copy(target.dir, target.asset, signal);
