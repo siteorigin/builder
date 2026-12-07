@@ -6,7 +6,8 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { EditOperation } from '@shared/ops';
-import type { ProjectState } from '@shared/types';
+import type { ComponentDefinition, ProjectState } from '@shared/types';
+import { defFile } from '@shared/component-paths';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { EngineError } from '@engine/tree';
@@ -21,6 +22,11 @@ import { readCsvTable } from '@shared/record-table';
 import { planRecordImport, suggestMapping } from '@pipeline/record-import';
 import { calendarDateTime, fieldValue as syncedValue } from '../../src/main/sources/mapping';
 import { fieldKinds } from '../../src/main/sources/sync';
+import { entryBriefOf } from '@pipeline/editorial-entries';
+import { fieldValueSchema } from '@shared/editorial/content';
+import { executeTool, type ToolHost } from '@agent/tools';
+import type { AuthorityGrants } from '@agent/scope';
+import { collectionGrantRefusal } from '@shared/collection-grant';
 
 const apply = (s: ProjectState, ops: EditOperation[]) => applyOperations(s, ops).state;
 
@@ -138,14 +144,15 @@ describe('a date field that includes a time', () => {
     expect(page).toContain('<time datetime={"2027-05-14T19:30"}>{"May 14, 2027 at 7:30 PM"}</time>');
     expect(page).toContain('<time datetime={"2027-05-14"}>{"May 14, 2027"}</time>');
     const index = files.get('src/routes/events/+page.svelte')!;
-    expect(index).toContain('<dd><time datetime={"2027-05-14T19:30"}>{"May 14, 2027 at 7:30 PM"}</time></dd>');
+    expect(index).toContain('<dd><time datetime="2027-05-14T19:30">{"May 14, 2027 at 7:30 PM"}</time></dd>');
     const c = s.collections.events;
     expect(recordFacts(s, c, c.entries.en_fair)).toEqual([
       { label: 'Starts', value: 'May 14, 2027 at 7:30 PM', datetime: '2027-05-14T19:30' },
       { label: 'Ends', value: 'May 14, 2027', datetime: '2027-05-14' },
       { label: 'Venue', value: 'Mill Hall' }
     ]);
-    const graph = documentGraph(publishedState(s), { kind: 'entry', collectionId: 'events', entryId: 'en_fair' })!;
+    const withUrl = apply(s, [{ type: 'site.update', baseUrl: 'https://example.com' } as EditOperation]);
+    const graph = documentGraph(publishedState(withUrl), { kind: 'entry', collectionId: 'events', entryId: 'en_fair' })!;
     expect(graph['@graph'].find((n) => n['@type'] === 'Event')).toMatchObject({
       startDate: '2027-05-14T19:30',
       location: { '@type': 'Place', name: 'Mill Hall' }
@@ -154,13 +161,25 @@ describe('a date field that includes a time', () => {
 
   it('takes a text’s own date and time as its <time>, and says when one is no date the clock has', () => {
     const s = structuredClone(events());
-    const page = s.pages[s.site.homePageId];
-    const text = Object.values(page.nodes).find((n) => n.kind === 'text' && !n.rich && typeof n.text === 'string')!;
-    Object.assign(text, { datetime: '2027-05-14T19:30' });
+    const def: ComponentDefinition = {
+      schemaVersion: 1,
+      id: 'project.doors',
+      componentId: 'project.doors',
+      contractVersion: 1,
+      kind: 'managed',
+      owner: 'project',
+      name: 'Doors open',
+      description: '',
+      category: 'custom',
+      tags: [],
+      properties: {},
+      parts: { root: { nodeId: 'root', label: 'Root' } },
+      tree: { rootIds: ['root'], nodes: { root: { id: 'root', kind: 'text', tag: 'p', text: 'Doors open', datetime: '2027-05-14T19:30' } } }
+    };
+    s.components[def.id] = def;
     expect(validateState(s).filter((d) => d.code === 'DATETIME_INVALID')).toEqual([]);
-    const home = generateProject(publishedState(s)).get('src/routes/+page.svelte')!;
-    expect(home).toContain(`<time datetime={"2027-05-14T19:30"}>{${JSON.stringify((text as { text: string }).text)}}</time>`);
-    Object.assign(text, { datetime: '2027-05-14T25:00' });
+    expect(generateProject(s).get(defFile(def))).toContain('<time datetime={"2027-05-14T19:30"}>{"Doors open"}</time>');
+    (def.tree!.nodes.root as { datetime?: string }).datetime = '2027-05-14T25:00';
     expect(
       validateState(s)
         .filter((d) => d.code === 'DATETIME_INVALID')
@@ -211,3 +230,101 @@ describe('a date and time brought in from elsewhere', () => {
       expect(calendarDateTime(bad), bad).toBeUndefined();
   });
 });
+
+describe('a date and time written by a writer or the assistant', () => {
+  it('offers a writer’s brief the time, checks a value by it, and notices the setting changing', () => {
+    const s = events();
+    const brief = entryBriefOf(s, { assignmentId: 'as_1', title: 'Add the fair', instructions: '', collectionId: 'events' });
+    const starts = brief.fields.find((f) => f.name === 'starts')!;
+    const ends = brief.fields.find((f) => f.name === 'ends')!;
+    expect(starts).toMatchObject({ kind: 'date', time: true });
+    expect(ends).not.toHaveProperty('time');
+    expect(fieldValueSchema(starts).safeParse('2027-05-14T19:30').success).toBe(true);
+    expect(fieldValueSchema(starts).safeParse('2027-05-14').success).toBe(true);
+    expect(fieldValueSchema(starts).safeParse('2027-05-14T25:00').success).toBe(false);
+    expect(fieldValueSchema(ends).safeParse('2027-05-14T19:30').success).toBe(false);
+  });
+
+  it('lets the assistant make a date field with a time, and fill it, but leaves turning it off to the author', async () => {
+    const { h, now } = toolHost(createStarterState('business', 'Riverside Studio', false));
+    const made = await executeTool(
+      'define_collection',
+      JSON.stringify({
+        action: 'create',
+        collectionId: 'classes',
+        name: 'Classes',
+        kind: 'structured',
+        pages: { detail: true, archive: true },
+        fields: [
+          { name: 'starts', type: 'date', time: true },
+          { name: 'title2', type: 'string', time: true }
+        ]
+      }),
+      h,
+      'call_1'
+    );
+    expect(made.ok).toBe(false);
+    expect(JSON.stringify(made.content)).toMatch(/only a date field has a time of day/);
+    const ok = await executeTool(
+      'define_collection',
+      JSON.stringify({
+        action: 'create',
+        collectionId: 'classes',
+        name: 'Classes',
+        kind: 'structured',
+        pages: { detail: true, archive: true },
+        fields: [{ name: 'starts', type: 'date', time: true }]
+      }),
+      h,
+      'call_2'
+    );
+    expect(ok.ok, JSON.stringify(ok.content)).toBe(true);
+    expect(now().collections.classes.settings.fields.starts).toMatchObject({ type: 'date', time: true });
+    const wrote = await executeTool(
+      'upsert_collection_entry',
+      JSON.stringify({ collectionId: 'classes', title: 'Life drawing', values: [{ field: 'starts', value: '2027-05-14T18:45' }] }),
+      h,
+      'call_3'
+    );
+    expect(wrote.ok, JSON.stringify(wrote.content)).toBe(true);
+    expect(Object.values(now().collections.classes.entries)[0].values.starts).toBe('2027-05-14T18:45');
+    const off = await executeTool(
+      'define_collection',
+      JSON.stringify({ action: 'update', collectionId: 'classes', fields: [{ name: 'starts', type: 'date', time: false }] }),
+      h,
+      'call_4'
+    );
+    expect(off.ok).toBe(false);
+    expect(JSON.stringify(off.content)).toMatch(/the author changes it in the collection's settings/);
+    expect(now().collections.classes.settings.fields.starts).toMatchObject({ time: true });
+  });
+});
+
+/** A host over a project in memory that applies what a tool asks, within the collection grant it was given. */
+function toolHost(start: ProjectState) {
+  let state = start;
+  let revision = 1;
+  const h: ToolHost = {
+    state: () => state,
+    revision: () => revision,
+    diagnostics: () => [],
+    apply: async (ops, expected, _label, _key, grants?: AuthorityGrants) => {
+      if (expected !== revision) return { ok: false, revision, error: { code: 'STALE_REVISION', message: 'stale', recoverable: true } };
+      const grant = grants?.collectionWrite;
+      const refused = grant ? collectionGrantRefusal(ops, grant, state.collections) : 'no grant';
+      if (refused) return { ok: false, revision, error: { code: 'SCOPE_MISMATCH', message: refused, recoverable: true } };
+      try {
+        state = applyOperations(state, ops).state;
+        revision++;
+        return { ok: true, revision, results: [] };
+      } catch (e) {
+        return { ok: false, revision, error: { code: 'VALIDATION_FAILED', message: (e as Error).message, recoverable: true } };
+      }
+    },
+    compileAll: async () => [],
+    inspectLayout: async () => ({}),
+    ask: async () => '',
+    layoutLimit: () => null
+  };
+  return { h, now: () => state };
+}

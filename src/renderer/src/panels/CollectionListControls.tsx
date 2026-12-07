@@ -38,7 +38,7 @@ import { fieldFitProblem, normalizeConnection, rowFieldSchemas } from '@shared/c
 import { requiredGap, requiredKindFits } from '@shared/required';
 import { isEntryDateField, isLinkedForm } from '@shared/entry-fields';
 import { hasArchivePages } from '@shared/collections';
-import { formatCalendarDate, todayDate } from '@shared/dates';
+import { formatDateFieldValue, todayDate } from '@shared/dates';
 import { connectionProblem, loopCollection, loopProblem, queryCollectionOf } from '@engine/collection-sources';
 import { collectionBrowse } from '@shared/collection-browse';
 import { TEXT_LIMITS } from '@shared/text-limits';
@@ -231,7 +231,7 @@ function sentenceOf(c: QueryClause, field: FilterField | undefined, label: strin
     if (option) return option.label;
     // A value deleted from its field (an office, a department, an entry): said, never its stored key.
     if (field?.options) return 'a value no longer available';
-    if (field?.kind === 'date') return s === TODAY ? 'today' : formatCalendarDate(s, 'en');
+    if (field?.kind === 'date') return s === TODAY ? 'today' : formatDateFieldValue(s, 'en');
     return field?.kind === 'number' ? s : `“${s}”`;
   };
   const values = valuesOf(c).filter((v) => String(v ?? '').trim() !== '');
