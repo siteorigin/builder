@@ -26,7 +26,7 @@ import { styleWords, subjectWords, refTo, styleLabel, forLabel } from '../../lib
 import { useStore, getState, applyOps, setState, commitOps } from '../../store';
 import { Tooltip } from '../../components/Tooltip';
 import type { MenuItem } from '../../components/ui';
-import { isGridChild, designGridRef } from '../../lib/grid-child';
+import { isGridChild, isOrderedChild, designGridRef } from '../../lib/grid-child';
 import { StyleControls } from '../StyleControls';
 import { ConditionControls } from '../ConditionControls';
 import { UiStateSection, ClickActionSection, overlayOffered, OverlaySection } from '../InteractionControls';
@@ -163,8 +163,10 @@ export function DefinitionNodeInspector({
         })()
       : designLayers(def, node.id, { [look.axis]: look.variant })
     : undefined;
-  // Whether this element is in a grid as the canvas shows it, or in the look being styled.
-  const gridChild = isGridChild(state, designGridRef(selection, owner, node.id, studio || !!look), scope, look ?? undefined);
+  // Whether this element is in a grid, or a stack, as the canvas shows it, or in the look being styled.
+  const childRef = designGridRef(selection, owner, node.id, studio || !!look);
+  const gridChild = isGridChild(state, childRef, scope, look ?? undefined);
+  const orderedChild = isOrderedChild(state, childRef, scope, look ?? undefined);
   const lookInherited = lookLayers ? cascadeStyles(lookLayers.filter((l) => l.styles !== lookOption!.styles?.[node.id])) : undefined;
   // The look's preview renders only while the Inspector is on screen: a hidden one would prepare it again on every change.
   const inspecting = useStore((s) => s.dockOpen && s.rightTab === 'inspect');
@@ -530,6 +532,7 @@ export function DefinitionNodeInspector({
                     : styleSetFor(node)
                 }
                 gridChild={gridChild}
+                orderedChild={orderedChild}
                 grouped={inGroupAt(state, owner, node.id)}
                 properties={followable}
                 onNewProperty={canAddProperty ? followNew(look) : undefined}
@@ -581,6 +584,7 @@ export function DefinitionNodeInspector({
               tokens={tokens}
               allowed={(placedDef && partStyleControls(placedDef, 'root')) ?? styleSetFor(node)}
               gridChild={gridChild}
+              orderedChild={orderedChild}
               grouped={inGroupAt(state, owner, node.id)}
               layers={
                 placedDef?.kind === 'managed' && placedDef.tree
@@ -620,6 +624,7 @@ export function DefinitionNodeInspector({
               allowed={styleSetFor(node)}
               ownStates={ownStatesOf(node)}
               gridChild={gridChild}
+              orderedChild={orderedChild}
               grouped={inGroupAt(state, owner, node.id)}
               image={defImage}
               hoverPresets={presetsAt(state, owner, node, node.styles)}

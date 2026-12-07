@@ -80,7 +80,7 @@ import {
 import { STATE_LABEL, StatePicker, stateWhen } from './StatePicker';
 import { HoverPresetField, type HoverPresetsAt } from './HoverPresets';
 import { isSpacingRow, showSpacingHint } from '../lib/spacing-hint';
-import { styleRowGroups, withGridChildProps } from '../lib/grid-child';
+import { styleRowGroups, withChildProps } from '../lib/grid-child';
 
 type Size = Exclude<ResponsiveScope, 'base'>;
 const SIZES: Size[] = ['phone', 'tablet', 'desktop'];
@@ -506,6 +506,7 @@ export function StyleControls({
   image,
   wideColumns,
   gridChild,
+  orderedChild,
   layers,
   stored,
   states = true,
@@ -558,6 +559,8 @@ export function StyleControls({
   wideColumns?: boolean;
   /** The element sits directly in a grid at the edited size: its spans are offered and shown (see `isGridChild`). */
   gridChild?: boolean;
+  /** The element sits directly in a grid or stack at the edited size: Order is offered (see `isOrderedChild`). */
+  orderedChild?: boolean;
   /**
    * The design's rules under `styles` as stored, weakest first (see `designLayers`), so the values a hover, focus or
    * pressed state shows through include the design's and the chosen look's own states.
@@ -654,7 +657,7 @@ export function StyleControls({
   // Group states are offered inside a group, or where one already holds changes or a rule the element started with
   // (one taken away stays offered, for its reset).
   const groupOffered = !!states && (!!grouped || hasGroupStyles(styles) || hasGroupStyles(start));
-  const listed = withGridChildProps(allowed, !!gridChild);
+  const listed = withChildProps(allowed, !!gridChild, !!orderedChild);
   const candidates = listed?.length ? listed : STYLE_PROPS.map((p) => p.id);
   // Hover, focus and pressed states are offered where a property a state can change is, or where one is already set.
   const statesOffered =
@@ -737,7 +740,8 @@ export function StyleControls({
     own[id] !== undefined || [...rulesIn(styles, state), ...rulesIn(start, state)].some((sc) => sc?.[id] !== undefined);
   const relevant = (id: string) => {
     if (setAnywhere(id)) return true;
-    if (id === 'order') return false;
+    // Order moves only an item of a grid or stack.
+    if (id === 'order') return !!orderedChild;
     if (id === 'columns' || id === 'gridTemplate' || id === 'gridAutoFlow' || id === 'gridAutoRows') return grid;
     // Wrap is flex-wrap, which a grid ignores: it shows for a stack or row, or once set so it can be reset.
     if (id === 'wrap') return wrapApplies(layouts);

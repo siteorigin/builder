@@ -171,7 +171,9 @@ export const STYLE_PROPS: StylePropDef[] = [
     min: -10,
     max: 10,
     step: 1,
-    description: 'Visual order within its parent.'
+    integer: true,
+    description:
+      'Where this shows in its grid or stack: lower numbers come first, and anything not set is 0. Reading and keyboard order do not change.'
   },
   { id: 'wrap', label: 'Wrap', group: 'layout', kind: 'boolean' },
   {

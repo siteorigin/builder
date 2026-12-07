@@ -235,4 +235,36 @@ describe.skipIf(!browserInstalled)('starting styles in the Inspector (#4172)', {
       .toEqual({ layout: 'stack', gap: { token: 'space.md' } });
     await expect.poll(() => count().count()).toBe(0);
   });
+
+  it('offers Order on a column for Phone alone, with the per-size marks and reset, and not outside a grid or stack (#4134)', async () => {
+    const second = (s.pages[owner.id].nodes.n_columns01 as ElementNode).children[1];
+    await show(second);
+    // Shown with the Layout group closed, and nothing is changed yet.
+    const order = row('order').getByRole('textbox', { name: /^Order/ });
+    await expect.poll(() => order.count()).toBe(1);
+    await scopes().getByRole('radio', { name: 'Phone', exact: true }).click();
+    await order.fill('-1');
+    await order.press('Enter');
+    await expect.poll(async () => home(await project()).nodes[second].styles?.phone?.order).toBe(-1);
+    const stored = home(await project()).nodes[second].styles!;
+    expect([stored.base?.order, stored.tablet?.order, stored.desktop?.order]).toEqual([undefined, undefined, undefined]);
+    await expect
+      .poll(() =>
+        scopes()
+          .getByRole('radio', { name: /^Phone/ })
+          .locator('.style-scope-dot')
+          .count()
+      )
+      .toBe(1);
+    await row('order')
+      .getByRole('button', { name: /^Reset Order/ })
+      .click();
+    await expect.poll(async () => home(await project()).nodes[second].styles?.phone?.order).toBeUndefined();
+
+    // The Section sits in the page's own flow: no group of its Style offers it.
+    await show('n_section01');
+    await expect.poll(() => page.locator('.style-group').count()).toBeGreaterThan(0);
+    for (const toggle of await page.locator('.style-group-toggle[aria-expanded="false"]').all()) await toggle.click();
+    expect(await row('order').count()).toBe(0);
+  });
 });

@@ -4,8 +4,9 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { ComponentDefinition, ElementNode, ElementRef, InstanceNode, OwnerRef, ProjectState, ResponsiveScope } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
+import { generateProject } from '@generator/index';
 import { STYLE_PROPS, STYLE_PROP_MAP, partStyleControls, placementStyleControls, styleSetFor } from '@shared/styles';
-import { designGridRef, isGridChild, styleRowGroups, withGridChildProps } from '../../src/renderer/src/lib/grid-child';
+import { designGridRef, isGridChild, isOrderedChild, styleRowGroups, withChildProps } from '../../src/renderer/src/lib/grid-child';
 import { captureStyle, planStylePaste } from '../../src/renderer/src/lib/style-copy';
 import { restorePacks } from './fixtures/packs';
 import { registerManaged } from './fixtures/component-contract-designs';
@@ -104,9 +105,9 @@ describe('whether an element is a grid item', () => {
     expect(isGridChild(s.state, s.ref(root, { instancePath: [nested], partId: 'root' }), 'base')).toBe(true);
     const list = placementStyleControls(def, 'root', false)!;
     expect(list).not.toContain('columnSpan');
-    expect(withGridChildProps(list, true)).toEqual([...list, 'columnStart', 'columnSpan', 'rowSpan']);
-    expect(withGridChildProps(list, false)).toBe(list);
-    expect(withGridChildProps(undefined, true)).toBeUndefined();
+    expect(withChildProps(list, true, false)).toEqual([...list, 'columnStart', 'columnSpan', 'rowSpan']);
+    expect(withChildProps(list, false, false)).toBe(list);
+    expect(withChildProps(undefined, true, true)).toBeUndefined();
     // A section of the page itself has no grid around it.
     expect(isGridChild(s.state, s.ref(s.section), 'base')).toBe(false);
   });
@@ -441,7 +442,7 @@ describe('whether a list item’s own part style makes the box around its conten
 
 describe('the Inspector’s style rows for a grid item', () => {
   const rows = (allowed: string[] | undefined, gridChild: boolean, set: string[] = []) => {
-    const list = withGridChildProps(allowed, gridChild);
+    const list = withChildProps(allowed, gridChild, false);
     const props = list ? list.map((id) => STYLE_PROP_MAP[id]) : STYLE_PROPS;
     // As the Inspector decides what means something on an element that is no stack or grid itself.
     const containerOnly = [
@@ -579,5 +580,95 @@ describe('the Inspector’s style rows for a grid item', () => {
         .operations.map((o) => (o as { property: string }).property)
         .sort()
     ).toEqual(['columnStart', 'rowSpan']);
+  });
+});
+
+// Order is offered where it moves something: on an item of a grid or stack, at the size edited (#4134).
+describe('whether Order moves an element', () => {
+  it('does on an item of a Grid, a Stack or a Row, and not on one in the page’s own flow or a plain box', () => {
+    const s = site();
+    for (const primitive of ['grid', 'stack', 'row']) {
+      const box = s.insert({ parentId: s.section, slot: 'content', primitive });
+      const item = s.insert({ parentId: box, primitive: 'heading' });
+      expect(isOrderedChild(s.state, s.ref(item), 'phone'), primitive).toBe(true);
+      s.style(box, 'layout', 'block');
+      expect(isOrderedChild(s.state, s.ref(item), 'phone'), primitive).toBe(false);
+    }
+    expect(isOrderedChild(s.state, s.ref(s.section), 'base')).toBe(false);
+  });
+
+  it('follows the parent’s layout at the size edited, and any screen size under All sizes', () => {
+    const s = site();
+    const grid = s.insert({ parentId: s.section, slot: 'content', primitive: 'grid' });
+    const column = s.insert({ parentId: grid, primitive: 'stack' });
+    s.style(grid, 'layout', 'block', 'phone');
+    expect(isOrderedChild(s.state, s.ref(column), 'phone')).toBe(false);
+    expect(isOrderedChild(s.state, s.ref(column), 'tablet')).toBe(true);
+    expect(isOrderedChild(s.state, s.ref(column), 'base')).toBe(true);
+  });
+
+  it('does not on an element another box wraps, whose link takes the place in the stack', () => {
+    const s = site();
+    const stack = s.insert({ parentId: s.section, slot: 'content', primitive: 'stack' });
+    const card = s.insert({ parentId: stack, primitive: 'stack' });
+    expect(isOrderedChild(s.state, s.ref(card), 'base')).toBe(true);
+    s.apply({ type: 'node.update', owner: s.owner, nodeId: card, patch: { action: { type: 'url', url: 'https://example.com' } } });
+    expect(isOrderedChild(s.state, s.ref(card), 'base')).toBe(false);
+  });
+
+  it('is added to a design’s own list, without making it long or leading it', () => {
+    const ten = [
+      'paddingBlock',
+      'paddingInline',
+      'marginBlockStart',
+      'marginBlockEnd',
+      'maxWidth',
+      'color',
+      'background',
+      'radius',
+      'shadow',
+      'opacity'
+    ];
+    const props = withChildProps(ten, false, true)!.map((id) => STYLE_PROP_MAP[id]);
+    const groups = styleRowGroups(props, { relevant: () => true, setAnywhere: () => false });
+    expect(groups.every((g) => g.hidden === 0)).toBe(true);
+    expect(groups.at(-1)).toMatchObject({ g: 'layout', visible: [{ id: 'order' }] });
+    expect(withChildProps(ten, false, false)).toEqual(ten);
+  });
+
+  it('shows with the Layout group closed on a column, which leads with that group', () => {
+    const groups = styleRowGroups(
+      styleSetFor({ kind: 'element' })!.map((id) => STYLE_PROP_MAP[id]),
+      { relevant: () => true, setAnywhere: () => false, gridChild: true }
+    );
+    expect(groups.find((g) => g.g === 'layout')!.visible.map((p) => p.id)).toContain('order');
+  });
+
+  it('pastes onto a placement whose design lists other controls', () => {
+    const s = site();
+    const stack = s.insert({ parentId: s.section, slot: 'content', primitive: 'stack' });
+    const item = s.insert({ parentId: stack, primitive: 'stack' });
+    const nested = s.insert({ parentId: stack, componentId: 'layout.section' });
+    s.style(item, 'order', -1, 'phone');
+    const plan = planStylePaste(s.state, captureStyle(s.state, s.ref(item))!, s.ref(nested), 'every');
+    expect(plan.rows.find((r) => r.property === 'order')).toMatchObject({ status: 'change' });
+  });
+
+  it('takes only whole numbers, which are all a browser reads', () => {
+    const s = site();
+    const stack = s.insert({ parentId: s.section, slot: 'content', primitive: 'stack' });
+    expect(() => s.style(stack, 'order', -0.5)).toThrow(/whole number/);
+  });
+
+  it('writes a phone order for phones alone in the site’s stylesheet', () => {
+    const s = site();
+    const grid = s.insert({ parentId: s.section, slot: 'content', primitive: 'grid' });
+    s.insert({ parentId: grid, primitive: 'stack' });
+    const second = s.insert({ parentId: grid, primitive: 'stack' });
+    s.style(second, 'order', -1, 'phone');
+    const css = generateProject(s.state).get('src/lib/siteorigin/styles/site.css')!;
+    const media = css.indexOf('@media (max-width: 767.98px)');
+    expect(css.indexOf('order: -1')).toBeGreaterThan(media);
+    expect(css.match(/(?<![\w-])order: -1/g)).toHaveLength(1);
   });
 });

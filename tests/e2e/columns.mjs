@@ -73,6 +73,14 @@ const undo = () =>
     .locator('.toolbar')
     .getByRole('button', { name: /^Undo\b/ })
     .click();
+/** Shows the page at a size, once the canvas is that wide: under 768px for Phone, 1024px and up for Desktop. */
+const showAt = async (size) => {
+  await win.locator('.toolbar').getByRole('radio', { name: size, exact: true }).click();
+  await eventually(async () => {
+    const width = await frame.locator('body').evaluate(() => innerWidth);
+    assert.ok(size === 'Phone' ? width < 768 : width >= 1024, `the canvas shows ${size}: ${width}px`);
+  }, 15000);
+};
 
 try {
   step('Insert offers the column layouts below the theme’s sections, beside the Row and the Grid');
@@ -113,6 +121,32 @@ try {
   }, 30000);
   await win.screenshot({ path: join(OUT, 'two-columns.png') });
 
+  step('Style’s Order shows Column 2 first on phones alone, and leaves it in its place on desktop (#4134)');
+  await clickMiddle(at(right));
+  await eventually(async () => assert.equal(await selected(), 'Column 2 actions'), 10000);
+  await openInspector(win);
+  const style = win.locator('#dock-panel-inspect');
+  const section = style.locator('[data-section="prim-style"]');
+  if ((await style.getByRole('radiogroup', { name: 'Edit styles for' }).count()) === 0) await section.getByRole('button').first().click();
+  await showAt('Phone');
+  await style.getByRole('radiogroup', { name: 'Edit styles for' }).getByRole('radio', { name: 'Phone' }).click();
+  const order = style.locator('.style-row[data-prop="order"] input');
+  await order.fill('-1');
+  await order.press('Enter');
+  await eventually(async () => {
+    const [l, r] = [await boxOf(left), await boxOf(right)];
+    assert.ok(r.y + r.height <= l.y + 2, `Column 2 is above Column 1 on a phone: ${JSON.stringify([l, r])}`);
+  }, 30000);
+  await win.screenshot({ path: join(OUT, 'column-2-first-on-phone.png') });
+  await showAt('Desktop');
+  await eventually(async () => {
+    const [l, r] = [await boxOf(left), await boxOf(right)];
+    assert.ok(Math.abs(l.y - r.y) < 2 && l.x + l.width <= r.x, `in its own place on desktop: ${JSON.stringify([l, r])}`);
+  }, 30000);
+  assert.deepEqual((await page()).nodes[gridId].children, columns, 'Order moves nothing in the document');
+  await undo();
+  await eventually(async () => assert.equal(await applied(), before + 1, 'Order was one change'), 15000);
+
   step(
     'Insert fills the selected first column; a plain click on the second selects it, and Insert fills that: one change, and one Undo, each'
   );
@@ -142,7 +176,7 @@ try {
     return child;
   };
   await openInsert();
-  await fill(left, 'Heading', 'h2', false);
+  await fill(left, 'Heading', 'h2', true);
   await fill(right, 'Paragraph', 'p', true);
   assert.deepEqual((await page()).nodes[gridId].children, columns, 'the Grid still holds just its two columns');
   await eventually(
@@ -179,14 +213,6 @@ try {
     return Object.fromEntries(await Promise.all(cells.map(async (id) => [p.nodes[id].name, await boxOf(id)])));
   };
   const near = (a, b, what, slack = 3) => assert.ok(Math.abs(a - b) <= slack, `${what}: ${a} against ${b}`);
-  /** Shows the page at a size, once the canvas is that wide: under 768px for Phone, 1024px and up for Desktop. */
-  const showAt = async (size) => {
-    await win.locator('.toolbar').getByRole('radio', { name: size, exact: true }).click();
-    await eventually(async () => {
-      const width = await frame.locator('body').evaluate(() => innerWidth);
-      assert.ok(size === 'Phone' ? width < 768 : width >= 1024, `the canvas shows ${size}: ${width}px`);
-    }, 15000);
-  };
   const STARTERS = [
     {
       tile: 'Bento grid',
