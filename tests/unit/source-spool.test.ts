@@ -105,6 +105,39 @@ describe('a sync’s spool', () => {
   });
 });
 
+describe('writing a picture as it arrives (#4329)', () => {
+  async function* pieces(bytes: Buffer, size = 3) {
+    for (let i = 0; i < bytes.length; i += size) yield bytes.subarray(i, i + size);
+  }
+
+  it('writes it whole, readable by this user alone, when it comes to exactly the size it said', async () => {
+    const spool = await openSpool(join(temp(), 'editorial-spool'));
+    await spool.write(0, pieces(Buffer.from('a picture')), 9);
+    if (process.platform !== 'win32') expect(statSync(join(spool.dir, spoolFile(0))).mode & 0o777).toBe(0o600);
+    expect((await spool.read(0, 9)).toString()).toBe('a picture');
+    // Never over a picture already there.
+    await expect(spool.write(0, pieces(Buffer.from('another')), 7)).rejects.toThrow();
+    expect((await spool.read(0, 9)).toString()).toBe('a picture');
+    await spool.release();
+  });
+
+  it('stops reading as soon as it comes to more than it said, and keeps nothing of one that ends short', async () => {
+    const spool = await openSpool(join(temp(), 'editorial-spool'));
+    let asked = 0;
+    async function* endless() {
+      for (;;) {
+        asked++;
+        yield Buffer.alloc(4, 1);
+      }
+    }
+    await expect(spool.write(0, endless(), 10)).rejects.toThrow(/larger than it said/);
+    expect(asked).toBe(3);
+    await expect(spool.write(1, pieces(Buffer.from('short')), 9)).rejects.toThrow(/smaller than it said/);
+    expect(readdirSync(spool.dir)).toEqual([]);
+    await spool.release();
+  });
+});
+
 function readFileSafe(path: string): string | null {
   try {
     return readFileSync(path, 'utf8');
