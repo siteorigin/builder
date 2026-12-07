@@ -127,7 +127,16 @@ function project() {
     },
     { type: 'instance.setProp', owner, nodeId: cards.id, prop: 'items', value: [{ id: 'c1', pageLink: { type: 'page', target: other } }] },
     { type: 'node.setStyle', owner, nodeId: gallery.id, partId: 'image', scope: 'base', property: 'objectPosition', value: '50% 80%' },
-    { type: 'node.setStyle', owner, nodeId: gallery.id, partId: 'image', itemId: 'g2', scope: 'phone', property: 'objectPosition', value: '50% 20%' }
+    {
+      type: 'node.setStyle',
+      owner,
+      nodeId: gallery.id,
+      partId: 'image',
+      itemId: 'g2',
+      scope: 'phone',
+      property: 'objectPosition',
+      value: '50% 20%'
+    }
   ]).state;
   return { state, owner, gallery: placed('media.gallery'), team: placed('team.grid'), cards: placed('content.pages'), assets };
 }
@@ -209,9 +218,7 @@ describe.skipIf(!browserInstalled)('a list row’s picture leads to its own focu
     const row = await openRow('images', 'g1');
     await row.locator('[data-field="image"]').getByRole('button', { name: ACTION, exact: true }).click();
     // The Gallery's Image part, for this picture alone.
-    await expect
-      .poll(selection)
-      .toEqual({ owner, instancePath: [gallery.id], nodeId: 'image', partId: 'image', itemPath: ['g1'] });
+    await expect.poll(selection).toEqual({ owner, instancePath: [gallery.id], nodeId: 'image', partId: 'image', itemPath: ['g1'] });
     const style = page.locator('[data-section="part-style"]');
     await style.waitFor();
     expect(await style.getByRole('radio', { name: 'This image', exact: true }).getAttribute('aria-checked')).toBe('true');
@@ -239,7 +246,15 @@ describe.skipIf(!browserInstalled)('a list row’s picture leads to its own focu
       (b) => b.operations
     );
     expect(ops).toEqual([
-      expect.objectContaining({ type: 'node.setStyle', owner, nodeId: gallery.id, partId: 'image', itemId: 'g1', scope: 'base', property: 'objectPosition' })
+      expect.objectContaining({
+        type: 'node.setStyle',
+        owner,
+        nodeId: gallery.id,
+        partId: 'image',
+        itemId: 'g1',
+        scope: 'base',
+        property: 'objectPosition'
+      })
     ]);
   });
 

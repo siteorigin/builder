@@ -740,7 +740,9 @@ export function InstanceInspector({
         const has = itemHasOwnFocus(def, node, partId, item.id);
         own ||= has;
         const action =
-          !styleLocked && asset?.kind === 'image' ? { label: 'Set image focus', run: () => showItemStyle(ref, 'objectPosition') } : undefined;
+          !styleLocked && asset?.kind === 'image'
+            ? { label: 'Set image focus', run: () => showItemStyle(ref, 'objectPosition') }
+            : undefined;
         if (has || action) fields.push({ field, hint: has ? 'This picture has its own focus point.' : undefined, action });
       }
       return { fields, meta: own ? 'Own focus point' : undefined };

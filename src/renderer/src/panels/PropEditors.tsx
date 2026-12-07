@@ -4,7 +4,17 @@ import './PropEditors.css';
 // name other panels and tests import from here is re-exported, so none of them needs to know where it lives.
 export { groupFields } from '@shared/fields';
 export { CountsLinks } from './prop-editors/shared';
-export type { FieldAction, LinkPairs, ListFill, ListItemNote, ListItemNotes, ListOp, ListOrder, ListReveal, ReadValue } from './prop-editors/shared';
+export type {
+  FieldAction,
+  LinkPairs,
+  ListFill,
+  ListItemNote,
+  ListItemNotes,
+  ListOp,
+  ListOrder,
+  ListReveal,
+  ReadValue
+} from './prop-editors/shared';
 export { AudioEditor } from './prop-editors/media-editors';
 export { LinkEditor } from './prop-editors/link-editor';
 export { ImageEditor, SiteImageField, type PlainImage } from './prop-editors/image-editor';
