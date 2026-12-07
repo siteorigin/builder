@@ -133,13 +133,30 @@ describe('the keepalive', () => {
     keepalive.heard();
     advance(60);
     expect(log.dead).toBe(0);
-    // Late again, and not answered this time: dead once the ping has had its time.
+    // Late again, with a ping sent before it unanswered: that one does not decide, a fresh one does.
     now += 500;
     wall += 500;
+    const pings = log.pings;
+    advance(10);
+    expect(log).toEqual({ pings: pings + 1, dead: 0 });
     advance(9);
     expect(log.dead).toBe(0);
-    advance(11);
+    advance(1);
     expect(log.dead).toBe(1);
+  });
+
+  it('hears an answer that was waiting while the process stalled, past an earlier ping’s time', () => {
+    const { keepalive, log } = watched();
+    advance(60);
+    expect(log.pings).toBe(2);
+    // The process stalls from 60 to 79, the pong waiting to be read; the timer due at 70 runs first, at 79.
+    now += 19;
+    wall += 19;
+    advance(10);
+    expect(log).toEqual({ pings: 3, dead: 0 });
+    keepalive.heard();
+    advance(60);
+    expect(log.dead).toBe(0);
   });
 
   it('counts time the monotonic clock missed, as a Linux computer’s while it slept', () => {
@@ -147,7 +164,19 @@ describe('the keepalive', () => {
     wall += 500;
     advance(30);
     expect(log).toEqual({ pings: 1, dead: 0 });
-    advance(10);
+    advance(9);
+    expect(log.dead).toBe(0);
+    advance(1);
+    expect(log.dead).toBe(1);
+  });
+
+  it('is not fooled by the wall clock going back', () => {
+    const { log } = watched();
+    advance(20);
+    wall -= 10_000;
+    advance(49);
+    expect(log.dead).toBe(0);
+    advance(1);
     expect(log.dead).toBe(1);
   });
 

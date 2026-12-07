@@ -59,6 +59,11 @@ export class Keepalive {
   private probeAt: number | null = null;
   private drainedAt = -Infinity;
   private lastBuffered = 0;
+  /** When the timer last set was due, and both clocks when it was set: a tick can tell it ran late, or slept. */
+  private dueAt = 0;
+  private armedAt = 0;
+  private armedWall = 0;
+  private readonly lateMs: number;
   private readonly intervalMs: number;
   private readonly timeoutMs: number;
   private readonly answerMs: number;
@@ -67,6 +72,7 @@ export class Keepalive {
     this.intervalMs = options.intervalMs ?? KEEPALIVE_INTERVAL_MS;
     this.timeoutMs = options.timeoutMs ?? KEEPALIVE_TIMEOUT_MS;
     this.answerMs = Math.max(0, this.timeoutMs - 2 * this.intervalMs);
+    this.lateMs = Math.min(1000, this.answerMs / 2);
   }
 
   /** Start watching, counting from now. Once only: a stopped watchdog stays stopped. */
@@ -112,6 +118,9 @@ export class Keepalive {
       quiet < this.timeoutMs
         ? Math.min(this.pingedAt + this.intervalMs, now + this.timeoutMs - quiet, now + 2 * this.timeoutMs - silent)
         : (this.probeAt ?? now) + this.answerMs;
+    this.dueAt = due;
+    this.armedAt = now;
+    this.armedWall = Date.now();
     this.timer = setTimeout(() => this.tick(), Math.max(0, due - now));
   }
 
@@ -122,11 +131,15 @@ export class Keepalive {
     const buffered = this.options.buffered?.() ?? 0;
     if (buffered < this.lastBuffered) this.drainedAt = now;
     this.lastBuffered = buffered;
+    // Run late, or the computer slept (the wall clock moved on further than the monotonic one): whatever was sent
+    // before may be answered among what is still waiting to be read, so a ping sent now decides, not one sent before.
+    const late = now - this.dueAt > this.lateMs || Date.now() - this.armedWall - (now - this.armedAt) > this.lateMs;
     if (this.quiet(now) >= this.timeoutMs) {
-      if (this.probeAt !== null && now - this.probeAt >= this.answerMs) {
+      if (this.probeAt !== null && !late && now - this.probeAt >= this.answerMs) {
         this.stop();
         return this.options.dead();
       }
+      if (late) this.probeAt = null;
       if (this.probeAt === null) this.ping(now);
     } else if (now - this.pingedAt >= this.intervalMs) this.ping(now);
     if (!this.stopped) this.arm(now);

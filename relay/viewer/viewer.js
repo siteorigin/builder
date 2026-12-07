@@ -424,6 +424,11 @@ let pingedAt = 0;
 /** The first ping sent since anything was heard, until something is. */
 /** @type {number | null} */
 let probeAt = null;
+/** When the timer last set was due, and both clocks when it was set: a check can tell it ran late, or slept. */
+let dueAt = 0;
+let armedAt = 0;
+let armedWall = 0;
+const LATE_MS = 1000;
 
 /** Something arrived on the socket: it is alive. */
 function heard() {
@@ -459,6 +464,9 @@ function armKeepalive() {
     silent < KEEPALIVE.timeoutMs
       ? Math.min(pingedAt + KEEPALIVE.intervalMs, now + KEEPALIVE.timeoutMs - silent)
       : (probeAt ?? now) + ANSWER_MS;
+  dueAt = due;
+  armedAt = now;
+  armedWall = Date.now();
   keepaliveTimer = setTimeout(checkKeepalive, Math.max(0, due - now));
 }
 
@@ -473,11 +481,14 @@ function ping(/** @type {number} */ now) {
 function checkKeepalive() {
   if (!socket || watching !== socketId) return stopWatching();
   const now = performance.now();
+  // Run late (a tab in the background) or slept: a ping sent now decides, not one sent before.
+  const late = now - dueAt > LATE_MS || Date.now() - armedWall - (now - armedAt) > LATE_MS;
   if (quiet(now) >= KEEPALIVE.timeoutMs) {
-    if (probeAt !== null && now - probeAt >= ANSWER_MS) {
+    if (probeAt !== null && !late && now - probeAt >= ANSWER_MS) {
       closeSocket(ABANDONED);
       return onClose(ABANDONED);
     }
+    if (late) probeAt = null;
     if (probeAt === null) ping(now);
   } else if (now - pingedAt >= KEEPALIVE.intervalMs) ping(now);
   armKeepalive();
@@ -486,6 +497,8 @@ function checkKeepalive() {
 // Back in view: the relay hears from this tab now, whatever its timers did while it was in the background.
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible' || !socket || watching !== socketId) return;
+  // A fresh ping, given its own time to be answered.
+  probeAt = null;
   ping(performance.now());
   clearTimeout(keepaliveTimer);
   armKeepalive();
