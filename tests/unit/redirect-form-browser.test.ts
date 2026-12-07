@@ -280,9 +280,9 @@ describe.skipIf(!browserInstalled)('the redirect form', { timeout: 30_000 }, () 
       .toBe('2 redirects to add, 1 left out of the website for now, 2 lines can’t be added.');
     const lines = dialog.getByRole('list', { name: 'Lines with something to know' }).getByRole('listitem');
     expect(await lines.allInnerTexts()).toEqual([
-      expect.stringMatching(/^Line 3\s+\/promo\/,\/nowhere\/,302\s+The site has nothing at \/nowhere\/ yet/),
-      expect.stringMatching(/^Line 4\s+[\s\S]*already sends visitors on/),
-      expect.stringMatching(/^Line 5\s+[\s\S]*Home page address/)
+      expect.stringMatching(/^Line 3 \/promo\/,\/nowhere\/,302\s+Added, but:\s+The site has nothing at \/nowhere\/ yet/),
+      expect.stringMatching(/^Line 4 \/old-about\/,\/contact\/\s+Can’t be added:\s+\/old-about\/ already sends visitors on/),
+      expect.stringMatching(/^Line 5 \/,\/about\/\s+Can’t be added:\s+The Home page address cannot send visitors elsewhere/)
     ]);
     await dialog.getByRole('button', { name: 'Add 2 redirects' }).click();
     await expect.poll(saves).toBe(1);

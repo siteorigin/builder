@@ -173,8 +173,7 @@ export function RedirectImportDialog({
             {said.slice(0, SHOWN_LINES).map((r) => (
               <li key={r.line} className={`so-import-line is-${r.problem !== undefined ? 'error' : 'warning'}`}>
                 {r.problem !== undefined ? <CircleAlert aria-hidden="true" /> : <TriangleAlert aria-hidden="true" />}
-                <span className="so-import-where">Line {r.line}</span>
-                <code className="so-import-text-line">{r.text}</code>
+                <span className="so-import-where">Line {r.line}</span> <code className="so-import-text-line">{r.text}</code>{' '}
                 <span className="so-import-why">
                   <span className="sr-only">{r.problem !== undefined ? 'Can’t be added: ' : 'Added, but: '}</span>
                   {r.problem ?? r.note}
@@ -310,8 +309,7 @@ export function RedirectAddressTest({ state, onClose }: { state: ProjectState; o
             <ol className="so-trace-hops" aria-label="Redirects on the way">
               {trace.hops.map((h, i) => (
                 <li key={i} className="so-trace-hop">
-                  <span className="badge">{h.temporary ? '302' : '301'}</span>
-                  <code>{h.from}</code>
+                  <span className="badge">{h.temporary ? '302' : '301'}</span> <code>{h.from}</code>
                   <ArrowRight className="so-redirect-arrow" aria-hidden="true" />
                   <span className="sr-only">sends visitors to</span>
                   <span>
