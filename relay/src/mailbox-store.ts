@@ -1082,7 +1082,6 @@ export class MailboxStore {
    * submission again is answered with its first receipt and counted once; the same ID with other content is refused.
    */
   submit(proof: CheckedProof, submission: VerifiedSubmission, now: number): Outcome<Receipt> {
-    if (submission.envelope.attachments.length > 0) throw new Error('A submission with attachments opens an upload.');
     return this.admit(proof, submission, now, null) as Outcome<Receipt>;
   }
 
@@ -1093,7 +1092,6 @@ export class MailboxStore {
    * receipt once it is queued; the same ID with other content is refused.
    */
   openUpload(proof: CheckedProof, submission: VerifiedSubmission, uploadId: string, now: number): Outcome<Receipt | UploadStatus> {
-    if (submission.envelope.attachments.length === 0) throw new Error('A submission with no attachments is queued at once.');
     return this.admit(proof, submission, now, uploadId);
   }
 
@@ -1104,6 +1102,8 @@ export class MailboxStore {
     uploadId: string | null
   ): Outcome<Receipt | UploadStatus> {
     return this.tx<Receipt | UploadStatus>(now, () => {
+      if ((uploadId !== null) !== submission.envelope.attachments.length > 0)
+        throw new Error('A submission with attachments opens an upload, and only one with attachments does.');
       if (proof.kind !== 'device') return refuse(401, 'unauthenticated');
       const spent = this.spend(proof, now);
       if (!spent.ok) return spent;

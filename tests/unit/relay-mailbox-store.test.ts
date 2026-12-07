@@ -929,8 +929,11 @@ describe('decisions, counted and checked', () => {
 class SteppedBlobStore extends MemoryBlobStore {
   private putGate: { wait: Promise<void>; open: () => void } | null = null;
   private getGate: { wait: Promise<void>; open: () => void } | null = null;
-  /** Writes held back right now. */
+  /** The read gate last set, kept to be opened after a read took it. */
+  private heldGate: { wait: Promise<void>; open: () => void } | null = null;
+  /** Writes held back right now, and reads. */
   heldPuts = 0;
+  heldGets = 0;
   /** Writes that succeed before every later one fails, or null for no limit. */
   putsLeft: number | null = null;
 
@@ -948,13 +951,15 @@ class SteppedBlobStore extends MemoryBlobStore {
   /** Hold the next read alone until release() is called. */
   holdNextGet(): void {
     this.getGate = this.gate();
+    this.heldGate = this.getGate;
   }
 
   release(): void {
     this.putGate?.open();
-    this.getGate?.open();
+    this.heldGate?.open();
     this.putGate = null;
     this.getGate = null;
+    this.heldGate = null;
   }
 
   override async put(key: string, bytes: Uint8Array): Promise<void> {
@@ -971,9 +976,10 @@ class SteppedBlobStore extends MemoryBlobStore {
     const gate = this.getGate;
     if (gate) {
       // Only the first read after holdNextGet() waits; it reads what the store holds once it is let go.
-      this.getGate = { wait: Promise.resolve(), open: gate.open };
-      await gate.wait;
       this.getGate = null;
+      this.heldGets++;
+      await gate.wait;
+      this.heldGets--;
     }
     return super.get(key, range);
   }
@@ -1221,7 +1227,7 @@ describe('attachments', () => {
     await sendAll(v);
     blobs.holdNextGet();
     const late = commit(v);
-    await vi.waitFor(() => expect(m.store.usage().pendingSubmissions).toBe(2));
+    await vi.waitFor(() => expect(blobs.heldGets).toBe(1));
     const first = await commit(v);
     expect(first.status).toBe(201);
     await attachments.drain();
@@ -1309,7 +1315,7 @@ describe('attachments', () => {
     // A read that set out before the deadline and returns after it is refused too.
     blobs.holdNextGet();
     const late = attachments.readChunk(owner(m.store, clock), 'inbox', receipt.seq, place);
-    await vi.waitFor(() => expect(blobs.keys('committed/')).toHaveLength(2));
+    await vi.waitFor(() => expect(blobs.heldGets).toBe(1));
     clock = receipt.expiresAt;
     blobs.release();
     expect(await late).toMatchObject({ status: 404, error: 'not_found' });
