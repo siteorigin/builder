@@ -17,9 +17,11 @@ import {
 } from '@shared/types';
 import { labelKeyFor } from '@shared/component-props';
 import { languageKey, pageLanguage, siteLanguage, translationPeers } from '@shared/languages';
-import { shellMarkFor } from '@shared/shell-languages';
+import { shellLanguages, shellMarkFor } from '@shared/shell-languages';
 import { isDraftPage } from './published-state';
 import { clone, placedDefaultItems } from './install';
+import { itemLinkPairs } from './tree';
+import { normalizeScalar } from './values';
 
 export interface ShellTranslation {
   state: ProjectState;
@@ -43,36 +45,46 @@ const words = (v: unknown) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').tr
 const isRecord = (v: unknown): v is Values => !!v && typeof v === 'object' && !Array.isArray(v);
 
 /**
- * The version of `page` in `language`. For a language without a region ("es"), the one version its pages would show
- * this header on ("es-ES") counts too. A draft is left alone unless the page linked now is one: the website has no draft.
+ * The version of `page` in `language`. Failing that, the one version whose pages show the copy, among the versions of
+ * this part (`marks`): "es-ES" for a copy for "es", unless "es-ES" has one of its own. A draft is left alone unless the page linked now is one: the website has no draft.
  */
-function versionIn(state: ProjectState, page: PageDoc, language: string): PageDoc | undefined {
+function versionIn(state: ProjectState, page: PageDoc, language: string, marks: readonly string[]): PageDoc | undefined {
   const key = languageKey(language);
   const codeOf = (p: PageDoc) => pageLanguage(state.site, p);
   if (languageKey(codeOf(page)) === key) return undefined;
   const peers = translationPeers(state, page).filter((p) => !isDraftPage(state, p) || isDraftPage(state, page));
   const exact = peers.find((p) => languageKey(codeOf(p)) === key);
   if (exact) return exact;
-  const served = peers.filter((p) => shellMarkFor([language], codeOf(p), siteLanguage(state.site)) === language);
+  const served = peers.filter((p) => shellMarkFor(marks, codeOf(p), siteLanguage(state.site)) === language);
   return served.length === 1 ? served[0] : undefined;
 }
 
 /** Lead the page links of the copied nodes `ids` of `tree` to their versions in the language. */
 export function translateShellLinks(tree: NodeTree, owner: OwnerRef, ids: Iterable<string>, ctx: ShellTranslation) {
   const { state } = ctx;
+  const marks = shellLanguages(tree);
   const retarget = (v: unknown): Retarget | undefined => {
     if (!isRecord(v) || v.type !== 'page' || typeof v.target !== 'string' || !Object.hasOwn(state.pages, v.target)) return undefined;
     const page = state.pages[v.target];
-    const version = versionIn(state, page, ctx.language);
+    const version = versionIn(state, page, ctx.language, marks);
     if (!version) return undefined;
     const link = { ...(v as unknown as LinkValue), target: version.id };
     // A section the version does not have: the link opens the page at its top.
     if (link.anchor && !ctx.idsOf(version.id).has(link.anchor)) delete link.anchor;
     return { link, from: page.title, to: version.title };
   };
-  /** `label` renamed, when it was the title of the page its link led to. */
+  /** The title `label` takes: when it was the title of the page its link led to, and the version's reads otherwise. */
   const renamed = (label: unknown, to: Retarget): string | undefined =>
-    words(label) && words(label) === words(to.from) ? to.to : undefined;
+    words(label) && words(label) === words(to.from) && words(label) !== words(to.to) ? to.to : undefined;
+  /** Whether a field can hold `title`: one over its limit keeps the words it has. */
+  const holds = (schema: PropSchema | ScalarPropSchema, title: string) => {
+    if (schema.type === 'list' || schema.type === 'table' || schema.type === 'object') return false;
+    try {
+      return normalizeScalar(schema, title, state, schema.label) === title;
+    } catch {
+      return false;
+    }
+  };
 
   /** Rich text, or a table's cells: every run of spans, a link's words taken together however they are formatted. */
   const rich = (value: unknown): boolean => {
@@ -117,7 +129,7 @@ export function translateShellLinks(tree: NodeTree, owner: OwnerRef, ids: Iterab
 
   /**
    * The changes to a set of values read by `schemas`: a placement's properties, an object's fields or a list item's.
-   * `titles` names the field that words a link with no label of its own.
+   * `titles` names the field that words a link, where that is not the one its name pairs it with.
    */
   const fields = (
     schemas: Record<string, PropSchema | ScalarPropSchema>,
@@ -133,10 +145,10 @@ export function translateShellLinks(tree: NodeTree, owner: OwnerRef, ids: Iterab
       out[key] = next;
       if (schema.type !== 'link') continue;
       const paired = labelKeyFor(key);
-      const label = Object.hasOwn(schemas, paired) ? paired : titles(key);
-      if (!label || !Object.hasOwn(schemas, label) || schemas[label].type === 'link') continue;
+      const label = titles(key) ?? (Object.hasOwn(schemas, paired) ? paired : undefined);
+      if (!label || !Object.hasOwn(schemas, label)) continue;
       const title = renamed(read(label), retarget(value)!);
-      if (title !== undefined) out[label] = title;
+      if (title !== undefined && holds(schemas[label], title)) out[label] = title;
     }
     return out;
   };
@@ -157,20 +169,19 @@ export function translateShellLinks(tree: NodeTree, owner: OwnerRef, ids: Iterab
         const changes = fields(
           schema.fields,
           (f) => whole[f],
-          () => 'label'
+          (f) => (Object.hasOwn(schema.fields, labelKeyFor(f)) ? undefined : 'label')
         );
         if (Object.keys(changes).length) node.props[key] = { ...clone(whole), ...changes };
       }
       if (schema.type !== 'list' || schema.feed || !Array.isArray(value)) continue;
       const teaser = schema.pageTeaser;
+      // The words the design itself shows on an item's link, else the field named for it, else the item's title.
+      const pairs = itemLinkPairs(def, key);
+      const titled = (f: string) =>
+        pairs.find((p) => p.link === f)?.text ??
+        (Object.hasOwn(schema.fields, labelKeyFor(f)) ? undefined : teaser?.link === f ? teaser.title : (schema.titleField ?? 'label'));
       const changes = value.map((item) =>
-        isRecord(item)
-          ? fields(
-              schema.fields,
-              (f) => (Object.hasOwn(item, f) ? item[f] : schema.fields[f]?.default),
-              (f) => (teaser?.link === f ? teaser.title : (schema.titleField ?? 'label'))
-            )
-          : {}
+        isRecord(item) ? fields(schema.fields, (f) => (Object.hasOwn(item, f) ? item[f] : schema.fields[f]?.default), titled) : {}
       );
       if (!changes.some((c) => Object.keys(c).length)) continue;
       let items = value as Values[];

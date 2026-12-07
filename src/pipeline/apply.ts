@@ -411,7 +411,7 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
     case 'redirect.remove':
       return redirectRemove(state, op.from, ctx.entryAddressesAtStart);
     case 'shell.localize':
-      return shellLocalize(state, op, (pageId) => pageIds(state, pageId, undefined, true));
+      return shellLocalize(state, op, (pageId) => pageIds(state, pageId));
     case 'shell.unlocalize':
       return shellUnlocalize(state, op);
     case 'brief.update':

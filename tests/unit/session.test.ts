@@ -1457,6 +1457,7 @@ it("undoes a language's own header, links led on and all, in one step (#4162)", 
   const res = await s.apply({ operations: [{ type: 'shell.localize', part: 'header', language: 'es' }] }, { label: 'Own', source: 'user' });
   expect(res.error).toBeUndefined();
   expect(JSON.stringify(s.state.site.shell.header)).toContain(es);
+  expect(JSON.stringify(s.state.site.shell.header)).toContain('"label":"Sobre nosotros"');
   await s.undo();
   expect(s.state.site.shell).toEqual(before);
 });

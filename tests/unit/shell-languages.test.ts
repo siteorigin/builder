@@ -562,7 +562,15 @@ describe("a language's own header or footer links to that language's pages (#416
       const t = trilingual();
       const contact = byTitle(t.s, 'Contact').id;
       const original = t.s.site.shell[part].rootIds[0];
-      const res = applyOperations(t.s, [{ type: 'shell.localize', part, language: 'es' }]);
+      // Contact has a version in Arabic and none in Spanish.
+      const made = applyOperations(t.s, [{ type: 'page.duplicate', pageId: contact, title: 'اتصل' }]);
+      const arabic = apply(made.state, {
+        type: 'page.update',
+        pageId: (made.results[0] as { pageId: string }).pageId,
+        language: 'ar',
+        linkTranslationTo: contact
+      });
+      const res = applyOperations(arabic, [{ type: 'shell.localize', part, language: 'es' }]);
       const [copy] = (res.results[0] as { nodeIds: string[] }).nodeIds;
       expect(items(node(res.state.site.shell[part], copy))).toEqual([
         ['Inicio', t.esHome],
@@ -625,7 +633,14 @@ describe("what a language's copy leads on, and what it leaves (#4162)", () => {
     const withAnchors = apply(
       s,
       { type: 'node.setContent', owner: { kind: 'page', id: about }, nodeId: s.pages[about].rootIds[0], field: 'anchor', value: 'team' },
-      { type: 'node.setContent', owner: { kind: 'page', id: es }, nodeId: section, field: 'anchor', value: 'team' }
+      { type: 'node.setContent', owner: { kind: 'page', id: es }, nodeId: section, field: 'anchor', value: 'team' },
+      {
+        type: 'node.setContent',
+        owner: { kind: 'page', id: about },
+        nodeId: s.pages[about].rootIds[1],
+        field: 'anchor',
+        value: 'elsewhere'
+      }
     );
     const out = copied(
       withAnchors,
@@ -685,7 +700,7 @@ describe("what a language's copy leads on, and what it leaves (#4162)", () => {
     const base = structuredClone(s);
     const tree = base.site.shell.header;
     tree.nodes.box = { id: 'box', kind: 'element', tag: 'div', children: ['button', 'prose', 'card'] };
-    tree.nodes.button = { id: 'button', kind: 'link', link: link(about), label: 'About', appearance: 'primary' };
+    tree.nodes.button = { id: 'button', kind: 'link', link: link(about), label: 'About', ariaLabel: 'About', appearance: 'primary' };
     tree.nodes.prose = {
       id: 'prose',
       kind: 'text',
@@ -697,8 +712,8 @@ describe("what a language's copy leads on, and what it leaves (#4162)", () => {
           spans: [
             { text: 'Read ' },
             { text: 'Ab', link: link(about) },
-            { text: 'out', strong: true, link: link(about) },
-            { text: ' or ' },
+            { text: 'out ', strong: true, link: link(about) },
+            { text: 'or ' },
             { text: 'our story', link: link(about) }
           ]
         }
@@ -710,15 +725,88 @@ describe("what a language's copy leads on, and what it leaves (#4162)", () => {
     const res = applyOperations(base, [{ type: 'shell.localize', part: 'header', language: 'es' }]);
     const { copies } = res.results[0] as { copies: Record<string, string> };
     const at = (id: string) => res.state.site.shell.header.nodes[copies[id]];
-    expect(at('button')).toMatchObject({ link: link(es), label: 'Sobre nosotros' });
+    expect(at('button')).toMatchObject({ link: link(es), label: 'Sobre nosotros', ariaLabel: 'Sobre nosotros' });
     expect(at('card')).toMatchObject({ link: link(es) });
     expect(at('title')).toMatchObject({ text: 'Sobre nosotros' });
     expect((at('prose') as { text: unknown }).text).toEqual([
       {
         type: 'p',
-        spans: [{ text: 'Read ' }, { text: 'Sobre nosotros', link: link(es) }, { text: ' or ' }, { text: 'our story', link: link(es) }]
+        spans: [{ text: 'Read ' }, { text: 'Sobre nosotros ', link: link(es) }, { text: 'or ' }, { text: 'our story', link: link(es) }]
       }
     ]);
     expect(res.state.site.shell.header.nodes.button).toEqual(base.site.shell.header.nodes.button);
+  });
+
+  it('takes no regional version that has a header of its own, nor one of two', () => {
+    const { s, es, about } = trilingual();
+    const spain = apply(s, { type: 'page.update', pageId: es, language: 'es-ES' });
+    const target = (state: ProjectState) => (copied(state, 'es').copy.props.links as Array<{ link: { target: string } }>)[1].link.target;
+    expect(target(apply(spain, { type: 'shell.localize', part: 'header', language: 'es-es' }))).toBe(about);
+    const made = applyOperations(spain, [{ type: 'page.duplicate', pageId: es, title: 'Nosotros' }]);
+    const mx = (made.results[0] as { pageId: string }).pageId;
+    const two = apply(made.state, { type: 'page.update', pageId: mx, language: 'es-MX', linkTranslationTo: about });
+    expect(target(two)).toBe(about);
+    // With a header of its own for Mexico, Spain's pages are the only others the Spanish copy shows on.
+    expect(target(apply(two, { type: 'shell.localize', part: 'header', language: 'es-mx' }))).toBe(es);
+  });
+
+  it('keeps the words where the version’s title is longer than the field allows', () => {
+    const { s, about, es } = trilingual();
+    const long = apply(s, { type: 'page.update', pageId: es, title: 'Sobre nuestro equipo de atención al cliente' });
+    const id = headerOf(s).id;
+    expect(s.components[headerOf(s).definitionId].properties.noticeLabel).toMatchObject({ maxLength: 40 });
+    const out = copied(
+      long,
+      'es',
+      setProp('notice', 'Read this', id),
+      setProp('noticeLink', link(about), id),
+      setProp('noticeLabel', 'About', id)
+    ).copy;
+    expect([out.props.noticeLink, out.props.noticeLabel]).toEqual([link(es), 'About']);
+  });
+
+  it('renames the field the design shows on a link, whatever it is called', () => {
+    const { s, about, es } = trilingual();
+    const base = structuredClone(s);
+    base.components.menu = {
+      ...base.components[headerOf(base).definitionId],
+      id: 'menu',
+      kind: 'managed',
+      source: undefined,
+      properties: {
+        rows: {
+          type: 'list',
+          label: 'Rows',
+          itemLabel: 'Row',
+          default: [],
+          fields: {
+            label: { type: 'string', label: 'Label', default: '' },
+            copy: { type: 'string', label: 'Copy', default: '' },
+            destination: { type: 'link', label: 'Destination', default: { type: 'none', target: '' } }
+          }
+        }
+      },
+      tree: {
+        rootIds: ['r'],
+        nodes: {
+          r: { id: 'r', kind: 'repeat', list: { $prop: 'rows' }, children: ['b'] },
+          b: { id: 'b', kind: 'link', link: { $item: 'destination' }, label: { $item: 'copy' }, appearance: 'primary' }
+        }
+      }
+    } as never;
+    base.site.shell.header.nodes.menu = {
+      id: 'menu',
+      kind: 'instance',
+      definitionId: 'menu',
+      props: { rows: [{ id: 'i_row', label: 'About', copy: 'About', destination: link(about) }] }
+    };
+    base.site.shell.header.rootIds.push('menu');
+    const res = applyOperations(base, [{ type: 'shell.localize', part: 'header', language: 'es' }]);
+    const { copies } = res.results[0] as { copies: Record<string, string> };
+    expect((node(res.state.site.shell.header, copies.menu).props.rows as unknown[])[0]).toMatchObject({
+      label: 'About',
+      copy: 'Sobre nosotros',
+      destination: link(es)
+    });
   });
 });

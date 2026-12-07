@@ -131,7 +131,7 @@ function ShellLanguageAction({
     <div className="insp-scope-action">
       {localize && (
         <Tooltip
-          state={`A copy only ${englishLanguageName(own!)} pages show, linking to ${englishLanguageName(own!)} versions of pages where they exist, to translate`}
+          state={`A copy only ${englishLanguageName(own!)} pages show, linking to published ${englishLanguageName(own!)} versions of pages where they exist, to translate`}
         >
           <button type="button" className="btn btn-sm insp-inline-btn" onClick={() => void makeOwn()}>
             {localize}
