@@ -525,8 +525,11 @@ const PHONE_REQUEST =
   /\b(?:(?:mobile|phone|cell ?phone|smart ?phone)s?(?!\s*(?:numbers?|no\b|calls?|lines?))|iphones?|android|small(?:er)? screens?)\b/i;
 const TABLET_REQUEST = /\b(?:tablets?|ipads?)\b/i;
 const DESKTOP_REQUEST = /\b(?:desktops?|laptops?|(?:large|larger|big|wide) screens?|widescreens?)\b/i;
-/** The toolbar's Wide desktop preset (#4730), by its name or its width: not Desktop's 1280px too. */
-const WIDE_REQUEST = /\b(?:wide desktops?|1440 ?(?:px|pixels?)?)(?![\w.])/gi;
+/**
+ * The toolbar's Wide desktop preset (#4730), by its name, as the other widths are named: not Desktop's 1280px too. A
+ * number is no width asked about: "1440px" is as often a width being set or a price.
+ */
+const WIDE_REQUEST = /\bwide[\s-]+desktops?\b/gi;
 
 /** The widths a request asks about by name: a mention of mobile or phones asks for phone width. */
 export function requestedWidths(request: string): Set<Viewport> {

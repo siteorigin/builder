@@ -927,19 +927,20 @@ export function CommandMenu() {
             }
           ]),
       {
+        id: 'desktop',
+        label: 'Preview at desktop width',
+        group: 'View',
+        icon: <Monitor />,
+        run: () => previewSize('desktop')
+      },
+      // After Desktop: a search for the desktop width, which names both, opens Desktop first.
+      {
         id: 'wide',
         label: 'Preview at wide desktop width',
         keywords: 'preview 1440 large widescreen',
         group: 'View',
         icon: <WideMonitor />,
         run: () => previewSize('wide')
-      },
-      {
-        id: 'desktop',
-        label: 'Preview at desktop width',
-        group: 'View',
-        icon: <Monitor />,
-        run: () => previewSize('desktop')
       },
       { id: 'tablet', label: 'Preview at tablet width', group: 'View', icon: <Tablet />, run: () => previewSize('tablet') },
       { id: 'phone', label: 'Preview at phone width', group: 'View', icon: <Smartphone />, run: () => previewSize('phone') },

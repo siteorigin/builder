@@ -519,9 +519,7 @@ export const TOOL_ARGS = {
   }),
   inspect_layout: z.object({
     pageId: z.string(),
-    viewport: z
-      .enum(['phone', 'tablet', 'desktop', 'wide'])
-      .describe('Phone 390px, tablet 834px, desktop 1280px or wide (Wide desktop) 1440px.'),
+    viewport: z.enum(['phone', 'tablet', 'desktop', 'wide']),
     refs: z
       .array(LAYOUT_TARGET)
       .min(1)
@@ -803,7 +801,7 @@ export const TOOL_ARGS = {
     viewport: z
       .enum(['wide', 'desktop', 'tablet', 'phone'])
       .optional()
-      .describe('A width preset: wide (Wide desktop) 1440px, desktop 1280px, tablet 834px, phone 390px.'),
+      .describe('A width preset: wide 1440px, desktop 1280px, tablet 834px, phone 390px.'),
     width: z.number().int().min(VIEWPORT_WIDTHS.min).max(VIEWPORT_WIDTHS.max).optional().describe('Or a width in CSS px.'),
     scheme: z
       .enum(['light', 'dark', 'system'])

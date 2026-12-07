@@ -7267,6 +7267,28 @@ describe('run budget, parallel calls and validation', () => {
     expect(second.find((r) => r.callId === 'i2')?.isError).toBe(true);
   });
 
+  it('measures a page at Wide desktop when the model asks for it by name (#4730)', async () => {
+    let homeId = '';
+    const asked: number[] = [];
+    const env = await setup(
+      [
+        () => [call('p1', 'apply_operations', create('Wide', 0))],
+        () => [call('i1', 'inspect_layout', { pageId: homeId, viewport: 'wide' })],
+        () => finish('Added the page.')
+      ],
+      { inspectLayout: async (_p, width) => (asked.push(width), { viewportWidth: width, documentWidth: width, issues: [] }) }
+    );
+    homeId = env.session.state.site.homePageId;
+    const { result } = await env.run('Add a blank wide page');
+    expect(result?.status).toBe('completed');
+    expect(asked[0]).toBe(1440);
+    const answer = env.adapter.requests[2].items.find((i) => i.kind === 'tool_result' && i.callId === 'i1') as
+      { isError?: boolean; content: string } | undefined;
+    expect(answer?.isError).toBeFalsy();
+    expect(JSON.parse(answer!.content)).toMatchObject({ viewport: 'wide', width: 1440 });
+    expect(result!.validation.join(' | ')).toContain('at wide desktop width');
+  });
+
   it('hands the model readability findings it can act on, within the result size, and cards the latest check (#361)', async () => {
     let homeId = '';
     const owner = () => ({ kind: 'page', id: homeId });
@@ -12146,13 +12168,15 @@ describe('the preview check before a changed run finishes (#742)', () => {
     expect(requestedWidths('Does it work on an iPad?')).toEqual(new Set(['tablet']));
     expect(requestedWidths('Make it look good on desktop')).toEqual(new Set(['desktop']));
     expect(requestedWidths('Check it on a tablet and on desktop')).toEqual(new Set(['tablet', 'desktop']));
-    // Wide desktop (#4730) by its name or its width, alone; desktop named besides it is Desktop too.
+    // Wide desktop (#4730) by its name, alone, however it is written; desktop named besides it is Desktop too.
     expect(requestedWidths('Does the hero hold up on wide desktop?')).toEqual(new Set(['wide']));
-    expect(requestedWidths('Check it at 1440px')).toEqual(new Set(['wide']));
-    expect(requestedWidths('Check it at 1440 pixels and on phones')).toEqual(new Set(['phone', 'wide']));
+    expect(requestedWidths('Fix the hero on wide desktop.')).toEqual(new Set(['wide']));
+    expect(requestedWidths('Check Wide-Desktops and phones')).toEqual(new Set(['phone', 'wide']));
     expect(requestedWidths('Compare wide desktop with desktop')).toEqual(new Set(['wide', 'desktop']));
     expect(requestedWidths('It looks off on wide screens')).toEqual(new Set(['desktop']));
-    expect(requestedWidths('Set the hero to 14400 px')).toEqual(new Set());
+    // A number is a width being set, or a price, as often as a screen.
+    expect(requestedWidths('Make the container 1440px wide')).toEqual(new Set());
+    expect(requestedWidths('Set the price to $1440')).toEqual(new Set());
   });
 
   it('checks a request about Wide desktop at 1440px, and a turn started there at its width (#4730)', async () => {
@@ -12209,6 +12233,29 @@ describe('the preview check before a changed run finishes (#742)', () => {
     // The card has the latest check, after the fix.
     expect(result!.checks?.[0]).toEqual({ status: 'pass', text: 'Fits the screen at phone width on Home.' });
     expect(result?.canUndo).toBe(true);
+  });
+
+  it('sends back overflow found at Wide desktop alone, and says where in its own name (#4730)', async () => {
+    const widths: number[] = [];
+    const env = await setup(
+      [
+        () => [restyle(env.session)],
+        () => finish('Done.'),
+        () => [restyle(env.session, { value: 'space.sm', id: 's2' })],
+        () => finish('Fixed the hero on wide desktop.')
+      ],
+      {
+        // Only 1440px overflows, and only after the first change: Desktop's 1280px is never measured.
+        inspectLayout: async (_p, width) => (widths.push(width), env.session.revision === 1 && width === 1440 ? wide(width) : clean(width))
+      }
+    );
+    const { result } = await env.run('Give the hero more room on wide desktop');
+    expect(result?.status).toBe('completed');
+    expect(widths).not.toContain(1280);
+    const prompts = repairPrompts(env.adapter);
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0]).toMatch(/- Home \(page pg_\w+\) at wide desktop width: The page is 1570px wide on a 1440px screen\./);
+    expect(result!.checks?.[0]).toEqual({ status: 'pass', text: 'Fits the screen at wide desktop width on Home.' });
   });
 
   it('reverts the run when the overflow is still there after the repairs, like an error validation found', async () => {

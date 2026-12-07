@@ -394,6 +394,21 @@ describe.skipIf(!browserInstalled)('Command menu search (#1809)', { timeout: 60_
     expect(errors).toEqual([]);
   });
 
+  it('opens Desktop for the desktop width, and Wide desktop by its own name (#4730)', async () => {
+    const box = page.getByRole('combobox', { name: 'Search pages, sections, content and commands' });
+    const chosen = page.locator('[role="option"][aria-selected="true"]');
+    for (const [query, label] of [
+      ['desktop width', 'Preview at desktop width'],
+      ['wide desktop', 'Preview at wide desktop width'],
+      ['1440', 'Preview at wide desktop width']
+    ]) {
+      await page.evaluate('window.__reopen()');
+      await box.fill(query);
+      await expect.poll(() => chosen.textContent(), { message: query }).toContain(label);
+    }
+    expect(errors).toEqual([]);
+  });
+
   it('finds pages and words without the accents they are written with, and marks them as written (#2296)', async () => {
     await page.evaluate('window.__reopen()');
     await page.getByRole('combobox', { name: 'Search pages, sections, content and commands' }).fill('zurich');
