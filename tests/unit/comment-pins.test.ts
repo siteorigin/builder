@@ -33,15 +33,19 @@ import {
   discardPinEdits,
   keepPin,
   pinBatch,
+  pinKey,
   pinPlace,
+  pinsStillAsSent,
   sendablePins,
   withNewPin,
   withoutCrops,
+  withoutPin,
   withPinCrop,
   withPinDraft,
   withPinIncluded,
-  withPinMoved
-} from '../../src/renderer/src/lib/comment-pins';
+  withPinMoved,
+  withPinOpened
+} from '../../src/renderer/src/lib/comment-pin-state';
 
 const dirs: string[] = [];
 afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));
@@ -91,8 +95,10 @@ describe('a pin dropped and written', () => {
     let { state, pin } = drop(NO_COMMENT_PINS, pageId, ref(0), 'pin_aaaaaaaa');
     expect(pin).toMatchObject({ number: 1, included: true, saved: said(''), draft: said('') });
     expect(state.next).toBe(2);
-    // Closed with nothing written, a pin never kept goes, and numbering starts again.
+    // Closed with nothing written, a pin never kept goes, and numbering starts again: its crop alone (every pin takes one
+    // as it is dropped) says nothing.
     expect(keepPin(state, pin.id)).toEqual(NO_COMMENT_PINS);
+    expect(keepPin(withPinCrop(state, pin.id, shot('s_cropcrop')), pin.id)).toEqual(NO_COMMENT_PINS);
     // Written and closed: kept, with no editor left open.
     state = withPinDraft(state, pin.id, said('Make the heading shorter'));
     state = keepPin(state, pin.id);
@@ -118,6 +124,24 @@ describe('a pin dropped and written', () => {
     state = discardPinEdits(state, pin.id);
     expect(state.pins[0].saved.text).toBe('Half written');
     expect(state.pins[0].draft).toBeUndefined();
+  });
+
+  it('puts back a crop taken away or taken again in a reopened editor on Escape, and keeps what one held when another opens', () => {
+    const { pageId, ref } = site();
+    let { state, pin } = drop(NO_COMMENT_PINS, pageId, ref(0), 'pin_aaaaaaaa');
+    state = keepPin(withPinDraft(state, pin.id, said('Tighter', shot('s_cropcrop'))), pin.id);
+    for (const crop of [null, shot('s_retaketa')]) {
+      const changed = withPinCrop(withPinOpened(state, null, pin.id), pin.id, crop);
+      expect(changed.pins[0].saved.crop!.id).toBe('s_cropcrop');
+      expect(discardPinEdits(changed, pin.id).pins[0].saved.crop!.id).toBe('s_cropcrop');
+    }
+    // Another pin's editor opening closes this one's as a click outside would: what it held is kept.
+    ({ state } = drop(state, pageId, ref(1), 'pin_bbbbbbbb'));
+    const edited = withPinDraft(withPinOpened(state, null, pin.id), pin.id, said('Tighter still', shot('s_cropcrop')));
+    const switched = withPinOpened(edited, pin.id, 'pin_bbbbbbbb');
+    expect(switched.pins[0]).toMatchObject({ saved: { text: 'Tighter still' } });
+    expect(switched.pins[0].draft).toBeUndefined();
+    expect(switched.pins[1].draft).toEqual(said(''));
   });
 
   it('keeps a crop in the open editor, loses it on a move or a cleared history, and is left out of Send on request', () => {
@@ -158,12 +182,16 @@ describe('pins read back from the workspace file', () => {
         { ...kept, id: 'pin_dddddddd', number: 4, target: { ...ref(0), slot: 'items' } },
         { ...kept, id: 'pin_eeeeeeee', number: 5, offset: { x: 2, y: 0 } },
         { ...kept, id: 'not a pin', number: 6 },
-        { ...kept, id: 'pin_ffffffff', number: 3, included: false, saved: { text: 'x'.repeat(5000), assetIds: ['a', 'a', 'b'] } }
+        { ...kept, id: 'pin_ffffffff', number: 3, included: false, saved: { text: 'x'.repeat(5000), assetIds: ['a', 'a', 'b'] } },
+        { ...kept, id: 'pin_gggggggg', number: 8, occurrence: 3 },
+        { ...kept, id: 'pin_hhhhhhhh', number: 9, occurrence: -1 }
       ]
     };
     const clean = cleanCommentPins(JSON.parse(JSON.stringify(raw)));
-    expect(clean.pins.map((p) => p.id)).toEqual(['pin_aaaaaaaa', 'pin_ffffffff']);
-    expect(clean.next).toBe(4);
+    expect(clean.pins.map((p) => p.id)).toEqual(['pin_aaaaaaaa', 'pin_ffffffff', 'pin_gggggggg', 'pin_hhhhhhhh']);
+    expect(clean.pins.map((p) => p.occurrence)).toEqual([undefined, undefined, 3, undefined]);
+    clean.pins.splice(2);
+    expect(clean.next).toBe(10);
     expect(clean.pins[0]).toEqual(kept);
     expect(clean.pins[1]).toMatchObject({ included: false, saved: { assetIds: ['a', 'b'], crop: null } });
     expect(clean.pins[1].saved.text).toHaveLength(4000);
@@ -197,6 +225,17 @@ describe('where a click on the page lands a pin', () => {
     const box = { x: 100, y: 200, width: 400, height: 100 };
     const place = pinPlace(st, pageId, chain, [box], { x: 300, y: 225 }, { x: 0, y: 1000 })!;
     expect(place).toMatchObject({ target: ref(0), label: 'Split hero', box, offset: { x: 0.5, y: 0.25 }, point: { x: 300, y: 1225 } });
+    expect(place.occurrence).toBeUndefined();
+    // On a copy of an element the page shows several times, it is that copy; and scrolled across, so is its point.
+    const copy = pinPlace(st, pageId, chain, [box], { x: 300, y: 225 }, { x: 40, y: 0 }, [2])!;
+    expect(copy).toMatchObject({ occurrence: 2, point: { x: 340, y: 225 } });
+    // The page is asked to measure it there, under a key that changes as it moves to another copy.
+    const to = ({ box: _box, ...where }: NonNullable<typeof place>) => ({ ...where, viewport: 1280 });
+    const { state, pin } = drop(NO_COMMENT_PINS, pageId, ref(0), 'pin_aaaaaaaa');
+    const moved = withPinMoved(state, pin.id, to(copy));
+    expect(moved.pins[0].occurrence).toBe(2);
+    expect(pinKey(moved.pins[0])).not.toBe(pinKey(pin));
+    expect(withPinMoved(moved, pin.id, to(place)).pins[0].occurrence).toBeUndefined();
     // A click just outside the box (the page rounds) stays on its edge.
     expect(pinPlace(st, pageId, chain, [box], { x: 99, y: 301 }, { x: 0, y: 0 })!.offset).toEqual({ x: 0, y: 1 });
   });
@@ -272,6 +311,38 @@ describe('a Send of the page’s pins', () => {
       viewport: 1280
     });
     expect(afterSendPins(moved, batch.sent).pins.map((p) => p.id)).toEqual(['pin_aaaaaaaa']);
+    // Left out of Send, shown at another width or on another copy of its element, or with words in its open editor not
+    // kept yet: it stays. An editor open on it with nothing changed doesn't keep it.
+    const changed = (fn: (p: CommentPin) => CommentPin) => ({
+      ...state,
+      pins: state.pins.map((p) => (p.id === 'pin_aaaaaaaa' ? fn(p) : p))
+    });
+    for (const kept of [
+      withPinIncluded(state, 'pin_aaaaaaaa', false),
+      changed((p) => ({ ...p, viewport: 390 })),
+      changed((p) => ({ ...p, occurrence: 2 })),
+      withPinDraft(state, 'pin_aaaaaaaa', said('Not kept yet', shot('s_cropcrop', pageId)))
+    ])
+      expect(afterSendPins(kept, batch.sent).pins.map((p) => p.id)).toEqual(['pin_aaaaaaaa']);
+    expect(afterSendPins(withPinOpened(state, null, 'pin_aaaaaaaa'), batch.sent)).toEqual(NO_COMMENT_PINS);
+  });
+
+  it('goes from the chat only as the canvas still has its pins', () => {
+    const { st, pageId, ref } = site();
+    const state = twoPins(pageId, ref, 'a_photo001');
+    const batch = pinBatch(st, pageId, sendablePins(state, pageId), 1280);
+    if ('error' in batch) throw new Error(batch.error);
+    expect(pinsStillAsSent(state, st, batch.sent)).toBe(true);
+    expect(pinsStillAsSent(withPinIncluded(state, 'pin_bbbbbbbb', false), st, batch.sent)).toBe(false);
+    expect(pinsStillAsSent(withoutPin(state, 'pin_bbbbbbbb'), st, batch.sent)).toBe(false);
+    const rewritten = keepPin(withPinDraft(state, 'pin_aaaaaaaa', said('Other words', shot('s_cropcrop', pageId))), 'pin_aaaaaaaa');
+    expect(pinsStillAsSent(rewritten, st, batch.sent)).toBe(false);
+    // Its element taken off the page meanwhile.
+    const gone = structuredClone(st);
+    const nodeId = state.pins[0].target.nodeId;
+    gone.pages[pageId].rootIds = gone.pages[pageId].rootIds.filter((id) => id !== nodeId);
+    delete gone.pages[pageId].nodes[nodeId];
+    expect(pinsStillAsSent(state, gone, batch.sent)).toBe(false);
   });
 
   it('says why when it can’t be sent', () => {
@@ -329,7 +400,7 @@ describe('sent pins read back from a request', () => {
     expect(pinFacts(sent({ target: { owner: { kind: 'shell', id: 'header' }, instancePath: [], nodeId: 'n_logo' } }), null)).toMatch(
       /node "n_logo" of the shared header or footer "header"\), .* It has no crop\.$/
     );
-    expect(pinFacts(sent(), 'earlier')).toMatch(/Its crop was shown with that request only\.$/);
+    expect(pinFacts(sent(), 'earlier')).toMatch(/Its crop went with that request only\.$/);
     expect(pinFacts(sent(), 'missing')).toMatch(/could not be read, so it is not shown\.$/);
     expect(pinBatchText([{ number: 3, label: '  Hero\n title ', text: ' Fix it ' }])).toBe('Pin 3 (Hero title): Fix it');
   });
@@ -395,7 +466,10 @@ async function setup() {
     expect(r.ok, r.message).toBe(true);
     while (orch.busy || busy) await new Promise((res) => setTimeout(res, 10));
   };
-  return { adapter, batch, send, run, pageId };
+  /** Leave the last turn unfinished, as a request that stopped part way leaves it. */
+  const unfinished = () => (orch.conversation!.messages.at(-1)!.result!.incomplete = true);
+  const otherPageId = Object.keys(st.pages).find((id) => id !== pageId)!;
+  return { adapter, batch, send, run, unfinished, pageId, otherPageId };
 }
 
 describe('a request that sends comment pins', () => {
@@ -438,5 +512,30 @@ describe('a request that sends comment pins', () => {
     await env.run({ ...c, assetIds: undefined, pins: eight, screenshots: crops });
     expect(editorContext(env.adapter.requests[0]).pins).toHaveLength(8);
     expect((await env.send({ ...c, assetIds: undefined, pins: undefined, screenshots: crops }, 'Look')).ok).toBe(false);
+  });
+
+  it('carries its pins into a typed “continue” on their page only, and on across the site once that was allowed', async () => {
+    const env = await setup();
+    const c = env.batch.context;
+    const pins = c.pins!;
+    const plain = { ...c, pins: undefined, screenshots: undefined, assetIds: undefined };
+    const continued = async (context: ChatContext) => {
+      const before = env.adapter.requests.length;
+      await env.run(context, 'Continue');
+      const req = env.adapter.requests[before];
+      return { pins: editorContext(req).pins ?? [], images: userItems(req).at(-1)!.images ?? [] };
+    };
+    await env.run(c);
+    env.unfinished();
+    // On their page: the pins and their crop go on with it, each pin's images only as far as this request attached them.
+    expect(await continued(plain)).toEqual({ pins: [pinFacts(pins[0], 1), pinFacts(pins[1], null)], images: [expect.anything()] });
+    // On another page it carries neither: a request of its own there.
+    await env.run(c);
+    env.unfinished();
+    expect(await continued({ ...plain, pageId: env.otherPageId })).toEqual({ pins: [], images: [] });
+    // The result card's Continue, widened to the whole site part way through, goes on with the pins it was sent with.
+    await env.run(c);
+    env.unfinished();
+    expect((await continued({ ...c, scope: 'site' })).pins).toHaveLength(2);
   });
 });

@@ -2061,10 +2061,10 @@ export function Canvas() {
       // The part whose picture is framed first, so the page's limit on marks only ever leaves out a live one.
       marks: [
         ...(s.framedPart ? [{ key: framedKey(s.framedPart), desc: descFor(s.framedPart), point: null }] : []),
-        // The comment pins shown (#4547), each on its element.
-        ...(commentModeOn(s) ? trackedPins(s) : []),
         ...trackedMarks(st, marksNow(s).marks),
-        ...trackedCursors(st, cursorsNow(s))
+        ...trackedCursors(st, cursorsNow(s)),
+        // The comment pins shown (#4547), each on its element: after the others', whose room on the page they never take.
+        ...(commentModeOn(s) ? trackedPins(s) : [])
       ],
       // Whether the page reports the pointer, for the others in a live session to see (#4645).
       cursor: sharesCursor(s),

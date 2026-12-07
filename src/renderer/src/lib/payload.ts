@@ -280,18 +280,27 @@ export function chainOf(v: unknown): BridgeDesc[] {
  * over it (`pointed`'s `pin`): the elements there, innermost first, each with its box (null where it shows none), and
  * for a click, where it landed in the frame's view and how far the page was scrolled. Null when malformed.
  */
-export function pinChainOf(v: unknown): { chain: BridgeDesc[]; rects: Array<FrameRect | null> } | null {
+export function pinChainOf(v: unknown): { chain: BridgeDesc[]; rects: Array<FrameRect | null>; nths: number[] } | null {
   if (!v || typeof v !== 'object') return null;
   const p = v as Record<string, unknown>;
   const chain = chainOf(p.chain);
   if (!Array.isArray(p.rects) || p.rects.length !== chain.length || (!chain.length && Array.isArray(p.chain) && p.chain.length))
     return null;
   const rects = p.rects.map((r: unknown) => (isRect(r) ? { x: r.x, y: r.y, width: r.width, height: r.height } : null));
-  return { chain, rects };
+  // Which copy of its descriptor's elements each one is: the first, unless the page says otherwise.
+  const nths = chain.map((_, i) => {
+    const n = Array.isArray(p.nths) ? (p.nths[i] as unknown) : 0;
+    return Number.isInteger(n) && (n as number) > 0 && (n as number) < 10000 ? (n as number) : 0;
+  });
+  return { chain, rects, nths };
 }
-export function commentPointOf(
-  v: unknown
-): { chain: BridgeDesc[]; rects: Array<FrameRect | null>; at: { x: number; y: number }; scroll: { x: number; y: number } } | null {
+export function commentPointOf(v: unknown): {
+  chain: BridgeDesc[];
+  rects: Array<FrameRect | null>;
+  nths: number[];
+  at: { x: number; y: number };
+  scroll: { x: number; y: number };
+} | null {
   const pin = pinChainOf(v);
   const p = v as Record<string, unknown> | null;
   if (!pin || !p || !finite(p.x) || !finite(p.y)) return null;

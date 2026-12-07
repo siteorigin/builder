@@ -34,13 +34,18 @@ export interface CanvasSurface {
   scroll(): Promise<{ x: number; y: number } | null>;
   /**
    * What is at a point of the page (in its own pixels from the frame's view), as a comment pin let go there lands on it
-   * (#4547): the elements there, innermost first, with their boxes, and how far the page is scrolled. Null when it
-   * can't say in time.
+   * (#4547): the elements there, innermost first, with their boxes and which copy of their descriptor's elements each
+   * is, and how far the page is scrolled. Null when it can't say in time.
    */
   pointPin?(
     x: number,
     y: number
-  ): Promise<{ chain: BridgeDesc[]; rects: Array<ScreenshotRect | null>; scroll: { x: number; y: number } } | null>;
+  ): Promise<{
+    chain: BridgeDesc[];
+    rects: Array<ScreenshotRect | null>;
+    nths: number[];
+    scroll: { x: number; y: number };
+  } | null>;
 }
 
 let surface: CanvasSurface | null = null;
@@ -309,7 +314,7 @@ export const canvasFrame = (): HTMLIFrameElement | null => {
  * closed), or the canvas moved or something opened over it; `message` says why, when the author should hear it.
  */
 export async function captureCanvasRect(
-  rect: ScreenshotRect,
+  rect: ScreenshotRect | (() => ScreenshotRect | null),
   still: () => boolean
 ): Promise<{ ok: true; screenshot: ChatScreenshot } | { ok: false; message: string | null }> {
   const opening = getState().snapshot?.workspaceKey;
@@ -318,8 +323,10 @@ export async function captureCanvasRect(
   const scroll = await surface?.scroll();
   if (!live()) return { ok: false, message: null };
   if (!scroll) return { ok: false, message: 'The page didn’t answer in time, so no crop was taken.' };
+  // Where it is now, with the frame as it is measured below: given as a function, read once the page has answered.
+  const want = typeof rect === 'function' ? rect() : rect;
   const area = canvasArea();
-  const clip = area && clipRect(rect, area);
+  const clip = area && want && clipRect(want, area);
   const frame = surface?.frame();
   if (!frameLive(frame) || !clip || !takesRegion(clip))
     return { ok: false, message: 'The pin’s element doesn’t show on the canvas now, so no crop was taken.' };
@@ -351,7 +358,7 @@ export async function captureCanvasRect(
       !sameRect(g, f) ||
       (frame.offsetWidth || now.viewport) !== width ||
       shownPage()?.id !== request.page?.id ||
-      !sameRect(areaNow && clipRect(rect, areaNow), clip)
+      !sameRect(areaNow && clipRect(want!, areaNow), clip)
     )
       return { ok: false, message: 'The canvas changed while the crop was being taken, so no crop was taken. Take it again from the pin.' };
     const r = await api.ai.captureScreenshot(request, opening).catch((e: unknown) => ({
@@ -365,6 +372,23 @@ export async function captureCanvasRect(
 }
 
 /**
+ * Wait, a few frames at most, for the page's frame to hold still on the canvas (it moves as the canvas makes room for
+ * something, such as the comment pins' bar, #4547) while `ready` holds. True once it has.
+ */
+export async function frameSettled(ready: () => boolean = () => true, frames = 30): Promise<boolean> {
+  let last: ScreenshotRect | null = null;
+  for (let i = 0, held = 0; i < frames; i++) {
+    await nextFrame();
+    const f = surface?.frame();
+    const r = frameLive(f) ? f.getBoundingClientRect() : null;
+    held = r && last && sameRect(r, last) && ready() ? held + 1 : 0;
+    if (held >= 2) return true;
+    last = r;
+  }
+  return false;
+}
+
+/**
  * What a comment pin let go at a point of the window would land on (#4547): the page's elements there with their boxes,
  * where the point is in the page's own pixels, and how far it is scrolled. Null off the page shown on the canvas.
  */
@@ -374,6 +398,7 @@ export async function pointPin(
 ): Promise<{
   chain: BridgeDesc[];
   rects: Array<ScreenshotRect | null>;
+  nths: number[];
   at: { x: number; y: number };
   scroll: { x: number; y: number };
 } | null> {

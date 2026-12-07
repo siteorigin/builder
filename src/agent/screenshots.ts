@@ -80,10 +80,11 @@ export const messagePins = (m: Pick<ChatMessage, 'context'> | null | undefined):
 
 /**
  * Whether a request's pins are what a Send of pins makes: an edit of the page it names (no selection), each pin on that
- * page or in its shared header or footer, its images among those the request attached.
+ * page or in its shared header or footer, its images among those the request attached. Its Continue may go on across the
+ * whole site, once that was allowed part way through.
  */
 export function pinsBelong(pins: readonly SentCommentPin[], context: ChatContext, images: readonly ChatImageRef[]): boolean {
-  if (context.mode === 'ask' || context.scope !== 'page' || context.selection) return false;
+  if (context.mode === 'ask' || (context.scope !== 'page' && context.scope !== 'site') || context.selection) return false;
   const attached = new Set(images.map((i) => i.assetId));
   return pins.every(
     (p) =>

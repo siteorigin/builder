@@ -6,9 +6,10 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { Crop, ImagePlus, ListChecks, MessageSquarePlus, Send, Trash2, X } from 'lucide-react';
-import { pinBreakpoint, pinWidthLabel, MAX_PIN_IMAGES, type CommentPin, type PinContent } from '@shared/comment-pins';
+import { pinBreakpoint, pinWidthLabel, MAX_PIN_IMAGES, MAX_PIN_TEXT, type CommentPin, type PinContent } from '@shared/comment-pins';
+import { refExists } from '@shared/model';
 import { scopeForWidth } from '@shared/styles';
-import { getState, setState, useOverlay, useStore } from '../store';
+import { getState, setState, toast, useOverlay, useStore } from '../store';
 import {
   closePin,
   commentModeOn,
@@ -75,15 +76,22 @@ export function CommentPinLayer({ z, width, height }: { z: number; width: number
   const boxes = useOverlay((s) => s.marks);
   const open = useStore((s) => s.openPin);
   const markers = useRef(new Map<string, HTMLButtonElement>());
-  if (!pins.length) return null;
   const shown = pins.flatMap((p) => {
-    const b = Object.hasOwn(boxes, pinKey(p.id)) ? boxes[pinKey(p.id)] : null;
+    const key = pinKey(p);
+    const b = Object.hasOwn(boxes, key) ? boxes[key] : null;
     if (!b) return [];
     const x = (b.x + p.offset.x * b.width) * z;
     const y = (b.y + p.offset.y * b.height) * z;
     return [{ pin: p, x, y, inView: x >= 0 && y >= 0 && x <= width && y <= height }];
   });
   const openShown = shown.find((m) => m.pin.id === open && m.inView);
+  // The open pin's marker scrolled out of the canvas: its editor closes as a click outside it would, never left open
+  // unseen. (A pin the page hasn't measured yet, just dropped, keeps it.)
+  const openAway = shown.some((m) => m.pin.id === open && !m.inView);
+  useEffect(() => {
+    if (openAway) closePin();
+  }, [openAway]);
+  if (!pins.length) return null;
   return (
     <div className="comment-pin-layer">
       {shown.map((m) =>
@@ -153,7 +161,7 @@ function Marker({
     const at = { x: e.clientX, y: e.clientY };
     void pointPin(at.x, at.y).then((hit) => {
       setDrag(null);
-      if (hit) movePin(pin.id, hit.chain, hit.rects, hit.at, hit.scroll);
+      if (hit) movePin(pin.id, hit.chain, hit.rects, hit.at, hit.scroll, hit.nths);
     });
   };
   const content = pin.draft ?? pin.saved;
@@ -253,6 +261,8 @@ function PinEditor({ pin, marker }: { pin: CommentPin; marker: () => HTMLElement
     place.current = shownOffset(shownDraft(next.text), next.caret);
   };
   const keyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    // A key that composes text through an input method is that method's: Enter commits the words, Escape cancels them.
+    if (e.nativeEvent.isComposing) return;
     if (mentionOpen && rows.length && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
       e.preventDefault();
       setActive((at + (e.key === 'ArrowDown' ? 1 : rows.length - 1)) % rows.length);
@@ -324,8 +334,8 @@ function PinEditor({ pin, marker }: { pin: CommentPin; marker: () => HTMLElement
       aria-labelledby={titleId}
       data-pin-id={pin.id}
       onKeyDown={(e) => {
-        // Escape anywhere in it puts back what was kept, once a menu of its own has had the key.
-        if (e.key === 'Escape' && !e.defaultPrevented && !menu.isOpen) {
+        // Escape anywhere in it puts back what was kept, once a menu of its own (or an input method) has had the key.
+        if (e.key === 'Escape' && !e.defaultPrevented && !e.nativeEvent.isComposing && !menu.isOpen) {
           e.preventDefault();
           e.stopPropagation();
           closePin(true);
@@ -355,6 +365,9 @@ function PinEditor({ pin, marker }: { pin: CommentPin; marker: () => HTMLElement
           onChange={(e) => {
             const t = e.currentTarget;
             const next = editedDraft(content.text, t.value, { caret: t.selectionStart });
+            // Kept whole or not at all, while what was pasted can still be pasted again shorter.
+            if (next.draft.length > MAX_PIN_TEXT && next.draft.length > content.text.length)
+              return void toast(`A pin’s comment can be up to ${MAX_PIN_TEXT.toLocaleString('en')} characters.`, 'info');
             edit({ ...content, text: next.draft });
             setCaret(t.selectionStart);
             setActive(0);
@@ -447,6 +460,7 @@ export function CommentPinBar() {
   const pageId = useStore((s) => s.pageId);
   const here = useStore((s) => scopeForWidth(s.viewport));
   const handed = useStore((s) => !!s.chatRequest?.pins);
+  const st = useStore((s) => s.snapshot?.state);
   const menu = useMenu();
   if (!on) return null;
   const all = pagePins(pins, pageId);
@@ -455,14 +469,30 @@ export function CommentPinBar() {
   const list = (el: HTMLElement) =>
     menu.openAt(
       el,
-      all.map((p) => ({
-        id: p.id,
-        label: `Pin ${p.number}: ${excerpt(p.saved)}`,
-        description: `${p.label}, ${pinWidthLabel(p.viewport)}${everKept(p) ? '' : ', no comment yet'}`,
-        toggle: true,
-        checked: p.included,
-        onSelect: () => setState({ commentPins: withPinIncluded(getState().commentPins, p.id, !p.included) })
-      })),
+      all.map((p) =>
+        // A pin whose element has gone has no marker to open or move: what is left is to delete it.
+        st && !refExists(st, p.target)
+          ? {
+              id: p.id,
+              label: `Delete pin ${p.number}: ${excerpt(p.saved)}`,
+              description: `Its element, ${p.label}, is no longer on the page`,
+              icon: <Trash2 aria-hidden="true" />,
+              danger: true,
+              onSelect: () =>
+                setState({
+                  commentPins: withoutPin(getState().commentPins, p.id),
+                  ...(getState().openPin === p.id ? { openPin: null } : {})
+                })
+            }
+          : {
+              id: p.id,
+              label: `Pin ${p.number}: ${excerpt(p.saved)}`,
+              description: `${p.label}, ${pinWidthLabel(p.viewport)}${everKept(p) ? '' : ', no comment yet'}`,
+              toggle: true,
+              checked: p.included,
+              onSelect: () => setState({ commentPins: withPinIncluded(getState().commentPins, p.id, !p.included) })
+            }
+      ),
       'Pins on this page',
       { above: true }
     );

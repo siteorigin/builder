@@ -863,11 +863,19 @@ export class Orchestrator extends ConversationStore {
       const turnAt = earlier.findLastIndex((m) => m.role === 'assistant');
       const asked = turnAt > 0 ? earlier[turnAt - 1] : undefined;
       if (asked?.role === 'user' && canCarryOn(turnState(earlier[turnAt], session.historyInfo()))) {
-        const carried = messageScreenshots(asked);
-        if (carried.length) stored.screenshots = carried;
-        // And its comment pins (#4547), whose crops those are.
-        const carriedPins = messagePins(asked);
-        if (carriedPins.length) stored.pins = carriedPins;
+        // And its comment pins (#4547), whose crops those are, when this "continue" is an edit of the page they are on:
+        // told to continue on another page, or with an element selected, it carries none of them, nor their crops. The
+        // images a pin names go with it only as far as this request attached them.
+        const kept = new Set(attached.images.map((i) => i.assetId));
+        const carriedPins = messagePins(asked).map(({ assetIds, ...p }) => {
+          const still = (assetIds ?? []).filter((id) => kept.has(id));
+          return still.length ? { ...p, assetIds: still } : p;
+        });
+        if (!carriedPins.length || (asked.context?.pageId === context.pageId && pinsBelong(carriedPins, context, attached.images))) {
+          const carried = messageScreenshots(asked);
+          if (carried.length) stored.screenshots = carried;
+          if (carriedPins.length) stored.pins = carriedPins;
+        }
       }
     }
     // Make it my own (#3478) is never carried on: told to continue, it would run as an ordinary request with its words.

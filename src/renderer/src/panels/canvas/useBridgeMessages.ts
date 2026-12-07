@@ -1039,7 +1039,7 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           // A click on the page in Comment pin mode (#4547): a pin dropped where it landed, on the page the editor shows.
           if (!st || !s.frameReady || leavingForPage() || canvasCovered(activeWorkspace(s))) return;
           const at = commentPointOf(p);
-          if (at) dropPin(at.chain, at.rects, at.at, at.scroll);
+          if (at) dropPin(at.chain, at.rects, at.at, at.scroll, at.nths);
           break;
         }
         case 'contextmenu': {

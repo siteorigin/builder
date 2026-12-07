@@ -35,6 +35,12 @@ export interface CommentPin {
   pageId: string;
   /** The element it is anchored to, as the editor names it (its owner is the page, or the shared header or footer). */
   target: ElementRef;
+  /**
+   * Which copy of `target` it is on, in the page's order, when the page shows the element more than once with nothing
+   * in the model to tell the copies apart (a part a code component repeats, such as a header's links): absent for the
+   * first.
+   */
+  occurrence?: number;
   /** The element's name when it was dropped, for the message and the marker's label. */
   label: string;
   /** Where on the element it was dropped, as shares of the element's box, so it follows the element. */
@@ -65,6 +71,8 @@ export const NO_COMMENT_PINS: CommentPinsState = { next: 1, pins: [] };
 export const MAX_PIN_BATCH = 8;
 /** The most unsent pins a project keeps. */
 export const MAX_COMMENT_PINS = 100;
+/** The most pins a page shows at one width: each is an element the page measures as it changes. */
+export const MAX_SHOWN_PINS = 30;
 /** The longest comment a pin keeps, in characters. */
 export const MAX_PIN_TEXT = 4000;
 /** The most library images one pin attaches. */
@@ -138,6 +146,7 @@ export function readCommentPin(v: unknown): CommentPin | null {
     number: p.number!,
     pageId: p.pageId,
     target,
+    ...(Number.isInteger(p.occurrence) && p.occurrence! > 0 && p.occurrence! < 10000 ? { occurrence: p.occurrence } : {}),
     label: typeof p.label === 'string' && p.label.trim() ? p.label.slice(0, 200) : 'Element',
     offset,
     point,
@@ -285,7 +294,7 @@ export function pinFacts(p: SentCommentPin, picture: number | 'earlier' | 'missi
       : typeof picture === 'number'
         ? ` Its crop is shown as image ${picture}.`
         : picture === 'earlier'
-          ? ' Its crop was shown with that request only.'
+          ? ' Its crop went with that request only.'
           : ' Its crop could not be read, so it is not shown.';
   return (
     `Pin ${p.number} is on ${q(p.label)} (${where}), dropped at ${Math.round(p.viewport)} px wide (the ${p.breakpoint} breakpoint), ` +

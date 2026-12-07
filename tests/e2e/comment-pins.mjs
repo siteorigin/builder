@@ -172,10 +172,12 @@ try {
   const marker = await markers().first().boundingBox();
   assert.ok(Math.hypot(marker.x - target.x, marker.y + marker.height - target.y) < 40, 'the marker is where it was let go');
   let movedCrop = null;
+  let movedTarget = null;
   await eventually(() => {
     const pins = workspace().commentPins?.pins ?? [];
     assert.equal(pins.length, 1);
-    assert.notEqual(pins[0].target.nodeId === 'heading' && pins[0].target.partId === 'heading', true, 'anchored to another element');
+    assert.equal(pins[0].target.partId, 'lead', 'anchored to the lead paragraph');
+    movedTarget = pins[0].target;
     movedCrop = pins[0].saved.crop?.id;
     assert.match(movedCrop ?? '', /^s_[a-z0-9]{8}$/);
     assert.notEqual(movedCrop, cropId, 'a new crop');
@@ -224,8 +226,9 @@ try {
   assert.equal(context.pins.length, 1);
   assert.match(
     context.pins[0],
-    /^Pin 1 is on ".+" \(node ".+" of page ".+"\), dropped at \d+ px wide \(the desktop breakpoint\), .* Its crop is shown as image 1\.$/
+    /^Pin 1 is on "[^"]+" \(node "[^"]+" of page "[^"]+"(, inside placement [^)]+)?, part "lead"\), dropped at \d+ px wide \(the desktop breakpoint\), .* Its crop is shown as image 1\.$/
   );
+  assert.ok(context.pins[0].includes(`node "${movedTarget.nodeId}"`), 'the facts name the element the pin was moved to');
   await win.locator('.chat-log .msg-user .screenshot-chip').waitFor();
   await eventually(async () => assert.equal(await markers().count(), 0, 'the sent pin left the page'));
   await bar().getByText('Click the page to pin a comment').waitFor();
