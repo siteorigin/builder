@@ -147,6 +147,12 @@ export function ClientReview({
   const bodyId = useId();
   const listId = useId();
   const [open, setOpen] = useState(startOpen);
+  const sectionRef = useRef<HTMLElement>(null);
+  // Unfolded at the foot of a scrolled dialog, its first contents would stay below the fold (#4210): the section's head is
+  // brought to the top of the view, so the intro and Pages to capture show, with focus on its toggle, right above them.
+  useEffect(() => {
+    if (open) sectionRef.current?.scrollIntoView({ block: 'start' });
+  }, [open]);
   const pages = useMemo(() => choicesOf(state), [state]);
   // Chosen by choiceKey: a draft only when the author ticks it, never by default.
   const [chosen, setChosen] = useState<string[]>(() =>
@@ -369,7 +375,7 @@ export function ClientReview({
   const selectPublished = () => setChosen(pages.filter((p) => !p.draft || picked.includes(choiceKey(p))).map(choiceKey));
 
   return (
-    <section className="client-review" aria-labelledby={`${bodyId}-title`}>
+    <section className="client-review" ref={sectionRef} aria-labelledby={`${bodyId}-title`}>
       <h3 className="client-review-title" id={`${bodyId}-title`}>
         {/* Kept open while it works, so its progress and outcome stay where the author is reading. */}
         <button

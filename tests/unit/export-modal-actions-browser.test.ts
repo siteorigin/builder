@@ -3129,8 +3129,10 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     clockTime,
     locale,
     timezoneId,
-    developer = true
+    developer = true,
+    height = 900
   }: {
+    height?: number;
     state?: ProjectState;
     ask?: object;
     bridge?: string;
@@ -3143,7 +3145,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
   } = {}) => {
     page = await (
       await browser.newContext({
-        viewport: { width: 1100, height: 900 },
+        viewport: { width: 1100, height },
         reducedMotion: 'reduce',
         ...(locale ? { locale } : {}),
         ...(timezoneId ? { timezoneId } : {})
@@ -6542,6 +6544,35 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await page.context().close();
     await open({ ask: { kind: 'export', tab: 'files' } });
     expect(await tab('Export files').getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('brings Client review pages’ first contents into view when it opens, asked for or toggled (#4210)', async () => {
+    const inView = () =>
+      page.evaluate(`(() => {
+        const legendEl = document.querySelector('.client-review-pages legend');
+        const introEl = document.querySelector('.client-review-intro');
+        if (!legendEl || !introEl) return false;
+        let box = introEl.parentElement;
+        while (box && !/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement;
+        const view = box ? box.getBoundingClientRect() : { top: 0, bottom: innerHeight };
+        const legend = legendEl.getBoundingClientRect();
+        const intro = introEl.getBoundingClientRect();
+        return intro.top >= view.top && legend.bottom <= Math.min(view.bottom, innerHeight);
+      })()`);
+    for (const height of [640, 540]) {
+      await open({ ask: { kind: 'export', section: 'review' }, height });
+      await expect.poll(inView).toBe(true);
+      expect(await page.evaluate('document.activeElement?.classList.contains("client-review-toggle")')).toBe(true);
+      await page.context().close();
+      // Unfolded by its toggle, from the end of the dialog.
+      await open({ ask: { kind: 'export', tab: 'files' }, height });
+      const toggle = page.getByRole('button', { name: 'Client review pages' });
+      await toggle.scrollIntoViewIfNeeded();
+      await toggle.click();
+      await expect.poll(inView).toBe(true);
+      expect(await page.evaluate('document.activeElement?.classList.contains("client-review-toggle")')).toBe(true);
+      await page.context().close();
+    }
   });
 
   it('never publishes to a target chosen for a full site, and says why', async () => {

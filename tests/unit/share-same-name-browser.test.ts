@@ -186,6 +186,18 @@ describe.skipIf(!browserInstalled)('guests who share a name in Share (#1796)', {
     expect(await labels(p, '.live-waiting .live-answers')).toEqual(['Answer Clara Copy (2)']);
   });
 
+  it('points to Client review pages before a session is started, and opens them in Publish (#4210)', async () => {
+    const p = await open([]);
+    await p.evaluate(`window.__store.setState({ live: { phase: 'idle', lastError: null } })`);
+    await p.getByRole('button', { name: 'Start live session' }).waitFor();
+    expect(await p.locator('.share-review-hint').innerText()).toContain('No live session needed');
+    await p.getByRole('button', { name: 'Client review pages…' }).click();
+    expect(await p.evaluate('window.__store.getState().modal')).toEqual({ kind: 'export', section: 'review' });
+    expect(await p.evaluate('window.__store.getState().shareOpen')).toBe(false);
+    // Focus waits on the Share button, where the dialog it opens returns it.
+    expect(await p.evaluate('document.activeElement?.classList.contains("share-btn")')).toBe(true);
+  });
+
   it('draws Copy link as tall as the invite link (#3389)', async () => {
     const p = await open([]);
     await expect.poll(() => controlHeights(p.locator('.share-link'))).toEqual([26, 26]);
