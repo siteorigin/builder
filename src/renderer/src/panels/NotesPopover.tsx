@@ -11,6 +11,7 @@ import {
   ListPlus,
   Lock,
   MapPin,
+  Pencil,
   Sparkles,
   StickyNote,
   Trash2,
@@ -39,6 +40,7 @@ import { jumpToCollectionNote } from './collection-preview';
 import {
   addNote,
   deleteNote,
+  editNote,
   jumpToNote,
   noteAge,
   notePlaceLabel,
@@ -849,6 +851,91 @@ function NoteForm({
   );
 }
 
+/**
+ * A host's note's text changed in its row (#4036): held to what a new note's is, saved with Enter or the button,
+ * put away with Escape. A refused change is toasted and the note stays as it was, the field kept for another try.
+ */
+function NoteEditor({
+  note,
+  text,
+  onChange,
+  onDone
+}: {
+  note: LiveNote;
+  text: string;
+  onChange: (text: string) => void;
+  onDone: () => void;
+}) {
+  const formId = useId();
+  const [saving, setSaving] = useState(false);
+  const field = useRef<HTMLTextAreaElement>(null);
+  // The menu that opened this puts its focus back on its button as it closes: taken once that is done.
+  useEffect(() => {
+    let second = 0;
+    const first = requestAnimationFrame(() => {
+      second = requestAnimationFrame(() => field.current?.focus());
+    });
+    return () => {
+      cancelAnimationFrame(first);
+      cancelAnimationFrame(second);
+    };
+  }, []);
+  const length = [...text.normalize('NFC').replace(/\s+/gu, ' ').trim()].length;
+  const over = length > NOTE_TEXT_MAX;
+  const usable = normalizeNoteText(text) !== null;
+  const save = async () => {
+    if (saving || !usable) return;
+    // Unchanged is nothing to save.
+    if (normalizeNoteText(text) === note.text) return onDone();
+    setSaving(true);
+    const ok = await editNote(note.id, text);
+    setSaving(false);
+    if (ok) onDone();
+  };
+  return (
+    <form
+      className={`notes-edit notes-form${over ? ' over' : ''}`}
+      onSubmit={(e) => {
+        e.preventDefault();
+        void save();
+      }}
+    >
+      <textarea
+        className="textarea"
+        aria-label="Edit note"
+        aria-describedby={`${formId}-limit`}
+        aria-invalid={over || !usable || undefined}
+        rows={2}
+        ref={field}
+        value={text}
+        readOnly={saving}
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            e.stopPropagation();
+            onDone();
+          } else if (e.key === 'Enter' && !e.shiftKey && !isImeComposing(e)) {
+            e.preventDefault();
+            void save();
+          }
+        }}
+      />
+      <div className="notes-edit-foot">
+        <span id={`${formId}-limit`} className={`notes-composer-count${over ? ' over' : ''}`} role={over ? 'alert' : undefined}>
+          {over ? `${length - NOTE_TEXT_MAX} too many` : usable ? `${NOTE_TEXT_MAX - length} left` : 'Write something first'}
+        </span>
+        <button type="button" className="btn btn-sm" disabled={saving} onClick={onDone}>
+          Cancel
+        </button>
+        <button type="submit" className="btn btn-sm btn-primary" aria-disabled={!usable || saving ? true : undefined}>
+          Save
+        </button>
+      </div>
+    </form>
+  );
+}
+
 /** The title a task made from a note takes: the note itself, or its start when it runs past a task's limit. */
 function noteTaskTitle(text: string): string {
   const max = TEXT_LIMITS.taskTitle;
@@ -895,6 +982,9 @@ function NoteRow({
     (s) => note.pageId === undefined && !!s.snapshot && noteHandoff(s.snapshot.state, note, isRemoteShell(s)) !== null
   );
   const [busy, setBusy] = useState(false);
+  // The host's own note's text, changed in the row (#4036): never a guest's, which stays as it was written.
+  const canEdit = manage && tasksOpen && note.authorRole === 'host';
+  const [editing, setEditing] = useState<string | null>(null);
   const rowRef = useRef<HTMLLIElement>(null);
   /**
    * Resolve, open again, or delete; then, if the focus went with the row, put it where the keyboard left off: on this
@@ -981,9 +1071,15 @@ function NoteRow({
             ...(aiOn ? [{ label: 'Make a task for AI', icon: <Sparkles />, onSelect: () => void makeTask(true) } as MenuItem] : [])
           ]
         : []),
+      ...(canEdit
+        ? [
+            ...(canFix || (tasksOpen && !note.resolved) ? [{ separator: true } as MenuItem] : []),
+            { label: 'Edit note', icon: <Pencil />, onSelect: () => setEditing(note.text) } as MenuItem
+          ]
+        : []),
       ...(manage
         ? [
-            ...(taskable ? [{ separator: true } as MenuItem] : []),
+            ...(canEdit || taskable ? [{ separator: true } as MenuItem] : []),
             {
               label: 'Delete note',
               icon: <Trash2 />,
@@ -1010,33 +1106,45 @@ function NoteRow({
           {initial}
         </span>
       )}
-      {/* No tooltip: the row already prints where it goes, and one would only cover the next row. */}
-      <button
-        type="button"
-        className="notes-jump"
-        onClick={() => {
-          onJump();
-          const now = getState().notes?.notes.find((n) => n.id === note.id) ?? note;
-          if (now.pageId === undefined) void jumpToCollectionNote(now);
-          else jumpToNote(now);
-        }}
-      >
-        <span className="notes-body">{note.text}</span>
-        {/* Where it leads first, as a task's link does; then when, who (if not you), and a width other than the desktop's. */}
-        <span className="notes-meta">
-          <span className="notes-place">
-            <MapPin aria-hidden="true" />
-            {place}
+      {editing !== null ? (
+        <NoteEditor
+          note={note}
+          text={editing}
+          onChange={setEditing}
+          onDone={() => {
+            setEditing(null);
+            requestAnimationFrame(() => rowRef.current?.querySelector<HTMLElement>('.note-more, .notes-jump')?.focus());
+          }}
+        />
+      ) : (
+        /* No tooltip: the row already prints where it goes, and one would only cover the next row. */
+        <button
+          type="button"
+          className="notes-jump"
+          onClick={() => {
+            onJump();
+            const now = getState().notes?.notes.find((n) => n.id === note.id) ?? note;
+            if (now.pageId === undefined) void jumpToCollectionNote(now);
+            else jumpToNote(now);
+          }}
+        >
+          <span className="notes-body">{note.text}</span>
+          {/* Where it leads first, as a task's link does; then when, who (if not you), and a width other than the desktop's. */}
+          <span className="notes-meta">
+            <span className="notes-place">
+              <MapPin aria-hidden="true" />
+              {place}
+            </span>
+            {` · ${noteAge(note.createdAt)}`}
+            {byline && ` · ${byline}`}
+            {note.viewportWidth !== undefined &&
+              note.viewportWidth !== VIEWPORT_PRESETS.desktop &&
+              ` · ${noteWidthLabel(note.viewportWidth)}`}
           </span>
-          {` · ${noteAge(note.createdAt)}`}
-          {byline && ` · ${byline}`}
-          {note.viewportWidth !== undefined &&
-            note.viewportWidth !== VIEWPORT_PRESETS.desktop &&
-            ` · ${noteWidthLabel(note.viewportWidth)}`}
-        </span>
-      </button>
+        </button>
+      )}
       <div className="row-actions">
-        {offersMore && (
+        {offersMore && editing === null && (
           <Tooltip label="More">
             <button
               type="button"

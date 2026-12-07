@@ -4110,6 +4110,8 @@ export interface BuilderApi {
     add(opening: string, draft: NoteDraft): Promise<LiveNoteResult>;
     /** Mark a note done, or open it again. */
     resolve(opening: string, id: string, resolved: boolean): Promise<LiveNoteResult>;
+    /** Change the text of a note the host wrote (#4036); a guest's note is refused. */
+    edit(opening: string, id: string, text: string): Promise<LiveNoteResult>;
     delete(opening: string, id: string): Promise<LiveNoteResult>;
   };
   /**

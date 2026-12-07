@@ -843,6 +843,8 @@ export function remoteApi(joinId: string): RemoteApi {
       list: async (key: string) => (key === opening ? api.remote.notes(joinId) : null),
       add: (key: string, draft: NoteDraft) => (key === opening ? api.remote.addNote(joinId, draft) : ended()),
       resolve: (key: string, id: string, resolved: boolean) => (key === opening ? api.remote.resolveNote(joinId, id, resolved) : ended()),
+      // A guest never edits a note: the host's own are the host's to change (#4036).
+      edit: async () => ({ ok: false as const, message: 'Only the host can edit a note.' }),
       delete: (key: string, id: string) => (key === opening ? api.remote.deleteNote(joinId, id) : ended())
     }
   } as unknown as RemoteApi;

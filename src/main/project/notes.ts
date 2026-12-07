@@ -80,6 +80,28 @@ export class NotesStore {
     );
   }
 
+  /**
+   * Change a host's own note's text (#4036), in place: its id, place, width, author, date and resolved state stay. The
+   * text is held to what a new note's is; a guest's note is never rewritten, nor is a change that would take the notes
+   * past MAX_NOTES_BYTES. An unchanged text writes nothing.
+   */
+  edit(id: string, text: unknown, authorize?: NotesAuthorize): Promise<NotesChange> {
+    const kept = normalizeNoteText(text);
+    if (!kept) return Promise.resolve({ ok: false, message: noteTextRefusal(text) });
+    return this.change((notes) => {
+      const note = notes.find((n) => n.id === id);
+      if (!note) return GONE;
+      if (note.authorRole !== 'host') return 'A note a guest wrote can’t be edited.';
+      if (note.text === kept) return notes;
+      const next = notes.map((n) => (n === note ? { ...n, text: kept } : n));
+      // Held to the cap, or to where the list already is when reopening notes has taken it a byte a note past it, so a
+      // note can always be shortened. Counted in bytes: a longer text in fewer characters (an emoji) can be larger.
+      return utf8Length(JSON.stringify(next)) > Math.max(MAX_NOTES_BYTES, utf8Length(JSON.stringify(notes)))
+        ? 'This edit would make the project’s notes too large. Shorten the note and try again.'
+        : next;
+    }, authorize);
+  }
+
   delete(id: string, authorize?: NotesAuthorize): Promise<NotesChange> {
     return this.change((notes) => (notes.some((n) => n.id === id) ? notes.filter((n) => n.id !== id) : GONE), authorize);
   }
@@ -234,6 +256,13 @@ export class NoteMoves {
   }
 }
 
+/** Why a note's text is not one a note can hold. */
+function noteTextRefusal(raw: unknown): string {
+  return typeof raw === 'string' && raw.trim()
+    ? `A note can be at most ${NOTE_TEXT_MAX} characters, with no control characters.`
+    : 'Write something in the note first.';
+}
+
 const GONE = 'That note has already been deleted.';
 /** The most the file may hold as it is written (indented), well past what MAX_NOTES_BYTES of notes takes. */
 const MAX_FILE_BYTES = MAX_NOTES_BYTES * 2;
@@ -286,10 +315,7 @@ export function makeNote(
   now = Date.now()
 ): LiveNote | string {
   const text = normalizeNoteText(draft.text);
-  if (!text)
-    return draft.text.trim()
-      ? `A note can be at most ${NOTE_TEXT_MAX} characters, with no control characters.`
-      : 'Write something in the note first.';
+  if (!text) return noteTextRefusal(draft.text);
   const note: LiveNote = {
     id: randomUUID(),
     text,

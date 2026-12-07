@@ -1095,6 +1095,29 @@ describe('pinned notes (#770)', () => {
     expect(await c.deleteNote(opening, note.id)).toMatchObject({ ok: false });
   });
 
+  it('lets the host edit its own note and tells the editor, but never rewrites a guest’s (#4036)', async () => {
+    const dir = await makeProject('acme');
+    const { c, sent } = controller();
+    expect((await c.trustAndOpen(dir)).ok).toBe(true);
+    const opening = c.snapshot()!.workspaceKey;
+    const home = c.session!.state.site.homePageId;
+    const left = await c.addNote(opening, { text: 'Typo hree', pageId: home, viewportWidth: 390 });
+    if (!left.ok) throw new Error(left.message);
+    const mine = left.notes!.notes[0];
+    sent.length = 0;
+    const edited = await c.editNote(opening, mine.id, ' Typo here ');
+    expect(edited).toMatchObject({ ok: true, notes: { notes: [{ ...mine, text: 'Typo here' }] } });
+    expect(sent.find(([ch]) => ch === 'notes:changed')?.[1]).toMatchObject({ notes: [{ id: mine.id, text: 'Typo here' }] });
+    // Refused, and nothing changed or sent: empty, over the limit, not an id, not the open project.
+    sent.length = 0;
+    expect(await c.editNote(opening, mine.id, '  ')).toMatchObject({ ok: false });
+    expect(await c.editNote(opening, mine.id, 'x'.repeat(281))).toMatchObject({ ok: false });
+    expect(await c.editNote(opening, 'not an id!', 'Hello')).toMatchObject({ ok: false });
+    expect(await c.editNote('other', mine.id, 'Hello')).toMatchObject({ ok: false });
+    expect(sent.find(([ch]) => ch === 'notes:changed')).toBeUndefined();
+    expect((await c.listNotes(opening))!.notes[0].text).toBe('Typo here');
+  });
+
   it('names each note’s place for guests as the project names it now, and keeps the width and element a guest pinned it at (#2188)', async () => {
     const dir = await makeProject('acme');
     const { c, sent } = controller();

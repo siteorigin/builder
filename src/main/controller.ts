@@ -667,6 +667,10 @@ export class Controller {
     return this.notes.resolveNote(key, id, resolved);
   }
 
+  editNote(key: unknown, id: unknown, text: unknown): Promise<LiveNoteResult> {
+    return this.notes.editNote(key, id, text);
+  }
+
   deleteNote(key: unknown, id: unknown): Promise<LiveNoteResult> {
     return this.notes.deleteNote(key, id);
   }

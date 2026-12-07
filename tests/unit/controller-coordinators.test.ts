@@ -87,7 +87,7 @@ const COORDINATORS: Array<{ file: string; cls: string; field: string; delegated:
     file: 'src/main/controller/notes.ts',
     cls: 'PinnedNotes',
     field: 'notes',
-    delegated: ['listNotes', 'addNote', 'resolveNote', 'deleteNote', 'notesForAi', 'noteForAi']
+    delegated: ['listNotes', 'addNote', 'resolveNote', 'editNote', 'deleteNote', 'notesForAi', 'noteForAi']
   },
   {
     file: 'src/main/controller/lifecycle.ts',
