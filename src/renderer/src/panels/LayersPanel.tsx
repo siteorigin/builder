@@ -806,18 +806,22 @@ export function LayersPanel() {
   }, [items, selection, slotTarget, definitionMode, snap]);
   // A move from the keys or a menu (Move up, Move down) is followed here (#4169): once the tree has the move, its row is
   // scrolled wholly into view with the row beside it on the side it went, when they are not already. The canvas takes
-  // each `showMoved` as soon as it is set, so it is caught as it is set. A later move's takes its place, and a reply
-  // for an earlier move of the same opening, come after it, is let go.
+  // each `showMoved` as soon as it is set, so it is caught as it is set. A later move's takes its place; a reply for an
+  // earlier move of the same opening, come after it, is let go. Another sidebar list shown lets go of it too: the tree
+  // shown again shows the selection as it does any other.
   const [moved, setMoved] = useState<{ ref: ElementRef; revision: number; dir: -1 | 1 } | null>(null);
-  const followed = useRef<{ opening: string; revision: number } | null>(null);
+  const heard = useRef<{ opening: string; revision: number } | null>(null);
   useEffect(
     () =>
       useStore.subscribe((s, prev) => {
+        if (s.leftTab !== 'layers' && prev.leftTab === 'layers') setMoved(null);
         const m = s.showMoved;
         if (!m || m === prev.showMoved) return;
-        const last = followed.current;
-        if (last && last.opening === s.snapshot?.workspaceKey && m.revision <= last.revision) return;
-        setMoved((was) => (was && was.revision > m.revision ? was : m));
+        const opening = s.snapshot?.workspaceKey ?? '';
+        const last = heard.current;
+        if (last && last.opening === opening && m.revision <= last.revision) return;
+        heard.current = { opening, revision: m.revision };
+        setMoved(m);
       }),
     []
   );
@@ -841,7 +845,6 @@ export function LayersPanel() {
     if (selection !== moved.ref || getState().leftTab !== 'layers') return void setMoved(null);
     if (!followRows) return;
     setMoved(null);
-    if (snap) followed.current = { opening: snap.workspaceKey, revision: moved.revision };
     // The tree out of sight (the headings outline, another sidebar list) has nothing to scroll: shown again, it shows
     // the selection as it does any other.
     const box = treeRef.current;
@@ -855,7 +858,7 @@ export function LayersPanel() {
     settle.current = requestAnimationFrame(() => {
       if (Math.abs(box.scrollTop - at) < 1 && getState().selection === ref) showRows(box, followRows);
     });
-  }, [moved, followRows, selection, snap]);
+  }, [moved, followRows, selection]);
   // A layer taken out of the tree while it is dragged (a live edit) ends the drag here: its dragend left with its row.
   useEffect(() => {
     if (!dragKey || items.some((it) => it.key === dragKey)) return;
