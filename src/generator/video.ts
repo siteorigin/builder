@@ -362,7 +362,7 @@ export function videoPlayerSvelte(instrument = false): string {
 		${instrument ? 'if (!live) return void el.pause();\n\t\t' : ''}if (!loop) return;
 		if (choice ? choice === 'pause' : calm) return void el.pause();
 		// A browser that refuses to start it leaves it paused, its button offering Play.
-		el.play()?.catch?.(() => {});
+		if (el.paused) el.play()?.catch?.(() => {});
 	});
 	// The button does what it says at once, whatever paused the clip (the system's own media keys too).
 	function toggle() {

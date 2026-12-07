@@ -510,6 +510,12 @@ describe.skipIf(!browserInstalled)('the video player in a browser', () => {
   const media = (site: Frame) => site.locator('video.so-video__media');
   /** Whether the clip is paused, as its element says, once it has had time to start. */
   const paused = (site: Frame) => site.evaluate('document.querySelector("video.so-video__media")?.paused ?? null');
+  const time = (site: Frame) => site.evaluate('document.querySelector("video.so-video__media")?.currentTime ?? 0');
+  /** Runs `start` on the clip (as `v`), which loads it again, and waits for that load to begin. */
+  const reload = (site: Frame, start: string) =>
+    site.evaluate(
+      `new Promise((r) => { const v = document.querySelector('video.so-video__media'); v.addEventListener('loadstart', r, { once: true }); ${start}; })`
+    );
   const playedFor = (site: Frame) => site.evaluate('document.querySelector("video.so-video__media")?.currentTime ?? 0') as Promise<number>;
 
   it('plays a video file in the browser’s own player, with its controls, only when the visitor starts it (#1899)', async () => {
@@ -644,15 +650,16 @@ describe.skipIf(!browserInstalled)('the video player in a browser', () => {
       expect(await media(site).getAttribute('src')).toBe(SERVED_CLIP);
       expect(await site.evaluate('document.querySelector("video").currentSrc')).toBe(`${ORIGIN}${SITE_CLIP}`);
       expect(clips).toContain(SITE_CLIP);
+      await expect.poll(() => time(site)).toBeGreaterThan(0);
       // Loaded again by anything else while it should be playing, the clip plays again.
-      await site.evaluate(`document.querySelector('video').setAttribute('src', ${JSON.stringify(SITE_CLIP)})`);
+      await reload(site, `v.setAttribute('src', ${JSON.stringify(SITE_CLIP)})`);
       await expect.poll(() => paused(site)).toBe(false);
+      await expect.poll(() => time(site)).toBeGreaterThan(0);
       // A pause the visitor chose holds through another load.
       await site.getByRole('button', { name: 'Pause video' }).click();
       await expect.poll(() => paused(site)).toBe(true);
-      await site.evaluate(`document.querySelector('video').load()`);
+      await reload(site, 'v.load()');
       await settle(site);
-      await site.evaluate('new Promise((r) => setTimeout(r, 200))');
       expect(await paused(site)).toBe(true);
     } finally {
       await page.close();
