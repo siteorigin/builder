@@ -2025,7 +2025,7 @@ export const panelsInUse: Scenario = {
           };
           for (let y = 0; y <= body.scrollHeight && !body.querySelector(`[data-post="${id}"]`); y += Math.max(1, body.clientHeight / 2)) {
             body.scrollTop = y;
-            await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+            await new Promise((r) => setTimeout(r, 50));
           }
         }, post.entryId);
       await win.locator(`#editor-sidebar [role="option"][data-post="${post.entryId}"]`).click();
@@ -7208,37 +7208,53 @@ type PostsDom = {
   document: { activeElement: unknown; querySelectorAll(s: string): ArrayLike<{ getAttribute(n: string): string | null }> };
 };
 
-/** What the Posts list shows: how many posts it holds, and the rows it draws (those near its view, #4302), in order,
- *  by post, from the place in the list of the first of them. */
-type PostsListed = { size: number; from: number; ids: string[] };
+/** What the Posts list shows: each row it draws (those near its view, and the rows it keeps, #4302) by post, with its
+ *  place in the list and the list's size as the row says them, and whether it is in the list's view. In-page code with
+ *  no named functions in it (tsx would wrap them in a helper the page does not have). */
+type PostsListed = Array<{ id: string; pos: number; size: number; shown: boolean }>;
 const listedPosts = (win: Page): Promise<PostsListed> =>
-  win.locator(POSTS_ROWS).evaluateAll((els) => {
-    const at = (el: unknown, n: string) => (el as { getAttribute(n: string): string | null }).getAttribute(n);
-    return {
-      size: els.length ? Number(at(els[0], 'aria-setsize')) : 0,
-      from: els.length ? Number(at(els[0], 'aria-posinset')) : 1,
-      ids: els.map((el) => at(el, 'data-post') ?? '')
-    };
-  });
-/** Whether the list holds `want`, in order: as many posts, and the rows it draws are those at their places in it. */
+  win.locator(POSTS_ROWS).evaluateAll((els) =>
+    els.map((el) => {
+      type Box = { top: number; bottom: number; height: number };
+      const row = el as unknown as {
+        getAttribute(n: string): string | null;
+        getBoundingClientRect(): Box;
+        closest(s: string): { getBoundingClientRect(): Box } | null;
+      };
+      const view = row.closest('.panel-body')?.getBoundingClientRect();
+      const r = row.getBoundingClientRect();
+      return {
+        id: row.getAttribute('data-post') ?? '',
+        pos: Number(row.getAttribute('aria-posinset')),
+        size: Number(row.getAttribute('aria-setsize')),
+        shown: !!view && r.height > 0 && r.bottom > view.top && r.top < view.bottom
+      };
+    })
+  );
+/** Whether the list holds `want`, in order: as many posts, every row it draws the post at its place, and some in view. */
 const listsPosts = (listed: PostsListed, want: readonly string[]) =>
-  listed.size === want.length &&
-  (want.length === 0 || listed.ids.length > 0) &&
-  listed.ids.every((id, i) => want[listed.from - 1 + i] === id);
+  listed.some((r) => r.shown) && listed.every((r) => r.size === want.length && want[r.pos - 1] === r.id);
+/** The rows a list draws, for a message: the first few posts and their places. */
+const listedText = (listed: PostsListed) =>
+  `${listed[0]?.size ?? 0} posts, drawn ${listed
+    .slice(0, 3)
+    .map((r) => `${r.id} at ${r.pos}`)
+    .join(', ')}…`;
 
-/** Until the Posts list holds `count` posts, the first of them `first`. */
-const listedUntil = (win: Page, count: number, first: string) =>
+/** Until the Posts list holds `want`: as many posts, every row it draws the post at its place. */
+const listedUntil = (win: Page, want: readonly string[]) =>
   win.waitForFunction(
-    ([sel, n, id]) => {
+    ([sel, want]) => {
       const rows = (globalThis as unknown as PostsDom).document.querySelectorAll(sel);
-      return (
-        rows.length > 0 &&
-        rows[0].getAttribute('aria-setsize') === String(n) &&
-        rows[0].getAttribute('aria-posinset') === '1' &&
-        rows[0].getAttribute('data-post') === id
-      );
+      if (!rows.length) return false;
+      for (let i = 0; i < rows.length; i++) {
+        const r = rows[i];
+        if (r.getAttribute('aria-setsize') !== String(want.length)) return false;
+        if (want[Number(r.getAttribute('aria-posinset')) - 1] !== r.getAttribute('data-post')) return false;
+      }
+      return true;
     },
-    [POSTS_ROWS, count, first] as const,
+    [POSTS_ROWS, want] as const,
     { timeout: 15_000 }
   );
 
@@ -7291,10 +7307,7 @@ export const posts: Scenario = {
     await win.locator('.rail [data-rail="posts"]').click();
     await win.locator(POSTS_ROWS).first().waitFor({ timeout: 15_000 });
     const listed = await listedPosts(win);
-    expect(
-      listsPosts(listed, newest),
-      `the Posts list holds ${listed.size} posts, drawn from ${listed.ids.slice(0, 2).join(', ')}, not the ${POSTS_COUNT} posts newest first`
-    );
+    expect(listsPosts(listed, newest), `the Posts list holds ${listedText(listed)}, not the ${POSTS_COUNT} posts newest first`);
     const cdp = await win.context().newCDPSession(win);
     try {
       await cdp.send('Performance.enable', { timeDomain: 'threadTicks' });
@@ -7354,7 +7367,7 @@ export const posts: Scenario = {
       const typedRows = await listedPosts(win);
       expect(
         listsPosts(typedRows, want),
-        `typing “${POSTS_FIND}” lists ${typedRows.size} posts (${typedRows.ids.slice(0, 3).join(', ')}…), not the ${want.length} that hold it`
+        `typing “${POSTS_FIND}” lists ${listedText(typedRows)}, not the ${want.length} posts that hold it`
       );
       // Not timed: the same find entered at once lists the same rows; then the find is cleared.
       await find.fill('');
@@ -7365,7 +7378,7 @@ export const posts: Scenario = {
         'the find typed a key at a time lists other rows than the same find entered at once'
       );
       await find.fill('');
-      await listedUntil(win, POSTS_COUNT, newest[0]);
+      await listedUntil(win, newest);
       await win.evaluate(() =>
         (globalThis as unknown as { document: { activeElement: { blur?(): void } | null } }).document.activeElement?.blur?.()
       );
@@ -7376,13 +7389,13 @@ export const posts: Scenario = {
       const oldest = [...newest].reverse();
       await edge('sort', 'start');
       await byTitle.click();
-      await listedUntil(win, POSTS_COUNT, oldest[0]);
+      await listedUntil(win, oldest);
       await sleep(500);
       await edge('sort', 'end');
       expect(listsPosts(await listedPosts(win), oldest), 'sorted by title, the list is not in its posts’ title order');
       // Not timed: back to newest first.
       await (await sortPostsBy(win, 'Newest first')).click();
-      await listedUntil(win, POSTS_COUNT, newest[0]);
+      await listedUntil(win, newest);
 
       // A post opened in the writer from the list (untimed), its text typed at its end a key at a time, then saved.
       await win.locator(`${POSTS_LIST} [data-post="${POSTS_WRITTEN}"]`).click();

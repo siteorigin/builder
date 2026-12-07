@@ -100,6 +100,9 @@ async function bundle(): Promise<string> {
 
 const POSTS = 520;
 const id = (n: number) => `en_p${String(n).padStart(4, '0')}`;
+/** Every post, newest first, and those a find for “Post 1” keeps: 199 to 100, 19 to 10, and 1. */
+const NEWEST = Array.from({ length: POSTS }, (_, i) => id(POSTS - i));
+const FOUND = NEWEST.filter((p) => /^en_p0*1\d{0,2}$/.test(p) && Number(p.slice(4)) < 200);
 /** A blog of POSTS drafts, post N dated N days into 2020, so the list is newest (the highest N) first. One far down the
  *  list has a title of its own, for type-ahead to find. */
 function blog(): ProjectState {
@@ -161,6 +164,39 @@ describe.skipIf(!browserInstalled)('the Posts list of a large blog (#4302)', { t
       return r.height > 0 && r.top >= b.top - 1 && r.bottom <= b.bottom + 1;
     }, post);
   const body = () => page.locator('.posts-panel > .panel-body');
+  /** The rows drawn, in the page's order: each one's post, its place in the list and the list's size as it says them,
+   *  and whether it is in the list's view. */
+  const rows = () =>
+    page.locator('[role="option"]').evaluateAll((els) =>
+      els.map((el) => {
+        const row = el as unknown as {
+          dataset: Record<string, string>;
+          getAttribute(n: string): string | null;
+          getBoundingClientRect(): DOMRect;
+          closest(s: string): { getBoundingClientRect(): DOMRect } | null;
+        };
+        const view = row.closest('.panel-body')!.getBoundingClientRect();
+        const r = row.getBoundingClientRect();
+        return {
+          post: row.dataset.post,
+          pos: Number(row.getAttribute('aria-posinset')),
+          size: Number(row.getAttribute('aria-setsize')),
+          shown: r.height > 0 && r.bottom > view.top + 1 && r.top < view.bottom - 1
+        };
+      })
+    );
+  /** Whether every row drawn is the post at its place in `want`, says the list holds `want.length`, and some are in view. */
+  const drawsOf = async (want: string[]) => {
+    const all = await rows();
+    return all.some((r) => r.shown) && all.every((r) => r.size === want.length && want[r.pos - 1] === r.post);
+  };
+  /** Whether some rows are in the list's view, and all of those are between places `from` and `to`. */
+  const inRange = (all: Array<{ pos: number; shown: boolean }>, from: number, to: number) => {
+    const shown = all.filter((r) => r.shown);
+    return shown.length > 0 && shown.every((r) => r.pos > from && r.pos < to);
+  };
+  /** The first post in the list's view. */
+  const firstShown = async () => (await rows()).find((r) => r.shown)?.post ?? null;
 
   beforeAll(async () => {
     [script, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
@@ -194,27 +230,39 @@ describe.skipIf(!browserInstalled)('the Posts list of a large blog (#4302)', { t
   it('draws only the rows near the view, each saying its place in the whole list, as it is found and scrolled', async () => {
     await mount();
     await expect.poll(drawn).toBeLessThan(60);
-    const first = page.locator('[role="option"]').first();
-    expect(await first.getAttribute('data-post')).toBe(id(POSTS));
-    expect(await first.getAttribute('aria-posinset')).toBe('1');
-    expect(await first.getAttribute('aria-setsize')).toBe(String(POSTS));
+    expect(await drawsOf(NEWEST)).toBe(true);
+    expect((await rows())[0]).toMatchObject({ post: id(POSTS), pos: 1, size: POSTS });
+    expect(await page.locator(`[data-post="${id(1)}"]`).count()).toBe(0);
     // The body is as tall as the whole list, so its scrollbar is the whole list's.
     expect(await body().evaluate((el) => el.scrollHeight)).toBeGreaterThan(POSTS * 30);
+    // Scrolled halfway: the posts there are drawn, at their places, and the first ones are not (but the tab stop's).
+    await body().evaluate((el) => (el.scrollTop = el.scrollHeight / 2));
+    await expect.poll(async () => inRange(await rows(), 200, 320)).toBe(true);
+    expect(await drawsOf(NEWEST)).toBe(true);
+    expect(await page.locator(`[data-post="${id(POSTS - 1)}"]`).count()).toBe(0);
+    expect(await drawn()).toBeLessThan(60);
     // Scrolled to the end: the last posts are drawn, and still only a few dozen rows.
     await body().evaluate((el) => (el.scrollTop = el.scrollHeight));
-    await expect.poll(() => page.locator(`[data-post="${id(1)}"]`).count()).toBe(1);
+    await expect.poll(() => inView(id(1))).toBe(true);
+    expect(await drawsOf(NEWEST)).toBe(true);
     expect(await drawn()).toBeLessThan(60);
-    // A find that matches over a hundred posts draws a few dozen of them.
+    // A find that matches over a hundred posts draws a few dozen of them, at their places in what it found.
     await body().evaluate((el) => (el.scrollTop = 0));
-    // Post 1, 10 to 19 and 100 to 199.
     await page.locator('input[aria-label^="Find "]').fill('Post 1');
-    await expect.poll(() => page.locator('[role="option"]').first().getAttribute('aria-setsize')).toBe('111');
+    expect(FOUND).toHaveLength(111);
+    await expect.poll(() => drawsOf(FOUND)).toBe(true);
     expect(await drawn()).toBeLessThan(60);
   });
 
   it('moves the focus over every post with the arrows, Home, End and type-ahead, drawn or not', async () => {
     await mount();
     await page.locator('[role="option"]').first().focus();
+    // Scrolled away from the focused row: the row after it is no longer drawn, and Down still reaches it.
+    await body().evaluate((el) => (el.scrollTop = el.scrollHeight / 2));
+    await expect.poll(() => page.locator(`[data-post="${id(POSTS - 1)}"]`).count()).toBe(0);
+    await page.keyboard.press('ArrowDown');
+    await expect.poll(focused).toEqual({ post: id(POSTS - 1), pos: '2' });
+    expect(await inView(id(POSTS - 1))).toBe(true);
     await page.keyboard.press('End');
     await expect.poll(focused).toEqual({ post: id(1), pos: String(POSTS) });
     expect(await inView(id(1))).toBe(true);
@@ -222,8 +270,6 @@ describe.skipIf(!browserInstalled)('the Posts list of a large blog (#4302)', { t
     await expect.poll(focused).toEqual({ post: id(2), pos: String(POSTS - 1) });
     await page.keyboard.press('Home');
     await expect.poll(focused).toEqual({ post: id(POSTS), pos: '1' });
-    await page.keyboard.press('ArrowDown');
-    await expect.poll(focused).toEqual({ post: id(POSTS - 1), pos: '2' });
     // Type-ahead finds a title far below the rows drawn.
     await page.keyboard.press('z');
     await expect.poll(focused).toEqual({ post: id(40), pos: String(POSTS - 39) });
@@ -235,11 +281,17 @@ describe.skipIf(!browserInstalled)('the Posts list of a large blog (#4302)', { t
 
   it('picks a range past the rows drawn, and Select all picks and changes every post, drawn or not', async () => {
     await mount();
+    const picked = () =>
+      page
+        .locator('[role="option"][aria-selected="true"]')
+        .evaluateAll((els) => els.map((e) => (e as unknown as { dataset: Record<string, string> }).dataset.post));
     await page.locator('[role="option"]').first().focus();
-    await page.keyboard.press('End');
-    await page.keyboard.press('Shift+ArrowUp');
-    await page.keyboard.press('Shift+ArrowUp');
-    await expect.poll(() => page.getByRole('group', { name: /selected/ }).getAttribute('aria-label')).toBe('3 posts selected');
+    // Scrolled away from the focused row: Shift+Down picks it and the next, which was not drawn.
+    await body().evaluate((el) => (el.scrollTop = el.scrollHeight / 2));
+    await expect.poll(() => page.locator(`[data-post="${id(POSTS - 1)}"]`).count()).toBe(0);
+    await page.keyboard.press('Shift+ArrowDown');
+    await expect.poll(picked).toEqual([id(POSTS), id(POSTS - 1)]);
+    await expect.poll(focused).toEqual({ post: id(POSTS - 1), pos: '2' });
     await page.keyboard.press('Meta+a');
     await expect.poll(() => page.getByRole('group', { name: /selected/ }).getAttribute('aria-label')).toBe(`${POSTS} posts selected`);
     // Every drawn row is marked picked, wherever the list is scrolled.
@@ -250,25 +302,37 @@ describe.skipIf(!browserInstalled)('the Posts list of a large blog (#4302)', { t
     await expect.poll(async () => (await so<unknown[][]>('batches')).length).toBe(1);
     const [batch] = await so<Array<Array<{ entryId: string; draft: boolean }>>>('batches');
     expect(batch).toHaveLength(POSTS);
-    expect(new Set(batch.map((op) => op.entryId))).toEqual(new Set(Array.from({ length: POSTS }, (_, i) => id(i + 1))));
+    expect(new Set(batch.map((op) => op.entryId))).toEqual(new Set(NEWEST));
     expect(batch.every((op) => op.draft === false)).toBe(true);
   });
 
   it('brings the open post into view without taking the focus, and keeps its place while the panel is hidden', async () => {
     await mount();
+    // Another row keeps the list's tab stop, and the focus is in the find.
+    await page.locator('[role="option"]').first().focus();
+    const find = page.locator('input[aria-label^="Find "]');
+    await find.focus();
+    expect(await page.locator(`[data-post="${id(60)}"]`).count()).toBe(0);
     await so('setPost', { collectionId: 'posts', entryId: id(60) });
     await expect.poll(() => inView(id(60))).toBe(true);
     expect(await page.locator(`[data-post="${id(60)}"]`).getAttribute('aria-current')).toBe('true');
-    expect((await focused()).post).toBe(null);
-    // Hidden as another panel shows, and shown again: scrolled where it was, with the rows there drawn.
+    expect(
+      await find.evaluate((el) => el === (el as unknown as { ownerDocument: { activeElement: unknown } }).ownerDocument.activeElement)
+    ).toBe(true);
+    // Scrolled on by hand, then hidden as another panel shows, and shown again: scrolled where it was, with the rows
+    // there drawn.
+    await body().evaluate((el) => (el.scrollTop = 8000));
+    await expect.poll(async () => inRange(await rows(), 100, POSTS)).toBe(true);
     const top = await body().evaluate((el) => el.scrollTop);
-    expect(top).toBeGreaterThan(1000);
+    const shown = await firstShown();
+    expect(shown).not.toBe(null);
     const view = page.locator('#view');
     await view.evaluate((el) => ((el as unknown as { hidden: boolean }).hidden = true));
     await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
     await view.evaluate((el) => ((el as unknown as { hidden: boolean }).hidden = false));
     await expect.poll(() => body().evaluate((el) => el.scrollTop)).toBe(top);
-    await expect.poll(() => inView(id(60))).toBe(true);
+    await expect.poll(firstShown).toBe(shown);
+    expect(await drawsOf(NEWEST)).toBe(true);
     expect(await drawn()).toBeLessThan(60);
   });
 });

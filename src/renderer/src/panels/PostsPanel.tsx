@@ -175,6 +175,25 @@ export function entryPicture(state: ProjectState, collection: Collection, entryI
   return null;
 }
 
+/** Whether any entry of a collection has a picture to be shown by (entryPicture's rules), its image fields read once. */
+function anyEntryPicture(state: ProjectState, collection: Collection): boolean {
+  const assets = state.assets.assets;
+  const image = (id: unknown) => {
+    const a = typeof id === 'string' && id && Object.hasOwn(assets, id) ? assets[id] : null;
+    return !!a && a.kind === 'image' && typeof a.file === 'string' && !!a.file;
+  };
+  const fields = Object.entries(collection.settings.fields ?? {})
+    .filter(([, f]) => f.type === 'image')
+    .map(([name]) => name);
+  for (const entry of Object.values(collection.entries)) {
+    if (!entry) continue;
+    if (image(entry.featuredImage)) return true;
+    for (const name of fields)
+      if (Object.hasOwn(entry.values ?? {}, name) && image((entry.values[name] as ImageValue | undefined)?.assetId)) return true;
+  }
+  return false;
+}
+
 const titleCut = (row: HTMLElement) => {
   const t = row.querySelector<HTMLElement>('.post-title');
   return !!t && t.scrollHeight > t.clientHeight + 1;
@@ -1082,8 +1101,8 @@ export function PostsPanel() {
   }, [assets, collection]); // eslint-disable-line react-hooks/exhaustive-deps
   // Entries shown by their pictures: once any entry has one, every row keeps a picture's room, so titles share one edge,
   // and keep it while a find or filter narrows the list (the column never moves under the eye). Looked for until one
-  // is found.
-  const pictured = useMemo(() => !!collection && Object.keys(collection.entries).some((id) => !!pictureOf(id)), [pictureOf, collection]);
+  // is found, without working out each entry's picture.
+  const pictured = useMemo(() => !!state && !!collection && anyEntryPicture(state, collection), [assets, collection]); // eslint-disable-line react-hooks/exhaustive-deps
   // A pick is of the posts shown: another collection or project starts again, and a post a filter or find hides (or
   // one deleted, or undone away) is let go of, so nothing hidden is ever changed with the rest.
   const pickScope = `${snap?.workspaceKey ?? ''}:${collection?.settings.id ?? ''}`;
@@ -1129,15 +1148,23 @@ export function PostsPanel() {
       setQuery('');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [post?.entryId, shownId]);
-  // Its row is then brought into view without taking focus from the writer, once it is drawn (the windowed list always
-  // draws the open entry's row); scrolling the list by hand in between is left alone.
+  // Its row is then brought into view without taking focus from the writer, once the list shows it; scrolling the list
+  // by hand in between is left alone. A frame after the commit, once the windowed list has measured the rows it drew
+  // (the spacers above a far row can still grow in the commit that draws it), and put in the page if it is not there.
+  const revealFrame = useRef(0);
   useEffect(() => {
     const id = reveal.current;
-    const row = id && listRef.current?.offsetParent ? listRef.current.querySelector<HTMLElement>(`[data-post="${id}"]`) : null;
-    if (!row) return;
-    reveal.current = null;
-    row.scrollIntoView({ block: 'nearest' });
+    if (!id || revealFrame.current || !listRef.current?.offsetParent || !rowIndex.has(id)) return;
+    revealFrame.current = requestAnimationFrame(() => {
+      revealFrame.current = 0;
+      if (reveal.current !== id || !listRef.current?.offsetParent) return;
+      const row = rowsApi.current?.reveal(id);
+      if (!row) return;
+      reveal.current = null;
+      row.scrollIntoView({ block: 'nearest' });
+    });
   });
+  useEffect(() => () => cancelAnimationFrame(revealFrame.current), []);
   // Clear the inline add-collection chooser if the last collection disappears so it does not reopen on creation.
   useEffect(() => {
     if (!collection && addingCollection) setAddingCollection(false);
@@ -2073,8 +2100,11 @@ export function PostsPanel() {
       : [...own, ...(pickItem.length ? [{ separator: true }, ...pickItem] : [])];
     setRowMenuFor(r.id);
     const label = several ? `${many(chosen.length)} selected` : `${r.title} options`;
-    if (at instanceof HTMLElement) rowMenu.openAt(at, items, label);
-    else rowMenu.open(at.x, at.y, items, label, at.row);
+    // Focus goes back to the row when the menu closes, put in the page again if the list let it go meanwhile (a change
+    // elsewhere moved it far from the view).
+    const back = () => (rowIndex.has(r.id) ? rowAt(r.id) : null);
+    if (at instanceof HTMLElement) rowMenu.openAt(at, items, label, { returnTo: () => (at.isConnected ? at : back()) });
+    else rowMenu.open(at.x, at.y, items, label, () => (at.row.isConnected ? at.row : back()));
   };
 
   // Type-ahead: printable keys jump to the next entry whose title starts with what was typed (as in Pages).
