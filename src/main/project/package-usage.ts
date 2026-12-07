@@ -22,6 +22,9 @@ import { editorText, listCodeFiles, type AppWrites } from './code-files';
  */
 const SCANNED_ONLY = /\.(?:jsx|tsx|scss|sass|less)$/i;
 
+/** The project's own build configuration, which runs as code when the site is built: the plugins it imports count. */
+const ROOT_CONFIGS = ['vite.config.ts', 'vite.config.js', 'vite.config.mts', 'vite.config.mjs', 'svelte.config.js', 'svelte.config.ts'];
+
 /** The most bytes of the project's own files one scan reads. */
 export const MAX_SCAN_BYTES = 16 * 1024 * 1024;
 
@@ -121,6 +124,16 @@ function cssSpecs(css: string, base = 0): Found[] {
   }
   return found;
 }
+
+/**
+ * What JSX may load, looked through as text: an import or re-export only as a statement at a line's start, so text
+ * between tags that reads like one (`<p>import "zod"</p>`) is none.
+ */
+const JSX_PATTERNS: Array<[RegExp, SpotKind]> = [
+  [/^[ \t]*(?:import|export)\b[^;'"`(){}]{0,200}(?:\{[^;'"`(){}]{0,4000}\}[^;'"`(){}]{0,200})?\bfrom\s*(['"])([^'"\n]+)\1/gm, 'import'],
+  [/^[ \t]*import\s*(['"])([^'"\n]+)\1/gm, 'import'],
+  ...CODE_PATTERNS.filter(([, kind]) => kind !== 'import')
+];
 
 /** What markup's expressions (`{import('…')}`) may load: never prose that only reads like an import. */
 const MARKUP_PATTERNS = CODE_PATTERNS.filter(([, kind]) => kind !== 'import');
@@ -228,7 +241,7 @@ function specsOf(path: string, text: string): Found[] {
   if (ext === '.css' || ext === '.scss' || ext === '.sass' || ext === '.less') return cssSpecs(text);
   if (['.js', '.mjs', '.cjs', '.ts', '.mts', '.cts'].includes(ext)) return scriptSpecs(text);
   // JSX, which the parser doesn't read, is looked through as text.
-  if (ext === '.jsx' || ext === '.tsx') return codeSpecs(text);
+  if (ext === '.jsx' || ext === '.tsx') return codeSpecs(text, 0, JSX_PATTERNS);
   return [];
 }
 
@@ -329,7 +342,13 @@ const SHELL_COMMANDS = new Set(
 const RUNNERS = new Set(['npx', 'pnpx', 'bunx', 'cross-env', 'cross-env-shell', 'dotenv', 'env', 'exec', 'nohup', 'time']);
 /** Package managers whose next word makes them a runner (`npm exec tsc`, `pnpm dlx x`). */
 const MANAGERS = new Set(['npm', 'pnpm', 'yarn', 'bun']);
-const MANAGER_RUNS = new Set(['exec', 'x', 'dlx']);
+const MANAGER_RUNS = new Set(['exec', 'x', 'dlx', 'run', 'run-script']);
+/** What a package manager does itself: any other word after `yarn`, `pnpm` or `bun` is a script or a command it runs. */
+const MANAGER_OWN = new Set(
+  'install i ci add remove rm uninstall un update up upgrade outdated audit test t start stop restart publish pack init create link unlink why list ls config set get version cache rebuild prune dedupe info view help login logout whoami workspace workspaces import store patch env setup global bin root'.split(
+    ' '
+  )
+);
 /** A shell variable set for one command (`NODE_ENV=production vite build`). */
 const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
 
@@ -353,12 +372,19 @@ function scriptWords(script: string): Array<{ at: number; word: string; op?: tru
     let at = -1;
     while (i < script.length && !/[\s;&|()]/.test(script[i])) {
       const q = script[i];
-      if (q === '"' || q === "'") {
+      if (q === "'") {
         const end = script.indexOf(q, i + 1);
         const stop = end < 0 ? script.length : end;
         if (at < 0) at = i + 1;
         word += script.slice(i + 1, stop);
         i = stop + 1;
+      } else if (q === '"') {
+        // A double-quoted word ends at its closing quote; one escaped with a backslash is part of it.
+        if (at < 0) at = i + 1;
+        i++;
+        while (i < script.length && script[i] !== '"')
+          ((word += script[i] === '\\' && i + 1 < script.length ? script[++i] : script[i]), i++);
+        i++;
       } else {
         if (at < 0) at = i;
         word += q === '\\' && i + 1 < script.length ? script[++i] : q;
@@ -390,7 +416,13 @@ export function scriptCommands(script: string): Array<{ at: number; word: string
     }
     if (mode === 'args') continue;
     if (mode === 'manager') {
-      mode = MANAGER_RUNS.has(word) ? 'runner' : 'args';
+      const manager = words[i - 1]?.word;
+      if (MANAGER_RUNS.has(word)) mode = 'runner';
+      // `yarn eslint .` and `pnpm eslint .` run eslint; `npm eslint` is no command.
+      else if (manager !== 'npm' && !word.startsWith('-') && !MANAGER_OWN.has(word)) {
+        out.push({ at, word });
+        mode = 'args';
+      } else mode = 'args';
       continue;
     }
     if (ASSIGNMENT.test(word)) continue;
@@ -424,8 +456,10 @@ async function binaries(
   dir: string,
   declared: string[],
   lock: string | null
-): Promise<{ byCommand: Map<string, Set<string>>; unknown: string[] }> {
+): Promise<{ byCommand: Map<string, Set<string>>; fromInstall: Map<string, Set<string>>; unknown: string[] }> {
   const byCommand = new Map<string, Set<string>>();
+  // The commands each package's installed package.json names, by package: what the project runs now.
+  const fromInstall = new Map<string, Set<string>>();
   const unknown: string[] = [];
   let locked: Record<string, { bin?: unknown; link?: unknown }> = {};
   try {
@@ -445,7 +479,9 @@ async function binaries(
     const read = await readText(join(modules, ...name.split('/'), 'package.json'), MAX_CODE_FILE_BYTES);
     if (read !== 'too-large' && read.text)
       try {
-        bins.push((JSON.parse(read.text) as { bin?: unknown }).bin);
+        const bin = (JSON.parse(read.text) as { bin?: unknown }).bin;
+        bins.push(bin);
+        fromInstall.set(name, new Set(binCommands(name, bin)));
       } catch {
         // Told of by the lock, if at all.
       }
@@ -456,7 +492,7 @@ async function binaries(
     for (const bin of bins)
       for (const command of binCommands(name, bin)) byCommand.set(command, (byCommand.get(command) ?? new Set()).add(name));
   }
-  return { byCommand, unknown };
+  return { byCommand, fromInstall, unknown };
 }
 
 /**
@@ -478,7 +514,7 @@ async function scriptSpots(dir: string, text: string, lock: string | null): Prom
     const deps = pkg[section];
     if (deps && typeof deps === 'object' && !Array.isArray(deps)) for (const n of Object.keys(deps)) declared.add(n);
   }
-  const { byCommand, unknown } = await binaries(dir, [...declared], lock);
+  const { byCommand, fromInstall, unknown } = await binaries(dir, [...declared], lock);
   const byName = new Map<string, Set<string>>();
   for (const n of declared) for (const k of new Set([n, n.split('/').pop()!])) byName.set(k, (byName.get(k) ?? new Set()).add(n));
   const spots: PackageSpot[] = [];
@@ -491,19 +527,29 @@ async function scriptSpots(dir: string, text: string, lock: string | null): Prom
     const key = text.indexOf(JSON.stringify(script), from);
     const value = key < 0 ? -1 : text.indexOf(JSON.stringify(command), key + JSON.stringify(script).length);
     if (value >= 0) from = value + 1;
+    let spelled: number[] | undefined;
     for (const { at, word, pkg: named } of scriptCommands(command)) {
       const installed = named ? undefined : byCommand.get(word);
       const owners = installed ?? (named ? (declared.has(word) ? new Set([word]) : undefined) : byName.get(word));
-      // Known to no package's commands: any package whose commands are unknown may install it.
-      if (!installed && !named && !SHELL_COMMANDS.has(word)) for (const n of unknown) uncertain.add(n);
+      // Known to no installed package's commands (the lock's alone may be out of date): any package whose commands
+      // are unknown may install it.
+      if (!named && !SHELL_COMMANDS.has(word) && ![...(installed ?? [])].some((n) => fromInstall.get(n)?.has(word)))
+        for (const n of unknown) uncertain.add(n);
       if (!owners) continue;
       // The command as written in the file: its offset in the value, counted in the value's JSON spelling.
-      const offset = value < 0 ? Math.max(0, key) : value + JSON.stringify(command.slice(0, at)).length - 1;
+      const offset = value < 0 ? Math.max(0, key) : value + 1 + (spelled ??= jsonOffsets(command))[at];
       for (const name of owners)
         spots.push({ name, subpath: null, spec: word, kind: 'script', file: 'package.json', script, ...lineColumn(starts, offset) });
     }
   }
   return { spots, uncertain: [...uncertain] };
+}
+
+/** Where each character of `text` falls in its JSON spelling (inside the quotes), counted once through. */
+function jsonOffsets(text: string): number[] {
+  const at = [0];
+  for (let i = 0; i < text.length; i++) at.push(at[i] + JSON.stringify(text[i]).length - 2);
+  return at;
 }
 
 /** Lets the main process go on with other work between files of a long scan. */
@@ -548,6 +594,12 @@ export async function scanPackageUsage(input: PackageScanInput): Promise<Package
     const scripts = await scriptSpots(input.dir, pkg.text, lock === 'too-large' ? null : lock.text);
     spots.push(...scripts.spots);
     uncertain = scripts.uncertain;
+  }
+
+  for (const file of ROOT_CONFIGS) {
+    const got = await readText(join(input.dir, file), MAX_CODE_FILE_BYTES);
+    if (got === 'too-large') complete = false;
+    else if (got.text !== null && take(got.bytes)) spots.push(...spotsIn(file, got.text));
   }
 
   const listed = await listCodeFiles(input.dir, input.appWrites, { extra: SCANNED_ONLY });

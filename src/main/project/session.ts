@@ -3454,6 +3454,7 @@ type SessionHost = SavedVersionsHost &
 type SessionSees = {
   absentSources: ProjectSession['absentSources'];
   activeRun: ProjectSession['activeRun'];
+  appWrites: ProjectSession['appWrites'];
   cloudCopies: ProjectSession['cloudCopies'];
   aiTurnReview: ProjectSession['aiTurnReview'];
   assetCheck: ProjectSession['assetCheck'];

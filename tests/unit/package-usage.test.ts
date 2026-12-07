@@ -3,7 +3,7 @@
  * own under src/, stylesheets and package.json's scripts, offline, and says each spot exactly. Bounded, it says when it
  * stopped short, so a package it found no use of is never taken for unused.
  */
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -151,11 +151,41 @@ describe('scanPackageUsage (#4633)', () => {
     const scan = await scanPackageUsage({ dir, appWrites: none, components: {} });
     expect(usageOf(scan, 'tool').spots.map((s) => s.script)).toEqual(['a']);
     expect(usageOf(scan, 'linked')).toMatchObject({ spots: [], complete: false });
+    // The installed package's own commands count too, and a command only the lock tells of leaves the unknown unsure.
+    const both = project({
+      'package.json': JSON.stringify({ scripts: { c: 'old-cmd' }, devDependencies: { tool: '2.0.0', other: '1.0.0' } }),
+      'node_modules/tool/package.json': JSON.stringify({ bin: { 'old-cmd': 'x.js' } })
+    });
+    const installed = await scanPackageUsage({ dir: both, appWrites: none, components: {} });
+    expect(usageOf(installed, 'tool').spots.map((s) => s.script)).toEqual(['c']);
+    expect(usageOf(installed, 'other').complete).toBe(true);
+    const lockOnly = project({
+      'package.json': JSON.stringify({ scripts: { c: 'new-cmd' }, devDependencies: { tool: '2.0.0', other: '1.0.0' } }),
+      'package-lock.json': JSON.stringify({ packages: { 'node_modules/tool': { bin: { 'new-cmd': 'y.js' } } } })
+    });
+    const locked = await scanPackageUsage({ dir: lockOnly, appWrites: none, components: {} });
+    expect(usageOf(locked, 'tool').spots).toHaveLength(1);
+    expect(usageOf(locked, 'other').complete).toBe(false);
+  });
+
+  it('reads the build configuration’s imports, and places script spots in one pass however long the script', async () => {
+    const dir = project({
+      'vite.config.ts': `import { sveltekit } from '@sveltejs/kit/vite';\nimport icons from 'unplugin-icons/vite';\n`,
+      'package.json': JSON.stringify({
+        scripts: { many: Array(25000).fill('"eslint" .').join(' && ') },
+        devDependencies: { eslint: '9.0.0' }
+      })
+    });
+    const started = performance.now();
+    const scan = await scanPackageUsage({ dir, appWrites: none, components: {} });
+    expect(performance.now() - started).toBeLessThan(3000);
+    expect(usageOf(scan, 'unplugin-icons').spots.map((s) => [s.file, s.line, s.subpath])).toEqual([['vite.config.ts', 2, 'vite']]);
+    expect(usageOf(scan, 'eslint').spots).toHaveLength(25000);
   });
 
   it('reads the files Vite builds that the workspace doesn’t open, and every TypeScript way to name a module', async () => {
     const dir = project({
-      'src/lib/Chart.tsx': `import { z } from 'zod';\nexport const C = () => <div>{String(z)}</div>;\n`,
+      'src/lib/Chart.tsx': `import { z } from 'zod';\nexport const C = () => <div>{String(z)}</div>;\nexport const P = () => <p>import "prose-only" from the docs</p>;\n`,
       'src/styles/app.scss': `@use "sass-kit";\n@import"modern-normalize/modern-normalize.css";\n`,
       'src/lib/legacy.cts': `import d3 = require('d3');\ntype T = import('three').Vector3;\nexport = d3;\n`
     });
@@ -170,11 +200,22 @@ describe('scanPackageUsage (#4633)', () => {
     ]);
   });
 
-  it('says it stopped short when a folder is deeper than it reads', async () => {
+  it('says it stopped short when a folder is deeper than it reads, or can’t be read', async () => {
     const deep = `src/${Array.from({ length: 26 }, (_, i) => `d${i}`).join('/')}/x.ts`;
     const dir = project({ [deep]: `import 'zod';\n` });
     const scan = await scanPackageUsage({ dir, appWrites: none, components: {} });
     expect(usageOf(scan, 'zod')).toMatchObject({ spots: [], complete: false });
+    if (process.platform === 'win32' || process.getuid?.() === 0) return;
+    const shut = project({ 'src/lib/private/x.ts': `import 'zod';\n`, 'src/lib/open.ts': '' });
+    chmodSync(join(shut, 'src/lib/private'), 0o000);
+    try {
+      expect(usageOf(await scanPackageUsage({ dir: shut, appWrites: none, components: {} }), 'zod')).toMatchObject({
+        spots: [],
+        complete: false
+      });
+    } finally {
+      chmodSync(join(shut, 'src/lib/private'), 0o755);
+    }
   });
 
   it('says it stopped short when it reaches its bounds, a file too large, or the listing’s end', async () => {
@@ -232,6 +273,17 @@ describe('scriptCommands and withoutComments (#4633)', () => {
     ]);
     expect(words('./scripts/x.sh && node scripts/y.js')).toEqual(['node']);
     expect(words('cross-env NODE_ENV=production eslint .')).toEqual(['cross-env', 'eslint']);
+    expect(words('yarn eslint . && pnpm vitest run && yarn run tsc && npm test && pnpm install')).toEqual([
+      'yarn',
+      'eslint',
+      'pnpm',
+      'vitest',
+      'yarn',
+      'tsc',
+      'npm',
+      'pnpm'
+    ]);
+    expect(words('echo "a \\"b\\" c" && eslint .')).toEqual(['echo', 'eslint']);
     expect(words('"eslint" . && ./node_modules/.bin/prettier --check . && node_modules/.bin/tsc')).toEqual(['eslint', 'prettier', 'tsc']);
     expect(words('npx -p typescript tsc && npx --package=@acme/kit kit-cli')).toEqual([
       'npx',

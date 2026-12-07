@@ -177,6 +177,7 @@ const MANIFEST = 'siteorigin.project.json';
 export interface WritesHost {
   readonly absentSources: Set<string>;
   activeRun: ActiveRunInfo | null;
+  appWrites: () => (path: string) => boolean;
   blobWrites: (blobs: Map<string, string>) => Array<{ path: string; data: string }>;
   carryChecks: (from: ProjectState, to: ProjectState, changed: readonly string[]) => void;
   conflicts: Conflict[];
@@ -720,7 +721,7 @@ export async function declaredPackages(session: WritesHost): Promise<Set<string>
  * package.json's scripts, as far as the scan's bounds let it read.
  */
 export async function packageUsage(session: WritesHost, name: string): Promise<PackageUsage> {
-  return usageOf(await scanPackageUsage({ dir: session.dir, appWrites: appWrites(session), components: session.state.components }), name);
+  return usageOf(await scanPackageUsage({ dir: session.dir, appWrites: session.appWrites(), components: session.state.components }), name);
 }
 
 /**
