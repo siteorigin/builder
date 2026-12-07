@@ -222,7 +222,18 @@ async function eachInOrder<T, R>(
   if (signal?.aborted) throw new DeployListError(HOSTING_CANCELLED);
   const out: R[] = [];
   const stop = new AbortController();
-  const listening = signal ? addAbortListener(signal, () => stop.abort(signal.reason)) : null;
+  // A cancel is heard at once, whatever work is still to answer.
+  let cancelled: Promise<never> | null = null;
+  let listening: Disposable | null = null;
+  if (signal) {
+    cancelled = new Promise<never>((_, reject) => {
+      listening = addAbortListener(signal, () => {
+        stop.abort(signal.reason);
+        reject(new DeployListError(HOSTING_CANCELLED));
+      });
+    });
+    cancelled.catch(() => undefined);
+  }
   const running: (Promise<R> | undefined)[] = [];
   let next = 0;
   try {
@@ -233,7 +244,7 @@ async function eachInOrder<T, R>(
         p.catch(() => undefined);
         running[next] = p;
       }
-      out.push(await running[i]!);
+      out.push(await (cancelled ? Promise.race([running[i]!, cancelled]) : running[i]!));
       running[i] = undefined;
       if (signal?.aborted) throw new DeployListError(HOSTING_CANCELLED);
     }
@@ -242,7 +253,7 @@ async function eachInOrder<T, R>(
     throw signal?.aborted ? new DeployListError(HOSTING_CANCELLED) : e;
   } finally {
     stop.abort();
-    listening?.[Symbol.dispose]();
+    (listening as Disposable | null)?.[Symbol.dispose]();
   }
 }
 

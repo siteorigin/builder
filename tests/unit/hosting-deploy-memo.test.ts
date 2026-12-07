@@ -233,4 +233,43 @@ describe('the pages of a website opened only once it is to be sent (checkPages)'
     });
     expect(known.got.files).toEqual([]);
   });
+
+  it('searches a full site’s files again by the paths they were listed by, their part’s folder included', async () => {
+    // A secret saved while the pages were opened, in nothing but the name of the server code's folder.
+    const late = 'fn-late-secret-4285';
+    const within = site({
+      'build/static/index.html': '<h1>Harbour Lane</h1>',
+      [`build/${late}/index.js`]: 'export const handler = () => new Response("ok");'
+    });
+    const sent: string[] = [];
+    const adapter = {
+      id: 'netlify',
+      deployServer: async () => (sent.push('server'), { deployId: 'dep-1', url: 'https://harbour.example.com/' })
+    } as unknown as HostingProviderAdapter;
+    const r = await deployBuilt({
+      root: join(within, 'build'),
+      server: {
+        build: {
+          provider: 'netlify',
+          root: join(within, 'build'),
+          assets: { dir: 'static', files: ['index.html'] },
+          server: { dir: late, entries: ['index.js'], files: ['index.js'] },
+          config: { dir: '', files: [] }
+        },
+        within,
+        kind: 'site'
+      },
+      adapter,
+      token: TOKEN,
+      accountId: 'acc',
+      siteId: 'site',
+      secrets: [SECRET],
+      signal: new AbortController().signal,
+      stage: () => undefined,
+      memo: new DeployMemo(),
+      checkPages: async () => ({ ok: true, secrets: [SECRET, late] })
+    });
+    expect(r).toMatchObject({ ok: false, code: 'secret', message: 'A file of the website is named with one of your secrets. Rename it, then publish again.' });
+    expect(sent).toEqual([]);
+  });
 });
