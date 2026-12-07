@@ -253,10 +253,46 @@ export function scrollToDesc(desc, show, waiting = false, moved = false) {
   scrollShown(target, show, matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
   return true;
 }
+/**
+ * Whether box `r` shows enough of itself in the frame, below the site's header (`clear`), for a change in it to be
+ * seen: all of it, or, for one taller than half the room below the header, at least half that room.
+ */
+function inSight(r, clear) {
+  const top = Math.max(r.top, clear);
+  const seen = Math.min(r.bottom, innerHeight) - top;
+  return seen >= 0 && seen >= Math.min(r.height, (innerHeight - clear) / 2) - 1;
+}
+/**
+ * Brings what an Undo or Redo changed into view (#4060): the first of the elements `descs` names that shows, from its
+ * top when it is taller than the frame, unless one of them shows in sight already, where the author sees the change.
+ * The selection stays as it is, and the page is kept on it while it settles as for any element shown. False while none
+ * of them is on the page yet (one brought back, still mounting), or `waiting` for one and none shows yet; one on the
+ * page without a box (hidden at this width, in a closed disclosure) has nothing to show and moves nothing.
+ */
+export function showChange(descs, change, waiting = false) {
+  const shown = [];
+  let present = false;
+  for (const desc of descs) {
+    const all = findAll(desc);
+    if (all.length && !all.some((e) => getComputedStyle(e).display === 'contents')) present = true;
+    const target = shownTarget(desc);
+    if (target) shown.push({ desc, target, r: target.getBoundingClientRect() });
+  }
+  if (!shown.length) return !waiting && present;
+  if (shown.some(({ target, r }) => inSight(r, clearTop(target)))) return true;
+  const { desc, target } = shown[0];
+  stopKeeping();
+  const clear = clearTop(target);
+  bridge.shownHold = { desc, show: true, until: performance.now() + SHOWN_SETTLE_MS, still: 0, lastY: scrollY, at: null, clear, change };
+  scheduleRects();
+  scrollShown(target, true, matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
+  return true;
+}
 /** Tried again each time the page changes or is measured, until the element shows or the wait is over. */
 export function retryScroll() {
   const p = bridge.pendingScroll;
   if (!p) return;
+  if (p.change) return retryChange(p);
   if (performance.now() > p.until || bridge.mode !== 'edit') bridge.pendingScroll = null;
   else if (p.after > bridge.revision) return;
   // An item opened in the inspector, or text being edited, meanwhile: the page shows that instead.
@@ -267,6 +303,19 @@ export function retryScroll() {
     if (!scrollToDesc(p.desc, p.show, false, true))
       bridge.pendingScroll = { desc: p.desc, show: p.show, until: performance.now() + SCROLL_WAIT_MS, after: 0 };
   } else if (scrollToDesc(p.desc, p.show, true)) bridge.pendingScroll = null;
+}
+/**
+ * retryScroll for what an Undo or Redo changed (showChange): shown once the page has the step's revision, and never
+ * once it has moved past it, where another change (the next Undo, an edit) may have moved or taken it.
+ */
+function retryChange(p) {
+  if (performance.now() > p.until || bridge.mode !== 'edit' || (p.after && bridge.revision > p.after)) bridge.pendingScroll = null;
+  else if (p.after > bridge.revision) return;
+  else if (p.after && (bridge.reveal || bridge.editing)) bridge.pendingScroll = null;
+  else if (p.after) {
+    bridge.pendingScroll = null;
+    if (!showChange(p.descs, p.change)) bridge.pendingScroll = { ...p, until: performance.now() + SCROLL_WAIT_MS, after: 0 };
+  } else if (showChange(p.descs, p.change, true)) bridge.pendingScroll = null;
 }
 /**
  * The keys that scroll the page, or move focus to what the page then scrolls to (Tab). A modifier alone (Shift as a

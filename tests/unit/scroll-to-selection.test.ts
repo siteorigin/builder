@@ -235,4 +235,72 @@ describe.skipIf(!browserInstalled)('showing the section the editor asks for once
     await scrolled();
     expect(await scrollY()).toBe(1500);
   });
+
+  describe('what an Undo or Redo changed (#4060)', () => {
+    /** The author at the contact section, with it selected: the hero and team are out of view. */
+    const atContact = async () => {
+      await send('track', { selected: sel('contact'), hovered: null });
+      await inFrame(`win.scrollTo({ top: doc.getElementById('contact').offsetTop - 60, behavior: 'instant' });`);
+      await settle();
+      expect(await inView('hero')).toBe(false);
+    };
+
+    it('shows a section changed above the frame once the page has the step, with another still selected', async () => {
+      await atContact();
+      revision += 1;
+      await send('showChange', { descs: [sel('hero')], revision });
+      // The pointer resting on the page reports what it is over meanwhile: the selection is the same, and the wait goes on.
+      await send('track', { selected: sel('contact'), hovered: sel('faq') });
+      await inFrame(`win.applyRevision(${revision});`);
+      await scrolled();
+      expect(await inView('hero')).toBe(true);
+    });
+
+    it('leaves the page where it is when the change shows already, close to the frame’s top', async () => {
+      await send('track', { selected: sel('contact'), hovered: null });
+      await inFrame(`win.scrollTo({ top: doc.getElementById('team').offsetTop - 20, behavior: 'instant' });`);
+      await settle();
+      const before = await scrollY();
+      await send('showChange', { descs: [sel('team')] });
+      await scrolled();
+      expect(await scrollY()).toBe(before);
+    });
+
+    it('leaves the page where it is when one of the changes shows', async () => {
+      await atContact();
+      const before = await scrollY();
+      await send('showChange', { descs: [sel('hero'), sel('contact')] });
+      await scrolled();
+      expect(await scrollY()).toBe(before);
+    });
+
+    it('shows the first change the page shows, past one it does not', async () => {
+      await send('track', { selected: null, hovered: null });
+      await send('showChange', { descs: [sel('gone'), sel('faq'), sel('footer')] });
+      await scrolled();
+      expect(await inView('faq')).toBe(true);
+    });
+
+    it('lets the author selecting something else end the wait', async () => {
+      await atContact();
+      const before = await scrollY();
+      revision += 1;
+      await send('showChange', { descs: [sel('hero')], revision });
+      await send('track', { selected: sel('faq'), hovered: null });
+      await inFrame(`win.applyRevision(${revision});`);
+      await scrolled();
+      expect(await scrollY()).toBe(before);
+    });
+
+    it('lets go of a change the page has moved past before showing it', async () => {
+      await atContact();
+      const before = await scrollY();
+      revision += 1;
+      await send('showChange', { descs: [sel('hero')], revision });
+      revision += 1;
+      await inFrame(`win.applyRevision(${revision});`);
+      await scrolled();
+      expect(await scrollY()).toBe(before);
+    });
+  });
 });

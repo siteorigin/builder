@@ -23,7 +23,7 @@ import { marksOf, sameMarks, scheduleRects, sendRects } from './rects.js';
 import { clearSpacing, measureSpace, settleSpacing, showSpacing, spacingShown } from './spacing.js';
 import { clearStyle, stylePreviewMessage } from './style-preview.js';
 import { stopKeeping } from './keep-in-view.js';
-import { clearTop, comfortable, landsAt, REVISION_WAIT_MS, SCROLL_WAIT_MS, scrollToDesc, shownTarget, stopShowing } from './scroll-to.js';
+import { clearTop, comfortable, landsAt, REVISION_WAIT_MS, SCROLL_WAIT_MS, scrollToDesc, showChange, shownTarget, stopShowing } from './scroll-to.js';
 import { applyOverlaysShown } from './overlays.js';
 import { reconcileReveal, setReveal, setTyped } from './reveal.js';
 import { liveTestForm } from './forms.js';
@@ -111,9 +111,11 @@ export function installCommands() {
         if (!sameDesc(was.selected, bridge.selected)) stopReplay();
         // The page's outline is of what was selected: the editor draws the new selection's own.
         if (!sameDesc(was.selected, bridge.selected)) dropGhost();
-        // The author selected something else meanwhile: the element asked for is no longer the one to show.
-        if (bridge.pendingScroll && !sameDesc(bridge.pendingScroll.desc, bridge.selected)) bridge.pendingScroll = null;
-        if (bridge.shownHold && !sameDesc(bridge.shownHold.desc, bridge.selected)) bridge.shownHold = null;
+        // The author selected something else meanwhile: the element asked for is no longer the one to show. What an Undo
+        // or Redo changed (showChange) is shown whatever is selected, until the author selects something else.
+        const kept = (p) => (p.change ? sameDesc(p.change.selected, bridge.selected) : sameDesc(p.desc, bridge.selected));
+        if (bridge.pendingScroll && !kept(bridge.pendingScroll)) bridge.pendingScroll = null;
+        if (bridge.shownHold && !kept(bridge.shownHold)) bridge.shownHold = null;
         if (m.payload.hovered !== undefined) bridge.hovered = m.payload.hovered;
         bridge.trackedSlots = Array.isArray(m.payload.slots)
           ? m.payload.slots.filter((d) => d && typeof d.slot === 'string').slice(0, 50)
@@ -171,6 +173,21 @@ export function installCommands() {
         if (wanted && after > bridge.revision) bridge.pendingScroll = { desc, show, until: performance.now() + REVISION_WAIT_MS, after };
         else if (!scrollToDesc(desc, show) && wanted)
           bridge.pendingScroll = { desc, show, until: performance.now() + SCROLL_WAIT_MS, after: 0 };
+        break;
+      }
+      case 'showChange': {
+        // What an Undo or Redo changed, to bring into view unless some of it shows (#4060): asked about a page this frame
+        // has since left, it is not this page's change. One about a revision the page does not have yet waits for it.
+        if (leftBehind(m)) break;
+        const descs = (Array.isArray(m.payload.descs) ? m.payload.descs : [])
+          .filter((d) => d && typeof d.ctx === 'string' && typeof d.node === 'string')
+          .slice(0, 20);
+        const after = Number.isSafeInteger(m.payload.revision) ? m.payload.revision : 0;
+        stopShowing();
+        if (bridge.mode !== 'edit' || !descs.length) break;
+        const change = { selected: bridge.selected };
+        if (after > bridge.revision) bridge.pendingScroll = { descs, change, until: performance.now() + REVISION_WAIT_MS, after };
+        else if (!showChange(descs, change)) bridge.pendingScroll = { descs, change, until: performance.now() + SCROLL_WAIT_MS, after: 0 };
         break;
       }
       case 'navigate': {

@@ -116,6 +116,7 @@ import { NEW_STUDIO, StudioLoads, studioBoard, studioSpec, swapHold } from '@sha
 import { StudioBoard } from './StudioBoard';
 import { ComponentPreviewPane } from './ComponentPreviewPane';
 import { componentPreviewShown } from '../lib/component-open';
+import { pageInSight } from '../lib/history-notice';
 import { titleOnlyPage } from '../lib/page-start';
 import { chipLeft } from '../lib/chip-place';
 import {
@@ -224,6 +225,7 @@ export function Canvas() {
   const typedText = useStore((s) => s.typedText);
   const showSelection = useStore((s) => s.showSelection);
   const showMoved = useStore((s) => s.showMoved);
+  const showChange = useStore((s) => s.showChange);
   const inspectorShown = useStore((s) => s.dockOpen && s.rightTab === 'inspect');
   const runStatus = useStore((s) => s.runStatus);
   // Write with AI, only where the AI column is (AI features on, #3385).
@@ -1858,6 +1860,21 @@ export function Canvas() {
     if (!desc) return;
     post('scrollTo', shownRevision.current >= showMoved.revision ? { desc } : { desc, revision: showMoved.revision });
   }, [showMoved]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // What an Undo or Redo changed on the page shown is brought into view, unless some of it shows already (#4060): the
+  // page waits for the step's revision, and leaves the selection where the author has it. Asked once, of the page as
+  // the step left it: one that has moved on since (another change, another page) is not asked.
+  useEffect(() => {
+    if (!showChange) return;
+    setState({ showChange: null });
+    const s = getState();
+    if (!ready || s.mode !== 'edit' || s.snapshot?.workspaceKey !== showChange.workspaceKey || s.snapshot.revision !== showChange.revision)
+      return;
+    if (!pageInSight(s, showChange.pageId) || componentPreviewShown(s) || !view?.route || !samePath(view.route, frameAt.current)) return;
+    const descs = showChange.refs.map((ref) => descFor(ref)).filter((d): d is BridgeDesc => !!d);
+    if (!descs.length) return;
+    post('showChange', shownRevision.current >= showChange.revision ? { descs } : { descs, revision: showChange.revision });
+  }, [showChange]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /**
    * The list item open in the inspector, revealed on the page while it is edited (see lib/reveal): only while

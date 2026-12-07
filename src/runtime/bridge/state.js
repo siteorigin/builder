@@ -120,7 +120,9 @@ export const bridge = {
    * A scroll the editor asked for (`scrollTo`) to an element the page does not show yet: one just inserted, which the
    * site's hot update mounts a moment after the editor has selected it (issue #509), or one just moved, whose new place
    * shows once the page has the change's revision (`after`, issue #902). { desc, show, until, after } until it shows,
-   * `until` (performance.now()) passes, or the author, a newer request, another page or Preview takes over.
+   * `until` (performance.now()) passes, or the author, a newer request, another page or Preview takes over. For what an
+   * Undo or Redo changed (`showChange`, #4060) it is { descs, change: { selected }, until, after } instead: any of
+   * those elements, shown whatever is selected, until another selection than `change.selected` ends it.
    */
   pendingScroll: null,
   /**
@@ -130,7 +132,8 @@ export const bridge = {
    * a smooth scroll aimed at where the element was can end with only a sliver of it in view, or be cut short. Until
    * `until`, once the page has stopped scrolling (`still` frames without a move), an element that is not in view is put
    * there. The author scrolling, clicking or typing, a newer request, another selection, another page, Preview or an edit
-   * in the page ends it.
+   * in the page ends it. One shown for an Undo or Redo carries its `change` (pendingScroll), and only another selection
+   * than the one it was asked under ends it.
    */
   shownHold: null,
 
