@@ -121,15 +121,15 @@ const NOTES_ASKED_PLAINLY = new RegExp(
 const SETTLED = String.raw`(?:(?:(?:all|each|both)\s+(?:of\s+)?)?(?:(?:my|our|the|these|those)\s+)?(?:(?:open|unresolved|outstanding|remaining|pinned|feedback|review|client|guest|reviewer|viewer|new|latest|two|three|\d+)\s+)*notes?\b|(?:any|all|what(?:ever)?|the\s+ones?)\s+(?:that\s+)?you\b|(?:them|these|those|it|each(?:\s+(?:one|of\s+them))?|all\s+of\s+them)(?=[^\S\n]*(?:$|[.?!,;)\n]|(?:all|too|now|please|and|then|but|as|off|when|once|one|if|after|before|done|resolved|complete|completed|fixed|closed|addressed)\b)))`;
 /** Settling notes asked for by the bare word, or beside making tasks of them: "…and fix the hero" settles none. */
 const SETTLES_THEM = new RegExp(
-  String.raw`\b(?:resolve|fix|address|close|handle|action|deal\s+with|work\s+through|go\s+through|tick\s+off|check\s+off|mark)\s+${SETTLED}|\b(?:tick|check)\s+(?:them|these|those)\s+off\b|\bresolve(?=[^\S\n]*(?:$|[.!,;\n]))`,
+  String.raw`\b(?:resolve|fix|address|close|handle|action|deal\s+with|work\s+through|go\s+through|tick\s+off|check\s+off)\s+${SETTLED}|\bmark\s+${SETTLED}\s+(?:all\s+)?(?:as\s+)?(?:done|resolved|complete|completed|fixed|closed|addressed)\b|\b(?:tick|check)\s+(?:them|these|those)\s+off\b|\bresolve(?=[^\S\n]*(?:$|[.!,;\n]))`,
   'iu'
 );
 /** Taken back anywhere: "check my notes, not fix them", "…Actually, don't fix them." */
 const SETTLES_NONE =
-  /\b(?:don['’]?t|do\s+not|never|without|not)\s+(?:\w+\s+)?(?:fix|address|resolv|handl|action)\w*\s+(?:them|these|those|any|anything|(?:my|the)\s+notes)\b/iu;
+  /\b(?:don['’]?t|do\s+not|never|without|not)\s+(?:\w+\s+)?(?:fix|address|resolv|handl|action)\w*\s+(?:all\s+(?:of\s+)?)?(?:them|these|those|any|anything|(?:my|the)\s+notes)\b/iu;
 /** Making tasks of notes, to the end of its clause: what those tasks are to do ("…into tasks to fix Pricing") settles none. */
 const MAKES_TASKS = new RegExp(
-  String.raw`\b(?:(?:turn|convert)\b[^.?!\n;,]{0,80}?\bnotes?\b[^.?!\n;,]{0,60}?\b${INTO_TASKS}|${TASKS_FROM}\b)(?:(?!\b(?:and|then|but|after|before|once)\b)[^.?!\n;,])*`,
+  String.raw`\b(?:(?:turn|convert)\b[^.?!\n;,]{0,80}?\bnotes?\b[^.?!\n;,]{0,60}?\b${INTO_TASKS}|${TASKS_FROM}\b)(?:(?!\b(?:and|then|but)\b|\b(?:after|before|once)\s+(?:you|I|we)\s+(?:resolve|fix|address)\s+(?:the|my)\b)[^.?!\n;,])*`,
   'giu'
 );
 /** A request to settle them: resolve or tick them off, or address or work through them (and so resolve those done). */

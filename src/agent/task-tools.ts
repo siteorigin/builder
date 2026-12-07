@@ -238,7 +238,10 @@ const VETOES = Object.fromEntries(
   TASK_ACTIONS.map((a) => [a, new RegExp(String.raw`${NOT}\s+(?:[^\s.!?]+\s+){0,2}?(?:${VERBS[a]})\w*`, 'i')])
 ) as Record<TaskAction, RegExp>;
 /** Turning notes into tasks, taken back: "don't convert them yet". */
-const NO_CONVERSION = new RegExp(String.raw`${NOT}\s+(?:turn|convert)\w*\s+(?:them|these|those|any|(?:my|the)\s+notes)\b`, 'i');
+const NO_CONVERSION = new RegExp(
+  String.raw`\b(?:don['’]?t|do\s+not|never)\s+(?:turn|convert)\w*\s+(?:them|these|those|any|(?:my|the)\s+notes)\b`,
+  'i'
+);
 /** Mentions the list or a task: what a message about it names. */
 const ABOUT_TASKS = new RegExp(String.raw`\b${LIST}|\b${ITEM}|\btasks?\b(?=['’]|\s+notes?\b)`, 'i');
 /** Asked how to, whether to, or what would happen: a question for the author, not a change. */

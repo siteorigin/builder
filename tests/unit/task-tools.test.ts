@@ -179,7 +179,8 @@ describe('what the author asks of the to-do list (#1928)', () => {
       'Convert the pinned notes into tasks',
       'Turn the notes on About Us into tasks',
       'Can you turn the client notes into to-do items?',
-      'Create a task for each note'
+      'Create a task for each note',
+      'Add a follow-up task without converting them'
     ])
       expect(actions(ask), ask).toEqual(['add']);
     for (const text of [

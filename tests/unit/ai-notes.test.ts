@@ -230,7 +230,10 @@ describe('which requests read and change pinned notes (#2000)', () => {
       'Check my notes, then change the button label to “Resolve errors”.',
       'Look at the notes and update the button label to "Resolve"',
       'Check the notes and fix these headings',
-      'Check my notes and fix them. Actually, don’t fix them.'
+      'Check my notes and fix them. Actually, don’t fix them.',
+      'Fix the notes on Home. Don’t fix all of them.',
+      'Check my notes and mark them as urgent',
+      'Create a task for each open note before I resolve them'
     ])
       expect(notesAsked(ask), ask).toEqual({ list: true, resolve: false, pin: false });
     for (const ask of ['Turn my open notes into tasks', 'Make tasks from the notes on Home'])
