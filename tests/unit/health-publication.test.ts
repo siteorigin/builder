@@ -13,7 +13,7 @@ import { blocksSaving, diagnosticKey, stopsExportOnly, validateState, type Diagn
 import { isSampleFinding } from '@pipeline/sample-content';
 import { describeDraftLink, publicationPlan, unfilledImages } from '@generator/checks';
 import { draftLinksStop } from '../../src/main/export';
-import { destinationForDiagnostic } from '../../src/renderer/src/lib/destinations';
+import { destinationForDiagnostic, diagnosticTarget } from '../../src/renderer/src/lib/destinations';
 import { healthNotes } from '@shared/export-summary';
 import { sampleContactMatches } from '@shared/find-content';
 import { healthDiagnostics, sampleDiagnostics, sampleGroups, sampleKindOf } from '../../src/renderer/src/lib/sample-review';
@@ -269,8 +269,11 @@ describe('where an image with no picture is chosen from (#4112)', () => {
   it('is the section’s image field, its picker focused', () => {
     const empty = createStarterState('business', 'Riverside Studio', false);
     const home: OwnerRef = { kind: 'page', id: empty.site.homePageId };
-    const hero = of(empty, 'IMAGE_UNFILLED').find((d) => d.message.includes('Split hero'))!;
-    expect(destinationForDiagnostic(empty, hero)).toEqual({ kind: 'prop', owner: home, nodeId: hero.nodeId, prop: 'image' });
+    const placed = Object.values(empty.pages[home.id].nodes).find(
+      (n) => n.kind === 'instance' && empty.components[n.definitionId]?.componentId === 'hero.split'
+    )!;
+    const [hero] = unfilled(empty, placed.id);
+    expect(destinationForDiagnostic(empty, hero)).toEqual({ kind: 'prop', owner: home, nodeId: placed.id, prop: 'image' });
   });
 
   it('is a design section’s image field', () => {
@@ -322,6 +325,7 @@ describe('where an image with no picture is chosen from (#4112)', () => {
     const home: OwnerRef = { kind: 'page', id: s.site.homePageId };
     const t = run(s, { type: 'node.insert', newNodeId: 'n_team', owner: home, parentId: null, definitionId: projectDesign(s, SHOWN).id });
     const people = (t.pages[home.id].nodes.n_team as InstanceNode).props.people as Array<{ id: string }>;
+    expect(people).toHaveLength(3);
     expect(unfilled(t, 'n_team').map((d) => destinationForDiagnostic(t, d))).toEqual(
       people.map((p) => ({ kind: 'prop', owner: home, nodeId: 'n_team', prop: 'people', itemId: p.id, field: 'portrait' }))
     );
@@ -333,7 +337,7 @@ describe('where an image with no picture is chosen from (#4112)', () => {
     const t = run(
       s,
       { type: 'collection.create', collectionId: 'staff' },
-      { type: 'entry.create', collectionId: 'staff', entryId: 'en_hannah', title: 'Hannah Wells', publishedAt: '2026-01-12', draft: false },
+      { type: 'entry.create', collectionId: 'staff', entryId: 'en_ines', title: 'Ines Moreau', publishedAt: '2026-01-12', draft: false },
       { type: 'node.insert', newNodeId: 'n_team', owner: home, parentId: null, definitionId: projectDesign(s, SHOWN).id },
       {
         type: 'instance.setListSource',
@@ -346,9 +350,11 @@ describe('where an image with no picture is chosen from (#4112)', () => {
     // The entry's row shows the portrait's empty default, and the Inspector shows the connection, not that row.
     const found = unfilled(t, 'n_team');
     expect(found).toHaveLength(1);
-    expect(found[0].site).toContain('en_hannah');
+    expect(found[0].message).toContain('for “Ines Moreau”');
+    expect(found[0].site!.split(/[|/]/)).toContain('en_ines');
     expect(found[0].at).toBeUndefined();
     expect(destinationForDiagnostic(t, found[0])).toBeNull();
+    expect(diagnosticTarget(t, found[0])).toEqual({ owner: home, instancePath: [], nodeId: 'n_team' });
   });
 
   it('is the element itself for a plain Image element, which has no field to fill', () => {
@@ -359,6 +365,7 @@ describe('where an image with no picture is chosen from (#4112)', () => {
     expect(photo).toBeDefined();
     expect(photo.at).toBeUndefined();
     expect(destinationForDiagnostic(t, photo)).toBeNull();
+    expect(diagnosticTarget(t, photo)).toEqual({ owner: home, instancePath: [], nodeId: 'n_photo' });
   });
 });
 
