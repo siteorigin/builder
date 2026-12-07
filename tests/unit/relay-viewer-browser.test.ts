@@ -1183,6 +1183,11 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
       expect(await frame.textContent('h1')).toBe('Home');
       expect(s.server.asked.slice(asked)).toEqual([]);
       expect(await s.tab.isChecked('#follow')).toBe(false);
+      // Notes closed and opened again meanwhile ask the frame where it is: the page waiting to open is kept.
+      await s.tab.click('#notes-close');
+      await s.tab.click('#notes-button');
+      await wait(300);
+      expect(await frame.textContent('h1')).toBe('Home');
 
       s.host = (await reconnectHost(relay, s.room.roomId, s.room.keys)).host;
       await s.tab.waitForSelector('#connection[data-state="live"]');

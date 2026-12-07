@@ -187,6 +187,8 @@ let frameSlow = false;
 let frameShownFallback;
 /** The page the frame is on, as its bridge last said or as the viewer last pointed it. */
 let framePath = '/';
+/** A page the guest chose (a note's, #4039) while the preview could not load it, opened once it can (catchUp). */
+let pendingPath = /** @type {string | null} */ (null);
 /** Whether the guest's next click on the site points at what it lands on, for the host (#768). */
 let pointing = false;
 /**
@@ -543,11 +545,12 @@ function onFrame(frame) {
       return render();
     case 'preview:reload':
       // The host changed the site: a page a note leads to may have moved, so the notes shown are read again.
-      // Read once the changes pause, so a host editing quickly is not asked for its notes at every change.
-      if (notesWanted && !ui.notes.hidden) {
-        clearTimeout(notesReread);
+      // Read a moment later, so a host editing quickly is not asked for its notes at every change.
+      // At most once a NOTES_REREAD_MS however often it changes, and never put off by the next change.
+      if (notesWanted && !ui.notes.hidden && notesReread === undefined) {
         const at = grant;
         notesReread = setTimeout(() => {
+          notesReread = undefined;
           if (at === grant && phase === 'admitted' && !ui.notes.hidden) void loadNotes();
         }, NOTES_REREAD_MS);
       }
@@ -765,6 +768,7 @@ function endAccess() {
   failCalls('You are no longer in the live session.');
   clearTimeout(notesRetry);
   clearTimeout(notesReread);
+  notesReread = undefined;
   notesWanted = false;
   notesRetries = 0;
   notesList = null;
@@ -904,6 +908,7 @@ function unmountFrame() {
   iframe.remove();
   iframe = null;
   shownPath = null;
+  pendingPath = null;
   endPageAsk();
   clearTimeout(reloadFallback);
   frameShown = false;
@@ -915,6 +920,8 @@ function unmountFrame() {
 /** @param {string} path */
 function navigate(path) {
   if (!iframe || !isFramePath(path)) return;
+  // Wherever the frame goes now, a page waiting to be opened is no longer wanted.
+  pendingPath = null;
   framePath = path;
   // The next page's bridge says when it is there; until then nothing can point at it.
   bridgeReady = false;
@@ -940,7 +947,7 @@ function catchUp() {
   layout();
   if (follow && hostPage?.previewPath && hostPage.previewPath !== framePath) navigate(hostPage.previewPath);
   // A page the guest chose while the preview couldn't load it (a note's, #4039) is opened now.
-  else if (shownPath && !samePage(shownPath, framePath)) navigate(framePath);
+  else if (pendingPath) navigate(pendingPath);
   else reloadPreview();
 }
 
@@ -1970,7 +1977,7 @@ function goToNote(/** @type {string} */ id) {
   else if (!previewReady || redeeming || !hostConnected || reconnecting) {
     // The preview can't load a page now (the host is away, or this connection is coming back): the frame goes there
     // once it can (catchUp), and keeps the page it shows meanwhile.
-    framePath = path;
+    pendingPath = path;
     stale = true;
   }
   // A page still loading counts as where the frame is going: a note for another page goes there instead.
@@ -2201,6 +2208,8 @@ ui.pointCancel.addEventListener('click', () => stopPointingByGuest());
 
 ui.follow.addEventListener('change', () => {
   follow = ui.follow.checked;
+  // Following again, the frame goes where the host is, not to a note's page still waiting to open.
+  if (follow) pendingPath = null;
   if (follow) applyFollow();
   render();
 });
