@@ -1041,9 +1041,19 @@ export function StyleControls({
     lines.sort((a, b) => Number(!!b.previewed) - Number(!!a.previewed));
     const sourceId = `${moreId}-${p.id}-src`;
     // Every rule that sets this property or competes with it, for the provenance popover (#4605): offered where the
-    // row says where its value comes from, or where more than the value being edited takes part.
+    // row says where its value comes from, or where more takes part than the value here and one design value under it
+    // at the same size and state (which the row's placeholder or reset already says).
     const trace = styleProvenance({ prop: p.id, layers: traced, ownLayer, scope, state, preview });
-    const offersTrace = trace.length > 1 || (trace.length === 1 && !trace[0].current) || lines.some((l) => !l.quiet);
+    const others = trace.filter((e) => !e.current);
+    const plain =
+      others.length === 0 ||
+      (others.length === 1 &&
+        others[0].layer !== ownLayer &&
+        others[0].prop === p.id &&
+        (others[0].scope === scope || others[0].scope === 'base') &&
+        (others[0].state ?? null) === state &&
+        !others[0].loss?.kind.match(/^(size|state|range|phones|unwritten)$/));
+    const offersTrace = !plain || lines.some((l) => !l.quiet);
     const showProvenance = (trigger: HTMLElement) => {
       const id = ++asked.current;
       const shown = trace.find((e) => e.wins) ?? trace[0];
