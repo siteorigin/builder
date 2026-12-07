@@ -104,7 +104,7 @@ const SCENES: Scene[] = [
       await page.locator('.col-title').focus();
       await page.keyboard.press('Tab');
       await page.keyboard.press('Tab');
-      await expect.poll(() => page.evaluate(() => document.activeElement?.textContent)).toBe('Colors');
+      await expect.poll(() => page.evaluate<string | undefined>('document.activeElement?.textContent')).toBe('Colors');
     }
   },
   {
@@ -113,7 +113,7 @@ const SCENES: Scene[] = [
       // The first Tab stop is the current link: the focus ring and the current bar together.
       await page.locator('.col-title').focus();
       await page.keyboard.press('Tab');
-      await expect.poll(() => page.evaluate(() => document.activeElement?.textContent)).toBe('Basics');
+      await expect.poll(() => page.evaluate<string | undefined>('document.activeElement?.textContent')).toBe('Basics');
     }
   },
   {
@@ -121,7 +121,7 @@ const SCENES: Scene[] = [
     set: async (page) => {
       // A strip too narrow for one row, as larger text makes it: whole rows packed left, the current mark with its own
       // row. Text is current, so its bar sits on the upper row.
-      await page.evaluate(() => void ((document.querySelector('.dock') as HTMLElement).style.width = '240px'));
+      await page.evaluate("void (document.querySelector('.dock').style.width = '240px')");
       await page.locator(LINKS, { hasText: /^Text$/ }).click();
       await page.mouse.move(2, 740);
       await expect.poll(() => page.locator(`${LINKS}[aria-current="location"]`).textContent()).toBe('Text');
@@ -187,7 +187,7 @@ describe.skipIf(!OUT || !browserInstalled)('design captures of Site styles’ ju
           await page.goto(`${SITE}/`);
           await page.evaluate(`window.mount(${state}, ${width})`);
           await expect.poll(() => page.locator(LINKS).count()).toBe(7);
-          await page.evaluate(() => document.fonts.ready);
+          await page.evaluate('document.fonts.ready.then(() => true)');
           await scene.set(page);
           await page.waitForTimeout(150);
           const dock = await page.locator('.dock').boundingBox();
@@ -197,13 +197,8 @@ describe.skipIf(!OUT || !browserInstalled)('design captures of Site styles’ ju
             console.log(
               scene.name,
               label,
-              await page.evaluate(() =>
-                [...document.querySelectorAll('.ss-jump-label')]
-                  .map((e) => {
-                    const r = e.getBoundingClientRect();
-                    return `${e.textContent}:${r.left.toFixed(1)}-${r.right.toFixed(1)} ${getComputedStyle(e).fontSize}`;
-                  })
-                  .join(' ')
+              await page.evaluate<string>(
+                "[...document.querySelectorAll('.ss-jump-label')].map((e) => { const r = e.getBoundingClientRect(); return e.textContent + ':' + r.left.toFixed(1) + '-' + r.right.toFixed(1) + ' ' + getComputedStyle(e).fontSize; }).join(' ')"
               )
             );
           const file = resolve(OUT, `${scene.name}--${label}-${width}--${appearance}.png`);
