@@ -211,7 +211,7 @@ import { Hideable, useShownValue } from '../lib/hideable';
 import { PostSearchFields } from './PostSearchFields';
 import { MAX_CAPTION, PostPicturesDialog, placeablePictures, unsaidPictures, type BatchPicture } from './PostPicturesDialog';
 import { EntryValueFields } from './EntryValueFields';
-import { ImagePlaceContext, useAltWriter } from '../components/AltWriter';
+import { ImagePlaceContext, useAltWriter, type ImagePlace } from '../components/AltWriter';
 import { entryRequest } from '../lib/image-placement';
 import { AddCollection } from './AddCollection';
 import { entriesInSentence, entryNoun, entryNounLower, isArticleCollection, isReadOnlyCollection } from '@shared/content';
@@ -2381,9 +2381,13 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     return now && now.workspaceKey === snap.workspaceKey ? postAt(now.state, post) : undefined;
   };
   // The entry's image fields (an image value, a Gallery's rows) describe their pictures for the entry too.
-  const entryPlace = () => {
-    const e = featuredNow();
-    return e ? entryRequest(post.collectionId, e) : null;
+  // An empty description of theirs publishes the library's suggested alt text (shared/entry-fields.ts).
+  const entryPlace: ImagePlace = {
+    request: (item) => {
+      const e = featuredNow();
+      return e ? entryRequest(post.collectionId, e, item?.text) : null;
+    },
+    inheritsLibraryAlt: true
   };
   const featuredAi = useAltWriter({
     now: () => {
@@ -2399,7 +2403,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     },
     write: (alt) => void update({ featuredImageAlt: alt }, 'Change featured image alt text'),
     decorate: () => void update({ featuredImageDecorative: true }, 'Mark featured image decorative'),
-    request: entryPlace,
+    request: () => entryPlace.request(),
     field: `${post.collectionId}\u0000${post.entryId}\u0000featured\u0000${entry.featuredImage ?? ''}`,
     name: 'Featured image alt text',
     hidden: !entry.featuredImage || entry.featuredImageDecorative === true || readOnly || copyOnly || gone

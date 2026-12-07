@@ -2,6 +2,7 @@ import { type ReactNode, useContext, useId, useRef, useState, useEffect } from '
 import { ImageOff, Image as ImageIcon, TriangleAlert, ImagePlus, Upload } from 'lucide-react';
 import type { ProjectState, ImageValue } from '@shared/types';
 import { copiesWrong } from '@shared/api';
+import { libraryAlt } from '@shared/asset-alt';
 import { useStore, api, type PendingEdit } from '../../store';
 import { Tooltip } from '../../components/Tooltip';
 import { useLockedFields, useFieldHome, InfoTip, Field, DraftInput, SwitchRow } from '../../components/ui';
@@ -52,7 +53,11 @@ export function SiteImageField({
 }
 
 /** A description written with AI is its own undo step, whatever was typed in the field a moment before. */
-const OWN_STEP: PendingEdit = { operations: [], separate: true };
+const ownStep = (expectedRevision: number | undefined): PendingEdit => ({
+  operations: [],
+  separate: true,
+  ...(expectedRevision === undefined ? {} : { expectedRevision })
+});
 
 /** Images whose description was kept from the picture they replaced and not yet checked, by field, image and
  *  description: the flag outlives the editor (a list item closed and opened again) until the description is checked or
@@ -313,21 +318,28 @@ export function ImageEditor({
   // Write with AI beside the description (#4268), where the field knows its placement: not for a decorative picture,
   // one whose description says nothing here, or a field that can't be changed (locked, a live session's copy editor).
   const place = useContext(ImagePlaceContext);
-  const itemId = useContext(ImagePlaceItem);
+  const item = useContext(ImagePlaceItem);
   const altAi = useAltWriter({
-    now: () => ({
-      assetId: latest.current.assetId,
-      alt: latest.current.alt,
-      decorative: !!latest.current.decorative,
-      typing: !!typedOn.current
-    }),
-    write: (alt) => {
-      setCarried(false);
-      onChange({ ...latest.current, alt }, OWN_STEP);
+    now: () => {
+      const cur = latest.current;
+      const assets = useStore.getState().snapshot?.state.assets.assets ?? state.assets.assets;
+      const a = cur.assetId && Object.hasOwn(assets, cur.assetId) ? assets[cur.assetId] : undefined;
+      return {
+        assetId: cur.assetId,
+        hash: a?.hash,
+        // Where an empty description publishes the library's, that is the text already there.
+        alt: cur.alt.trim() || (place?.inheritsLibraryAlt ? libraryAlt(a) : ''),
+        decorative: !!cur.decorative,
+        typing: !!typedOn.current
+      };
     },
-    decorate: () => onChange({ ...latest.current, decorative: true }, OWN_STEP),
-    request: () => place?.(itemId) ?? null,
-    field: `${field}\u0000${v.assetId ?? ''}`,
+    write: (alt, revision) => {
+      setCarried(false);
+      onChange({ ...latest.current, alt }, ownStep(revision));
+    },
+    decorate: (revision) => onChange({ ...latest.current, decorative: true }, ownStep(revision)),
+    request: () => place?.request(item) ?? null,
+    field: `${field}\u0000${v.assetId ?? ''}\u0000${asset?.hash ?? ''}`,
     name: title ? `${title} description` : 'Image description',
     hidden: !place || !details || !asset || !!why || !!v.decorative || locked || !!copyOnly
   });

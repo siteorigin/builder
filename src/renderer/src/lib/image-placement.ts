@@ -7,6 +7,7 @@ import { NEARBY_TEXT_LIMIT, type DescribeImageRequest } from '@shared/api';
 import type { EntryDoc, NodeTree, OwnerRef, ProjectState } from '@shared/types';
 import { renderedContent, type RenderedContent } from '@generator/checks';
 import { parentMap } from '@engine/locks';
+import { hiddenLayers } from '@generator/search';
 import { richTextToPlain, toRichText } from '@shared/richtext';
 
 /** What a placement's request names besides the picture: where it is placed, and the context sent with it. */
@@ -76,8 +77,10 @@ export function placementNearbyText(state: ProjectState, tree: NodeTree, nodeId:
     }
     return undefined;
   };
+  // What no visitor sees (a layer hidden at every size, with everything inside it) says nothing of the picture.
+  const hidden = hiddenLayers(tree);
   const content = renderedContent(state, tree)
-    .filter((c) => c.kind === 'text' && !c.custom && !c.computed)
+    .filter((c) => c.kind === 'text' && !c.custom && !c.computed && !hidden.has(c.nodeId))
     .map((c) => ({ c, line: words(c), section: sectionOf(c.nodeId) }))
     .filter((x) => x.line);
   const section = sectionOf(nodeId);
@@ -137,13 +140,23 @@ export function placementRequest(
   const context = nearbyText ? { context: { nearbyText } } : {};
   if (owner.kind === 'page' && Object.hasOwn(state.pages, owner.id)) return { pageId: owner.id, ...context };
   if (owner.kind === 'shell' && pageId && Object.hasOwn(state.pages, pageId)) return { pageId, ...context };
-  if ((owner.kind === 'template' || owner.kind === 'archive') && Object.hasOwn(state.collections ?? {}, owner.id))
-    return { collectionId: owner.id, ...context };
+  if (owner.kind === 'template' && Object.hasOwn(state.collections ?? {}, owner.id)) return { collectionId: owner.id, ...context };
+  // A collection's index is titled by the collection's name.
+  if (owner.kind === 'archive' && Object.hasOwn(state.collections ?? {}, owner.id)) {
+    const pageTitle = state.collections[owner.id].settings.name;
+    return {
+      collectionId: owner.id,
+      ...(pageTitle || nearbyText ? { context: { ...(pageTitle ? { pageTitle } : {}), ...(nearbyText ? { nearbyText } : {}) } } : {})
+    };
+  }
   return context;
 }
 
-/** The request for an image of an entry (its featured image, an image field), written in its collection's language. */
-export function entryRequest(collectionId: string, entry: EntryDoc): PlacementRequest {
-  const nearbyText = entryNearbyText(entry);
+/**
+ * The request for an image of an entry (its featured image, an image field, a Gallery's photo), written in its
+ * collection's language: the words of the row it is in first (`own`, a photo's caption), then the entry's.
+ */
+export function entryRequest(collectionId: string, entry: EntryDoc, own?: string): PlacementRequest {
+  const nearbyText = upTo([...(own ?? '').split('\n').map(oneLine), ...entryNearbyText(entry).split('\n')]);
   return { collectionId, entryId: entry.id, ...(nearbyText ? { context: { nearbyText } } : {}) };
 }

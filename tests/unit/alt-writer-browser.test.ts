@@ -42,20 +42,24 @@ const ENTRY = [
     ' } });',
   'window.writes = [];',
   'window.edits = [];',
-  'function Host({ state, start, placed }) {',
+  // The editor draws the project as the store has it, as the Inspector does.
+  'function Host({ start, placed }) {',
+  '  const state = useStore((s) => s.snapshot.state);',
   '  const [value, setValue] = useState(start);',
   '  const [locked, setLocked] = useState(false);',
   '  window.value = () => value;',
   '  window.replace = setValue;',
   '  window.lock = setLocked;',
   '  const editor = h(LockedFields, { value: locked }, h(ImageEditor, { value, state, onChange: (v, edit) => { window.writes.push(v); window.edits.push(edit ?? null); setValue(v); } }));',
-  `  return placed ? h(ImagePlaceContext.Provider, { value: () => (${JSON.stringify(PLACE)}) }, editor) : editor;`,
+  '  const [inherits, setInherits] = useState(false);',
+  '  window.inherit = setInherits;',
+  `  return placed ? h(ImagePlaceContext.Provider, { value: { request: () => (${JSON.stringify(PLACE)}), inheritsLibraryAlt: inherits } }, editor) : editor;`,
   '}',
   'window.image = (state, start, placed) => {',
   "  flushSync(() => useStore.setState({ screen: 'editor', snapshot: snapshot(state), runtime: { state: 'ready', url: " +
     JSON.stringify(DEV) +
     ' } }));',
-  "  flushSync(() => createRoot(document.getElementById('root')).render(h(Host, { state, start, placed })));",
+  "  flushSync(() => createRoot(document.getElementById('root')).render(h(Host, { start, placed })));",
   '};'
 ].join('\n');
 
@@ -173,7 +177,7 @@ describe.skipIf(!browserInstalled)('Write with AI on an image placement’s desc
   const writes = () => page.evaluate<ImageValue[]>('window.writes');
   const requests = () => page.evaluate<DescribeImageRequest[]>('window.described.requests');
   const answer = (r: DescribeImageResult) =>
-    page.evaluate((r) => (window as unknown as { described: { answer(r: unknown): void } }).described.answer(r), r);
+    page.evaluate((r) => (globalThis as unknown as { described: { answer(r: unknown): void } }).described.answer(r), r);
   const description = () => page.getByRole('textbox', { name: 'Image description' });
   const write = () => page.getByRole('button', { name: 'Write with AI: Image description' });
   const by = { provider: 'openai', model: 'gpt-6-luna' } as const;
@@ -193,7 +197,8 @@ describe.skipIf(!browserInstalled)('Write with AI on an image placement’s desc
     await answer({ ok: true, description: { kind: 'alt', text: 'Five bakers in aprons outside the shop' }, by });
     await expect.poll(writes).toEqual([{ assetId: 'team', alt: 'Five bakers in aprons outside the shop' }]);
     // Its own undo step, never joined to what was typed in the field a moment before.
-    expect(await page.evaluate('window.edits')).toEqual([{ operations: [], separate: true }]);
+    // Refused if the project moved on meanwhile (a change of picture still on its way).
+    expect(await page.evaluate('window.edits')).toEqual([{ operations: [], separate: true, expectedRevision: 1 }]);
     expect(await description().inputValue()).toBe('Five bakers in aprons outside the shop');
     expect(await page.getByRole('button', { name: 'Cancel' }).count()).toBe(0);
     expect((await said()).join(' ')).toContain('Description written.');
@@ -219,6 +224,40 @@ describe.skipIf(!browserInstalled)('Write with AI on an image placement’s desc
     await answer({ ok: true, description: { kind: 'alt', text: 'Five bakers in aprons' }, by });
     await offer.getByRole('button', { name: 'Replace' }).click();
     await expect.poll(writes).toEqual([{ assetId: 'team', alt: 'Five bakers in aprons' }]);
+    expect(await page.evaluate('window.edits')).toEqual([{ operations: [], separate: true }]);
+  });
+
+  it('counts the library’s suggestion an empty field publishes as text already there, where it does (an entry’s)', async () => {
+    await mount({ assetId: 'team', alt: '' });
+    await page.evaluate(() => {
+      const g = globalThis as unknown as {
+        useStore: { getState(): { snapshot: { state: ProjectState } }; setState(s: unknown): void };
+        inherit(on: boolean): void;
+      };
+      const snap = g.useStore.getState().snapshot;
+      snap.state.assets.assets.team.altSuggestion = 'The team';
+      g.useStore.setState({ snapshot: { ...snap } });
+      g.inherit(true);
+    });
+    await write().click();
+    await expect.poll(requests).toHaveLength(1);
+    await answer({ ok: true, description: { kind: 'alt', text: 'Five bakers in aprons' }, by });
+    await expect.poll(() => page.getByRole('group', { name: 'Written with AI' }).count()).toBe(1);
+    expect(await writes()).toEqual([]);
+  });
+
+  it('drops a description of a picture whose file changed under the same ID (cropped, or another file located)', async () => {
+    await mount({ assetId: 'team', alt: '' });
+    await write().click();
+    await expect.poll(requests).toHaveLength(1);
+    await page.evaluate(() => {
+      const g = globalThis as unknown as { useStore: { getState(): { snapshot: { state: ProjectState } }; setState(s: unknown): void } };
+      const snap = g.useStore.getState().snapshot;
+      const assets = { ...snap.state.assets.assets, team: { ...snap.state.assets.assets.team, hash: 'cropped' } };
+      g.useStore.setState({ snapshot: { ...snap, state: { ...snap.state, assets: { ...snap.state.assets, assets } } } });
+    });
+    await expect.poll(() => page.evaluate<string[]>('window.described.cancels')).toHaveLength(1);
+    expect(await writes()).toEqual([]);
   });
 
   it('offers rather than writes when the author typed into the empty field meanwhile', async () => {
@@ -269,6 +308,7 @@ describe.skipIf(!browserInstalled)('Write with AI on an image placement’s desc
     expect(await writes()).toEqual([]);
     await page.getByRole('button', { name: 'Mark decorative' }).click();
     await expect.poll(writes).toEqual([{ assetId: 'team', alt: '', decorative: true }]);
+    expect(await page.evaluate('window.edits')).toEqual([{ operations: [], separate: true, expectedRevision: 1 }]);
     // A decorative picture offers no description to write.
     expect(await write().count()).toBe(0);
   });
@@ -294,6 +334,8 @@ describe.skipIf(!browserInstalled)('Write with AI on an image placement’s desc
       .poll(() => page.locator('[data-alt-ai="problem"]').getByText('The model’s answer could not be used as alt text.').count())
       .toBe(1);
     expect(await page.getByRole('button', { name: 'Open AI settings' }).count()).toBe(0);
+    await page.getByRole('button', { name: 'Dismiss' }).click();
+    expect(await page.locator('[data-alt-ai="problem"]').count()).toBe(0);
     await write().click();
     await expect.poll(requests).toHaveLength(2);
   });

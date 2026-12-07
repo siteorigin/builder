@@ -112,6 +112,20 @@ describe('the words near an image placement', () => {
       context: { nearbyText: 'Post' }
     });
     expect(placementRequest(s, { kind: 'component', id: 'nothing' }, 'photo', undefined, 'about')).toEqual({});
+    // A collection's index is titled by the collection's name.
+    (s.collections.blog.settings as unknown as { name: string; archiveTemplate: unknown }).name = 'Spring Exhibitions';
+    (s.collections.blog.settings as unknown as { archiveTemplate: unknown }).archiveTemplate = page('a', '', {
+      before: '',
+      beside: '',
+      inside: 'Index words',
+      after: ''
+    });
+    expect(placementRequest(s, { kind: 'archive', id: 'blog' }, 'photo', undefined, 'about')).toEqual({
+      collectionId: 'blog',
+      context: { pageTitle: 'Spring Exhibitions', nearbyText: 'Index words' }
+    });
+    // A page's own picture is on that page, whichever page is previewed.
+    expect(placementRequest(s, { kind: 'page', id: 'about' }, 'photo', undefined, 'move').pageId).toBe('about');
   });
 
   it('puts a list row’s own words (a Gallery caption) before the rest of what the placement shows', () => {
@@ -136,6 +150,14 @@ describe('the words near an image placement', () => {
       'https://example.com',
       'Our gallery'
     ]);
+  });
+
+  it('leaves out what no visitor sees: a layer hidden at every size, with everything inside it', () => {
+    const s = project();
+    s.pages.about.nodes.card = { ...s.pages.about.nodes.card, styles: { base: { hidden: true } } } as GraphNode;
+    const out = placementNearbyText(s, s.pages.about, 'photo');
+    expect(out).not.toContain('The whole team');
+    expect(out.split('\n')[0]).toBe('Meet the people who bake your bread.');
   });
 
   it('keeps to the describer’s limit with whole lines, and says nothing for a node the tree doesn’t hold', () => {
@@ -167,6 +189,13 @@ describe('the words around an entry’s pictures', () => {
       'The new bakery is on Mill Lane.',
       'Everyone helped.'
     ]);
+    // A Gallery photo's caption comes before the entry's own words.
+    expect(entryRequest('blog', entry, 'The new oven\nhttps://example.com').context?.nearbyText?.split('\n').slice(0, 2)).toEqual([
+      'The new oven',
+      'https://example.com'
+    ]);
+    // An entry with no excerpt still sends its text.
+    expect(entryNearbyText({ ...entry, excerpt: undefined })).toBe('The new bakery is on Mill Lane.\nEveryone helped.');
     expect(entryRequest('blog', entry)).toEqual({
       collectionId: 'blog',
       entryId: 'e1',

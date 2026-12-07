@@ -12,13 +12,29 @@ import type { PlacementRequest } from '../lib/image-placement';
  * page or collection it is placed in, and the words around it), worked out when Write with AI is pressed. Given by the
  * Inspector and the post writer; an image field outside one (a site image, Assets) offers no placement's description.
  */
-export const ImagePlaceContext = createContext<((itemId?: string) => PlacementRequest | null) | null>(null);
-/** The row of a list an image field inside belongs to (a Gallery's), so its own words come first. */
-export const ImagePlaceItem = createContext<string | undefined>(undefined);
+export const ImagePlaceContext = createContext<ImagePlace | null>(null);
+
+/** A row of a list an image field belongs to (a Gallery's): its ID, and the words it shows beside the picture. */
+export interface PlaceItem {
+  id: string;
+  text: string;
+}
+export interface ImagePlace {
+  request: (item?: PlaceItem) => PlacementRequest | null;
+  /**
+   * An empty description here publishes the library's suggested alt text in its place (an entry's image fields): that
+   * text counts as a description already there, never silently replaced.
+   */
+  inheritsLibraryAlt?: boolean;
+}
+/** The row of a list an image field inside belongs to, so its own words come first. */
+export const ImagePlaceItem = createContext<PlaceItem | undefined>(undefined);
 
 /** What the field holds now, as the writer reads it when a description comes back and when it is used. */
 export interface AltNow {
   assetId: string | null;
+  /** The picture's file as the library has it now: cropping or locating another file keeps the ID but changes this. */
+  hash?: string;
   /** The text shown as the picture's description: its own, or what it publishes in its place (the library's). */
   alt: string;
   decorative: boolean;
@@ -30,8 +46,8 @@ type Phase =
   | { kind: 'idle' }
   | { kind: 'working'; requestId: string }
   /** A description for a field that has text already: the author chooses. */
-  | { kind: 'offer'; text: string; assetId: string }
-  | { kind: 'decorative'; assetId: string }
+  | { kind: 'offer'; text: string; assetId: string; hash?: string }
+  | { kind: 'decorative'; assetId: string; hash?: string }
   | { kind: 'problem'; message: string; settings: boolean };
 
 /**
@@ -52,10 +68,13 @@ export function useAltWriter({
   hidden
 }: {
   now: () => AltNow;
-  /** Write the text as the field's description, as one edit. */
-  write: (alt: string) => void;
-  /** Mark the picture decorative, when the field can. */
-  decorate?: () => void;
+  /**
+   * Write the text as the field's description, as one edit of its own; with `revision`, refused if the project has
+   * moved on from it (a change of picture still on its way would otherwise be overwritten with the old one).
+   */
+  write: (alt: string, revision: number | undefined) => void;
+  /** Mark the picture decorative, when the field can, on the same terms. */
+  decorate?: (revision: number | undefined) => void;
   request: () => PlacementRequest | null;
   /** The field's identity: a new one (another field, another picture) drops anything under way. */
   field: string;
@@ -75,6 +94,7 @@ export function useAltWriter({
   const latest = useRef({ now, write, decorate });
   latest.current = { now, write, decorate };
 
+  const revision = () => useStore.getState().snapshot?.revision;
   const stop = () => {
     const id = running.current;
     running.current = null;
@@ -118,8 +138,9 @@ export function useAltWriter({
     if (!alive.current || running.current !== requestId) return;
     running.current = null;
     const cur = latest.current.now();
-    // The picture changed (or was marked decorative) meanwhile: the description is of something else, or not wanted.
-    if (cur.assetId !== at.assetId || cur.decorative) return setPhase({ kind: 'idle' });
+    // The picture changed (another one, its file cropped or replaced, marked decorative) meanwhile: the description is
+    // of something else, or not wanted.
+    if (cur.assetId !== at.assetId || cur.hash !== at.hash || cur.decorative) return setPhase({ kind: 'idle' });
     if (!r.ok) {
       if (r.reason === 'cancelled') return setPhase({ kind: 'idle' });
       say(r.message);
@@ -127,15 +148,15 @@ export function useAltWriter({
     }
     if (r.description.kind === 'decorative') {
       say('This picture looks decorative.');
-      return setPhase({ kind: 'decorative', assetId: at.assetId });
+      return setPhase({ kind: 'decorative', assetId: at.assetId, hash: at.hash });
     }
     const text = r.description.text;
     // Text there already, typed and not saved, or an edit the project would refuse now: the author chooses.
     if (cur.alt.trim() || cur.typing || useStore.getState().snapshot?.aiBusy) {
       say('A description was written. Choose whether to use it.');
-      return setPhase({ kind: 'offer', text, assetId: at.assetId });
+      return setPhase({ kind: 'offer', text, assetId: at.assetId, hash: at.hash });
     }
-    latest.current.write(text);
+    latest.current.write(text, revision());
     say('Description written.');
     setPhase({ kind: 'idle' });
   };
@@ -163,7 +184,10 @@ export function useAltWriter({
       <Sparkles aria-hidden="true" /> {working ? 'Writing…' : 'Write with AI'}
     </button>
   );
-  const sameAsset = (assetId: string) => latest.current.now().assetId === assetId;
+  const sameAsset = (p: { assetId: string; hash?: string }) => {
+    const cur = latest.current.now();
+    return cur.assetId === p.assetId && cur.hash === p.hash && !cur.decorative;
+  };
   const panel = (
     <>
       {announce}
@@ -186,7 +210,12 @@ export function useAltWriter({
               className="btn btn-sm btn-primary"
               disabled={aiBusy}
               onClick={() => {
-                if (sameAsset(phase.assetId)) latest.current.write(phase.text);
+                if (!sameAsset(phase)) {
+                  setPhase({ kind: 'idle' });
+                  return say('The picture changed meanwhile, so the description wasn’t used.');
+                }
+                // Chosen now, on the picture shown now: pressing it saves what was typed first, which this follows.
+                latest.current.write(phase.text, undefined);
                 setPhase({ kind: 'idle' });
                 say('Description replaced.');
               }}
@@ -211,7 +240,7 @@ export function useAltWriter({
                 className="btn btn-sm"
                 disabled={aiBusy}
                 onClick={() => {
-                  if (sameAsset(phase.assetId)) latest.current.decorate?.();
+                  if (sameAsset(phase)) latest.current.decorate?.(revision());
                   setPhase({ kind: 'idle' });
                 }}
               >

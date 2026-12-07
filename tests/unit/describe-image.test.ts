@@ -307,6 +307,9 @@ describe('what an editor’s request names', () => {
     expect(describeTarget(state(), '/p', { assetId: 'photo', pageId: 'home', collectionId: 'blog' })).toBe(
       'Name a page or a collection, not both.'
     );
+    expect(describeTarget(state(), '/p', { assetId: 'photo', pageId: 'home', entryId: 'e2' })).toBe(
+      'Name a page or a collection, not both.'
+    );
   });
 
   it('names only an image of the library and a page of the project', () => {

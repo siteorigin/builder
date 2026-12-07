@@ -20,7 +20,8 @@ import { CodePartInspector } from './inspector/code-part';
 import { SlotInspector } from './inspector/slot';
 import { InstanceInspector } from './inspector/instance';
 import { PrimitiveInspector } from './inspector/primitive';
-import { ImagePlaceContext } from '../components/AltWriter';
+import { ImagePlaceContext, type ImagePlace } from '../components/AltWriter';
+import type { ElementRef } from '@shared/types';
 import { placementRequest } from '../lib/image-placement';
 
 export function Inspector() {
@@ -57,6 +58,21 @@ function useFocusRecovery() {
     const panel = document.getElementById('dock-panel-inspect');
     return panel ? recoverInspectorFocus(panel) : undefined;
   }, []);
+}
+
+/**
+ * Where an image field of the selection is placed, for a description written with AI (#4268): the placement in the
+ * owner's tree (the outermost one when the selection is inside a component), on the page shown, nearest to the
+ * selected row when a field names none.
+ */
+function placeFor(at: Pick<ElementRef, 'owner' | 'instancePath' | 'nodeId' | 'itemPath'>): ImagePlace {
+  return {
+    request: (item) => {
+      const s = useStore.getState();
+      const now = s.snapshot?.state;
+      return now ? placementRequest(now, at.owner, at.instancePath[0] ?? at.nodeId, item?.id ?? at.itemPath?.at(-1), s.pageId) : null;
+    }
+  };
 }
 
 function InspectorBody() {
@@ -107,13 +123,21 @@ function InspectorBody() {
     const view = definitionView(st, editingDef.id, selection);
     return (
       <div className="panel-body insp" key={selection ? JSON.stringify(selection) : `def-overview:${editingDef.id}`}>
-        {view.kind === 'node' ? (
-          <DefinitionNodeInspector state={st} def={editingDef} node={view.node} tokens={tokens} />
-        ) : view.kind === 'nested-part' ? (
-          <PartInspector state={st} selection={selection!} tokens={tokens} everywhere={editingDef} />
-        ) : (
-          <DefinitionOverview state={st} def={editingDef} />
-        )}
+        <ImagePlaceContext.Provider
+          value={placeFor({
+            owner: { kind: 'component', id: editingDef.id },
+            instancePath: [],
+            nodeId: view.kind === 'node' ? view.node.id : ''
+          })}
+        >
+          {view.kind === 'node' ? (
+            <DefinitionNodeInspector state={st} def={editingDef} node={view.node} tokens={tokens} />
+          ) : view.kind === 'nested-part' ? (
+            <PartInspector state={st} selection={selection!} tokens={tokens} everywhere={editingDef} />
+          ) : (
+            <DefinitionOverview state={st} def={editingDef} />
+          )}
+        </ImagePlaceContext.Provider>
       </div>
     );
   }
@@ -140,7 +164,9 @@ function InspectorBody() {
       <div className="panel-body insp" key={JSON.stringify(selection)}>
         {lock && <LockNotice state={st} selection={selection} lock={lock} />}
         <div className={lock ? 'insp-locked' : 'insp-open'} inert={!!lock || undefined}>
-          <CodePartInspector state={st} selection={selection} tokens={tokens} />
+          <ImagePlaceContext.Provider value={lock ? null : placeFor(selection)}>
+            <CodePartInspector state={st} selection={selection} tokens={tokens} />
+          </ImagePlaceContext.Provider>
         </div>
       </div>
     );
@@ -171,17 +197,10 @@ function InspectorBody() {
         <DefinitionOverview state={st} def={editingDef} nested />
       </div>
     );
-  // An image field's description is written for the placement the selection is in, on the page shown (#4268).
-  const at = selection;
-  const place = (itemId?: string) => {
-    const s = useStore.getState();
-    const now = s.snapshot?.state;
-    return now ? placementRequest(now, at.owner, at.instancePath[0] ?? at.nodeId, itemId, s.pageId) : null;
-  };
   return (
     <div className="panel-body insp" key={JSON.stringify(selection)}>
       {lock && <LockNotice state={st} selection={selection} lock={lock} />}
-      <ImagePlaceContext.Provider value={place}>
+      <ImagePlaceContext.Provider value={lock ? null : placeFor(selection)}>
         <div className={lock ? 'insp-locked' : 'insp-open'} inert={!!lock || undefined}>
           {definitionMode && selection.instancePath.length === 1 && r.def?.id === definitionMode.definitionId ? (
             <DefinitionNodeInspector state={st} def={r.def} node={r.node} tokens={tokens} />
