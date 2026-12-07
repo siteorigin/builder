@@ -177,7 +177,7 @@ describe.skipIf(!browserInstalled)('starting styles in the Inspector (#4172)', {
     await textStyle.selectOption('token:text.h3');
     await expect.poll(async () => home(await project()).nodes.n_heading01.styles).toEqual({ base: { textStyle: { token: 'text.h3' } } });
     await expect.poll(() => count().textContent()).toBe('1 change');
-    await expect.poll(() => row('textStyle').evaluate((el) => el.classList.contains('set'))).toBe(true);
+    await expect.poll(() => row('textStyle').getAttribute('class')).toMatch(/\bset\b/);
     expect(await row('textStyle').locator('.style-select.is-set').count()).toBe(1);
     expect(
       await scopes()

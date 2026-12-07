@@ -2642,17 +2642,16 @@ interface StyleContext {
 
 /**
  * Whether a node's starting styles are rules a reset can bring back: sets of rules by size and state, on a node styled
- * itself, naming only site styles the site has and no background picture (which the library may replace or remove).
+ * itself, and no background picture (which the library may replace or remove). A rule naming a site style the site has
+ * since lost is no error: the live styles are checked on their own, and a reset leaves that rule out.
  */
-function startStylesShape(n: GraphNode, tokenIds: ReadonlySet<string>): boolean {
+function startStylesShape(n: GraphNode): boolean {
   if (n.kind === 'instance' || n.kind === 'repeat' || n.kind === 'slot') return false;
   const rs = (n as { startStyles?: unknown }).startStyles;
   const plain = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
-  const restorable = ([prop, v]: [string, unknown]) =>
-    prop !== 'backgroundImage' && !(plain(v) && typeof v.token === 'string' && !tokenIds.has(v.token));
   return (
     plain(rs) &&
-    Object.entries(rs).every(([key, sc]) => parseStyleScopeKey(key) !== null && plain(sc) && Object.entries(sc).every(restorable))
+    Object.entries(rs).every(([key, sc]) => parseStyleScopeKey(key) !== null && plain(sc) && !Object.hasOwn(sc, 'backgroundImage'))
   );
 }
 
@@ -2948,7 +2947,7 @@ function nodeStructure(
         site: `${n.id}|styles`
       });
     // What an element started with (#4172) is kept for its reset: a placement, a list and a slot start with no styles.
-    if (Object.hasOwn(n, 'startStyles') && !startStylesShape(n, styles.tokenIds))
+    if (Object.hasOwn(n, 'startStyles') && !startStylesShape(n))
       out.push({
         severity: 'error',
         code: 'START_STYLES_INVALID',

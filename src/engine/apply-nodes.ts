@@ -1615,11 +1615,21 @@ export function nodeResetStyles(state: ProjectState, op: Op<'node.resetStyles'>)
   } else if (node.styles || node.startStyles) {
     if (node.styles) clearStyles(node.styles, op);
     // Back to how it started (#4172): the rules it was inserted with, or arrived with, come back where the reset reaches.
+    // One naming a site style the site no longer has can't come back, so it goes like any other change.
     const start = node.startStyles;
+    let known: Set<string> | undefined;
+    const restorable = (v: unknown) => {
+      const token = v && typeof v === 'object' ? (v as { token?: unknown }).token : undefined;
+      if (typeof token !== 'string') return true;
+      known ??= new Set(effectiveTokens(state).map((t) => t.id));
+      return known.has(token);
+    };
     if (start && typeof start === 'object')
-      for (const [key, rules] of Object.entries(start) as Array<[StyleScopeKey, ResponsiveStyles[StyleScopeKey]]>)
-        if (rules && typeof rules === 'object' && Object.keys(rules).length && resetNames(op, key))
-          (node.styles ??= {})[key] = structuredClone(rules);
+      for (const [key, rules] of Object.entries(start) as Array<[StyleScopeKey, ResponsiveStyles[StyleScopeKey]]>) {
+        if (!rules || typeof rules !== 'object' || !resetNames(op, key)) continue;
+        const kept = Object.entries(rules).filter(([, v]) => restorable(v));
+        if (kept.length) (node.styles ??= {})[key] = structuredClone(Object.fromEntries(kept));
+      }
     if (node.styles && !Object.keys(node.styles).length) delete node.styles;
   }
   return {};

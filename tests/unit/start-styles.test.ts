@@ -17,7 +17,7 @@ import { generateProject } from '@generator/index';
 import { tokenUsageCounts } from '@engine/tokens';
 import { BASICS, basicSpec } from '@shared/insert-search';
 import { insertOps } from '@shared/insert-at';
-import { changedStyles, countStyleChanges, styleChanges } from '@shared/start-styles';
+import { changedStyles, countStyleChanges, styleChanges, withStartStyles } from '@shared/start-styles';
 import { restorePacks } from './fixtures/packs';
 
 const SECTION = 'n_section01';
@@ -278,12 +278,8 @@ describe('a basic element straight from Insert', () => {
     const odd = structuredClone(inserted);
     (nodes(odd)[id] as unknown as { startStyles: unknown }).startStyles = { base: 'h2' };
     expect(validateState(odd).filter((d) => d.code === 'START_STYLES_INVALID')).toHaveLength(1);
-    // Nor a size that isn't one, a site style the site lacks, or a background picture the library may take away.
-    for (const startStyles of [
-      { sideways: { textStyle: { token: 'text.h2' } } },
-      { base: { textStyle: { token: 'text.missing' } } },
-      { base: { backgroundImage: { assetId: 'as_gone' } } }
-    ]) {
+    // Nor a size that isn't one, or a background picture the library may take away.
+    for (const startStyles of [{ sideways: { textStyle: { token: 'text.h2' } } }, { base: { backgroundImage: { assetId: 'as_gone' } } }]) {
       const bad = structuredClone(inserted);
       (nodes(bad)[id] as unknown as { startStyles: unknown }).startStyles = startStyles;
       expect(
@@ -291,6 +287,35 @@ describe('a basic element straight from Insert', () => {
         JSON.stringify(startStyles)
       ).toHaveLength(1);
     }
+  });
+
+  it('never keeps a background picture as how it started: the library replaces and removes those wherever they show', () => {
+    const n = withStartStyles({
+      id: 'n_band',
+      kind: 'element',
+      tag: 'div',
+      children: [],
+      styles: {
+        base: { backgroundImage: { assetId: 'as_photo' }, paddingBlock: { token: 'space.lg' } },
+        phone: { backgroundImage: { assetId: 'as_photo' } }
+      }
+    } as ElementNode);
+    expect(n.startStyles).toEqual({ base: { paddingBlock: { token: 'space.lg' } } });
+    expect(styleChanges(n.styles, n.startStyles)).toEqual([
+      { key: 'base', prop: 'backgroundImage' },
+      { key: 'phone', prop: 'backgroundImage' }
+    ]);
+  });
+
+  it('saves a starting rule naming a site style the site has lost, and its reset leaves that rule out', () => {
+    const { s: start, owner } = blank();
+    const { s: inserted, id } = insertBasic(start, owner, 'container');
+    const s = structuredClone(inserted);
+    nodes(s)[id].startStyles!.base!.gap = { token: 'space.gone' };
+    expect(validateState(s).filter((d) => d.severity === 'error')).toEqual([]);
+    const reset = applyOperations(s, [{ type: 'node.resetStyles', owner, nodeId: id }]).state;
+    expect(node(reset, id).styles?.base).not.toHaveProperty('gap');
+    expect(node(reset, id).styles?.base).toMatchObject({ layout: 'stack' });
   });
 });
 
@@ -330,14 +355,18 @@ describe('site styles an element started with', () => {
     expect(validateState(s).filter((d) => d.severity === 'error')).toEqual([]);
   });
 
-  it('leave an unused site style that refers to one gone free to be removed', () => {
-    const { s: start } = blank();
+  it('leave an unused site style that refers to one gone free to be removed, their rule naming it going with it', () => {
+    const { s: start, owner } = blank();
     const r = applyOperations(start, [{ type: 'token.create', group: 'space', label: 'Broken', value: '3rem' }]);
     const broken = r.results[0].tokenId as string;
-    const s = structuredClone(r.state);
+    const { s: inserted, id } = insertBasic(r.state, owner, 'container');
+    const s = structuredClone(inserted);
     s.tokens.custom.find((t) => t.id === broken)!.value = { token: 'space.gone' } as never;
+    nodes(s)[id].startStyles!.base!.gap = { token: broken };
     const removed = applyOperations(s, [{ type: 'token.remove', tokenId: broken }]).state;
     expect(removed.tokens.custom.some((t) => t.id === broken)).toBe(false);
+    expect(node(removed, id).startStyles?.base).not.toHaveProperty('gap');
+    expect(node(removed, id).startStyles?.base).toMatchObject({ layout: 'stack' });
   });
 });
 
