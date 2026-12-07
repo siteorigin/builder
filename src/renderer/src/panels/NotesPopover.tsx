@@ -855,17 +855,21 @@ function NoteForm({
  * A host's note's text changed in its row (#4036): held to what a new note's is, saved with Enter or the button,
  * put away with Escape. A refused change is toasted and the note stays as it was, the field kept for another try.
  */
+/** Notes being edited (#4036), by opening and note: the draft and the text it began from, so a row that moves between the lists (resolved meanwhile) or a window that is reopened keeps it. */
+const noteEdits = new Map<string, { text: string; base: string }>();
+
 function NoteEditor({
   note,
-  text,
+  edit,
   onChange,
   onDone
 }: {
   note: LiveNote;
-  text: string;
+  edit: { text: string; base: string };
   onChange: (text: string) => void;
   onDone: () => void;
 }) {
+  const { text, base } = edit;
   const formId = useId();
   const [saving, setSaving] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
@@ -885,8 +889,8 @@ function NoteEditor({
   const usable = normalizeNoteText(text) !== null;
   const save = async () => {
     if (saving || !usable) return;
-    // Unchanged is nothing to save.
-    if (normalizeNoteText(text) === note.text) return onDone();
+    // Unchanged from what it began as is nothing to save (and never puts older words over a note saved since).
+    if (normalizeNoteText(text) === normalizeNoteText(base)) return onDone();
     setSaving(true);
     const ok = await editNote(note.id, text);
     setSaving(false);
@@ -898,6 +902,13 @@ function NoteEditor({
       onSubmit={(e) => {
         e.preventDefault();
         void save();
+      }}
+      // From any of its controls; not while an IME is choosing, or a save is on its way (it may still land).
+      onKeyDown={(e) => {
+        if (e.key !== 'Escape' || isImeComposing(e)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (!saving) onDone();
       }}
     >
       <textarea
@@ -911,11 +922,7 @@ function NoteEditor({
         readOnly={saving}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === 'Escape') {
-            e.preventDefault();
-            e.stopPropagation();
-            onDone();
-          } else if (e.key === 'Enter' && !e.shiftKey && !isImeComposing(e)) {
+          if (e.key === 'Enter' && !e.shiftKey && !isImeComposing(e)) {
             e.preventDefault();
             void save();
           }
@@ -984,7 +991,14 @@ function NoteRow({
   const [busy, setBusy] = useState(false);
   // The host's own note's text, changed in the row (#4036): never a guest's, which stays as it was written.
   const canEdit = manage && tasksOpen && note.authorRole === 'host';
-  const [editing, setEditing] = useState<string | null>(null);
+  const opening = useStore((s) => s.snapshot?.workspaceKey ?? '');
+  const editKey = `${opening}:${note.id}`;
+  const [editing, setEditingNow] = useState<{ text: string; base: string } | null>(() => noteEdits.get(editKey) ?? null);
+  const setEditing = (next: { text: string; base: string } | null) => {
+    if (next) noteEdits.set(editKey, next);
+    else noteEdits.delete(editKey);
+    setEditingNow(next);
+  };
   const rowRef = useRef<HTMLLIElement>(null);
   /**
    * Resolve, open again, or delete; then, if the focus went with the row, put it where the keyboard left off: on this
@@ -1074,7 +1088,7 @@ function NoteRow({
       ...(canEdit
         ? [
             ...(canFix || (tasksOpen && !note.resolved) ? [{ separator: true } as MenuItem] : []),
-            { label: 'Edit note', icon: <Pencil />, onSelect: () => setEditing(note.text) } as MenuItem
+            { label: 'Edit note', icon: <Pencil />, onSelect: () => setEditing({ text: note.text, base: note.text }) } as MenuItem
           ]
         : []),
       ...(manage
@@ -1109,11 +1123,16 @@ function NoteRow({
       {editing !== null ? (
         <NoteEditor
           note={note}
-          text={editing}
-          onChange={setEditing}
+          edit={editing}
+          onChange={(text) => setEditing({ ...editing, text })}
           onDone={() => {
-            setEditing(null);
-            requestAnimationFrame(() => rowRef.current?.querySelector<HTMLElement>('.note-more, .notes-jump')?.focus());
+            // Not through this row's state: it may have gone with the list it was in.
+            noteEdits.delete(editKey);
+            setEditingNow(null);
+            requestAnimationFrame(() => {
+              const row = rowRef.current;
+              (row?.querySelector<HTMLElement>('.note-more') ?? row?.querySelector<HTMLElement>('.notes-jump'))?.focus();
+            });
           }}
         />
       ) : (

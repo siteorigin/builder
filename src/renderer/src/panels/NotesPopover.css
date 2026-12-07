@@ -723,6 +723,9 @@
     cursor: pointer;
     border-radius: var(--r-xs);
   }
+  .notes-popover .notes-row > .notes-edit {
+    grid-column: 2;
+  }
   .notes-popover .notes-edit {
     min-width: 0;
     display: flex;

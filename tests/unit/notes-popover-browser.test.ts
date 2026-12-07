@@ -328,6 +328,14 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
       ['notes.edit', 'w1', 'h1']
     ]);
     expect(await page.locator('.notes-row:has-text("Typo here") .notes-meta').textContent()).toContain('390');
+    // Escape from a button too puts it away, and the popover stays; Enter without a change sends nothing.
+    await page.locator('.notes-row[data-note="h1"] .note-more').click();
+    await page.getByRole('menuitem', { name: 'Edit note' }).click();
+    await page.locator('.notes-row[data-note="h1"] .notes-edit').getByRole('button', { name: 'Cancel' }).focus();
+    await page.keyboard.press('Escape');
+    await page.locator('.notes-row[data-note="h1"] .notes-edit').waitFor({ state: 'detached' });
+    expect(await page.locator('.notes-popover').count()).toBe(1);
+    expect(await page.evaluate<number>('window.__calls.length')).toBe(2);
     // Escape puts the edit away without sending anything.
     await noteMenu('Typo here');
     await page.locator('.notes-row:has-text("Typo here") .note-more').click();

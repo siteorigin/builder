@@ -614,32 +614,45 @@ describe('keeping notes', () => {
     expect(await new NotesStore(file, owner).list()).toHaveLength(notes.length);
   });
 
-  it('counts an edit in bytes, so a text with fewer characters never takes the notes past the cap, and lets a list past it shrink (#4036)', async () => {
-    const file = join(tempDir(), 'notes.json');
+  it('counts an edit in bytes, so a text of fewer characters never takes the notes past the cap, and lets a list past it shrink (#4036)', async () => {
+    const dir = tempDir();
     const deep = Array.from({ length: 16 }, (_, i) => `${i}`.padEnd(128, 'x'));
     const target = { owner: { kind: 'page' as const, id: 'p1' }, instancePath: deep, nodeId: 'n', itemPath: deep };
     const bytes = (list: LiveNote[]) => Buffer.byteLength(JSON.stringify(list));
-    const notes: LiveNote[] = [];
-    while (notes.length < MAX_NOTES - 2 && bytes([...notes, note(`n${notes.length}`, { target })]) <= MAX_NOTES_BYTES - 1500)
-      notes.push(note(`n${notes.length}`, { target }));
-    // The last note, of plain letters, fills the list to the cap exactly.
     const last = note('last', { authorRole: 'host', text: 'a' });
-    notes.push(last);
-    last.text = 'a'.repeat(Math.min(NOTE_TEXT_MAX, MAX_NOTES_BYTES - bytes(notes) + 1));
-    expect(bytes(notes)).toBeLessThanOrEqual(MAX_NOTES_BYTES);
+    const notes: LiveNote[] = [last];
+    // Deep notes, then plain ones, until fewer than 400 bytes are left under the cap.
+    while (notes.length < MAX_NOTES - 1 && bytes([...notes, note(`d${notes.length}`, { target })]) <= MAX_NOTES_BYTES)
+      notes.push(note(`d${notes.length}`, { target }));
+    while (notes.length < MAX_NOTES - 1 && MAX_NOTES_BYTES - bytes(notes) > 400)
+      notes.push(note(`f${notes.length}`, { text: 'x'.repeat(NOTE_TEXT_MAX) }));
+    const room = MAX_NOTES_BYTES - bytes(notes);
+    expect(room).toBeGreaterThan(0);
+    expect(room).toBeLessThanOrEqual(400);
+    const file = join(dir, 'notes.json');
     writeFileSync(file, JSON.stringify({ notes }));
     const store = new NotesStore(file, owner);
-    // 139 emoji are fewer characters than 280 letters, and several times the bytes.
-    const heavy = '😀'.repeat(Math.floor(NOTE_TEXT_MAX / 2));
-    const room = MAX_NOTES_BYTES - bytes(notes);
-    const refused = await store.edit('last', heavy);
-    if (room < heavy.length * 4 - last.text.length) {
-      expect(refused).toMatchObject({ ok: false, message: expect.stringMatching(/too large/) });
-      expect((await store.list()).find((n) => n.id === 'last')?.text).toBe(last.text);
-    }
-    // Shorter always fits, and a fresh store still reads the whole list.
-    expect(await store.edit('last', 'b')).toMatchObject({ ok: true });
+    // 139 emoji are fewer characters than 280 letters, and over 550 bytes: more than is left.
+    expect(await store.edit('last', '😀'.repeat(NOTE_TEXT_MAX / 2))).toMatchObject({
+      ok: false,
+      message: expect.stringMatching(/too large/)
+    });
+    expect((await store.list()).find((n) => n.id === 'last')?.text).toBe('a');
     expect(await new NotesStore(file, owner).list()).toHaveLength(notes.length);
+    // What fits is kept, to the last byte.
+    expect(await store.edit('last', 'a'.repeat(room + 1))).toMatchObject({ ok: true });
+    expect(await store.edit('last', 'a'.repeat(room + 2))).toMatchObject({ ok: false });
+
+    // A list reopening notes took a few bytes past the cap can only be shortened or kept the same size.
+    const over = (await store.list()).map((n) => (n.id === 'last' ? { ...n, text: 'a' } : n));
+    const need = 1 + MAX_NOTES_BYTES + 3 - bytes(over);
+    const long = '😀'.repeat(Math.floor(need / 4)) + 'a'.repeat(need % 4);
+    writeFileSync(file, JSON.stringify({ notes: over.map((n) => (n.id === 'last' ? { ...n, text: long } : n)) }));
+    const past = new NotesStore(file, owner);
+    expect(bytes(await past.list().then((l) => [...l]))).toBe(MAX_NOTES_BYTES + 3);
+    expect(await past.edit('last', `${long}a`)).toMatchObject({ ok: false, message: expect.stringMatching(/too large/) });
+    expect(await past.edit('last', long.slice(0, -1))).toMatchObject({ ok: true });
+    expect(bytes([...(await past.list())])).toBeLessThanOrEqual(MAX_NOTES_BYTES + 2);
   });
 
   it('sets aside a file holding more than a guest could be sent at once', async () => {

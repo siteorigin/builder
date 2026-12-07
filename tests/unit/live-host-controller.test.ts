@@ -1095,26 +1095,47 @@ describe('pinned notes (#770)', () => {
     expect(await c.deleteNote(opening, note.id)).toMatchObject({ ok: false });
   });
 
-  it('lets the host edit its own note and tells the editor, but never rewrites a guest’s (#4036)', async () => {
+  it('lets the host edit its own note, tells the editor and every guest, and never rewrites a guest’s (#4036)', async () => {
     const dir = await makeProject('acme');
     const { c, sent } = controller();
-    expect((await c.trustAndOpen(dir)).ok).toBe(true);
+    const { guest } = await hosting(c, sent, dir, 'viewer');
     const opening = c.snapshot()!.workspaceKey;
     const home = c.session!.state.site.homePageId;
+    expect(await rpc(guest, 'notes.add', [{ text: 'Guest words', previewPath: '/' }])).toMatchObject({ ok: true });
+    for (;;) if ((await guest.guest.next('rpc:event')).event === 'notes:changed') break;
+    const theirs = (await c.listNotes(opening))!.notes[0];
     const left = await c.addNote(opening, { text: 'Typo hree', pageId: home, viewportWidth: 390 });
     if (!left.ok) throw new Error(left.message);
+    for (;;) if ((await guest.guest.next('rpc:event')).event === 'notes:changed') break;
     const mine = left.notes!.notes[0];
     sent.length = 0;
     const edited = await c.editNote(opening, mine.id, ' Typo here ');
-    expect(edited).toMatchObject({ ok: true, notes: { notes: [{ ...mine, text: 'Typo here' }] } });
-    expect(sent.find(([ch]) => ch === 'notes:changed')?.[1]).toMatchObject({ notes: [{ id: mine.id, text: 'Typo here' }] });
-    // Refused, and nothing changed or sent: empty, over the limit, not an id, not the open project.
+    expect(edited).toMatchObject({ ok: true, notes: { notes: [{ ...mine, text: 'Typo here' }, theirs] } });
+    expect(sent.find(([ch]) => ch === 'notes:changed')?.[1]).toMatchObject({
+      notes: [{ id: mine.id, text: 'Typo here' }, { id: theirs.id }]
+    });
+    // The guest is told, and reads the new text under the same id.
+    for (;;) if ((await guest.guest.next('rpc:event')).event === 'notes:changed') break;
+    expect(await rpc(guest, 'notes.list')).toMatchObject({
+      ok: true,
+      result: {
+        notes: [
+          { id: mine.id, text: 'Typo here', viewportWidth: 390 },
+          { id: theirs.id, text: 'Guest words' }
+        ]
+      }
+    });
+    // Refused, and nothing changed or sent: a guest's note, empty, over the limit, not an id, not the open project.
     sent.length = 0;
+    expect(await c.editNote(opening, theirs.id, 'Rewritten')).toMatchObject({ ok: false, message: expect.stringMatching(/guest wrote/) });
     expect(await c.editNote(opening, mine.id, '  ')).toMatchObject({ ok: false });
     expect(await c.editNote(opening, mine.id, 'x'.repeat(281))).toMatchObject({ ok: false });
     expect(await c.editNote(opening, 'not an id!', 'Hello')).toMatchObject({ ok: false });
     expect(await c.editNote('other', mine.id, 'Hello')).toMatchObject({ ok: false });
     expect(sent.find(([ch]) => ch === 'notes:changed')).toBeUndefined();
+    expect((await c.listNotes(opening))!.notes.map((n) => n.text)).toEqual(['Typo here', 'Guest words']);
+    // A guest has no way to edit: the live protocol has no such call.
+    expect(await rpc(guest, 'notes.edit', [mine.id, 'Mine now'])).toMatchObject({ ok: false });
     expect((await c.listNotes(opening))!.notes[0].text).toBe('Typo here');
   });
 
