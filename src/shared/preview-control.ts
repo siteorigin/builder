@@ -4,9 +4,10 @@
  * its preview bar shows (#1980), and the page the canvas shows (#2747). Nothing here is the site's: no revision, no
  * History step.
  */
+import type { ViewportPreset } from './styles';
 
 /** The toolbar's width presets, by name. */
-export type PreviewPreset = 'desktop' | 'tablet' | 'phone';
+export type PreviewPreset = ViewportPreset;
 export type PreviewSchemeChoice = 'system' | 'light' | 'dark';
 export type PreviewModeChoice = 'edit' | 'preview';
 /** Component Studio's sample content: its starting content, long copy, empty fields, or a right-to-left or largest table. */

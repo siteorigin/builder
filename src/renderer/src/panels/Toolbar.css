@@ -259,7 +259,7 @@
   .toolbar .segmented .narrowed-pencil {
     position: absolute;
     top: 2px;
-    right: 3px;
+    right: 0;
     width: 10px;
     height: 10px;
     stroke-width: 2.75;
@@ -832,10 +832,11 @@
     width: 16px;
     height: 16px;
   }
-  /* Device options are icon-only: 30px cells, all three alike whatever their glyph's size, so the chosen face is one
-     size wherever it moves along the tray. */
+  /* Device options are icon-only: square 22px cells, all four alike whatever their glyph's size, so the chosen face is
+     one size wherever it moves along the tray. Four of them take the room three 30px cells did, so Wide desktop (#4730)
+     costs the bar's names nothing at any width. */
   .toolbar .segmented[aria-label='Preview width'] button {
-    width: 30px;
+    width: 22px;
     padding: 0;
   }
   /* The phone's smaller glyph keeps the others' line: 2 units on a 24 grid drawn at 16px is 1.33px, so at 14px it

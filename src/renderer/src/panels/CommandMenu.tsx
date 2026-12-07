@@ -150,6 +150,8 @@ import {
 import { guestCanSend } from '@shared/seoHandoff';
 import type { ContentField } from '@shared/find-content';
 import { Tooltip } from '../components/Tooltip';
+import { WideMonitor } from '../components/WideMonitor';
+import { VIEWPORT_PRESETS } from '@shared/styles';
 
 /**
  * Commands Content mode (#2403) leaves out: each adds to a page, makes a component, or opens Site styles or Site settings,
@@ -264,8 +266,10 @@ const REST_INSERTS = 2;
 const REST_LEAD = ['find', 'preview', 'styles', 'settings:site', 'publish-changes', 'export', 'ai', 'outline'];
 /** At most this many things to insert are listed unavailable when Content mode leaves them out, so a search names them without a wall of them. */
 const LOCKED_INSERTS = 3;
+/** The commands that preview at a preset width, by the preset's name: Wide desktop, Desktop, Tablet and Phone. */
+const isPresetCommand = (id: string) => Object.hasOwn(VIEWPORT_PRESETS, id);
 /** Showing a panel and previewing at a width are a click away in the window: at rest they are found by name. */
-const REST_LEFT_OUT = /^(panel:|desktop$|tablet$|phone$)/;
+const restLeftOut = (id: string) => id.startsWith('panel:') || isPresetCommand(id);
 /** Collections and entries listed before a Show more row, so a large archive leaves the rest of the results in reach. */
 const CONTENT_ROWS = 8;
 /** The most Show more opens up, which leaves the rest of the row cap to everything else the search finds. */
@@ -926,6 +930,15 @@ export function CommandMenu() {
         icon: <Monitor />,
         run: () => previewSize('desktop')
       },
+      // After Desktop: a search for the desktop width, which names both, opens Desktop first.
+      {
+        id: 'wide',
+        label: 'Preview at wide desktop width',
+        keywords: 'preview 1440 large widescreen',
+        group: 'View',
+        icon: <WideMonitor />,
+        run: () => previewSize('wide')
+      },
       { id: 'tablet', label: 'Preview at tablet width', group: 'View', icon: <Tablet />, run: () => previewSize('tablet') },
       { id: 'phone', label: 'Preview at phone width', group: 'View', icon: <Smartphone />, run: () => previewSize('phone') },
       {
@@ -1424,18 +1437,10 @@ export function CommandMenu() {
     if (c.locked) return 'Locked in Content mode';
     if (c.id === 'undo') return history?.canUndo ? undefined : 'Nothing to undo';
     if (c.id === 'redo') return history?.canRedo ? undefined : 'Nothing to redo';
-    if (
-      workspace === 'seo' &&
-      (c.id === 'copy' || c.id === 'paste' || c.inserts || c.id === 'desktop' || c.id === 'tablet' || c.id === 'phone')
-    )
-      return 'Not in the SEO view';
-    if (
-      workspace === 'site' &&
-      (c.id === 'copy' || c.id === 'paste' || c.inserts || c.id === 'desktop' || c.id === 'tablet' || c.id === 'phone')
-    )
-      return 'Not in Site settings';
+    if (workspace === 'seo' && (c.id === 'copy' || c.id === 'paste' || c.inserts || isPresetCommand(c.id))) return 'Not in the SEO view';
+    if (workspace === 'site' && (c.id === 'copy' || c.id === 'paste' || c.inserts || isPresetCommand(c.id))) return 'Not in Site settings';
     if (c.id === 'settings:site' && workspace === 'site') return 'Already open';
-    if (workspace === 'write' && (c.id === 'desktop' || c.id === 'tablet' || c.id === 'phone')) return 'Not while writing a post';
+    if (workspace === 'write' && isPresetCommand(c.id)) return 'Not while writing a post';
     if (workspace && (c.id === 'copy' || c.id === 'paste' || c.inserts))
       return workspace === 'write' ? 'Not while writing a post' : 'Not while previewing a post';
     if (c.inserts) return readOnly ? 'Read-only' : role && !guestInsertsOn(currentOwner()) ? 'Only on a page in a live session' : c.refused;
@@ -1553,7 +1558,7 @@ export function CommandMenu() {
               !c.locked &&
               !c.id.startsWith('studio:') &&
               (c.kind !== 'Site settings' || c.id === 'content-mode') &&
-              !REST_LEFT_OUT.test(c.id) &&
+              !restLeftOut(c.id) &&
               !unavailable(c)
           )
           .map((c, i) => ({

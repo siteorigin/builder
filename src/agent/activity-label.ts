@@ -9,6 +9,7 @@ import { archiveRouteOwner, collectionRoutes } from '@shared/collections';
 import { normalizeRoute } from '@shared/routes';
 import { endpointRoute, isApiEndpointFile, newEndpointRoute } from '@shared/endpoints';
 import { MOCK_SHOP_STORES } from '@shared/shopify/connection';
+import { VIEWPORT_PRESET_NAMES } from '@shared/styles';
 import { pageIdFor } from './context';
 import { withScheme } from './website-tools';
 import { findCollectionToOpen, findComponentToOpen, findEntryToOpen, findLayoutToOpen, findSectionToOpen } from './editor-nav';
@@ -116,7 +117,7 @@ const propLabel = (ctx: LabelContext, prop: unknown) =>
 /** What a set_preview call is switching to, in the toolbar's words. */
 function previewLabel(args: Args, state: ProjectState): string {
   const parts: string[] = [];
-  const preset = own({ desktop: 'Desktop', tablet: 'Tablet', phone: 'Phone' }, args.viewport);
+  const preset = own(VIEWPORT_PRESET_NAMES, args.viewport);
   if (preset) parts.push(preset);
   else if (Number.isInteger(args.width)) parts.push(`${args.width as number} px`);
   const scheme = own({ light: 'light colors', dark: 'dark colors', system: "this computer's colors" }, args.scheme);
@@ -209,7 +210,7 @@ const LABELS: { [K in ToolName]: (args: Args, ctx: LabelContext) => string } = {
   read_source: (a, { state }) => `Reading the ${componentName(state, a.definitionId) ?? 'component'} source`,
   apply_source_patch: (a, { state }) => `Editing the ${componentName(state, a.definitionId) ?? 'component'} source`,
   inspect_layout: (a, { state }) =>
-    `Checking ${pageTitle(state, a.pageId) ?? entryPageTitle(state, a.pageId) ?? (typeof a.pageId === 'string' ? indexName(state, a.pageId) : undefined) ?? 'the page'} at ${own({ desktop: 'desktop', tablet: 'tablet', phone: 'phone' }, a.viewport) ?? 'desktop'} width`,
+    `Checking ${pageTitle(state, a.pageId) ?? entryPageTitle(state, a.pageId) ?? (typeof a.pageId === 'string' ? indexName(state, a.pageId) : undefined) ?? 'the page'} at ${own({ wide: 'wide desktop', desktop: 'desktop', tablet: 'tablet', phone: 'phone' }, a.viewport) ?? 'desktop'} width`,
   inspect_component: (a, { state }) =>
     `Checking ${componentName(state, a.definitionId) ?? 'a component'} in its variants and with long and empty content`,
   validate_project: () => 'Validating the project',

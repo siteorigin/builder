@@ -80,6 +80,16 @@ describe('applyPreviewControl', () => {
     expect(store.getState().viewport).toBe(600);
   });
 
+  it('names Wide desktop by its width, asked for by name or in pixels, and no width beside it (#4730)', () => {
+    open(false);
+    expect(applyPreviewControl({ viewport: 'wide' })).toMatchObject({ now: { width: 1440, preset: 'wide' }, changed: ['viewport'] });
+    expect(store.getState().viewport).toBe(1440);
+    expect(applyPreviewControl({ width: 1441 })).toMatchObject({ now: { width: 1441, preset: null }, changed: ['width'] });
+    expect(applyPreviewControl({ width: 1440 })).toMatchObject({ now: { width: 1440, preset: 'wide' }, changed: ['width'] });
+    // Desktop is still its own preset beside it.
+    expect(applyPreviewControl({ viewport: 'desktop' })).toMatchObject({ now: { width: 1280, preset: 'desktop' } });
+  });
+
   it('refuses dark colors on a site with one palette, and still changes the width asked with them', () => {
     open(false);
     const r = applyPreviewControl({ viewport: 'tablet', scheme: 'dark' });

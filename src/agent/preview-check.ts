@@ -12,7 +12,7 @@ import { pageShowing, pagesShowing as partPages, showsPart, type ShellPart } fro
 import { codeImports } from '@engine/code-imports';
 import { shellLanguageMark, shellLanguages, shellMarkFor, shellMarkOf } from '@shared/shell-languages';
 import type { EditOperation, OperationType } from '@shared/ops';
-import { scopeForWidth } from '@shared/styles';
+import { presetForWidth, scopeForWidth } from '@shared/styles';
 import type { ProjectState } from '@shared/types';
 import { allTrees, placementCounts, shellMenu } from '@engine/tree';
 import { changedDetailOwners, namedDetails } from '@engine/business-details';
@@ -20,7 +20,7 @@ import { patchIdentity } from '@shared/site-identity';
 import { hasDarkPalette, type PaletteScheme } from '@shared/color-scheme';
 import { TAGLINE_PROP, followsSiteDescription, taglinePlacements } from '@shared/site-name';
 import { named } from './completeness';
-import type { Viewport } from './report';
+import { viewportWords, type Viewport } from './report';
 import { isNotFoundTextKey } from '@shared/visitor-text';
 import { POSTS_COLLECTION_ID, hasArchivePages, hasDetailPages, isDraftEntry, siteEntries } from '@shared/collections';
 import { sampleEntry } from '@shared/inspect-target';
@@ -72,7 +72,8 @@ export async function inTurns<T, R>(items: readonly T[], limit: number, work: (i
   return out;
 }
 
-const WIDTH_ORDER: Viewport[] = ['phone', 'tablet', 'desktop'];
+/** The widths checks run at, narrowest first. */
+export const WIDTH_ORDER: readonly Viewport[] = ['phone', 'tablet', 'desktop', 'wide'];
 
 /**
  * What each operation can change of what a page shows:
@@ -524,13 +525,21 @@ const PHONE_REQUEST =
   /\b(?:(?:mobile|phone|cell ?phone|smart ?phone)s?(?!\s*(?:numbers?|no\b|calls?|lines?))|iphones?|android|small(?:er)? screens?)\b/i;
 const TABLET_REQUEST = /\b(?:tablets?|ipads?)\b/i;
 const DESKTOP_REQUEST = /\b(?:desktops?|laptops?|(?:large|larger|big|wide) screens?|widescreens?)\b/i;
+/**
+ * The toolbar's Wide desktop preset (#4730), by its name, as the other widths are named: not Desktop's 1280px too. A
+ * number is no width asked about: "1440px" is as often a width being set or a price.
+ */
+const WIDE_REQUEST = /\bwide[\s-]+desktops?\b/gi;
 
 /** The widths a request asks about by name: a mention of mobile or phones asks for phone width. */
 export function requestedWidths(request: string): Set<Viewport> {
   const out = new Set<Viewport>();
   if (PHONE_REQUEST.test(request)) out.add('phone');
   if (TABLET_REQUEST.test(request)) out.add('tablet');
-  if (DESKTOP_REQUEST.test(request)) out.add('desktop');
+  // "Wide desktop" asks for Wide desktop alone; desktop said again besides it asks for Desktop too.
+  const rest = request.replace(WIDE_REQUEST, ' ');
+  if (rest !== request) out.add('wide');
+  if (DESKTOP_REQUEST.test(rest)) out.add('desktop');
   return out;
 }
 
@@ -796,8 +805,11 @@ export class PreviewCheck {
     previewWidth?: number
   ) {
     this.asked = requestedWidths(request);
+    // The preview's width: a preset's own (Wide desktop's 1440px too), else the size it falls in.
     this.fallback =
-      typeof previewWidth === 'number' && Number.isFinite(previewWidth) && previewWidth > 0 ? scopeForWidth(previewWidth) : 'desktop';
+      typeof previewWidth === 'number' && Number.isFinite(previewWidth) && previewWidth > 0
+        ? (presetForWidth(previewWidth) ?? scopeForWidth(previewWidth))
+        : 'desktop';
   }
 
   /** Whether a landed change reached anything a page shows. */
@@ -1029,7 +1041,7 @@ export class PreviewCheck {
       }
       this.flagged.set(key, { pageId, viewport, ...(scheme ? { scheme } : {}) });
       const page = Object.hasOwn(state.pages, pageId) ? state.pages[pageId] : undefined;
-      const where = `${page ? `${page.title} (page ${pageId})` : `Page ${pageId}`} at ${viewport} width${inScheme(scheme)}`;
+      const where = `${page ? `${page.title} (page ${pageId})` : `Page ${pageId}`} at ${viewportWords(viewport)} width${inScheme(scheme)}`;
       const shown = found.slice(0, PROBLEMS_SHOWN);
       const more = found.length > shown.length ? ` And ${found.length - shown.length} more.` : '';
       // The card says the same for the author, without where each finding is in the project's terms.
@@ -1039,7 +1051,7 @@ export class PreviewCheck {
         viewport,
         ...(scheme ? { scheme } : {}),
         problems: `${where}: ${shown.join(' ')}${more}`,
-        card: `At ${viewport} width on ${page?.title ?? 'a page'}${inScheme(scheme)}: ${plain.join(' ')}${more}`
+        card: `At ${viewportWords(viewport)} width on ${page?.title ?? 'a page'}${inScheme(scheme)}: ${plain.join(' ')}${more}`
       });
     }
     return out;
@@ -1064,7 +1076,7 @@ export class PreviewCheck {
         : [
             {
               status: 'issue' as const,
-              text: `Found problems at ${t.viewport} width on ${state.pages[t.pageId].title}${inScheme(t.scheme)} that could not be checked again after the last change.`
+              text: `Found problems at ${viewportWords(t.viewport)} width on ${state.pages[t.pageId].title}${inScheme(t.scheme)} that could not be checked again after the last change.`
             }
           ];
     });

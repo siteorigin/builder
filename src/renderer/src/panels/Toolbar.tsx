@@ -43,7 +43,7 @@ import {
 } from 'lucide-react';
 import { hasDarkPalette } from '@shared/color-scheme';
 import { CANVAS_SHORTCUTS, shortcutHint, type CanvasCommand } from '@shared/shortcuts';
-import { VIEWPORT_PRESETS } from '@shared/styles';
+import { VIEWPORT_PRESETS, VIEWPORT_PRESET_NAMES, presetForWidth, scopeForWidth, type ViewportPreset } from '@shared/styles';
 import { isContainerScope } from '@shared/types';
 import { projectDisplayName } from '@shared/project-name';
 import {
@@ -61,6 +61,7 @@ import {
 } from '../store';
 import { Segmented, TOOLBAR_MOVED, useMenu, sendCommand, useWindowWidth, type MenuItem } from '../components/ui';
 import { AppMark } from '../components/AppMark';
+import { WideMonitor } from '../components/WideMonitor';
 import { dismissTooltip, Tooltip } from '../components/Tooltip';
 import { useRoutingReviewShown, useRoutingReviewSubject } from '../components/FormRoutingHost';
 import { openAddPage, selectPage, setMode } from '../lib/actions';
@@ -96,6 +97,14 @@ import { canSetContentMode, contentMode, CONTENT_MODE_HINT, setContentMode } fro
 import { shownLive } from '../lib/live-host';
 import { PublishControls } from './PublishChanges';
 import { ProjectName } from './ProjectName';
+
+/** Each preview width preset's glyph: Wide desktop is Desktop's monitor made wider (#4730). */
+const PRESET_GLYPHS: Record<ViewportPreset, ReactNode> = {
+  wide: <WideMonitor />,
+  desktop: <Monitor />,
+  tablet: <Tablet />,
+  phone: <Smartphone />
+};
 
 /**
  * Where a keyboard user on a toolbar control that went away lands: the Page menu, else the Project menu while it shows
@@ -397,23 +406,20 @@ export function Toolbar() {
   if (!snap) return null;
   const state = snap.state;
   const page = pageId ? state.pages[pageId] : null;
-  const preset =
-    viewport === VIEWPORT_PRESETS.desktop
-      ? 'desktop'
-      : viewport === VIEWPORT_PRESETS.tablet
-        ? 'tablet'
-        : viewport === VIEWPORT_PRESETS.phone
-          ? 'phone'
-          : null;
+  const preset = presetForWidth(viewport);
   // Choosing a preview size also chooses what the Style section styles (previewSize), in Preview as in Edit: Phone and
-  // Tablet that size alone, Desktop all sizes unless Desktop alone is being styled. A container width being edited stays.
+  // Tablet that size alone, Desktop and Wide desktop all sizes unless Desktop alone is being styled. A container width
+  // being edited stays.
   const containerStyled = isContainerScope(styleScope);
   // Where changes go now, and where they would go after a click, when that differs: a preset's tooltip says both.
   const styledNow = styleScope === 'base' ? 'all sizes' : `${styleScope}s only`;
-  const presetTip = (size: 'desktop' | 'tablet' | 'phone') => {
+  // The screen size a preset falls in: Wide desktop is a desktop width, not a size of its own (#4730).
+  const presetScope = (size: ViewportPreset) => scopeForWidth(VIEWPORT_PRESETS[size]);
+  const presetTip = (size: ViewportPreset) => {
     const px = `${VIEWPORT_PRESETS[size]} px`;
     if (containerStyled) return px;
-    const after = size !== 'desktop' || styleScope === 'desktop' ? `${size}s only` : 'all sizes';
+    const scope = presetScope(size);
+    const after = scope !== 'desktop' || styleScope === 'desktop' ? `${scope}s only` : 'all sizes';
     if (preset !== size) return `${px}. Choosing it styles ${after}`;
     return after === styledNow
       ? `${px}. Style changes go to ${styledNow}`
@@ -421,10 +427,11 @@ export function Toolbar() {
   };
   // At a width no preset names, while one size alone is styled, the width field carries the narrowed accent instead.
   const widthNarrowed = mode === 'edit' && preset === null && !containerStyled && styleScope !== 'base';
-  // The preset styled alone. With the accent it carries a pencil, the cue that holds without colour and while the
-  // Style section is out of view: changes made on the canvas go to that size alone.
-  const styledPreset = mode === 'edit' && preset !== null && styleScope === preset ? preset : null;
-  const presetIcon = (size: 'desktop' | 'tablet' | 'phone', glyph: ReactNode) =>
+  // The preset shown while its size is styled alone. With the accent it carries a pencil, the cue that holds without
+  // colour and while the Style section is out of view: changes made on the canvas go to that size alone. Wide desktop
+  // carries it for Desktop alone, which it styles.
+  const styledPreset = mode === 'edit' && preset !== null && styleScope === presetScope(preset) ? preset : null;
+  const presetIcon = (size: ViewportPreset, glyph: ReactNode) =>
     styledPreset === size ? (
       <>
         {glyph}
@@ -1002,11 +1009,12 @@ export function Toolbar() {
                 )
                   e.preventDefault();
               }}
-              options={[
-                { value: 'desktop', icon: presetIcon('desktop', <Monitor />), name: 'Desktop', tip: presetTip('desktop') },
-                { value: 'tablet', icon: presetIcon('tablet', <Tablet />), name: 'Tablet', tip: presetTip('tablet') },
-                { value: 'phone', icon: presetIcon('phone', <Smartphone />), name: 'Phone', tip: presetTip('phone') }
-              ]}
+              options={(['wide', 'desktop', 'tablet', 'phone'] as const).map((size) => ({
+                value: size,
+                icon: presetIcon(size, PRESET_GLYPHS[size]),
+                name: VIEWPORT_PRESET_NAMES[size],
+                tip: presetTip(size)
+              }))}
             />
             <label className={`width-field${widthNarrowed ? ' narrowed' : ''}`}>
               {/* On the input itself: the label never takes the keyboard's focus, so its own would never show. */}

@@ -6,14 +6,8 @@
  * asked for.
  */
 import { hasDarkPalette } from '@shared/color-scheme';
-import type {
-  PreviewControlRefusal,
-  PreviewControlRequest,
-  PreviewControlResult,
-  PreviewPreset,
-  PreviewStudioSettings
-} from '@shared/preview-control';
-import { VIEWPORT_PRESETS } from '@shared/styles';
+import type { PreviewControlRefusal, PreviewControlRequest, PreviewControlResult, PreviewStudioSettings } from '@shared/preview-control';
+import { VIEWPORT_PRESETS, presetForWidth } from '@shared/styles';
 import { axesOf } from '@shared/variants';
 import { declaredState, stateValueFits } from '@engine/schema';
 import { api, getState, setState, setViewport, type State } from '../store';
@@ -23,9 +17,6 @@ import { studioContent, studioStates, studioVariants, type StudioView } from '@s
 import { STUDIO_SAMPLES, sampleChanges } from '@shared/studio-samples';
 import { itemStatePositions } from '@shared/ui-state';
 import { activeWorkspace, canvasCovered } from './workspace';
-
-const presetOf = (width: number): PreviewPreset | null =>
-  (Object.entries(VIEWPORT_PRESETS) as Array<[PreviewPreset, number]>).find(([, w]) => w === width)?.[0] ?? null;
 
 /** The component open in Component Studio and how its bar is set, while there is one. */
 function openStudio(s: State) {
@@ -249,7 +240,7 @@ export function applyPreviewControl(req: Omit<PreviewControlRequest, 'requestId'
   return {
     now: {
       width: now.viewport,
-      preset: presetOf(now.viewport),
+      preset: presetForWidth(now.viewport),
       scheme: dark ? now.previewScheme : 'system',
       mode: now.mode,
       darkPalette: dark,

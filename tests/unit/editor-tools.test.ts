@@ -15,6 +15,7 @@ import { askDestination, Orchestrator, type RunDelegation } from '@agent/orchest
 import { asksAboutStopping, asksForHistory, asksForPreview, asksToShowPage, asksToStep, toolsForRun } from '@agent/tools';
 import type { AgentModelAdapter, CanonicalItem, CanonicalModelRequest, ModelCapabilities, ModelEvent } from '@agent/types';
 import { ProjectSession } from '../../src/main/project/session';
+import { VIEWPORT_PRESETS } from '@shared/styles';
 
 const dirs: string[] = [];
 afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));
@@ -81,7 +82,7 @@ function fakeEditor() {
     const changed = Object.keys(s).map((k) => (k === 'pageId' ? 'page' : k)) as Array<'viewport'>;
     return {
       now: {
-        width: s.viewport === 'phone' ? 390 : 1280,
+        width: VIEWPORT_PRESETS[s.viewport ?? 'desktop'],
         preset: s.viewport ?? 'desktop',
         scheme: s.scheme ?? 'system',
         mode: s.mode ?? 'edit',
@@ -1133,6 +1134,17 @@ describe('Chat switches the preview controls (#1405)', () => {
     expect(session.historyInfo().entries.length).toBe(entries);
     expect(result?.status).toBe('no-changes');
     expect(adapter.requests[0].system).toContain('call set_preview');
+  });
+
+  it('to Wide desktop by name (#4730)', async () => {
+    const session = await sessionFor();
+    const { adapter, run, editor } = runner(session, [
+      () => [call('c1', 'set_preview', { viewport: 'wide' })],
+      () => finish('The preview is at Wide desktop, 1440px.')
+    ]);
+    await run('Show me the page on a wide desktop', { mode: 'ask' });
+    expect(editor.asked).toEqual([{ viewport: 'wide' }]);
+    expect(resultOf(adapter, 'c1')).toMatchObject({ ok: true, now: { width: 1440, preset: 'wide' } });
   });
 
   it('in an edit request, which keeps the project unchanged and nothing to undo', async () => {

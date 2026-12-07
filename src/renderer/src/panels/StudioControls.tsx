@@ -16,7 +16,7 @@
  * control shows the value alone.
  * Opened from a placement on a page (#4533), it also offers the surroundings the preview is shown in: as on that page
  * (its surface, colours and type around the placement) or the site's own surface.
- * The preview's width is the editor's own (Desktop, Tablet and Phone in the toolbar).
+ * The preview's width is the editor's own (Wide desktop, Desktop, Tablet and Phone in the toolbar).
  */
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { ChevronDown, Columns3, RotateCcw } from 'lucide-react';
