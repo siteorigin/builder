@@ -65,7 +65,7 @@ function webAddress(t: string, base?: string): string | null {
  * `../calendar/`, `#quiet-hours`, `?p=12`, `//host/x`) goes where it went from `base`, the page it was shown on: an
  * entry's text gives its sections no names to jump to, so a section goes to its place on that page.
  */
-function externalLink(href: unknown, newTab = false, base?: string): LinkValue | null {
+export function externalLink(href: unknown, newTab = false, base?: string): LinkValue | null {
   if (typeof href !== 'string') return null;
   const t = href.trim();
   const tab = newTab ? { newTab: true } : {};
@@ -271,7 +271,7 @@ export const isStrapiBlocks = (v: unknown): boolean =>
 const isPtLink = (def: { _type?: unknown; href?: unknown; reference?: unknown }): boolean =>
   def._type === 'link' || def.href !== undefined || def.reference !== undefined || /link/i.test(String(def._type));
 
-const PT_HEADINGS: Record<string, 'h2' | 'h3' | 'h4'> = { h1: 'h2', h2: 'h2', h3: 'h3', h4: 'h4', h5: 'h4', h6: 'h4' };
+export const PT_HEADINGS: Record<string, 'h2' | 'h3' | 'h4'> = { h1: 'h2', h2: 'h2', h3: 'h3', h4: 'h4', h5: 'h4', h6: 'h4' };
 
 /**
  * Sanity's Portable Text as an entry's text: its blocks of words with their bold, italic, code and web links (a link to
