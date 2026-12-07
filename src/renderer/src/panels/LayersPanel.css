@@ -591,8 +591,9 @@
     flex: none;
     border-bottom: 1px solid transparent;
   }
-  /* Scrolled: an edge where the rows go under the Layers | Headings band (none at rest). */
-  .layers-views:has(~ .layers-tree[data-scrolled]:not([hidden])) {
+  /* Scrolled: an edge where the rows or headings go under the Layers | Headings band (none at rest). */
+  .layers-views:has(~ .layers-tree[data-scrolled]:not([hidden])),
+  .layers-views:has(~ .outline-view[data-scrolled]) {
     border-bottom-color: var(--border);
   }
   /* Several layers selected together: how many, their Actions, and the way back to one. A footer under the tree, so
@@ -720,14 +721,18 @@
     background: var(--plum-soft);
     color: var(--plum);
   }
-  /* The heading outline: the page's headings in the order screen readers list them, indented by level. The summary
-     and the rows end where Layers | Headings above ends, and the summary starts where it starts. */
+  /* The heading outline: the page's headings in the order screen readers list them, in the Layers tree's row grammar.
+     A row is a quiet rank, the heading's words (two lines at most) and, where it has one, its state as a quiet line
+     under them: amber with the warning glyph for what to fix, neutral for the page's title among several. A flagged
+     heading's one-click fix sits under it on the panel, its own control; what to do where there is none is read on the
+     heading chosen. The summary starts where Layers | Headings above starts and, with the scrollbar's gutter as the
+     right inset, ends where it ends. */
   .outline-view {
     container: outline / inline-size;
-    padding: 0 12px 12px 10px;
+    padding: 0 0 12px 10px;
   }
   .outline-summary {
-    padding: 0 0 10px 4px;
+    padding: 0 0 8px 4px;
   }
   .outline-summary:empty {
     padding: 0;
@@ -735,15 +740,18 @@
   .outline-held {
     margin: 0 0 8px 4px;
   }
+  /* The summary's one action: a small button the width of its words, on a line of its own under them. */
   .outline-summary-action {
     display: flex;
+    width: fit-content;
     align-items: center;
     gap: 5px;
     height: auto;
     min-height: 26px;
     max-width: 100%;
-    margin-top: 8px;
+    margin-top: 6px;
     padding-block: 4px;
+    line-height: 16px;
     white-space: normal;
     text-align: start;
   }
@@ -752,13 +760,31 @@
     width: 14px;
     height: 14px;
   }
-  /* Something to check: the neutral note with the warning's amber icon, the hue the status bar and SEO use for it. A
-     healthy page gets one quiet line. */
+  /* Something to check: the neutral note with the warning's amber icon, the hue the status bar and SEO use for it. */
   .outline-summary .scope-note.outline-check > svg {
     color: var(--amber);
   }
+  /* Whole-pixel lines, so the list below starts on a pixel and its divider draws crisp. The verdict leads in full ink;
+     what follows it is the note's quieter second voice. */
+  .outline-summary .scope-note {
+    line-height: 18px;
+  }
   .outline-summary .scope-note .grow {
     text-wrap: pretty;
+  }
+  .outline-summary .scope-note.outline-check .grow {
+    color: var(--text-2);
+  }
+  .outline-summary .scope-note strong {
+    color: var(--text);
+  }
+  /* A healthy page gets one quiet line, not a note: nothing on it asks for anything. */
+  .outline-summary .scope-note.outline-ok {
+    gap: 6px;
+    padding: 2px 0 2px 2px;
+    background: none;
+    font-size: 12px;
+    line-height: 16px;
   }
   /* An empty page: the same quiet words and Add sections as an empty page in Layers. */
   .outline-empty {
@@ -779,12 +805,15 @@
     font-weight: 600;
     color: var(--text);
   }
-  /* Indented by level, 12px a step to Heading 4, then 6px, so Headings 5 and 6 keep their words; tighter again in a
-     narrow sidebar. As in the Layers tree the indent is inside the row, so hover, selection and focus span the list.
-     The shared header's or footer's label sits outside the indent: it names a part of the site. */
+  /* Indented by level as the Layers tree is: one step to Heading 4, then a smaller one, so Headings 5 and 6 keep
+     their words while the rank beside them names the level; tighter in a narrow sidebar, with the row's padding and
+     gap, as narrow Layers rows are. The indent is inside the row, so hover, selection and focus span the list. The
+     shared header's or footer's label sits outside the indent: it names a part of the site. */
   .outline-list {
-    --step: 12px;
-    --step-deep: 6px;
+    --step: 10px;
+    --step-deep: 5px;
+    --row-pad: 6px;
+    --row-gap: 6px;
     list-style: none;
     margin: 0;
     padding: 0;
@@ -792,10 +821,12 @@
     flex-direction: column;
     gap: 1px;
   }
-  @container outline (max-width: 236px) {
+  @container outline (max-width: 212px) {
     .outline-list {
-      --step: 8px;
-      --step-deep: 4px;
+      --step: 7px;
+      --step-deep: 3px;
+      --row-pad: 4px;
+      --row-gap: 4px;
     }
   }
   .outline-item {
@@ -803,14 +834,13 @@
     display: flex;
     flex-direction: column;
     min-width: 0;
-    border-radius: var(--r-sm);
   }
   /* The Layers tree's section label: the part's icon, then its name. */
   .outline-group {
     display: flex;
     align-items: center;
     gap: 6px;
-    margin: 4px 0 4px 6px;
+    margin: 4px var(--row-pad);
     font-size: 12px;
     font-weight: 600;
     color: var(--text-2);
@@ -831,14 +861,15 @@
     min-width: 0;
     display: flex;
     align-items: flex-start;
-    gap: 8px;
+    gap: var(--row-gap);
     min-height: 30px;
-    padding: 4px 6px 4px calc(6px + var(--indent));
+    padding: 5px var(--row-pad) 5px calc(var(--row-pad) + var(--indent));
     border: 0;
     border-radius: var(--r-sm);
     background: transparent;
     color: var(--text);
     font-size: 13px;
+    line-height: 20px;
     text-align: start;
   }
   .outline-row:hover {
@@ -848,139 +879,109 @@
     outline: 2px solid var(--focus);
     outline-offset: -2px;
   }
-  /* The selected heading: fill and ring around the row and its next step together, so the fix reads as its own. */
-  .outline-item:has(> .outline-row[aria-current='true']) {
-    background: var(--accent-soft);
+  /* The selected heading, as a selected layer: an opaque tint with a 1px ring, its words in the accent. Focus on it
+     draws the ring, a gap of panel, then the tint. Its fix stays outside, on the panel, as its own control. */
+  .outline-row[aria-current='true'] {
+    background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--panel);
+    color: var(--accent-text);
     box-shadow: inset 0 0 0 1px var(--accent);
   }
-  .outline-row[aria-current='true']:hover {
-    background: transparent;
-  }
-  /* Focus on the selected heading rings the whole item (ring, a gap of panel, then the fill), as in the Layers tree,
-     rather than a second box inside it; Tab on to its fix leaves the item its 1px selection ring. */
-  .outline-item:has(> .outline-row[aria-current='true']:focus-visible) {
-    outline: 2px solid var(--focus);
-    outline-offset: -2px;
+  .outline-row[aria-current='true']:focus-visible {
     box-shadow: inset 0 0 0 3px var(--panel);
   }
-  .outline-row[aria-current='true']:focus-visible {
-    outline: none;
-  }
+  /* The rank leads the words, small and quiet, as a heading's level does in Layers; tabular, so the words of each
+     level line up. */
   .outline-level {
     flex: none;
-    min-width: 26px;
-    height: 20px;
-    padding: 0 5px;
-    border-radius: var(--r-sm);
-    background: var(--active);
-    color: var(--text-2);
-    font-size: 11px;
+    min-width: 18px;
+    font-size: 12px;
     font-weight: 600;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
+    line-height: 20px;
+    color: var(--text-3);
     font-variant-numeric: tabular-nums;
   }
-  /* On the selected heading the chip and the amber badge sit on an opaque ground, so their text keeps 4.5:1. */
   .outline-row[aria-current='true'] .outline-level {
-    background: linear-gradient(var(--active), var(--active)), var(--panel);
-  }
-  .outline-row[aria-current='true'] .badge {
-    background: linear-gradient(var(--active), var(--active)), var(--raised);
-  }
-  .outline-row[aria-current='true'] .badge.amber {
-    background: linear-gradient(var(--amber-soft), var(--amber-soft)), var(--raised);
+    color: inherit;
   }
   .outline-text {
     flex: 1;
     min-width: 0;
     display: flex;
     flex-direction: column;
-    align-items: flex-start;
-    gap: 3px;
+    gap: 1px;
   }
-  /* Up to two lines for every heading, three for a flagged one, so headings tell apart at rest; the focused or
-     selected heading shows all its words, and the tooltip holds them too. */
+  /* Two lines at most in every state, so arrowing through the list never moves the rows; the full words are in the
+     tooltip and the row's name. */
   .outline-words {
     display: -webkit-box;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
-    width: 100%;
-    line-height: 20px;
     overflow: hidden;
     overflow-wrap: anywhere;
     text-wrap: pretty;
   }
-  .outline-row.warn .outline-words {
-    -webkit-line-clamp: 3;
-  }
-  .outline-row:is(:focus-visible, [aria-current='true']) .outline-words {
-    -webkit-line-clamp: unset;
+  .outline-row[aria-current='true'] .outline-words {
+    font-weight: 500;
   }
   .outline-words.empty {
     color: var(--text-3);
     font-style: italic;
   }
   .outline-row[aria-current='true'] .outline-words.empty {
-    color: var(--text-2);
+    color: inherit;
   }
-  /* A badge wraps its words rather than squeezing out its icon in a narrow sidebar. */
-  .outline-row .badge {
-    flex: none;
-    max-width: 100%;
-    height: auto;
-    min-height: 20px;
-    padding-block: 2px;
-    white-space: normal;
+  /* The heading's state, a line of its own under its words: words with no fill, as Layers' state words are. */
+  .outline-state {
+    display: flex;
+    align-items: flex-start;
+    gap: 4px;
     font-size: 12px;
     font-weight: 500;
     line-height: 16px;
+    color: var(--text-3);
   }
-  .outline-row .badge svg {
+  .outline-state svg {
     flex: none;
+    width: 12px;
+    height: 12px;
+    margin-top: 2px;
   }
-  /* The amber sits on an opaque ground, so a hovered row's tint cannot thin it. */
-  .outline-row .badge.amber {
-    background: linear-gradient(var(--amber-soft), var(--amber-soft)), var(--panel);
+  .outline-state.warn {
+    color: var(--amber);
   }
-  /* Lines up under the heading's words: the row's padding, its level chip and their gap; under the chip when narrow. */
+  .outline-row[aria-current='true'] .outline-state:not(.warn) {
+    color: inherit;
+  }
+  /* A flagged heading's next step, under its words and in line with them at every level: the fix, and what to do where
+     there is none. Room above it for its focus ring clear of a selected row's, and more below than above, so it reads
+     as its own heading's. It runs to the list's edge, and its buttons are a little narrower than a small button, so
+     a Heading 6's Open in Inspector stays one line, its ring inside the list, at the narrowest sidebar. */
   .outline-next {
     display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 4px;
-    padding: 2px 6px 8px calc(40px + var(--indent));
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 6px;
+    padding: 6px 0 10px calc(var(--row-pad) + 18px + var(--row-gap) + var(--indent));
   }
-  /* Narrow: the flag drops to its own line under the chip, beside its fix's left edge, and stays one line. */
-  @container outline (max-width: 236px) {
-    .outline-next {
-      padding-left: calc(6px + var(--indent));
-    }
-    .outline-row {
-      flex-wrap: wrap;
-      row-gap: 3px;
-    }
-    .outline-text {
-      display: contents;
-    }
-    .outline-words {
-      flex: 1 1 calc(100% - 40px);
-      width: auto;
-      min-width: 0;
-    }
+  .outline-next[hidden] {
+    display: none;
   }
+  /* Whole-pixel lines: a small button's own height, 26px, so nothing below it lands between pixels. */
   .outline-next .btn {
     max-width: 100%;
     height: auto;
     min-height: 26px;
-    padding-block: 4px;
+    padding: 4px 8px;
+    line-height: 16px;
     white-space: normal;
     text-align: start;
   }
   .outline-hint {
+    flex: 1 0 100%;
     font-size: 12px;
-    line-height: 18px;
+    line-height: 16px;
     color: var(--text-2);
+    text-wrap: pretty;
   }
   .outline-view:focus-visible {
     outline: 2px solid var(--focus);
@@ -993,9 +994,16 @@
   .outline-given {
     margin: 0 6px 8px;
   }
+  /* Forced colours drop the tint: the selected heading keeps a ring in the system's selected colour, as a selected
+     layer does, and focus on it doubles the ring, since the two system colours can be one. */
   @media (forced-colors: active) {
-    .outline-item:has(> .outline-row[aria-current='true']) {
-      border: 1px solid Highlight;
+    .outline-row[aria-current='true'] {
+      outline: 2px solid SelectedItem;
+      outline-offset: -2px;
+    }
+    .outline-row[aria-current='true']:focus-visible {
+      outline: 4px double Highlight;
+      outline-offset: -4px;
     }
   }
 }

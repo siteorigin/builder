@@ -22,6 +22,8 @@ export interface OutlineRow {
   fix?: number;
   /** Its level is chosen once for several headings, or the field choosing it decides more: changing it changes more than this row. */
   sharedLevel?: boolean;
+  /** The other headings whose level the same setting chooses, by their words, for the row to say what changes with it. */
+  sharedWith?: string[];
 }
 
 export interface PageOutline {
@@ -80,7 +82,10 @@ export function pageOutline(state: ProjectState, of: string | OutlineOwner): Pag
   const fixable = (h: OutlineHeading, level: number) => canSetLevel(h, level) && !h.levelConditions && sharing.get(sourceKey(h)!) === 1;
   rows.forEach((r) => {
     const k = sourceKey(r.heading);
-    if (k && (r.heading.levelConditions || sharing.get(k)! > 1)) r.sharedLevel = true;
+    if (!k || !(r.heading.levelConditions || sharing.get(k)! > 1)) return;
+    r.sharedLevel = true;
+    const others = [...new Set(rows.filter((o) => o !== r && sourceKey(o.heading) === k).map((o) => headingWords(o.heading)))];
+    if (others.length) r.sharedWith = others;
   });
   // The first Heading 1 is taken as the page's title, and each later one as a second title. A title shown more than
   // once is its own second title, which no other level settles while it stays the page's only one.
@@ -133,11 +138,12 @@ export function levelField(
 ): { owner: OwnerRef; nodeId: string; prop: string; itemId?: string; field?: string; label: string } | null {
   const src = h.levelSource;
   const target = headingTarget(state, h);
-  // Set on the placement the heading is selected as, or on the code placement whose declared part it is (#2304).
+  // Set on the placement the heading is selected as, on the code placement whose declared part it is (#2304), or on
+  // the placement whose own design shows it: the field is the placement's, which the Inspector opens it on.
   const placed =
     target.instancePath.length === 0
       ? target.nodeId === h.nodeId
-      : target.instancePath.length === 1 && target.instancePath[0] === h.nodeId && isCodePart(state, target);
+      : target.instancePath.length === 1 && target.instancePath[0] === h.nodeId && (!!h.direct || isCodePart(state, target));
   if (src?.kind !== 'prop' || !placed) return null;
   return {
     owner: h.owner,
