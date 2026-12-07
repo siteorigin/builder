@@ -488,7 +488,9 @@ function assemble(
   // A list, or an object once a plugin before the last was turned off and left a gap in its keys.
   const listed = phpUnserialize(option('active_plugins'));
   const fromDump = listed && typeof listed === 'object' ? Object.values(listed).filter((a): a is string => typeof a === 'string') : [];
-  const activePlugins = fromDump.length ? fromDump : [...(active.plugins ?? [])];
+  // The record stands in only for a list the dump left empty, as the plugin writes it, never for one that names something.
+  const left = !listed || (typeof listed === 'object' && Object.keys(listed).length === 0);
+  const activePlugins = left ? [...(active.plugins ?? [])] : fromDump;
   const primaryKeys = PRIMARY_CATEGORY_PLUGINS.filter(([folder]) => activePlugins.some((a) => a.startsWith(folder))).map(([, key]) => key);
   const uploads = siteUploads(siteUrl || home, option('upload_path'), option('upload_url_path'), network);
   // WooCommerce's products are at its product base (`product` unless the shop chose another), never under the structure's front.
