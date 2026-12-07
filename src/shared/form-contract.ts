@@ -7,6 +7,7 @@
  * Those snippets are theme code, copied into exported websites with the form: like the themes, they are MIT-0.
  */
 import type { ComponentDefinition, SiteDoc } from '@shared/types';
+import { isCalendarDate } from '@shared/dates';
 import { runsOnNode } from '@shared/deploy-target';
 import { publicUrl } from '@shared/public-url';
 import type { EndpointFile } from '@shared/endpoints';
@@ -707,20 +708,71 @@ export function offersFormChoices(def: ComponentDefinition | undefined): boolean
 const CHOOSING_TYPES = ['choice', 'checkboxes', 'select'];
 
 /**
+ * The form shows a hint under every visible field, not only a file chooser (#4133). Forms from before show it for a
+ * file alone.
+ */
+export const HINT_SOURCE = `	const hintOf = (field) => (isHidden(field) ? '' : String(field?.hint ?? '').trim());`;
+
+/** Whether a definition's form shows a hint under every visible field's control, rather than a file chooser's alone. */
+export const hintsEveryField = (def: Pick<ComponentDefinition, 'source'> | undefined): boolean => !!def?.source?.includes(HINT_SOURCE);
+
+/** The limits each type of field takes (#4133): a date's earliest and latest dates, a number's least and greatest. */
+const FIELD_LIMITS: Record<string, string[]> = { date: ['minDate', 'maxDate'], number: ['minNumber', 'maxNumber'] };
+
+/** A limit the form reads as a number: the HTML grammar for a number, as an input's `min` and `max` take one. */
+const LIMIT_NUMBER = /^-?(?:\d+(?:\.\d+)?|\.\d+)(?:e[-+]?\d+)?$/i;
+
+/**
+ * What is wrong with a date or number field's limits, under the setting to fix (#4133). The form leaves out a limit it
+ * cannot read, and both of a fixed pair the wrong way round, so the field would take answers the author meant to refuse.
+ * The same reading as the theme's form (`limitsOf` in its component).
+ */
+export function formLimitNote(field: FormField & Record<string, unknown>): { field: string; error: string } | undefined {
+  const limit = (key: string) => (typeof field[key] === 'string' ? (field[key] as string).trim() : '');
+  if (field.type === 'date') {
+    const [earliest, latest] = [limit('minDate'), limit('maxDate')];
+    if (earliest && earliest.toLowerCase() !== 'today' && !isCalendarDate(earliest))
+      return { field: 'minDate', error: 'Write the earliest date like 2026-03-14, or as today. Until then the form has no earliest date.' };
+    if (isCalendarDate(earliest) && isCalendarDate(latest) && earliest > latest)
+      return { field: 'maxDate', error: 'The latest date is before the earliest, so the form leaves out both.' };
+  }
+  if (field.type === 'number') {
+    const number = (key: string) => (LIMIT_NUMBER.test(limit(key)) && Number.isFinite(Number(limit(key))) ? Number(limit(key)) : undefined);
+    for (const [key, word] of [
+      ['minNumber', 'minimum'],
+      ['maxNumber', 'maximum']
+    ])
+      if (limit(key) && number(key) === undefined)
+        return { field: key, error: `Write the ${word} as a number, such as 4 or 0.5. Until then the form has no ${word}.` };
+    const [min, max] = [number('minNumber'), number('maxNumber')];
+    if (min !== undefined && max !== undefined && min > max)
+      return { field: 'maxNumber', error: 'The maximum is less than the minimum, so the form leaves out both.' };
+  }
+  return undefined;
+}
+
+/**
  * A field's settings that do nothing for its type. The editor hides them and keeps what they hold for a switch back.
  * A dropdown's placeholder is what it shows until an answer is picked; a date or time picker, a checkbox, a file chooser
  * and a group of answers show none. Only a hidden field sends a value of its own, and it has nothing to require. Only
- * a file field takes the kinds of file it accepts and a hint under its chooser.
+ * a file field takes the kinds of file it accepts. A date field takes an earliest and a latest date, and a number field
+ * a minimum and a maximum. Every visible field can carry a hint under its control where the form (`def`) shows one for
+ * each; an older form shows it under a file chooser alone.
  */
-export function formFieldSettingsHidden(field: FormField): string[] {
+export function formFieldSettingsHidden(field: FormField, def?: Pick<ComponentDefinition, 'source'>): string[] {
   const type = text(field.type ?? 'text');
-  const file = ['accept', 'hint'];
-  if (type === 'choice' || type === 'checkboxes') return ['placeholder', 'value', ...file];
-  if (type === 'select') return ['value', ...file];
-  if (type === 'checkbox' || type === 'date' || type === 'time') return ['placeholder', 'options', 'value', ...file];
-  if (type === 'file') return ['placeholder', 'options', 'value'];
-  if (type === 'hidden') return ['placeholder', 'options', 'required', ...file];
-  return ['options', 'value', ...file];
+  const limits = Object.entries(FIELD_LIMITS).flatMap(([of, keys]) => (of === type ? [] : keys));
+  const file = [
+    ...(type === 'file' ? [] : ['accept']),
+    ...(type === 'file' || (type !== 'hidden' && hintsEveryField(def)) ? [] : ['hint'])
+  ];
+  const unused = (...keys: string[]) => [...keys, ...file, ...limits];
+  if (type === 'choice' || type === 'checkboxes') return unused('placeholder', 'value');
+  if (type === 'select') return unused('value');
+  if (type === 'checkbox' || type === 'date' || type === 'time') return unused('placeholder', 'options', 'value');
+  if (type === 'file') return unused('placeholder', 'options', 'value');
+  if (type === 'hidden') return unused('placeholder', 'options', 'required');
+  return unused('options', 'value');
 }
 
 /**
