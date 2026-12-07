@@ -125,6 +125,8 @@ export function createMediaTransport(
       const source = req.body && !Buffer.isBuffer(req.body) ? req.body.stream : null;
       /** The host refused the request: its reply is the caller's to read, whatever happens to the body now. */
       let refused = false;
+      /** What the body passes through on its way, counted: a stream's only. */
+      let counter: Transform | null = null;
       // The request is whole once every byte of its body has gone: a host that answers 2xx earlier has not seen it all.
       const sent = new Promise<void>((ok, no) => {
         r.on('finish', ok);
@@ -154,7 +156,9 @@ export function createMediaTransport(
           // A refusal stops the upload: nothing more of the file is read.
           refused = true;
           source?.unpipe();
+          counter?.unpipe();
           source?.destroy();
+          counter?.destroy();
           return settle(() => done(reply));
         }
         sent.then(
@@ -173,7 +177,7 @@ export function createMediaTransport(
         let count = 0;
         let ended = false;
         // Counted before it is passed on: a byte past the length declared never goes.
-        const counter = new Transform({
+        counter = new Transform({
           transform(c: Buffer, _enc, cb) {
             count += c.length;
             if (count > declared) return cb(changed());
@@ -183,13 +187,13 @@ export function createMediaTransport(
             cb(count === declared ? null : changed());
           }
         });
-        source!.on('error', (e) => r.destroy(e));
+        source!.on('error', (e) => !refused && r.destroy(e));
         source!.on('end', () => (ended = true));
         // A file that stops without an end or an error has not all been sent.
         source!.on('close', () => {
           if (!ended && !refused) r.destroy(new MediaHostNetError('The file stopped before it was all read.'));
         });
-        counter.on('error', (e) => r.destroy(e));
+        counter.on('error', (e) => !refused && r.destroy(e));
         source!.pipe(counter).pipe(r);
       }
     });

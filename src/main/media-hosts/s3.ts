@@ -240,7 +240,8 @@ export function createS3Adapter(loc: S3Location, credentials: SigV4Credentials, 
         .replace(/<!--[\s\S]*?-->/g, '')
         .replace(/^\uFEFF?\s*<\?xml[^>]*\?>/, '')
         .trim();
-      const result = /^<CopyObjectResult(?:\s[^>]*)?>([\s\S]*)<\/CopyObjectResult>$/.exec(doc);
+      // One root element whose children are plain elements of text alone: no CDATA, nothing nested, nothing after it.
+      const result = /^<CopyObjectResult(?:\s[^>]*)?>((?:\s*<([A-Za-z]+)>[^<]*<\/\2>)*\s*)<\/CopyObjectResult>$/.exec(doc);
       if (!result || !tag(result[1], 'ETag')?.trim())
         throw new MediaHostError(
           s3ErrorCode(doc) ? problemOf(500, s3ErrorCode(doc)) : 'The bucket did not confirm the copy, so the file was left as it was.'

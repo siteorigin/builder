@@ -97,7 +97,8 @@ export async function discoverR2Buckets(
         // refuses it (400, 403, 404). Anything else (too many requests, a failure of Cloudflare's) would leave the list
         // incomplete without saying so, so it fails the discovery.
         if (!page.body?.success) {
-          if (page.status === 200 || ![400, 401, 403, 404].includes(page.status)) throw refused(page.status);
+          // Only a jurisdiction's first page may be refused: a later one leaves its list part read.
+          if (cursor || page.status === 200 || ![400, 401, 403, 404].includes(page.status)) throw refused(page.status);
           refusal ||= page.status;
           break;
         }

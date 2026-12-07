@@ -116,19 +116,23 @@ describe('media host addresses', () => {
 
 describe('a body the host answers before it has all of it', () => {
   /** A host that says 200 as soon as a request arrives, then tells the test when the body's first bytes come in. */
-  async function early(): Promise<{ port: number; firstBytes: Promise<void>; close: () => Promise<void> }> {
+  async function early(): Promise<{ port: number; firstBytes: Promise<void>; received: () => number; close: () => Promise<void> }> {
     let arrived!: () => void;
     const firstBytes = new Promise<void>((done) => (arrived = done));
+    let bytes = 0;
     const host = http.createServer((req, res) => {
       res.writeHead(200);
       res.end('ok');
       req.once('data', () => arrived());
+      // Every byte that reaches the host on its socket, whatever the request's declared length.
+      req.socket.on('data', (c: Buffer) => (bytes += c.length));
       req.resume();
     });
     await new Promise<void>((done) => host.listen(0, '127.0.0.1', done));
     return {
       port: (host.address() as AddressInfo).port,
       firstBytes,
+      received: () => bytes,
       close: async () => {
         host.closeAllConnections();
         await new Promise<void>((done) => host.close(() => done()));
@@ -160,6 +164,40 @@ describe('a body the host answers before it has all of it', () => {
           /changed while it was being sent|closed before/
         );
       }
+    } finally {
+      await h.close();
+    }
+  });
+
+  it('never sends a byte past the declared length', async () => {
+    const h = await early();
+    try {
+      const body = { stream: Readable.from([Buffer.alloc(800), Buffer.alloc(5000)]), length: 1000 };
+      await expect(transport(['127.0.0.1'])({ method: 'PUT', url: `http://media.test:${h.port}/x`, body })).rejects.toThrow();
+      await new Promise((done) => setTimeout(done, 50));
+      // The request line and headers, and at most the 1000 bytes declared: never the 5000 past them.
+      expect(h.received()).toBeLessThan(1000 + 1000);
+    } finally {
+      await h.close();
+    }
+  });
+
+  it('fails at once when the file closes without ending', async () => {
+    const h = await early();
+    try {
+      const quiet = new Readable({ read() {} });
+      quiet.push(Buffer.alloc(10));
+      void h.firstBytes.then(() => quiet.destroy());
+      const started = Date.now();
+      await expect(
+        transport(['127.0.0.1'])({
+          method: 'PUT',
+          url: `http://media.test:${h.port}/x`,
+          body: { stream: quiet, length: 1000 },
+          kind: 'transfer'
+        })
+      ).rejects.toThrow(/stopped before it was all read|closed before/);
+      expect(Date.now() - started).toBeLessThan(5000);
     } finally {
       await h.close();
     }

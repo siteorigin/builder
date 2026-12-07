@@ -584,12 +584,25 @@ describe('what the review of #4643 found', () => {
       replyOf(200, '<html>gateway</html>'),
       replyOf(200, '<CopyObjectResult></CopyObjectResult>'),
       replyOf(200, '<html><!-- <CopyObjectResult><ETag>"x"</ETag></CopyObjectResult> --></html>'),
+      replyOf(200, '<CopyObjectResult><![CDATA[<ETag>x</ETag>]]></CopyObjectResult>'),
+      replyOf(200, '<CopyObjectResult><ETag>"x"</ETag></CopyObjectResult><CopyObjectResult></CopyObjectResult>'),
       replyOf(200, '<Error xmlns="x"><Code>InternalError</Code></Error>')
     ]) {
       world.copyReply.next = reply;
       expect(await hosts.rename(owner, c.id, 'a.jpg', 'b.jpg')).toMatchObject({ ok: false });
       expect(world.s3.has('a.jpg')).toBe(true);
     }
+  });
+
+  it('takes the copy reply S3 documents, with its declaration and line breaks, as confirmation', async () => {
+    const c = await connectS3();
+    world.s3.set('a.jpg', JPEG);
+    world.copyReply.next = replyOf(
+      200,
+      '<?xml version="1.0" encoding="UTF-8"?>\n<CopyObjectResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">\n  <LastModified>2026-01-02T03:04:05.000Z</LastModified>\n  <ETag>&quot;9b2cf535f27731c974343645a3985328&quot;</ETag>\n</CopyObjectResult>\n'
+    );
+    expect(await hosts.rename(owner, c.id, 'a.jpg', 'b.jpg')).toMatchObject({ ok: true });
+    expect(world.s3.has('a.jpg')).toBe(false);
   });
 
   it('asks R2 to refuse a write over a file that appeared since it was looked for', async () => {
@@ -732,6 +745,43 @@ describe('what the review of #4643 found', () => {
     const saved = await hosts.save(owner, SCOPE, { kind: 'candidate', candidate: eu.candidate });
     expect(saved).toMatchObject({ ok: true, connection: { provider: 'r2', jurisdiction: 'eu', bucket: 'eu-media' } });
     expect(world.requests.at(-1)?.url).toMatch(new RegExp(`^https://${ACCOUNT}\\.eu\\.r2\\.cloudflarestorage\\.com/eu-media`));
+  });
+
+  it('finds a named account’s EU buckets when its default jurisdiction is refused, and fails when every one is', async () => {
+    const refusing = (which: string[]) =>
+      createMediaHosts({
+        store: createMediaHostStore(() => join(dir, MEDIA_HOST_CREDENTIALS_FILE)),
+        transport: async (req) =>
+          req.url.includes('/r2/buckets?') && which.includes(req.headers?.['cf-r2-jurisdiction'] ?? 'default')
+            ? replyOf(403, '{"success":false}')
+            : world.transport(req),
+        resolve: async () => [{ address: '203.0.113.10' }],
+        allowed: () => true
+      });
+    const eu = await refusing(['default']).discover(SCOPE, { provider: 'r2', token: TOKEN, accountId: ACCOUNT });
+    expect(eu.ok && eu.candidates.map((c) => c.label)).toEqual(['eu-media']);
+    expect(
+      await refusing(['default', 'eu', 'fedramp']).discover(SCOPE, { provider: 'r2', token: TOKEN, accountId: ACCOUNT })
+    ).toMatchObject({
+      ok: false,
+      message: expect.stringMatching(/refused the token/)
+    });
+  });
+
+  it('fails a discovery whose later page of buckets is refused, rather than showing the first page alone', async () => {
+    const paged = createMediaHosts({
+      store: createMediaHostStore(() => join(dir, MEDIA_HOST_CREDENTIALS_FILE)),
+      transport: async (req) => {
+        if (req.url.includes('/r2/buckets?') && !req.headers?.['cf-r2-jurisdiction'])
+          return req.url.includes('cursor=')
+            ? replyOf(403, '{"success":false}')
+            : replyOf(200, JSON.stringify({ success: true, result: { buckets: [{ name: 'media' }] }, result_info: { cursor: 'next' } }));
+        return world.transport(req);
+      },
+      resolve: async () => [{ address: '203.0.113.10' }],
+      allowed: () => true
+    });
+    expect(await paged.discover(SCOPE, { provider: 'r2', token: TOKEN })).toMatchObject({ ok: false });
   });
 
   it('fails a discovery Cloudflare could not finish, rather than showing part of the buckets', async () => {
