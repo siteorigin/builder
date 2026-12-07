@@ -50,10 +50,12 @@ async function locked<T>(name: string, fn: () => Promise<T>): Promise<T> {
  */
 export async function sealDraft(grant: GrantRecord, brief: Brief, draft: DraftRecord): Promise<SubmissionRecord> {
   return locked(`siteorigin-writer:seal:${draft.key}`, async () => {
-    const sealedBefore = (await all('outbox', { name: 'grantKey', value: grant.key })).find(
-      (s) => s.assignmentId === draft.assignmentId && s.revision === draft.revision
-    );
+    const outbox = await all('outbox', { name: 'grantKey', value: grant.key });
+    const sealedBefore = outbox.find((s) => s.assignmentId === draft.assignmentId && s.revision === draft.revision);
     if (sealedBefore) return sealedBefore;
+    // Signed later than everything this link sealed before, even if the device's clock went back: an Editor orders a
+    // writer's revisions by this time, and only this browser holds the link's device key, so it is the writer's order.
+    const latest = outbox.reduce((t, s) => Math.max(t, s.envelope.context.createdAt), 0);
     const attachments = [];
     for (const a of draft.attachments) {
       const photo = await get('photos', a.attachmentId);
@@ -65,7 +67,8 @@ export async function sealDraft(grant: GrantRecord, brief: Brief, draft: DraftRe
       assignmentId: draft.assignmentId,
       device: grant.device,
       body: submissionBody(brief, draft),
-      attachments
+      attachments,
+      now: Math.max(Date.now(), latest + 1)
     });
     const submissionId = sealed.envelope.context.submissionId;
     const record: SubmissionRecord = {

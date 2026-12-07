@@ -39,7 +39,8 @@ export const threadKey = (r: Pick<ReviewRecord, 'writer' | 'assignmentId' | 'env
 
 /**
  * Revisions in the order the writer made them: by when the writer's device signed each, then by when the mailbox took
- * it. Two sent while offline may reach the mailbox in either order; the signed time is the writer's own.
+ * it. Two sent while offline may reach the mailbox in either order; the signed time is the writer's own, and the
+ * writer's page signs each revision later than the one before it whatever its clock says (sealDraft).
  */
 export const revisionOrder = (a: ReviewRecord, b: ReviewRecord): number =>
   a.envelope.context.createdAt - b.envelope.context.createdAt || a.receipt.seq - b.receipt.seq;
@@ -68,7 +69,10 @@ const checks = new Map<string, QueueCheck>();
 /** What the last reading of this link's queue found, in this page, or undefined before the first. */
 export const queueCheck = (grant: GrantRecord): QueueCheck | undefined => checks.get(grant.key);
 
-/** Submissions refused once, by link, message and digest: not fetched again while the page is open. */
+/**
+ * Submissions refused for what they are, by link, message and digest: not fetched again while the page is open. One
+ * refused for what the mailbox answered once (another message, damaged frames) is fetched again next time.
+ */
 const refusedHere = new Set<string>();
 
 /**
@@ -116,7 +120,7 @@ export async function refreshReviews(client: MailboxClient, grant: GrantRecord):
         if (!opened.ok) {
           if (opened.reason === 'refused') {
             console.warn('A submission listed for review does not open here:', opened.problem);
-            refusedHere.add(refusal);
+            if (opened.lasting) refusedHere.add(refusal);
             check.refused++;
           }
           continue;

@@ -162,11 +162,33 @@ describe('comparing rich text', () => {
     expect(both).toMatchObject({ op: 'change', formatting: true, text: [same('See '), del('the'), add('our'), same(' guide')] });
     // Only plain words changed: nothing more to say.
     const [words] = diffBlocks(
-      p({ text: 'Open at nine' }, { text: 'daily', strong: true }),
-      p({ text: 'Open at ten' }, { text: 'daily', strong: true }),
+      p({ text: 'Open at nine ' }, { text: 'daily', strong: true }),
+      p({ text: 'Open at ten ' }, { text: 'daily', strong: true }),
       photo
     );
     expect(words).toMatchObject({ op: 'change', formatting: false });
+    // A link moved from one of two like words to the other: the words read the same, the link is elsewhere.
+    const url = { type: 'url' as const, target: 'https://example.com/' };
+    const [moved] = diffBlocks(
+      p({ text: 'Read', link: url }, { text: ' or Read' }),
+      p({ text: 'Read or ' }, { text: 'Read', link: url }),
+      photo
+    );
+    expect(moved).toMatchObject({ op: 'change', formatting: true, text: [same('Read or Read')] });
+    // The same words, linked somewhere else.
+    const [retargeted] = diffBlocks(
+      p({ text: 'Read', link: url }),
+      p({ text: 'Read', link: { ...url, target: 'https://b.example/' } }),
+      photo
+    );
+    expect(retargeted).toMatchObject({ op: 'change', formatting: true, text: [same('Read')] });
+    // Words added beside a link that stayed: only the words are news.
+    const [beside] = diffBlocks(
+      p({ text: 'Read', link: url }, { text: ' more' }),
+      p({ text: 'Do read ' }, { text: 'Read', link: url }, { text: ' more' }),
+      photo
+    );
+    expect(beside).toMatchObject({ op: 'change', formatting: false });
   });
 
   it('compares a list’s items, a table’s cells and a picture’s file and caption', () => {
@@ -258,7 +280,7 @@ describe('comparing a revision', () => {
     expect(all['Entry/Featured image']).toMatchObject({ changed: true, value: { kind: 'image', after: { source: { attachmentId } } } });
     expect(all['Posts details/Tone'].value).toEqual({ kind: 'text', ops: [add('Warm')] });
     expect(all['Posts details/Related'].value).toEqual({ kind: 'text', ops: [add('Last year')] });
-    expect(all['Posts details/Key facts, Fact 1: Text'].value).toEqual({ kind: 'text', ops: [add('Free entry')] });
+    expect(all['Posts details/Key facts, Free entry: Text'].value).toEqual({ kind: 'text', ops: [add('Free entry')] });
     expect(all['Posts details/Hero'].changed).toBe(false);
     expect(all['Photos attached/photo-0.png']).toMatchObject({ changed: true, value: { before: null } });
 
@@ -300,9 +322,10 @@ describe('comparing a revision', () => {
       'en_aaaa1111',
       'en_bbbb2222'
     ]);
-    // From nothing to false is a value given; from nothing to an empty string is still nothing.
-    const fromBrief = rows(compareRevision(brief, null, withValues(world, { featured: false })));
+    // From nothing to false or zero is a value given; from nothing to an empty string is still nothing.
+    const fromBrief = rows(compareRevision(brief, null, withValues(world, { featured: false, guests: 0 })));
     expect(fromBrief['Posts details/Featured']).toMatchObject({ changed: true, value: { ops: [add('No')] } });
+    expect(fromBrief['Posts details/Guests']).toMatchObject({ changed: true, value: { ops: [add('0')] } });
     expect(changed(compareRevision(brief, withValues(world, { subtitle: '' }), withValues(world, { subtitle: undefined })))).toEqual([]);
   });
 
@@ -331,6 +354,25 @@ describe('comparing a revision', () => {
     ]);
     // Unmoved, nothing is said of their order.
     expect(changed(compareRevision(brief, first, first))).toEqual([]);
+
+    // Photos with no caption or description, or one caption twice: each keeps one name, on both sides, as it moves.
+    const plain = (id: string, assetId: string, caption = '') => ({ id, image: { source: { assetId }, alt: '' }, caption });
+    const [a, b] = [plain('g1', 'as_a'), plain('g2', 'as_b')];
+    const unnamed = compareRevision(brief, withValues(world, { pictures: [a, b] }), withValues(world, { pictures: [b, a] }));
+    expect(changed(unnamed)).toEqual(['Posts details/Pictures, photos in order']);
+    expect(sides((rows(unnamed)['Posts details/Pictures, photos in order'].value as { ops: { op: string; text: string }[] }).ops)).toEqual([
+      'Photo 1, Photo 2',
+      'Photo 2, Photo 1'
+    ]);
+    expect(Object.keys(rows(unnamed))).toEqual(
+      expect.arrayContaining(['Posts details/Pictures, Photo 1', 'Posts details/Pictures, Photo 2'])
+    );
+    const [c, d] = [plain('g1', 'as_a', 'Hall'), plain('g2', 'as_b', 'Hall')];
+    const alike = rows(compareRevision(brief, withValues(world, { pictures: [c, d] }), withValues(world, { pictures: [d, c] })));
+    expect(sides((alike['Posts details/Pictures, photos in order'].value as { ops: { op: string; text: string }[] }).ops)).toEqual([
+      'Hall (1), Hall (2)',
+      'Hall (2), Hall (1)'
+    ]);
   });
 
   it('counts a second copy of one photo as a photo added, and one copy fewer as a photo removed', async () => {
@@ -341,6 +383,13 @@ describe('comparing a revision', () => {
     expect(changed(compareRevision(world.brief, one, two))).toEqual(['Photos attached/hall copy.jpg']);
     expect(changed(compareRevision(world.brief, two, one))).toEqual(['Photos attached/hall copy.jpg']);
     expect(rows(compareRevision(world.brief, two, one))['Photos attached/hall copy.jpg'].value).toMatchObject({ after: null });
+    // The first copy dropped and the second kept: the first is the one removed.
+    const second: Revision = { body, photos: [two.photos[1]] };
+    expect(changed(compareRevision(world.brief, two, second))).toEqual(['Photos attached/hall.jpg']);
+    expect(rows(compareRevision(world.brief, two, second))['Photos attached/hall copy.jpg']).toMatchObject({
+      changed: false,
+      value: { before: { source: { attachmentId: two.photos[1].attachmentId } } }
+    });
   });
 
   it('tells a new file under a photo’s old ID from the same file kept', async () => {
@@ -588,40 +637,44 @@ describe('opening a submission for review', () => {
         return input.chunk(id, i);
       }
     };
-    const refused = async (change: Partial<ReviewInput>, problem: RegExp) => {
+    // Lasting when it follows from the listed submission itself; otherwise the mailbox may answer better next time.
+    const refused = async (change: Partial<ReviewInput>, problem: RegExp, lasting: boolean) => {
       const outcome = await openForReview({ ...counting, ...change });
-      expect(outcome).toMatchObject({ ok: false, reason: 'refused', problem: expect.stringMatching(problem) });
+      expect(outcome).toMatchObject({ ok: false, reason: 'refused', problem: expect.stringMatching(problem), lasting });
     };
     const editorScope = world.editor.invitation.grant.scope;
     const asEditor = (scope: typeof editorScope) => ({ ...world.editor.invitation, grant: { ...world.editor.invitation.grant, scope } });
 
     // A brief this Editor does not review, or the same assignment issued again on another base.
-    await refused({ invitation: { ...world.editor.invitation, reviewing: [] } }, /does not review/);
+    await refused({ invitation: { ...world.editor.invitation, reviewing: [] } }, /does not review/, true);
     const other = { ...world.brief, baseDigest: toBase64Url(randomBytes(32)) };
-    await refused({ invitation: { ...world.editor.invitation, reviewing: [other] } }, /does not review/);
+    await refused({ invitation: { ...world.editor.invitation, reviewing: [other] } }, /does not review/, true);
     // Another Editor grant, or another generation or key of this one: not the reviewer the owner named.
-    await refused({ invitation: asEditor({ ...editorScope, grantId: newId() }) }, /did not name this link/);
-    await refused({ invitation: asEditor({ ...editorScope, generation: 2 }) }, /did not name this link/);
-    await refused({ invitation: asEditor({ ...editorScope, keyId: toBase64Url(randomBytes(32)) }) }, /did not name this link/);
+    await refused({ invitation: asEditor({ ...editorScope, grantId: newId() }) }, /did not name this link/, true);
+    await refused({ invitation: asEditor({ ...editorScope, generation: 2 }) }, /did not name this link/, true);
+    await refused({ invitation: asEditor({ ...editorScope, keyId: toBase64Url(randomBytes(32)) }) }, /did not name this link/, true);
     // A writer the owner never registered: the registration is signed by another key.
     await refused(
       { message: { ...input.message, signer: await writerProof(world, await generateSigningKeyPair()) } },
-      /not one the site owner registered/
+      /not one the site owner registered/,
+      false
     );
-    await refused({ message: { ...input.message, signer: null } }, /not one the site owner registered/);
+    await refused({ message: { ...input.message, signer: null } }, /not one the site owner registered/, false);
     // Another message than the one listed, or one whose envelope is not the one the receipt names.
-    await refused({ listed: { ...input.listed, seq: input.listed.seq + 1 } }, /another message/);
-    await refused({ listed: { ...input.listed, digest: toBase64Url(randomBytes(32)) } }, /another message/);
+    await refused({ listed: { ...input.listed, seq: input.listed.seq + 1 } }, /another message/, false);
+    await refused({ listed: { ...input.listed, messageId: newId() } }, /another message/, false);
+    await refused({ listed: { ...input.listed, digest: toBase64Url(randomBytes(32)) } }, /another message/, false);
     const elsewhere = toBase64Url(randomBytes(32));
     await refused(
       {
         listed: { ...input.listed, digest: elsewhere },
         message: { ...input.message, receipt: { ...input.message.receipt, digest: elsewhere } }
       },
-      /not one the writer’s device signed/
+      /not one the writer’s device signed/,
+      false
     );
     // A link that is not an Editor's opens nothing for review.
-    await refused({ invitation: world.writer.invitation }, /not an Editor/);
+    await refused({ invitation: world.writer.invitation }, /not an Editor/, true);
     expect(fetchedChunks).toBe(0);
   });
 
@@ -634,7 +687,18 @@ describe('opening a submission for review', () => {
     expect(await openForReview(left.input)).toMatchObject({
       ok: false,
       reason: 'refused',
-      problem: expect.stringMatching(/not sealed to this link/)
+      problem: expect.stringMatching(/not sealed to this link/),
+      lasting: true
+    });
+    // Sealed to the Editor and to a reader the owner never named as well.
+    const widened = structuredClone(world.writer.invitation);
+    widened.assignments[0].reviewers.push({ grantId: newId(), generation: 1, encryptionKey: world.writer.publicKey });
+    const extra = await fetched(world, { sealWith: widened });
+    expect(await openForReview(extra.input)).toMatchObject({
+      ok: false,
+      reason: 'refused',
+      problem: expect.stringMatching(/not sealed to exactly the recipients/),
+      lasting: true
     });
     // The writer's assignment names no reviewer, so its submission is sealed to the owner alone.
     world.writer.scope.assignments[0].reviewers = [];
@@ -649,11 +713,15 @@ describe('opening a submission for review', () => {
 
   it('refuses a photo too large to show without running this browser out of memory', async () => {
     const world = await makeWorld({ certified: true });
-    const { input } = await fetched(world, { pictures: [png(10_000, 10_000)] });
+    // At the writer's own limit, 24 million pixels, it opens; one row more, and any later photo, is checked too.
+    const { input: atLimit } = await fetched(world, { pictures: [png(6000, 4000)] });
+    expect(await openForReview(atLimit)).toMatchObject({ ok: true });
+    const { input } = await fetched(world, { pictures: [png(640, 480), png(6000, 4001, 300_000, 2)] });
     expect(await openForReview(input)).toMatchObject({
       ok: false,
       reason: 'refused',
-      problem: expect.stringMatching(/not a picture this page can show/)
+      problem: expect.stringMatching(/photo-1.png is not a picture this page can show/),
+      lasting: true
     });
   });
 
@@ -671,9 +739,11 @@ describe('opening a submission for review', () => {
     const { input, sealed } = await fetched(world);
     const flipped = new Uint8Array(sealed.attachments[0][0]);
     flipped[5] ^= 1;
+    // A damaged part may be the mailbox's answer rather than the submission: it is tried again next time.
     expect(await openForReview({ ...input, chunk: async (id, i) => (i === 0 ? flipped : input.chunk(id, i)) })).toMatchObject({
       ok: false,
-      reason: 'refused'
+      reason: 'refused',
+      lasting: false
     });
     const body = [...input.message.body];
     const bytes = fromBase64Url(body[0])!;
@@ -688,7 +758,8 @@ describe('opening a submission for review', () => {
     expect(await openForReview({ ...input, message: { ...input.message, body }, chunk: counting })).toMatchObject({
       ok: false,
       reason: 'refused',
-      problem: expect.stringMatching(/damaged/)
+      problem: expect.stringMatching(/damaged/),
+      lasting: false
     });
     expect(fetchedChunks).toBe(0);
   });

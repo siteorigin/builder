@@ -278,15 +278,39 @@ function pairable(a: Block, b: Block): boolean {
 
 const runsKey = (run: EditorialRun) => canonicalJson(run);
 
+/** Each character's formatting and link in a run, by its place in the run's text: empty where it has none. */
+function styleOf(run: EditorialRun): string[] {
+  const out: string[] = [];
+  for (const span of run) {
+    const key =
+      span.strong || span.em || span.code || span.link ? canonicalJson([!!span.strong, !!span.em, !!span.code, span.link ?? null]) : '';
+    for (let i = 0; i < span.text.length; i++) out.push(key);
+  }
+  return out;
+}
+
 /**
- * A run's formatting and links, without the words around them: each marked or linked stretch with its marks and link,
- * in order. Two runs with the same are formatted alike, however their plain words differ.
+ * Whether two runs' formatting or links differ, read along their word comparison: words kept on both sides are
+ * formatted alike, and no word added or removed is marked or linked. A link moved from one of two like words to the
+ * other is a change; the same link kept with words added beside it is not.
  */
-const styling = (run: EditorialRun): string =>
-  canonicalJson(run.filter((s) => s.strong || s.em || s.code || s.link).map(({ text, ...style }) => [text, style]));
+function formattingChanged(before: EditorialRun, after: EditorialRun, ops: readonly TextOp[]): boolean {
+  const [was, now] = [styleOf(before), styleOf(after)];
+  let i = 0;
+  let j = 0;
+  for (const { op, text } of ops) {
+    for (let k = 0; k < text.length; k++) {
+      if (op === 'same' ? was[i + k] !== now[j + k] : op === 'del' ? was[i + k] : now[j + k]) return true;
+    }
+    if (op !== 'add') i += text.length;
+    if (op !== 'del') j += text.length;
+  }
+  return false;
+}
 
 function diffRuns(before: EditorialRun, after: EditorialRun): { text: TextOp[]; formatting: boolean } {
-  return { text: diffText(runText(before), runText(after)), formatting: styling(before) !== styling(after) };
+  const text = diffText(runText(before), runText(after));
+  return { text, formatting: formattingChanged(before, after, text) };
 }
 
 /** Line up two sequences by a key, then pair what was removed with what was added where `pairs` says they match. */
@@ -540,11 +564,11 @@ function fieldRows(field: AnyField, label: string, before: Side<unknown>, after:
     case 'gallery': {
       type Photo = { id: string; image: ImageRef; caption: string };
       const [was, now] = [asArray(before.value) as Photo[], asArray(after.value) as Photo[]];
-      const named = (p: Photo, i: number) => p.caption?.trim() || p.image?.alt?.trim() || `Photo ${i + 1}`;
+      const names = itemNames(was, now, (p) => p.caption?.trim() || p.image?.alt?.trim() || '', 'Photo');
       return [
-        ...orderRow(`${label}, photos in order`, was, now, named),
-        ...byId(was, now).flatMap(([b, a], i) => {
-          const name = `${label}, photo ${i + 1}`;
+        ...orderRow(`${label}, photos in order`, was, now, names),
+        ...byId(was, now).flatMap(([b, a]) => {
+          const name = `${label}, ${names.get((a ?? b)!.id)}`;
           return [
             imageRow(name, { ...before, value: b?.image ?? null }, { ...after, value: a?.image ?? null }),
             ...(b?.caption || a?.caption ? [textRow(`${name}, caption`, b?.caption ?? '', a?.caption ?? '')] : [])
@@ -556,16 +580,20 @@ function fieldRows(field: AnyField, label: string, before: Side<unknown>, after:
       type Row = { id: string; values: Record<string, unknown> };
       const [was, now] = [asArray(before.value) as Row[], asArray(after.value) as Row[]];
       const cellOf = (row: Row | undefined, name: string) => (row && Object.hasOwn(row.values ?? {}, name) ? row.values[name] : undefined);
-      // A row by its first cell that reads as words, or by its place.
-      const named = (row: Row, i: number) =>
-        field.fields.map((c) => valueText(c, cellOf(row, c.name)).trim()).find(Boolean) ?? `${field.itemLabel} ${i + 1}`;
+      // A row by its first cell that reads as words.
+      const names = itemNames(
+        was,
+        now,
+        (row) => field.fields.map((c) => valueText(c, cellOf(row, c.name)).trim()).find(Boolean) ?? '',
+        field.itemLabel
+      );
       return [
-        ...orderRow(`${label}, ${field.itemLabel.toLowerCase()} rows in order`, was, now, named),
-        ...byId(was, now).flatMap(([b, a], i) =>
+        ...orderRow(`${label}, ${field.itemLabel.toLowerCase()} rows in order`, was, now, names),
+        ...byId(was, now).flatMap(([b, a]) =>
           field.fields.flatMap((cell) =>
             fieldRows(
               cell,
-              `${label}, ${field.itemLabel} ${i + 1}: ${cell.label}`,
+              `${label}, ${names.get((a ?? b)!.id)}: ${cell.label}`,
               { ...before, value: cellOf(b, cell.name) },
               { ...after, value: cellOf(a, cell.name) }
             )
@@ -592,11 +620,38 @@ function orderRow<T extends { id: string }>(
   label: string,
   before: readonly T[],
   after: readonly T[],
-  name: (item: T, i: number) => string
+  names: ReadonlyMap<string, string>
 ): DiffRow[] {
   const ids = (items: readonly T[]) => canonicalJson(items.map((x) => x?.id));
   if (ids(before) === ids(after)) return [];
-  return [{ ...textRow(label, before.map(name).join(', '), after.map(name).join(', ')), changed: true }];
+  const listed = (items: readonly T[]) => items.map((x) => names.get(x?.id) ?? '').join(', ');
+  return [{ ...textRow(label, listed(before), listed(after)), changed: true }];
+}
+
+/**
+ * One name for each item of a gallery or a list, the same on both sides: its own (`own`, the later side's where it
+ * has both), numbered where two items share it, or `unnamed` and its place where it has none. Places and numbers
+ * follow the earlier side's order, then the items only the later side has, so a moved item keeps its name.
+ */
+function itemNames<T extends { id: string }>(
+  before: readonly T[],
+  after: readonly T[],
+  own: (item: T) => string,
+  unnamed: string
+): Map<string, string> {
+  const items = new Map<string, T>();
+  for (const x of [...before, ...after]) if (x && typeof x.id === 'string') items.set(x.id, x);
+  const bases = [...items].map(([id, x]) => [id, own(x)] as const);
+  const count = new Map<string, number>();
+  for (const [, base] of bases) count.set(base, (count.get(base) ?? 0) + 1);
+  const seen = new Map<string, number>();
+  const names = new Map<string, string>();
+  bases.forEach(([id, base], place) => {
+    const n = (seen.get(base) ?? 0) + 1;
+    seen.set(base, n);
+    names.set(id, !base ? `${unnamed} ${place + 1}` : (count.get(base) ?? 0) > 1 ? `${base} (${n})` : base);
+  });
+  return names;
 }
 
 /** Items of two lists matched by their IDs: those `after` holds in its order, then those only `before` held. */
@@ -740,27 +795,28 @@ export interface PhotoInfo {
 /** Every photo a revision carries, placed or not, beside those the content it is compared with carried. */
 function photoSection(before: readonly PhotoInfo[], after: readonly PhotoInfo[]): DiffSection | null {
   if (!before.length && !after.length) return null;
-  // Matched one for one by what they are, so a second copy of one file is a photo added, and one copy fewer removed.
-  const unmatched = new Map<string, number>();
-  for (const p of before) unmatched.set(p.key, (unmatched.get(p.key) ?? 0) + 1);
+  // Matched one for one: the same file under the same attachment first, then another copy of it, so a second copy of one
+  // file is a photo added, and the copy the revision dropped is the one removed.
+  const partner = new Map<PhotoInfo, PhotoInfo>();
+  const taken = new Set<PhotoInfo>();
+  const match = (same: (a: PhotoInfo, b: PhotoInfo) => boolean) => {
+    for (const p of after) {
+      if (partner.has(p)) continue;
+      const b = before.find((x) => !taken.has(x) && same(x, p));
+      if (!b) continue;
+      partner.set(p, b);
+      taken.add(b);
+    }
+  };
+  match((a, b) => a.key === b.key && a.attachmentId === b.attachmentId);
+  match((a, b) => a.key === b.key);
   const ref = (p: PhotoInfo): ImageRef => ({ source: { attachmentId: p.attachmentId }, alt: '' });
   const rows: DiffRow[] = after.map((p) => {
-    const left = unmatched.get(p.key) ?? 0;
-    if (left) unmatched.set(p.key, left - 1);
-    return { label: p.name, changed: !left, value: { kind: 'image', before: left ? ref(p) : null, after: ref(p) } };
+    const b = partner.get(p);
+    return { label: p.name, changed: !b, value: { kind: 'image', before: b ? ref(b) : null, after: ref(p) } };
   });
-  // The copies of one file the revision dropped: the last ones, in the order the earlier side had them.
-  const kept = new Map<string, number>();
-  for (const p of before) kept.set(p.key, (kept.get(p.key) ?? 0) + 1);
-  for (const [key, left] of unmatched) kept.set(key, (kept.get(key) ?? 0) - left);
-  for (const p of before) {
-    const keep = kept.get(p.key) ?? 0;
-    if (keep) {
-      kept.set(p.key, keep - 1);
-      continue;
-    }
-    rows.push({ label: p.name, changed: true, value: { kind: 'image', before: ref(p), after: null } });
-  }
+  for (const b of before)
+    if (!taken.has(b)) rows.push({ label: b.name, changed: true, value: { kind: 'image', before: ref(b), after: null } });
   return { title: 'Photos attached', rows };
 }
 

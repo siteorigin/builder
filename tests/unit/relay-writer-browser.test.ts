@@ -850,13 +850,16 @@ describe.skipIf(!browserInstalled)('the browser writer', { timeout: 120_000 }, (
     // A second tab of the same Editor's browser.
     const b = await tab(a.context);
     try {
-      // Two revisions sent before the Editor looks: only the later one can be decided.
+      // Two revisions sent before the Editor looks, the writer's clock going back an hour between them: the later one
+      // is still the later one, and only it can be decided.
+      await writer.page.clock.install();
       await writer.page.goto(writerAddress);
       await writer.page.locator('.title-input').fill('Spring open day');
       await writer.page.getByLabel('Subtitle').fill('A day in the garden');
       await writer.page.locator('.save-state[data-state="saved"]', { hasText: 'Saved in this browser' }).waitFor();
       await writer.page.getByRole('button', { name: 'Send to the site owner' }).click();
       await badge(writer.page, 'Queued for owner');
+      await writer.page.clock.setSystemTime(Date.now() - 3_600_000);
       await writer.page.locator('.title-input').fill('Spring open day, again');
       await writer.page.locator('.save-state[data-state="saved"]', { hasText: 'Saved in this browser' }).waitFor();
       await writer.page.getByRole('button', { name: 'Send to the site owner' }).click();
@@ -864,26 +867,31 @@ describe.skipIf(!browserInstalled)('the browser writer', { timeout: 120_000 }, (
 
       for (const t of [a, b]) {
         await t.page.goto(editorAddress);
-        await t.page.locator('.review-item', { hasText: 'Revision 2' }).click({ timeout: 30_000 });
+        const latest = t.page.locator('.review-item', { hasText: 'Revision 2' });
+        await latest.waitFor({ timeout: 30_000 });
+        expect(await latest.textContent()).toContain('Spring open day, again');
+        await latest.click();
         await t.page.getByRole('button', { name: 'Approve this revision' }).waitFor();
       }
 
       // The mailbox takes the first tab's decision, and its answer is lost on the way back.
-      let lost = 0;
+      const lost: boolean[] = [];
       await a.page.route('**/mailboxes/*/decisions', async (route) => {
-        await route.fetch();
-        lost++;
+        lost.push((await route.fetch()).ok());
         await route.abort('failed');
       });
       await a.page.getByLabel('Feedback for the writer').fill('Lead with the queue at the gate.');
       await a.page.getByRole('button', { name: 'Request changes' }).click();
       await a.page.locator('.decision .badge[data-status="Sending your decision"]').waitFor({ timeout: 20_000 });
-      expect(lost).toBe(1);
+      // Taken by the mailbox, though the tab never heard so.
+      expect(lost).toEqual([true]);
 
       // The second tab, still showing the revision undecided, approves it: the first decision stands, and it says so.
       await b.page.getByRole('button', { name: 'Approve this revision' }).click();
       await b.page.getByRole('dialog').getByRole('button', { name: 'Approve', exact: true }).click();
-      await b.page.getByText('This revision was decided in another tab meanwhile').waitFor({ timeout: 20_000 });
+      await b.page
+        .locator('.decision .field-error', { hasText: 'This revision was decided in another tab meanwhile' })
+        .waitFor({ timeout: 20_000 });
       await b.page.getByText('You asked for changes').waitFor();
       expect(await b.page.getByRole('button', { name: 'Approve this revision' }).count()).toBe(0);
 

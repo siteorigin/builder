@@ -179,7 +179,8 @@ export async function reviewQueue(grant: GrantRecord, options: QueueOptions): Pr
     const groups = threads(held);
     const linkEnded = ended(grant);
     const check = queueCheck(grant);
-    list.replaceChildren(
+    replace(
+      list,
       ...checkNotes(grant, check, held.length),
       groups.length
         ? h(
@@ -215,7 +216,7 @@ export async function reviewQueue(grant: GrantRecord, options: QueueOptions): Pr
               );
             })
           )
-        : check || linkEnded
+        : (check?.read && !check.refused && !check.unsaved) || linkEnded
           ? h(
               'p',
               { class: 'muted' },
@@ -286,7 +287,7 @@ const spoken = (op: 'add' | 'del') => h('span', { class: 'visually-hidden' }, op
 
 function drawText(ops: readonly TextOp[]): Node[] {
   if (!ops.length) return [h('span', { class: 'muted' }, 'Empty')];
-  return ops.flatMap((o) =>
+  return ops.flatMap((o): Node[] =>
     o.op === 'same'
       ? [document.createTextNode(o.text)]
       : [spoken(o.op), h(o.op === 'add' ? 'ins' : 'del', { class: `diff-${o.op}` }, o.text)]
@@ -679,7 +680,10 @@ export async function reviewDetail(
   }) as HTMLSelectElement;
   const summary = h('p', { class: 'muted small', role: 'status' });
 
-  /** Whether the comparison on screen is still being made: nothing is decided against one being replaced. */
+  /**
+   * Whether no comparison is on screen for the base chosen: one is being made, or it could not be. Nothing is decided
+   * against a comparison that is not the one shown.
+   */
   let comparing = false;
 
   async function drawComparison(chosen: Base): Promise<void> {
@@ -691,17 +695,40 @@ export async function reviewDetail(
     drawDecision();
     const baseReview = chosen === 'brief' ? null : (held.find((r) => r.key === chosen) ?? null);
     const made: string[] = [];
-    const before = await picturesOf(baseReview, made);
-    const after = await picturesOf(review, made);
+    let drawn: HTMLElement | null = null;
+    let changes = 0;
+    try {
+      const before = await picturesOf(baseReview, made);
+      const after = await picturesOf(review, made);
+      if (brief && !disposed && at === drawing) {
+        const sections = compareRevision(brief, baseReview ? revisionOf(baseReview) : null, revisionOf(review));
+        changes = changeCount(sections);
+        drawn = drawSections(sections, before, after);
+      }
+    } catch (error) {
+      console.error('Could not compare the revision', error);
+      revoke(made);
+      if (disposed || at !== drawing) return;
+      // Nothing of the earlier comparison stays on screen under the base now chosen, and nothing is decided until one is.
+      revoke(shownUrls);
+      shownUrls = [];
+      summary.textContent = '';
+      replace(
+        comparison,
+        h('p', { class: 'field-error', role: 'alert' }, 'This comparison could not be made in this browser.'),
+        h('button', { type: 'button', class: 'button', on: { click: () => void drawComparison(chosen) } }, 'Try again')
+      );
+      comparison.removeAttribute('aria-busy');
+      drawDecision();
+      return;
+    }
     // Another comparison was asked for meanwhile, or the view went: this one is not shown.
     if (disposed || at !== drawing) return revoke(made);
     revoke(shownUrls);
     shownUrls = made;
-    if (brief) {
-      const sections = compareRevision(brief, baseReview ? revisionOf(baseReview) : null, revisionOf(review));
-      const changes = changeCount(sections);
+    if (drawn) {
       summary.textContent = changes === 0 ? 'Nothing changed.' : changes === 1 ? 'One part changed.' : `${changes} parts changed.`;
-      comparison.replaceChildren(drawSections(sections, before, after));
+      replace(comparison, drawn);
     } else summary.textContent = '';
     comparison.removeAttribute('aria-busy');
     comparing = false;
@@ -771,6 +798,9 @@ export async function reviewDetail(
     drawDecision();
     try {
       review = await sendDecision(client, grant, review);
+    } catch (error) {
+      // Kept to send again: the next try, or the next time the page reaches the mailbox.
+      console.error('Could not send the decision', error);
     } finally {
       retrying = false;
     }

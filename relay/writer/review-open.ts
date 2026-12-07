@@ -39,12 +39,16 @@ export interface OpenedReview extends OpenedSubmission {
 
 /**
  * Why one stopped: `unavailable` when the mailbox would not give all of it (the owner's Builder collected it while it
- * was being read, or the connection dropped), so it may be tried again; `refused` when it is not one this Editor may
- * open, whatever is tried.
+ * was being read, or the connection dropped), so it may be tried again; `refused` when what the mailbox gave is not one
+ * this Editor may open. A refusal is `lasting` when it follows from the listed submission itself (its signed envelope,
+ * or its decrypted photos), so fetching it again cannot change it; any other may be a bad answer, and is tried again.
  */
-export type ReviewOpening = { ok: true; value: OpenedReview } | { ok: false; reason: 'unavailable' | 'refused'; problem: string };
+export type ReviewOpening =
+  | { ok: true; value: OpenedReview }
+  | { ok: false; reason: 'unavailable'; problem: string }
+  | { ok: false; reason: 'refused'; problem: string; lasting: boolean };
 
-const refused = (problem: string): ReviewOpening => ({ ok: false, reason: 'refused', problem });
+const refused = (problem: string, lasting = false): ReviewOpening => ({ ok: false, reason: 'refused', problem, lasting });
 
 export interface ReviewInput {
   /** The Editor's own invitation, as its link opened it. */
@@ -63,7 +67,7 @@ export async function openForReview(input: ReviewInput): Promise<ReviewOpening> 
   const { invitation, listed, message } = input;
   const mailboxId = invitation.mailboxId;
   const editor = invitation.grant.scope;
-  if (editor.role !== 'editor') return refused('This link is not an Editor’s.');
+  if (editor.role !== 'editor') return refused('This link is not an Editor’s.', true);
   const got = message.receipt;
   // Exactly the submission listed: a reader never takes one message's place for another's.
   if (
@@ -74,10 +78,13 @@ export async function openForReview(input: ReviewInput): Promise<ReviewOpening> 
     got.digest !== listed.digest
   )
     return refused('The mailbox answered with another message.');
-  const envelope = message.envelope;
-  if (envelope.context.kind !== 'submission') return refused('The message is not a submission.');
+  if (message.envelope.context.kind !== 'submission') return refused('The message is not a submission.');
+  const envelope = message.envelope as SubmissionEnvelope;
   const context = envelope.context;
-  if (context.mailboxId !== mailboxId || context.submissionId !== got.messageId) return refused('The submission is for another mailbox.');
+  // The very envelope listed: what follows from it alone holds however often it is fetched.
+  const exact = (await submissionDigest(envelope)) === listed.digest;
+  if (context.mailboxId !== mailboxId || context.submissionId !== got.messageId)
+    return refused('The submission is for another mailbox.', exact);
 
   const proof = message.signer;
   const writer = proof && (await verifyGrantDevice(invitation.owner.signingKey, mailboxId, proof.registration, proof.claim));
@@ -87,12 +94,12 @@ export async function openForReview(input: ReviewInput): Promise<ReviewOpening> 
 
   // In scope only for a brief the owner sealed into this Editor's own invitation, as it was issued.
   const brief = invitation.reviewing.find((b) => b.assignmentId === context.assignmentId && b.baseDigest === context.baseDigest);
-  if (!brief) return refused('The submission answers an assignment this link does not review.');
+  if (!brief) return refused('The submission answers an assignment this link does not review.', exact);
   const assignment = writer.scope.assignments.find((a) => a.assignmentId === context.assignmentId);
   const named = assignment?.reviewers.some(
     (r) => r.grantId === editor.grantId && r.generation === editor.generation && r.keyId === editor.keyId
   );
-  if (!assignment || !named) return refused('The site owner did not name this link to review the writer’s assignment.');
+  if (!assignment || !named) return refused('The site owner did not name this link to review the writer’s assignment.', exact);
   const sealedHere = envelope.wraps.some(
     (w) =>
       w.recipient.kind === 'grant' &&
@@ -100,10 +107,10 @@ export async function openForReview(input: ReviewInput): Promise<ReviewOpening> 
       w.recipient.generation === editor.generation &&
       w.recipient.keyId === editor.keyId
   );
-  if (!sealedHere) return refused('The submission is not sealed to this link.');
+  if (!sealedHere) return refused('The submission is not sealed to this link.', exact);
   const ownerKeyId = await recipientKeyId(invitation.owner.encryptionKey);
   const recipients = recipientsProblem(envelope, ownerKeyId, assignment);
-  if (recipients) return refused(recipients);
+  if (recipients) return refused(recipients, exact);
 
   // The writer's device signed exactly what was listed, before anything more is fetched for it.
   const verified = await verifySubmissionEnvelope(envelope, writer.deviceKey);
@@ -144,7 +151,7 @@ export async function openForReview(input: ReviewInput): Promise<ReviewOpening> 
   for (const a of opened.value.attachments) {
     const header = pictureHeader(a.bytes, a.mediaType);
     if (!header || header === 'animated' || header.width * header.height * header.frames > MAX_ATTACHMENT_PIXELS)
-      return refused(`${a.name} is not a picture this page can show.`);
+      return refused(`${a.name} is not a picture this page can show.`, true);
   }
   return { ok: true, value: { ...opened.value, brief, writer } };
 }
