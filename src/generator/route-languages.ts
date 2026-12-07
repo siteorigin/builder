@@ -468,7 +468,12 @@ export const collectionVersionsOf = (state: ProjectState): Record<string, Collec
  * links, in its head and in the sitemap alike, as pageAlternates has them for a page: the versions search engines may
  * list, then `x-default` naming the one in the site's language when that one is among them.
  */
-export function collectionAlternates(state: ProjectState, key: string): CollectionVersion[] {
+export function collectionAlternates(
+  state: ProjectState,
+  key: string,
+  /** The site's translation sets, when a caller asking for many keys has worked them out once (the sitemap). */
+  versionsOf: () => Record<string, CollectionVersion[]> = () => collectionVersionsOf(state)
+): CollectionVersion[] {
   const [kind, id] = [key.slice(0, key.indexOf(':')), key.slice(key.indexOf(':') + 1)];
   // One that is linked to nothing names nothing: the site's versions are not worked out for it.
   const found = kind === 'entry' ? findEntry(state, id) : undefined;
@@ -479,7 +484,7 @@ export function collectionAlternates(state: ProjectState, key: string): Collecti
       ? !!found && !!translationGroup(found.entry)
       : Object.hasOwn(state.collections ?? {}, collectionId) && !!translationGroup(state.collections[collectionId].settings);
   if (!linked) return [];
-  const versions = collectionVersionsOf(state);
+  const versions = versionsOf();
   const all = Object.hasOwn(versions, key) ? versions[key] : undefined;
   if (!all) return [];
   const searchable = (v: CollectionVersion) => {
