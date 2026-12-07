@@ -5,6 +5,8 @@ import {
   LockOpen,
   ArrowDown,
   Repeat,
+  ArrowLeft,
+  ArrowRight,
   ArrowUp,
   BookmarkPlus,
   Download,
@@ -53,6 +55,7 @@ import { copyPasteItems } from '../CopyPaste';
 import { copySelection, pasteFromMenu } from '../../lib/clipboard';
 import { askAiHint } from '../../lib/ask-ai-key';
 import { keys } from './shortcut-text';
+import { moveWords, type MoveAxis } from './move-direction';
 import { chromeLabel, siblings } from './SelectionChrome';
 
 /** What openCanvasContextMenu reaches in the canvas, bound for the render that calls it. */
@@ -67,6 +70,8 @@ export interface ContextMenuContext {
   startTextEditFromChrome: (ref: ElementRef) => void;
   canEditTextFromChrome: (ref: ElementRef) => boolean;
   announcedMove: (move: () => Promise<unknown>) => Promise<void>;
+  /** Which way the selection's siblings sit on the page being previewed: what its Move commands are called. */
+  moveAxis: MoveAxis;
 }
 
 export function openCanvasContextMenu(
@@ -77,8 +82,19 @@ export function openCanvasContextMenu(
   trigger?: HTMLElement,
   focusLast?: boolean
 ) {
-  const { state, mode, devMode, definitionMode, menu, wrapRef, canvasRef, startTextEditFromChrome, canEditTextFromChrome, announcedMove } =
-    ctx;
+  const {
+    state,
+    mode,
+    devMode,
+    definitionMode,
+    menu,
+    wrapRef,
+    canvasRef,
+    startTextEditFromChrome,
+    canEditTextFromChrome,
+    announcedMove,
+    moveAxis
+  } = ctx;
   if (!ref || !state) return;
   const t = structuralTarget(ref);
   // Elements and basic elements, and a section together with its content: the same as Layers and the inspector.
@@ -189,20 +205,16 @@ export function openCanvasContextMenu(
               ...(reorderable || !locked || (create && !fixed) ? [{ separator: true }] : []),
               ...(reorderable
                 ? [
-                    {
-                      label: 'Move up',
-                      icon: <ArrowUp />,
-                      shortcut: keys('⇧⌘↑'),
-                      disabled: sib!.index === 0,
-                      onSelect: on(() => announcedMove(() => moveSelection(-1)))
-                    },
-                    {
-                      label: 'Move down',
-                      icon: <ArrowDown />,
-                      shortcut: keys('⇧⌘↓'),
-                      disabled: sib!.index >= sib!.count - 1,
-                      onSelect: on(() => announcedMove(() => moveSelection(1)))
-                    }
+                    ...([-1, 1] as const).map((dir) => {
+                      const { label, arrow } = moveWords(moveAxis, dir);
+                      return {
+                        label,
+                        icon: { up: <ArrowUp />, down: <ArrowDown />, left: <ArrowLeft />, right: <ArrowRight /> }[arrow],
+                        shortcut: keys(dir < 0 ? '⇧⌘↑' : '⇧⌘↓'),
+                        disabled: dir < 0 ? sib!.index === 0 : sib!.index >= sib!.count - 1,
+                        onSelect: on(() => announcedMove(() => moveSelection(dir)))
+                      };
+                    })
                   ]
                 : []),
               ...(wraps.length ? [...(reorderable ? [{ separator: true }] : []), ...wraps, { separator: true }] : []),

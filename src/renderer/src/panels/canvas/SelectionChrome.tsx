@@ -3,6 +3,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   Lock,
   ArrowDown,
+  ArrowLeft,
+  ArrowRight,
   ArrowUp,
   Box,
   Check,
@@ -26,6 +28,7 @@ import { findParent } from '@engine/tree';
 import { treeFor } from '@shared/model';
 import type { ElementRef, ProjectState } from '@shared/types';
 import { refKey } from '@shared/types';
+import { moveWords, type MoveAxis } from './move-direction';
 import { getState, setState, useStore } from '../../store';
 import { boundaryOf, itemStep, refLabel, resolveRef, stepItem } from '@shared/model';
 import { CHIP_H, chipLeft } from '../../lib/chip-place';
@@ -245,6 +248,7 @@ export function SelectionChip({
   repeatsLabel,
   item,
   sib,
+  axis,
   canMove,
   editing,
   onMore,
@@ -269,6 +273,8 @@ export function SelectionChip({
   repeatsLabel: string;
   item: ReturnType<typeof itemStep>;
   sib: { index: number; count: number } | null;
+  /** Which way the siblings sit on the page being previewed: what Move up and Move down are called. */
+  axis: MoveAxis;
   canMove: boolean;
   editing: boolean;
   onMore: (el: HTMLElement, focusLast?: boolean) => void;
@@ -597,21 +603,23 @@ export function SelectionChip({
       {(canReorder || canEdit) && <span className="chip-sep" aria-hidden="true" />}
       {canReorder && (
         <>
-          <Tooltip label="Move up" shortcut="moveUp" state={canUp ? undefined : upWhy}>
-            <button className="icon-btn" aria-label="Move up" aria-disabled={!canUp || undefined} onClick={guard(canUp, () => onMove(-1))}>
-              <ArrowUp />
-            </button>
-          </Tooltip>
-          <Tooltip label="Move down" shortcut="moveDown" state={canDown ? undefined : downWhy}>
-            <button
-              className="icon-btn"
-              aria-label="Move down"
-              aria-disabled={!canDown || undefined}
-              onClick={guard(canDown, () => onMove(1))}
-            >
-              <ArrowDown />
-            </button>
-          </Tooltip>
+          {([-1, 1] as const).map((dir) => {
+            const { label, arrow } = moveWords(axis, dir);
+            const ok = dir < 0 ? canUp : canDown;
+            const Arrow = { up: ArrowUp, down: ArrowDown, left: ArrowLeft, right: ArrowRight }[arrow];
+            return (
+              <Tooltip
+                key={dir}
+                label={label}
+                shortcut={dir < 0 ? 'moveUp' : 'moveDown'}
+                state={ok ? undefined : dir < 0 ? upWhy : downWhy}
+              >
+                <button className="icon-btn" aria-label={label} aria-disabled={!ok || undefined} onClick={guard(ok, () => onMove(dir))}>
+                  <Arrow />
+                </button>
+              </Tooltip>
+            );
+          })}
         </>
       )}
       {canEdit && (
