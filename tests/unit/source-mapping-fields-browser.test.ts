@@ -202,6 +202,10 @@ describe.skipIf(!browserInstalled)(
       const { page, errors } = await open(project({ title: 'name', bodyFormat: 'text' }));
       const format = page.getByLabel('Text is written in');
       expect(await format.locator('option:checked').textContent()).toBe('Plain text');
+      await page.evaluate((r) => ((globalThis as unknown as { __results: unknown[] }).__results = [r]), {
+        ok: false,
+        message: '“Projects source” could not be tested: the source could not be read.'
+      });
       await page.getByTestId('source-test').click();
       await expect.poll(() => page.evaluate('window.__tested.length')).toBe(1);
       const tested = (await page.evaluate('window.__tested')) as Array<{ mapping?: Record<string, unknown> }>;

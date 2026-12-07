@@ -182,8 +182,8 @@ describe('saving a source’s settings in the editor', () => {
       c.openingKey!
     );
     expect(header).toMatchObject({ ok: false, message: expect.stringMatching(/^The source “Team API” could not be tested: Authorization carries/) });
-    // Refused by the operation's own shape, too.
-    const shapeless = await c.testSource(draft({ adapter: 'carrier-pigeon' as SourceSettingsDraft['adapter'] }), c.openingKey!);
+    // Refused by the operation's own shape, too, before its name is read.
+    const shapeless = await c.testSource(draft({ removal: 'shred' as SourceSettingsDraft['removal'] }), c.openingKey!);
     expect(shapeless).toMatchObject({ ok: false, message: expect.stringMatching(/^The source could not be tested: /) });
     // Save tests first, so it says the same.
     expect(await c.saveSource(draft({ config: { url: 'not-a-url' } }), c.openingKey!)).toEqual({
