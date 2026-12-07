@@ -907,6 +907,8 @@ export class LiveHostManager {
         this.roomFacts(run, frame);
         if (run.phase === 'stopping') return;
         this.armExpiry(run);
+        // A room given more time may let a viewer in that the last roster found out of time (#4324).
+        if (conn.stage === 'host') this.tellViewers(run, conn);
         return this.publish();
       }
       case 'preview:request':
@@ -2356,7 +2358,10 @@ export class LiveHostManager {
       if (typeof guest === 'string') return guest;
       if (current.kicked.has(guest.guestId)) return 'That guest has been removed from the live session.';
       // Let in already, by a command the relay has not answered yet: a second would leave the host deciding one role
-      // and the relay holding the other.
+      // and the relay holding the other. One whose end of access had passed by the time it got there was refused, and
+      // the guest is still waiting: it is let in afresh.
+      const sent = guest.status === 'pending' ? current.grants.get(guest.guestId) : undefined;
+      if (sent && !checkGuestExpiry(sent.guestExpiresAt, room.expiresAt, now).ok) current.grants.delete(guest.guestId);
       if (guest.status !== 'pending' || current.grants.has(guest.guestId)) return 'That guest has already been let in.';
       if (!isRole(role)) return 'Choose a role for the guest.';
       const until = checkGuestExpiry(guestExpiresAt ?? null, room.expiresAt, now);
@@ -2366,10 +2371,13 @@ export class LiveHostManager {
   }
 
   decline(run: unknown, guestId: unknown): LiveCommandResult {
-    return this.command(run, (_run, room) => {
+    return this.command(run, (current, room) => {
       const guest = this.guest(room, guestId);
       if (typeof guest === 'string') return guest;
-      if (guest.status !== 'pending') return 'That guest has already been let in; remove them instead.';
+      // Let in by a command the relay has not answered yet counts as let in: the relay would refuse a decline after it,
+      // and taking the room back lets the guest in again.
+      if (guest.status !== 'pending' || current.grants.has(guest.guestId))
+        return 'That guest has already been let in; remove them instead.';
       return { type: 'guest:decline', guestId: guest.guestId };
     });
   }

@@ -1,10 +1,11 @@
 import './RemoteViewer.css';
-import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { CircleAlert, Hourglass, LogOut, MessageSquare, Radio, RefreshCw } from 'lucide-react';
 import type { GuestNotes, LiveNote } from '@shared/live/notes';
 import { NOTE_TEXT_MAX } from '@shared/live/notes';
 import { MAX_VIEWPORT_WIDTH, MIN_VIEWPORT_WIDTH } from '@shared/live/limits';
 import { externalLink } from '@shared/links';
+import { readablePath } from '@shared/routes';
 import { api, getState, keepUnsent, memoryRelease, setState, toast, useStore } from './store';
 import { readsProject } from '@shared/live/roles';
 import { acceptMessage, newSessionId, postToFrame } from './lib/bridge';
@@ -111,6 +112,8 @@ function ViewerBar({ follow, onFollow }: { follow: boolean; onFollow: (follow: b
 const newSession = newSessionId;
 /** How long a loaded page has to say it is ready before it is shown as it is. */
 const REVEAL_MS = 1500;
+/** The page an address is for, as the preview's bridge names it (shownPath). */
+const pathOf = (address: string) => readablePath(new URL(address).pathname);
 
 /** The address `path` has in the preview at `base`: only a path within it, never another site's. */
 export function viewerAddress(base: string, path: string | null): string {
@@ -178,11 +181,12 @@ function ViewerPreview({ follow, onPath }: { follow: boolean; onPath: (path: str
     path.current = hostPath;
     setSession(newSession());
   }, [follow, hostPath]);
-  // A frame taking another's place is loading the page it is sent to: a note left before it says so is on that one.
-  useEffect(() => {
+  // A frame taking another's place is loading the page it is sent to: a note left before it says so is on that one. It
+  // is hidden before it is painted, whatever the frame before it showed.
+  useLayoutEffect(() => {
     setLoaded(false);
     unreveal();
-    onPath(path.current);
+    onPath(src ? pathOf(src) : path.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session, base]);
   useEffect(() => {

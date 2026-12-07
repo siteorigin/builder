@@ -840,10 +840,43 @@ describe('guests’ editor calls', () => {
     void run;
   });
 
+  it('tells a viewer there throughout what the preview is doing once the host has taken the room back (#4324)', async () => {
+    const h = editor();
+    h.env.snapshot = { ...SNAPSHOT, runtime: { state: 'error' } };
+    const { socket, roomId } = await letIn(h, 'viewer');
+    socket.drop(1006);
+    // Fixed while the host was away: the viewer, still there, heard nothing of it.
+    h.env.snapshot = { ...SNAPSHOT, runtime: { state: 'ready' } };
+    const next = await until(() => h.sockets[1], 'the reconnect');
+    next.open();
+    next.receive({ type: 'host:challenge', roomId, nonce: newNonce() });
+    await until(() => sentOf(next, 'host:proof'), 'the proof');
+    next.receive(ready(roomId));
+    next.receive(roster('viewer'));
+    expect(next.sent.filter((f) => f.type === 'rpc:event' && f.event === 'runtime:status' && 'guestId' in f)).toEqual([
+      { type: 'rpc:event', event: 'runtime:status', payload: { state: 'ready' }, guestId: 'g1' }
+    ]);
+  });
+
+  it('tells a viewer let in at the end of the room what the preview is doing once the room is given more time (#4324)', async () => {
+    const h = editor();
+    h.env.snapshot = { ...SNAPSHOT, runtime: { state: 'error' } };
+    const now = Date.now();
+    const o = await opened(h, [{ guestId: 'g1', displayName: 'Ann', status: 'pending' }], { expiresAt: now + 3_000 });
+    expect(h.manager.admit(o.run, 'g1', 'viewer')).toEqual({ ok: true });
+    o.socket.receive(roster('viewer'));
+    const told = () => o.socket.sent.filter((f) => f.type === 'rpc:event' && f.event === 'runtime:status' && 'guestId' in f);
+    // Too near the end for the host to count her in.
+    expect(told()).toEqual([]);
+    o.socket.receive({ type: 'room:state', startedAt: now, expiresAt: now + 3600_000, locked: false, now: Date.now() });
+    expect(told()).toEqual([{ type: 'rpc:event', event: 'runtime:status', payload: { state: 'error' }, guestId: 'g1' }]);
+  });
+
   it('lets in again, on taking the room back, a guest whose admission the relay never had', async () => {
     const h = editor();
     const o = await opened(h, [{ guestId: 'g1', displayName: 'Ann', status: 'pending' }]);
-    expect(h.manager.admit(o.run, 'g1', 'copy-editor')).toEqual({ ok: true });
+    const until30 = o.now + 30 * 60_000;
+    expect(h.manager.admit(o.run, 'g1', 'copy-editor', until30)).toEqual({ ok: true });
     o.socket.drop(1006);
     const next = await until(() => h.sockets[1], 'the reconnect');
     next.open();
@@ -853,9 +886,9 @@ describe('guests’ editor calls', () => {
     // The relay still has her waiting.
     next.receive({ type: 'room:roster', participants: [{ guestId: 'g1', displayName: 'Ann', status: 'pending' }] });
     expect(next.sent.filter((f) => f.type === 'guest:admit')).toEqual([
-      { type: 'guest:admit', guestId: 'g1', role: 'copy-editor', guestExpiresAt: null }
+      { type: 'guest:admit', guestId: 'g1', role: 'copy-editor', guestExpiresAt: until30 }
     ]);
-    next.receive(roster('copy-editor'));
+    next.receive(roster('copy-editor', until30));
     call(next, 'q1', 'project.snapshot');
     expect(await answerTo(next, 'q1')).toMatchObject({ ok: true });
   });
@@ -865,7 +898,9 @@ describe('guests’ editor calls', () => {
     const o = await opened(h, [{ guestId: 'g1', displayName: 'Ann', status: 'pending' }]);
     expect(h.manager.admit(o.run, 'g1', 'copy-editor')).toEqual({ ok: true });
     expect(h.manager.admit(o.run, 'g1', 'viewer')).toEqual({ ok: false, message: 'That guest has already been let in.' });
-    expect(o.socket.sent.filter((f) => f.type === 'guest:admit')).toHaveLength(1);
+    // Nor turned away: the relay would refuse it after the admission, and the host would still hold her let in.
+    expect(h.manager.decline(o.run, 'g1')).toEqual({ ok: false, message: 'That guest has already been let in; remove them instead.' });
+    expect(o.socket.sent.filter((f) => f.type === 'guest:admit' || f.type === 'guest:decline')).toHaveLength(1);
   });
 
   it('makes a collaborator’s edit with exactly the batch that was checked, naming the guest', async () => {

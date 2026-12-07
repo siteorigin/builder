@@ -1184,6 +1184,24 @@ describe('text the guest typed when the session ends without them (#1462)', () =
     expect(calls.snapshots).toHaveLength(asked);
   });
 
+  it('asks nothing more for an edit the host made once the guest is made a viewer while it waits for it (#4324)', async () => {
+    const events = await shown();
+    offs.push(...session.followRemote());
+    // Made at a revision the editor does not hold yet: the edit waits for it to come.
+    remoteApplyAnswer = { ...APPLIED, revision: 12 };
+    const applying = store.api.project.apply(
+      { operations: [{ type: 'page.update', pageId: home, noindex: true }] },
+      { opening: 'remote:join-1', label: 'Hide Home from search' }
+    );
+    await flush();
+    const asked = calls.snapshots.length;
+    emit('remote:state', admitted({ role: 'viewer' }));
+    expect(await applying).toMatchObject({ ok: false, error: { code: 'CANCELLED', message: expect.stringMatching(/made you a viewer/) } });
+    await flush();
+    expect(calls.snapshots).toHaveLength(asked);
+    void events;
+  });
+
   it('goes on showing the host’s preview to a viewer made an editor until the project comes (#4324)', async () => {
     const events = listen();
     // A viewer is answered nothing, as the main process answers it (it never asks the host).

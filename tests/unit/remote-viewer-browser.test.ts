@@ -183,8 +183,10 @@ describe.skipIf(!browserInstalled)('a viewer’s window in a live session (#4324
     await page.route(`${PREVIEW}/**`, async (route) => {
       const path = new URL(route.request().url()).pathname;
       previewLoads.push(path);
-      // A page the preview takes its time over.
+      // A page the preview takes its time over; one with no bridge (a page the preview could not serve as the site).
       if (path.startsWith('/slow')) await new Promise((r) => setTimeout(r, 3000));
+      if (path.startsWith('/plain'))
+        return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><h1>Plain ${path}</h1>` });
       return route.fulfill({ contentType: 'text/html; charset=utf-8', body: PREVIEW_PAGE(path) });
     });
     await page.route(`${SITE}/**`, (route) => {
@@ -346,10 +348,21 @@ describe.skipIf(!browserInstalled)('a viewer’s window in a live session (#4324
       const unsent = await page.evaluate(() =>
         (globalThis as unknown as { __store: { getState(): { unsentTexts: Array<Record<string, unknown>> } } }).__store
           .getState()
-          .unsentTexts.map(({ label, text, why, project }) => ({ label, text, why, project }))
+          .unsentTexts.map(({ label, text, why, project, uncertain }) => ({ label, text, why, project, uncertain }))
       );
       expect(unsent).toEqual(
-        kept ? [{ label: 'Note', text: 'The map pin is in the wrong street', why: ending.message, project: 'Harbour Lane Studio' }] : []
+        // Never sent, it is known not to have arrived.
+        kept
+          ? [
+              {
+                label: 'Note',
+                text: 'The map pin is in the wrong street',
+                why: ending.message,
+                project: 'Harbour Lane Studio',
+                uncertain: undefined
+              }
+            ]
+          : []
       );
     });
 
@@ -382,6 +395,19 @@ describe.skipIf(!browserInstalled)('a viewer’s window in a live session (#4324
     expect(await noteLabel()).toBe('Leave a note on this page (/slow)');
     // Past the time the page before it had to say it was ready: the one still loading is not shown for it.
     await page.waitForTimeout(1800);
+    expect(await page.locator('.remote-viewer-loading').count()).toBe(1);
+    await page.locator('.remote-viewer-stage iframe.shown').waitFor({ timeout: 5000 });
+  });
+
+  it('never shows a page still on its way for the page before it, which never said it was ready', async () => {
+    await open(admitted(), hostAt('/plain'));
+    await expect.poll(() => previewLoads).toEqual(['/plain']);
+    expect(await noteLabel()).toBe('Leave a note on this page (/plain)');
+    // Loaded, it would be shown in a moment for want of a bridge: the host moves on first.
+    await page.waitForTimeout(400);
+    await hostMoves('/slow');
+    await expect.poll(noteLabel).toBe('Leave a note on this page (/slow)');
+    await page.waitForTimeout(1600);
     expect(await page.locator('.remote-viewer-loading').count()).toBe(1);
     await page.locator('.remote-viewer-stage iframe.shown').waitFor({ timeout: 5000 });
   });
