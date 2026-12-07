@@ -2110,7 +2110,7 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/e2e/export.mjs', kind: 'e2e', step: 'a bundled font chosen by name really ships' },
       { test: 'tests/unit/fonts.test.ts', kind: 'unit' },
       { test: 'tests/unit/bundled-fonts.test.ts', kind: 'unit' },
-      { test: 'tests/e2e/colors.mjs', kind: 'e2e', step: 'a text style of your own opens in the Text styles list' },
+      { test: 'tests/e2e/colors.mjs', kind: 'e2e', step: 'a text style of your own opens in Text' },
       { test: 'tests/unit/type-scale.test.ts', kind: 'unit' }
     ]
   },

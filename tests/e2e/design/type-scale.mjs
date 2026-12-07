@@ -112,7 +112,7 @@ await frame.locator('h1').first().waitFor({ timeout: 120000 });
 await pause(1500);
 await showRightPanel(win, 'styles');
 await pause(600);
-const jump = win.locator(`${PANEL} .insp-jump button`, { hasText: /^Text$/ });
+const jump = win.locator(`${PANEL} [role="tab"]`, { hasText: /^Text$/ });
 if (await jump.count()) await jump.first().click();
 await pause(500);
 

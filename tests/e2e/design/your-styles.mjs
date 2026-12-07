@@ -1,4 +1,4 @@
-// Design capture for Your styles, the last section of Site styles (CustomTokens.tsx). Opt-in only, never part
+// Design capture for Your styles, the Yours tab of Site styles (CustomTokens.tsx). Opt-in only, never part
 // of `npm run test:e2e`:
 //
 //   npm run build && DESIGN_CAPTURE=1 [DESIGN_CAPTURE_DIR=/abs/out] node tests/e2e/design/your-styles.mjs
@@ -22,8 +22,11 @@ mkdirSync(OUT, { recursive: true });
 const WORK = realpathSync(mkdtempSync(join(tmpdir(), 'so-design-yours-')));
 const THEMES = ['light', 'dark'];
 const PANEL = '#dock-panel-styles';
-const SCROLLER = `${PANEL} .panel-body`;
+// The scroller shown: Site styles' tabs each scroll on their own, and only the chosen one is drawn.
+const SCROLLER = `${PANEL} .panel-body:not([hidden])`;
 const SECTION = `${PANEL} .ss-custom`;
+// Where Your styles starts: its tab's top.
+const TOP = `${PANEL} :is(.section:has(.ss-custom), .ss-custom)`;
 
 const app = await electron.launch({
   args: ['.'],
@@ -98,8 +101,26 @@ const mustApply = async (operations, label) => {
   await pause(900);
 };
 const openYours = async () => {
-  await win.locator(`${PANEL} .insp-jump button`, { hasText: 'Yours' }).click();
+  await win.locator(`${PANEL} :is(.insp-jump button, [role="tab"])`, { hasText: /^Yours$/ }).click();
   await pause(500);
+};
+const form = win.locator(`${SECTION} .ss-new-style`);
+/** The new-style form, opened from Add style when it is not already showing. */
+const openForm = async () => {
+  if (await form.isVisible().catch(() => false)) return;
+  await win.locator(`${SECTION} .ss-custom-add`).first().click();
+  await form.waitFor({ state: 'visible', timeout: 3000 });
+  await pause(200);
+};
+/** Close the form, where it can be closed; otherwise leave it empty. */
+const closeForm = async () => {
+  const cancel = form.getByRole('button', { name: 'Cancel' });
+  if (await cancel.isVisible().catch(() => false)) await cancel.click();
+  else {
+    await form.getByLabel('Value').fill('');
+    await form.getByLabel('Name').fill('');
+  }
+  await pause(200);
 };
 const blur = () => win.evaluate(() => document.activeElement?.blur());
 
@@ -117,7 +138,11 @@ await pause(600);
 // ---- None yet: the section as a new author first opens it ----
 await openYours();
 await blur();
-await shot('empty', `${SECTION} .ss-new-style`, { before: () => scrollToEl(`${PANEL} .section:has(.ss-custom)`, 70) });
+await shot('empty', SECTION, { before: () => scrollToEl(TOP, 70) });
+await openForm();
+await blur();
+await shot('empty-form', `${SECTION} .ss-new-style`, { themes: ['light'], before: () => scrollToEl(TOP, 70) });
+await closeForm();
 
 // ---- One of each common kind, a very long name, a link, and one in use ----
 await mustApply(
@@ -150,15 +175,15 @@ if (rows !== 7) throw new Error(`expected 7 of your styles, found ${rows}`);
 const seaRow = win.locator(`${SECTION} .ss-custom-row[data-token-id="color.custom-sea-glass"]`);
 if (/Not used/.test(await seaRow.innerText())) throw new Error('the colour meant to be in use reports no uses');
 
-await shot('rows', `${SECTION} .ss-custom-row`, { before: () => scrollToEl(`${PANEL} .section:has(.ss-custom)`, 70) });
-await shot('rows-end', `${SECTION} .ss-new-style`, { before: () => scrollToEl(`${SECTION} .ss-new-style`, 520) });
+await shot('rows', `${SECTION} .ss-custom-row`, { before: () => scrollToEl(TOP, 70) });
+await shot('rows-end', `${SECTION} .ss-custom-row`, { before: () => scrollTo(1e6) });
 
 // ---- Hover on a row: what the pointer reveals ----
 await shot('row-hover', `${SECTION} .ss-custom-row`, {
   themes: ['light'],
   hover: true,
   before: async () => {
-    await scrollToEl(`${PANEL} .section:has(.ss-custom)`, 70);
+    await scrollToEl(TOP, 70);
     await pause(100);
     const b = await win.locator(`${SECTION} .ss-custom-row[data-token-id="space.custom-card-gap"]`).boundingBox();
     await win.mouse.move(b.x + b.width / 2, b.y + 14);
@@ -179,7 +204,7 @@ if ((await toggleOf('color.custom-sea-glass').getAttribute('aria-expanded')) ===
 await pause(200);
 
 // ---- The new-style form, part filled, filled, and refusing a colour ----
-const form = win.locator(`${SECTION} .ss-new-style`);
+await openForm();
 await form.getByLabel('Name').fill('Highlight');
 await pause(150);
 await blur();
@@ -195,12 +220,10 @@ await shot('form-refused', `${SECTION} .ss-new-style .field-error`, {
   themes: ['light'],
   before: () => scrollToEl(`${SECTION} .ss-new-style`, 300)
 });
-await form.getByLabel('Value').fill('');
-await form.getByLabel('Name').fill('');
-await pause(150);
+await closeForm();
 
 // ---- Keyboard focus on a row's first control ----
-await scrollToEl(`${PANEL} .section:has(.ss-custom)`, 70);
+await scrollToEl(TOP, 70);
 await win.locator(`${SECTION} .ss-custom-row[data-token-id="space.custom-card-gap"] :is(input, button)`).first().focus();
 await win.keyboard.press('Tab');
 await win.keyboard.press('Shift+Tab');
@@ -229,7 +252,7 @@ await pause(200);
 // ---- Removing an unused style at once: what answers it, with the way back ----
 await win.locator(rowOf('radius.custom-soft-corners')).getByRole('button', { name: 'Remove Soft corners' }).click();
 await pause(400);
-await shot('removed', '.toast', { themes: ['light'], whole: true, before: () => scrollToEl(`${PANEL} .section:has(.ss-custom)`, 70) });
+await shot('removed', '.toast', { themes: ['light'], whole: true, before: () => scrollToEl(TOP, 70) });
 await win.locator('.toast').getByRole('button', { name: 'Undo' }).click();
 await pause(900);
 if ((await win.locator(`${SECTION} .ss-custom-row`).count()) !== 7) throw new Error('Undo did not bring the removed style back');
@@ -244,8 +267,8 @@ await win.mouse.move(box.x + 400, box.y + 200, { steps: 8 });
 await win.mouse.up();
 await pause(500);
 console.log('narrow dock width', (await win.locator('.dock').boundingBox()).width);
-await shot('narrow', `${SECTION} .ss-custom-row`, { before: () => scrollToEl(`${PANEL} .section:has(.ss-custom)`, 70) });
-await shot('narrow-end', `${SECTION} .ss-new-style`, { themes: ['light'], before: () => scrollToEl(`${SECTION} .ss-new-style`, 520) });
+await shot('narrow', `${SECTION} .ss-custom-row`, { before: () => scrollToEl(TOP, 70) });
+await shot('narrow-end', `${SECTION} .ss-custom-row`, { themes: ['light'], before: () => scrollTo(1e6) });
 await toggleOf('font.custom-quote-font').click();
 await pause(250);
 await blur();
@@ -257,6 +280,7 @@ await toggleOf('font.custom-quote-font').click();
 await pause(200);
 
 // ---- A style just added: it lands among its kind, brought into view and marked for a moment ----
+await openForm();
 await scrollToEl(`${SECTION} .ss-new-style`, 520);
 await form.getByLabel('Name').fill('Highlight');
 await form.getByLabel('Value').fill('#f4d35e');
@@ -265,20 +289,29 @@ await win.locator(`${SECTION} .ss-custom-row.fresh`).waitFor({ timeout: 3000 });
 await pause(500);
 await shot('added', `${SECTION} .ss-custom-row.fresh`, { themes: ['light'] });
 
-// ---- A style added where showing it would take Name out of view: named beside the form instead ----
+// ---- A style added in a short window, where the list and the form can't both show ----
 await win.setViewportSize({ width: 1440, height: 460 });
 await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 460, deviceScaleFactor: 2, mobile: false });
 await pause(400);
+await openForm();
 await scrollToEl(`${SECTION} .ss-new-style`, 160);
 await form.getByLabel('Name').fill('Footer ink');
 await form.getByLabel('Value').fill('#1c2742');
 await form.getByRole('button', { name: /Add style/ }).click();
-await pause(600);
-await shot('added-away', `${SECTION} .ss-new-added .link-btn`, { themes: ['light'] });
-await form.getByRole('button', { name: 'Show it' }).click();
 await pause(900);
-if (await win.locator(`${SECTION} .ss-new-added`).count()) throw new Error('Show it left its note up after showing the style');
-await shot('shown', `${SECTION} .ss-custom-row.fresh`, { themes: ['light'] });
+await shot('added-short', `:is(${SECTION} .ss-new-added .link-btn, ${SECTION} .ss-custom-row.fresh)`, { themes: ['light'] });
+// A form that stays open names a style that landed out of view beside it, with a way to it.
+if (
+  await win
+    .locator(`${SECTION} .ss-new-added .link-btn`)
+    .isVisible()
+    .catch(() => false)
+) {
+  await form.getByRole('button', { name: 'Show it' }).click();
+  await pause(900);
+  if (await win.locator(`${SECTION} .ss-new-added`).count()) throw new Error('Show it left its note up after showing the style');
+  await shot('shown', `${SECTION} .ss-custom-row.fresh`, { themes: ['light'] });
+}
 
 await app.close();
 rmSync(WORK, { recursive: true, force: true });

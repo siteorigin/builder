@@ -418,7 +418,7 @@ await win.locator('.dock').waitFor();
 const dockWidth = (await win.locator('.dock').boundingBox()).width;
 await setDockWidth(460);
 await win.locator('#dock-panel-styles .ss-color').first().waitFor();
-const jump = win.locator('#dock-panel-styles .insp-jump button', { hasText: 'Colors' });
+const jump = win.locator('#dock-panel-styles [role="tab"]', { hasText: 'Colors' });
 if (await jump.isVisible().catch(() => false)) await jump.click();
 await pause(600);
 // Down to the palette's contrast verdict, so the dock is the subject and the canvas the proof.

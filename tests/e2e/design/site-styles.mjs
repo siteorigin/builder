@@ -24,7 +24,10 @@ mkdirSync(OUT, { recursive: true });
 const WORK = realpathSync(mkdtempSync(join(tmpdir(), 'so-design-styles-')));
 const THEMES = ['light', 'dark'];
 const PANEL = '#dock-panel-styles';
-const SCROLLER = `${PANEL} .panel-body`;
+// The scroller shown: each of Site styles' tabs scrolls on its own, and only the chosen one is drawn.
+const SCROLLER = `${PANEL} .panel-body:not([hidden])`;
+const TABS = ['Basics', 'Colors', 'Text', 'Buttons', 'Layout', 'Motion', 'Yours'];
+const tabOf = (name) => win.locator(`${PANEL} :is(.insp-jump button, [role="tab"])`, { hasText: new RegExp(`^${name}$`) });
 
 const app = await electron.launch({
   args: ['.'],
@@ -80,6 +83,22 @@ async function shot(state, check, { themes = THEMES, whole = false, before } = {
 }
 
 const scrollTo = (top) => win.evaluate(([sel, t]) => (document.querySelector(sel).scrollTop = t), [SCROLLER, top]);
+/** Choose a section from the strip under the column's head. */
+const showTab = async (name) => {
+  await tabOf(name).click();
+  await pause(450);
+};
+/** Show the tab whose panel holds `sel`, when the sections are tabs. */
+const reveal = async (sel) => {
+  const tab = await win.evaluate(
+    (s) => document.querySelector(s)?.closest('[role="tabpanel"]')?.getAttribute('aria-labelledby') ?? null,
+    sel
+  );
+  if (tab && (await win.locator(`#${tab}`).getAttribute('aria-selected')) !== 'true') {
+    await win.locator(`#${tab}`).click();
+    await pause(400);
+  }
+};
 
 /** Capture the whole panel as consecutive screens, `{state}-01`, `{state}-02`, ... per theme. */
 async function scrollShots(state, themes = THEMES) {
@@ -125,10 +144,25 @@ await pause(600);
 await shot('context', PANEL, { whole: true });
 await shot('rest', PANEL, { before: () => scrollTo(0) });
 
-// ---- Every section open, the whole panel screen by screen ----
+// ---- Each section as its link or tab in the strip shows it ----
+for (const name of TABS) {
+  if (!(await tabOf(name).count())) continue;
+  await showTab(name);
+  await shot(`tab-${name.toLowerCase()}`, PANEL, { themes: name === 'Yours' ? THEMES : ['light'] });
+}
+await showTab('Basics');
+await scrollTo(0);
+
+// ---- Every section open, the whole panel screen by screen (tab by tab, when the sections are tabs) ----
 await expandAll();
-const screens = await scrollShots('all');
-console.log(`all: ${screens} screens per theme`);
+if (await win.locator(`${PANEL} [role="tabpanel"]`).count()) {
+  for (const name of TABS) {
+    if (!(await tabOf(name).count())) continue;
+    await showTab(name);
+    console.log(`all-${name.toLowerCase()}: ${await scrollShots(`all-${name.toLowerCase()}`, ['light'])} screens`);
+  }
+  await showTab('Basics');
+} else console.log(`all: ${await scrollShots('all', ['light'])} screens`);
 
 // ---- Site styles changed from the theme: a brand colour, a linked colour and a heading size ----
 const seeded = await apply(
@@ -148,6 +182,7 @@ await shot('changed', PANEL, { before: () => scrollTo(0) });
 await scrollShots('changed-all', ['light']);
 
 // ---- The changes reviewed, a text style open, and a linked colour's details ----
+await showTab('Basics');
 const review = win.locator(`${PANEL} button`, { hasText: /^Review/ }).first();
 if (await review.count()) {
   await review.click();
@@ -157,6 +192,7 @@ if (await review.count()) {
 }
 const h1 = win.locator(`${PANEL} .ss-text-toggle`, { hasText: 'Heading 1' }).first();
 if (await h1.count()) {
+  await showTab('Text');
   await h1.click();
   await pause(300);
   const top = await win.evaluate(
@@ -172,6 +208,7 @@ if (await h1.count()) {
 }
 const linked = win.locator(`${PANEL} .ss-disclose[aria-label^="Keyboard focus outline"]`).first();
 if (await linked.count()) {
+  await showTab('Colors');
   await linked.click();
   await pause(300);
   const top = await win.evaluate(
@@ -187,6 +224,7 @@ if (await linked.count()) {
 }
 
 // ---- Keyboard focus on a control in the panel ----
+await showTab('Basics');
 await scrollTo(0);
 await win.locator(`${PANEL} :is(button, input, select)`).first().focus();
 await win.keyboard.press('Tab');
@@ -196,6 +234,7 @@ await shot('focus', `${PANEL} :focus-visible`, { themes: ['light'] });
 
 /** Scroll the panel so `sel` sits `offset` pixels below its top edge, clear of the sticky header. */
 const scrollToEl = async (sel, offset = 120) => {
+  await reveal(sel);
   const top = await win.evaluate(
     ([s, scr, o]) => {
       const el = document.querySelector(s);
@@ -215,6 +254,7 @@ const mustApply = async (operations, label) => {
 
 // ---- The effect on the site: the whole window with the changes in place ----
 await win.evaluate(() => document.activeElement?.blur());
+await showTab('Basics');
 await shot('changed-context', PANEL, { whole: true, themes: ['light'], before: () => scrollTo(0) });
 
 // ---- A brand colour the button text cannot be read on: where it is set, and on the colour's own row ----
@@ -234,6 +274,7 @@ await shot('color-rows', `${PANEL} .ss-color[data-token-id="color.border"]`, {
 await mustApply([{ type: 'token.set', tokenId: 'color.border', value: null }], 'Design capture: plain border');
 
 // ---- Palette from brand, opened from its fold at the top of Colors ----
+await reveal(`${PANEL} [data-testid="ss-harmony-fold"]`);
 await win.locator(`${PANEL} [data-testid="ss-harmony-fold"] > summary`).click();
 await pause(300);
 await shot('palette-open', `${PANEL} .ss-harmony`, { before: () => scrollToEl(`${PANEL} [data-testid="ss-harmony-fold"]`, 110) });
@@ -251,6 +292,7 @@ await win.locator(`${PANEL} [data-testid="ss-harmony-fold"] > summary`).click();
       },
       [fold, open]
     );
+  await reveal(fold);
   if (await setOpen(true)) {
     await pause(300);
     await shot('scale-open', `${PANEL} .ss-scale-choices`, { before: () => scrollToEl(`${PANEL} .ss-scale`, 110) });
@@ -266,6 +308,7 @@ await win.locator(`${PANEL} [data-testid="ss-harmony-fold"] > summary`).click();
 {
   const shadows = win.locator(`${PANEL} .ss-group[aria-label="Shadows"] .ss-group-head .ss-css-toggle`);
   if (await shadows.count()) {
+    await showTab('Layout');
     await shadows.click();
     await pause(200);
     await shot('shadows-css', `${PANEL} .ss-group[aria-label="Shadows"] .ss-css-area`, {
@@ -296,8 +339,7 @@ await mustApply(
   [{ type: 'token.set', tokenId: 'color.accent', value: { token: 'color.custom-sea-glass' } }],
   'Design capture: use your own colour'
 );
-await win.locator(`${PANEL} .insp-jump button`, { hasText: 'Yours' }).click();
-await pause(500);
+await showTab('Yours');
 await shot('yours', `${PANEL} .ss-custom-row`, { before: () => scrollToEl(`${PANEL} .ss-custom`, 110) });
 const seaRow = win.locator(`${PANEL} .ss-custom-row[data-token-id="color.custom-sea-glass"]`);
 if (/Not used/.test(await seaRow.innerText())) throw new Error('the colour meant to be in use reports no uses');
@@ -313,6 +355,7 @@ await mustApply([{ type: 'token.set', tokenId: 'color.accent', value: null }], '
 // ---- Another theme applied, with the changes kept: the panel and the site ----
 await mustApply([{ type: 'theme.apply', themeId: 'foundation-alt' }], 'Design capture: switch theme');
 await pause(1500);
+await showTab('Basics');
 await shot('theme-alt', PANEL, { themes: ['light'], before: () => scrollTo(0) });
 await shot('theme-alt-context', PANEL, { whole: true, themes: ['light'], before: () => scrollTo(0) });
 await mustApply([{ type: 'theme.apply', themeId: 'foundation' }], 'Design capture: switch theme back');
@@ -329,7 +372,10 @@ if (box) {
   await win.mouse.up();
   await pause(500);
 }
+await showTab('Basics');
 await shot('narrow', PANEL, { before: () => scrollTo(0) });
+await showTab('Yours');
+await shot('narrow-yours', PANEL, { themes: ['light'], before: () => scrollTo(0) });
 
 // Put the theme's values back so a rerun starts clean.
 await apply(

@@ -446,7 +446,7 @@ describe.skipIf(!browserInstalled)('the right rail (#2965)', { timeout: 120_000 
     await expectShown({ dock: null, ai: false });
     // The same for Site styles: focus goes to its own button.
     await item('Site styles').click();
-    await page!.locator('#dock-panel-styles .insp-jump button').first().focus();
+    await page!.locator('#dock-panel-styles [role="tab"]').first().focus();
     await page!.keyboard.press('Meta+Shift+Backslash');
     await expectShown({ dock: null, ai: false });
     await expect

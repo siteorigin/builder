@@ -176,7 +176,7 @@ await apply(
 // ---- Site styles → Colors: the swatches as they sit in their rows ----
 await showRightPanel(win, 'styles');
 await pause(600);
-const jump = win.locator(`${STYLES} .insp-jump button`, { hasText: 'Colors' });
+const jump = win.locator(`${STYLES} [role="tab"]`, { hasText: 'Colors' });
 if (await jump.count()) await jump.first().click();
 await pause(500);
 const rowSel = (id) => `${STYLES} .ss-color:not(.compact)[data-token-id="${id}"]`;

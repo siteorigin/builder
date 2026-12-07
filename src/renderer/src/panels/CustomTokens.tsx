@@ -1,9 +1,9 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import type { ProjectState, TokenDef, TokenGroup } from '@shared/types';
 import { effectiveTokens } from '@engine/effective-tokens';
 import { cssVarTexts, darkBlocksKeep, literalTokenUses, tokenPropUsageCounts, tokenUsageCounts } from '@engine/tokens';
-import { followedText, linkOf, textMetrics, tokenVar } from '@shared/styles';
+import { followedText, isSafeCssValue, isTokenLength, linkOf, textMetrics, tokenVar } from '@shared/styles';
 import { applyOps, commitOps, toast, undoAction, useStore } from '../store';
 import { ColorPick, opacityWords, type ColorPreset } from '../components/ColorPick';
 import { ColorTextInput } from '../components/ColorTextInput';
@@ -16,10 +16,11 @@ import { usePreviewStack } from '../lib/editor-fonts';
 import { perfTimed } from '../lib/perf';
 
 /**
- * The project's own site styles: create, rename, change and remove them, with how many places use
- * each. Each style is a summary row (its sample, name, kind, value and whether it is used) that opens to edit, as
- * the Text styles list above does. Removing a used style asks for a replacement, or keeps its value where it is
- * used; any removal is answered with a notice carrying Undo.
+ * The project's own site styles, Site styles' Yours tab: create, rename, change and remove them, with how many places use
+ * each. The list comes first: each style is a summary row (its sample, name, kind, value and whether it is used) that
+ * opens to edit, as the Text styles list does. A new style is added from Add style, which opens a short form above the
+ * list; once added, the form closes and the new style's row is brought into view and focused. Removing a used style
+ * asks for a replacement, or keeps its value where it is used; any removal is answered with a notice carrying Undo.
  */
 const GROUPS: Array<{ group: TokenGroup; label: string; placeholder: string }> = [
   { group: 'color', label: 'Color', placeholder: '#2e8b57' },
@@ -32,6 +33,44 @@ const GROUPS: Array<{ group: TokenGroup; label: string; placeholder: string }> =
   { group: 'text', label: 'Text style', placeholder: '' }
 ];
 const groupLabel = (g: TokenGroup) => GROUPS.find((x) => x.group === g)?.label ?? g;
+/** A kind of style as a phrase in a sentence: "another text style", "another corner style". */
+const STYLE_NOUNS: Record<TokenGroup, string> = {
+  color: 'color',
+  space: 'spacing style',
+  container: 'page width',
+  radius: 'corner style',
+  shadow: 'shadow',
+  border: 'border',
+  font: 'font',
+  text: 'text style'
+};
+/**
+ * Why a typed value can't be a new style of its kind, said beside the field with a value that would do (the checks the
+ * project makes as it saves one); null when it can, or before anything is typed. Fonts and text styles are chosen, not
+ * typed.
+ */
+const valueProblem = (group: TokenGroup, value: string): string | null => {
+  const s = value.trim();
+  if (!s) return null;
+  if (group === 'color') return colorFieldProblem(value)?.message ?? null;
+  const shown = s.length > 40 ? `${s.slice(0, 40)}…` : s;
+  if (group === 'space' || group === 'container' || group === 'radius') {
+    const negative = group === 'space';
+    return isTokenLength(s, { negative }) && s.length <= 200 && isSafeCssValue(s)
+      ? null
+      : `"${shown}" is not a size. Use a ${negative ? '' : 'positive '}value such as 24px, 1.5rem, 50% or clamp(1rem, 2vw, 2rem).`;
+  }
+  if (group === 'shadow' || group === 'border') {
+    const example = GROUPS.find((x) => x.group === group)!.placeholder;
+    const property = group === 'shadow' ? 'box-shadow' : 'border';
+    // A border with no line style draws nothing (the shorthand sets it to none): one is asked for, or a style it follows.
+    const drawn = group === 'shadow' || /\b(solid|dashed|dotted|double|groove|ridge|inset|outset|none|hidden)\b|var\(/i.test(s);
+    return /^[0-9a-z.,%+\-*/ ()#]+$/i.test(s) && s.length <= 200 && isSafeCssValue(s) && CSS.supports(property, s) && drawn
+      ? null
+      : `"${shown}" isn't a ${group}. Write it as CSS, such as ${example}.`;
+  }
+  return null;
+};
 const groupOrder = (g: TokenGroup) => {
   const i = GROUPS.findIndex((x) => x.group === g);
   return i < 0 ? GROUPS.length : i;
@@ -70,21 +109,19 @@ const needs = (group: TokenGroup, label: string, value: string, canStart: boolea
   return group === 'color' ? 'Pick or type a color to add it' : group === 'font' ? 'Choose a font to add it' : 'Type a value to add it';
 };
 
-/** `away` is a style just added that landed out of view; `onShow` brings it into view. */
+/** The form Add style opens: a name first (the style's CSS variable is named from it), its kind, then its value. */
 function NewStyle({
   tokens,
   state,
   say,
   onAdded,
-  away,
-  onShow
+  onCancel
 }: {
   tokens: TokenDef[];
   state: ProjectState;
   say: (text: string) => void;
   onAdded: (id: string) => void;
-  away: TokenDef | null;
-  onShow: () => void;
+  onCancel: () => void;
 }) {
   const uid = useId();
   const nameRef = useRef<HTMLInputElement>(null);
@@ -106,6 +143,8 @@ function NewStyle({
   const focusValue = () => (valueRef.current ?? document.getElementById(`${uid}-value`))?.focus();
   // One add at a time: a second press or Enter while the first is being saved would add the style twice.
   const pending = useRef(false);
+  // Opened to be filled in: the name is the first thing it asks.
+  useEffect(() => nameRef.current?.focus(), []);
   const create = async () => {
     if (pending.current) return;
     // Unavailable but still focusable, so its reason can be read: a press goes to what needs fixing instead.
@@ -115,15 +154,13 @@ function NewStyle({
       return;
     }
     const base = textStyles.find((t) => t.id === basedOn);
-    if (group === 'color') {
-      const problem = colorFieldProblem(value);
-      setRefused(problem?.message ?? null);
-      if (problem) {
-        // Said once, as it is refused; while it is corrected the field's own description keeps up quietly.
-        say(problem.message);
-        focusValue();
-        return;
-      }
+    const problem = valueProblem(group, value);
+    setRefused(problem);
+    if (problem) {
+      // Said once, as it is refused; while it is corrected the field's own description keeps up quietly.
+      say(problem);
+      focusValue();
+      return;
     }
     const v =
       group === 'text' ? (base ? textMetrics(tokens, base.id) : null) : group === 'color' ? normalizeColorText(value) : value.trim();
@@ -135,12 +172,9 @@ function NewStyle({
     if (added) {
       say(`${label.trim()} added to your styles.`);
       const id = added[0]?.tokenId;
+      // The form closes, and the new style's row takes focus.
       if (typeof id === 'string') onAdded(id);
-      setLabel('');
-      setValue('');
-      setRefused(null);
-      // Ready for the next one.
-      nameRef.current?.focus();
+      else onCancel();
     }
   };
   return (
@@ -151,44 +185,54 @@ function NewStyle({
         e.preventDefault();
         void create();
       }}
+      // Escape puts the form away, from any field in it; a menu or picker open over it closes first, on its own Escape.
+      onKeyDown={(e) => {
+        if (e.key === 'Escape' && !e.defaultPrevented && e.currentTarget.contains(e.target as Node)) {
+          e.preventDefault();
+          onCancel();
+        }
+      }}
     >
       <div className="ss-new-title" id={`${uid}-title`}>
-        Add a style
+        New style
       </div>
-      <div className="grid-2">
-        <Field label="Kind" controlId={`${uid}-group`}>
-          <select
-            id={`${uid}-group`}
-            className="select sm"
-            value={group}
-            onChange={(e) => {
-              // A value of one kind is rarely a value of another: the name stays, the value starts again.
-              setGroup(e.target.value as TokenGroup);
-              setValue('');
-              setRefused(null);
-            }}
-          >
-            {GROUPS.map((g) => (
-              <option key={g.group} value={g.group}>
-                {g.label}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field label="Name" controlId={`${uid}-label`}>
-          <input
-            ref={nameRef}
-            id={`${uid}-label`}
-            className="input sm"
-            value={label}
-            placeholder="e.g. Highlight"
-            maxLength={60}
-            onChange={(e) => setLabel(e.target.value)}
-          />
-        </Field>
-      </div>
+      {/* One field to a line: a name has the panel's whole width, so two or three words show whole as they are typed. */}
+      <Field label="Name" controlId={`${uid}-label`}>
+        <input
+          ref={nameRef}
+          id={`${uid}-label`}
+          className="input sm"
+          value={label}
+          placeholder="e.g. Highlight"
+          maxLength={60}
+          onChange={(e) => setLabel(e.target.value)}
+        />
+      </Field>
+      <Field label="Kind" controlId={`${uid}-group`}>
+        <select
+          id={`${uid}-group`}
+          className="select sm"
+          value={group}
+          onChange={(e) => {
+            // A value of one kind is rarely a value of another: the name stays, the value starts again.
+            setGroup(e.target.value as TokenGroup);
+            setValue('');
+            setRefused(null);
+          }}
+        >
+          {GROUPS.map((g) => (
+            <option key={g.group} value={g.group}>
+              {g.label}
+            </option>
+          ))}
+        </select>
+      </Field>
       {group === 'text' ? (
-        <Field label="Start from" controlId={`${uid}-based`}>
+        <Field
+          label="Start from"
+          controlId={`${uid}-based`}
+          hint="Its font, size and spacing are copied; change them in Text once it is added."
+        >
           <select id={`${uid}-based`} className="select sm" value={basedOn} onChange={(e) => setBasedOn(e.target.value)}>
             {textStyles.map((t) => (
               <option key={t.id} value={t.id}>
@@ -232,7 +276,7 @@ function NewStyle({
               aria-describedby={refused ? `${uid}-value-note` : undefined}
               onChange={(e) => {
                 setValue(e.target.value);
-                if (refused) setRefused(e.target.value.trim() ? (colorFieldProblem(e.target.value)?.message ?? null) : null);
+                if (refused) setRefused(valueProblem(group, e.target.value));
               }}
             />
           </span>
@@ -241,26 +285,21 @@ function NewStyle({
       <div className="ss-new-actions">
         <button
           type="submit"
-          className="btn btn-sm"
+          className="btn btn-sm btn-primary"
           aria-disabled={blocked ? true : undefined}
           aria-describedby={missing ? `${uid}-needs` : refused ? `${uid}-value-note` : undefined}
         >
           <Plus /> Add style
         </button>
-        {missing && (
-          <span className="ss-new-needs" id={`${uid}-needs`}>
-            {missing}
-          </span>
-        )}
-        {away && !label && (
-          <span className="ss-new-added">
-            Added “{away.label}”.{' '}
-            <button type="button" className="link-btn" onClick={onShow}>
-              Show it
-            </button>
-          </span>
-        )}
+        <button type="button" className="btn btn-sm btn-ghost" onClick={onCancel}>
+          Cancel
+        </button>
       </div>
+      {missing && (
+        <p className="ss-new-needs" id={`${uid}-needs`}>
+          {missing}
+        </p>
+      )}
     </form>
   );
 }
@@ -330,18 +369,6 @@ export interface RowProps {
 }
 
 export function StyleRow({ t, fresh, uses: used, propUses, where, written, tokens, state, open, onOpen, onEditText }: RowProps) {
-  // The name is clamped to two lines: only one that is cut off needs its tooltip to be read whole.
-  const nameEl = useRef<HTMLSpanElement>(null);
-  const [clipped, setClipped] = useState(false);
-  useLayoutEffect(() => {
-    const el = nameEl.current;
-    if (!el) return;
-    const measure = () => setClipped(el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1);
-    measure();
-    const watch = new ResizeObserver(measure);
-    watch.observe(el);
-    return () => watch.disconnect();
-  }, [t.label]);
   // Written into CSS, it is in use too, though no link counts it, and Remove cannot rewrite it.
   const inUse = used > 0 || written.length > 0;
   // The step closes once nothing uses it any more (its CSS changed elsewhere), so an undo later never reopens it unasked.
@@ -351,7 +378,16 @@ export function StyleRow({ t, fresh, uses: used, propUses, where, written, token
   const uid = useId();
   const bodyId = `${uid}-body`;
   const [removing, setRemoving] = useState(false);
+  // A typed value the field refused, said beside it until it is corrected. Closing the row puts the saved value back
+  // in the field, so the reason goes with it.
+  const [valueRefused, setValueRefused] = useState<string | null>(null);
+  useEffect(() => {
+    if (!open) setValueRefused(null);
+  }, [open]);
+  // Whether the row was opened by Remove: Cancel then closes it again, and gives focus back to Remove.
+  const openedToRemove = useRef(false);
   const toggle = useRef<HTMLButtonElement>(null);
+  const removeButton = useRef<HTMLButtonElement>(null);
   const [choice, setChoice] = useState('');
   const [editingStack, setEditingStack] = useState(false);
   // Styles that follow this one (directly or through others) would end up following themselves.
@@ -368,7 +404,9 @@ export function StyleRow({ t, fresh, uses: used, propUses, where, written, token
   // A text style, or one a component property chooses, can only move to another style: neither keeps a plain value.
   const keepable = t.group !== 'text' && !propUses && !(used && darkBlocksKeep(state, t));
   const options = [...(keepable ? ['__keep'] : []), ...others.map((o) => o.id)];
-  const replacement = options.includes(choice) ? choice : (options[0] ?? '');
+  // Keeping the value is the safe default. Where it can't be kept, another style takes its place everywhere it is used,
+  // so that is the owner's choice to make: nothing is chosen for them.
+  const replacement = options.includes(choice) ? choice : keepable ? '__keep' : '';
   const ref = linkOf(t.value, t.group);
   const follows = ref ? (tokens.find((x) => x.id === ref)?.label ?? 'a style that is no longer available') : null;
   // The value in effect, a style it follows already followed: what a link shows, and what unlinking keeps.
@@ -389,7 +427,8 @@ export function StyleRow({ t, fresh, uses: used, propUses, where, written, token
     const neighbour = (row?.nextElementSibling ?? row?.previousElementSibling)?.getAttribute('data-token-id') ?? null;
     const after = () =>
       (neighbour ? list?.querySelector<HTMLElement>(`[data-token-id="${CSS.escape(neighbour)}"] .ss-custom-toggle`) : null) ??
-      list?.querySelector<HTMLElement>('.ss-new-style select') ??
+      // The last one gone: Add style, or the form's Name when the form is open in its place.
+      list?.querySelector<HTMLElement>('.ss-custom-add, .ss-new-style input') ??
       null;
     const r = await commitOps(
       [
@@ -408,7 +447,16 @@ export function StyleRow({ t, fresh, uses: used, propUses, where, written, token
   };
   const closeRemove = () => {
     setRemoving(false);
-    toggle.current?.focus();
+    // Back as it was before Remove was pressed, with focus on Remove again.
+    if (openedToRemove.current) onOpen(false);
+    openedToRemove.current = false;
+    (removeButton.current ?? toggle.current)?.focus();
+  };
+  /** Escape steps back out of the remove step, as Cancel does. */
+  const escapeRemove = (e: React.KeyboardEvent) => {
+    if (e.key !== 'Escape' || e.defaultPrevented) return;
+    e.preventDefault();
+    closeRemove();
   };
 
   // The closed row's one line: kind, then what it is now (and what it follows, when it follows another style).
@@ -476,7 +524,15 @@ export function StyleRow({ t, fresh, uses: used, propUses, where, written, token
           className="input sm mono"
           value={literal}
           placeholder={spec?.placeholder}
-          onCommit={(v) => (v.trim() ? set(v.trim()) : false)}
+          aria-invalid={valueRefused ? true : undefined}
+          aria-describedby={valueRefused ? `${uid}-value-note` : undefined}
+          // Refused as the new-style form refuses it: the text kept, the reason and an example beside it.
+          check={(v) => {
+            const message = valueProblem(t.group, v);
+            return message ? { message } : null;
+          }}
+          onProblem={(p) => setValueRefused(p?.message ?? null)}
+          onCommit={(v) => (!v.trim() || valueProblem(t.group, v) ? false : set(v.trim()))}
         />
       );
     fields = (
@@ -503,25 +559,25 @@ export function StyleRow({ t, fresh, uses: used, propUses, where, written, token
             ))}
           </select>
         </Field>
-        <Field
-          label="Value"
-          controlId={ref && !broken ? undefined : `${uid}-value`}
-          hint={
-            ref && !broken
-              ? `Follows ${follows}. Choose “${OWN[t.group] ?? 'Its own value'}” above to give it a value of its own.`
-              : t.group === 'color'
-                ? (opacityWords(literal) ?? undefined)
-                : undefined
-          }
-        >
-          {ref && !broken ? (
-            <span className="ss-custom-linked mono" id={`${uid}-value`}>
-              {t.group === 'font' ? familyName(literal) : literal}
+        {ref && !broken ? (
+          // Following another style, it has no value of its own to edit: what it shows now, once, under the menu that
+          // can give it one ("Its own color").
+          <p className="ss-custom-linked">
+            {t.group === 'color' && <span className="ss-chip" style={{ background: literal }} aria-hidden="true" />}
+            <span>
+              Now <span className={t.group === 'font' ? undefined : 'mono'}>{t.group === 'font' ? familyName(literal) : literal}</span>
             </span>
-          ) : (
-            own
-          )}
-        </Field>
+          </p>
+        ) : (
+          <Field
+            label="Value"
+            controlId={`${uid}-value`}
+            error={valueRefused}
+            hint={t.group === 'color' ? (opacityWords(literal) ?? undefined) : undefined}
+          >
+            {own}
+          </Field>
+        )}
         {t.group === 'font' && !ref && (
           <div className="ss-custom-stack">
             <button type="button" className="link-btn" aria-expanded={editingStack} onClick={() => setEditingStack(!editingStack)}>
@@ -545,41 +601,42 @@ export function StyleRow({ t, fresh, uses: used, propUses, where, written, token
   return (
     <li className={`ss-custom-row${open ? ' open' : ''}${fresh ? ' fresh' : ''}`} data-ss-row data-token-id={t.id}>
       <div className="ss-custom-head">
-        <button
-          ref={toggle}
-          type="button"
-          className="ss-custom-toggle"
-          aria-expanded={open}
-          aria-controls={bodyId}
-          onClick={() => {
-            onOpen(!open);
-            setRemoving(false);
-          }}
-        >
-          <DisclosureMark />
-          <Mark t={t} value={literal} tokens={tokens} />
-          <span className="ss-custom-spec">
-            <span className="ss-custom-top">
-              <Tooltip label={clipped ? t.label : undefined}>
-                <span ref={nameEl} className="ss-custom-name">
-                  {t.label}
-                </span>
-              </Tooltip>
-              {/* Only a style in use carries a count; an unused one leaves its name the whole row (its details say so). */}
-              {(used > 0 || written.length > 0) && (
-                <span className="badge ss-custom-uses">{used ? `${uses(used)}${written.length ? ' + CSS' : ''}` : 'Used in CSS'}</span>
-              )}
+        {/* A name cut short at two lines is said whole by the row's tooltip, on hover and on keyboard focus alike. */}
+        <Tooltip clipped=".ss-custom-name">
+          <button
+            ref={toggle}
+            type="button"
+            className="ss-custom-toggle"
+            aria-expanded={open}
+            aria-controls={bodyId}
+            onClick={() => {
+              onOpen(!open);
+              setRemoving(false);
+              openedToRemove.current = false;
+            }}
+          >
+            <DisclosureMark />
+            <Mark t={t} value={literal} tokens={tokens} />
+            <span className="ss-custom-spec">
+              <span className="ss-custom-top">
+                <span className="ss-custom-name">{t.label}</span>
+                {/* Only a style in use carries a count; an unused one leaves its name the whole row (its details say so). */}
+                {(used > 0 || written.length > 0) && (
+                  <span className="badge ss-custom-uses">{used ? `${uses(used)}${written.length ? ' + CSS' : ''}` : 'Used in CSS'}</span>
+                )}
+              </span>
+              {/* Each part breaks whole, so a followed style's name and a size never split across lines. */}
+              <span className="ss-custom-meta">
+                {[groupLabel(t.group), ...(follows ? [`Same as ${follows}`] : []), ...shown].map((part, i) => (
+                  <span key={i}>{part}</span>
+                ))}
+              </span>
             </span>
-            {/* Each part breaks whole, so a followed style's name and a size never split across lines. */}
-            <span className="ss-custom-meta">
-              {[groupLabel(t.group), ...(follows ? [`Same as ${follows}`] : []), ...shown].map((part, i) => (
-                <span key={i}>{part}</span>
-              ))}
-            </span>
-          </span>
-        </button>
+          </button>
+        </Tooltip>
         <Tooltip label="Remove" state={inUse ? 'Shows where it is used first' : undefined}>
           <button
+            ref={removeButton}
             type="button"
             className="icon-btn sm ss-custom-remove-toggle"
             aria-label={`Remove ${t.label}`}
@@ -591,6 +648,7 @@ export function StyleRow({ t, fresh, uses: used, propUses, where, written, token
               if (removing && open) return closeRemove();
               // A fresh decision each time: a replacement picked and then cancelled is not kept.
               setChoice('');
+              openedToRemove.current = !open;
               onOpen(true);
               setRemoving(true);
             }}
@@ -603,7 +661,7 @@ export function StyleRow({ t, fresh, uses: used, propUses, where, written, token
         {open &&
           (removing && written.length ? (
             // The engine refuses to remove a style CSS still names, whatever takes its place: say where, and what to do.
-            <div className="ss-custom-remove" role="group" aria-label={`Remove ${t.label}`}>
+            <div className="ss-custom-remove" role="group" aria-label={`Remove ${t.label}`} onKeyDown={escapeRemove}>
               <p className="ss-custom-where" id={`${uid}-blocked`}>
                 Written into <strong>{written.join(', ')}</strong> as <span className="mono">{tokenVar(t.id)}</span>. Change{' '}
                 {written.length === 1 ? 'that' : 'those'} first, then remove it.
@@ -626,7 +684,7 @@ export function StyleRow({ t, fresh, uses: used, propUses, where, written, token
               </div>
             </div>
           ) : removing && used > 0 ? (
-            <div className="ss-custom-remove" role="group" aria-label={`Remove ${t.label}`}>
+            <div className="ss-custom-remove" role="group" aria-label={`Remove ${t.label}`} onKeyDown={escapeRemove}>
               <p className="ss-custom-where" id={`${uid}-where`}>
                 {where.length ? (
                   <>
@@ -635,15 +693,17 @@ export function StyleRow({ t, fresh, uses: used, propUses, where, written, token
                 ) : (
                   `Used in ${used === 1 ? 'one place' : `${used} places`}.`
                 )}{' '}
-                {used === 1
-                  ? keepable
-                    ? 'That place can keep the value it shows now, or follow another style.'
-                    : `That place follows another ${t.group === 'text' ? 'text ' : ''}style instead.`
-                  : keepable
-                    ? 'Those places can keep the value they show now, or follow another style.'
-                    : `Those places follow another ${t.group === 'text' ? 'text ' : ''}style instead.`}
+                {/* Where the value can't be kept, the menu below asks for the style to use instead, and nothing more is said here. */}
+                {keepable &&
+                  (others.length
+                    ? used === 1
+                      ? 'That place can keep the value it shows now, or follow another style.'
+                      : 'Those places can keep the value they show now, or follow another style.'
+                    : used === 1
+                      ? 'That place will keep the value it shows now.'
+                      : 'Those places will keep the value they show now.')}
               </p>
-              {replacement ? (
+              {others.length ? (
                 <Field label="In its place" controlId={`${uid}-repl`}>
                   {/* Opening the step puts focus on its one decision. */}
                   <select
@@ -654,6 +714,11 @@ export function StyleRow({ t, fresh, uses: used, propUses, where, written, token
                     autoFocus
                     onChange={(e) => setChoice(e.target.value)}
                   >
+                    {!keepable && (
+                      <option value="" disabled>
+                        Choose a style
+                      </option>
+                    )}
                     {keepable && (
                       <option value="__keep">{used === 1 ? 'Keep the value it shows now' : 'Keep the value they show now'}</option>
                     )}
@@ -664,10 +729,10 @@ export function StyleRow({ t, fresh, uses: used, propUses, where, written, token
                     ))}
                   </select>
                 </Field>
-              ) : (
+              ) : keepable ? null : (
                 // Nothing can take its place yet: say what would let it go, instead of an empty menu.
                 <p className="ss-custom-where" id={`${uid}-blocked`}>
-                  There is no other {groupLabel(t.group).toLowerCase()} style to use instead. Add one first, then remove this.
+                  There is no other {STYLE_NOUNS[t.group]} to use instead. Add one first, then remove this.
                 </p>
               )}
               <div className="ss-custom-remove-actions">
@@ -676,8 +741,9 @@ export function StyleRow({ t, fresh, uses: used, propUses, where, written, token
                   className="btn btn-sm btn-danger"
                   aria-disabled={replacement ? undefined : true}
                   aria-describedby={replacement ? undefined : `${uid}-blocked`}
-                  autoFocus={!replacement}
-                  onClick={() => replacement && void remove()}
+                  autoFocus={!others.length}
+                  // Pressed before a replacement is chosen: to the choice it is waiting on.
+                  onClick={() => (replacement ? void remove() : document.getElementById(`${uid}-repl`)?.focus())}
                 >
                   <Trash2 />
                   Remove<span className="sr-only"> {t.label}</span>
@@ -686,6 +752,12 @@ export function StyleRow({ t, fresh, uses: used, propUses, where, written, token
                   Cancel
                 </button>
               </div>
+              {/* Under the actions, as the new-style form says what it needs: choosing removes it, and nothing moves. */}
+              {options.length > 0 && !replacement && (
+                <p className="field-hint" id={`${uid}-blocked`}>
+                  Choose the style to use in its place, then remove it.
+                </p>
+              )}
             </div>
           ) : (
             <>
@@ -751,48 +823,37 @@ export function CustomTokens({
   }, [state]);
   // One style open at a time, as in Text styles.
   const [open, setOpen] = useState<string | null>(null);
-  // A style just added is brought into view and marked for a moment, since it lands among its kind, not at the end.
+  // The new-style form, opened from Add style; closed, the list is all the tab shows.
+  const [adding, setAdding] = useState(false);
+  // A style just added: brought into view, focused and marked for a moment, since it lands among its kind.
   const [fresh, setFresh] = useState<string | null>(null);
-  // One that would take Name (and its focus) out of view to show is named beside the form instead, with a way to it.
-  const [awayId, setAway] = useState<string | null>(null);
-  // Showing the one just added (Show it) is a request to go there, not another add to fit around the form.
-  const going = useRef(false);
   const root = useRef<HTMLDivElement>(null);
   const behavior = (): ScrollBehavior => (window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
   useEffect(() => {
     if (!fresh) return;
-    const row = root.current?.querySelector<HTMLElement>(`[data-token-id="${CSS.escape(fresh)}"]`);
-    const name = root.current?.querySelector<HTMLElement>('.ss-new-style input');
-    const scroller = row?.closest<HTMLElement>('.panel-body');
-    if (row && name && scroller && !going.current) {
-      const view = scroller.getBoundingClientRect();
-      // The panel's sticky header covers the top of the scroller.
-      const top = (scroller.querySelector('.insp-head')?.getBoundingClientRect().bottom ?? view.top) + 8;
-      const r = row.getBoundingClientRect();
-      const n = name.getBoundingClientRect();
-      if (r.top < top || r.bottom > view.bottom) {
-        if (Math.max(r.bottom, n.bottom) - Math.min(r.top, n.top) <= view.bottom - top)
-          scroller.scrollBy({ top: r.top < top ? r.top - top : r.bottom - view.bottom + 8, behavior: behavior() });
-        else setAway(fresh);
-      }
-    }
-    going.current = false;
+    // Its row may draw a frame after the save is answered: look for it for a few frames.
+    let frame = 0;
+    let tries = 0;
+    const find = () => {
+      const row = root.current?.querySelector<HTMLElement>(`[data-token-id="${CSS.escape(fresh)}"]`);
+      if (!row) return void (tries++ < 10 && (frame = requestAnimationFrame(find)));
+      row.scrollIntoView({ block: 'nearest', behavior: behavior() });
+      row.querySelector<HTMLElement>('.ss-custom-toggle')?.focus({ preventScroll: true });
+    };
+    find();
     const timer = setTimeout(() => setFresh(null), 1800);
-    return () => clearTimeout(timer);
+    return () => (cancelAnimationFrame(frame), clearTimeout(timer));
   }, [fresh]);
-  // The note lasts until the next style is begun.
-  const added = (id: string) => (setAway(null), setFresh(id));
-  const showAway = () => {
-    if (!away) return;
-    const row = root.current?.querySelector<HTMLElement>(`[data-token-id="${CSS.escape(away.id)}"]`);
-    row?.scrollIntoView({ block: 'center', behavior: behavior() });
-    row?.querySelector<HTMLElement>('.ss-custom-toggle')?.focus({ preventScroll: true });
-    going.current = true;
-    setAway(null);
-    // Marked afresh, even when it is still marked from being added a moment ago.
-    setFresh(null);
-    const id = away.id;
-    requestAnimationFrame(() => setFresh(id));
+  const added = (id: string) => {
+    setAdding(false);
+    setFresh(id);
+    // A text style is edited in Text: opened, its row shows the way there.
+    setOpen(id.startsWith('text.') ? id : null);
+  };
+  /** Put the form away, focus back on Add style. */
+  const cancel = () => {
+    setAdding(false);
+    requestAnimationFrame(() => root.current?.querySelector<HTMLElement>('.ss-custom-add')?.focus());
   };
   // Kept together by kind, in the order the Kind menu lists them, and in the order they were added within a kind.
   const custom = tokens
@@ -800,27 +861,41 @@ export function CustomTokens({
     .map((t, i) => ({ t, i }))
     .sort((a, b) => groupOrder(a.t.group) - groupOrder(b.t.group) || a.i - b.i)
     .map(({ t }) => t);
-  // Named from the style as it is now, and only while it is still there (an undo can take it away again).
-  const away = custom.find((t) => t.id === awayId) ?? null;
+  const add = (
+    <button
+      type="button"
+      className="btn btn-sm ss-custom-add"
+      onClick={() => {
+        // One thing open at a time: a row left open (or its remove step) closes as the form opens.
+        setOpen(null);
+        setAdding(true);
+      }}
+    >
+      <Plus /> Add style
+    </button>
+  );
   return (
     <div className="ss-custom" ref={root}>
-      <p className="ss-custom-intro">
-        {custom.length
-          ? 'Your own colors, sizes, fonts and text styles, beside the theme’s. Pick them in the Inspector like any site style.'
-          : 'None yet. Add the colors, sizes, fonts and text styles the theme doesn’t have, then pick them in the Inspector like any site style.'}
-        {custom.length > 2 && (
-          <>
-            {' '}
-            <button
-              type="button"
-              className="link-btn ss-jump"
-              onClick={(e) => e.currentTarget.closest('.ss-custom')?.querySelector<HTMLElement>('.ss-new-style select')?.focus()}
-            >
-              Add a style
-            </button>
-          </>
-        )}
-      </p>
+      {/* The tab names the list, so it carries no heading of its own: how many there are and Add style, or with none yet,
+          what they are for and Add style. The form opens in Add style's place. */}
+      {custom.length ? (
+        // The form opens in the count's place, right above the list.
+        !adding && (
+          <div className="ss-custom-bar">
+            <span className="ss-custom-count">{custom.length === 1 ? '1 style' : `${custom.length} styles`}</span>
+            {add}
+          </div>
+        )
+      ) : (
+        <div className="ss-custom-empty">
+          <p className="ss-custom-intro">
+            Colors, sizes, fonts and text styles of your own, for what the theme doesn’t have. Pick them in the Inspector like any site
+            style.
+          </p>
+          {!adding && add}
+        </div>
+      )}
+      {adding && <NewStyle tokens={tokens} state={state} say={say} onAdded={added} onCancel={cancel} />}
       {custom.length > 0 && (
         <ul className="ss-custom-list" aria-label="Your styles">
           {custom.map((t) => (
@@ -841,7 +916,6 @@ export function CustomTokens({
           ))}
         </ul>
       )}
-      <NewStyle tokens={tokens} state={state} say={say} onAdded={added} away={away} onShow={showAway} />
     </div>
   );
 }

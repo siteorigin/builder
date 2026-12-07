@@ -139,8 +139,11 @@ describe.skipIf(!browserInstalled)('Site styles’ Motion (#3507)', { timeout: 6
     expect(errors).toEqual([]);
   });
 
-  const show = (state: ProjectState, revision = 0) =>
-    page.evaluate(`window.mount(${JSON.stringify(state)}, ${PANEL_DEFAULTS.right}, ${revision})`);
+  /** Site styles at its Motion tab (chosen once, and kept as the project changes). */
+  const show = async (state: ProjectState, revision = 0) => {
+    await page.evaluate(`window.mount(${JSON.stringify(state)}, ${PANEL_DEFAULTS.right}, ${revision})`);
+    await page.locator('#site-styles-tab-tok-motion').click();
+  };
   /** Answer the oldest unanswered edit, and show the project as it left it. */
   const answer = async (state: ProjectState, revision: number) => {
     await page.evaluate(`window.replies.shift()({ ok: true, revision: ${revision}, results: [] })`);
@@ -179,7 +182,7 @@ describe.skipIf(!browserInstalled)('Site styles’ Motion (#3507)', { timeout: 6
     expect(await speed().locator('option').allTextContents()).toEqual(['Brisk', 'Standard', 'Leisurely']);
     expect(await transition().inputValue()).toBe('none');
     expect(await transition().locator('option').allTextContents()).toEqual(['None', 'Cross-fade']);
-    const section = page.locator('[data-section="tok-motion"]');
+    const section = page.locator('#site-styles-panel-tok-motion');
     expect(await section.innerText()).toContain('reduced motion');
     expect(await section.innerText()).toContain('header, footer or navigation');
   });
@@ -330,6 +333,8 @@ describe.skipIf(!browserInstalled)('Site styles’ Motion (#3507)', { timeout: 6
 
   it('lists the site’s own motion in Review, beside the styles Reset all puts back (#3510)', async () => {
     await show(onTheme('foundation', { entrance: 'none', speed: 'brisk' }));
+    // Review is on Basics, with the theme.
+    await page.locator('#site-styles-tab-tok-basics').click();
     const changes = page.locator('.ss-changes');
     await expect.poll(() => changes.locator('strong').innerText()).toBe('1 changed');
     await changes.getByRole('button', { name: 'Review' }).click();

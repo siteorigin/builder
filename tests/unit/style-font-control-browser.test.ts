@@ -1,7 +1,7 @@
 /**
  * An element's Typography -> Font in a real browser (#2328): beside the site's font styles, a font is chosen from the
  * project's imported fonts, the theme's, the font library and system fonts, or typed as a stack. Escape in the font
- * library it opens closes the library only. Add a style offers the font library too. The editor's bridge is faked.
+ * library it opens closes the library only. Add style offers the font library too. The editor's bridge is faked.
  */
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -130,6 +130,8 @@ describe.skipIf(!browserInstalled)("An element's Font control (#2328)", { timeou
           })
     );
     await page.goto(`${SITE}/`);
+    // Yours opens its new-style form on demand, from Add style.
+    if (view === 'custom') await page.locator('.ss-custom-add').click();
     await page.getByLabel(view === 'custom' ? 'Kind' : 'Font', { exact: true }).waitFor();
   };
   afterEach(async () => {
@@ -226,7 +228,7 @@ describe.skipIf(!browserInstalled)("An element's Font control (#2328)", { timeou
     expect(await sets()).toEqual([['fontFamily', 'Avenir, Arial, sans-serif']]);
   });
 
-  it('offers the font library and font files in Add a style, named for the style being added', async () => {
+  it('offers the font library and font files in Add style, named for the style being added', async () => {
     await open('custom');
     await page.getByLabel('Kind', { exact: true }).selectOption({ label: 'Font' });
     expect(await page.getByLabel('Browse the font library for the new style').count()).toBe(1);
