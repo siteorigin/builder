@@ -2,7 +2,7 @@ import './EntryList.css';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { AlertTriangle, ChevronRight, FileText, Newspaper, Plug, Plus, RefreshCw, Search, X } from 'lucide-react';
 import type { Collection } from '@shared/types';
-import { getState, useStore } from '../store';
+import { getState, setState, useStore } from '../store';
 import { shellRole } from '../lib/remote-session';
 import { isCalendarDate } from '@shared/dates';
 import { SOURCE_SYNC_FAILURES, sourceOfCollection, sourceSyncFailureCode } from '@shared/sources';
@@ -24,9 +24,10 @@ import {
   firstEntryLabel
 } from '../lib/entry-list';
 import { syncSourceNow } from '../lib/source-sync';
-import { askNewEntry } from '../lib/collection-jumps';
+import { cancelNewEntry, dropEmptyNewEntry, newEntryOf, newEntryShownAt, startNewEntry } from '../lib/new-entry';
 import { openInContent } from '../lib/actions';
 import { entryPicture } from './PostsPanel';
+import { NewEntryForm } from './NewEntryForm';
 
 /** What a find matched besides the title, in the words of the field it matched ("Role: Director", "By Ana Lima"). */
 function matchLine(r: PostRow, words: string[]): { node: React.ReactNode; text: string } | null {
@@ -75,9 +76,10 @@ let left: { opening: string; collectionId: string; query: string; status: PostSt
 
 /**
  * A collection's entries in the Content workspace's main area while none is open: the sidebar's list made roomy, with
- * each entry's picture, status and date, a find and a status filter, and New <entry> where the sidebar offers it.
- * Choosing an entry opens it as the sidebar does (lib/actions openInContent); an empty collection says how to start.
- * Keyed by the collection (PostWriter), so another collection starts unfiltered, as the sidebar's list does.
+ * each entry's picture, status and date, a find and a status filter, and New <entry> where the sidebar offers it, whose
+ * form opens here, under it (#4078). Choosing an entry opens it as the sidebar does (lib/actions openInContent); an
+ * empty collection says how to start. Keyed by the collection (PostWriter), so another collection starts unfiltered, as
+ * the sidebar's list does.
  */
 export function EntryList({ collection, canAdd }: { collection: Collection; canAdd: boolean }) {
   const state = useStore((s) => s.snapshot?.state);
@@ -94,6 +96,24 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
   const [status, setStatus] = useState<PostStatus>(back?.status ?? 'all');
   const uid = useId();
   const findInput = useRef<HTMLInputElement>(null);
+  const newRef = useRef<HTMLButtonElement>(null);
+  /** The new entry being named (lib/new-entry), when its form shows here: begun from this list for this collection. */
+  const shownDraft = useStore((s) => (newEntryShownAt(s) === 'list' ? newEntryOf(s) : null));
+  const draft = shownDraft?.collectionId === collection.settings.id ? shownDraft : null;
+  const adding = !!draft;
+  // This list showing this collection: a new entry begun from it shows its form here while it does, else the sidebar's
+  // does. Left with nothing typed in it, the form goes with the list.
+  useLayoutEffect(() => {
+    if (!opening) return;
+    setState({ entryListShown: { opening, collectionId: collection.settings.id } });
+    return () => {
+      const s = getState();
+      if (s.entryListShown?.opening === opening && s.entryListShown.collectionId === collection.settings.id)
+        setState({ entryListShown: null });
+      const d = newEntryOf(s);
+      if (d?.at === 'list' && d.collectionId === collection.settings.id) dropEmptyNewEntry();
+    };
+  }, [opening, collection.settings.id]);
   const listRef = useRef<HTMLDivElement>(null);
   /** The row keyboard focus last sat on, which keeps the list's one tab stop. */
   const [focused, setFocused] = useState<string | null>(back?.entryId ?? null);
@@ -255,12 +275,37 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
       clearFind();
     }
   };
+  /** Cancel and Escape: the form goes, and focus goes back to the New that opened it. */
+  const cancelAdd = () => {
+    cancelNewEntry();
+    requestAnimationFrame(() => (newRef.current ?? headingRef.current)?.focus());
+  };
+  // New <entry> opens its form here, under it, ready and focused; pressed again with nothing typed, it puts it away. A
+  // title typed is resumed as it is, from the sidebar's form too (lib/new-entry).
   const newButton = (label: string) =>
     canNew && (
-      <button type="button" className="btn btn-primary entry-list-new" onClick={() => void askNewEntry(id)}>
+      <button
+        ref={newRef}
+        type="button"
+        className="btn btn-primary entry-list-new"
+        aria-expanded={adding}
+        aria-controls={adding ? `${uid}-add` : undefined}
+        onClick={() => (draft && !draft.title.trim() && !draft.busy ? cancelAdd() : startNewEntry(id, 'list'))}
+      >
         <Plus aria-hidden="true" /> {label}
       </button>
     );
+  const addForm = draft && !fromSource && (
+    <NewEntryForm
+      draft={draft}
+      target={collection}
+      shown={collection}
+      canDraft={canAdd}
+      place="list"
+      id={`${uid}-add`}
+      onCancel={cancelAdd}
+    />
+  );
   const sourceName = source?.name;
   // A failure is old news while a sync is trying again.
   const shownFailure = syncingHere ? undefined : failure;
@@ -349,7 +394,7 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
             </span>
             <h3>{emptyCollectionTitle(collection)}</h3>
             {emptyNote && <p>{emptyNote}</p>}
-            {newButton(firstEntryLabel(collection))}
+            {addForm || newButton(firstEntryLabel(collection))}
             {syncButton(true)}
           </div>
         ) : (
@@ -411,6 +456,7 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
               {fromSource && sourceName && <span className="entry-list-found entry-list-where">Edited in {sourceName}</span>}
               {fromSource && syncButton(false)}
             </div>
+            {addForm}
             {view.rows.length === 0 ? (
               <div className="entry-list-nomatch">
                 <Search aria-hidden="true" />

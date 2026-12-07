@@ -13,6 +13,7 @@ import { OPEN_ENTRY_NOT_SAVED, contentChoiceCount, noteContentChoice, openInCont
 import { entryNounLower, isReadOnlyCollection } from '@shared/content';
 import { entryAt, returnTarget, sectionOf, type ContentReturn, type EntryAt } from './entry-source';
 import { flushOpenPost, saveOpenPost } from './post-draft';
+import { startNewEntry } from './new-entry';
 import { guestHeld, isRemoteShell, remoteLeftTabs, shellRole } from './remote-session';
 import { sampleEntries } from '@shared/template-view';
 import { activeWorkspace } from './workspace';
@@ -65,30 +66,24 @@ let requests = 0;
 
 /**
  * Open the collection a section's list or loop shows (`collectionId`, "This collection" already read as the layout's
- * own) in Content's list; with `request`, its new-entry form ready and focused (nothing is made until it is
- * submitted), or its drafts. True when it opened.
+ * own) in Content's list; with `request`, a new entry begun there, its form ready and focused in that list (nothing is
+ * made until it is sent, lib/new-entry), or its drafts. True when it opened.
  */
-export function openSourceCollection(
+export async function openSourceCollection(
   collectionId: string,
   from: { section: ElementRef; item?: ElementRef },
   request?: 'add' | 'drafts'
 ): Promise<boolean> {
   const back = jumpOrigin(getState(), from);
-  return openInContent(collectionId, undefined, () => {
+  const opened = await openInContent(collectionId, undefined, () => {
     const opening = getState().snapshot?.workspaceKey;
-    return { contentReturn: back, contentRequest: request && opening ? { opening, collectionId, kind: request, seq: ++requests } : null };
+    return {
+      contentReturn: back,
+      contentRequest: request === 'drafts' && opening ? { opening, collectionId, kind: 'drafts', seq: ++requests } : null
+    };
   });
-}
-
-/**
- * New <entry> from Content's own list of a collection (EntryList): the sidebar's new-entry form for it, ready and
- * focused, as a section's Add asks for it. A way back from a jump, if Content has one, is kept.
- */
-export function askNewEntry(collectionId: string): Promise<boolean> {
-  return openInContent(collectionId, undefined, () => {
-    const opening = getState().snapshot?.workspaceKey;
-    return { contentRequest: opening ? { opening, collectionId, kind: 'add', seq: ++requests } : null };
-  });
+  if (opened && request === 'add') startNewEntry(collectionId, 'list');
+  return opened;
 }
 
 /** Open the entry an item on the page shows in Content's writer, from the section (and the item) it was asked from. */

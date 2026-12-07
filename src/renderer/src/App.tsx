@@ -555,6 +555,9 @@ export function openSnapshot(snap: NonNullable<ReturnType<typeof getState>['snap
     postOpening: null,
     contentReturn: null,
     contentRequest: null,
+    // A new entry begun in the last project is never this one's.
+    newEntry: null,
+    entryListShown: null,
     // The SEO view opens with no document chosen: a page or post of the last opening is never this one's.
     seoSubject: null,
     definitionMode: null,

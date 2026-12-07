@@ -107,7 +107,7 @@ async function bundle(): Promise<string> {
   return chunk.code;
 }
 
-/** A blog (with categories and tags) of two posts, and a Team of records with no groupings. */
+/** A blog (with categories and tags) of two posts, a Team of records with no groupings, and Projects grouped by specialty. */
 function site(): ProjectState {
   return run(
     createStarterState('business', 'Riverside Studio', false),
@@ -123,7 +123,18 @@ function site(): ProjectState {
       route: '/team/',
       fields: {}
     },
-    { type: 'entry.create', collectionId: 'team', entryId: 'en_ana', title: 'Ana Ruiz', draft: false }
+    { type: 'entry.create', collectionId: 'team', entryId: 'en_ana', title: 'Ana Ruiz', draft: false },
+    {
+      type: 'collection.create',
+      collectionId: 'projects',
+      name: 'Projects',
+      kind: 'structured',
+      singularName: 'Project',
+      route: '/projects/',
+      fields: {},
+      taxonomies: { specialties: { label: 'Specialties', terms: {} } }
+    },
+    { type: 'entry.create', collectionId: 'projects', entryId: 'en_mill', title: 'Mill House', draft: false }
   );
 }
 
@@ -198,18 +209,122 @@ describe.skipIf(!browserInstalled)('New ‹entry› in Content’s main list (#4
     expect(await titles()).toEqual(['Post 0', 'Post 1', 'Post 2']);
   });
 
+  it('keeps one title for one new entry, wherever its form shows: moved between the two, never doubled', async () => {
+    await mount('posts');
+    // Typed in the sidebar's form, then New in the main list: the same title, brought here.
+    await sidebar().getByRole('button', { name: 'New post', exact: true }).click();
+    await expect.poll(focused).toBe('sidebar: New post title');
+    await page.keyboard.type('Spring hours');
+    await main().getByRole('button', { name: 'New post', exact: true }).click();
+    await expect.poll(focused).toBe('main: New post title');
+    expect(await main().getByLabel('New post title').inputValue()).toBe('Spring hours');
+    expect(await sidebar().getByLabel('New post title').count()).toBe(0);
+    // And back with the sidebar's New, with what was typed here since.
+    await page.keyboard.type(' and more');
+    await sidebar().getByRole('button', { name: 'New post', exact: true }).click();
+    await expect.poll(focused).toBe('sidebar: New post title');
+    expect(await sidebar().getByLabel('New post title').inputValue()).toBe('Spring hours and more');
+    expect(await main().getByLabel('New post title').count()).toBe(0);
+    // Sent twice before it is made: one entry.
+    await main().getByRole('button', { name: 'New post', exact: true }).click();
+    await expect.poll(focused).toBe('main: New post title');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Enter');
+    await release();
+    await expect.poll(() => so('open')).toBe('Spring hours and more');
+    expect(await titles()).toEqual(['Post 0', 'Post 1', 'Spring hours and more']);
+    expect(await so('drafting')).toBe(0);
+  });
+
+  it('keeps a title typed in the main list when the list goes, in the sidebar’s form, until it is sent', async () => {
+    await mount('posts');
+    await main().getByRole('button', { name: 'New post', exact: true }).click();
+    await expect.poll(focused).toBe('main: New post title');
+    await page.keyboard.type('Kiln notes');
+    // A change not made yet: Save and leaving the project say so.
+    await expect.poll(() => so('drafting')).toBe(1);
+    // An entry opened from the sidebar takes the list's place: the title is in the sidebar's form now.
+    await sidebar().locator('[data-post="en_zero"]').click();
+    await expect.poll(() => so('open')).toBe('Post 0');
+    expect(await sidebar().getByLabel('New post title').inputValue()).toBe('Kiln notes');
+    expect(await so('drafting')).toBe(1);
+    await sidebar().getByRole('button', { name: 'Create draft' }).click();
+    await release();
+    await expect.poll(() => so('open')).toBe('Kiln notes');
+    expect(await titles()).toEqual(['Kiln notes', 'Post 0', 'Post 1']);
+    expect(await so('drafting')).toBe(0);
+  });
+
+  it('puts the main list’s form away with Cancel or Escape, back on its New, and a form left empty goes with the list', async () => {
+    await mount('posts');
+    const add = main().getByRole('button', { name: 'New post', exact: true });
+    await add.click();
+    await expect.poll(focused).toBe('main: New post title');
+    expect(await add.getAttribute('aria-expanded')).toBe('true');
+    await page.keyboard.type('Gone');
+    await main().getByRole('button', { name: 'Cancel' }).click();
+    await expect.poll(focused).toBe('main: New post');
+    expect(await add.getAttribute('aria-expanded')).toBe('false');
+    expect(await so('drafting')).toBe(0);
+    // Escape, and New again with nothing typed, put it away too.
+    await add.click();
+    await expect.poll(focused).toBe('main: New post title');
+    await page.keyboard.press('Escape');
+    await expect.poll(focused).toBe('main: New post');
+    await add.click();
+    await expect.poll(() => main().getByLabel('New post title').count()).toBe(1);
+    await add.click();
+    await expect.poll(() => main().getByLabel('New post title').count()).toBe(0);
+    // Left empty while another collection is chosen: nothing comes back in the sidebar.
+    await add.click();
+    await expect.poll(focused).toBe('main: New post title');
+    await so('set', { contentCollection: 'team' });
+    await main().getByRole('button', { name: 'New team member', exact: true }).waitFor();
+    expect(await page.getByLabel(/^New (post|team member) title$/).count()).toBe(0);
+    expect(await titles()).toEqual(['Post 0', 'Post 1']);
+  });
+
+  it('says a new entry begun for another collection is still open, rather than making it one of this', async () => {
+    await mount('posts');
+    await main().getByRole('button', { name: 'New post', exact: true }).click();
+    await expect.poll(focused).toBe('main: New post title');
+    await page.keyboard.type('Open studio');
+    await so('set', { contentCollection: 'team' });
+    // Team's list shows: Blog's title is in the sidebar's form, still for Blog.
+    await main().getByRole('button', { name: 'New team member', exact: true }).click();
+    await expect
+      .poll(() => so<string[]>('toasts'))
+      .toContain('The new post begun in Blog is still open. Create or cancel it, then add a team member.');
+    await expect.poll(focused).toBe('sidebar: New post title');
+    expect(await page.getByLabel('New post title').inputValue()).toBe('Open studio');
+    expect(await main().getByLabel('New team member title').count()).toBe(0);
+  });
+
   it('offers the collection’s Categories and tags… in the main list, and its groupings’ names for records', async () => {
     await mount('posts');
     await main().getByRole('button', { name: 'Categories and tags…' }).click();
     await expect(page.getByRole('dialog', { name: 'Categories and tags' }).count()).resolves.toBe(1);
     await page.getByRole('button', { name: 'Done' }).click();
     await expect.poll(() => page.getByRole('dialog').count()).toBe(0);
+    await mount('projects');
+    await main().getByRole('button', { name: 'Specialties…' }).click();
+    await expect(page.getByRole('dialog', { name: 'Specialties' }).count()).resolves.toBe(1);
   });
 
   it('offers no Categories and tags… while the project is read-only, nor for a collection with no groupings', async () => {
     await mount('posts', { reason: 'Opened read-only.' });
-    expect(await main().getByRole('button', { name: /Categories and tags/ }).count()).toBe(0);
+    await expect(main().getByRole('button', { name: 'Collection settings' }).count()).resolves.toBe(0);
+    expect(
+      await main()
+        .getByRole('button', { name: /Categories and tags/ })
+        .count()
+    ).toBe(0);
     await mount('team');
-    expect(await main().getByRole('button', { name: /Groupings|Categories/ }).count()).toBe(0);
+    await main().getByRole('button', { name: 'Collection settings' }).waitFor();
+    expect(
+      await main()
+        .getByRole('button', { name: /Groupings|Categories/ })
+        .count()
+    ).toBe(0);
   });
 });

@@ -28,17 +28,19 @@ const ENTRY = [
   "import { flushSync } from 'react-dom';",
   `import { EntrySourceNote, ListSourceSwitch, LoopSourceControls, SectionSources } from ${renderer('panels/CollectionListControls')};`,
   `import { PostsPanel } from ${renderer('panels/PostsPanel')};`,
+  `import { PostWriter } from ${renderer('panels/PostWriter')};`,
+  `import { startNewEntry } from ${renderer('lib/new-entry')};`,
   `import { registerPacks } from ${JSON.stringify(resolve('src/catalogue/index'))};`,
   `import { useStore } from ${renderer('store')};`,
   `import { backFromContent, backLabel } from ${renderer('lib/collection-jumps')};`,
   `import { remoteOpening } from ${JSON.stringify(resolve('src/shared/remote-snapshot'))};`,
   'registerPacks(window.__packs);',
   "const root = createRoot(document.getElementById('root'));",
-  'window.store = () => { const s = useStore.getState(); return { leftTab: s.leftTab, workspace: s.workspace, post: s.post, contentCollection: s.contentCollection, contentReturn: s.contentReturn, contentRequest: s.contentRequest, selection: s.selection, pageId: s.pageId, back: backLabel(s) }; };',
+  'window.store = () => { const s = useStore.getState(); return { leftTab: s.leftTab, workspace: s.workspace, post: s.post, contentCollection: s.contentCollection, contentReturn: s.contentReturn, contentRequest: s.contentRequest, newEntry: s.newEntry, selection: s.selection, pageId: s.pageId, back: backLabel(s) }; };',
   'window.back = () => backFromContent();',
   'window.show = (state, owner, gridId, loopId, selection, role, templateMode, readOnly) => {',
   "  const remote = role ? { ...useStore.getState().remote, phase: 'admitted', joinId: 'j1', role } : { ...useStore.getState().remote, phase: 'idle' };",
-  "  flushSync(() => useStore.setState({ remote, snapshot: { workspaceKey: role ? remoteOpening('j1') : 'w', state, revision: 1, readOnly: readOnly ?? null }, pageId: state.site.homePageId, templateMode: templateMode ?? null, selection: null, mode: 'edit', leftTab: 'pages', workspace: null, post: null, contentReturn: null, contentRequest: null }));",
+  "  flushSync(() => useStore.setState({ remote, snapshot: { workspaceKey: role ? remoteOpening('j1') : 'w', state, revision: 1, readOnly: readOnly ?? null }, pageId: state.site.homePageId, templateMode: templateMode ?? null, selection: null, mode: 'edit', leftTab: 'pages', workspace: null, post: null, contentReturn: null, contentRequest: null, newEntry: null }));",
   '  const nodes = owner.kind === "template" ? state.collections[owner.id].settings.template.nodes : state.pages[owner.id].nodes;',
   '  const grid = nodes[gridId];',
   '  const schema = state.components[grid.definitionId].properties.people;',
@@ -49,13 +51,16 @@ const ENTRY = [
   "  flushSync(() => useStore.setState({ remote: { ...useStore.getState().remote, phase: 'admitted', joinId: 'j1', role }, snapshot: { workspaceKey: remoteOpening('j1'), state, revision: 1, readOnly }, pageId: state.site.homePageId, templateMode: null, leftTab: 'pages', workspace: null, post: null, contentReturn: null, contentRequest: null }));",
   "  flushSync(() => root.render(h('section', { 'aria-label': 'Sources' }, h(SectionSources, { state, owner, node: state.pages[owner.id].nodes[nodeId] }))));",
   '};',
-  // Content's list, showing `collection`, with what a jump asked of it.
+  // Content, its sidebar and its main list, showing `collection`, with what a jump asked of it.
   'window.posts = (state, collection, request, key) => {',
   '  flushSync(() => root.render(null));',
-  "  flushSync(() => useStore.setState({ remote: { ...useStore.getState().remote, phase: 'idle' }, screen: 'editor', snapshot: { workspaceKey: 'w', dir: '/project', state, assetUsage: {}, missingAssets: [], revision: 1, history: { canUndo: false, canRedo: false, entries: [] }, readOnly: null }, pageId: state.site.homePageId, leftTab: 'posts', post: null, postView: 'write', contentCollection: collection, contentRequest: request }));",
-  "  flushSync(() => root.render(h('div', { key }, h(PostsPanel))));",
+  "  flushSync(() => useStore.setState({ remote: { ...useStore.getState().remote, phase: 'idle' }, screen: 'editor', snapshot: { workspaceKey: 'w', dir: '/project', state, assetUsage: {}, missingAssets: [], revision: 1, history: { canUndo: false, canRedo: false, entries: [] }, readOnly: null }, pageId: state.site.homePageId, leftTab: 'posts', post: null, postView: 'write', contentCollection: collection, contentIndex: false, contentRequest: request, newEntry: null }));",
+  "  flushSync(() => root.render(h('div', { key }, h('div', { id: 'side' }, h(PostsPanel)), h('div', { id: 'main' }, h(PostWriter, { hidden: false })))));",
   '};',
+  // A jump's Add, once Content shows the collection: a new entry begun in its main list.
+  "window.begin = (collection) => startNewEntry(collection, 'list');",
   "window.focusedName = () => document.activeElement?.getAttribute('aria-label') ?? null;",
+  "window.focusedIn = () => (document.activeElement?.closest('#main') ? 'main' : document.activeElement?.closest('#side') ? 'side' : null);",
   // The count's status as it is now, kept to compare with the one shown later.
   'window.keepStatus = () => void (window.kept = document.querySelector(\'[aria-label="Grid"] [role="status"]\'));',
   'window.sameStatus = () => !!window.kept && window.kept === document.querySelector(\'[aria-label="Grid"] [role="status"]\');'
@@ -210,6 +215,7 @@ describe.skipIf(!browserInstalled)('the way from a collection-connected section 
       contentCollection: string | null;
       contentReturn: Record<string, unknown> | null;
       contentRequest: Record<string, unknown> | null;
+      newEntry: Record<string, unknown> | null;
       selection: ElementRef | null;
       pageId: string;
       back: string | null;
@@ -246,12 +252,18 @@ describe.skipIf(!browserInstalled)('the way from a collection-connected section 
     await area('Grid').getByRole('button', { name: 'Open Jo Banks in Team' }).click();
     await expect.poll(() => store().then((x) => x.post)).toEqual({ collectionId: 'team', entryId: 'en_jo' });
 
-    // Add opens the form; nothing is made until it is sent.
+    // Add begins a new entry, its form in Content's main list; nothing is made until it is sent.
     await show(p);
     await area('Grid').getByRole('button', { name: 'Add team member' }).click();
-    await expect.poll(() => store().then((x) => x.contentRequest?.kind)).toBe('add');
+    await expect.poll(() => store().then((x) => x.newEntry?.collectionId)).toBe('team');
     now = await store();
-    expect([now.contentCollection, now.contentRequest?.collectionId, now.contentRequest?.opening]).toEqual(['team', 'team', 'w']);
+    expect([now.contentCollection, now.contentRequest, now.newEntry?.at, now.newEntry?.opening, now.newEntry?.title]).toEqual([
+      'team',
+      null,
+      'list',
+      'w',
+      ''
+    ]);
     expect(await saved()).toEqual([]);
 
     // A loop offers the same, and the drafts it leaves out open in Content's drafts.
@@ -269,7 +281,7 @@ describe.skipIf(!browserInstalled)('the way from a collection-connected section 
     const grid = area('Grid');
     await expect(grid.getByRole('status').innerText()).resolves.toBe('No published entries match yet. One matching draft is left out.');
     await grid.getByRole('button', { name: 'Add the first team member' }).click();
-    await expect.poll(() => store().then((x) => x.contentRequest?.kind)).toBe('add');
+    await expect.poll(() => store().then((x) => x.newEntry?.at)).toBe('list');
     await show(p);
     await area('Grid').getByRole('button', { name: 'Review it in Content' }).click();
     await expect.poll(() => store().then((x) => x.contentRequest?.kind)).toBe('drafts');
@@ -336,23 +348,25 @@ describe.skipIf(!browserInstalled)('the way from a collection-connected section 
     expect((await store()).contentReturn?.section).toEqual({ owner: p.owner, instancePath: [], nodeId: p.loop });
   });
 
-  it('has Content’s list take what a jump asks once it shows the collection: the new-entry form, or its drafts', async () => {
+  it('has Content take what a jump asks once it shows the collection: the new entry’s form in its main list, or its drafts', async () => {
     const { s } = project();
-    const posts = (request: Record<string, unknown>, key: number) =>
+    const posts = (request: Record<string, unknown> | null, key: number) =>
       page.evaluate(`window.posts(${JSON.stringify(s)}, 'team', ${JSON.stringify(request)}, ${key})`);
-    await posts({ opening: 'w', collectionId: 'team', kind: 'add', seq: 1 }, 1);
+    await posts(null, 1);
+    await page.evaluate("window.begin('team')");
     await expect.poll(() => page.evaluate('window.focusedName()')).toBe('New team member title');
-    expect((await store()).contentRequest).toBeNull();
+    expect(await page.evaluate('window.focusedIn()')).toBe('main');
+    await expect(page.locator('#side').getByLabel('New team member title').count()).resolves.toBe(0);
     expect(await saved()).toEqual([]);
 
     await posts({ opening: 'w', collectionId: 'team', kind: 'drafts', seq: 2 }, 2);
     await expect.poll(() => page.locator('.posts-list .post-title').allInnerTexts()).toEqual(['Dana Draft']);
     expect((await store()).contentRequest).toBeNull();
 
-    // One asked in another opening is let go, and nothing opens.
-    await posts({ opening: 'elsewhere', collectionId: 'team', kind: 'add', seq: 3 }, 3);
+    // One asked in another opening is let go, and the list keeps every entry.
+    await posts({ opening: 'elsewhere', collectionId: 'team', kind: 'drafts', seq: 3 }, 3);
     await expect.poll(() => store().then((x) => x.contentRequest)).toBeNull();
-    await expect(page.getByLabel('New team member title').count()).resolves.toBe(0);
+    await expect(page.locator('.posts-list .post-title').count()).resolves.toBe(6);
   });
 
   it('says which entry a selected card shows, opens it, and Back returns to the page with the same card selected', async () => {

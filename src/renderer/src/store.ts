@@ -118,6 +118,7 @@ import type { PostRef } from './lib/posts';
 import type { CanvasDraftOffer } from './lib/canvas-drafts';
 import { asksForPanel, focusWritingShown, focusWritingTarget, type FocusWriting } from './lib/focus-writing';
 import type { ContentRequest, ContentReturn } from './lib/entry-source';
+import type { NewEntryDraft } from './lib/new-entry';
 import { perfCount, perfMark, perfOn, perfSelector } from './lib/perf';
 import type { HostingRunView } from './lib/hosting-run';
 import type { PublishFocus } from './lib/publish-readiness';
@@ -557,10 +558,17 @@ export interface State {
    */
   contentReturn: ContentReturn | null;
   /**
-   * What a jump asks of Content's list once it shows the collection (#3018): its new-entry form, ready and focused, or
-   * its drafts. The Posts panel takes it once, in the opening it was asked in.
+   * What a jump asks of Content's list once it shows the collection (#3018): its drafts. The Posts panel takes it once,
+   * in the opening it was asked in. A jump's new entry is begun as one (newEntry) instead.
    */
   contentRequest: ContentRequest | null;
+  /**
+   * A new entry being named in Content (#4078), whichever of its forms shows it, the sidebar's or the main list's
+   * (lib/new-entry). Kept while Content is left, so its title is never lost; never saved.
+   */
+  newEntry: NewEntryDraft | null;
+  /** The collection Content's main list shows now, in the opening it shows it in: a new entry begun there shows there. */
+  entryListShown: { opening: string; collectionId: string } | null;
   /**
    * The page, post or archive the SEO view has chosen (shown while the SEO panel is), kept while other panels are. Null with none
    * chosen, and once the project no longer has it (see App). Never saved: each opening starts with none.
@@ -997,6 +1005,8 @@ const live = create<State>((set) => ({
   postOpening: null,
   contentReturn: null,
   contentRequest: null,
+  newEntry: null,
+  entryListShown: null,
   seoSubject: null,
   seoFilter: null,
   selection: null,

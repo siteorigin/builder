@@ -38,11 +38,11 @@ export interface ContentReturn {
   item?: { ref: ElementRef; entryId: string };
 }
 
-/** What a jump asks of Content's list once it shows the collection: the new-entry form, or the collection's drafts. */
+/** What a jump asks of Content's list once it shows the collection: its drafts (a new entry is begun as one, lib/new-entry). */
 export interface ContentRequest {
   opening: string;
   collectionId: string;
-  kind: 'add' | 'drafts';
+  kind: 'drafts';
   seq: number;
 }
 
