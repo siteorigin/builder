@@ -384,7 +384,7 @@
     min-width: 72px;
   }
   .toolbar-project:has(.brand) {
-    min-width: 116px;
+    min-width: 148px;
   }
   @container chrome-start (max-width: 328px) {
     .toolbar-project:has(.brand) {
@@ -400,17 +400,33 @@
     font-weight: 500;
     color: var(--text-2);
   }
-  /* A working copy's site name (#176) gives way before the copy's own name does. */
+  /* A long working-copy name keeps its end and gives up its middle (#4145). */
+  .toolbar-project .site.split {
+    display: flex;
+    min-width: 96px;
+    white-space: pre;
+  }
+  .toolbar-project .site.split .head {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .toolbar-project .site.split .tail {
+    flex: none;
+  }
+  /* A working copy's site name (#176) gives way before the copy's own name does. It is shown whole or ends in an
+     ellipsis, never as a stub of a few letters (#4145). */
   .toolbar-project .brand {
     flex: 0 1000000 auto;
-    min-width: 40px;
+    min-width: 72px;
     color: var(--text-3);
     font-weight: 400;
   }
   /* A working copy's Project menu carries the site's name too, and the crumbs' floor makes room for it (and its gap)
      until the narrow column lets it go. */
   .toolbar-crumbs:has(.brand) {
-    min-width: 202px;
+    min-width: 234px;
   }
   @container chrome-start (max-width: 328px) {
     .toolbar-crumbs:has(.brand) {
