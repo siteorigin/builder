@@ -107,6 +107,13 @@ describe('the grip on the selection’s outline', () => {
     // With the whole top edge taken, under the bottom edge.
     const edge = { left: 0, top: 260, width: 1000, height: 40 };
     expect(placeMoveGrip(b, view, false, [edge, add])).toEqual({ left: 100, top: 300 + 60, side: 'below' });
+    // Under the bottom edge too, it moves along the edge past one in its way.
+    const short = { left: 0, top: 0, width: 1000, height: 30 };
+    expect(placeMoveGrip(short, view, false, [{ left: -10, top: 20, width: 40, height: 40 }])).toEqual({
+      left: 30,
+      top: 30,
+      side: 'below'
+    });
     // One beside it at the same height, not over it, leaves it on the top edge.
     expect(placeMoveGrip(b, view, false, [{ ...add, left: 130 }])).toEqual({ left: 100, top: 300 - S, side: 'above' });
   });

@@ -94,6 +94,7 @@ export async function startSiblingReorder(ctx: ReorderContext, e: React.PointerE
     window.removeEventListener('pointercancel', earlyUp);
     window.removeEventListener('blur', early);
     window.removeEventListener('keydown', earlyKey, true);
+    window.removeEventListener('pointermove', follow);
   };
   // Once let go, it listens no further: a second Escape is the editor's again.
   const early = () => {
@@ -119,6 +120,7 @@ export async function startSiblingReorder(ctx: ReorderContext, e: React.PointerE
   const pointer = { x: e.clientX, y: e.clientY };
   const start = { x: e.clientX, y: e.clientY };
   const follow = (ev: PointerEvent) => {
+    if (ev.pointerId !== e.pointerId) return;
     pointer.x = ev.clientX;
     pointer.y = ev.clientY;
   };
@@ -143,7 +145,6 @@ export async function startSiblingReorder(ctx: ReorderContext, e: React.PointerE
     setTimeout(() => resolve(null), 1500);
   });
   unlisten();
-  window.removeEventListener('pointermove', follow);
   const from = info.index;
   // Siblings hidden at this width take no space on the page: the drag moves among the visible ones, in the
   // order the page shows them (an Order style can show one before siblings the document puts first).
@@ -166,7 +167,9 @@ export async function startSiblingReorder(ctx: ReorderContext, e: React.PointerE
   insertPoint.current.y = pointer.y;
   // The line shows only where a drop would change the order; over the element's own place there is none.
   setReorder({ line: null, name });
+  // Only the pointer that pressed it moves it, drops it or lets it go: another (a second finger, the mouse) does nothing.
   const move = (ev: PointerEvent) => {
+    if (ev.pointerId !== e.pointerId) return;
     const seen = shownFrame();
     if (!seen) return;
     const box = seen.wrap;
@@ -194,7 +197,7 @@ export async function startSiblingReorder(ctx: ReorderContext, e: React.PointerE
   const end = (commit: boolean) => {
     window.removeEventListener('pointermove', move);
     window.removeEventListener('pointerup', up);
-    window.removeEventListener('pointercancel', cancel);
+    window.removeEventListener('pointercancel', cancelPointer);
     window.removeEventListener('blur', cancel);
     window.removeEventListener('keydown', key, true);
     setDragging(false);
@@ -228,10 +231,12 @@ export async function startSiblingReorder(ctx: ReorderContext, e: React.PointerE
   };
   // Let go where it was picked up, nothing moves, whatever the last move aimed at.
   const up = (ev: PointerEvent) => {
+    if (ev.pointerId !== e.pointerId) return;
     if (Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 4) to = null;
     end(true);
   };
   const cancel = () => end(false);
+  const cancelPointer = (ev: PointerEvent) => ev.pointerId === e.pointerId && end(false);
   const key = (ev: KeyboardEvent) => {
     if (ev.key !== 'Escape') return;
     ev.preventDefault();
@@ -240,7 +245,7 @@ export async function startSiblingReorder(ctx: ReorderContext, e: React.PointerE
   };
   window.addEventListener('pointermove', move);
   window.addEventListener('pointerup', up);
-  window.addEventListener('pointercancel', cancel);
+  window.addEventListener('pointercancel', cancelPointer);
   window.addEventListener('blur', cancel);
   window.addEventListener('keydown', key, true);
 }
