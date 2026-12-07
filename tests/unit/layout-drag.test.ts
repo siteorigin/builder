@@ -19,9 +19,11 @@ import {
   RATIO_STOPS,
   WIDE_MEDIA,
   columnBoxes,
+  edgeSpot,
   freeSpot,
   gapDecls,
   gutters,
+  hitHalves,
   planGap,
   planSplit,
   planWidth,
@@ -723,43 +725,172 @@ describe('splitDragValue: where a divider gets to', () => {
 // Keeping handles apart
 // ---------------------------------------------------------------------------
 
+// Each handle's press target as Canvas.css draws it: a 24px square, run 32px along its bar by a padding, margin or
+// gap handle. Written out here rather than taken from the code under test, so a placement that undersizes a target
+// is caught.
+type Kind = 'padding' | 'margin' | 'gap' | 'split' | 'width';
+const target = (s: { x: number; y: number; axis: 'x' | 'y'; kind: Kind }) => {
+  const bar = s.kind !== 'split' && s.kind !== 'width';
+  const w = bar && s.axis === 'y' ? 32 : 24;
+  const h = bar && s.axis === 'x' ? 32 : 24;
+  return { left: s.x - w / 2, right: s.x + w / 2, top: s.y - h / 2, bottom: s.y + h / 2 };
+};
+const apart = (a: Parameters<typeof target>[0], b: Parameters<typeof target>[0]) => {
+  const [p, q] = [target(a), target(b)];
+  return p.right <= q.left || q.right <= p.left || p.bottom <= q.top || q.bottom <= p.top;
+};
+
 describe('freeSpot: handles never cover each other', () => {
   it('takes the place it prefers when nothing is there', () => {
-    expect(freeSpot([], { x: 10, y: 20, axis: 'x' }, { along: 'y', from: 0, to: 100 })).toEqual({ x: 10, y: 20, axis: 'x' });
+    expect(freeSpot([], { x: 10, y: 20, axis: 'x', kind: 'gap' }, { along: 'y', from: 0, to: 100 })).toEqual({
+      x: 10,
+      y: 20,
+      axis: 'x',
+      kind: 'gap'
+    });
   });
 
   it('slides a divider down its gutter, clear of the top padding’s handle on the same spot', () => {
     // Two columns with equal side padding: the gutter's middle is the box's, where the top padding handle sits.
-    const padding = { x: 500, y: 100, axis: 'y' as const };
-    expect(freeSpot([padding], { x: 500, y: 112, axis: 'x' }, { along: 'y', from: 100, to: 180 })).toEqual({ x: 500, y: 124, axis: 'x' });
+    const padding = { x: 500, y: 100, axis: 'y' as const, kind: 'padding' as const };
+    expect(freeSpot([padding], { x: 500, y: 112, axis: 'x', kind: 'split' }, { along: 'y', from: 100, to: 180 })).toEqual({
+      x: 500,
+      y: 124,
+      axis: 'x',
+      kind: 'split'
+    });
   });
 
   it('finds the clear place nearest to it, however narrow, and takes the later of two as near', () => {
-    // Clear only from 24 to 25 (two 24px targets): between the steps a coarser search would try.
-    expect(freeSpot([{ x: 10, y: 0, axis: 'y' }], { x: 10, y: 12, axis: 'x' }, { along: 'y', from: 0, to: 25 })).toEqual({
-      x: 10,
-      y: 24,
-      axis: 'x'
-    });
-    // A short row whose top and bottom padding handles fill its height: the gap handle goes just past it, and of
-    // above and below, as near, below.
+    // Clear only from 24 to 25 (two 24px square targets): between the steps a coarser search would try.
+    expect(
+      freeSpot([{ x: 10, y: 0, axis: 'x', kind: 'width' }], { x: 10, y: 12, axis: 'x', kind: 'split' }, { along: 'y', from: 0, to: 25 })
+    ).toEqual({ x: 10, y: 24, axis: 'x', kind: 'split' });
+    // A short row whose top and bottom padding handles fill its height: the gap handle goes just past it (28px past its
+    // ends, half a padding bar's thickness and half the gap bar's length), and of above and below, as near, below.
     const pads = [
-      { x: 500, y: 100, axis: 'y' as const },
-      { x: 500, y: 128, axis: 'y' as const }
+      { x: 500, y: 100, axis: 'y' as const, kind: 'padding' as const },
+      { x: 500, y: 128, axis: 'y' as const, kind: 'padding' as const }
     ];
-    expect(freeSpot(pads, { x: 500, y: 114, axis: 'x' }, { along: 'y', from: 76, to: 152 })).toEqual({ x: 500, y: 152, axis: 'x' });
-    // One beside it, not level with it, is no obstacle.
-    expect(freeSpot([{ x: 540, y: 114, axis: 'y' }], { x: 500, y: 114, axis: 'x' }, { along: 'y', from: 76, to: 152 })).toEqual({
+    expect(freeSpot(pads, { x: 500, y: 114, axis: 'x', kind: 'gap' }, { along: 'y', from: 72, to: 156 })).toEqual({
       x: 500,
-      y: 114,
-      axis: 'x'
+      y: 156,
+      axis: 'x',
+      kind: 'gap'
     });
+    // One beside it, not level with it, is no obstacle.
+    expect(
+      freeSpot(
+        [{ x: 540, y: 114, axis: 'y', kind: 'padding' }],
+        { x: 500, y: 114, axis: 'x', kind: 'gap' },
+        { along: 'y', from: 72, to: 156 }
+      )
+    ).toEqual({ x: 500, y: 114, axis: 'x', kind: 'gap' });
+  });
+
+  it('keeps a gap bar clear of the column divider in the same gutter, by their real targets', () => {
+    // A 3 columns layout's gutter at x 500: the divider grip near its top is a 24px square (504–528); the gap bar's
+    // target runs 32px down the gutter, so it stands 28px below the divider's centre, not 24 (524–556, under it).
+    const divider = { x: 500, y: 516, axis: 'x' as const, kind: 'split' as const };
+    const gap = freeSpot([divider], { x: 500, y: 530, axis: 'x', kind: 'gap' }, { along: 'y', from: 480, to: 800 });
+    expect(gap).toEqual({ x: 500, y: 544, axis: 'x', kind: 'gap' });
+    expect(apart(divider, gap!)).toBe(true);
+    // And the divider placed after a gap bar keeps as clear of it.
+    const bar = { x: 500, y: 530, axis: 'x' as const, kind: 'gap' as const };
+    const grip = freeSpot([bar], { x: 500, y: 516, axis: 'x', kind: 'split' }, { along: 'y', from: 480, to: 800 });
+    expect(apart(bar, grip!)).toBe(true);
+  });
+
+  it('keeps any bar clear of a neighbour along its length or beside it, by their real targets', () => {
+    // A row gap bar sliding along its gutter, level with the top padding's bar: each runs 32px along x.
+    const padding = { x: 500, y: 100, axis: 'y' as const, kind: 'padding' as const };
+    const rowGap = freeSpot([padding], { x: 510, y: 100, axis: 'y', kind: 'gap' }, { along: 'x', from: 400, to: 700 });
+    expect(rowGap).toEqual({ x: 532, y: 100, axis: 'y', kind: 'gap' });
+    expect(apart(padding, rowGap!)).toBe(true);
+    // A top padding bar 26px beside a column gutter overlaps the gutter's gap bar by 2px when level with it: its target
+    // is 32px wide, not 24, so it is in the way.
+    const beside = { x: 526, y: 300, axis: 'y' as const, kind: 'padding' as const };
+    const colGap = freeSpot([beside], { x: 500, y: 300, axis: 'x', kind: 'gap' }, { along: 'y', from: 200, to: 400 });
+    expect(colGap!.y).not.toBe(300);
+    expect(apart(beside, colGap!)).toBe(true);
+    // A margin bar below a max width's square grip on the box's edge.
+    const edge = { x: 300, y: 120, axis: 'x' as const, kind: 'width' as const };
+    const margin = freeSpot([edge], { x: 310, y: 120, axis: 'y', kind: 'margin' }, { along: 'x', from: 200, to: 500 });
+    expect(apart(edge, margin!)).toBe(true);
   });
 
   it('gives up when the whole stretch is taken, and keeps within it', () => {
-    expect(freeSpot([{ x: 500, y: 100, axis: 'y' }], { x: 500, y: 104, axis: 'x' }, { along: 'y', from: 100, to: 110 })).toBeNull();
-    expect(freeSpot([], { x: 10, y: 500, axis: 'x' }, { along: 'y', from: 0, to: 100 })).toEqual({ x: 10, y: 100, axis: 'x' });
-    expect(freeSpot([], { x: 10, y: 5, axis: 'y' }, { along: 'x', from: 40, to: 60 })).toEqual({ x: 40, y: 5, axis: 'y' });
+    expect(
+      freeSpot(
+        [{ x: 500, y: 100, axis: 'y', kind: 'padding' }],
+        { x: 500, y: 104, axis: 'x', kind: 'gap' },
+        { along: 'y', from: 100, to: 110 }
+      )
+    ).toBeNull();
+    expect(freeSpot([], { x: 10, y: 500, axis: 'x', kind: 'gap' }, { along: 'y', from: 0, to: 100 })).toEqual({
+      x: 10,
+      y: 100,
+      axis: 'x',
+      kind: 'gap'
+    });
+    expect(freeSpot([], { x: 10, y: 5, axis: 'y', kind: 'margin' }, { along: 'x', from: 40, to: 60 })).toEqual({
+      x: 40,
+      y: 5,
+      axis: 'y',
+      kind: 'margin'
+    });
+  });
+
+  it('sizes each target as the canvas draws it: a bar runs 32px along its length, a divider and a max width are square', () => {
+    expect(hitHalves({ kind: 'padding', axis: 'y' })).toEqual({ hx: 16, hy: 12 });
+    expect(hitHalves({ kind: 'margin', axis: 'y' })).toEqual({ hx: 16, hy: 12 });
+    expect(hitHalves({ kind: 'gap', axis: 'x' })).toEqual({ hx: 12, hy: 16 });
+    expect(hitHalves({ kind: 'padding', axis: 'x' })).toEqual({ hx: 12, hy: 16 });
+    expect(hitHalves({ kind: 'split', axis: 'x' })).toEqual({ hx: 12, hy: 12 });
+    expect(hitHalves({ kind: 'width', axis: 'x' })).toEqual({ hx: 12, hy: 12 });
+  });
+});
+
+describe('edgeSpot: padding and margin handles find room along their edge', () => {
+  it('slides along the edge near the box, past its corners, clear of the handles already drawn', () => {
+    const padding = { x: 500, y: 100, axis: 'y' as const, kind: 'padding' as const };
+    // The margin bar stacked level with the top padding's: 32px along, either side.
+    expect(edgeSpot([padding], { x: 500, y: 100, axis: 'y', kind: 'margin' }, { lo: 450, hi: 550, reach: 40, size: 1000 })).toEqual({
+      x: 532,
+      y: 100,
+      axis: 'y',
+      kind: 'margin'
+    });
+    // A side padding's bar slides down its edge.
+    const top = { x: 20, y: 300, axis: 'x' as const, kind: 'padding' as const };
+    expect(edgeSpot([top], { x: 20, y: 310, axis: 'x', kind: 'padding' }, { lo: 290, hi: 320, reach: 60, size: 800 })).toEqual({
+      x: 20,
+      y: 332,
+      axis: 'x',
+      kind: 'padding'
+    });
+  });
+
+  it('goes on along the page where the stretch near a tiny box is full, rather than onto a handle', () => {
+    // A 2px box at the page's top-left corner: its top padding bar is kept on the page at x 16, and the margin bar
+    // level with it has room only from x 48, past the 40px its stretch reaches.
+    const padding = { x: 16, y: 12, axis: 'y' as const, kind: 'padding' as const };
+    const margin = edgeSpot([padding], { x: 1, y: 12, axis: 'y', kind: 'margin' }, { lo: 0, hi: 2, reach: 40, size: 1000 });
+    expect(margin).toEqual({ x: 48, y: 12, axis: 'y', kind: 'margin' });
+    expect(apart(padding, margin!)).toBe(true);
+  });
+
+  it('keeps the whole target on the page, and gives up only when the whole edge is taken', () => {
+    // A bar's target runs 16px either side along it, so its centre stays 16px in from the page's edge.
+    expect(edgeSpot([], { x: 3, y: 12, axis: 'y', kind: 'padding' }, { lo: 0, hi: 10, reach: 60, size: 1000 })).toEqual({
+      x: 16,
+      y: 12,
+      axis: 'y',
+      kind: 'padding'
+    });
+    // A page only one bar wide, already holding one.
+    const one = { x: 16, y: 12, axis: 'y' as const, kind: 'padding' as const };
+    expect(edgeSpot([one], { x: 16, y: 12, axis: 'y', kind: 'margin' }, { lo: 0, hi: 2, reach: 40, size: 40 })).toBeNull();
   });
 });
 

@@ -9,6 +9,7 @@ import { designLayers } from '@shared/variants';
 import type { FrameLayout, FrameRect, FrameSides } from './payload';
 import { treeFor } from '@shared/model';
 import {
+  GRIP_HALF,
   beaten,
   customSets,
   previewMedia,
@@ -517,16 +518,28 @@ export const splitMedia = (scope: ResponsiveScope): string | null => (scope === 
 // Keeping handles apart
 // ---------------------------------------------------------------------------
 
-/** A handle on the overlay: where it sits and which way it drags. */
+/** What a handle on the overlay sets: padding, margin and gap are bars; a column divider and a max width are grips. */
+export type HandleKind = 'padding' | 'margin' | 'gap' | 'width' | 'split';
+
+/** A handle on the overlay: what it is, where it sits and which way it drags. */
 export interface Spot {
   x: number;
   y: number;
   axis: 'x' | 'y';
+  kind: HandleKind;
 }
-/** Each handle's hit box in overlay pixels, as .ov-space-handle draws it: 24px square either way (WCAG 2.5.8). */
-const HIT = { x: { w: 24, h: 24 }, y: { w: 24, h: 24 } };
-const overlaps = (a: Spot, b: Spot) =>
-  Math.abs(a.x - b.x) * 2 < HIT[a.axis].w + HIT[b.axis].w && Math.abs(a.y - b.y) * 2 < HIT[a.axis].h + HIT[b.axis].h;
+
+/** Half a bar handle's target along its bar: .ov-space-handle runs a padding, margin or gap bar 32px along it. */
+export const LONG_HALF = 16;
+
+/**
+ * Half a handle's press target each way, in overlay pixels, as .ov-space-handle draws it: a 24px square (WCAG 2.5.8),
+ * which a bar runs LONG_HALF either side along its length (across a column, down a row's edge).
+ */
+export function hitHalves(h: { kind: HandleKind; axis: 'x' | 'y' }): { hx: number; hy: number } {
+  if (h.kind === 'split' || h.kind === 'width') return { hx: GRIP_HALF, hy: GRIP_HALF };
+  return h.axis === 'y' ? { hx: LONG_HALF, hy: GRIP_HALF } : { hx: GRIP_HALF, hy: LONG_HALF };
+}
 
 /**
  * Where a handle can sit clear of those already placed, so a press always reaches the handle it was aimed at: at
@@ -537,13 +550,14 @@ export function freeSpot(placed: Spot[], prefer: Spot, slide: { along: 'x' | 'y'
   if (!(slide.to >= slide.from)) return null;
   const down = slide.along === 'y';
   const across = down ? prefer.x : prefer.y;
-  const size = (s: Spot) => (down ? HIT[s.axis].h : HIT[s.axis].w);
-  const width = (s: Spot) => (down ? HIT[s.axis].w : HIT[s.axis].h);
+  // Each target's half along the slide and across it, as the canvas draws it (a bar is longer along its length).
+  const along = (s: Spot) => (down ? hitHalves(s).hy : hitHalves(s).hx);
+  const acrossHalf = (s: Spot) => (down ? hitHalves(s).hx : hitHalves(s).hy);
   // Each handle level with the moving one keeps it out of the open stretch around it.
   const blocked = placed.flatMap((p) => {
-    if (Math.abs((down ? p.x : p.y) - across) * 2 >= width(p) + width(prefer)) return [];
+    if (Math.abs((down ? p.x : p.y) - across) >= acrossHalf(p) + acrossHalf(prefer)) return [];
     const at = down ? p.y : p.x;
-    const half = (size(p) + size(prefer)) / 2;
+    const half = along(p) + along(prefer);
     return [[at - half, at + half] as const];
   });
   const start = Math.min(slide.to, Math.max(slide.from, down ? prefer.y : prefer.x));
@@ -556,4 +570,20 @@ export function freeSpot(placed: Spot[], prefer: Spot, slide: { along: 'x' | 'y'
     return d < dm || (d === dm && v > m) ? v : m;
   });
   return down ? { ...prefer, y: best } : { ...prefer, x: best };
+}
+
+/**
+ * Where a padding or margin handle can sit along its edge, clear of those already placed: the nearest clear place
+ * within `reach` of the box's own stretch of that edge (`lo` to `hi`), past its corners if need be, else further along
+ * the page (`size` long, where it is known), its whole target on the page either way. Null when no place is clear.
+ */
+export function edgeSpot(placed: Spot[], prefer: Spot, edge: { lo: number; hi: number; reach: number; size?: number }): Spot | null {
+  const along = prefer.axis === 'y' ? 'x' : 'y';
+  const { hx, hy } = hitHalves(prefer);
+  const half = along === 'x' ? hx : hy;
+  const keep = (v: number) => (edge.size === undefined ? v : Math.max(half, Math.min(v, edge.size - half)));
+  return (
+    freeSpot(placed, prefer, { along, from: keep(edge.lo - edge.reach), to: keep(edge.hi + edge.reach) }) ??
+    freeSpot(placed, prefer, { along, from: keep(-Infinity), to: keep(Infinity) })
+  );
 }
