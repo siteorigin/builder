@@ -367,7 +367,9 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
       window.__said = [];
       new MutationObserver((records) => {
         for (const r of records)
-          for (const n of r.addedNodes) if (n.parentElement?.classList.contains('cm-announced')) window.__said.push(n.textContent);
+          for (const n of r.addedNodes)
+            // Each announcement is an element of its own; the space CodeMirror clears the region with is not one.
+            if (n.nodeType === 1 && n.parentElement?.classList.contains('cm-announced')) window.__said.push(n.textContent);
       }).observe(document.body, { childList: true, subtree: true });
     })()`);
     const said = (test: string) => page.waitForFunction(`window.__said.some((t) => ${test})`, undefined, { timeout: 15000 });
@@ -479,6 +481,20 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     expect(await sig.count()).toBe(0);
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('End');
+    await page.keyboard.press('Shift+Home');
+    await page.keyboard.press('Backspace');
+    await page.keyboard.press('Backspace');
+    expect((await lines()).at(-1)).toBe('add(1, 2)');
+    // Into another call while help shows: that call is read out in full, as the first was.
+    const full = `t === 'add(a: number, b: number): number. Parameter 1 of 2: a: number.'`;
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('add(');
+    await said(full);
+    await page.evaluate('window.__said = []');
+    await page.keyboard.type('add(');
+    await said(full);
+    await page.keyboard.press('Escape');
+    await sig.waitFor({ state: 'detached' });
     await page.keyboard.press('Shift+Home');
     await page.keyboard.press('Backspace');
     await page.keyboard.press('Backspace');
