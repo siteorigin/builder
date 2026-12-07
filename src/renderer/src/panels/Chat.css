@@ -2772,6 +2772,11 @@
   .mention-menu .menu-item {
     cursor: pointer;
   }
+  /* A built-in command's name, in its own column ahead of what it does (#4542). */
+  .slash-menu .slash-name {
+    min-width: 4.5em;
+    font-family: var(--mono);
+  }
   .mention-menu .menu-label {
     position: sticky;
     top: -4px;

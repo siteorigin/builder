@@ -5173,9 +5173,14 @@ export const INTERACTIONS: Interaction[] = [
     start: 'An AI conversation with several turns, some with folded steps or an undone report',
     routes: ['chat:Find in this conversation', 'chat:Conversations', 'item:Chat:Copy chat as Markdown'],
     outcome:
-      'Cmd/Ctrl+F in the AI column opens a find bar that counts the matches, steps between them with Enter and Shift+Enter, opens folded turns holding one, brings it into view, and closes on Escape; the copy is the requests and replies in order as Markdown, attachments by name, steps left out, cut short with a notice past its cap',
+      'Cmd/Ctrl+F in the AI column opens a find bar that counts the matches, steps between them with Enter and Shift+Enter, opens folded turns holding one, brings it into view, and closes on Escape; the copy is the requests and replies in order as Markdown, attachments by name, steps left out, cut short with a notice past its cap; typing `/` in an empty message lists `/clear`, `/find` and `/export`, which do the same in the editor without asking the AI',
     scenario: 'Blank starter · none',
     proof: [
+      {
+        test: 'tests/unit/chat-renders-browser.test.ts',
+        kind: 'unit',
+        step: 'runs `/find` and `/export` in the editor, from the menu, Enter or Send, and never asks the AI (#4542)'
+      },
       {
         test: 'tests/unit/chat-transcript-find-browser.test.ts',
         kind: 'unit',
