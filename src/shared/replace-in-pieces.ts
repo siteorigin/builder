@@ -11,7 +11,7 @@ export const SHORT = 64 * 1024;
 
 export function replaceInPieces(text: string, pattern: RegExp, by: string | ((match: RegExpExecArray) => string)): string {
   // Short text has few joins to hold, and the engine's own replacement is quicker.
-  if (text.length <= SHORT && typeof by === 'string') return text.replace(pattern, by.includes('$') ? () => by : by);
+  if (text.length <= SHORT && typeof by === 'string') return by.includes('$') ? text.replace(pattern, () => by) : text.replace(pattern, by);
   const joined: string[] = [];
   let pieces: string[] = [];
   let at = 0;
