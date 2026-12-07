@@ -64,6 +64,7 @@ import { WORDPRESS_SOURCE_KINDS, WORDPRESS_SOURCE_SHORT, WORDPRESS_SOURCE_WHERE 
 import { SourceMark } from './components/SourceMark';
 import { droppedProject, isFileDrag } from './lib/welcome-drop';
 import { Tooltip } from './components/Tooltip';
+import { registerLinkOpener } from './lib/deep-links';
 
 export function BrandMark() {
   return (
@@ -359,12 +360,18 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
       setCreating({});
     };
     window.addEventListener('keydown', onKey);
+    // A confirmed siteorigin:// link's folder opens here as Open project opens one (#4578), its page carried through.
+    const offLinks = registerLinkOpener({
+      busy: () => openingRef.current,
+      open: (dir, page) => void open(dir, page ? { page } : undefined)
+    });
     // A File menu command chosen while there was no window (macOS) is sent now that Welcome can act on it.
     api.menuReady();
     perfMarkOnce('launch.firstInteractive');
     return () => {
       window.removeEventListener('builder-command', onCmd);
       window.removeEventListener('keydown', onKey);
+      offLinks();
     };
   }, []);
 
@@ -395,7 +402,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
   }, [recents]);
 
   // `recent`: chosen from Open Recent (#4146), so a listed folder found to have gone is looked for with Find folder….
-  const open = async (dir?: string, opts?: { folder?: boolean; replaces?: string; dropped?: boolean; recent?: boolean }) => {
+  const open = async (dir?: string, opts?: { folder?: boolean; replaces?: string; dropped?: boolean; recent?: boolean; page?: string }) => {
     // One open at a time: a second request must not clear the busy state of the first, or race it in the main process.
     // The disabled buttons show it; this also stops the Open project menu command, which no button state reaches.
     if (openingRef.current) return;
@@ -430,11 +437,10 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
       // after the trust prompt when there is one, so a cancel or another project keeps it.
       // Nothing is opened before the themes are in, or at all when there are none (the page then says so).
       await whenThemesReady();
-      // Restored from a saved version (#3837), it opens as this did, for the same missing entry if any.
-      const sayDamaged = damagedReply(
-        undefined,
-        (d) => void open(d, opts?.replaces === undefined ? undefined : { replaces: opts.replaces })
-      );
+      // Restored from a saved version (#3837), or a project beside the folder chosen, it opens as this did: for the same
+      // missing entry if any, at the page a link asked for if any.
+      const retried = opts?.replaces === undefined && opts?.page === undefined ? undefined : { replaces: opts.replaces, page: opts.page };
+      const sayDamaged = damagedReply(undefined, (d) => void open(d, retried));
       const r = await api.projects.open(dir, opts);
       opened = r.ok && !r.needsTrust;
       if (r.needsTrust) setTrust({ ...r.needsTrust, replaces: opts?.replaces });
@@ -449,7 +455,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
         toast(
           r.message,
           'error',
-          nearbyOffer(r.nearby, (d) => void open(d, opts?.replaces === undefined ? undefined : { replaces: opts.replaces }))
+          nearbyOffer(r.nearby, (d) => void open(d, retried))
         );
     } catch (e) {
       // Whatever went wrong, the author sees it and can choose another project straight away.

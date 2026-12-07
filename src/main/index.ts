@@ -20,8 +20,8 @@ import {
 import type { BaseWindow, KeyboardEvent, MenuItem, SaveDialogOptions, WebContents } from 'electron';
 import { basename, join, dirname, normalize, relative, isAbsolute } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { availableParallelism, release } from 'node:os';
-import { mkdir, open as fsOpen, rm } from 'node:fs/promises';
+import { availableParallelism, homedir, release } from 'node:os';
+import { mkdir, open as fsOpen, realpath, rm, stat } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 // First, so the trace (src/main/perf.ts) starts before anything else this module imports is evaluated.
 import { perf } from './perf';
@@ -86,6 +86,15 @@ import {
   viewMenuItems
 } from './app-menu';
 import { recentMenuEntries, type RecentMenuEntry } from '@shared/recent-places';
+import { createDeepLinks, linkInArgs, type RepoLink } from './deep-links';
+import { cloneDestination, cloneRepository, gitIsPatched, preTrustProblem } from './deep-link-clone';
+import { CONFIG_FILES } from './controller/shared';
+import { MANIFEST_FILE } from './project/documents';
+import { validateRoute } from '@shared/routes';
+import { takeOverLinks } from './early-links';
+import { registerLinuxLinkHandler } from './linux-link-handler';
+import { detectSystemGit } from './git/system-git';
+import { DEEP_LINK_SCHEME, type DeepLinkAnswer, type DeepLinkOutcome } from '@shared/deep-link';
 import { replaceAppImage, startAfterExit, startAppUpdates, type AppUpdates, type Updater } from './app-updates';
 import type { GuestRole } from '@shared/live/limits';
 import { DEFAULT_SHORTCUTS } from '@shared/shortcuts';
@@ -137,6 +146,7 @@ import {
   siteOriginOrigin,
   siteOriginSession,
   updateSettings,
+  untrustWithin,
   getKey
 } from './settings';
 import { SiteOriginAdapter, testSiteOrigin } from '@agent/siteorigin';
@@ -784,6 +794,26 @@ const menuCommands = createMenuCommands<BrowserWindow>({
     }),
   opening: () => controller.openingKey,
   send: (w, command) => w.webContents.send('menu:command', command)
+});
+// siteorigin://open links (#4578, deep-links.ts): each asked about in the editor, and done only once it is confirmed.
+const deepLinks = createDeepLinks<BrowserWindow>({
+  platform: process.platform,
+  window: () => (win && !win.isDestroyed() ? win : null),
+  // Never before startup is done: no window may open before then.
+  openWindow: () =>
+    void started
+      .then(() => createWindow())
+      .catch((e: unknown) => {
+        console.error('The window could not be opened:', e);
+        deepLinks.windowFailed();
+      }),
+  send: (w, prompt) => w.webContents.send('deep-link:request', prompt),
+  // Where New Project puts a project, in a folder of its own named after the repository.
+  destination: async (name) => cloneDestination(await suggestedProjectsFolder(), name),
+  openFolder: (folder) => linkFolder(folder),
+  clone: (link, destination, signal) => cloneLink(link, destination, signal),
+  now: () => performance.now(),
+  log: (m) => (logging ? mainLog.write('warn', m) : console.info(m))
 });
 controller.onOpeningChange = () => {
   // A picture's description belongs to the opening it was asked in: none is sent once that opening has ended.
@@ -1658,6 +1688,9 @@ function registerIpc() {
   // The menu button's (and F10's) application menu, for every screen, the failure screens' too (#1355).
   handle('menu:popup', (at: unknown) => popupApplicationMenu(at), { anytime: true });
   handle('app:chooseExternalEditor', () => controller.chooseExternalEditor());
+  // The author's answer to a siteorigin:// link (#4578), by the ID it was asked with: the link itself never comes back.
+  // Never waits for the themes: a link held unanswered would drop every link after it.
+  handle('app:answerDeepLink', (id: number, choice: DeepLinkAnswer) => deepLinks.answer(id, choice), { anytime: true });
   handle(
     'app:openExternal',
     async (url: string) => {
@@ -1697,6 +1730,11 @@ function registerIpc() {
     const r = (opts as { replaces?: unknown } | null | undefined)?.replaces;
     return typeof r === 'string' && r ? r : undefined;
   };
+  // The page a siteorigin:// link asked to show (#4578): an address the editor takes, or nothing.
+  const linkPage = (opts: unknown) => {
+    const p = (opts as { page?: unknown } | null | undefined)?.page;
+    return typeof p === 'string' && validateRoute(p) === null ? p : undefined;
+  };
   handle('projects:open', (dir?: unknown, opts?: unknown) => {
     if (dir != null && typeof dir !== 'string') return { ok: false, message: 'Could not open the project: no folder or file was named.' };
     const o = opts as { folder?: unknown; dropped?: unknown; recent?: unknown } | null | undefined;
@@ -1704,7 +1742,8 @@ function registerIpc() {
       folder: o?.folder === true,
       replaces: replacing(opts),
       dropped: o?.dropped === true,
-      recent: o?.recent === true
+      recent: o?.recent === true,
+      page: linkPage(opts)
     });
   });
   // Start from a WordPress site on Welcome (#3698): a file chosen for a new project to start from.
@@ -1721,7 +1760,9 @@ function registerIpc() {
   });
   // A recent project's card pointed at or focused on Welcome, or none any more (#1767): a folder path, or null.
   handle('projects:warm', (dir?: unknown) => controller.warm(typeof dir === 'string' && dir ? dir : null));
-  handle('projects:trustAndOpen', (dir: string, opts?: unknown) => controller.trustAndOpen(dir, { replaces: replacing(opts) }));
+  handle('projects:trustAndOpen', (dir: string, opts?: unknown) =>
+    controller.trustAndOpen(dir, { replaces: replacing(opts), page: linkPage(opts) })
+  );
   handle('projects:repair', (dir: unknown, version: unknown) => controller.repairDamaged(dir, version));
   handle('projects:close', () => controller.closeProject());
   handle('projects:discardWordPressStart', (opening: unknown) =>
@@ -3059,6 +3100,7 @@ function registerIpc() {
     if (!win || event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame || !isEditorUrl(event.senderFrame.url))
       return;
     menuCommands.ready(win);
+    deepLinks.ready(win);
   });
   ipcMain.on('menu:received', (event, id: unknown) => {
     if (!win || event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame) return;
@@ -3372,6 +3414,7 @@ async function createWindow() {
       if (self.isDestroyed() || self.webContents.isDestroyed()) return;
       // A File command chosen meanwhile waits for the editor that replaces it, never for the page being ended.
       menuCommands.unready(self);
+      deepLinks.unready(self);
       self.webContents.forcefullyCrashRenderer();
     },
     // The window says it stopped responding for a hung frame of another process too (the preview): the editor's own
@@ -3493,6 +3536,7 @@ async function createWindow() {
     desktop?.windows.gone(selfId, { closed: false });
     committed = false;
     menuCommands.unready(self);
+    deepLinks.unready(self);
     clearViewState(self);
     leaveGate.editorGone();
     // A project ZIP file being unpacked for this editor is called off: no one is left to answer its trust prompt.
@@ -3560,6 +3604,7 @@ async function createWindow() {
       health.editorLoaded();
     } else if (recoveryScreen && page === recoveryPageUrl(recoveryScreen.token)) health.recoveryShown();
     menuCommands.unready(self);
+    deepLinks.unready(self);
     clearViewState(self);
     controller.cancelOpen();
     // A website export the replaced editor started is called off: nobody can see it or stop it now (#1891). A backup's
@@ -3604,6 +3649,7 @@ async function createWindow() {
     // A window opened again says its own palette.
     if (win === null) canvasScheme = 'system';
     menuCommands.closed(self);
+    deepLinks.closed(self);
     clearViewState(self);
     leaveGate.editorGone();
     controller.cancelOpen();
@@ -3635,6 +3681,100 @@ async function createWindow() {
     )
     .catch(() => undefined);
   await loading;
+}
+
+/** A confirmed folder link (#4578): opened as Open Project opens a folder, when it is one. */
+async function linkFolder(folder: string): Promise<DeepLinkOutcome> {
+  const st = await stat(folder).catch(() => null);
+  if (!st) return { ok: false, message: `There is no folder at ${folder}.` };
+  if (!st.isDirectory()) return { ok: false, message: `${folder} is a file, not a project folder.` };
+  return { ok: true, dir: folder };
+}
+
+/** A confirmed repository link (#4578): cloned with this computer's own Git into the folder the author was shown. */
+/** Null once `signal` is aborted. */
+function whenAborted(signal: AbortSignal): Promise<null> {
+  return new Promise((resolve) => {
+    if (signal.aborted) resolve(null);
+    else signal.addEventListener('abort', () => resolve(null), { once: true });
+  });
+}
+
+async function cloneLink(link: RepoLink, destination: string, signal: AbortSignal): Promise<DeepLinkOutcome> {
+  // A Git that will do is looked for past an older one found first; Cancel doesn't wait for the search.
+  const git = await Promise.race([detectSystemGit({ accept: gitIsPatched }), whenAborted(signal)]);
+  if (!git || signal.aborted) return { ok: false, canceled: true };
+  if (git.status !== 'present')
+    return {
+      ok: false,
+      message:
+        process.platform === 'darwin'
+          ? 'Cloning a repository needs Git, and this Mac doesn’t have it. Install Apple’s command line tools (xcode-select --install in Terminal), then open the link again.'
+          : 'Cloning a repository needs Git, and this computer doesn’t have it. Install Git, then open the link again.'
+    };
+  // An older Git can be made to run a repository's code by the clone itself (CVE-2026-111760), or can't be kept from
+  // running hooks set in the person's configuration (gitIsPatched).
+  if (!gitIsPatched(git.version))
+    return {
+      ok: false,
+      message:
+        process.platform === 'darwin'
+          ? `This Mac’s Git (${git.version}) is too old to clone from a link safely. Install the latest Git (from git-scm.com, or with Homebrew), then open the link again.`
+          : `This computer’s Git (${git.version}) is too old to clone from a link safely. Update Git to its latest release, then open the link again.`
+    };
+  trace('link', `cloning ${link.repo.url} into ${destination}`);
+  const r = await cloneRepository({
+    git: git.path,
+    link,
+    destination,
+    signal,
+    // A new folder where a trusted project once was (moved away since) is asked about again, as an unpacked ZIP file is,
+    // wherever in it the project is: forgotten before Git writes anything there.
+    // Its real path, as trust is recorded under, found without holding the app up on a folder that stopped answering;
+    // a folder whose real path can't be found isn't cloned into.
+    beforeClone: async (dir) => untrustWithin(await realpath(dir))
+  });
+  if (!r.ok) return r;
+  // What the open reads before the project is trusted follows links: a repository can't point one elsewhere.
+  const problem = await preTrustProblem(r.dir, [...CONFIG_FILES, MANIFEST_FILE]);
+  if (problem)
+    return {
+      ok: false,
+      message: `The repository was cloned into ${destination}, but ${problem}, so it isn’t opened from the link. Look at it before you open it with Open Project.`,
+      kept: destination
+    };
+  return r;
+}
+
+/**
+ * Make this app the one siteorigin:// links open (#4578). A packaged build registers itself (macOS also has the scheme
+ * in its Info.plist, electron-builder.yml `protocols`); a build run from the source only when SITEORIGIN_DEEP_LINKS=1
+ * asks it to, so working on the app never takes links from an installed copy. An automated run never does.
+ */
+function registerLinkScheme() {
+  if (automated || (!app.isPackaged && process.env.SITEORIGIN_DEEP_LINKS !== '1')) return;
+  // An AppImage registers a desktop entry of its own, since the image's is not installed (linux-link-handler.ts).
+  const appImage = process.platform === 'linux' ? process.env.APPIMAGE : undefined;
+  if (appImage) {
+    // A relative XDG_DATA_HOME is ignored, as the base directory specification asks.
+    const xdg = process.env.XDG_DATA_HOME;
+    const dataHome = xdg && isAbsolute(xdg) ? xdg : join(homedir(), '.local', 'share');
+    void registerLinuxLinkHandler({ appImage, dataHome }).catch((e: unknown) => {
+      if (logging) mainLog.write('warn', `siteorigin:// links could not be registered with the system: ${errorText(e)}`);
+    });
+    return;
+  }
+  try {
+    // Windows starts the app with the link after `--`, so nothing in a link is read as one of Chromium's switches. macOS
+    // and Linux take no program or arguments: the app's bundle, or its desktop entry, names them.
+    const ok =
+      process.platform === 'win32'
+        ? app.setAsDefaultProtocolClient(DEEP_LINK_SCHEME, process.execPath, app.isPackaged ? ['--'] : [app.getAppPath(), '--'])
+        : app.setAsDefaultProtocolClient(DEEP_LINK_SCHEME);
+    if (!ok && logging) mainLog.write('warn', 'siteorigin:// links could not be registered with the system.');
+  } catch (e) {
+    if (logging) mainLog.write('warn', `siteorigin:// links could not be registered with the system: ${errorText(e)}`);
+  }
 }
 
 /** A File menu command (chosen in the menu bar or by its shortcut), for the editor window; `dir`: Open Recent's project. */
@@ -3875,7 +4015,11 @@ function startUpdates() {
     quit: () => app.quit(),
     // Not app.relaunch: on Linux, Electron starts its relauncher unable to gain privileges, so the new AppImage could
     // not mount itself (fusermount is setuid). With the arguments this launch was given.
-    relaunch: (file) => startAfterExit(file, process.argv.slice(1)),
+    relaunch: (file) =>
+      startAfterExit(
+        file,
+        process.argv.slice(1).filter((a) => !linkInArgs([a]))
+      ),
     onChange: () => buildMenu(),
     onProgress: (fraction) => {
       if (win && !win.isDestroyed()) win.setProgressBar(fraction ?? -1);
@@ -4194,6 +4338,18 @@ const drainWrites = (): Promise<unknown> =>
 let markStarted!: () => void;
 const started = new Promise<void>((resolve) => (markStarted = resolve));
 
+/** A siteorigin:// link handed to the app (#4578): asked about in the editor, whose window comes forward for it. */
+function receiveLink(url: string) {
+  if (!deepLinks.receive(url)) return;
+  const w = win && !win.isDestroyed() ? win : null;
+  if (!w || headless) return;
+  if (w.isMinimized()) w.restore();
+  w.show();
+  w.focus();
+}
+// macOS's links, heard from the start of the launch (early-links.ts). A second instance has quit by now.
+if (onlyInstance) takeOverLinks(receiveLink);
+
 // Another process of the app that ended (the GPU, a utility) is recorded, and the editor window left as it is.
 app.on('child-process-gone', (_e, d) => {
   const details = { type: d.type, reason: d.reason, exitCode: d.exitCode, name: d.name, serviceName: d.serviceName };
@@ -4202,9 +4358,12 @@ app.on('child-process-gone', (_e, d) => {
   else if (logging) crashLog.write('health', JSON.stringify({ event: 'child-gone', outcome: 'logged', ...details }));
 });
 
-app.on('second-instance', () => {
+app.on('second-instance', (_event, argv) => {
   // The installer has the app: it starts the new version itself.
   if (installingUpdate) return;
+  // Started again for a link (Windows and Linux, #4578): it is asked about, and brings up a window if there is none.
+  const link = linkInArgs(argv);
+  if (link) return receiveLink(link);
   // On macOS the app can be running with no window; launching it again opens one, once startup is done.
   if (!win) {
     void started.then(() => {
@@ -4288,6 +4447,11 @@ app.whenReady().then(async () => {
   refreshRecentMenu();
   markStarted();
   startedUp = true;
+  // siteorigin:// links (#4578): this app registered for them, and the one it was started with (Windows and Linux
+  // start the app with the link; macOS sends it as open-url, and the app started with one by hand takes it too).
+  registerLinkScheme();
+  const coldLink = linkInArgs(process.argv);
+  if (coldLink) receiveLink(coldLink);
   // Saved credentials a change of their encryption left plain when the app last stopped.
   resumeCredentialProtection(app.getPath('userData')).catch((e: unknown) =>
     console.warn('Some saved credentials are still to be encrypted:', errorText(e))
@@ -4313,6 +4477,7 @@ app.on('window-all-closed', () => {
 
 // The media worker would be ended with the app anyway; stopping it first settles any import still waiting on it.
 app.on('will-quit', () => {
+  deepLinks.stop();
   layoutInspector.dispose();
   perf.stop();
   updates?.dispose();
@@ -4347,10 +4512,32 @@ let quitAccepted = false;
 let handingOver = false;
 /** A quit held that way: carried out if the install fails (updateInstallFailed), since it then never ends the app. */
 let quitHeld = false;
+/** A quit is waiting for a link's clone to stop and remove what it made (#4578). */
+let linkWorkEnding = false;
+/** The quit that wait asked for, once: it goes ahead whatever is left (a quit called off after it waits again). */
+let linkWaitOver = false;
 app.on('before-quit', (e) => {
+  // Taken by whichever quit comes next, held or not: only that one goes ahead without waiting for links' clones.
+  const waited = linkWaitOver;
+  linkWaitOver = false;
   if (handingOver || updates?.holdsQuit()) {
     e.preventDefault();
     quitHeld = true;
+    return;
+  }
+  // A clone a link started stops, and what it made is removed, before the app goes (#4578). A quit asked again
+  // meanwhile, or one that follows the last window closing on a clone already called off, waits for the same.
+  if (deepLinks.working && !waited) {
+    e.preventDefault();
+    if (!linkWorkEnding) {
+      linkWorkEnding = true;
+      // Bounded: a projects folder on a share that stopped answering never keeps the app from quitting.
+      void deepLinks.endWork(15_000).finally(() => {
+        linkWorkEnding = false;
+        linkWaitOver = true;
+        app.quit();
+      });
+    }
     return;
   }
   if (

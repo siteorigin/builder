@@ -18,6 +18,7 @@ const config = load(readFileSync('electron-builder.yml', 'utf8')) as {
   win: { target: string[]; extraResources?: Array<{ from: string; to: string }> };
   artifactName: string;
   publish: { provider: string; url: string };
+  protocols?: Array<{ name: string; schemes: string[] }>;
 };
 
 describe('the packaged app’s metadata', () => {
@@ -46,6 +47,10 @@ describe('the packaged app’s metadata', () => {
   it('ships the app icon beside the resources on Windows and Linux, where About and a Linux window read it (window-icon.ts)', () => {
     for (const platform of [config.win, config.linux])
       expect(platform.extraResources).toContainEqual({ from: 'build/icon-flat.png', to: 'icon.png' });
+  });
+
+  it('declares the siteorigin:// scheme, so macOS and Linux hand its links to the app (#4578)', () => {
+    expect(config.protocols).toEqual([expect.objectContaining({ schemes: ['siteorigin'] })]);
   });
 
   it('files the app under graphics on macOS and Linux, not under developer tools', () => {

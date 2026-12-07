@@ -603,6 +603,24 @@ async function isZipFile(path: string): Promise<boolean> {
 const inFolder = (message: string, dir: string) => `${/[.!?]["'”’)]*$/.test(message) ? message : `${message}.`} Project folder: "${dir}".`;
 
 /** A file system failure a person can act on, by its cause; null for any other, which is reported as it is. */
+/**
+ * The saved workspace with the page at `route` as the one shown, when the project has a page at that address; otherwise
+ * as it was, and the author is told why (an open note, shown as the project opens).
+ */
+export function linkedPage(
+  session: Pick<ProjectSession, 'state' | 'openNotes'>,
+  workspace: LocalWorkspaceState,
+  route: string
+): LocalWorkspaceState {
+  const pages = session.state.pages;
+  const id = Object.keys(pages).find((k) => pages[k].route === route);
+  if (id) return { ...workspace, pageId: id };
+  session.openNotes.push(
+    `The link asked for the page at ${route}, which this project doesn’t have, so the project opens where it was left.`
+  );
+  return workspace;
+}
+
 function actionable(e: unknown): 'full' | 'denied' | null {
   const code = (e as NodeJS.ErrnoException | null)?.code;
   if (code === 'ENOSPC') return 'full';
@@ -1519,9 +1537,13 @@ export class ProjectLifecycle {
 
   /**
    * Open a project folder, or a project ZIP file (#263). With no path, the author chooses one (`folder`: a folder).
-   * `replaces` is the missing recent entry the author is finding this project for (#217): see addRecent.
+   * `replaces` is the missing recent entry the author is finding this project for (#217): see addRecent. `page`: the
+   * address of the page a siteorigin:// link asked to show (#4578), carried through a trust prompt.
    */
-  open(dirArg?: string, opts: { folder?: boolean; replaces?: string; dropped?: boolean; recent?: boolean } = {}): Promise<OpenResult> {
+  open(
+    dirArg?: string,
+    opts: { folder?: boolean; replaces?: string; dropped?: boolean; recent?: boolean; page?: string } = {}
+  ): Promise<OpenResult> {
     return timed(
       'controller.open',
       () => this.openNow(dirArg, opts),
@@ -1531,7 +1553,7 @@ export class ProjectLifecycle {
 
   private async openNow(
     dirArg: string | undefined,
-    opts: { folder?: boolean; replaces?: string; dropped?: boolean; recent?: boolean }
+    opts: { folder?: boolean; replaces?: string; dropped?: boolean; recent?: boolean; page?: string }
   ): Promise<OpenResult> {
     // Called off from the start, so a window that goes while its picker is up never gets a ZIP file unpacked for it.
     const abort = new AbortController();
@@ -1546,7 +1568,16 @@ export class ProjectLifecycle {
       // for it as Find folder… does (#217). Nor is anything opened for a window that went while it was checked.
       if (opts.recent && dirArg !== undefined && (await recentUnavailable(dirArg))) return { ok: false, missing: true };
       if (abort.signal.aborted) return { ok: false };
-      return await this.openChosen(dirArg, opts.folder === true, abort, opts.replaces, warm, opts.dropped === true, opts.recent === true);
+      return await this.openChosen(
+        dirArg,
+        opts.folder === true,
+        abort,
+        opts.replaces,
+        warm,
+        opts.dropped === true,
+        opts.recent === true,
+        opts.page
+      );
     } catch (e) {
       return { ok: false, message: openFailure(e, dirArg) ?? `Could not open the project: ${(e as Error).message}` };
     } finally {
@@ -1563,7 +1594,8 @@ export class ProjectLifecycle {
     replaces?: string,
     warm?: WarmRuntime | null,
     dropped = false,
-    recent = false
+    recent = false,
+    page?: string
   ): Promise<OpenResult> {
     let dir = dirArg;
     if (!dir) {
@@ -1616,9 +1648,9 @@ export class ProjectLifecycle {
         wasTrusted(dir).then((was): TrustRequest['reason'] => (was ? 'changed' : 'new')),
         trustSummary(dir)
       ]);
-      return { ok: false, needsTrust: { dir, name: manifest.name, reason, summary } };
+      return { ok: false, needsTrust: { dir, name: manifest.name, reason, summary, ...(page ? { page } : {}) } };
     }
-    return this.openTrusted(dir, { replaces, warm });
+    return this.openTrusted(dir, { replaces, warm, page });
   }
 
   /**
@@ -1889,7 +1921,7 @@ export class ProjectLifecycle {
 
   async trustAndOpen(
     opened: string,
-    opts: { replaces?: string } = {}
+    opts: { replaces?: string; page?: string } = {}
   ): Promise<{ ok: boolean; message?: string; damaged?: DamagedProject }> {
     // Its window going calls off a download of the project's files, as for any open.
     const abort = new AbortController();
@@ -1901,7 +1933,7 @@ export class ProjectLifecycle {
       const offloaded = await this.downloadOffloaded(dir, abort);
       if (offloaded) return offloaded;
       await trust(dir, await configHash(dir));
-      return await this.openTrusted(dir, { replaces: opts.replaces });
+      return await this.openTrusted(dir, { replaces: opts.replaces, page: opts.page });
     } catch (e) {
       return { ok: false, message: openFailure(e, opened) ?? `Could not open the project: ${(e as Error).message}` };
     } finally {
@@ -1911,7 +1943,7 @@ export class ProjectLifecycle {
 
   private async openTrusted(
     dir: string,
-    opts: { force?: boolean | string; replaces?: string; warm?: WarmRuntime | null } = {}
+    opts: { force?: boolean | string; replaces?: string; warm?: WarmRuntime | null; page?: string } = {}
   ): Promise<{ ok: boolean; message?: string; damaged?: DamagedProject }> {
     // Opening the folder that is open now (an unlock, say) reopens it: this app holds a folder's lock only once, so it
     // is left (what is being typed in it saved first) and closed before it opens again.
@@ -2065,6 +2097,8 @@ export class ProjectLifecycle {
         return way;
       }
       handed = true;
+      // The page a siteorigin:// link asked for (#4578) is the one shown, when the project has a page at that address.
+      if (opts.page) workspace = linkedPage(session, workspace, opts.page);
       this.attachOpened(session, workspace, shown, syncStatus, kept.history);
     } finally {
       if (!handed) shown();

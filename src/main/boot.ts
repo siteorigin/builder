@@ -15,6 +15,8 @@
 import { enableCompileCache } from 'node:module';
 import { app } from 'electron';
 import { keepsMainCode, mainCodeBuild, mainCodeCacheDir } from './code-cache';
+// Listens for macOS's siteorigin:// links from the start, before index.ts has loaded (#4578).
+import './early-links';
 
 if (keepsMainCode(process.env)) {
   try {

@@ -1,0 +1,64 @@
+@layer components {
+  /* A siteorigin://open link's question (#4578, DeepLinkDialog.tsx): the warning first, then exactly what would be
+     opened and where, each value in full and left to right, then why nothing runs yet. */
+  .deep-link-body {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .deep-link-risk {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 10px 12px;
+    border: 1px solid color-mix(in srgb, var(--amber) 32%, transparent);
+    border-radius: var(--r-sm);
+    background: var(--amber-soft);
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--text);
+  }
+  .deep-link-risk > svg {
+    width: 16px;
+    height: 16px;
+    flex: none;
+    margin-top: 1px;
+    color: var(--amber);
+  }
+  .deep-link-risk p {
+    margin: 0;
+    text-wrap: pretty;
+  }
+  .deep-link-risk strong {
+    font-weight: 600;
+  }
+  .deep-link-facts {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 8px 14px;
+    margin: 0;
+    font-size: 13px;
+  }
+  .deep-link-facts dt {
+    color: var(--text-2);
+    padding-top: 1px;
+  }
+  .deep-link-facts dd {
+    margin: 0;
+    min-width: 0;
+    color: var(--text);
+    overflow-wrap: anywhere;
+  }
+  .deep-link-facts code {
+    font-family: var(--mono);
+    font-size: 12px;
+    overflow-wrap: anywhere;
+  }
+  .deep-link-why {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--text-2);
+    text-wrap: pretty;
+  }
+}

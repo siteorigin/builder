@@ -31,11 +31,13 @@ vi.mock('electron', () => ({
 import { dialog } from 'electron';
 import { BAD_SOURCE_EXPORT_OPTIONS, Controller, readManifestSummary } from '../../src/main/controller';
 import { NOT_A_PROJECT, WEBSITE_FOLDER } from '../../src/main/near-project';
-import { loadSettings, trust, untrust } from '../../src/main/settings';
+import { isTrusted, loadSettings, trust, untrust, untrustWithin } from '../../src/main/settings';
 import { NOT_A_PROJECT_ZIP, WEBSITE_ZIP } from '../../src/main/unzip';
 import { zipDirectory } from '../../src/main/zip';
 import { NEITHER_ZIP } from '../../src/main/wordpress-start';
 import { siteFiles, wpress } from './fixtures/wpress';
+import { linkedPage } from '../../src/main/controller/lifecycle';
+import type { ProjectState } from '../../src/shared/types';
 
 /** A character the preview refuses in a folder's path that this system lets a folder's name have: Windows allows no “?”. */
 const ODD = process.platform === 'win32' ? '#' : '?';
@@ -191,6 +193,33 @@ describe('opening a received project', () => {
     writeFileSync(join(dir, 'siteorigin.project.json'), JSON.stringify({ name: 'Cafe' }));
     const r = await new Controller(() => null).open(dir);
     expect(r.needsTrust).toEqual({ dir, name: 'Cafe', reason: 'new', summary: expect.any(Object) });
+  });
+
+  it('carries a siteorigin:// link’s page through the trust prompt, for Trust and open to show (#4578)', async () => {
+    const dir = tmp('so-linked-');
+    writeFileSync(join(dir, 'siteorigin.project.json'), JSON.stringify({ name: 'Cafe' }));
+    const r = await new Controller(() => null).open(dir, { page: '/about/' });
+    expect(r.needsTrust).toEqual({ dir, name: 'Cafe', reason: 'new', summary: expect.any(Object), page: '/about/' });
+  });
+});
+
+describe('the page a siteorigin:// link asks for (#4578)', () => {
+  const session = () => ({
+    state: { pages: { home: { route: '/' }, about: { route: '/about/' } } } as unknown as ProjectState,
+    openNotes: [] as string[]
+  });
+
+  it('is the page shown once the project opens, when the project has a page at that address', () => {
+    const s = session();
+    expect(linkedPage(s, { pageId: 'home', rightTab: 'inspect' }, '/about/')).toEqual({ pageId: 'about', rightTab: 'inspect' });
+    expect(s.openNotes).toEqual([]);
+  });
+
+  it('leaves the saved page, and says why, when the project has none at that address', () => {
+    const s = session();
+    const saved = { pageId: 'home' };
+    expect(linkedPage(s, saved, '/missing/')).toBe(saved);
+    expect(s.openNotes).toEqual([expect.stringContaining('/missing/')]);
   });
 });
 
@@ -508,6 +537,23 @@ describe('opening a project ZIP file (#263)', () => {
     writeFileSync(file, saved);
     await untrust(dir);
     expect(JSON.parse(readFileSync(file, 'utf8')).trusted[dir]).toBeUndefined();
+  });
+
+  it('forgets every trust given in a folder a repository is cloned into from a link, and nothing beside it (#4578)', async () => {
+    const parent = tmp('so-clone-into-');
+    const dir = join(parent, 'bakery');
+    await trust(dir, 'h1');
+    await trust(join(dir, 'sites', 'main'), 'h2');
+    await trust(join(parent, 'bakery-2'), 'h3');
+    await trust(join(parent, 'bakery2'), 'h4');
+    await untrustWithin(dir);
+    expect(await isTrusted(dir, 'h1')).toBe(false);
+    expect(await isTrusted(join(dir, 'sites', 'main'), 'h2')).toBe(false);
+    expect(await isTrusted(join(parent, 'bakery-2'), 'h3')).toBe(true);
+    expect(await isTrusted(join(parent, 'bakery2'), 'h4')).toBe(true);
+    // On disk too, the folder's own record and the one inside it alike.
+    const saved = Object.keys(JSON.parse(readFileSync(join(state.userData, 'settings.json'), 'utf8')).trusted);
+    expect(saved.filter((k) => k.startsWith(parent)).sort()).toEqual([join(parent, 'bakery-2'), join(parent, 'bakery2')]);
   });
 
   it('asks nothing when its window goes while the ZIP file is being read', async () => {

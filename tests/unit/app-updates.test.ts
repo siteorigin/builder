@@ -954,9 +954,10 @@ describe('in-app updates (#3870)', () => {
   it('on Linux, index.ts hands replaceAppImage the install’s signal and holds every other quit while it is held (#4294)', () => {
     const index = readFileSync('src/main/index.ts', 'utf8');
     expect(index).toMatch(/installAppImage: appImage \? \(downloaded, signal\) => replaceAppImage\(appImage, downloaded, signal\)/);
-    // First in before-quit, and noted, so a quit the install held goes ahead if the install fails.
+    // First in before-quit, and noted, so a quit the install held goes ahead if the install fails. Only the one-shot
+    // pass a wait for links' clones gave (#4578) is taken before it, so a held quit uses it up too.
     expect(index).toMatch(
-      /app\.on\('before-quit', \(e\) => \{\s*if \(handingOver \|\| updates\?\.holdsQuit\(\)\) \{\s*e\.preventDefault\(\);\s*quitHeld = true;\s*return;/
+      /app\.on\('before-quit', \(e\) => \{\s*(?:\/\/.*\n\s*)*const waited = linkWaitOver;\s*linkWaitOver = false;\s*if \(handingOver \|\| updates\?\.holdsQuit\(\)\) \{\s*e\.preventDefault\(\);\s*quitHeld = true;\s*return;/
     );
     expect(index).toMatch(/function updateInstallFailed\(\) \{[^}]*if \(quitHeld\) \{\s*quitHeld = false;\s*app\.quit\(\);\s*return;/);
     // No project opens, and no live session is joined, while the install has the app: its quit would end the app

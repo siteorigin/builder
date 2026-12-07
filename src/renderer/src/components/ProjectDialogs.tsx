@@ -82,7 +82,7 @@ const isWindowsPath = (p: string) => /^([A-Za-z]:\\|\\\\)/.test(p);
  * whole path is always shown (a shortened one hides whose home folder it is), and it may break after any separator.
  * `pending` stands in for the folder's own name until there is one.
  */
-function PathReadout({ path, pending, id, className = '' }: { path: string; pending?: string; id?: string; className?: string }) {
+export function PathReadout({ path, pending, id, className = '' }: { path: string; pending?: string; id?: string; className?: string }) {
   const sep = isWindowsPath(path) ? '\\' : '/';
   const parts = path.split(sep);
   if (pending && parts[parts.length - 1] !== '') parts.push('');
@@ -393,7 +393,12 @@ export function TrustProjectModal({ project, onClose }: { project: TrustRequest 
               // Trusted by now, a project restored from a saved version opens straight away (#3837).
               const sayDamaged = damagedReply(askedIn, (dir) => reopenRepaired(dir, project.replaces));
               try {
-                const r = await api.projects.trustAndOpen(project.dir, project.replaces ? { replaces: project.replaces } : undefined);
+                // A siteorigin:// link's page (#4578) is shown once the project is open, as without the prompt.
+                const opts = {
+                  ...(project.replaces ? { replaces: project.replaces } : {}),
+                  ...(project.page ? { page: project.page } : {})
+                };
+                const r = await api.projects.trustAndOpen(project.dir, Object.keys(opts).length ? opts : undefined);
                 if (!r.ok) {
                   // The project behind the dialog, if any, is still open and takes input again.
                   endEditingHold();

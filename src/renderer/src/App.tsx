@@ -78,6 +78,8 @@ import { editorModule, loadEditor } from './lib/editor-module';
 import { askRecentsEarly, takeEarlyRecents } from './lib/early-recents';
 import { followForTrace, reasonOf, traceEditor } from './lib/trace';
 import { followDialogsForMenu, refusedUnderDialog } from './lib/menu-dialogs';
+import { takeLinkPrompt } from './lib/deep-links';
+import { DeepLinkDialog } from './components/DeepLinkDialog';
 import { useI18n } from './lib/i18n';
 
 /** What Undo and Redo, and keys forwarded from the preview frame, act on right now. */
@@ -351,6 +353,16 @@ export function App() {
         if (cmd === 'open-recent' && typeof dir !== 'string') return;
         window.dispatchEvent(new CustomEvent('builder-command', { detail: cmd === 'open-recent' ? { cmd, dir } : cmd }));
       }),
+      // A siteorigin:// link to ask about (#4578), held as a menu command is while the screen on show is not yet the
+      // store's or a recent project is opening: the main process offers it again once the screen says it is ready.
+      api.on('deep-link:request', (prompt) => {
+        if (renderFailed()) return;
+        if (getState().screen !== presented || getState().openingProject) {
+          commandsHeld = true;
+          return;
+        }
+        takeLinkPrompt(prompt);
+      }),
       api.on('menu:paste-plain', () => pasteAndMatchStyle()),
       // Edit → Undo and Redo, and their keys when nothing on the page took them: a text field (a dialog's too,
       // so this runs before the editor's dialog guard) keeps its own history, the editor undoes the project.
@@ -468,6 +480,7 @@ export function App() {
         {openingSaid}
       </p>
       {booted && <JoinLiveDialog />}
+      {booted && <DeepLinkDialog />}
       <UnpackingModal />
       <DownloadingModal />
       <DamagedProjectModal />

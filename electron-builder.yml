@@ -15,6 +15,12 @@ files:
   - out/**
   - package.json
   - "!**/*.map"
+# siteorigin://open links (#4578): the scheme in macOS's Info.plist (CFBundleURLTypes) and in Linux's desktop entry
+# (x-scheme-handler/siteorigin), so the system hands such a link to the app. Windows registers it as the app starts
+# (src/main/index.ts, registerLinkScheme), the link after `--`.
+protocols:
+  - name: SiteOrigin Builder link
+    schemes: [siteorigin]
 # The media worker's image library loads native code, which cannot be loaded from inside the archive. So does the
 # dictation engine (#4535): sherpa-onnx's module and the ONNX Runtime libraries beside it, which it finds there.
 asarUnpack:

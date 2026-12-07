@@ -31,6 +31,8 @@ export const DEVICE_CHANNELS: ReadonlySet<string> = new Set([
   'menu:history',
   'menu:paste-plain',
   'menu:open',
+  // A siteorigin:// link handed to this computer's app (#4578): its folders and clones are this computer's own.
+  'deep-link:request',
   'input:key',
   'lifecycle:request',
   'appearance',

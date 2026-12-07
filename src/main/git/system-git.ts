@@ -40,6 +40,11 @@ export interface DetectOptions {
   extraDirs?: string[];
   /** The macOS stand-in never run (see above); a test points this at a script of its own. */
   macShim?: string;
+  /**
+   * Whether the version of a Git that answered will do. One that won't is passed over for one later on (an older
+   * Apple Git first on a Mac's PATH, with a newer one from Homebrew after it), and reported only when none will.
+   */
+  accept?: (version: string) => boolean;
   run?: Runner;
 }
 
@@ -151,6 +156,7 @@ export async function detectSystemGit(opts: DetectOptions = {}): Promise<SystemG
   const macShim = opts.macShim ?? '/usr/bin/git';
   const quiet = quietEnv(env, platform);
   let unusable: SystemGit | null = null;
+  let passedOver: SystemGit | null = null;
   for (const candidate of gitCandidates(platform, env, opts.extraDirs)) {
     if (!(await runnable(candidate, platform))) continue;
     let file = candidate;
@@ -167,9 +173,13 @@ export async function detectSystemGit(opts: DetectOptions = {}): Promise<SystemG
       r = { code: null, stdout: '', timedOut: false };
     }
     const version = r.code === 0 ? VERSION_RE.exec(r.stdout.trim())?.[1] : undefined;
-    if (version) return { status: 'present', path: file, version };
+    if (version) {
+      if (!opts.accept || opts.accept(version)) return { status: 'present', path: file, version };
+      passedOver ??= { status: 'present', path: file, version };
+      continue;
+    }
     // The first that fails is the one to report, unless a later one works.
     unusable ??= { status: 'unusable', path: file, reason: r.timedOut ? 'timeout' : r.code === 0 ? 'unrecognised' : 'failed' };
   }
-  return unusable ?? { status: 'missing' };
+  return passedOver ?? unusable ?? { status: 'missing' };
 }

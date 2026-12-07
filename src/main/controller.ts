@@ -787,7 +787,10 @@ export class Controller {
     return this.lifecycle.websiteTools();
   }
 
-  open(dirArg?: string, opts: { folder?: boolean; replaces?: string; dropped?: boolean; recent?: boolean } = {}): Promise<OpenResult> {
+  open(
+    dirArg?: string,
+    opts: { folder?: boolean; replaces?: string; dropped?: boolean; recent?: boolean; page?: string } = {}
+  ): Promise<OpenResult> {
     return this.lifecycle.open(dirArg, opts);
   }
 
@@ -807,7 +810,10 @@ export class Controller {
     return this.lifecycle.repairDamaged(dir, version);
   }
 
-  trustAndOpen(opened: string, opts: { replaces?: string } = {}): Promise<{ ok: boolean; message?: string; damaged?: DamagedProject }> {
+  trustAndOpen(
+    opened: string,
+    opts: { replaces?: string; page?: string } = {}
+  ): Promise<{ ok: boolean; message?: string; damaged?: DamagedProject }> {
     return this.lifecycle.trustAndOpen(opened, opts);
   }
 
