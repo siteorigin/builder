@@ -57,8 +57,27 @@ const NO_PLACES: Record<string, unknown>[] = [
   { provider: 'openstreetmap', latitude: '51.4545abc', longitude: '0' },
   { provider: 'openstreetmap', latitude: '1e1', longitude: '0' },
   { provider: 'google', address: 'x'.repeat(301) },
-  { provider: 'google', address: '', latitude: '51.4545' }
+  { provider: 'google', address: '', latitude: '51.4545' },
+  { provider: 'google', address: 'https://maps.app.goo.gl/abc123' },
+  { provider: 'google', address: 'maps.app.goo.gl/abc123' },
+  { provider: 'google', address: 'geo:90,0' },
+  { provider: 'google', address: 'https://www.google.com/maps/place/Table+Mountain' },
+  { provider: 'google', address: 'https://www.openstreetmap.org/#map=15/51.45/-2.58' },
+  { provider: 'google', address: '<iframe src="https://www.google.com/maps?q=x"></iframe>' }
 ];
+
+describe('an address that is a map link (#4678)', () => {
+  it('says why at Address, with the paste\'s message for a short link', () => {
+    const c = checkMap({ provider: 'google', address: 'https://maps.app.goo.gl/abc123' });
+    expect(c).toMatchObject({ status: 'unsupported', field: 'address' });
+    expect(c.status === 'unsupported' && c.message).toContain('A short map link does not say where the place is');
+    expect(mapFieldNotes({ provider: 'google', address: 'https://maps.app.goo.gl/abc123' }).address?.error).toContain('Visitors see no map');
+  });
+  it('still takes ordinary addresses, even ones that mention a map', () => {
+    for (const address of ['12 Harbour Street', 'Google Building, 1600 Amphitheatre Pkwy', 'osm.org Cafe, Bristol', 'osm.org/ 12 Harbour Street, Bristol'])
+      expect(readMap({ provider: 'google', address })).not.toBeNull();
+  });
+});
 
 const BOOKING = 'https://cal.com/harbour-studio/consultation';
 /** Pastes both readers read as the same content: addresses, and embed code with one <iframe>. */

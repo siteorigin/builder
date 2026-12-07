@@ -67,6 +67,50 @@ export function cleanAddress(raw: unknown): string {
   return s.length <= MAX_ADDRESS && !CONTROL.test(s) ? s : '';
 }
 
+/**
+ * Whether text is a link to a map (or an embed snippet) rather than an address: a map's own host, with or without
+ * its scheme. Typed into Address it would be searched for as text, so a map holding one shows no place. The site's
+ * reader (MAP_JS) carries the same test.
+ */
+export function isMapLink(raw: string): boolean {
+  const text = raw.trim();
+  if (!text || text.length > 8192) return false;
+  if (/^<iframe\b/i.test(text) || /^geo:/i.test(text)) return true;
+  // A link has no spaces: “osm.org Cafe, 12 Harbour Street” is a place's name and address.
+  if (/\s/.test(text)) return false;
+  const schemed = /^https?:\/\//i.test(text) || text.startsWith('//');
+  if (!schemed && !/^(?:www\.)?(?:maps\.)?(?:google|openstreetmap|osm|bing|maps\.apple|maps\.app\.goo|goo|g)\.[a-z.]+[/?#]/i.test(text))
+    return false;
+  let u: URL;
+  try {
+    u = new URL(/^https?:\/\//i.test(text) ? text : text.startsWith('//') ? `https:${text}` : `https://${text}`);
+  } catch {
+    return false;
+  }
+  const host = u.hostname.toLowerCase().replace(/^www\./, '');
+  const under = (path: string) => u.pathname === path || u.pathname.startsWith(`${path}/`);
+  return (
+    host === 'maps.app.goo.gl' ||
+    (host === 'goo.gl' && under('/maps')) ||
+    (host === 'g.co' && under('/kgs')) ||
+    host === 'osm.org' ||
+    host === 'openstreetmap.org' ||
+    host.endsWith('.openstreetmap.org') ||
+    host === 'maps.apple.com' ||
+    host === 'maps.apple' ||
+    (host === 'bing.com' && under('/maps')) ||
+    (GOOGLE_HOST.test(host) && (host.startsWith('maps.') || under('/maps')))
+  );
+}
+
+/** What the inspector says when Address holds a map link: the paste's own message when it has one. */
+function mapLinkMessage(address: string): string {
+  const read = readPastedPlace(address);
+  return read.status === 'refused'
+    ? read.message
+    : 'A map link is not an address. Paste it into the field to fill in the place, or type the address.';
+}
+
 const blank = (v: unknown) => v === undefined || v === null || (typeof v === 'string' && !v.trim());
 
 /** Whether a map's settings name a place it can show, and if not, which setting to fix. */
@@ -77,6 +121,8 @@ export function checkMap(props: Record<string, unknown>): MapCheck {
   const noLat = blank(props.latitude);
   const noLon = blank(props.longitude);
   if (!rawAddress && noLat && noLon) return { status: 'empty' };
+  if (rawAddress && isMapLink(rawAddress))
+    return { status: 'unsupported', field: 'address', message: mapLinkMessage(rawAddress) };
   if (rawAddress && !address)
     return { status: 'unsupported', field: 'address', message: `The address is longer than ${MAX_ADDRESS} characters.` };
   const lat = parseCoordinate(props.latitude, MAX_LAT);
@@ -436,5 +482,7 @@ export function pastedMapProps(
     out.longitude = coordinateText(longitude);
   }
   if (address && (!coords || into === 'address' || blank(props.address))) out.address = address;
+  // A map link left in Address would keep the map unset, whichever field the place went into.
+  else if (typeof props.address === 'string' && isMapLink(props.address)) out.address = '';
   return out;
 }

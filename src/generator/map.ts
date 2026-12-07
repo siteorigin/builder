@@ -44,6 +44,38 @@ function cleanAddress(raw) {
 	return s.length <= MAX_ADDRESS && !CONTROL.test(s) ? s : '';
 }
 
+const GOOGLE_HOST = /^(?:maps\.)?google\.(?:com|[a-z]{2}|co\.[a-z]{2}|com\.[a-z]{2})$/;
+
+/** Whether text is a link to a map (or an embed snippet) rather than an address. Mirrors isMapLink. */
+function isMapLink(raw) {
+	const text = raw.trim();
+	if (!text || text.length > 8192) return false;
+	if (/^<iframe\b/i.test(text) || /^geo:/i.test(text)) return true;
+	if (/\s/.test(text)) return false;
+	const schemed = /^https?:\/\//i.test(text) || text.startsWith('//');
+	if (!schemed && !/^(?:www\.)?(?:maps\.)?(?:google|openstreetmap|osm|bing|maps\.apple|maps\.app\.goo|goo|g)\.[a-z.]+[/?#]/i.test(text)) return false;
+	let u;
+	try {
+		u = new URL(/^https?:\/\//i.test(text) ? text : text.startsWith('//') ? 'https:' + text : 'https://' + text);
+	} catch {
+		return false;
+	}
+	const host = u.hostname.toLowerCase().replace(/^www\./, '');
+	const under = (path) => u.pathname === path || u.pathname.startsWith(path + '/');
+	return (
+		host === 'maps.app.goo.gl' ||
+		(host === 'goo.gl' && under('/maps')) ||
+		(host === 'g.co' && under('/kgs')) ||
+		host === 'osm.org' ||
+		host === 'openstreetmap.org' ||
+		host.endsWith('.openstreetmap.org') ||
+		host === 'maps.apple.com' ||
+		host === 'maps.apple' ||
+		(host === 'bing.com' && under('/maps')) ||
+		(GOOGLE_HOST.test(host) && (host.startsWith('maps.') || under('/maps')))
+	);
+}
+
 const blank = (v) => v === undefined || v === null || (typeof v === 'string' && !v.trim());
 
 /** The place a map's settings name, or null when it can show none. */
@@ -54,6 +86,7 @@ export function readMap(props) {
 	const noLat = blank(props.latitude);
 	const noLon = blank(props.longitude);
 	if (!rawAddress && noLat && noLon) return null;
+	if (rawAddress && isMapLink(rawAddress)) return null;
 	if (rawAddress && !address) return null;
 	const lat = coordinate(props.latitude, MAX_LAT);
 	const lon = coordinate(props.longitude, MAX_LON);
