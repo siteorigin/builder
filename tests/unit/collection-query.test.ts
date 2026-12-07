@@ -1052,3 +1052,96 @@ describe('collection queries comparing a date with today (#2266)', () => {
     expect(cache.made).toEqual(['upcoming']);
   });
 });
+
+describe('collection queries on a date field that includes a time (#4228)', () => {
+  /** Events on one day at 10:00 and 00:01 and 00:00 (titled against that order), one on the next day, and one dated only. */
+  function events(): ProjectState {
+    const s = project();
+    s.collections.events = collection(
+      {
+        id: 'events',
+        kind: 'structured',
+        hasBody: false,
+        pages: { detail: false, archive: false },
+        fields: { starts: { type: 'date', label: 'Starts', time: true, default: '' } }
+      },
+      [
+        entry('en_late', { title: 'A late', values: { starts: '2027-05-14T10:00' } }),
+        entry('en_one', { title: 'B one', values: { starts: '2027-05-14T00:01' } }),
+        entry('en_midnight', { title: 'C midnight', values: { starts: '2027-05-14T00:00' } }),
+        entry('en_next', { title: 'D next', values: { starts: '2027-05-15T09:00' } }),
+        entry('en_allday', { title: 'E all day', values: { starts: '2027-05-14' } }),
+        entry('en_unset', { title: 'F unset' })
+      ]
+    );
+    return s;
+  }
+  const q = (where: CollectionQuery['where'], extra: Partial<CollectionQuery> = {}): CollectionQuery => ({
+    collectionId: 'events',
+    where,
+    sort: [{ field: 'field.starts' }],
+    ...extra
+  });
+  const on = (s: ProjectState, query: CollectionQuery, today = '2027-05-14') => queryEntries(s, query, {}, { today }).map((e) => e.id);
+
+  it('sorts by the time to the minute, a day alone first on its day and blanks last', () => {
+    const s = events();
+    expect(on(s, q(undefined))).toEqual(['en_allday', 'en_midnight', 'en_one', 'en_late', 'en_next', 'en_unset']);
+    expect(on(s, q(undefined, { sort: [{ field: 'field.starts', direction: 'desc' }] }))).toEqual([
+      'en_next',
+      'en_late',
+      'en_one',
+      'en_midnight',
+      'en_allday',
+      'en_unset'
+    ]);
+  });
+
+  it('compares a time with today by the day it falls on, whatever the hour', () => {
+    const s = events();
+    const day = ['en_allday', 'en_midnight', 'en_one', 'en_late'];
+    expect(on(s, q([{ field: 'field.starts', op: 'eq', value: 'today' }]))).toEqual(day);
+    expect(on(s, q([{ field: 'field.starts', op: 'gte', value: 'today' }]))).toEqual([...day, 'en_next']);
+    expect(on(s, q([{ field: 'field.starts', op: 'lte', value: 'today' }]))).toEqual(day);
+    // 10:00 on the 14th is not after the 14th, nor before it.
+    expect(on(s, q([{ field: 'field.starts', op: 'gt', value: 'today' }]))).toEqual(['en_next']);
+    expect(on(s, q([{ field: 'field.starts', op: 'lt', value: 'today' }]))).toEqual([]);
+    expect(on(s, q([{ field: 'field.starts', op: 'ne', value: 'today' }]))).toEqual(['en_next', 'en_unset']);
+    expect(on(s, q([{ field: 'field.starts', op: 'lt', value: 'today' }]), '2027-05-15')).toEqual(day);
+  });
+
+  it('compares with a fixed day by its day, and with a fixed time to the minute', () => {
+    const s = events();
+    expect(on(s, q([{ field: 'field.starts', op: 'eq', value: '2027-05-14' }]))).toEqual(['en_allday', 'en_midnight', 'en_one', 'en_late']);
+    expect(on(s, q([{ field: 'field.starts', op: 'gt', value: '2027-05-14' }]))).toEqual(['en_next']);
+    expect(on(s, q([{ field: 'field.starts', op: 'gte', value: '2027-05-14T00:01' }]))).toEqual(['en_one', 'en_late', 'en_next']);
+    expect(on(s, q([{ field: 'field.starts', op: 'eq', value: '2027-05-14T10:00' }]))).toEqual(['en_late']);
+    // `in` compares with each value as that value asks: a day by the day, a time to the minute.
+    expect(on(s, q([{ field: 'field.starts', op: 'in', value: ['2027-05-15', '2027-05-14T00:01'] }]))).toEqual(['en_one', 'en_next']);
+  });
+
+  it('picks the same rows on the website, on each visitor’s day, as the query does', () => {
+    const s = events();
+    const pick = new Function(
+      `${TODAY_JS.slice(TODAY_JS.indexOf('export function pickOnDay')).replace(/^export /gm, '')}; return pickOnDay;`
+    )() as typeof selectOnDay;
+    const queries = [
+      // Two on one day at 00:00 and 00:01, titled against their order: the second of the day is 00:01.
+      q([{ field: 'field.starts', op: 'eq', value: 'today' }], { offset: 1, limit: 1 }),
+      q([{ field: 'field.starts', op: 'gt', value: 'today' }]),
+      q([{ field: 'field.starts', op: 'gte', value: 'today' }], { sort: [{ field: 'field.starts', direction: 'desc' }], limit: 3 })
+    ];
+    expect(on(s, queries[0])).toEqual(['en_midnight']);
+    for (const query of queries) {
+      const plan = todayPlan(s, query)!;
+      const candidates = queryEntries(s, plan.candidates);
+      const dates = todayDates(s, plan, candidates);
+      const sel: DaySelection = { ops: plan.clauses.map((c) => c.op), offset: plan.offset, limit: plan.limit };
+      for (const day of ['2027-05-13', '2027-05-14', '2027-05-15', '2027-05-16']) {
+        const want = on(s, query, day);
+        expect(selectOnDay(dates, sel, day).map((i) => candidates[i].id)).toEqual(want);
+        expect(pick(dates, sel, day).map((i) => candidates[i].id)).toEqual(want);
+      }
+    }
+  });
+});

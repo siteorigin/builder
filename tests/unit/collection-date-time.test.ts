@@ -1,0 +1,213 @@
+/**
+ * A collection's date field that includes a time of day (#4228): an event's start, a class's session. It holds
+ * YYYY-MM-DDTHH:MM (or a day alone while the time isn't known), reads with its time in the collection's language,
+ * states it in a `<time datetime>` on the website, carries it into an event's structured data, and keeps it through
+ * imports, syncs, editorial briefs and the assistant's tools. A date field without a time works as it always has.
+ */
+import { describe, expect, it } from 'vitest';
+import type { EditOperation } from '@shared/ops';
+import type { ProjectState } from '@shared/types';
+import { createStarterState } from '@catalogue/starters';
+import { applyOperations } from '@pipeline/apply';
+import { EngineError } from '@engine/tree';
+import { validateState } from '@pipeline/validate';
+import { generateProject } from '@generator/index';
+import { publishedState } from '@engine/published-state';
+import { documentGraph } from '@generator/structured-data';
+import { entryFieldValue } from '@shared/entry-fields';
+import { recordFacts } from '@shared/entry-feed';
+import { csvText } from '@shared/csv';
+import { readCsvTable } from '@shared/record-table';
+import { planRecordImport, suggestMapping } from '@pipeline/record-import';
+import { calendarDateTime, fieldValue as syncedValue } from '../../src/main/sources/mapping';
+import { fieldKinds } from '../../src/main/sources/sync';
+
+const apply = (s: ProjectState, ops: EditOperation[]) => applyOperations(s, ops).state;
+
+/** The business starter with Events (entry pages and an index), whose Starts holds a time and Ends a day alone. */
+function events(): ProjectState {
+  return apply(createStarterState('business', 'Riverside Studio', false), [
+    {
+      type: 'collection.create',
+      collectionId: 'events',
+      kind: 'structured',
+      singularName: 'Event',
+      route: '/events/',
+      pages: { detail: true, archive: true },
+      fields: {
+        starts: { type: 'date', label: 'Starts', time: true },
+        ends: { type: 'date', label: 'Ends' },
+        venue: { type: 'string', label: 'Venue' }
+      },
+      structuredData: { type: 'Event', fields: { Event: { startDate: 'starts', venue: 'venue' } } }
+    } as EditOperation,
+    {
+      type: 'entry.create',
+      collectionId: 'events',
+      entryId: 'en_fair',
+      title: 'Craft fair',
+      draft: false,
+      values: { starts: '2027-05-14T19:30', ends: '2027-05-14', venue: 'Mill Hall' }
+    }
+  ]);
+}
+
+function refusal(s: ProjectState, ops: EditOperation[]): string {
+  try {
+    applyOperations(s, ops);
+  } catch (e) {
+    expect(e).toBeInstanceOf(EngineError);
+    return (e as Error).message;
+  }
+  throw new Error('Expected the change to be refused.');
+}
+
+const set = (values: Record<string, unknown>): EditOperation =>
+  ({ type: 'entry.update', collectionId: 'events', entryId: 'en_fair', values }) as EditOperation;
+
+describe('a date field that includes a time', () => {
+  it('keeps the time setting only when on, and holds a time or a day alone, to the minute', () => {
+    const s = events();
+    expect(s.collections.events.settings.fields.starts).toEqual({ type: 'date', label: 'Starts', time: true, default: '' });
+    expect(s.collections.events.settings.fields.ends).toEqual({ type: 'date', label: 'Ends', default: '' });
+    expect(validateState(s).filter((d) => d.severity === 'error')).toEqual([]);
+    expect(apply(s, [set({ starts: '2027-05-14' })]).collections.events.entries.en_fair.values.starts).toBe('2027-05-14');
+    expect(apply(s, [set({ starts: '2027-05-14T00:00' })]).collections.events.entries.en_fair.values.starts).toBe('2027-05-14T00:00');
+    for (const bad of ['2027-05-14T24:00', '2027-05-14T19:30:00', '2027-05-14 19:30', '2027-05-14T19:30Z', '2027-02-30T10:00', '19:30'])
+      expect(refusal(s, [set({ starts: bad })]), bad).toMatch(/is not a date written YYYY-MM-DD or a date and time/);
+    // A field without the setting holds a day alone, and says how to give it a time.
+    expect(refusal(s, [set({ ends: '2027-05-14T21:00' })])).toMatch(
+      /has a time of day, and the field holds a date alone\. Turn on Include a time/
+    );
+    expect(
+      refusal(s, [
+        {
+          type: 'collection.create',
+          collectionId: 'talks',
+          fields: { at: { type: 'date', label: 'At', time: 'yes' } }
+        } as unknown as EditOperation
+      ])
+    ).toMatch(/"time" is true/);
+  });
+
+  it('turns a time on with every day kept, and off only once no entry holds a time', () => {
+    const s = events();
+    const fields = (time: boolean) => ({
+      starts: { type: 'date', label: 'Starts', ...(time ? { time: true } : {}) },
+      ends: { type: 'date', label: 'Ends', time: true },
+      venue: { type: 'string', label: 'Venue' }
+    });
+    const on = apply(s, [{ type: 'collection.update', collectionId: 'events', fields: fields(true) } as EditOperation]);
+    expect(on.collections.events.settings.fields.ends).toMatchObject({ time: true });
+    expect(on.collections.events.entries.en_fair.values.ends).toBe('2027-05-14');
+    // Off, a time an entry holds would be lost: refused, naming the entry, until it holds its day alone.
+    expect(refusal(s, [{ type: 'collection.update', collectionId: 'events', fields: fields(false) } as EditOperation])).toBe(
+      '“Craft fair” has a time in Starts, so the field still needs Include a time. Give that entry its date alone first.'
+    );
+    const dayOnly = apply(s, [set({ starts: '2027-05-14' })]);
+    const off = apply(dayOnly, [{ type: 'collection.update', collectionId: 'events', fields: fields(false) } as EditOperation]);
+    expect(off.collections.events.settings.fields.starts).toEqual({ type: 'date', label: 'Starts', default: '' });
+  });
+
+  it('reads with its time in the collection’s language, raw as stored, never moved by the time zone', () => {
+    const tz = process.env.TZ;
+    try {
+      for (const zone of ['America/Los_Angeles', 'Pacific/Kiritimati']) {
+        process.env.TZ = zone;
+        const s = events();
+        const c = s.collections.events;
+        const ctx = { state: s, collection: c, entry: c.entries.en_fair, neighbours: {} };
+        expect(entryFieldValue(ctx, 'field.starts')).toBe('May 14, 2027 at 7:30 PM');
+        expect(entryFieldValue(ctx, 'field.starts', 'raw')).toBe('2027-05-14T19:30');
+        expect(entryFieldValue(ctx, 'field.ends')).toBe('May 14, 2027');
+        const german = apply(s, [{ type: 'collection.update', collectionId: 'events', language: 'de' } as EditOperation]);
+        const g = german.collections.events;
+        expect(entryFieldValue({ state: german, collection: g, entry: g.entries.en_fair, neighbours: {} }, 'field.starts')).toBe(
+          '14. Mai 2027 um 19:30'
+        );
+      }
+    } finally {
+      process.env.TZ = tz;
+    }
+  });
+
+  it('states its date and time in a <time> on the entry’s page and its card, and in the event’s structured data', () => {
+    const s = events();
+    const files = generateProject(publishedState(s));
+    const page = files.get('src/routes/events/craft-fair/+page.svelte')!;
+    expect(page).toContain('<time datetime={"2027-05-14T19:30"}>{"May 14, 2027 at 7:30 PM"}</time>');
+    expect(page).toContain('<time datetime={"2027-05-14"}>{"May 14, 2027"}</time>');
+    const index = files.get('src/routes/events/+page.svelte')!;
+    expect(index).toContain('<dd><time datetime={"2027-05-14T19:30"}>{"May 14, 2027 at 7:30 PM"}</time></dd>');
+    const c = s.collections.events;
+    expect(recordFacts(s, c, c.entries.en_fair)).toEqual([
+      { label: 'Starts', value: 'May 14, 2027 at 7:30 PM', datetime: '2027-05-14T19:30' },
+      { label: 'Ends', value: 'May 14, 2027', datetime: '2027-05-14' },
+      { label: 'Venue', value: 'Mill Hall' }
+    ]);
+    const graph = documentGraph(publishedState(s), { kind: 'entry', collectionId: 'events', entryId: 'en_fair' })!;
+    expect(graph['@graph'].find((n) => n['@type'] === 'Event')).toMatchObject({
+      startDate: '2027-05-14T19:30',
+      location: { '@type': 'Place', name: 'Mill Hall' }
+    });
+  });
+
+  it('takes a text’s own date and time as its <time>, and says when one is no date the clock has', () => {
+    const s = structuredClone(events());
+    const page = s.pages[s.site.homePageId];
+    const text = Object.values(page.nodes).find((n) => n.kind === 'text' && !n.rich && typeof n.text === 'string')!;
+    Object.assign(text, { datetime: '2027-05-14T19:30' });
+    expect(validateState(s).filter((d) => d.code === 'DATETIME_INVALID')).toEqual([]);
+    const home = generateProject(publishedState(s)).get('src/routes/+page.svelte')!;
+    expect(home).toContain(`<time datetime={"2027-05-14T19:30"}>{${JSON.stringify((text as { text: string }).text)}}</time>`);
+    Object.assign(text, { datetime: '2027-05-14T25:00' });
+    expect(
+      validateState(s)
+        .filter((d) => d.code === 'DATETIME_INVALID')
+        .map((d) => d.message)
+    ).toEqual([expect.stringMatching(/states a date that is not written YYYY-MM-DD, or YYYY-MM-DDTHH:MM with a time/)]);
+  });
+});
+
+describe('a date and time brought in from elsewhere', () => {
+  it('keeps the time a record file writes, and the day alone where the field has no time', () => {
+    const s = events();
+    const rows = [
+      ['Title', 'Starts', 'Ends'],
+      ['Pottery night', '2027-06-01 18:45:00', '2027-06-01T21:00'],
+      ['Open day', '2027-06-02', '2027-06-02']
+    ];
+    const table = readCsvTable('events.csv', csvText(rows));
+    const plan = planRecordImport(s, 'events', table, suggestMapping(s.collections.events, table.columns), 'skip');
+    expect(plan.problems).toEqual([]);
+    const after = apply(
+      s,
+      plan.records.map((r) => r.op)
+    );
+    const byTitle = Object.fromEntries(Object.values(after.collections.events.entries).map((e) => [e.title, e.values]));
+    expect(byTitle['Pottery night']).toMatchObject({ starts: '2027-06-01T18:45', ends: '2027-06-01' });
+    expect(byTitle['Open day']).toMatchObject({ starts: '2027-06-02', ends: '2027-06-02' });
+    const bad = readCsvTable(
+      'events.csv',
+      csvText([
+        ['Title', 'Starts'],
+        ['Late', '2027-06-01T25:00']
+      ])
+    );
+    expect(planRecordImport(s, 'events', bad, suggestMapping(s.collections.events, bad.columns), 'skip').problems.join(' ')).toMatch(
+      /or a date and time written YYYY-MM-DDTHH:MM/
+    );
+  });
+
+  it('syncs a source’s date and time into a field that holds one, at the clock time it is written with', () => {
+    const s = events();
+    expect(fieldKinds(s, 'events')).toMatchObject({ starts: 'datetime', ends: 'date', venue: 'string' });
+    expect(syncedValue('2027-05-14T19:30:00+02:00', 'datetime')).toBe('2027-05-14T19:30');
+    expect(syncedValue('2027-05-14 09:05', 'datetime')).toBe('2027-05-14T09:05');
+    expect(syncedValue('2027-05-14', 'datetime')).toBe('2027-05-14');
+    expect(syncedValue('2027-05-14T19:30:00Z', 'date')).toBe('2027-05-14');
+    expect(calendarDateTime(Date.UTC(2027, 4, 14, 19, 30))).toBe('2027-05-14T19:30');
+    for (const bad of ['2027-05-14T24:00', '2027-02-30T10:00', 'May 14', '2027-05-14T19:30 tomorrow'])
+      expect(calendarDateTime(bad), bad).toBeUndefined();
+  });
+});
