@@ -26,6 +26,7 @@ import {
   scaleMetrics,
   scaleRoles,
   sizeAtWidth,
+  typeScale,
   typeScaleOps,
   type TypeScaleChoice,
   type TypeScaleRole
@@ -143,6 +144,12 @@ describe('type scale presets', () => {
     expect(scaleMetrics('editorial')['text.h2'].size).toBe(fluidSize(26, 40));
     expect(scaleMetrics('bold-display')['text.display'].size).toBe('clamp(2.625rem, 1.0109rem + 7.1739vw, 6.75rem)');
     expect(scaleMetrics('compact')['text.body'].size).toBe('1rem');
+    expect(TYPE_SCALE_IDS.map((id) => typeScale(id).roles['text.h4'])).toEqual([
+      [17, 18, '1.4', '0em'],
+      [17, 19, '1.42', '0em'],
+      [18, 21, '1.4', '0em'],
+      [18, 21, '1.36', '0em']
+    ]);
   });
 });
 
@@ -396,7 +403,14 @@ describe('applying a type scale', () => {
   it("sets Heading 4 with the rest, and the theme's scale puts back its size in em and the text's font, leading and spacing", () => {
     const s0 = starter();
     const theme = metrics(s0, 'text.h4');
-    expect(theme).toMatchObject({ family: 'inherit', size: '1.05em', lineHeight: 'inherit', weight: 600, tracking: 'inherit' });
+    expect(theme).toEqual({
+      family: 'inherit',
+      size: '1.05em',
+      lineHeight: 'inherit',
+      weight: 600,
+      tracking: 'inherit',
+      transform: 'inherit'
+    });
     const scaled = apply(s0, opsFor(s0, 'balanced'));
     expect(metrics(scaled, 'text.h4')).toEqual({ ...theme, ...scaleMetrics('balanced')['text.h4'] });
     expect(activeTypeScale(effectiveTokens(scaled), themeTokens(scaled))).toBe('balanced');
@@ -408,6 +422,9 @@ describe('applying a type scale', () => {
     const ownScaled = apply(own, opsFor(own, 'compact'));
     expect(metrics(ownScaled, 'text.h4')).toMatchObject({ family: { token: 'font.display' }, ...scaleMetrics('compact')['text.h4'] });
     expect(metrics(set(ownScaled, 'text.h4', { family: 'inherit' }), 'text.h4').family).toBe('inherit');
+    // The theme's scale puts back the size, leading and spacing alone, keeping the font of its own.
+    const ownBack = apply(ownScaled, opsFor(ownScaled, 'theme'));
+    expect(metrics(ownBack, 'text.h4')).toEqual({ ...theme, family: { token: 'font.display' } });
   });
 
   it('sets only the styles a theme has', () => {

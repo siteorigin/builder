@@ -221,7 +221,9 @@ const CASES: Array<[string, string]> = [
   ['none', 'As typed'],
   ['uppercase', 'UPPERCASE'],
   ['lowercase', 'lowercase'],
-  ['capitalize', 'Capitalize Each Word']
+  ['capitalize', 'Capitalize Each Word'],
+  // As the text it sits in has it, as Foundation's Heading 4 does.
+  ['inherit', "Surrounding text's case"]
 ];
 /** A text style's metric with the engine's defaults filled in, so "no case" and "none" compare equal. */
 const metricOf = (v: TextStyleValue | undefined, k: TextMetric) => v?.[k] ?? (k === 'transform' ? 'none' : undefined);
@@ -245,14 +247,16 @@ function resolveColor(tokens: TokenDef[], v: unknown): string {
 
 const resolvedText = followedText;
 
-/** A fixed size in pixels. A size in em is none: it follows the text around it, so it has no size of its own. */
 const toPx = (v: string): number | null => {
-  const m = /^(-?\d*\.?\d+)(rem|px)$/.exec(v.trim());
+  const m = /^(-?\d*\.?\d+)(rem|em|px)$/.exec(v.trim());
   return m ? Math.round(parseFloat(m[1]) * (m[2] === 'px' ? 1 : 16) * 10) / 10 : null;
 };
-/** How many times the size of the text around it a size in em is ("1.05em" is 1.05), or null for any other size. */
+/**
+ * How many times the size of the text around it a text size in em is ("1.05em" is 1.05), or null for any other size.
+ * A text style's size in em follows the text it sits in, so it has no pixel size of its own.
+ */
 const emOf = (v: string): number | null => {
-  const m = /^(\d*\.?\d+)em$/.exec(v.trim());
+  const m = /^(\d*\.?\d+)em$/i.exec(v.trim());
   return m ? parseFloat(m[1]) : null;
 };
 /** clamp(min, preferred, max) as its two ends in pixels; null for anything else. */
@@ -263,14 +267,17 @@ const clampRange = (v: string): [number, number] | null => {
   const b = toPx(m[2]);
   return a !== null && b !== null ? [Math.round(a), Math.round(b)] : null;
 };
-/** A size as an owner reads it: "36–58px" for a size that scales with the window, "16px" for a fixed one. */
-const friendlySize = (v: string) => {
+/**
+ * A size as an owner reads it: "36–58px" for a size that scales with the window, "16px" for a fixed one, and for a
+ * text style's size in em, "1.05× the surrounding text".
+ */
+const friendlySize = (v: string, text = false) => {
+  const em = text ? emOf(v) : null;
+  if (em !== null) return `${em}× the surrounding text`;
   const r = clampRange(v);
   if (r) return `${r[0]}–${r[1]}px`;
   const p = toPx(v);
-  if (p !== null) return `${p}px`;
-  const em = emOf(v);
-  return em !== null ? `${em}× the surrounding text` : v;
+  return p !== null ? `${p}px` : v;
 };
 const weightName = (w: number) => WEIGHTS.find(([n]) => n === w)?.[1] ?? String(w);
 /** A weight as said beside a size: a named one by its name, any other as "Weight 480", never a bare number. */
@@ -315,6 +322,7 @@ function SizeControl({
   cssToggle = true,
   negative = false,
   css = false,
+  relativeEm = false,
   hint
 }: {
   value: string;
@@ -326,6 +334,8 @@ function SizeControl({
   cssToggle?: boolean;
   negative?: boolean;
   css?: boolean;
+  /** A text size, where one in em follows the surrounding text: edited as the CSS it is, never as pixels. */
+  relativeEm?: boolean;
   /** What the size does, under its field and before its Edit as CSS switch. */ hint?: string;
 }) {
   const [ownCss, setAsCss] = useState(false);
@@ -335,7 +345,7 @@ function SizeControl({
   const uid = useId();
   const parts = clampParts(value);
   const range = clampRange(value);
-  const px = toPx(value);
+  const px = relativeEm && emOf(value) !== null ? null : toPx(value);
   const simple = !asCss && (range || px !== null);
   // Typed text shows as it comes only once it is a size that would be saved; put back, it shows nothing.
   const revert = onLive && (() => onLive(null));
@@ -1613,11 +1623,13 @@ export function SiteStyles() {
    * A text style's size at a window width, in pixels. One in em follows the text around it, worked out here from Body,
    * the text it most often sits in.
    */
-  const sizeAt = (size: string, width: number): number | null => {
+  const sizeAt = (id: string, size: string, width: number): number | null => {
     const em = emOf(size);
     if (em === null) return sizeAtWidth(size, width);
     const body = textMetrics(tokens, 'text.body', themeValue('text.body'));
-    const base = body && emOf(body.size) === null ? sizeAtWidth(body.size, width) : 16;
+    // Body itself, and a Body in em, are relative to the page's 16px.
+    const bodyEm = body ? emOf(body.size) : null;
+    const base = id === 'text.body' || !body ? 16 : bodyEm !== null ? bodyEm * 16 : sizeAtWidth(body.size, width);
     return base === null ? null : Math.round(em * base * 10) / 10;
   };
   const colors = group('color');
@@ -1690,7 +1702,8 @@ export function SiteStyles() {
         ? (byId(ref)?.label ?? 'a style that is no longer available')
         : `same as ${byId(ref)?.label ?? 'a style that is no longer available'}`;
     if (k === 'family' || group === 'font') return inheritsFont(v) ? INHERITED_FONT : familyName(String(v));
-    if (k === 'size' || ((group === 'space' || group === 'container' || group === 'radius') && k === null)) return friendlySize(String(v));
+    if (k === 'size') return friendlySize(String(v), true);
+    if ((group === 'space' || group === 'container' || group === 'radius') && k === null) return friendlySize(String(v));
     if (k === 'weight') return weightName(Number(v));
     if (k === 'transform') return (CASES.find(([c]) => c === (v ?? 'none'))?.[1] ?? String(v)).toLowerCase();
     return String(v ?? '');
@@ -2034,8 +2047,8 @@ export function SiteStyles() {
             onChange={(e) => set(t.id, { family: e.target.value === 'inherit' ? 'inherit' : { token: e.target.value } })}
           >
             {!famRef && !inherits && <option value="">{familyName(stack)}</option>}
-            {/* A style the theme has take the font of the text around it can go back to doing so. */}
-            {(inherits || inheritsFont(base.family)) && <option value="inherit">{INHERITED_FONT_OPTION}</option>}
+            {/* Any text style can take the font of the text it sits in, as Foundation's Heading 4 does. */}
+            <option value="inherit">{INHERITED_FONT_OPTION}</option>
             {famRef && !byId(famRef) && (
               <option value={famRef} disabled>
                 No longer available
@@ -2055,6 +2068,7 @@ export function SiteStyles() {
               id={id}
               value={v.size}
               name={`${t.label} size`}
+              relativeEm
               hint={hint}
               onCommit={(size) => set(t.id, { size })}
               onLive={(size) => live(t.id, size && { size })}
@@ -2123,7 +2137,7 @@ export function SiteStyles() {
       : famRef
         ? (byId(famRef)?.label ?? 'a font that is no longer available')
         : familyName(stack);
-    const max = clampRange(v.size)?.[1] ?? toPx(v.size) ?? sizeAt(v.size, SPECIMEN_WIDTHS[1].width) ?? 16;
+    const max = (emOf(v.size) !== null ? sizeAt(t.id, v.size, SPECIMEN_WIDTHS[1].width) : (clampRange(v.size)?.[1] ?? toPx(v.size))) ?? 16;
     const open = openText === t.id;
     const bodyId = `${uid}-text-${t.id}`;
     const nameId = `${bodyId}-name`;
@@ -2157,7 +2171,7 @@ export function SiteStyles() {
           </button>
           {changed(t.id) && <ResetDot label={t.label} theme="text style" from={resetFrom(t.id)} onReset={() => reset(t.id)} />}
           <span className="ss-text-meta" id={`${bodyId}-meta`}>
-            {friendlySize(v.size)}, {weightWords(v.weight).toLowerCase()}, {famLabel}
+            {friendlySize(v.size, true)}, {weightWords(v.weight).toLowerCase()}, {famLabel}
           </span>
         </div>
         <div className="ss-text-body" id={bodyId} role="group" aria-labelledby={nameId} hidden={!open}>
@@ -2614,7 +2628,7 @@ export function SiteStyles() {
         // written, never guessed. A size that grows with the window is said in whole pixels, as its row's range is; a
         // fixed one as its size field shows it.
         sizes: SPECIMEN_WIDTHS.map((w, i) => {
-          const px = sizeAt(v.size, w.width);
+          const px = sizeAt(id, v.size, w.width);
           return {
             px,
             drawn: specimenPx(px ?? ends?.[i] ?? toPx(v.size) ?? 16),

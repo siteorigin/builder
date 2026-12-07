@@ -985,13 +985,16 @@ text-decoration-thickness: 1px;
 text-underline-offset: 0.15em;`
   ],
   [
-    // A heading of the text a level below an entry page's smallest (its h4 is drawn as h5 here).
+    // A heading of the text a level below an entry page's smallest (its h4 is drawn as h5 here). Its spacing and case
+    // are Heading 4's where the theme has one, and the surrounding text's otherwise (an unset variable inherits).
     [[':global(.so-article-body h5)', 'body']],
     `margin-top: var(--so-space-lg, 1.5rem);
 font-family: var(--so-text-h4-family, inherit);
 font-size: var(--so-text-h4-size, 1.05rem);
 line-height: var(--so-text-h4-line-height, 1.4);
-font-weight: var(--so-text-h4-weight, 600);`
+font-weight: var(--so-text-h4-weight, 600);
+letter-spacing: var(--so-text-h4-tracking);
+text-transform: var(--so-text-h4-transform);`
   ],
   [
     [['.so-archive__more', 'more']],

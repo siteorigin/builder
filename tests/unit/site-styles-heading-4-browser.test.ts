@@ -154,6 +154,9 @@ describe.skipIf(!browserInstalled)('Heading 4 in Site styles (#4183)', { timeout
     expect(await font.locator('option:checked').textContent()).toBe("Surrounding text's font");
     expect(await font.locator('option').count()).toBeGreaterThan(1);
     expect(await row().getByLabel('Heading 4 size as CSS').inputValue()).toBe('1.05em');
+    const kase = row().locator('select').nth(2);
+    expect(await kase.inputValue()).toBe('inherit');
+    expect(await kase.locator('option:checked').textContent()).toBe("Surrounding text's case");
   });
 
   it('compares Heading 4 after Heading 3, worked out from Body, and says when it is bigger than Heading 3', async () => {
@@ -176,5 +179,24 @@ describe.skipIf(!browserInstalled)('Heading 4 in Site styles (#4183)', { timeout
     await expect
       .poll(() => page.locator('.ss-scale-warn li').allTextContents())
       .toEqual(['On a phone, Heading 4 is bigger than Heading 3.', 'On a desktop, Heading 4 is bigger than Heading 3.']);
+
+    // A Body in em is worked out from the page's 16px first: Heading 4 is then 1.05 times its 24px, bigger than Heading 3.
+    const emBody = structuredClone(s);
+    emBody.tokens.overrides['text.body'] = {
+      family: { token: 'font.body' },
+      size: '1.5em',
+      lineHeight: '1.6',
+      weight: 400,
+      tracking: '0em'
+    };
+    await page.evaluate(
+      'document.getElementById("root").remove(); const r = document.createElement("div"); r.id = "root"; document.body.append(r);'
+    );
+    await openText(emBody);
+    await page.getByTestId('ss-scale-fold').locator('summary').click();
+    const emRows = page.locator('.ss-type-specimen tbody tr');
+    const emNames = await emRows.locator('th').allTextContents();
+    expect(await emRows.nth(emNames.indexOf('Heading 4')).locator('.ss-type-px').allTextContents()).toEqual(['25.2px', '25.2px']);
+    expect(await page.locator('.ss-scale-warn li').allTextContents()).toContain('On a desktop, Heading 4 is bigger than Heading 3.');
   });
 });

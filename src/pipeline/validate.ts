@@ -35,7 +35,6 @@ import type {
 import {
   STYLE_PROP_MAP,
   containerStyleError,
-  inheritsFont,
   isStateStyleProp,
   isStylePropRef,
   linkShapeError,
@@ -2006,8 +2005,7 @@ export function missingFontDiagnostics(state: ProjectState): Diagnostic[] {
         : t.group === 'text' && t.value && typeof t.value === 'object'
           ? (t.value as { family?: unknown }).family
           : undefined;
-    // A text style that takes the font of the text around it names none.
-    const family = typeof stack === 'string' && !inheritsFont(stack) ? lacking(stack) : undefined;
+    const family = typeof stack === 'string' ? lacking(stack) : undefined;
     if (family)
       out.push({
         severity: 'warning',

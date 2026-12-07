@@ -26,7 +26,7 @@ ${generateTokensCss(s)}
 ${getTheme(s.site.themeId).baseCss}
 </style></head><body>
 <div class="so-rich" id="post"><p>Text.</p><h4 id="post-h4">A subheading</h4></div>
-<div class="so-rich" id="own" style="font-family: Georgia, serif; font-size: 24px; line-height: 32px; letter-spacing: 2px">
+<div class="so-rich" id="own" style="font-family: Georgia, serif; font-size: 24px; line-height: 32px; letter-spacing: 2px; text-transform: uppercase">
   <p>Text.</p><h4 id="own-h4">A subheading</h4>
 </div>
 <p id="display" style="font-family: var(--so-font-display)">Display</p>
@@ -72,11 +72,11 @@ describe.skipIf(!browserInstalled)('a Heading 4 inside text', () => {
       expect(h4.family, box).toBe(text.family);
       expect(h4.weight, box).toBe('600');
       expect(h4.tracking, box).toBe(text.tracking);
-      expect(h4.transform, box).toBe('none');
+      expect(h4.transform, box).toBe(text.transform);
       // The text's leading: a length as it is, a bare number times the heading's own size.
       expect(h4.lineHeight / (box === 'own' ? 1 : h4.size), box).toBeCloseTo(text.lineHeight / (box === 'own' ? 1 : text.size), 2);
     }
-    expect((await drawn(page, 'own-h4')).family).toBe('Georgia, serif');
+    expect(await drawn(page, 'own-h4')).toMatchObject({ family: 'Georgia, serif', tracking: '2px', transform: 'uppercase' });
   });
 
   it('follows the Heading 4 text style once the site sets it, and can take the font of its text again', async () => {
@@ -104,13 +104,22 @@ describe.skipIf(!browserInstalled)('a Heading 4 inside text', () => {
     s = setH4(s, { family: 'inherit' });
     expect(s.tokens.overrides['text.h4']).toMatchObject({ family: 'inherit', size: '1.5rem' });
     await page.setContent(html(s));
-    expect(await drawn(page, 'own-h4')).toMatchObject({ family: 'Georgia, serif', size: 24 });
+    expect(await drawn(page, 'own-h4')).toMatchObject({
+      family: 'Georgia, serif',
+      size: 24,
+      lineHeight: 28.8,
+      weight: '700',
+      tracking: '0.48px',
+      transform: 'uppercase'
+    });
   });
 
   it('drops its letter spacing and capitals in right-to-left text, as every text style does', async () => {
     const s = setH4(starter(), { tracking: '0.1em', transform: 'uppercase' });
+    await page.setContent(html(s));
+    expect(await drawn(page, 'post-h4')).toMatchObject({ tracking: '1.68px', transform: 'uppercase' });
     await page.setContent(html(s, 'rtl'));
-    const h4 = await drawn(page, 'own-h4');
+    const h4 = await drawn(page, 'post-h4');
     expect(['normal', '0px']).toContain(h4.tracking);
     expect(h4.transform).toBe('none');
   });

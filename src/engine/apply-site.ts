@@ -305,8 +305,9 @@ function tokenSetLiteral(state: ProjectState, tdef: TokenDef, v: unknown, carrie
       if ('error' in font) fail(font.error);
       merged.family = font.stack;
     }
-    if (merged.transform !== undefined && !['none', 'uppercase', 'lowercase', 'capitalize'].includes(String(merged.transform)))
-      fail('Text transform must be none, uppercase, lowercase or capitalize.');
+    // inherit: the case of the text around it (a theme's Heading 4 inside text).
+    if (merged.transform !== undefined && !['none', 'uppercase', 'lowercase', 'capitalize', 'inherit'].includes(String(merged.transform)))
+      fail('Text transform must be none, uppercase, lowercase, capitalize or inherit.');
     state.tokens.overrides[id] = merged as unknown as TokenValue;
   } else if (tdef.group === 'font') {
     const s = String(v);

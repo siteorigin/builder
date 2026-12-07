@@ -184,7 +184,7 @@ export type ScaleMetrics = Pick<TextStyleValue, 'size' | 'lineHeight' | 'trackin
 const SCALE_KEYS = ['size', 'lineHeight', 'tracking'] as const;
 const TEXT_KEYS = ['family', 'size', 'lineHeight', 'weight', 'tracking', 'transform'] as const;
 /** The letter cases the engine accepts on a text style. */
-const CASES = ['none', 'uppercase', 'lowercase', 'capitalize'];
+const CASES = ['none', 'uppercase', 'lowercase', 'capitalize', 'inherit'];
 
 export function typeScale(id: TypeScaleId): TypeScale {
   return TYPE_SCALES.find((s) => s.id === id)!;
