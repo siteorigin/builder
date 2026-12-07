@@ -563,16 +563,53 @@ describe.skipIf(!browserInstalled)('the composer’s @ menu (#1999)', { timeout:
     await expect.poll(() => box().getAttribute('data-empty-history')).toBe('project');
   });
 
-  it('takes back every letter typed at the end of a long draft, past the oldest steps the box keeps of it', async () => {
+  it('takes back every letter typed at the end of a long draft, past the oldest steps the box keeps whole', async () => {
     const long = 'word '.repeat(4100);
-    await mount(long);
-    await caretTo(long.length);
+    const roof1 = mentionToken({ kind: 'asset', assetId: 'a_roof1', label: 'Roof install' });
+    const roof2 = mentionToken({ kind: 'asset', assetId: 'a_roof2', label: 'Roof install' });
+    // One conversation's paste is the first step of the box's own Undo...
+    await mount(`${long}Use  here`);
+    await paste(`${long}Use `.length, `${long}Use `.length, {
+      'text/plain': '@Roof install',
+      [DRAFT_TYPE]: JSON.stringify({ project: PROJECT, draft: roof1 })
+    });
+    await expect.poll(draft).toBe(`${long}Use ${roof1} here`);
+    // ...and in another that reads the same, every letter typed after it comes back out, the oldest past the text the
+    // box keeps of each step, but that paste is still not this draft's to take out.
+    const other = `${long}Use ${roof2} here`;
+    await page.evaluate(`so.open('c_other', ${JSON.stringify(other)})`);
+    await caretTo(`${long}Use @Roof install here`.length);
     await box().pressSequentially('x'.repeat(101));
-    await expect.poll(draft).toBe(`${long}${'x'.repeat(101)}`);
-    // However the browser groups them: one more Undo than there are letters changes nothing.
+    await expect.poll(draft).toBe(`${other}${'x'.repeat(101)}`);
     for (let i = 0; i < 102; i++) await undo();
-    await expect.poll(draft).toBe(long);
-    expect(await shownBox()).toBe(long);
+    await expect.poll(draft).toBe(other);
+    expect(await shownBox()).toBe(`${long}Use @Roof install here`);
+  });
+
+  it('keeps an edit made while an input method composes as a step of its own', async () => {
+    const roof = mentionToken({ kind: 'asset', assetId: 'a_roof1', label: 'Roof install' });
+    await mount(`Use ${roof} here`);
+    // Each event as the browser could send it, through the box's own handlers.
+    const input = (value: string, inputType: string, caret: number) =>
+      page.evaluate(`(() => {
+        const ta = document.querySelector('textarea');
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(ta, ${JSON.stringify(value)});
+        ta.setSelectionRange(${caret}, ${caret});
+        ta.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: ${JSON.stringify(inputType)} }));
+      })()`);
+    await selectWords('Use @'.length, 'Use @Roof install'.length);
+    await page.evaluate(
+      "document.querySelector('textarea').dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true, data: '' }))"
+    );
+    await input('Use @xyz here', 'insertCompositionText', 8);
+    await expect.poll(draft).toBe('Use @xyz here');
+    // A cut before the composition ends reads the same at either end of the stretch it began over, but is not its.
+    await input('Use @yz here', 'deleteByCut', 5);
+    await expect.poll(draft).toBe('Use @yz here');
+    await input('Use @xyz here', 'historyUndo', 6);
+    await expect.poll(draft).toBe('Use @xyz here');
+    await input('Use @Roof install here', 'historyUndo', 17);
+    await expect.poll(draft).toBe(`Use ${roof} here`);
   });
 
   it('puts a mention back whole with one Undo of words an input method composed over its name', async () => {

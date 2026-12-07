@@ -155,6 +155,16 @@ const STEPS = 1000;
 const STEP_TEXT = 2_000_000;
 const KEPT = 100;
 
+/** A fingerprint of the words a box shows: what a step past the text budget keeps of its draft. */
+function fingerprint(text: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
+  return `${text.length}:${h >>> 0}`;
+}
+
+/** A step of the box's: the draft it left, or once that is past the text budget, only a fingerprint of its words. */
+type Step = { draft: string } | { draft: null; words: string };
+
 /**
  * The composer's box with each mention of the draft shown by its name (#4187): what the box shows, and the handlers
  * that read each edit of it back onto the draft. A mention chosen from the menu goes in as an edit of the box's own,
@@ -173,13 +183,12 @@ export function useMentionBox(draft: string, conversationId: string | null | und
    * the same (one mention put over another of its name) stay apart, and by text, so letters the box undoes as one step
    * are passed over together.
    */
-  /** The drafts the box's own edits left, in order, and the one it holds now. `lost` once the oldest were let go: an
-   *  Undo past those is the box's own too, read by its words. */
-  const steps = useRef<{ conversationId: string | null | undefined; drafts: string[]; at: number; lost: boolean }>({
+  /** The steps the box's own edits took, in order, and the one it holds now: a native Undo or Redo of the box's own
+   *  words lands on one of them by position, and any other is not this draft's. */
+  const steps = useRef<{ conversationId: string | null | undefined; list: Step[]; at: number }>({
     conversationId: undefined,
-    drafts: [],
-    at: -1,
-    lost: false
+    list: [],
+    at: -1
   });
   /**
    * Words being composed with an input method: the draft and the box's text when it began, and the stretch it replaces.
@@ -200,26 +209,36 @@ export function useMentionBox(draft: string, conversationId: string | null | und
   /** The box's history from `prev`, the draft it holds now. */
   const history = (prev: string) => {
     const h = steps.current;
-    if (h.conversationId !== conversationId || h.drafts[h.at] !== prev) {
+    if (h.conversationId !== conversationId || h.list[h.at]?.draft !== prev) {
       h.conversationId = conversationId;
-      h.drafts = [prev];
+      h.list = [{ draft: prev }];
       h.at = 0;
-      h.lost = false;
     }
     return h;
   };
+  /** Keep the history within its budget: the newest KEPT steps and the one held now keep their drafts whatever their
+   *  length, and past the budget the older ones keep only their words' fingerprint. */
+  const trim = (h: typeof steps.current) => {
+    if (h.list.length > STEPS) {
+      const cut = Math.min(h.list.length - STEPS, h.at);
+      h.list = h.list.slice(cut);
+      h.at -= cut;
+    }
+    let text = 0;
+    for (let i = h.list.length - 1; i >= 0; i--) {
+      const d = h.list[i].draft;
+      if (d === null) continue;
+      if (i !== h.at && h.list.length - i > KEPT && text + d.length > STEP_TEXT)
+        h.list[i] = { draft: null, words: fingerprint(shownDraft(d).text) };
+      else text += d.length;
+    }
+  };
   /** A step of the box's after the one held now (one that left the draft as it was too, as the box keeps it), which
    *  ends any Redo past it. */
-  const took = (prev: string, next: string) => {
-    const h = history(prev);
-    const drafts = [...h.drafts.slice(0, h.at + 1), next];
-    let text = drafts.reduce((n, d) => n + d.length, 0);
-    let from = 0;
-    // The last KEPT drafts stay whatever their length.
-    while (drafts.length - from > STEPS || (text > STEP_TEXT && drafts.length - from > KEPT)) text -= drafts[from++].length;
-    h.drafts = drafts.slice(from);
-    h.at = h.drafts.length - 1;
-    if (from) h.lost = true;
+  const took = (h: typeof steps.current, next: string) => {
+    h.list = [...h.list.slice(0, h.at + 1), { draft: next }];
+    h.at = h.list.length - 1;
+    trim(h);
   };
 
   /**
@@ -238,17 +257,21 @@ export function useMentionBox(draft: string, conversationId: string | null | und
     const h = history(prev);
     const step = input === 'historyUndo' ? -1 : input === 'historyRedo' ? 1 : 0;
     if (step) {
-      for (let i = h.at + step; i >= 0 && i < h.drafts.length; i += step) {
-        const s = shownDraft(h.drafts[i]);
-        if (s.text !== value) continue;
-        h.at = i;
-        return { draft: h.drafts[i], shown: s, caret };
-      }
-      // Back past the oldest step still kept: the box's own, read by its words, and the oldest step now.
-      if (step < 0 && h.lost) {
+      let words: string | undefined;
+      for (let i = h.at + step; i >= 0 && i < h.list.length; i += step) {
+        const d = h.list[i];
+        if (d.draft !== null) {
+          const s = shownDraft(d.draft);
+          if (s.text !== value) continue;
+          h.at = i;
+          return { draft: d.draft, shown: s, caret };
+        }
+        if (d.words !== (words ??= fingerprint(value))) continue;
+        // A step kept only by its words: they are read onto the draft held now, and that draft is the step's again.
         const back = editedDraft(prev, value, { caret });
-        h.drafts.unshift(back.draft);
-        h.at = 0;
+        h.list[i] = { draft: back.draft };
+        h.at = i;
+        trim(h);
         const s = shownDraft(back.draft);
         return { draft: back.draft, shown: s, caret: s.text === value ? caret : shownOffset(s, back.caret) };
       }
@@ -256,7 +279,10 @@ export function useMentionBox(draft: string, conversationId: string | null | und
       // draft stays as it is, and the box goes back to showing it.
       return { draft: prev, shown: shownDraft(prev), caret: null, kept: true };
     }
-    const c = composing.current?.conversationId === conversationId && composing.current.last === prev ? composing.current : null;
+    // Only the composition's own input is read against the stretch it began over.
+    const anchor = composing.current;
+    const c =
+      anchor && input === 'insertCompositionText' && anchor.conversationId === conversationId && anchor.last === prev ? anchor : null;
     const tail = c ? c.shown.length - c.end : 0;
     const composed =
       !k && c && value.length >= c.start + tail && value.startsWith(c.shown.slice(0, c.start)) && value.endsWith(c.shown.slice(c.end))
@@ -268,14 +294,17 @@ export function useMentionBox(draft: string, conversationId: string | null | und
         : editedDraft(prev, value, { caret, known: k });
     if (c && composed !== null) {
       // The box undoes a composition as one step, so it is one here too: each read replaces the step the first one took.
-      if (c.took && h.at > 0) {
-        h.drafts.length = h.at;
+      if (c.took && h.at > 0 && h.list[h.at - 1].draft !== null) {
+        h.list.length = h.at;
         h.at -= 1;
       }
       c.took = true;
       c.last = next.draft;
+    } else {
+      // Any other edit is the box's own, and after it the stretch the composition began over says nothing.
+      composing.current = null;
     }
-    took(h.drafts[h.at], next.draft);
+    took(h, next.draft);
     const s = shownDraft(next.draft);
     return { draft: next.draft, shown: s, caret: s.text === value ? caret : shownOffset(s, next.caret) };
   };
