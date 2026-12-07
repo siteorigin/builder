@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 
 const WORDING =
-  'Image files are not uploaded. Canvas screenshots you capture are sent with the message, as pictures the model sees. Library images are referred to by ID, with text such as name, alt text and private note.';
+  'Image files are not uploaded with a message. Canvas screenshots you capture are sent with the message, as pictures the model sees. Library images are referred to by ID, with text such as name, alt text and private note. Write with AI for alt text gives a small copy of that one picture, and for a placed image its page title and nearby words, to the model that describes it, which may be at a provider over the internet, on a server you set up, or on this computer.';
 /** What is sent of a text file attached as source copy (#1925): its text, with the message. */
 const TEXT_FILES = 'Text files you attach are sent with their names and contents.';
 

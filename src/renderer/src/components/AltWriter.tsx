@@ -1,11 +1,12 @@
 import { createContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Sparkles } from 'lucide-react';
-import type { DescribeImageResult } from '@shared/api';
+import type { DescribeImageResult, DescriberChoice } from '@shared/api';
 import { newId } from '@shared/ids';
 import { useStore, api } from '../store';
 import { aiHandoffOffered, isRemoteShell } from '../lib/remote-session';
 import { announcementText } from '../lib/announce';
 import type { PlacementRequest } from '../lib/image-placement';
+import { describerPrivacy } from '../lib/ai-privacy';
 
 /**
  * Where the image fields inside sit (#4268): the request a placement's description names besides the picture (the
@@ -42,6 +43,58 @@ export interface AltNow {
   typing: boolean;
 }
 
+/** The lookup's answer when it is one: anything else (no answer, a bridge that doesn't know it) says nothing. */
+const wellFormed = (v: unknown): DescriberChoice | null => {
+  if (!v || typeof v !== 'object') return null;
+  const d = v as Partial<Record<string, unknown>>;
+  if (d.ok === true)
+    return typeof d.provider === 'string' && typeof d.model === 'string' && typeof d.label === 'string' && typeof d.providerName === 'string'
+      ? (v as DescriberChoice)
+      : null;
+  return d.ok === false && typeof d.message === 'string' ? (v as DescriberChoice) : null;
+};
+
+/**
+ * Where a description would send the picture as the saved Settings stand (#4265), asked of main again whenever they
+ * change. `current` is false until the answer for the Settings now saved has come, while a change is being saved, and
+ * when no answer came: what the author was told may be out of date, or missing, then.
+ */
+export function useDescriberChoice(active: boolean): { choice: DescriberChoice | null; current: boolean } {
+  const settings = useStore((s) => s.settings);
+  const saving = useStore((s) => s.settingsSaving > 0);
+  const [got, setGot] = useState<{ for: unknown; value: DescriberChoice | null } | null>(null);
+  useEffect(() => {
+    if (!active || saving) return;
+    let live = true;
+    // Through a promise of its own, so a bridge that answers at once, or throws, is read the same way.
+    Promise.resolve()
+      .then(() => api.ai.describerChoice())
+      .then(
+        (value) => live && setGot({ for: settings, value: wellFormed(value) }),
+        () => live && setGot({ for: settings, value: null })
+      );
+    return () => {
+      live = false;
+    };
+  }, [active, saving, settings]);
+  // No answer (the lookup failed) leaves it not current: nothing is sent without the author having been told where.
+  return { choice: got?.value ?? null, current: !saving && !!got?.value && got.for === settings };
+}
+
+/**
+ * What the note said when a description was last asked for on this computer: it had been read by then. A note that says
+ * something else (another model, another provider) shows again before the next description; a press that could send
+ * nothing (no model can describe images) records nothing.
+ */
+const TOLD_KEY = 'builder:alt-ai-told';
+const toldBefore = () => {
+  try {
+    return localStorage.getItem(TOLD_KEY) ?? '';
+  } catch {
+    return '';
+  }
+};
+
 type Phase =
   | { kind: 'idle' }
   | { kind: 'working'; requestId: string }
@@ -65,7 +118,8 @@ export function useAltWriter({
   request,
   field,
   name,
-  hidden
+  hidden,
+  decorativeNote
 }: {
   now: () => AltNow;
   /**
@@ -82,6 +136,8 @@ export function useAltWriter({
   name: string;
   /** Not offered here: the field can't be changed, or the picture is decorative. */
   hidden: boolean;
+  /** What a decorative verdict says where the field can't mark the picture decorative itself (Assets). */
+  decorativeNote?: string;
 }): { action: ReactNode; panel: ReactNode; drop: () => void } {
   const offered = useStore((s) => aiHandoffOffered(s) && !isRemoteShell(s));
   const opening = useStore((s) => s.snapshot?.workspaceKey);
@@ -113,6 +169,10 @@ export function useAltWriter({
     return stop;
   }, [identity]);
   const off = !offered || hidden;
+  const { choice, current } = useDescriberChoice(!off);
+  const [told, setTold] = useState(toldBefore);
+  // What a description would send now, and to which model; null when none can describe images.
+  const sends = choice ? describerPrivacy(choice) : null;
   useEffect(() => {
     if (!off) return;
     stop();
@@ -121,16 +181,33 @@ export function useAltWriter({
 
   const start = async () => {
     const at = latest.current.now();
-    if (!opening || !at.assetId || at.decorative || running.current) return;
+    if (!opening || !at.assetId || at.decorative || running.current || !current) return;
     const place = request();
     if (!place) return;
+    if (sends && sends !== told) {
+      setTold(sends);
+      try {
+        localStorage.setItem(TOLD_KEY, sends);
+      } catch {
+        // Not kept: the note shows again next time, which is no harm.
+      }
+    }
     const requestId = newId('alt');
     running.current = requestId;
     setPhase({ kind: 'working', requestId });
     say('Writing a description…');
     let r: DescribeImageResult;
     try {
-      r = await api.ai.describeImage({ requestId, opening, assetId: at.assetId, ...place });
+      r = await api.ai.describeImage({
+        requestId,
+        opening,
+        assetId: at.assetId,
+        ...place,
+        // Only the model the author was told of (the bulk run's rule too): never a fallback they weren't shown.
+        ...(choice?.ok
+          ? { route: { provider: choice.provider, model: choice.model, ...(choice.server ? { server: choice.server } : {}) } }
+          : {})
+      });
     } catch (e) {
       r = { ok: false, reason: 'failed', message: e instanceof Error ? e.message : String(e) };
     }
@@ -182,7 +259,7 @@ export function useAltWriter({
       type="button"
       className="link-btn alt-ai-btn"
       aria-label={`Write with AI: ${name}`}
-      disabled={working || aiBusy}
+      disabled={working || aiBusy || !current}
       onClick={() => void start()}
     >
       <Sparkles aria-hidden="true" /> {working ? 'Writing…' : 'Write with AI'}
@@ -192,9 +269,19 @@ export function useAltWriter({
     const cur = latest.current.now();
     return cur.assetId === p.assetId && cur.hash === p.hash && !cur.decorative;
   };
+  // Before the first description to these models, what it would send and to which model, whatever else is said under
+  // the field. When no model can describe images, pressing the button says why and how to fix it: said under every
+  // image field up front, it would crowd out the fields.
+  const privacy = sends && sends !== told ? sends : null;
+  const before = privacy && (
+    <div className="alt-ai-note alt-ai-privacy" data-alt-ai="privacy">
+      <span>{privacy}</span>
+    </div>
+  );
   const panel = (
     <>
       {announce}
+      {before}
       {phase.kind === 'working' && (
         <div className="alt-ai-note" data-alt-ai="working">
           <span className="alt-ai-progress" role="progressbar" aria-label="Writing a description" />
@@ -223,7 +310,7 @@ export function useAltWriter({
                 say('Description replaced.');
               }}
             >
-              {latest.current.now().alt.trim() ? 'Replace' : 'Use it'}
+              {latest.current.now().alt.trim() || latest.current.now().typing ? 'Replace' : 'Use it'}
             </button>
             <button type="button" className="btn btn-sm btn-ghost" onClick={() => setPhase({ kind: 'idle' })}>
               Keep current
@@ -234,7 +321,8 @@ export function useAltWriter({
       {phase.kind === 'decorative' && (
         <div className="alt-ai-note" data-alt-ai="decorative">
           <span>
-            This picture looks decorative. If it says nothing a visitor needs, mark it decorative; otherwise describe it yourself.
+            {decorativeNote ??
+              'This picture looks decorative. If it says nothing a visitor needs, mark it decorative; otherwise describe it yourself.'}
           </span>
           <span className="alt-ai-acts">
             {decorate && (

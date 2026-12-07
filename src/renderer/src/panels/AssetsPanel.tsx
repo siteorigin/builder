@@ -58,7 +58,8 @@ import {
 import { Disclosure, DisclosureMark, Field, DraftInput, Segmented, Spinner, Tabs, openSection } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 import { TEXT_LIMITS } from '@shared/text-limits';
-import { altUnchecked } from '@shared/asset-alt';
+import { altUnchecked, libraryAlt } from '@shared/asset-alt';
+import { useAltWriter } from '../components/AltWriter';
 import { isValidFontAsset } from '@shared/fonts';
 import { FontList } from './FontFiles';
 import { FontLibraryDialog } from './FontLibraryDialog';
@@ -1324,6 +1325,36 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   useEffect(() => {
     if (filter === 'unchecked' && !anyToCheck) setFilter('all');
   }, [filter, anyToCheck]);
+  // Write with AI beside the open image's suggested alt text (#4265). No placement gives it context, so it is written in
+  // the site's language. Its words arrive unchecked, as the AI's always do (#4263), in an undo step of their own.
+  const altTyping = useRef(false);
+  const onAltDirty = useCallback((dirty: boolean) => void (altTyping.current = dirty), []);
+  const altAi = useAltWriter({
+    now: () => {
+      const all = getState().snapshot?.state.assets.assets;
+      const a = sel && all && Object.hasOwn(all, sel.id) ? all[sel.id] : undefined;
+      return {
+        assetId: a?.kind === 'image' ? a.id : null,
+        hash: a?.hash,
+        alt: libraryAlt(a),
+        decorative: false,
+        typing: altTyping.current
+      };
+    },
+    write: (alt) => {
+      if (!sel) return;
+      void applyOps(
+        [{ type: 'asset.update', assetId: sel.id, altSuggestion: alt, altSuggestionUnchecked: true }],
+        'Write alt suggestion with AI'
+      );
+    },
+    request: () => ({}),
+    field: `${sel?.id ?? ''}\u0000${sel?.hash ?? ''}`,
+    name: 'Suggested alt text',
+    hidden: !sel || sel.kind !== 'image' || !!snap?.readOnly,
+    decorativeNote:
+      'This picture looks decorative. Nothing here changes: if it says nothing a visitor needs, mark it decorative where you place it.'
+  });
   if (!snap) return null;
   const usage = snap.assetUsage;
   const devUrl = runtime.state === 'ready' ? runtime.url : null;
@@ -2956,10 +2987,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
               }}
             />
           </Field>
-          <Field
-            label="Private note"
-            hint="What’s in it and where it fits. It helps you and the AI pick images; the AI never sees the picture."
-          >
+          <Field label="Private note" hint="What’s in it and where it fits. It helps you and the AI pick images.">
             <DraftInput
               multiline
               rows={2}
@@ -2973,6 +3001,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
           </Field>
           <Field
             label="Suggested alt text"
+            action={altAi.action}
             hint="Filled in when you place it, for people who can’t see it. Say what matters, without “image of”; mark a purely decorative image where you place it."
           >
             <DraftInput
@@ -2983,10 +3012,12 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
               keep={`asset:${sel.id}:altSuggestion`}
               keepWhile={assetAlive(sel.id)}
               aria-describedby={altUnchecked(sel) ? 'asset-alt-unchecked-note' : undefined}
+              onDirty={onAltDirty}
               value={sel.altSuggestion ?? ''}
               onCommit={(v) => void applyOps([{ type: 'asset.update', assetId: sel.id, altSuggestion: v }], 'Edit alt suggestion')}
             />
           </Field>
+          {altAi.panel}
           {/* AI's words no one has read yet (#4263): new places start with them and sharing cards publish them as they are. */}
           {altUnchecked(sel) && (
             <div className="asset-note asset-alt-unchecked" role="note" data-testid="asset-alt-unchecked">

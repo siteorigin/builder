@@ -59,7 +59,8 @@ import { FRONTIER_PROVIDERS, isFrontierProvider, type FrontierProvider } from '@
 import { MyThemes } from './MyThemes';
 import { DictationSettings } from './DictationSettings';
 import { AskAiShortcut, SendKeyChoice, SHORTCUT_REFERENCE_HEADING, ShortcutReference } from './ShortcutSettings';
-import { AI_IMAGE_PRIVACY, AI_TEXT_FILE_PRIVACY } from '../lib/ai-privacy';
+import { AI_IMAGE_PRIVACY, AI_TEXT_FILE_PRIVACY, describerPrivacy } from '../lib/ai-privacy';
+import { useDescriberChoice } from '../components/AltWriter';
 import { ENDPOINT_CODE_DRAFT, hasDraft } from '../lib/pending';
 import { ltrText, useI18n } from '../lib/i18n';
 
@@ -244,6 +245,10 @@ export function SettingsModal() {
   // With AI features off main answers no question about the server, so nothing is asked, and what was known is dropped:
   // turned back on, the server is asked afresh rather than showing an answer from before, or the refusal (#3769).
   const aiOnNow = aiFeaturesOn({ settings });
+  // What Write with AI sends of a picture as the saved Settings stand (#4265): the chat's model may not be the one.
+  const describerNow = useDescriberChoice(!!settings && aiOnNow && tab === 'ai');
+  // Said only of the Settings as saved: while a change is being saved, the old answer is out of date.
+  const describer = describerNow.current ? describerNow.choice : null;
   // Which ask the listing on screen answers: until the newest one does, it may describe an old address, or a server as
   // it was before AI went off.
   const listingAsked = useRef(0);
@@ -2052,6 +2057,17 @@ export function SettingsModal() {
                           <div className="settings-group" role="group" aria-labelledby="settings-new-chats-title">
                             {defaultRow}
                             {routingRows}
+                          </div>
+                        </>
+                      )}
+                      {describer && (
+                        <>
+                          <h3 className="settings-group-title" id="settings-alt-ai-title">
+                            Alt text with AI
+                          </h3>
+                          <div className="settings-aside" data-testid="settings-describer-note">
+                            <Info aria-hidden="true" />
+                            <span>{describerPrivacy(describer) ?? (describer.ok ? '' : describer.message)}</span>
                           </div>
                         </>
                       )}
