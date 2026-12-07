@@ -3398,6 +3398,12 @@ export class Orchestrator extends ConversationStore {
             'Images are never added with operations. import_remote_image brings one in from its web address, where it is offered (or after request_tools with import_images); otherwise ask the user to add them in Assets, then use search_assets.',
             false
           );
+        if (operations.some((o) => o.type === 'asset.convert'))
+          return refused(
+            'SCOPE_MISMATCH',
+            'The assistant cannot convert images. Ask the user to do it in Assets, with Convert format.',
+            false
+          );
         if (operations.some((o) => o.type === 'asset.edit'))
           return refused(
             'SCOPE_MISMATCH',

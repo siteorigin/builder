@@ -2215,6 +2215,17 @@ export class ProjectSession extends EventEmitter {
                 recoverable: true
               }
             };
+          // So is the picture a conversion makes (#4635).
+          if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'asset.convert'))
+            return {
+              ok: false,
+              revision: this.revision,
+              error: {
+                code: 'SCOPE_MISMATCH',
+                message: 'Only the editor can convert an image. Ask the user to do it in Assets, with Convert format.',
+                recoverable: true
+              }
+            };
           // So is the picture a crop or turn makes (#1932), and the one it goes back to.
           if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'asset.edit'))
             return {

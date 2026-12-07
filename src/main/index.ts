@@ -55,6 +55,7 @@ import { hasDarkPalette } from '@shared/color-scheme';
 import { editorBackground, editorScheme } from '@shared/appearance';
 import { externalLink } from '@shared/links';
 import { parseImageEdit } from '@shared/image-edit';
+import { isConvertMime } from '@shared/picture-formats';
 import { BAD_SOURCE_EXPORT_OPTIONS, Controller, isInside, resourcesDir, sourceExportOptions, suggestedProjectsFolder } from './controller';
 import {
   commitPacks,
@@ -2072,6 +2073,18 @@ function registerIpc() {
       expected: { hash: expected.hash, edit: expected.edit, source: expected.source },
       opening: o.opening
     });
+  });
+  handle('project:convertImage', (assetId: unknown, opts: unknown) => {
+    const o = (opts ?? {}) as { target?: unknown; expected?: { file?: unknown; hash?: unknown } | null; opening?: unknown };
+    const e = o.expected && typeof o.expected === 'object' ? o.expected : null;
+    return typeof assetId === 'string' &&
+      typeof o.opening === 'string' &&
+      isConvertMime(o.target) &&
+      e &&
+      typeof e.file === 'string' &&
+      typeof e.hash === 'string'
+      ? controller.convertImage(assetId, { target: o.target, expected: { file: e.file, hash: e.hash }, opening: o.opening })
+      : { ok: false };
   });
   handle('project:locateEditSource', (assetId: unknown, expected: unknown) => {
     const e = (expected ?? {}) as { file?: unknown; hash?: unknown };

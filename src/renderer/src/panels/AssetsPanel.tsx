@@ -98,9 +98,11 @@ import { imageUseRows, type ImageUseRow, type PlaceLabel, type UseField } from '
 import { defaultEditorNode } from '../lib/design-content';
 import { copiesWrong, type MissingAssetFiles, type WebCopyPlan } from '@shared/api';
 import { editSourceOf, sameEdit, type ImageEdit } from '@shared/image-edit';
-import { isCopyMime } from '@shared/picture-formats';
+import { CONVERT_LABELS, convertTargets, isCopyMime, type ConvertMime } from '@shared/picture-formats';
 import { currentEdit, CropRotateDialog } from './CropRotateDialog';
+import { ConvertFormatDialog } from './ConvertFormatDialog';
 import { aiFeaturesOn } from '../lib/ai-features';
+import { contentMode } from '../lib/content-mode';
 import './AssetsPanel.css';
 
 /** Whether a library file is still in the project, for text kept for its fields (see DraftInput's keepWhile). */
@@ -1174,6 +1176,22 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   // The image Crop and rotate is open on, as it was when the dialog opened, and the project it is in (#1932).
   const [cropping, setCropping] = useState<{ asset: AssetRecord; opening: string } | null>(null);
   const [editing, setEditing] = useState(false);
+  const [converting, setConverting] = useState<{ asset: AssetRecord; opening: string } | null>(null);
+  const [convertBusy, setConvertBusy] = useState(false);
+  /** Why the last conversion left the image as it was, shown in the dialog until another format is chosen or it closes. */
+  const [convertError, setConvertError] = useState<string | null>(null);
+  // The dialog is for the picture it opened on: one that has changed since (relinked, undone, removed, another opening)
+  // closes it, so it never offers to convert what is no longer there.
+  const convertingNow = converting && snap?.state.assets.assets[converting.asset.id];
+  const convertingGone =
+    !!converting &&
+    (snap?.workspaceKey !== converting.opening ||
+      convertingNow?.file !== converting.asset.file ||
+      convertingNow?.hash !== converting.asset.hash);
+  useEffect(() => {
+    if (convertingGone && !convertBusy) setConverting(null);
+  }, [convertingGone, convertBusy]);
+  useEffect(() => setConvertError(null), [converting]);
   // A project closed or opened again meanwhile closes the dialog: its image is no longer this one.
   useEffect(() => {
     if (cropping && snap?.workspaceKey !== cropping.opening) setCropping(null);
@@ -1649,6 +1667,46 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
       );
     } finally {
       setEditing(false);
+    }
+  };
+
+  /**
+   * Convert an image in place to AVIF or WebP (#4635): one step that can be undone, which every use follows. `at` is the
+   * image as the author saw it, and the project then: one that has changed since is left as it is. The dialog closes once
+   * it is done, or once its image has changed; any other refusal leaves it open, to try the other format or cancel.
+   */
+  const applyConvert = async (at: { asset: AssetRecord; opening: string }, target: ConvertMime) => {
+    if (convertBusy) return;
+    const name = nameOf(at.asset);
+    setConvertBusy(true);
+    try {
+      const r = await api.project
+        .convertImage(at.asset.id, { target, expected: { file: at.asset.file, hash: at.asset.hash }, opening: at.opening })
+        .catch((e: Error) => ({ ok: false, message: e.message }) as Awaited<ReturnType<typeof api.project.convertImage>>);
+      // Nothing is said about a project that has been closed or opened again since.
+      if (getState().snapshot?.workspaceKey !== at.opening) return;
+      if (!r.ok) {
+        const message = r.message ?? `${name} could not be converted.`;
+        const now = getState().snapshot?.state.assets.assets[at.asset.id];
+        // The image changed: the dialog closes, and says why where it can still be read. Otherwise it stays open with
+        // the reason, so the other format can be tried.
+        if (!now || now.hash !== at.asset.hash || now.file !== at.asset.file) {
+          setConverting(null);
+          toast(message, 'error');
+        } else setConvertError(message);
+        return;
+      }
+      setConverting(null);
+      if (!r.entryId) {
+        if (r.message) toast(r.message, 'info');
+        return;
+      }
+      const undo =
+        r.revision !== undefined ? undoAction({ entryId: r.entryId, revision: r.revision, workspaceKey: at.opening }) : undefined;
+      const saved = r.before !== undefined && r.after !== undefined ? ` It’s ${formatBytes(r.before - r.after)} lighter.` : '';
+      toast(`Converted ${name} to ${CONVERT_LABELS[target]}, everywhere it’s used.${saved}`, 'info', undo);
+    } finally {
+      setConvertBusy(false);
     }
   };
 
@@ -2546,6 +2604,31 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
                   <Crop /> Crop and rotate…
                 </button>
               </Tooltip>
+              {convertTargets(sel).length > 0 && (
+                <Tooltip
+                  side="right"
+                  state={
+                    snap.readOnly
+                      ? snap.readOnly.reason
+                      : contentMode(snap)
+                        ? 'Content mode protects how pictures look: unlock design editing to convert one.'
+                        : gone?.original
+                          ? 'Locate the file to convert this image'
+                          : `Makes it ${convertTargets(sel)
+                              .map((m) => CONVERT_LABELS[m])
+                              .join(' or ')} to load faster, everywhere it is used.`
+                  }
+                >
+                  <button
+                    className="btn btn-sm"
+                    data-testid="asset-convert"
+                    disabled={!!snap.readOnly || contentMode(snap) || !!gone?.original || convertBusy}
+                    onClick={() => setConverting({ asset: sel, opening: snap.workspaceKey })}
+                  >
+                    <FileType /> Convert format…
+                  </button>
+                </Tooltip>
+              )}
               {sel.edit && (
                 <p className="asset-meta" data-testid="asset-edited">
                   {sel.edit.crop && sel.edit.rotate ? 'Cropped and rotated' : sel.edit.crop ? 'Cropped' : 'Rotated'} from the{' '}
@@ -3203,6 +3286,19 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
             // Only an edited image has an original of its own to locate; any other's file is located in its details.
             onLocate={cropping.asset.edit ? () => locateSource(cropping.asset) : undefined}
             onClose={() => setCropping(null)}
+          />
+        )}
+        {converting && (
+          <ConvertFormatDialog
+            asset={converting.asset}
+            busy={convertBusy}
+            error={convertError}
+            onChoose={() => setConvertError(null)}
+            onConvert={(target) => {
+              setConvertError(null);
+              void applyConvert(converting, target);
+            }}
+            onClose={() => setConverting(null)}
           />
         )}
         {over && (assets.length > 0 || section !== 'images' || !!sel) && (

@@ -36,9 +36,12 @@ import {
   reviewAudioFile,
   reviewImportFile,
   storeImageEdit,
+  storeImageConversion,
   storeLibraryWebCopy
 } from '../project/assets';
 import { editSourceOf, sameEdit, settleEdit, type ImageEdit } from '@shared/image-edit';
+import { CONVERT_LABELS, isConvertMime, type ConvertMime } from '@shared/picture-formats';
+import { CONTENT_MODE_UNLOCK, contentModeOn } from '@shared/content-mode';
 import { heicDecoder, type PhotoDecoder } from '../project/photo-convert';
 import { findMissingAssetFiles, missingFileDiagnostics, missingParts } from '../project/asset-files';
 import { safeJoin } from '../project/fsutil';
@@ -836,6 +839,74 @@ export class AssetCoordinator {
           if (!r.ok) return { ok: false, message: r.error?.message ?? `${name} could not be changed.` };
           this.copyPending(s);
           return { ok: true, entryId: r.entryId, revision: r.revision };
+        } catch (e) {
+          if (e instanceof AssetChanged) return changed;
+          return { ok: false, message: (e as Error).message };
+        }
+      })
+    );
+  }
+
+  /**
+   * Convert a library image in place to AVIF or WebP (#4635): one step that can be undone, which every use of the image
+   * follows, with its alt text, its name and its descriptions. `expected` is the image as the editor showed it when the
+   * format was chosen (its file and hash): one that has changed since is left as it is. One already in that format is
+   * skipped, and one the conversion would not make lighter is left as it is. On any refusal the image and its file stay
+   * exactly as they were. `before` and `after` are the file's bytes either side of a conversion.
+   */
+  async convertImage(
+    assetId: string,
+    opts: { target: ConvertMime; expected: { file: string; hash: string }; opening: string }
+  ): Promise<{ ok: boolean; entryId?: string; revision?: number; message?: string; before?: number; after?: number }> {
+    const s = this.context.session;
+    if (!s) return { ok: false };
+    if (s.readOnly) return { ok: false, message: s.readOnly.reason };
+    if (opts.opening !== this.peers.lifecycle.workspaceKey)
+      return { ok: false, message: 'The project was closed before the image could be converted.' };
+    if (!isConvertMime(opts.target)) return { ok: false, message: 'An image can be converted to AVIF or WebP.' };
+    // A lossy copy of a design's picture, or a crop made permanent, is the site's design: refused before anything is made.
+    if (contentModeOn(s.state)) return { ok: false, message: `Converting an image changes how it looks. ${CONTENT_MODE_UNLOCK}` };
+    const format = CONVERT_LABELS[opts.target];
+    const first = s.state.assets.assets[assetId];
+    if (first?.kind !== 'image') return { ok: false, message: 'That image is no longer in the library.' };
+    const name = first.name.trim() || 'The image';
+    // The picture the author chose a format for: a relink, crop or undo meanwhile makes it another.
+    const asShown = (a: AssetRecord | undefined): a is AssetRecord =>
+      a?.kind === 'image' && a.file === opts.expected.file && a.hash === opts.expected.hash;
+    const changed = { ok: false, message: `${name} changed while it was being converted, so it was left as it is. Try again.` };
+    if (!asShown(first)) return changed;
+    // Already that format: nothing to do, and nothing made.
+    if (first.mime === opts.target) return { ok: true, message: `${name} is already ${format}.` };
+    // The new file is written before the record names it, so the session holds off sweeping assets meanwhile, and waits
+    // for imports in progress.
+    return this.serialImport(() =>
+      s.withImport(async () => {
+        const record = s.state.assets.assets[assetId];
+        if (!asShown(record)) return changed;
+        try {
+          const at = { revision: -1 };
+          const fence = this.writeFence(s, () => {
+            if (!asShown(s.state.assets.assets[assetId])) throw new AssetChanged();
+            // What the record change that follows the write expects to build on: anything landing between is a conflict.
+            at.revision = s.revision;
+          });
+          const stored = await storeImageConversion(s.dir, record, opts.target, fence);
+          if ('lighter' in stored) return { ok: false, message: `${name} would be no lighter as ${format}, so it was left as it is.` };
+          // Copies that could not be made of these bytes before (their file went missing) are made of the file written now.
+          this.copiesFailed.delete(`${assetId}:${stored.hash}`);
+          const apply = (expectedRevision: number) =>
+            s.apply(
+              { operations: [{ type: 'asset.convert', assetId, ...stored }], expectedRevision },
+              { label: `Convert ${name} to ${format}`, source: 'user' }
+            );
+          // Only on top of the project as it was when the file was written; an unrelated change meanwhile is no reason
+          // to fail, as long as the image is as it was shown.
+          let r = await apply(at.revision >= 0 ? at.revision : s.revision);
+          if (r.error?.code === 'STALE_REVISION' && asShown(s.state.assets.assets[assetId])) r = await apply(s.revision);
+          if (r.error?.code === 'STALE_REVISION') return changed;
+          if (!r.ok) return { ok: false, message: r.error?.message ?? `${name} could not be converted.` };
+          this.copyPending(s);
+          return { ok: true, entryId: r.entryId, revision: r.revision, before: record.bytes, after: stored.bytes };
         } catch (e) {
           if (e instanceof AssetChanged) return changed;
           return { ok: false, message: (e as Error).message };

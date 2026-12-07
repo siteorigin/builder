@@ -1109,6 +1109,7 @@ const NEVER_OFFERED = new Set<OperationType>([
   'asset.add',
   'asset.relink',
   'asset.edit',
+  'asset.convert',
   'component.import',
   'theme.refresh',
   'node.paste',
