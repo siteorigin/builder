@@ -809,7 +809,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'projects',
     intent: 'Pin notes about the site where the editor is, resolve them, and hand one to the AI',
     start: 'A project open, notes pinned by the host and by guests',
-    routes: ['toolbar:Notes & tasks', 'item:NotesPopover:Fix with AI', 'item:NotesPopover:Delete note'],
+    routes: ['toolbar:Notes & tasks', 'item:NotesPopover:Edit note', 'item:NotesPopover:Fix with AI', 'item:NotesPopover:Delete note'],
     outcome:
       'Enter pins a note to the selection or the page shown; Resolve moves it under Resolved once the host keeps it; a note leads to its page and element, post or index at the width it was written at; Fix with AI puts a request about it in the AI message box, unsent; a guest sees Notes alone',
     scenario: 'Business starter · toolbar popover',
@@ -818,6 +818,11 @@ export const INTERACTIONS: Interaction[] = [
         test: 'tests/unit/notes-popover-browser.test.ts',
         kind: 'unit',
         step: 'shows how many notes are open, lists them, and pins a new one where the editor is'
+      },
+      {
+        test: 'tests/unit/notes-popover-browser.test.ts',
+        kind: 'unit',
+        step: 'edits a host’s own note in its row, never a guest’s, and keeps the note as it was when the text is refused (#4036)'
       },
       {
         test: 'tests/unit/notes-popover-browser.test.ts',
