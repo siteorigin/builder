@@ -23,6 +23,10 @@ describe('the message format', () => {
     const day = new Date(Date.UTC(2026, 11, 7, 12));
     expect(formatMessage('en', 'Saved {when}', { when: day })).toBe(`Saved ${formatDate('en', day)}`);
     expect(formatDate('fr', day, { dateStyle: 'long', timeZone: 'UTC' })).toBe('7 décembre 2026');
+    // A date written into a message is in the message's locale.
+    expect(formatMessage('fr', 'Le {when}', { when: day })).toBe(
+      `Le ${new Intl.DateTimeFormat('fr', { dateStyle: 'medium' }).format(day)}`
+    );
     expect(formatNumber('en', 0.25, { style: 'percent' })).toBe('25%');
   });
 
@@ -32,10 +36,14 @@ describe('the message format', () => {
     expect(formatMessage('en', pages, { count: 0 })).toBe('0 pages');
     expect(formatMessage('en', pages, { count: 1500 })).toBe('1,500 pages');
     // Arabic has six forms; a message that lacks one reads its other.
-    const ar = { zero: 'لا صفحات', one: 'صفحة واحدة', two: 'صفحتان', few: '{count} صفحات', many: '{count} صفحة', other: '{count} صفحة' };
+    const ar = { zero: 'لا صفحات', one: 'صفحة واحدة', two: 'صفحتان', few: '{count} صفحات', many: '{count} صفحةً', other: '{count} صفحة' };
     expect(pluralCategories('ar')).toEqual(['zero', 'one', 'two', 'few', 'many', 'other']);
     expect(formatMessage('ar', ar, { count: 0 })).toBe('لا صفحات');
+    expect(formatMessage('ar', ar, { count: 1 })).toBe('صفحة واحدة');
     expect(formatMessage('ar', ar, { count: 2 })).toBe('صفحتان');
+    expect(formatMessage('ar', ar, { count: 3 })).toBe(`${formatNumber('ar', 3)} صفحات`);
+    expect(formatMessage('ar', ar, { count: 11 })).toBe(`${formatNumber('ar', 11)} صفحةً`);
+    expect(formatMessage('ar', ar, { count: 100 })).toBe(`${formatNumber('ar', 100)} صفحة`);
     expect(formatMessage('ar', { other: '{count} صفحة' }, { count: 2 })).toBe(`${formatNumber('ar', 2)} صفحة`);
     expect(pluralCategories('ja')).toEqual(['other']);
   });
@@ -110,6 +118,36 @@ describe('the message format', () => {
       'has a form "dual", which is no plural category',
       'gives forms dual, other where zh-CN uses other'
     ]);
+    // Plural forms need an `other`.
+    expect(translationProblems(pages, { one: '{count} page in {site}' } as never)).toEqual([
+      'should give plural forms, as the English does'
+    ]);
+  });
+
+  it('keeps the number in every form more than one number reads', () => {
+    const pages = { one: '{count} page in {site}', other: '{count} pages in {site}' };
+    expect(translationProblems(pages, { other: '页 {site}' }, 'zh-CN')).toEqual([
+      'form "other" leaves out {count}, though it reads for more than one number'
+    ]);
+    // With no locale to go by, other is the form known to read many numbers.
+    expect(translationProblems(pages, { one: 'une page dans {site}', other: 'des pages dans {site}' })).toEqual([
+      'form "other" leaves out {count}, though it reads for more than one number'
+    ]);
+    // French reads 0 and 1 with its one: that form keeps its number too. Arabic's zero, one and two each name a single number.
+    expect(
+      translationProblems(pages, { one: 'une page dans {site}', many: '{count} pages', other: '{count} pages dans {site}' }, 'fr')
+    ).toContain('form "one" leaves out {count}, though it reads for more than one number');
+    const ar = {
+      zero: 'لا صفحات في {site}',
+      one: 'صفحة واحدة في {site}',
+      two: 'صفحتان في {site}',
+      few: 'صفحات في {site}',
+      many: '{count} صفحة في {site}',
+      other: '{count} صفحة في {site}'
+    };
+    expect(translationProblems(pages, ar, 'ar')).toEqual(['form "few" leaves out {count}, though it reads for more than one number']);
+    // A message whose English never shows the number asks for it nowhere.
+    expect(translationProblems({ one: 'A page', other: 'Pages' }, { other: '页面' }, 'zh-CN')).toEqual([]);
   });
 
   it('leaves out a value the call did not give, rather than its name', () => {
@@ -155,6 +193,7 @@ describe('the translator', () => {
   it('reads English without loading anything, and reading never loads', () => {
     const load = vi.fn<NamespaceLoader>();
     const t = createTranslator({ english: EN, load, locale: 'de' });
+    expect(t.locale).toBe('de');
     expect(t.translate('app.opening', { name: 'Bakery' })).toBe('Opening Bakery…');
     expect(t.translate('app.pages', { count: 3 })).toBe('3 pages');
     expect(t.translateRich('settings.note', undefined, { link: (c) => `[${c.join('')}]` }).join('')).toBe(
@@ -183,25 +222,46 @@ describe('the translator', () => {
     expect(load).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps a namespace in use until its last holder lets go, however often one lets go', async () => {
+    const { load, waiting, settle } = deferredLoader({ de: DE, fr: DE });
+    const t = createTranslator({ english: EN, load });
+    const first = t.retain('settings');
+    const second = t.retain('settings');
+    first();
+    first();
+    const toGerman = t.setLocale('de');
+    expect(waiting.map((w) => w.id)).toEqual(['de/settings']);
+    await settle('de/settings');
+    await toGerman;
+    second();
+    // Shown nowhere now: a switch loads nothing and waits for nothing.
+    await t.setLocale('fr');
+    expect(t.locale).toBe('fr');
+    expect(waiting).toEqual([]);
+  });
+
   it('switches once the namespaces in use have loaded, so the screen never shows a mix', async () => {
     const { load, waiting, settle } = deferredLoader({ de: DE });
     const t = createTranslator({ english: EN, load });
     const heard = vi.fn();
     t.subscribe(heard);
     t.retain('app');
-    // Shown once, and no longer: a switch doesn't load it.
-    t.retain('settings')();
+    t.retain('settings');
     const switched = t.setLocale('de');
-    expect(waiting.map((w) => w.id)).toEqual(['de/app']);
+    expect(waiting.map((w) => w.id)).toEqual(['de/app', 'de/settings']);
     expect(t.locale).toBe('en');
     await settle('de/app');
+    // One of the two is still on its way: still English, all of it.
+    expect(t.locale).toBe('en');
+    expect(heard).not.toHaveBeenCalled();
+    await settle('de/settings');
     await switched;
     expect(t.locale).toBe('de');
     expect(heard).toHaveBeenCalledTimes(1);
     expect(t.translate('app.opening', { name: 'Bäckerei' })).toBe('Bäckerei wird geöffnet…');
     expect(t.translate('app.pages', { count: 1 })).toBe('1 Seite');
     expect(t.formatNumber(1200.5)).toBe('1.200,5');
-    expect(load).toHaveBeenCalledTimes(1);
+    expect(load).toHaveBeenCalledTimes(2);
   });
 
   it('lets the latest switch win over one still loading, and keeps what the late one loaded', async () => {
@@ -220,9 +280,9 @@ describe('the translator', () => {
     expect(t.locale).toBe('fr');
     expect(t.version).toBe(version);
     expect(t.translate('app.title')).toBe('Constructeur');
-    // Back to German: its namespace is already there, so nothing loads again.
+    // Back to German: what its late load brought is there, so nothing loads again.
     await t.setLocale('de');
-    expect(t.translate('app.title')).toBe('Builder');
+    expect(t.translate('app.opening', { name: 'Bäckerei' })).toBe('Bäckerei wird geöffnet…');
     expect(waiting).toEqual([]);
     // Back to English while a switch is still loading: English it stays.
     await t.setLocale('en');
@@ -240,13 +300,50 @@ describe('the translator', () => {
     t.retain('app');
     const switched = t.setLocale('de');
     t.retain('settings');
+    // It starts loading in the locale being switched to at once, not once the switch is over.
+    expect(waiting.map((w) => w.id)).toEqual(['de/app', 'de/settings']);
     await settle('de/app');
-    expect(waiting.map((w) => w.id)).toEqual(['de/settings']);
     expect(t.locale).toBe('en');
     await settle('de/settings');
     await switched;
     expect(t.locale).toBe('de');
     expect(t.translate('settings.close')).toBe('Schließen');
+  });
+
+  it('stops waiting for a namespace once nothing shows it', async () => {
+    const { load, waiting, settle } = deferredLoader({ de: DE });
+    const t = createTranslator({ english: EN, load, switchWait: 60_000 });
+    const app = t.retain('app');
+    t.retain('settings');
+    const switched = t.setLocale('de');
+    await settle('de/settings');
+    expect(t.locale).toBe('en');
+    // The screen showing app closes while its load hangs: the switch goes ahead now, not in a minute.
+    app();
+    await switched;
+    expect(t.locale).toBe('de');
+    expect(t.translate('settings.close')).toBe('Schließen');
+    expect(waiting.map((w) => w.id)).toEqual(['de/app']);
+  });
+
+  it('waits no longer than its bound, counted from the switch, for namespaces however late they come into use', async () => {
+    vi.useFakeTimers();
+    try {
+      const t = createTranslator({ english: EN, load: () => new Promise<Catalog>(() => {}), switchWait: 20 });
+      t.retain('settings');
+      let done = false;
+      void t.setLocale('de').then(() => (done = true));
+      await vi.advanceTimersByTimeAsync(15);
+      t.retain('app');
+      await vi.advanceTimersByTimeAsync(4);
+      expect(t.locale).toBe('en');
+      expect(done).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(t.locale).toBe('de');
+      expect(done).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('switches after its wait even when a namespace never arrives, and shows it when it does', async () => {
@@ -266,8 +363,11 @@ describe('the translator', () => {
     const onProblem = vi.fn();
     const { load, settle } = deferredLoader({ de: DE });
     const t = createTranslator({ english: EN, load, locale: 'de', onProblem });
-    t.retain('settings');
+    // Asked for directly, before anything shows it.
+    const loading = t.load('de', 'settings');
+    expect(load).toHaveBeenCalledWith('de', 'settings');
     await settle('de/settings', new Error('chunk failed'));
+    await loading;
     expect(onProblem).toHaveBeenCalledWith({ locale: 'de', namespace: 'settings', error: expect.any(Error) });
     expect(t.translate('settings.close')).toBe('Close');
     t.retain('settings');
@@ -301,25 +401,46 @@ describe('the translator', () => {
     // Two is Arabic's dual, but the English reads it as English: "2 pages", not the form for two.
     expect(t.translate('app.pages', { count: 2 })).toBe('2 pages');
     expect(t.translate('app.pages', { count: 1200 })).toBe('1,200 pages');
+    // Chinese has only other; the English it falls back to reads 1 with its own one.
+    const zh = createTranslator({ english: EN, load: async () => ({ opening: '正在打开 {name}…', title: '构建器' }), locale: 'zh-CN' });
+    zh.retain('app');
+    await new Promise((r) => setTimeout(r, 0));
+    expect(zh.translate('app.title')).toBe('构建器');
+    expect(zh.translate('app.pages', { count: 1 })).toBe('1 page');
+  });
+
+  it('refuses a plural message that lacks a form its locale uses, reading the English', async () => {
+    const onProblem = vi.fn();
+    const AR = { opening: 'جارٍ فتح {name}…', title: 'المنشئ', pages: { other: '{count} صفحة' } };
+    const t = createTranslator({ english: EN, load: async () => AR, locale: 'ar', onProblem });
+    t.retain('app');
+    await new Promise((r) => setTimeout(r, 0));
+    expect(t.translate('app.title')).toBe('المنشئ');
+    expect(onProblem).toHaveBeenCalledWith({ locale: 'ar', namespace: 'app', key: 'pages', error: expect.any(Error) });
+    expect(t.translate('app.pages', { count: 2 })).toBe('2 pages');
   });
 
   it('stops telling a listener once it unsubscribes', async () => {
     const { load, settle } = deferredLoader({ de: DE });
     const t = createTranslator({ english: EN, load, locale: 'de' });
     const heard = vi.fn();
+    const still = vi.fn();
     const stop = t.subscribe(heard);
+    t.subscribe(still);
     t.retain('app');
     stop();
     await settle('de/app');
     expect(heard).not.toHaveBeenCalled();
+    // Only that listener: another still hears.
+    expect(still).toHaveBeenCalledTimes(1);
   });
 });
 
 describe('the compile-time checks', () => {
   it('types every full key and the values its English message takes', () => {
-    type Keys = KeyOf<typeof EN>;
-    const keys: Keys[] = ['app.opening', 'app.title', 'app.pages', 'settings.close', 'settings.note'];
-    expect(keys).toHaveLength(5);
+    type Same<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
+    const exact: Same<KeyOf<typeof EN>, 'app.opening' | 'app.title' | 'app.pages' | 'settings.close' | 'settings.note'> = true;
+    expect(exact).toBe(true);
     const params: ParamsOf<(typeof EN)['app']['pages']> = { count: 2 };
     expect(params.count).toBe(2);
     const t = createTranslator({ english: EN, load: vi.fn<NamespaceLoader>() });
@@ -336,5 +457,16 @@ describe('the compile-time checks', () => {
     // @ts-expect-error a translation must give every key
     const missing: Translation<(typeof EN)['app']> = { opening: '', title: '' };
     expect(missing).toBeDefined();
+    // A plural message needs its count even when no form shows it: the count picks the form.
+    const words = createTranslator({
+      english: { x: { items: { one: 'An item', other: 'Items' } } } as const,
+      load: vi.fn<NamespaceLoader>()
+    });
+    expect(words.translate('x.items', { count: 1 })).toBe('An item');
+    // @ts-expect-error the count picks the form
+    words.translate('x.items');
+    // A brace before a name is text, in the types as in the formatter.
+    const braces = createTranslator({ english: { x: { literal: 'Use {{name}} here' } } as const, load: vi.fn<NamespaceLoader>() });
+    expect(braces.translate('x.literal', { name: 'Ada' })).toBe('Use {Ada} here');
   });
 });

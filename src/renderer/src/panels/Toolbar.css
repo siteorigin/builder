@@ -41,6 +41,14 @@
   .toolbar.mac:dir(rtl) .toolbar-end {
     padding-left: var(--chrome-start, 68px); /* physical: clear of the window’s own controls */
   }
+  /* Wrapped, the end column may be on a row of its own, so the whole bar keeps the traffic lights' room, as it does off
+     macOS. */
+  .toolbar.mac[data-tier='overflow']:dir(rtl) {
+    padding-left: calc(12px + var(--chrome-start, 68px)); /* physical: clear of the window’s own controls */
+  }
+  .toolbar.mac[data-tier='overflow']:dir(rtl) .toolbar-end {
+    padding-left: 0; /* physical: clear of the window’s own controls */
+  }
   /* Off macOS the menu button takes the bar's start, and on Windows the caption buttons its end (WindowMenuButton.tsx,
      lib/window-chrome.ts), and the bar keeps its 12px edge beyond them (the menu button, 10px in and 28px wide, then
      sits 10px from the app mark). On one row their room is held inside the start and end columns,

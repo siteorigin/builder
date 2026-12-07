@@ -36,6 +36,7 @@ import { useProjectBlock } from '../components/BlockedNote';
 import { IsolatedFrame } from '../components/IsolatedFrame';
 import { Tooltip } from '../components/Tooltip';
 import './ComponentPreviewPane.css';
+import { useEditorDirection } from '../lib/i18n';
 
 /** The room round the frame. */
 const PAD = 16;
@@ -56,6 +57,7 @@ export function ComponentPreviewPane({
   scheme?: PaletteScheme;
   bottom?: number;
 }) {
+  const editorDir = useEditorDirection();
   const uid = useId();
   const shown = useStore((s) => s.componentPreview);
   const st = useStore((s) => s.snapshot?.state);
@@ -203,7 +205,8 @@ export function ComponentPreviewPane({
     >
       {/* A bar of its own over the canvas: what it is and what can be done with it, each action with its note; then its
           options, where the site uses it, and its size. */}
-      <div className="cmp-preview-top">
+      {/* The editor's own bar, reading its way over the canvas's left-to-right frame (#4564). */}
+      <div className="cmp-preview-top" dir={editorDir}>
         <div className="cmp-preview-head">
           {/* Back to the page it was opened over, in words (Esc too), leading the bar as a way back does. */}
           <Tooltip keys="⎋">

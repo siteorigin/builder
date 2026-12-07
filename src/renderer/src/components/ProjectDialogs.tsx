@@ -88,7 +88,8 @@ function PathReadout({ path, pending, id, className = '' }: { path: string; pend
   return (
     <div id={id} className={`path-readout ${className}`.trim()}>
       <FolderOpen aria-hidden="true" />
-      <span className="path-text">
+      {/* A path reads left to right whichever way the editor does (#4564). */}
+      <span className="path-text" dir="ltr">
         {parts.map((p, i) => (
           <Fragment key={i}>
             <span className="path-parent">

@@ -69,6 +69,8 @@ export function createTranslator<Catalogs extends Record<string, Catalog>>(optio
   const loaded = new Map<string, Map<string, Catalog>>();
   /** Loads under way or settled, by `locale/namespace`. */
   const loads = new Map<string, Promise<void>>();
+  /** Loads that have settled, loaded or failed, by `locale/namespace`. */
+  const settled = new Set<string>();
   /** How many places show each namespace right now. */
   const inUse = new Map<string, number>();
   const listeners = new Set<() => void>();
@@ -76,6 +78,13 @@ export function createTranslator<Catalogs extends Record<string, Catalog>>(optio
   let version = 0;
   /** Counts switches, so the latest wins over one still waiting. */
   let switches = 0;
+  /** The locale a switch is waiting to show: what comes into use meanwhile starts loading in it at once. */
+  let target: string | null = null;
+  /** Wake a waiting switch to look again: a load settled, a namespace came into or went out of use, or another switch began. */
+  const wakers = new Set<() => void>();
+  const poke = () => {
+    for (const wake of [...wakers]) wake();
+  };
 
   const changed = () => {
     version += 1;
@@ -87,7 +96,7 @@ export function createTranslator<Catalogs extends Record<string, Catalog>>(optio
     const fits: Record<string, Message> = {};
     for (const [key, message] of Object.entries(english[namespace])) {
       if (!Object.hasOwn(catalog, key)) continue;
-      const problems = translationProblems(message, catalog[key]);
+      const problems = translationProblems(message, catalog[key], at);
       if (problems.length) options.onProblem?.({ locale: at, namespace, key, error: new Error(problems.join('; ')) });
       else fits[key] = catalog[key];
     }
@@ -101,13 +110,19 @@ export function createTranslator<Catalogs extends Record<string, Catalog>>(optio
     const id = `${at}/${namespace}`;
     let pending = loads.get(id);
     if (!pending) {
-      pending = options.load(at, namespace).then(
-        (catalog) => {
-          install(at, namespace, catalog);
-          if (at === locale) changed();
-        },
-        (error: unknown) => options.onProblem?.({ locale: at, namespace, error })
-      );
+      pending = options
+        .load(at, namespace)
+        .then(
+          (catalog) => {
+            install(at, namespace, catalog);
+            if (at === locale) changed();
+          },
+          (error: unknown) => options.onProblem?.({ locale: at, namespace, error })
+        )
+        .finally(() => {
+          settled.add(id);
+          poke();
+        });
       loads.set(id, pending);
     }
     return pending;
@@ -124,13 +139,20 @@ export function createTranslator<Catalogs extends Record<string, Catalog>>(optio
     return { message: english[namespace][name], in: ENGLISH };
   };
 
-  const settledWithin = (work: Promise<unknown>, ms: number) =>
+  /** Whether a namespace of a locale has nothing more to wait for: English, or loaded, or failed. */
+  const ready = (at: string, namespace: string) =>
+    at === ENGLISH || !Object.hasOwn(english, namespace) || settled.has(`${at}/${namespace}`);
+
+  /** Until something pokes, or `ms` passes. */
+  const nudgedWithin = (ms: number) =>
     new Promise<void>((resolve) => {
-      const timer = setTimeout(resolve, ms);
-      void work.then(() => {
+      const wake = () => {
         clearTimeout(timer);
+        wakers.delete(wake);
         resolve();
-      });
+      };
+      const timer = setTimeout(wake, ms);
+      wakers.add(wake);
     });
 
   return {
@@ -159,17 +181,24 @@ export function createTranslator<Catalogs extends Record<string, Catalog>>(optio
     formatDate: (value, dateOptions) => formatDate(locale, value, dateOptions),
     async setLocale(next) {
       const ticket = ++switches;
-      if (next === locale) return;
-      // Whatever comes into use while these load is waited for too, within the same bound.
+      // A switch still waiting looks again, and finds it has been overtaken.
+      poke();
+      if (next === locale) {
+        target = null;
+        return;
+      }
+      target = next;
+      for (const namespace of inUse.keys()) void load(next, namespace);
+      // Waits while a namespace in use is still loading, within one bound, looking again whenever a load settles or a
+      // namespace comes into or goes out of use: one mounted meanwhile is waited for, one unmounted no longer is.
       const until = Date.now() + switchWait;
-      const awaited = new Set<string>();
-      while (ticket === switches && Date.now() < until) {
-        const fresh = [...inUse.keys()].filter((namespace) => !awaited.has(namespace));
-        if (!fresh.length) break;
-        for (const namespace of fresh) awaited.add(namespace);
-        await settledWithin(Promise.all(fresh.map((namespace) => load(next, namespace))), until - Date.now());
+      while (ticket === switches) {
+        const left = until - Date.now();
+        if (left <= 0 || [...inUse.keys()].every((namespace) => ready(next, namespace))) break;
+        await nudgedWithin(left);
       }
       if (ticket !== switches) return;
+      target = null;
       locale = next;
       changed();
       // Anything still loading shows when it lands.
@@ -178,6 +207,8 @@ export function createTranslator<Catalogs extends Record<string, Catalog>>(optio
     retain(namespace) {
       inUse.set(namespace, (inUse.get(namespace) ?? 0) + 1);
       void load(locale, namespace);
+      if (target) void load(target, namespace);
+      poke();
       let held = true;
       return () => {
         if (!held) return;
@@ -185,6 +216,7 @@ export function createTranslator<Catalogs extends Record<string, Catalog>>(optio
         const count = (inUse.get(namespace) ?? 1) - 1;
         if (count > 0) inUse.set(namespace, count);
         else inUse.delete(namespace);
+        poke();
       };
     },
     load: (at, namespace) => load(at, namespace),

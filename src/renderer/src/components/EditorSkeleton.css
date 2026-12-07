@@ -81,6 +81,12 @@
   .sk-toolbar.mac:dir(rtl) .sk-toolbar-end {
     padding-left: var(--chrome-start, 68px); /* physical: clear of the window’s own controls */
   }
+  .sk-toolbar.mac[data-tier='overflow']:dir(rtl) {
+    padding-left: calc(12px + var(--chrome-start, 68px)); /* physical: clear of the window’s own controls */
+  }
+  .sk-toolbar.mac[data-tier='overflow']:dir(rtl) .sk-toolbar-end {
+    padding-left: 0; /* physical: clear of the window’s own controls */
+  }
   /* The window's chrome off macOS, kept free as the toolbar keeps it (Toolbar.css). */
   .sk-toolbar:not(.mac) {
     --start-need: calc(536px + var(--chrome-start, 0px));

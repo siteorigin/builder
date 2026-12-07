@@ -466,6 +466,8 @@ function Seam({ side, width, max, at, restore }: { side: SeamSide; width: number
   const drag = useRef<{
     pointer: number;
     x: number;
+    /** Which way a move to the right goes, as the drag began. */
+    outward: number;
     from: number;
     drawn: number;
     moved: boolean;
@@ -614,6 +616,7 @@ function Seam({ side, width, max, at, restore }: { side: SeamSide; width: number
       drag.current = {
         pointer: e.pointerId,
         x: e.clientX,
+        outward,
         from,
         drawn: from,
         moved: false,
@@ -624,7 +627,8 @@ function Seam({ side, width, max, at, restore }: { side: SeamSide; width: number
     onPointerMove: (e: ReactPointerEvent<HTMLElement>) => {
       const d = drag.current;
       if (d?.pointer !== e.pointerId) return;
-      if (drawn() !== d.drawn) return end(e.currentTarget, e.pointerId);
+      // The width changed under the drag, or the editor's direction switched (#4564): the drag ends there.
+      if (drawn() !== d.drawn || d.outward !== outward) return end(e.currentTarget, e.pointerId);
       // A few pixels of wobble is still a click.
       if (!d.moved) {
         if (Math.abs(e.clientX - d.x) < 3) return;

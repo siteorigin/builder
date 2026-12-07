@@ -100,11 +100,29 @@ const sameSet = (a: Iterable<string>, b: Iterable<string>) => {
 };
 const listed = (names: Iterable<string>) => [...names].sort().join(', ') || 'none';
 
+const numberedCache = new Map<string, ReadonlySet<string>>();
+/**
+ * The plural categories a locale gives more than one whole number, whose forms must show which (`other` always): the
+ * rest name a single number (Arabic's zero, one and two; English's one) and may say it in words.
+ */
+function numberedCategories(locale: string): ReadonlySet<string> {
+  let found = numberedCache.get(locale);
+  if (!found) {
+    const rules = new Intl.PluralRules(locale);
+    const seen = new Map<string, number>();
+    for (let n = 0; n <= 1000; n++) seen.set(rules.select(n), (seen.get(rules.select(n)) ?? 0) + 1);
+    found = new Set(['other', ...[...seen].filter(([, times]) => times > 1).map(([category]) => category)]);
+    numberedCache.set(locale, found);
+  }
+  return found;
+}
+
 /**
  * How a translated message fails its English: a different kind, names in braces or tags it doesn't share, malformed
- * tags, or plural forms outside the plural categories. Each plural form may leave out `{count}` (Arabic's dual says
- * the number in its word), but names every other value and tag the English does. Given a locale, its plural message
- * must also give exactly the categories that locale's rules use.
+ * tags, or plural forms outside the plural categories. Each plural form names every value and tag the English does;
+ * `{count}`, when the English shows it, may be left out only of a form for a single number (Arabic's dual says the
+ * number in its word), never of one many numbers read. Given a locale, its plural message must also give exactly the
+ * categories that locale's rules use.
  */
 export function translationProblems(english: Message, translated: unknown, locale?: string): string[] {
   if (typeof english === 'string') {
@@ -120,6 +138,8 @@ export function translationProblems(english: Message, translated: unknown, local
   if (!isPluralMessage(translated)) return ['should give plural forms, as the English does'];
   const englishShapes = messageStrings(english).map(stringShape);
   const values = new Set(englishShapes.flatMap((s) => s.placeholders).filter((n) => n !== 'count'));
+  const counted = englishShapes.some((s) => s.placeholders.includes('count'));
+  const numbered = locale ? numberedCategories(locale) : new Set(['other']);
   const tags = new Set(englishShapes.flatMap((s) => s.tags));
   const problems: string[] = [];
   for (const [category, text] of Object.entries(translated)) {
@@ -135,6 +155,8 @@ export function translationProblems(english: Message, translated: unknown, local
     problems.push(...got.problems.map((p) => `form "${category}": ${p}`));
     const named = got.placeholders.filter((n) => n !== 'count');
     if (!sameSet(named, values)) problems.push(`form "${category}" names {${listed(named)}} where the English names {${listed(values)}}`);
+    if (counted && numbered.has(category) && !got.placeholders.includes('count'))
+      problems.push(`form "${category}" leaves out {count}, though it reads for more than one number`);
     if (!sameSet(got.tags, tags)) problems.push(`form "${category}" tags <${listed(got.tags)}> where the English tags <${listed(tags)}>`);
   }
   if (locale) {

@@ -51,7 +51,8 @@ export interface NamespaceText<N extends EditorNamespace> {
  * loaded, the component drawing again whenever the locale or what has loaded changes.
  */
 export function useI18n<N extends EditorNamespace>(namespace: N): NamespaceText<N> {
-  const at = useSyncExternalStore(subscribe, version);
+  // The same snapshot server-rendered (a test's renderToString), where the locale is whatever it is at the time.
+  const at = useSyncExternalStore(subscribe, version, version);
   useEffect(() => editorI18n.retain(namespace), [namespace]);
   return useMemo(() => {
     const full = (key: string) => `${namespace}.${key}` as never;
@@ -70,7 +71,13 @@ export function useI18n<N extends EditorNamespace>(namespace: N): NamespaceText<
 
 const direction = () => editorDirection(editorI18n.locale);
 /** Which way the editor reads, kept current: for code that places things by the window's left and right. */
-export const useEditorDirection = () => useSyncExternalStore(subscribe, direction);
+export const useEditorDirection = () => useSyncExternalStore(subscribe, direction, direction);
+
+/**
+ * A path or an address as plain text (a tooltip, a label), kept reading left to right as the editor reads right to left,
+ * inside Unicode's left-to-right isolate; as it is otherwise.
+ */
+export const ltrText = (text: string): string => (direction() === 'rtl' ? `\u2066${text}\u2069` : text);
 
 /** Keeps a document's root in the editor's language and direction; returns the way to stop. */
 export function followEditorLocale(root: HTMLElement = document.documentElement): () => void {

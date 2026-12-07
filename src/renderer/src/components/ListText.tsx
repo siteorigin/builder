@@ -56,8 +56,12 @@ export function ListPeek({
     const r = row.getBoundingClientRect();
     const view = row.closest<HTMLElement>('.panel-body')?.getBoundingClientRect();
     if (view && (r.bottom <= view.top || r.top >= view.bottom)) return setAt(null);
-    const left = Math.round((row.closest<HTMLElement>('.side-panel') ?? row).getBoundingClientRect().right + 8);
-    const width = Math.round(Math.max(200, Math.min(rich ? 280 : 320, window.innerWidth - left - 12)));
+    // Past the sidebar's canvas-side edge: its right, or its left as the editor reads right to left (#4564).
+    const side = (row.closest<HTMLElement>('.side-panel') ?? row).getBoundingClientRect();
+    const rtl = row.matches(':dir(rtl)');
+    const room = rtl ? side.left - 8 - 12 : window.innerWidth - Math.round(side.right + 8) - 12;
+    const width = Math.round(Math.max(200, Math.min(rich ? 280 : 320, room)));
+    const left = Math.round(rtl ? side.left - 8 - width : side.right + 8);
     // Its height at that width, so a card for a row near the bottom stays on screen.
     el.style.width = `${width}px`;
     const top = Math.round(Math.max(8, Math.min(r.top, window.innerHeight - el.offsetHeight - 8)));

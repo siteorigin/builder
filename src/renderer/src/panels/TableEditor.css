@@ -308,6 +308,16 @@
   .table-grid-frame.is-wide.more-left::before {
     opacity: 1;
   }
+  /* Right to left the first column's rule is on its left, and the shade falls from it leftwards. */
+  .table-grid-frame.is-wide:dir(rtl) :is(.table-grid-row > td, .table-grid thead th):nth-child(2) {
+    box-shadow: inset 1px 0 0 var(--border);
+  }
+  .table-grid-frame.is-wide.more-left:dir(rtl) :is(.table-grid-row > td, .table-grid thead th):nth-child(2) {
+    box-shadow: inset 1px 0 0 var(--border-strong);
+  }
+  .table-grid-frame:dir(rtl)::before {
+    background: linear-gradient(to left, color-mix(in srgb, var(--scrim) 35%, transparent), transparent);
+  }
   .table-grid th.list-editor-head {
     display: table-cell;
   }
@@ -383,6 +393,9 @@
   }
   .table-grid-frame.more-right::after {
     opacity: 1;
+  }
+  .table-grid-frame:dir(rtl)::after {
+    background: linear-gradient(to right, color-mix(in srgb, var(--scrim) 40%, transparent), transparent);
   }
   /* The open row's tools on one line: its moves first, as in Columns, then Duplicate and Remove at the end. */
   .table-row-tools {

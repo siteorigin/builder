@@ -4834,7 +4834,13 @@ export function Canvas() {
         {issueShown && (
           // Above the AI's notice in the foot, and right after the Previewing bar in the tab order, ahead of the form
           // panel and the page, so recovery is close at hand.
-          <div ref={issueRef} className={`canvas-notice issue${retrying ? ' retrying' : ''}`} role="group" aria-label="Page problem">
+          <div
+            ref={issueRef}
+            className={`canvas-notice issue${retrying ? ' retrying' : ''}`}
+            dir={editorDir}
+            role="group"
+            aria-label="Page problem"
+          >
             <span className="canvas-notice-icon">{retrying ? <Spinner decorative /> : <TriangleAlert aria-hidden="true" />}</span>
             <span className="canvas-notice-text issue-text">
               <strong>{retrying ? 'Reloading the page…' : issueText}</strong> <span className="issue-safe">Your work is safe.</span>

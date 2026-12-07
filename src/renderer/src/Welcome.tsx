@@ -47,7 +47,7 @@ import { Disclosure, openDialogs, Spinner } from './components/ui';
 import { NewProjectModal, TrustProjectModal } from './components/ProjectDialogs';
 import { compactPath, recentGroups, whereLabels } from './lib/recent-places';
 import { SettingsModal } from './panels/SettingsModal';
-import { useI18n } from './lib/i18n';
+import { ltrText, useI18n } from './lib/i18n';
 import { AppMark } from './components/AppMark';
 import { switchScheme, useEditorScheme } from './lib/appearance';
 import { perfMark, perfMarkOnce } from './lib/perf';
@@ -603,7 +603,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
         className={`recent-item${r.missing ? ' missing' : ''}${isLatest ? ' latest' : ''}${icon ? ' has-icon' : ''}${enterTarget ? ' enter-target' : ''}`}
       >
         {/* A missing project's card finds it: the picker opens, and the same project found elsewhere takes over this entry (#217). */}
-        <Tooltip label={r.name} state={r.description ? `${r.description} · ${r.dir}` : r.dir} side="top">
+        <Tooltip label={r.name} state={r.description ? `${r.description} · ${ltrText(r.dir)}` : ltrText(r.dir)} side="top">
           <button
             className="recent-card"
             data-dir={r.dir}

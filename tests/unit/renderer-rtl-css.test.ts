@@ -5,6 +5,8 @@
  * declaration that must stay tied to the screen says why on its own line: `left: 50%; /* physical: centered by a transform *\/`.
  * The stylesheets are imported, not read from disk, so a change to one alone still runs this test.
  */
+import { readdirSync } from 'node:fs';
+import { join, relative } from 'node:path';
 import postcss, { type Declaration } from 'postcss';
 import { describe, expect, it } from 'vitest';
 
@@ -47,6 +49,11 @@ function physical(d: Declaration): boolean {
     const p = parts(v);
     return p.length === 4 && p[1] !== p[3];
   }
+  if (d.prop === 'clip-path') {
+    const inset = /^inset\((.*)\)$/.exec(v);
+    const p = inset ? parts(inset[1].replace(/\bround\b.*$/, '')) : [];
+    return p.length === 4 && p[1] !== p[3];
+  }
   if (d.prop === 'border-radius' && !v.includes('/')) {
     const [tl, tr = tl, br = tl, bl = tr] = parts(v);
     return tl !== tr || bl !== br;
@@ -70,9 +77,17 @@ export function unexplained(css: string, file = 'sheet.css'): string[] {
 
 describe('the editor’s stylesheets', () => {
   it('are all read', () => {
-    const files = Object.keys(sheets);
+    const onDisk = (dir: string): string[] =>
+      readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+        e.isDirectory() ? onDisk(join(dir, e.name)) : e.name.endsWith('.css') ? [join(dir, e.name)] : []
+      );
+    const files = Object.keys(sheets).map((f) => f.replace('../../', ''));
+    expect(files.sort()).toEqual(
+      onDisk('src/renderer')
+        .map((f) => relative('.', f))
+        .sort()
+    );
     expect(files.length).toBeGreaterThan(50);
-    expect(files).toContain('../../src/renderer/src/styles/layout.css');
   });
 
   it('set sides by the reading direction, or say why a side is the screen’s', () => {
@@ -87,6 +102,8 @@ describe('the editor’s stylesheets', () => {
       .c { left: 4px; }
       .d { margin: 0 4px 0 8px; padding: 1px 2px 3px 4px; inset: 0 1px 0 2px; border-width: 0 1px 0 0; }
       .e { border-radius: 4px 0 0 4px; }
+      .k { clear: right; margin: 0 calc(var(--a, 4px) + 2px) 0 var(--b); border-radius: 4px 0 0 0; clip-path: inset(0 0 0 11px); }
+      .l { clip-path: inset(50%); clip-path: inset(-4px 2px); margin: 0 calc(1px + var(--a)) 0 calc(1px + var(--a)); }
       .f { left: 50%; /* physical: centered by a transform */ }
       .g { left: 0; right: 0; margin: 0 4px; padding: 1px 2px 3px; border-radius: 4px; text-align: center; }
       .h { margin-inline-start: 4px; inset-inline-end: 0; text-align: start; float: inline-end; border-start-end-radius: 2px; }
@@ -108,6 +125,10 @@ describe('the editor’s stylesheets', () => {
       '.d { inset: 0 1px 0 2px }',
       '.d { border-width: 0 1px 0 0 }',
       '.e { border-radius: 4px 0 0 4px }',
+      '.k { clear: right }',
+      '.k { margin: 0 calc(var(--a, 4px) + 2px) 0 var(--b) }',
+      '.k { border-radius: 4px 0 0 0 }',
+      '.k { clip-path: inset(0 0 0 11px) }',
       '.i { right: 0 }',
       '.j { right: 0 }'
     ]);

@@ -649,8 +649,13 @@
     display: flex;
     align-items: center;
   }
-  .field-counted:not(.box) > :is(.input, .textarea):has(+ .field-count:not(.field-error, .quiet)) {
-    padding-inline-end: calc(var(--count-ch) * 1ch + 18px);
+  /* The count is placed by the editor's direction, and the field's own text may run the other way (a page's Arabic
+     title in an English editor): the room kept for it is on the side the count is, not the end of the field's text. */
+  .field-counted:not(.box):dir(ltr) > :is(.input, .textarea):has(+ .field-count:not(.field-error, .quiet)) {
+    padding-right: calc(var(--count-ch) * 1ch + 18px); /* physical: the count's side, whichever way the text runs */
+  }
+  .field-counted:not(.box):dir(rtl) > :is(.input, .textarea):has(+ .field-count:not(.field-error, .quiet)) {
+    padding-left: calc(var(--count-ch) * 1ch + 18px); /* physical: the count's side, whichever way the text runs */
   }
   /* A line that wraps grows with all its text rather than scrolling, so no scrollbar runs under its count; text over
      the limit, its count under it, scrolls in the usual height. */
@@ -721,8 +726,11 @@
   }
   /* A short name's count (DraftInput quietCount) shows only while its field is being edited, so a list of names is
      not a column of counts; near or over the limit it shows as any other. */
-  .field-counted:not(.box) > :is(.input, .textarea):focus:has(+ .field-count.quiet) {
-    padding-inline-end: calc(var(--count-ch) * 1ch + 18px);
+  .field-counted:not(.box):dir(ltr) > :is(.input, .textarea):focus:has(+ .field-count.quiet) {
+    padding-right: calc(var(--count-ch) * 1ch + 18px); /* physical: the count's side, whichever way the text runs */
+  }
+  .field-counted:not(.box):dir(rtl) > :is(.input, .textarea):focus:has(+ .field-count.quiet) {
+    padding-left: calc(var(--count-ch) * 1ch + 18px); /* physical: the count's side, whichever way the text runs */
   }
   .field-counted:not(.box) > :is(.input, .textarea):not(:focus) + .field-count.quiet {
     display: none;

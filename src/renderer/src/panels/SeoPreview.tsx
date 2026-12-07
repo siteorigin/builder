@@ -178,7 +178,8 @@ function ScaledPage({ device, mark: markLabel, children }: { device: SerpDevice;
             </span>
           )}
         </span>
-        <div className="serp-slot" style={{ width: width * scale, height: size.height ? size.height * scale : undefined }}>
+        {/* A results page reads left to right, and is scaled from its top left: its slot places it the same way (#4564). */}
+        <div className="serp-slot" dir="ltr" style={{ width: width * scale, height: size.height ? size.height * scale : undefined }}>
           <div
             className="serp-scaled"
             ref={page}

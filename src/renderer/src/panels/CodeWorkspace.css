@@ -377,6 +377,10 @@
   .cw-path-suggestion svg {
     margin-inline-end: 6px;
   }
+  .cw-path {
+    display: flex;
+    min-width: 0;
+  }
   .cw-path-dir {
     min-width: 0;
     overflow: hidden;

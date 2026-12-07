@@ -587,7 +587,10 @@
     box-shadow:
       0 0 0 1px var(--border-strong),
       var(--shadow-sm);
-    clip-path: inset(-4px -4px -4px 0);
+    clip-path: inset(-4px -4px -4px 0); /* physical: open at its start, where it joins the grid; swapped right to left below */
+  }
+  .insert-grid.managed .insert-manage:dir(rtl) {
+    clip-path: inset(-4px 0 -4px -4px); /* physical: open at its start, right to left */
   }
   .insert-grid.managed .insert-manage:is(:hover, [aria-expanded='true']) {
     color: var(--text);
@@ -1284,7 +1287,7 @@
   }
   .insert-live iframe {
     position: absolute;
-    inset-inline-start: 0;
+    left: 0; /* physical: placed and scaled from its top left by the panel (InsertPanel.tsx sets left) */
     top: 0;
     border: 0;
     transform-origin: 0 0;

@@ -41,6 +41,7 @@ import { catalogueComponent, CATEGORY_LABELS } from '@catalogue/index';
 import type { PackTree } from '@catalogue/content';
 import { api, commitOps, getState, setState, toast, undoAction, useStore } from '../store';
 import { acceptMessage, newSessionId, postToFrame, viewAfter, type FrameView } from '../lib/bridge';
+import { useEditorDirection } from '../lib/i18n';
 import { perfMark, perfOn, picturesOf } from '../lib/perf';
 import { copyComponent } from '../lib/clipboard';
 import { isRemoteShell } from '../lib/remote-session';
@@ -106,6 +107,12 @@ import { ComponentThumb, SavedComponentThumb } from '../components/ComponentThum
 import { useSavedLibrary } from '../lib/use-saved-library';
 import { axesOf } from '@shared/variants';
 import './InsertPanel.css';
+
+/** A preview card's left (it is 336px wide): past the panel's canvas-side edge, its right or, as the editor reads right to
+ *  left, its left (#4564), and inside the window. */
+function peekLeft(panel: { left: number; right: number }, rtl: boolean): number {
+  return Math.round(rtl ? Math.max(8, panel.left - 10 - 336) : Math.min(panel.right + 10, window.innerWidth - 346 - 8));
+}
 
 /**
  * A small wireframe of a section's layout, drawn with the same bars as the New project starters, so a
@@ -827,7 +834,7 @@ function LibraryPeek({
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const top = usePeekTop(ref, anchor, panel);
-  const left = Math.round(Math.min(panel.right + 10, window.innerWidth - 346 - 8));
+  const left = peekLeft(panel, useEditorDirection() === 'rtl');
   const usage = it.usage;
   const what = def.kind === 'code' ? 'Code component' : 'Your design';
   const lineage = it.variant
@@ -1160,7 +1167,7 @@ function InsertPeek({
     const h = ref.current?.offsetHeight ?? 0;
     setTop(Math.round(Math.max(panel.top + 8, Math.min(anchor.top - 8, Math.min(window.innerHeight, panel.bottom) - h - 8))));
   }, [anchor.top, panel.top, panel.bottom, it.key, frame, !!shot, placement]);
-  const left = Math.round(Math.min(panel.right + 10, window.innerWidth - 346 - 8));
+  const left = peekLeft(panel, useEditorDirection() === 'rtl');
   return createPortal(
     <div
       ref={ref}

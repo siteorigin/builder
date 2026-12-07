@@ -4047,8 +4047,9 @@ export function gridKeys(e: React.KeyboardEvent<HTMLElement>) {
   const cur = boxes[i];
   const sameRow = (b: DOMRect) => Math.abs(b.top - cur.top) < cur.height / 2;
   let n = i;
-  if (e.key === 'ArrowLeft') n = Math.max(0, i - 1);
-  else if (e.key === 'ArrowRight') n = Math.min(cells.length - 1, i + 1);
+  // Left and Right go the way the cells are drawn: Left goes on as the grid reads right to left (#4564).
+  const step = rowStep(e.key, grid);
+  if (step) n = Math.max(0, Math.min(cells.length - 1, i + step));
   else if (e.key === 'Home') n = e.ctrlKey ? 0 : boxes.findIndex(sameRow);
   else if (e.key === 'End') n = e.ctrlKey ? cells.length - 1 : boxes.length - 1 - [...boxes].reverse().findIndex(sameRow);
   else {

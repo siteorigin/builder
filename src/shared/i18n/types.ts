@@ -11,8 +11,12 @@ export type Catalog = { readonly [key: string]: Message };
 /** A namespace in another language: every key of the English, as a string where it is one and in plural forms where it has them. */
 export type Translation<English extends Catalog> = { readonly [K in keyof English]: English[K] extends string ? string : PluralMessage };
 
-/** The names a string puts in braces. */
-type NamesIn<S extends string> = S extends `${string}{${infer Name}}${infer Rest}` ? Name | NamesIn<Rest> : never;
+/** The names a string puts in braces. A brace before a name's own (`{{name}}`) is text, as the formatter reads it. */
+type NamesIn<S extends string> = S extends `${string}{${infer Name}}${infer Rest}`
+  ? Name extends `${string}{${infer Inner}`
+    ? NamesIn<`{${Inner}}${Rest}`>
+    : Name | NamesIn<Rest>
+  : never;
 
 /** The tags a string marks runs with. */
 type TagsIn<S extends string> = S extends `${string}</${infer Tag}>${infer Rest}` ? Tag | TagsIn<Rest> : never;

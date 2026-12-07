@@ -59,7 +59,7 @@ import { MyThemes } from './MyThemes';
 import { AskAiShortcut, SendKeyChoice, SHORTCUT_REFERENCE_HEADING, ShortcutReference } from './ShortcutSettings';
 import { AI_IMAGE_PRIVACY, AI_TEXT_FILE_PRIVACY } from '../lib/ai-privacy';
 import { ENDPOINT_CODE_DRAFT, hasDraft } from '../lib/pending';
-import { useI18n } from '../lib/i18n';
+import { ltrText, useI18n } from '../lib/i18n';
 
 /** A connection test's outcome, shown only while what it tested is still what is on screen. */
 type TestResult = ProviderTestResult & { signature: string; provider: ProviderId; edits: number; draft: boolean };
@@ -105,7 +105,8 @@ const openPicker = (id: string) => {
  */
 function CodeEditorRow({ editor, onDefault }: { editor: AppSettings['externalEditor']; onDefault: () => void }) {
   const { t } = useI18n('settings');
-  const [problem, setProblem] = useState<string | null>(null);
+  // The main process's own words, or `failed` for the chooser not opening, said in the editor's language as it is now.
+  const [problem, setProblem] = useState<string | { failed: true } | null>(null);
   const [choosing, setChoosing] = useState(false);
   const choose = async () => {
     setChoosing(true);
@@ -115,7 +116,7 @@ function CodeEditorRow({ editor, onDefault }: { editor: AppSettings['externalEdi
       if (r && r.ok) setState({ settings: r.settings });
       else if (r) setProblem(r.message);
     } catch {
-      setProblem(t('general.codeEditorFailed'));
+      setProblem({ failed: true });
     } finally {
       setChoosing(false);
     }
@@ -126,10 +127,10 @@ function CodeEditorRow({ editor, onDefault }: { editor: AppSettings['externalEdi
       id="settings-code-editor"
       label={t('general.codeEditor')}
       hint={app ? t('general.codeEditorHintApp', { app: app.name }) : t('general.codeEditorHintSystem')}
-      error={problem}
+      error={problem && (typeof problem === 'string' ? problem : t('general.codeEditorFailed'))}
     >
       <div className="settings-code-editor">
-        <Tooltip label={app?.path}>
+        <Tooltip label={app?.path && ltrText(app.path)}>
           <span className="settings-code-editor-name">{app ? app.name : t('general.codeEditorSystem')}</span>
         </Tooltip>
         <button type="button" className="btn btn-sm" disabled={choosing} onClick={() => void choose()}>
@@ -1897,6 +1898,7 @@ export function SettingsModal() {
     <Modal
       title={t('title')}
       icon={<Settings />}
+      closeLabel={t('foot.close')}
       onClose={close}
       // A key being checked is saved the moment it passes: Settings stays open until it has said how that went.
       busy={!!connecting}

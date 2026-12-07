@@ -825,11 +825,14 @@
     display: flex;
     flex-wrap: wrap;
     margin-inline-start: -11px;
-    clip-path: inset(0 0 0 11px);
+    clip-path: inset(0 0 0 11px); /* physical: the band at the start, swapped right to left below */
     font-size: 12px;
     line-height: 16px;
     color: var(--text-3);
     overflow-wrap: anywhere;
+  }
+  .pages-collection-meta:dir(rtl) {
+    clip-path: inset(0 11px 0 0); /* physical: the band at the start, right to left */
   }
   .pages-collection-meta > span {
     position: relative;

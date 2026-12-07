@@ -209,12 +209,12 @@ export function TableEditor({
       el.parentElement?.style.setProperty('--table-bar', `${el.offsetHeight - el.clientHeight}px`);
       // And the upright one's width, so that shade stops beside it.
       el.parentElement?.style.setProperty('--table-side', `${el.offsetWidth - el.clientWidth}px`);
-      // Where the first column ends, for the shade over what scrolls under it.
-      const name = el.querySelector('thead th:nth-child(2)');
-      el.parentElement?.style.setProperty(
-        '--table-first',
-        `${name ? name.getBoundingClientRect().right - el.getBoundingClientRect().left : 24}px`
-      );
+      // Where the first column ends, from the table's start, for the shade over what scrolls under it: the table's
+      // start is its right as the editor reads right to left (#4564).
+      const name = el.querySelector('thead th:nth-child(2)')?.getBoundingClientRect();
+      const box = el.getBoundingClientRect();
+      const rtl = el.matches(':dir(rtl)');
+      el.parentElement?.style.setProperty('--table-first', `${name ? (rtl ? box.right - name.left : name.right - box.left) : 24}px`);
       // Measured without the room a wide table's sticky column takes, which would otherwise keep a table that fits
       // wide. A scroll changes no widths, so it measures as it stands.
       const frame = el.parentElement;
@@ -227,7 +227,10 @@ export function TableEditor({
       // (the open row's fields don't count, so opening one in a short table doesn't bring the way to them).
       const fields = el.querySelector('.table-grid-body:not([hidden])')?.getBoundingClientRect().height ?? 0;
       const long = el.scrollHeight - fields > Math.min(520, window.innerHeight * 0.6) + 1;
-      const next = { wide, long, left: wide && el.scrollLeft > 1, right: wide && el.scrollLeft + el.clientWidth < el.scrollWidth - 1 };
+      // How far it is scrolled from its start: right to left, scrollLeft runs from 0 down (#4564). `left` and `right` are
+      // more columns before its start and past its end.
+      const along = Math.abs(el.scrollLeft);
+      const next = { wide, long, left: wide && along > 1, right: wide && along + el.clientWidth < el.scrollWidth - 1 };
       setEdges((p) => (p.wide === next.wide && p.long === next.long && p.left === next.left && p.right === next.right ? p : next));
     };
     check();

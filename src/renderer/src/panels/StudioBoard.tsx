@@ -20,6 +20,7 @@ import { studioBoard, studioBoardChoice, type StudioBoardFrame, type StudioSchem
 import { IsolatedFrame } from '../components/IsolatedFrame';
 import { Tooltip } from '../components/Tooltip';
 import './StudioBoard.css';
+import { useEditorDirection } from '../lib/i18n';
 
 /** The narrowest a frame is drawn on screen: past that, the row scrolls sideways rather than shrinking it further. */
 const MIN_CARD = 220;
@@ -64,6 +65,7 @@ export function StudioBoard({
   palette?: StudioScheme;
   bottom?: number;
 }) {
+  const editorDir = useEditorDirection();
   const uid = useId();
   const view = useStore((s) => (s.definitionMode?.definitionId === def.id ? s.definitionMode.studio : undefined));
   const styled = useStore((s) => s.variantStyle);
@@ -128,7 +130,8 @@ export function StudioBoard({
       data-testid="studio-board"
       style={bottom ? { bottom } : undefined}
     >
-      <div className="studio-board-head">
+      {/* The board's own bar is the editor's and reads its way; the frames below are the canvas's, left to right (#4564). */}
+      <div className="studio-board-head" dir={editorDir}>
         <h2 id={headingId} className="studio-board-title">
           Every {board.label} option of {def.name}
         </h2>
