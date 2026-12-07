@@ -167,6 +167,11 @@ const WORDS = (n: number) => String.raw`(?:(?!\b(?:and|then|but|or|without|not|n
  */
 const OPENS = String.raw`^(?:(?:please|also|now|next|finally|so|then|and|just|go\s+ahead\s+and|(?:can|could|would|will)\s+you)\s+)*`;
 
+/**
+ * Where notes to be turned into tasks are: a few words, never another task or the brief. Word by word, so a long run of
+ * spaces is never read over and over.
+ */
+export const NOTES_PLACE = String.raw`(?:\s+(?:on|from|for)(?:\s+(?!(?:tasks?|to-?dos?|brief|into|to)\b)[\w@'’-]+){1,6})?`;
 /** The project's notes, by the words that never make them another kind ("release notes", "the task's notes"). */
 const PROJECT_NOTES = String.raw`(?:(?:all|each|both)\s+(?:of\s+)?)?(?:(?:my|our|the|these|those)\s+)?(?:(?:open|unresolved|outstanding|remaining|pinned|feedback|review|client|guest|reviewer|viewer|new|latest|two|three|\d+)\s+)*notes?\b`;
 
@@ -184,7 +189,7 @@ const ACTION_PATTERNS: Record<TaskAction, RegExp[]> = {
     ),
     // "turn my open notes into tasks" (#4031)
     new RegExp(
-      String.raw`${OPENS}(?:turn|convert)\s+${PROJECT_NOTES}(?:\s+(?:on|from|for)\s+[^.?!\n,;:]{1,60}?)?\s+(?:in)?to\s+(?:(?:a|an|new|separate|project)\s+)*(?:${ITEM}|(?:to[-\s]?do|task)\s+list\b${NOT_A_TASK})`,
+      String.raw`${OPENS}(?:turn|convert)\s+${PROJECT_NOTES}${NOTES_PLACE}\s+(?:in)?to\s+(?:(?:a|an|new|separate|project)\s+)*(?:${ITEM}|(?:to[-\s]?do|task)\s+list\b${NOT_A_TASK})`,
       'i'
     )
   ],
@@ -239,7 +244,7 @@ const VETOES = Object.fromEntries(
 ) as Record<TaskAction, RegExp>;
 /** Turning notes into tasks, taken back: "don't convert them yet". */
 const NO_CONVERSION = new RegExp(
-  String.raw`\b(?:don['’]?t|do\s+not|never)\s+(?:turn|convert)\w*\s+(?:them|these|those|any|(?:my|the)\s+notes)\b`,
+  String.raw`\b(?:don['’]?t|do\s+not|never)\s+(?:turn|convert)\w*\s+(?:them|these|those|any|${PROJECT_NOTES})`,
   'i'
 );
 /** Mentions the list or a task: what a message about it names. */

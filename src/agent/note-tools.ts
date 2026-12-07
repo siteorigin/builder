@@ -17,7 +17,7 @@ import { entryRoute } from '@shared/collections';
 import { findSectionToOpen } from './editor-nav';
 import { toolError, type ToolOutcome } from './result';
 import { selectionRoots, type Authority } from './scope';
-import { masked } from './task-tools';
+import { masked, NOTES_PLACE } from './task-tools';
 
 export const NOTE_TOOLS = ['list_notes', 'pin_note', 'resolve_notes'] as const;
 export type NoteToolName = (typeof NOTE_TOOLS)[number];
@@ -96,7 +96,7 @@ const THE_NOTES = String.raw`(?:(?:all|each|both)\s+(?:of\s+)?)?(?:my|our|the|th
 /** The page they are on: "on this page", "on the About page", "on Home". */
 const ON_PAGE = String.raw`(?:on|for)\s+(?:(?:this|that|the|my|our)\s+(?:(?!(?:brief|tasks?|to-?dos?)\b)[\w'’-]+\s+){0,3}?page|(?!(?:this|that|the|my|our|a|an|each|every|brief|tasks?|to-?dos?|mobile|desktop|tablets?|phones?|hover)\b)@?[\w-]+)`;
 /** A further instruction, which a joint or a comma after them must open: "…and Testimonials sections" is a name. */
-const NEXT = String.raw`(?:(?:and|then|but|also|please|actually)\s+)*(?:fix|address|resolve|update|rewrite|change|make|turn|convert|create|add|apply|mark|tick|check|close|leave|keep|don['’]?t|do\s+not|not|never|without|tell|summari[sz]e|list|show|act|deal|handle|work|go|let|thanks)\b`;
+const NEXT = String.raw`(?:(?:and|then|but|also|please|actually)\s+)*(?:fix|address|resolve|update|rewrite|change|make|turn|convert|create|add|apply|mark|tick|check|close|leave|keep|don['’]?t|do\s+not|not|never|without|tell|summari[sz]e|list|show|act|deal|handle|work|go|let|send|give|write|draft|report|thanks)\b`;
 /**
  * Where the words about them may end: there, or after their page, at a stop or before a further instruction. Anything
  * else says they are something else: "the notes section", "the notes in my brief", "the notes on that task".
@@ -111,25 +111,27 @@ const INTO_TASKS = String.raw`(?:in)?to\s+(?:(?:a|an|new|separate|project)\s+)*(
 /** Asking after them, or to have them read or worked through, by the bare word. */
 const NOTES_ASKED_PLAINLY = new RegExp(
   String.raw`${ASKED}(?:check|fix|address|resolve|read|show(?:\s+me)?|list|look\s+(?:at|over|through)|go\s+(?:through|over)|work\s+through|review|summari[sz]e|deal\s+with|handle|action|tick\s+off|turn|convert|${TASKS_FROM})\s+${THE_NOTES}\b${NOTES_END}` +
-    String.raw`|${ASKED}(?:turn|convert)\s+${THE_NOTES}\b(?:\s+(?:on|from|for)\s+[^.?!\n,;:]{1,40}?)?\s+${INTO_TASKS}` +
+    String.raw`|${ASKED}(?:turn|convert)\s+${THE_NOTES}\b${NOTES_PLACE}\s+${INTO_TASKS}` +
     String.raw`|${ASKED}${TASKS_FROM}\s+(?:each|every)\s+note\b${NOTES_END}` +
     String.raw`|${ASKED}(?:(?:what|which)\s+notes\s+(?:(?:are|were)(?:\s+there)?|do\s+(?:i|we)\s+have)|what\s+are\s+${THE_NOTES}|(?:are\s+there|do\s+(?:i|we)\s+have)\s+(?:any\s+)?notes)${NOTES_END}` +
     String.raw`|${ASKED}what\s+do\s+${THE_NOTES}(?:\s+${ON_PAGE})?\s+say\b(?=[^\S\n]*(?:$|[.?!,;\n]))`,
   'iu'
 );
 /** What a settling verb is done to: the notes, or a word standing for them with no noun of its own ("fix these headings"). */
-const SETTLED = String.raw`(?:(?:(?:all|each|both)\s+(?:of\s+)?)?(?:(?:my|our|the|these|those)\s+)?(?:(?:open|unresolved|outstanding|remaining|pinned|feedback|review|client|guest|reviewer|viewer|new|latest|two|three|\d+)\s+)*notes?\b|(?:any|all|what(?:ever)?|the\s+ones?)\s+(?:that\s+)?you\b|(?:them|these|those|it|each(?:\s+(?:one|of\s+them))?|all\s+of\s+them)(?=[^\S\n]*(?:$|[.?!,;)\n]|(?:all|too|now|please|and|then|but|as|off|when|once|one|if|after|before|done|resolved|complete|completed|fixed|closed|addressed)\b)))`;
+const SETTLED = String.raw`(?:(?:(?:all|each|both)\s+(?:of\s+)?)?(?:(?:my|our|the|these|those)\s+)?(?:(?:open|unresolved|outstanding|remaining|pinned|feedback|review|client|guest|reviewer|viewer|new|latest|two|three|\d+)\s+)*notes?\b|(?:any|all|what(?:ever)?|the\s+ones?)\s+(?:that\s+)?you\b|(?:them|these|those|each(?:\s+(?:one|of\s+them))?|all\s+of\s+them)(?=[^\S\n]*(?:$|[.?!,;)\n]|(?:all|too|now|please|and|then|but|as|off|when|once|one|if|after|before|done|resolved|complete|completed|fixed|closed|addressed)\b)))`;
 /** Settling notes asked for by the bare word, or beside making tasks of them: "…and fix the hero" settles none. */
 const SETTLES_THEM = new RegExp(
   String.raw`\b(?:resolve|fix|address|close|handle|action|deal\s+with|work\s+through|go\s+through|tick\s+off|check\s+off)\s+${SETTLED}|\bmark\s+${SETTLED}\s+(?:all\s+)?(?:as\s+)?(?:done|resolved|complete|completed|fixed|closed|addressed)\b|\b(?:tick|check)\s+(?:them|these|those)\s+off\b|\bresolve(?=[^\S\n]*(?:$|[.!,;\n]))`,
   'iu'
 );
 /** Taken back anywhere: "check my notes, not fix them", "…Actually, don't fix them." */
-const SETTLES_NONE =
-  /\b(?:don['’]?t|do\s+not|never|without|not)\s+(?:\w+\s+)?(?:fix|address|resolv|handl|action)\w*\s+(?:all\s+(?:of\s+)?)?(?:them|these|those|any|anything|(?:my|the)\s+notes)\b/iu;
+const SETTLES_NONE = new RegExp(
+  String.raw`\b(?:don['’]?t|do\s+not|never|without|not)\s+(?:\w+\s+)?(?:fix|address|resolv|handl|action)\w*\s+(?:${SETTLED}|(?:all\s+(?:of\s+)?)?(?:them|these|those)\b(?!\s+(?!yet\b)\w)|any(?:thing|\s+of\s+(?:them|these|those))\b)`,
+  'iu'
+);
 /** Making tasks of notes, to the end of its clause: what those tasks are to do ("…into tasks to fix Pricing") settles none. */
 const MAKES_TASKS = new RegExp(
-  String.raw`\b(?:(?:turn|convert)\b[^.?!\n;,]{0,80}?\bnotes?\b[^.?!\n;,]{0,60}?\b${INTO_TASKS}|${TASKS_FROM}\b)(?:(?!\b(?:and|then|but)\b|\b(?:after|before|once)\s+(?:you|I|we)\s+(?:resolve|fix|address)\s+(?:the|my)\b)[^.?!\n;,])*`,
+  String.raw`\b(?:(?:turn|convert)\b[^.?!\n;,]{0,80}?\bnotes?\b[^.?!\n;,]{0,60}?\b${INTO_TASKS}|${TASKS_FROM}\b)(?:(?!\b(?:and|then|but)\b|\b(?:after|before|once)\s+you\s+(?:resolve|fix|address)\s+(?:the|my)\b)[^.?!\n;,])*`,
   'giu'
 );
 /** A request to settle them: resolve or tick them off, or address or work through them (and so resolve those done). */
@@ -159,7 +161,7 @@ export function notesAsked(raw: string): { list: boolean; resolve: boolean; pin:
   const settles = strict ? SETTLES_THEM : RESOLVES;
   const resolve =
     list &&
-    !KEEPS_OPEN.test(text) &&
+    !KEEPS_OPEN.test(own) &&
     !(strict && SETTLES_NONE.test(own)) &&
     clauses(strict ? rest.replace(QUESTIONS, '') : rest).some(
       (c) => settles.test(c) && !NOT.test(c.slice(0, Math.max(0, c.search(settles))))
@@ -170,7 +172,8 @@ export function notesAsked(raw: string): { list: boolean; resolve: boolean; pin:
 /** A capitalized "Notes" after "the" or "my": what something is called. */
 const NOTES_NAME = /(?<=\b(?:[Tt]he|[Mm]y|[Oo]ur)\s)Notes\b/gu;
 /** A sentence that asks something, unless it asks the assistant to do it ("Can you…?"). */
-const QUESTIONS = /(?<=^|[.?!\n])(?![^\S\n]*(?:please\s+)?(?:can|could|would|will)\s+you\b)[^.?!\n]*\?/giu;
+const QUESTIONS =
+  /(?<=^|[.?!\n])(?![^\S\n]*(?:please\s+)?(?:can|could|would|will)\s+you\s+(?!(?:please\s+)?(?:tell|say|explain|advise)\b))[^.?!\n]*\?/giu;
 
 const clauses = (text: string) => text.split(/[.?!\n;]+|\b(?:but|then)\b/iu);
 

@@ -213,7 +213,13 @@ describe('which requests read and change pinned notes (#2000)', () => {
     // What the new tasks are for settles nothing; asked besides, it does.
     expect(notesAsked('Make tasks from the open notes to fix the Pricing page')).toEqual({ list: true, resolve: false, pin: false });
     expect(notesAsked('Turn my notes into tasks and resolve them')).toEqual({ list: true, resolve: true, pin: false });
-    for (const ask of ['Check my notes and fix any you can', 'Check my notes and mark them done'])
+    for (const ask of [
+      'Check my notes and fix any you can',
+      'Check my notes and mark them done',
+      'Check my notes and mark them as done',
+      'Fix my notes. Don’t fix these headings.',
+      'Fix my notes and change the button label to "Do not close"'
+    ])
       expect(notesAsked(ask), ask).toEqual({ list: true, resolve: true, pin: false });
     expect(notesAsked('Create a task for each remaining note after you resolve the open notes')).toEqual({
       list: true,
@@ -233,7 +239,11 @@ describe('which requests read and change pinned notes (#2000)', () => {
       'Check my notes and fix them. Actually, don’t fix them.',
       'Fix the notes on Home. Don’t fix all of them.',
       'Check my notes and mark them as urgent',
-      'Create a task for each open note before I resolve them'
+      'Create a task for each open note before I resolve them',
+      'Turn my notes into tasks before I fix my notes',
+      'Check my notes and update the hero. Fix it if needed.',
+      'Check my notes. Can you tell me whether we should resolve them?',
+      'Check my notes and send me a summary'
     ])
       expect(notesAsked(ask), ask).toEqual({ list: true, resolve: false, pin: false });
     for (const ask of ['Turn my open notes into tasks', 'Make tasks from the notes on Home'])
@@ -241,6 +251,10 @@ describe('which requests read and change pinned notes (#2000)', () => {
   });
 
   it('leaves other kinds of notes alone (#4031)', () => {
+    // A long run of spaces is read once.
+    const start = performance.now();
+    notesAsked(`Turn my notes on${' '.repeat(20000)}Home into a checklist`);
+    expect(performance.now() - start).toBeLessThan(500);
     for (const other of [
       'Check the release notes and fix them',
       'Fix the tasting notes on Home',
@@ -252,6 +266,8 @@ describe('which requests read and change pinned notes (#2000)', () => {
       'Update the notes on that task',
       'Check the handover note',
       'Fix the notes section',
+      'Check the Notes',
+      'Turn the notes on the checkout task into tasks',
       'Fix the Notes page',
       'What is on the page called Notes?',
       'Add my notes to the About page',
