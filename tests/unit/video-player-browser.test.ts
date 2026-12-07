@@ -3,11 +3,15 @@
  * pressed, the keyboard alone can play it, and focus moves into the player. The editor's variant runs beside the
  * real preview bridge, which the test drives as the editor does: it plays only in Preview, and the way back to Edit
  * drops the player (issue #73). A video file plays in the browser's own player, with its controls or as a muted loop
- * a visitor can pause, which waits to be played for a visitor who asks for reduced motion (#1899).
+ * a visitor can pause, which waits to be played for a visitor who asks for reduced motion (#1899). A clip from the
+ * site's own Assets loops by itself on a page the server rendered below the root, hydrated as a published site loads
+ * it (#4674).
  */
-import { existsSync } from 'node:fs';
-import { posix, resolve } from 'node:path';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { join, posix, resolve } from 'node:path';
+import type { Component } from 'svelte';
 import { compile } from 'svelte/compiler';
+import { render } from 'svelte/server';
 import { chromium, type Browser, type Frame, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -34,6 +38,11 @@ const CLIP_URL = `${MEDIA}/loop.webm`;
 const OTHER_CLIP_URL = `${MEDIA}/other.webm`;
 /** SvelteKit's paths, as a site at the root of its domain has them. */
 const APP_PATHS = "export const asset = (p) => '/' + p; export const resolve = (p) => p; export const base = '';";
+
+/** A video of the site's own, as a library video is given, and where a page one folder down finds it. */
+const SITE_CLIP = '/assets/kiln.webm';
+const SUB_PAGE = '/work/';
+const SERVED_CLIP = '../assets/kiln.webm';
 
 /** Holds the player's address and title as state, so a test can change them on the mounted player. */
 const HARNESS = `<script>
@@ -67,8 +76,11 @@ async function bundle(): Promise<string> {
   ]);
   const entry = [
     "import { mount } from 'svelte';",
+    "import { hydrate } from 'svelte';",
     `import Harness from ${JSON.stringify(GEN + 'Harness.svelte')};`,
-    "window.mountPlayer = (props) => mount(Harness, { target: document.getElementById('app'), props });"
+    `import Clean from ${JSON.stringify(GEN + 'clean/' + VIDEO_PLAYER_FILE)};`,
+    "window.mountPlayer = (props) => mount(Harness, { target: document.getElementById('app'), props });",
+    "window.hydratePlayer = (props) => hydrate(Clean, { target: document.getElementById('app'), props });"
   ].join('\n');
   const out = (await build({
     configFile: false,
@@ -106,6 +118,36 @@ async function bundle(): Promise<string> {
   return chunk.code;
 }
 
+const roots: string[] = [];
+afterAll(() => roots.forEach((d) => rmSync(d, { recursive: true, force: true })));
+
+/**
+ * The clean player rendered on the server for a page one folder below the site's root, hydration markers and all, as
+ * a published site ships it: SvelteKit's `asset()` gives the server a path relative to that page.
+ */
+async function serverPlayer(props: Record<string, unknown>): Promise<string> {
+  mkdirSync(resolve('.tmp'), { recursive: true });
+  const dir = mkdtempSync(join(resolve('.tmp'), 'video-player-browser-'));
+  roots.push(dir);
+  const paths = join(dir, 'app-paths.js');
+  writeFileSync(paths, "export const asset = (p) => '../' + p; export const resolve = (p) => p; export const base = '..';\n");
+  const files = new Map<string, string>([
+    [VIDEO_PLAYER_FILE, videoPlayerSvelte(false)],
+    [VIDEO_HELPER_FILE, VIDEO_JS],
+    ['visitor-text.js', generateVisitorTextJs(createStarterState('business', 'Test Studio', false))],
+    ['Image.svelte', IMAGE_SVELTE]
+  ]);
+  for (const [path, source] of files) {
+    const code = path.endsWith('.svelte') ? compile(source, { filename: path, generate: 'server', runes: true }).js.code : source;
+    writeFileSync(
+      join(dir, path.endsWith('.svelte') ? `${path}.js` : path),
+      code.replace(/(["'])([^"'\n]+?\.svelte)\1/g, '$1$2.js$1').replace(/(["'])\$app\/paths\1/g, JSON.stringify(paths))
+    );
+  }
+  const Player = (await import(/* @vite-ignore */ join(dir, `${VIDEO_PLAYER_FILE}.js`))).default as Component<Record<string, unknown>>;
+  return render(Player, { props }).body;
+}
+
 describe.skipIf(!browserInstalled)('the video player in a browser', () => {
   let browser: Browser;
   let script: string;
@@ -129,24 +171,30 @@ describe.skipIf(!browserInstalled)('the video player in a browser', () => {
 
   /**
    * The player mounted with these properties. `editor` puts the site in a frame of a stand-in editor, with the real
-   * preview bridge (unless `bridgeLater`, which leaves it out until `startBridge`).
+   * preview bridge (unless `bridgeLater`, which leaves it out until `startBridge`). `served` renders the clean player on
+   * the server for a page one folder down and hydrates that markup there, as a published site loads it.
    */
   async function open(
     variant: 'clean' | 'dev',
     props: Record<string, unknown>,
-    opts: { editor?: boolean; bridgeLater?: boolean; reducedMotion?: boolean } = {}
+    opts: { editor?: boolean; bridgeLater?: boolean; reducedMotion?: boolean; served?: boolean } = {}
   ): Promise<Opened> {
     const page = await browser.newPage();
     if (opts.reducedMotion) await page.emulateMedia({ reducedMotion: 'reduce' });
     const hosts: string[] = [];
     const clips: string[] = [];
-    const site = `<!doctype html><html><head></head><body><p><a href="#">Before</a></p><div id="app"></div></body></html>`;
+    const markup = opts.served ? await serverPlayer(props) : '';
+    const site = `<!doctype html><html><head></head><body><p><a href="#">Before</a></p><div id="app">${markup}</div></body></html>`;
     await page.route('**/*', (route) => {
       const url = new URL(route.request().url());
       if (url.origin === ORIGIN) {
         if (url.pathname === '/app.js') return route.fulfill({ contentType: 'text/javascript', body: script });
         if (url.pathname === '/bridge.js') return route.fulfill({ contentType: 'text/javascript', body: bridge });
         if (url.pathname === '/site') return route.fulfill({ contentType: 'text/html', body: site });
+        if (url.pathname === SITE_CLIP) {
+          clips.push(url.pathname);
+          return route.fulfill({ contentType: 'video/webm', body: CLIP });
+        }
         if (url.pathname.startsWith('/assets/'))
           return route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="9"/>' });
         return route.fulfill({
@@ -164,11 +212,13 @@ describe.skipIf(!browserInstalled)('the video player in a browser', () => {
       // The host's player, stood in for: no test reaches the real YouTube or Vimeo.
       return route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Player</title><button>Pause</button>' });
     });
-    await page.goto(`${ORIGIN}/`);
+    await page.goto(`${ORIGIN}${opts.served ? SUB_PAGE : '/'}`);
     const frame = opts.editor ? await waitForFrame(page) : page.mainFrame();
     await frame.addScriptTag({ url: '/app.js', type: 'module' });
     await frame.waitForFunction('typeof window.mountPlayer === "function"');
-    await frame.evaluate(`window.mountPlayer(${JSON.stringify({ variant, ...props })})`);
+    await frame.evaluate(
+      opts.served ? `window.hydratePlayer(${JSON.stringify(props)})` : `window.mountPlayer(${JSON.stringify({ variant, ...props })})`
+    );
     const opened = { page, site: frame, hosts, clips };
     if (opts.editor && !opts.bridgeLater) await startBridge(opened);
     return opened;
@@ -581,6 +631,41 @@ describe.skipIf(!browserInstalled)('the video player in a browser', () => {
       await expect.poll(() => paused(moving.site)).toBe(true);
     } finally {
       await moving.page.close();
+    }
+  });
+
+  it('loops a muted clip from Assets by itself on a sub-page the server rendered, and plays again after a new load (#4674)', async () => {
+    const props = { url: SITE_CLIP, title: 'Kiln loop', playback: 'loop' };
+    const { page, site, clips } = await open('clean', props, { served: true });
+    try {
+      // The browser's asset() names the clip from the root; the server's string, naming the same file, stays.
+      await expect.poll(() => paused(site)).toBe(false);
+      await expect.poll(() => site.getByRole('button', { name: 'Pause video' }).count()).toBe(1);
+      expect(await media(site).getAttribute('src')).toBe(SERVED_CLIP);
+      expect(await site.evaluate('document.querySelector("video").currentSrc')).toBe(`${ORIGIN}${SITE_CLIP}`);
+      expect(clips).toContain(SITE_CLIP);
+      // Loaded again by anything else while it should be playing, the clip plays again.
+      await site.evaluate(`document.querySelector('video').setAttribute('src', ${JSON.stringify(SITE_CLIP)})`);
+      await expect.poll(() => paused(site)).toBe(false);
+      // A pause the visitor chose holds through another load.
+      await site.getByRole('button', { name: 'Pause video' }).click();
+      await expect.poll(() => paused(site)).toBe(true);
+      await site.evaluate(`document.querySelector('video').load()`);
+      await settle(site);
+      await site.evaluate('new Promise((r) => setTimeout(r, 200))');
+      expect(await paused(site)).toBe(true);
+    } finally {
+      await page.close();
+    }
+    // Reduced motion still keeps the hydrated loop paused, its button offering Play.
+    const still = await open('clean', props, { served: true, reducedMotion: true });
+    try {
+      await expect.poll(() => still.site.getByRole('button', { name: 'Play video' }).count()).toBe(1);
+      await settle(still.site);
+      expect(await paused(still.site)).toBe(true);
+      expect(await media(still.site).getAttribute('src')).toBe(SERVED_CLIP);
+    } finally {
+      await still.page.close();
     }
   });
 
