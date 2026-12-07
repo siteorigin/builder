@@ -50,32 +50,58 @@ async function make() {
   return { dir, s };
 }
 const pageFile = (id: string) => `siteorigin/pages/${id}.json`;
+/** A copy's name: when it was kept, and a random part. */
+const COPY = /^\d{1,16}-[0-9a-f]{12}\.json$/;
 /** The copies kept of a page, oldest first. */
 const copiesOf = (dir: string, id: string) => {
   const d = join(dir, PAGE_RECOVERY_DIR, id);
   return existsSync(d)
     ? readdirSync(d)
-        .filter((n) => n.endsWith('.json'))
-        .sort()
+        .filter((n) => COPY.test(n))
+        .sort((a, b) => Number(a.split('-')[0]) - Number(b.split('-')[0]))
     : [];
 };
+const copyText = (dir: string, id: string) => copiesOf(dir, id).map((n) => readFileSync(join(dir, PAGE_RECOVERY_DIR, id, n), 'utf8'));
 const allCopies = (dir: string) => {
   const root = join(dir, PAGE_RECOVERY_DIR);
   return existsSync(root) ? readdirSync(root).flatMap((id) => copiesOf(dir, id).map((n) => `${id}/${n}`)) : [];
 };
-const removeRoots = (s: ProjectSession, pageId: string, nodeIds: string[], label = 'Remove sections') =>
+const removeRoots = (
+  s: ProjectSession,
+  pageId: string,
+  nodeIds: string[],
+  opts: { label?: string; source?: 'ai'; runId?: string; history?: false } = {}
+) =>
   s.apply(
     { operations: nodeIds.map((nodeId) => ({ type: 'node.remove' as const, owner: { kind: 'page' as const, id: pageId }, nodeId })) },
-    { label }
+    { label: 'Remove sections', ...opts }
   );
-/** A full disk, for every file written under the recovery folder; everything else writes as it does. */
-function fullDiskForCopies() {
+/** A new page holding `count` containers, each a section of its own. */
+async function pageWith(s: ProjectSession, count: number) {
+  const made = await s.apply({ operations: [{ type: 'page.create', title: 'Fresh' }] }, { label: 'Add page' });
+  expect(made.error?.message).toBeUndefined();
+  const id = made.results![0].pageId as string;
+  expect(s.state.pages[id].rootIds).toEqual([]);
+  const owner = { kind: 'page' as const, id };
+  for (let i = 0; i < count; i++)
+    expect(
+      (await s.apply({ operations: [{ type: 'node.insert', owner, parentId: null, primitive: 'container' }] }, { label: 'Add' })).ok
+    ).toBe(true);
+  expect(s.state.pages[id].rootIds).toHaveLength(count);
+  return id;
+}
+/** A full disk for the temporary files copies are written through, in `dir`'s recovery folder alone. */
+function fullDiskForCopies(dir: string) {
   const real = fsp.open.bind(fsp);
-  return vi.spyOn(fsp, 'open').mockImplementation(((path: Parameters<typeof fsp.open>[0], ...rest: unknown[]) => {
-    if (String(path).includes(`${sep}recovery${sep}pages${sep}`))
+  const refused: string[] = [];
+  const spy = vi.spyOn(fsp, 'open').mockImplementation(((path: Parameters<typeof fsp.open>[0], flags?: unknown, ...rest: unknown[]) => {
+    if (flags === 'wx' && String(path).startsWith(join(dir, PAGE_RECOVERY_DIR) + sep)) {
+      refused.push(String(path));
       return Promise.reject(Object.assign(new Error('ENOSPC: no space left on device, open'), { code: 'ENOSPC' }));
-    return (real as (...a: unknown[]) => ReturnType<typeof fsp.open>)(path, ...rest);
+    }
+    return (real as (...a: unknown[]) => ReturnType<typeof fsp.open>)(path, flags, ...rest);
   }) as typeof fsp.open);
+  return { spy, refused };
 }
 
 describe('what wipes a page', () => {
@@ -90,11 +116,16 @@ describe('what wipes a page', () => {
     expect(wipesPage(before, undefined)).toBe(true);
     expect(wipesPage(before, tree(['a', 'b']))).toBe(false);
     expect(wipesPage(before, tree(['a']))).toBe(true);
+    // An odd count: one of three gone is less than half, two of three more.
+    expect(wipesPage(tree(['a', 'b', 'c']), tree(['a', 'b']))).toBe(false);
+    expect(wipesPage(tree(['a', 'b', 'c']), tree(['a']))).toBe(true);
     // Its content replaced by new nodes takes the old ones away as surely as removing them.
     expect(wipesPage(before, tree(['e', 'f', 'g', 'h']))).toBe(true);
     expect(wipesPage(before, tree(['a', 'b', 'c', 'd', 'e']))).toBe(false);
     // Every section gone, whatever nodes are left behind.
     expect(wipesPage(before, tree(['a', 'b', 'c'], []))).toBe(true);
+    // Nodes with no section to show them still hold something.
+    expect(wipesPage(tree(['a'], []), tree([], []))).toBe(true);
   });
 
   it('is never a change to a page that held nothing, or a new page', () => {
@@ -105,26 +136,36 @@ describe('what wipes a page', () => {
 });
 
 describe('recovery copies of a page a save wipes (#4572)', () => {
-  it('keeps the page’s file as it was on disk, byte for byte, before a save empties it, and keeps it once the project is closed', async () => {
+  it('keeps the page’s file as it was on disk, byte for byte, before the save’s journal, and keeps it once the project is closed', async () => {
     const { dir, s } = await make();
     const home = s.state.site.homePageId;
     // The same page, laid out differently on disk: the copy is the file's own bytes, not the app's serialization.
-    const onDisk = `${JSON.stringify(JSON.parse(readFileSync(join(dir, pageFile(home)), 'utf8')), null, 4)}\n`;
+    const written = readFileSync(join(dir, pageFile(home)));
+    const onDisk = Buffer.from(`${JSON.stringify(JSON.parse(written.toString('utf8')), null, 4)}\n`);
+    expect(onDisk.equals(written)).toBe(false);
     writeFileSync(join(dir, pageFile(home)), onDisk);
     expect(copiesOf(dir, home)).toEqual([]);
-    const r = await removeRoots(s, home, [...s.state.pages[home].rootIds], 'Clear page');
+    // What is kept by the time the save's journal takes its place.
+    let keptAtJournal: number | undefined;
+    const rename = fsp.rename.bind(fsp);
+    vi.spyOn(fsp, 'rename').mockImplementation(async (from, to) => {
+      if (String(to) === join(dir, '.siteorigin', 'journal.json')) keptAtJournal ??= copiesOf(dir, home).length;
+      return rename(from, to);
+    });
+    const r = await removeRoots(s, home, [...s.state.pages[home].rootIds], { label: 'Clear page' });
     expect(r.error?.message).toBeUndefined();
+    expect(keptAtJournal).toBe(1);
     expect(JSON.parse(readFileSync(join(dir, pageFile(home)), 'utf8')).rootIds).toEqual([]);
     const [copy] = copiesOf(dir, home);
     expect(copiesOf(dir, home)).toHaveLength(1);
-    expect(readFileSync(join(dir, PAGE_RECOVERY_DIR, home, copy), 'utf8')).toBe(onDisk);
+    expect(readFileSync(join(dir, PAGE_RECOVERY_DIR, home, copy)).equals(onDisk)).toBe(true);
     await s.close();
     open.splice(open.indexOf(s), 1);
     // The project opens again as it was left, with its copy where it was.
     const again = await ProjectSession.open(dir, 'test');
     open.push(again);
     expect(again.state.pages[home].rootIds).toEqual([]);
-    expect(readFileSync(join(dir, PAGE_RECOVERY_DIR, home, copy), 'utf8')).toBe(onDisk);
+    expect(readFileSync(join(dir, PAGE_RECOVERY_DIR, home, copy)).equals(onDisk)).toBe(true);
   });
 
   it('keeps nothing for a change that leaves at least half of the page, and a copy once more than half goes', async () => {
@@ -147,54 +188,49 @@ describe('recovery copies of a page a save wipes (#4572)', () => {
     expect(copiesOf(dir, home)).toEqual([]);
     const before = readFileSync(join(dir, pageFile(home)), 'utf8');
     expect((await removeRoots(s, home, [...s.state.pages[home].rootIds])).ok).toBe(true);
-    expect(copiesOf(dir, home).map((n) => readFileSync(join(dir, PAGE_RECOVERY_DIR, home, n), 'utf8'))).toEqual([before]);
+    expect(copyText(dir, home)).toEqual([before]);
+  });
+
+  it('keeps a page an AI request takes more than half of, though it still holds something', async () => {
+    const { dir, s } = await make();
+    const fresh = await pageWith(s, 4);
+    const before = readFileSync(join(dir, pageFile(fresh)), 'utf8');
+    await s.beginRun('run_wipe');
+    const [keep, ...rest] = s.state.pages[fresh].rootIds;
+    const r = await removeRoots(s, fresh, rest, { label: 'AI', source: 'ai', runId: 'run_wipe', history: false });
+    expect(r.error?.message).toBeUndefined();
+    expect(JSON.parse(readFileSync(join(dir, pageFile(fresh)), 'utf8')).rootIds).toEqual([keep]);
+    expect(copyText(dir, fresh)).toEqual([before]);
   });
 
   it('keeps a page that holds anything before it is deleted', async () => {
     const { dir, s } = await make();
-    const made = await s.apply({ operations: [{ type: 'page.create', title: 'Spare' }] }, { label: 'Add page' });
-    const other = made.results![0].pageId as string;
-    const owner = { kind: 'page' as const, id: other };
-    expect(
-      (await s.apply({ operations: [{ type: 'node.insert', owner, parentId: null, primitive: 'container' }] }, { label: 'Add' })).ok
-    ).toBe(true);
+    const other = await pageWith(s, 1);
     const before = readFileSync(join(dir, pageFile(other)), 'utf8');
     const r = await s.apply({ operations: [{ type: 'page.remove', pageId: other }] }, { label: 'Delete page' });
     expect(r.error?.message).toBeUndefined();
     expect(existsSync(join(dir, pageFile(other)))).toBe(false);
-    expect(copiesOf(dir, other).map((n) => readFileSync(join(dir, PAGE_RECOVERY_DIR, other, n), 'utf8'))).toEqual([before]);
+    expect(copyText(dir, other)).toEqual([before]);
   });
 
   it('keeps a page an Undo empties', async () => {
     const { dir, s } = await make();
-    const made = await s.apply({ operations: [{ type: 'page.create', title: 'Fresh' }] }, { label: 'Add page' });
-    expect(made.ok).toBe(true);
-    const fresh = made.results![0].pageId as string;
-    expect(s.state.pages[fresh].rootIds).toEqual([]);
-    const owner = { kind: 'page' as const, id: fresh };
-    expect(
-      (await s.apply({ operations: [{ type: 'node.insert', owner, parentId: null, primitive: 'container' }] }, { label: 'Add' })).ok
-    ).toBe(true);
+    const fresh = await pageWith(s, 1);
     const filled = readFileSync(join(dir, pageFile(fresh)), 'utf8');
     expect(copiesOf(dir, fresh)).toEqual([]);
     expect((await s.undo()).ok).toBe(true);
     expect(s.state.pages[fresh].rootIds).toEqual([]);
-    expect(copiesOf(dir, fresh).map((n) => readFileSync(join(dir, PAGE_RECOVERY_DIR, fresh, n), 'utf8'))).toEqual([filled]);
+    expect(copyText(dir, fresh)).toEqual([filled]);
   });
 
   it('logs a copy a full disk refuses, and the save and its Undo still land', async () => {
     const { dir, s } = await make();
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    const made = await s.apply({ operations: [{ type: 'page.create', title: 'Fresh' }] }, { label: 'Add page' });
-    const fresh = made.results![0].pageId as string;
-    const owner = { kind: 'page' as const, id: fresh };
-    expect(
-      (await s.apply({ operations: [{ type: 'node.insert', owner, parentId: null, primitive: 'container' }] }, { label: 'Add' })).ok
-    ).toBe(true);
+    const fresh = await pageWith(s, 1);
     const home = s.state.site.homePageId;
-    const full = fullDiskForCopies();
+    const full = fullDiskForCopies(dir);
     // A save that empties a page.
-    const cleared = await removeRoots(s, home, [...s.state.pages[home].rootIds], 'Clear page');
+    const cleared = await removeRoots(s, home, [...s.state.pages[home].rootIds], { label: 'Clear page' });
     expect(cleared.error?.message).toBeUndefined();
     expect(JSON.parse(readFileSync(join(dir, pageFile(home)), 'utf8')).rootIds).toEqual([]);
     expect(warn).toHaveBeenCalledWith(expect.stringMatching(new RegExp(`recovery copy of ${pageFile(home)}.*ENOSPC`)));
@@ -207,25 +243,56 @@ describe('recovery copies of a page a save wipes (#4572)', () => {
     expect(s.historyInfo().redoLabel).toContain('Add');
     expect(JSON.parse(readFileSync(join(dir, pageFile(fresh)), 'utf8')).rootIds).toEqual([]);
     expect(warn).toHaveBeenCalledWith(expect.stringMatching(new RegExp(`recovery copy of ${pageFile(fresh)}.*ENOSPC`)));
-    expect(full).toHaveBeenCalled();
+    expect(full.refused.map((p) => dirname(p))).toEqual([join(dir, PAGE_RECOVERY_DIR, home), join(dir, PAGE_RECOVERY_DIR, fresh)]);
     expect(allCopies(dir)).toEqual([]);
     // Once the disk has room, the next wipe is kept again.
-    full.mockRestore();
-    expect((await removeRoots(s, home, [...s.state.pages[home].rootIds], 'Clear page')).ok).toBe(true);
+    full.spy.mockRestore();
+    expect((await removeRoots(s, home, [...s.state.pages[home].rootIds], { label: 'Clear page' })).ok).toBe(true);
     expect(copiesOf(dir, home)).toHaveLength(1);
   });
 
-  it('never writes through a recovery folder that is a link out of the project, and still saves', async () => {
+  it('loses none of a page’s five copies to one a full disk refuses', async () => {
+    const { dir, s } = await make();
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const home = s.state.site.homePageId;
+    mkdirSync(join(dir, PAGE_RECOVERY_DIR, home), { recursive: true });
+    const seeded = Array.from({ length: PAGE_COPIES_PER_PAGE }, (_, i) => `${1000 + i}-00000000000${i}.json`);
+    for (const n of seeded) writeFileSync(join(dir, PAGE_RECOVERY_DIR, home, n), n);
+    fullDiskForCopies(dir);
+    expect((await removeRoots(s, home, [...s.state.pages[home].rootIds], { label: 'Clear page' })).ok).toBe(true);
+    expect(JSON.parse(readFileSync(join(dir, pageFile(home)), 'utf8')).rootIds).toEqual([]);
+    expect(copiesOf(dir, home)).toEqual(seeded);
+  });
+
+  it('never writes through a recovery folder that is a link, out of the project or into it, and still saves', async () => {
     const { dir, s } = await make();
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const home = s.state.site.homePageId;
+    const clear = async () => {
+      expect((await removeRoots(s, home, [...s.state.pages[home].rootIds], { label: 'Clear page' })).ok).toBe(true);
+      expect(JSON.parse(readFileSync(join(dir, pageFile(home)), 'utf8')).rootIds).toEqual([]);
+      expect((await s.undo()).ok).toBe(true);
+    };
+    // Out of the project.
     const outside = temp();
     mkdirSync(join(dir, dirname(PAGE_RECOVERY_DIR)), { recursive: true });
     symlinkSync(outside, join(dir, PAGE_RECOVERY_DIR), 'dir');
-    const home = s.state.site.homePageId;
-    expect((await removeRoots(s, home, [...s.state.pages[home].rootIds], 'Clear page')).ok).toBe(true);
-    expect(JSON.parse(readFileSync(join(dir, pageFile(home)), 'utf8')).rootIds).toEqual([]);
+    await clear();
     expect(readdirSync(outside)).toEqual([]);
-    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/recovery copy of .*escapes the project/));
+    // Into the website's public files, which an export would publish.
+    rmSync(join(dir, PAGE_RECOVERY_DIR));
+    const published = join(dir, 'static', 'kept');
+    mkdirSync(published, { recursive: true });
+    symlinkSync(published, join(dir, PAGE_RECOVERY_DIR), 'dir');
+    await clear();
+    expect(readdirSync(published)).toEqual([]);
+    // A page's own folder, linked into them.
+    rmSync(join(dir, PAGE_RECOVERY_DIR));
+    mkdirSync(join(dir, PAGE_RECOVERY_DIR));
+    symlinkSync(published, join(dir, PAGE_RECOVERY_DIR, home), 'dir');
+    await clear();
+    expect(readdirSync(published)).toEqual([]);
+    expect(warn.mock.calls.filter(([m]) => String(m).includes(`recovery copy of ${pageFile(home)}`))).toHaveLength(3);
   });
 });
 
@@ -237,13 +304,21 @@ describe('the recovery folder’s bounds', () => {
     for (const id of ids) writeFileSync(join(dir, pageFile(id)), text(id));
     return dir;
   };
-  const keep = (dir: string, ids: string[], now: () => number) =>
+  const keep = (dir: string, ids: string[], now: () => number, docs?: Map<string, string>) =>
     keepPageCopies(
       dir,
       ids.map((pageId) => ({ path: pageFile(pageId), pageId })),
-      new Map(ids.map((id) => [pageFile(id), readFileSync(join(dir, pageFile(id)), 'utf8')])),
+      docs ?? new Map(ids.map((id) => [pageFile(id), readFileSync(join(dir, pageFile(id)), 'utf8')])),
       now
     );
+  /** Copies put in the folder as kept earlier, each `[page ID, when]`, in the order given. */
+  const seed = (dir: string, copies: Array<[string, number]>) =>
+    copies.map(([id, at], i) => {
+      const name = `${at}-${i.toString(16).padStart(12, '0')}.json`;
+      mkdirSync(join(dir, PAGE_RECOVERY_DIR, id), { recursive: true });
+      writeFileSync(join(dir, PAGE_RECOVERY_DIR, id, name), `{"id":"${id}"}`);
+      return `${id}/${name}`;
+    });
 
   it('keeps the newest five copies of a page, in the order they were kept, whatever the clock says', async () => {
     const dir = project(['pg_a']);
@@ -257,25 +332,64 @@ describe('the recovery folder’s bounds', () => {
     expect(kept.map((n) => JSON.parse(readFileSync(join(dir, PAGE_RECOVERY_DIR, 'pg_a', n), 'utf8')).n)).toEqual([2, 3, 4, 5, 6]);
   });
 
-  it('keeps the newest hundred in all, removing the oldest first and a page’s folder left empty', async () => {
-    const ids = Array.from({ length: PAGE_COPIES_PER_PROJECT + 1 }, (_, i) => `pg_${String(i).padStart(3, '0')}`);
-    const dir = project(ids);
-    let t = 1000;
-    for (const id of ids) await keep(dir, [id], () => t++);
-    expect(allCopies(dir)).toHaveLength(PAGE_COPIES_PER_PROJECT);
-    expect(existsSync(join(dir, PAGE_RECOVERY_DIR, ids[0]))).toBe(false);
-    expect(copiesOf(dir, ids[1])).toHaveLength(1);
-    expect(copiesOf(dir, ids[PAGE_COPIES_PER_PROJECT])).toHaveLength(1);
+  it('keeps the newest hundred in all, by when they were kept, removing the oldest first and a page’s folder left empty', async () => {
+    expect(PAGE_COPIES_PER_PROJECT).toBe(100);
+    // A hundred pages' copies, kept from 950 to 1049, put in the folder out of order: the oldest, at 950, sorts last
+    // by name, so only by time is it the first to go.
+    const ids = Array.from({ length: 100 }, (_, i) => `pg_${String(i).padStart(3, '0')}`);
+    const dir = project([...ids, 'pg_new']);
+    const order = ids.map((id, i) => [id, 950 + i] as [string, number]).reverse();
+    const seeded = seed(dir, order);
+    await keep(dir, ['pg_new'], () => 0);
+    const [made] = copiesOf(dir, 'pg_new');
+    expect(made).toMatch(/^1050-[0-9a-f]{12}\.json$/);
+    expect(allCopies(dir).sort()).toEqual([...seeded.filter((p) => !p.startsWith('pg_000/')), `pg_new/${made}`].sort());
+    expect(existsSync(join(dir, PAGE_RECOVERY_DIR, 'pg_000'))).toBe(false);
+  });
+
+  it('makes room for a page’s sixth copy from its own when the folder is full', async () => {
+    const ids = Array.from({ length: 95 }, (_, i) => `pg_${String(i).padStart(3, '0')}`);
+    const dir = project(['pg_a', ...ids]);
+    // The page's five copies are not the oldest in the folder, but its own oldest goes: the project's bound then holds.
+    const seeded = seed(dir, [
+      ...ids.map((id, i) => [id, 100 + i] as [string, number]),
+      ...Array.from({ length: 5 }, (_, i) => ['pg_a', 500 + i] as [string, number])
+    ]);
+    await keep(dir, ['pg_a'], () => 0);
+    const kept = allCopies(dir);
+    expect(kept).toHaveLength(PAGE_COPIES_PER_PROJECT);
+    expect(kept).not.toContain(seeded.find((p) => p.startsWith('pg_a/500-')));
+    expect(kept).toContain(seeded[0]);
+    expect(copiesOf(dir, 'pg_a').map((n) => Number(n.split('-')[0]))).toEqual([501, 502, 503, 504, 505]);
   });
 
   it('counts and removes only copies it made: anything else in the folder stays', async () => {
     const dir = project(['pg_a']);
-    const mine = join(dir, PAGE_RECOVERY_DIR, 'pg_a', 'notes.txt');
-    mkdirSync(dirname(mine), { recursive: true });
-    writeFileSync(mine, 'mine');
+    const page = join(dir, PAGE_RECOVERY_DIR, 'pg_a');
+    mkdirSync(page, { recursive: true });
+    writeFileSync(join(page, 'notes.txt'), 'mine');
+    // Named as copies, but a folder, and a link to a file of the project's.
+    mkdirSync(join(page, '1-000000000000.json'));
+    symlinkSync(join(dir, pageFile('pg_a')), join(page, '2-000000000001.json'));
+    // Copies in a folder no page could be named.
+    mkdirSync(join(dir, PAGE_RECOVERY_DIR, 'not a page'));
+    writeFileSync(join(dir, PAGE_RECOVERY_DIR, 'not a page', '3-000000000002.json'), '{}');
     for (let i = 0; i < PAGE_COPIES_PER_PAGE + 1; i++) await keep(dir, ['pg_a'], () => 1000 + i);
-    expect(copiesOf(dir, 'pg_a')).toHaveLength(PAGE_COPIES_PER_PAGE);
-    expect(readFileSync(mine, 'utf8')).toBe('mine');
+    expect(copiesOf(dir, 'pg_a').filter((n) => Number(n.split('-')[0]) >= 1000)).toHaveLength(PAGE_COPIES_PER_PAGE);
+    expect(readFileSync(join(page, 'notes.txt'), 'utf8')).toBe('mine');
+    expect(existsSync(join(page, '1-000000000000.json'))).toBe(true);
+    expect(readFileSync(join(page, '2-000000000001.json'), 'utf8')).toBe('{"id":"pg_a"}');
+    expect(existsSync(join(dir, PAGE_RECOVERY_DIR, 'not a page', '3-000000000002.json'))).toBe(true);
+  });
+
+  it('keeps the app’s last version when the file on disk is no longer it, and nothing for a page it never wrote', async () => {
+    const dir = project(['pg_a', 'pg_b']);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    // pg_a's file holds something else; pg_b's document is not one the app wrote.
+    await keep(dir, ['pg_a', 'pg_b'], () => 1000, new Map([[pageFile('pg_a'), '{"id":"pg_a","title":"Ours"}']]));
+    expect(copyText(dir, 'pg_a')).toEqual(['{"id":"pg_a","title":"Ours"}']);
+    expect(copiesOf(dir, 'pg_b')).toEqual([]);
+    expect(warn).not.toHaveBeenCalled();
   });
 });
 

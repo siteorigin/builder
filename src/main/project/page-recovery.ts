@@ -83,34 +83,71 @@ async function keptCopies(root: string): Promise<KeptCopy[]> {
     if (!page.isDirectory() || !PAGE_ID.test(page.name)) continue;
     for (const e of await list(join(root, page.name))) {
       const m = e.isFile() ? COPY_NAME.exec(e.name) : null;
-      if (m) copies.push({ file: `${PAGE_RECOVERY_DIR}/${page.name}/${e.name}`, savedAt: Number(m[1]), pageId: page.name });
+      if (m)
+        copies.push({
+          file: `${PAGE_RECOVERY_DIR}/${page.name}/${e.name}`,
+          // One named past what a number holds exactly is still counted, as late as any.
+          savedAt: Math.min(Number(m[1]), Number.MAX_SAFE_INTEGER),
+          pageId: page.name
+        });
     }
   }
   return copies.sort((a, b) => a.savedAt - b.savedAt || (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
 }
 
 /**
- * Keep one page's file as it is on disk: room is made first (the page's oldest copies past four, then the project's
- * past ninety-nine), so the folder never holds more than its bounds, and then the copy is written durably. `previous`
- * is the page's document as SiteOrigin Builder last wrote it, kept instead when the file on disk is no longer that.
+ * Throws unless every folder on the way to `rel` (project-relative) is a folder of its own or not there yet. A link or
+ * junction is never written or pruned through, even one that stays inside the project: one to static/ would publish
+ * the copies with the website.
  */
-async function keepPageCopy(dir: string, path: string, pageId: string, previous: string, now: number): Promise<void> {
-  const read = await readFileAt(safeJoin(dir, path));
-  const bytes = typeof read === 'object' && sameContent(path, read.bytes.toString('utf8'), previous) ? read.bytes : previous;
-  // Only ever inside this project: a recovery folder that is a link out of it is not written through.
-  const kept = await keptCopies(safeJoin(dir, PAGE_RECOVERY_DIR));
+async function noLinkOnTheWay(dir: string, rel: string): Promise<void> {
+  let at = dir;
+  for (const part of rel.split('/')) {
+    at = join(at, part);
+    const st = await fs.lstat(at).catch((e: NodeJS.ErrnoException) => {
+      if (e.code === 'ENOENT') return null;
+      throw e;
+    });
+    if (!st) return;
+    if (!st.isDirectory()) throw new Error(`${rel} is not a folder of the project's own.`);
+  }
+}
+
+/**
+ * Make room for one more copy of `pageId` among those `kept`: the page's oldest copies past four go, then the
+ * project's oldest past ninety-nine, and a folder of another page left with none.
+ */
+async function makeRoom(dir: string, kept: KeptCopy[], pageId: string): Promise<void> {
   const own = kept.filter((c) => c.pageId === pageId);
   const leaving = new Set(own.slice(0, Math.max(0, own.length - (PAGE_COPIES_PER_PAGE - 1))));
   const staying = kept.filter((c) => !leaving.has(c));
   for (const c of staying.slice(0, Math.max(0, staying.length - (PAGE_COPIES_PER_PROJECT - 1)))) leaving.add(c);
   for (const c of leaving) await fs.rm(safeJoin(dir, c.file), { force: true });
-  // A page's folder left with no copies goes too (another page's, since this page's is about to be written).
   for (const id of new Set([...leaving].map((c) => c.pageId)))
-    if (id !== pageId && !staying.some((c) => c.pageId === id && !leaving.has(c)))
+    if (id !== pageId && !kept.some((c) => c.pageId === id && !leaving.has(c)))
       await fs.rmdir(safeJoin(dir, `${PAGE_RECOVERY_DIR}/${id}`)).catch(() => undefined);
+}
+
+/**
+ * Keep one page's file as it is on disk. The copy is written and flushed first, room is made next, and only then is
+ * the copy put in place: one a full disk refuses costs none of the copies kept before it, and the folder never holds
+ * more than its bounds. `previous` is the page's document as SiteOrigin Builder last wrote it, kept instead when the
+ * file on disk is no longer that.
+ */
+async function keepPageCopy(dir: string, path: string, pageId: string, previous: string, now: number): Promise<void> {
+  const read = await readFileAt(safeJoin(dir, path));
+  const bytes = typeof read === 'object' && sameContent(path, read.bytes.toString('utf8'), previous) ? read.bytes : previous;
+  const folder = `${PAGE_RECOVERY_DIR}/${pageId}`;
+  await noLinkOnTheWay(dir, folder);
+  const kept = await keptCopies(safeJoin(dir, PAGE_RECOVERY_DIR));
   // Later than every copy kept, whatever the clock says, so the oldest is always the first to go.
-  const savedAt = Math.max(now, kept.length ? kept[kept.length - 1].savedAt + 1 : 0);
-  await atomicWrite(safeJoin(dir, `${PAGE_RECOVERY_DIR}/${pageId}/${savedAt}-${randomBytes(6).toString('hex')}.json`), bytes);
+  const savedAt = Math.min(Math.max(now, kept.length ? kept[kept.length - 1].savedAt + 1 : 0), Number.MAX_SAFE_INTEGER);
+  await atomicWrite(safeJoin(dir, `${folder}/${savedAt}-${randomBytes(6).toString('hex')}.json`), bytes, {
+    beforeReplace: async () => {
+      await makeRoom(dir, kept, pageId);
+      return true;
+    }
+  });
 }
 
 /**

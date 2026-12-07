@@ -469,6 +469,10 @@ describe('what an opening finds after the editor has the project (#959)', () => 
   it('watches the folders the publication makes, when they were not there as the project was attached', async () => {
     const dir = await makeProject('nostatic');
     rmSync(join(dir, 'static'), { recursive: true, force: true });
+    // A page's recovery copy (#4572), there as the project opens.
+    const recovery = join(dir, PAGE_RECOVERY_DIR);
+    mkdirSync(join(recovery, 'pg_home'), { recursive: true });
+    writeFileSync(join(recovery, 'pg_home', '1000-0123456789ab.json'), '{}');
     const watched: string[] = [];
     const target = ExternalChanges.prototype as unknown as { watchFolder(this: unknown, s: unknown, d: string, l: unknown): unknown };
     const real = target.watchFolder;
@@ -484,9 +488,10 @@ describe('what an opening finds after the editor has the project (#959)', () => 
     await until(() => watched.includes(join(dir, 'static')), 'static/ to be watched');
     // What the watch would have told of before it was there is looked for once it is.
     expect(checks).toHaveBeenCalled();
-    // The recovery folder of pages a save wiped (#4572) is the project's own state: no watch takes it in.
-    const recovery = join(dir, PAGE_RECOVERY_DIR);
-    expect(watched.filter((d) => recovery === d || recovery.startsWith(d + sep))).toEqual([]);
+    // The recovery folder of pages a save wiped (#4572) is the project's own state: no watch takes it in, or any of it,
+    // while the documents beside it are watched.
+    expect(watched).toContain(join(dir, 'siteorigin'));
+    expect(watched.filter((d) => recovery === d || recovery.startsWith(d + sep) || d.startsWith(recovery + sep))).toEqual([]);
   });
 });
 
