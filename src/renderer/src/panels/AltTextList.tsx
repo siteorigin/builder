@@ -55,9 +55,7 @@ export function AltTextModal({ missing }: { missing?: boolean }) {
   const devUrl = useStore((s) => (s.runtime.state === 'ready' ? s.runtime.url : null));
   const sameOpening = !!snap && snap.workspaceKey === workspace;
   const state = sameOpening ? snap.state : undefined;
-  const [filter, setFilter] = useState<Filter>(() =>
-    missing ? 'missing' : kept && kept.workspaceKey === workspace ? kept.filter : 'all'
-  );
+  const [filter, setFilter] = useState<Filter>(() => (missing ? 'missing' : kept && kept.workspaceKey === workspace ? kept.filter : 'all'));
   const [editing, setEditing] = useState<Editing | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [said, setSaid] = useState('');
@@ -202,8 +200,22 @@ export function AltTextModal({ missing }: { missing?: boolean }) {
                 setSaid('');
               }}
               options={[
-                { value: 'all' as const, label: <>All images <span className="alt-list-count">{rows.length}</span></> },
-                { value: 'missing' as const, label: <>No alt text <span className="alt-list-count">{none}</span></> }
+                {
+                  value: 'all' as const,
+                  label: (
+                    <>
+                      All images <span className="alt-list-count">{rows.length}</span>
+                    </>
+                  )
+                },
+                {
+                  value: 'missing' as const,
+                  label: (
+                    <>
+                      No alt text <span className="alt-list-count">{none}</span>
+                    </>
+                  )
+                }
               ]}
             />
           </div>
@@ -273,9 +285,7 @@ export function AltTextModal({ missing }: { missing?: boolean }) {
                             ) : (
                               <span className="alt-list-state">{r.status === 'decorative' ? 'Decorative' : 'No alt text'}</span>
                             )}
-                            {r.status === 'decorative' && (
-                              <span className="alt-list-note">A screen reader passes over it.</span>
-                            )}
+                            {r.status === 'decorative' && <span className="alt-list-note">A screen reader passes over it.</span>}
                             {r.held && r.status !== 'decorative' && <span className="alt-list-note">{r.held}</span>}
                           </>
                         )}

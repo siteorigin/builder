@@ -22,7 +22,7 @@ export interface AltRow {
 }
 
 /** The images of one page, shared part, collection layout or entry. */
-export interface AltGroup {
+interface AltGroup {
   key: string;
   where: string;
   /** Who sees it, in words: "This page only", "Shared header on 4 pages", "Blog entry (draft)". */
@@ -55,7 +55,7 @@ function inThemeDesign(state: ProjectState, f: ContentField): boolean {
 }
 
 /** One image's row. */
-export function altRow(state: ProjectState, f: ContentField): AltRow {
+function altRow(state: ProjectState, f: ContentField): AltRow {
   const words = typeof f.value === 'string' ? f.value.trim() : '';
   const status = f.alt?.decorative ? 'decorative' : words ? 'described' : 'none';
   const held = inThemeDesign(state, f) ? THEME_HELD : fieldHeld(state, f);
