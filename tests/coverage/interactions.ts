@@ -2980,16 +2980,24 @@ export const INTERACTIONS: Interaction[] = [
       'panel:Insert › New code component',
       'item:Insert:New code component',
       'dialog:Code component › Properties',
+      'item:PropSchemaEditor:<data>',
       'dialog:Code component › Save'
     ],
     outcome:
-      'The properties tab edits the schema before creating; saved, the component is inserted and rendered; a keyboard author keeps the undo history; Undo removes the placement, then the component and its file',
+      'The properties tab edits the schema before creating, its problems menu going to each problem where it is; saved, the component is inserted and rendered; a keyboard author keeps the undo history; Undo removes the placement, then the component and its file',
     scenario: 'Blank starter · none',
     proof: [
       { test: 'tests/e2e/code.mjs', kind: 'e2e', step: 'the properties tab edits the schema before creating' },
       { test: 'tests/e2e/code.mjs', kind: 'e2e', step: 'save, insert and render' },
       { test: 'tests/e2e/code.mjs', kind: 'e2e', step: 'undo removes the placement, then the component and its file' },
       { test: 'tests/unit/code.test.ts', kind: 'unit' }
+    ],
+    gaps: [
+      {
+        missing:
+          'No test chooses a problem from the properties tab’s problems menu; the design harness (tests/e2e/design/code-editor.mjs) only photographs it open',
+        owner: 'code'
+      }
     ]
   },
   {
