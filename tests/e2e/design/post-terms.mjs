@@ -115,7 +115,7 @@ await apply([
     entryId: 'en_kiln0001',
     title: 'Opening the kiln after the spring glaze firing',
     publishedAt: '2026-11-12',
-    author: 'Mere Tākao',
+    authors: [{ credit: 'Mere Tākao' }],
     excerpt: 'What changed in the March firing, and why the celadon came out the way it did.',
     terms: { categories: ['glazes', 'firing'], tags: ['celadon', 'cone-10', 'kiln-opening'] },
     body: ['Every firing is a small act of faith.']
@@ -127,7 +127,7 @@ await apply([
     title: 'Open studio weekend',
     publishedAt: '2026-10-02',
     draft: false,
-    author: 'Mere Tākao',
+    authors: [{ credit: 'Mere Tākao' }],
     terms: { categories: ['events', 'open-studio', 'glazes'], tags: ['studio-tour'] },
     body: ['Nearly three hundred people came through.']
   }
@@ -165,7 +165,7 @@ async function openBlog() {
     .waitFor()
     .catch(async (e) => {
       await win.screenshot({
-        path: '/var/folders/4k/8y6fcy3d1tvbpv09130h9vqw0000gn/T/design-review/SiteOriginBuilder-post-terms/debug.png'
+        path: join(OUT, 'debug.png')
       });
       console.log(
         await win
@@ -206,7 +206,7 @@ async function openPost(title) {
     .click({ timeout: 8000 })
     .catch(async (e) => {
       await win.screenshot({
-        path: '/var/folders/4k/8y6fcy3d1tvbpv09130h9vqw0000gn/T/design-review/SiteOriginBuilder-post-terms/debug.png'
+        path: join(OUT, 'debug.png')
       });
       console.log(
         (
@@ -234,7 +234,8 @@ const termsShown =
 // ---- The writer, a few terms each ----
 await openPost('Opening the kiln after the spring glaze firing');
 await shot('writer-few', termsBox, termsShown());
-// Keyboard on a term's box.
+// The categories' chooser opened, then the keyboard on a term's box.
+await win.locator('.post-page .post-terms[data-taxonomy="categories"] .post-terms-choose').click();
 await win.locator('.post-page .post-terms[data-taxonomy="categories"] input[type="checkbox"]').nth(1).focus();
 await win.keyboard.press('Shift+Tab');
 await win.keyboard.press('Tab');

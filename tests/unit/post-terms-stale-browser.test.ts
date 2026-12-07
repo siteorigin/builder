@@ -148,6 +148,8 @@ describe.skipIf(!browserInstalled)('a post’s category boxes while other saves 
   const mount = async () => {
     await page.evaluate((state) => (globalThis as unknown as { mount(s: unknown): void }).mount(state), site());
     await page.locator('#writer .post-details:not(.post-seo, .post-translations) .section-head').click();
+    // The categories' chooser, opened: the terms to tick.
+    await page.locator('#writer .post-terms[data-taxonomy="categories"] .post-terms-choose').click();
     await box('News').waitFor({ state: 'visible' });
   };
 

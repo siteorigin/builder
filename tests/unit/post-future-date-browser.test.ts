@@ -88,7 +88,7 @@ const site = (publishedAt: string, draft = false): ProjectState =>
     { type: 'entry.create', collectionId: 'posts', entryId: 'en_spring', title: 'Spring classes', publishedAt, draft }
   );
 
-const BACKDATE = 'A date in the past backdates the post.';
+const BACKDATE = 'A past date backdates it.';
 const DRAFT = 'This post stays a draft until you add it to the next publish. A future date doesn’t schedule publishing.';
 
 describe.skipIf(!browserInstalled)('a published entry dated after today (#1317)', { timeout: 30_000 }, () => {

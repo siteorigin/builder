@@ -139,17 +139,40 @@ describe.skipIf(!browserInstalled)('searching a reference field (#1521)', { time
     expect(errors).toEqual([]);
   });
 
-  it('keeps the plain menu for a short list', async () => {
+  it('lists a short list in the same chooser, with nothing to find', async () => {
     await mount(site(5));
-    expect(await page.locator('select').count()).toBe(1);
+    expect(await page.locator('select').count()).toBe(0);
+    await page.locator('.post-terms-choose').click();
+    expect(await page.getByRole('radio').count()).toBe(5);
     expect(await page.getByLabel('Find in Posts').count()).toBe(0);
+    await page.getByRole('radio').nth(1).press('Enter');
+    expect((await sets()).length).toBe(1);
+  });
+
+  it('steps through the entries with the arrows without choosing them', async () => {
+    await mount(site(5));
+    await page.locator('.post-terms-choose').click();
+    await page.getByRole('radio').first().focus();
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowDown');
+    expect(await sets()).toEqual([]);
+    // The caret moved two entries down, and nothing was chosen on the way.
+    expect(await page.evaluate(`[...document.querySelectorAll('input[type="radio"]')].indexOf(document.activeElement)`)).toBe(2);
   });
 
   it('narrows a long list by title, author and date, and chooses one', async () => {
     await mount(site(30));
     expect(await page.locator('select').count()).toBe(0);
+    // Closed until asked for: the chooser lists the first twelve, the rest a click away, and finds any of the thirty.
+    expect(await page.getByRole('radio').count()).toBe(0);
+    await page.locator('.post-terms-choose').click();
     const find = page.getByLabel('Find in Posts');
-    expect(await page.getByRole('radio').count()).toBe(30);
+    expect(await page.getByRole('radio').count()).toBe(12);
+    // A page at a time, never the whole list at once.
+    expect(await page.locator('.post-terms-range').textContent()).toBe('1–12 of 30');
+    await page.getByRole('button', { name: 'Next posts' }).click();
+    expect(await page.getByRole('radio').count()).toBe(12);
+    expect(await page.locator('.post-terms-range').textContent()).toBe('13–24 of 30');
     await find.fill('drip lines');
     expect(await page.getByRole('radio').count()).toBe(1);
     await find.fill('quill');
