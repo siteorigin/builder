@@ -151,15 +151,13 @@ assert.deepEqual(groups[1].rows, [
 step('the overview: a row per page and post, drafts marked, the ones with something to fix first');
 const ovRow = (key) => overview.locator(`[data-seo-row="${key}"]`);
 const ovRows = () =>
-  overview
-    .locator('tbody .seo-ov-row')
-    .evaluateAll((els) =>
-      els.map((r) => ({
-        key: r.dataset.seoRow,
-        level: r.dataset.level,
-        draft: [...r.querySelectorAll('th .badge')].some((b) => b.textContent === 'Draft')
-      }))
-    );
+  overview.locator('tbody .seo-ov-row').evaluateAll((els) =>
+    els.map((r) => ({
+      key: r.dataset.seoRow,
+      level: r.dataset.level,
+      draft: [...r.querySelectorAll('th .badge')].some((b) => b.textContent === 'Draft')
+    }))
+  );
 const pageKeys = s0.site.pageOrder.map((id) => `page:${id}`);
 const postKeys = ['archive:posts', 'entry:posts:en_spring', 'entry:posts:en_winter'];
 let rows = await ovRows();
