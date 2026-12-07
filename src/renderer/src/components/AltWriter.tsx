@@ -1,6 +1,7 @@
 import { createContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Sparkles } from 'lucide-react';
 import type { DescribeImageResult } from '@shared/api';
+import { newId } from '@shared/ids';
 import { useStore, api } from '../store';
 import { aiHandoffOffered, isRemoteShell } from '../lib/remote-session';
 import { announcementText } from '../lib/announce';
@@ -104,7 +105,7 @@ export function useAltWriter({
     if (!opening || !at.assetId || at.decorative || running.current) return;
     const place = request();
     if (!place) return;
-    const requestId = crypto.randomUUID();
+    const requestId = newId('alt');
     running.current = requestId;
     setPhase({ kind: 'working', requestId });
     say('Writing a description…');

@@ -238,7 +238,11 @@ function state(): ProjectState {
       home: { id: 'home', title: 'Home', language: undefined },
       accueil: { id: 'accueil', title: 'Accueil', language: 'fr' }
     },
-    assets: { assets: { photo: image('photo'), clip: image('clip', { kind: 'video', mime: 'video/mp4' }) } }
+    assets: { assets: { photo: image('photo'), clip: image('clip', { kind: 'video', mime: 'video/mp4' }) } },
+    collections: {
+      nouvelles: { settings: { id: 'nouvelles', route: '/nouvelles', language: 'fr' }, entries: { e1: { id: 'e1', title: 'Le déménagement' } } },
+      blog: { settings: { id: 'blog', route: '/blog' }, entries: { e2: { id: 'e2', title: 'Moving day' } } }
+    }
   } as unknown as ProjectState;
 }
 
@@ -258,6 +262,48 @@ describe('what an editor’s request names', () => {
         context: { pageTitle: ' Our   story ', nearbyText: 'x'.repeat(5000) }
       })
     ).toMatchObject({ language: 'en', pageTitle: 'Our story', nearbyText: 'x'.repeat(1000) });
+  });
+
+  it('writes an entry’s or a collection layout’s in the collection’s language, with the entry’s title as context', () => {
+    expect(describeTarget(state(), '/p', { assetId: 'photo', collectionId: 'nouvelles', entryId: 'e1' })).toEqual({
+      dir: '/p',
+      asset: image('photo'),
+      language: 'fr',
+      pageTitle: 'Le déménagement'
+    });
+    expect(describeTarget(state(), '/p', { assetId: 'photo', collectionId: 'blog', entryId: 'e2' })).toMatchObject({
+      language: 'en',
+      pageTitle: 'Moving day'
+    });
+    // A layout names its collection alone.
+    expect(describeTarget(state(), '/p', { assetId: 'photo', collectionId: 'nouvelles' })).toEqual({
+      dir: '/p',
+      asset: image('photo'),
+      language: 'fr'
+    });
+    expect(
+      describeTarget(state(), '/p', {
+        assetId: 'photo',
+        collectionId: 'blog',
+        entryId: 'e2',
+        context: { nearbyText: 'We moved to the old mill.' }
+      })
+    ).toMatchObject({ pageTitle: 'Moving day', nearbyText: 'We moved to the old mill.' });
+  });
+
+  it('names only a collection and an entry of the project, and never a page beside them', () => {
+    for (const collectionId of ['gone', 'toString', 3])
+      expect(describeTarget(state(), '/p', { assetId: 'photo', collectionId }), String(collectionId)).toBe(
+        'That collection is no longer in the project.'
+      );
+    expect(describeTarget(state(), '/p', { assetId: 'photo', entryId: 'e1' })).toBe('That collection is no longer in the project.');
+    for (const entryId of ['gone', 'toString', 'e2'])
+      expect(describeTarget(state(), '/p', { assetId: 'photo', collectionId: 'nouvelles', entryId }), entryId).toBe(
+        'That entry is no longer in the project.'
+      );
+    expect(describeTarget(state(), '/p', { assetId: 'photo', pageId: 'home', collectionId: 'blog' })).toBe(
+      'Name a page or a collection, not both.'
+    );
   });
 
   it('names only an image of the library and a page of the project', () => {

@@ -63,17 +63,24 @@ export function placementNearbyText(state: ProjectState, tree: NodeTree, nodeId:
     }
     return at;
   };
-  const ancestors = (id: string): Set<string> => {
-    const out = new Set<string>([id]);
-    for (let p = up.get(id); p && !out.has(p); p = up.get(p)) out.add(p);
-    return out;
+  // The image's ancestors, nearest first: words are as near as the closest of these they sit inside.
+  const chain: string[] = [];
+  for (let id: string | null | undefined = nodeId; id && !chain.includes(id); id = up.get(id)) chain.push(id);
+  const depth = new Map(chain.map((id, i) => [id, i]));
+  const shared = (id: string): number | undefined => {
+    const seen = new Set<string>();
+    for (let at: string | null | undefined = id; at && !seen.has(at); at = up.get(at)) {
+      seen.add(at);
+      const d = depth.get(at);
+      if (d !== undefined) return d;
+    }
+    return undefined;
   };
   const content = renderedContent(state, tree)
     .filter((c) => c.kind === 'text' && !c.custom && !c.computed)
     .map((c) => ({ c, line: words(c), section: sectionOf(c.nodeId) }))
     .filter((x) => x.line);
   const section = sectionOf(nodeId);
-  const around = ancestors(nodeId);
   const row = (x: (typeof content)[number]) =>
     !!itemId && x.c.nodeId === nodeId && x.c.source?.kind === 'prop' && x.c.source.itemId === itemId;
   const order = tree.rootIds;
@@ -84,16 +91,9 @@ export function placementNearbyText(state: ProjectState, tree: NodeTree, nodeId:
     if (at - d >= 0) sideRank.set(order[at - d], d * 2 - 1);
     if (at + d < order.length) sideRank.set(order[at + d], d * 2);
   }
+  const far = chain.length + 1;
   const rank = (x: (typeof content)[number]) =>
-    row(x)
-      ? 0
-      : x.c.nodeId === nodeId
-        ? 1
-        : around.has(x.c.nodeId)
-          ? 2
-          : x.section === section
-            ? 3
-            : 4 + (sideRank.get(x.section) ?? order.length * 2);
+    row(x) ? -1 : (shared(x.c.nodeId) ?? far + (sideRank.get(x.section) ?? order.length * 2));
   const ranked = content.map((x, i) => ({ x, i, r: rank(x) })).sort((a, b) => a.r - b.r || a.i - b.i);
   return upTo(ranked.map((y) => y.x.line));
 }
