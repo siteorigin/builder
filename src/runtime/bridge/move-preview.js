@@ -117,10 +117,7 @@ function planFor(m, a) {
   // holds the list (an empty slot's placeholder stands where its content goes).
   const target = m.same ? (peers.length ? shared([a, ...peers]) : null) : listParent(peers, into);
   const next = els.slice(at + 1).find(Boolean);
-  const prev = els
-    .slice(0, at)
-    .reverse()
-    .find(Boolean);
+  const prev = els.slice(0, at).reverse().find(Boolean);
   let before;
   let dest;
   if (next || prev) {
@@ -146,7 +143,9 @@ function planFor(m, a) {
 }
 function placeholderFor(m, a, items) {
   const sel = `[data-so-slot-empty="${cssEscape(m.into.slot)}"][data-so-slot-ctx="${cssEscape(m.into.ctx)}"][data-so-slot-node="${cssEscape(m.into.node)}"]`;
-  const marks = [...document.querySelectorAll(sel)].filter((el) => (el.getAttribute('data-so-slot-items') || '') === items && !el.closest(`[${MOVE_COPY}]`));
+  const marks = [...document.querySelectorAll(sel)].filter(
+    (el) => (el.getAttribute('data-so-slot-items') || '') === items && !el.closest(`[${MOVE_COPY}]`)
+  );
   return marks.length ? nearest(marks, a) : null;
 }
 
@@ -180,7 +179,8 @@ function copyOf(unit) {
       for (const attr of [...el.attributes]) {
         let v = attr.value;
         if (v.includes('url(')) v = v.replace(ref, (s, q, id) => (renamed.has(id) ? `url(${q}#${renamed.get(id)}${q})` : s));
-        if (attr.localName === 'href' && el instanceof SVGElement && v.startsWith('#') && renamed.has(v.slice(1))) v = `#${renamed.get(v.slice(1))}`;
+        if (attr.localName === 'href' && el instanceof SVGElement && v.startsWith('#') && renamed.has(v.slice(1)))
+          v = `#${renamed.get(v.slice(1))}`;
         if (v !== attr.value) attr.value = v;
       }
   }

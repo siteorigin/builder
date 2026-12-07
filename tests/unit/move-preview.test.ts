@@ -59,7 +59,10 @@ describe('the lists a canvas move leaves and lands in', () => {
       out: { nodeId: 'a' }
     });
     // Unnamed, the placement's first slot; a slot it holds nothing in yet is an empty list.
-    expect(moveLists(state, tree(), { nodeId: 'c1', parentId: 'c', index: 0 })).toMatchObject({ to: ['c1'], into: { nodeId: 'c', slot: 'body' } });
+    expect(moveLists(state, tree(), { nodeId: 'c1', parentId: 'c', index: 0 })).toMatchObject({
+      to: ['c1'],
+      into: { nodeId: 'c', slot: 'body' }
+    });
     expect(moveLists(state, tree(), { nodeId: 'c1', parentId: 'c', slot: 'aside', index: 0 })).toEqual({
       to: ['c1'],
       at: 0,

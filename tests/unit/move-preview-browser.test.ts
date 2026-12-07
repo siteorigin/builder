@@ -80,7 +80,8 @@ describe.skipIf(!browserInstalled)('the page’s side of a move dropped on the c
   /** What the page shows of a list, in order: each element's node (and row), starred where it is the bridge's copy. */
   const SHOWN = `(sel) => [...doc.querySelectorAll(sel)].filter((el) => el.getClientRects().length).map((el) => el.dataset.soNode + (el.closest('[data-so-move-copy]') ? '*' : ''))`;
   const shown = (sel: string) => inFrame<string[]>(`return (${SHOWN})(${JSON.stringify(sel)});`);
-  const leftovers = () => inFrame<number>(`return doc.querySelectorAll('[data-so-move-copy], [data-so-move-hidden], [data-so-move-into]').length;`);
+  const leftovers = () =>
+    inFrame<number>(`return doc.querySelectorAll('[data-so-move-copy], [data-so-move-hidden], [data-so-move-into]').length;`);
   /** The page renders `order` itself, as Svelte remounts the route: its own elements replaced, the copy left alone. Read
    *  in the same task, after the page's observers have run and before anything is painted. */
   const render = (order: string[]) =>

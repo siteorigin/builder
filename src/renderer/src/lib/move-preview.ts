@@ -49,7 +49,11 @@ function destination(
  * The lists `op` moves its node between, read from the project before it is saved: null when it names no node of
  * `tree` or a place that holds no list.
  */
-export function moveLists(state: ProjectState, tree: NodeTree, op: Pick<NodeMove, 'nodeId' | 'parentId' | 'slot' | 'index'>): MoveLists | null {
+export function moveLists(
+  state: ProjectState,
+  tree: NodeTree,
+  op: Pick<NodeMove, 'nodeId' | 'parentId' | 'slot' | 'index'>
+): MoveLists | null {
   const info = findParent(tree, op.nodeId);
   const dest = destination(state, tree, op.parentId ?? null, op.slot);
   if (!info || !dest) return null;
