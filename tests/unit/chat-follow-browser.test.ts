@@ -45,7 +45,7 @@ const ENTRY = [
   'const entries = [];',
   'for (let i = 0; i < 4; i++) {',
   "  const runId = 'run_' + i;",
-  "  messages.push({ id: 'm_u' + i, role: 'user', text: kind === 'edits' ? 'Rename the site ' + i : 'Question ' + i, time, context: ctx(state, kind === 'edits' ? 'edit' : 'ask'), runId });",
+  "  messages.push({ id: 'm_u' + i, role: 'user', text: kind === 'edits' ? 'Rename the site ' + i : 'Question ' + i, time, context: ctx(state, kind === 'edits' ? 'edit' : 'ask') });",
   "  if (kind === 'edits') {",
   "    const summary = 'Renamed the site to Studio ' + i + '.\\n\\n' + long(6);",
   "    messages.push({ id: 'm_a' + i, role: 'assistant', text: summary, time, runId, model, activities: [{ id: 'a' + i, label: 'Renamed the site', status: 'done', tool: 'set_site' }], result: { status: 'completed', summary, changes: [{ label: 'Renamed the site' }], validation: [], checks: [], canUndo: true } });",
@@ -64,7 +64,7 @@ const ENTRY = [
   "flushSync(() => createRoot(document.getElementById('root')).render(h(Chat)));",
   '};',
   'window.so = {',
-  // History reports the latest turn undone, as it does once Undo turn has gone through.
+  // History reports the latest turn undone, as it does once Undo turn has gone through (src/shared/turns.ts).
   '  undone: () => {',
   '    const snap = useStore.getState().snapshot;',
   "    const entries = snap.history.entries.map((e) => (e.runId === 'run_3' ? { ...e, applied: false } : e));",
@@ -73,18 +73,24 @@ const ENTRY = [
   // Main takes the message sent: it files the message and opens its turn, then says the request is preparing, back to
   // back (src/agent/orchestrator.ts), each its own message and so its own commit, all before the panel next draws.
   '  started: (text) => {',
-  "    flushSync(() => applyAiEvent({ runId: 'run_next', conversationId: 'c_f', kind: 'message', message: { id: 'm_sent', role: 'user', text, time, context: ctx(window.state, 'edit'), runId: 'run_next' } }));",
-  "    flushSync(() => applyAiEvent({ runId: 'run_next', conversationId: 'c_f', kind: 'message', message: { id: 'm_next', role: 'assistant', text: '', time, runId: 'run_next' } }));",
+  "    flushSync(() => applyAiEvent({ runId: 'run_next', conversationId: 'c_f', kind: 'message', message: { id: 'm_sent', role: 'user', text, time, context: ctx(window.state, 'edit') } }));",
+  "    flushSync(() => applyAiEvent({ runId: 'run_next', conversationId: 'c_f', kind: 'message', message: { id: 'm_next', role: 'assistant', text: '', time, runId: 'run_next', activities: [] } }));",
   "    flushSync(() => applyAiEvent({ runId: 'run_next', conversationId: 'c_f', kind: 'status', status: 'preparing', mode: 'edit' }));",
   '  },',
   // The reply so far, whole.
   "  stream: (text) => flushSync(() => applyAiEvent({ runId: 'run_next', conversationId: 'c_f', kind: 'text', text })),",
-  // Stop and undo, as main answers it: the request is stopping, then ends stopped, its turn saying so.
+  // Stop and undo, as main answers it: the request is stopping, then ends cancelled and sends its turn saying so.
   '  stopped: () => {',
   "    flushSync(() => applyAiEvent({ runId: 'run_next', conversationId: 'c_f', kind: 'status', status: 'stopping', mode: 'edit' }));",
-  "    flushSync(() => applyAiEvent({ runId: 'run_next', conversationId: 'c_f', kind: 'message', message: { id: 'm_next', role: 'assistant', text: 'You stopped this request.', time, runId: 'run_next', result: { status: 'cancelled', summary: 'You stopped this request.', changes: [], validation: [], checks: [], canUndo: false } } }));",
-  "    flushSync(() => applyAiEvent({ runId: 'run_next', conversationId: '', kind: 'status', status: 'cancelled', mode: 'edit' }));",
+  "    flushSync(() => applyAiEvent({ runId: 'run_next', conversationId: 'c_f', kind: 'status', status: 'cancelled', mode: 'edit' }));",
+  "    flushSync(() => applyAiEvent({ runId: 'run_next', conversationId: 'c_f', kind: 'message', message: { id: 'm_next', role: 'assistant', text: 'You stopped this request.', time, runId: 'run_next', activities: [], result: { status: 'cancelled', summary: 'You stopped this request.', changes: [], validation: [], checks: [], canUndo: false } } }));",
   '  },',
+  // In one commit, an earlier turn above the view gets shorter while the latest gets longer.
+  '  reshape: () => flushSync(() => {',
+  '    const c = useStore.getState().conversation;',
+  '    const more = (m, text) => ({ ...m, text, result: { ...m.result, summary: text } });',
+  "    useStore.setState({ conversation: { ...c, messages: c.messages.map((m) => (m.id === 'm_a1' ? more(m, 'Renamed the site.') : m.id === 'm_a3' ? more(m, m.text + '\\n\\n' + long(8)) : m)) } });",
+  '  }),',
   '  calls: (path) => window.calls.filter((c) => c[0] === path).map((c) => c[1]),',
   '};'
 ].join('\n');
@@ -98,6 +104,7 @@ const BRIDGE = `
     apply: (_, __, args) => (window.calls.push([path, args]), path === 'on' ? () => {} : path === 'pathForFile' ? '' : Promise.resolve(answers[path]))
   });
   window.builder = any('');
+  window.answers = answers;
 `;
 
 async function bundle(): Promise<string> {
@@ -126,9 +133,9 @@ async function bundle(): Promise<string> {
   return chunk.code;
 }
 
-/** Where the log stands: how far it is from its end, and whether Jump to latest shows. */
-type Standing = { below: number; jump: boolean };
-/** Where an element sits against the log's visible box: its top and bottom, less the log's top and bottom. */
+/** Where the log stands: how far it is from its end, where it is scrolled to, and whether Jump to latest shows. */
+type Standing = { below: number; top: number; jump: boolean };
+/** Where an element sits against the log's visible box: its top and bottom, and the log's top and bottom. */
 type Seen = { top: number; bottom: number; logTop: number; logBottom: number };
 
 describe.skipIf(!browserInstalled)('the AI log follows its end and shows what was opened (#4188)', { timeout: 30_000 }, () => {
@@ -187,12 +194,16 @@ describe.skipIf(!browserInstalled)('the AI log follows its end and shows what wa
   });
 
   /** Two frames: what a change set going is laid out, observed and scrolled for, and its scroll events are handled. */
-  const frames = () => page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+  const frames = () => page.evaluate<void>('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())))');
   const standing = () =>
     page.evaluate<Standing>(`(() => {
       const log = document.querySelector('.chat-log');
-      return { below: log.scrollHeight - log.scrollTop - log.clientHeight, jump: !!document.querySelector('.chat-jump') };
+      return { below: log.scrollHeight - log.scrollTop - log.clientHeight, top: log.scrollTop, jump: !!document.querySelector('.chat-jump') };
     })()`);
+  const atEnd = async () => {
+    const s = await standing();
+    return s.below < 2 && !s.jump;
+  };
   const seen = (selector: string) =>
     page.evaluate<Seen>(`(() => {
       const log = document.querySelector('.chat-log').getBoundingClientRect();
@@ -201,12 +212,27 @@ describe.skipIf(!browserInstalled)('the AI log follows its end and shows what wa
     })()`);
   /** Wholly inside the log's visible box, to the pixel. */
   const inView = (s: Seen) => s.top >= s.logTop - 1 && s.bottom <= s.logBottom + 1;
+  /** Clicks a toggle the reader can see, where it is, so nothing scrolls it into view first. */
+  const press = async (selector: string) => {
+    const s = await seen(selector);
+    expect(inView(s)).toBe(true);
+    const r = (await page.locator(selector).boundingBox())!;
+    await page.mouse.click(r.x + r.width / 2, r.y + r.height / 2);
+  };
+  /** The reader scrolls the log back, by the wheel, to put `selector`'s top `offset` px under the log's top (or to its
+   * top). The wheel event says it is the reader's hand; the position is then set exactly. */
+  const scrollBack = (selector: string | null, offset = 0) =>
+    page.evaluate(`(() => {
+      const log = document.querySelector('.chat-log');
+      log.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true, cancelable: true }));
+      const el = ${JSON.stringify(selector)} && document.querySelector(${JSON.stringify(selector)});
+      log.scrollTop = el ? log.scrollTop + el.getBoundingClientRect().top - log.getBoundingClientRect().top - ${offset} : 0;
+    })()`);
   const box = () => page.getByRole('textbox', { name: 'Message', exact: true });
 
   it('opens at the end of the conversation', async () => {
     await open('edits');
-    expect(await standing()).toEqual({ below: expect.any(Number), jump: false });
-    expect((await standing()).below).toBeLessThan(2);
+    expect(await atEnd()).toBe(true);
   });
 
   for (const how of ['Enter', 'Send'] as const)
@@ -222,37 +248,75 @@ describe.skipIf(!browserInstalled)('the AI log follows its end and shows what wa
       if (how === 'Enter') await box().press('Enter');
       else await page.getByRole('button', { name: 'Send', exact: true }).click();
       await expect.poll(() => page.evaluate<number>("so.calls('ai.send').length")).toBe(1);
-      await page.evaluate("so.started('Check layout spacing')");
+      // Main files what was sent.
+      const [text] = (await page.evaluate<unknown[][]>("so.calls('ai.send')"))[0] as [string];
+      expect(text).toBe('Check layout spacing');
+      await page.evaluate(`so.started(${JSON.stringify(text)})`);
       await page.locator('[data-message-id="m_sent"]').waitFor();
       await frames();
       expect(inView(await seen('[data-message-id="m_sent"]'))).toBe(true);
-      expect((await standing()).jump).toBe(false);
+      expect(await atEnd()).toBe(true);
       // A follow-up queued while it runs: the Queued card takes height from the log, which stays at its end.
       await box().fill('Also check footer links');
       await box().press('Enter');
       await page.locator('.queued-message').waitFor();
       await frames();
       expect(inView(await seen('[data-message-id="m_sent"]'))).toBe(true);
-      expect(await standing()).toEqual({ below: expect.any(Number), jump: false });
-      expect((await standing()).below).toBeLessThan(2);
+      expect(await atEnd()).toBe(true);
       // Stop and undo: the run strip goes and the turn says it was stopped, and the log is still at its end.
       await page.getByRole('button', { name: 'Stop and undo' }).click();
       await expect.poll(() => page.evaluate<number>("so.calls('ai.stop').length")).toBe(1);
       await page.evaluate('so.stopped()');
       await page.locator('.queued-message.held').waitFor();
       await frames();
-      expect((await standing()).jump).toBe(false);
-      expect((await standing()).below).toBeLessThan(2);
+      expect(await atEnd()).toBe(true);
     });
+
+  it('shows a message sent while the reader is scrolled back, and takes the way back away', async () => {
+    await open('edits');
+    await scrollBack(null);
+    await frames();
+    expect((await standing()).jump).toBe(true);
+    await box().fill('Check layout spacing');
+    await box().press('Enter');
+    await expect.poll(() => page.evaluate<number>("so.calls('ai.send').length")).toBe(1);
+    await page.evaluate("so.started('Check layout spacing')");
+    await page.locator('[data-message-id="m_sent"]').waitFor();
+    await frames();
+    expect(inView(await seen('[data-message-id="m_sent"]'))).toBe(true);
+    expect(await atEnd()).toBe(true);
+  });
+
+  it('leaves a reader scrolled back where they are when main refuses their message', async () => {
+    await open('edits');
+    await page.evaluate("window.answers['ai.send'] = { ok: false, message: 'The model is busy.' }");
+    await scrollBack(null);
+    await frames();
+    const { top } = await standing();
+    await box().fill('Check layout spacing');
+    await box().press('Enter');
+    await expect.poll(() => page.evaluate<number>("so.calls('ai.send').length")).toBe(1);
+    await frames();
+    // The latest card changes size afterwards (History undoes it): the log stays where the reader put it.
+    await page.evaluate('so.undone()');
+    await page.locator('[data-message-id="m_a3"]').getByRole('button', { name: 'Before the undo' }).waitFor();
+    await frames();
+    expect(await standing()).toEqual({ below: expect.any(Number), top, jump: true });
+  });
+
+  it('stays at the end when an earlier turn shrinks as the latest grows', async () => {
+    await open('edits');
+    await page.evaluate('so.reshape()');
+    await frames();
+    expect(await atEnd()).toBe(true);
+  });
 
   it('shows the details opened at the foot of a reply that fills the log, keeping the toggle in view', async () => {
     await open('answer');
-    expect((await standing()).below).toBeLessThan(2);
-    const last = page.locator('[data-message-id="m_a3"]');
-    const toggle = last.getByRole('button', { name: /Answered · site unchanged/ });
-    await toggle.click();
-    expect(await toggle.getAttribute('aria-expanded')).toBe('true');
-    await last.locator('.reply-details').waitFor();
+    expect(await atEnd()).toBe(true);
+    await press('[data-message-id="m_a3"] .reply-toggle');
+    expect(await page.locator('[data-message-id="m_a3"] .reply-toggle').getAttribute('aria-expanded')).toBe('true');
+    await page.locator('[data-message-id="m_a3"] .reply-details').waitFor();
     await frames();
     expect(inView(await seen('[data-message-id="m_a3"] .reply-details'))).toBe(true);
     expect(inView(await seen('[data-message-id="m_a3"] .reply-toggle'))).toBe(true);
@@ -261,53 +325,43 @@ describe.skipIf(!browserInstalled)('the AI log follows its end and shows what wa
   it('leaves a reader scrolled back where they are when they open details in view', async () => {
     await open('answer');
     // Back to the turn before the last, whose details open in view.
-    const prev = page.locator('[data-message-id="m_a2"]');
-    await page.evaluate(`(() => {
-      const log = document.querySelector('.chat-log');
-      const toggle = document.querySelector('[data-message-id="m_a2"] .reply-toggle');
-      log.scrollTop += toggle.getBoundingClientRect().top - log.getBoundingClientRect().top - 120;
-    })()`);
+    await scrollBack('[data-message-id="m_a2"] .reply-toggle', 120);
     await frames();
-    expect((await standing()).jump).toBe(true);
-    const top = await page.evaluate<number>("document.querySelector('.chat-log').scrollTop");
-    await prev.getByRole('button', { name: /Answered · site unchanged/ }).click();
-    await prev.locator('.reply-details').waitFor();
+    const before = await standing();
+    expect(before.jump).toBe(true);
+    await press('[data-message-id="m_a2"] .reply-toggle');
+    await page.locator('[data-message-id="m_a2"] .reply-details').waitFor();
     await frames();
-    expect(await page.evaluate<number>("document.querySelector('.chat-log').scrollTop")).toBe(top);
-    expect((await standing()).jump).toBe(true);
+    expect(inView(await seen('[data-message-id="m_a2"] .reply-details'))).toBe(true);
+    expect(await standing()).toEqual({ ...before, below: expect.any(Number) });
   });
 
-  it('shows the steps opened at the foot of the latest card', async () => {
+  it('shows the steps opened at the foot of the latest card, staying at the end when all of it fits', async () => {
     await open('edits');
-    const last = page.locator('[data-message-id="m_a3"]');
-    const toggle = last.getByRole('button', { name: /1 step/ });
-    await toggle.click();
-    await last.locator('.reply-details').waitFor();
+    await press('[data-message-id="m_a3"] .result-body .reply-toggle');
+    await page.locator('[data-message-id="m_a3"] .reply-details').waitFor();
     await frames();
     expect(inView(await seen('[data-message-id="m_a3"] .reply-details'))).toBe(true);
     expect(inView(await seen('[data-message-id="m_a3"] .result-body .reply-toggle'))).toBe(true);
-    // All of it fits under the toggle, so the log is still at its end, with nothing to jump to.
-    expect((await standing()).below).toBeLessThan(2);
-    expect((await standing()).jump).toBe(false);
+    expect(await atEnd()).toBe(true);
   });
 
-  it('shows what the turn reported once Before the undo is opened at the end of the log', async () => {
+  it('shows as much of the report as fits once Before the undo is opened at the end of the log', async () => {
     await open('edits');
     const last = page.locator('[data-message-id="m_a3"]');
     await last.getByRole('button', { name: /Undo turn/ }).click();
     await page.evaluate('so.undone()');
-    const toggle = last.getByRole('button', { name: 'Before the undo' });
-    await toggle.waitFor();
+    await last.getByRole('button', { name: 'Before the undo' }).waitFor();
     await frames();
-    expect((await standing()).below).toBeLessThan(2);
-    await toggle.click();
+    expect(await atEnd()).toBe(true);
+    await press('[data-message-id="m_a3"] .report-toggle');
     await last.locator('.result-summary').waitFor();
     await frames();
-    // The report opens under its toggle, which stays in view, and as much of the report as fits shows.
-    expect(inView(await seen('[data-message-id="m_a3"] .report-toggle'))).toBe(true);
+    // The toggle stays in view; under it, the report shows whole or as far down the log as it reaches.
+    const toggle = await seen('[data-message-id="m_a3"] .report-toggle');
     const report = await seen('[data-message-id="m_a3"] .result-summary');
-    expect(report.top).toBeGreaterThanOrEqual(report.logTop);
-    expect(report.top).toBeLessThan(report.logBottom - 40);
+    expect(inView(toggle)).toBe(true);
+    expect(inView(report) || toggle.top - toggle.logTop < 16).toBe(true);
   });
 
   it('keeps a reader who scrolls up while a reply streams where they are', async () => {
@@ -315,42 +369,44 @@ describe.skipIf(!browserInstalled)('the AI log follows its end and shows what wa
     await page.evaluate("so.started('Check layout spacing')");
     await page.evaluate("so.stream('Checking the spacing.')");
     await frames();
-    expect((await standing()).below).toBeLessThan(2);
-    const log = page.locator('.chat-log');
-    const box = await log.boundingBox();
-    await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2);
+    expect(await atEnd()).toBe(true);
+    const log = (await page.locator('.chat-log').boundingBox())!;
+    await page.mouse.move(log.x + log.width / 2, log.y + log.height / 2);
+    // The wheel's scroll, played out to its end.
+    const settled = page.evaluate<void>(
+      "new Promise((done) => document.querySelector('.chat-log').addEventListener('scrollend', () => done(), { once: true }))"
+    );
     await page.mouse.wheel(0, -200);
-    const scrollTop = () => page.evaluate<number>("document.querySelector('.chat-log').scrollTop");
-    // Wherever the wheel left it, once it has settled.
-    let top = -1;
-    await expect.poll(async () => top === (top = await scrollTop()) && (await standing()).below > 100).toBe(true);
+    await settled;
+    const { top, below } = await standing();
+    expect(below).toBeGreaterThan(100);
     // More of the reply, and a turn growing under the reader: they stay where they are, with the way back offered.
-    await page.evaluate(`so.stream('Checking the spacing.\\n\\n' + ${JSON.stringify('A paragraph on the spacing it found. '.repeat(30))})`);
+    await page.evaluate(`so.stream(${JSON.stringify('Checking the spacing.\n\n' + 'A paragraph on the spacing it found. '.repeat(30))})`);
     await frames();
-    expect(await scrollTop()).toBe(top);
-    expect((await standing()).jump).toBe(true);
+    expect(await standing()).toEqual({ below: expect.any(Number), top, jump: true });
   });
 
-  it('keeps Jump to latest gone through a smooth jump, and lands at the end', async () => {
+  it('jumps to latest smoothly, with the button gone all the way down, and lands at the end', async () => {
     await open('edits', 'no-preference');
-    await page.evaluate("document.querySelector('.chat-log').scrollTop = 0");
+    await scrollBack(null);
     await page.locator('.chat-jump').waitFor();
-    await page.locator('.chat-jump').click();
-    // Watched every frame until the log lands: the button never comes back on the way down.
-    const watched = await page.evaluate<{ reappeared: boolean; landed: boolean }>(`new Promise((done) => {
+    // Watched from before the click: the positions the log passes through, and whether the button ever comes back.
+    await page.evaluate(`(() => {
       const log = document.querySelector('.chat-log');
-      let reappeared = false;
-      const start = performance.now();
-      const look = () => {
-        if (document.querySelector('.chat-jump')) reappeared = true;
-        const landed = log.scrollHeight - log.scrollTop - log.clientHeight < 2;
-        if (landed || performance.now() - start > 3000) done({ reappeared, landed });
-        else requestAnimationFrame(look);
-      };
-      requestAnimationFrame(look);
-    })`);
-    expect(watched).toEqual({ reappeared: false, landed: true });
+      window.watch = { tops: [], back: false };
+      log.addEventListener('scroll', () => window.watch.tops.push(log.scrollTop));
+      new MutationObserver(() => { if (document.querySelector('.chat-jump') && window.watch.clicked) window.watch.back = true; })
+        .observe(document.querySelector('.chat-body'), { childList: true, subtree: true });
+      window.watch.landed = new Promise((done) => log.addEventListener('scrollend', () => done(), { once: true }));
+    })()`);
+    await page.evaluate('window.watch.clicked = true');
+    await page.locator('.chat-jump').click();
+    await page.evaluate('window.watch.landed');
+    const watch = await page.evaluate<{ tops: number[]; back: boolean }>('window.watch');
+    expect(watch.back).toBe(false);
+    // Smooth: it passed through the turns above rather than arriving in one step.
+    expect(watch.tops.length).toBeGreaterThan(2);
     await frames();
-    expect((await standing()).jump).toBe(false);
+    expect(await atEnd()).toBe(true);
   });
 });
