@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import type { NotFoundLink, ProjectState } from '@shared/types';
 import { isHomeVersion, siteDirection, siteLanguage } from '@shared/languages';
 import {
