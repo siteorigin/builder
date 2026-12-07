@@ -391,15 +391,14 @@ function secondaryHoverRule(selector: string, decls: string[], strong?: boolean)
         .join('\n')}\n}`
     : null;
 }
-/** Whether a design's node draws a button: a link, or a placed component whose root does, followed a few levels down. */
-function drawsLink(state: ProjectState, def: ComponentDefinition | undefined, nodeId: string, depth = 0): boolean {
+/**
+ * Whether a design's node may draw a button: a link, a placed component (whatever its root turns out to be), or a part
+ * no tree describes (code). Every layer on such an element gets the secondary-hover copy alike, so their order holds
+ * however deep or converted what is placed there is; on anything else the copy matches nothing.
+ */
+function mayDrawLink(def: ComponentDefinition | undefined, nodeId: string): boolean {
   const n = def?.tree && Object.hasOwn(def.tree.nodes, nodeId) ? def.tree.nodes[nodeId] : undefined;
-  if (!n) return false;
-  if (n.kind === 'link') return true;
-  if (n.kind !== 'instance' || depth > 8 || !Object.hasOwn(state.components, n.definitionId)) return false;
-  const inner = state.components[n.definitionId];
-  const root = inner.parts.root?.nodeId ?? inner.tree?.rootIds[0];
-  return !!root && drawsLink(state, inner, root, depth + 1);
+  return !n || n.kind === 'link' || n.kind === 'instance';
 }
 /** Both shift axes write the same translate: once is enough. Nothing else is touched, so no value can shift onto another. */
 const oneTranslate = (decls: string[]) => decls.filter((d, i) => d !== TRANSLATE_DECL || decls.lastIndexOf(d) === i);
@@ -993,7 +992,7 @@ export function definitionRules(state: ProjectState, def: ComponentDefinition, s
     const n = def.tree.nodes[id];
     addRules(rules, `.${nodeClass(def, id)}`, boundStyles(def, n, n.styles), {
       link: n.kind === 'link',
-      edge: drawsLink(state, def, id),
+      edge: mayDrawLink(def, id),
       wrap,
       gateHides: standalone ? shownMark(def) : undefined,
       media: mediaFor(state, designMedia(state, def, id), files),
@@ -1021,7 +1020,7 @@ export function definitionRules(state: ProjectState, def: ComponentDefinition, s
         // axes' share one stylesheet block, where it would come after another option's hide.
         const opts = {
           link: def.tree!.nodes[nid]?.kind === 'link',
-          edge: drawsLink(state, def, nid),
+          edge: mayDrawLink(def, nid),
           wideColumns: true,
           unhide: unhider(def, nid, null, v.styles![nid], earlier),
           wrap,
@@ -1323,7 +1322,7 @@ function overrideOpts(
   const nodeId = def.parts[partId]?.nodeId ?? def.tree?.rootIds[0] ?? '';
   return {
     link: def.tree?.nodes[nodeId]?.kind === 'link',
-    edge: drawsLink(state, def, nodeId),
+    edge: mayDrawLink(def, nodeId),
     wideColumns: true,
     unhide: unhider(def, nodeId, inst.variants, inst.overrides?.[partId] ?? {}),
     under: [def.tree?.nodes[nodeId]?.styles, ...selectedVariantStyles(def, inst.variants, nodeId)].filter(Boolean) as ResponsiveStyles[],
@@ -1347,7 +1346,7 @@ function itemOverrideOpts(
   const nodeId = def.parts[partId].nodeId;
   return {
     link: def.tree?.nodes[nodeId]?.kind === 'link',
-    edge: drawsLink(state, def, nodeId),
+    edge: mayDrawLink(def, nodeId),
     wideColumns: true,
     unhide: unhider(def, nodeId, inst.variants, own, [], inst.overrides?.[partId] ? [inst.overrides[partId]] : []),
     under: [def.tree?.nodes[nodeId]?.styles, ...selectedVariantStyles(def, inst.variants, nodeId), inst.overrides?.[partId]].filter(

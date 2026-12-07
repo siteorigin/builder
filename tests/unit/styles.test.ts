@@ -1806,6 +1806,9 @@ describe("a basic Button's type, padding, border and shadow (#4175)", () => {
 
   it('keeps a button that offers a shadow from being taken for a card', () => {
     expect(hoverPresetProblem('lift-card', { controls: styleSetFor({ kind: 'link' }) })).not.toBeNull();
+    const card = ['shadow', 'translateY', 'transition', 'transitionDuration', 'transitionEasing'];
+    expect(hoverPresetProblem('lift-card', { controls: card })).toBeNull();
+    expect(hoverPresetProblem('lift-card', { controls: [...card, 'underlineReveal'] })).not.toBeNull();
     expect(hoverPresetProblem('lift-card', { controls: styleSetFor({ kind: 'element' }) })).toBeNull();
   });
 
