@@ -96,7 +96,7 @@ import { assetUrl } from '@shared/model';
 import { altNotes } from '../lib/alt-review';
 import { imageUseRows, type ImageUseRow, type PlaceLabel, type UseField } from '../lib/asset-uses';
 import { defaultEditorNode } from '../lib/design-content';
-import { copiesWrong, type MissingAssetFiles, type WebCopyPlan } from '@shared/api';
+import { copiesWrong, MAX_DROPPED_FILES, type MissingAssetFiles, type WebCopyPlan } from '@shared/api';
 import { editSourceOf, sameEdit, type ImageEdit } from '@shared/image-edit';
 import { CONVERT_LABELS, convertTargets, isCopyMime, type ConvertMime } from '@shared/picture-formats';
 import { currentEdit, CropRotateDialog } from './CropRotateDialog';
@@ -1780,10 +1780,14 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
       requestAnimationFrame(() => document.querySelector<HTMLElement>('.asset-detail .asset-back')?.focus());
     }
   };
-  /** Locate a missing file, or make missing copies again, and say how it went. */
-  const fixFiles = async (run: () => Promise<{ ok: boolean; message?: string; action?: Toast['action'] }>) => {
+  /**
+   * Locate a missing file, give a present image a new one, or make missing copies again, and say how it went. `stay`:
+   * the button stays (Replace file), so focus, dropped while it was disabled, goes back to it.
+   */
+  const fixFiles = async (run: () => Promise<{ ok: boolean; message?: string; action?: Toast['action'] }>, stay = false) => {
     if (fixing) return;
     setFixing(true);
+    const from = stay && document.activeElement instanceof HTMLElement ? document.activeElement : null;
     try {
       const r: { ok: boolean; message?: string; action?: Toast['action'] } = await run().catch((e: Error) => ({
         ok: false,
@@ -1791,16 +1795,21 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
       }));
       if (r.message) toast(r.message, r.ok ? 'info' : 'error', r.action);
       // The repair buttons go once the files are back: focus stays in the image's details.
-      if (r.ok) requestAnimationFrame(() => document.querySelector<HTMLElement>('.asset-detail .asset-back')?.focus());
+      if (r.ok && !from) requestAnimationFrame(() => document.querySelector<HTMLElement>('.asset-detail .asset-back')?.focus());
     } finally {
       setFixing(false);
+      if (from)
+        requestAnimationFrame(() => {
+          if (from.isConnected && (!document.activeElement || document.activeElement === document.body)) from.focus();
+        });
     }
   };
   /**
-   * Locate a missing original. A different picture becomes the image's file in one step that can be undone, and every
-   * use keeps its alt text: those written for the old picture, and any left empty, are listed to check (#1385).
+   * Locate a missing original, or (`replace`) give a present image a new file (#4640). A different picture becomes the
+   * image's file in one step that can be undone, and every use keeps its alt text: those written for the old picture,
+   * and any left empty, are listed to check (#1385).
    */
-  const locateFile = (a: AssetRecord) =>
+  const locateFile = (a: AssetRecord, replace = false) =>
     fixFiles(async () => {
       const workspaceKey = getState().snapshot?.workspaceKey;
       const r = await api.project.locateAsset(a.id);
@@ -1814,7 +1823,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
       const check = review.length > 0 && selectedNow.current === a.id;
       const more = check ? ` Check the alt text in ${review.length === 1 ? 'one place' : `${review.length} places`} below.` : '';
       return { ...r, message: `${r.message ?? ''}${more}`, action: undoAction(undo) };
-    });
+    }, replace);
   const removeOne = async (a: AssetRecord) => {
     const i = shown.findIndex((x) => x.id === a.id);
     const next = shown[i + 1] ?? shown[i - 1];
@@ -1875,6 +1884,10 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
       e.preventDefault();
       dragDepth.current = 0;
       setOver(false);
+      // A drop larger than the limit (a folder's contents, often by accident) is refused before a byte of it is read.
+      const count = e.dataTransfer.files.length;
+      if (count > MAX_DROPPED_FILES)
+        return toast(`Drop up to ${MAX_DROPPED_FILES} files at a time. ${count} files were dropped, so none were added.`, 'error');
       const paths = [...e.dataTransfer.files].map((f) => api.pathForFile(f)).filter(Boolean);
       if (paths.length) void addImages(paths);
     }
@@ -2580,31 +2593,53 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
               'Not used anywhere yet'
             )}
           </p>
-          {editable && (
+          {(editable || !gone?.original) && (
             <div className="asset-edit-row">
-              <Tooltip
-                side="right"
-                state={
-                  snap.readOnly
-                    ? snap.readOnly.reason
-                    : gone?.original && !sel.edit
-                      ? 'Locate the file to crop or rotate this image'
-                      : !devUrl
-                        ? 'The picture appears once the site preview is running'
-                        : 'Crops or rotates the picture everywhere it is used. The original is kept.'
-                }
-              >
-                <button
-                  className="btn btn-sm"
-                  data-testid="asset-crop"
-                  // An edited image is made again from its original, so one whose own file has gone can still be cropped.
-                  disabled={!devUrl || !!snap.readOnly || (!!gone?.original && !sel.edit) || editing}
-                  onClick={() => setCropping({ asset: sel, opening: snap.workspaceKey })}
+              {/* A missing file is located from its note; a present one gets a new version here, and every use follows. */}
+              {!gone?.original && (
+                <Tooltip
+                  side="right"
+                  state={
+                    snap.readOnly
+                      ? snap.readOnly.reason
+                      : 'Shows a new version of the picture everywhere it is used. Its uses and alt text stay.'
+                  }
                 >
-                  <Crop /> Crop and rotate…
-                </button>
-              </Tooltip>
-              {convertTargets(sel).length > 0 && (
+                  <button
+                    className="btn btn-sm"
+                    data-testid="asset-replace-file"
+                    disabled={!!snap.readOnly || fixing || editing}
+                    onClick={() => void locateFile(sel, true)}
+                  >
+                    <FileUp /> Replace file…
+                  </button>
+                </Tooltip>
+              )}
+              {editable && (
+                <Tooltip
+                  side="right"
+                  state={
+                    snap.readOnly
+                      ? snap.readOnly.reason
+                      : gone?.original && !sel.edit
+                        ? 'Locate the file to crop or rotate this image'
+                        : !devUrl
+                          ? 'The picture appears once the site preview is running'
+                          : 'Crops or rotates the picture everywhere it is used. The original is kept.'
+                  }
+                >
+                  <button
+                    className="btn btn-sm"
+                    data-testid="asset-crop"
+                    // An edited image is made again from its original, so one whose own file has gone can still be cropped.
+                    disabled={!devUrl || !!snap.readOnly || (!!gone?.original && !sel.edit) || editing || fixing}
+                    onClick={() => setCropping({ asset: sel, opening: snap.workspaceKey })}
+                  >
+                    <Crop /> Crop and rotate…
+                  </button>
+                </Tooltip>
+              )}
+              {editable && convertTargets(sel).length > 0 && (
                 <Tooltip
                   side="right"
                   state={
@@ -2622,20 +2657,20 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
                   <button
                     className="btn btn-sm"
                     data-testid="asset-convert"
-                    disabled={!!snap.readOnly || contentMode(snap) || !!gone?.original || convertBusy}
+                    disabled={!!snap.readOnly || contentMode(snap) || !!gone?.original || convertBusy || fixing}
                     onClick={() => setConverting({ asset: sel, opening: snap.workspaceKey })}
                   >
                     <FileType /> Convert format…
                   </button>
                 </Tooltip>
               )}
-              {sel.edit && (
+              {editable && sel.edit && (
                 <p className="asset-meta" data-testid="asset-edited">
                   {sel.edit.crop && sel.edit.rotate ? 'Cropped and rotated' : sel.edit.crop ? 'Cropped' : 'Rotated'} from the{' '}
                   {sel.edit.source.width} × {sel.edit.source.height} original.{' '}
                   <button
                     className="link-btn"
-                    disabled={editing || !!snap.readOnly}
+                    disabled={editing || fixing || !!snap.readOnly}
                     onClick={() => void applyEdit({ asset: sel, opening: snap.workspaceKey }, null)}
                   >
                     Restore original
