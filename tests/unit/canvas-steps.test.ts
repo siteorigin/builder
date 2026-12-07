@@ -168,9 +168,14 @@ describe('moving the selection from the canvas', () => {
     // One card's part to the next, in the same card, both ways.
     expect(go(inCard(parts[i]), 'next')).toEqual(inCard(parts[i + 1]));
     expect(go(inCard(parts[i + 1]), 'previous')).toEqual(inCard(parts[i]));
-    // To a part not repeated over that list, every item's; out to the placement, which is the whole grid.
-    const other = parts.findIndex((r, k) => k > 0 && list(r) !== list(parts[i]));
-    if (other >= 0) expect(go(inCard(parts[other - 1]), 'next')).toEqual(parts[other]);
+    // Across the edge of that list, to a part not repeated over it: every item's.
+    const L = list(parts[i]);
+    const before = parts.findIndex((r, k) => list(r) === L && k > 0 && list(parts[k - 1]) !== L);
+    const after = parts.findIndex((r, k) => list(r) === L && k + 1 < parts.length && list(parts[k + 1]) !== L);
+    expect(before >= 0 || after >= 0).toBe(true);
+    if (before >= 0) expect(go(inCard(parts[before]), 'previous')).toEqual(parts[before - 1]);
+    if (after >= 0) expect(go(inCard(parts[after]), 'next')).toEqual(parts[after + 1]);
+    // Out to the placement, which is the whole grid.
     expect(go(inCard(parts[i]), 'out')).toEqual(at(homeOwner, id));
   });
 

@@ -57,13 +57,12 @@ function inItem(st: ProjectState, from: ElementRef, to: ElementRef | null): Elem
     from.instancePath.length === to.instancePath.length &&
     from.instancePath.every((id, i) => id === to.instancePath[i]);
   if (!to || !sameTree || !from.itemPath?.length) return to;
-  // Parts of a placed component (a code component's too, which has no tree): repeated over the same list.
-  if (from.partId !== undefined && to.partId !== undefined) {
-    const def = resolveRef(st, to).def;
-    const list = def && from.itemPath.length === 1 ? repeatedPartList(def, from.partId) : undefined;
-    return list && repeatedPartList(def!, to.partId) === list ? { ...to, itemPath: from.itemPath } : to;
+  const { def, tree } = resolveRef(st, to);
+  // Parts of a placed code component, which has no tree: repeated over the same list.
+  if (def?.kind === 'code') {
+    const list = from.partId !== undefined && from.itemPath.length === 1 ? repeatedPartList(def, from.partId) : undefined;
+    return list && to.partId !== undefined && repeatedPartList(def, to.partId) === list ? { ...to, itemPath: from.itemPath } : to;
   }
-  const tree = resolveRef(st, to).tree;
   if (!tree) return to;
   const a = repeatsAbove(tree, from.nodeId);
   const b = repeatsAbove(tree, to.nodeId);

@@ -235,13 +235,14 @@ describe.skipIf(!browserInstalled)('focus after the command menu selects somethi
     await openAt('insert heading', (p) =>
       p.getByRole('group', { name: 'Insert', exact: true }).getByRole('option', { name: /^Insert Heading\b/ })
     );
+    // The author moves on the moment focus is back where the menu was opened, before another frame is drawn.
+    await page.evaluate(
+      `document.querySelector('.toolbar').insertAdjacentHTML('beforeend', '<button id="other">Other</button>');
+       document.getElementById('opener').addEventListener('focusin', () => document.getElementById('other').focus(), { once: true })`
+    );
     await page.keyboard.press('Enter');
     await page.evaluate('window.__release()');
-    await expect.poll(focused).toBe('opener');
-    await page.evaluate(
-      `document.querySelector('.toolbar').insertAdjacentHTML('beforeend', '<button id="other">Other</button>'); document.getElementById('other').focus()`
-    );
-    await frames(2);
+    await expect.poll(focused).toBe('other');
     await page.evaluate(
       `document.querySelector('.editor').insertAdjacentHTML('beforeend', '<div id="dock-panel-inspect"><div class="section"><div class="section-body"><input id="insp-field" aria-label="Title"></div></div></div>')`
     );

@@ -60,8 +60,10 @@ export function focusSelection(ref: ElementRef, ms = 3000): () => void {
   let frame = 0;
   let put = false;
   let inspector: (() => void) | null = null;
+  let over = 0;
   const cancel = () => {
     cancelAnimationFrame(frame);
+    clearTimeout(over);
     document.removeEventListener('focusin', landed, true);
     inspector?.();
     if (pending === cancel) pending = null;
@@ -79,6 +81,8 @@ export function focusSelection(ref: ElementRef, ms = 3000): () => void {
     // Nothing on the canvas takes it: the Inspector does.
     if (!put && (getState().mode !== 'edit' || performance.now() >= until)) {
       inspector = focusInspector(1000, still);
+      // Done with once the Inspector's own wait is over, whatever came of it.
+      over = window.setTimeout(cancel, 1500);
       return;
     }
     if (performance.now() < until) frame = requestAnimationFrame(step);
