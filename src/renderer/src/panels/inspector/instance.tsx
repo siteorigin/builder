@@ -66,6 +66,7 @@ import {
   itemLinkPairs,
   anchorCapable
 } from '@engine/tree';
+import { itemActionHiddenFields } from '@engine/item-actions';
 import { importedNote } from '../../lib/component-overview';
 import { themeOriginLabel } from '../../lib/theme-source';
 import { refTo, fieldLabel, styleLabel, subjectWords, forLabel, editLabel } from '../../lib/edit-label';
@@ -1086,7 +1087,13 @@ export function InstanceInspector({
                     state={state}
                     openItem={reveal?.prop === key && reveal.itemId ? { seq: reveal.seq, itemId: reveal.itemId } : undefined}
                     annotate={notes(key)}
-                    hiddenFields={key === 'fields' && offersFormChoices(def) ? formFieldSettingsHidden : undefined}
+                    hiddenFields={
+                      key === 'fields' && offersFormChoices(def)
+                        ? formFieldSettingsHidden
+                        : schema.type === 'list'
+                          ? itemActionHiddenFields(def, key)
+                          : undefined
+                    }
                     itemField={
                       key === 'fields' && takesChoiceSources(def) && (!Object.hasOwn(node.props, key) || Array.isArray(node.props[key]))
                         ? (it, field, editor) =>

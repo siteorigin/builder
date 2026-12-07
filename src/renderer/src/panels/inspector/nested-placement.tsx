@@ -8,6 +8,7 @@ import { sectionHiddenAxesInDesign } from '@shared/section-position';
 import { listsEntries, entryQuery } from '@shared/entry-feed';
 import { formServiceSetup, TURNSTILE_PROP, siteKeyTooLong } from '@shared/form-contract';
 import { itemLinkPairs } from '@engine/tree';
+import { itemActionHiddenFields } from '@engine/item-actions';
 import { templateKindOf } from '@engine/storefront-templates';
 import { subjectWords, refTo, fieldLabel } from '../../lib/edit-label';
 import { useStore, applyOps, applyWith } from '../../store';
@@ -240,6 +241,7 @@ export function NestedInputs({
                   }
                   state={state}
                   linkPairs={schema.type === 'list' ? itemLinkPairs(placedDef, key) : undefined}
+                  hiddenFields={schema.type === 'list' ? itemActionHiddenFields(placedDef, key) : undefined}
                   openItem={reveal?.prop === key && reveal.itemId ? { seq: reveal.seq, itemId: reveal.itemId } : undefined}
                   everywhere
                   template={template}
