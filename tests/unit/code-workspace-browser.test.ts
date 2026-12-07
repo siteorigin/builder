@@ -736,7 +736,9 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     await page.keyboard.type('</p></p>');
     const message = page.locator('.code-status-message');
     await message.waitFor({ timeout: 15000 });
-    const fits = await message.evaluate((el) => el.scrollWidth <= el.clientWidth + 1);
+    const fits = await page.evaluate(
+      `(() => { const el = document.querySelector('.code-status-message'); return el.scrollWidth <= el.clientWidth + 1; })()`
+    );
     expect(fits, 'the whole message shows').toBe(true);
     // Still focused in the editor, so the hints would be drawn if they had room.
     expect(await page.locator('.code-frame.focused').count()).toBe(1);
