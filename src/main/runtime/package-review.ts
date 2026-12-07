@@ -113,7 +113,7 @@ export function cleanLogLine(line: string): string {
     line
       .replace(ESCAPES, '')
       // A scheme's address: everything after `?` or `#` up to the next space or quote goes, and so does `user:pass@`.
-      .replace(/\b([a-z][a-z0-9+.-]*:\/\/)([^\s'"<>`]*)/gi, (match: string, scheme: string, rest: string, at0: number, whole: string) => {
+      .replace(/\b([a-z][a-z0-9+.-]*:\/\/)([^\s"<>`]*)/gi, (match: string, scheme: string, rest: string, at0: number, whole: string) => {
         // Cut short where npm clipped the line: what is left may be a user name and password with no `@` to tell it by.
         if (at0 + match.length === whole.length && whole.endsWith('…')) return `${scheme}…`;
         const cut = rest.search(/[?#]/);
@@ -165,7 +165,7 @@ export class PackageLog {
 }
 
 /** The conditions a package's `exports` are read under: what the website's build (Vite, for the browser and the server) takes. */
-const CONDITIONS = new Set(['svelte', 'browser', 'node', 'import', 'module', 'default', 'require', 'development', 'production']);
+const CONDITIONS = new Set(['svelte', 'browser', 'node', 'import', 'module', 'default', 'development', 'production']);
 
 /** The file an `exports` target names under CONDITIONS, in its own order: undefined when none applies, null when it is withheld. */
 function exportTarget(target: unknown): string | null | undefined {
@@ -178,13 +178,17 @@ function exportTarget(target: unknown): string | null | undefined {
     }
     return undefined;
   }
+  // The build runs for the browser and for the server, so a file any of its conditions finds is found; a target
+  // withheld (null) for one of them is withheld only when none finds a file.
+  let withheld = false;
   if (target && typeof target === 'object')
     for (const [condition, t] of Object.entries(target as Record<string, unknown>)) {
       if (!CONDITIONS.has(condition)) continue;
       const r = exportTarget(t);
-      if (r !== undefined) return r;
+      if (typeof r === 'string') return r;
+      if (r === null) withheld = true;
     }
-  return undefined;
+  return withheld ? null : undefined;
 }
 
 /** What a package's `exports` give for `key` (`.` or `./sub`), patterns with `*` included; undefined when they don't export it. */

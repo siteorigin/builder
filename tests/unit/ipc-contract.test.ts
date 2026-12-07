@@ -223,7 +223,8 @@ describe('the IPC contract', () => {
       { add: 'a', remove: 'b' },
       {},
       { updateAll: false },
-      { updateAll: true, add: 'a' }
+      { updateAll: true, add: 'a' },
+      { updateAll: true, remove: 'a' }
     ])
       expect(refusal('project:reviewPackageChange', [change, 'w1', 'p1'])).toMatchObject({ issues: [{ index: 0 }] });
     expect(refusal('project:sendEndpointRequest', [{ method: 'GET', path: '/api/x', headers: [['X-Test']] }, 'w1'])).toMatchObject({

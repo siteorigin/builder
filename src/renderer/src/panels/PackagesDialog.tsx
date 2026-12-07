@@ -72,6 +72,12 @@ const lookupOf = (r: RegistryResult<PackageRegistryDetails>): Lookup =>
   r.ok ? { state: 'done', details: r.value } : { state: 'failed', message: r.message, retry: r.retry };
 const lookupFailed = (e: Error): Lookup => ({ state: 'failed', message: e.message || String(e), retry: true });
 
+/** Whether focus is nowhere the author can see: on nothing, on a control gone from the page, or in hidden content. */
+const focusLost = () => {
+  const at = document.activeElement;
+  return !at || at === document.body || !at.isConnected || !!at.closest('[hidden]');
+};
+
 /** A change to the packages (#4634): none, under way, or worked out and waiting to be applied. */
 type Flow =
   | { stage: 'idle' }
@@ -286,7 +292,9 @@ function ChangeReview({ review, onApply, onDismiss }: { review: PackageReview; o
   const majors = review.diff.filter((d) => d.major).length;
   return (
     <section className="packages-review" aria-labelledby="packages-review-head" data-testid="package-review">
-      <h3 id="packages-review-head">{review.title}</h3>
+      <h3 id="packages-review-head" tabIndex={-1}>
+        {review.title}
+      </h3>
       <p className="packages-note">npm worked this change out away from the project. Nothing in the project changes until you apply it.</p>
       {review.diff.length ? (
         <table className="packages-diff" aria-label="Version changes">
@@ -372,7 +380,9 @@ function ChangeProgress({
   }, [progress.log, showLog]);
   return (
     <section className="packages-progress" aria-labelledby="packages-progress-head" data-testid="package-progress" aria-busy="true">
-      <h3 id="packages-progress-head">{title}</h3>
+      <h3 id="packages-progress-head" tabIndex={-1}>
+        {title}
+      </h3>
       <progress className="packages-progress-bar" max={steps.length} value={at} aria-label={`Step ${at + 1} of ${steps.length}`} />
       <ol className="packages-steps">
         {steps.map((step, i) => (
@@ -777,6 +787,8 @@ export function PackagesDialog() {
   const [progress, setProgress] = useState<PackageChangeProgress | null>(null);
   const [cancelling, setCancelling] = useState(false);
   const [result, setResult] = useState<ChangeOutcome | null>(null);
+  // Said apart from the last change's result, so a failed consent never takes its Rollback away.
+  const [consentError, setConsentError] = useState<string | null>(null);
   // The work whose progress is shown: an event of any other is never shown.
   const shownWork = useRef<string | null>(null);
   const works = useRef(0);
@@ -835,9 +847,16 @@ export function PackagesDialog() {
   /** Focus goes to the filter when the control that was clicked went with the change, never nowhere. */
   const refocus = () =>
     requestAnimationFrame(() => {
-      const at = document.activeElement;
-      if (!at || at === document.body || !at.isConnected) filterRef.current?.focus();
+      if (focusLost()) filterRef.current?.focus();
     });
+  // The control that started a change is hidden while it runs or waits: focus goes to what replaced it.
+  useEffect(() => {
+    if (flow.stage === 'idle') return;
+    const id = flow.stage === 'review' ? 'packages-review-head' : 'packages-progress-head';
+    requestAnimationFrame(() => {
+      if (focusLost()) document.getElementById(id)?.focus();
+    });
+  }, [flow.stage]);
   /** Start package work, shown from here on: settles with its answer, or the error it failed with. */
   const run = async <T,>(title: string, kind: Extract<Flow, { stage: 'running' }>['kind'], ask: (id: string) => Promise<T>) => {
     const id = `packages-${Date.now()}-${++works.current}`;
@@ -904,20 +923,18 @@ export function PackagesDialog() {
       stopLookups(opening);
     }
     let saved = false;
+    setConsentError(null);
     try {
       const r = await api.project.setPackageRegistryConsent(opening, allowed);
       saved = r.ok && r.allowed === allowed;
-      if (!r.ok) setResult({ ok: false, message: r.message ?? 'Nothing was changed.' });
+      if (!r.ok) setConsentError(r.message ?? 'Nothing was changed.');
     } catch (e) {
-      setResult({ ok: false, message: (e as Error).message || String(e) });
+      setConsentError((e as Error).message || String(e));
     }
     setStopUnsaved(!allowed && !saved);
     await load();
     // The control that was clicked may have gone with the change: focus goes to the filter, never nowhere.
-    requestAnimationFrame(() => {
-      const at = document.activeElement;
-      if (!at || at === document.body || !at.isConnected) filterRef.current?.focus();
-    });
+    refocus();
   };
 
   const f = filter.trim().toLowerCase();
@@ -932,8 +949,11 @@ export function PackagesDialog() {
         type="button"
         className="packages-row"
         aria-pressed={!adding && selected === p.name}
+        aria-disabled={held || undefined}
         data-package-row={p.name}
         onClick={() => {
+          // Held while a change runs or waits to be applied: the pane it came from stays as it was.
+          if (held) return;
           setSelected(p.name);
           setAdding(false);
         }}
@@ -1049,7 +1069,13 @@ export function PackagesDialog() {
             />
           </div>
           {changeable && (
-            <button type="button" className="btn btn-sm" aria-pressed={adding} onClick={() => setAdding((a) => !a)}>
+            <button
+              type="button"
+              className="btn btn-sm"
+              aria-pressed={adding}
+              aria-disabled={held || undefined}
+              onClick={() => !held && setAdding((a) => !a)}
+            >
               <PackagePlus aria-hidden="true" /> Add package
             </button>
           )}
@@ -1105,6 +1131,11 @@ export function PackagesDialog() {
             </div>
           </div>
         </div>
+        {consentError && (
+          <p className="packages-result-line failed" role="alert" data-testid="consent-error">
+            <CircleAlert aria-hidden="true" /> {consentError}
+          </p>
+        )}
         {stopUnsaved && !registryAllowed && list?.registryAllowed && (
           <p className="packages-consent-off">
             Looking packages up on npm is still on for this project, as saved. Nothing more is looked up here until you allow it again.{' '}

@@ -332,8 +332,11 @@ export function packageAsks(
   packageJson: string | null
 ): { ok: true; reqs: PackageAsk[]; batch: boolean } | { ok: false; message: string } {
   if (change && typeof change === 'object' && (change as { updateAll?: unknown }).updateAll === true) {
+    // Only what the project asks of the registry by version, range or tag: an alias (`npm:other@1`), a folder, a
+    // tarball or a Git address has no latest version there to update to.
     const reqs = [...declaredPackages(packageJson)]
       .sort()
+      .filter((name) => registrySpec(`${name}@${declaredVersion(packageJson, name) ?? ''}`) !== null)
       .map((name) => packageRequest({ add: `${name}@latest` }, packageJson))
       .filter((r): r is PackageAsk => r.ok && r.verb === 'update');
     return reqs.length ? { ok: true, reqs, batch: true } : { ok: false, message: 'The project has no packages of its own to update.' };

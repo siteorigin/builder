@@ -108,6 +108,11 @@ describe('cleanLogLine', () => {
     expect(cleanLogLine('GET https://me:a-very-long-password-npm-cut-off…')).toBe('GET https://…');
   });
 
+  it('takes out what follows an apostrophe inside an address', () => {
+    expect(cleanLogLine("GET https://registry.example/pkg#opaque'secret done")).toBe('GET https://registry.example/pkg done');
+    expect(cleanLogLine("GET https://o'brien:pw@registry.example/pkg")).toBe('GET https://…@registry.example/pkg');
+  });
+
   it('leaves a line with no address as it is', () => {
     expect(cleanLogLine('added 12 packages in 3s')).toBe('added 12 packages in 3s');
   });
@@ -157,6 +162,11 @@ describe('exported', () => {
     expect(exported(exports, './locales/private/x')).toBeNull();
     expect(exported(exports, './v5')).toBeUndefined();
     expect(exported('./main.js', '.')).toBe('./main.js');
+    // An ESM-only release withholds `require`: the build imports it, so it is found.
+    expect(exported({ '.': { require: null, import: './index.js' } }, '.')).toBe('./index.js');
+    expect(exported({ '.': { import: null, require: './index.cjs' } }, '.')).toBeNull();
+    // The longest pattern wins wherever it is written.
+    expect(exported({ './a/b/*': './specific/*.js', './a/*': './general/*.js' }, './a/b/x')).toBe('./specific/x.js');
     expect(exported({ import: './a.mjs' }, '.')).toBe('./a.mjs');
   });
 });
@@ -180,6 +190,8 @@ describe('checking imports against the packages set up', () => {
       'zod/index.js': '',
       'zod/v4/index.js': '',
       '@scope/plain/package.json': JSON.stringify({ main: 'main.js' }),
+      '@scope/plain/main.js': '',
+      'gone/package.json': JSON.stringify({ exports: { '.': './missing.js' } }),
       '@scope/plain/dist/style.css': ''
     });
     expect(await importResolves(m, 'zod')).toBe(true);
@@ -189,6 +201,8 @@ describe('checking imports against the packages set up', () => {
     expect(await importResolves(m, '@scope/plain/dist/style.css')).toBe(true);
     expect(await importResolves(m, '@scope/plain/dist/missing')).toBe(false);
     expect(await importResolves(m, 'absent')).toBe(false);
+    // Exported, but the file it names isn't there.
+    expect(await importResolves(m, 'gone')).toBe(false);
   });
 
   it('names each import of a changed package that finds nothing, and checks no other package', async () => {

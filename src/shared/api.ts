@@ -4310,7 +4310,7 @@ export interface BuilderApi {
     rollbackPackageChange(opening: string, undo: string, id: string): Promise<PackageChangeResult>;
     /**
      * Stop the package work named `id` (#4634): before its files are written nothing changes; after, they are put back
-     * as they were. With no `id`, a change waiting for review is let go.
+     * as they were. With no `id`, a change waiting for review, or still being worked out, is let go.
      */
     cancelPackageChange(opening: string, id?: string): Promise<void>;
     /**

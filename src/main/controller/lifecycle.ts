@@ -4130,14 +4130,17 @@ export class ProjectLifecycle {
 
   /**
    * Stop the package work named `id` of the project open as `opening` (#4634): before its files are written nothing
-   * changes, after they are put back. With no `id`, a change waiting for review is let go, and work goes on.
+   * changes, after they are put back. With no `id`, a change waiting for review is let go, and so is one still being
+   * worked out; a change being made goes on.
    */
   cancelPackageChange(opening: unknown, id?: unknown): void {
     const s = this.context.session;
     if (!s || typeof opening !== 'string' || opening !== this.workspaceKey) return;
     this.packageReviews.delete(s);
     const work = this.packageWork;
-    if (work && typeof id === 'string' && work.id === id && work.opening === opening && work.cancellable) work.abort.abort();
+    if (!work || work.opening !== opening || !work.cancellable) return;
+    // Named, it is stopped wherever it is; unnamed (the dialog closed), only a change still being worked out is.
+    if (typeof id === 'string' ? work.id === id : work.phase === 'resolving') work.abort.abort();
   }
 
   /**
@@ -4310,11 +4313,19 @@ export class ProjectLifecycle {
     const names = new Set(review.diff.map((d) => d.name));
     // What the code's imports of the changed packages find now, so the check after counts only what the change broke.
     const baseline = new Set((await this.checkImports(s, names)).problems);
-    const wrote = await this.writePackageChange(s, opening, before, npmrc, files, async () => {
-      if (work.abort.signal.aborted) return PACKAGES_STOPPED;
-      const remove = reqs.find((r) => r.verb === 'remove');
-      return remove ? packageInUse(await s.packageUsage(remove.name)) : null;
-    });
+    const wrote = await this.writePackageChange(
+      s,
+      opening,
+      before,
+      npmrc,
+      files,
+      async () => {
+        if (work.abort.signal.aborted) return PACKAGES_STOPPED;
+        const remove = reqs.find((r) => r.verb === 'remove');
+        return remove ? packageInUse(await s.packageUsage(remove.name)) : null;
+      },
+      work.abort.signal
+    );
     if (!wrote.landed) {
       // The preview starts again as it was.
       if (!gone()) await this.startRuntimeNow();
@@ -4323,8 +4334,8 @@ export class ProjectLifecycle {
     const undo: PackageUndo = { opening, token: randomUUID(), before, npmrc, files };
     const what = changeDone(reqs, review.batch, files, review.diff);
     try {
-      // Saving them as trusted failed: the preview asks to review them, and nothing more is done from here.
-      if (wrote.message) return { ok: false, message: wrote.message };
+      // Saving them as trusted failed: what can't be trusted for later is put back now, before anything runs from it.
+      if (wrote.message) return await this.putBack(s, opening, undo, work, 'Saving the new package files as trusted failed.');
       // Set up for the new files, with npm's lines in the change's log; a stop calls the setup off.
       const set = await this.setUpTools(s, null, work.abort.signal, undefined, (line) => this.packageLine(work, line));
       if (gone()) return { ok: true, message: `${what} The website tools are set up for it when the project opens again.` };
@@ -4356,6 +4367,8 @@ export class ProjectLifecycle {
       // Checked last with nothing waited for after it: a stop that came in time puts the change back, one after it is too late.
       if (work.abort.signal.aborted) return await this.putBack(s, opening, undo, work, PACKAGES_STOPPED_LATE);
       work.cancellable = false;
+      // Said at once: no stop is taken from here, though the preview is still starting again.
+      this.sendPackageProgress(work);
       this.packageUndos.set(s, undo);
       return {
         ok: true,
@@ -4537,7 +4550,8 @@ export class ProjectLifecycle {
     before: ConfigFiles,
     npmrc: string | null,
     files: PackageFiles,
-    still: () => Promise<string | null>
+    still: () => Promise<string | null>,
+    stop?: AbortSignal
   ): Promise<{ landed: boolean; message?: string }> {
     const closed = { landed: false, message: PACKAGES_CLOSED };
     const gone = () => this.context.session !== s || this.workspaceKey !== opening || !!this.closing;
@@ -4562,11 +4576,18 @@ export class ProjectLifecycle {
         // Right before the files are replaced, the build settings and npm settings are still what npm started from. The
         // tools' marker stays: it is for the files as they were, so it says nothing of the new ones, and the tools are
         // still set up for the old ones should the change not land.
+        // A stop that comes before the first file is replaced (`stop`) still writes nothing.
         const ready = async () => {
           const now = await readConfig(s.dir);
-          return !CONFIG_FILES.some((f) => now[f] !== before[f]) && (await readNpmrc(s.dir).catch(() => undefined)) === npmrc;
+          return (
+            !stop?.aborted &&
+            !CONFIG_FILES.some((f) => now[f] !== before[f]) &&
+            (await readNpmrc(s.dir).catch(() => undefined)) === npmrc &&
+            !stop?.aborted
+          );
         };
-        if (!(await writePackageFiles(s.dir, files, before, ready))) return void (result = changedMeanwhile);
+        if (!(await writePackageFiles(s.dir, files, before, ready)))
+          return void (result = stop?.aborted ? { landed: false, message: PACKAGES_STOPPED } : changedMeanwhile);
         // Set up again for the new files, not missing, until the preview has looked at them once more.
         this.toolsLooked.delete(s);
         try {

@@ -447,6 +447,12 @@
     gap: 4px;
     min-width: 0;
     flex: 1;
+    overflow-wrap: anywhere;
+  }
+  .packages-review h3:focus-visible,
+  .packages-progress h3:focus-visible {
+    outline: 2px solid var(--focus, var(--accent));
+    outline-offset: 2px;
   }
   .packages-result-text p {
     margin: 0;

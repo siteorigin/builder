@@ -542,13 +542,28 @@ describe.skipIf(!browserInstalled)('Packages (#4631)', { timeout: 60_000 }, () =
     // Applied: each step as the main process says, npm's output to show, and a stop.
     await page.getByRole('list', { name: 'Project packages' }).getByRole('button', { name: /^zod/ }).click();
     await page.locator('.packages-details').getByRole('button', { name: 'Update to latest' }).click();
+    // Reviewed first: nothing is made until Apply, and then once.
+    await page.getByTestId('package-review').waitFor();
+    expect((await calls()).filter((c) => c[0] === 'change')).toEqual([]);
+    // While it waits, the other packages' controls are held, so the pane it came from stays.
+    await page
+      .getByRole('list', { name: 'Project packages' })
+      .getByRole('button', { name: /^svelte-charts/ })
+      .click({ force: true });
+    await page.getByTestId('package-review').waitFor();
     await page.getByRole('button', { name: 'Apply change' }).click();
+    expect((await calls()).filter((c) => c[0] === 'change')).toEqual([['change', { add: 'zod@latest' }, 'w1']]);
     const progress = page.getByTestId('package-progress');
     await progress.waitFor();
     // Another work's progress is never shown.
     await page.evaluate(
       `window.__emit('packages:progress', { opening: 'w1', id: 'not-this', phase: 'verifying', step: 3, total: 3, log: 'other', trimmed: false, cancellable: true })`
     );
+    await page.evaluate(
+      `window.__emit('packages:progress', { opening: 'w9', id: window.__work, phase: 'verifying', step: 3, total: 3, log: 'other', trimmed: false, cancellable: true })`
+    );
+    expect(await progress.locator('[data-step="resolving"][aria-current="step"]').count()).toBe(0);
+    expect(await progress.locator('[data-step="verifying"][aria-current="step"]').count()).toBe(0);
     await page.evaluate(
       `window.__emit('packages:progress', { opening: 'w1', id: window.__work, phase: 'installing', step: 2, total: 3, log: 'npm warn deprecated old@1.0.0\\nadded 3 packages', trimmed: true, cancellable: true })`
     );
@@ -568,6 +583,9 @@ describe.skipIf(!browserInstalled)('Packages (#4631)', { timeout: 60_000 }, () =
     );
     await progress.locator('[data-step="restoring"][aria-current="step"]').waitFor();
     expect(await progress.textContent()).toContain('can’t be stopped');
+    const cancels = (await calls()).filter((c) => c[0] === 'cancelChange').length;
+    await progress.getByRole('button', { name: 'Canceling…' }).click({ force: true });
+    expect((await calls()).filter((c) => c[0] === 'cancelChange')).toHaveLength(cancels);
     // It ends checked, with a rollback offered.
     await page.evaluate(`window.__change = () => ({ ok: true, message: 'Updated “zod” 5.0.0.', undo: 'u1' }); window.__releaseApply()`);
     const done = page.locator('.packages-result-line', { hasText: 'Updated “zod” 5.0.0.' });
