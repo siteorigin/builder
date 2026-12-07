@@ -201,7 +201,7 @@ describe('the author operations', () => {
     ]);
     const renamed = apply(s, [update(A, { name: 'Ana Ruiz-Bell', retired: true })]);
     expect(renamed.authors?.authors[A]).toEqual({ ...s.authors!.authors[A], name: 'Ana Ruiz-Bell', retired: true });
-    expect(renamed.authors?.authors[B]).toBe(s.authors?.authors[B]);
+    expect(renamed.authors?.authors[B]).toEqual(s.authors?.authors[B]);
     const cleared = apply(renamed, [update(A, { role: '', bio: null, avatar: '', url: null, sameAs: [], imported: null, retired: false })]);
     expect(cleared.authors?.authors[A]).toEqual({ id: A, name: 'Ana Ruiz-Bell', slug: 'ana-ruiz', retired: false });
     const one = apply(cleared, [{ type: 'author.remove', authorId: B }]);
@@ -253,7 +253,9 @@ describe('the author directory on disk', () => {
       [[], /is not an author directory/],
       [doc({}), /has no author in it/],
       [doc({ [B]: ana }), /stored with the ID au_aaaa1111/],
-      [doc({ [A]: ana, [B]: { ...ana, id: B, slug: 'ANA' } }), /two authors with the slug ANA/],
+      [doc({ [A]: ana, [B]: { ...ana, id: B } }), /two authors with the slug ana/],
+      // A slug is spelled as an address is, so one in capitals is no slug at all.
+      [doc({ [A]: { ...ana, slug: 'ANA' } }), /authors\.au_aaaa1111\.slug/],
       [doc({ [A]: { ...ana, slug: 'a/b' } }), /authors\.au_aaaa1111\.slug/],
       [doc({ [A]: { ...ana, name: '' } }), /authors\.au_aaaa1111\.name/],
       [doc({ [A]: { ...ana, retired: 'no' } }), /authors\.au_aaaa1111\.retired/],

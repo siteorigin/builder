@@ -186,6 +186,26 @@ describe('preparing a publication', { timeout: 30_000 }, () => {
     expect(published.text).not.toContain('start on the Classes page');
   });
 
+  it('carries the author directory, and the portrait only an author shows, though no page shows it yet (#4325)', async () => {
+    const PORTRAIT_SVG = '<svg xmlns="http://www.w3.org/2000/svg"><circle id="ana-portrait"/></svg>';
+    const dir = await project(
+      (s) => {
+        s.assets.assets.ana = image('ana', 'Ana', 'static/assets/ana-44444444.svg', PORTRAIT_SVG);
+        return applyOperations(s, [{ type: 'author.create', authorId: 'au_aaaa1111', name: 'Ana Ruiz', avatar: 'ana' }]).state;
+      },
+      (d) => writeFileSync(join(d, 'static/assets/ana-44444444.svg'), PORTRAIT_SVG)
+    );
+    const { c, repo } = await open(dir);
+    await repo.init();
+    expect(await c.preparePublication()).toMatchObject({ ok: true, changed: true });
+    const published = await reachable(repo, PUBLISH_BRANCH);
+    expect(published.paths.has('siteorigin/authors.json')).toBe(true);
+    expect(published.text).toContain('Ana Ruiz');
+    // The portrait's record and its file go together: the directory never names a picture the publication lacks.
+    expect(published.paths.has('static/assets/ana-44444444.svg')).toBe(true);
+    expect([...published.blobs.values()]).toContain(PORTRAIT_SVG);
+  });
+
   it('leaves a deleted draft page and its picture, saved in a version first, unreachable from the publication', async () => {
     const dir = await project();
     // A saved version of the project as it is, the draft and its picture included.
