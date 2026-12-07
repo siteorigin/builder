@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from 'react';
+import { useId, useRef, useState, type ReactNode } from 'react';
 import { Check, ChevronDown } from 'lucide-react';
 import { type ChatMessage } from '@shared/api';
 import { useStore } from '../../store';
@@ -13,6 +13,7 @@ import { Locations } from './Locations';
 import { GeneratedFiles } from './GeneratedFiles';
 import { DeveloperModeOffer, Steps, HandledBy } from './TurnParts';
 import { putRequestBack } from './putBack';
+import { useRevealOnOpen } from './layout';
 
 export function Reply({
   m,
@@ -33,6 +34,8 @@ export function Reply({
   const r = turn.result;
   const [open, setOpen] = useState(false);
   const detailsId = useId();
+  const toggle = useRef<HTMLButtonElement>(null);
+  useRevealOnOpen(open, toggle);
   const steps = m.activities ?? [];
   const { passes } = checksOf(r);
   const locations = storedLocations(r.locations);
@@ -71,7 +74,7 @@ export function Reply({
       )}
       <div className="reply-foot turn-foot">
         {hasDetails ? (
-          <button className="reply-toggle" aria-expanded={open} aria-controls={detailsId} onClick={() => setOpen(!open)}>
+          <button ref={toggle} className="reply-toggle" aria-expanded={open} aria-controls={detailsId} onClick={() => setOpen(!open)}>
             {label}
             <ChevronDown className="caret" aria-hidden="true" />
           </button>

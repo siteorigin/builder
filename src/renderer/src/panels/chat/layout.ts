@@ -1,3 +1,5 @@
+import { createContext, useContext, useLayoutEffect, useRef, type RefObject } from 'react';
+
 /** Pins a question card's question at its top while the card scrolls, as long as it is short enough to leave the answers
  * most of the card (a long one scrolls away with them), and keeps `--question-head` at its height, so a focused answer
  * comes into view below it. A ref for the question's element. */
@@ -19,6 +21,32 @@ export const markScrolled = (e: { currentTarget: HTMLElement }) =>
 
 /** How close to the end of the log counts as being at the end. */
 export const FOLLOW_PX = 48;
+
+/** Brings into view in the log what a turn's disclosure revealed, given the toggle and what it revealed (#4188). */
+export type Reveal = (trigger: HTMLElement, revealed: Element) => void;
+/** The log's reveal, which the AI panel provides around its turns; anywhere else a disclosure opens where it is. */
+export const RevealContext = createContext<Reveal | null>(null);
+
+/** Details the reader opens are brought into view when they opened out of sight, the toggle kept in view (#4188). Only
+ * an opening counts, never the first render. What was revealed is the element the toggle's `aria-controls` names, unless
+ * `revealed` finds it from the toggle. */
+export function useRevealOnOpen(
+  open: boolean,
+  trigger: RefObject<HTMLElement | null>,
+  revealed: (trigger: HTMLElement) => Element | null = (t) => document.getElementById(t.getAttribute('aria-controls') ?? '')
+) {
+  const reveal = useContext(RevealContext);
+  const was = useRef(open);
+  useLayoutEffect(() => {
+    const opened = open && !was.current;
+    was.current = open;
+    const t = trigger.current;
+    if (!opened || !reveal || !t) return;
+    const shown = revealed(t);
+    if (shown) reveal(t, shown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+}
 
 export const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 

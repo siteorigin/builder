@@ -48,7 +48,7 @@ const ENTRY = [
   "  messages.push({ id: 'm_u' + i, role: 'user', text: kind === 'edits' ? 'Rename the site ' + i : 'Question ' + i, time, context: ctx(state, kind === 'edits' ? 'edit' : 'ask'), runId });",
   "  if (kind === 'edits') {",
   "    const summary = 'Renamed the site to Studio ' + i + '.\\n\\n' + long(6);",
-  "    messages.push({ id: 'm_a' + i, role: 'assistant', text: summary, time, runId, model, result: { status: 'completed', summary, changes: [{ label: 'Renamed the site' }], validation: [], checks: [], canUndo: true } });",
+  "    messages.push({ id: 'm_a' + i, role: 'assistant', text: summary, time, runId, model, activities: [{ id: 'a' + i, label: 'Renamed the site', status: 'done', tool: 'set_site' }], result: { status: 'completed', summary, changes: [{ label: 'Renamed the site' }], validation: [], checks: [], canUndo: true } });",
   "    entries.push({ id: 'h_' + i, label: 'AI: Rename the site', source: 'ai', time, revision: i + 2, applied: true, runId });",
   '  } else {',
   "    const summary = 'The answer to question ' + i + '.\\n\\n' + long(i === 3 ? 30 : 4);",
@@ -77,11 +77,13 @@ const ENTRY = [
   "    flushSync(() => applyAiEvent({ runId: 'run_next', conversationId: 'c_f', kind: 'message', message: { id: 'm_next', role: 'assistant', text: '', time, runId: 'run_next' } }));",
   "    flushSync(() => applyAiEvent({ runId: 'run_next', conversationId: 'c_f', kind: 'status', status: 'preparing', mode: 'edit' }));",
   '  },',
-  // Stop and undo: the request ends stopped, its turn says so.
+  // The reply so far, whole.
+  "  stream: (text) => flushSync(() => applyAiEvent({ runId: 'run_next', conversationId: 'c_f', kind: 'text', text })),",
+  // Stop and undo, as main answers it: the request is stopping, then ends stopped, its turn saying so.
   '  stopped: () => {',
-  "    applyAiEvent({ runId: 'run_next', conversationId: 'c_f', kind: 'status', status: 'stopping', mode: 'edit' });",
-  "    applyAiEvent({ runId: 'run_next', conversationId: 'c_f', kind: 'message', message: { id: 'm_next', role: 'assistant', text: 'You stopped this request.', time, runId: 'run_next', result: { status: 'cancelled', summary: 'You stopped this request.', changes: [], validation: [], checks: [], canUndo: false } } });",
-  "    applyAiEvent({ runId: 'run_next', conversationId: '', kind: 'status', status: 'cancelled', mode: 'edit' });",
+  "    flushSync(() => applyAiEvent({ runId: 'run_next', conversationId: 'c_f', kind: 'status', status: 'stopping', mode: 'edit' }));",
+  "    flushSync(() => applyAiEvent({ runId: 'run_next', conversationId: 'c_f', kind: 'message', message: { id: 'm_next', role: 'assistant', text: 'You stopped this request.', time, runId: 'run_next', result: { status: 'cancelled', summary: 'You stopped this request.', changes: [], validation: [], checks: [], canUndo: false } } }));",
+  "    flushSync(() => applyAiEvent({ runId: 'run_next', conversationId: '', kind: 'status', status: 'cancelled', mode: 'edit' }));",
   '  },',
   '  calls: (path) => window.calls.filter((c) => c[0] === path).map((c) => c[1]),',
   '};'
@@ -143,8 +145,8 @@ describe.skipIf(!browserInstalled)('the AI log follows its end and shows what wa
     await browser?.close();
   }, 60_000);
 
-  const open = async (kind: 'edits' | 'answer') => {
-    context = await browser.newContext({ viewport: { width: 1000, height: 800 }, reducedMotion: 'reduce' });
+  const open = async (kind: 'edits' | 'answer', motion: 'reduce' | 'no-preference' = 'reduce') => {
+    context = await browser.newContext({ viewport: { width: 1000, height: 800 }, reducedMotion: motion });
     context.setDefaultTimeout(5_000);
     page = await context.newPage();
     errors = [];
@@ -185,8 +187,7 @@ describe.skipIf(!browserInstalled)('the AI log follows its end and shows what wa
   });
 
   /** Two frames: what a change set going is laid out, observed and scrolled for, and its scroll events are handled. */
-  const frames = () =>
-    page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+  const frames = () => page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
   const standing = () =>
     page.evaluate<Standing>(`(() => {
       const log = document.querySelector('.chat-log');
@@ -235,6 +236,8 @@ describe.skipIf(!browserInstalled)('the AI log follows its end and shows what wa
       expect(await standing()).toEqual({ below: expect.any(Number), jump: false });
       expect((await standing()).below).toBeLessThan(2);
       // Stop and undo: the run strip goes and the turn says it was stopped, and the log is still at its end.
+      await page.getByRole('button', { name: 'Stop and undo' }).click();
+      await expect.poll(() => page.evaluate<number>("so.calls('ai.stop').length")).toBe(1);
       await page.evaluate('so.stopped()');
       await page.locator('.queued-message.held').waitFor();
       await frames();
@@ -272,5 +275,82 @@ describe.skipIf(!browserInstalled)('the AI log follows its end and shows what wa
     await frames();
     expect(await page.evaluate<number>("document.querySelector('.chat-log').scrollTop")).toBe(top);
     expect((await standing()).jump).toBe(true);
+  });
+
+  it('shows the steps opened at the foot of the latest card', async () => {
+    await open('edits');
+    const last = page.locator('[data-message-id="m_a3"]');
+    const toggle = last.getByRole('button', { name: /1 step/ });
+    await toggle.click();
+    await last.locator('.reply-details').waitFor();
+    await frames();
+    expect(inView(await seen('[data-message-id="m_a3"] .reply-details'))).toBe(true);
+    expect(inView(await seen('[data-message-id="m_a3"] .result-body .reply-toggle'))).toBe(true);
+    // All of it fits under the toggle, so the log is still at its end, with nothing to jump to.
+    expect((await standing()).below).toBeLessThan(2);
+    expect((await standing()).jump).toBe(false);
+  });
+
+  it('shows what the turn reported once Before the undo is opened at the end of the log', async () => {
+    await open('edits');
+    const last = page.locator('[data-message-id="m_a3"]');
+    await last.getByRole('button', { name: /Undo turn/ }).click();
+    await page.evaluate('so.undone()');
+    const toggle = last.getByRole('button', { name: 'Before the undo' });
+    await toggle.waitFor();
+    await frames();
+    expect((await standing()).below).toBeLessThan(2);
+    await toggle.click();
+    await last.locator('.result-summary').waitFor();
+    await frames();
+    // The report opens under its toggle, which stays in view, and as much of the report as fits shows.
+    expect(inView(await seen('[data-message-id="m_a3"] .report-toggle'))).toBe(true);
+    const report = await seen('[data-message-id="m_a3"] .result-summary');
+    expect(report.top).toBeGreaterThanOrEqual(report.logTop);
+    expect(report.top).toBeLessThan(report.logBottom - 40);
+  });
+
+  it('keeps a reader who scrolls up while a reply streams where they are', async () => {
+    await open('edits');
+    await page.evaluate("so.started('Check layout spacing')");
+    await page.evaluate("so.stream('Checking the spacing.')");
+    await frames();
+    expect((await standing()).below).toBeLessThan(2);
+    const log = page.locator('.chat-log');
+    const box = await log.boundingBox();
+    await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2);
+    await page.mouse.wheel(0, -200);
+    const scrollTop = () => page.evaluate<number>("document.querySelector('.chat-log').scrollTop");
+    // Wherever the wheel left it, once it has settled.
+    let top = -1;
+    await expect.poll(async () => top === (top = await scrollTop()) && (await standing()).below > 100).toBe(true);
+    // More of the reply, and a turn growing under the reader: they stay where they are, with the way back offered.
+    await page.evaluate(`so.stream('Checking the spacing.\\n\\n' + ${JSON.stringify('A paragraph on the spacing it found. '.repeat(30))})`);
+    await frames();
+    expect(await scrollTop()).toBe(top);
+    expect((await standing()).jump).toBe(true);
+  });
+
+  it('keeps Jump to latest gone through a smooth jump, and lands at the end', async () => {
+    await open('edits', 'no-preference');
+    await page.evaluate("document.querySelector('.chat-log').scrollTop = 0");
+    await page.locator('.chat-jump').waitFor();
+    await page.locator('.chat-jump').click();
+    // Watched every frame until the log lands: the button never comes back on the way down.
+    const watched = await page.evaluate<{ reappeared: boolean; landed: boolean }>(`new Promise((done) => {
+      const log = document.querySelector('.chat-log');
+      let reappeared = false;
+      const start = performance.now();
+      const look = () => {
+        if (document.querySelector('.chat-jump')) reappeared = true;
+        const landed = log.scrollHeight - log.scrollTop - log.clientHeight < 2;
+        if (landed || performance.now() - start > 3000) done({ reappeared, landed });
+        else requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
+    })`);
+    expect(watched).toEqual({ reappeared: false, landed: true });
+    await frames();
+    expect((await standing()).jump).toBe(false);
   });
 });
