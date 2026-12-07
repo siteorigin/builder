@@ -1,0 +1,432 @@
+/**
+ * Packages (#4631) in a real browser: the project's packages and the website's tools, filtered by name, each with
+ * what its own files say and the warnings found in them; the registry asked nothing until the author allows it for
+ * the project; a search's matches with their cautions, an answer to a search since replaced never shown, a failed
+ * lookup tried again; and a match added at the exact version shown.
+ */
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { chromium, type Browser, type Page } from 'playwright';
+import { build, type Rolldown } from 'vite';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import type { PackageRegistryDetails, ProjectPackage } from '@shared/api';
+// Bundled through vite below; imported too, so a change to it selects this test (`vitest --changed`).
+import '../../src/renderer/src/panels/PackagesDialog.tsx?raw';
+
+const browserInstalled = existsSync(chromium.executablePath());
+const SITE = 'http://packages.test';
+const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', path));
+
+const ENTRY = [
+  "import { createElement as h } from 'react';",
+  "import { createRoot } from 'react-dom/client';",
+  "import { flushSync } from 'react-dom';",
+  `import { PackagesDialog } from ${renderer('panels/PackagesDialog')};`,
+  `import { useStore } from ${renderer('store')};`,
+  "flushSync(() => useStore.setState({ screen: 'editor', modal: { kind: 'packages' }, runtime: { state: 'ready' }, settings: { developerMode: true, ai: {} }, providers: [], snapshot: { dir: '/projects/site', workspaceKey: 'w1', revision: 1, conflicts: [], diagnostics: [], readOnly: window.__readOnly ?? null } }));",
+  'window.__modal = () => useStore.getState().modal;',
+  "flushSync(() => createRoot(document.getElementById('root')).render(h(PackagesDialog)));"
+].join('\n');
+
+/**
+ * The preload bridge: the packages as `window.__packages` holds them, the registry as `window.__registry` answers
+ * (each search held while `window.__hold` names it), every call recorded in `window.__calls`.
+ */
+const BRIDGE = `
+  const any = (path) => new Proxy(function () {}, {
+    get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
+    apply: () => any('')
+  });
+  window.__calls = [];
+  window.__held = {};
+  const answers = {
+    packages: async () => {
+      if (window.__listFails && window.__listFails-- > 0) throw new Error('EACCES: permission denied');
+      return { packages: window.__packages, locked: null, registryAllowed: window.__allowed, ownRegistry: false };
+    },
+    changePackage: async (change, opening) => {
+      window.__calls.push(['change', change, opening]);
+      if (window.__change) return window.__change(change);
+      return { ok: true, message: 'Added it.' };
+    },
+    cancelPackageLookups: async (opening) => void window.__calls.push(['cancel', opening]),
+    setPackageRegistryConsent: async (opening, allowed) => {
+      window.__calls.push(['consent', opening, allowed]);
+      if (window.__consentFails) return { ok: false, allowed: window.__allowed, message: 'The setting couldn’t be saved.' };
+      window.__allowed = allowed;
+      return { ok: true, allowed };
+    },
+    searchPackages: async (opening, query) => {
+      window.__calls.push(['search', opening, query]);
+      if (window.__hold === query) await new Promise((r) => (window.__held[query] = r));
+      return window.__registry.search(query);
+    },
+    packageDetails: async (opening, name, version) => {
+      window.__calls.push(['details', opening, name, version]);
+      return window.__registry.details(name, version);
+    }
+  };
+  const project = new Proxy({}, { get: (_, key) => answers[key] ?? any('project.' + String(key)) });
+  const app = new Proxy({}, { get: (_, key) => (key === 'openExternal' ? async (url) => void window.__calls.push(['open', url]) : any('app.' + String(key))) });
+  window.builder = new Proxy({}, { get: (_, key) => (key === 'project' ? project : key === 'app' ? app : key === 'on' ? () => () => {} : key === 'platform' ? 'darwin' : key === 'then' ? undefined : any(String(key))) });
+`;
+
+async function bundle(): Promise<string> {
+  const out = (await build({
+    configFile: false,
+    logLevel: 'silent',
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
+    define: { 'process.env.NODE_ENV': '"development"' },
+    plugins: [
+      {
+        name: 'packages-dialog',
+        enforce: 'pre',
+        resolveId: (id) => (id === '\0entry' ? id : null),
+        load: (id) => (id === '\0entry' ? ENTRY : null)
+      }
+    ],
+    build: {
+      write: false,
+      minify: false,
+      cssCodeSplit: false,
+      rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } }
+    }
+  })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
+  const chunk = (Array.isArray(out) ? out[0] : out).output.find((o) => o.type === 'chunk');
+  if (!chunk || chunk.type !== 'chunk') throw new Error('Packages did not bundle');
+  return chunk.code;
+}
+
+const pkg = (p: Partial<ProjectPackage> & { name: string }): ProjectPackage => ({
+  wanted: '1.0.0',
+  section: 'dependencies',
+  installed: '1.0.0',
+  tool: false,
+  description: null,
+  license: null,
+  homepage: null,
+  repository: null,
+  installScripts: false,
+  warnings: [],
+  ...p
+});
+const PACKAGES: ProjectPackage[] = [
+  pkg({
+    name: 'svelte-charts',
+    wanted: '^1.0.0',
+    installed: '1.2.0',
+    description: 'Charts for Svelte.',
+    license: 'MIT',
+    homepage: 'https://charts.example/',
+    repository: 'https://github.com/a/charts',
+    warnings: [
+      { kind: 'peer', peer: 'svelte', wants: '^4.0.0', installed: '5.59.1' },
+      { kind: 'engines', wants: '>=99', node: '24.11.0' }
+    ]
+  }),
+  pkg({ name: 'zod', wanted: '4.1.0', installed: '4.1.0', description: 'Schema validation', license: 'MIT' }),
+  pkg({ name: 'svelte', wanted: '5.59.1', installed: '5.59.1', tool: true }),
+  pkg({ name: 'vite', wanted: '8.3.8', installed: '8.3.8', tool: true })
+];
+const details = (d: Partial<PackageRegistryDetails> & { name: string }): PackageRegistryDetails => ({
+  version: '1.0.0',
+  description: null,
+  license: 'MIT',
+  homepage: null,
+  repository: null,
+  deprecated: null,
+  created: '2020-01-01T00:00:00.000Z',
+  weeklyDownloads: 100_000,
+  installScripts: false,
+  cautions: [],
+  missing: {},
+  ...d
+});
+
+describe.skipIf(!browserInstalled)('Packages (#4631)', { timeout: 60_000 }, () => {
+  let browser: Browser;
+  let script: string;
+  let page: Page;
+  let errors: string[];
+  const calls = async () => (await page.evaluate('window.__calls')) as unknown[][];
+
+  beforeAll(async () => {
+    [script, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
+  }, 180_000);
+  afterAll(async () => {
+    await browser?.close();
+  }, 60_000);
+  afterEach(async () => {
+    await page.context().close();
+    expect(errors).toEqual([]);
+  });
+
+  /** Packages open, with the registry answering as `registry` (a script) says. */
+  const open = async ({ allowed = false, registry = '{}' }: { allowed?: boolean; registry?: string } = {}) => {
+    page = await (await browser.newContext({ viewport: { width: 1200, height: 900 }, reducedMotion: 'reduce' })).newPage();
+    errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    const globals = `window.__packages = ${JSON.stringify(PACKAGES)}; window.__allowed = ${allowed}; window.__registry = ${registry};`;
+    await page.route(`${SITE}/**`, (route) => {
+      if (new URL(route.request().url()).pathname === '/app.js')
+        return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script });
+      return route.fulfill({
+        contentType: 'text/html; charset=utf-8',
+        body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}${globals}</script><script src="/app.js"></script>`
+      });
+    });
+    await page.goto(`${SITE}/`);
+    await page.getByRole('dialog', { name: 'Packages' }).waitFor();
+    await page.getByRole('list', { name: 'Project packages' }).waitFor();
+  };
+
+  it('lists the project’s packages and the website’s tools, filters them, and shows what each says offline', async () => {
+    await open();
+    const own = page.getByRole('list', { name: 'Project packages' });
+    const tools = page.getByRole('list', { name: 'Website tools' });
+    expect(await own.getByRole('button').allTextContents()).toEqual(['svelte-charts1.2.0 2 warnings', 'zod4.1.0']);
+    expect(await tools.getByRole('button').allTextContents()).toEqual(['svelte5.59.1', 'vite8.3.8']);
+    // The package with warnings is shown first, with what is wrong in words, and asks the registry nothing.
+    const shown = page.locator('.packages-details');
+    expect(await shown.getByRole('heading').textContent()).toBe('svelte-charts');
+    expect(await shown.getByRole('list', { name: 'Warnings' }).getByRole('listitem').allTextContents()).toEqual([
+      'It needs “svelte” ^4.0.0 alongside it, and 5.59.1 is set up.',
+      'It asks for Node.js >=99, and the website tools run on Node.js 24.11.0.'
+    ]);
+    expect(await shown.locator('.packages-facts').textContent()).toBe('Asked for^1.0.0Set up1.2.0LicenseMIT');
+    await shown.getByRole('button', { name: 'Source' }).click();
+    await shown.getByRole('button', { name: 'npm' }).click();
+    expect((await calls()).filter((c) => c[0] === 'open')).toEqual([
+      ['open', 'https://github.com/a/charts'],
+      ['open', 'https://www.npmjs.com/package/svelte-charts']
+    ]);
+    // Filtered by name or description.
+    await page.getByRole('searchbox', { name: 'Filter packages' }).fill('schema');
+    expect(await own.getByRole('button').allTextContents()).toEqual(['zod4.1.0']);
+    expect(await page.locator('.packages-column').textContent()).toContain('No website tools match.');
+    await page.getByRole('searchbox', { name: 'Filter packages' }).fill('VITE');
+    expect(await tools.getByRole('button').allTextContents()).toEqual(['vite8.3.8']);
+    // A website tool is shown, never offered to update or remove.
+    await tools.getByRole('button', { name: /vite/ }).click();
+    expect(await shown.getByRole('heading').textContent()).toBe('vite');
+    expect(await shown.getByRole('button', { name: /Update|Remove/ }).count()).toBe(0);
+    expect((await calls()).some((c) => c[0] === 'details' || c[0] === 'search')).toBe(false);
+  });
+
+  it('asks the registry nothing until it is allowed for the project, then searches it and adds a match at the version shown', async () => {
+    const registry = `{
+      search: (q) => ({ ok: true, value: [
+        { name: 'date-fns', version: '4.1.0', description: 'Dates' },
+        { name: 'datez', version: '0.0.1', description: 'New' }
+      ] }),
+      details: (name, version) => name === 'datez'
+        ? { ok: true, value: ${JSON.stringify(details({ name: 'datez', version: '0.0.1', created: '2026-12-01T00:00:00.000Z', weeklyDownloads: 3, installScripts: true, deprecated: 'Use date-fns', cautions: ['deprecated', 'very-new', 'few-downloads', 'install-scripts'] }))} }
+        : { ok: true, value: ${JSON.stringify(details({ name: 'date-fns', version: '4.1.0', weeklyDownloads: 25_000_000 }))} }
+    }`;
+    await open({ registry });
+    await page.getByRole('button', { name: 'Add package' }).click();
+    // No search box until the author allows it; adding by name stays.
+    expect(await page.getByRole('searchbox', { name: 'Search npm' }).count()).toBe(0);
+    await page.getByLabel('Add by name').waitFor();
+    await page.getByRole('button', { name: 'Allow searching npm for this project' }).click();
+    await page.getByRole('searchbox', { name: 'Search npm' }).fill('date');
+    const results = page.getByRole('list', { name: 'Packages on npm' });
+    await results.locator('[data-result="datez"] .packages-cautions').waitFor();
+    expect(
+      await results.locator('[data-result="datez"]').getByRole('list', { name: 'Cautions' }).getByRole('listitem').allTextContents()
+    ).toEqual([
+      'Deprecated. Use date-fns',
+      'Very new. First published less than 14 days ago.',
+      'Few downloads. Downloaded fewer than 500 times last week.',
+      'Runs install scripts. It asks npm to run scripts as it installs. SiteOrigin Builder blocks install scripts by default, so it may not work as it expects.'
+    ]);
+    await results.locator('[data-result="date-fns"]').getByText('25,000,000 last week').waitFor();
+    expect(await results.locator('[data-result="date-fns"] .packages-cautions').count()).toBe(0);
+    // Cautions never stop a package being added: it is added at the version shown.
+    await results.getByRole('button', { name: 'Add datez 0.0.1' }).click();
+    await page.locator('.packages-result-line', { hasText: 'Added it.' }).waitFor();
+    const made = await calls();
+    expect(made.filter((c) => c[0] === 'consent')).toEqual([['consent', 'w1', true]]);
+    expect(made.filter((c) => c[0] === 'search')).toEqual([['search', 'w1', 'date']]);
+    expect(made.filter((c) => c[0] === 'change')).toEqual([['change', { add: 'datez@0.0.1' }, 'w1']]);
+    // Each match looked up at the version shown.
+    expect(made.filter((c) => c[0] === 'details' && String(c[2]).startsWith('date')).map((c) => c.slice(2))).toEqual([
+      ['date-fns', '4.1.0'],
+      ['datez', '0.0.1']
+    ]);
+  });
+
+  it('never shows the answer to a search since replaced, and tries a failed one again', async () => {
+    const registry = `{
+      failed: 0,
+      search(q) {
+        if (q === 'offline' && !this.failed++) return { ok: false, message: 'The npm registry couldn’t be reached. Check the internet connection, then try again.', retry: true };
+        return { ok: true, value: [{ name: q + '-pkg', version: '1.0.0', description: null }] };
+      },
+      details: (name) => ({ ok: true, value: ${JSON.stringify(details({ name: 'x' }))} })
+    }`;
+    await open({ allowed: true, registry });
+    await page.getByRole('button', { name: 'Add package' }).click();
+    const box = page.getByRole('searchbox', { name: 'Search npm' });
+    await page.evaluate("window.__hold = 'slow'");
+    await box.fill('slow');
+    await page.waitForFunction('!!window.__held.slow');
+    await box.fill('fast');
+    const results = page.getByRole('list', { name: 'Packages on npm' });
+    await results.locator('[data-result="fast-pkg"]').waitFor();
+    await page.evaluate('window.__held.slow()');
+    await page.waitForTimeout(100);
+    expect(await results.locator('[data-result="slow-pkg"]').count()).toBe(0);
+    expect(await results.locator('[data-result]').count()).toBe(1);
+    // Offline: said so, and tried again on asking.
+    await box.fill('offline');
+    await page
+      .getByRole('alert')
+      .getByText(/couldn’t be reached/)
+      .waitFor();
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await results.locator('[data-result="offline-pkg"]').waitFor();
+    // Taken back: the search goes, and the registry is asked nothing more.
+    await page.getByRole('button', { name: 'Stop looking packages up on npm' }).click();
+    await page.getByRole('button', { name: 'Allow searching npm for this project' }).waitFor();
+    expect((await calls()).filter((c) => c[0] === 'consent')).toEqual([['consent', 'w1', false]]);
+  });
+
+  it('looks the package set up up on the registry once allowed, with its downloads', async () => {
+    const registry = `{
+      search: () => ({ ok: true, value: [] }),
+      details: (name, version) => ({ ok: true, value: { ...${JSON.stringify(details({ name: 'svelte-charts', version: '1.2.0', weeklyDownloads: 420 }))}, cautions: ['few-downloads'] } })
+    }`;
+    await open({ allowed: true, registry });
+    const shown = page.locator('.packages-details');
+    await shown.getByText('420 last week').waitFor();
+    expect(await shown.getByRole('list', { name: 'Cautions' }).textContent()).toContain('Few downloads.');
+    expect((await calls()).filter((c) => c[0] === 'details')).toEqual([['details', 'w1', 'svelte-charts', '1.2.0']]);
+  });
+
+  it('takes the registry away at the click: a search still on its way is never shown, and what was asked is stopped', async () => {
+    const registry = `{
+      search: (q) => ({ ok: true, value: [{ name: q + '-pkg', version: '1.0.0', description: null }] }),
+      details: () => ({ ok: true, value: ${JSON.stringify(details({ name: 'x' }))} })
+    }`;
+    await open({ allowed: true, registry });
+    await page.getByRole('button', { name: 'Add package' }).click();
+    await page.evaluate("window.__hold = 'slow'");
+    await page.getByRole('searchbox', { name: 'Search npm' }).fill('slow');
+    await page.waitForFunction('!!window.__held.slow');
+    await page.getByRole('button', { name: 'Stop looking packages up on npm' }).click();
+    // The consent prompt is back at once, before the change is saved.
+    await page.getByRole('button', { name: 'Allow searching npm for this project' }).waitFor();
+    await page.evaluate('window.__held.slow()');
+    await page.waitForTimeout(100);
+    expect(await page.locator('[data-result]').count()).toBe(0);
+    const made = await calls();
+    expect(made.filter((c) => c[0] === 'cancel').length).toBeGreaterThan(0);
+    expect(made.filter((c) => c[0] === 'search')).toEqual([['search', 'w1', 'slow']]);
+    // The package shown before Add was looked up; no match of the search ever was.
+    expect(made.filter((c) => c[0] === 'details').map((c) => c[2])).toEqual(['svelte-charts']);
+  });
+
+  it('keeps a refused name to correct, moves focus to the filter when a removed package’s row goes, and reads a list that failed again', async () => {
+    await open();
+    await page.evaluate(`window.__change = (c) => c.add === 'zod@nope'
+      ? { ok: false, message: '“zod” has no version that matches “nope”.' }
+      : (window.__packages = window.__packages.filter((p) => p.name !== c.remove), { ok: true, message: 'Removed “' + c.remove + '”.' })`);
+    await page.getByRole('button', { name: 'Add package' }).click();
+    const typed = page.getByLabel('Add by name');
+    await typed.fill('zod@nope');
+    await typed.press('Enter');
+    await page.locator('.packages-result-line.failed', { hasText: 'has no version' }).waitFor();
+    expect(await typed.inputValue()).toBe('zod@nope');
+    // Removing the package shown: its row and its Remove go, and focus lands on the filter, never nowhere.
+    await page.getByRole('list', { name: 'Project packages' }).getByRole('button', { name: /^zod/ }).click();
+    await page.locator('.packages-details').getByRole('button', { name: 'Remove' }).click();
+    await page.locator('.packages-result-line', { hasText: 'Removed “zod”.' }).waitFor();
+    await page.waitForFunction("document.activeElement?.getAttribute('aria-label') === 'Filter packages'");
+    expect(await page.getByRole('list', { name: 'Project packages' }).getByRole('button').allTextContents()).toEqual([
+      'svelte-charts1.2.0 2 warnings'
+    ]);
+    // A list that can't be read is said so, never shown as no packages, and read again on asking.
+    await page.context().close();
+    page = await (await browser.newContext()).newPage();
+    errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.route(`${SITE}/**`, (route) =>
+      new URL(route.request().url()).pathname === '/app.js'
+        ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}window.__packages = ${JSON.stringify(PACKAGES)}; window.__allowed = false; window.__listFails = 1;</script><script src="/app.js"></script>`
+          })
+    );
+    await page.goto(`${SITE}/`);
+    await page
+      .getByRole('alert')
+      .getByText(/couldn’t be read: EACCES/)
+      .waitFor();
+    expect(await page.locator('.packages-column').textContent()).not.toMatch(/No packages yet|None\./);
+    await page.getByRole('button', { name: 'Read them again' }).click();
+    await page.getByRole('list', { name: 'Project packages' }).waitFor();
+    expect(await page.getByRole('alert').count()).toBe(0);
+  });
+
+  it('tries one match’s lookup again, and says what the registry couldn’t say', async () => {
+    const registry = `{
+      tries: 0,
+      search: () => ({ ok: true, value: [{ name: 'flaky', version: '1.0.0', description: null }, { name: 'big', version: '2.0.0', description: null }] }),
+      details(name) {
+        if (name === 'big') return { ok: true, value: { ...${JSON.stringify(details({ name: 'big', version: '2.0.0', created: null }))}, missing: { record: 'The npm registry’s record of “big” is larger than Packages reads, so when it was first published is unknown.' } } };
+        if (name !== 'flaky') return { ok: true, value: ${JSON.stringify(details({ name: 'other' }))} };
+        return this.tries++ ? { ok: true, value: ${JSON.stringify(details({ name: 'flaky', weeklyDownloads: 7, cautions: ['few-downloads'] }))} } : { ok: false, message: 'The npm registry took too long to send record of “flaky”. Try again.', retry: true };
+      }
+    }`;
+    await open({ allowed: true, registry });
+    await page.getByRole('button', { name: 'Add package' }).click();
+    await page.getByRole('searchbox', { name: 'Search npm' }).fill('f');
+    const flaky = page.locator('[data-result="flaky"]');
+    await flaky.getByText(/took too long/).waitFor();
+    await flaky.getByRole('button', { name: 'Try again' }).click();
+    await flaky.getByText('Few downloads.', { exact: false }).waitFor();
+    expect(await page.locator('[data-result="big"] .packages-missing').textContent()).toContain('larger than Packages reads');
+  });
+
+  it('never asks again by itself when turning the registry off fails', async () => {
+    const registry = `{
+      search: (q) => ({ ok: true, value: [{ name: q + '-pkg', version: '1.0.0', description: null }] }),
+      details: () => ({ ok: true, value: ${JSON.stringify(details({ name: 'x' }))} })
+    }`;
+    await open({ allowed: true, registry });
+    await page.getByRole('button', { name: 'Add package' }).click();
+    await page.getByRole('searchbox', { name: 'Search npm' }).fill('date');
+    await page.locator('[data-result="date-pkg"]').waitFor();
+    await page.evaluate('window.__consentFails = true');
+    await page.getByRole('button', { name: 'Stop looking packages up on npm' }).click();
+    await page.locator('.packages-result-line.failed', { hasText: 'couldn’t be saved' }).waitFor();
+    // Turned off here though saving failed: nothing is asked until the author allows it again, and the search is forgotten.
+    await page.getByRole('button', { name: 'Allow searching npm for this project' }).waitFor();
+    await page.waitForTimeout(500);
+    expect((await calls()).filter((c) => c[0] === 'search')).toEqual([['search', 'w1', 'date']]);
+    // Nor is the package shown looked up again.
+    await page.getByRole('list', { name: 'Project packages' }).getByRole('button', { name: /^zod/ }).click();
+    await page.locator('.packages-details').getByRole('heading', { name: 'zod' }).waitFor();
+    await page.waitForTimeout(300);
+    expect((await calls()).filter((c) => c[0] === 'details' && c[2] === 'zod')).toEqual([]);
+    expect(await page.locator('.packages-details').getByText('Downloads').count()).toBe(0);
+    // Still on as saved, so turning it off can be tried again from here; this time it saves.
+    await page.evaluate('window.__consentFails = false');
+    await page.locator('.packages-consent-off', { hasText: 'still on for this project' }).waitFor();
+    await page.getByRole('button', { name: 'Stop looking packages up on npm' }).click();
+    await page.waitForFunction('window.__allowed === false');
+    await page.locator('.packages-consent-off', { hasText: 'still on' }).waitFor({ state: 'detached' });
+    // Allowed again: the search box comes back empty.
+    await page.getByRole('button', { name: 'Add package' }).click();
+    await page.getByRole('button', { name: 'Allow searching npm for this project' }).click();
+    expect(await page.getByRole('searchbox', { name: 'Search npm' }).inputValue()).toBe('');
+    // Focus never left nowhere.
+    expect(await page.evaluate('document.activeElement === document.body')).toBe(false);
+  });
+});

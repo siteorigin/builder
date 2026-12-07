@@ -1072,13 +1072,79 @@ export interface ProjectPackage {
   installed: string | null;
   /** One of the website's own tools (Svelte, SvelteKit, Vite), which Packages never changes or removes. */
   tool: boolean;
+  /** What the version set up says of itself (#4631), or null when it is not set up or does not say. */
+  description: string | null;
+  license: string | null;
+  /** Its website and its source code, as `https:` addresses, when the version set up names them. */
+  homepage: string | null;
+  repository: string | null;
+  /** Whether the version set up asks npm to run install scripts, which SiteOrigin Builder never runs. */
+  installScripts: boolean;
+  /** What may stop the version set up working, as far as the project's own files tell (#4631). */
+  warnings: PackageWarning[];
 }
+
+/**
+ * Something about a package set up in the project that may stop it working, found without the network (#4631): a
+ * package it needs alongside it (a peer) missing or at a version it doesn't ask for, or a Node.js it doesn't ask for.
+ */
+export type PackageWarning =
+  { kind: 'peer'; peer: string; wants: string; installed: string | null } | { kind: 'engines'; wants: string; node: string };
 
 /** The open project's npm packages, and why they can't be changed now (null when they can). */
 export interface ProjectPackages {
   packages: ProjectPackage[];
   locked: string | null;
+  /** Whether the author let Packages ask the public npm registry about packages for this project (#4631). */
+  registryAllowed: boolean;
+  /**
+   * Whether the project's npm settings (.npmrc) name a registry of their own, which packages are then added from:
+   * it may have other packages and versions than the public registry Packages searches.
+   */
+  ownRegistry: boolean;
 }
+
+/** A package the public npm registry found for a search (#4631), at its latest version. */
+export interface PackageSearchHit {
+  name: string;
+  version: string;
+  description: string | null;
+}
+
+/**
+ * What to know before adding a package from the registry (#4631), none of which stops it being added: its version is
+ * deprecated, the package was first published less than 14 days ago, it is downloaded fewer than 500 times a week, or
+ * the version runs install scripts (which SiteOrigin Builder never runs).
+ */
+export type PackageCaution = 'deprecated' | 'very-new' | 'few-downloads' | 'install-scripts';
+
+/** What the public npm registry says of a package (#4631), at its latest version or the one asked about. */
+export interface PackageRegistryDetails {
+  name: string;
+  /** The version described, or null when the registry's record of the package couldn't be read. */
+  version: string | null;
+  description: string | null;
+  license: string | null;
+  homepage: string | null;
+  repository: string | null;
+  /** The registry's reason the version is deprecated, or null when it isn't (or couldn't be read). */
+  deprecated: string | null;
+  /** When the package was first published (ISO), or null when unknown. */
+  created: string | null;
+  /** Downloads in the last week, or null when unknown. */
+  weeklyDownloads: number | null;
+  /** Whether the version runs install scripts, or null when unknown. */
+  installScripts: boolean | null;
+  cautions: PackageCaution[];
+  /**
+   * What couldn't be read, so the cautions it would show are unknown: the package's record, its downloads; `retry`
+   * when trying again may bring them.
+   */
+  missing: { record?: string; downloads?: string; retry?: boolean };
+}
+
+/** Why the registry couldn't answer (#4631): `retry` when trying again may help (offline, a timeout, the registry busy). */
+export type RegistryResult<T> = { ok: true; value: T } | { ok: false; message: string; retry: boolean };
 
 /** A change to a project's npm packages: add or update one (`name` or `name@version`), or remove one by name. */
 export type PackageChange = { add: string } | { remove: string };
@@ -4054,6 +4120,20 @@ export interface BuilderApi {
      * website tools up again for them, or with why nothing was changed.
      */
     changePackage(change: PackageChange, opening: string): Promise<{ ok: boolean; message?: string }>;
+    /**
+     * Let Packages ask the public npm registry about packages for the project open as `opening` (#4631), or stop it.
+     * Kept in the app's own settings, never in the project. Settles with whether it is allowed now.
+     */
+    setPackageRegistryConsent(opening: string, allowed: boolean): Promise<{ ok: boolean; allowed: boolean; message?: string }>;
+    /** Packages the public npm registry finds for `query`, for the project open as `opening`, once it is allowed (#4631). */
+    searchPackages(opening: string, query: string): Promise<RegistryResult<PackageSearchHit[]>>;
+    /**
+     * What the public npm registry says of `name` (at `version`, else its latest), for the project open as `opening`,
+     * once it is allowed (#4631).
+     */
+    packageDetails(opening: string, name: string, version?: string): Promise<RegistryResult<PackageRegistryDetails>>;
+    /** Stop what Packages is asking the registry for the project open as `opening` (#4631): its answers are no longer wanted. */
+    cancelPackageLookups(opening: string): Promise<void>;
     readSource(definitionId: string): Promise<{ source: string; hash: string; path: string; editable: boolean }>;
     generatedSource(kind: 'component' | 'page', id: string): Promise<string>;
     restoreGenerated(path: string): Promise<void>;

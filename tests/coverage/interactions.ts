@@ -3067,6 +3067,23 @@ export const INTERACTIONS: Interaction[] = [
     ]
   },
   {
+    id: 'code.packages',
+    area: 'code',
+    intent: 'See the project’s packages and the website tools with their warnings, and find, add, update or remove a package',
+    start: 'A project with packages of its own, Developer mode on',
+    routes: ['command:packages'],
+    outcome:
+      'The Packages dialog lists the packages with offline peer and Node.js warnings and their details, and once the author allows it for the project, searches the npm registry and shows each result’s cautions before it is added at the version shown',
+    scenario: 'Blank starter · unit fixtures',
+    proof: [
+      { test: 'tests/unit/packages-dialog-browser.test.ts', kind: 'unit' },
+      { test: 'tests/unit/project-packages-controller.test.ts', kind: 'unit' },
+      { test: 'tests/unit/package-registry.test.ts', kind: 'unit' },
+      { test: 'tests/unit/project-packages.test.ts', kind: 'unit' }
+    ],
+    gaps: [{ missing: 'No e2e script opens Packages or adds a package in the built app', owner: 'code' }]
+  },
+  {
     id: 'code.source',
     area: 'code',
     intent: 'Read the source of a theme component, or the Svelte a page generates',

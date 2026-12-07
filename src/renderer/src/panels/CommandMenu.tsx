@@ -73,7 +73,8 @@ import {
   ZoomIn,
   ZoomOut,
   Scan,
-  Percent
+  Percent,
+  Package
 } from 'lucide-react';
 import { claimDialogFocus, useDialogFocus, sendCommand } from '../components/ui';
 import { canvasTakesSelection, focusSelection } from '../lib/selection-focus';
@@ -1061,12 +1062,21 @@ export function CommandMenu() {
             {
               id: 'code-workspace',
               label: 'Code workspace…',
-              keywords:
-                'code files editor developer svelte typescript helpers endpoints hooks tests vitest checks vscode cursor packages npm dependencies',
+              keywords: 'code files editor developer svelte typescript helpers endpoints hooks tests vitest checks vscode cursor',
               action: 'Open the code workspace',
               group: 'Project',
               icon: <FileCode2 />,
               run: () => setState({ modal: { kind: 'code-workspace' } })
+            },
+            // The project's npm packages (#4631): listed, checked, looked up on npm and added.
+            {
+              id: 'packages',
+              label: 'Packages…',
+              keywords: 'npm packages dependencies node modules install add update remove registry library libraries peer',
+              action: 'Open Packages',
+              group: 'Project',
+              icon: <Package />,
+              run: () => setState({ modal: { kind: 'packages' } })
             }
           ]
         : []),
