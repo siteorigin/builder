@@ -122,6 +122,7 @@ import { INSPECT_COMPONENT_BUDGET_MS } from '@agent/component-inspection';
 import { discoverLocalContext, listedProblem, listLocalModels, openLocalAdapter, testLocal } from '@agent/local';
 import { CompileCache, compileProject } from './compile';
 import { createCompilePool } from './compile-client';
+import { stopThreadPool } from './thread-client';
 import { checkSvelteSource, codeContractNames, codePropsTaken, componentSources, packagesUsed, projectTokenVars } from './codecheck';
 import { designCalled } from '@generator/index';
 import { normalizeProperties } from '@engine/schema';
@@ -3633,6 +3634,8 @@ app.on('will-quit', () => {
   controller.remote.dispose();
   stopMediaWorker();
   compileWorkers.stop();
+  // Task threads end with the app's process; stopping them first settles every task still waiting on one.
+  stopThreadPool();
   stopPhotoDecoders();
   stopPostReads();
   stopSourceSyncs();

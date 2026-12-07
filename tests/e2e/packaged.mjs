@@ -1,13 +1,13 @@
 // P01: the packaged app creates a project and previews it with no system Node or Git on PATH, makes the starter
 // images' responsive copies in its media worker, and serves the preview with the packaged-only frame policy. It carries
 // its own licence and the generated third-party notices, which Help > Third-Party Notices opens (#823), and its bundled
-// Git writes and reads a versions repository from its own worker (#1152). On macOS its bundle also declares no camera,
-// microphone, audio capture or Bluetooth use. It carries no development theme fixtures (#2336). It ships with its
-// Electron fuses flipped and its app.asar hash embedded, and starts that way (#3871); the rest drives a copy with Node's
-// inspector allowed, which Playwright attaches through (packaged-app.mjs). A photo imported into the project gets its
-// responsive copies, which only the packaged image library's native code can make: the starter's own copies ship
-// ready-made (#3833), so they alone would not show it loads. It ships the starter's tools installed, with this computer's
-// native bindings, and no npm cache (#3827).
+// Git writes and reads a versions repository from its own worker (#1152), and its task threads load their tasks from
+// inside app.asar (#4276). On macOS its bundle also declares no camera, microphone, audio capture or Bluetooth use. It
+// carries no development theme fixtures (#2336). It ships with its Electron fuses flipped and its app.asar hash
+// embedded, and starts that way (#3871); the rest drives a copy with Node's inspector allowed, which Playwright attaches
+// through (packaged-app.mjs). A photo imported into the project gets its responsive copies, which only the packaged
+// image library's native code can make: the starter's own copies ship ready-made (#3833), so they alone would not show
+// it loads. It ships the starter's tools installed, with this computer's native bindings, and no npm cache (#3827).
 // Written for macOS, Windows and Linux. The macOS and Windows release workflows run it against the app they are about
 // to publish, and a failure stops that OS's release (#3877); the local stabilization run takes it on macOS. APP_BIN
 // overrides the executable.
@@ -367,6 +367,75 @@ console.log(JSON.stringify([typeof vite.createServer, compile('<h1>Hi</h1>', { g
     readFileSync(join(gitProject, '.siteorigin', 'versions.git', 'refs', 'heads', 'siteorigin-versions'), 'utf8'),
     `${bundledGit.commit}\n`,
     'the branch is on the disk'
+  );
+
+  // The main process's task threads (#4276): the thread's script, from inside the packaged app, starts with the options
+  // the app gives it, loads a task from its own chunk, takes bytes moved to it and moves them back, and turns down a
+  // task it does not have.
+  const threadTask = await app.evaluate(async ({ app: electronApp }) => {
+    const { Worker } = process.getBuiltinModule('node:worker_threads');
+    const worker = new Worker(`${electronApp.getAppPath()}/out/main/thread-worker.js`, {
+      env: {},
+      execArgv: [],
+      resourceLimits: { maxOldGenerationSizeMb: 128 }
+    });
+    const waiting = new Map();
+    worker.on('message', (m) => waiting.get(m.id)?.(m));
+    // A thread that cannot start says why at once, rather than at the first answer's deadline.
+    const ended = new Promise((_, reject) => {
+      worker.once('error', (e) => reject(new Error(`the task thread failed: ${e?.stack ?? e}`)));
+      worker.once('messageerror', (e) => reject(new Error(`the task thread's answer could not be read: ${e?.stack ?? e}`)));
+      worker.once('exit', (code) => reject(new Error(`the task thread exited (${code})`)));
+    });
+    ended.catch(() => undefined);
+    const ask = async (request, transfer) => {
+      let timer;
+      try {
+        return await Promise.race([
+          ended,
+          new Promise((resolve, reject) => {
+            timer = setTimeout(() => reject(new Error(`the task thread did not answer ${request.task} within 30s`)), 30000);
+            waiting.set(request.id, resolve);
+            worker.postMessage(request, transfer);
+          })
+        ]);
+      } finally {
+        clearTimeout(timer);
+        waiting.delete(request.id);
+      }
+    };
+    try {
+      const sent = new Uint8Array([3, 5, 8]);
+      const reply = await ask({ id: 1, task: 'handshake', input: { bytes: sent } }, [sent.buffer]);
+      // A name that is not exactly a task's, however close to one, finds nothing.
+      const unknown = [];
+      for (const [id, task] of [
+        [2, 'no-such-task'],
+        [3, 'handshake.ts'],
+        [4, '../thread-tasks/handshake']
+      ])
+        unknown.push(await ask({ id, task, input: { bytes: new Uint8Array(1) } }, []));
+      return {
+        detached: sent.byteLength,
+        reply: reply.ok ? { ...reply, output: { ...reply.output, bytes: [...reply.output.bytes] } } : reply,
+        unknown
+      };
+    } finally {
+      await worker.terminate();
+    }
+  });
+  console.log('task thread', threadTask.reply.output?.url);
+  assert.equal(threadTask.detached, 0, 'the bytes sent moved to the thread');
+  assert.deepEqual(
+    { ...threadTask.reply, output: { ...threadTask.reply.output, url: undefined } },
+    { id: 1, ok: true, output: { sum: 16, bytes: [3, 5, 8], url: undefined } },
+    'the task thread answers the handshake'
+  );
+  assert.match(threadTask.reply.output.url, /\/app\.asar\/out\/main\/chunks\/[^/]+\.js$/, 'the task loads from its own chunk in app.asar');
+  assert.deepEqual(
+    threadTask.unknown,
+    [2, 3, 4].map((id) => ({ id, ok: false, code: 'unknown-task' })),
+    'the thread turns down a task it does not have'
   );
 
   // A fresh profile has no npm cache and no store: only the starter's tools shipped with the app can set a first project
