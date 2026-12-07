@@ -34,6 +34,7 @@ import { listThemes, themePinProblem } from '@catalogue/index';
 import { EngineError, instancesOf } from '@engine/tree';
 import { madeRequiredBy } from '@engine/required';
 import { type SourceSyncGrant, sourceSyncRefusal } from '@engine/sources';
+import { type EditorialSyncGrant, editorialSyncRefusal } from '@engine/editorial-sync';
 import { formRoutingChanges, type FormRoutingGrant, formRoutingRefusal, type FormRoutingReview } from '@engine/form-routing';
 import { admits, FormRoutingGrants, reviewed } from './form-routing-grants';
 import { headCodeChange } from '@engine/head-code-review';
@@ -1851,6 +1852,11 @@ export class ProjectSession extends EventEmitter {
       formRouting?: FormRoutingGrant;
       /** The one change an assistant's Shopify tool composed (#3222), once the store was tested or read. */
       shopifyWrite?: ShopifyWriteGrant;
+      /**
+       * A contributor's proposal the host decided to land (#4336): only the main process's editorial service gives it,
+       * and the batch writes the one entry it names and the pictures promoted for it (see editorialSyncRefusal).
+       */
+      editorialSync?: EditorialSyncGrant;
       stillWanted?: () => boolean;
       /**
        * The font library's own import of a family it ships, for an AI run that chose it (#2284): only the main process's
@@ -2044,15 +2050,36 @@ export class ProjectSession extends EventEmitter {
               error: { code: 'SCOPE_MISMATCH', message: 'Only a sync can write a synced collection.', recoverable: false }
             };
           const syncRefusal = opts.sourceSync ? sourceSyncRefusal(ops, opts.sourceSync) : null;
-          // A sync its project stopped wanting while this waited its turn (it is closing) lands nothing.
-          if (opts.sourceSync && opts.stillWanted && !opts.stillWanted())
+          // A sync or an editorial decision its project stopped wanting while this waited its turn (it is closing) lands nothing.
+          if ((opts.sourceSync || opts.editorialSync) && opts.stillWanted && !opts.stillWanted())
             return {
               ok: false,
               revision: this.revision,
-              error: { code: 'CANCELLED', message: 'The sync was stopped.', recoverable: false }
+              error: {
+                code: 'CANCELLED',
+                message: opts.sourceSync ? 'The sync was stopped.' : 'The decision was stopped.',
+                recoverable: false
+              }
             };
           if (syncRefusal)
             return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: syncRefusal, recoverable: false } };
+          // A contributor's proposal lands only as the host's own decision, from the main process: never an AI run's batch,
+          // a guest's, a sync's or steps of an edit, and only the entry and pictures it was granted.
+          if (opts.editorialSync) {
+            const editorial =
+              opts.source !== 'user' ||
+              opts.runId ||
+              opts.asking ||
+              opts.sourceSync ||
+              opts.guest ||
+              opts.guestName ||
+              opts.guard ||
+              opts.steps
+                ? 'Only the host’s decision lands a contributor’s proposal.'
+                : editorialSyncRefusal(this.state, ops, opts.editorialSync);
+            if (editorial)
+              return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: editorial, recoverable: false } };
+          }
           const context = {
             clipboards: this.clipboards,
             codeNames: (source: string) => names.get(source),
