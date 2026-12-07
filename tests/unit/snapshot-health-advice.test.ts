@@ -28,6 +28,8 @@ vi.mock('electron', () => ({
 /** The states each part of validation was worked out for. */
 const cored: ProjectState[] = [];
 const advised: ProjectState[] = [];
+/** While set, the advice cannot be worked out: a check that throws on the project as it is. */
+const failing = { on: false };
 vi.mock('@pipeline/validate', async (load) => {
   const real = await load<typeof import('@pipeline/validate')>();
   return {
@@ -38,6 +40,7 @@ vi.mock('@pipeline/validate', async (load) => {
     },
     adviceValidation: (state: ProjectState, ...rest: unknown[]) => {
       advised.push(state);
+      if (failing.on) throw new Error('A check could not read the project.');
       return real.adviceValidation(state, ...(rest as []));
     }
   };
@@ -60,6 +63,7 @@ beforeEach(() => {
   env.userData = temp('userdata');
 });
 afterEach(async () => {
+  failing.on = false;
   for (const c of controllers.splice(0)) await c.close();
   dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }));
 });
@@ -275,5 +279,65 @@ describe('Project health’s advice and the editor’s copy of an edit (#4292)',
     }
     expect(advised.filter((st) => st === session.state)).toHaveLength(1);
     await settled(c, editor.reader);
+  });
+
+  it('makes an edit whose advice cannot be worked out, sends it, and tries that advice once', async () => {
+    const { c, session, editor } = await openProject();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const before = editor.reader.snapshot!;
+      const from = editor.sent.length;
+      failing.on = true;
+      const r = await c.apply(
+        {
+          operations: [
+            {
+              type: 'instance.setProp',
+              owner: { kind: 'page', id: session.state.site.homePageId },
+              ...textOnHome(session.state),
+              value: 'Words a check cannot read'
+            } as EditOperation
+          ]
+        },
+        { opening: opening(c) }
+      );
+      expect(r.ok).toBe(true);
+      const edited = session.state;
+      for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve));
+      // Sent with the advice shown before.
+      const sent = editor.sent.slice(from).filter((s) => s.state === edited);
+      expect(sent.length).toBeGreaterThan(0);
+      expect(sent[0].snapshot!.state.pages).toBe(editor.reader.snapshot!.state.pages);
+      expect(keys(editor.reader.snapshot)).toEqual(expect.arrayContaining(keys(before)));
+      expect(warn).toHaveBeenCalled();
+      // Tried at once and on its turn, then not again however often the editor is sent the project.
+      const tries = advised.filter((st) => st === edited).length;
+      expect(tries).toBeLessThanOrEqual(2);
+      for (let i = 0; i < 3; i++) c.broadcast();
+      for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve));
+      expect(advised.filter((st) => st === edited)).toHaveLength(tries);
+      // The next change is tried again.
+      failing.on = false;
+      expect(
+        (
+          await c.apply(
+            {
+              operations: [
+                {
+                  type: 'instance.setProp',
+                  owner: { kind: 'page', id: session.state.site.homePageId },
+                  ...textOnHome(session.state),
+                  value: 'Readable again'
+                } as EditOperation
+              ]
+            },
+            { opening: opening(c) }
+          )
+        ).ok
+      ).toBe(true);
+      await settled(c, editor.reader);
+    } finally {
+      warn.mockRestore();
+    }
   });
 });

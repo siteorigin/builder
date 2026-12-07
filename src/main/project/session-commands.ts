@@ -429,6 +429,9 @@ export function problemsOf(session: CommandsHost, state: ProjectState): Diagnost
 /** The advice only Project health shows of `state` (adviceValidation), worked out once. */
 function adviceOf(session: CommandsHost, state: ProjectState): AdviceValidation {
   return session.memo(state, 'advice', (st) => {
+    // The save gate's checks first, as the whole check makes them: each document they keep a part of (a theme's
+    // component, which the advice never reads) is kept before the advice is, and so counts as advised (#4292).
+    session.coreOf(st);
     const advice = adviceValidation(st, session.validation);
     session.validation.advised(st);
     return advice;

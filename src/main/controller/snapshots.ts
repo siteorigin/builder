@@ -180,9 +180,12 @@ export class SnapshotFeed {
       this.forgetAdvice();
       return s.diagnostics();
     }
+    // A state whose advice its turn could not work out waits for the next change, never tried again on each send.
+    const wait = this.adviceWait;
+    const failed = !!wait && !wait.turn && wait.session === s && wait.state === s.state && wait.packs === packsGeneration();
     let ready: AdviceValidation | undefined;
     try {
-      ready = s.adviceReady();
+      if (!failed) ready = s.adviceReady();
     } catch {
       /* worked out again, and said, on the next turn (settleAdvice): the edit is made, and its snapshot is sent */
     }
