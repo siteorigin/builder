@@ -82,7 +82,9 @@ describe('importOffer (#3695)', () => {
     const textless = changed(withPosts, 'posts', { hasBody: false });
     expect(importOffer(textless, { collectionId: null, pages: true })).toEqual({
       formats: ['wordpress', 'static-site'],
-      note: expect.stringMatching(/no text of their own.* A WordPress export’s pages, or a website’s, still come in as pages of the site\.$/),
+      note: expect.stringMatching(
+        /no text of their own.* A WordPress export’s pages, or a website’s, still come in as pages of the site\.$/
+      ),
       refused: false
     });
   });

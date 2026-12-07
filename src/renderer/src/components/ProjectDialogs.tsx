@@ -1282,9 +1282,7 @@ function NewProjectForm({
 }) {
   const openName = useStore((s) => s.snapshot?.state.site.name ?? '');
   const openTheme = useStore((s) => s.snapshot?.state.site.themeId);
-  const [name, setName] = useState(() =>
-    (redesign ? openName : (wordpress?.siteName ?? website?.siteName ?? '')).slice(0, MAX_COPY_NAME)
-  );
+  const [name, setName] = useState(() => (redesign ? openName : (wordpress?.siteName ?? website?.siteName ?? '')).slice(0, MAX_COPY_NAME));
   // What the project starts from, which is only read: the project is never made inside it.
   const source = wordpress?.path ?? website?.path;
   const [parent, setParent] = useState('');

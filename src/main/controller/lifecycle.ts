@@ -928,8 +928,7 @@ export class ProjectLifecycle {
     const inside = source ? await insideSource(dir, source) : null;
     if (inside) return { about: 'location', message: inside };
     const parent = await fs.stat(parentDir).catch(() => null);
-    if (!parent?.isDirectory())
-      return { about: 'location', message: `${parentDir} is no longer there. Choose another folder.` };
+    if (!parent?.isDirectory()) return { about: 'location', message: `${parentDir} is no longer there. Choose another folder.` };
     if (await occupied(dir).catch(() => false))
       return {
         about: 'name',
@@ -944,7 +943,8 @@ export class ProjectLifecycle {
     if (!writable)
       return {
         about: 'location',
-        message: 'SiteOrigin Builder does not have permission to write to that folder. Choose a folder in your projects folder and try again.'
+        message:
+          'SiteOrigin Builder does not have permission to write to that folder. Choose a folder in your projects folder and try again.'
       };
     return null;
   }

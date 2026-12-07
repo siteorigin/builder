@@ -211,7 +211,8 @@ describe.skipIf(!browserInstalled)('New project’s theme switcher (#3756)', { t
     await expect.poll(() => page.locator('#new-project-error').count()).toBe(0);
     expect(await create.isDisabled()).toBe(false);
     // A folder that can't take it is said as the folder's problem, and Create waits for another.
-    const denied = 'SiteOrigin Builder does not have permission to write to that folder. Choose a folder in your projects folder and try again.';
+    const denied =
+      'SiteOrigin Builder does not have permission to write to that folder. Choose a folder in your projects folder and try again.';
     await page.evaluate(`window.__destination = { about: 'location', message: ${JSON.stringify(denied)} }`);
     await page.locator('#new-project-name').fill('Riverside Bakers');
     await expect.poll(() => page.locator('#new-project-error').textContent()).toBe(denied);

@@ -740,7 +740,10 @@ describe('starting a new project from a website folder given to Welcome (#4562)'
     const notes = tmp('so-notes-');
     writeFileSync(join(notes, 'hello.md'), '# Hi');
     answer([notes]);
-    expect(await c.chooseWebsiteFolder()).toEqual({ ok: false, message: expect.stringMatching(/isn’t a website’s folder: it has no index\.html/) });
+    expect(await c.chooseWebsiteFolder()).toEqual({
+      ok: false,
+      message: expect.stringMatching(/isn’t a website’s folder: it has no index\.html/)
+    });
     mkdirSync(join(dir, '_app'));
     answer([dir]);
     expect(await c.chooseWebsiteFolder()).toEqual({ ok: false, message: WEBSITE_FOLDER });

@@ -237,7 +237,8 @@ async function walk(
     }
     progress?.({ phase: 'folder', done: looked });
   }
-  if (over) skipped.push(`Only the first ${MAX_ENTRIES.toLocaleString('en')} files and folders were looked through: the folder holds more.`);
+  if (over)
+    skipped.push(`Only the first ${MAX_ENTRIES.toLocaleString('en')} files and folders were looked through: the folder holds more.`);
   if (deep) skipped.push(`${plural(deep, 'folder', 'folders')} more than ${MAX_DEPTH} levels deep: their pages were not looked for.`);
   return { pages, others, links, over };
 }
@@ -321,7 +322,9 @@ export async function readStaticSite(root: string, pages: RichPages, progress?: 
     total += bytes.length;
     if (total > MAX_EXPORT_BYTES) {
       const rest = chosen.length - i;
-      skipped.push(`${rest === 1 ? f.rel : `${rest} pages, ${f.rel} among them`}: the site’s pages are larger than an import reads at once.`);
+      skipped.push(
+        `${rest === 1 ? f.rel : `${rest} pages, ${f.rel} among them`}: the site’s pages are larger than an import reads at once.`
+      );
       break;
     }
     const { text, notUtf8 } = decodePage(bytes);
@@ -339,8 +342,7 @@ export async function readStaticSite(root: string, pages: RichPages, progress?: 
         if (!stylesheetRefsOf.has(rel)) stylesheetRefsOf.set(rel, new Set());
         stylesheetRefsOf.get(rel)!.add(f.rel);
       }
-    for (const s of files.scripts)
-      if (isLocal(s)) scripts.add(segmentsWithin(f.dir, splitHref(s).path)?.join('/') ?? s);
+    for (const s of files.scripts) if (isLocal(s)) scripts.add(segmentsWithin(f.dir, splitHref(s).path)?.join('/') ?? s);
     const links = linkNotes();
     /** Links named above whose words alone are kept, which the report's count then leaves out. */
     let namedLost = 0;
@@ -527,7 +529,9 @@ async function readSiteFiles(
       `${plural(stylesheets.length, 'stylesheet', 'stylesheets')} (${named(stylesheets.map((s) => s.rel))}): the imported pages take the theme’s design, so ${stylesheets.length === 1 ? 'it isn’t' : 'they aren’t'} applied. ${stylesheets.length === 1 ? 'It is' : 'They are'} kept in Assets, in ${WEBSITE_STYLESHEETS}${fonts.length || pictures.length ? `, and the ${[fonts.length ? 'fonts' : '', pictures.length ? 'pictures' : ''].filter(Boolean).join(' and ')} ${stylesheets.length === 1 ? 'it uses' : 'they use'} are added to Assets` : ''}.`
     );
   if (missing.length)
-    skipped.push(`${plural(missing.length, 'stylesheet', 'stylesheets')} a page links that ${missing.length === 1 ? 'isn’t' : 'aren’t'} in the folder (${named(missing)}).`);
+    skipped.push(
+      `${plural(missing.length, 'stylesheet', 'stylesheets')} a page links that ${missing.length === 1 ? 'isn’t' : 'aren’t'} in the folder (${named(missing)}).`
+    );
   if (missingUses.length)
     skipped.push(
       `${plural(missingUses.length, 'font or picture', 'fonts and pictures')} a stylesheet uses that ${missingUses.length === 1 ? 'isn’t' : 'aren’t'} in the folder, or ${missingUses.length === 1 ? 'is' : 'are'} too large (${named(missingUses)}).`

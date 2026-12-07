@@ -65,10 +65,12 @@ async function read(start: Start): Promise<void> {
   }
   if (!r.ok) {
     // Taken over by another read (Import, asked for meanwhile) rather than refused: read again once the editor is free.
-    if (mine && !r.message && !cancelled && !getState().snapshot?.readOnly)
-      return void setState({ wordpressImport: again(start) });
+    if (mine && !r.message && !cancelled && !getState().snapshot?.readOnly) return void setState({ wordpressImport: again(start) });
     if (mine && r.message)
-      toast(`The project was made, but its ${start.kind === 'static-site' ? 'website folder' : 'WordPress site'} couldn’t be read. ${r.message}`, 'error');
+      toast(
+        `The project was made, but its ${start.kind === 'static-site' ? 'website folder' : 'WordPress site'} couldn’t be read. ${r.message}`,
+        'error'
+      );
     return;
   }
   // Only a WordPress site's review, or a WordPress network's sites to choose from (#3710): the file may have been swapped

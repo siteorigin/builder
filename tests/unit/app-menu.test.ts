@@ -247,8 +247,7 @@ describe('the application menu (#810)', () => {
         const a = actions();
         const find = (state: { projectOpen: boolean; remoteActive?: boolean }) =>
           (
-            appMenuTemplate(p, { ...state, developer: false }, a).find((m) => m.label === 'File')!
-              .submenu as MenuItemConstructorOptions[]
+            appMenuTemplate(p, { ...state, developer: false }, a).find((m) => m.label === 'File')!.submenu as MenuItemConstructorOptions[]
           ).find((i) => i.id === id);
         expect(find({ projectOpen: false }), p).toMatchObject({ label, enabled: true });
         click(find({ projectOpen: false }));

@@ -782,7 +782,10 @@ export class PostsImport {
     const offered = new Set(pending.read.postTypes);
     // A WordPress export's alone has post types to choose; a website's (#4562) is read again for its Home and starter
     // page choices, with none.
-    if ((pending.read.kind !== 'wordpress' && (pending.read.kind !== 'static-site' || postTypes.length)) || postTypes.some((t) => !offered.has(t)))
+    if (
+      (pending.read.kind !== 'wordpress' && (pending.read.kind !== 'static-site' || postTypes.length)) ||
+      postTypes.some((t) => !offered.has(t))
+    )
       return { ok: false, message: 'Those post types can’t be imported.' };
     // The custom fields ticked (#3879), among those the review offered; left out, the ones it brings.
     const fieldsOffered = new Set([...pending.read.customFields, ...pending.read.chosenFields]);
@@ -1591,7 +1594,15 @@ export class PostsImport {
     if (sheets.length) {
       try {
         const bytes = await zipEntries(sheets);
-        const { record, existing } = await importFileBytes(dir, WEBSITE_STYLESHEETS, bytes, ctx.known, ctx.fence(), ctx.stillOpen, ctx.createdAt);
+        const { record, existing } = await importFileBytes(
+          dir,
+          WEBSITE_STYLESHEETS,
+          bytes,
+          ctx.known,
+          ctx.fence(),
+          ctx.stillOpen,
+          ctx.createdAt
+        );
         keep(record, existing, WEBSITE_STYLESHEETS);
       } catch (e) {
         if (!ctx.open()) return null;

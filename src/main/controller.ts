@@ -692,7 +692,11 @@ export class Controller {
     return this.lifecycle.create(opts);
   }
 
-  checkCreateDestination(name: string, parentDir: string, source?: string): Promise<{ about: 'name' | 'location'; message: string } | null> {
+  checkCreateDestination(
+    name: string,
+    parentDir: string,
+    source?: string
+  ): Promise<{ about: 'name' | 'location'; message: string } | null> {
     return this.lifecycle.checkCreateDestination(name, parentDir, source);
   }
 

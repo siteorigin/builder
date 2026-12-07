@@ -76,7 +76,8 @@ const snapshot = (root: string) =>
     })
     .sort();
 
-const words = (body: RichText) => body.map((b) => ('spans' in b ? b.spans.map((s) => s.text).join('') : 'assetId' in b ? `[${b.assetId}]` : ''));
+const words = (body: RichText) =>
+  body.map((b) => ('spans' in b ? b.spans.map((s) => s.text).join('') : 'assetId' in b ? `[${b.assetId}]` : ''));
 const linksOf = (body: RichText) => body.flatMap((b) => ('spans' in b ? b.spans.flatMap((s) => (s.link ? [[s.text, s.link]] : [])) : []));
 
 describe('reading a plain static website (#4562)', () => {
@@ -138,7 +139,9 @@ describe('reading a plain static website (#4562)', () => {
     expect(skipped).toContain('1 stylesheet a page links that isn’t in the folder (css/gone.css).');
     expect(skipped).toContain('images/missing-bg.png');
     expect(skipped).toContain('1 script (js/app.js)');
-    expect(skipped).toContain('2 links lead to a page or file the folder doesn’t have, or outside it (missing.html, ../outside.html): their words are kept without the link.');
+    expect(skipped).toContain(
+      '2 links lead to a page or file the folder doesn’t have, or outside it (missing.html, ../outside.html): their words are kept without the link.'
+    );
     expect(skipped).toContain('1 other file that no page shows or links to (robots.txt): it stays in the folder.');
   });
 

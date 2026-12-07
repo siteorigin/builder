@@ -163,7 +163,10 @@ describe('importing a plain website’s folder through the controller (#4562)', 
     const { c } = await open();
     const parent = temp('parent');
     expect(await c.checkCreateDestination('Riverside', parent, site)).toBeNull();
-    expect(await c.checkCreateDestination('Riverside', site, site)).toMatchObject({ about: 'location', message: expect.stringMatching(/inside/) });
+    expect(await c.checkCreateDestination('Riverside', site, site)).toMatchObject({
+      about: 'location',
+      message: expect.stringMatching(/inside/)
+    });
     expect(await c.checkCreateDestination('Riverside', join(site, 'css'), site)).toMatchObject({ about: 'location' });
     write(parent, 'riverside/x.txt', 'taken');
     expect(await c.checkCreateDestination('Riverside', parent, site)).toMatchObject({
