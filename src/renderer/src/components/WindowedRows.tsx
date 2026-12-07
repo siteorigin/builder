@@ -98,7 +98,8 @@ export function WindowedRows<T extends RowShape>({ blocks, row, keep = [], api, 
   const gapMoved = useRef(false);
   // The first row in the view, its distance from the view's top and the scroll offset, as last seen: kept there when
   // rows above it are added, removed or measured, as the browser's own scroll anchoring would were every row in the page.
-  const anchor = useRef<{ key: string; top: number; scroll: number } | null>(null);
+  // With it, the rows the view showed then.
+  const anchor = useRef<{ key: string; top: number; scroll: number; shown: string[] } | null>(null);
   // Layout passes this frame, and whether one was cut short with work left for the next frame.
   const passes = useRef(0);
   const pending = useRef(false);
@@ -208,7 +209,7 @@ export function WindowedRows<T extends RowShape>({ blocks, row, keep = [], api, 
     return changed;
   };
 
-  /** Note the first row in the view, and how far below the view's top it starts. */
+  /** Note the first row in the view, how far below the view's top it starts, and the rows in the view. */
   const noteAnchor = () => {
     const box = shownBox();
     if (!box) return;
@@ -216,14 +217,18 @@ export function WindowedRows<T extends RowShape>({ blocks, row, keep = [], api, 
     if (box.scrollTop <= 0) return void (anchor.current = null);
     const top = box.getBoundingClientRect().top + box.clientTop;
     const bottom = top + box.clientHeight;
+    let first: { key: string; top: number } | null = null;
+    const shown: string[] = [];
     // In the page's order (a group added above another comes first there), and in the view: a row past a spacer the
     // view is wholly inside is not what the view shows.
     for (const child of own.current?.querySelectorAll<HTMLElement>('[data-row]') ?? []) {
       const r = child.getBoundingClientRect();
       if (r.top >= bottom) break;
-      if (r.bottom > top && r.height) return void (anchor.current = { key: child.dataset.row!, top: r.top - top, scroll: box.scrollTop });
+      if (r.bottom <= top || !r.height) continue;
+      first ??= { key: child.dataset.row!, top: r.top - top };
+      shown.push(child.dataset.row!);
     }
-    anchor.current = null;
+    anchor.current = first && { ...first, scroll: box.scrollTop, shown };
   };
   /** Scroll so the noted row is where it was, when rows above it have changed. A scroll since it was noted (focus, a
    *  row scrolled into view) is where the view was meant to go: left as it is. */
@@ -241,9 +246,10 @@ export function WindowedRows<T extends RowShape>({ blocks, row, keep = [], api, 
     if (Math.abs(delta) >= 1) box.scrollTop += delta;
   };
 
-  /** Whether a row now in the view went past the noted row, from one side of it in `was` (the rows' places before this
-   *  render) to the other: a move made where it shows (Move up or down, a drop), shown as it is. Holding the noted row
-   *  would scroll the moved row, or the rows it passed, out of the view instead. */
+  /** Whether a row the view shows, before this render or now, went past the noted row: from one side of it in `was`
+   *  (the rows' places before this render) to the other. That is a move made where it shows (Move up or down, a drop),
+   *  shown as it is: holding the noted row would scroll the moved row, or the rows it passed, out of the view instead. A
+   *  row moved from out of sight to out of sight (a live edit far away) is not, and the view is held. */
   const movedPast = (was: Map<string, { group: string; index: number }>) => {
     const a = anchor.current;
     const box = shownBox();
@@ -252,13 +258,17 @@ export function WindowedRows<T extends RowShape>({ blocks, row, keep = [], api, 
     const to = a ? at.get(a.key) : undefined;
     const el = to ? groups.current.get(to.group) : undefined;
     if (!a || !box || !from || !to || !el || from.group !== to.group) return false;
+    const crossed = (key: string) => {
+      const p = was.get(key);
+      const q = at.get(key);
+      return key !== a.key && !!p && !!q && p.group === from.group && q.group === to.group && p.index < from.index !== q.index < to.index;
+    };
+    if (a.shown.some(crossed)) return true;
     const top = box.getBoundingClientRect().top + box.clientTop;
     const bottom = top + box.clientHeight;
     for (const child of el.children) {
       const key = (child as HTMLElement).dataset.row;
-      const p = key && key !== a.key ? was.get(key) : undefined;
-      const q = p ? at.get(key!) : undefined;
-      if (!p || !q || p.group !== from.group || p.index < from.index === q.index < to.index) continue;
+      if (!key || !crossed(key)) continue;
       const r = child.getBoundingClientRect();
       if (r.height && r.bottom > top && r.top < bottom) return true;
     }

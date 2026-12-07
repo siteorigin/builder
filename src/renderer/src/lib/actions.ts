@@ -396,6 +396,8 @@ export async function moveSelection(dir: -1 | 1) {
 function showMovedSelection(ref: ElementRef | null, r: (ApplyResult & { workspaceKey: string }) | null, dir: -1 | 1) {
   const now = getState();
   if (!ref || !r?.ok || now.selection !== ref || now.snapshot?.workspaceKey !== r.workspaceKey) return;
+  // A press sent before the one before it landed can ask for the same place again, and change nothing: nothing to show.
+  if (r.changed?.length === 0) return;
   setState({ showMoved: { ref, revision: r.revision, dir } });
 }
 

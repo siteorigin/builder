@@ -438,6 +438,20 @@ describe('sections selected together in Layers', () => {
     expect(getState().showMoved).toEqual({ ref: one, revision: session.revision, dir: 1 });
   });
 
+  it('asks for nothing for a second press sent before the first landed, which asks for the same place (#4169)', async () => {
+    const second = ref(home(), roots()[1]);
+    setState({ selection: second, layerSet: null, showMoved: null });
+    // Both planned on the project as it was: the second sends the section where the first already put it.
+    const first = actions.moveLayers(1);
+    const again = actions.moveLayers(1);
+    await first;
+    expect(getState().showMoved).toMatchObject({ ref: second, dir: 1 });
+    setState({ showMoved: null });
+    await again;
+    expect(roots()[2]).toBe(second.nodeId);
+    expect(getState().showMoved).toBeNull();
+  });
+
   it('asks for nothing when no move happened, or the author picked something else meanwhile', async () => {
     const first = ref(home(), roots()[0]);
     setState({ selection: first, layerSet: null, showMoved: null });
