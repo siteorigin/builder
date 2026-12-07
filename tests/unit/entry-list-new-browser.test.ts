@@ -233,7 +233,9 @@ describe.skipIf(!browserInstalled)('New ‹entry› in Content’s main list (#4
     await release();
     await expect.poll(() => so('open')).toBe('Spring hours and more');
     expect(await titles()).toEqual(['Post 0', 'Post 1', 'Spring hours and more']);
-    expect(await so('drafting')).toBe(0);
+    // The second Enter went on into the new post's text, as typing after Enter does (#1394); once that is saved, nothing is left unsaved.
+    await expect.poll(() => so('drafting')).toBe(0);
+    expect(await page.getByLabel('New post title').count()).toBe(0);
   });
 
   it('keeps a title typed in the main list when the list goes, in the sidebar’s form, until it is sent', async () => {
@@ -290,11 +292,11 @@ describe.skipIf(!browserInstalled)('New ‹entry› in Content’s main list (#4
     await expect.poll(focused).toBe('main: New post title');
     await page.keyboard.type('Open studio');
     await so('set', { contentCollection: 'team' });
-    // Team's list shows: Blog's title is in the sidebar's form, still for Blog.
+    // Team's list shows: the post's title is in the sidebar's form, still for Posts.
     await main().getByRole('button', { name: 'New team member', exact: true }).click();
     await expect
       .poll(() => so<string[]>('toasts'))
-      .toContain('The new post begun in Blog is still open. Create or cancel it, then add a team member.');
+      .toContain('The new post begun in Posts is still open. Create or cancel it, then add a team member.');
     await expect.poll(focused).toBe('sidebar: New post title');
     expect(await page.getByLabel('New post title').inputValue()).toBe('Open studio');
     expect(await main().getByLabel('New team member title').count()).toBe(0);
