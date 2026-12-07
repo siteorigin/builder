@@ -10,10 +10,9 @@
  * applied here: the built website holds bundled packages' code, whose examples the author could not take out.
  */
 import { createHash } from 'node:crypto';
-import { promises as fs } from 'node:fs';
+import { addAbortListener } from 'node:events';
+import { promises as fs, type Stats } from 'node:fs';
 import { isAbsolute, join, relative, sep } from 'node:path';
-import { brotliDecompressSync, gunzipSync } from 'node:zlib';
-import { decodeEntities } from '@shared/html-entities';
 import { holdsSecretValue, MIN_SECRET_LENGTH } from '@shared/sources';
 import {
   HOSTING_OUTCOME_UNKNOWN,
@@ -30,6 +29,21 @@ import { redactSecrets } from '../sources/redact';
 import { opaqueOk } from '../remote/binding';
 import { publicHttpsUrl } from './binding';
 import { nodeServerLayoutProblem } from './node-server-layout';
+import { openRegularFile, readAtMost } from '../regular-file';
+import { ThreadTaskError, type ThreadRun } from '../thread-pool';
+import { dedicatedBytes } from '../thread-protocol';
+import {
+  contentSecret,
+  deployFileWork,
+  isPrecompressed,
+  MAX_UNPACKED,
+  sha1Of,
+  sha256Of,
+  type ContentVerdict,
+  type DeployFileHint,
+  type DeployFileInput,
+  type DeployFileOutput
+} from './deploy-scan';
 import {
   HostingError,
   HostingPermissionRequired,
@@ -67,11 +81,21 @@ export class DeployListError extends Error {
   }
 }
 
-const sha256Of = (bytes: Buffer): string => createHash('sha256').update(bytes).digest('hex');
-const sha1Of = (bytes: Buffer): string => createHash('sha1').update(bytes).digest('hex');
-
 /** The most contents (and, apart, searches found clean) a memo keeps before it starts over: a few websites' files. */
 const MEMO_LIMIT = 4 * MAX_DEPLOY_FILES;
+
+/**
+ * How the files of one listing are searched for one set of secrets (DeployMemo.inspector): the set, and what the memo
+ * knows of which files were found clean of it.
+ */
+export interface DeployInspector {
+  /** The secrets searched for, each once. */
+  readonly values: readonly string[];
+  /** Whether `path` holding the contents `sha256` was found clean of these secrets. */
+  isClean(path: string, sha256: string): boolean;
+  /** `path` was searched: holding `sha256` (null when its name alone refused it), and found clean or not. */
+  searched(path: string, sha256: string | null, clean: boolean): void;
+}
 
 /**
  * What listing a website learnt of the contents it read, so a publish of files listed before, unchanged, neither
@@ -80,48 +104,57 @@ const MEMO_LIMIT = 4 * MAX_DEPLOY_FILES;
  * so a file listed with the same path, SHA-256 and set of secrets as one found to hold none holds none: only that is
  * kept, for one set of secrets at a time, and any other set searches every file again. A file that holds a secret is
  * searched again each time, and refused each time.
+ *
+ * A file is hashed and searched on a task thread (#4285), which learns its SHA-256 only once it has its bytes: so the
+ * memo also keeps the SHA-256 each path held when it was last listed, and hands that thread what it knows of those
+ * contents. A file whose bytes are still those is neither searched nor SHA-1 hashed again.
  */
 export class DeployMemo {
   private readonly sha1s = new Map<string, string>();
+  /** The SHA-256 each path (as it is searched) held when it was last listed. */
+  private readonly lastAt = new Map<string, string>();
   /** Files found to hold none of the secrets `secrets` names, by path and SHA-256. */
   private clean = new Set<string>();
   private secrets = '';
   /** Files searched, rather than known clean already: what a test watches. */
   searched = 0;
 
-  sha1(sha256: string, bytes: Buffer): string {
-    let sha1 = this.sha1s.get(sha256);
-    if (sha1 === undefined) {
-      sha1 = sha1Of(bytes);
-      perf.count('deploy.bytesHashed', bytes.length);
-      if (this.sha1s.size >= MEMO_LIMIT) this.sha1s.clear();
-      this.sha1s.set(sha256, sha1);
-    }
-    return sha1;
+  /** What is known of the contents `path` held when it was last listed, for `inspect`'s secrets; null when nothing. */
+  hint(path: string, inspect?: DeployInspector): DeployFileHint | null {
+    const sha256 = this.lastAt.get(path);
+    if (sha256 === undefined) return null;
+    return { sha256, sha1: this.sha1s.get(sha256) ?? null, clean: inspect?.isClean(path, sha256) ?? false };
+  }
+
+  /** `path` was listed holding the contents `sha256`, whose SHA-1 is `sha1`. */
+  listed(path: string, sha256: string, sha1: string): void {
+    if (this.sha1s.size >= MEMO_LIMIT) this.sha1s.clear();
+    this.sha1s.set(sha256, sha1);
+    if (this.lastAt.size >= MEMO_LIMIT) this.lastAt.clear();
+    this.lastAt.set(path, sha256);
   }
 
   /** How each file is searched for `values`: as secretInFile, unless the same file was found clean of the same set. */
-  inspector(values: readonly string[]): Inspect {
+  inspector(values: readonly string[]): DeployInspector {
     // The set, whatever its order or repeats: secretInFile asks whether the file holds any of them. Taken now, so a set
     // the caller adds to later is never searched under this one's name.
     const set = [...new Set(values)];
     const secrets = createHash('sha256')
       .update(JSON.stringify([...set].sort()))
       .digest('hex');
-    return (path, bytes, sha256) => {
-      if (this.secrets !== secrets) {
-        this.secrets = secrets;
-        this.clean = new Set();
-      }
-      const key = `${sha256}\0${path}`;
-      if (this.clean.has(key)) return null;
-      this.searched++;
-      const why = secretInFile(path, bytes, set);
-      if (why === null) {
+    return {
+      values: set,
+      isClean: (path, sha256) => this.secrets === secrets && this.clean.has(`${sha256}\0${path}`),
+      searched: (path, sha256, clean) => {
+        if (this.secrets !== secrets) {
+          this.secrets = secrets;
+          this.clean = new Set();
+        }
+        this.searched++;
+        if (!clean || sha256 === null) return;
         if (this.clean.size >= MEMO_LIMIT) this.clean.clear();
-        this.clean.add(key);
+        this.clean.add(`${sha256}\0${path}`);
       }
-      return why;
     };
   }
 }
@@ -130,9 +163,175 @@ export class DeployMemo {
 const appMemo = new DeployMemo();
 
 /**
+ * Runs one file's work (deploy-scan.ts deployFileWork): in the app, on the main process's task threads
+ * (thread-client.ts, set by index.ts); otherwise here.
+ */
+export type DeployFileRunner = (run: ThreadRun<DeployFileInput>) => Promise<DeployFileOutput>;
+
+let mainLane: Promise<unknown> = Promise.resolve();
+
+/**
+ * A file's work done on the main process: where there are no task threads (a test), or when they would not take it (too
+ * much for their memory, or a thread that failed). One file at a time, whatever asks, as the listing always read them
+ * here, so a few large files never sit in memory together.
+ */
+const onMainProcess: DeployFileRunner = (run) => {
+  const work = async () => {
+    const signal = run.signal ?? new AbortController().signal;
+    if (signal.aborted) throw signal.reason;
+    const { value } = await run.prepare(signal);
+    if (signal.aborted) throw signal.reason;
+    return deployFileWork(value);
+  };
+  const done = mainLane.then(work, work);
+  mainLane = done.catch(() => undefined);
+  return done;
+};
+
+let fileRunner: DeployFileRunner = onMainProcess;
+
+/** Where each file's work runs from now on: the task threads (index.ts), or null for the main process. */
+export function setDeployFileRunner(runner: DeployFileRunner | null): void {
+  fileRunner = runner ?? onMainProcess;
+}
+
+/** A file's work on the task threads, or on the main process when they would not take it or failed it. */
+async function runFileWork(run: ThreadRun<DeployFileInput>): Promise<DeployFileOutput> {
+  try {
+    return await fileRunner(run);
+  } catch (e) {
+    // The caller's abort, or the file's own failure (it changed, it could not be read) stands; only the threads'
+    // refusal or failure is worked around, the same work done here instead.
+    if (run.signal?.aborted || !(e instanceof ThreadTaskError)) throw e;
+    return onMainProcess(run);
+  }
+}
+
+/** How many files are worked on at once: enough to keep every task thread busy, far fewer than may wait for one. */
+const DEPLOY_WINDOW = 8;
+
+/**
+ * `work` for each of `items`, a few at once, its results in the order of `items`. The first to fail in that order
+ * fails the whole, as one at a time would have: those after it are called off. `signal` cancels it.
+ */
+async function eachInOrder<T, R>(
+  items: readonly T[],
+  signal: AbortSignal | undefined,
+  work: (item: T, signal: AbortSignal) => Promise<R>
+): Promise<R[]> {
+  if (signal?.aborted) throw new DeployListError(HOSTING_CANCELLED);
+  const out: R[] = [];
+  const stop = new AbortController();
+  const listening = signal ? addAbortListener(signal, () => stop.abort(signal.reason)) : null;
+  const running: (Promise<R> | undefined)[] = [];
+  let next = 0;
+  try {
+    for (let i = 0; i < items.length; i++) {
+      for (; next < items.length && next < i + DEPLOY_WINDOW; next++) {
+        const p = work(items[next], stop.signal);
+        // Heard in its turn: a failure after one still running waits for it.
+        p.catch(() => undefined);
+        running[next] = p;
+      }
+      out.push(await running[i]!);
+      running[i] = undefined;
+      if (signal?.aborted) throw new DeployListError(HOSTING_CANCELLED);
+    }
+    return out;
+  } catch (e) {
+    throw signal?.aborted ? new DeployListError(HOSTING_CANCELLED) : e;
+  } finally {
+    stop.abort();
+    listening?.[Symbol.dispose]();
+  }
+}
+
+/** What working on a file holds beside its threads' own memory: its request, its answer, the hash states. */
+const TASK_OVERHEAD = 64 * 1024;
+/** The least a precompressed file is unpacked to on a task thread, however small it is. */
+const MIN_THREAD_UNPACK = 1024 * 1024;
+/** What a precompressed file of `size` bytes is unpacked to at most on a task thread: more is unpacked on main. */
+const threadUnpackLimit = (size: number) => Math.min(MAX_UNPACKED, Math.max(MIN_THREAD_UNPACK, 16 * size));
+
+/**
+ * The most memory a file's work holds (ThreadRun.bytes): its bytes, and when it is searched, its text and that text
+ * with HTML's references read (each up to twice its bytes, as UTF-16), and the same of what it unpacks to (up to
+ * `limit`), with the decoder's own window.
+ */
+function workBytes(path: string, size: number, searched: boolean, limit: number): number {
+  if (!searched) return size + TASK_OVERHEAD;
+  const text = (n: number) => 5 * n;
+  if (!isPrecompressed(path)) return text(size) + TASK_OVERHEAD;
+  return text(size) + text(limit) + (/\.br$/i.test(path) ? 16 : 1) * 1024 * 1024 + TASK_OVERHEAD;
+}
+
+/** Each listed regular file's place on disk and the path it was searched by: what searching it again needs. */
+const listedAt = new WeakMap<DeployFile, { abs: string; shown: string; stat: Stats }>();
+
+const changedError = (path: string) => new DeployListError(`${path} changed after the website was checked, so it was not uploaded.`);
+
+/**
+ * The bytes of the file `abs`, still the plain file it was listed as (`listed`: the same file, of the same size,
+ * reached through no link), read into a buffer of their own to move to a task thread.
+ */
+async function readListed(abs: string, listed: Stats, shown: string): Promise<{ bytes: Uint8Array; length: number; mode: number }> {
+  const opened = await openRegularFile(abs).catch(() => null);
+  if (!opened) throw changedError(shown);
+  try {
+    const { stat, handle } = opened;
+    if (stat.ino !== listed.ino || stat.dev !== listed.dev || stat.size !== listed.size) throw changedError(shown);
+    const read = await readAtMost(handle, listed.size, listed.size);
+    if (!read) throw changedError(shown);
+    // The whole of the buffer read into, as it is moved; the task takes its first `length` bytes.
+    const bytes = read.byteOffset === 0 ? new Uint8Array(read.buffer) : dedicatedBytes(read);
+    return { bytes, length: read.length, mode: stat.mode };
+  } finally {
+    await opened.handle.close().catch(() => undefined);
+  }
+}
+
+const namedMessage = 'A file of the website is named with one of your secrets. Rename it, then publish again.';
+const heldMessage = (path: string) => `${path} holds one of your secrets. Take it out, then publish again.`;
+const tooLargeMessage = (path: string) =>
+  `${path} unpacks to more than ${MAX_UNPACKED / 1024 / 1024} MB, too much to search for your secrets. Remove it, then publish again.`;
+
+/** Why a file whose work found `verdict` cannot be published; null when it can. */
+const refusalOf = (path: string, verdict: ContentVerdict): string | null =>
+  verdict === 'held' ? heldMessage(path) : verdict === 'too-large' ? tooLargeMessage(path) : null;
+
+/**
+ * One file's work, run from its listing's stat: on a task thread unless it would not fit there, its precompressed
+ * contents unpacked there only as far as its size suggests, and again here in full when they unpack to more.
+ */
+async function workOn(
+  abs: string,
+  listed: Stats,
+  shown: string,
+  signal: AbortSignal,
+  input: Omit<DeployFileInput, 'bytes' | 'length' | 'limit' | 'path'>,
+  onRead: (length: number) => void
+): Promise<{ out: DeployFileOutput; mode: number }> {
+  let mode = listed.mode;
+  const run = (limit: number): ThreadRun<DeployFileInput> => ({
+    bytes: workBytes(shown, listed.size, input.values.length > 0, limit),
+    signal,
+    prepare: async () => {
+      const read = await readListed(abs, listed, shown);
+      mode = read.mode;
+      onRead(read.length);
+      return { value: { ...input, bytes: read.bytes, length: read.length, path: shown, limit }, transfer: [read.bytes] };
+    }
+  });
+  const limit = isPrecompressed(shown) ? threadUnpackLimit(listed.size) : MAX_UNPACKED;
+  let out = await runFileWork(run(limit));
+  if (out.verdict === 'too-large' && limit < MAX_UNPACKED) out = await runFileWork(run(MAX_UNPACKED));
+  return { out, mode };
+}
+
+/**
  * Every file of the website built in `root`, sorted by path, each read once to be searched and hashed: a link, or
  * anything else that is not a plain file or folder, stops the list, since what it leads to is no file of the website.
- * `inspect` sees each file's bytes as they are listed, and may refuse the file by returning why.
+ * `inspect` names the secrets each file is searched for, and what is known of which are clean of them.
  */
 export async function deployManifest(root: string, opts: ListOptions = {}): Promise<DeployFile[]> {
   const paths: string[] = [];
@@ -151,49 +350,105 @@ export async function deployManifest(root: string, opts: ListOptions = {}): Prom
   return listedFiles(root, paths, '', opts);
 }
 
-/** Why a file of the website cannot be published (secretInFile), seen with its SHA-256; null when it can. */
-type Inspect = (path: string, bytes: Buffer, sha256: string) => string | null;
-
-/** What the listing has to hand: whether to go on, how each file is searched, and what was learnt of contents before. */
+/** What the listing has to hand: whether to go on, what each file is searched for, and what was learnt of contents before. */
 interface ListOptions {
   signal?: AbortSignal;
-  inspect?: Inspect;
+  inspect?: DeployInspector;
   memo?: DeployMemo;
 }
 
-/** `paths` below `root`, each read once to be searched (by `prefix` + its path) and hashed. */
+/**
+ * `paths` below `root`, each read once to be searched (by `prefix` + its path) and hashed, a few at once on the task
+ * threads; the list is in the order of `paths`, and the first file refused in that order is the one said.
+ */
 async function listedFiles(root: string, paths: readonly string[], prefix: string, opts: ListOptions): Promise<DeployFile[]> {
-  const files: DeployFile[] = [];
-  for (const path of paths) {
-    if (opts.signal?.aborted) throw new DeployListError(HOSTING_CANCELLED);
+  const values = opts.inspect?.values ?? [];
+  return eachInOrder(paths, opts.signal, async (path, signal) => {
     const abs = join(root, ...path.split('/'));
-    const bytes = await fs.readFile(abs);
-    perf.count('deploy.filesRead');
-    perf.count('deploy.bytesRead', bytes.length);
-    const sha256 = sha256Of(bytes);
-    perf.count('deploy.bytesHashed', bytes.length);
-    const refused = opts.inspect?.(prefix + path, bytes, sha256);
+    const shown = prefix + path;
+    const listed = await fs.lstat(abs);
+    if (!listed.isFile()) throw changedError(shown);
+    // Its name first, here: what the engine or the library would make of a secret in it too (holdsSecret).
+    if (values.length && holdsSecret(shown, values)) {
+      opts.inspect!.searched(shown, null, false);
+      throw new DeployListError(namedMessage, 'secret');
+    }
+    const { out, mode } = await workOn(abs, listed, shown, signal, { values, sha1: true, hint: opts.memo?.hint(shown, opts.inspect) ?? null }, (n) => {
+      perf.count('deploy.filesRead');
+      perf.count('deploy.bytesRead', n);
+    });
+    perf.count('deploy.bytesHashed', (out.sha1Hashed ? 2 : 1) * listed.size);
+    perf.count('deploy.bytesSearched', out.searchedBytes);
+    if (out.scanned) opts.inspect!.searched(shown, out.sha256, out.verdict === null);
+    const refused = refusalOf(shown, out.verdict);
     if (refused) throw new DeployListError(refused, 'secret');
-    const mode = (await fs.lstat(abs)).mode;
-    files.push({
+    const sha256 = out.sha256;
+    const sha1 = out.sha1!;
+    opts.memo?.listed(shown, sha256, sha1);
+    const file: DeployFile = {
       path,
-      size: bytes.length,
-      sha1: opts.memo ? opts.memo.sha1(sha256, bytes) : (perf.count('deploy.bytesHashed', bytes.length), sha1Of(bytes)),
+      size: listed.size,
+      sha1,
       sha256,
       ...(mode & 0o111 ? { executable: true as const } : {}),
       read: async () => {
         // Still the plain file that was searched: never a link put there since, nor other bytes.
         const st = await fs.lstat(abs);
-        if (!st.isFile()) throw new DeployListError(`${path} changed after the website was checked, so it was not uploaded.`);
+        if (!st.isFile()) throw changedError(path);
         const now = await fs.readFile(abs);
         perf.count('deploy.uploadReads');
         perf.count('deploy.uploadBytes', now.length);
-        if (sha256Of(now) !== sha256) throw new DeployListError(`${path} changed after the website was checked, so it was not uploaded.`);
+        if (sha256Of(now) !== sha256) throw changedError(path);
         return now;
       }
-    });
-  }
-  return files;
+    };
+    listedAt.set(file, { abs, shown, stat: listed });
+    return file;
+  });
+}
+
+/**
+ * Every file listed searched again for `inspect`'s secrets (a secret saved since they were listed), each as the
+ * upload would send it: still the bytes that were listed, or it is said to have changed. Regular files are searched on
+ * the task threads as they were listed; a server link's path, here.
+ */
+async function searchedAgain(files: readonly DeployFile[], inspect: DeployInspector, signal: AbortSignal): Promise<void> {
+  await eachInOrder(files, signal, async (f, stop) => {
+    const at = listedAt.get(f);
+    const shown = at?.shown ?? linkShown.get(f) ?? f.path;
+    if (holdsSecret(shown, inspect.values)) {
+      inspect.searched(shown, null, false);
+      throw new DeployListError(namedMessage, 'secret');
+    }
+    if (!at) {
+      const why = searchHere(inspect, shown, await f.read(), f.sha256);
+      if (why) throw new DeployListError(why, 'secret');
+      return;
+    }
+    const { out } = await workOn(
+      at.abs,
+      at.stat,
+      shown,
+      stop,
+      { values: inspect.values, sha1: false, hint: { sha256: f.sha256, sha1: null, clean: inspect.isClean(shown, f.sha256) } },
+      (n) => {
+        perf.count('deploy.uploadReads');
+        perf.count('deploy.uploadBytes', n);
+      }
+    );
+    if (out.sha256 !== f.sha256) throw changedError(f.path);
+    if (out.scanned) inspect.searched(shown, out.sha256, out.verdict === null);
+    const refused = refusalOf(shown, out.verdict);
+    if (refused) throw new DeployListError(refused, 'secret');
+  });
+}
+
+/** Why `bytes` at `path` cannot be published, searched here, as secretInFile, unless known clean already. */
+function searchHere(inspect: DeployInspector, path: string, bytes: Buffer, sha256: string): string | null {
+  if (inspect.isClean(path, sha256)) return null;
+  const why = secretInFile(path, bytes, inspect.values);
+  inspect.searched(path, sha256, why === null);
+  return why;
 }
 
 /**
@@ -382,7 +637,7 @@ async function linkedFolders(
       throw refused();
     const bytes = Buffer.from(target, 'utf8');
     const sha256 = sha256Of(bytes);
-    const why = opts.inspect?.(shown, bytes, sha256);
+    const why = opts.inspect ? searchHere(opts.inspect, shown, bytes, sha256) : null;
     if (why) throw new DeployListError(why, 'secret');
     // Where it leads, as a path in the server's folder: steps up, then names down (so it leads where it says on any
     // disk, whatever is on the way), inside the folder, to a folder some of its own listed files are in.
@@ -407,7 +662,7 @@ async function linkedFolders(
       !serverFiles.some((f) => f.startsWith(`${to}/`))
     )
       throw refused();
-    out.push({
+    const file: DeployFile = {
       path,
       size: bytes.length,
       sha1: sha1Of(bytes),
@@ -420,37 +675,15 @@ async function linkedFolders(
           throw new DeployListError(`${shown} changed after the website was checked, so it was not uploaded.`);
         return Buffer.from(target, 'utf8');
       }
-    });
+    };
+    linkShown.set(file, shown);
+    out.push(file);
   }
   return out;
 }
 
-/** The most a compressed file of the website is read to once unpacked, to be searched. */
-const MAX_UNPACKED = 64 * 1024 * 1024;
-
-/** The text in `bytes`, as UTF-8 or as UTF-16 with its byte order mark; null for a file that is not text. */
-function textOf(bytes: Buffer): string | null {
-  if (bytes[0] === 0xff && bytes[1] === 0xfe) return bytes.subarray(2).toString('utf16le');
-  if (bytes[0] === 0xfe && bytes[1] === 0xff)
-    return Buffer.from(bytes.subarray(2, 2 + ((bytes.length - 2) & ~1)))
-      .swap16()
-      .toString('utf16le');
-  return bytes.subarray(0, 8000).includes(0) ? null : bytes.toString('utf8');
-}
-
-/**
- * What a precompressed file of the website (`.gz`, `.br`, as SvelteKit's precompress writes them) holds: null when it
- * is not compressed after all, `too-large` when it unpacks to more than can be searched here.
- */
-function unpacked(path: string, bytes: Buffer): Buffer | 'too-large' | null {
-  try {
-    if (/\.gz$/i.test(path)) return gunzipSync(bytes, { maxOutputLength: MAX_UNPACKED });
-    if (/\.br$/i.test(path)) return brotliDecompressSync(bytes, { maxOutputLength: MAX_UNPACKED });
-  } catch (e) {
-    return (e as NodeJS.ErrnoException).code === 'ERR_BUFFER_TOO_LARGE' ? 'too-large' : null;
-  }
-  return null;
-}
+/** Each server link's path as it was searched: its part's folder and its path in it. */
+const linkShown = new WeakMap<DeployFile, string>();
 
 /**
  * Why a file of the website cannot be published, when it holds one of `values`: in its name, its text (UTF-8 or
@@ -458,20 +691,10 @@ function unpacked(path: string, bytes: Buffer): Buffer | 'too-large' | null {
  */
 export function secretInFile(path: string, bytes: Buffer, values: readonly string[]): string | null {
   if (!values.length) return null;
-  if (holdsSecret(path, values)) return 'A file of the website is named with one of your secrets. Rename it, then publish again.';
-  const held = `${path} holds one of your secrets. Take it out, then publish again.`;
-  const holds = (b: Buffer): boolean => {
-    perf.count('deploy.bytesSearched', b.length);
-    if (values.some((v) => b.includes(v))) return true;
-    const text = textOf(b);
-    return text !== null && (holdsSecretValue(text, values) || (text.includes('&') && holdsSecretValue(decodeEntities(text), values)));
-  };
-  if (holds(bytes)) return held;
-  // One not compressed after all is searched as its raw bytes alone (above); one too large to search is not published.
-  const inner = unpacked(path, bytes);
-  if (inner === 'too-large')
-    return `${path} unpacks to more than ${MAX_UNPACKED / 1024 / 1024} MB, too much to search for your secrets. Remove it, then publish again.`;
-  return inner && holds(inner) ? held : null;
+  if (holdsSecret(path, values)) return namedMessage;
+  const { verdict, searched } = contentSecret(path, bytes, values);
+  perf.count('deploy.bytesSearched', searched);
+  return refusalOf(path, verdict);
 }
 
 /** `v` as a public HTTPS address without its query or fragment, or null when it is none. */
@@ -643,18 +866,13 @@ export async function deployBuilt(opts: DeployBuiltOptions): Promise<DeployBuilt
     const added = checked.secrets.filter((v) => typeof v === 'string' && v.length >= MIN_SECRET_LENGTH && !searched.has(v));
     if (added.length) {
       for (const v of added) if (!values.includes(v)) values.push(v);
-      const inspectAgain = memo.inspector([...searched, ...added]);
       try {
-        for (const f of files) {
-          if (opts.signal.aborted) return cancelled;
-          const refused = inspectAgain(f.path, await f.read(), f.sha256);
-          if (refused) return { ok: false, code: 'secret', message: redact(refused) };
-        }
+        await searchedAgain(files, memo.inspector([...searched, ...added]), opts.signal);
       } catch (e) {
         if (opts.signal.aborted) return cancelled;
         return {
           ok: false,
-          code: 'failed',
+          code: e instanceof DeployListError ? e.code : 'failed',
           message: redact(e instanceof DeployListError ? e.message : `The built website could not be read (${(e as Error).message}).`)
         };
       }
