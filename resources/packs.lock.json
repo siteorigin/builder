@@ -1,9 +1,9 @@
 {
-	"builderThemesCommit": "d499324057b432b6e3671f1ef25db7580eed8f02",
+	"builderThemesCommit": "9d722ba2a4b08fc64e601a435aa419bd2f35407d",
 	"packs": {
 		"foundation": {
 			"version": "0.1.0",
-			"digest": "2e6ddacd360b4a7ef289ed81cbdd1b2d3266ec3b938dfea4bd714889350ecbe7",
+			"digest": "a8cfbf517ebef7fa803e60560dd8e49f366fc6e51b5a42162ad4123a4fc84c9d",
 			"staticHtml": {
 				"hero.centered": {
 					"check": "static",
@@ -177,8 +177,8 @@
 				},
 				"shell.header": {
 					"check": "header",
-					"shipped": "8c5edda36660a95b01c0c30f3a68964840f7093cd5ae55a12c25002c0c042741",
-					"unmarked": "5e8b1191eb48e7cef032ec85eae521fec03a07a7f6a75b0a00eac578d271f173"
+					"shipped": "6158b458a4347c5de2688fb535402cc10d08061fb867e4c02001c18b0ac6e9ca",
+					"unmarked": "01ddd0a60a13a0af5b45a636207de117dd71f1e74795f7f73b198040d7d27ab9"
 				},
 				"logos.strip": {
 					"check": "ticker",
@@ -189,7 +189,7 @@
 		},
 		"foundation-alt": {
 			"version": "0.1.0",
-			"digest": "b824186da14f773b1d63f3d779620d60600079d9913e1214741db22252abc180",
+			"digest": "1c299c3dbd5fe1fb725a5c58c1d04125f87c72a67d156c3f8cc014c431a6c1bc",
 			"staticHtml": {
 				"hero.centered": {
 					"check": "static",
@@ -363,8 +363,8 @@
 				},
 				"shell.header": {
 					"check": "header",
-					"shipped": "8c5edda36660a95b01c0c30f3a68964840f7093cd5ae55a12c25002c0c042741",
-					"unmarked": "5e8b1191eb48e7cef032ec85eae521fec03a07a7f6a75b0a00eac578d271f173"
+					"shipped": "6158b458a4347c5de2688fb535402cc10d08061fb867e4c02001c18b0ac6e9ca",
+					"unmarked": "01ddd0a60a13a0af5b45a636207de117dd71f1e74795f7f73b198040d7d27ab9"
 				},
 				"logos.strip": {
 					"check": "ticker",

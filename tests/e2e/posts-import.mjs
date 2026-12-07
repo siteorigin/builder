@@ -142,7 +142,7 @@ const spring = entries.find((e) => e.slug === 'spring-menu');
 const summer = entries.find((e) => e.slug === 'summer-plans');
 assert.deepEqual([winter.draft, spring.draft, summer.draft], [false, false, true], 'the draft stays a draft');
 assert.equal(winter.publishedAt, '2019-03-01');
-assert.equal(winter.author, 'Sam Baker');
+assert.deepEqual(winter.authors, [{ credit: 'Sam Baker' }]);
 assert.deepEqual(winter.terms, { categories: ['news', 'workshops'], tags: ['bread'] });
 const types = winter.body.map((b) => b.type);
 assert.deepEqual(types, ['p', 'h2', 'ul', 'blockquote', 'image', 'p'], `the text keeps its structure: ${types}`);

@@ -20,7 +20,7 @@ import { BRIEF_FILE } from '@shared/brief';
 import { HANDOVER_FILE } from '@shared/handover-note';
 import { TASKS_FILE } from '@shared/tasks';
 import { PUBLISHED_FILE } from '@shared/published';
-import { AUTHORS_FILE } from '@shared/authors';
+import { AUTHORS_FILE, newAuthorReferencesProblem } from '@shared/authors';
 import type { ApplyResult, ToolErrorCode } from '@shared/ops';
 import type { AiTurnReview, CloudCopy, RestoreVersionResult, TurnLaterChange, VersionReview, VersionsInfo } from '@shared/api';
 import { formatRefusal, isOtherFormat } from '@shared/format';
@@ -1766,7 +1766,7 @@ export async function travel(session: SavedVersionsHost, to: number, checkpointR
           revision: session.revision,
           error: {
             code: 'CONFLICT',
-            message: `Cannot ${direction} "${entry.label}" because ${path} has changed since.`,
+            message: `Cannot ${direction} "${entry.label}" because ${session.docName(path)} has changed since.`,
             recoverable: false
           }
         };
@@ -1892,6 +1892,15 @@ export async function travel(session: SavedVersionsHost, to: number, checkpointR
       revision: session.revision,
       error: { code: 'CONFLICT', message: `Cannot ${direction} ${what}: it ${synced}`, recoverable: false }
     };
+  // Nor one that leaves a post or a collection naming an author the directory no longer has (#4327): a credit written
+  // into a post's file outside the app since, say, to an author this takes away.
+  const unnamed = newAuthorReferencesProblem(session.state, next);
+  if (unnamed)
+    return {
+      ok: false,
+      revision: session.revision,
+      error: { code: 'CONFLICT', message: `Cannot ${direction} ${what}: ${unnamed}`, recoverable: false }
+    };
   const pin = themePinProblem(next);
   if (pin)
     return {
@@ -1910,7 +1919,7 @@ export async function travel(session: SavedVersionsHost, to: number, checkpointR
       revision: session.revision,
       error: {
         code: 'CONFLICT',
-        message: `Cannot ${direction} ${what} yet: ${unloaded} changed outside the app. Try again in a moment.`,
+        message: `Cannot ${direction} ${what} yet: ${session.docName(unloaded)} changed outside the app. Try again in a moment.`,
         recoverable: true
       }
     };
@@ -2431,7 +2440,7 @@ export function revertAiEntry(
         revision: session.revision,
         error: {
           code: 'CONFLICT',
-          message: `Cannot undo “${entry.label}” yet: ${unloaded} changed outside the app. Try again in a moment.`,
+          message: `Cannot undo “${entry.label}” yet: ${session.docName(unloaded)} changed outside the app. Try again in a moment.`,
           recoverable: true
         }
       };
@@ -2485,7 +2494,7 @@ export async function stepVersions(session: SavedVersionsHost, entry: HistoryEnt
 /** A document by what it holds, as the review names it. */
 export function docName(session: SavedVersionsHost, path: string): string {
   const page = path.match(PAGE_DOC)?.[1];
-  if (page) return session.state.pages[page]?.title ?? 'a page';
+  if (page) return session.state.pages[page]?.title || 'a page';
   if (path === `${DOC_DIR}/site.json`) return 'the site settings, header or footer';
   if (path === `${DOC_DIR}/tokens.json` || path === `${DOC_DIR}/theme-lock.json`) return 'the site styles';
   if (path === `${DOC_DIR}/assets.json`) return 'the library';
@@ -2699,6 +2708,10 @@ export async function aiTurnReview(
     syncedDependencyLoss(session.state, next) ??
     sourceIntegrityChange(session.state, next);
   if (synced) return refuse(`Undoing it on its own ${synced}`);
+  // A post it took away, put back crediting an author removed since, or an author it added taken away while a later
+  // post credits them (#4327).
+  const unnamed = newAuthorReferencesProblem(session.state, next);
+  if (unnamed) return problem(unnamed);
   // Anything the project would newly fail, warnings aside: a broken link is as much a reason as a page left out of
   // the page order.
   // A link to a draft is no problem of the project's: only the website export stops on it, and says so.

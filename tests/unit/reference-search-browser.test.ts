@@ -72,7 +72,7 @@ function site(posts: number, link = false): ProjectState {
       title: i === 7 ? 'Why drip lines fail in August' : `Field diary ${i}`,
       publishedAt: `2026-0${(i % 9) + 1}-10`,
       draft: i === 3,
-      ...(i === 5 ? { author: 'Mara Quill' } : {})
+      ...(i === 5 ? { authors: [{ credit: 'Mara Quill' }] } : {})
     });
   ops.push(
     {

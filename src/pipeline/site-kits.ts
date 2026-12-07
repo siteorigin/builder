@@ -26,6 +26,7 @@ import {
 export { kitMedia };
 import { normalizeProp } from '@engine/values';
 import { fail } from '@engine/tree';
+import { danglingAuthorReferences, danglingAuthorsMessage } from '@shared/authors';
 import { OPERATION_SCHEMAS, type EditOperation } from '@shared/ops';
 
 /** A kit's collection or entry as the operation that makes it, read through that operation's schema. */
@@ -195,4 +196,8 @@ export function buildKit(
   }
   s.site.shell.header = placeShell(s, pack, kit, 'header', base);
   s.site.shell.footer = placeShell(s, pack, kit, 'footer', base);
+  // Its posts and collections credit only authors the new site has (#4327), which a kit's operations, applied one at a
+  // time, never check as a batch does.
+  const unnamed = danglingAuthorReferences(s);
+  if (unnamed.length) fail(`Site kit ${kit.name}: ${danglingAuthorsMessage(s, unnamed)}`);
 }

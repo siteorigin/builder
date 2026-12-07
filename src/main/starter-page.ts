@@ -23,6 +23,7 @@ import { dirname, extname, join, posix, relative, isAbsolute, sep } from 'node:p
 import type { AddressInfo } from 'node:net';
 import { pageFile } from '@generator/index';
 import type { ProjectState } from '@shared/types';
+import { HIDE_FRAME_SCROLLBAR_JS } from '@shared/preview-frame';
 import { svelteCompiler } from './lazy-packages';
 // The bridge with every module it imports, as one script, as the preview's server serves it (scripts/browser-bundle.ts).
 import bridgeSource from '../runtime/bridge.client.js?bundle';
@@ -210,7 +211,9 @@ export function appModules(route: string, sources: Iterable<string>): Record<str
 export function starterDocument(appHtml: string, imports: Record<string, string>): string {
   const head = [
     `<script type="importmap">${JSON.stringify({ imports }).replace(/</g, '\\u003c')}</script>`,
-    '<script>document.documentElement.classList.add("so-js");</script>'
+    '<script>document.documentElement.classList.add("so-js");</script>',
+    // Laid out at its window's whole width before its modules run, as the preview's pages are (#4138).
+    `<script>${HIDE_FRAME_SCROLLBAR_JS}</script>`
   ].join('\n');
   return appHtml
     .replace('%sveltekit.head%', head)

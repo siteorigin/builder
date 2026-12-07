@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pencil } from 'lucide-react';
-import { getState, setState, updateRenameLabels, useStore } from '../store';
+import { getState, inPageEditor, setState, updateRenameLabels, useStore } from '../store';
 import { renameLabels } from '../lib/page-navigation';
 import { handOffNoticeFocus } from './ui';
 import './RenameOffer.css';
@@ -8,13 +8,15 @@ import './RenameOffer.css';
 /**
  * After the author renames a page: the labels visitors read that still say its old name (its heading, its menu
  * links), each with a checkbox, to update together or keep. It stays until the author answers, and goes by itself once
- * nothing is left to offer (the labels were changed another way, the rename was undone, the page is gone), or the
- * author leaves the page editor (store.ts). It shows with the notifications, so it is there
- * whichever panel the rename came from, and it never takes focus.
+ * nothing is left to offer (the labels were changed another way, the page renamed again or the rename undone, the page
+ * is gone). It shows only in the page editor: while the author is elsewhere (Site settings, say) it waits out of sight,
+ * still going by itself, and is back with what there is then to offer when they return (#4085). It shows with the
+ * notifications, so it is there whichever panel the rename came from, and it never takes focus.
  */
 export function RenameOffer() {
   const offer = useStore((s) => s.renameOffer);
   const snap = useStore((s) => s.snapshot);
+  const here = useStore(inPageEditor);
   // The author's ticks, by label: a label not in here keeps its preselection.
   const [ticks, setTicks] = useState<ReadonlyMap<string, boolean>>(new Map());
   const [busy, setBusy] = useState(false);
@@ -36,14 +38,14 @@ export function RenameOffer() {
   useEffect(() => {
     if (offer && arrived && !(live && found.length) && getState().renameOffer === offer) setState({ renameOffer: null });
   }, [offer, arrived, live, found.length]);
-  const visible = !!(offer && snap && page && found.length);
+  const visible = !!(here && offer && snap && page && found.length);
   useEffect(() => {
     const el = focusedCard.current;
     if (visible || !el) return;
     focusedCard.current = null;
     if (!document.activeElement || document.activeElement === document.body) handOffNoticeFocus(el);
   }, [visible]);
-  if (!offer || !snap || !page || !found.length) return null;
+  if (!here || !offer || !snap || !page || !found.length) return null;
   const ticked = (key: string, preselect: boolean) => ticks.get(key) ?? preselect;
   const picked = found.filter((l) => ticked(l.key, l.preselect));
   // Labels in the same place (a page linked again and again from the footer) cannot be told apart, so they are one

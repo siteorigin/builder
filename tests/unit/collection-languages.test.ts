@@ -374,6 +374,16 @@ describe('collections and entries linked as translations', () => {
     expect(sw.homes.ar.map((l) => l.link.href)).toEqual(['/']);
     expect(generateProject(s).get(LAYOUT)).toContain('"/ar/news/open-studio"');
   });
+
+  it('marks each language switcher link with the language it leads to and the way it is written (#4161)', () => {
+    const { s } = linked();
+    const sw = languageSwitch(s, new Set())!;
+    expect(sw.routes['/blog/open-studio']).toMatchObject([{ lang: 'ar', dir: 'rtl' }]);
+    // Always its own direction, whatever the page it sits on runs.
+    expect(sw.routes['/ar/news/open-studio']).toMatchObject([{ lang: 'en', dir: 'ltr' }]);
+    expect(sw.homes.ar[0]).toMatchObject({ lang: 'en', dir: 'ltr' });
+    expect(sw.homes.en[0]).toMatchObject({ lang: 'ar', dir: 'rtl' });
+  });
 });
 
 describe('an AI run', () => {

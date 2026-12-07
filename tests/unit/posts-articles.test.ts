@@ -75,7 +75,14 @@ function blog(): ProjectState {
       publishedAt: '2027-03-02',
       draft: false
     },
-    { type: 'entry.create', collectionId: 'posts', entryId: 'en_winter', title: 'Winter hours', publishedAt: '2026-11-14', author: 'Ana' }
+    {
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: 'en_winter',
+      title: 'Winter hours',
+      publishedAt: '2026-11-14',
+      authors: [{ credit: 'Ana' }]
+    }
   );
 }
 
@@ -865,7 +872,7 @@ describe('the Posts list', () => {
         type: 'entry.update',
         collectionId: 'posts',
         entryId: 'en_spring',
-        author: 'Ana',
+        authors: [{ credit: 'Ana' }],
         excerpt: 'Doors open',
         featuredImage: 'img_b',
         publishedAt: '2020-01-02',
@@ -879,7 +886,7 @@ describe('the Posts list', () => {
     expect(copy).toMatchObject({
       title: 'Spring open studio (copy)',
       draft: true,
-      author: 'Ana',
+      authors: [{ credit: 'Ana' }],
       excerpt: 'Doors open',
       featuredImage: 'img_b',
       body: ARTICLE,

@@ -2,6 +2,7 @@ import type { PageDoc, ProjectState, Collection, EntryDoc, SiteRedirect } from '
 import { resolveRedirects } from '@shared/redirects';
 import { isDraftEntry } from '@shared/collections';
 import { liveShell } from './tree';
+import { creditedAuthorIds, projectAuthors } from '@shared/authors';
 
 /** Is the page a draft, left out of the website? The Home page never is, whatever its document says. */
 export function isDraftPage(state: ProjectState, page: PageDoc): boolean {
@@ -68,4 +69,20 @@ export function publishedState(state: ProjectState): ProjectState {
   const { published: _published, ...rest } = state;
   void _published;
   return { ...rest, site, collections, pages: Object.fromEntries(Object.entries(state.pages).filter(([id]) => !drafts.has(id))) };
+}
+
+/**
+ * A published state (`live`, from publishedState) with its author directory as its entries credit it (#4327): an
+ * author only a draft or a collection's default names is no one's byline on the website yet, so neither their profile
+ * nor the portrait only they show is the website's. A publication or a published-only export leaves them out, and a
+ * full export holds that portrait back from its own build, as it does a draft's pictures. `live` itself when every
+ * author is credited, as publishedState keeps the whole directory, for everything else that reads the site as published.
+ */
+export function creditedAuthorsOnly(live: ProjectState): ProjectState {
+  const directory = projectAuthors(live);
+  const credited = creditedAuthorIds(live);
+  if (Object.keys(directory).every((id) => credited.has(id))) return live;
+  const { authors: was, ...rest } = live;
+  const authors = Object.fromEntries(Object.entries(directory).filter(([id]) => credited.has(id)));
+  return { ...rest, ...(was && Object.keys(authors).length ? { authors: { ...was, authors } } : {}) };
 }

@@ -407,11 +407,24 @@ async function keptConnection(socket: string): Promise<{ answer: string; closed:
 const refused = (socket: string) =>
   new Promise<boolean>((resolve) => {
     const c = connect(socket);
+    // On Windows the socket is a named pipe, which outlives its closed server while a connection to it is open: a new
+    // connection then waits for the pipe rather than being refused, so one that is not taken soon counts.
+    const waiting =
+      process.platform === 'win32'
+        ? setTimeout(() => {
+            c.destroy();
+            resolve(true);
+          }, 500)
+        : undefined;
     c.once('connect', () => {
+      clearTimeout(waiting);
       c.destroy();
       resolve(false);
     });
-    c.once('error', (e: NodeJS.ErrnoException) => resolve(e.code === 'ENOENT' || e.code === 'ECONNREFUSED'));
+    c.once('error', (e: NodeJS.ErrnoException) => {
+      clearTimeout(waiting);
+      resolve(e.code === 'ENOENT' || e.code === 'ECONNREFUSED');
+    });
   });
 
 /** Settles within `ms` with whether `p` did. */

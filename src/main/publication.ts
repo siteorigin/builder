@@ -27,11 +27,10 @@ import { basename, dirname, join, sep } from 'node:path';
 import type { ComponentDefinition, NodeTree, ProjectState } from '@shared/types';
 import { holdsSecretValue, isSensitiveName, MIN_SECRET_LENGTH } from '@shared/sources';
 import { keptPublishedAddresses } from '@shared/collections';
-import { authorAvatarIds } from '@shared/authors';
 import { getTheme } from '@catalogue/index';
 import { redirectKey } from '@generator/checks';
 import { webMcpFormFile } from '@generator/index';
-import { publishedState } from '@engine/published-state';
+import { creditedAuthorsOnly, publishedState } from '@engine/published-state';
 import { defFile } from '@shared/component-paths';
 import { runsOnNode } from '@shared/deploy-target';
 import { holdsSecret } from './sources/sync';
@@ -72,6 +71,7 @@ import {
   themeNotice,
   componentThemesNotice,
   noticeFilesIn,
+  portraitFiles,
   writeSamplePicturesNotice,
   uncleanableMessage,
   unusedComponents,
@@ -175,8 +175,9 @@ export function generatedWithSources(projected: ProjectState, live: ProjectState
 /**
  * The project as it is published: the published pages and entries alone (publishedState), every collection detached
  * from its external source as Detach does it (no `sourceId`, no entry's `source`), so its entries read as the site's
- * own and nothing names a connector the publication does not carry; no sources, no brief; and the library without the
- * records `omitted` names (asset IDs none of whose files the website uses).
+ * own and nothing names a connector the publication does not carry; no sources, no brief; the author directory as
+ * its published entries credit it, with no collection's default author for new posts (#4327); and the library without
+ * the records `omitted` names (asset IDs none of whose files the website uses).
  */
 export function publicationState(state: ProjectState): ProjectState {
   // The author's own name for this copy, and the addresses earlier exports delivered, are the project's, not the site's.
@@ -185,7 +186,8 @@ export function publicationState(state: ProjectState): ProjectState {
   void _workingCopyName;
   void _editingMode;
   void _publishPostsLive;
-  const live = publishedState(state);
+  // The author directory as the published site credits it (#4327), the rest staying in the project.
+  const live = creditedAuthorsOnly(publishedState(state));
   // A reference field naming an entry kept back names none: the entry is not in the publication.
   const shown = new Set(Object.values(live.collections ?? {}).flatMap((c) => Object.keys(c.entries)));
   const withheld = new Set(
@@ -195,8 +197,10 @@ export function publicationState(state: ProjectState): ProjectState {
   const unnamed = <T>(v: T): T => (typeof v === 'string' ? ('' as T) : ((v as unknown[]).filter((x) => !withheld.has(x as string)) as T));
   const collections = Object.fromEntries(
     Object.entries(live.collections ?? {}).map(([id, c]) => {
-      const { sourceId: _sourceId, ...settings } = c.settings;
+      // Nor who new posts are credited to (#4327): a setting of the editor's, naming an author no post may credit.
+      const { sourceId: _sourceId, defaultAuthorId: _defaultAuthorId, ...settings } = c.settings;
       void _sourceId;
+      void _defaultAuthorId;
       const refs = Object.entries(settings.fields ?? {}).flatMap(([k, f]) => (f?.type === 'reference' ? [k] : []));
       if (refs.some((k) => named((settings.fields[k] as { default: unknown }).default)))
         settings.fields = Object.fromEntries(
@@ -244,18 +248,6 @@ export function publicationState(state: ProjectState): ProjectState {
   void _sources;
   void _published;
   return { ...rest, manifest, site, collections };
-}
-
-/** The files of the library images the author directory shows as portraits (#4325): each one's original and its copies. */
-function portraitFiles(state: ProjectState): Set<string> {
-  const out = new Set<string>();
-  for (const id of authorAvatarIds(state)) {
-    const a = Object.hasOwn(state.assets.assets, id) ? state.assets.assets[id] : undefined;
-    // Whatever its kind: a record the directory names ships (libraryAsShipped), so its file does too. One that is no
-    // picture (a hand edit) is Project health's to report.
-    if (a) for (const f of [a.file, ...(a.variants ?? []).map((v) => v.file)]) out.add(f);
-  }
-  return out;
 }
 
 /** The text of `state`'s canonical documents other than its library's, where a record in use is named by its ID. */
@@ -692,7 +684,8 @@ export async function projectPublication(dir: string, state: ProjectState): Prom
   const missing = (await missingWebsiteAssets(dir, projected)).filter((m) => m.used);
   if (missing.length) return { ok: false, ...missingAssetsStop(missing), assetId: missing[0].asset.id };
   const credits = await variantCredits(dir, projected);
-  // The author directory goes with the site, so its portraits do too, though no page shows one yet (#4325).
+  // The author directory goes with the site, as the published posts credit it (#4327), so their portraits do too,
+  // though no page shows one yet (#4325); one only a pruned profile showed goes unless the site uses it elsewhere.
   await pruneWebsiteAssets(dir, projected, portraitFiles(projected));
   const photos = await cleanWebsitePhotos(dir, projected, credits);
   const unclean = uncleanableMessage(photos, await cleanWebsiteMedia(dir, projected));

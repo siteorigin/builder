@@ -134,7 +134,12 @@ describe.each(ENGINES)('line reveals in %s', { timeout: 20_000 }, (name, engine)
     });
     await page.goto(SITE, { waitUntil: 'domcontentloaded' });
     if (run) await page.waitForFunction('window.__ready === true');
-    if (!hold) await page.waitForFunction(`document.fonts.check("600 32px Jakarta") && document.fonts.status === 'loaded'`);
+    // Asked from here: with JavaScript off the page runs no animation frames or timers, which waitForFunction polls
+    // with, so a font not ready at its first look would never be asked about again.
+    if (!hold)
+      await expect
+        .poll(() => page.evaluate(`document.fonts.check("600 32px Jakarta") && document.fonts.status === 'loaded'`), { timeout: 15_000 })
+        .toBe(true);
     else await page.waitForFunction(`document.fonts.status === 'loading'`);
     const release = async (settle = true) => {
       released = true;

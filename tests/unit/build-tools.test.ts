@@ -361,30 +361,34 @@ describe('a read-only preview’s copy of the website tools (#3436)', () => {
   };
   const store = () => join(temp('userData'), 'native-binaries');
 
-  it('links the copy’s native modules to the stored ones the project’s own tools link to', async () => {
-    const p = named();
-    const natives = store();
-    await shareNatives(p, natives);
-    const shared = ino(join(p, NATIVE));
-    const fresh = staging();
-    await copyProjectTools(p, fresh, natives);
-    expect(ino(join(fresh, NATIVE))).toBe(shared);
-    expect(readFileSync(join(fresh, NATIVE), 'utf8')).toBe('native module bytes');
-    // Everything else is the copy's own, as it was.
-    expect(ino(join(fresh, 'node_modules/vite/dist/node/index.js'))).not.toBe(ino(join(p, 'node_modules/vite/dist/node/index.js')));
-    // Removing the copy takes its link only: the project's binary is as it was.
-    await removePreviewStage(fresh);
-    expect(existsSync(fresh)).toBe(false);
-    expect(ino(join(p, NATIVE))).toBe(shared);
-    expect(readFileSync(join(p, NATIVE), 'utf8')).toBe('native module bytes');
-    // The build's own copy is still a file of its own.
-    const { take } = oneApp();
-    await settled();
-    const build = staging();
-    await take(p, build);
-    expect(ino(join(build, NATIVE))).not.toBe(shared);
-    expect(lstatSync(join(build, NATIVE)).nlink).toBe(1);
-  });
+  // The store is macOS's alone (nativeStore), and Windows will not rename a link over a read-only file.
+  it.skipIf(process.platform === 'win32')(
+    'links the copy’s native modules to the stored ones the project’s own tools link to',
+    async () => {
+      const p = named();
+      const natives = store();
+      await shareNatives(p, natives);
+      const shared = ino(join(p, NATIVE));
+      const fresh = staging();
+      await copyProjectTools(p, fresh, natives);
+      expect(ino(join(fresh, NATIVE))).toBe(shared);
+      expect(readFileSync(join(fresh, NATIVE), 'utf8')).toBe('native module bytes');
+      // Everything else is the copy's own, as it was.
+      expect(ino(join(fresh, 'node_modules/vite/dist/node/index.js'))).not.toBe(ino(join(p, 'node_modules/vite/dist/node/index.js')));
+      // Removing the copy takes its link only: the project's binary is as it was.
+      await removePreviewStage(fresh);
+      expect(existsSync(fresh)).toBe(false);
+      expect(ino(join(p, NATIVE))).toBe(shared);
+      expect(readFileSync(join(p, NATIVE), 'utf8')).toBe('native module bytes');
+      // The build's own copy is still a file of its own.
+      const { take } = oneApp();
+      await settled();
+      const build = staging();
+      await take(p, build);
+      expect(ino(join(build, NATIVE))).not.toBe(shared);
+      expect(lstatSync(join(build, NATIVE)).nlink).toBe(1);
+    }
+  );
 
   it('stores the copy’s native modules for a project whose own were never shared, and leaves the project’s alone', async () => {
     const p = named();

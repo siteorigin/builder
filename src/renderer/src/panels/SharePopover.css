@@ -309,6 +309,13 @@
     font-size: 12px;
     color: var(--text-2);
   }
+  .share-popover .share-review-link {
+    display: inline;
+    min-height: 0;
+    padding: 0;
+    font-size: inherit;
+    text-decoration: underline;
+  }
   .share-popover .segmented.full button {
     flex: 1 1 0;
     padding: 0 4px;

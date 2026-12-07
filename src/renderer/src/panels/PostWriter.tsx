@@ -1,3 +1,4 @@
+import { entryByline, soleWrittenCredit, writtenCredits } from '@shared/authors';
 import './PostsPanel.css';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import {
@@ -211,13 +212,13 @@ import { PostSearchFields } from './PostSearchFields';
 import { MAX_CAPTION, PostPicturesDialog, placeablePictures, unsaidPictures, type BatchPicture } from './PostPicturesDialog';
 import { EntryValueFields } from './EntryValueFields';
 import { AddCollection } from './AddCollection';
-import { entryNoun, entryNounLower, inSentence, isArticleCollection, isReadOnlyCollection } from '@shared/content';
+import { entriesInSentence, entryNoun, entryNounLower, isArticleCollection, isReadOnlyCollection } from '@shared/content';
 import { EntryList } from './EntryList';
 
 const MAX_EXCERPT = 320;
 /** How long before an action a field's refusal still stops it: the blur its button press caused. */
 const REFUSAL_WINDOW_MS = 1500;
-const MAX_AUTHOR = 80;
+const MAX_AUTHOR = TEXT_LIMITS.entryCredit;
 
 /** A checked write's outcome, as the draft hears it. */
 function draftOutcome(o: CheckedOutcome): DraftSaveOutcome {
@@ -2082,7 +2083,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     const when = websiteUpdate(boundSite(getState()));
     const where = hasDetailPages(collection.settings)
       ? `It ${when.lands}, with every other saved change.`
-      : `Lists of ${inSentence(collection.settings.name)} show it ${when.from}, with every other saved change.`;
+      : `Lists of ${entriesInSentence(collection)} show it ${when.from}, with every other saved change.`;
     sayWebsiteChange(
       draftOn
         ? `Moved to drafts: it comes off the website ${when.at}, with every other saved change.`
@@ -2264,8 +2265,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   const pictureLocked = copyOnly || readOnly || gone;
   const noun = entryNoun(collection);
   const nounLower = entryNounLower(collection);
-  // The collection's own name in a sentence ("lists of case studies"), an acronym ("FAQs") kept as it is.
-  const pluralLower = inSentence(collection.settings.name);
+  // What its entries are called together ("lists of posts" for a Blog, "case studies"), an acronym ("FAQs") kept as it is.
+  const pluralLower = entriesInSentence(collection);
   // Names the form's groups and what describes their fields.
   const groupId = useId();
   // The name emptied while it is being typed: never saved (left empty, the saved one comes back), said under it until
@@ -2441,16 +2442,29 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
         </LockedFields>
       </fieldset>
       {/* data-entry-field: where Go to form lands, for a layout's form that reads this field (see open-destination). */}
+      {/* One name written out is typed here; a byline that credits an author of the site's directory, or several
+          names, reads as its names and is changed with the authors themselves (#4327). */}
       <div data-entry-field="author" style={{ display: 'contents' }}>
-        <Field label="Author">
-          <DraftInput
-            autosave
-            value={entry.author ?? ''}
-            limit={MAX_AUTHOR}
-            placeholder={bodyOn ? 'Who wrote it' : undefined}
-            onCommit={(v) => update({ author: v.trim() || null }, `Change ${nounLower} author`)}
-          />
-        </Field>
+        {/* Keyed apart, so a draft typed in one never carries into the other when the credits change under it. */}
+        {soleWrittenCredit(entry) === null ? (
+          <Field
+            key="credited"
+            label="Author"
+            hint="It credits an author of the site’s author directory or several names, so it is shown here as visitors read it."
+          >
+            <DraftInput value={entryByline(state, entry)} readOnly onCommit={() => undefined} />
+          </Field>
+        ) : (
+          <Field key="written" label="Author">
+            <DraftInput
+              autosave
+              value={soleWrittenCredit(entry) ?? ''}
+              limit={MAX_AUTHOR}
+              placeholder={bodyOn ? 'Who wrote it' : undefined}
+              onCommit={(v) => update({ authors: writtenCredits(v) }, `Change ${nounLower} author`)}
+            />
+          </Field>
+        )}
       </div>
       {!structured && excerptField}
       {/* The image editor's picker: a thumbnail of the one chosen, the library to browse, import or drop, and Remove. */}
@@ -2629,7 +2643,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   // A short scope for the closed details: when, by whom, and what it is filed under. The address is inside.
   const detailsScope = [
     formatCalendarDate(entry.publishedAt, collectionLanguage(state, collection.settings)),
-    entry.author || '',
+    entryByline(state, entry),
     filedUnder.join(', ')
   ]
     .filter(Boolean)

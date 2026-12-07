@@ -23,6 +23,8 @@ export interface PictureStandIn {
   from: string;
   none: string;
   back: string;
+  /** The picker's button while it shows an image that isn't this one's own, naming whose image it will set. */
+  choose?: string;
 }
 
 export interface SharingView {
@@ -69,8 +71,9 @@ export function sharingView(state: ProjectState, page: PageDoc): SharingView {
       ? 'Shown in link previews, and on this page’s card in page lists that follow it.'
       : `${notPicture(shared.imageId) ? 'The file chosen for this page is not an image' : 'The image chosen for this page is no longer in Assets'}, so a shared link to it shows no picture. Choose another image, or ${siteHas ? 'return to the site’s image' : 'remove it'}.`;
   } else if (shared.source === 'site') {
+    // The picker says the image is the site's, so a working one needs no second line.
     imageStatus = shared.image
-      ? 'Using the site’s sharing image'
+      ? null
       : notPicture(shared.imageId)
         ? 'The site’s sharing image is not an image'
         : 'The site’s sharing image is no longer in Assets';
@@ -90,7 +93,8 @@ export function sharingView(state: ProjectState, page: PageDoc): SharingView {
       inherited: siteHas ? siteId : null,
       from: 'The site’s sharing image.',
       none: 'No sharing image',
-      back: siteHas ? 'Use the site’s image' : 'Remove image'
+      back: siteHas ? 'Use the site’s image' : 'Remove image',
+      choose: shared.source === 'site' && shared.image ? 'Choose for this page…' : undefined
     },
     imageNote,
     imageStatus,

@@ -5,7 +5,7 @@
  */
 import { mkdtempSync, promises as fs, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DraftCopy } from '@shared/draft-copies';
 import { createDraftCopies, draftCopyFile, type DraftCopyProject } from '../../src/main/draft-copies';
@@ -38,7 +38,8 @@ describe('the copies kept for a project', () => {
     expect(read).toMatchObject({ copies: [] });
     expect(await first.keep(open!.opening, read!.token, 1, [copy('field:page:p1:title', 'Our story so far')])).toBe(true);
     const file = await draftCopyFile(root, open!.project);
-    expect(statSync(file).mode & 0o777).toBe(0o600);
+    // Windows keeps no such mode: the data folder's own permissions apply there.
+    if (process.platform !== 'win32') expect(statSync(file).mode & 0o777).toBe(0o600);
     expect(await filesIn(projectDir)).toEqual([]);
     // The app killed and opened again: a new store reads the file.
     open = { opening: `${projectDir}#1`, project: { dir: projectDir, projectId: 'p-1' } };
@@ -179,8 +180,8 @@ describe('a file that cannot be read as written', () => {
     const file = await draftCopyFile(root, open!.project);
     await fs.mkdir(root, { recursive: true });
     await fs.writeFile(file, '{ not json');
-    await fs.writeFile(join(root, `.${file.split('/').pop()}.abcdef.tmp`), 'half');
+    await fs.writeFile(join(root, `.${basename(file)}.abcdef.tmp`), 'half');
     expect((await store().list(open!.opening))!.copies).toEqual([]);
-    expect(await filesIn(root)).toEqual([file.split('/').pop()]);
+    expect(await filesIn(root)).toEqual([basename(file)]);
   });
 });

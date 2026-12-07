@@ -1,5 +1,5 @@
 import type { PageDoc, ProjectState } from '@shared/types';
-import { collectionLanguage, languageKey, pageLanguage, siteLanguage } from '@shared/languages';
+import { collectionLanguage, languageDirection, languageKey, pageLanguage, siteLanguage } from '@shared/languages';
 import { siteEntries } from '@shared/collections';
 import { archivePages } from '@shared/archives';
 import { visitorTextLanguage } from '@shared/visitor-text';
@@ -19,6 +19,13 @@ export interface SwitcherLink {
   id: string;
   label: string;
   link: { href: string };
+  /** The language the link leads to, so a reader and a crawler know it (Language of Parts, WCAG 3.1.2). */
+  lang: string;
+  /**
+   * The way that language is written. Always set: the link's name is in that language and the header it sits in
+   * inherits whatever direction the page, the site's override or a shared header gives, so the name says its own.
+   */
+  dir: 'ltr' | 'rtl';
   sub?: false;
 }
 
@@ -103,6 +110,8 @@ export function languageSwitch(
     id: idFor(key),
     label: nativeLanguageName(to.language),
     link: { href: to.route },
+    lang: to.language,
+    dir: languageDirection(to.language),
     sub: false
   });
   /** The links from a page in the language keyed `own`, to `direct` (its versions, by language key) or to Home. */

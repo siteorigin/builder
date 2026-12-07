@@ -243,6 +243,12 @@ describe('addresses exported for a page that has left them some other way (#1382
     expect(kept(s)).toEqual([[`${prefix}team/`, 'pg_services']]);
   });
 
+  it('says an empty address needs one, rather than speaking of "/"', () => {
+    const s = applyOperations(withPage(), [{ type: 'page.create', pageId: 'pg_lookbook', title: 'Lookbook' }]).state;
+    for (const blank of ['', '   ']) expect(planPageAddress(s, 'pg_lookbook', blank)).toEqual({ error: 'A page needs an address.' });
+    expect(planPageAddress(s, 'pg_lookbook', '/')).toEqual({ error: 'Only the Home page can be at "/".' });
+  });
+
   it('is never taken silently by a page moved along with its parent', () => {
     let s = applyOperations(withPage(), [
       { type: 'page.create', pageId: 'pg_lookbook', title: 'Lookbook' },

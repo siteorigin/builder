@@ -138,6 +138,7 @@ export function PostSearchFields({
               value={seo.title ?? ''}
               placeholder={defaultTitle}
               quietCount
+              metered
               limit={TEXT_LIMITS.seoTitle}
               onDirty={on.title}
               onCommit={(v) => change({ kind: 'title', text: v })}
@@ -163,6 +164,7 @@ export function PostSearchFields({
               multiline
               rows={3}
               quietCount
+              metered
               value={seo.description ?? ''}
               limit={TEXT_LIMITS.pageDescription}
               placeholder={entry.excerpt || siteDescription || `Describe this ${noun}`}

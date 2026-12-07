@@ -55,7 +55,7 @@ const ENTRY_FIELDS: Record<string, string[]> = {
       'publishedAt',
       'updatedAt',
       'draft',
-      'author',
+      'authors',
       'excerpt',
       'featuredImage',
       'featuredImageAlt',

@@ -9,6 +9,7 @@
  * settings. Whether a document is on the website is judged on the website as it is exported (`publishedState`), so a
  * draft that holds an address never hides the published entry that gets it.
  */
+import { entryByline } from '@shared/authors';
 import type { AssetRecord, Collection, EntryDoc, EntrySeo, PageDoc, PageSeo, ProjectState } from '@shared/types';
 import { storedCanonical, type ArchiveSeo, type EffectiveSeo, type SeoImageSource, type SeoSubject, type SeoVisibility } from '@shared/seo';
 import { pageSharing } from '@shared/sharing';
@@ -175,7 +176,7 @@ export function entryMetadata(state: ProjectState, collectionId: string, entryId
     imageAlt: imageSource === 'featured' ? featuredPicture(state, entry).alt : libraryAlt(image),
     published: day(entry.publishedAt),
     modified: day(entry.updatedAt),
-    author: text(entry.author).trim(),
+    author: entryByline(state, entry),
     section: entryTermLabels(collection, entry, SECTION_TAXONOMY)[0] ?? '',
     tags,
     draft: isDraftEntry(entry),

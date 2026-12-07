@@ -3,7 +3,7 @@
  * for a find and a status filter, and what it says. Plain functions over the collection, tested without a renderer; the
  * rows and counts are the Content sidebar's own (lib/posts postRows, postCounts), so both lists find the same entries.
  */
-import type { Collection } from '@shared/types';
+import type { Collection, ProjectState } from '@shared/types';
 import { POSTS_COLLECTION_ID } from '@shared/collections';
 import { postCounts, postRows, type PostRow, type PostSort, type PostStatus } from './posts';
 import { entriesCount, entryNounLower, isArticleCollection, isReadOnlyCollection, pluralNoun } from '@shared/content';
@@ -27,25 +27,27 @@ export const entryListSort = (collection: Collection): PostSort => (isArticleCol
 
 /**
  * The collection's entries that match `query` (their title, address, byline, excerpt, text, groupings or fields, as the
- * sidebar's find reads them) and `status`. `collections` are the project's, for the entries a reference field names.
+ * sidebar's find reads them) and `status`. `collections` are the project's, for the entries a reference field names,
+ * and `directory` its author directory, for the names a byline credits.
  */
 export function entryListView(
   collection: Collection,
   query: string,
   status: PostStatus,
-  collections: Record<string, Collection> = {}
+  collections: Record<string, Collection> = {},
+  directory: Pick<ProjectState, 'authors'> = {}
 ): EntryListView {
   const sort = entryListSort(collection);
   const finding = !!query.trim();
   const totals = postCounts(collection);
-  const kept = finding ? postRows(collection, query, sort, {}, collections) : null;
+  const kept = finding ? postRows(collection, query, sort, {}, collections, directory) : null;
   const counts = kept
     ? (() => {
         const drafts = kept.filter((r) => r.draft).length;
         return { all: kept.length, published: kept.length - drafts, drafts };
       })()
     : totals;
-  const rows = kept && status === 'all' ? kept : postRows(collection, query, sort, { status }, collections);
+  const rows = kept && status === 'all' ? kept : postRows(collection, query, sort, { status }, collections, directory);
   return { rows, counts, totals, showStatus: totals.drafts > 0 || status !== 'all', filtered: finding || status !== 'all' };
 }
 
@@ -131,6 +133,17 @@ export const firstEntryLabel = (collection: Collection) =>
   `${collection.settings.id === POSTS_COLLECTION_ID ? 'Write' : 'Add'} the first ${entryNounLower(collection)}`;
 
 /**
+ * Whether an empty collection is one whose entries are made of fields it doesn't have yet: a records collection (not an
+ * article one) with no custom fields, that this person can add entries to and whose entries are made here rather than
+ * synced from a source. Its empty list then says so and offers Collection settings at its Fields beside adding one.
+ */
+export const emptyNeedsFields = (collection: Collection, canAdd: boolean, fromSource: boolean) =>
+  canAdd && !fromSource && !isArticleCollection(collection) && Object.keys(collection.settings.fields ?? {}).length === 0;
+
+/** What an empty collection that has no fields yet says about them. */
+export const NO_FIELDS_NOTE = 'Its entries are made of fields, and it has none yet. Add the fields first, or start with a title alone.';
+
+/**
  * What an empty collection's list says under its heading, or nothing where its first-entry action says it all: the
  * blog's line about what a post is (the sidebar's); for a synced collection or one connected to a source (`fromSource`:
  * before its first sync, too), that its entries come from there, by name (`source`); to a person who can't add one
@@ -140,7 +153,8 @@ export function emptyCollectionNote(
   collection: Collection,
   canAdd = true,
   fromSource = isReadOnlyCollection(collection),
-  source?: string
+  source?: string,
+  host = true
 ): string | null {
   const plural = pluralNoun(entryNounLower(collection));
   if (fromSource)
@@ -148,6 +162,7 @@ export function emptyCollectionNote(
       ? `${plural.replace(/^./, (c) => c.toUpperCase())} come in from ${source} with its first sync.`
       : `These ${plural} come from an outside source, and show here once it syncs.`;
   if (!canAdd) return `${plural.replace(/^./, (c) => c.toUpperCase())} show here once they are added.`;
+  if (host && emptyNeedsFields(collection, canAdd, fromSource)) return NO_FIELDS_NOTE;
   return collection.settings.id === POSTS_COLLECTION_ID
     ? `Write articles, news and updates. Each ${entryNounLower(collection)} gets a page of its own on the site.`
     : null;

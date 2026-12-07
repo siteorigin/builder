@@ -28,6 +28,7 @@ import { openSiteSettings, siteSettingsGroups } from '../lib/site-settings';
 import {
   SEO_KIND_SCOPES,
   archiveOwnDescription,
+  docWords,
   seoCollectionScopes,
   seoDocument,
   seoDocuments,
@@ -96,6 +97,7 @@ export function SeoPanel() {
   const subject = useStore((s) => s.seoSubject);
   const state = snap?.state;
   const groups = useMemo(() => (state ? seoDocuments(state) : []), [state]);
+  const noun = state ? docWords(state) : docWords({ collections: {} } as ProjectState);
   // Where each document stands, as the overview says it, so the list shows it beside each row.
   const rows = state ? seoOverviewOnce(state) : [];
   const { filter } = useSeoFilter();
@@ -146,10 +148,10 @@ export function SeoPanel() {
               <LayoutList aria-hidden="true" />
               <span className="ellipsis">Overview</span>
             </span>
-            <span className="seo-row-meta">{toFix ? `${plural(toFix, 'page or post', 'pages and posts')} to fix` : 'Nothing to fix'}</span>
+            <span className="seo-row-meta">{toFix ? `${plural(toFix, noun.one, noun.many)} to fix` : 'Nothing to fix'}</span>
           </button>
         </div>
-        {filtering && !found && <p className="seo-note">No page or post matches.</p>}
+        {filtering && !found && <p className="seo-note">No {noun.one} matches.</p>}
         {listed.map((g) => (
           <section key={g.id} className="seo-group" aria-labelledby={`seo-group-${g.id}`}>
             <h4 id={`seo-group-${g.id}`} className="seo-group-head">
@@ -448,6 +450,7 @@ function SeoOverview({
   onOpen: (row: SeoOverviewRow) => void;
 }) {
   const all = seoOverviewOnce(state);
+  const noun = docWords(state);
   const problems = useMemo(() => seoOverviewProblems(all), [all]);
   const groups = useMemo(() => seoDocuments(state), [state]);
   const { filter, change } = useSeoFilter();
@@ -470,10 +473,10 @@ function SeoOverview({
     ? rows.length
       ? `${rows.length} of ${all.length} listed`
       : matching && !matching.size
-        ? 'No page or post matches'
+        ? `No ${noun.one} matches`
         : matching
-          ? 'Nothing to fix among the pages and posts that match'
-          : 'No pages or posts need a fix'
+          ? `Nothing to fix among the ${noun.many} that match`
+          : `No ${noun.any} need a fix`
     : restored
       ? `All ${all.length} listed`
       : '';
@@ -513,7 +516,7 @@ function SeoOverview({
     <div className="seo-ov" ref={ref}>
       <div className="seo-ov-head">
         <p className="seo-ov-summary">
-          {plural(all.length, 'page or post', 'pages and posts')}
+          {plural(all.length, noun.one, noun.many)}
           {fixes ? ` · ${fixes} to fix` : ''}
           {notes ? ` · ${notes} worth a look` : ''}
           {!problems.length && all.length ? ' · nothing to fix' : ''}
@@ -535,10 +538,10 @@ function SeoOverview({
         </span>
       </div>
       {rows.length ? (
-        <table className="seo-ov-table" aria-label="Search status of every page and post">
+        <table className="seo-ov-table" aria-label={`Search status of every ${noun.one.replace(' or ', ' and ')}`}>
           <thead>
             <tr>
-              <th scope="col">Page or post</th>
+              <th scope="col">{noun.one === 'page' ? 'Page' : 'Page or post'}</th>
               <th scope="col">Search title</th>
               <th scope="col">Description</th>
               <th scope="col">Sharing image</th>
@@ -594,7 +597,7 @@ function SeoOverview({
             'The site has no pages yet.'
           ) : matching ? (
             <>
-              {matching.size ? 'Nothing to fix among the pages and posts that match.' : 'No page or post matches.'}{' '}
+              {matching.size ? `Nothing to fix among the ${noun.many} that match.` : `No ${noun.one} matches.`}{' '}
               <button
                 type="button"
                 className="link-btn"
@@ -608,11 +611,11 @@ function SeoOverview({
               </button>
             </>
           ) : problemsOnly && excluded ? (
-            'No pages or posts need a fix. Those kept out of search are left out of this list.'
+            `No ${noun.any} need a fix. Those kept out of search are left out of this list.`
           ) : siteNoindex(state.site) ? (
-            'No pages or posts need a fix. Site visibility hides the whole site from search engines until it is turned off.'
+            `No ${noun.any} need a fix. Site visibility hides the whole site from search engines until it is turned off.`
           ) : (
-            'Nothing to fix: every page and post reads well in search results and when shared.'
+            `Nothing to fix: every ${noun.one === 'page' ? 'page' : 'page and post'} reads well in search results and when shared.`
           )}
         </p>
       )}
@@ -868,7 +871,7 @@ function SeoViewDocument({
   const row = useMemo(() => seoOverviewOnce(seen).find((r) => r.key === doc.key), [seen, doc.key]);
   // The page type's own details, as its field checks them: what the overview doesn't rank, said here too, so the
   // all-clear never stands over a Service or Product the page can't describe yet.
-  const findings = [...(row ? docFindings(row) : []), ...(page && row?.listed ? structuredFinding(seen, page) : [])];
+  const findings = [...(row ? docFindings(row, docWords(seen)) : []), ...(page && row?.listed ? structuredFinding(seen, page) : [])];
   const reason =
     row && !row.listed && !doc.draft
       ? row.noindex
@@ -1060,7 +1063,7 @@ function SeoViewArchive({
     [seen, archive, subject]
   );
   const row = useMemo(() => seoOverviewOnce(seen).find((r) => r.key === doc.key), [seen, doc.key]);
-  const findings = row ? docFindings(row) : [];
+  const findings = row ? docFindings(row, docWords(seen)) : [];
   const noAddress = !publicUrl(seen.site);
   // As a document: one search engines can't list (a term's archive asked to be left out) isn't "clear", it is left out.
   // Nor is one on a site hidden from search engines as a whole (Site visibility), whose pages all say noindex.
@@ -1287,7 +1290,7 @@ const FINDING_FIELDS: Partial<Record<SeoOverviewProblem, FindingField>> = {
 };
 
 /** A document's findings in full sentences, the ones that count in search results first, each with the field that fixes it. */
-function docFindings(r: SeoOverviewRow): Array<{ tone: 'warn' | 'note'; label: string; field?: FindingField }> {
+function docFindings(r: SeoOverviewRow, noun: { one: string; many: string }): Array<{ tone: 'warn' | 'note'; label: string; field?: FindingField }> {
   // Amber only for what counts in search results now: anything a document search engines can't list would need is a
   // note, Home hidden aside, which is the problem itself.
   const tone = (p: SeoOverviewProblem) => (p === 'home-hidden' ? 'warn' : !r.listed || !WARNING_PROBLEMS.has(p) ? 'note' : 'warn');
@@ -1298,7 +1301,7 @@ function docFindings(r: SeoOverviewRow): Array<{ tone: 'warn' | 'note'; label: s
       ? names.length === 1
         ? names[0]
         : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
-      : plural(t.duplicates, `${r.listed ? 'other' : 'published'} page or post`, `${r.listed ? 'other' : 'published'} pages and posts`);
+      : plural(t.duplicates, `${r.listed ? 'other' : 'published'} ${noun.one}`, `${r.listed ? 'other' : 'published'} ${noun.many}`);
     return `${who}${verb ? (t.duplicates === 1 ? ' has' : ' have') : ''}`;
   };
   const said: Record<SeoOverviewProblem, string> = {
@@ -1309,7 +1312,7 @@ function docFindings(r: SeoOverviewRow): Array<{ tone: 'warn' | 'note'; label: s
     'description-missing': 'It has no description.',
     'description-duplicate': `${others(r.description, true)} the same description${r.description.from === 'excerpt' ? ': this one uses its excerpt, so write one of its own' : ''}.`,
     // Said without naming the others: the site's description is Home's, and this one is what needs words (#4212).
-    'description-inherited': `It has no description of its own, so it shows the site’s: the same words as ${plural(r.description.duplicates, `${r.listed ? 'other' : 'published'} page or post`, `${r.listed ? 'other' : 'published'} pages and posts`)}. Write one of its own.`,
+    'description-inherited': `It has no description of its own, so it shows the site’s: the same words as ${plural(r.description.duplicates, `${r.listed ? 'other' : 'published'} ${noun.one}`, `${r.listed ? 'other' : 'published'} ${noun.many}`)}. Write one of its own.`,
     'description-length': `Its description is ${r.description.status === 'short' ? 'short' : 'long'} at ${plural(r.description.chars, 'character')}.`,
     'image-missing':
       r.image === 'gone' ? 'Its sharing image is missing from Assets.' : 'It has no sharing image, so shared links show no picture.',

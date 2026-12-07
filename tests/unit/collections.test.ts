@@ -341,7 +341,7 @@ describe('collections', () => {
       draft: false,
       publishedAt: '2020-01-05',
       updatedAt: '2026-12-01',
-      author: '  Ana Ruiz ',
+      authors: [{ credit: '  Ana Ruiz ' }],
       excerpt: 'Shorter days.'
     });
     expect(s.collections.posts.entries.en_winter).toMatchObject({
@@ -350,7 +350,7 @@ describe('collections', () => {
       draft: false,
       publishedAt: '2020-01-05',
       updatedAt: '2026-12-01',
-      author: 'Ana Ruiz',
+      authors: [{ credit: 'Ana Ruiz' }],
       excerpt: 'Shorter days.'
     });
     s = run(s, {
@@ -359,11 +359,11 @@ describe('collections', () => {
       entryId: 'en_winter',
       draft: true,
       updatedAt: null,
-      author: null,
+      authors: null,
       excerpt: ''
     });
     expect(s.collections.posts.entries.en_winter).not.toHaveProperty('updatedAt');
-    expect(s.collections.posts.entries.en_winter).not.toHaveProperty('author');
+    expect(s.collections.posts.entries.en_winter).not.toHaveProperty('authors');
     expect(s.collections.posts.entries.en_winter).not.toHaveProperty('excerpt');
     expect(s.collections.posts.entries.en_winter.draft).toBe(true);
     expect(() => apply(s, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', publishedAt: '2027-02-30' }])).toThrow(

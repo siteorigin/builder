@@ -33,6 +33,8 @@ export const TEXT_LIMITS = {
   authorRole: 80,
   /** An author profile's bio, as plain text. */
   authorBio: 2000,
+  /** A credit an entry writes out for itself (#4327), such as a guest's name: one line, as a byline shows it. */
+  entryCredit: 80,
   /** A collection list's empty-state message (#2870): one line shown in the list's place while its query finds nothing. */
   listEmpty: 300
 } as const;

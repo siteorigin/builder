@@ -17,7 +17,7 @@ const SITE = 'http://new-project-themes.test';
 const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', path));
 // Long enough to wrap in every UI font, and short enough to stay within the two lines each card keeps for a name: a
 // name that needs a third line leaves the smallest window's previews at their floor, where the body scrolls instead.
-const LONG = 'Harbor Lane Editorial Studios';
+const LONG = 'Harbor Lane Editorial Magazine';
 
 const ENTRY = [
   "import { createElement as h } from 'react';",

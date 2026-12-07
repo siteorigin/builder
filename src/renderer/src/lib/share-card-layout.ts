@@ -75,6 +75,29 @@ export function cropWarning(picture: (Pick<AssetRecord, 'mime'> & ShareImageSize
   return 'Landscape link cards may crop the top and bottom of this image.';
 }
 
+/** The smallest side a favicon can have before the larger icons made from it (48 pixels and up) look blurry. */
+const FAVICON_MIN = 48;
+
+/** How far from square a favicon's sides can be before the shrunk-to-fit empty bands are worth a word (a tenth). */
+const FAVICON_SHAPE_TOLERANCE = 1.1;
+
+/**
+ * What to say of a favicon that is noticeably not square, or smaller than 48 × 48. Icons draw the whole picture
+ * inside a square, so a wide or tall one shrinks with empty space around it. Nothing for an SVG (it has no pixels to
+ * blur and its shape is the author's), nor for a picture whose size isn't known.
+ */
+export function faviconWarning(picture: (Pick<AssetRecord, 'mime'> & ShareImageSize) | undefined, originalMissing = false): string | null {
+  if (!picture || originalMissing || picture.mime === 'image/svg+xml') return null;
+  const { width, height } = picture;
+  if (!measured(width) || !measured(height)) return null;
+  const notes: string[] = [];
+  if (Math.max(width, height) / Math.min(width, height) > FAVICON_SHAPE_TOLERANCE) {
+    notes.push('It will be shrunk to fit a square, with empty space around it. A square picture works best.');
+  }
+  if (Math.min(width, height) < FAVICON_MIN) notes.push('It is smaller than 48 × 48 pixels and will look blurry.');
+  return notes.length ? notes.join(' ') : null;
+}
+
 /** Slack's attachment bounds for a picture. */
 const CHAT_IMAGE = { width: 360, height: 500 } as const;
 

@@ -23,7 +23,8 @@ import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright';
 import type { ElectronApplication, ElementHandle, Page } from 'playwright';
 import { MockOpenAIServer } from '../unit/mock-openai-server.ts';
-import { parseAction, runAction } from './act.ts';
+import { parseAction, raiseWindowKeys, runAction } from './act.ts';
+import type { WindowKey } from './act.ts';
 import {
   AssistantTracker,
   Script,
@@ -1118,7 +1119,10 @@ export class Session {
         // Never past the point where the action could still fail with a reason rather than run out of time.
         await this.settled(Math.max(0, deadline - Date.now() - 2000));
         const page = this.windowFor(request);
-        return runAction({ observe: this.observer(page, signal), page, deadline, shots: this.shots }, action);
+        return runAction(
+          { observe: this.observer(page, signal), page, deadline, shots: this.shots, raiseKeys: (inputs) => this.raiseKeys(page, inputs) },
+          action
+        );
       }
       case 'wait.for':
         return this.waitFor(request, signal, deadline);
@@ -2367,6 +2371,16 @@ export class Session {
     if (a.limit !== undefined && (!Number.isInteger(a.limit) || (a.limit as number) < 1 || (a.limit as number) > 1000))
       throw new DriverError('BAD_REQUEST', '"limit" is a whole number from 1 to 1000.');
     return inMain(this.app!, desktopInMain, { op: 'events', after: a.after as number | undefined, limit: a.limit as number | undefined });
+  }
+
+  /** Tell the editor window's key handlers in the main process of a key press (act.ts, pressChord). */
+  private async raiseKeys(page: Page, inputs: WindowKey[]): Promise<boolean> {
+    const handle = await this.app!.browserWindow(page);
+    try {
+      return await handle.evaluate(raiseWindowKeys, inputs);
+    } finally {
+      await handle.dispose().catch(() => undefined);
+    }
   }
 
   private async windowInfo(page: Page) {

@@ -93,7 +93,7 @@ function blog(): ProjectState {
       }
     },
     post('en_kiln', 'New kiln', '2026-04-01', {
-      author: 'Ana Ruiz',
+      authors: [{ credit: 'Ana Ruiz' }],
       excerpt: 'A bigger kiln for bigger pots.',
       featuredImage: PHOTO.id,
       terms: { categories: ['news'] }

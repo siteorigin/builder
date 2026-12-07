@@ -9,6 +9,7 @@ import { IMAGE_SCHEMA } from '@agent/propschema';
 import {
   clearKeptDrafts,
   dropKeptDraft,
+  goneNotice,
   goneReport,
   keepDraft,
   keptDraft,
@@ -325,6 +326,10 @@ describe('text kept for a field while it is too long to save', () => {
     // Text with no check of its own (the site's description) is never pruned.
     expect(keptDraft(site)?.text).toHaveLength(330);
     expect(goneReport('Description')).toBe('What you typed in Description was not saved, and what it belonged to has been removed.');
+    // Nothing typed is nothing lost: no notice, so no Copy text for an empty string.
+    expect(goneNotice('Title', '')).toBeNull();
+    expect(goneNotice('Title', '  \n ')).toBeNull();
+    expect(goneNotice('Description', 'Hi')).toBe(goneReport('Description'));
     expect(unsavedReport('Image description')).toBe('What you typed in Image description has not been saved.');
     // A live session's ending says why the text was not sent, or that it was on its way (#1462).
     expect(notSentReport('The host ended the live session.')).toBe('Not sent: the host ended the live session. Copy it to keep it.');

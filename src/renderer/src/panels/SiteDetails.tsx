@@ -15,7 +15,7 @@ import { openSiteStyles } from '../lib/actions';
 import { ChoiceField, DraftInput, Field, SwitchRow, type DraftHandle, type DraftProblem } from '../components/ui';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { SiteImageField } from './PropEditors';
-import { useCropWarning } from './SharingPreview';
+import { useCropWarning, useFaviconWarning } from './SharingPreview';
 import { LanguageSuggestions } from './LanguageSuggestions';
 import { directionHint, languageCodeFor, namedLanguage } from './site-details';
 import { checkSiteUrl, publicUrl, siteMount } from '@shared/public-url';
@@ -625,6 +625,7 @@ export function SiteDetailsFields() {
   const snap = useStore((s) => s.snapshot);
   const shownPageId = useStore((s) => s.pageId);
   const socialCrop = useCropWarning(snap?.state, snap?.state.site.socialImage);
+  const faviconNote = useFaviconWarning(snap?.state, snap?.state.site.favicon);
   if (!snap) return null;
   const st = snap.state;
   const site = st.site;
@@ -739,7 +740,7 @@ export function SiteDetailsFields() {
           state={st}
           value={site.favicon}
           onChange={(id) => updSite({ favicon: id })}
-          hint="Square, larger than 48 × 48 pixels"
+          hint={faviconNote ? `Square, larger than 48 × 48 pixels. ${faviconNote}` : 'Square, larger than 48 × 48 pixels'}
         />
         <SiteImage
           id="site-social-image"

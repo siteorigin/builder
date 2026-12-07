@@ -8,10 +8,11 @@ import {
   SITE_TYPE_CONTROL,
   siteSectionShown
 } from './site-settings';
-import type { ElementRef, GraphNode, ProjectState } from '@shared/types';
+import type { ElementRef, GraphNode, ProjectState, StyleScope } from '@shared/types';
 import { getState, inspectorFocusRequest, saveSettings, setState, toast, type InspectorFocus, type PostTextAt } from '../store';
 import { claimDialogFocus, openSection } from '../components/ui';
 import { focusInspector } from './inspector-focus';
+import { itemReachKey, reachByItem } from './item-reach';
 import { isBinding } from '@shared/types';
 import { pageShowing } from '@shared/page-shell';
 import { archivePages } from '@shared/archives';
@@ -170,12 +171,13 @@ export function openEditorDestination(dest: EditorDestination, sidebar: Destinat
 /** What each section reached by a `siteSection` destination is called, as its heading in Site settings says. */
 export const SITE_SECTION_NAMES: Record<Extract<EditorDestination, { kind: 'siteSection' }>['section'], string> = {
   'site-deployment': SITE_SETTINGS_SECTION_NAMES['site-deployment'],
-  'site-endpoints': SITE_SETTINGS_SECTION_NAMES['site-endpoints']
+  'site-endpoints': SITE_SETTINGS_SECTION_NAMES['site-endpoints'],
+  'site-shopify': SITE_SETTINGS_SECTION_NAMES['site-shopify']
 };
 
 /**
- * Open Deployment or API endpoints in Site settings (#2141), turning Developer mode on first when the section shows only
- * with it. A guest is told the section is the host's, and a project in Content mode that Site settings is held; neither
+ * Open Deployment, API endpoints or the Shopify store in Site settings (#2141, #4224), turning Developer mode on first
+ * when the section shows only with it. A guest is told the section is the host's, and a project in Content mode that Site settings is held; neither
  * changes a setting or closes the dialog that asked. A setting that could not be saved is said, and nothing moves.
  */
 async function openSiteSection(section: Extract<EditorDestination, { kind: 'siteSection' }>['section']) {
@@ -405,6 +407,34 @@ function showStyle(state: ProjectState, dest: Extract<EditorDestination, { kind:
     control,
     () => sameSelection(getState().selection, ref),
     () => focusInspector(0, () => sameSelection(getState().selection, ref))
+  );
+}
+
+/**
+ * Select one item's part of a placement on its own (the picture of one Gallery row), with that part's Style set to
+ * this item alone and at rest (at `scope`, when given), and land on one of its Style rows once its Inspector shows
+ * it: a row's picture going to its own Image focus (#4094). Only the Inspector moves; nothing happens once the
+ * selection or project has changed.
+ */
+export function showItemStyle(ref: ElementRef & { partId: string; itemPath: [string] }, prop: string, scope?: StyleScope) {
+  const workspace = getState().snapshot?.workspaceKey;
+  const placement = ref.instancePath[ref.instancePath.length - 1];
+  // The part's Inspector opens on this item alone ("This image"), as if it had been chosen there.
+  reachByItem.set(itemReachKey(ref.owner, placement, ref.itemPath[0]), 'item');
+  setState({ selection: ref, styleState: null, styleStatePart: null, ...(scope ? { styleScope: scope } : {}) });
+  const still = () => {
+    const now = getState();
+    return (
+      now.snapshot?.workspaceKey === workspace &&
+      sameSelection(now.selection, ref) &&
+      JSON.stringify(now.selection?.itemPath ?? []) === JSON.stringify(ref.itemPath)
+    );
+  };
+  revealWhenShown(
+    'part-style',
+    `[data-section="part-style"] .style-row[data-prop="${prop}"] .style-control :is(select, input, textarea, button:not(:disabled))`,
+    still,
+    () => focusInspector(0, still)
   );
 }
 

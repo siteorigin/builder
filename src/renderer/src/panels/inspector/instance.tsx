@@ -37,7 +37,7 @@ import { isVideoContract, videoFieldNotes, checkVideoValue } from '@shared/video
 import { isMapContract, mapFieldNotes, MAP_PLACE_PROPS, pastedMapProps, type MapPlaceProp } from '@shared/map';
 import { isEmbedContract, embedFieldNotes } from '@shared/embed';
 import { listsEntries, entryQuery } from '@shared/entry-feed';
-import { SHOW_OWN_STYLE_EVENT } from '../../lib/open-destination';
+import { SHOW_OWN_STYLE_EVENT, showItemStyle } from '../../lib/open-destination';
 import { scopeForWidth, MEDIA_QUERIES, placementStyleControls } from '@shared/styles';
 import { stylePreviewDecls, previewPick, pickRef, handOverShown, endPick } from '../../lib/style-preview';
 import { codePartImage, codePartImageProps, type UnlinkedButton } from '@generator/checks';
@@ -78,6 +78,7 @@ import { isGridChild } from '../../lib/grid-child';
 import { countsLinks } from '@shared/link-count';
 import {
   type ListItemNote,
+  type ListItemNotes,
   type ListFill,
   groupFields,
   CountsLinks,
@@ -120,6 +121,7 @@ import {
 } from '../../lib/actions';
 import { unlinkedAt, hideButtonOp, hideAt, unlinkedNote, unlinkedField } from '../../lib/unlinked';
 import { pickImagesField } from '../../lib/gallery-picks';
+import { itemFocusScope, itemHasOwnFocus, listPictureParts } from '../../lib/list-pictures';
 import { footerCopyPlan } from '../../lib/page-navigation';
 import { followsPageOrder } from '@engine/header-order';
 import { inheritsDefault } from '@engine/install';
@@ -661,7 +663,8 @@ export function InstanceInspector({
       : undefined;
   // A picture property one part shows just as the placement holds it, where that part's Style frames it (aspect ratio,
   // fit, focus): its card goes there in one step, to this placement's Style on that part at rest, where those rows show
-  // (#4219). Not where Style is hidden or can't be changed, nor for a card with no picture in it. A list's rows are #4094.
+  // (#4219). Not where Style is hidden or can't be changed, nor for a card with no picture in it. A list's rows go to
+  // their own picture's focus instead (pictureNotes, #4094).
   const framingAction = (prop: string, value: unknown) => {
     if (!codeStyled || styleLocked || !(def.owner === 'theme' || def.provenance?.pack) || !(value as ImageValue | null)?.assetId)
       return undefined;
@@ -698,7 +701,8 @@ export function InstanceInspector({
     const place = detailShown.find((d) => d.prop === key && d.itemId === undefined && d.field === undefined);
     return place ? placeNote(place) : undefined;
   };
-  const notes = (key: string) => {
+  // What a row's content says, one note per row: a form field's key, a button link that goes nowhere, a business detail.
+  const contentNotes = (key: string) => {
     const form = formNotes(key);
     const details = detailShown.filter((d) => d.prop === key && d.itemId !== undefined && d.field !== undefined);
     const linked = unlinked.some((b) => b.link?.prop === key && b.link.itemId);
@@ -713,6 +717,52 @@ export function InstanceInspector({
       // A row's text that shows a detail says so; a row whose words are a label of its own, its link.
       const place = details.find((d) => d.itemId === item.id && d.kind === 'text') ?? details.find((d) => d.itemId === item.id);
       return place?.field ? { field: place.field, hint: placeNote(place) } : undefined;
+    };
+  };
+  // A list whose rows each show a picture one part crops (a Gallery's images, a Team's portraits): a row's picture goes
+  // in one step to its own Image focus, in that part's Style for this item alone, and a row whose picture has a focus
+  // point of its own says so, open or closed (#4094). Not for a list a collection fills, nor in a component's design,
+  // where no one item takes styles of its own, nor for a row with no ID to style it by; only for a row showing a
+  // picture; and the way there not where Style is hidden or can't be changed. It opens at the size the preview
+  // shows when Style is on All sizes and the picture keeps its own point there (itemFocusScope).
+  const pictureNotes = (key: string) => {
+    const schema = Object.hasOwn(def.properties, key) ? def.properties[key] : undefined;
+    if (!codeStyled || owner.kind === 'component' || schema?.type !== 'list' || schema.feed !== undefined) return undefined;
+    if (isBinding(node.props[key]) || Object.hasOwn(node.listSources ?? {}, key)) return undefined;
+    const parts = listPictureParts(def, key, codeStyled);
+    if (!parts.size) return undefined;
+    return (item: ListItem): ListItemNotes => {
+      const fields: ListItemNote[] = [];
+      let own = false;
+      if (typeof item.id !== 'string' || !item.id) return { fields };
+      for (const [field, partId] of parts) {
+        const ref = { owner, instancePath: [node.id], nodeId: def.parts[partId].nodeId, partId, itemPath: [item.id] as [string] };
+        const shown = shownImage(state, ref, { $item: field }) as ImageValue | null | undefined;
+        const asset = shown?.assetId && Object.hasOwn(state.assets.assets, shown.assetId) ? state.assets.assets[shown.assetId] : undefined;
+        if (asset?.kind !== 'image') continue;
+        const has = itemHasOwnFocus(def, node, partId, item.id);
+        own ||= has;
+        const go = () => {
+          const now = getState();
+          showItemStyle(ref, 'objectPosition', itemFocusScope(def, node, partId, item.id, now.styleScope, scopeForWidth(now.viewport)));
+        };
+        fields.push({
+          field,
+          hint: has ? 'This picture has its own focus point.' : undefined,
+          action: styleLocked ? undefined : { label: 'Set image focus', run: go }
+        });
+      }
+      return { fields, meta: own ? 'Own focus point' : undefined };
+    };
+  };
+  const notes = (key: string) => {
+    const content = contentNotes(key);
+    const pictures = pictureNotes(key);
+    if (!content && !pictures) return undefined;
+    return (item: ListItem, i: number): ListItemNotes => {
+      const note = content?.(item, i);
+      const said = pictures?.(item);
+      return { fields: [...(note ? [note] : []), ...(said?.fields ?? [])], meta: said?.meta };
     };
   };
   // Buttons whose link this placement cannot set (it comes from the design or a component inside it).

@@ -407,7 +407,7 @@ const withBlog = (state: ProjectState) =>
         title: 'Spring open studio',
         publishedAt: '2026-09-20',
         draft: false,
-        author: 'Ana Ruiz',
+        authors: [{ credit: 'Ana Ruiz' }],
         excerpt: 'Twenty makers open their doors.',
         terms: { categories: ['news'] },
         body: OPEN_BODY

@@ -30,6 +30,7 @@ import {
   multisiteSite,
   networkFiles,
   packageJson,
+  ser,
   siteFiles,
   siteTables,
   wpress,
@@ -163,6 +164,23 @@ describe('an All-in-One WP Migration backup, read for the import (#3703)', () =>
     expect(about).not.toContain('Copy the builder keeps of its text.');
     // The revision is never a post.
     expect(source.posts.some((p) => p.title === 'Winter')).toBe(false);
+  });
+
+  it('takes the theme’s logo from the package.json when the database blanks its stylesheet (#4104)', async () => {
+    const mods = ser({ custom_logo: 5 });
+    const logo = async (over: Record<string, unknown>) =>
+      (await read(backup(siteFiles(PICTURES, { options: { stylesheet: '', template: '', theme_mods_bakery: mods } }, over)))).source
+        .settings?.logo;
+    expect(await logo({})).toEqual(expect.any(String));
+    expect(await logo({ Stylesheet: '' })).toBeUndefined();
+  });
+
+  it('takes the primary category’s plugin from the package.json when the database blanks its active plugins (#4104)', async () => {
+    const shape = { primaryCategory: true, options: { active_plugins: ser([]), permalink_structure: '/%category%/%postname%/' } };
+    const path = async (over: Record<string, unknown>) =>
+      (await read(backup(siteFiles(PICTURES, shape, over)))).source.posts.find((p) => p.postId === '10')?.oldPath;
+    expect(await path({})).toBe('/news/winter-workshop/');
+    expect(await path({ Plugins: [] })).toBe('/uncategorized/winter-workshop/');
   });
 
   it('finds the featured picture and a resized one among the backup’s uploads, the original first, read only on import', async () => {

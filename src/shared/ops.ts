@@ -52,7 +52,8 @@ import {
   AUTHOR_ROLE,
   AUTHOR_SAME_AS,
   AUTHOR_SLUG,
-  AUTHOR_URL
+  AUTHOR_URL,
+  ENTRY_AUTHORS
 } from './authors';
 
 /**
@@ -705,6 +706,11 @@ const COLLECTION_SETTINGS = {
     .nullable()
     .optional()
     .describe('What one entry is called ("Team member" of "Team"). "" or null removes it.'),
+  defaultAuthorId: AUTHOR_ID.nullable()
+    .optional()
+    .describe(
+      "The ID of an author of the site's directory that each new entry made in the editor is credited to, unless it is given credits of its own. Entries it already has keep theirs. null removes it."
+    ),
   hasBody: z
     .boolean()
     .optional()
@@ -892,7 +898,11 @@ const ENTRY_FIELDS = {
     .boolean()
     .optional()
     .describe('true keeps it out of the website while it stays in the project; false publishes it. New entries are drafts.'),
-  author: z.string().max(80).nullable().optional(),
+  authors: ENTRY_AUTHORS.nullable()
+    .optional()
+    .describe(
+      "Who it is credited to, in order: each an author of the site's directory ({ authorId }) or a name written out for this entry alone ({ credit }, one line). null credits no one; a new entry given none is credited to its collection's default author, if it has one."
+    ),
   excerpt: z.string().max(320).nullable().optional(),
   featuredImage: z.string().nullable().optional().describe("A library image's asset ID; null removes it."),
   featuredImageAlt: limited(TEXT_LIMITS.imageAlt)

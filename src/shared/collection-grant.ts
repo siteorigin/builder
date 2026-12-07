@@ -291,6 +291,8 @@ function schemaRefusal(
   }
   if (NEVER_SET.some((k) => k in op && (op as Record<string, unknown>)[k] !== undefined))
     return 'The collection tool never detaches a collection from its source, nor sets its index layout.';
+  // Who new posts are credited to is the author's to choose from their directory (#4327).
+  if ('defaultAuthorId' in op && op.defaultAuthorId !== undefined) return 'The collection tool never sets who new entries are credited to.';
   // A translation link writes the other collection too: only the one the call was asked to link.
   if (op.linkTranslationTo !== undefined && op.linkTranslationTo !== grant.translationOf)
     return 'The collection tool links only the translation it was asked to.';
@@ -470,7 +472,8 @@ const REPLACED_ENTRY_KEYS = new Set([
   'collectionId',
   'entryId',
   'title',
-  'author',
+  // One name written out, replaced as words (find-content); never which authors of the directory it credits.
+  'authors',
   'excerpt',
   'body',
   'seoTitle',

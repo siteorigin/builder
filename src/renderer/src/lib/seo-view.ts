@@ -267,3 +267,7 @@ export function seoMatches(doc: { subject: SeoViewSubject; title: string; addres
     .filter(Boolean)
     .every((w) => hay.includes(w));
 }
+
+/** What the view calls its documents: pages and posts once the site has a collection, pages while it has none (#4111). */
+export const docWords = (state: Pick<ProjectState, 'collections'>) =>
+  Object.keys(state.collections).length ? { one: 'page or post', many: 'pages and posts', any: 'pages or posts' } : { one: 'page', many: 'pages', any: 'pages' };

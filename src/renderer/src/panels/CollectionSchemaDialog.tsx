@@ -10,7 +10,7 @@
  * form shows them in). A field just added opens, and so does one a refusal is about; a refusal stays said in the
  * footer until the settings are reloaded.
  */
-import { useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { ArrowDown, ArrowUp, Info, Plus, Trash2 } from 'lucide-react';
 import {
   COLLECTION_FIELD_TYPES,
@@ -93,7 +93,16 @@ const KIND_HINTS: Record<CollectionKind, string> = {
   structured: 'Entries made of fields, such as team members or projects.'
 };
 
-export function CollectionSchemaDialog({ collectionId, onClose }: { collectionId: string; onClose: () => void }) {
+export function CollectionSchemaDialog({
+  collectionId,
+  onClose,
+  at
+}: {
+  collectionId: string;
+  onClose: () => void;
+  /** Where to open: at its Fields, scrolled to and with Add a field ready. */
+  at?: 'fields';
+}) {
   const snap = useStore((s) => s.snapshot);
   const collection = snap && Object.hasOwn(snap.state.collections, collectionId) ? snap.state.collections[collectionId] : undefined;
   /** The project this dialog was opened in: a draft is never saved into another. */
@@ -116,6 +125,15 @@ export function CollectionSchemaDialog({ collectionId, onClose }: { collectionId
   const added = useRef(0);
   const uid = useId();
   const addMenu = useMenu();
+  const ready = !!(snap && collection && draft && base);
+  useEffect(() => {
+    if (at !== 'fields' || !ready) return;
+    const raf = requestAnimationFrame(() => {
+      const add = document.getElementById(`${uid}-add-field`);
+      add?.scrollIntoView({ block: 'center' });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [at, ready, uid]);
   if (!snap || !collection || !draft || !base || snap.workspaceKey !== opening) return null;
   const state = snap.state;
   // Only records with an index have cards of facts; a choice already made is kept while the index is off.
@@ -498,6 +516,7 @@ export function CollectionSchemaDialog({ collectionId, onClose }: { collectionId
           )}
           <button
             id={`${uid}-add-field`}
+            data-autofocus={at === 'fields' ? '' : undefined}
             className="btn btn-sm cs-add"
             {...addMenu.triggerProps()}
             onClick={(e) =>
