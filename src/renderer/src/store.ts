@@ -80,6 +80,8 @@ import { PANEL_DEFAULTS, compactSidePanels, restorePanelWidth, restoreViewport, 
 import {
   draftCount,
   HELD_DRAFT,
+  heldRefusal,
+  onDraftsChange,
   refusedDraftCount,
   refusedDraftNote,
   registerUnsent,
@@ -639,6 +641,12 @@ export interface State {
   refusedDrafts: number;
   /** What the first of those says about why it is still open (its field's words, or the post writer's note). */
   refusedNote: string | undefined;
+  /** Why the first field keeping text its check refused can't save it (lib/pending heldRefusal): the toolbar says Not saved
+   *  for it rather than Unsaved change, since clicking away saves nothing. Undefined while no field keeps any. */
+  checkRefusal: string | undefined;
+  /** Whether that text can be gone back to (its field, in a panel that is closed too, or its place): the toolbar's Not
+   *  saved leads there. */
+  checkRefusalShown: boolean;
   /** Bumped when text refused somewhere else (an inline rename) is handed to a page's settings: they show it afresh. */
   keptHandoff: number;
   /** The project is about to close (pending edits are saved): the editor takes no more input. */
@@ -1014,6 +1022,8 @@ const live = create<State>((set) => ({
   drafting: 0,
   refusedDrafts: 0,
   refusedNote: undefined,
+  checkRefusal: undefined,
+  checkRefusalShown: false,
   keptHandoff: 0,
   leaving: false,
   previewIssue: null,
@@ -3919,6 +3929,13 @@ useStore.subscribe((s, prev) => {
   if (s.snapshot === prev.snapshot) return;
   const options = s.snapshot?.state.components[v.definitionId]?.variantAxes?.[v.axis]?.options;
   if (!options || !Object.hasOwn(options, v.variant)) useStore.setState({ variantStyle: null });
+});
+
+// Text a field's check refused, kept as it is left, said as it changes: retained apart from the draft it holds open, so
+// marking that draft alone may say nothing new.
+onDraftsChange(() => {
+  const r = heldRefusal();
+  useStore.setState({ checkRefusal: r?.message, checkRefusalShown: !!r?.field });
 });
 
 export function markDraft(key: string, on: boolean, note?: string | null) {

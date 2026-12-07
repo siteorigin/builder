@@ -225,7 +225,7 @@ assert.ok(
   'the field explanation also describes it'
 );
 assert.equal(await field('Public URL').locator('[role="alert"]').count(), 1, 'the refusal is announced');
-assert.equal(await status().innerText(), 'Unsaved change', 'the toolbar does not claim the change is saved');
+assert.equal(await status().innerText(), 'Not saved', 'the toolbar does not claim the change is saved, nor that clicking away saves it');
 assert.equal(site().baseUrl, undefined, 'nothing invalid was saved');
 await field('Public URL').screenshot({ path: join(SHOTS, 'site-details-url-refused.png') });
 
@@ -263,7 +263,7 @@ assert.match(await error('Public URL').innerText(), /The port 65536 is not valid
 assert.match(await error('Public URL').innerText(), /The saved value is still https:\/\/kloof\.example\./);
 assert.equal(await field('Public URL').locator('.field-fix').count(), 0, 'no fix is offered for a wrong port');
 assert.equal(site().baseUrl, 'https://kloof.example', 'the last valid address is kept');
-assert.equal(await status().innerText(), 'Unsaved change');
+assert.equal(await status().innerText(), 'Not saved');
 
 step('leaving Site settings hides the draft and keeps it with its reason');
 await leaveDetails();
@@ -291,7 +291,7 @@ assert.match(await error('Language').innerText(), /Type a language, such as Span
 assert.match(await error('Language').innerText(), new RegExp(`The saved value is still ${language}\\.`));
 assert.equal(site().language, language);
 await input('Language').focus();
-assert.equal(await status().innerText(), 'Unsaved change', 'returning to the field keeps it unsaved');
+assert.equal(await status().innerText(), 'Not saved', 'returning to the field keeps it unsaved');
 await input('Language').press('Escape');
 await eventually(async () => assert.equal(await input('Language').inputValue(), language, 'Escape puts the saved code back'));
 assert.equal(await error('Language').count(), 0);

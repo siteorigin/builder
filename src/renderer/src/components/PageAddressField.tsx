@@ -5,6 +5,7 @@ import { wasPublishedFor } from '@shared/published';
 import type { PageDoc, ProjectState } from '@shared/types';
 import { followsPageOrder } from '@engine/header-order';
 import { pageAlive, type PageUpd } from '../lib/page-settings';
+import { openEditorDestination } from '../lib/open-destination';
 import { useStore } from '../store';
 import { DraftInput, Field, type DraftHandle } from './ui';
 
@@ -99,6 +100,8 @@ function AddressField({ page, state, upd, id, lockedBecause }: Props) {
           keep={`page:${page.id}:route`}
           // Kept while the page can still take an address: not once it is Home, which is always at "/".
           keepWhile={() => pageAlive(page.id)() && useStore.getState().snapshot?.state.site.homePageId !== page.id}
+          // Refused text kept for the page once another one is selected is gone back to on the page's own settings.
+          reopen={() => openEditorDestination({ kind: 'pageSeo', pageId: page.id, field: 'route' })}
           check={(v) => {
             const plan = planPageAddress(state, page.id, typedAddress(page.route, v));
             return 'error' in plan ? { message: plan.error } : null;

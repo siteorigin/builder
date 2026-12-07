@@ -75,7 +75,7 @@ import {
   TOOLBAR_SHARE_LABEL_ROOM
 } from '../lib/layout';
 import { useToolbarChrome } from '../lib/window-chrome';
-import { closeProject } from '../lib/leave';
+import { closeProject, goToRefused } from '../lib/leave';
 import { runPhase, saveFailureNotice, settledState } from '../lib/savestate';
 import { listedCollection, postShown } from '../lib/posts';
 import { runWriterHistory, writerHasTyping } from '../lib/post-draft';
@@ -154,6 +154,9 @@ export function Toolbar() {
   const writerTyped = useStore((s) => s.drafting) > 0 && writerHasTyping();
   const refused = useStore((s) => s.refusedDrafts > 0);
   const refusedNote = useStore((s) => s.refusedNote);
+  // Text a field's check refused and keeps (#4098): nothing saves it but correcting it, and the status leads to it.
+  const checkRefusal = useStore((s) => s.checkRefusal);
+  const checkRefusalShown = useStore((s) => s.checkRefusalShown);
   // The save state is about the author's work and the AI's changes; a read-only question has none.
   const runStatus = useStore(editRunStatus);
   const definitionMode = useStore((s) => s.definitionMode);
@@ -342,7 +345,12 @@ export function Toolbar() {
   // on the Page menu when a workspace that is not a page (SEO, Content) puts its name in the menu's place.
   const runNow = runPhase(runStatus);
   const statusActs =
-    !!saveFailure || hasConflict || runNow === 'stopping' || stoppingForEdit || runNow === 'asking' || (!handoff && (!!runNow || held));
+    !!saveFailure ||
+    hasConflict ||
+    runNow === 'stopping' ||
+    stoppingForEdit ||
+    runNow === 'asking' ||
+    (!handoff && (!!runNow || held || (!!checkRefusal && checkRefusalShown)));
   // The Page part lists the site's pages while the canvas shows a page (a component or layout opened over one too), or
   // while a post's preview has gone on to one. Over the SEO view or the Content workspace it names that instead.
   const pageMenu = useStore((s) => {
@@ -399,7 +407,14 @@ export function Toolbar() {
   // on the author), wait (an edit of the author's on hold) and error. Every AI state opens the AI panel, an edit on
   // hold goes to its row in the held-edits tray, and a failed save or a conflict opens Project health, which says what
   // failed and what to do. A failed save leads: until a save succeeds again, the screen is ahead of the disk.
-  type Save = { kind: 'saved' | 'pending' | 'ai' | 'ask' | 'wait' | 'error'; icon: ReactNode; text: string; title: string };
+  // `go`, for a state that leads somewhere other than its kind's own place.
+  type Save = {
+    kind: 'saved' | 'pending' | 'ai' | 'ask' | 'wait' | 'error';
+    icon: ReactNode;
+    text: string;
+    title: string;
+    go?: () => void;
+  };
   const ai = <Sparkles className="ai-glyph" />;
   const failure = saveFailure ? saveFailureNotice(saveFailure, !snap.readOnly) : null;
   const save: Save = failure
@@ -461,40 +476,51 @@ export function Toolbar() {
                         text: 'Edit on hold',
                         title: 'An edit you made is waiting for you. Review it below'
                       }
-                    : refused
-                      ? {
-                          kind: 'pending',
-                          icon: <Pencil />,
-                          text: 'Not saved',
-                          title:
-                            refusedNote ??
-                            'Some text is too long to save. Shorten it where it is marked, or press Escape there to put back the saved text.'
-                        }
-                      : drafting
+                    : checkRefusal
+                      ? // Clicking away saves none of it: the field says why beside the text, and this leads there.
+                        checkRefusalShown
+                        ? {
+                            kind: 'wait',
+                            icon: <Pencil />,
+                            text: 'Not saved',
+                            title: `${checkRefusal} Go to it to correct it, or press Escape there to put back what is saved`,
+                            go: () => void goToRefused()
+                          }
+                        : { kind: 'pending', icon: <Pencil />, text: 'Not saved', title: checkRefusal }
+                      : refused
                         ? {
                             kind: 'pending',
                             icon: <Pencil />,
-                            text: 'Unsaved change',
+                            text: 'Not saved',
                             title:
-                              workspace === 'write' && writerTyped
-                                ? 'Your text is saved as you pause typing'
-                                : 'Press Enter or click away to save this change'
+                              refusedNote ??
+                              'Some text is too long to save. Shorten it where it is marked, or press Escape there to put back the saved text.'
                           }
-                        : pending
+                        : drafting
                           ? {
                               kind: 'pending',
-                              icon: spin,
-                              text: 'Saving…',
-                              title: remoteShell ? 'Sending your change to the host' : 'Saving to this computer'
+                              icon: <Pencil />,
+                              text: 'Unsaved change',
+                              title:
+                                workspace === 'write' && writerTyped
+                                  ? 'Your text is saved as you pause typing'
+                                  : 'Press Enter or click away to save this change'
                             }
-                          : {
-                              kind: 'saved',
-                              icon: <Check />,
-                              text: 'Saved',
-                              title: remoteShell
-                                ? 'Your changes are saved on the host’s computer'
-                                : 'All changes are saved on this computer'
-                            };
+                          : pending
+                            ? {
+                                kind: 'pending',
+                                icon: spin,
+                                text: 'Saving…',
+                                title: remoteShell ? 'Sending your change to the host' : 'Saving to this computer'
+                              }
+                            : {
+                                kind: 'saved',
+                                icon: <Check />,
+                                text: 'Saved',
+                                title: remoteShell
+                                  ? 'Your changes are saved on the host’s computer'
+                                  : 'All changes are saved on this computer'
+                              };
   // The AI's question goes straight to the answer field, in the thread that asked (#1125); the other AI states land on
   // the AI panel's tab, so a click shows where it went even when the panel was already open.
   const openAi = () => {
@@ -512,7 +538,7 @@ export function Toolbar() {
     first?.scrollIntoView({ block: 'nearest' });
     first?.focus({ focusVisible: true });
   };
-  const act = save.kind === 'error' ? () => setState({ modal: { kind: 'health' } }) : save.kind === 'wait' ? goToHeld : openAi;
+  const act = save.go ?? (save.kind === 'error' ? () => setState({ modal: { kind: 'health' } }) : save.kind === 'wait' ? goToHeld : openAi);
   const siteName = state.site.name;
   // What the author calls this project: a working copy's own name (#176), otherwise the site's.
   const projectName = projectDisplayName(state);

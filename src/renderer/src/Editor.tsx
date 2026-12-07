@@ -59,7 +59,7 @@ import { activeWorkspace, canvasCovered, viewChoice, workspaceFor } from './lib/
 import { focusWritingShown } from './lib/focus-writing';
 import { holdingWriterPlace } from './lib/writer-place';
 import { waitingPreview } from './lib/posts';
-import { followSmallWindowEdits } from './lib/small-window-pages';
+import { followSmallWindowEdits, keepingPages } from './lib/small-window-pages';
 import { entryNounLower, inSentence } from '@shared/content';
 import { withoutSlot } from '@shared/model';
 import { HealthModal, StatusBar } from './panels/StatusBar';
@@ -133,6 +133,9 @@ import {
   leaveStudioToEdit,
   moveLayers,
   openComponentStudio,
+  openPost,
+  openSeoView,
+  openSiteStyles,
   planLayers,
   setMode,
   setStudioView,
@@ -180,13 +183,24 @@ import {
 import { RemoteChat } from './panels/RemoteChat';
 import { timedPanel } from './lib/perf-panels';
 import { perfMark } from './lib/perf';
-import { Hideable, ShownOnce } from './lib/hideable';
+import { Hideable, RevealPanel, ShownOnce } from './lib/hideable';
 import { PanelFailure } from './components/PanelFailure';
 import { canFocus, cyclePane, notePaneFocus, paneTarget } from './lib/pane-cycle';
 import { sameEditorViewMenuSnapshot, type EditorViewMenuSnapshot } from '@shared/view-menu';
 import { cancelPendingAiFocus, editorViewMenuSnapshot, runViewMenuAction } from './lib/view-menu';
 import { openProjectSettings } from './lib/site-settings';
 import { useWordPressStart } from './lib/wordpress-start';
+
+/** The Inspector brought forward, as its rail button does: a field in it gone back to while another view has its place
+ *  (lib/hideable usePanelReveal). Site styles is shown by name (openSiteStyles), so its own rules apply. */
+const showInspector = () => setState({ rightTab: 'inspect', dockOpen: true });
+/** The post the writer holds, written again: a field in it gone back to while the writer is put away. */
+const showWriter = () => {
+  const p = getState().post;
+  if (p) void openPost(p.collectionId, p.entryId);
+};
+/** The SEO view, on the document it last chose: a field in it gone back to while the view is put away. */
+const showSeoView = () => void openSeoView();
 
 /** Leave "editing everywhere" for the page it was entered from. However it is left (Done editing, Esc), focus
  *  lands on the page switcher, where the page now being edited is named, or on the Components tab's card it was
@@ -1350,7 +1364,7 @@ export function Editor() {
         timedPanel(
           'inspect',
           <ShownOnce shown={dockView === 'inspect'}>
-            <Hideable hidden={dockView !== 'inspect'}>
+            <Hideable hidden={dockView !== 'inspect'} covered={focusing} show={showInspector}>
               <PanelFailure name="Inspector" resetKey={opening}>
                 <Inspector />
               </PanelFailure>
@@ -1364,7 +1378,7 @@ export function Editor() {
         timedPanel(
           'styles',
           <ShownOnce shown={dockView === 'styles'}>
-            <Hideable hidden={dockView !== 'styles'}>
+            <Hideable hidden={dockView !== 'styles'} covered={focusing} show={openSiteStyles}>
               <PanelFailure name="Site styles" resetKey={opening}>
                 <SiteStyles />
               </PanelFailure>
@@ -1512,7 +1526,11 @@ export function Editor() {
                 {timedPanel(
                   t,
                   <ShownOnce shown={leftTab === t}>
-                    <Hideable hidden={leftTab !== t}>
+                    <Hideable
+                      hidden={leftTab !== t}
+                      covered={focusing}
+                      show={() => keepingPages(() => setState(viewChoice(getState(), t)))}
+                    >
                       {t === 'pages' && <PagesPanel />}
                       {t === 'posts' && <PostsPanel />}
                       {t === 'layers' && <LayersPanel />}
@@ -1548,7 +1566,12 @@ export function Editor() {
           style={focusing ? { left: 0, right: 0 } : { left: RAIL_WIDTH + shown.left, right: RAIL_WIDTH + shown.right }}
           hidden={!writing}
         >
-          {timedPanel('postWriter', <PostWriter hidden={!writing} />)}
+          {timedPanel(
+            'postWriter',
+            <RevealPanel hidden={!writing} show={showWriter}>
+              <PostWriter hidden={!writing} />
+            </RevealPanel>
+          )}
         </div>
         <div
           className="seo-view-holder"
@@ -1560,7 +1583,9 @@ export function Editor() {
             'seoView',
             // Built only where the sidebar offers SEO: a guest's request for it (refused, put back to Pages) builds nothing.
             <ShownOnce shown={seoing && leftTabs.some((t) => t.id === 'seo')}>
-              <SeoView shown={seoing} />
+              <RevealPanel hidden={!seoing} show={showSeoView}>
+                <SeoView shown={seoing} />
+              </RevealPanel>
             </ShownOnce>
           )}
         </div>

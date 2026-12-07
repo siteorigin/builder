@@ -9,7 +9,7 @@
  * and `getState()`, `setState()` and `useStore.subscribe()` are always the live store's. A panel whose effects must
  * follow the store while it is hidden (announcing, sending, acting on a request made of it) is not wrapped in this.
  */
-import { createContext, memo, useContext, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, memo, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from 'react';
 import { getOverlay, StoreViewContext, useStore, type OverlayState, type State, type StoreView } from '../store';
 import { activeWorkspace } from './workspace';
 
@@ -17,6 +17,14 @@ import { activeWorkspace } from './workspace';
 const HiddenContext = createContext(false);
 /** Whether the panel this component is in is hidden: what it registers with the rest of the editor waits until it shows. */
 export const usePanelHidden = () => useContext(HiddenContext);
+
+/** How to show the panel a component is in, and the panels around it (null outside any that says how). */
+const RevealContext = createContext<(() => void) | null>(null);
+/**
+ * How to show the panel this component is in, hidden or not: a field holding text it refused is gone back to this way
+ * (Keep editing, the toolbar's Not saved) while another view has its place. Null where no panel says how.
+ */
+export const usePanelReveal = () => useContext(RevealContext);
 
 const unsubscribe = () => {};
 const subscribe = () => unsubscribe;
@@ -32,22 +40,62 @@ function heldView(state: State, drawn: OverlayState): StoreView {
 }
 
 /**
+ * How to show a panel, for what is inside to ask with usePanelReveal: after any panel it is in shows, `show` runs while
+ * the panel is out of sight (`away`), and never while it is on screen, which is left as it is.
+ */
+function useReveal(away: boolean, show: (() => void) | undefined): (() => void) | null {
+  const outer = useContext(RevealContext);
+  const showRef = useRef(show);
+  showRef.current = show;
+  const awayRef = useRef(away);
+  awayRef.current = away;
+  const reveal = useCallback(() => {
+    outer?.();
+    if (awayRef.current) showRef.current?.();
+  }, [outer]);
+  return show || outer ? reveal : null;
+}
+
+/**
+ * Says how to show what is inside, a view put away without being held (the SEO view, a post's writer), as Hideable's
+ * `show` does for a panel it holds.
+ */
+export function RevealPanel({ hidden, show, children }: { hidden: boolean; show: () => void; children: ReactNode }) {
+  return <RevealContext.Provider value={useReveal(hidden, show)}>{children}</RevealContext.Provider>;
+}
+
+/**
  * `children`, held while `hidden`. The render that hides the panel is drawn (it sees itself hidden), and so is the first
  * one of each new opening of a project and of each change of what covers the canvas (the SEO view, a post's writer), so
  * a hidden panel never holds a project that has gone, nor fields another view has taken over. The held state is
- * discarded when the panel shows again.
+ * discarded when the panel shows again. `show` brings the panel back while it is out of sight (hidden, or `covered`:
+ * drawn but put out of sight around something else, as focus writing does), as the editor's own control for it does (its
+ * rail button): what is inside asks for it with usePanelReveal.
  */
-export function Hideable({ hidden, children }: { hidden: boolean; children: ReactNode }) {
+export function Hideable({
+  hidden,
+  covered = false,
+  show,
+  children
+}: {
+  hidden: boolean;
+  covered?: boolean;
+  show?: () => void;
+  children: ReactNode;
+}) {
   const era = useStore((s) => `${activeWorkspace(s)}:${s.snapshot?.workspaceKey ?? ''}`);
   // Taken when the panel is hidden (or a project opens, or the workspace changes, while it is): the state that render draws.
   const view = useMemo(() => (hidden ? heldView(useStore.getState(), getOverlay()) : null), [hidden, era]);
+  const reveal = useReveal(hidden || covered, show);
   return (
     <HiddenContext.Provider value={hidden}>
-      <StoreViewContext.Provider value={view}>
-        <Held hidden={hidden} era={era}>
-          {children}
-        </Held>
-      </StoreViewContext.Provider>
+      <RevealContext.Provider value={reveal}>
+        <StoreViewContext.Provider value={view}>
+          <Held hidden={hidden} era={era}>
+            {children}
+          </Held>
+        </StoreViewContext.Provider>
+      </RevealContext.Provider>
     </HiddenContext.Provider>
   );
 }

@@ -11,6 +11,7 @@ import { useMenu, type MenuItem, Field, SwitchRow, DraftInput } from '../../comp
 import { structuredSummary, StructuredDataFields } from '../../components/StructuredDataFields';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { setMode, openSiteStyles } from '../../lib/actions';
+import { openEditorDestination } from '../../lib/open-destination';
 import { searchSummary } from '../../lib/sharing';
 import type { SeoSubject } from '@shared/seo';
 import { useTypedSeo, subjectKey, useDocumentPreview, SeoInlineActions } from '../SeoPreview';
@@ -230,6 +231,8 @@ export function PageSettings({ page, state }: { page: PageDoc; state: ProjectSta
               limit={TEXT_LIMITS.pageTitle}
               keep={`page:${page.id}:title`}
               keepWhile={pageAlive(page.id)}
+              // An emptied title kept for the page once another one is selected is gone back to on the page's own settings.
+              reopen={() => openEditorDestination({ kind: 'pageSeo', pageId: page.id, field: 'pageTitle' })}
               check={(v) => (v.trim() ? null : { message: `A page needs a title. The saved title is still “${page.title}”.` })}
               onProblem={(p) => setTitleError(p?.message ?? null)}
               // The labels that still say the old title are offered alongside once the rename is saved.
