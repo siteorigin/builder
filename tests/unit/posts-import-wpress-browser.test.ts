@@ -285,7 +285,7 @@ describe.skipIf(!browserInstalled)('importing an All-in-One WP Migration backup 
     );
     const dialog = page.getByRole('dialog', { name: 'Choose a site', exact: true });
     await dialog.waitFor();
-    expect(await dialog.textContent()).toContain('network.wpress is a backup of a WordPress network of 2 sites.');
+    expect(await dialog.textContent()).toContain('“network.wpress” is a backup of a WordPress network of 2 sites.');
     // Each site by its name, with its address and whether it is the main site; the main site chosen until another is.
     const main = dialog.getByRole('radio', { name: 'Riverside Bakery', exact: true });
     const kitchen = dialog.getByRole('radio', { name: 'Kitchen Notes', exact: true });
@@ -381,7 +381,7 @@ describe.skipIf(!browserInstalled)('importing an All-in-One WP Migration backup 
       wpress(siteFiles({ '2019/03/loaf.jpg': await jpeg(120), '2019/03/snow.jpg': await jpeg(40) }, {}, encryptedPackage(PASSWORD)), {
         password: PASSWORD
       });
-    const field = () => page.getByLabel('The password it was made with');
+    const field = () => page.getByLabel('Backup password', { exact: true });
     const editorHolds = () => page.evaluate(() => (globalThis as unknown as { so: { held(): string } }).so.held());
 
     it('asks for its password in the dialog, says a wrong one is wrong and asks again, then reviews and imports it', async () => {
@@ -396,10 +396,10 @@ describe.skipIf(!browserInstalled)('importing an All-in-One WP Migration backup 
           field().evaluate((el) => el === (globalThis as unknown as { document: { activeElement: unknown } }).document.activeElement)
         )
         .toBe(true);
-      expect(await page.getByRole('button', { name: 'Open', exact: true }).isDisabled()).toBe(true);
+      expect(await page.getByRole('button', { name: 'Read backup', exact: true }).isDisabled()).toBe(true);
       // A wrong one: said, the field emptied, and asked again with focus back in it.
       await field().fill(WRONG);
-      await page.getByRole('button', { name: 'Open', exact: true }).click();
+      await page.getByRole('button', { name: 'Read backup', exact: true }).click();
       await page.getByTestId('import-password-wrong').waitFor();
       expect(await page.getByRole('alert').first().textContent()).toBe('That isn’t the backup’s password. Check it, then try again.');
       expect(await field().inputValue()).toBe('');
@@ -437,7 +437,7 @@ describe.skipIf(!browserInstalled)('importing an All-in-One WP Migration backup 
       await page.getByTestId('import-password').waitFor();
       const first = asked.find((x) => x.path === 'project.reviewContentImport')!.answer as { password: { id: string } };
       await field().fill(PASSWORD);
-      await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await page.getByRole('button', { name: 'Choose another file', exact: true }).click();
       // Back to choosing a file, with focus there, the backup let go of: it can't be unlocked after.
       await page.getByTestId('import-drop').waitFor();
       await expect

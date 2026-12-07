@@ -1,9 +1,10 @@
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Network } from 'lucide-react';
 import type { ContentImportResult, ContentImportTarget, ImportSiteChoice } from '@shared/api';
 import { api, getState, setState, useStore } from '../store';
 import { Modal, Spinner } from '../components/ui';
 import { cancelPostRead, postReadProgressText, withPostRead } from '../lib/post-read';
+import { enterToggles } from './ImportReview';
 import './ImportDialog.css';
 
 /**
@@ -30,12 +31,30 @@ export function ImportSiteDialog({
   const [chosen, setChosen] = useState(() => (choice.sites.find((s) => s.main) ?? choice.sites[0])?.id ?? null);
   const [reading, setReading] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  // The site being read, or the last one read: named in the progress and in what went wrong, since a long list can
+  // scroll the chosen card out of view.
+  const [readName, setReadName] = useState('');
+  /** A site as the dialog names it: by its name, and its address too when another site has the same name. */
+  const siteName = (siteId: string) => {
+    const site = choice.sites.find((x) => x.id === siteId);
+    const named = (x: (typeof choice.sites)[number]) => x.name || `Site ${x.id}`;
+    if (!site) return '';
+    const twins = choice.sites.filter((x) => named(x) === named(site)).length > 1;
+    return twins && site.address ? `${named(site)} (${site.address})` : named(site);
+  };
   // The read under way, named for its progress and its Cancel (#3691).
   const request = useRef<string | null>(null);
   const progress = useStore((s) =>
     s.postRead && s.postRead.opening === opening && s.postRead.requestId === request.current ? s.postRead : null
   );
   const busy = useRef(false);
+  // Where focus goes when a read ends with the dialog still open (failed or cancelled): the action to try again.
+  const readButton = useRef<HTMLButtonElement>(null);
+  // What is happening, or went wrong, above the sites: brought into view when it changes, however far the list scrolled.
+  const said = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (reading || message) said.current?.scrollIntoView({ block: 'nearest' });
+  }, [reading, message]);
   /** Whether this dialog is still the one open, in the project it was opened in. */
   const mine = () => {
     const s = getState();
@@ -56,6 +75,7 @@ export function ImportSiteDialog({
     busy.current = true;
     setReading(true);
     setMessage(null);
+    setReadName(siteName(chosen));
     let r: ContentImportResult;
     // What the main process answered, even when the read was canceled as it came.
     let answered: ContentImportResult | undefined;
@@ -83,10 +103,14 @@ export function ImportSiteDialog({
       if (r.ok) setState({ modal: null });
       return;
     }
-    if (!r.ok) return void (r.message && setMessage(r.message));
+    // Failed or cancelled, the dialog stays: focus goes back to reading the site again, once it can be pressed.
+    if (!r.ok) {
+      requestAnimationFrame(() => readButton.current?.focus());
+      return void (r.message && setMessage(r.message));
+    }
     // The site's review takes the dialog's place in one change, and gives focus back to what opened Import when it closes.
     if (r.kind === 'posts') setState({ modal: { kind: 'post-import', opening, preview: r.preview, target, opener: opener ?? null } });
-    else setMessage(`${choice.source} could not be read.`);
+    else setMessage(`“${choice.source}” could not be read.`);
   };
 
   const noteId = `${uid}-note`;
@@ -98,22 +122,13 @@ export function ImportSiteDialog({
       describedBy={noteId}
       footer={
         <>
-          {progress ? (
-            <button
-              className="btn"
-              data-testid="import-site-cancel-read"
-              onClick={cancelPostRead}
-              aria-label={`Cancel reading ${progress.name}`}
-            >
-              Cancel reading
-            </button>
-          ) : (
-            <button className="btn" onClick={close} disabled={reading}>
-              Cancel
-            </button>
-          )}
+          {/* Always the way out: closing lets the read and the backup go. Stopping the read alone is beside its progress. */}
+          <button className="btn" onClick={close}>
+            Cancel
+          </button>
           <button
             className="btn btn-primary"
+            ref={readButton}
             data-testid="import-site-read"
             disabled={reading || chosen === null}
             onClick={() => void read()}
@@ -123,11 +138,47 @@ export function ImportSiteDialog({
         </>
       }
     >
-      <p className="import-dialog-where" id={noteId}>
-        {choice.source} is a {choice.dump ? 'database dump' : 'backup'} of a WordPress network of{' '}
+      {/* Read first: the dialog opens here, not on a site a stray Enter would read. */}
+      <p className="import-dialog-where" id={noteId} tabIndex={-1} data-autofocus>
+        “{choice.source}” is a {choice.dump ? 'database dump' : 'backup'} of a WordPress network of{' '}
         {choice.sites.length === 1 ? 'one site' : `${choice.sites.length.toLocaleString('en-US')} sites`}. Import brings one site at a time:
-        choose the one to import.
+        choose one to read, and you see what it holds before anything is imported.
       </p>
+      {/* A read starting, said once in a region that is there before it starts (WCAG 4.1.3). */}
+      <span className="sr-only" role="status" aria-live="polite">
+        {reading ? `Reading “${readName}”…` : ''}
+      </span>
+      {/* What is happening, and what went wrong, above the sites: never below a long list of them. */}
+      <div ref={said}>
+        {reading && (
+          <div className="import-site-progress">
+            <p>
+              <Spinner decorative /> Reading “{readName}”…
+            </p>
+            {/* How far it has got, read with the dialog rather than announced at every step. */}
+            {progress && (
+              <>
+                <p className="import-site-progress-step">{postReadProgressText(progress.progress, progress.kind)}…</p>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  data-testid="import-site-cancel-read"
+                  onClick={cancelPostRead}
+                  aria-label={`Cancel reading ${progress.name}`}
+                >
+                  Cancel reading
+                </button>
+              </>
+            )}
+          </div>
+        )}
+        {message && (
+          <div className="field-error import-dialog-message import-site-message" role="alert" data-testid="import-site-message">
+            {readName && <b>{readName}: </b>}
+            {message}
+          </div>
+        )}
+      </div>
       <fieldset className="import-sites" disabled={reading}>
         <legend className="sr-only">Site to import</legend>
         {choice.sites.map((site) => {
@@ -150,12 +201,13 @@ export function ImportSiteDialog({
                   aria-labelledby={`${at}-name`}
                   aria-describedby={notes || undefined}
                   onChange={() => setChosen(site.id)}
+                  onKeyDown={(e) => enterToggles(e, () => setChosen(site.id))}
                 />
                 <span className="import-site-name" id={`${at}-name`}>
                   {site.name || `Site ${site.id}`}
                 </span>
                 {site.main && (
-                  <span className="import-site-main" id={`${at}-main`}>
+                  <span className="badge import-site-main" id={`${at}-main`}>
                     Main site
                   </span>
                 )}
@@ -169,16 +221,6 @@ export function ImportSiteDialog({
           );
         })}
       </fieldset>
-      {reading && (
-        <p className="import-site-progress" role="status">
-          <Spinner decorative /> {progress ? `${postReadProgressText(progress.progress, progress.kind)}…` : 'Reading…'}
-        </p>
-      )}
-      {message && (
-        <div className="field-error import-dialog-message" role="alert" data-testid="import-site-message">
-          {message}
-        </div>
-      )}
     </Modal>
   );
 }

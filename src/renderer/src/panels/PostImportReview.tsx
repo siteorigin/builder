@@ -24,7 +24,7 @@ import { Modal, Spinner } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 import { flushOpenPost, saveOpenPost } from '../lib/post-draft';
 import { postReadProgressText } from '../lib/post-read';
-import { enterToggles, ReviewDisclosure, ReviewHeading, ReviewSummary } from './ImportReview';
+import { enterToggles, ReviewDisclosure, ReviewHeading, ReviewJump, ReviewSummary, summaryGroups } from './ImportReview';
 import { openImport } from './ImportDialog';
 import './ImportReview.css';
 
@@ -63,20 +63,6 @@ function searchSettingsSaid(posts: number, pages: number, newPosts: number, newP
   if (pages) return `${plural(pages, 'page brings its', 'pages bring their')} own, from an SEO plugin on the old site`;
   return `None in ${from} for the new ${newPosts && newPages ? 'posts or pages' : newPosts ? 'posts' : 'pages'}`;
 }
-type SummaryRow = [string, ReactNode] | false | null | undefined | 0 | '';
-/**
- * The summary's rows in their groups (what comes in, what it changes here, what is lost, where from): each group after
- * the first that has a row opens with a little more space, so the eye finds the losses without reading every label.
- */
-const summaryGroups = (...groups: SummaryRow[][]) => {
-  let before = false;
-  return groups.flatMap((g) => {
-    const rows = g.filter((r): r is [string, ReactNode] => !!r);
-    const out = rows.map((r, i): [string, ReactNode] | [string, ReactNode, 'gap'] => (i === 0 && before ? [r[0], r[1], 'gap'] : r));
-    if (rows.length) before = true;
-    return out;
-  });
-};
 
 /** Names past this many are counted rather than listed in the summary: a large blog's tags would bury its choices. */
 const TERMS_SHOWN = 8;
@@ -1420,20 +1406,9 @@ export function PostImportReviewModal({
           : '';
   // A count in the summary that leads to its list: the list's heading scrolls into view and takes focus.
   const jump = (id: string, text: string, label: string) => (
-    <button
-      type="button"
-      className="link-btn import-summary-jump"
-      aria-label={label}
-      onClick={() => {
-        const to = document.getElementById(id);
-        if (!to) return;
-        to.tabIndex = -1;
-        to.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
-        to.focus({ preventScroll: true });
-      }}
-    >
+    <ReviewJump to={id} label={label}>
       {text}
-    </button>
+    </ReviewJump>
   );
   const checkCount = [
     toCheck.length + updatedToCheck.length ? plural(toCheck.length + updatedToCheck.length, 'post', 'posts') : '',

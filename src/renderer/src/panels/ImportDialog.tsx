@@ -1,12 +1,13 @@
 import { useEffect, useId, useRef, useState, type DragEvent, type FormEvent } from 'react';
-import { FileDown, FileText, FolderOpen, LockKeyhole } from 'lucide-react';
+import { Eye, FileDown, FileText, FolderOpen, LockKeyhole } from 'lucide-react';
 import type { BackupPasswordAsk, ContentImportResult, ContentImportSource, ContentImportTarget, ImportSiteChoice } from '@shared/api';
 import type { ProjectState } from '@shared/types';
-import { importBlogName, importDestination } from '@shared/collections';
+import { POSTS_COLLECTION_ID, importBlogName, importDestination } from '@shared/collections';
 import { WORDPRESS_SOURCE_NAME, WORDPRESS_SOURCE_PICTURES, WORDPRESS_SOURCE_WHERE } from '@shared/wordpress-sources';
 import { importOffer, type ImportFormat } from '@pipeline/content-import';
 import { api, getState, setState, useStore } from '../store';
 import { Modal, Spinner, dialogOpener } from '../components/ui';
+import { Tooltip } from '../components/Tooltip';
 import { cancelPostRead, postReadProgressText, withPostRead } from '../lib/post-read';
 import './ImportDialog.css';
 
@@ -48,39 +49,45 @@ export function openSiteChoice(opening: string, choice: ImportSiteChoice, target
   setState({ modal: { kind: 'import-site', id: ++dialogs, opening, choice, target, opener } });
 }
 
-/** Where what Import reads goes, as the dialog says under its title. */
-function destination(state: ProjectState, target: ContentImportTarget): string {
-  if (target.pages) return `Into the site’s pages, with any posts into ${importBlogName(state)}`;
-  if (target.collectionId === null) return `Into ${importBlogName(state)}`;
+/**
+ * Where what Import reads goes, as the dialog says first: the collection, and where a WordPress site's pages go when
+ * they go somewhere else.
+ */
+function destination(state: ProjectState, target: ContentImportTarget, formats: ImportFormat[]): string {
+  const posts = importBlogName(state);
+  if (target.pages) return `What you import goes into the site’s pages, and any posts into ${posts}.`;
+  if (target.collectionId === null || target.collectionId === POSTS_COLLECTION_ID)
+    return `What you import goes into ${posts}${formats.includes('wordpress') && importDestination(state, target.collectionId).pages ? ', and any WordPress pages into the site’s pages' : ''}.`;
   const c = Object.hasOwn(state.collections, target.collectionId) ? state.collections[target.collectionId] : undefined;
-  return c ? `Into ${c.settings.name}` : 'Into a collection that is no longer in the project';
+  return c ? `What you import goes into ${c.settings.name}.` : 'The collection Import was opened for is no longer in the project.';
 }
 
-/** Each format as the dialog lists it: its name and where to get it. */
-function formatLine(f: ImportFormat, target: ContentImportTarget, state: ProjectState): { name: string; how: string } {
+/** Each format as the dialog lists it: its name, where to get it, and (for WordPress) how its pictures come too. */
+function formatLine(f: ImportFormat, target: ContentImportTarget, state: ProjectState): { name: string; how: string[] } {
   if (f === 'wordpress') {
     // An export's pages come only with an import into the blog (#1847): any other says so, and where they do come.
     const pages = importDestination(state, target.pages ? null : target.collectionId).pages
-      ? ' Its pages come in as pages of the site.'
-      : ` Its pages are left out here: File › Import… or Import… in Pages’ options brings them in as pages of the site, with its posts into ${importBlogName(state)}.`;
-    return {
-      name: WORDPRESS_SOURCE_NAME,
-      how: `${WORDPRESS_SOURCE_WHERE}${pages} ${WORDPRESS_SOURCE_PICTURES}`
-    };
+      ? 'Its pages come in as pages of the site.'
+      : `Its pages are left out here: File › Import… or Import… in Pages’ options brings them in as pages of the site, with its posts into ${importBlogName(state)}.`;
+    return { name: WORDPRESS_SOURCE_NAME, how: [WORDPRESS_SOURCE_WHERE, pages, WORDPRESS_SOURCE_PICTURES] };
   }
   if (f === 'markdown')
     return {
       name: 'A folder of Markdown posts',
-      how: `Jekyll, Hugo, Eleventy or Astro posts, with their pictures.${target.pages ? ` They come in as posts in ${importBlogName(state)}.` : ''}`
+      how: [
+        `Jekyll, Hugo, Eleventy or Astro posts, with their pictures.${target.pages ? ` They come in as posts in ${importBlogName(state)}.` : ''}`
+      ]
     };
   if (f === 'static-site')
     return {
       name: 'A website’s folder',
-      how: 'Plain HTML pages (its index.html and the pages beside it), with their pictures, come in as pages of the site. Its stylesheets are kept in Assets.'
+      how: [
+        'Plain HTML pages (its index.html and the pages beside it), with their pictures, come in as pages of the site. Its stylesheets are kept in Assets.'
+      ]
     };
   return {
     name: 'A spreadsheet (.csv) or JSON file',
-    how: 'A row for each entry: new ones are added, and those already here skipped or updated.'
+    how: ['A row for each entry: new ones are added, and those already here skipped or updated.']
   };
 }
 
@@ -106,6 +113,8 @@ export function ImportDialog({
   // A backup asking for its password (#3709), and whether anything is typed in the field: never what.
   const [locked, setLocked] = useState<BackupPasswordAsk | null>(askedFirst ?? null);
   const [typed, setTyped] = useState(false);
+  // Whether the password is shown as it is typed, to check a long one: never kept, and hidden again for the next ask.
+  const [shown, setShown] = useState(false);
   const passwordField = useRef<HTMLInputElement>(null);
   const chooseFile = useRef<HTMLButtonElement>(null);
   /** Cancel was chosen: focus goes to Choose a file once the read it ended has settled. */
@@ -151,6 +160,8 @@ export function ImportDialog({
   };
   if (!state) return null;
   const offer = importOffer(state, target);
+  // A folder is chosen only for Markdown posts: a collection of records takes a file alone.
+  const folders = offer.formats.includes('markdown');
 
   /** Read `source`, or with `unlock` the backup asking for its password with the one given (#3709). */
   const read = async (source: ContentImportSource | null, unlock?: { id: string; password: string }) => {
@@ -185,25 +196,31 @@ export function ImportDialog({
     // Closed, or replaced, while it was read: its review is no one's (a newer one is never let go of by this).
     if (!mine()) return void letGo();
     setReading(false);
+    // A backup the author stopped asking about (Choose another file) as it was unlocked: let go of, and not reviewed.
+    if (unlock && asking.current !== unlock.id) return void letGo();
     requestAnimationFrame(() => {
-      if (
-        from?.isConnected &&
-        !(from as HTMLButtonElement).disabled &&
-        (document.activeElement === document.body || !document.activeElement)
-      )
-        from.focus();
+      // Back to the chooser asked with; after a drop (no chooser), to Choose a file, rather than to nothing.
+      const to = from?.isConnected ? from : chooseFile.current;
+      if (to && !(to as HTMLButtonElement).disabled && (document.activeElement === document.body || !document.activeElement)) to.focus();
     });
     // Read while the project was being left: nothing goes on from it, though the author may stay, and try again.
     if (getState().leaving) {
       // A backup unlocked meanwhile has used up its ask: it is let go of with what it read, and asks no more.
-      if (unlock && r.ok) setLocked(null);
+      if (unlock && r.ok) {
+        refocus.current = true;
+        setLocked(null);
+      }
       return void letGo();
     }
     // A backup with a password asks for it (again, when the last was wrong); cancelled, it still asks.
     if (!r.ok && r.password) return void setLocked(r.password);
     if (!r.ok && !r.message && unlock) return;
-    // Anything else ends the asking: what it says is about the backup, which is let go of there.
-    if (unlock) setLocked(null);
+    // Anything else ends the asking: what it says is about the backup, which is let go of there. Focus goes to choosing
+    // a file, where the field was.
+    if (unlock) {
+      refocus.current = true;
+      setLocked(null);
+    }
     if (!r.ok) return void (r.message && setMessage(r.message));
     // The review takes the dialog's place in one change, and gives focus back to what opened Import when it closes.
     if (r.kind === 'posts') setState({ modal: { kind: 'post-import', opening, preview: r.preview, target, opener: opener.current } });
@@ -220,7 +237,10 @@ export function ImportDialog({
     const password = field.value;
     field.value = '';
     setTyped(false);
+    setShown(false);
     if (!password) return void field.focus();
+    // The last try's "wrong" belongs to that try: a cancelled one says nothing about this password.
+    if (locked.wrong) setLocked({ ...locked, wrong: false });
     void read(null, { id: locked.id, password });
   };
   /** Ask no more: the backup is let go of, and the dialog is back to choosing a file. */
@@ -230,6 +250,7 @@ export function ImportDialog({
     void api.project.forgetBackupPassword(locked.id);
     setLocked(null);
     setTyped(false);
+    setShown(false);
     // Focus goes to choosing a file, where the prompt was, rather than to nothing: once it can be chosen again.
     refocus.current = true;
   };
@@ -259,40 +280,101 @@ export function ImportDialog({
     if (busy.current || offer.refused) return;
     const files = [...e.dataTransfer.files];
     if (!files.length) return;
-    if (files.length > 1) return setMessage('Drop one file or folder at a time.');
+    if (files.length > 1) return setMessage(folders ? 'Drop one file or folder at a time.' : 'Drop one file at a time.');
     const path = api.pathForFile(files[0]);
-    if (!path) return setMessage('That can’t be imported from here. Drop a file or folder from this computer, or choose one.');
+    if (!path)
+      return setMessage(
+        `That can’t be imported from here. Drop a ${folders ? 'file or folder' : 'file'} from this computer, or choose one.`
+      );
     void read({ path });
   };
 
   const noteId = `import-dialog-note-${id}`;
   return (
-    <Modal title="Import" icon={<FileDown aria-hidden="true" />} onClose={close} describedBy={noteId} opener={opener.current}>
-      <p className="import-dialog-where" id={noteId}>
-        {destination(state, target)}
+    <Modal
+      title="Import"
+      icon={<FileDown aria-hidden="true" />}
+      onClose={close}
+      describedBy={noteId}
+      opener={opener.current}
+      footer={
+        locked ? (
+          <>
+            {/* Back to choosing a file: the backup is let go of. Cancel closes Import, as everywhere. */}
+            <button type="button" className="btn" data-testid="import-password-back" onClick={stopAsking}>
+              Choose another file
+            </button>
+            <span className="spacer" />
+            <button type="button" className="btn" onClick={close}>
+              Cancel
+            </button>
+            <button type="submit" form={`${formId}-form`} className="btn btn-primary" disabled={reading || !typed}>
+              {reading ? 'Reading…' : 'Read backup'}
+            </button>
+          </>
+        ) : (
+          <button type="button" className="btn" onClick={close}>
+            Cancel
+          </button>
+        )
+      }
+    >
+      {/* A read starting, said once in a region that is there before it starts (WCAG 4.1.3). */}
+      <span className="sr-only" role="status" aria-live="polite">
+        {reading ? (locked ? 'Checking the password…' : 'Reading…') : ''}
+      </span>
+      {/* Where it goes, read first: the dialog opens here, not on a chooser a stray Enter would open. */}
+      <p className="import-dialog-where" id={noteId} {...(locked ? {} : { tabIndex: -1, 'data-autofocus': true })}>
+        {destination(state, target, offer.formats)}
+        {!locked && !offer.refused && ' You see what it holds before anything is imported.'}
       </p>
       {locked ? (
-        <form className="import-password" data-testid="import-password" onSubmit={tryPassword} aria-labelledby={`${formId}-lead`}>
-          <p className="import-drop-lead" id={`${formId}-lead`}>
-            <LockKeyhole aria-hidden="true" /> “{locked.name}” is protected by a password.
+        <form
+          id={`${formId}-form`}
+          className="import-password"
+          data-testid="import-password"
+          onSubmit={tryPassword}
+          aria-labelledby={`${formId}-lead`}
+        >
+          <p className="import-password-lead" id={`${formId}-lead`}>
+            <LockKeyhole aria-hidden="true" />
+            <span>
+              <b>“{locked.name}” is protected by a password.</b> Enter it to read the backup: you see what it holds before anything is
+              imported.
+            </span>
           </p>
           <div className="field">
             <label className="field-label" htmlFor={`${formId}-password`}>
-              The password it was made with
+              Backup password
             </label>
-            <input
-              ref={passwordField}
-              id={`${formId}-password`}
-              className="input"
-              type="password"
-              autoComplete="off"
-              maxLength={4096}
-              spellCheck={false}
-              readOnly={reading}
-              aria-invalid={locked.wrong || undefined}
-              aria-describedby={locked.wrong ? `${formId}-wrong` : undefined}
-              onInput={(e) => setTyped(!!e.currentTarget.value)}
-            />
+            <div className="row">
+              <input
+                ref={passwordField}
+                id={`${formId}-password`}
+                className="input grow"
+                type={shown ? 'text' : 'password'}
+                autoComplete="off"
+                maxLength={4096}
+                spellCheck={false}
+                readOnly={reading}
+                // Wrong until the next try is read: the edge and its error line go together.
+                aria-invalid={(locked.wrong && !reading) || undefined}
+                aria-describedby={locked.wrong && !reading ? `${formId}-wrong` : undefined}
+                onInput={(e) => setTyped(!!e.currentTarget.value)}
+              />
+              <Tooltip label={shown ? 'Hide password' : 'Show password'}>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  aria-pressed={shown}
+                  aria-label="Show password"
+                  disabled={reading}
+                  onClick={() => setShown((v) => !v)}
+                >
+                  <Eye aria-hidden="true" />
+                </button>
+              </Tooltip>
+            </div>
             {locked.wrong && !reading && (
               <div className="field-error" id={`${formId}-wrong`} role="alert" data-testid="import-password-wrong">
                 That isn’t the backup’s password. Check it, then try again.
@@ -300,18 +382,21 @@ export function ImportDialog({
             )}
           </div>
           {reading && (
-            <p className="import-drop-lead" role="status">
-              <Spinner decorative /> {progress ? `${postReadProgressText(progress.progress, progress.kind)}…` : 'Checking the password…'}
-            </p>
+            <div className="import-password-reading">
+              <p className="import-drop-lead">
+                <Spinner decorative /> {progress ? 'Reading the backup…' : 'Checking the password…'}
+              </p>
+              {/* How far it has got, read with the dialog rather than announced at every step (WCAG 4.1.3). */}
+              {progress && (
+                <>
+                  <p className="import-drop-progress">{postReadProgressText(progress.progress, progress.kind)}…</p>
+                  <button type="button" className="btn btn-sm" onClick={cancelPostRead} aria-label={`Cancel reading ${progress.name}`}>
+                    Cancel reading
+                  </button>
+                </>
+              )}
+            </div>
           )}
-          <div className="import-password-actions">
-            <button type="button" className="btn btn-sm" onClick={stopAsking}>
-              Cancel
-            </button>
-            <button type="submit" className="btn btn-sm btn-primary" disabled={reading || !typed}>
-              Open
-            </button>
-          </div>
         </form>
       ) : (
         <div
@@ -324,7 +409,7 @@ export function ImportDialog({
         >
           {reading ? (
             <>
-              <p className="import-drop-lead" role="status">
+              <p className="import-drop-lead">
                 <Spinner decorative /> Reading…
               </p>
               {/* How far it has got, read with the dialog rather than announced at every step (WCAG 4.1.3). */}
@@ -336,7 +421,11 @@ export function ImportDialog({
             </>
           ) : (
             <p className="import-drop-lead">
-              {offer.refused ? 'Nothing can be imported here now.' : 'Drop a file or folder here, or choose one.'}
+              {offer.refused
+                ? 'Nothing can be imported here now.'
+                : folders
+                  ? 'Drop a file or folder here, or choose one.'
+                  : 'Drop a file here, or choose one.'}
             </p>
           )}
           <div className="import-drop-actions">
@@ -347,7 +436,7 @@ export function ImportDialog({
                 onClick={cancelPostRead}
                 aria-label={`Cancel reading ${progress.name}`}
               >
-                Cancel
+                Cancel reading
               </button>
             )}
             <button
@@ -358,9 +447,11 @@ export function ImportDialog({
             >
               <FileText aria-hidden="true" /> Choose a file…
             </button>
-            <button className="btn btn-sm" disabled={reading || offer.refused} onClick={() => void read({ choose: 'folder' })}>
-              <FolderOpen aria-hidden="true" /> Choose a folder…
-            </button>
+            {folders && (
+              <button className="btn btn-sm" disabled={reading || offer.refused} onClick={() => void read({ choose: 'folder' })}>
+                <FolderOpen aria-hidden="true" /> Choose a folder…
+              </button>
+            )}
           </div>
         </div>
       )}
@@ -370,7 +461,8 @@ export function ImportDialog({
         </div>
       )}
       {offer.note && <p className="import-dialog-note">{offer.note}</p>}
-      {offer.formats.length > 0 && (
+      {/* What it takes, while a file is to be chosen: asking for a password, the file is chosen. */}
+      {offer.formats.length > 0 && !locked && (
         <>
           <h3 className="import-dialog-takes">Import takes</h3>
           <ul className="import-dialog-formats">
@@ -379,7 +471,9 @@ export function ImportDialog({
               return (
                 <li key={f}>
                   <b>{line.name}</b>
-                  <span>{line.how}</span>
+                  {line.how.map((h, i) => (
+                    <span key={i}>{h}</span>
+                  ))}
                 </li>
               );
             })}

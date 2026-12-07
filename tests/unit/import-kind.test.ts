@@ -163,6 +163,12 @@ describe('identifyImport (#3695)', () => {
       kind: 'other',
       looks: '“note.txt” looks like a file of plain text.'
     });
+    // Nor is a single line with a comma in it: a header alone names its columns, which a sentence does not.
+    expect(await identifyImport(write('hours.txt', 'Open Tuesday to Sunday, 7am to 3pm.\n'))).toEqual({
+      kind: 'other',
+      looks: '“hours.txt” looks like a file of plain text.'
+    });
+    expect(await identifyImport(write('header.txt', 'title,code\n'))).toEqual({ kind: 'records', format: 'csv' });
     // A row that starts as SQL does is still a spreadsheet's row.
     expect(await identifyImport(write('exercises.csv', 'title,notes\nCreate table,Workshop exercise\n'))).toEqual({
       kind: 'records',

@@ -91,7 +91,7 @@
   /* Narrower, the labels give the values room, so what changes and what is lost stay on few lines. */
   @container (max-width: 600px) {
     .import-summary dl {
-      grid-template-columns: 112px 1fr;
+      grid-template-columns: 136px 1fr;
       gap: 6px 12px;
     }
   }
@@ -151,27 +151,21 @@
   .import-review-group.import-disclosure[open] > summary {
     margin-bottom: 6px;
   }
+  /* Every list in a review is ruled rows, as every list in the app is, never cards (tokens.css). */
   .import-review {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 0;
     margin: 0;
     padding: 0;
     list-style: none;
+    border-top: 1px solid var(--border);
   }
 
   /* ---------- A row: name and its facts, then what happens to it ---------- */
   .import-review-row {
-    padding: 8px 10px;
-    border: 1px solid var(--border);
-    border-radius: var(--r-sm);
-    background: var(--panel-2);
-  }
-  /* A file left out is not a card to act on: no fill, a dashed outline. */
-  .import-review-row.refuse {
-    background: transparent;
-    border-style: dashed;
-    border-color: var(--border-control);
+    padding: 8px 0 9px;
+    border-bottom: 1px solid var(--border);
   }
   .import-review-name {
     display: flex;
@@ -229,8 +223,17 @@
     cursor: default;
     gap: 8px;
   }
-  .import-review-refused svg {
+  /* A file that can't be added is a loss, said in words; the mark is the reviews' amber for what is left out. */
+  .import-review-heading svg.import-review-refused-mark {
+    color: var(--amber);
+  }
+  /* When nothing can be added, the list is what stops it: the blocked red, as the dialog's own mark is. */
+  .import-review-heading svg.import-review-refused-mark.blocked {
     color: var(--red);
+  }
+  /* A file's one choice (a web-sized copy): the reviews' option, under the file's name and facts. */
+  .post-import-option.import-file-choice {
+    margin-top: 6px;
   }
   .import-review-rest {
     margin: 12px 0 0;
@@ -269,6 +272,14 @@
   .import-review-rest.import-disclosure {
     margin-top: 10px;
   }
+  /* The files added as they are, after the groups above: a sentence at reading size, a group's space above it. */
+  .import-file-rest {
+    margin: 20px 0 0;
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--text);
+    overflow-wrap: anywhere;
+  }
 
   /* ---------- Name lists: two columns while names fit, one when they don't ---------- */
   .import-names {
@@ -290,6 +301,11 @@
   }
   .import-names.single {
     columns: auto;
+  }
+  /* A long name that wraps hangs under its first line, so its second line never reads as the next file. */
+  .import-review-all .import-names li {
+    padding-left: 10px;
+    text-indent: -10px;
   }
   .import-names.single li + li {
     margin-top: 4px;
@@ -325,18 +341,6 @@
   }
   .post-import-notes li::marker {
     color: var(--text-3);
-  }
-  /* Posts and pages with something to read: ruled rows, as every list in the app is, never cards (tokens.css). */
-  .post-import-checks {
-    gap: 0;
-    border-top: 1px solid var(--border);
-  }
-  .import-review-row.post-import-row {
-    padding: 8px 0 9px;
-    border: 0;
-    border-bottom: 1px solid var(--border);
-    border-radius: 0;
-    background: none;
   }
   /* Posts that come in as they are: one line each, title then date and address, ruled like a list rather than carded. */
   .post-import-lines {
@@ -637,48 +641,143 @@
     }
   }
 
-  /* ---------- Records from a file: each column, what it holds, and the select choosing where it goes ---------- */
+  /* ---------- Records from a file: what stops it, then each column, what it holds, and where it goes ---------- */
+  /* One red note: the count and how to fix, then each problem by its record and column, in reading ink. */
+  .record-import-problems-body {
+    min-width: 0;
+  }
+  .record-import-problems-body p {
+    margin: 0;
+  }
+  .record-import-problems-body ul {
+    margin: 6px 0 0;
+    padding-left: 16px;
+    overflow-wrap: anywhere;
+  }
+  .record-import-problems-body li + li {
+    margin-top: 2px;
+  }
+  .record-import-problems-body .record-import-problems-after {
+    margin-top: 6px;
+  }
+  /* What would stop updating reads as the choice's consequence, in reading ink, not as more of its note. */
+  .record-import-update-problems {
+    color: var(--text);
+  }
+  .record-import-problems > .import-disclosure {
+    margin-top: 2px;
+  }
+  /* Which entries updating changes, under the choice it belongs to, in line with its options' words. */
+  .post-import-choice > .record-import-updated {
+    margin: 2px 0 0 20px;
+  }
+  .record-import-update-note {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .record-import-map {
+    container-type: inline-size;
+  }
+  .record-import-map-lead {
+    margin: 0 0 10px;
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--text-2);
+    overflow-wrap: anywhere;
+  }
+  /* The two sides of the list, named once over it; each select is named by its own column. */
+  .record-import-map-head,
+  .record-import-column {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(180px, 220px);
+    gap: 4px 16px;
+  }
+  /* Held at the top while the list scrolls, so each select's side stays named. */
+  .record-import-map-head {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    padding: 4px 0;
+    border-bottom: 1px solid var(--border);
+    background: var(--panel);
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 16px;
+    color: var(--text-2);
+  }
   .record-import-columns {
     margin: 0;
     padding: 0;
     list-style: none;
-    border-top: 1px solid var(--border);
   }
   .record-import-column {
-    display: flex;
     align-items: center;
-    gap: 4px 16px;
-    padding: 6px 2px;
+    padding: 5px 0 6px;
     border-bottom: 1px solid var(--border);
   }
   .record-import-column-name {
     display: flex;
-    flex: 1 1 auto;
     flex-direction: column;
+    gap: 0;
     min-width: 0;
     font-size: 13px;
+    line-height: 18px;
+  }
+  .record-import-column-name label {
+    align-self: flex-start;
   }
   .record-import-column-name b {
     font-weight: 500;
+    color: var(--text);
     overflow-wrap: anywhere;
   }
   .record-import-column-name .import-review-meta {
+    margin-top: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  /* A column left out reads quieter than the ones going in: its name and its "Leave out" in the secondary ink. */
+  .record-import-column.out b,
+  .record-import-column.out .select {
+    color: var(--text-2);
+  }
+  /* A column's problems, beside it: the mark in red, the words in reading ink. */
+  .record-import-column-problem,
+  .record-import-column-moved {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--text);
+  }
+  .record-import-column-problem svg {
+    flex: none;
+    width: 13px;
+    height: 13px;
+    margin-top: 2px;
+    color: var(--red);
+  }
+  .record-import-column-moved {
+    color: var(--text-2);
+  }
+  /* Reached from the summary or a problem, a column's select comes to rest below the held heads, its name in view. */
   .record-import-column .select {
-    flex: 0 0 200px;
-    max-width: 50%;
+    width: 100%;
+    scroll-margin-top: 48px;
   }
   @container (max-width: 440px) {
-    .record-import-column {
-      flex-direction: column;
-      align-items: stretch;
+    .record-import-map-head {
+      display: none;
     }
-    .record-import-column .select {
-      flex-basis: auto;
-      max-width: none;
+    .record-import-columns {
+      border-top: 1px solid var(--border);
+    }
+    .record-import-column {
+      grid-template-columns: 1fr;
+      align-items: stretch;
     }
   }
 

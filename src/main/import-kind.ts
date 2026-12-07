@@ -616,9 +616,10 @@ function isSpreadsheet(text: string): boolean {
   if (!header || header.some((f) => f.length > MAX_HEADER_FIELD || /[\r\n]/.test(f))) return false;
   // A spreadsheet saves every row as wide as its header; a hand-made one may leave a row's last cells off, which its
   // header naming a column every collection has makes plain.
+  // A first line alone is a header only when each field reads as a column's name: a sentence with a comma is prose.
+  if (header.length >= 2 && !next) return header.every((f) => COLUMN_NAME.test(f.trim()));
   if (header.length >= 2)
     return (
-      !next ||
       next.length === header.length ||
       (next.length < header.length && header.some((f) => ONE_COLUMN.test(f.trim())) && header.every((f) => COLUMN_NAME.test(f.trim())))
     );
