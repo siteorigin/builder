@@ -57,11 +57,12 @@ export function sniffImageType(head: Buffer): 'image/jpeg' | 'image/png' | 'imag
 /**
  * A copy of the image without location, device and other private metadata, or null when the file is not an
  * image this understands or its structure cannot be followed safely. Null never means "nothing to remove": the
- * caller must not publish the file as it is on the strength of it.
+ * caller must not publish the file as it is on the strength of it. `embedded: false` leaves out the images a JPEG's
+ * Multi-Picture index lists after its own (an HDR gain map), so the copy is one picture and no more.
  */
-export function cleanPhoto(buf: Buffer): CleanedPhoto | null {
+export function cleanPhoto(buf: Buffer, opts: { embedded?: boolean } = {}): CleanedPhoto | null {
   try {
-    const r = cleanByType(buf);
+    const r = cleanByType(buf, opts.embedded ?? true);
     if (!r) return null;
     if (r.data.equals(buf)) return { ...r, data: buf, changed: false };
     return { ...r, changed: true };
@@ -70,10 +71,10 @@ export function cleanPhoto(buf: Buffer): CleanedPhoto | null {
   }
 }
 
-function cleanByType(buf: Buffer): Omit<CleanedPhoto, 'changed'> | null {
+function cleanByType(buf: Buffer, embedded: boolean): Omit<CleanedPhoto, 'changed'> | null {
   switch (sniffImageType(buf)) {
     case 'image/jpeg':
-      return cleanJpeg(buf, false);
+      return cleanJpeg(buf, false, embedded);
     case 'image/png':
       return cleanPng(buf);
     case 'image/webp':
@@ -1076,9 +1077,10 @@ type Slot = Buffer | 'xmp' | 'icc' | 'mpf';
  * colour-transform marker and gain-map metadata, and rebuilding EXIF, XMP and IPTC from their allowlists.
  * Comments, maker segments (FlashPix, JUMBF and the like) and anything after the end-of-image marker are
  * dropped, except the gain-map images a Multi-Picture Format index points at, which are cleaned in turn and
- * re-indexed. A Pixel motion photo's video, which can carry its own location, is not one of those.
+ * re-indexed unless `keepEmbedded` is false. A Pixel motion photo's video, which can carry its own location, is not
+ * one of those.
  */
-function cleanJpeg(buf: Buffer, secondary: boolean): Omit<CleanedPhoto, 'changed'> | null {
+function cleanJpeg(buf: Buffer, secondary: boolean, keepEmbedded = true): Omit<CleanedPhoto, 'changed'> | null {
   if (buf.length < 4 || buf[0] !== 0xff || buf[1] !== 0xd8) return null;
   const found = empty();
   const out: Slot[] = [buf.subarray(0, 2)];
@@ -1173,7 +1175,7 @@ function cleanJpeg(buf: Buffer, secondary: boolean): Omit<CleanedPhoto, 'changed
   }
 
   // Gain maps and other images the Multi-Picture index lists, each cleaned on its own.
-  const embedded = mpf ? embeddedImages(buf, mpf, end) : null;
+  const embedded = mpf && keepEmbedded ? embeddedImages(buf, mpf, end) : null;
   const cleaned = embedded?.map((e) => ({ ...e, clean: cleanJpeg(buf.subarray(e.at, e.at + e.size), true) }));
   const kept = cleaned?.every((e) => e.clean) ? cleaned : [];
   for (const e of kept) merge(found, e.clean!);

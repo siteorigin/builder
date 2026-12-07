@@ -50,6 +50,11 @@ export const MAX_ATTACHMENTS = 8;
 export const MAX_ATTACHMENT_BYTES = 8 * MiB;
 /** All of one submission's pictures together, in bytes of the files. */
 export const MAX_ATTACHMENT_TOTAL_BYTES = 24 * MiB;
+/**
+ * The most pixels one attached picture may decode to, every frame of an animation counted: what the owner's Builder
+ * stages (#4329). A writer's photo from any phone camera fits; a picture built to swell when decoded does not.
+ */
+export const MAX_ATTACHMENT_PIXELS = 24_000_000;
 /** The only kinds of picture a writer attaches. */
 export const ATTACHMENT_MEDIA_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const;
 export type AttachmentMediaType = (typeof ATTACHMENT_MEDIA_TYPES)[number];

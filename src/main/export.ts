@@ -493,13 +493,20 @@ function inGeneratedEnv(parts: string[]): boolean {
   );
 }
 
+/**
+ * The folder a cloud drive's bracketed copy of a folder copies (`.siteorigin` for `.siteorigin (1)` or `.siteorigin
+ * (Someone's conflicted copy)`), or null when the name is no such copy.
+ */
+const bracketedCopyOf = (name: string): string | null => /^(.+) \([^()]+\)$/.exec(name)?.[1] ?? null;
+
 /** Whether a path in `root` is part of its source by its name alone (inProjectSource, without looking at what it is). */
 export function sourcePathKept(root: string, p: string): boolean {
   const rel = relative(root, p);
   if (!rel) return true;
   const top = rel.split(sep)[0];
-  // Nor a cloud drive's conflict copy of one (`node_modules 2`, `.siteorigin 3`, #3438), which nothing uses.
-  if (excludedTop(top) || excludedTop(conflictCopyOf(top)) || /\.tmp$/.test(p)) return false;
+  // Nor a cloud drive's conflict copy of one (`node_modules 2`, `.siteorigin 3`, #3438, `.siteorigin (1)`), which nothing
+  // uses: a copy of `.siteorigin` holds contributors' unapproved submissions (#4329) among the editor's own data.
+  if (excludedTop(top) || excludedTop(conflictCopyOf(top)) || excludedTop(bracketedCopyOf(top)) || /\.tmp$/.test(p)) return false;
   // The mark of a project handed over (#2405) is for the folder it is in: each editable export writes its own.
   if (rel.toLowerCase() === HANDOVER_MARKER) return false;
   // Wrangler's local state (#1126), beside any Worker or Pages Function in the project: its local databases and

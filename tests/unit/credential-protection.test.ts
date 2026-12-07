@@ -1,6 +1,6 @@
 /**
  * Saved credentials encrypted with a key the operating system keeps (#3200), once the author turns that on: off, nothing
- * reaches the keys and every store's file is plain; on, all six are encrypted in place and read and saved as before; off
+ * reaches the keys and every store's file is plain; on, all seven are encrypted in place and read and saved as before; off
  * again, they are the plain files they were. Keys that are locked, a write that fails halfway, a crash, and saves made
  * during the change lose nothing, and an automated launch never reaches the keys. The real stores over a stand-in for
  * the system's keys.
@@ -66,6 +66,8 @@ const { createWebServerCredentialStore } = await import('../../src/main/hosting/
 const { createRemoteCredentialStore } = await import('../../src/main/remote/credentials');
 const { CREDENTIAL_STEMS, isPrivateFileName } = await import('../../src/main/project/private-files');
 const { createSiteOriginSession } = await import('../../src/main/siteorigin-session');
+const { createEditorialKeyStore, newOwnerKeys } = await import('../../src/main/editorial/keys');
+const { newId } = await import('../../src/shared/editorial/bytes');
 
 const KEY = 'sk-ant-notARealKey-0123456789';
 const SOURCE = 'source-token-9f8e7d6c';
@@ -73,7 +75,11 @@ const HOST = 'vcl_4f9a2c7e1b3d5f6a8c0e2b4d';
 const PASSWORD = 'correct horse battery';
 const GIT = 'ghp_8B2d6F0h4J8l2N6p0R4t8V2x';
 const SID = `sid_${'Q7'.repeat(21)}x`;
-const SECRETS = [KEY, SOURCE, HOST, PASSWORD, GIT, SID];
+// A contributor mailbox's administration credential and the owner's private keys (#4329).
+const ADMIN = 'mbx_admin_7Hq2Lw9Zp4Rt6Ux8Kd3';
+const OWNER = await newOwnerKeys();
+const MAILBOX = newId();
+const SECRETS = [KEY, SOURCE, HOST, PASSWORD, GIT, SID, ADMIN, OWNER.encryption.privateKey, OWNER.signing.privateKey];
 const BINDING = `hb_${'0'.repeat(24)}`;
 const REMOTE = `rb_${'0'.repeat(24)}`;
 
@@ -113,6 +119,9 @@ const free = () =>
     file: at('siteorigin-ai-session.json'),
     fetch: () => Promise.reject(new Error('Nothing is sent.'))
   });
+const editorial = () => createEditorialKeyStore(() => at('editorial-keys.json'));
+/** The project's folder, a real one: the binding records which folder it is. */
+const workingCopy = () => ({ projectId: 'p1', dir: env.userData });
 const webOwner = { projectId: 'p1', dir: '/site', account: 'sftp://me@example.com:22', folder: '/www' };
 const remoteOwner = { projectId: 'p1', dir: '/site', url: 'https://github.com/me/site.git', branch: 'main' };
 
@@ -124,6 +133,7 @@ async function saveAll() {
   await web().set(BINDING, webOwner, { password: PASSWORD });
   await remote().set(REMOTE, remoteOwner, { username: 'me', token: GIT });
   await writeCredentialFile(at('siteorigin-ai-session.json'), JSON.stringify({ installations: { 'https://ai.siteorigin.com': SID } }));
+  await editorial().enroll(workingCopy(), { mailboxId: MAILBOX, relay: 'https://siteorigin.link', admin: ADMIN, owner: OWNER });
 }
 /** Every credential, read as the app reads each. */
 async function readAll() {
@@ -133,10 +143,11 @@ async function readAll() {
     host: (await hosting().values())[0],
     web: (await web().resolve(BINDING, webOwner))?.password,
     git: (await remote().resolve(REMOTE, remoteOwner))?.token,
-    free: (await free().secrets())[0]
+    free: (await free().secrets())[0],
+    editorial: (await editorial().authority(workingCopy()))?.admin
   };
 }
-const ALL = { ai: KEY, source: SOURCE, host: HOST, web: PASSWORD, git: GIT, free: SID };
+const ALL = { ai: KEY, source: SOURCE, host: HOST, web: PASSWORD, git: GIT, free: SID, editorial: ADMIN };
 
 beforeEach(() => {
   env.userData = mkdtempSync(join(tmpdir(), 'so-protect-'));
@@ -164,11 +175,11 @@ describe('protection off, as every launch starts', () => {
 });
 
 describe('turning protection on and off', () => {
-  it('encrypts all six files in place, reads and saves through them, and writes back the very files they were', async () => {
+  it('encrypts all seven files in place, reads and saves through them, and writes back the very files they were', async () => {
     useCredentialKeys(fakeKeys());
     await saveAll();
     const before = raw();
-    expect(Object.keys(before)).toHaveLength(6);
+    expect(Object.keys(before)).toHaveLength(7);
 
     await setCredentialProtection(env.userData, true);
     expect(await credentialProtection(env.userData)).toEqual({ on: true, available: true, problem: null });

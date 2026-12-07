@@ -269,6 +269,9 @@ describe('which files a snapshot holds', () => {
         'static/id_rsa.bak',
         'static/api-keys (conflicted copy).json',
         'static/Source-Secrets (Someone’s conflicted copy 2026-11-27).json',
+        // The keys behind contributor share links (#4329), and a sync tool's copy of them.
+        'static/editorial-keys.json',
+        'siteorigin/editorial-keys (Someone’s conflicted copy 2026-12-07).json',
         'static/api-keys-guide.json',
         // In the tests' folder too, and direnv's file wherever it is (#1484).
         'tests/.env.test',
@@ -292,6 +295,10 @@ describe('which files a snapshot holds', () => {
         '.siteorigin/history/1.json',
         '.siteorigin/versions.git/HEAD',
         '.SiteOrigin/versions/versions.json',
+        // Contributors' staged submissions and their sanitized pictures (#4329): published only once approved.
+        `.siteorigin/editorial/proposals/${'a'.repeat(64)}/proposal.json`,
+        `.siteorigin/editorial/media/${'b'.repeat(64)}/image`,
+        `.siteorigin/editorial/receipts/${'c'.repeat(64)}/receipt.json`,
         '.git/config',
         '.git',
         'src/lib/vendor/.git',
@@ -452,6 +459,8 @@ describe('capturing a project', () => {
     write(root, 'src/lib/certs/server.Pem', 'PRIVATE');
     write(root, '.siteorigin/history/1.json', brief);
     write(root, '.siteorigin/versions.git/HEAD', 'ref: refs/heads/siteorigin-versions');
+    write(root, `.siteorigin/editorial/proposals/${'a'.repeat(64)}/proposal.json`, '{"draft":"unapproved"}');
+    write(root, `.siteorigin/editorial/media/${'b'.repeat(64)}/image`, 'unapproved picture');
     write(root, '.git/config', '[remote "origin"]');
     write(root, 'src/lib/vendor/.git', 'gitdir: ../../../.git/modules/vendor');
     write(root, 'node_modules/svelte/package.json', '{}');

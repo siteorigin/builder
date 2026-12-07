@@ -50,6 +50,15 @@ describe('preview server policy', () => {
     for (const f of [
       '.siteorigin/history/blobs/abc.json',
       '.siteorigin/lock.json',
+      // A contributor's staged proposal, sanitized picture and receipt (#4329), and the keys that consume its mailbox.
+      `.siteorigin/editorial/proposals/${'a'.repeat(64)}/proposal.json`,
+      `.siteorigin/editorial/media/${'b'.repeat(64)}/image`,
+      `.siteorigin/editorial/receipts/${'c'.repeat(64)}/receipt.json`,
+      `.siteorigin 2/editorial/proposals/${'a'.repeat(64)}/proposal.json`,
+      `.siteorigin (Someone’s conflicted copy)/editorial/media/${'b'.repeat(64)}/image`,
+      'editorial-keys.json',
+      'static/editorial-keys (1).json',
+      'editorial-keys.json.bak',
       '.env',
       '.env.local',
       '.dev.vars',
@@ -76,6 +85,7 @@ describe('preview server policy', () => {
       'wrangler.toml',
       'wrangler.jsonc',
       'static/assets/logo.png',
+      'static/.siteorigin-theme/logo.png',
       'siteorigin/site.json',
       'siteorigin/client-brief.json',
       'src/lib/siteorigin/client-brief.json'

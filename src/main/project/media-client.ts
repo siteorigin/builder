@@ -12,6 +12,8 @@ import type { EditedPicture, ModelCopy, Variant, VariantTarget, WebCopy } from '
 import type { CopyMime } from '@shared/picture-formats';
 import type { ImageEdit } from '@shared/image-edit';
 import type { PhotoCredits, PhotoMetadata } from './photo-metadata';
+import type { SanitizeResult, SanitizedPicture } from '../editorial/picture';
+import { MAX_ATTACHMENT_PIXELS } from '@shared/editorial/limits';
 
 // The decode cap lives with the picture formats, where Project health reads it too; the main process never loads the
 // image library to know it.
@@ -33,9 +35,10 @@ export interface VariantRequest {
   id: number;
   /**
    * What the worker is asked for: responsive copies (the default), a web-sized copy, whether it is opaque, the
-   * website's square PNG icons (see site-icons.ts), or a library image's small copy for a model to read (#4262).
+   * website's square PNG icons (see site-icons.ts), a library image's small copy for a model to read (#4262), or a
+   * contributor's attached picture made safe to stage (#4329, sanitizeContributorPicture).
    */
-  kind?: 'variants' | 'web' | 'opaque' | 'icons' | 'library' | 'edit' | 'model';
+  kind?: 'variants' | 'web' | 'opaque' | 'icons' | 'library' | 'edit' | 'model' | 'editorial';
   data: Uint8Array;
   mime: string;
   width: number;
@@ -136,6 +139,7 @@ export type VariantReply = (
       library?: LibraryReply;
       edited?: { data: Uint8Array; width: number; height: number; source: { width: number; height: number } };
       model?: { data: Uint8Array; mime: ModelCopy['mime']; width: number; height: number };
+      editorial?: Omit<SanitizedPicture, 'data'> & { data: Uint8Array };
       /** Sent ahead of the reply: what a library image says, before its copy is made. */ early?: true;
     }
   | { id: number; ok: false; error: string; unreadable?: boolean; changed?: boolean }
@@ -218,6 +222,11 @@ export interface VariantClient {
    * rejects.
    */
   modelCopy(path: string, folder: string, mime: string, hash: string, pixels?: number, signal?: AbortSignal): Promise<ModelCopyResult>;
+  /**
+   * A contributor's attached picture made safe to stage (#4329), or why it is refused: see sanitizeContributorPicture. A
+   * worker that fails, crashes or takes too long refuses it too, as nothing proves it safe. Never rejects.
+   */
+  editorial(buf: Buffer, mediaType: string): Promise<SanitizeResult>;
   /** Whether every pixel of a picture with an alpha channel is opaque; null when the worker could not tell. Never rejects. */
   opaque(buf: Buffer, mime: string, pixels?: number): Promise<boolean | null>;
   /** Square PNG icons of a picture, one for each of `icons`, or why there are none. Never rejects. */
@@ -376,7 +385,7 @@ export function createVariantClient(
         resolve: answer,
         timer: setTimeout(
           () => (kill(), lose(id)),
-          ask.kind === 'web' || ask.kind === 'library' || ask.kind === 'edit' || ask.kind === 'model'
+          ask.kind === 'web' || ask.kind === 'library' || ask.kind === 'edit' || ask.kind === 'model' || ask.kind === 'editorial'
             ? webTimeoutMs
             : !ask.kind || ask.kind === 'variants'
               ? copiesTimeoutMs
@@ -508,6 +517,13 @@ export function createVariantClient(
             : r.ok && r.model
               ? { ok: true, copy: { ...r.model, data: toBuffer(r.model.data) } }
               : { ok: false, unreadable: !r.ok && !!r.unreadable, ...(!r.ok && r.changed ? { changed: true as const } : {}) }
+      ),
+    editorial: (buf, mediaType) =>
+      // Counted at the most a picture may decode to: whatever the file says of itself is checked in the worker.
+      request({ kind: 'editorial', data: bytes(buf), mime: mediaType, width: 0 }, MAX_ATTACHMENT_PIXELS).then((r): SanitizeResult =>
+        r?.ok && r.editorial
+          ? { ok: true, picture: { ...r.editorial, data: toBuffer(r.editorial.data) } }
+          : { ok: false, reason: r && !r.ok && r.unreadable ? r.error : 'The picture could not be checked.' }
       ),
     opaque: (buf, mime, pixels) =>
       request({ kind: 'opaque', data: bytes(buf), mime, width: 0 }, pixels).then((r) =>

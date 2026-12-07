@@ -300,6 +300,13 @@ describe('copies of the project’s source', () => {
       '.vercel 2/project.json',
       '.netlify 3/x',
       '.SiteOrigin 2/history/history.json',
+      // Contributors' staged submissions (#4329), in the folder and in a sync tool's numbered or bracketed copy of it.
+      `.siteorigin/editorial/proposals/${'a'.repeat(64)}/proposal.json`,
+      `.siteorigin/editorial/media/${'b'.repeat(64)}/image`,
+      `.siteorigin 3/editorial/receipts/${'c'.repeat(64)}/receipt.json`,
+      `.siteorigin (1)/editorial/proposals/${'d'.repeat(64)}/proposal.json`,
+      `.siteorigin (Someone’s conflicted copy 2026-12-07)/editorial/media/${'e'.repeat(64)}/image`,
+      'node_modules (1)/x.js',
       '.git 2/HEAD',
       '.wrangler 2/state/x',
       'workers/.wrangler 2/x'
@@ -312,7 +319,9 @@ describe('copies of the project’s source', () => {
       'src/node_modules 2/x.js',
       'src/build 2/a.js',
       'node_modules 1/x.js',
-      'build notes/a.md'
+      'build notes/a.md',
+      'static (1)/a.txt',
+      'build (notes)x/a.md'
     ];
     files(src, [...left, ...kept]);
     for (const opts of [{}, { keepPrivate: true }, { handover: true }]) {
