@@ -116,54 +116,22 @@ export function StyleParts({
     />
   );
 
-  const color = () => {
-    const written = parts!.color!;
-    const variable = siteColorVar(written);
-    const site = variable ? colors.find((c) => tokenVar(c.id) === variable) : undefined;
-    const own = !variable && written.toLowerCase() !== 'currentcolor';
-    return (
-      <div className="style-piece style-piece-color">
-        <span>
-          <ColorPick
-            className="md"
-            value={site ? paint(site.id) : written}
-            label={`${label} custom color`}
-            propId="color"
-            onPreview={(next) => {
-              picked.current = next;
-            }}
-            // False for a pick another change has already taken along, or replaced.
-            onPick={(next) => (picked.current === next ? edit({ color: next }) : false)}
-          />
-        </span>
-        <select
-          className={`select sm grow style-select${value ? ' is-set' : ' is-inherited'}`}
-          value={own ? 'own' : site ? tokenVar(site.id) : (variable ?? 'currentcolor')}
-          aria-label={`${label} color`}
-          aria-describedby={describedBy}
-          onChange={(e) => {
-            const v = e.target.value;
-            edit({ color: v === 'currentcolor' ? v : `var(${v})` });
-          }}
-        >
-          <option value="currentcolor">Text color</option>
-          <optgroup label="Site styles">
-            {colors.map((c) => (
-              <option key={c.id} value={tokenVar(c.id)}>
-                {c.label}
-              </option>
-            ))}
-          </optgroup>
-          {variable && !site && <option value={variable}>{`${variable} (not in Site styles)`}</option>}
-          {own && (
-            <option value="own" disabled>
-              Custom color
-            </option>
-          )}
-        </select>
-      </div>
-    );
-  };
+  const color = () => (
+    <PartColor
+      label={label}
+      written={parts!.color!}
+      colors={colors}
+      paint={paint}
+      draft={!value}
+      describedBy={describedBy}
+      onPreview={(next) => {
+        picked.current = next;
+      }}
+      // False for a pick another change has already taken along, or replaced.
+      onPick={(next) => (picked.current === next ? edit({ color: next }) : false)}
+      onChoose={(next) => edit({ color: next })}
+    />
+  );
 
   // The value in effect is one the fields cannot show: changing one starts afresh, which is said before it happens.
   const startsAfresh = !current && !!seed && seed !== 'none' && !read(seed);
@@ -216,8 +184,77 @@ export function StyleParts({
   );
 }
 
+/** The colour of a border or shadow: picked, the text's own, or a site colour followed by its variable. */
+export function PartColor({
+  label,
+  written,
+  colors,
+  paint,
+  draft,
+  describedBy,
+  propId = 'color',
+  onPreview,
+  onPick,
+  onChoose
+}: {
+  /** Whose grammar the picker checks a typed colour by. */
+  propId?: string;
+  label: string;
+  written: string;
+  colors: TokenDef[];
+  paint: (tokenId: string) => string;
+  draft: boolean;
+  describedBy?: string;
+  onPreview: (v: string) => void;
+  onPick: (v: string) => unknown;
+  onChoose: (v: string) => unknown;
+}) {
+  const variable = siteColorVar(written);
+  const site = variable ? colors.find((c) => tokenVar(c.id) === variable) : undefined;
+  const own = !variable && written.toLowerCase() !== 'currentcolor';
+  return (
+    <div className="style-piece style-piece-color">
+      <span>
+        <ColorPick
+          className="md"
+          value={site ? paint(site.id) : written}
+          label={`${label} custom color`}
+          propId={propId}
+          onPreview={onPreview}
+          onPick={onPick}
+        />
+      </span>
+      <select
+        className={`select sm grow style-select${draft ? ' is-inherited' : ' is-set'}`}
+        value={own ? 'own' : site ? tokenVar(site.id) : (variable ?? 'currentcolor')}
+        aria-label={`${label} color`}
+        aria-describedby={describedBy}
+        onChange={(e) => {
+          const v = e.target.value;
+          onChoose(v === 'currentcolor' ? v : `var(${v})`);
+        }}
+      >
+        <option value="currentcolor">Text color</option>
+        <optgroup label="Site styles">
+          {colors.map((c) => (
+            <option key={c.id} value={tokenVar(c.id)}>
+              {c.label}
+            </option>
+          ))}
+        </optgroup>
+        {variable && !site && <option value={variable}>{`${variable} (not in Site styles)`}</option>}
+        {own && (
+          <option value="own" disabled>
+            Custom color
+          </option>
+        )}
+      </select>
+    </div>
+  );
+}
+
 /** One length of a border or shadow: a bare number is pixels, and text it cannot take stays, with the reason. */
-function PartLength({
+export function PartLength({
   name,
   ariaLabel,
   value,
@@ -225,8 +262,11 @@ function PartLength({
   draft,
   autoFocus,
   describedBy,
+  refusal,
   onCommit
 }: {
+  /** A further limit on a length that reads: why it cannot be taken, or null. */
+  refusal?: (length: string) => string | null;
   name: string;
   ariaLabel: string;
   value: string;
@@ -242,10 +282,13 @@ function PartLength({
     const s = text.trim();
     return partLength(/^-?(\d+(\.\d+)?|\.\d+)$/.test(s) ? `${s}px` : s, negative);
   };
-  const refuse = (text: string) =>
-    !text.trim() || read(text) !== null
-      ? null
-      : { message: `Use ${negative ? 'a' : 'a positive'} length such as 2px or 0.25rem for ${name}.` };
+  const refuse = (text: string) => {
+    if (!text.trim()) return null;
+    const length = read(text);
+    const message =
+      length === null ? `Use ${negative ? 'a' : 'a positive'} length such as 2px or 0.25rem for ${name}.` : (refusal?.(length) ?? null);
+    return message ? { message } : null;
+  };
   return (
     <>
       <label className="style-piece">
@@ -259,7 +302,7 @@ function PartLength({
           onProblem={(p) => setProblem(p?.message ?? null)}
           onCommit={(t) => {
             const next = read(t);
-            if (next === null) return false;
+            if (next === null || refusal?.(next)) return false;
             onCommit(next);
           }}
           aria-invalid={problem ? true : undefined}

@@ -815,6 +815,54 @@
     gap: 6px;
     font-size: 12px;
   }
+  /* A filter's layers (#4522): each its name and actions, then its fields as a shadow's are laid out. */
+  .style-filter {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    flex: 1;
+    min-width: 0;
+  }
+  .style-filter > ol {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .style-filter-layer {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+  }
+  .style-filter-head {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    font-size: 12px;
+  }
+  .style-filter-name {
+    flex: 1;
+    min-width: 0;
+  }
+  .style-filter-layer.is-hidden .style-filter-name {
+    color: var(--text-3);
+  }
+  .style-filter > .select {
+    width: 100%;
+  }
+  /* A hint or an error fills a row's width elsewhere; in this column that would be its whole height. */
+  .style-filter > .style-custom-hint,
+  .style-filter .style-custom-error {
+    flex: none;
+  }
+  .style-filter-unit {
+    flex: 0 0 14px;
+    font-size: 12px;
+    color: var(--text-2);
+  }
   .style-custom-error {
     flex: 1 0 100%;
     min-width: 0;

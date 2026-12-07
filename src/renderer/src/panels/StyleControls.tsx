@@ -1,4 +1,5 @@
 import './StyleControls.css';
+import { describeFilter } from '@shared/filters';
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import {
   ChevronDown,
@@ -63,6 +64,7 @@ import { Tooltip } from '../components/Tooltip';
 import { ColorTextInput } from '../components/ColorTextInput';
 import { FontSelect } from './FontSelect';
 import { StyleParts } from './StyleParts';
+import { FilterControl } from './FilterControl';
 import { framedKey, framedRatio, getState, queryKey, selectedRatio, setState, setViewport, useOverlay, useStore } from '../store';
 import { usePanelHidden } from '../lib/hideable';
 import { carriedStyleToken } from '../lib/component-contract';
@@ -226,6 +228,7 @@ export function describeStyleValue(
 ): string {
   if (isStylePropRef(raw)) return `${propertyLabel(raw.$prop, properties)} (property)`;
   if (def.kind === 'media') return describeBackgroundImage(raw);
+  if (def.kind === 'filter') return raw === undefined ? '' : describeFilter(raw);
   const v = linkOf(def, raw);
   if (v === undefined) return '';
   if (isToken(v)) return partStrength(v) ? `${tokenText(def, tokens, v.token)} at ${strengthText(v)}` : tokenText(def, tokens, v.token);
@@ -905,6 +908,15 @@ export function StyleControls({
       lines.push({
         text: `${underFrom === 'From All sizes' ? 'All sizes has' : underFrom === 'From Default' ? 'Default has' : shows.from === 'size' ? `${SCOPE_LABEL[preview]} has` : 'The design has'} ${whole(under)}`
       });
+    // An outline draws nothing without a line style. The theme's keyboard focus ring brings its own.
+    if (
+      (p.id === 'outlineWidth' || p.id === 'outlineOffset' || p.id === 'outlineColor') &&
+      value !== undefined &&
+      state !== 'focus' &&
+      state !== 'groupFocus' &&
+      ![styles, inherited].some((rules) => Object.values(rules ?? {}).some((r) => r?.outlineStyle && r.outlineStyle !== 'none'))
+    )
+      lines.push({ text: 'Draws once Outline style is set' });
     // The previewed size leads: it is why the canvas may not match the value above.
     lines.sort((a, b) => Number(!!b.previewed) - Number(!!a.previewed));
     const sourceId = `${moreId}-${p.id}-src`;
@@ -968,6 +980,20 @@ export function StyleControls({
                 (scope === preview || !!range || (scope === 'base' && !exceptions.includes(preview))) && !lines.some((l) => l.previewed)
               }
               onSet={(v, rev) => onSet(p.id, v, rev, state ?? undefined)}
+            />
+          ) : p.kind === 'filter' ? (
+            // Each size and state has its own fields, as the other layered editors do.
+            <FilterControl
+              key={`${scope}:${state ?? ''}`}
+              label={label}
+              value={value}
+              under={under}
+              underText={underText}
+              clears={scope === 'base' && !state && under === undefined}
+              colors={tokens.filter((t) => t.group === 'color')}
+              paint={(id) => linkedColor(tokens, { token: id })}
+              describedBy={lines.length ? sourceId : undefined}
+              onSet={(v) => onSet(p.id, v, undefined, state ?? undefined)}
             />
           ) : (
             <Control

@@ -3183,7 +3183,7 @@ describe('selection tools', () => {
       'transitionEasing'
     ])
       expect(schema, id).toContain(`"${id}"`);
-    expect(tool?.description).toContain('(none, colors, shadow, transform, opacity, common)');
+    expect(tool?.description).toContain('(none, colors, shadow, transform, opacity, filter, common)');
     expect(nodeAt(session.state, 0).overrides?.root?.base).toEqual({
       translateY: '-4px',
       scale: 1.03,
@@ -3634,9 +3634,10 @@ describe('selection tools', () => {
     // style properties (#3492): 2; for the site's motion style that the entrance field's "none" also turns off (#3499): 2;
     // for the selected hero's Heading entrance (#3503): 27; for parallax among them (#3494): 3; and for the motion style
     // the site takes from its theme, told with its source (#3510): 11; and for the domains a small model asks for itself
-    // in that menu (#3863), Undo and Redo and find and replace: 6.
+    // in that menu (#3863), Undo and Redo and find and replace: 6; and for filter, blend mode and outline among the
+    // style properties, with the shape of a filter's layers (#4522): 240.
     expect(estimateRequestTokens(adapter.requests[0].system, adapter.requests[0].tools, adapter.requests[0].items)).toBeLessThan(
-      3000 + 70 + 100 + 5 + 2 + 30 + 3 + 12 + 6
+      3000 + 70 + 100 + 5 + 2 + 30 + 3 + 12 + 6 + 240
     );
   });
 });

@@ -20,6 +20,7 @@ import {
   parseCustomCss,
   styleBindingProblem,
   textMetrics,
+  styleToCss,
   tokenVar,
   type StyleLayer
 } from '@shared/styles';
@@ -149,6 +150,8 @@ const READ_PROPS = new Set([
   'fontSize',
   'fontWeight',
   'backdropBlur',
+  'filter',
+  'mixBlendMode',
   'shadow',
   'position',
   'inset',
@@ -765,6 +768,10 @@ function treeContrast(
         if (custom.has(size) || (opacity !== undefined && !(Number(opacity) >= 1))) next.off = true;
         const blur = at.backdropBlur;
         if (blur !== undefined && blur !== 'none' && Number.parseFloat(String(blur)) !== 0) next.off = true;
+        // Filtered or blended, it shows other colours than the ones set.
+        const [filter] = at.filter === undefined ? [] : styleToCss('filter', at.filter);
+        if ((filter && filter !== 'filter: none') || (at.mixBlendMode !== undefined && String(at.mixBlendMode).trim() !== 'normal'))
+          next.off = true;
         // Placed or moved away from where it sits, it may be over anything.
         const position = at.position;
         const offset = at.inset !== undefined && position !== undefined && position !== 'static';

@@ -1129,6 +1129,13 @@ describe('what a constrained local run sends first (#364)', () => {
    * the section run.
    */
   const PARALLAX_BYTES = 20;
+  /**
+   * Filter, blend mode and outline styles (#4522): a run that styles its selection takes the six properties and the
+   * shape of a filter's layers in its grammar and signature. They put the section run 767 bytes over its budget and the
+   * part run 268 over. Made room for the same way.
+   */
+  const EFFECT_BYTES = 800;
+  const PART_EFFECT_BYTES = 300;
   const BUDGETS = {
     // The site runs offer every catalogue section to insert, so a new section (the Carousel's ~830 bytes) grows them.
     // They also start with the open page's sections (#513): about 1 KB for the starter's eight-section home page.
@@ -1157,7 +1164,8 @@ describe('what a constrained local run sends first (#364)', () => {
       parts: 0,
       tools: 0,
       entrance: 0,
-      parallax: 0
+      parallax: 0,
+      effects: 0
     },
     'site (code)': {
       code: true,
@@ -1185,7 +1193,8 @@ describe('what a constrained local run sends first (#364)', () => {
       parts: 0,
       tools: 0,
       entrance: 0,
-      parallax: 0
+      parallax: 0,
+      effects: 0
     },
     // A page run (#513) is measured against the site run it was before it had a scope of its own. It offers the page
     // tool and the few operations that remove, move or set the page's own settings, but nothing site-wide.
@@ -1214,7 +1223,8 @@ describe('what a constrained local run sends first (#364)', () => {
       parts: 0,
       tools: 0,
       entrance: 0,
-      parallax: 0
+      parallax: 0,
+      effects: 0
     },
     section: {
       code: false,
@@ -1234,7 +1244,8 @@ describe('what a constrained local run sends first (#364)', () => {
         REQUEST_TOOLS_BYTES +
         HEADING_ENTRANCE_BYTES +
         PARALLAX_BYTES +
-        THEME_MOTION_BYTES,
+        THEME_MOTION_BYTES +
+        EFFECT_BYTES,
       audit: 0,
       frosted: FROSTED_BYTES,
       copy: COPY_BYTES,
@@ -1256,7 +1267,8 @@ describe('what a constrained local run sends first (#364)', () => {
       parts: BUTTON_PARTS_BYTES,
       tools: REQUEST_TOOLS_BYTES,
       entrance: HEADING_ENTRANCE_BYTES + THEME_MOTION_BYTES,
-      parallax: PARALLAX_BYTES
+      parallax: PARALLAX_BYTES,
+      effects: EFFECT_BYTES
     },
     part: {
       code: false,
@@ -1271,7 +1283,8 @@ describe('what a constrained local run sends first (#364)', () => {
         GRID_BYTES +
         EASING_BYTES +
         START_BYTES +
-        REQUEST_TOOLS_BYTES,
+        REQUEST_TOOLS_BYTES +
+        PART_EFFECT_BYTES,
       audit: 0,
       frosted: FROSTED_BYTES,
       copy: COPY_BYTES,
@@ -1293,7 +1306,8 @@ describe('what a constrained local run sends first (#364)', () => {
       parts: 0,
       tools: REQUEST_TOOLS_BYTES,
       entrance: 0,
-      parallax: 0
+      parallax: 0,
+      effects: PART_EFFECT_BYTES
     },
     ask: {
       code: false,
@@ -1320,7 +1334,8 @@ describe('what a constrained local run sends first (#364)', () => {
       parts: 0,
       tools: 0,
       entrance: 0,
-      parallax: 0
+      parallax: 0,
+      effects: 0
     },
     'ask (code)': {
       code: true,
@@ -1347,7 +1362,8 @@ describe('what a constrained local run sends first (#364)', () => {
       parts: 0,
       tools: 0,
       entrance: 0,
-      parallax: 0
+      parallax: 0,
+      effects: 0
     }
   } as const;
   const bytes = (v: unknown) => Buffer.byteLength(JSON.stringify(v), 'utf8');
@@ -1405,7 +1421,8 @@ describe('what a constrained local run sends first (#364)', () => {
       parts,
       tools,
       entrance,
-      parallax
+      parallax,
+      effects
     }: (typeof BUDGETS)[keyof typeof BUDGETS]
   ) => {
     const { body } = await firstRequest(label, code);
@@ -1436,14 +1453,15 @@ describe('what a constrained local run sends first (#364)', () => {
           parts -
           tools -
           entrance -
-          parallax) /
+          parallax -
+          effects) /
           baseline,
       JSON.stringify(sent)
     ).toBeGreaterThan(0.24);
   };
   const sendsWhatItNeeds = async (
     label: string,
-    { code, audit, seo, background, theme, keep, palette, container, source, grid, start }: (typeof BUDGETS)[keyof typeof BUDGETS]
+    { code, audit, seo, background, theme, keep, palette, container, source, grid, start, effects }: (typeof BUDGETS)[keyof typeof BUDGETS]
   ) => {
     const { body, home, selection } = await firstRequest(label, code);
     // The room is made only where the tool is offered.
@@ -1453,6 +1471,8 @@ describe('what a constrained local run sends first (#364)', () => {
     for (const id of ['"tile"', '"tileSize"']) expect(JSON.stringify(body.response_format).includes(id), label).toBe(background > 0);
     for (const id of ['"gridAutoFlow"', '"gridAutoRows"']) expect(JSON.stringify(body.response_format).includes(id), label).toBe(grid > 0);
     expect(JSON.stringify(body.response_format).includes('"columnStart"'), label).toBe(start > 0);
+    for (const id of ['"outlineOffset"', '"hue-rotate"'])
+      expect(JSON.stringify(body.response_format).includes(id), label).toBe(effects > 0);
     for (const scope of ['"cq-narrow"', '"cq-medium"', '"cq-wide"'])
       expect(JSON.stringify(body.response_format).includes(scope), label).toBe(container > 0);
     const actions = (

@@ -141,6 +141,12 @@ describe('state rules in the style map', () => {
       'shadow',
       'opacity',
       'backdropBlur',
+      'filter',
+      'mixBlendMode',
+      'outlineStyle',
+      'outlineWidth',
+      'outlineOffset',
+      'outlineColor',
       'underlineReveal'
     ]);
     const s = withBoxes();

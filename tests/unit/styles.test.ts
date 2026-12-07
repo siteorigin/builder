@@ -494,6 +494,10 @@ describe('style registry', () => {
       background: '#fff',
       shadow: '0 1px 2px #000',
       opacity: 0.5,
+      filter: { layers: [{ kind: 'grayscale', amount: 1 }] },
+      mixBlendMode: 'multiply',
+      outlineStyle: 'solid',
+      outlineColor: '#000',
       marginInline: 'auto',
       aspectRatio: '16/9',
       objectFit: 'cover',
@@ -1052,7 +1056,7 @@ describe('transforms and transitions', () => {
     ]);
     for (const bad of ['left top', '10% 20%', 'top  left'])
       expect(validateStyleValue('transformOrigin', bad), bad).toMatch(/must be one of/);
-    for (const ok of ['none', 'colors', 'shadow', 'transform', 'opacity', 'common'])
+    for (const ok of ['none', 'colors', 'shadow', 'transform', 'opacity', 'filter', 'common'])
       expect(validateStyleValue('transition', ok), ok).toBeNull();
     for (const bad of ['all', 'color 200ms', 'width']) expect(validateStyleValue('transition', bad), bad).toMatch(/must be one of/);
     for (const ok of ['ease', 'ease-in', 'ease-out', 'ease-in-out', 'linear', 'smooth', 'overshoot'])
@@ -1077,7 +1081,7 @@ describe('transforms and transitions', () => {
     ]);
     expect(styleToCss('transition', 'opacity')).toEqual(['transition-property: opacity']);
     expect(styleToCss('transition', 'common')).toEqual([
-      'transition-property: color, background-color, border-color, text-decoration-color, fill, stroke, background-size, box-shadow, opacity, translate, scale, rotate, transform'
+      'transition-property: color, background-color, border-color, text-decoration-color, fill, stroke, background-size, box-shadow, opacity, translate, scale, rotate, transform, filter'
     ]);
     expect(styleToCss('transitionDuration', 600)).toEqual(['transition-duration: 600ms']);
     expect(styleToCss('transitionEasing', 'linear')).toEqual(['transition-timing-function: linear']);

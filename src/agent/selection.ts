@@ -3,6 +3,7 @@
  * generated from the selected component's own contract, and each call compiles to ordinary edit operations
  * that the run's authority still checks.
  */
+import { FILTER_KINDS, MAX_FILTER_LAYERS } from '@shared/filters';
 import { variantOptions } from '@shared/variants';
 import { z } from 'zod';
 import {
@@ -23,7 +24,7 @@ import {
   type ProjectState,
   type PropSchema
 } from '@shared/types';
-import { BACKGROUND_IMAGE, STYLE_TOKEN_REF, type EditOperation } from '@shared/ops';
+import { BACKGROUND_IMAGE, FILTER_VALUE, STYLE_TOKEN_REF, type EditOperation } from '@shared/ops';
 import { TILE_SIZE } from '@shared/background-image';
 import {
   CONTAINER_SCOPE_HELP,
@@ -98,7 +99,7 @@ export const SELECTION_ARGS = {
           z
             .object({
               property: z.string(),
-              value: z.union([z.string(), z.number(), z.boolean(), STYLE_TOKEN_REF, BACKGROUND_IMAGE, z.null()])
+              value: z.union([z.string(), z.number(), z.boolean(), STYLE_TOKEN_REF, BACKGROUND_IMAGE, FILTER_VALUE, z.null()])
             })
             .strict()
         )
@@ -118,7 +119,7 @@ const STYLE_DESCRIPTION_HEAD =
   STATE_STYLE_WORDS +
   '); ';
 const STYLE_DESCRIPTION_TAIL =
-  'set transition on the resting style to animate the change; null values clear the state\'s value. For a see-through surface, give color or background a color token with alpha, {"token":"color.surface","alpha":0.7} for 70%; add backdropBlur such as "12px" for frosted glass, "0" for none. For a cropped image, objectPosition takes the focal point as "X% Y%" across and down, each 0 to 100 with at most one decimal, such as "50% 20%". For a picture behind the content of a container or section, backgroundImage takes a library image\'s {"assetId"} with the size, tileSize, position and scrim its value describes; give it a scrim whenever text sits on top. Motion: translateX and translateY take a length such as "-4px", scale a factor such as 1.03, rotate degrees such as -2, transformOrigin "center" or an edge or corner such as "top left", transition a preset (' +
+  'set transition on the resting style to animate the change; null values clear the state\'s value. For a see-through surface, give color or background a color token with alpha, {"token":"color.surface","alpha":0.7} for 70%; add backdropBlur such as "12px" for frosted glass, "0" for none. filter takes {"layers":[...]}; a state\'s list replaces the resting one. An outline (a focus ring) needs outlineStyle. For a cropped image, objectPosition takes the focal point as "X% Y%" across and down, each 0 to 100 with at most one decimal, such as "50% 20%". For a picture behind the content of a container or section, backgroundImage takes a library image\'s {"assetId"} with the size, tileSize, position and scrim its value describes; give it a scrim whenever text sits on top. Motion: translateX and translateY take a length such as "-4px", scale a factor such as 1.03, rotate degrees such as -2, transformOrigin "center" or an edge or corner such as "top left", transition a preset (' +
   styleOptionWords('transition', ', ') +
   '), transitionDuration milliseconds such as 200 and transitionEasing ' +
   styleOptionWords('transitionEasing') +
@@ -342,9 +343,36 @@ export const STYLE_VALUE: JsonSchema = {
       required: ['assetId'],
       additionalProperties: false
     },
+    {
+      type: 'object',
+      properties: {
+        layers: {
+          type: 'array',
+          maxItems: MAX_FILTER_LAYERS,
+          description: 'filter only. amount: blur a length, hue-rotate degrees, else 1=100%; drop-shadow: x, y, blur, color.',
+          items: {
+            type: 'object',
+            properties: {
+              kind: { type: 'string', enum: [...FILTER_KINDS] },
+              amount: { anyOf: [{ type: 'string' }, { type: 'number' }] },
+              x: { type: 'string' },
+              y: { type: 'string' },
+              blur: { type: 'string' },
+              color: { type: 'string' },
+              hidden: { type: 'boolean' }
+            },
+            required: ['kind'],
+            additionalProperties: false
+          }
+        }
+      },
+      required: ['layers'],
+      additionalProperties: false
+    },
     { type: 'null' }
   ],
-  description: 'A value, a token reference, a background image (backgroundImage only), or null to remove the override.'
+  description:
+    'A value, a token reference, a background image (backgroundImage only), a filter list (filter only), or null to remove the override.'
 };
 
 type ListSchema = Extract<PropSchema, { type: 'list' }>;

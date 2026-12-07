@@ -18,7 +18,7 @@ import {
   type PropSchema,
   type StateAction
 } from '@shared/types';
-import { BACKGROUND_IMAGE, STYLE_PROP_REF, STYLE_TOKEN_REF, type EditOperation } from '@shared/ops';
+import { BACKGROUND_IMAGE, FILTER_VALUE, STYLE_PROP_REF, STYLE_TOKEN_REF, type EditOperation } from '@shared/ops';
 import {
   CONTAINER_SCOPE_HELP,
   STATE_STYLE_WORDS,
@@ -175,7 +175,16 @@ export const DEFINITION_ARGS = {
           z
             .object({
               property: z.string(),
-              value: z.union([z.string(), z.number(), z.boolean(), STYLE_TOKEN_REF, BACKGROUND_IMAGE, STYLE_PROP_REF, z.null()])
+              value: z.union([
+                z.string(),
+                z.number(),
+                z.boolean(),
+                STYLE_TOKEN_REF,
+                BACKGROUND_IMAGE,
+                FILTER_VALUE,
+                STYLE_PROP_REF,
+                z.null()
+              ])
             })
             .strict()
         )

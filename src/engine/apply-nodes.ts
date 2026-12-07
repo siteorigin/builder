@@ -49,7 +49,8 @@ import {
   isAppearDelay,
   APPEAR_DELAYS,
   OVERLAY_MODES,
-  type OverlayMode
+  type OverlayMode,
+  type FilterValue
 } from '@shared/types';
 import type { Op } from '@shared/ops';
 import { normalizeColorText } from '@shared/color-names';
@@ -79,6 +80,7 @@ import { effectiveTokens } from './effective-tokens';
 import { isCarouselTrack } from '@engine/card-links';
 import { iconTokenPlaces } from './image-uses';
 import { isPictureAsset } from '@shared/background-image';
+import { filterColors, isFilterValue } from '@shared/filters';
 import { insertsInline, tagKindProblem } from './semantic-tags';
 import { loopNode, pruneChoiceSources, loopMembers } from './collection-sources';
 import { takesChoiceSources } from '@shared/form-choice-sources';
@@ -1287,6 +1289,17 @@ function checkBackgroundAsset(state: ProjectState, value: BackgroundImageValue) 
     );
 }
 
+/** A drop shadow may follow a site colour by its variable, but only one the site has. */
+function checkFilterColors(state: ProjectState, value: FilterValue) {
+  const missing = filterColors(value)
+    .map((color) => missingScrimColor(state, color))
+    .find(Boolean);
+  if (missing)
+    fail(
+      `Drop shadow names ${missing}, which is not one of the site's colors. Use a site color's variable, such as var(${tokenVar('color.text')}), or a color written out.`
+    );
+}
+
 const STRUCTURAL_STYLE =
   'Lists and slots render no element of their own, so a style on one would show nowhere. Style the container around it to lay out its items, or an element inside it to style each one.';
 
@@ -1445,6 +1458,11 @@ export function nodeSetStyle(state: ProjectState, op: Op<'node.setStyle'>): OpRe
     if (err) fail(err);
     checkTokenRef(state, op.value);
     if (STYLE_PROP_MAP[op.property].kind === 'media') checkBackgroundAsset(state, op.value as BackgroundImageValue);
+    if (isFilterValue(op.value)) checkFilterColors(state, op.value);
+    if (op.property === 'outlineColor' && typeof op.value === 'string') {
+      const missing = missingScrimColor(state, op.value);
+      if (missing) fail(`Outline color names ${missing}, which is not one of the site's colors.`);
+    }
     // A link is stored token first, its strength only when below full, so equal links compare equal.
     if (typeof op.value === 'object') op = { ...op, value: canonicalStyleValue(op.value) };
     // Column sizes are kept on one line with single spaces, as the inspector's field shows them.

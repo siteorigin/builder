@@ -134,6 +134,12 @@ function sticksVertically(props: StyleProps): boolean {
   return sides[0] !== 'auto' || (sides.length >= 3 ? sides[2] : sides[0]) !== 'auto';
 }
 
+/** Whether the filter set here applies one: not a list with nothing showing, nor one the stylesheet writes nothing for. */
+const filtered = (props: StyleProps) => {
+  const [decl] = props.filter === undefined ? [] : styleToCss('filter', props.filter);
+  return !!decl && decl !== 'filter: none';
+};
+
 /** Custom CSS that may make a box what an absolutely positioned element inside it is placed in. */
 const CONTAINING_CSS =
   /^(position|transform|translate|rotate|scale|filter|backdrop-filter|-webkit-backdrop-filter|perspective|contain|container(-type)?|will-change|content-visibility)$/;
@@ -147,6 +153,8 @@ function contains(b: KnownBox, size: Size): boolean {
   if (['translateX', 'translateY', 'scale', 'rotate'].some((p) => written(at, p) !== undefined)) return true;
   const blur = written(at, 'backdropBlur');
   if (blur !== undefined && Number.parseFloat(blur) !== 0) return true;
+  // So does any filter that applies, even one that changes nothing to see.
+  if (filtered(at)) return true;
   return customSets(b, CONTAINING_CSS);
 }
 

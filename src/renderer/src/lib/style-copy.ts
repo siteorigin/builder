@@ -40,6 +40,7 @@ import {
 import { codeTakesOverrides, enclosingRepeatProp } from '@engine/tree';
 import { itemStylesOf, liveItemStyles, placementItems, repeatedPartList } from '@shared/item-styles';
 import { isBackgroundImageValue, isPictureAsset } from '@shared/background-image';
+import { filterColors, isFilterValue } from '@shared/filters';
 import { effectiveTokens, scrimColorVars } from '@engine/effective-tokens';
 import { resolveFontStack } from '@catalogue/fonts';
 import { boundaryOf, ownerLabel, pagesUsingShell, refLabel, treeFor } from '@shared/model';
@@ -410,7 +411,7 @@ function tokenRef(property: string, v: StyleValue): string | null {
 function isStyleValue(v: unknown): v is StyleValue {
   if (typeof v === 'string' || typeof v === 'boolean') return true;
   if (typeof v === 'number') return Number.isFinite(v);
-  if (isBackgroundImageValue(v)) return true;
+  if (isBackgroundImageValue(v) || isFilterValue(v)) return true;
   if (!v || typeof v !== 'object' || Array.isArray(v) || typeof (v as { token?: unknown }).token !== 'string') return false;
   const keys = Object.keys(v);
   return keys.length === 1 || (keys.length === 2 && typeof (v as { alpha?: unknown }).alpha === 'number');
@@ -460,6 +461,13 @@ function prepare(
   }
   const token = tokenRef(property, v);
   if (token && !known.tokens.has(token)) return { error: removed(token) };
+  // A drop shadow's or an outline's colour may follow a site colour by its variable: only one this project has.
+  const written = isFilterValue(v) ? filterColors(v) : property === 'outlineColor' && typeof v === 'string' ? [v] : [];
+  if (written.length) {
+    const colors = scrimColorVars(state);
+    const missing = written.flatMap(scrimVars).find((name) => !colors.has(name));
+    if (missing) return { error: `Its color follows the site style “${missing.slice(5)}”, which this project doesn’t have.` };
+  }
   // CSS text naming a site style's variable (or one of a text style's metrics): only a style there was when copied,
   // and is no longer, is missing.
   if (typeof v === 'string')

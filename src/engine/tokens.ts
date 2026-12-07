@@ -8,6 +8,7 @@ import { allTrees, instancesOf } from './tree';
 import { itemStyleRecords } from '@shared/item-styles';
 import { darkValue } from '@shared/color-scheme';
 import { isBackgroundImageValue } from '@shared/background-image';
+import { filterColors, isFilterValue } from '@shared/filters';
 import { buttonStyleIds } from '@shared/button-styles';
 import type { SiteStylesSection } from '@shared/api';
 
@@ -212,9 +213,12 @@ export function cssVarTexts(state: ProjectState): CssVarText[] {
   for (const d of Object.values(state.components))
     if (d.owner === 'project' && d.kind === 'code') add(`the source of "${d.name}"`, d.source);
   const styles = (rs: unknown, place: string) => {
-    // A background image's scrim is CSS text too, inside the picture's value.
+    // A background image's scrim and a drop shadow's colour are CSS text too, inside their values.
     for (const sc of Object.values((rs ?? {}) as Record<string, Record<string, unknown>>))
-      for (const x of Object.values(sc ?? {})) add(place, isBackgroundImageValue(x) ? x.scrim : x);
+      for (const x of Object.values(sc ?? {})) {
+        if (isFilterValue(x)) for (const color of filterColors(x)) add(place, color);
+        else add(place, isBackgroundImageValue(x) ? x.scrim : x);
+      }
   };
   for (const t of allTrees(state)) {
     if (t.owner.kind === 'component') {

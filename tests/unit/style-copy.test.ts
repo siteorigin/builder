@@ -237,6 +237,12 @@ describe('copy style', () => {
       'shadow',
       'opacity',
       'backdropBlur',
+      'filter',
+      'mixBlendMode',
+      'outlineStyle',
+      'outlineWidth',
+      'outlineOffset',
+      'outlineColor',
       'hidden'
     ]);
     // A managed root with no list offers everything, as the inspector does.

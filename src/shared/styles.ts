@@ -1,9 +1,11 @@
 import { isFocusValue } from './focus';
 import { HEX_COLOR_RE, isNamedColor } from './color-names';
 import { backgroundImageError, canonicalBackgroundImage, isBackgroundImageValue } from './background-image';
+import { canonicalFilter, filterCss, filterError, isFilterLength, isFilterValue } from './filters';
 import type {
   ComponentDefinition,
   ContainerScope,
+  FilterValue,
   ResponsiveScope,
   ResponsiveStyles,
   StyleScope,
@@ -38,7 +40,8 @@ export type StyleValueKind =
   | 'border'
   | 'css'
   | 'tracks'
-  | 'media';
+  | 'media'
+  | 'filter';
 
 export interface StylePropDef {
   id: string;
@@ -69,6 +72,27 @@ export interface StylePropDef {
 export const TRANSLATE_LIMITS = { px: 500, rem: 32, em: 32, '%': 100 } as const;
 /** How strong a backdrop blur can be, by unit: a wider blur costs every frame that scrolls beneath it. */
 export const BLUR_LIMITS = { px: 64, rem: 4, em: 4 } as const;
+/** How wide an outline can be, and how far off its element, by unit. */
+export const OUTLINE_LIMITS = { px: 64, rem: 4, em: 4 } as const;
+const BLEND_MODES = [
+  'normal',
+  'multiply',
+  'screen',
+  'overlay',
+  'darken',
+  'lighten',
+  'color-dodge',
+  'color-burn',
+  'hard-light',
+  'soft-light',
+  'difference',
+  'exclusion',
+  'hue',
+  'saturation',
+  'color',
+  'luminosity',
+  'plus-lighter'
+];
 /** Browsers only transform boxes: an inline run of text has none of its own. */
 const INLINE_NOTE = ' Plain inline text, such as a link inside a sentence, does not move.';
 const TRANSFORM_ORIGINS = ['center', 'top', 'bottom', 'left', 'right', 'top left', 'top right', 'bottom left', 'bottom right'];
@@ -517,13 +541,66 @@ export const STYLE_PROPS: StylePropDef[] = [
     ]
   },
   {
+    id: 'filter',
+    label: 'Filter',
+    group: 'appearance',
+    kind: 'filter',
+    advanced: true,
+    description:
+      'Changes how it is drawn: blur, brightness, contrast, grayscale, saturation, sepia, hue rotation and drop shadows, applied in order. A state or a size with its own list replaces the whole list.'
+  },
+  {
+    id: 'mixBlendMode',
+    label: 'Blend mode',
+    group: 'appearance',
+    kind: 'enum',
+    advanced: true,
+    description: 'How its colors mix with what is behind it.',
+    options: BLEND_MODES.map((value) => ({ value, label: value.replace(/^./, (c) => c.toUpperCase()).replace(/-/g, ' ') }))
+  },
+  {
+    id: 'outlineStyle',
+    label: 'Outline style',
+    group: 'appearance',
+    kind: 'enum',
+    advanced: true,
+    description:
+      'A line around it that takes no room, such as a keyboard focus ring. None also removes the ring the theme draws on focus, so give focus another one.',
+    options: [
+      { value: 'none', label: 'None' },
+      { value: 'solid', label: 'Solid' },
+      { value: 'dashed', label: 'Dashed' },
+      { value: 'dotted', label: 'Dotted' },
+      { value: 'double', label: 'Double' }
+    ]
+  },
+  {
+    id: 'outlineWidth',
+    label: 'Outline width',
+    group: 'appearance',
+    kind: 'length',
+    advanced: true,
+    placeholder: '2px',
+    description: `How thick the outline is: 0 or a length in px, rem or em, at most ${OUTLINE_LIMITS.px}px.`
+  },
+  {
+    id: 'outlineOffset',
+    label: 'Outline offset',
+    group: 'appearance',
+    kind: 'length',
+    advanced: true,
+    placeholder: '2px',
+    description: `The gap between its edge and the outline: a length in px, rem or em, negative to draw inside, at most ${OUTLINE_LIMITS.px}px either way.`
+  },
+  { id: 'outlineColor', label: 'Outline color', group: 'appearance', kind: 'color', tokenGroup: 'color', advanced: true },
+  {
     id: 'underlineReveal',
     label: 'Drawn underline',
     group: 'appearance',
     kind: 'enum',
     advanced: true,
     description:
-      "A text link's underline drawn as a line that grows across it, in place of the usual underline: hidden at rest and shown on hover and focus draws it in. With Animate changes set to Colors, or to colors, shadow, movement and opacity, it draws over the duration; for visitors who ask for reduced motion it appears at once.",
+      "A text link's underline drawn as a line that grows across it, in place of the usual underline: hidden at rest and shown on hover and focus draws it in. With Animate changes set to Colors, or to colors, shadow, movement, opacity and filter, it draws over the duration; for visitors who ask for reduced motion it appears at once.",
     options: [
       { value: 'hidden', label: 'Ready, not drawn' },
       { value: 'shown', label: 'Drawn' }
@@ -625,7 +702,8 @@ export const STYLE_PROPS: StylePropDef[] = [
       { value: 'shadow', label: 'Shadow' },
       { value: 'transform', label: 'Shift, scale and rotate' },
       { value: 'opacity', label: 'Opacity' },
-      { value: 'common', label: 'Colors, shadow, movement and opacity' }
+      { value: 'filter', label: 'Filter' },
+      { value: 'common', label: 'Colors, shadow, movement, opacity and filter' }
     ]
   },
   {
@@ -678,7 +756,7 @@ export const STYLE_PROPS: StylePropDef[] = [
     group: 'custom',
     kind: 'css',
     advanced: true,
-    placeholder: 'filter: saturate(1.2); mix-blend-mode: multiply',
+    placeholder: 'text-wrap: balance; isolation: isolate',
     description: 'Extra property declarations for this element only. No selectors, at-rules, url() or comments.'
   }
 ];
@@ -797,9 +875,11 @@ export function styleSetFor(node: { kind: string }): string[] | undefined {
     'paddingInlineEnd'
   ];
   const borders = ['border', 'borderBlockStart', 'borderBlockEnd', 'borderInlineStart', 'borderInlineEnd'];
-  const appearance = ['color', 'background', ...borders, 'radius', 'shadow', 'opacity', 'backdropBlur'];
+  const outline = ['outlineStyle', 'outlineWidth', 'outlineOffset', 'outlineColor'];
+  const effects = ['filter', 'mixBlendMode', ...outline];
+  const appearance = ['color', 'background', ...borders, 'radius', 'shadow', 'opacity', 'backdropBlur', ...effects];
   // A box that holds content can show a picture behind it.
-  const boxAppearance = ['color', 'background', 'backgroundImage', ...borders, 'radius', 'shadow', 'opacity', 'backdropBlur'];
+  const boxAppearance = ['color', 'background', 'backgroundImage', ...borders, 'radius', 'shadow', 'opacity', 'backdropBlur', ...effects];
   // How an item sits inside a grid or stack parent.
   const child = ['columnStart', 'columnSpan', 'rowSpan', 'alignSelf', 'flexGrow', 'flexShrink', 'order'];
   const placed = ['position', 'inset', 'zIndex'];
@@ -841,6 +921,7 @@ export function styleSetFor(node: { kind: string }): string[] | undefined {
         ...borders,
         ...margins,
         'opacity',
+        ...effects,
         ...child,
         ...placed,
         ...drifting
@@ -863,13 +944,14 @@ export function styleSetFor(node: { kind: string }): string[] | undefined {
         'radius',
         'shadow',
         'backdropBlur',
+        ...effects,
         'underlineReveal',
         ...child,
         ...placed,
         ...end
       ];
     case 'icon':
-      return ['color', 'fontSize', 'background', 'radius', ...margins, ...child, ...placed, ...end];
+      return ['color', 'fontSize', 'background', 'radius', ...effects, ...margins, ...child, ...placed, ...end];
     case 'element':
       return [
         'layout',
@@ -946,7 +1028,23 @@ export function partStyleControls(def: StyleControlsDef, partId: string): string
 }
 
 /** What a code component's part offers when it names no controls of its own. */
-const CODE_PART_CONTROLS = ['paddingBlock', 'background', 'color', 'border', 'radius', 'shadow', 'opacity', 'backdropBlur', 'hidden'];
+const CODE_PART_CONTROLS = [
+  'paddingBlock',
+  'background',
+  'color',
+  'border',
+  'radius',
+  'shadow',
+  'opacity',
+  'backdropBlur',
+  'filter',
+  'mixBlendMode',
+  'outlineStyle',
+  'outlineWidth',
+  'outlineOffset',
+  'outlineColor',
+  'hidden'
+];
 
 /**
  * The style controls the inspector offers on one part of a placement: undefined offers every property, null means
@@ -1162,6 +1260,7 @@ export function tokenRefCss(ref: StyleTokenRef): string {
  */
 export function canonicalStyleValue(v: StyleValue): StyleValue {
   if (isBackgroundImageValue(v)) return backgroundImageError(v, isScrim) ? v : canonicalBackgroundImage(v);
+  if (isFilterValue(v)) return filterError(v, isStrictColor) ? v : canonicalFilter(v);
   if (typeof v !== 'object' || v === null || typeof v.token !== 'string') return v;
   // A malformed link (another key, a strength out of range) is left as it is, so it never compares equal to a good one.
   if (
@@ -1795,8 +1894,9 @@ const TRANSITION_PROPERTIES: Record<string, string> = {
   shadow: 'box-shadow',
   transform: 'translate, scale, rotate, transform',
   opacity: 'opacity',
+  filter: 'filter',
   common:
-    'color, background-color, border-color, text-decoration-color, fill, stroke, background-size, box-shadow, opacity, translate, scale, rotate, transform'
+    'color, background-color, border-color, text-decoration-color, fill, stroke, background-size, box-shadow, opacity, translate, scale, rotate, transform, filter'
 };
 /** How long a transition preset takes when no rule for the element sets a duration (CSS's own default is 0s). */
 const TRANSITION_DEFAULT_DURATION = '200ms';
@@ -1892,11 +1992,11 @@ export function scrimStops(
  * SCRIM_PROPERTY_CSS).
  */
 /** A plain number, a percentage, or an angle in degrees, as one colour channel. */
-const SCRIM_NUMBER = '-?(?:\\d{1,4}(?:\\.\\d{1,10})?|\\.\\d{1,10})';
+const SCRIM_NUMBER = '-?(?:\\d{1,4}(?:\\.\\d{1,10})?|\\.\\d{1,10})(?:e-?\\d{1,3})?';
 const SCRIM_CHANNEL = {
   number: new RegExp(`^${SCRIM_NUMBER}%?$`),
   percent: new RegExp(`^${SCRIM_NUMBER}%$`),
-  hue: new RegExp(`^${SCRIM_NUMBER}(?:deg)?$`)
+  hue: new RegExp(`^${SCRIM_NUMBER}(?:deg|turn|rad|grad)?$`)
 };
 function isScrimColor(raw: string, mixed = false): boolean {
   const c = raw.trim();
@@ -1953,7 +2053,9 @@ function isScrimColor(raw: string, mixed = false): boolean {
   // Commas between every channel, or spaces with the alpha after a slash: never the two mixed.
   if (m[2].includes(',')) {
     const parts = m[2].split(',').map((x) => x.trim());
-    return !m[2].includes('/') && (parts.length === 3 || parts.length === 4) && fits(parts.slice(0, 3), parts[3], false);
+    // With commas, red, green and blue are all numbers or all percentages.
+    const mixedUnits = !hsl && new Set(parts.slice(0, 3).map((x) => x.endsWith('%'))).size > 1;
+    return !mixedUnits && !m[2].includes('/') && (parts.length === 3 || parts.length === 4) && fits(parts.slice(0, 3), parts[3], false);
   }
   const [rgb, alpha, ...more] = m[2].split('/');
   return !more.length && fits(rgb.trim().split(/\s+/), alpha?.trim(), true);
@@ -2003,6 +2105,15 @@ export function backgroundImageLayers(v: StyleValue): string {
   return (isColorText(layers[layers.length - 1]) ? layers.slice(0, -1) : layers).join(', ') || 'none';
 }
 
+/**
+ * A colour a browser is sure to paint: the scrim's grammar (which checks each function's channels, and takes a site
+ * colour's variable) or the text's own colour.
+ */
+export function isStrictColor(raw: string): boolean {
+  const s = raw.trim();
+  return !/[^\x20-\x7e]/.test(s) && isSafeCssValue(s) && (/^currentcolor$/i.test(s) || isScrimColor(s));
+}
+
 /** Why text is not a colour, and what to write instead. */
 function colorError(s: string): string {
   const shown = s.length > 40 ? `${s.slice(0, 40)}…` : s;
@@ -2017,6 +2128,7 @@ export function validateStyleValue(propId: string, value: StyleValue): string | 
   if (!def) return `Unknown style property "${propId}".`;
   // A picture is named by its library asset, never by a token or an address.
   if (def.kind === 'media') return backgroundImageError(value, isScrim);
+  if (def.kind === 'filter') return filterError(value, isStrictColor);
   if (typeof value === 'object' && value !== null) {
     if (typeof value.token !== 'string') return 'Token reference must have a token ID.';
     if (!def.tokenGroup) return `${def.label} cannot use a token.`;
@@ -2068,7 +2180,7 @@ export function validateStyleValue(propId: string, value: StyleValue): string | 
         return isValidGradient(s)
           ? null
           : `"${s.slice(0, 60)}" is not a supported gradient. Use colors, angles and percentages inside linear-gradient(), radial-gradient() or conic-gradient().`;
-      return isColorText(s) ? null : colorError(s);
+      return (propId === 'outlineColor' ? isStrictColor(s) : isColorText(s)) ? null : colorError(s);
     case 'length':
       if (def.options?.some((o) => o.value === s)) return null;
       if (propId === 'lineHeight' && /^\d*\.?\d+$/.test(s)) return null;
@@ -2080,6 +2192,10 @@ export function validateStyleValue(propId: string, value: StyleValue): string | 
         return isBackdropBlur(s)
           ? null
           : `"${s.slice(0, 40)}" is not a valid blur. Use 0 or one length such as 12px or 0.75rem, at most ${BLUR_LIMITS.px}px or ${BLUR_LIMITS.rem}rem.`;
+      if (propId === 'outlineWidth' || propId === 'outlineOffset')
+        return isFilterLength(s, OUTLINE_LIMITS, propId === 'outlineOffset')
+          ? null
+          : `"${s.slice(0, 40)}" is not a valid ${def.label.toLowerCase()}. Use 0 or one length such as 2px or 0.25rem, at most ${OUTLINE_LIMITS.px}px${propId === 'outlineOffset' ? ' either way' : ''}.`;
       if (propId === 'inset') {
         // One to four offsets; spaces inside calc() and friends do not separate values.
         const parts = splitTop(s, (ch) => /\s/.test(ch));
@@ -2149,7 +2265,11 @@ const CHECKED_AT_OUTPUT = new Set([
   'transitionDuration',
   'transitionEasing',
   'backdropBlur',
-  'underlineReveal'
+  'underlineReveal',
+  'mixBlendMode',
+  'outlineStyle',
+  'outlineWidth',
+  'outlineOffset'
 ]);
 
 /**
@@ -2180,6 +2300,8 @@ function literalCss(prop: string, value: StyleValue, won: { columnStart?: StyleV
  * writes one, from the library's record of the picture (generator/background.ts).
  */
 export function styleToCss(propId: string, raw: StyleValue): string[] {
+  // A list, not a token link: read whole, so a hand-edited document with one bad layer writes nothing.
+  if (propId === 'filter') return filterError(raw, isStrictColor) ? [] : [`filter: ${filterCss(raw as FilterValue)}`];
   if (typeof raw === 'object' && raw !== null && typeof raw.token !== 'string') return [];
   // A link holding more than its token (a strength) is read again: a hand-edited one on a property that cannot
   // take it, or with a strength out of range, writes nothing. Which token it names is not: a theme's may have any ID.
@@ -2342,6 +2464,17 @@ export function styleToCss(propId: string, raw: StyleValue): string[] {
       const filter = Number.parseFloat(String(value)) === 0 ? 'none' : `blur(${v})`;
       return [`-webkit-backdrop-filter: ${filter}`, `backdrop-filter: ${filter}`];
     }
+    case 'mixBlendMode':
+      return [`mix-blend-mode: ${v}`];
+    case 'outlineStyle':
+      return [`outline-style: ${v}`];
+    case 'outlineWidth':
+      return [`outline-width: ${v}`];
+    case 'outlineOffset':
+      return [`outline-offset: ${v}`];
+    case 'outlineColor':
+      // A hand-edited literal is read again; a link was checked above.
+      return typeof value === 'string' && !isStrictColor(value) ? [] : [`outline-color: ${v}`];
     case 'position':
       return [`position: ${v}`];
     case 'inset':
@@ -2835,6 +2968,8 @@ function covers(short: string, long: string): boolean {
   // `border` resets each side's width, style and colour, never the corners or an image; `background` never its blend mode.
   if (short === 'border' && /radius|image/.test(long)) return false;
   if (short === 'background' && long === 'background-blend-mode') return false;
+  // `outline` resets its width, style and colour, never how far off it sits.
+  if (short === 'outline' && long === 'outline-offset') return false;
   return long.startsWith(`${short}-`);
 }
 
