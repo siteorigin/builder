@@ -116,7 +116,9 @@ vi.mock('../../src/main/posts-import/process', async () => {
     if (opts.dump) {
       // A network's dump is read for the site chosen of it (#4438).
       const site = opts.dump === true ? undefined : opts.dump;
-      return structuredClone(await readWordPressDump(file, pages, undefined, known, withPages, postTypes, undefined, kept, undefined, site));
+      return structuredClone(
+        await readWordPressDump(file, pages, undefined, known, withPages, postTypes, undefined, kept, undefined, site)
+      );
     }
     return structuredClone(await readWordPress(file, pages, undefined, known, withPages, postTypes, undefined, kept, opts.zip));
   };
@@ -1075,100 +1077,104 @@ describe('importing a WordPress database dump (#3701)', { timeout: 60_000 }, () 
   });
 });
 
-describe('a database dump of a whole WordPress network: its sites offered, one chosen and imported alone (#4438)', { timeout: 60_000 }, () => {
-  const jpeg = (r: number) =>
-    sharp({ create: { width: 16, height: 16, channels: 3, background: { r, g: 80, b: 60 } } })
-      .jpeg()
-      .toBuffer();
-  /** A network of two sites dumped whole (`wp db export`), its wp-content's uploads beside it: each site's loaf its own. */
-  async function networkDump(): Promise<string> {
-    const { databaseDump } = await import('./duplicator-fixture');
-    const dir = temp('network-dump');
-    const pictures: Record<string, Buffer> = {
-      'wp-content/uploads/2026/03/loaf.jpg': await jpeg(120),
-      'wp-content/uploads/2026/03/snow.jpg': await jpeg(40),
-      'wp-content/uploads/sites/2/2026/03/loaf.jpg': await jpeg(200)
-    };
-    for (const [path, bytes] of Object.entries(pictures)) {
-      mkdirSync(join(dir, dirname(path)), { recursive: true });
-      writeFileSync(join(dir, path), bytes);
+describe(
+  'a database dump of a whole WordPress network: its sites offered, one chosen and imported alone (#4438)',
+  { timeout: 60_000 },
+  () => {
+    const jpeg = (r: number) =>
+      sharp({ create: { width: 16, height: 16, channels: 3, background: { r, g: 80, b: 60 } } })
+        .jpeg()
+        .toBuffer();
+    /** A network of two sites dumped whole (`wp db export`), its wp-content's uploads beside it: each site's loaf its own. */
+    async function networkDump(): Promise<string> {
+      const { databaseDump } = await import('./duplicator-fixture');
+      const dir = temp('network-dump');
+      const pictures: Record<string, Buffer> = {
+        'wp-content/uploads/2026/03/loaf.jpg': await jpeg(120),
+        'wp-content/uploads/2026/03/snow.jpg': await jpeg(40),
+        'wp-content/uploads/sites/2/2026/03/loaf.jpg': await jpeg(200)
+      };
+      for (const [path, bytes] of Object.entries(pictures)) {
+        mkdirSync(join(dir, dirname(path)), { recursive: true });
+        writeFileSync(join(dir, path), bytes);
+      }
+      const file = join(dir, 'network.sql');
+      writeFileSync(file, databaseDump({ network: {} }));
+      return file;
     }
-    const file = join(dir, 'network.sql');
-    writeFileSync(file, databaseDump({ network: {} }));
-    return file;
+    const sites = async (c: InstanceType<typeof Controller>, file: string) => {
+      const r = await c.reviewContentImport(c.snapshot()!.workspaceKey, { collectionId: null }, { path: file });
+      if (!r.ok || r.kind !== 'sites') throw new Error(JSON.stringify(r));
+      return r.choice;
+    };
+
+    it('offers the sites its wp_blogs lists, and reviews and imports only the one chosen, with its own pictures', async () => {
+      const c = await open();
+      const key = () => c.snapshot()!.workspaceKey;
+      const { KITCHEN, SITE } = await import('./duplicator-fixture');
+      const file = await networkDump();
+      // Its deleted site is not offered.
+      const choice = await sites(c, file);
+      expect(choice).toEqual({
+        id: expect.any(String),
+        source: 'network.sql',
+        dump: true,
+        sites: [
+          { id: '1', name: 'Riverside Bakery', address: SITE, main: true },
+          { id: '2', name: 'Kitchen Notes', address: KITCHEN }
+        ]
+      });
+
+      const chosen = await c.chooseImportSite(key(), choice.id, '2');
+      if (!chosen.ok || chosen.kind !== 'posts') throw new Error(JSON.stringify(chosen));
+      expect(chosen.preview).toMatchObject({ kind: 'wordpress', dump: true, source: 'network.sql', pictures: 1 });
+      expect(chosen.preview.posts.map((x) => x.title).sort()).toEqual(['Gone', 'Soup of the day']);
+      expect(chosen.preview.pages.map((x) => x.title)).toEqual(['Kitchen hours']);
+
+      // The review's choices read the same site again, from what it kept.
+      const again = await c.refreshPostImport(chosen.preview.id, key(), ['post']);
+      if (!again.ok) throw new Error(again.message);
+      expect(again.preview.posts.map((x) => x.title).sort()).toEqual(['Gone', 'Soup of the day']);
+      expect(await c.commitPostImport(again.preview.id, key(), false)).toMatchObject({ ok: true, imported: 2, importedPages: 1 });
+      expect(
+        posts(c)
+          .map((e) => e.title)
+          .sort()
+      ).toEqual(['Gone', 'Soup of the day']);
+      expect(Object.values(c.snapshot()!.state.assets.assets).map((a) => a.originalName)).toEqual(['loaf.jpg']);
+
+      // The main site is another import, of its own posts.
+      const main = await c.chooseImportSite(key(), (await sites(c, file)).id, '1');
+      if (!main.ok || main.kind !== 'posts') throw new Error(JSON.stringify(main));
+      expect(main.preview.posts.map((x) => x.title).sort()).toEqual(['Gone', 'Summer loaf']);
+      expect(main.preview).toMatchObject({ pictures: 2 });
+
+      // Its own loaf gone, the main site's at the same path is never taken for it.
+      rmSync(join(dirname(file), 'wp-content/uploads/sites'), { recursive: true });
+      const without = await c.chooseImportSite(key(), (await sites(c, file)).id, '2');
+      if (!without.ok || without.kind !== 'posts') throw new Error(JSON.stringify(without));
+      expect(without.preview).toMatchObject({ pictures: 0 });
+    });
+
+    it('reads the site chosen only from the very dump its sites were offered from, and says so without Import', async () => {
+      const c = await open();
+      const key = () => c.snapshot()!.workspaceKey;
+      const file = await networkDump();
+      const choice = await sites(c, file);
+      // Dumped again since, its sites may be numbered otherwise.
+      const { databaseDump } = await import('./duplicator-fixture');
+      writeFileSync(file, databaseDump({ network: {} }).replace('Soup of the day', 'Soup of the week'));
+      expect(await c.chooseImportSite(key(), choice.id, '2')).toEqual({
+        ok: false,
+        message: 'network.sql changed after it was read. Choose Import… again.'
+      });
+      expect(await c.reviewPostImport('wordpress', key(), null, file, undefined, undefined, true)).toEqual({
+        ok: false,
+        message: 'network.sql is a database dump of a WordPress network. Choose Import… to choose which of its sites to import.'
+      });
+    });
   }
-  const sites = async (c: InstanceType<typeof Controller>, file: string) => {
-    const r = await c.reviewContentImport(c.snapshot()!.workspaceKey, { collectionId: null }, { path: file });
-    if (!r.ok || r.kind !== 'sites') throw new Error(JSON.stringify(r));
-    return r.choice;
-  };
-
-  it('offers the sites its wp_blogs lists, and reviews and imports only the one chosen, with its own pictures', async () => {
-    const c = await open();
-    const key = () => c.snapshot()!.workspaceKey;
-    const { KITCHEN, SITE } = await import('./duplicator-fixture');
-    const file = await networkDump();
-    // Its deleted site is not offered.
-    const choice = await sites(c, file);
-    expect(choice).toEqual({
-      id: expect.any(String),
-      source: 'network.sql',
-      dump: true,
-      sites: [
-        { id: '1', name: 'Riverside Bakery', address: SITE, main: true },
-        { id: '2', name: 'Kitchen Notes', address: KITCHEN }
-      ]
-    });
-
-    const chosen = await c.chooseImportSite(key(), choice.id, '2');
-    if (!chosen.ok || chosen.kind !== 'posts') throw new Error(JSON.stringify(chosen));
-    expect(chosen.preview).toMatchObject({ kind: 'wordpress', dump: true, source: 'network.sql', pictures: 1 });
-    expect(chosen.preview.posts.map((x) => x.title).sort()).toEqual(['Gone', 'Soup of the day']);
-    expect(chosen.preview.pages.map((x) => x.title)).toEqual(['Kitchen hours']);
-
-    // The review's choices read the same site again, from what it kept.
-    const again = await c.refreshPostImport(chosen.preview.id, key(), ['post']);
-    if (!again.ok) throw new Error(again.message);
-    expect(again.preview.posts.map((x) => x.title).sort()).toEqual(['Gone', 'Soup of the day']);
-    expect(await c.commitPostImport(again.preview.id, key(), false)).toMatchObject({ ok: true, imported: 2, importedPages: 1 });
-    expect(
-      posts(c)
-        .map((e) => e.title)
-        .sort()
-    ).toEqual(['Gone', 'Soup of the day']);
-    expect(Object.values(c.snapshot()!.state.assets.assets).map((a) => a.originalName)).toEqual(['loaf.jpg']);
-
-    // The main site is another import, of its own posts.
-    const main = await c.chooseImportSite(key(), (await sites(c, file)).id, '1');
-    if (!main.ok || main.kind !== 'posts') throw new Error(JSON.stringify(main));
-    expect(main.preview.posts.map((x) => x.title).sort()).toEqual(['Gone', 'Summer loaf']);
-    expect(main.preview).toMatchObject({ pictures: 2 });
-
-    // Its own loaf gone, the main site's at the same path is never taken for it.
-    rmSync(join(dirname(file), 'wp-content/uploads/sites'), { recursive: true });
-    const without = await c.chooseImportSite(key(), (await sites(c, file)).id, '2');
-    if (!without.ok || without.kind !== 'posts') throw new Error(JSON.stringify(without));
-    expect(without.preview).toMatchObject({ pictures: 0 });
-  });
-
-  it('reads the site chosen only from the very dump its sites were offered from, and says so without Import', async () => {
-    const c = await open();
-    const key = () => c.snapshot()!.workspaceKey;
-    const file = await networkDump();
-    const choice = await sites(c, file);
-    // Dumped again since, its sites may be numbered otherwise.
-    const { databaseDump } = await import('./duplicator-fixture');
-    writeFileSync(file, databaseDump({ network: {} }).replace('Soup of the day', 'Soup of the week'));
-    expect(await c.chooseImportSite(key(), choice.id, '2')).toEqual({
-      ok: false,
-      message: 'network.sql changed after it was read. Choose Import… again.'
-    });
-    expect(await c.reviewPostImport('wordpress', key(), null, file, undefined, undefined, true)).toEqual({
-      ok: false,
-      message: 'network.sql is a database dump of a WordPress network. Choose Import… to choose which of its sites to import.'
-    });
-  });
-});
+);
 
 describe('importing a WordPress export again (#1519)', { timeout: 60_000 }, () => {
   it('skips the posts already in the project, changing nothing, and updates them in place when chosen', async () => {

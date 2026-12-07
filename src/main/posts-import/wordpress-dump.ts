@@ -1011,7 +1011,8 @@ export async function readWordPressDump(
   const root = dirname(file);
   const realRoot = await fs.realpath(root);
   const label = basename(file);
-  const read = keeping && 'from' in keeping ? await keptSite(keeping.from, progress) : await readDumpFile(file, label, progress, signal, site);
+  const read =
+    keeping && 'from' in keeping ? await keptSite(keeping.from, progress) : await readDumpFile(file, label, progress, signal, site);
   if ('sites' in read) return read;
   let kept: WordPressRead['kept'];
   if (keeping && 'keep' in keeping) {

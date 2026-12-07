@@ -551,7 +551,8 @@ export class DumpReader {
 
   private noteTable(name: string) {
     // A list of sites is kept past the cap: what the network's sites are is told only from it.
-    if (NETWORK_TABLE.test(name) && this.networkNames.size < MAX_NETWORK_TABLE_NAMES + (/blogs$/i.test(name) ? 64 : 0)) this.networkNames.add(name);
+    if (NETWORK_TABLE.test(name) && this.networkNames.size < MAX_NETWORK_TABLE_NAMES + (/blogs$/i.test(name) ? 64 : 0))
+      this.networkNames.add(name);
     if (this.tableNames.length >= MAX_TABLE_NAMES || this.seenTables.has(name)) return;
     this.seenTables.add(name);
     this.tableNames.push(name);

@@ -1137,9 +1137,7 @@ describe('what a dump keeps private (#3700)', () => {
     );
     expect((await readSite(qualified, pages, undefined, undefined, true, ['post'])).posts).toHaveLength(4);
     const beside = file('beside.sql', Buffer.concat([dumpOf(SITES[0], 'client_2024_'), dumpOf(SITES[0], 'wp_')]));
-    await expect(readSite(beside, pages)).rejects.toThrow(
-      'beside.sql holds more than one WordPress site (“wp_” and “client_2024_”).'
-    );
+    await expect(readSite(beside, pages)).rejects.toThrow('beside.sql holds more than one WordPress site (“wp_” and “client_2024_”).');
     const databases = file(
       'databases.sql',
       Buffer.concat([Buffer.from('USE `live`;\n'), dumpOf(SITES[0], 'wp_'), Buffer.from('USE `partner`;\n'), dumpOf(SITES[0], 'wp_2_')])
@@ -1150,15 +1148,7 @@ describe('what a dump keeps private (#3700)', () => {
     // A site alone whose prefix looks like a network site's is read as the site it is, its progress only ever moving on.
     const read: number[] = [];
     const lone = file('lone.sql', dumpOf(SITES[0], 'client_2024_'));
-    const source = await readSite(
-      lone,
-      pages,
-      undefined,
-      undefined,
-      true,
-      ['post'],
-      (p) => p.phase === 'file' && read.push(p.done)
-    );
+    const source = await readSite(lone, pages, undefined, undefined, true, ['post'], (p) => p.phase === 'file' && read.push(p.done));
     expect(source).toMatchObject({ kind: 'wordpress', dump: true, siteKey: 'https://riverside.example' });
     expect(source.posts.map((p) => p.title)).toEqual(['Winter workshop & tasting', 'Spring menu', 'Café notes', 'Draft idea']);
     expect(read.every((n, i) => !i || n >= read[i - 1])).toBe(true);
@@ -1448,16 +1438,31 @@ describe('a database dump of a whole WordPress network (#4438)', () => {
   const blogs = (rows: Array<[number, string, number, number]>): Table => ({
     name: 'blogs',
     columns: cols('#blog_id #site_id domain path registered last_updated #public #archived #mature #spam #deleted #lang_id'),
-    rows: rows.map(([id, path, spam, deleted]) => [id, 1, 'riverside.example', path, '2019-01-01 00:00:00', '2019-01-01 00:00:00', 1, 0, 0, spam, deleted, 0])
+    rows: rows.map(([id, path, spam, deleted]) => [
+      id,
+      1,
+      'riverside.example',
+      path,
+      '2019-01-01 00:00:00',
+      '2019-01-01 00:00:00',
+      1,
+      0,
+      0,
+      spam,
+      deleted,
+      0
+    ])
   });
   /** A site of the network past its main one: its own options and posts, and none of the users, which are the network's. */
   const subsite = (prefix: string, name: string, home: string, title: string) =>
     Buffer.from(
       mysqldump(
         prefix,
-        database({ ...at, home, siteurl: home }, [['blogname', name]], [
-          { id: 70, type: 'post', status: 'publish', slug: 'soup', title, date: '2019-09-01 00:00:00' }
-        ])
+        database(
+          { ...at, home, siteurl: home },
+          [['blogname', name]],
+          [{ id: 70, type: 'post', status: 'publish', slug: 'soup', title, date: '2019-09-01 00:00:00' }]
+        )
           .filter((t) => t.name !== 'users' && t.name !== 'usermeta')
           // Its own post alone, by the network's first user.
           .map((t) => (t.name === 'posts' ? { ...t, rows: t.rows.filter((r) => r[0] === 70) } : t))
@@ -1490,7 +1495,15 @@ describe('a database dump of a whole WordPress network (#4438)', () => {
       )
     );
     const read: number[] = [];
-    const sites = await readWordPressDump(path, pages, undefined, undefined, true, undefined, (p) => p.phase === 'file' && read.push(p.done));
+    const sites = await readWordPressDump(
+      path,
+      pages,
+      undefined,
+      undefined,
+      true,
+      undefined,
+      (p) => p.phase === 'file' && read.push(p.done)
+    );
     expect(sites).toEqual({
       sites: [
         { id: '1', name: 'Riverside & Co', address: 'https://riverside.example', main: true },
