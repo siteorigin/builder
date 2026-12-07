@@ -39,6 +39,7 @@ import {
   Search,
   Settings2,
   Table,
+  Tags,
   TriangleAlert,
   Unlink,
   Upload
@@ -197,7 +198,7 @@ import {
   type PostLive
 } from '../lib/posts';
 import { boundSite, carriedByRun, liveUpdateTarget, sayWebsiteChange } from '../lib/publish-changes';
-import { PostTermFields, postTaxonomies } from './PostTerms';
+import { PostTermFields, TermsManager, postTaxonomies, termsManagerTitle } from './PostTerms';
 import { entryTermLabels } from '@shared/entry-fields';
 import type { EditOperation } from '@shared/ops';
 import { closeOpenEntry, importIntoSite, openLayout, openSeoView, setMode, showContentIndex } from '../lib/actions';
@@ -409,7 +410,12 @@ function PostWriterBody({ hidden }: { hidden: boolean }) {
   const atIndex = useStore((s) => s.contentIndex);
   /** A collection's settings, from the bar over its entries. */
   const [schema, setSchema] = useState<string | null>(null);
+  /** A collection's categories and tags (its groupings), from the bar over its entries. */
+  const [terms, setTerms] = useState<string | null>(null);
   const canChange = !guest && !readOnly;
+  // Its groupings' terms are managed from its list as from the sidebar's options (#4078): the host's, over a project
+  // open to change, never one synced from a source, whose terms come with its entries.
+  const canTerms = canChange && !!listed && !isReadOnlyCollection(listed) && postTaxonomies(listed).length > 0;
   // Who can add an entry, as the list's New does: the host, and a live session's writing guests while not paused.
   const role = useStore(shellRole);
   const paused = useStore(guestHeld);
@@ -422,6 +428,12 @@ function PostWriterBody({ hidden }: { hidden: boolean }) {
   const key = post ? `${post.collectionId}/${post.entryId}` : null;
   const keep = key !== null && (exists || shown.current === key);
   shown.current = keep ? key : null;
+  // The terms dialog is let go of once its collection's list is no longer on screen (Content left, an entry opened, the
+  // collections shown), another is listed, or its terms are no longer this author's to change: never shown again later.
+  const termsFor = canTerms && !hidden && !(post && keep) && !atIndex ? listed.settings.id : null;
+  useEffect(() => {
+    if (terms && terms !== termsFor) setTerms(null);
+  }, [terms, termsFor]);
   // After creating the first collection from the centre chooser, hand focus to the sidebar's first-entry action once
   // the new collection renders, if focus dropped to body and we are still in the same opening and workspace.
   const [handoff, setHandoff] = useState<{ workspaceKey: string | undefined; seq: number } | null>(null);
@@ -506,6 +518,13 @@ function PostWriterBody({ hidden }: { hidden: boolean }) {
                   <button className="btn btn-sm btn-ghost" onClick={() => setSchema(listed.settings.id)}>
                     <Settings2 aria-hidden="true" /> Collection settings
                   </button>
+                  {canTerms && (
+                    <Tooltip state={`Add, rename or delete ${termsManagerTitle(listed).toLowerCase()}`}>
+                      <button className="btn btn-sm btn-ghost" onClick={() => setTerms(listed.settings.id)}>
+                        <Tags aria-hidden="true" /> {termsManagerTitle(listed)}…
+                      </button>
+                    </Tooltip>
+                  )}
                   {hasDetailPages(listed.settings) && (
                     <Tooltip state={`The layout every ${entryNounLower(listed)}’s page is shown with`}>
                       <button className="btn btn-sm btn-ghost" onClick={() => openLayout(listed.settings.id)}>
@@ -520,6 +539,8 @@ function PostWriterBody({ hidden }: { hidden: boolean }) {
                 collection starts unfiltered. */}
             {!hidden && <EntryList key={listed.settings.id} collection={listed} canAdd={canAdd} />}
             {schema && <CollectionSchemaDialog collectionId={schema} onClose={() => setSchema(null)} />}
+            {/* Only for the collection it was opened for, while its terms are still this author's to change. */}
+            {terms !== null && terms === termsFor && <TermsManager collectionId={terms} onClose={() => setTerms(null)} />}
           </>
         ) : state ? (
           guest ? (
