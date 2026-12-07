@@ -559,7 +559,13 @@ describe('a record pictured by a picture field of its own (#4124)', () => {
     const s = run(
       blog(),
       { type: 'collection.update', collectionId: 'posts', fields: { logo: { type: 'image', label: 'Sponsor logo' } } } as EditOperation,
-      { type: 'entry.update', collectionId: 'posts', entryId: 'en_alpha', featuredImage: null, values: { logo: { assetId: PHOTO.id, alt: 'Logo' } } } as EditOperation,
+      {
+        type: 'entry.update',
+        collectionId: 'posts',
+        entryId: 'en_alpha',
+        featuredImage: null,
+        values: { logo: { assetId: PHOTO.id, alt: 'Logo' } }
+      } as EditOperation,
       { type: 'entry.update', collectionId: 'posts', entryId: 'en_bravo', featuredImage: null } as EditOperation,
       { type: 'entry.update', collectionId: 'posts', entryId: 'en_charlie', featuredImage: null } as EditOperation,
       { type: 'entry.update', collectionId: 'posts', entryId: 'en_delta', featuredImage: null } as EditOperation

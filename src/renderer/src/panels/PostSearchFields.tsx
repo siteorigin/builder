@@ -95,7 +95,13 @@ export function PostSearchFields({
     inherited: featured ?? (siteImage ? state.site.socialImage! : null),
     from: !featured ? 'The site’s sharing image.' : fieldLabel ? `The ${noun}’s ${fieldLabel}.` : `The ${noun}’s featured image.`,
     none: 'No sharing image',
-    back: !featured ? (siteImage ? 'Use the site’s image' : 'Remove image') : fieldLabel ? `Use the ${fieldLabel}` : 'Use the featured image'
+    back: !featured
+      ? siteImage
+        ? 'Use the site’s image'
+        : 'Remove image'
+      : fieldLabel
+        ? `Use the ${fieldLabel}`
+        : 'Use the featured image'
   };
   const shownId = seo.socialImage || picker.inherited;
   const imageName = shownId && isImage(shownId) ? state.assets.assets[shownId].name : undefined;
@@ -105,9 +111,9 @@ export function PostSearchFields({
       ? `This ${noun} has no sharing image or featured image of its own, so a shared link shows its ${fieldLabel}, as its cards do. Choose one to use a different image.`
       : featured
         ? `This ${noun} has no sharing image of its own, so a shared link shows its featured image. Choose one to use a different image.`
-      : siteImage
-        ? `This ${noun} has no sharing image or featured image, so a shared link shows the site’s sharing image. Choose one to use a different image.`
-        : `Neither this ${noun} nor the site has a sharing image, so a shared link to it shows no picture.`;
+        : siteImage
+          ? `This ${noun} has no sharing image or featured image, so a shared link shows the site’s sharing image. Choose one to use a different image.`
+          : `Neither this ${noun} nor the site has a sharing image, so a shared link to it shows no picture.`;
   const crop = useCropWarning(state, shownId);
   const subject = { kind: 'entry' as const, collectionId: collection.settings.id, entryId: entry.id };
   const withAi = !!ai && !textLocked;

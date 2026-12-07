@@ -146,6 +146,6 @@ export function entrySeoSummary(state: ProjectState, collectionId: string, entry
         ? 'Shared with its featured image'
         : source === 'field'
           ? 'Shared with its card picture'
-        : 'Site’s sharing image';
+          : 'Site’s sharing image';
   return [hidden, storedCanonical(own.canonical) ? 'Own canonical URL' : undefined, words, image].filter(Boolean).join(' · ');
 }

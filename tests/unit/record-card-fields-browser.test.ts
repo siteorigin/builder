@@ -236,7 +236,8 @@ describe.skipIf(!browserInstalled)('a record’s excerpt and featured image (#27
     );
     const show = (entryId: string) =>
       page.evaluate(
-        ([state, e]) => (globalThis as unknown as { mount(s: unknown, c: unknown, e: unknown, g: unknown): void }).mount(state, 'services', e, false),
+        ([state, e]) =>
+          (globalThis as unknown as { mount(s: unknown, c: unknown, e: unknown, g: unknown): void }).mount(state, 'services', e, false),
         [pictured, entryId] as const
       );
     const hint = () => page.locator('.post-group-hint').filter({ hasText: 'summary and picture' });
