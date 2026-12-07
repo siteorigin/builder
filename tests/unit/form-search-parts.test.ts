@@ -148,6 +148,7 @@ describe('Contact form, Signup form and Site search have a Style section (#4177)
       expect(hidden.md).not.toMatch(/#+ Heading/);
       expect(hidden.md).toContain('Lead');
       expect(hidden.headings).toEqual([]);
+      expect(words(applyOperations(s, [hide('lead')]).state).md).not.toContain('Lead');
     });
 
   it('sends the header search link and the SearchAction nowhere while the only Site search is hidden at every size', () => {
@@ -161,5 +162,10 @@ describe('Contact form, Signup form and Site search have a Style section (#4177)
       ]).state;
     expect(searchPageRoutes(hide('phone')).route).toBe('/');
     expect(searchPageRoutes(hide('base')).route).toBeNull();
+    // Hidden at every size but one, it still runs there.
+    const shownOnPhones = applyOperations(hide('base'), [
+      { type: 'node.setStyle', owner: owner(s), nodeId: node.id, scope: 'phone', property: 'hidden', value: false } as EditOperation
+    ]).state;
+    expect(searchPageRoutes(shownOnPhones).route).toBe('/');
   });
 });

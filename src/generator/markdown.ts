@@ -642,12 +642,12 @@ export function pageMarkdown(
     const words = (key: string) => (Array.isArray(props[key]) ? addRich(props[key]) : addPlain(props[key]));
     if (which !== 'block.audio') {
       // Each of its words is left out where its placement hides that part at every size (#4177).
-      if (!codePartsHidden(def, n, ['eyebrow'])) words('eyebrow');
+      if (!codePartsHidden(def, n, ['root', 'eyebrow'])) words('eyebrow');
       // The release's own sections take their heading's level from their placement; another theme's form keeps its code's.
       const fixed = which === 'block.signup' ? 3 : 2;
-      if (!codePartsHidden(def, n, ['heading']))
+      if (!codePartsHidden(def, n, ['root', 'heading']))
         addPlain(props.heading, (rendersAsShipped(def) && TAG_LEVEL[String(props.headingLevel)]) || fixed);
-      if (!codePartsHidden(def, n, ['lead'])) words('lead');
+      if (!codePartsHidden(def, n, ['root', 'lead'])) words('lead');
     }
     // A recording (#1945) is read as its title, who made it, and what is said in it: the transcript visitors can open.
     if (audio) {

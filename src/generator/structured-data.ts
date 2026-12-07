@@ -354,8 +354,10 @@ function placesCode(
  * inside it, or the code of a design converted to code.
  */
 function treeSearches(state: ProjectState, tree: NodeTree | undefined, reached = new Map<string, boolean>()): boolean {
-  // A search its placement hides at every size runs for no visitor (#4177).
-  return placesCode(state, tree, (def, n) => searchesFromAddress(def) && !codePartsHidden(def, n, ['root']), searchesFromAddress, reached);
+  // A search the tree's own placement hides at every size runs for no visitor (#4177): nothing shows it again. One
+  // inside a design may be shown again by the design's placement, so it still counts.
+  const hidden = (def: ComponentDefinition, n: InstanceNode) => tree?.nodes[n.id] === n && codePartsHidden(def, n, ['root']);
+  return placesCode(state, tree, (def, n) => searchesFromAddress(def) && !hidden(def, n), searchesFromAddress, reached);
 }
 
 /**
