@@ -6,15 +6,12 @@
  * a picture already in the library are the importer's.
  */
 import { mkdir, writeFile } from 'node:fs/promises';
-import { isIP } from 'node:net';
 import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import { MAX_URL_IMAGES, type UrlImage } from '@shared/api';
 import { AdapterError } from './sources/registry';
 import { imageAddressProblem } from './sources/protocol';
-import { systemLookup, type Lookup } from './sources/fetch-image';
-import { createRemoteFetch } from './remote-image';
-import { NAT64_PROBE, translatedBy } from './web-page/address';
+import { createFetchImage } from './sources/fetch-image';
 import type { ImageFetcher } from './sources/run';
 import { imageProblem, isAnimatedPng } from './project/media';
 import { photoType } from './project/assets';
@@ -44,22 +41,8 @@ const PAGE_START = /^\uFEFF?\s*<(?:!doctype\s+html|html)[\s>]/i;
 const SVG_CHECK_MS = 1000;
 /** An SVG's root, after any declaration, comment or doctype: how one is known where its server gives another type. */
 const SVG_ROOT = /^\uFEFF?\s*(?:<[?!][^>]*>\s*)*<svg[\s/>]/i;
-/**
- * What a name leads to, by IPv4 where it can: an IPv6 address can be a private IPv4 one through this network's own
- * translator (NAT64), so with nothing else it is given with whatever it is translated to, and checked as that too.
- */
-export const throughTranslator =
-  (resolve: Lookup = systemLookup): Lookup =>
-  async (host) => {
-    const all = await resolve(host);
-    const v4 = all.filter((a) => isIP(a.address) === 4);
-    if (v4.length) return v4;
-    const probed = (await resolve(NAT64_PROBE)).map((a) => a.address);
-    return all.flatMap((a) => [a, ...translatedBy(a.address, probed).map((address) => ({ address }))]);
-  };
-
-/** The assistant's image imports' fetcher (#3272): each name is checked before it is asked for, and again as each connection is made. */
-const platformFetchImage = createRemoteFetch(throughTranslator());
+/** The importer's fetcher: each name checked as each connection is made (safeFetch, through sources/fetch-image.ts). */
+const platformFetchImage = createFetchImage();
 
 /** The web's ports: its own two, and any past the system's, except those browsers refuse because another service listens there. */
 const OTHER_SERVICES = new Set([

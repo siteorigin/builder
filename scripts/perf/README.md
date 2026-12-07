@@ -790,11 +790,10 @@ source's, not the project's): the memory of the app's processes while an externa
 readings (untimed): 40 camera-sized JPEGs drawn (4032 × 3024, about 3 MB each; `photos.ts` `syncPhotos`, made once per
 machine under `.tmp/perf/photos/`), served with 40 records naming them by a server the scenario starts on loopback: the
 records as JSON at `/records`, only to a request bearing the source's token, and each picture at
-`http://pictures.benchmark.example/photos/…`, sent in 256 KB pieces 16 ms apart (about 16 MB/s, so the fetch takes some 8 s
-and the sync worker is seen even when a busy machine spaces the peak's samples seconds apart). A sync never fetches a
-picture from this computer, so the app is told to reach that host's port on loopback, from the main process
-(`src/main/sources/test-hosts.ts`, automated runs only): every check of a picture's address is still made on the
-address as written. Then an empty data-only collection made, the token kept as the source's secret, and a REST source
+the server's own origin (`/photos/…`), sent in 256 KB pieces 16 ms apart (about 16 MB/s, so the fetch takes some 8 s
+and the sync worker is seen even when a busy machine spaces the peak's samples seconds apart). A sync reads a source's
+pictures from this computer only at that source's own origin (`src/main/sources/protocol.ts` `loopbackOrigin`), through
+the same fetch and checks as any picture's (`src/main/safe-fetch`). Then an empty data-only collection made, the token kept as the source's secret, and a REST source
 whose header names it, reading each record's `image.url` as its featured image, tested and saved as Connect source saves
 it. Readings: at rest (`ready`); the peak through the sync, from Sync now's call to its answer (`sync`); at rest after it
 (`synced`). Checks: the test asked for the records once, signed in, and fetched no picture; the sync made 40 entries and

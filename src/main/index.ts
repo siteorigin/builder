@@ -171,7 +171,6 @@ import { atomicWrite } from './project/fsutil';
 import { endpointDiagnostics } from './project/agent-endpoints';
 import { MAX_ENDPOINT_BYTES } from '@shared/endpoints';
 import { MAX_ENV_NAMES } from '@shared/endpoint-env';
-import { installSourceTestHosts } from './sources/test-hosts';
 import { installHostingTestHook } from './hosting/test-hook';
 import { sweepSpools } from './sources/spool';
 import { EDITORIAL_SPOOL } from './editorial/intake';
@@ -447,8 +446,6 @@ const desktop = desktopForLaunch(process.env, globalThis, { dialog, shell });
 if (desktop) setEditorHandOff(desktop.codeEditor);
 // And they keep every assistant event in order, for a test to follow each run by its own IDs (ai-journal.ts).
 const aiJournal = automated ? installAiJournal(globalThis) : null;
-// And may serve a source's pictures on this computer, which a sync never fetches from otherwise (sources/test-hosts.ts).
-if (automated) installSourceTestHosts(globalThis);
 // And may stand a test's own adapter in for a hosting provider, which a publish otherwise calls (hosting/test-hook.ts).
 if (automated) installHostingTestHook(globalThis, controller.hostingProviders, controller.hostingSmoke, controller.hostingDns);
 const AI_TURNS_SPENT = 'This test session allows no more AI requests (its limit or its time is used up), so nothing was sent.';

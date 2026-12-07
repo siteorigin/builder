@@ -7,6 +7,8 @@
 import { createServer, request as httpRequest, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { isIP, type AddressInfo } from 'node:net';
 import type { NetworkInterfaceInfo } from 'node:os';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { createSafeFetch } from '../../src/main/safe-fetch/core';
 import { createLimiter, LIMITS, type Limits } from '../../src/main/safe-fetch/limiter';
 import type { SafeFetch, SafeFetchCheck } from '../../src/main/safe-fetch/types';
@@ -41,11 +43,14 @@ export interface TestNetwork {
   lookups: string[];
   /** Every connection: the host asked for, the address it was pinned to, and the port. */
   dialled: Array<{ host: string; address: string; port: number }>;
+  /** Every address asked for, in full, in order. */
+  asked: string[];
 }
 
 export function testNetwork(opts: TestNetworkOptions = {}): TestNetwork {
   const lookups: string[] = [];
   const dialled: TestNetwork['dialled'] = [];
+  const asked: string[] = [];
   const answer = async (host: string): Promise<string[]> => {
     const r = opts.resolve;
     if (!r) return [PUBLIC];
@@ -62,7 +67,7 @@ export function testNetwork(opts: TestNetworkOptions = {}): TestNetwork {
     headersMs: opts.headersMs,
     idleMs: opts.idleMs,
     probeMs: opts.probeMs,
-    request: (_url, options) => {
+    request: (url, options) => {
       const host = String(options.host);
       const port = Number(options.port);
       // What the connection would dial: the address as written, or the first the fetch's own lookup hands over.
@@ -73,12 +78,52 @@ export function testNetwork(opts: TestNetworkOptions = {}): TestNetwork {
           address = (list as unknown as Array<{ address: string }>)[0].address;
         });
       dialled.push({ host, address, port });
+      asked.push(url.href);
       const to = typeof opts.port === 'function' ? opts.port(address, port) : (opts.port ?? port);
       // Plain http to the test's server on loopback, whatever the scheme, so no address is ever asked of its real host.
-      return httpRequest({ ...options, protocol: 'http:', host: '127.0.0.1', port: to, lookup: undefined });
+      // The address asked goes with it, for a server that answers by it (cannedWeb).
+      return httpRequest({
+        ...options,
+        protocol: 'http:',
+        host: '127.0.0.1',
+        port: to,
+        lookup: undefined,
+        headers: { ...options.headers, [ASKED]: url.href }
+      });
     }
   });
-  return { fetch: made.fetch, check: made.check, lookups, dialled };
+  return { fetch: made.fetch, check: made.check, lookups, dialled, asked };
+}
+
+/** The header a test server reads the address asked for by. */
+const ASKED = 'x-harness-asked';
+
+/**
+ * A web of canned replies, each by the whole address asked (scheme, host, port, path and query): every name public
+ * unless `opts.resolve` says otherwise, every connection to one server on loopback, and an address with no reply a 599.
+ */
+export async function cannedWeb(
+  replies: Record<string, () => Response>,
+  opts: Omit<TestNetworkOptions, 'port'> = {}
+): Promise<TestNetwork & { server: TestServer }> {
+  const server = await serve((req, res) => {
+    const reply = replies[String(req.headers[ASKED])];
+    if (!reply) return void res.writeHead(599).end();
+    const r = reply();
+    res.writeHead(r.status, Object.fromEntries(r.headers));
+    if (!r.body) return void res.end();
+    pipeline(Readable.fromWeb(r.body as import('node:stream/web').ReadableStream), res).catch(() => res.destroy());
+  });
+  servers.add(server);
+  return { ...testNetwork({ ...opts, port: server.port }), server };
+}
+
+const servers = new Set<TestServer>();
+/** Close every server cannedWeb started. */
+export async function closeCannedWebs(): Promise<void> {
+  const all = [...servers];
+  servers.clear();
+  await Promise.all(all.map((s) => s.close()));
 }
 
 export interface TestServer {

@@ -1,104 +1,93 @@
-/** Fetching a record's picture, in the sync worker. */
-import { lookup } from 'node:dns/promises';
+/** Fetching a record's picture, in the sync worker, and any picture another import fetches the same way. */
+import { checkFetchTarget, safeFetch as systemFetch, type SafeFetch, type SafeFetchCheck, type SafeFetchFailure, type Sniffed } from '../safe-fetch';
 import { AdapterError } from './registry';
-import { imageAddressProblem, isLocalAddress, isLoopbackAddress, ownLoopbackOrigin } from './protocol';
+import { ownLoopbackOrigin } from './protocol';
 import type { ImageFetcher } from './run';
 
-const MAX_REDIRECTS = 5;
-const REDIRECTS = new Set([301, 302, 303, 307, 308]);
-
-/** What a host name resolves to, as the system says: every address. */
-export type Lookup = (host: string) => Promise<Array<{ address: string }>>;
-export const systemLookup: Lookup = (host) => lookup(host, { all: true });
+/** The longest one picture may take, its redirects included, where its caller sets no shorter deadline of its own. */
+export const PICTURE_TIMEOUT_MS = 5 * 60_000;
+/** What a sync's picture may be by its bytes: a JPEG, PNG, WebP, GIF or AVIF image, as run.ts takes by its type. */
+export const SYNC_PICTURES: readonly Sniffed[] = ['jpeg', 'png', 'webp', 'gif', 'avif'];
 
 const LOCAL = 'a picture is on this computer or the local network, which a sync never reads';
 
-/**
- * What `address`'s host resolves to, as a sync judges it: `unknown` when it resolves to nothing, `local` when to this
- * computer or the local network. At `own`, a source on this computer's own origin, every address must be loopback
- * instead: a name there that leads anywhere else is local.
- */
-async function resolveHost(resolve: Lookup, address: string, own: string | undefined): Promise<'ok' | 'local' | 'unknown'> {
-  const u = new URL(address);
-  const found = await resolve(u.hostname.replace(/^\[|\]$/g, '').replace(/\.+$/, '')).catch(() => null);
-  if (!found?.length) return 'unknown';
-  if (own !== undefined && u.origin === own) return found.every((a) => isLoopbackAddress(a.address)) ? 'ok' : 'local';
-  return found.some((a) => isLocalAddress(a.address)) ? 'local' : 'ok';
+/** What a failed fetch is as an adapter's error: its detail in the words the importers read it by (url-images.ts, remote-image.ts). */
+function adapterError(f: SafeFetchFailure): AdapterError {
+  switch (f.code) {
+    case 'refused':
+      return new AdapterError('image', f.message);
+    case 'blocked-address':
+      return new AdapterError('image', LOCAL);
+    case 'not-found':
+      return new AdapterError('network', 'a picture’s address could not be found');
+    case 'too-many-redirects':
+      return new AdapterError('image', 'a picture’s address redirects too often');
+    case 'http-status':
+      return new AdapterError('image', `a picture could not be loaded (${f.status})`);
+    case 'too-large':
+    case 'compression-ratio':
+      return new AdapterError('too-large', 'its pictures are too large to sync');
+    case 'unsupported-content':
+      return new AdapterError('image', 'a picture is not a JPEG, PNG, WebP, GIF or AVIF image');
+    case 'invalid-url':
+    case 'credentials':
+      return new AdapterError('image', 'a picture’s address cannot be read');
+    case 'blocked-port':
+      return new AdapterError('image', 'a picture’s address names a port pictures are never fetched from');
+    case 'unverifiable':
+      return new AdapterError('image', 'a picture’s host could not be checked as public from this network');
+    case 'headers-too-large':
+    case 'invalid-response':
+    case 'unsupported-encoding':
+    case 'invalid-compression':
+      return new AdapterError('image', 'a picture could not be loaded');
+    default:
+      return new AdapterError('network');
+  }
 }
 
 /**
- * A picture from the web, read no further than `maxBytes`. It is fetched without the source's credentials, so none
- * goes to another server; each address on the way, redirects included, is checked by `check` before it is asked, and
- * by what its name resolves to: a name that leads to this computer or the local network, or that cannot be found, is
- * refused. (A name that resolves differently by the time it is asked is not caught.) With a `sink`, each piece is
- * handed to it as it arrives, in order, and none is kept: the result has its size and no bytes. With `own`, a source on
- * this computer's origin (loopbackOrigin), a picture there is read from it while every hop stays there: once a redirect
- * leads elsewhere, the rest of the way is checked as any picture's is, so it never comes back to this computer.
+ * A picture from the web, read no further than `maxBytes`, through safeFetch: without the source's credentials, so
+ * none goes to another server, each address on the way, redirects included, checked by `check` and by what its name
+ * resolves to, and connected to only where it was checked. With a `sink`, each piece is handed to it as it arrives, in
+ * order, and none is kept: the result has its size and no bytes. With `own`, a source on this computer's origin
+ * (loopbackOrigin), a picture there is read from it while every hop stays there: once a redirect leads elsewhere, the
+ * rest of the way is checked as any picture's is, so it never comes back to this computer. With `expect`, a picture
+ * whose first bytes are none of those is refused before any of it reaches the sink.
  */
 export const createFetchImage =
-  (resolve: Lookup = systemLookup, platformFetch: typeof fetch = (input, init) => fetch(input, init)): ImageFetcher =>
+  (fetch: SafeFetch = systemFetch, opts: { expect?: readonly Sniffed[] } = {}): ImageFetcher =>
   async (url, maxBytes, signal, check, sink, own) => {
-    let allowed = ownLoopbackOrigin(own);
-    let left = false;
-    let address = url;
-    let res: Response | null = null;
-    for (let hops = 0; hops <= MAX_REDIRECTS; hops++) {
-      const problem = check(address);
-      if (problem) throw new AdapterError('image', problem);
-      if (allowed !== undefined && new URL(address).origin !== allowed) {
-        allowed = undefined;
-        left = true;
-      }
-      // Once the way has left the source's origin, an address back on it is this computer's like any other.
-      const local = left ? imageAddressProblem(address) : null;
-      if (local) throw new AdapterError('image', local);
-      const host = await resolveHost(resolve, address, allowed);
-      if (host === 'unknown') throw new AdapterError('network', 'a picture’s address could not be found');
-      if (host === 'local') throw new AdapterError('image', LOCAL);
-      res = await platformFetch(address, { signal, redirect: 'manual', credentials: 'omit' }).catch(() => {
-        throw new AdapterError('network');
-      });
-      const next = REDIRECTS.has(res.status) ? res.headers.get('location') : null;
-      if (!next) break;
-      await res.body?.cancel().catch(() => undefined);
-      address = new URL(next, address).href;
-      res = null;
+    // The sink's own error is the fetch's: a write that failed is said as the writer says it.
+    let sinkError: { e: unknown } | undefined;
+    const got = await fetch(url, {
+      maxBytes,
+      timeoutMs: PICTURE_TIMEOUT_MS,
+      signal,
+      ports: 'web',
+      maxUrlLength: 8192,
+      accept: 'image/avif,image/webp,image/svg+xml,image/*;q=0.9,*/*;q=0.5',
+      loopbackOrigin: ownLoopbackOrigin(own),
+      checkHop: (u) => check(u.href),
+      expect: opts.expect,
+      sink:
+        sink &&
+        (async (chunk) => {
+          try {
+            await sink(chunk);
+          } catch (e) {
+            sinkError = { e };
+            throw e;
+          }
+        })
+    });
+    if (!got.ok) {
+      if (got.code === 'sink-failed' && sinkError) throw sinkError.e;
+      throw adapterError(got);
     }
-    if (!res) throw new AdapterError('image', 'a picture’s address redirects too often');
-    const refuse = async (e: AdapterError) => {
-      await res!.body?.cancel().catch(() => undefined);
-      throw e;
-    };
-    if (!res.ok || !res.body) return refuse(new AdapterError('image', `a picture could not be loaded (${res.status})`));
-    const length = Number(res.headers.get('content-length'));
-    if (Number.isFinite(length) && length > maxBytes) return refuse(new AdapterError('too-large', 'its pictures are too large to sync'));
-    const chunks: Uint8Array[] = [];
-    let read = 0;
-    const reader = res.body.getReader();
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      read += value.byteLength;
-      if (read > maxBytes) {
-        await reader.cancel().catch(() => undefined);
-        throw new AdapterError('too-large', 'its pictures are too large to sync');
-      }
-      if (!sink) chunks.push(value);
-      else
-        await sink(value).catch(async (e: unknown) => {
-          await reader.cancel().catch(() => undefined);
-          throw e;
-        });
-    }
-    const mime = res.headers.get('content-type') ?? '';
-    if (sink) return { size: read, mime };
-    const bytes = new Uint8Array(read);
-    let at = 0;
-    for (const c of chunks) {
-      bytes.set(c, at);
-      at += c.byteLength;
-    }
-    return { bytes, size: read, mime };
+    if (sink) return { size: got.size, mime: got.contentType };
+    const bytes = got.bytes ?? Buffer.alloc(0);
+    return { bytes: new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength), size: got.size, mime: got.contentType };
   };
 
 /**
@@ -107,16 +96,15 @@ export const createFetchImage =
  * on this computer's origin, a name that resolves only to loopback is its own.
  */
 export const createHostCheck =
-  (resolve: Lookup = systemLookup) =>
+  (checkTarget: SafeFetchCheck = checkFetchTarget) =>
   async (url: string, own?: string): Promise<string | null> => {
-    try {
-      new URL(url);
-    } catch {
-      return 'a picture’s address cannot be read';
-    }
-    const host = await resolveHost(resolve, url, ownLoopbackOrigin(own));
-    return host === 'unknown' ? 'a picture’s address could not be found' : host === 'local' ? LOCAL : null;
+    if (!URL.canParse(url)) return 'a picture’s address cannot be read';
+    const refused = await checkTarget(url, { ports: 'web', maxUrlLength: 8192, loopbackOrigin: ownLoopbackOrigin(own) });
+    return refused && adapterError(refused).detail ? adapterError(refused).detail! : null;
   };
 
+/** Any picture an import fetches: posts' pictures and linked files, and the importers by address. */
 export const fetchImage = createFetchImage();
+/** A source's pictures, as a sync takes them. */
+export const fetchSyncImage = createFetchImage(systemFetch, { expect: SYNC_PICTURES });
 export const checkHost = createHostCheck();

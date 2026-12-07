@@ -199,11 +199,14 @@ export function createSafeFetch(net: Network): { fetch: SafeFetch; check: SafeFe
       req.end();
     });
 
-  /** The hop at `raw` (resolved against `from`), parsed and checked by its address alone. */
+  /**
+   * The hop at `raw` (resolved against `from`), parsed and checked by its address alone: the caller's own check first,
+   * so a refusal it makes is in its words, then the fetch's.
+   */
   const parse = (
     raw: string,
     from: URL | null,
-    opts: Pick<SafeFetchOptions, 'ports' | 'httpsOnly' | 'maxUrlLength'>,
+    opts: Pick<SafeFetchOptions, 'ports' | 'httpsOnly' | 'maxUrlLength' | 'checkHop'>,
     own: string | undefined
   ): { u: URL; atOwn: boolean } => {
     const max = opts.maxUrlLength ?? 2048;
@@ -212,6 +215,8 @@ export function createSafeFetch(net: Network): { fetch: SafeFetch; check: SafeFe
     if (!URL.canParse(raw, from?.href)) throw new Refused({ code: 'invalid-url' });
     const u = new URL(raw, from ?? undefined);
     u.hash = '';
+    const refused = opts.checkHop?.(u, from);
+    if (refused) throw new Refused({ code: 'refused', message: refused });
     const atOwn = own !== undefined && u.origin === own;
     const problem = urlProblem(u, raw, { ports: opts.ports ?? 'default', httpsOnly: !!opts.httpsOnly, max, own: atOwn });
     if (problem) throw new Refused(problem);
@@ -241,8 +246,6 @@ export function createSafeFetch(net: Network): { fetch: SafeFetch; check: SafeFe
         u = hop.u;
         // A source's own origin is left for good once the way leaves it.
         if (!hop.atOwn) loopback = undefined;
-        const refused = opts.checkHop?.(u, from);
-        if (refused) throw new Refused({ code: 'refused', message: refused });
         first ??= u.origin;
         if (u.origin !== first) mine = false;
         const release = await net.limiter.acquire(hostName(u).toLowerCase(), signal);
@@ -304,7 +307,7 @@ export function createSafeFetch(net: Network): { fetch: SafeFetch; check: SafeFe
     const signal = opts.signal ? AbortSignal.any([opts.signal, deadline]) : deadline;
     let u: URL | null = null;
     try {
-      const hop = parse(url, null, opts, loopbackOriginOf(opts.loopbackOrigin));
+      const hop = parse(url, null, { ...opts, checkHop: undefined }, loopbackOriginOf(opts.loopbackOrigin));
       u = hop.u;
       await addressesFor(u, hop.atOwn, signal);
       return null;

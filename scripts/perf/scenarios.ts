@@ -12099,8 +12099,6 @@ export const SOURCE_SYNC_READINGS = [
   ['sync', 'peak'],
   ['synced', 'rest']
 ] as const;
-/** The web host the source's pictures are at, which the app is told to reach on loopback (src/main/sources/test-hosts.ts). */
-export const SYNC_PICTURE_HOST = 'pictures.benchmark.example';
 /** The collection the source syncs into, the source, and the secret it signs in with. */
 const SYNC_COLLECTION = 'benchmark-photos';
 const SYNC_SOURCE = 'benchmark-photos';
@@ -12113,14 +12111,17 @@ const SYNC_SECRET = 'benchmark-token';
 const SYNC_CHUNK = 256 * 1024;
 const SYNC_CHUNK_MS = 16;
 
-/** Record `i` (from 1) as the source's server sends it. */
-const syncRecord = (i: number) => {
+/**
+ * Record `i` (from 1) as the source's server at `origin` sends it: its picture at that server too, a source on this
+ * computer's own origin, which a sync reads its pictures from (src/main/sources/protocol.ts loopbackOrigin).
+ */
+const syncRecord = (i: number, origin: string) => {
   const n = String(i).padStart(2, '0');
   return {
     id: `photo-${n}`,
     title: `Benchmark photo ${n}`,
     slug: `benchmark-photo-${n}`,
-    image: { url: `http://${SYNC_PICTURE_HOST}/photos/${syncPhotoName(i)}`, alt: `Benchmark photo ${n}` }
+    image: { url: `${origin}/photos/${syncPhotoName(i)}`, alt: `Benchmark photo ${n}` }
   };
 };
 /** What the library calls picture `i`: its file's name, as a sync names a picture the source gives no name (sync.ts pictureName). */
@@ -12142,14 +12143,15 @@ interface SourceServed {
 
 /**
  * The source's server, on loopback: its records at /records to a request bearing `token`, and its pictures at
- * /photos/<name>, paced as a fast connection sends them. Records only ever name pictures at SYNC_PICTURE_HOST.
+ * /photos/<name>, paced as a fast connection sends them. Records only ever name pictures at the server's own origin.
  */
 async function sourceServer(
   token: string,
   pictures: ReadonlyMap<string, Buffer>
 ): Promise<{ port: number; url: string; served: SourceServed; close(): Promise<void> }> {
   const served: SourceServed = { records: 0, signed: 0, pictures: new Map(), pictureBytes: 0, credentialed: 0 };
-  const records = JSON.stringify(Array.from({ length: SYNC_PHOTO_COUNT }, (_, n) => syncRecord(n + 1)));
+  // Named once the server has its port, before any request can come.
+  let records = '';
   const handle = async (req: IncomingMessage, res: ServerResponse) => {
     const path = new URL(req.url ?? '/', 'http://localhost').pathname;
     if (req.method === 'GET' && path === '/records') {
@@ -12190,6 +12192,7 @@ async function sourceServer(
     server.listen(0, '127.0.0.1', () => resolve());
   });
   const port = (server.address() as { port: number }).port;
+  records = JSON.stringify(Array.from({ length: SYNC_PHOTO_COUNT }, (_, n) => syncRecord(n + 1, `http://127.0.0.1:${port}`)));
   return {
     port,
     url: `http://127.0.0.1:${port}/records`,
@@ -12214,23 +12217,13 @@ export const sourceSync: Scenario = {
     if (!probe) throw new Error('sourceSync was run without a memory probe');
     const before = await snapshotOf(win);
     expect(before, 'no project is open');
-    // Not measured: the photos, the source's server, the app told to reach its picture host there, an empty collection,
+    // Not measured: the photos, the source's server (its pictures at its own origin), an empty collection,
     // the source's secret, and its settings tested and saved as Connect source saves them.
     const photos = await syncPhotos();
     const bytes = new Map(photos.files.map((f) => [basename(f), readFileSync(f)]));
     const token = randomBytes(24).toString('base64url');
     const server = await sourceServer(token, bytes);
     try {
-      await ctx.app.evaluate(
-        (_electron, a) => {
-          const hosts = (globalThis as unknown as Record<symbol, { set(host: string, port: number | null): void } | undefined>)[
-            Symbol.for('siteorigin.sourceTestHosts')
-          ];
-          if (!hosts) throw new Error('this build has no test picture hosts (src/main/sources/test-hosts.ts)');
-          hosts.set(a.host, a.port);
-        },
-        { host: SYNC_PICTURE_HOST, port: server.port }
-      );
       const opening = before.workspaceKey;
       const made = await win.evaluate(
         (a) =>
@@ -12318,7 +12311,7 @@ export const sourceSync: Scenario = {
       };
       const onDisk = Array.isArray(library.assets) ? library.assets : Object.values(library.assets);
       for (let i = 1; i <= SYNC_PHOTO_COUNT; i++) {
-        const record = syncRecord(i);
+        const record = syncRecord(i, `http://127.0.0.1:${server.port}`);
         const entry = entries.find((e) => e.source?.externalId === record.id);
         expect(entry, `no entry came from record ${record.id}`);
         const asset = entry.featuredImage ? after.state.assets.assets[entry.featuredImage] : undefined;
@@ -12369,15 +12362,6 @@ export const sourceSync: Scenario = {
       });
       await ctx.waitTrace((t) => !!t.first('sourceSync.served', inProc('main')), 15_000);
     } finally {
-      await ctx.app
-        .evaluate(
-          (_electron, host) =>
-            (globalThis as unknown as Record<symbol, { set(host: string, port: number | null): void } | undefined>)[
-              Symbol.for('siteorigin.sourceTestHosts')
-            ]?.set(host, null),
-          SYNC_PICTURE_HOST
-        )
-        .catch(() => undefined);
       await server.close();
     }
   },

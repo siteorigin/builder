@@ -5,8 +5,7 @@
  */
 import type { SyncReply, SyncRequest } from './protocol';
 import { ADAPTERS } from './adapters';
-import { checkHost, createFetchImage, createHostCheck, fetchImage, systemLookup } from './fetch-image';
-import { readTestHosts, testHostFetch, testHostLookup } from './test-hosts';
+import { checkHost, fetchSyncImage } from './fetch-image';
 import { runSync } from './run';
 
 const port = (
@@ -15,19 +14,10 @@ const port = (
   }
 ).parentPort;
 
-// Picture hosts a test serves on this computer, which only an automated run's main process names (test-hosts.ts).
-const testHosts = readTestHosts(process.env);
-const pictures = testHosts
-  ? {
-      fetchImage: createFetchImage(testHostLookup(testHosts, systemLookup), testHostFetch(testHosts)),
-      checkHost: createHostCheck(testHostLookup(testHosts, systemLookup))
-    }
-  : { fetchImage, checkHost };
-
 port.on('message', async ({ data: m }) => {
   let reply: SyncReply;
   try {
-    reply = await runSync(m, { adapters: ADAPTERS, ...pictures });
+    reply = await runSync(m, { adapters: ADAPTERS, fetchImage: fetchSyncImage, checkHost });
   } catch {
     reply = { id: m?.id ?? 0, ok: false, code: 'failed' };
   }

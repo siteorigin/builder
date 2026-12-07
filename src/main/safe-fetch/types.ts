@@ -91,7 +91,7 @@ export interface SafeFetchOptions {
   redirects?: 'follow' | 'refuse';
   /**
    * Why an address is not fetched, in the caller's words, or null: asked of the first address and of every redirect
-   * (with the address it came from), after the fetch's own checks pass. It can only refuse.
+   * (with the address it came from), once it parses and before the fetch's own checks. It can only refuse.
    */
   checkHop?: (url: URL, from: URL | null) => string | null;
   /** Why a reply's declared type is not read, in the caller's words, or null: asked before any of its body is. */
