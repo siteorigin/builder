@@ -61,6 +61,16 @@ function bundledChunk(): string {
   return `${source}export * from './last.js';\n`;
 }
 
+const refused = async (p: Promise<unknown>): Promise<HostingError> => {
+  try {
+    await p;
+  } catch (e) {
+    if (e instanceof HostingError) return e;
+    throw e;
+  }
+  throw new Error('expected a refusal');
+};
+
 describe('server code read on task threads', () => {
   it('reads each module as the main process does, in the same order, and leaves the build’s bytes as they are', async () => {
     const { scan, spawned, asked } = threads();
