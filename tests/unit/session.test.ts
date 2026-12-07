@@ -1,6 +1,6 @@
 import { SCHEMA_VERSION } from '@shared/types';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, promises as fsp, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { InstanceNode, ProjectState, TextNode } from '@shared/types';
@@ -409,6 +409,37 @@ describe('project session', () => {
       (await s.apply({ operations: [{ type: 'page.update', pageId: home, description: 'Typed' }] }, { label: 'Change description' })).ok
     ).toBe(true);
     expect(JSON.parse(readFileSync(file, 'utf8'))).toMatchObject({ title: 'Saved in another editor', seo: { description: 'Typed' } });
+  });
+
+  it('keeps a document saved outside the app while its replacement waited to be tried again, as a conflict (#4571)', async () => {
+    const { dir, s } = await make();
+    const home = s.state.site.homePageId;
+    const file = join(dir, 'siteorigin', 'pages', `${home}.json`);
+    const rename = fsp.rename.bind(fsp);
+    let held = 0;
+    const spy = vi.spyOn(fsp, 'rename').mockImplementation(async (from, to) => {
+      if (to === file && held++ === 0) {
+        // Another editor saves the page while the file is held for a moment, after the save's own check.
+        const page = JSON.parse(readFileSync(file, 'utf8'));
+        page.title = 'Saved in another editor';
+        writeFileSync(file, JSON.stringify(page, null, 2) + '\n');
+        throw Object.assign(new Error('EBUSY: resource busy or locked, rename'), { code: 'EBUSY' });
+      }
+      return rename(from, to);
+    });
+    let r;
+    try {
+      r = await s.apply({ operations: [{ type: 'page.update', pageId: home, description: 'Typed' }] }, { label: 'Change description' });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(held).toBe(1);
+    expect(r).toMatchObject({ ok: false, error: { code: 'CONFLICT', recoverable: true } });
+    expect(JSON.parse(readFileSync(file, 'utf8')).title).toBe('Saved in another editor');
+    // Nothing of the change reached disk: no journal waits on a reopen, and the save is not a failed one.
+    expect(s.saveFailure).toBeNull();
+    expect(existsSync(join(dir, '.siteorigin', 'journal.json'))).toBe(false);
+    expect((await s.reloadFromDisk()).ok).toBe(true);
   });
 
   it('says a save stopped part way by a file saved outside the app needs the project reopened', async () => {

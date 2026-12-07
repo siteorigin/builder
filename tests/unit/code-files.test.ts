@@ -285,6 +285,29 @@ describe('saveCodeFile', () => {
     expect(['first\n', 'second\n']).toContain(readFileSync(join(dir, 'src/lib/util.js'), 'utf8'));
   });
 
+  it.skipIf(process.platform === 'win32')('takes a file changed while its save waited to be tried again as changed on disk (#4571)', async () => {
+    const dir = project({ 'src/lib/util.js': 'one\n' });
+    const abs = join(dir, 'src/lib/util.js');
+    const rename = fsp.rename.bind(fsp);
+    let held = 0;
+    const spy = vi.spyOn(fsp, 'rename').mockImplementation(async (from, to) => {
+      if (String(to).endsWith('util.js') && held++ === 0) {
+        // Its permissions changed by another program while the file is held: the bytes the save checks stay as read.
+        chmodSync(abs, 0o600);
+        throw Object.assign(new Error('EBUSY: resource busy or locked, rename'), { code: 'EBUSY' });
+      }
+      return rename(from, to);
+    });
+    try {
+      const r = await saveCodeFile(dir, 'src/lib/util.js', 'mine\n', sha(Buffer.from('one\n')), opts());
+      expect(r).toMatchObject({ ok: false, reason: 'changed' });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(held).toBe(1);
+    expect(readFileSync(abs, 'utf8')).toBe('one\n');
+  });
+
   it('checks again just before the new file takes its place', async () => {
     const dir = project({ 'src/lib/util.js': 'one\n' });
     const read = sha(Buffer.from('one\n'));

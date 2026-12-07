@@ -2,8 +2,8 @@
  * The project's own API endpoints (#1481): which files are endpoints, the route and handlers each has, where a new one
  * goes, and reading, saving and making them on disk without following a link or overwriting an edit made meanwhile.
  */
-import { afterEach, describe, expect, it } from 'vitest';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, promises as fsp, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import {
@@ -360,6 +360,32 @@ describe('endpoints on disk', () => {
       conflict: true,
       message: expect.stringContaining('removed')
     });
+  });
+
+  it.skipIf(process.platform === 'win32')('calls a file changed while its save waited to be tried again a conflict (#4571)', async () => {
+    const dir = temp();
+    const file = 'src/routes/api/search/+server.ts';
+    write(dir, file, 'export const GET = () => new Response("one");\n');
+    const read = await readEndpoint(dir, file);
+    if (!read.ok) throw new Error(read.message);
+    const rename = fsp.rename.bind(fsp);
+    let held = 0;
+    const spy = vi.spyOn(fsp, 'rename').mockImplementation(async (from, to) => {
+      if (String(to).endsWith('+server.ts') && held++ === 0) {
+        // Changed by another program while the file is held, in a way its text does not show.
+        chmodSync(join(dir, file), 0o600);
+        throw Object.assign(new Error('EBUSY: resource busy or locked, rename'), { code: 'EBUSY' });
+      }
+      return rename(from, to);
+    });
+    try {
+      const saved = await saveEndpoint(dir, file, 'export const GET = () => new Response("two");\n', read.hash, open);
+      expect(saved).toMatchObject({ ok: false, conflict: true });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(held).toBe(1);
+    expect(readFileSync(join(dir, file), 'utf8')).toContain('"one"');
   });
 
   it('writes nothing when the project is no longer this app’s to write', async () => {
