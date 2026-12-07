@@ -360,7 +360,7 @@ export function ScopePicker({
           ? { lead: lead(CONTAINER_SCOPE_LABEL[range]), rest: `shown here at ${around.width}px` }
           : { lead: lead(CONTAINER_SCOPE_LABEL[range]), rest: `in a query container ${CONTAINER_SCOPE_RANGE[range]}` }
     : scope !== 'base'
-      ? { lead: lead(SCOPE_LABEL[scope]), rest: SIZE_RANGE[scope as Size] }
+      ? { lead: lead(SCOPE_LABEL[scope as Size]), rest: SIZE_RANGE[scope as Size] }
       : state
         ? { lead: `${STATE_LABEL[state]} only`, rest: stateWhen(state) }
         : null;
