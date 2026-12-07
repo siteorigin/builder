@@ -929,6 +929,20 @@ describe('the labels a page rename leaves behind (#28)', () => {
     });
   });
 
+  it('keeps the address the author saw when the save reports none, as a live session’s guest is told (#4235)', async () => {
+    const { about } = await setup([]);
+    const { project } = (globalThis as unknown as { window: { builder: { project: { apply: (...a: unknown[]) => Promise<object> } } } })
+      .window.builder;
+    const apply = project.apply;
+    project.apply = async (...args) => ({ ...(await apply(...args)), results: [{}] });
+    try {
+      await rename(about, 'About', 'Our story');
+    } finally {
+      project.apply = apply;
+    }
+    expect(store.getState().renameOffer).toMatchObject({ to: 'Our story', route: '/about/' });
+  });
+
   it('takes the offer’s address from the save, not from the page as an unfinished AI request had it (#4235)', async () => {
     const g = gate();
     const { about, send } = await setup([g.turn]);

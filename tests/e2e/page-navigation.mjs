@@ -356,6 +356,10 @@ await eventually(async () => assert.equal((await pageByTitle('Journal')).route, 
 // Never exported, so no redirect was kept: the card says nothing about the address.
 await eventually(async () => assert.equal(await offer.locator('.rename-offer-note').count(), 0));
 assert.equal(await offer.count(), 1, 'the offer stays open');
+assert.doesNotMatch(await offer.innerText(), /The address stays/);
+// With a redirect kept from the old address, the card names it.
+assert.ok((await apply([{ type: 'redirect.add', from: '/notes/', pageId: (await pageByTitle('Journal')).id }], 'Keep /notes/')).ok);
+await eventually(async () => assert.match(await offer.innerText(), /The address is now \/journal\/, with a redirect kept from \/notes\//));
 
 assert.deepEqual(errors, [], 'no uncaught errors in the editor');
 await app.close();

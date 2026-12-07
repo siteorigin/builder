@@ -63,7 +63,7 @@ describe('what a rename’s offer says about the address (#4235)', () => {
   const move = (s: ProjectState, id: string, route: string) => apply(s, [{ type: 'page.update', pageId: id, route }]).state;
   const exported = (s: ProjectState, id: string): ProjectState => ({ ...s, published: { pages: { '/lookbook/': id }, entries: {} } });
   const stays = 'The address stays /lookbook/, so links already shared keep working.';
-  const leads = 'The address is now /portfolio/, and /lookbook/ still leads there, so links already shared keep working.';
+  const leads = 'The address is now /portfolio/, with a redirect kept from /lookbook/.';
 
   it('says the address stays while it has not changed', () => {
     const { s, id } = lookbook();
@@ -76,13 +76,22 @@ describe('what a rename’s offer says about the address (#4235)', () => {
     expect(renameAddressNote(move(s, id, '/portfolio/'), id, '/lookbook/')).toBeNull();
   });
 
-  it('says the old address still leads there only while a redirect is kept for the page', () => {
+  it('names the old address only while a redirect is kept from it to the page', () => {
     const { s, id } = lookbook();
     const moved = move(exported(s, id), id, '/portfolio/');
     expect(renameAddressNote(moved, id, '/lookbook/')).toBe(leads);
     // The author removed the redirect and stopped keeping the address.
     const dropped = apply(moved, [{ type: 'redirect.remove', from: '/lookbook/' }]).state;
     expect(renameAddressNote(dropped, id, '/lookbook/')).toBeNull();
+    // A redirect to the page from another address, or from this one to somewhere else, is not one kept for the move.
+    const elsewhere = apply(dropped, [{ type: 'redirect.add', from: '/older/', pageId: id }]).state;
+    expect(renameAddressNote(elsewhere, id, '/lookbook/')).toBeNull();
+    const other = apply(dropped, [{ type: 'redirect.add', from: '/lookbook/', pageId: pageId(dropped, 'About') }]).state;
+    expect(renameAddressNote(other, id, '/lookbook/')).toBeNull();
+    // One the author added counts, on a site never exported.
+    const added = apply(move(s, id, '/portfolio/'), [{ type: 'redirect.add', from: '/lookbook/', pageId: id }]).state;
+    expect(added.published).toBeUndefined();
+    expect(renameAddressNote(added, id, '/lookbook/')).toBe(leads);
     // A draft's old address takes visitors nowhere.
     const draft = apply(moved, [{ type: 'page.update', pageId: id, draft: true }]).state;
     expect(renameAddressNote(draft, id, '/lookbook/')).toBeNull();
