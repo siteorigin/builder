@@ -541,7 +541,7 @@ function ResetDot({
             item?.nextElementSibling?.querySelector<HTMLElement>('.reset-dot') ??
             item?.previousElementSibling?.querySelector<HTMLElement>('.reset-dot') ??
             null;
-          const panel = e.currentTarget.closest('.ss');
+          const panel = e.currentTarget.closest('.ss-frame');
           const trigger = e.currentTarget;
           // Said once the change has saved, never before: a refused reset says nothing.
           void Promise.resolve(onReset()).then((ok) => ok !== null && ok !== false && say(`${label} is back to ${whose} ${theme}.`));
@@ -1201,7 +1201,7 @@ export function SiteStyles() {
   }, []);
   // What a reset just did, for the status region; a repeat of the same words still changes the text, so it is read again.
   const [said, setSaid] = useState('');
-  // The section under the sticky header, marked in the jump links so a long scroll keeps its bearings; a jump link's
+  // The section at the top of the scroller, marked in the jump links so a long scroll keeps its bearings; a jump link's
   // own section stays marked through the scroll it starts (lib/use-jump-mark).
   const packs = useStore((s) => s.packs);
   const themeButtons = useMemo(
@@ -1251,7 +1251,7 @@ export function SiteStyles() {
     const label = byId(s.token)?.label ?? s.token;
     // The offer goes once it is taken, so focus moves to the colour's own row, or to Brand in Basics.
     const row = trigger.closest('[data-ss-row]');
-    const panel = trigger.closest('.ss');
+    const panel = trigger.closest('.ss-frame');
     void applyOps(
       [{ type: 'token.set', tokenId: s.token, value: s.value, ...(palette === 'dark' ? { scheme: 'dark' as const } : {}) }],
       `Use a readable ${label}${palette === 'dark' ? ' (dark colors)' : ''}`,
@@ -1291,7 +1291,7 @@ export function SiteStyles() {
   // only brought by imported components, for a palette never turned on, are not one.
   const remakesDark = !!st.tokens.darkOverrides && !st.tokens.darkPending;
   const resetAll = (e: React.MouseEvent<HTMLButtonElement>) => {
-    const panel = e.currentTarget.closest('.ss');
+    const panel = e.currentTarget.closest('.ss-frame');
     const trigger = e.currentTarget;
     // The site's own motion style goes back to the theme's too (token.resetAll).
     const n = changesCount;
@@ -2305,453 +2305,461 @@ export function SiteStyles() {
 
   return (
     <SayContext.Provider value={say}>
-      <div className="panel-body ss" {...panel}>
-        <div className="sr-only" role="status" aria-live="polite">
-          {contrastStatus}
-        </div>
-        {/* Resets and removals are said here; the status region above stays the one place contrast is reported. */}
-        <div className="sr-only" aria-live="polite" aria-atomic="true">
-          {said}
-        </div>
+      <div className="side-panel-view ss-frame">
+        {/* Under the column's head, which names the panel (Editor.tsx): the jump links, above the scroller, so they stay in
+            view, their divider spans the column and the scrollbar starts below them. Each label carries its bold width
+            (data-label), so the current mark moving never shifts the others. */}
         <div className="insp-head ss-head">
-          {/* Under the column's head, which names the panel (Editor.tsx): the jump links, kept in view as the panel scrolls. */}
           <nav className="insp-jump" aria-label="Jump to section">
             {jumps.map((j, i) => (
               <button key={j.id} aria-current={here === i ? 'location' : undefined} onClick={() => jump(i)}>
-                {j.label}
+                <span className="ss-jump-label" data-label={j.label}>
+                  {j.label}
+                </span>
               </button>
             ))}
           </nav>
         </div>
-
-        <div className="ss-intro">
-          <ThemeCard
-            st={st}
-            theme={theme}
-            themes={themes}
-            look={{
-              background: shownHex('color.background') || undefined,
-              text: shownHex('color.text') || undefined,
-              brand: shownHex('color.brand') || undefined,
-              dots: ['color.brand', 'color.accent', 'color.inverse', 'color.surface-alt'].map(shownHex).filter(Boolean),
-              font: shownStack(displayStack)
-            }}
-            lookOf={(themeId) => {
-              // The site as it would be under that theme: its styles, with the owner's changes kept on top.
-              // In the palette being edited, as the canvas shows it.
-              const t = effectiveTokens({ ...st, site: { ...st.site, themeId } }, palette);
-              const c = (id: string) => resolveColor(t, t.find((x) => x.id === id)?.value) || undefined;
-              const display = resolvedText(t, 'font.display');
-              return {
-                background: c('color.background'),
-                text: c('color.text'),
-                brand: c('color.brand'),
-                onBrand: c('color.on-brand'),
-                dots: ['color.brand', 'color.accent', 'color.inverse', 'color.surface-alt'].flatMap((id) => c(id) ?? []),
-                font: shownStack(display),
-                fontName: familyName(display)
-              };
-            }}
-            changedCount={changedIds.length}
-            say={say}
-            changes={
-              changesCount > 0 && (
-                <div className="ss-changes">
-                  <div className="ss-changes-row">
-                    <span>
-                      <strong>{changesCount} changed</strong>
-                      <span className="sr-only"> from {theme.name}</span>
-                    </span>
-                    <button
-                      className="btn btn-sm"
-                      aria-expanded={reviewing}
-                      aria-controls={reviewId}
-                      onClick={() => setReviewing(!reviewing)}
-                    >
-                      <DisclosureMark />
-                      Review
-                    </button>
-                  </div>
-                  <ul className="ss-review" id={reviewId} hidden={!reviewing}>
-                    {reviewing &&
-                      changedIds.map((id) => {
-                        const diffs = differences(id);
-                        return (
-                          <li key={id}>
-                            <button type="button" className="link-btn ss-review-name" onClick={() => jumpToToken(id)}>
-                              {reviewName(id)}
-                              <span className="sr-only">, go to it</span>
-                            </button>
-                            {diffs.map((d, i) => (
-                              <span className="ss-review-vals" key={i}>
-                                {d.what && <span className="ss-review-what">{d.what} </span>}
-                                {d.nowColor && <span className="ss-chip" style={{ background: d.nowColor }} aria-hidden="true" />}
-                                {d.now}
-                                <span className="ss-review-was">
-                                  {' · theme '}
-                                  {d.wasColor && <span className="ss-chip" style={{ background: d.wasColor }} aria-hidden="true" />}
-                                  {d.was}
-                                </span>
-                              </span>
-                            ))}
-                            <ResetDot
-                              label={reviewName(id)}
-                              theme={diffs.length === 1 ? `${diffs[0].what ? diffs[0].what + ', ' : ''}${diffs[0].was}` : 'values'}
-                              onReset={() => set(id, null)}
-                            />
-                          </li>
-                        );
-                      })}
-                    {reviewing && ownMotion && (
-                      <li key="motion">
-                        <button
-                          type="button"
-                          className="link-btn ss-review-name"
-                          onClick={() => openSection('tok-motion', { focus: '.ss-motion select' })}
-                        >
-                          Motion
-                          <span className="sr-only">, go to it</span>
-                        </button>
-                        <span className="ss-review-vals">
-                          {describeMotion(ownMotion)}
-                          <span className="ss-review-was">{` · theme ${themeMotionWords}`}</span>
-                        </span>
-                        <ResetDot label="Motion" theme={`motion, ${themeMotionWords}`} onReset={resetSiteMotion} />
-                      </li>
-                    )}
-                    {reviewing && (
-                      <li className="ss-review-all">
-                        {/* The bulk reset lives with the list it acts on, and names the values it goes back to. */}
-                        <button className="btn btn-sm" aria-describedby={`${reviewId}-undo`} onClick={resetAll}>
-                          <RotateCcw />
-                          Reset all to {theme.name}
-                        </button>
-                        <span className="ss-review-undo" id={`${reviewId}-undo`}>
-                          {remakesDark ? `Also remakes the ${dual ? '' : 'saved '}dark colors, including ones you changed. ` : ''}You can
-                          undo this.
-                        </span>
-                      </li>
-                    )}
-                  </ul>
-                </div>
-              )
-            }
-          />
-          <StyleVariations theme={theme} say={say} disabled={!!snap.readOnly} />
-          {/* Any theme outside this one's family is a different design: a new project from one of its kits, carrying the site over. */}
-          {listThemes().some((t) => !t.devOnly && t.id !== theme.id && (!theme.switchFamily || t.switchFamily !== theme.switchFamily)) && (
-            <p className="ss-redesign">
-              <button type="button" className="btn btn-sm" onClick={() => window.dispatchEvent(new Event(REDESIGN_EVENT))}>
-                Redesign with another theme…
-              </button>
-              <span className="note">
-                Starts a new project from another theme’s site kit, with your site details, collections and pictures. This project stays as
-                it is.
-              </span>
-            </p>
-          )}
-          {/* Site-wide is this panel's ordinary scope, so it is a quiet line (as the Inspector's ordinary scope is), not a tinted box. */}
-          <p className="ss-scope">
-            <Globe aria-hidden="true" />
-            <span>Pages use these unless they set their own</span>
-          </p>
-        </div>
-
-        {/* Brand's mark follows the palette shown, as its row's reset does; the fonts have one value in both. */}
-        <Section
-          title="Basics"
-          id="tok-basics"
-          scope={(() => {
-            const n = (brand && shownChanged(brand.id) ? 1 : 0) + fontIds.filter(changed).length;
-            return n ? `${n} changed` : undefined;
-          })()}
-        >
-          <div className="ss-group">
-            {brand && colorRow(brand, true)}
-            {brand?.id === 'color.brand' && <BrandContrast model={contrast} onUse={chooseReadable} onJump={jumpTo} />}
-            {strayHover && (
-              <div className="ss-hover-note">
-                <span className="ss-chip" style={{ background: hex('color.brand-strong') }} aria-hidden="true" />
-                <span>
-                  On hover, buttons turn {changed('color.brand-strong') ? '' : 'the theme’s '}
-                  <button type="button" className="link-btn ss-jump" onClick={() => jumpTo('color.brand-strong')}>
-                    Brand (strong)
-                  </button>
-                  , a different hue.
-                </span>
-                {/* The one step that answers it: a shade of the new brand, as a palette from it would make, offered only when it
-                  keeps the text on it readable and the brand itself is not being fixed (that comes first). */}
-                {hoverMatch && (
-                  <button type="button" className="btn btn-sm ss-hover-match" onClick={() => set('color.brand-strong', hoverMatch)}>
-                    <span className="ss-chip" style={{ background: hoverMatch }} aria-hidden="true" />
-                    Match hover to brand
-                    <span className="ss-offer-value">{hoverMatch}</span>
-                  </button>
-                )}
-              </div>
-            )}
-            {fontsOrdered.map(fontRow)}
-            {pairings.length > 0 && (
-              <div className="ss-pairings" role="group" aria-labelledby={`${uid}-pairings`}>
-                <div className="ss-group-label" id={`${uid}-pairings`}>
-                  Font pairings
-                </div>
-                <div className="ss-pairing-list">
-                  {pairings.map((p) => (
-                    <button key={p.id} className="ss-pairing" aria-pressed={pairing?.id === p.id} onClick={() => choosePairing(p)}>
-                      <span className="ss-pairing-fonts">
-                        <span style={{ fontFamily: p.displayStack }}>{p.display}</span>
-                        <span className="faint"> + </span>
-                        <span style={{ fontFamily: p.bodyStack }}>{p.body}</span>
-                      </span>
-                      <span className="ss-pairing-note">{p.note}</span>
-                      {/* The pair in use is marked as a chosen card is everywhere in the app: a ring and a check, never the fill alone. */}
-                      {pairing?.id === p.id && (
-                        <span className="ss-pairing-mark" aria-hidden="true">
-                          <Check />
-                        </span>
-                      )}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
+        <div className="panel-body ss" {...panel}>
+          <div className="sr-only" role="status" aria-live="polite">
+            {contrastStatus}
           </div>
-        </Section>
+          {/* Resets and removals are said here; the status region above stays the one place contrast is reported. */}
+          <div className="sr-only" aria-live="polite" aria-atomic="true">
+            {said}
+          </div>
 
-        {/* The count follows the palette shown, as the rows' own reset marks do. */}
-        <Section
-          title="Colors"
-          id="tok-color"
-          scope={
-            palette === 'dark'
-              ? colorIds.some(shownChanged)
-                ? `${colorIds.filter(shownChanged).length} changed`
-                : undefined
-              : changedNote(colorIds)
-          }
-        >
-          <ColorSchemeControls
-            state={st}
-            palette={palette}
-            onPalette={choosePalette}
-            contrast={contrast}
-            otherContrast={otherContrast}
-            onJump={(id, fix) =>
-              fix
-                ? openSection('tok-color', { focus: `[data-token-id="${CSS.escape(id)}"] .ss-contrast-fix button` })
-                : (setOpenDetail(id), openSection('tok-color', { focus: `[data-token-id="${CSS.escape(id)}"] .ss-contrast-block` }))
-            }
-          />
-          {/* A palette is made for the light colors; under Dark it says so, and the dark ones have their own remake. */}
-          {/* A whole new palette is an occasional, big step: folded, so the colours themselves come first on every visit. */}
-          <Disclosure className="ss-harmony-fold" summary="Make a palette from brand" testId="ss-harmony-fold">
-            <PaletteHarmony
-              tokens={tokens}
-              pairs={pairs ?? NO_PAIRS}
-              dark={dual ? (st.tokens.darkOverrides ?? {}) : null}
-              revision={snap.revision}
-              shown={palette}
-              onShowLight={() => choosePalette('light')}
+          <div className="ss-intro">
+            <ThemeCard
+              st={st}
+              theme={theme}
+              themes={themes}
+              look={{
+                background: shownHex('color.background') || undefined,
+                text: shownHex('color.text') || undefined,
+                brand: shownHex('color.brand') || undefined,
+                dots: ['color.brand', 'color.accent', 'color.inverse', 'color.surface-alt'].map(shownHex).filter(Boolean),
+                font: shownStack(displayStack)
+              }}
+              lookOf={(themeId) => {
+                // The site as it would be under that theme: its styles, with the owner's changes kept on top.
+                // In the palette being edited, as the canvas shows it.
+                const t = effectiveTokens({ ...st, site: { ...st.site, themeId } }, palette);
+                const c = (id: string) => resolveColor(t, t.find((x) => x.id === id)?.value) || undefined;
+                const display = resolvedText(t, 'font.display');
+                return {
+                  background: c('color.background'),
+                  text: c('color.text'),
+                  brand: c('color.brand'),
+                  onBrand: c('color.on-brand'),
+                  dots: ['color.brand', 'color.accent', 'color.inverse', 'color.surface-alt'].flatMap((id) => c(id) ?? []),
+                  font: shownStack(display),
+                  fontName: familyName(display)
+                };
+              }}
+              changedCount={changedIds.length}
+              say={say}
+              changes={
+                changesCount > 0 && (
+                  <div className="ss-changes">
+                    <div className="ss-changes-row">
+                      <span>
+                        <strong>{changesCount} changed</strong>
+                        <span className="sr-only"> from {theme.name}</span>
+                      </span>
+                      <button
+                        className="btn btn-sm"
+                        aria-expanded={reviewing}
+                        aria-controls={reviewId}
+                        onClick={() => setReviewing(!reviewing)}
+                      >
+                        <DisclosureMark />
+                        Review
+                      </button>
+                    </div>
+                    <ul className="ss-review" id={reviewId} hidden={!reviewing}>
+                      {reviewing &&
+                        changedIds.map((id) => {
+                          const diffs = differences(id);
+                          return (
+                            <li key={id}>
+                              <button type="button" className="link-btn ss-review-name" onClick={() => jumpToToken(id)}>
+                                {reviewName(id)}
+                                <span className="sr-only">, go to it</span>
+                              </button>
+                              {diffs.map((d, i) => (
+                                <span className="ss-review-vals" key={i}>
+                                  {d.what && <span className="ss-review-what">{d.what} </span>}
+                                  {d.nowColor && <span className="ss-chip" style={{ background: d.nowColor }} aria-hidden="true" />}
+                                  {d.now}
+                                  <span className="ss-review-was">
+                                    {' · theme '}
+                                    {d.wasColor && <span className="ss-chip" style={{ background: d.wasColor }} aria-hidden="true" />}
+                                    {d.was}
+                                  </span>
+                                </span>
+                              ))}
+                              <ResetDot
+                                label={reviewName(id)}
+                                theme={diffs.length === 1 ? `${diffs[0].what ? diffs[0].what + ', ' : ''}${diffs[0].was}` : 'values'}
+                                onReset={() => set(id, null)}
+                              />
+                            </li>
+                          );
+                        })}
+                      {reviewing && ownMotion && (
+                        <li key="motion">
+                          <button
+                            type="button"
+                            className="link-btn ss-review-name"
+                            onClick={() => openSection('tok-motion', { focus: '.ss-motion select' })}
+                          >
+                            Motion
+                            <span className="sr-only">, go to it</span>
+                          </button>
+                          <span className="ss-review-vals">
+                            {describeMotion(ownMotion)}
+                            <span className="ss-review-was">{` · theme ${themeMotionWords}`}</span>
+                          </span>
+                          <ResetDot label="Motion" theme={`motion, ${themeMotionWords}`} onReset={resetSiteMotion} />
+                        </li>
+                      )}
+                      {reviewing && (
+                        <li className="ss-review-all">
+                          {/* The bulk reset lives with the list it acts on, and names the values it goes back to. */}
+                          <button className="btn btn-sm" aria-describedby={`${reviewId}-undo`} onClick={resetAll}>
+                            <RotateCcw />
+                            Reset all to {theme.name}
+                          </button>
+                          <span className="ss-review-undo" id={`${reviewId}-undo`}>
+                            {remakesDark ? `Also remakes the ${dual ? '' : 'saved '}dark colors, including ones you changed. ` : ''}You can
+                            undo this.
+                          </span>
+                        </li>
+                      )}
+                    </ul>
+                  </div>
+                )
+              }
             />
-          </Disclosure>
-          {[...COLOR_GROUPS, { label: 'Other colors', ids: colorIds.filter((id) => !COLOR_GROUPS.some((g) => g.ids.includes(id))) }]
-            .map((g) => ({ ...g, list: g.ids.map(byId).filter((t): t is TokenDef => !!t && t.group === 'color') }))
-            .filter((g) => g.list.length)
-            .map((g) => (
-              <div className="ss-group" key={g.label} role="group" aria-label={dual ? `${g.label}, ${palette} colors` : g.label}>
-                <div className="ss-group-label">
-                  {g.label}
-                  {/* Which palette these rows edit, on every group, so it stays in view once the switch scrolls away. */}
-                  {dual && (
-                    <span className="ss-group-scheme" aria-hidden="true">
-                      {palette === 'dark' ? 'Dark colors' : 'Light colors'}
-                    </span>
+            <StyleVariations theme={theme} say={say} disabled={!!snap.readOnly} />
+            {/* Any theme outside this one's family is a different design: a new project from one of its kits, carrying the site over. */}
+            {listThemes().some(
+              (t) => !t.devOnly && t.id !== theme.id && (!theme.switchFamily || t.switchFamily !== theme.switchFamily)
+            ) && (
+              <p className="ss-redesign">
+                <button type="button" className="btn btn-sm" onClick={() => window.dispatchEvent(new Event(REDESIGN_EVENT))}>
+                  Redesign with another theme…
+                </button>
+                <span className="note">
+                  Starts a new project from another theme’s site kit, with your site details, collections and pictures. This project stays
+                  as it is.
+                </span>
+              </p>
+            )}
+            {/* Site-wide is this panel's ordinary scope, so it is a quiet line (as the Inspector's ordinary scope is), not a tinted box. */}
+            <p className="ss-scope">
+              <Globe aria-hidden="true" />
+              <span>Pages use these unless they set their own</span>
+            </p>
+          </div>
+
+          {/* Brand's mark follows the palette shown, as its row's reset does; the fonts have one value in both. */}
+          <Section
+            title="Basics"
+            id="tok-basics"
+            scope={(() => {
+              const n = (brand && shownChanged(brand.id) ? 1 : 0) + fontIds.filter(changed).length;
+              return n ? `${n} changed` : undefined;
+            })()}
+          >
+            <div className="ss-group">
+              {brand && colorRow(brand, true)}
+              {brand?.id === 'color.brand' && <BrandContrast model={contrast} onUse={chooseReadable} onJump={jumpTo} />}
+              {strayHover && (
+                <div className="ss-hover-note">
+                  <span className="ss-chip" style={{ background: hex('color.brand-strong') }} aria-hidden="true" />
+                  <span>
+                    On hover, buttons turn {changed('color.brand-strong') ? '' : 'the theme’s '}
+                    <button type="button" className="link-btn ss-jump" onClick={() => jumpTo('color.brand-strong')}>
+                      Brand (strong)
+                    </button>
+                    , a different hue.
+                  </span>
+                  {/* The one step that answers it: a shade of the new brand, as a palette from it would make, offered only when it
+                  keeps the text on it readable and the brand itself is not being fixed (that comes first). */}
+                  {hoverMatch && (
+                    <button type="button" className="btn btn-sm ss-hover-match" onClick={() => set('color.brand-strong', hoverMatch)}>
+                      <span className="ss-chip" style={{ background: hoverMatch }} aria-hidden="true" />
+                      Match hover to brand
+                      <span className="ss-offer-value">{hoverMatch}</span>
+                    </button>
                   )}
                 </div>
-                {g.list.map((t) => colorRow(t))}
-              </div>
-            ))}
-        </Section>
-
-        <Section title="Text styles" id="tok-text" scope={changedNote(textIds)}>
-          {roles.length > 0 && (
-            <div className="ss-scale">
-              {/* What the sizes are now: the scale they match, or sizes of the owner's own (a state of its own, never an empty choice). */}
-              <div className="ss-group-label ss-scale-head">
-                <span className="ss-scale-title">
-                  <span id={`${uid}-scale`}>Type scale</span>
-                  <InfoTip label="Type scale">{SCALE_INFO}</InfoTip>
-                </span>
-                <span className="ss-scale-now" id={`${uid}-scale-now`}>
-                  {scale === 'theme' ? `${theme.name}’s sizes` : scale ? scaleName(scale) : 'Your own sizes'}
-                </span>
-              </div>
-              {/* The comparison and the presets are a deliberate, occasional step: folded, so the styles themselves
-                follow the scale's name directly. */}
-              {/* Sizes that run the wrong way are said beside the scale, not inside its fold: the list below is where they are fixed. */}
-              {inverted.length > 0 && (
-                <ul className="ss-scale-warn">
-                  {inverted.map((line) => (
-                    <li key={line}>
-                      <TriangleAlert aria-hidden="true" />
-                      <span>{line}</span>
-                    </li>
-                  ))}
-                </ul>
               )}
-              <Disclosure className="ss-scale-fold" summary="Compare sizes and change the scale" testId="ss-scale-fold">
-                <div className="ss-scale-body">
-                  {/* Each scaled style at a phone's and a desktop's width, row by row, so one style compares across. */}
-                  <table className="ss-type-specimen">
-                    <caption className="sr-only">Text sizes on a phone and on a desktop</caption>
-                    <thead>
-                      <tr>
-                        <th scope="col">
-                          <span className="sr-only">Style</span>
-                        </th>
-                        {SPECIMEN_WIDTHS.map((w) => (
-                          <th scope="col" key={w.label}>
-                            {w.label} <span className="ss-type-width">{w.width}px</span>
+              {fontsOrdered.map(fontRow)}
+              {pairings.length > 0 && (
+                <div className="ss-pairings" role="group" aria-labelledby={`${uid}-pairings`}>
+                  <div className="ss-group-label" id={`${uid}-pairings`}>
+                    Font pairings
+                  </div>
+                  <div className="ss-pairing-list">
+                    {pairings.map((p) => (
+                      <button key={p.id} className="ss-pairing" aria-pressed={pairing?.id === p.id} onClick={() => choosePairing(p)}>
+                        <span className="ss-pairing-fonts">
+                          <span style={{ fontFamily: p.displayStack }}>{p.display}</span>
+                          <span className="faint"> + </span>
+                          <span style={{ fontFamily: p.bodyStack }}>{p.body}</span>
+                        </span>
+                        <span className="ss-pairing-note">{p.note}</span>
+                        {/* The pair in use is marked as a chosen card is everywhere in the app: a ring and a check, never the fill alone. */}
+                        {pairing?.id === p.id && (
+                          <span className="ss-pairing-mark" aria-hidden="true">
+                            <Check />
+                          </span>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          </Section>
+
+          {/* The count follows the palette shown, as the rows' own reset marks do. */}
+          <Section
+            title="Colors"
+            id="tok-color"
+            scope={
+              palette === 'dark'
+                ? colorIds.some(shownChanged)
+                  ? `${colorIds.filter(shownChanged).length} changed`
+                  : undefined
+                : changedNote(colorIds)
+            }
+          >
+            <ColorSchemeControls
+              state={st}
+              palette={palette}
+              onPalette={choosePalette}
+              contrast={contrast}
+              otherContrast={otherContrast}
+              onJump={(id, fix) =>
+                fix
+                  ? openSection('tok-color', { focus: `[data-token-id="${CSS.escape(id)}"] .ss-contrast-fix button` })
+                  : (setOpenDetail(id), openSection('tok-color', { focus: `[data-token-id="${CSS.escape(id)}"] .ss-contrast-block` }))
+              }
+            />
+            {/* A palette is made for the light colors; under Dark it says so, and the dark ones have their own remake. */}
+            {/* A whole new palette is an occasional, big step: folded, so the colours themselves come first on every visit. */}
+            <Disclosure className="ss-harmony-fold" summary="Make a palette from brand" testId="ss-harmony-fold">
+              <PaletteHarmony
+                tokens={tokens}
+                pairs={pairs ?? NO_PAIRS}
+                dark={dual ? (st.tokens.darkOverrides ?? {}) : null}
+                revision={snap.revision}
+                shown={palette}
+                onShowLight={() => choosePalette('light')}
+              />
+            </Disclosure>
+            {[...COLOR_GROUPS, { label: 'Other colors', ids: colorIds.filter((id) => !COLOR_GROUPS.some((g) => g.ids.includes(id))) }]
+              .map((g) => ({ ...g, list: g.ids.map(byId).filter((t): t is TokenDef => !!t && t.group === 'color') }))
+              .filter((g) => g.list.length)
+              .map((g) => (
+                <div className="ss-group" key={g.label} role="group" aria-label={dual ? `${g.label}, ${palette} colors` : g.label}>
+                  <div className="ss-group-label">
+                    {g.label}
+                    {/* Which palette these rows edit, on every group, so it stays in view once the switch scrolls away. */}
+                    {dual && (
+                      <span className="ss-group-scheme" aria-hidden="true">
+                        {palette === 'dark' ? 'Dark colors' : 'Light colors'}
+                      </span>
+                    )}
+                  </div>
+                  {g.list.map((t) => colorRow(t))}
+                </div>
+              ))}
+          </Section>
+
+          <Section title="Text styles" id="tok-text" scope={changedNote(textIds)}>
+            {roles.length > 0 && (
+              <div className="ss-scale">
+                {/* What the sizes are now: the scale they match, or sizes of the owner's own (a state of its own, never an empty choice). */}
+                <div className="ss-group-label ss-scale-head">
+                  <span className="ss-scale-title">
+                    <span id={`${uid}-scale`}>Type scale</span>
+                    <InfoTip label="Type scale">{SCALE_INFO}</InfoTip>
+                  </span>
+                  <span className="ss-scale-now" id={`${uid}-scale-now`}>
+                    {scale === 'theme' ? `${theme.name}’s sizes` : scale ? scaleName(scale) : 'Your own sizes'}
+                  </span>
+                </div>
+                {/* The comparison and the presets are a deliberate, occasional step: folded, so the styles themselves
+                follow the scale's name directly. */}
+                {/* Sizes that run the wrong way are said beside the scale, not inside its fold: the list below is where they are fixed. */}
+                {inverted.length > 0 && (
+                  <ul className="ss-scale-warn">
+                    {inverted.map((line) => (
+                      <li key={line}>
+                        <TriangleAlert aria-hidden="true" />
+                        <span>{line}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <Disclosure className="ss-scale-fold" summary="Compare sizes and change the scale" testId="ss-scale-fold">
+                  <div className="ss-scale-body">
+                    {/* Each scaled style at a phone's and a desktop's width, row by row, so one style compares across. */}
+                    <table className="ss-type-specimen">
+                      <caption className="sr-only">Text sizes on a phone and on a desktop</caption>
+                      <thead>
+                        <tr>
+                          <th scope="col">
+                            <span className="sr-only">Style</span>
                           </th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {specimen.map((r) => (
-                        <tr key={r.id}>
-                          <th scope="row">{r.label}</th>
-                          {SPECIMEN_WIDTHS.map((w, i) => (
-                            <td key={w.label}>
-                              <span className="ss-type-cell">
-                                {/* Drawn smaller than life, in order; a size only CSS can work out has no sample to draw. */}
-                                {r.sizes[i].px !== null ? (
-                                  <span
-                                    className="ss-type-sample"
-                                    aria-hidden="true"
-                                    style={{
-                                      fontFamily: shownStack(r.stack),
-                                      fontWeight: r.v.weight,
-                                      fontSize: r.sizes[i].drawn,
-                                      letterSpacing: r.v.tracking,
-                                      textTransform: (r.v.transform as React.CSSProperties['textTransform']) ?? 'none'
-                                    }}
-                                  >
-                                    Aa
-                                  </span>
-                                ) : (
-                                  <span />
-                                )}
-                                <span className="ss-type-px">{r.sizes[i].text}</span>
-                              </span>
-                            </td>
+                          {SPECIMEN_WIDTHS.map((w) => (
+                            <th scope="col" key={w.label}>
+                              {w.label} <span className="ss-type-width">{w.width}px</span>
+                            </th>
                           ))}
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                  <span id={`${uid}-scale-hint`} hidden>
-                    {SCALE_INFO}
-                  </span>
-                  {/* The shared radio cards (one tab stop, the arrows choose): each scale is named by its label alone, and
+                      </thead>
+                      <tbody>
+                        {specimen.map((r) => (
+                          <tr key={r.id}>
+                            <th scope="row">{r.label}</th>
+                            {SPECIMEN_WIDTHS.map((w, i) => (
+                              <td key={w.label}>
+                                <span className="ss-type-cell">
+                                  {/* Drawn smaller than life, in order; a size only CSS can work out has no sample to draw. */}
+                                  {r.sizes[i].px !== null ? (
+                                    <span
+                                      className="ss-type-sample"
+                                      aria-hidden="true"
+                                      style={{
+                                        fontFamily: shownStack(r.stack),
+                                        fontWeight: r.v.weight,
+                                        fontSize: r.sizes[i].drawn,
+                                        letterSpacing: r.v.tracking,
+                                        textTransform: (r.v.transform as React.CSSProperties['textTransform']) ?? 'none'
+                                      }}
+                                    >
+                                      Aa
+                                    </span>
+                                  ) : (
+                                    <span />
+                                  )}
+                                  <span className="ss-type-px">{r.sizes[i].text}</span>
+                                </span>
+                              </td>
+                            ))}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                    <span id={`${uid}-scale-hint`} hidden>
+                      {SCALE_INFO}
+                    </span>
+                    {/* The shared radio cards (one tab stop, the arrows choose): each scale is named by its label alone, and
                   says what it does, and how big its largest heading gets, in its detail line. */}
-                  {lead && (
-                    <p className="ss-scale-caption">Sizes are each scale’s {byId(lead)?.label ?? 'largest style'}, phone to desktop</p>
-                  )}
-                  <div className="ss-scale-choices">
-                    <Segmented
-                      radio
-                      cards
-                      labelledBy={`${uid}-scale`}
-                      describedBy={`${uid}-scale-now ${uid}-scale-hint`}
-                      value={(pendingChoice ?? scale ?? '') as TypeScaleChoice}
-                      options={TYPE_SCALE_CHOICES.map((c) => ({
-                        value: c,
-                        label: scaleName(c),
-                        detail: (
-                          <>
-                            {/* The sizes alone, so a long range fits the card; the style they belong to is read, not shown, as the hint says it. */}
-                            {scaleRange(c) && (
-                              <span className="ss-scale-range">
-                                <span className="sr-only">{scaleRange(c).replace(/\s*[\d.]+(?:–[\d.]+)?px$/, '')} </span>
-                                {scaleRange(c).match(/[\d.]+(?:–[\d.]+)?px$/)?.[0] ?? scaleRange(c)}
-                              </span>
-                            )}
-                            <span className="ss-scale-desc">{scaleDescription(c)}</span>
-                          </>
-                        )
-                      }))}
-                      onChange={chooseScale}
-                    />
+                    {lead && (
+                      <p className="ss-scale-caption">Sizes are each scale’s {byId(lead)?.label ?? 'largest style'}, phone to desktop</p>
+                    )}
+                    <div className="ss-scale-choices">
+                      <Segmented
+                        radio
+                        cards
+                        labelledBy={`${uid}-scale`}
+                        describedBy={`${uid}-scale-now ${uid}-scale-hint`}
+                        value={(pendingChoice ?? scale ?? '') as TypeScaleChoice}
+                        options={TYPE_SCALE_CHOICES.map((c) => ({
+                          value: c,
+                          label: scaleName(c),
+                          detail: (
+                            <>
+                              {/* The sizes alone, so a long range fits the card; the style they belong to is read, not shown, as the hint says it. */}
+                              {scaleRange(c) && (
+                                <span className="ss-scale-range">
+                                  <span className="sr-only">{scaleRange(c).replace(/\s*[\d.]+(?:–[\d.]+)?px$/, '')} </span>
+                                  {scaleRange(c).match(/[\d.]+(?:–[\d.]+)?px$/)?.[0] ?? scaleRange(c)}
+                                </span>
+                              )}
+                              <span className="ss-scale-desc">{scaleDescription(c)}</span>
+                            </>
+                          )
+                        }))}
+                        onChange={chooseScale}
+                      />
+                    </div>
                   </div>
-                </div>
-              </Disclosure>
-            </div>
-          )}
-          <div className="ss-text-list">{listed('text').map(textRow)}</div>
-        </Section>
-
-        {hasButtons && (
-          <Section title="Buttons" id="tok-buttons" scope={changedNote(buttonIds)}>
-            {buttonsBody()}
-          </Section>
-        )}
-
-        <Section title="Layout" id="tok-layout" defaultOpen={false} scope={changedNote(layoutIds)}>
-          {LAYOUT_GROUPS.filter(({ group: g }) => listed(g).length).map(({ group: g, label }) => {
-            const max = Math.max(
-              ...listed(g).map((t) => toPx(resolvedText(tokens, t.id)) ?? clampRange(resolvedText(tokens, t.id))?.[1] ?? 0)
-            );
-            return (
-              <div className="ss-group" key={g} role="group" aria-label={label}>
-                <div className="ss-group-label ss-group-head">
-                  <span>{label}</span>
-                  {/* One switch per group, on its heading, always at the right: every Layout group the same. */}
-                  {
-                    <button
-                      className="link-btn ss-css-toggle"
-                      onClick={() =>
-                        setCssGroups((prev) => {
-                          const next = new Set(prev);
-                          if (!next.delete(g)) next.add(g);
-                          return next;
-                        })
-                      }
-                    >
-                      {/* Shadows have no simple fields: their switch only shows and hides the CSS. */}
-                      {cssGroups.has(g) ? (g === 'shadow' ? 'Hide CSS' : 'Use simple fields') : 'Edit as CSS'}
-                      <span className="sr-only"> for {label.toLowerCase()}</span>
-                    </button>
-                  }
-                </div>
-                {listed(g).map((t) => layoutRow(g, t, max))}
+                </Disclosure>
               </div>
-            );
-          })}
-        </Section>
-
-        <Section title="Motion" id="tok-motion">
-          <SiteMotionControls state={st} reset={(p) => <ResetDot {...p} />} />
-        </Section>
-
-        <Section
-          title="Your styles"
-          id="tok-custom"
-          defaultOpen={st.tokens.custom.length > 0}
-          scope={st.tokens.custom.length ? plural(st.tokens.custom.length, 'style', 'styles') : undefined}
-        >
-          <CustomTokens
-            state={st}
-            say={say}
-            whereUsed={(id) =>
-              usesOf(id).lines.flatMap(([k, names]) => (k === 'Dark colors' ? names.map((n) => `${n} (dark colors)`) : names))
-            }
-            onEditText={(id) => (
-              setOpenText(id),
-              openSection('tok-text', { focus: `[data-token-id="${CSS.escape(id)}"] .ss-text-toggle` })
             )}
-          />
-        </Section>
+            <div className="ss-text-list">{listed('text').map(textRow)}</div>
+          </Section>
+
+          {hasButtons && (
+            <Section title="Buttons" id="tok-buttons" scope={changedNote(buttonIds)}>
+              {buttonsBody()}
+            </Section>
+          )}
+
+          <Section title="Layout" id="tok-layout" defaultOpen={false} scope={changedNote(layoutIds)}>
+            {LAYOUT_GROUPS.filter(({ group: g }) => listed(g).length).map(({ group: g, label }) => {
+              const max = Math.max(
+                ...listed(g).map((t) => toPx(resolvedText(tokens, t.id)) ?? clampRange(resolvedText(tokens, t.id))?.[1] ?? 0)
+              );
+              return (
+                <div className="ss-group" key={g} role="group" aria-label={label}>
+                  <div className="ss-group-label ss-group-head">
+                    <span>{label}</span>
+                    {/* One switch per group, on its heading, always at the right: every Layout group the same. */}
+                    {
+                      <button
+                        className="link-btn ss-css-toggle"
+                        onClick={() =>
+                          setCssGroups((prev) => {
+                            const next = new Set(prev);
+                            if (!next.delete(g)) next.add(g);
+                            return next;
+                          })
+                        }
+                      >
+                        {/* Shadows have no simple fields: their switch only shows and hides the CSS. */}
+                        {cssGroups.has(g) ? (g === 'shadow' ? 'Hide CSS' : 'Use simple fields') : 'Edit as CSS'}
+                        <span className="sr-only"> for {label.toLowerCase()}</span>
+                      </button>
+                    }
+                  </div>
+                  {listed(g).map((t) => layoutRow(g, t, max))}
+                </div>
+              );
+            })}
+          </Section>
+
+          <Section title="Motion" id="tok-motion">
+            <SiteMotionControls state={st} reset={(p) => <ResetDot {...p} />} />
+          </Section>
+
+          <Section
+            title="Your styles"
+            id="tok-custom"
+            defaultOpen={st.tokens.custom.length > 0}
+            scope={st.tokens.custom.length ? plural(st.tokens.custom.length, 'style', 'styles') : undefined}
+          >
+            <CustomTokens
+              state={st}
+              say={say}
+              whereUsed={(id) =>
+                usesOf(id).lines.flatMap(([k, names]) => (k === 'Dark colors' ? names.map((n) => `${n} (dark colors)`) : names))
+              }
+              onEditText={(id) => (
+                setOpenText(id),
+                openSection('tok-text', { focus: `[data-token-id="${CSS.escape(id)}"] .ss-text-toggle` })
+              )}
+            />
+          </Section>
+        </div>
       </div>
     </SayContext.Provider>
   );
