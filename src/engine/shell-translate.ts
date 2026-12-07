@@ -76,13 +76,14 @@ export function translateShellLinks(tree: NodeTree, owner: OwnerRef, ids: Iterab
   /** The title `label` takes: when it was the title of the page its link led to, and the version's reads otherwise. */
   const renamed = (label: unknown, to: Retarget): string | undefined =>
     words(label) && words(label) === words(to.from) && words(label) !== words(to.to) ? to.to : undefined;
-  /** Whether a field can hold `title`: one over its limit keeps the words it has. */
-  const holds = (schema: PropSchema | ScalarPropSchema, title: string) => {
-    if (schema.type === 'list' || schema.type === 'table' || schema.type === 'object') return false;
+  /** `title` as a field keeps it, or undefined for one that cannot hold it (over its limit): it keeps its words. */
+  const kept = (schema: PropSchema | ScalarPropSchema, title: string): unknown => {
+    if (schema.type === 'list' || schema.type === 'table' || schema.type === 'object') return undefined;
     try {
-      return normalizeScalar(schema, title, state, schema.label) === title;
+      const value = normalizeScalar(schema, title, state, schema.label);
+      return words(value) === words(title) ? value : undefined;
     } catch {
-      return false;
+      return undefined;
     }
   };
 
@@ -129,12 +130,12 @@ export function translateShellLinks(tree: NodeTree, owner: OwnerRef, ids: Iterab
 
   /**
    * The changes to a set of values read by `schemas`: a placement's properties, an object's fields or a list item's.
-   * `titles` names the field that words a link, where that is not the one its name pairs it with.
+   * `titles` names the fields that may word a link.
    */
   const fields = (
     schemas: Record<string, PropSchema | ScalarPropSchema>,
     read: (key: string) => unknown,
-    titles: (key: string) => string | undefined
+    titles: (key: string) => string[]
   ): Values => {
     const out: Values = {};
     for (const [key, schema] of Object.entries(schemas)) {
@@ -144,11 +145,13 @@ export function translateShellLinks(tree: NodeTree, owner: OwnerRef, ids: Iterab
       if (next === undefined) continue;
       out[key] = next;
       if (schema.type !== 'link') continue;
-      const paired = labelKeyFor(key);
-      const label = titles(key) ?? (Object.hasOwn(schemas, paired) ? paired : undefined);
-      if (!label || !Object.hasOwn(schemas, label)) continue;
-      const title = renamed(read(label), retarget(value)!);
-      if (title !== undefined && holds(schemas[label], title)) out[label] = title;
+      const to = retarget(value)!;
+      for (const label of titles(key)) {
+        if (!Object.hasOwn(schemas, label)) continue;
+        const title = renamed(read(label), to);
+        const next = title === undefined ? undefined : kept(schemas[label], title);
+        if (next !== undefined) out[label] = next;
+      }
     }
     return out;
   };
@@ -159,7 +162,7 @@ export function translateShellLinks(tree: NodeTree, owner: OwnerRef, ids: Iterab
     const shown = (key: string) => (Object.hasOwn(node.props, key) ? node.props[key] : def.properties[key]?.default);
     Object.assign(
       node.props,
-      fields(def.properties, shown, () => undefined)
+      fields(def.properties, shown, (f) => [labelKeyFor(f)])
     );
     for (const [key, schema] of Object.entries(def.properties)) {
       const value = shown(key);
@@ -169,17 +172,22 @@ export function translateShellLinks(tree: NodeTree, owner: OwnerRef, ids: Iterab
         const changes = fields(
           schema.fields,
           (f) => whole[f],
-          (f) => (Object.hasOwn(schema.fields, labelKeyFor(f)) ? undefined : 'label')
+          (f) => [Object.hasOwn(schema.fields, labelKeyFor(f)) ? labelKeyFor(f) : 'label']
         );
         if (Object.keys(changes).length) node.props[key] = { ...clone(whole), ...changes };
       }
       if (schema.type !== 'list' || schema.feed || !Array.isArray(value)) continue;
       const teaser = schema.pageTeaser;
-      // The words the design itself shows on an item's link, else the field named for it, else the item's title.
+      // The words the design itself shows on an item's link and the field named for it, else the item's title. Words
+      // the design shows on another link too are that one's as well, and stay.
       const pairs = itemLinkPairs(def, key);
-      const titled = (f: string) =>
-        pairs.find((p) => p.link === f)?.text ??
-        (Object.hasOwn(schema.fields, labelKeyFor(f)) ? undefined : teaser?.link === f ? teaser.title : (schema.titleField ?? 'label'));
+      const titled = (f: string) => {
+        const named = [pairs.find((p) => p.link === f)?.text, labelKeyFor(f)].filter(
+          (l): l is string => !!l && Object.hasOwn(schema.fields, l)
+        );
+        const title = teaser?.link === f ? teaser.title : (schema.titleField ?? 'label');
+        return (named.length ? named : [title]).filter((l) => !pairs.some((p) => p.text === l && p.link !== f));
+      };
       const changes = value.map((item) =>
         isRecord(item) ? fields(schema.fields, (f) => (Object.hasOwn(item, f) ? item[f] : schema.fields[f]?.default), titled) : {}
       );

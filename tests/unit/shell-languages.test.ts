@@ -625,6 +625,9 @@ describe("what a language's copy leads on, and what it leaves (#4162)", () => {
     const out = copied(apply(s, { type: 'page.update', pageId: es, draft: true })).copy;
     expect((out.props.links as Array<{ link: { target: string } }>).map((l) => l.link.target).slice(0, 2)).toEqual([esHome, about]);
     expect(labels(out)[1]).toBe('About');
+    // A link that already goes to a draft goes to the draft version.
+    const both = apply(s, { type: 'page.update', pageId: es, draft: true }, { type: 'page.update', pageId: about, draft: true });
+    expect((copied(both).copy.props.links as Array<{ link: { target: string } }>)[1].link.target).toBe(es);
   });
 
   it('keeps a section the version has and drops one it does not', () => {
@@ -782,6 +785,10 @@ describe("what a language's copy leads on, and what it leaves (#4162)", () => {
           fields: {
             label: { type: 'string', label: 'Label', default: '' },
             copy: { type: 'string', label: 'Copy', default: '' },
+            destinationLabel: { type: 'string', label: 'Accessible name', default: '' },
+            shared: { type: 'string', label: 'Shared', default: '' },
+            other: { type: 'link', label: 'Other', default: { type: 'none', target: '' } },
+            elsewhere: { type: 'link', label: 'Elsewhere', default: { type: 'none', target: '' } },
             destination: { type: 'link', label: 'Destination', default: { type: 'none', target: '' } }
           }
         }
@@ -789,8 +796,11 @@ describe("what a language's copy leads on, and what it leaves (#4162)", () => {
       tree: {
         rootIds: ['r'],
         nodes: {
-          r: { id: 'r', kind: 'repeat', list: { $prop: 'rows' }, children: ['b'] },
-          b: { id: 'b', kind: 'link', link: { $item: 'destination' }, label: { $item: 'copy' }, appearance: 'primary' }
+          r: { id: 'r', kind: 'repeat', list: { $prop: 'rows' }, children: ['b', 'c', 'd'] },
+          b: { id: 'b', kind: 'link', link: { $item: 'destination' }, label: { $item: 'copy' }, appearance: 'primary' },
+          // Two more buttons show one field, going to two places.
+          c: { id: 'c', kind: 'link', link: { $item: 'other' }, label: { $item: 'shared' }, appearance: 'primary' },
+          d: { id: 'd', kind: 'link', link: { $item: 'elsewhere' }, label: { $item: 'shared' }, appearance: 'primary' }
         }
       }
     } as never;
@@ -798,7 +808,20 @@ describe("what a language's copy leads on, and what it leaves (#4162)", () => {
       id: 'menu',
       kind: 'instance',
       definitionId: 'menu',
-      props: { rows: [{ id: 'i_row', label: 'About', copy: 'About', destination: link(about) }] }
+      props: {
+        rows: [
+          {
+            id: 'i_row',
+            label: 'About',
+            copy: 'About',
+            destinationLabel: 'About',
+            shared: 'About',
+            destination: link(about),
+            other: link(about),
+            elsewhere: { type: 'url', target: 'https://example.com/' }
+          }
+        ]
+      }
     };
     base.site.shell.header.rootIds.push('menu');
     const res = applyOperations(base, [{ type: 'shell.localize', part: 'header', language: 'es' }]);
@@ -806,7 +829,10 @@ describe("what a language's copy leads on, and what it leaves (#4162)", () => {
     expect((node(res.state.site.shell.header, copies.menu).props.rows as unknown[])[0]).toMatchObject({
       label: 'About',
       copy: 'Sobre nosotros',
-      destination: link(es)
+      destinationLabel: 'Sobre nosotros',
+      shared: 'About',
+      destination: link(es),
+      other: link(es)
     });
   });
 });
