@@ -99,6 +99,8 @@ function withFields(state: ProjectState, authors: Record<string, AuthorProfile>,
 
 /** Shows `assetId` as `authorId`'s portrait in its place (an image replaced there, #4325). */
 export function setAuthorAvatar(state: ProjectState, authorId: string, assetId: string): void {
+  // An empty ID (a library edited by hand) is no portrait the directory can store, or read back.
+  if (!assetId) fail('An author’s portrait needs an image with an ID. Give the image in the library an ID, then replace it again.');
   const authors = { ...projectAuthors(state) };
   authors[authorId] = { ...found(authors, authorId), avatar: assetId };
   withAuthors(state, authors);

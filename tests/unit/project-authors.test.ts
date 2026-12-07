@@ -518,6 +518,12 @@ describe('author portraits in the library', () => {
     ]);
     expect(Object.values(all.authors!.authors).map((a) => a.avatar)).toEqual(['a_ben', 'a_ben']);
     expect(all.assets.assets.a_ana).toBeUndefined();
+    // An image a hand edit stored under an empty ID is no portrait the directory could read back: refused, not saved.
+    const blank: ProjectState = { ...s, assets: { ...s.assets, assets: { ...s.assets.assets, '': image('', 'Unnamed') } } };
+    for (const uses of [undefined, [{ kind: 'authorAvatar' as const, authorId: A }]])
+      expect(() => apply(blank, [{ type: 'asset.replace', assetId: 'a_ana', withAssetId: '', ...(uses ? { uses } : {}) }])).toThrow(
+        /portrait needs an image with an ID/
+      );
   });
 
   it('are named by Project health when they show no picture', () => {
