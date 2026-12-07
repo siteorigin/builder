@@ -1819,9 +1819,7 @@ export function projectHistory(action: 'undo' | 'redo', repeat = false) {
  */
 function startHistory(action: 'undo' | 'redo', shown: ProjectSnapshot | null, expected?: HistoryExpectation) {
   const guest =
-    action === 'undo' && shown
-      ? guestUndo(shown.history?.entries ?? [], hasRoom(liveFor(getState().live, shown.workspaceKey)))
-      : null;
+    action === 'undo' && shown ? guestUndo(shown.history?.entries ?? [], hasRoom(liveFor(getState().live, shown.workspaceKey))) : null;
   if (!guest) return sendHistory(action, shown, undefined, expected);
   const workspaceKey = shown!.workspaceKey;
   // The question takes no presses: those waiting go, and those made while it is open are dropped.
@@ -1894,7 +1892,14 @@ function sendHistory(
     (e: unknown) => toast(errorText(e), 'error')
   );
   // It settles once, and only then can the next go.
-  stepShown(action, before, run, HISTORY_SHOWN_MS, () => !!historyQueue?.length, (r) => takeNext(action, before, r));
+  stepShown(
+    action,
+    before,
+    run,
+    HISTORY_SHOWN_MS,
+    () => !!historyQueue?.length,
+    (r) => takeNext(action, before, r)
+  );
 }
 
 /**
