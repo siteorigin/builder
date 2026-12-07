@@ -76,6 +76,27 @@ describe('code intelligence service', () => {
     });
     // Unsaved text: the file on disk is empty.
     expect(ask({ kind: 'completionDetails', entry: { name: 'nothingLikeThis' } })).toEqual({ kind: 'completionDetails', details: null });
+    // An entry from a list the text has moved on from, whose source TypeScript takes to be about the place asked
+    // (it throws there): nothing to show, and the next question is answered as ever.
+    expect(ask({ kind: 'completionDetails', offset: 0, entry: { name: 'read', source: 'SwitchCases/' } })).toEqual({
+      kind: 'completionDetails',
+      details: null
+    });
+    expect(ask({ kind: 'completionDetails', entry: { name: 'read', source: read!.source } })).toMatchObject({
+      details: { documentation: 'Reads it.' }
+    });
+  });
+
+  it('offers a property where TypeScript would also add the comma before it (#4628)', () => {
+    write('tsconfig.json', TSCONFIG);
+    write('src/lib/o.ts', '');
+    const svc = createCodeIntelService(ts);
+    const text = 'interface O { alpha: number; beta: number }\nconst o: O = {\n  alpha: 1\n  b';
+    const answer = svc.answer({ dir }, { kind: 'completions', file: 'src/lib/o.ts', text, offset: text.length });
+    const beta = answer.kind === 'completions' ? answer.completions?.entries.find((e) => e.name === 'beta') : undefined;
+    // Only the name goes in: the comma is left to be typed, and TypeScript's check points at it.
+    expect(beta).toMatchObject({ name: 'beta', kind: 'property' });
+    expect(beta?.insertText).toBeUndefined();
   });
 
   it('says where each parameter is in a signature’s line, past brackets in the types before it (#4628)', () => {
@@ -83,7 +104,8 @@ describe('code intelligence service', () => {
     write('src/lib/pick.ts', '');
     const svc = createCodeIntelService(ts);
     const decl = 'declare function pick<T extends (a: string) => void>(fn: T, ...rest: number[]): T;\n';
-    for (const text of [`${decl}pick(`, `${decl}pick((a: string) => {}, 1, 2`, 'function f(a: number, b: string) {}\nf(1, ']) {
+    const nested = 'function g(a: { b: string }, b: string) {}\ng(1, ';
+    for (const text of [`${decl}pick(`, `${decl}pick((a: string) => {}, 1, 2`, 'function f(a: number, b: string) {}\nf(1, ', nested]) {
       const answer = svc.answer({ dir }, { kind: 'signature', file: 'src/lib/pick.ts', text, offset: text.length });
       const items = answer.kind === 'signature' ? answer.signature?.items : undefined;
       expect(items?.length).toBeGreaterThan(0);
@@ -97,6 +119,13 @@ describe('code intelligence service', () => {
       isVariadic: true,
       parameters: [{ label: 'fn: (a: string) => void' }, { label: '...rest: number[]' }]
     });
+    // A parameter written as part of an earlier one's type is found where it is, not where its words first appear.
+    const g = svc.answer({ dir }, { kind: 'signature', file: 'src/lib/pick.ts', text: nested, offset: nested.length });
+    const item = g.kind === 'signature' ? g.signature?.items[0] : undefined;
+    expect(item?.isVariadic).toBe(false);
+    expect(item?.parameters[1].label).toBe('b: string');
+    expect(item?.parameters[1].labelSpan.start).toBe(item!.label.lastIndexOf('b: string'));
+    expect(item!.label.indexOf('b: string')).toBeLessThan(item!.label.lastIndexOf('b: string'));
   });
 
   it('keeps the entries that start with what is typed when there are too many to send (#4628)', () => {
@@ -110,6 +139,14 @@ describe('code intelligence service', () => {
     expect(completions?.truncated).toBe(true);
     expect(completions?.entries).toHaveLength(MAX_COMPLETIONS);
     expect(completions?.entries[0].name).toBe('zzTarget');
+    // The same from the file as saved, with no text sent.
+    write('src/lib/many.ts', text);
+    const saved = svc.answer({ dir }, { kind: 'completions', file: 'src/lib/many.ts', offset: text.length });
+    expect(saved.kind === 'completions' && saved.completions?.entries[0].name).toBe('zzTarget');
+    // A list that fits is whole, and says nothing of a cut.
+    const few = 'const zzTarget = 1;\nzzT';
+    const whole = svc.answer({ dir }, { kind: 'completions', file: 'src/lib/many.ts', text: few, offset: few.length });
+    expect(whole.kind === 'completions' && whole.completions).not.toHaveProperty('truncated');
   });
 
   it('reads the options through `extends`, drops plugins, and answers for a file the config leaves out', () => {

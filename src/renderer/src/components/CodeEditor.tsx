@@ -143,6 +143,8 @@ const theme = EditorView.theme({
   '.cm-tooltip.cm-tooltip-autocomplete > ul': { fontFamily: 'var(--mono)', maxHeight: '16em', borderRadius: 'inherit' },
   '.cm-tooltip.cm-tooltip-autocomplete > ul > li': { padding: '2px 10px 2px 6px', lineHeight: '1.5' },
   '&.cm-editor .cm-tooltip-autocomplete > ul > li[aria-selected]': { backgroundColor: 'var(--accent-soft)', color: 'var(--text)' },
+  // Shown dimmed while it is asked for again: Enter and Tab do nothing until the new list comes.
+  '&.cm-editor .cm-tooltip-autocomplete-disabled > ul > li[aria-selected]': { backgroundColor: 'var(--hover)' },
   '.cm-completionIcon': { width: '1.2em', paddingRight: '4px', opacity: '0.75' },
   '.cm-completionMatchedText': { textDecoration: 'none', fontWeight: '600' },
   '.cm-completionDetail': { marginLeft: '12px', fontStyle: 'normal', fontFamily: 'var(--font)', fontSize: '11px', color: 'var(--text-3)' },
@@ -480,6 +482,8 @@ export function CodeEditor({
   };
 
   useEffect(() => {
+    /** Set when this view is put away (read-only switched, code intelligence turned on or off): its late runs say nothing. */
+    let retired = false;
     /** What a run that reported late returns: the marks already found for this text as things stand, if any. */
     const keep = (doc: DocText) =>
       marked.current.doc?.eq(doc) && marked.current.key === heldKey.current ? marked.current.diagnostics : [];
@@ -517,10 +521,12 @@ export function CodeEditor({
         } catch {
           failed = COULD_NOT_CHECK;
         }
+        // The view that asked is gone; the one that replaced it checks for itself.
+        if (retired) return [];
         if (failed) {
           if (asked !== heldKey.current) return keep(doc);
           // The check itself failed: say nothing about the code rather than leave "Checking" on screen.
-          if (doc.eq(v.state.doc)) {
+          if (doc === v.state.doc) {
             marked.current = { doc, key: asked, diagnostics: [] };
             setLint({ errors: 0, warnings: 0, items: [], failed });
             callbacks.current.onErrorCount?.(0);
@@ -529,8 +535,9 @@ export function CodeEditor({
           }
           return [];
         }
-        // The text or the manifest moved on while this ran; the next run reports on it.
-        if (!doc.eq(v.state.doc) || asked !== heldKey.current) return keep(doc);
+        // The text or the manifest moved on while this ran; the next run reports on it. (The same text typed back is
+        // another document: CodeMirror would not mark this run's findings in it, so the strip does not count them.)
+        if (doc !== v.state.doc || asked !== heldKey.current) return keep(doc);
         const diagnostics = found.map((d): Diagnostic => ({
           from: d.from,
           to: d.to,
@@ -671,6 +678,7 @@ export function CodeEditor({
     });
     resize.observe(host.current!);
     return () => {
+      retired = true;
       resize.disconnect();
       view.current?.destroy();
     };

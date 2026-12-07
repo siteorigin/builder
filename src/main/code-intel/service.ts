@@ -490,7 +490,7 @@ export function createCodeIntelService(ts: Ts, opts: { libDir?: string; now?: ()
       if (asked?.name !== name || asked.text !== query.text) asked = { name, text: query.text, version: ++askedVersion };
       switch (query.kind) {
         case 'completions':
-          return { kind: 'completions', completions: completions(ls, name, query.offset ?? 0) };
+          return { kind: 'completions', completions: completions(ls, name, query.offset ?? 0, query.text) };
         case 'completionDetails':
           return { kind: 'completionDetails', details: completionDetails(ts, ls, name, query.offset ?? 0, query.entry) };
         case 'hover':
@@ -517,18 +517,25 @@ const COMPLETION_PREFERENCES: TS.GetCompletionsAtPositionOptions = {
   includeCompletionsWithObjectLiteralMethodSnippets: false
 };
 
-function completions(ls: TS.LanguageService, name: string, offset: number): CodeIntelCompletions | null {
+/**
+ * The one action an entry may carry and still be offered: the comma TypeScript would add after the property before it.
+ * The name goes in without it, and TypeScript's check points at the missing comma.
+ */
+const COMMA_SOURCE = 'ObjectLiteralMemberWithComma/';
+
+function completions(ls: TS.LanguageService, name: string, offset: number, text: string | undefined): CodeIntelCompletions | null {
   const info = ls.getCompletionsAtPosition(name, offset, COMPLETION_PREFERENCES);
   if (!info) return null;
   const sorted = info.entries
-    .filter((e) => !e.hasAction)
+    .filter((e) => !e.hasAction || e.source === COMMA_SOURCE)
     .sort((a, b) => (a.sortText < b.sortText ? -1 : a.sortText > b.sortText ? 1 : a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   // Too many to send them all (the globals of a browser project): the ones that start with what is typed go first, so
   // narrowing down never loses one past the cut. Each group keeps TypeScript's order.
   let kept = sorted;
   if (sorted.length > MAX_COMPLETIONS && info.optionalReplacementSpan) {
-    const text = ls.getProgram()?.getSourceFile(name)?.text ?? '';
-    const typed = text.slice(info.optionalReplacementSpan.start, offset).toLowerCase();
+    // The editor's text when it sent one; only a question about the saved file reads it from the program.
+    const source = text ?? ls.getProgram()?.getSourceFile(name)?.text ?? '';
+    const typed = source.slice(info.optionalReplacementSpan.start, offset).toLowerCase();
     if (typed) {
       const starts = (e: TS.CompletionEntry) => e.name.toLowerCase().startsWith(typed);
       kept = [...sorted.filter(starts), ...sorted.filter((e) => !starts(e))];
@@ -555,7 +562,14 @@ function completionDetails(
   entry: CodeIntelQuery['entry']
 ): CodeIntelCompletionDetails | null {
   if (!entry) return null;
-  const details = ls.getCompletionEntryDetails(name, offset, entry.name, undefined, entry.source, COMPLETION_PREFERENCES, undefined);
+  let details: TS.CompletionEntryDetails | undefined;
+  try {
+    details = ls.getCompletionEntryDetails(name, offset, entry.name, undefined, entry.source, COMPLETION_PREFERENCES, undefined);
+  } catch {
+    // An entry from a list the text has moved on from: some of TypeScript's sources (`SwitchCases/`) take the place
+    // asked about to be the one they were offered at, and throw when it is not. Nothing to show, and nothing broken.
+    return null;
+  }
   if (!details) return null;
   const documentation = docs(ts, details.documentation, details.tags);
   return { display: ts.displayPartsToString(details.displayParts), ...(documentation ? { documentation } : {}) };

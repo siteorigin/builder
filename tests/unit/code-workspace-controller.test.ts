@@ -138,17 +138,21 @@ describe('the code workspace in the controller', () => {
     expect(asked[2].query).toEqual(details);
     await c.codeIntel(opening, { ...q, entry: { name: 'read' } });
     expect(asked[3].query).toEqual(q);
-    for (const entry of [undefined, null, 'read', { name: '' }, { name: 3 }, { name: 'x'.repeat(2000) }, { name: 'read', source: 4 }])
+    // An entry TypeScript named no source for goes through without one.
+    await c.codeIntel(opening, { ...details, entry: { name: 'value' } });
+    expect(asked[4].query).toEqual({ ...q, kind: 'completionDetails', entry: { name: 'value' } });
+    const bad = [undefined, null, 'read', { name: '' }, { name: 3 }, { name: 'x'.repeat(2000) }, { name: 'read', source: 4 }];
+    for (const entry of [...bad, { name: 'read', source: 'x'.repeat(2000) }])
       expect(await c.codeIntel(opening, { ...details, entry } as unknown as CodeIntelQuery)).toMatchObject({
         ok: false,
         reason: 'refused'
       });
-    expect(asked).toHaveLength(4);
+    expect(asked).toHaveLength(5);
     // Stopped while the question is being looked at: refused, and the worker is ended.
     const racing = c.codeIntel(opening, q);
     await c.stopProjectChecks();
     expect(await racing).toMatchObject({ ok: false, reason: 'refused' });
-    expect(asked).toHaveLength(4);
+    expect(asked).toHaveLength(5);
     expect(stops).toBe(1);
     // Developer mode off: refused.
     await updateSettings({ developerMode: false });

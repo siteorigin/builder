@@ -13,7 +13,6 @@ import {
   closeCompletion,
   completionKeymap,
   completionStatus,
-  currentCompletions,
   insertCompletionText,
   pickedCompletion,
   type Completion,
@@ -216,13 +215,18 @@ function hover(ask: () => CodeIntelAsker | undefined, quiet: { on: boolean }): E
       class {
         constructor(readonly view: EditorView) {
           view.dom.addEventListener('mousemove', this.moved);
+          view.dom.addEventListener('mouseleave', this.left);
         }
         moved = () => void (quiet.on = false);
+        // Gone from the editor before TypeScript answered: nothing opens behind the pointer. (A hover already open is
+        // inside the editor, so moving onto it is not leaving.)
+        left = () => void (quiet.on = true);
         update(u: ViewUpdate) {
           if (u.docChanged || u.transactions.some((tr) => tr.effects.some((e) => e.is(dismiss) || e.is(hush)))) quiet.on = true;
         }
         destroy() {
           this.view.dom.removeEventListener('mousemove', this.moved);
+          this.view.dom.removeEventListener('mouseleave', this.left);
         }
       }
     )
@@ -239,6 +243,15 @@ interface SignatureShown {
 }
 
 const showSignature = StateEffect.define<{ pos: number; from: number; to: number; signature: CodeIntelSignature } | null>();
+/** Asks for signature help at the caret, as a typed `(` would (Ctrl+Shift+Space). */
+const askSignature = StateEffect.define<null>();
+
+/** What a screen reader is told when signature help opens, or when it moves on to another parameter. */
+function signatureSaid(signature: CodeIntelSignature, opening: boolean): string {
+  const { item, parameter } = activeParameter(signature);
+  const at = parameter ? `Parameter ${item.parameters.indexOf(parameter) + 1} of ${item.parameters.length}: ${parameter.label}.` : '';
+  return opening ? `${item.label}. ${at}`.trim() : at;
+}
 
 /** The signature's line with the parameter being written picked out, and that parameter's and the call's documentation. */
 export function signatureDom(signature: CodeIntelSignature): HTMLElement {
@@ -315,6 +328,8 @@ function signatureHelp(ask: () => CodeIntelAsker | undefined): Extension {
       /** Whether signature help is wanted: from a typed `(` or `,` until it closes. */
       open = false;
       asked = 0;
+      /** The parameter last told to a screen reader, so moving within it says nothing more. */
+      said = '';
       timer: ReturnType<typeof setTimeout> | undefined;
       gone = false;
       constructor(readonly view: EditorView) {}
@@ -324,14 +339,20 @@ function signatureHelp(ask: () => CodeIntelAsker | undefined): Extension {
         const put = u.transactions.some((tr) => tr.effects.some((e) => e.is(dismiss) || (e.is(showSignature) && !e.value)));
         // Put away (Escape, blur), or the caret left the call: nothing more is asked until the next `(` or `,`.
         if (put || (was && !now && !u.transactions.some((tr) => tr.effects.some((e) => e.is(showSignature))))) this.close();
-        if (u.transactions.some((tr) => typed(tr, '(,'))) {
+        if (u.transactions.some((tr) => tr.effects.some((e) => e.is(askSignature)))) {
+          this.open = true;
+          this.schedule(0);
+        } else if (u.transactions.some((tr) => typed(tr, '(,'))) {
           this.open = true;
           this.schedule(30);
         } else if (this.open && u.transactions.some((tr) => typed(tr, ')'))) this.schedule(0);
+        // The caret moved elsewhere before the first answer came: no call of its own is known, so none is followed.
+        else if (this.open && !now && !u.docChanged && u.selectionSet) this.close();
         else if (this.open && (u.docChanged || u.selectionSet)) this.schedule(150);
       }
       close() {
         this.open = false;
+        this.said = '';
         this.asked++;
         clearTimeout(this.timer);
       }
@@ -354,7 +375,14 @@ function signatureHelp(ask: () => CodeIntelAsker | undefined): Extension {
         }
         const from = Math.min(signature.span.start, head);
         const to = Math.max(signature.span.start + signature.span.length, head);
-        this.view.dispatch({ effects: showSignature.of({ pos: head, from, to, signature }) });
+        const opening = !this.view.state.field(signatureField);
+        const said = signatureSaid(signature, opening);
+        const parameter = signatureSaid(signature, false);
+        const tell = opening || parameter !== this.said;
+        this.said = parameter;
+        this.view.dispatch({
+          effects: [showSignature.of({ pos: head, from, to, signature }), ...(tell && said ? [EditorView.announce.of(said)] : [])]
+        });
       }
       destroy() {
         this.gone = true;
@@ -375,6 +403,46 @@ function signatureHelp(ask: () => CodeIntelAsker | undefined): Extension {
   ];
 }
 
+// --- The type at the caret ------------------------------------------------------------------------------------------
+
+/** The type at the caret, asked for from the keyboard (F1): what a hover shows, without the pointer. */
+const showInfo = StateEffect.define<{ pos: number; display: string; documentation?: string } | null>();
+
+const infoField = StateField.define<Tooltip | null>({
+  create: () => null,
+  update(value, tr) {
+    for (const e of tr.effects) {
+      if (e.is(dismiss)) return null;
+      if (e.is(showInfo)) {
+        if (!e.value) return null;
+        const { pos, display, documentation } = e.value;
+        return { pos, above: true, create: () => ({ dom: intelDom(display, documentation, 'cm-intel-hover') }) };
+      }
+    }
+    // It is about the caret as it was: any edit or move puts it away.
+    return value && (tr.docChanged || tr.selection) ? null : value;
+  },
+  provide: (f) => showTooltip.from(f)
+});
+
+/** F1: shows and says the type and documentation of the name at the caret, or says there is none. */
+function typeAtCaret(view: EditorView, ask: () => CodeIntelAsker | undefined): boolean {
+  const { state } = view;
+  const head = state.selection.main.head;
+  void answer(ask(), { kind: 'hover', text: state.doc.toString(), offset: head }).then((got) => {
+    if (!view.dom.isConnected || view.state.doc !== state.doc || view.state.selection.main.head !== head) return;
+    if (!got?.hover) return view.dispatch({ effects: EditorView.announce.of('No type to show at the caret.') });
+    const { display, documentation } = got.hover;
+    view.dispatch({
+      effects: [
+        showInfo.of({ pos: head, display, documentation }),
+        EditorView.announce.of([display, documentation].filter(Boolean).join('. '))
+      ]
+    });
+  });
+  return true;
+}
+
 // --- The editor's part -----------------------------------------------------------------------------------------------
 
 /**
@@ -387,8 +455,14 @@ export function codeIntel(ask: () => CodeIntelAsker | undefined): Extension {
     autocompletion({ override: [completionSource(ask)], defaultKeymap: false }),
     // The list's own keys but Escape, which the editor's Escape handles in its order (dismissCompletion).
     Prec.highest(keymap.of(completionKeymap.filter((binding) => binding.key !== 'Escape'))),
+    // What the pointer shows, from the keyboard: signature help where the caret is, and the type at the caret.
+    keymap.of([
+      { key: 'Ctrl-Shift-Space', run: (view) => (view.dispatch({ effects: askSignature.of(null) }), true) },
+      { key: 'F1', preventDefault: true, run: (view) => typeAtCaret(view, ask) }
+    ]),
     hover(ask, quiet),
-    signatureHelp(ask)
+    signatureHelp(ask),
+    infoField
   ];
 }
 
@@ -398,20 +472,23 @@ export function codeIntel(ask: () => CodeIntelAsker | undefined): Extension {
  */
 export function dismissCompletion(view: EditorView): boolean {
   if (!completionStatus(view.state)) return false;
-  const shown = currentCompletions(view.state).length > 0;
+  // On screen, even while it is being asked for again (shown dimmed until the new list comes).
+  const shown = !!view.dom.querySelector('.cm-tooltip-autocomplete');
   closeCompletion(view);
   return shown;
 }
 
 /**
- * Escape: puts away signature help, and a hover still on its way. True when signature help was showing, so the key is
- * spent on that and not on leaving the editor. Nothing happens in an editor without code intelligence.
+ * Escape: puts away signature help and the type at the caret, and a hover still on its way. True when either was
+ * showing, so the key is spent on that and not on leaving the editor. Nothing happens in an editor without code
+ * intelligence.
  */
 export function dismissCodeIntel(view: EditorView): boolean {
   const field = view.state.field(signatureField, false);
   if (field === undefined) return false;
+  const shown = !!field || !!view.state.field(infoField, false);
   view.dispatch({ effects: dismiss.of(null) });
-  return !!field;
+  return shown;
 }
 
 /** The effect that keeps a hover from opening again until the pointer moves, for an Escape that closes one. */

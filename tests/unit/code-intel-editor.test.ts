@@ -5,9 +5,13 @@ import { Text } from '@codemirror/state';
 import type { CodeIntelDiagnostic, CodeIntelSignature } from '@shared/code-intel';
 import { activeParameter, completionDetail, intelFindings } from '../../src/renderer/src/lib/code-intel';
 
-const diag = (span: CodeIntelDiagnostic['span'], severity: CodeIntelDiagnostic['severity'] = 'error'): CodeIntelDiagnostic => ({
+const diag = (
+  span: CodeIntelDiagnostic['span'],
+  severity: CodeIntelDiagnostic['severity'] = 'error',
+  message = 'm'
+): CodeIntelDiagnostic => ({
   span,
-  message: 'm',
+  message,
   severity,
   code: 1
 });
@@ -22,8 +26,14 @@ describe('the code editor’s TypeScript diagnostics', () => {
     // Past the end (the text grew shorter since): kept inside it.
     expect(intelFindings(doc, [diag({ start: 20, length: 50 })])[0]).toMatchObject({ from: 20, to: doc.length });
     expect(intelFindings(doc, [diag({ start: 500, length: 2 })])[0]).toMatchObject({ from: doc.length, to: doc.length });
-    // A point (a missing bracket at the end) stays a point.
+    // A point (a missing bracket at the end, or a missing comma inside) stays a point.
     expect(intelFindings(doc, [diag({ start: doc.length, length: 0 })])[0]).toMatchObject({ from: doc.length, to: doc.length });
+    expect(intelFindings(doc, [diag({ start: 3, length: 0 })])[0]).toMatchObject({ from: 3, to: 3 });
+    // Each keeps its own message.
+    expect(intelFindings(doc, [diag({ start: 0, length: 1 }, 'error', 'one'), diag({ start: 2, length: 1 }, 'warning', 'two')])).toEqual([
+      { from: 0, to: 1, message: 'one', severity: 'error' },
+      { from: 2, to: 3, message: 'two', severity: 'warning' }
+    ]);
   });
 
   it('puts a problem with the whole file at its start, and leaves suggestions and messages out', () => {
@@ -59,6 +69,7 @@ describe('the code editor’s signature help', () => {
     // The overload TypeScript chose, kept in range.
     expect(activeParameter(sig(0, false, 1)).item.label).toBe('f(): void');
     expect(activeParameter(sig(0, false, 7)).item.label).toBe('f(): void');
+    expect(activeParameter(sig(0, false, -1)).item.label).toBe('f(a: number, ...b: string[]): void');
   });
 });
 
@@ -67,5 +78,6 @@ describe('the code editor’s completions', () => {
     expect(completionDetail({ kind: 'local var' })).toBe('variable');
     expect(completionDetail({ kind: 'method', kindModifiers: 'public,deprecated' })).toBe('method, deprecated');
     expect(completionDetail({ kind: 'const', kindModifiers: 'export' })).toBe('const');
+    expect(completionDetail({ kind: 'function', kindModifiers: 'deprecated' })).toBe('function, deprecated');
   });
 });
