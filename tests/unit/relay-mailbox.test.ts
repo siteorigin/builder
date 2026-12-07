@@ -27,6 +27,7 @@ import {
   MAX_WATCH_SOCKETS,
   WATCH_PING,
   WATCH_PONG,
+  UNCLAIMED_LINK_MS,
   type MailboxOperation,
   type MailboxRoute,
   type Principal,
@@ -496,11 +497,10 @@ describe('the owner’s view of its links (#4344)', () => {
     const { writer, editor } = mailbox.world;
     const ids = [writer.scope.grantId, editor.scope.grantId];
     const link = await mailbox.register('writer');
-    // One it never saw is left out.
-    expect(await mailbox.as('owner', 'grants/status', { grantIds: ids })).toMatchObject({
-      status: 200,
-      body: { grants: [{ grantId: writer.scope.grantId, generation: 1, state: 'unclaimed', expiresAt: writer.scope.expiresAt }] }
-    });
+    // One it never saw is left out. An unclaimed link lasts a day at most, whatever the grant's own deadline.
+    const before = await mailbox.as('owner', 'grants/status', { grantIds: ids });
+    expect(before).toMatchObject({ status: 200, body: { grants: [{ grantId: writer.scope.grantId, generation: 1, state: 'unclaimed' }] } });
+    expect(before.body.grants[0].expiresAt).toBeLessThanOrEqual(Date.now() + UNCLAIMED_LINK_MS);
     expect((await mailbox.claim(link.fragment)).status).toBe(201);
     const client = createMailboxClient({
       relay: ORIGIN,
