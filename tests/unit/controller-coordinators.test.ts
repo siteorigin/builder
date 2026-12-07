@@ -261,6 +261,24 @@ const COORDINATORS: Array<{ file: string; cls: string; field: string; delegated:
     cls: 'SourceCoordinator',
     field: 'sources',
     delegated: ['readRecordFile', 'exportCollectionCsv', 'syncSource', 'testSource', 'saveSource', 'agentSources']
+  },
+  {
+    file: 'src/main/controller/media-hosts.ts',
+    cls: 'MediaHostCoordinator',
+    field: 'media',
+    delegated: [
+      'mediaHosts',
+      'mediaHostDiscover',
+      'mediaHostCancel',
+      'mediaHostSave',
+      'mediaHostRemove',
+      'mediaHostList',
+      'mediaHostCreateFolder',
+      'mediaHostUpload',
+      'mediaHostReplace',
+      'mediaHostRename',
+      'mediaHostDelete'
+    ]
   }
 ];
 const CONTROLLER = 'src/main/controller.ts';

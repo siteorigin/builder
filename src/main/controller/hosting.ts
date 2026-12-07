@@ -414,7 +414,11 @@ export class HostingPublishing {
 
   /** Every hosting token and web server credential the user saved: what no target's name or address may hold. */
   async hostingSecretValues(): Promise<string[]> {
-    return [...(await this.hostingCredentials.values()), ...(await this.webServerCredentials.values())];
+    return [
+      ...(await this.hostingCredentials.values()),
+      ...(await this.webServerCredentials.values()),
+      ...(await this.peers.media.hosts.values())
+    ];
   }
 
   /** The publish to a host under way, one at a time: its ID, how to call it off, and whether it is being recorded. */

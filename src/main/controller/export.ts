@@ -1649,7 +1649,8 @@ export class ExportCoordinator {
           ...(await keyValues()),
           ...(await this.git.remoteCredentials.values()),
           ...(await this.hosting.hostingCredentials.values()),
-          ...(await this.hosting.webServerCredentials.values())
+          ...(await this.hosting.webServerCredentials.values()),
+          ...(await this.peers.media.hosts.values())
         ]
       };
     } catch (e) {

@@ -4312,6 +4312,8 @@ export class ProjectLifecycle {
     for (const b of this.peers.hosting.webServerSaves) b.abort();
     // Nor a change to its app's variables (#3342): one sent already is left to the server.
     for (const b of this.peers.hosting.webServerEnvRuns) b.abort();
+    // Nor anything sent to or asked of a media host (#4643); what discovery found for this opening goes with it.
+    this.peers.media.closing(this.workspaceKey);
     // The opening a picture of its page under way belongs to (#1766), until the close lets it go below.
     this.keptClosing = this.workspaceKey;
     // A new project's page standing in goes at once (#3832): its picture under way is called off before the hidden
