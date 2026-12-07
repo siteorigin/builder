@@ -33,7 +33,7 @@ export function headerHiddenProps(state: ProjectState, def: ComponentDefinition 
 }
 
 /** Said in the logo's card in place of its description while the site name shows beside it (headerLogoBesideName). */
-export const LOGO_BESIDE_NAME_NOTE =
+const LOGO_BESIDE_NAME_NOTE =
   'Screen readers skip the logo beside the site name, which already names the link, so it needs no description. Shown alone, it needs one.';
 
 /**
@@ -49,4 +49,18 @@ export function headerLogoBesideName(state: ProjectState, def: ComponentDefiniti
   const given = (key: string): unknown => (Object.hasOwn(props, key) ? props[key] : undefined) ?? def.properties[key]?.default;
   const name = given('siteName');
   return given('showSiteName') === true && typeof name === 'string' && !!name.trim() && showsPicture(state, given('logo'));
+}
+
+/**
+ * For a placement's field `prop`, why a picture it would be given needs no description (LOGO_BESIDE_NAME_NOTE): the
+ * header's logo beside the site name. Undefined for every other field, for the Inspector's image card (ImageEditor).
+ */
+export function logoUndescribed(
+  state: ProjectState,
+  def: ComponentDefinition | undefined,
+  props: Record<string, unknown>,
+  prop: string
+): ((logo: unknown) => string | undefined) | undefined {
+  if (prop !== 'logo' || def?.componentId !== 'shell.header') return undefined;
+  return (logo) => (headerLogoBesideName(state, def, { ...props, logo }) ? LOGO_BESIDE_NAME_NOTE : undefined);
 }

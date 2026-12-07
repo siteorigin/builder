@@ -3,7 +3,7 @@ import { Fragment } from 'react';
 import type { ProjectState, ComponentDefinition, InstanceNode, OwnerRef } from '@shared/types';
 import { isStateRef, isBinding } from '@shared/types';
 import { contentHiddenProps } from '@shared/hidden-fields';
-import { headerLogoBesideName, LOGO_BESIDE_NAME_NOTE } from '@shared/header-logo';
+import { logoUndescribed } from '@shared/header-logo';
 import { sectionHiddenAxesInDesign } from '@shared/section-position';
 import { listsEntries, entryQuery } from '@shared/entry-feed';
 import { formServiceSetup, TURNSTILE_PROP, siteKeyTooLong } from '@shared/form-contract';
@@ -178,7 +178,7 @@ export function NestedInputs({
                     ) : undefined
                   }
                   value={raw ?? schema.default}
-                  undescribed={key === 'logo' && headerLogoBesideName(state, placedDef, node.props) ? LOGO_BESIDE_NAME_NOTE : undefined}
+                  undescribed={logoUndescribed(state, placedDef, node.props, key)}
                   onChange={(v, edit) =>
                     void claim(key, {}, () =>
                       applyWith(

@@ -9,6 +9,7 @@ import { videoAssetId } from '@shared/video';
 import { isAudioMime, audioFormat } from '@shared/audio-files';
 import { audioAssetId } from '@shared/audio';
 import { imageUses, chosenUses } from './image-uses';
+import { besideNamePlace } from './alt-review';
 import { fail } from './tree';
 import { clone } from './install';
 import { isSvgIconAsset, assetIconValue } from '@shared/asset-icons';
@@ -189,6 +190,8 @@ export function assetReplace(state: ProjectState, op: Op<'asset.replace'>): OpRe
     if (op.keepAlt || v.decorative) continue;
     const alt = typeof v.alt === 'string' ? v.alt.trim() : '';
     if (alt === was) v.alt = now;
+    // A header's logo beside the site name describes nothing (#4081): its description follows, and is not listed.
+    if (besideNamePlace(state, u.place)) continue;
     // A use left with no description at all is listed too, however it came to have none.
     if (!(alt === was ? now : alt)) altReview.push({ ...u.place, reason: 'missing', alt: typeof v.alt === 'string' ? v.alt : '' });
     else if (alt !== was && alt !== now) altReview.push({ ...u.place, reason: 'custom', alt: v.alt });
@@ -302,7 +305,7 @@ export function assetRelink(state: ProjectState, op: Op<'asset.relink'>): OpResu
   const altReview: AltReview[] = [];
   for (const u of imageUses(state, op.assetId)) {
     const v = u.value;
-    if (!u.place || !v || u.background || v.decorative) continue;
+    if (!u.place || !v || u.background || v.decorative || besideNamePlace(state, u.place)) continue;
     const alt = typeof v.alt === 'string' ? v.alt : '';
     altReview.push({ ...u.place, reason: alt.trim() ? 'custom' : 'missing', alt });
   }

@@ -192,7 +192,7 @@ describe.skipIf(!browserInstalled)(
 
     it('says why a picture needs no description in place of it and the switch, and keeps both for when it does (#4081)', async () => {
       const why = 'Beside the site name, it needs no description.';
-      await page.evaluate(`window.give({ undescribed: ${JSON.stringify(why)} })`);
+      await page.evaluate(`window.give({ undescribed: () => ${JSON.stringify(why)} })`);
       await expect.poll(() => page.getByText(why).count()).toBe(1);
       expect(await description().count()).toBe(0);
       expect(await decorative().count()).toBe(0);
@@ -316,6 +316,27 @@ describe.skipIf(!browserInstalled)(
       delete state.assets.assets[HERO].altSuggestion;
       await replaceWithOwn({ assetId: HERO, alt: SAMPLE }, state);
       expect((await settled()).alt).toBe('');
+    });
+
+    it('asks nothing of a kept description while the new picture needs none, and flags it once it does (#4081)', async () => {
+      // A logo removed beside the site name keeps its description, shown while there is no picture.
+      await mount({ assetId: null, alt: 'Our waiting room' });
+      const why = 'Beside the site name, it needs no description.';
+      await page.evaluate(`window.give({ undescribed: (v) => (v.assetId ? ${JSON.stringify(why)} : undefined) })`);
+      expect(await page.getByRole('textbox', { name: 'Image description' }).inputValue()).toBe('Our waiting room');
+      await page.getByRole('button', { name: 'Choose image…', exact: true }).click();
+      await page
+        .locator('.insp-image-pop [role="option"]', { hasText: 'Our clinic' })
+        .or(page.getByRole('option', { name: /^Our clinic/ }))
+        .first()
+        .click();
+      await expect.poll(settled).toEqual({ assetId: 'own', alt: 'Our waiting room' });
+      await expect.poll(() => page.getByText(why).count()).toBe(1);
+      expect(await kept().count()).toBe(0);
+      expect(await page.getByText(/kept from the previous image/).count()).toBe(0);
+      // Shown alone, it needs its description, and the one kept is flagged to be checked.
+      await page.evaluate('window.give({})');
+      await expect.poll(() => kept().count()).toBeGreaterThan(0);
     });
 
     it('keeps a description the author wrote, flagged to be checked', async () => {
