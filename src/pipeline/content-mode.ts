@@ -248,9 +248,12 @@ function operationProblem(
     case 'task.move':
     case 'task.remove':
     case 'task.clearCompleted':
-    // The site's author profiles (#4325) are its writers' words and pictures, as its posts are.
+      return null;
+    // The site's author profiles (#4325) are its writers' words and pictures, as its posts are; a record of where one
+    // was imported from is the site's setup, as an entry's is.
     case 'author.create':
     case 'author.update':
+      return op.imported !== undefined ? STRUCTURE : null;
     case 'author.remove':
       return null;
     case 'asset.add':

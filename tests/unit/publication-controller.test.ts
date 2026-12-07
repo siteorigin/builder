@@ -202,8 +202,12 @@ describe('preparing a publication', { timeout: 30_000 }, () => {
     expect(published.paths.has('siteorigin/authors.json')).toBe(true);
     expect(published.text).toContain('Ana Ruiz');
     // The portrait's record and its file go together: the directory never names a picture the publication lacks.
-    expect(published.paths.has('static/assets/ana-44444444.svg')).toBe(true);
-    expect([...published.blobs.values()]).toContain(PORTRAIT_SVG);
+    const site = temp('published');
+    await checkout(repo, (await repo.listCommits(PUBLISH_BRANCH, 1))[0].oid, site);
+    const avatar = JSON.parse(readFileSync(join(site, 'siteorigin/authors.json'), 'utf8')).authors.au_aaaa1111.avatar;
+    const record = JSON.parse(readFileSync(join(site, 'siteorigin/assets.json'), 'utf8')).assets[avatar];
+    expect(record).toMatchObject({ id: 'ana', kind: 'image', file: 'static/assets/ana-44444444.svg' });
+    expect(readFileSync(join(site, record.file), 'utf8')).toBe(PORTRAIT_SVG);
   });
 
   it('leaves a deleted draft page and its picture, saved in a version first, unreachable from the publication', async () => {

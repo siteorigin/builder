@@ -250,7 +250,8 @@ function portraitFiles(state: ProjectState): Set<string> {
   const out = new Set<string>();
   for (const id of authorAvatarIds(state)) {
     const a = Object.hasOwn(state.assets.assets, id) ? state.assets.assets[id] : undefined;
-    if (a) for (const f of [a.file, ...(a.variants ?? []).map((v) => v.file)]) out.add(f);
+    // Only a picture is a portrait: a record of another kind named there (a hand edit) keeps no file of its own.
+    if (a?.kind === 'image') for (const f of [a.file, ...(a.variants ?? []).map((v) => v.file)]) out.add(f);
   }
   return out;
 }

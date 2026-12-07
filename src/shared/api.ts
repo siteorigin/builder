@@ -575,6 +575,8 @@ export interface VersionReview {
   library: boolean;
   /** The project's to-do list changes: the version holds other tasks, or none (#1927). */
   tasks: boolean;
+  /** The site's author directory changes: the version holds other author profiles, or none (#4325). */
+  authors: boolean;
   /** A document none of the other fields names changes: the review still says so, never an empty list (#2281). */
   other: boolean;
   /** Any of the project's documents change, so the restore is a History step that Undo takes back (#1947); otherwise it puts back files only. */

@@ -33,6 +33,8 @@ const { publicationState } = await import('../../src/main/publication');
 const { liveSnapshot } = await import('../../src/shared/live/snapshot');
 const { canEditOperation, checkEditBatch } = await import('../../src/shared/live/capabilities');
 const { imageUseRows } = await import('../../src/renderer/src/lib/asset-uses');
+const { describeReview } = await import('../../src/renderer/src/lib/versions');
+const { contentModeRefusal } = await import('@pipeline/content-mode');
 
 const dirs: string[] = [];
 const temp = (name: string) => {
@@ -94,6 +96,8 @@ describe('the author operations', () => {
     for (const slug of ['', 'ana/ruiz', '/ana/', 'Ana', '..', 'ana ruiz', 'con', 'x'.repeat(61)])
       expect(validateOperation(create(A, 'Ana', { slug })).ok, slug).toBe(false);
     expect(validateOperation(create(A, 'Ana', { role: 'Editor\nin chief' })).ok).toBe(false);
+    expect(validateOperation(create(A, 'Ana', { role: 'x'.repeat(TEXT_LIMITS.authorRole) })).ok).toBe(true);
+    expect(validateOperation(create(A, 'Ana', { role: 'x'.repeat(TEXT_LIMITS.authorRole + 1) })).ok).toBe(false);
     expect(validateOperation(create(A, 'Ana', { bio: 'Line one.\nLine two.' })).ok).toBe(true);
     expect(validateOperation(create(A, 'Ana', { bio: 'x'.repeat(TEXT_LIMITS.authorBio + 1) })).ok).toBe(false);
     expect(validateOperation(create(A, 'Ana', { sameAs: Array.from({ length: 21 }, (_, i) => `https://x.example/${i}`) })).ok).toBe(false);
@@ -104,6 +108,11 @@ describe('the author operations', () => {
       { kind: 'wordpress', site: 'https://old.example', authorId: 'ana' },
       { kind: 'wordpress', site: 'ftp://old.example', authorId: '7' },
       { kind: 'wordpress', site: 'https://old.example/?p=1', authorId: '7' },
+      { kind: 'wordpress', site: 'https://old.example/blog#top', authorId: '7' },
+      // A site key carries no credential, nor anything but its origin and installation path as an import writes them.
+      { kind: 'wordpress', site: 'https://editor:demo-pass@old.example/blog', authorId: '7' },
+      { kind: 'wordpress', site: 'https://editor@old.example', authorId: '7' },
+      { kind: 'wordpress', site: 'https://old.example/blog/', authorId: '7' },
       { kind: 'markdown', site: 'https://old.example', authorId: '7' },
       { kind: 'wordpress', site: 'https://old.example', authorId: '7', password: 'hunter2' }
     ])
@@ -156,6 +165,16 @@ describe('the author operations', () => {
     expect(minted.state.authors?.authors[id]).toEqual({ id, name: 'Ana Ruiz', slug: 'ana-ruiz-2', retired: false });
     // A name with no letters an address spells still gets one.
     expect(apply(s, [create(B, '株式会社')]).authors?.authors[B].slug).toBe('author');
+    // A name that would be a reserved device name on Windows is numbered past it, so the directory always reads back.
+    const con = apply(s, [create(B, 'Con')]);
+    expect(con.authors?.authors[B].slug).toBe('con-2');
+    expect(authorsDocProblem(con.authors)).toBeNull();
+    // Each create without an ID makes another.
+    const twice = applyOperations(r.state, [
+      { type: 'author.create', name: 'Ben' },
+      { type: 'author.create', name: 'Cy' }
+    ]);
+    expect(new Set(twice.results.map((x) => x.authorId)).size).toBe(2);
     // Nothing else in the project changes, and the state given is never changed.
     expect(s.authors).toBeUndefined();
     const { authors: _authors, ...rest } = r.state;
@@ -183,8 +202,9 @@ describe('the author operations', () => {
       ['ana-ruiz', null],
       ['ana', 'a_cat']
     ]);
-    // Its own slug in another case is no clash.
+    // Its own slug again is no clash; another author's is.
     expect(apply(s, [update(A, { slug: 'ana' })]).authors?.authors[A].slug).toBe('ana');
+    expect(() => apply(batch, [update(A, { slug: 'ana' })])).toThrow(/already Ana Bell’s/);
   });
 
   it('change only the fields given, take one away with null or empty, retire and restore, and remove the last into no directory', () => {
@@ -199,6 +219,7 @@ describe('the author operations', () => {
       }),
       create(B, 'Ben Ong')
     ]);
+    expect(s.authors?.authors[A].imported).toEqual({ kind: 'wordpress', site: 'https://old.example', authorId: '7' });
     const renamed = apply(s, [update(A, { name: 'Ana Ruiz-Bell', retired: true })]);
     expect(renamed.authors?.authors[A]).toEqual({ ...s.authors!.authors[A], name: 'Ana Ruiz-Bell', retired: true });
     expect(renamed.authors?.authors[B]).toEqual(s.authors?.authors[B]);
@@ -215,6 +236,7 @@ describe('the author operations', () => {
       for (const op of ['author.create', 'author.update', 'author.remove']) expect(canEditOperation(role, op), `${role} ${op}`).toBe(false);
       expect(checkEditBatch(role, { operations: [create(A, 'From a guest')] }).ok).toBe(false);
       expect(checkEditBatch(role, { operations: [update(A, { bio: 'From a guest' })] }).ok).toBe(false);
+      expect(checkEditBatch(role, { operations: [{ type: 'author.remove', authorId: A }] }).ok).toBe(false);
     }
   });
 });
@@ -233,7 +255,18 @@ describe('the author directory on disk', () => {
     expect(snapshotPlace(AUTHORS_FILE)).toMatchObject({ kind: 'tree' });
     expect(isPrivateProjectFile('/p', join('/p', 'siteorigin', 'authors.json'))).toBe(false);
     expect(stateToDocs(withLibrary()).has(AUTHORS_FILE)).toBe(false);
-    const s = apply(withLibrary(), [create(A, 'Ana Ruiz', { avatar: 'a_ana', sameAs: ['https://social.example/@ana'] }), create(B, 'Ben')]);
+    const s = apply(withLibrary(), [
+      create(A, 'Ana Ruiz', {
+        role: 'Editor',
+        bio: 'Writes about glaze.\nAnd kilns.',
+        avatar: 'a_ana',
+        url: 'https://ana.example/',
+        sameAs: ['https://social.example/@ana'],
+        retired: true,
+        imported: { kind: 'wordpress', site: 'https://old.example/blog', authorId: '7' }
+      }),
+      create(B, 'Ben')
+    ]);
     const docs = stateToDocs(s);
     expect(JSON.parse(docs.get(AUTHORS_FILE)!)).toEqual(s.authors);
     const dir = temp('disk');
@@ -261,6 +294,9 @@ describe('the author directory on disk', () => {
       [doc({ [A]: { ...ana, retired: 'no' } }), /authors\.au_aaaa1111\.retired/],
       [doc({ [A]: { ...ana, url: 'not an address' } }), /authors\.au_aaaa1111\.url/],
       [doc({ [A]: { ...ana, sameAs: [] } }), /authors\.au_aaaa1111\.sameAs/],
+      [doc({ [A]: { ...ana, sameAs: [''] } }), /authors\.au_aaaa1111\.sameAs\.0/],
+      [doc({ [A]: { ...ana, url: '' } }), /authors\.au_aaaa1111\.url/],
+      [doc({ [A]: { ...ana, imported: { kind: 'wordpress', site: 'https://editor:pw@old.example', authorId: '7' } } }), /imported\.site/],
       [doc({ [A]: { ...ana, role: '' } }), /An empty role is left out/],
       [doc({ [A]: { ...ana, password: 'hunter2' } }), /is not an author directory/],
       [doc({ [A]: { ...ana, imported: { kind: 'wordpress', site: 'https://old.example', authorId: '7', token: 'x' } } }), /imported/]
@@ -324,6 +360,14 @@ describe('the author directory in a project session', () => {
     expect(await s.captureExported('Exported')).toEqual({ changed: AUTHORS_FILE });
     expect((await s.reloadFromDisk()).ok).toBe(true);
     expect(s.state.authors?.authors[A].name).toBe('Written by hand');
+    // And an edit outside the app of a directory the project already has.
+    writeFileSync(
+      join(dir, AUTHORS_FILE),
+      JSON.stringify({ schemaVersion: SCHEMA_VERSION, authors: { [A]: { id: A, name: 'Edited by hand', slug: 'hand', retired: true } } })
+    );
+    expect(await s.captureExported('Exported')).toEqual({ changed: AUTHORS_FILE });
+    expect((await s.reloadFromDisk()).ok).toBe(true);
+    expect(s.state.authors?.authors[A]).toMatchObject({ name: 'Edited by hand', retired: true });
     await s.close();
   });
 
@@ -346,11 +390,37 @@ describe('the author directory in a project session', () => {
     await s.close();
     const again = await ProjectSession.open(dir, 'test');
     expect(again.state.authors?.authors[A].avatar).toBe('a_ana');
-    // And restoring the later version brings it back too.
+    // Taken away again, a restore of the later version brings the directory back where the project has none.
+    const none = (await again.reviewVersion(before.id!)).review!;
+    expect(none.authors).toBe(true);
+    expect(describeReview(none)).toContain('Replaces the site’s author profiles with the ones it saved');
+    expect((await again.restoreVersion(before.id!, none.revision)).ok).toBe(true);
+    expect(onDisk(dir)).toBeNull();
     const back = (await again.reviewVersion(after.id!)).review!;
+    expect(back).toMatchObject({ authors: true, other: false, site: false });
     expect((await again.restoreVersion(after.id!, back.revision)).ok).toBe(true);
+    expect(again.state.authors?.authors[A]).toMatchObject({ name: 'Ana Ruiz', avatar: 'a_ana' });
     expect(onDisk(dir)?.authors[A].name).toBe('Ana Ruiz');
     await again.close();
+  });
+
+  it('is changed by no AI run: the assistant has no author tools yet', async () => {
+    const { dir, s } = await session();
+    expect((await s.apply({ operations: [create(A, 'Ana Ruiz')] }, { label: 'Add author' })).ok).toBe(true);
+    for (const ops of [
+      [create(B, 'Written by a model')],
+      [update(A, { bio: 'Rewritten by a model' })],
+      [{ type: 'author.remove', authorId: A }],
+      [{ type: 'site.update', name: 'Elsewhere' }, update(A, { role: 'Slipped in' })]
+    ] as EditOperation[][]) {
+      const r = await s.apply({ operations: ops }, { label: 'AI', source: 'ai' });
+      expect(r.ok).toBe(false);
+      expect(r.error?.code).toBe('SCOPE_MISMATCH');
+    }
+    expect(s.state.authors?.authors[A]).toEqual({ id: A, name: 'Ana Ruiz', slug: 'ana-ruiz', retired: false });
+    expect(s.state.site.name).toBe('Harbour Pottery');
+    expect(Object.keys(onDisk(dir)!.authors)).toEqual([A]);
+    await s.close();
   });
 });
 
@@ -376,6 +446,10 @@ describe('author portraits in the library', () => {
     ]);
     expect(gone.assets.assets.a_ana).toBeUndefined();
     expect(Object.values(gone.authors!.authors).some((a) => a.avatar)).toBe(false);
+    // One portrait is one use.
+    const once = apply(withLibrary(), [create(A, 'Ana Ruiz', { avatar: 'a_ben' })]);
+    expect(assetUsages(once).a_ben).toBe(1);
+    expect(() => apply(once, [{ type: 'asset.remove', assetId: 'a_ben' }])).toThrow(/used 1 time\b/);
   });
 
   it('are listed where the image is used, each by its author, and replaced everywhere or in one place', () => {
@@ -413,6 +487,23 @@ describe('author portraits in the library', () => {
       validateOperation({ type: 'asset.replace', assetId: 'a_ana', withAssetId: 'a_ben', uses: [{ kind: 'authorAvatar', authorId: 'x' }] })
         .ok
     ).toBe(false);
+    // Both portraits chosen: both change, and the logo stays.
+    const both = apply(s, [
+      {
+        type: 'asset.replace',
+        assetId: 'a_ana',
+        withAssetId: 'a_ben',
+        uses: [
+          { kind: 'authorAvatar', authorId: A },
+          { kind: 'authorAvatar', authorId: B }
+        ]
+      }
+    ]);
+    expect([both.authors?.authors[A].avatar, both.authors?.authors[B].avatar, both.site.identity?.logo]).toEqual([
+      'a_ben',
+      'a_ben',
+      'a_ana'
+    ]);
     // A portrait that changed since it was chosen is not replaced, and nothing else is either.
     expect(() =>
       apply(s, [
@@ -432,6 +523,15 @@ describe('author portraits in the library', () => {
   it('are named by Project health when they show no picture', () => {
     const s = portraits();
     expect(validateState(s).filter((d) => d.site?.startsWith('author:'))).toEqual([]);
+    // One whose image has gone from the library (an AI turn undone on its own that added it, a hand edit).
+    const { a_ana: _gone, ...left } = s.assets.assets;
+    expect(validateState({ ...s, assets: { ...s.assets, assets: left } }).filter((d) => d.site === `author:${B}`)).toEqual([
+      expect.objectContaining({
+        severity: 'error',
+        code: 'ASSET_MISSING',
+        message: expect.stringMatching(/Ben Ong: the author’s portrait names an image/)
+      })
+    ]);
     const broken: ProjectState = {
       ...s,
       authors: { ...s.authors!, authors: { ...s.authors!.authors, [A]: { ...s.authors!.authors[A], avatar: 'a_brochure' } } }
@@ -455,9 +555,28 @@ describe('the author directory beyond the editor', () => {
       []
     );
     expect(shared.state.authors).toEqual(s.authors);
+    // A host path written into a profile is scrubbed from it, as from every other document.
+    const pathed = apply(s, [update(A, { bio: 'Notes in /Users/ana/Clients/harbour/bio.txt' })]);
+    const scrubbed = liveSnapshot(
+      { state: pathed, revision: 1, readOnly: false, aiBusy: false, runtime: 'starting', copyEditable: {}, shipped: {}, diagnostics: [] },
+      ['/Users/ana']
+    );
+    expect(JSON.stringify(scrubbed.state.authors)).not.toContain('/Users/ana');
     const copy = structuredClone(s);
     expect(startFreshSite(copy, 'Second Client')).toBeNull();
     expect(copy.authors).toBeUndefined();
+  });
+
+  it('are a client’s to write in Content mode, all but the record of where one was imported from', () => {
+    const base = apply(withLibrary(), [create(A, 'Ana Ruiz')]);
+    const s: ProjectState = { ...base, manifest: { ...base.manifest, editingMode: 'content' } };
+    expect(
+      contentModeRefusal(s, [create(B, 'Ben Ong', { avatar: 'a_ben' }), update(A, { bio: 'Writes about glaze.', slug: 'ana' })])
+    ).toBeNull();
+    expect(contentModeRefusal(s, [{ type: 'author.remove', authorId: A }])).toBeNull();
+    const imported = { kind: 'wordpress', site: 'https://old.example', authorId: '7' };
+    expect(contentModeRefusal(s, [create(B, 'Ben Ong', { imported })])).toMatchObject({ operationIndex: 0 });
+    expect(contentModeRefusal(s, [update(A, { bio: 'Fine' }), update(A, { imported: null })])).toMatchObject({ operationIndex: 1 });
   });
 
   it('names in History the authors added, removed and changed', () => {
@@ -468,6 +587,11 @@ describe('the author directory beyond the editor', () => {
       { owner: 'Ana Ruiz', property: 'Author profile', change: 'changed' },
       { owner: 'Authors', property: 'Author', change: 'added', after: 'Cy Park' },
       { owner: 'Authors', property: 'Author', change: 'removed', before: 'Ben Ong' }
+    ]);
+    // A profile stored with its fields in another order is the same profile.
+    const reordered = { ...was, authors: { ...was.authors, [B]: { retired: false, slug: 'ben-ong', name: 'Ben Ong', id: B } } };
+    expect(docChanges({ path: AUTHORS_FILE, before: was as never, after: reordered as never }, s)).toEqual([
+      { owner: 'Authors', property: 'Author directory', change: 'changed' }
     ]);
   });
 });

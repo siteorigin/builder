@@ -1108,6 +1108,7 @@ export function reviewVersion(session: SavedVersionsHost, id: string): Promise<{
       components: 0,
       library: false,
       tasks: false,
+      authors: false,
       other: false,
       documents: false,
       files: [],
@@ -1160,6 +1161,7 @@ export function reviewVersion(session: SavedVersionsHost, id: string): Promise<{
       else if (p === `${DOC_DIR}/tokens.json` || p === `${DOC_DIR}/theme-lock.json`) review.styles = true;
       else if (p === ASSETS_DOC) review.library = true;
       else if (p === TASKS_FILE) review.tasks = true;
+      else if (p === AUTHORS_FILE) review.authors = true;
       // Any other document still changes, and the review says so rather than list nothing (#2281).
       else review.other = true;
     }

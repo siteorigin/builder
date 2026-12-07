@@ -59,6 +59,19 @@ export const AUTHOR_AVATAR = z.string().max(200);
 export const AUTHOR_URL = z.string().max(IDENTITY_LIMITS.url * 4);
 /** The author's profiles elsewhere; [] for none. */
 export const AUTHOR_SAME_AS = z.array(AUTHOR_URL).max(MAX_AUTHOR_PROFILES, `An author lists at most ${MAX_AUTHOR_PROFILES} profiles.`);
+/**
+ * Whether `site` is a WordPress site's key as an import writes it (wordpressSiteKey): its http(s) origin and installation
+ * path, nothing else. A user name or password, a query or a fragment never reaches the public directory.
+ */
+function isWordpressSiteKey(site: string): boolean {
+  try {
+    const url = new URL(site);
+    return /^https?:$/.test(url.protocol) && !url.username && !url.password && `${url.origin}${url.pathname.replace(/\/+$/, '')}` === site;
+  } catch {
+    return false;
+  }
+}
+
 /** The WordPress user an import made the profile from: the site's key (an http(s) address) and the user's ID there. */
 export const AUTHOR_IMPORTED = z
   .object({
@@ -67,7 +80,7 @@ export const AUTHOR_IMPORTED = z
       .string()
       .min(1)
       .max(400)
-      .refine((s) => /^https?:\/\/[^/?#\s]+(\/[^?#\s]*)?$/i.test(s), 'The site is its http(s) address, with no query or fragment.'),
+      .refine(isWordpressSiteKey, 'The site is its http(s) address and installation path, with no user name, query or fragment.'),
     authorId: z.string().regex(/^\d{1,20}$/, 'A WordPress user ID is a number.')
   })
   .strict();
@@ -82,7 +95,8 @@ const STORED_AUTHOR = z
     slug: AUTHOR_SLUG,
     role: AUTHOR_ROLE.refine((t) => t.trim() !== '', 'An empty role is left out.').optional(),
     bio: AUTHOR_BIO.refine((t) => t.trim() !== '', 'An empty bio is left out.').optional(),
-    avatar: AUTHOR_AVATAR.min(1).optional(),
+    // Any library ID: a replacement writes the ID of the image it puts there, whatever its length.
+    avatar: z.string().min(1).optional(),
     url: STORED_URL.optional(),
     sameAs: z.array(STORED_URL).min(1).max(MAX_AUTHOR_PROFILES).optional(),
     retired: z.boolean(),
@@ -132,14 +146,16 @@ export function authorWithSlug(
 
 /**
  * A slug for a new author called `name` that no other author has: the name as an address (`Jane Doe` is `jane-doe`),
- * numbered when it is taken (`jane-doe-2`), and `author` for a name with no letters an address spells.
+ * numbered when it is taken or is no address part (`jane-doe-2`, `con-2`: Windows keeps `con` for a device), and
+ * `author` for a name with no letters an address spells.
  */
 export function freeAuthorSlug(authors: Readonly<Record<string, AuthorProfile>>, name: string): string {
   const base = slugify(name) || 'author';
-  if (!authorWithSlug(authors, base)) return base;
+  const free = (slug: string) => !validateSegment(slug) && !authorWithSlug(authors, slug);
+  if (free(base)) return base;
   for (let n = 2; ; n++) {
     const next = numberedSlug(base, n);
-    if (!authorWithSlug(authors, next)) return next;
+    if (free(next)) return next;
   }
 }
 

@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { type ComponentDefinition, type ProjectState, SCHEMA_VERSION } from '@shared/types';
 import { type BriefWriteGrant, briefWriteRefusal } from '@shared/brief';
 import { isTaskOp, type TaskWriteGrant, taskWriteRefusal } from '@shared/tasks';
+import { isAuthorOp } from '@shared/authors';
 import { isShopifyOp, type ShopifyWriteGrant } from '@shared/shopify-setup';
 import { shopifyGrantRefusal, unverifiedShopifyBindings } from '@engine/shopify-bindings';
 import { collectionGrantRefusal, type CollectionWriteGrant } from '@shared/collection-grant';
@@ -2075,6 +2076,13 @@ export class ProjectSession extends EventEmitter {
             if (refused)
               return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: refused, recoverable: true } };
           }
+          // The site's author directory (#4325) is changed in the editor alone until the assistant has tools of its own for it.
+          if ((opts.source === 'ai' || opts.runId) && ops.some(isAuthorOp))
+            return {
+              ok: false,
+              revision: this.revision,
+              error: { code: 'SCOPE_MISMATCH', message: 'The site’s author profiles can only be changed in the editor.', recoverable: true }
+            };
           // The handover note is the author's word to whoever the project goes to (#2406): written in the editor alone.
           if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'handover.update'))
             return {

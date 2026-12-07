@@ -375,11 +375,22 @@ export function docChanges(
       new Map(
         Object.values(isObj(d?.authors) ? d.authors : {}).flatMap((x) => (isObj(x) && typeof x.id === 'string' ? [[x.id, x] as const] : []))
       );
+    // A profile is the same whatever order its fields are stored in; a list (its profile links) keeps its order.
+    const sorted = (v: unknown): unknown =>
+      Array.isArray(v)
+        ? v.map(sorted)
+        : isObj(v)
+          ? Object.fromEntries(
+              Object.keys(v)
+                .sort()
+                .map((k) => [k, sorted(v[k])])
+            )
+          : v;
     const [p, q] = [profiles(a), profiles(b)];
     const out: StepChange[] = [];
     for (const [id, x] of q)
       if (!p.has(id)) out.push({ owner: 'Authors', property: 'Author', change: 'added', after: words(x.name) ?? id });
-      else if (JSON.stringify(p.get(id)) !== JSON.stringify(x))
+      else if (JSON.stringify(sorted(p.get(id))) !== JSON.stringify(sorted(x)))
         out.push({ owner: words(x.name) ?? id, property: 'Author profile', change: 'changed' });
     for (const [id, x] of p)
       if (!q.has(id)) out.push({ owner: 'Authors', property: 'Author', change: 'removed', before: words(x.name) ?? id });
