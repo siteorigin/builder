@@ -6365,10 +6365,10 @@ describe('a run limited to one page (#513)', () => {
     // A Pricing page gets its plans, with sample prices the call names and the reply says to replace (#3961).
     for (const req of [site, constrainedSite]) {
       expect(req.system).toContain(
-        'A Pricing page, or a request for prices or plans, gets a plans section (such as pricing.plans) with two or three plans, or the plans the user names when the section holds that many.'
+        'A Pricing page, or a request for prices or plans, gets a plans section (such as pricing.plans) with two or three plans, or as many as the user names if the section holds them.'
       );
       expect(req.system).toContain(
-        'when they gave none, write sample prices that fit the business, name each in samplePrices, and say in your reply that they are sample prices to replace with real ones.'
+        'when there are none, write sample prices that fit the business, name each in samplePrices, and say in your reply that they are sample prices to replace with real ones.'
       );
     }
   });
