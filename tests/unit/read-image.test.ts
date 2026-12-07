@@ -47,7 +47,7 @@ describe('readImage', () => {
       {
         model: 'gpt-6-luna',
         system: '',
-        items: [{ kind: 'user', text: ask.instruction, image: ask.image }],
+        items: [{ kind: 'user', text: ask.instruction, images: [ask.image] }],
         tools: [],
         maxOutputTokens: 4096,
         once: true

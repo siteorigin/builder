@@ -267,7 +267,7 @@ describe('a picture in a request of its own (#4261)', () => {
         tools: [],
         items: [
           { kind: 'user', text: 'Earlier words.' },
-          { kind: 'user', text: ask.instruction, image: ask.image }
+          { kind: 'user', text: ask.instruction, images: [ask.image] }
         ]
       })
     );

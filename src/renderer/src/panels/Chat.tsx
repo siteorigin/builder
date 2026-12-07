@@ -4045,7 +4045,6 @@ export function Chat() {
                   type="button"
                   className="icon-btn sm composer-attach"
                   aria-label="Capture a screenshot of the canvas"
-                  aria-keyshortcuts={api.platform === 'darwin' ? 'Meta+Shift+S' : 'Control+Shift+S'}
                   onClick={() => startRegionCapture()}
                 >
                   <Camera />

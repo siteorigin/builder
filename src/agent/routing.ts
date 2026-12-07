@@ -92,7 +92,8 @@ export const SMALL_ATTACHED_CHARS = 4000;
 
 /**
  * The tier a request starts on, and where it may escalate. Whole-site work, building or rebuilding a component, code,
- * and carrying on what a lower tier left undone go to the frontier model when there is one; a bounded edit of a
+ * carrying on what a lower tier left undone, and a request that shows canvas screenshots (#4538) go to the frontier
+ * model when there is one; a bounded edit of a
  * selection goes to the fine-tuned local model first; anything else to the free hosted tier. A tier that is not
  * available gives way to the next in that order. An edit that starts below the frontier may escalate to it (or, from
  * the local model with no frontier, to the free tier); a question never escalates, since it changes nothing to retry.
