@@ -2056,8 +2056,8 @@ export function accessibilityProblems(
         if (n.kind === 'image') {
           const img = evaluate(n.image, scope) as Partial<ImageValue> | null | undefined;
           // A described picture names the card it is in, and so does what it stands for (said as hidden text when it is
-          // decorative); a decorative picture's own description is never said.
-          names = !!((img && !img.decorative && nameText(img.alt)) || nameText(evaluate(n.fallbackAlt, scope)));
+          // decorative); a decorative picture's own description is never said, nor is the description of an empty slot.
+          names = !!((img && img.assetId && !img.decorative && nameText(img.alt)) || nameText(evaluate(n.fallbackAlt, scope)));
         }
         // A link or button inside a card is a problem of its own (CARD_LINK_INTERACTIVE), and has words of its own.
         if (n.kind === 'link') names = !!(nameText(evaluate(n.label, scope)) || nameText(evaluate(n.ariaLabel, scope)));
