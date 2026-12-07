@@ -24,6 +24,8 @@ const FRAME = `<!doctype html><html><head><style>body{margin:0;padding-top:60px;
   <ul class="so-rich so-rich--bullet" data-so-node="l" data-so-ctx="page:p"><li>Only items</li></ul>
   <p class="so-rich" data-so-node="q" data-so-ctx="page:p">One <strong>paragraph</strong></p>
   <span class="so-rich" data-so-node="n" data-so-ctx="page:p">A line</span>
+  <h2 class="so-rich" data-so-node="t" data-so-ctx="page:p">A title</h2>
+  <section class="so-rich" data-so-node="c" data-so-ctx="page:p"><p>A section's words</p></section>
 </main><script type="module" src="/bridge.js"></script></body></html>`;
 const pages = { pg_about: { id: 'pg_about', route: '/about/' } };
 
@@ -514,6 +516,13 @@ describe.skipIf(!browserInstalled)('the formatting toolbar while rich text is ed
     await expect.poll(rich).toBe(RICH);
     await redo();
     await expect.poll(rich).toMatch(/<\/ul><blockquote>Outro<\/blockquote>$/);
+    // Pressed again, the quote is a paragraph again; Quote once more puts it back.
+    await select('Outro', 1);
+    await button('Quote').click();
+    await expect.poll(rich).toBe(RICH);
+    expect(await button('Quote').getAttribute('aria-pressed')).toBe('false');
+    await button('Quote').click();
+    await expect.poll(rich).toMatch(/<\/ul><blockquote>Outro<\/blockquote>$/);
     await select('Intro', 1);
     await button('Heading 3').click();
     const blocks = await committed();
@@ -561,6 +570,57 @@ describe.skipIf(!browserInstalled)('the formatting toolbar while rich text is ed
     expect(await button('Heading 3').getAttribute('aria-pressed')).toBe('true');
     await undo();
     await expect.poll(rich).toBe('<h3>One</h3><p>Two</p><h3>Three</h3>');
+    await redo();
+    await expect.poll(rich).toBe('<h3>One</h3><h3>Two</h3><h3>Three</h3>');
+    // Every block a subheading: pressed, and pressed again they are all paragraphs, the same words still selected.
+    await frame.evaluate(`(() => {
+      const el = document.querySelector('[data-so-node="r"]');
+      const r = document.createRange();
+      r.setStart(el.querySelector('h3').firstChild, 1);
+      r.setEnd(el.querySelectorAll('h3')[2].firstChild, 2);
+      getSelection().removeAllRanges();
+      getSelection().addRange(r);
+    })()`);
+    await expect.poll(() => button('Heading 3').getAttribute('aria-pressed')).toBe('true');
+    await button('Heading 3').click();
+    await expect.poll(rich).toBe('<p>One</p><p>Two</p><p>Three</p>');
+    expect(await frame.evaluate(`getSelection().toString()`)).toBe('ne\nTwo\nTh');
+    // Paragraphs made quotes stay a quote each, never one quote of lines.
+    await frame.evaluate(`(() => {
+      const el = document.querySelector('[data-so-node="r"]');
+      const r = document.createRange();
+      r.setStart(el.querySelector('p').firstChild, 1);
+      r.setEnd(el.querySelectorAll('p')[1].firstChild, 1);
+      getSelection().removeAllRanges();
+      getSelection().addRange(r);
+    })()`);
+    await expect.poll(() => button('Quote').getAttribute('aria-pressed')).toBe('false');
+    await button('Quote').click();
+    await expect.poll(rich).toBe('<blockquote>One</blockquote><blockquote>Two</blockquote><p>Three</p>');
+    expect(await button('Quote').getAttribute('aria-pressed')).toBe('true');
+    expect(await committed()).toEqual([
+      { type: 'blockquote', spans: [{ text: 'One' }] },
+      { type: 'blockquote', spans: [{ text: 'Two' }] },
+      { type: 'p', spans: [{ text: 'Three' }] }
+    ]);
+  });
+
+  it('shows the block the caret is in as Edit text leaves it, at the end of the text', async () => {
+    await setRich('<p>First</p><h3>Last heading</h3>');
+    await beginEdit('r');
+    await expect.poll(() => button('Heading 3').getAttribute('aria-pressed')).toBe('true');
+    await button('Heading 3').click();
+    await expect.poll(rich).toBe('<p>First</p><p>Last heading</p>');
+  });
+
+  it('takes a quote inside a quote off until the words are no longer quoted', async () => {
+    await setRich('<blockquote><blockquote>Deep words</blockquote></blockquote>');
+    await beginEdit('r');
+    await select('Deep', 1);
+    expect(await button('Quote').getAttribute('aria-pressed')).toBe('true');
+    await button('Quote').click();
+    await expect.poll(() => button('Quote').getAttribute('aria-pressed')).toBe('false');
+    expect(await committed()).toEqual([{ type: 'p', spans: [{ text: 'Deep words' }] }]);
   });
 
   it('offers no subheading or quote for words in a list', async () => {
@@ -571,6 +631,8 @@ describe.skipIf(!browserInstalled)('the formatting toolbar while rich text is ed
       expect(await button(name).getAttribute('aria-pressed')).toBe('false');
     }
     await button('Heading 3').click({ force: true });
+    await button('Heading 4').click({ force: true });
+    await button('Quote').click({ force: true });
     expect(await rich()).toBe(RICH);
     // A selection from a paragraph into the list is in the list too.
     await frame.evaluate(`(() => {
@@ -586,10 +648,26 @@ describe.skipIf(!browserInstalled)('the formatting toolbar while rich text is ed
     expect(await rich()).toBe(RICH);
     await select('Outro', 1);
     await expect.poll(() => button('Quote').getAttribute('aria-disabled')).toBeNull();
+    // An empty item between selected words is in the list too.
+    await post('commitTextEdit', {});
+    await setRich('<p>Before</p><ul class="so-rich--bullet"><li><br></li></ul><p>After</p>');
+    await beginEdit('r');
+    await frame.evaluate(`(() => {
+      const el = document.querySelector('[data-so-node="r"]');
+      const r = document.createRange();
+      r.setStart(el.querySelector('p').firstChild, 2);
+      r.setEnd(el.querySelectorAll('p')[1].firstChild, 2);
+      getSelection().removeAllRanges();
+      getSelection().addRange(r);
+    })()`);
+    await expect.poll(() => button('Heading 3').getAttribute('aria-disabled')).toBe('true');
   });
 
-  it('shows no subheading or quote where the text is a list, a paragraph or a line of its own', async () => {
-    for (const node of ['l', 'q', 'n']) {
+  it('shows no subheading or quote where the text is a list, a paragraph, a heading or a line of its own', async () => {
+    await beginEdit('c');
+    await expect.poll(() => button('Heading 3').count()).toBe(1);
+    await post('commitTextEdit', {});
+    for (const node of ['l', 'q', 'n', 't']) {
       await beginEdit(node);
       await expect.poll(() => toolbar().count()).toBe(1);
       expect(await button('Bold').count()).toBe(1);

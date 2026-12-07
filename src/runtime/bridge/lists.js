@@ -83,7 +83,7 @@ export function toggleList(cmd) {
   else s.setBaseAndExtent(start.startContainer, start.startOffset, end.startContainer, end.startOffset);
 }
 /** Characters from the start of `el` to a point inside it. */
-function offsetIn(el, node, offset) {
+export function offsetIn(el, node, offset) {
   const r = document.createRange();
   r.selectNodeContents(el);
   r.setEnd(node, offset);
@@ -92,7 +92,7 @@ function offsetIn(el, node, offset) {
   return part.textContent.length + part.querySelectorAll('br').length;
 }
 /** A caret `n` characters into `el` (a line break counting as one, as offsetIn counts them), or at its end. */
-function caretAt(el, n) {
+export function caretAt(el, n) {
   const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
     acceptNode: (x) => (x.nodeType === 3 || x.tagName === 'BR' ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP)
   });
