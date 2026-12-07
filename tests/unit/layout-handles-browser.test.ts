@@ -8,7 +8,7 @@ import { existsSync } from 'node:fs';
 import { chromium, type Page } from 'playwright';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { gutters } from '../../src/renderer/src/lib/layout-drag';
-import { layoutOf } from '../../src/renderer/src/lib/payload';
+import { layoutOf, spacingOf } from '../../src/renderer/src/lib/payload';
 import { bridge } from './bridge-script';
 
 const browserInstalled = existsSync(chromium.executablePath());
@@ -46,6 +46,8 @@ html > :not(head):not(body){max-width:300px;padding:7px}
 <div id="tall" data-so-ctx="page:p" data-so-node="tall"><i>a</i><i>b</i></div>
 <div id="half" data-so-ctx="page:p" data-so-node="half"><i>a</i><i>b</i></div>
 <div id="hole" data-so-ctx="page:p" data-so-node="hole"><i>a</i><i>b</i><i>c</i></div>
+<h2 data-so-ctx="page:p" data-so-node="head" style="margin:0 0 8px">Title</h2>
+<!-- an anchor --><p data-so-ctx="page:p" data-so-node="lead" style="margin:24px 0 0">Text</p>
 </div><script type="module" src="/bridge.js"></script></body></html>`;
 
 const HOST = `<!doctype html><title>host</title>
@@ -102,6 +104,18 @@ describe.skipIf(!browserInstalled)('the page’s side of the layout handles', ()
     await send('spacingPreview', { drag: 'd', clear: true });
     await inFrame(`doc.getElementById('site').textContent = '';`);
     await send('mode', { mode: 'edit' });
+  });
+
+  it('reports a selected margin that collapses into a larger one, naming the box whose margin wins (#4513)', async () => {
+    await send('track', { selected: sel('head'), hovered: null });
+    const report = (await lastReply('rects')).spacing;
+    expect(report.margin).toMatchObject({ top: 0, bottom: 8 });
+    expect(spacingOf(report)?.collapse).toEqual({ bottom: { px: 24, side: 'top', relation: 'next', desc: sel('lead') } });
+    // The margin that wins is drawn as it is; and a box whose margins meet nothing larger reports none.
+    await send('track', { selected: sel('lead'), hovered: null });
+    expect((await lastReply('rects')).spacing).not.toHaveProperty('collapse');
+    await send('track', { selected: sel('grid'), hovered: null });
+    expect((await lastReply('rects')).spacing).not.toHaveProperty('collapse');
   });
 
   it('reports a selected grid’s columns, gaps and how wide it may be', async () => {

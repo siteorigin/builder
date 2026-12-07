@@ -7,6 +7,7 @@ import { bridge } from './state.js';
 import { anchorOf, emptyArea, findAll, headerBoxes, rectOf, sameDesc, selectedTexts, send } from './dom.js';
 import { placeGhost } from './ghost.js';
 import { layoutReport, spacingOf } from './spacing.js';
+import { marginCollapse } from './collapse.js';
 import { keepInView, sampleSelection } from './keep-in-view.js';
 import { retryScroll, settleShown } from './scroll-to.js';
 import { placeReveal, reconcileReveal, revealRoots } from './reveal.js';
@@ -144,9 +145,11 @@ export function sendRects() {
   const box =
     bridge.mode === 'edit' && first >= 0 && !bridge.selected.part && bridge.selected.slot === undefined ? spacingOf(selEls[first]) : null;
   // Read in the same pass, after the boxes above have brought the page's layout up to date: no further reflow.
+  const collapse = box ? marginCollapse(selEls[first]) : null;
   const spacing = box && {
     ...box,
     layout: layoutReport(selEls[first]),
+    ...(collapse ? { collapse } : {}),
     ctx: bridge.selected.ctx,
     node: bridge.selected.node,
     items: bridge.selected.items || ''

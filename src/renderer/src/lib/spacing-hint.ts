@@ -1,7 +1,7 @@
 import type { ProjectState, ResponsiveScope, StyleValue } from '@shared/types';
 import { CONTAINER_SCOPES } from '@shared/types';
 import { cascadeStyles, pairSidesOverridden } from '@shared/styles';
-import type { FrameSpacing } from './payload';
+import type { CollapseRelation, FrameCollapse, FrameSpacing } from './payload';
 import { customSets, type SpacingBox, type SpacingSide, type SpacingTarget } from './spacing-drag';
 import { targetLayers } from './layout-drag';
 
@@ -128,6 +128,55 @@ export function hintBand(box: Rect, spacing: Pick<FrameSpacing, 'padding' | 'bor
   if (s.side === 'bottom') return { left: box.left + bd.left * z, top: box.top + box.height - bd.bottom * z - p, width: innerW, height: p };
   if (s.side === 'left') return { left: box.left + bd.left * z, top: box.top + bd.top * z, width: p, height: innerH };
   return { left: box.left + box.width - bd.right * z - p, top: box.top + bd.top * z, width: p, height: innerH };
+}
+
+/**
+ * The larger margin a side collapses into (#4513), when it is a vertical margin that does: then the page shows none of
+ * it, and the canvas marks its edge rather than drawing a band as deep as it.
+ */
+export function hintCollapse(spacing: Pick<FrameSpacing, 'collapse'>, s: Pick<HintSide, 'box' | 'side'>): FrameCollapse | null {
+  if (s.box !== 'margin' || (s.side !== 'top' && s.side !== 'bottom')) return null;
+  return spacing.collapse?.[s.side] ?? null;
+}
+
+/** Where a collapsed margin is marked: along the selected border box's edge on its side, with no depth. */
+export function collapseEdge(box: Rect, side: 'top' | 'bottom'): Rect {
+  return { left: box.left, width: box.width, top: side === 'top' ? box.top : box.top + box.height, height: 0 };
+}
+
+/** The box whose margin wins, as the tag names it: by its name where the editor knows it, else by where it stands. */
+const NAMED: Record<Exclude<CollapseRelation, 'self'>, (name: string) => string> = {
+  parent: (n) => `its parent ${n}`,
+  ancestor: (n) => `${n} around it`,
+  child: (n) => `${n} inside it`,
+  descendant: (n) => `${n} inside it`,
+  previous: (n) => `${n} above`,
+  above: (n) => `${n} above`,
+  next: (n) => `${n} below`,
+  below: (n) => `${n} below`
+};
+const PLAIN: Record<Exclude<CollapseRelation, 'self' | 'child'>, string> = {
+  parent: 'its parent',
+  ancestor: 'an element around it',
+  descendant: 'an element inside it',
+  previous: 'the element above',
+  above: 'an element above',
+  next: 'the element below',
+  below: 'an element below'
+};
+
+/** What a collapsed margin's tag says: which margin it collapses with, and how large that one is. */
+export function collapseText(c: FrameCollapse, name: string | null): string {
+  const margin = `${Math.round(c.px)}px ${c.side} margin`;
+  if (c.relation === 'self') return `Collapses with its own ${margin}`;
+  const who = name
+    ? NAMED[c.relation](name)
+    : c.relation === 'child'
+      ? c.side === 'top'
+        ? 'its first child'
+        : 'its last child'
+      : PLAIN[c.relation];
+  return `Collapses with the ${margin} of ${who}`;
 }
 
 /** What the canvas shows of the page, from the overlay's origin. */

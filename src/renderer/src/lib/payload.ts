@@ -70,6 +70,23 @@ export interface FrameSpacing {
   desc: BridgeDesc;
   /** How the box lays out what it holds and sits in its container, for its gap, width and column handles. */
   layout: FrameLayout | null;
+  /** Its top and bottom margins that collapse into a larger one (#4513): absent when neither does. */
+  collapse?: { top?: FrameCollapse; bottom?: FrameCollapse };
+}
+
+/** How the box whose margin wins stands to the selected one: its own other side, around it, inside it, or beside it. */
+export const COLLAPSE_RELATIONS = ['self', 'parent', 'ancestor', 'child', 'descendant', 'previous', 'above', 'next', 'below'] as const;
+export type CollapseRelation = (typeof COLLAPSE_RELATIONS)[number];
+
+/**
+ * The larger margin one of the selected box's vertical margins collapses into, as the page lays them out: its size, the
+ * side of its box it is on, how that box stands to the selected one, and that box as the page names it, when it does.
+ */
+export interface FrameCollapse {
+  px: number;
+  side: 'top' | 'bottom';
+  relation: CollapseRelation;
+  desc: BridgeDesc | null;
 }
 
 /** The most children a stack's gap handles are placed between, and the most rows a grid's are. */
@@ -170,7 +187,29 @@ export function spacingOf(v: unknown): FrameSpacing | null {
   const border = sidesOf(r.border, false);
   const margin = sidesOf(r.margin, true);
   if (!padding || !border || !margin || !str(r.ctx) || !str(r.node) || !str(r.items)) return null;
-  return { padding, border, margin, rtl: r.rtl === true, desc: { ctx: r.ctx, node: r.node, items: r.items }, layout: layoutOf(r.layout) };
+  const out: FrameSpacing = {
+    padding,
+    border,
+    margin,
+    rtl: r.rtl === true,
+    desc: { ctx: r.ctx, node: r.node, items: r.items },
+    layout: layoutOf(r.layout)
+  };
+  const c = r.collapse && typeof r.collapse === 'object' ? (r.collapse as Record<string, unknown>) : null;
+  const top = c ? collapseOf(c.top, margin.top) : null;
+  const bottom = c ? collapseOf(c.bottom, margin.bottom) : null;
+  if (top || bottom) out.collapse = { ...(top ? { top } : {}), ...(bottom ? { bottom } : {}) };
+  return out;
+}
+
+/** One side's collapse, when it is well formed: a winner larger than the side's own positive margin. */
+function collapseOf(v: unknown, own: number): FrameCollapse | null {
+  if (!v || typeof v !== 'object') return null;
+  const r = v as Record<string, unknown>;
+  if (!finite(r.px) || !(own > 0) || !(r.px > own) || r.px >= 100000) return null;
+  if ((r.side !== 'top' && r.side !== 'bottom') || !COLLAPSE_RELATIONS.includes(r.relation as CollapseRelation)) return null;
+  const desc = str(r.ctx) && str(r.node) && str(r.items) && r.ctx && r.node ? { ctx: r.ctx, node: r.node, items: r.items } : null;
+  return { px: r.px, side: r.side, relation: r.relation as CollapseRelation, desc };
 }
 
 /** The room an empty page keeps for its first step, in frame pixels, with the page it was asked for. */
