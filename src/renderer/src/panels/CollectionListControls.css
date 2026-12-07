@@ -1,21 +1,14 @@
 @layer components {
   /* ---------- A list shown from a collection, in the Inspector (CollectionListControls.tsx) ----------
-     The Inspector's field rhythm. Filters are sentences in one box: the field on a line of its own, then its test, value
-     and remove button, with "and" between filters. The entry fields each item shows are label-left, select-right rows. */
+     One column, in reading order, each part set off by a rule: where the items come from; which entries (what they find
+     first, in a card under the collection, then the filters, the order and how many); what each item shows; what shows
+     when none match; visitor browsing. Filters are rows, as a list's items are (tokens.css): each reads as its
+     sentence, and opens, one at a time, to its field, test and value, label-left. */
   .cq-source {
     display: flex;
     flex-direction: column;
     gap: 12px;
     min-width: 0;
-  }
-  /* Visitor browsing of a list, and what the collection lets visitors use while it is on. */
-  .cq-browse {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    min-width: 0;
-    padding-top: 10px;
-    border-top: 1px solid var(--border);
   }
   .cq {
     display: flex;
@@ -23,58 +16,292 @@
     gap: 12px;
     min-width: 0;
   }
-  .cq-connected > .cq {
-    padding: 10px;
-    border: 1px solid var(--border);
-    border-radius: var(--r-md);
-    background: var(--panel-2);
+  .cq-part,
+  .cq-browse {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+  }
+  /* A part's heading: the house group heading, 12/600 in the second ink. */
+  .cq-head {
+    margin: 0;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 16px;
+    color: var(--text-2);
+  }
+  .cq-part-note,
+  .cq-problem {
+    margin: 0;
+  }
+  /* Focus brought into view clears the held count as well as the selection header. */
+  .insp .cq :is(input, select, button) {
+    scroll-margin-top: calc(var(--insp-head-h, 150px) + 48px);
   }
 
+  /* ---------- What the query finds: the one card in the column, with the house card's hairline and lift ---------- */
+  .cq-found {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    padding: 8px 10px 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    background: var(--raised);
+    box-shadow: var(--shadow-sm);
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-2);
+  }
+  .cq-found-count {
+    margin: 0;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .cq-found-next,
+  .cq-found-drafts,
+  .cq-found-problem {
+    margin: 0;
+  }
+  .cq-found-list {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  /* Each title on a row of its own, the whole row its 24px target, cut short rather than wrapped. */
+  .cq-found-list > li {
+    display: flex;
+    align-items: center;
+    min-height: 24px;
+    min-width: 0;
+  }
+  .cq-found-list .link-btn {
+    display: block;
+    min-width: 0;
+    max-width: 100%;
+    min-height: 24px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: inherit;
+    line-height: 24px;
+    text-align: left;
+  }
+  .cq-found-more {
+    color: var(--text-3);
+  }
+  .cq-found-drafts .link-btn {
+    display: inline-flex;
+    align-items: center;
+    min-height: 24px;
+    font-size: inherit;
+    line-height: inherit;
+    vertical-align: middle;
+  }
+  /* The collection in Content: buttons on their own, the card's quiet footer below what it finds. */
+  .cq-jumps {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    min-width: 0;
+  }
+  .cq-found > .cq-jumps {
+    gap: 2px;
+    margin: 6px -10px -10px;
+    padding: 4px;
+    border-top: 1px solid var(--border);
+  }
+  .cq-found > .cq-jumps .btn svg {
+    width: 13px;
+    height: 13px;
+    color: var(--text-2);
+  }
+
+  /* The count, held at the top of the Inspector once the card has scrolled away, while the query's controls are still
+     in view (scroll-state, as the Index's held name). It takes no room: hidden until it is stuck. */
+  .cq-held {
+    position: sticky;
+    /* --insp-head-h is the selection header's height plus 32px of room for a focused field's label. */
+    top: calc(var(--insp-head-h, 32px) - 32px);
+    z-index: 1;
+    height: 0;
+    margin-top: -12px;
+    container-type: scroll-state;
+  }
+  .cq-held-btn {
+    position: absolute;
+    inset: 0 -14px auto;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px;
+    width: calc(100% + 28px);
+    padding: 6px 14px;
+    border: 0;
+    border-bottom: 1px solid var(--border);
+    border-radius: 0;
+    background: var(--panel);
+    font-size: 12px;
+    line-height: 16px;
+    text-align: left;
+    color: var(--text);
+    visibility: hidden;
+  }
+  .cq-held-btn:hover {
+    background: color-mix(in srgb, var(--panel), var(--text) 4%);
+  }
+  .cq-held-btn:focus-visible {
+    outline-offset: -2px;
+  }
+  .cq-held-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  /* What it finds on one line, its first title on the next, each cut short rather than wrapped; a reason alone (none
+     found, a problem) takes both lines. */
+  .cq-held-what,
+  .cq-held-first {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .cq-held-what {
+    font-weight: 600;
+  }
+  .cq-held-what[data-alone] {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .cq-held-first {
+    color: var(--text-2);
+  }
+  /* Where it goes: back up to the card. */
+  .cq-held-go {
+    width: 14px;
+    height: 14px;
+    color: var(--text-3);
+  }
+  .cq-held-btn:hover .cq-held-go {
+    color: var(--text);
+  }
+  .cq-found-count:focus {
+    outline: none;
+  }
+  @container scroll-state(stuck: top) {
+    .cq-held-btn {
+      visibility: visible;
+      box-shadow: var(--shadow-sm);
+    }
+  }
+
+  /* ---------- Filters: rows, not boxes ---------- */
   .cq-filters {
     display: flex;
     flex-direction: column;
-    gap: 6px;
     min-width: 0;
   }
-  .cq-clause {
+  .cq-filters > .field-label {
+    margin-bottom: 4px;
+  }
+  .list-editor-item.cq-filter {
+    position: relative;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: none;
+    overflow: visible;
+  }
+  /* A straight rule between rows, in the space between them, touching neither row's rounded corners. */
+  .cq-filter + .cq-filter {
+    margin-top: 1px;
+  }
+  .cq-filter + .cq-filter::before {
+    content: '';
+    position: absolute;
+    top: -1px;
+    left: 8px;
+    right: 8px;
+    height: 1px;
+    background: var(--border);
+  }
+  .cq-filter[data-open]::before,
+  .cq-filter[data-open] + .cq-filter::before {
+    visibility: hidden;
+  }
+  /* The open filter is one shape: its sentence and its fields on a quiet fill inside a full hairline ring. */
+  .cq-filter[data-open] {
+    background: var(--panel-2);
+    box-shadow: inset 0 0 0 1px var(--border);
+  }
+  .list-editor-item.cq-filter > .list-editor-head {
+    padding-left: 3px;
+    padding-right: 2px;
+  }
+  /* The field and the value carry the sentence; the test between them is quieter (below). Open, it is the heading. */
+  .cq-sentence {
+    font-weight: 500;
+    text-wrap: pretty;
+  }
+  .cq-filter[data-open] .cq-sentence {
+    font-weight: 600;
+  }
+  /* The test is the quieter word between the field and the value the author chose. */
+  .cq-test,
+  .cq-and {
+    font-weight: 400;
+    color: var(--text-2);
+  }
+  .cq-and {
+    color: var(--text-3);
+  }
+  /* Field, test and value, label-left: each label on its control's first line, so checkboxes hang from theirs. */
+  .list-editor-body.cq-filter-body {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 6px 10px;
+    align-items: start;
+    padding: 2px 10px 10px 28px;
+    border-top: 0;
+    background: none;
+  }
+  .cq-filter-label {
+    font-size: 12px;
+    line-height: 26px;
+    color: var(--text-2);
+  }
+  .cq-filter-body > :is(.select, .input, .segmented, .cq-options, .cq-date) {
+    min-width: 0;
+    width: 100%;
+  }
+  .cq-filter-note {
+    grid-column: 2;
+    margin-top: -2px;
+  }
+  .cq-date {
     display: flex;
     flex-direction: column;
     gap: 6px;
-    min-width: 0;
-  }
-  .cq-clause + .cq-clause {
-    padding-top: 2px;
-  }
-  .cq-and {
-    font-size: 11px;
-    font-weight: 600;
-    letter-spacing: 0.02em;
-    color: var(--text-3);
-  }
-  .cq-clause-line {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 26px;
-    gap: 6px;
-    align-items: center;
-  }
-  .cq-caption {
-    font-size: 11px;
-    font-weight: 500;
-    color: var(--text-3);
-    margin-bottom: -3px;
   }
   .cq-options {
     display: flex;
-    flex-wrap: wrap;
-    gap: 4px 12px;
-    padding: 2px 0;
+    flex-direction: column;
+    padding-top: 1px;
   }
-  .cq-add {
-    align-self: flex-start;
-    margin-left: -9px;
-  }
-  .cq-limit {
-    max-width: 96px;
+  /* None ticked: the group takes the invalid field's red edge, as a full ring around its choices. */
+  .cq-options[data-invalid] {
+    padding: 0 8px;
+    border: 1px solid var(--red);
+    border-radius: var(--r-sm);
   }
   .cq-check {
     display: grid;
@@ -85,65 +312,66 @@
     font-size: 12px;
     color: var(--text);
   }
-  .cq-found {
-    margin: 0;
-    padding-top: 10px;
-    border-top: 1px solid var(--border);
-    font-size: 12px;
-    line-height: 1.5;
-    color: var(--text-2);
+  .cq-add {
+    align-self: flex-start;
   }
-  .cq-found strong {
-    font-weight: 600;
-    color: var(--text);
-  }
-  /* The empty state's sentence and its ways on, one paragraph each, inside the same rule. */
-  .cq-found > p {
-    margin: 0;
-  }
-  .cq-found > p + p {
-    margin-top: 4px;
-  }
-  .cq-found-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px 12px;
-  }
-  /* An entry's title, opening it in Content (#3018): read as the sentence's words, underlined to say it is a link. */
-  .cq-found .link-btn {
-    font-size: inherit;
-    line-height: inherit;
-    vertical-align: baseline;
-  }
-  /* The collection the list shows, in Content: under what it finds. */
-  .cq-jumps {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    min-width: 0;
+  /* Add a filter belongs to the filters above it, closer to them than to the order below. */
+  .cq-filters + .cq-add {
+    margin-top: -6px;
   }
 
-  .cq-map {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    min-width: 0;
-  }
-  .cq-map > .field-label {
-    margin-bottom: 2px;
-  }
+  /* ---------- Label-left rows: how many, and what each item shows, on one column edge ---------- */
+  .cq-inline .field,
   .cq-map-row {
     display: grid;
-    grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
-    gap: 8px;
+    grid-template-columns: minmax(0, 1fr) minmax(112px, 56%);
     align-items: center;
+    gap: 4px 8px;
+  }
+  .cq-inline .field > :nth-child(n + 3) {
+    grid-column: 1 / -1;
+  }
+  .cq-limit {
+    width: 100%;
+  }
+  .cq-map {
+    gap: 6px;
+  }
+  .cq-map > .cq-head {
+    margin-bottom: 2px;
   }
   .cq-map-row label {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 6px;
     min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
     font-size: 12px;
+    line-height: 16px;
     color: var(--text-2);
+    overflow-wrap: anywhere;
+  }
+
+  /* ---------- Visitor browsing ---------- */
+  .cq-browse .switch-row {
+    gap: 12px;
+  }
+  /* What the collection lets visitors use hangs from the switch that turns it on, on the Inspector's guide line. */
+  .cq-browse-choices {
+    min-width: 0;
+    padding-left: 10px;
+    border-left: 2px solid var(--border);
+    font-size: 12px;
+  }
+  /* As in Index settings: the heading is one of the group's rows, under the same gap, and its note is quiet. */
+  .cq-browse-choices > .pages-collection-browse > legend {
+    float: left;
+    width: 100%;
+    margin: 0;
+  }
+  .cq-browse-choices .pages-collection-note {
+    line-height: 16px;
+    color: var(--text-3);
+    overflow-wrap: anywhere;
   }
 }

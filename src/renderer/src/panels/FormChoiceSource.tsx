@@ -89,6 +89,8 @@ export function FormChoiceSource({
   const collection = queryCollection(state, query);
   const labels = collection ? Object.entries(rowFieldSchemas(collection)).filter(([f]) => !choiceLabelProblem(collection, f)) : [];
   const problem = choiceConnectionProblem(state, connection) ?? queryProblem(state, owner, query);
+  // A label field the collection no longer has is said on its own select, not again below.
+  const labelGone = !!collection && !labels.some(([f]) => f === connection.labelField);
   const found = problem ? 0 : connectedChoices(state, { ...connection, extras: undefined }).length;
   const extras = connection.extras ?? [];
   return (
@@ -105,9 +107,14 @@ export function FormChoiceSource({
           const relabel = !!next && !!choiceLabelProblem(next, connection.labelField);
           void send({ query: q, ...(relabel ? { labelField: DEFAULT_CHOICE_LABEL_FIELD } : {}) }, `Choose which entries ${words} offers`);
         }}
-        note={<p className="insp-note faint">{problem ? null : found === 1 ? 'Offers 1 entry now.' : `Offers ${found} entries now.`}</p>}
+        // A status, kept mounted, so the count a change of the query makes is heard as well as seen.
+        note={
+          <p className="insp-note faint">
+            <span role="status">{problem ? null : found === 1 ? 'Offers 1 entry now.' : `Offers ${found} entries now.`}</span>
+          </p>
+        }
       />
-      <Field label="Each choice shows" controlId={`${id}-label`}>
+      <Field label="Each choice shows" controlId={`${id}-label`} error={labelGone ? 'Its field is gone: choose another.' : undefined}>
         <select
           id={`${id}-label`}
           className="select sm"
@@ -115,9 +122,7 @@ export function FormChoiceSource({
           disabled={readOnly}
           onChange={(e) => void send({ labelField: e.target.value }, `Choose what the choices of ${words} show`)}
         >
-          {!labels.some(([f]) => f === connection.labelField) && (
-            <option value={connection.labelField}>{connection.labelField} (missing)</option>
-          )}
+          {!labels.some(([f]) => f === connection.labelField) && <option value={connection.labelField}>Field no longer available</option>}
           {labels.map(([f, s]) => (
             <option key={f} value={f}>
               {s.label}
@@ -131,7 +136,9 @@ export function FormChoiceSource({
         state={state}
         onChange={(v) => send({ extras: Array.isArray(v) ? v : [] }, `Change the extra choices of ${words}`)}
       />
-      {problem && <p className="insp-note error">{problem}</p>}
+      {problem && !(labelGone && problem === choiceLabelProblem(collection!, connection.labelField)) && (
+        <p className="insp-note error">{problem}</p>
+      )}
       <p className="insp-note faint">
         Each entry is sent as the label it shows. The choices typed into the question are kept: they show again when its choices are typed
         in.

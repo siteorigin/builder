@@ -114,7 +114,8 @@ async function saveBurst(collectionId: string, burst: Burst, name: string): Prom
  * What visitors can do with a collection's entries, in their own browser: search their titles, excerpts and card facts,
  * filter by its groupings and its choice, reference, yes/no and number fields, and sort by its title, date and text, number and date
  * fields. `note` says where they can (every page of its index, a list), and `legend` names it (as a heading, with
- * `heading`, where it is one of a form's headed groups).
+ * `heading`, where it is one of a form's headed groups). `searchScope` is what its search looks through: every
+ * published entry on an index, the entries a list shows on one.
  */
 export function CollectionBrowsing(props: {
   collectionId: string;
@@ -123,8 +124,9 @@ export function CollectionBrowsing(props: {
   note: string;
   legend?: string;
   heading?: boolean;
+  searchScope?: string;
 }) {
-  const { collectionId, name, settings, note, legend = 'Visitor browsing', heading } = props;
+  const { collectionId, name, settings, note, legend = 'Visitor browsing', heading, searchScope = 'every published entry' } = props;
   const { filters, sorts } = browseChoices(settings);
   // Each click shows at once and is never dropped (#3057): a change made while one is being saved waits for it, and goes
   // with every other choice made meanwhile (saveBurst). Until the burst ends, the controls show its newest choices.
@@ -166,7 +168,7 @@ export function CollectionBrowsing(props: {
       <SwitchRow
         checked={!!now.search}
         label="Search"
-        info="A search box over every published entry: their titles, excerpts and categories, the facts ready-made cards show, and the options visitors can filter by. Not their full text."
+        info={`A search box over ${searchScope}: their titles, excerpts and categories, the facts ready-made cards show, and the options visitors can filter by. Not their full text.`}
         onChange={(on) =>
           commit(
             (was) => ({ ...was, search: on }),
