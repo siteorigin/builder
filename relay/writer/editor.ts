@@ -13,7 +13,7 @@ import type { MailboxClient } from './api';
 import type { GrantRecord } from './db';
 import { h, icon, ICONS } from './dom';
 import { fieldControl, imagePicker, type FieldControl } from './fields';
-import type { DraftIssue } from './outbox';
+import type { DraftIssue } from './drafts';
 import { RichTextEditor } from './richtext';
 import { briefHeader, formSection, labelled, openSession, type WriterView } from './session';
 

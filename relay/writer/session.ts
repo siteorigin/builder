@@ -5,7 +5,8 @@ import { all, get, keepPhoto, saveDraft, type DraftAttachment, type DraftRecord,
 import { confirmDialog, pictureDialog } from './dialogs';
 import { announce, h, icon, ICONS, uid } from './dom';
 import { historyList } from './history';
-import { draftIssues, sealDraft, send, submissionBody, type DraftIssue } from './outbox';
+import { draftIssues, submissionBody, type DraftIssue } from './drafts';
+import { sealDraft, send } from './outbox';
 import { checkPhoto, MB } from './photos';
 import type { PictureHost } from './richtext';
 import { formatTime } from './status';
@@ -170,6 +171,8 @@ export async function openSession<D extends WriterDraft>(
     } catch {
       return 'This browser has no room to keep the photo. Free some space, or remove other photos, and try again.';
     }
+    // The writer left the draft while the photo was read: nothing here is shown or saved any more.
+    if (disposed) return 'The draft was closed before the photo was attached.';
     attachments.push(checked.attachment);
     urls.set(checked.attachment.attachmentId, URL.createObjectURL(checked.blob));
     // Only the list of photos: what is placed in the draft is untouched, and stays where the writer is working.
@@ -362,11 +365,16 @@ export async function openSession<D extends WriterDraft>(
       marked.general.length ? h('ul', {}, ...marked.general.map((m) => h('li', {}, m))) : ''
     );
     issues.hidden = false;
-    editing
-      .querySelector<HTMLElement>(
-        '.field.invalid input, .field.invalid textarea, .field.invalid select, .field.invalid button, .field.invalid [contenteditable]'
-      )
-      ?.focus();
+    // The first control marked itself (a table's cell), else the first control of the first field marked.
+    const control = 'input, textarea, select, button:not(.field-reset), [contenteditable]';
+    const within = (scope: string) =>
+      control
+        .split(', ')
+        .map((c) => `${scope} ${c}`)
+        .join(', ');
+    (
+      editing.querySelector<HTMLElement>(within('.field.invalid .invalid')) ?? editing.querySelector<HTMLElement>(within('.field.invalid'))
+    )?.focus();
     return true;
   }
 

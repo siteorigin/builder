@@ -71,7 +71,7 @@ export function imagePicker(
   ctx: FieldContext,
   onChange: (value: ImageRef) => void,
   options: { replace?: boolean; altMax?: number; id?: string } = {}
-): { element: HTMLElement; value(): ImageRef } {
+): { element: HTMLElement; value(): ImageRef; set(next: ImageRef): void } {
   let value: ImageRef = start ? structuredClone(start) : { source: null, alt: '' };
   const element = h('div', { class: 'image-field' });
   const draw = () => {
@@ -163,7 +163,15 @@ export function imagePicker(
     );
   };
   draw();
-  return { element, value: () => value };
+  return {
+    element,
+    value: () => value,
+    /** Show `next` in place of what the picker holds. */
+    set(next) {
+      value = structuredClone(next);
+      draw();
+    }
+  };
 }
 
 /**

@@ -1,9 +1,12 @@
-import type { DocumentPageDraft, EntryDraft, InvitationPayload, PageCopyDraft } from '../../src/shared/editorial/briefs';
+import type { InvitationPayload } from '../../src/shared/editorial/briefs';
+import type { WriterDraft } from './drafts';
 import type { ClaimResponse } from '../../src/shared/editorial/mailbox';
 import type { SigningKeyPair } from '../../src/shared/editorial/signatures';
 import type { AttachmentMediaType } from '../../src/shared/editorial/limits';
 import type { GrantRegistration, SignedDeviceClaim, SubmissionEnvelope } from '../../src/shared/editorial/wire';
 import type { StatusInput } from './status';
+
+export type { WriterDraft } from './drafts';
 
 /**
  * What the writer keeps in this browser, in IndexedDB on the mailbox origin: the links it claimed (each with its
@@ -73,9 +76,6 @@ export interface PhotoRecord {
   grantKey: string;
   blob: Blob;
 }
-
-/** A draft of an assignment of any kind: an entry, a prose page, or a page's copy, as its brief's target has it. */
-export type WriterDraft = EntryDraft | DocumentPageDraft | PageCopyDraft;
 
 export interface DraftRecord<D extends WriterDraft = WriterDraft> {
   /** `<grant key>/<assignmentId>`. */

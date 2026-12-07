@@ -1,6 +1,7 @@
 import type { CopyField, DocumentPageBrief, DocumentPageDraft, PageCopyBrief, PageCopyDraft } from '../../src/shared/editorial/briefs';
 import { canonicalJson } from '../../src/shared/editorial/bytes';
 import type { EditorialRichText, EditorialRun, ImageRef } from '../../src/shared/editorial/content';
+import { contactInText, contactKey } from '../../src/shared/contact-links';
 import { COPY_EDITOR_CELL_SOURCE } from '../../src/shared/live/copy-editor';
 import { normalizeRoute, validateRoute } from '../../src/shared/routes';
 import { TEXT_LIMITS } from '../../src/shared/text-limits';
@@ -35,6 +36,15 @@ function same(a: unknown, b: unknown): boolean {
 const textChars = (blocks: EditorialRichText) => blocks.reduce((n, b) => n + blockRuns(b).reduce((m, r) => m + runText(r).length, 0), 0);
 
 /**
+ * The longest a new page's section heading may be: a text section's heading is a line of text, which the engine holds
+ * to 2,000 characters unless the design says less (engine/values.ts DEFAULT_TEXT_MAX).
+ */
+export const SECTION_HEADING_CHARS = 2000;
+
+/** Whether a span shows anything: its marks and link go with it otherwise (shared/richtext.ts cleanSpans). */
+const visible = (text: string) => /[^ \t\r\f\n]/.test(text);
+
+/**
  * Why rich text cannot be a page's own text (shared/richtext.ts articleOnly), or null when it can: no pictures, code,
  * tables, dividers or lists inside lists, and section headings only where they start a new section of a new page.
  * `limits`: whether it must fit in one text property, as a revised part of a page must.
@@ -42,6 +52,14 @@ const textChars = (blocks: EditorialRichText) => blocks.reduce((n, b) => n + blo
 export function pageTextProblem(blocks: EditorialRichText, options: { sectionHeadings: boolean; limits: boolean }): string | null {
   for (const b of blocks) {
     if (b.type === 'h2' && !options.sectionHeadings) return 'A heading of this level is the page’s own: use a subheading.';
+    if (b.type === 'h2' && !options.limits) {
+      // A new page's section heading becomes its section's heading, which is plain words on one line.
+      if (b.spans.some((s) => visible(s.text) && (s.link || s.strong || s.em || s.code)))
+        return 'A section heading is plain words: take its links and emphasis off.';
+      if (runText(b.spans).replace(/\s+/g, ' ').trim().length > SECTION_HEADING_CHARS)
+        return `A section heading is at most ${SECTION_HEADING_CHARS.toLocaleString('en')} characters.`;
+      continue;
+    }
     if (b.type === 'image') return 'A page’s text cannot hold photos.';
     if (b.type === 'pre') return 'A page’s text cannot hold blocks of code.';
     if (b.type === 'table') return 'A page’s text cannot hold tables.';
@@ -49,6 +67,9 @@ export function pageTextProblem(blocks: EditorialRichText, options: { sectionHea
     if ('items' in b && (b.depth ?? 1) > 1) return 'A page’s text cannot hold lists inside lists.';
     if (blockRuns(b).some((run) => run.some((s) => s.code))) return 'A page’s text cannot hold code.';
   }
+  // A new page's prose goes on in a new section where a section is full, but only ever between blocks.
+  if (!options.limits && blocks.some((b) => b.type !== 'h2' && textChars([b]) > PAGE_TEXT_CHARS))
+    return `Too long: a paragraph or list holds at most ${PAGE_TEXT_CHARS.toLocaleString('en')} characters.`;
   if (options.limits && blocks.length > PAGE_TEXT_BLOCKS)
     return `Too long: a page’s text holds at most ${PAGE_TEXT_BLOCKS} paragraphs, headings and lists.`;
   if (options.limits && textChars(blocks) > PAGE_TEXT_CHARS)
@@ -173,13 +194,13 @@ export function richFixtures(blocks: EditorialRichText): unknown[] {
     }
     const runs = blockRuns(b);
     if (b.type !== 'p' && b.type !== 'ul' && b.type !== 'ol') out.push(`${b.type}:${runs.length}`);
-    for (const run of runs) for (const span of run) if (span.link) out.push(span.link);
+    for (const run of runs) for (const span of run) if (span.link && visible(span.text)) out.push(span.link);
   }
   return out;
 }
 
 /** A run's links in order, each linked span one, as a table shows them. */
-export const runLinks = (run: EditorialRun): unknown[] => normalizeRun(run).flatMap((s) => (s.link ? [s.link] : []));
+export const runLinks = (run: EditorialRun): unknown[] => normalizeRun(run).flatMap((s) => (s.link && visible(s.text) ? [s.link] : []));
 
 /**
  * Why a field of a worksheet cannot take `value`, or null: what the owner's Builder holds a page's copy to. Copy on
@@ -196,6 +217,11 @@ export function copyProblem(field: CopyField, value: unknown): string | null {
         return field.locator.at === 'table-column'
           ? 'A column needs a name.'
           : 'Fill this in: the page’s copy can be reworded, not removed.';
+      if (field.opens && text !== field.value) {
+        const shows = contactInText(text);
+        if (shows && contactKey(shows) !== field.opens)
+          return 'These words show where the item’s link goes: show that address or number, or reword them as a label.';
+      }
       return field.maxLength !== undefined && text.length > field.maxLength ? `At most ${field.maxLength} characters.` : null;
     }
     case 'richtext': {

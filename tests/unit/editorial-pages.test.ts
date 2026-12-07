@@ -348,6 +348,36 @@ describe('a page-copy worksheet', () => {
     );
   });
 
+  it('names the address or number a list item’s link opens beside the words that may show it', async () => {
+    const owner = { kind: 'page' as const, id: 'pg_about001' };
+    const r = applyOperations(designedPage().state, [
+      { type: 'node.insert', owner, parentId: null, componentId: 'contact.details' } as EditOperation
+    ]);
+    const nodeId = r.results[0].nodeId as string;
+    const items = (r.state.pages.pg_about001.nodes[nodeId] as InstanceNode).props.items as Array<{
+      id: string;
+      link?: { type: string; target: string };
+    }>;
+    const email = items.find((it) => it.link?.type === 'email')!;
+    const phone = items.find((it) => it.link?.type === 'tel')!;
+    const plain = items.find((it) => it.link?.type !== 'email' && it.link?.type !== 'tel')!;
+    expect([email, phone, plain].every(Boolean)).toBe(true);
+    const slot = (itemId: string, field: string) =>
+      pageCopySlots(r.state, 'pg_about001').find(
+        (s) => s.locator.at === 'list-item' && s.locator.nodeId === nodeId && s.locator.itemId === itemId && s.locator.field === field
+      );
+    expect(slot(email.id, 'value')?.opens).toBe(email.link!.target.split('?')[0].trim().toLowerCase());
+    expect(slot(phone.id, 'value')?.opens).toMatch(/^\d+$/);
+    // Only the words beside the link: an item's label, and an item with no contact link, show nowhere it goes.
+    expect(slot(email.id, 'label')?.opens).toBeUndefined();
+    expect(slot(plain.id, 'value')?.opens).toBeUndefined();
+    const brief = await extractPageCopyBrief(r.state, { assignmentId: newId(), pageId: 'pg_about001', title: 'Contact' });
+    const fields = brief.sections.flatMap((s) => s.fields);
+    expect(fields.find((f) => f.locator.at === 'list-item' && f.locator.itemId === email.id && f.locator.field === 'value')?.opens).toBe(
+      slot(email.id, 'value')?.opens
+    );
+  });
+
   it('applies approved changes as a Copy Editor’s edits to that page alone, and they pass the Copy Editor check', async () => {
     const { state } = designedPage();
     const brief = await extractPageCopyBrief(state, { assignmentId: newId(), pageId: 'pg_about001', title: 'Refresh' });

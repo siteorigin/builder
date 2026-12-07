@@ -69,6 +69,9 @@ export function contactInText(text: unknown): Contact | null {
   return phone(t);
 }
 
+/** What two contacts are compared by: an address as written, lowercased, or a number as every digit it dials. */
+export const contactKey = (c: Contact): string => (c.kind === 'email' ? c.address.toLowerCase() : c.digits.replace(/\D/g, ''));
+
 /** The address or number an email or phone link opens. An email link's ?subject= is not part of the address. */
 export function contactInLink(link: unknown): Contact | null {
   const l = link as Partial<LinkValue> | null | undefined;

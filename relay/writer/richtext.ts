@@ -65,7 +65,16 @@ export interface RichTextOptions {
   tables?: boolean;
   rules?: boolean;
   nesting?: boolean;
+  /**
+   * Keep the text's structure as it is (a page's copy, which is reworded and never rearranged): a heading or a quote
+   * stays one line of its kind and a checklist as many items, and pictures, tables and dividers stay where they are.
+   * Enter, Backspace and a paste change only paragraphs and bulleted or numbered lists.
+   */
+  keepStructure?: boolean;
 }
+
+/** The blocks rewording may add, join or remove: paragraphs and bulleted or numbered lists. */
+const PROSE = new Set<string>(['p', 'ul', 'ol']);
 
 /** A run's place: its block, and its item, or its row and cell. */
 type Path = [number] | [number, number] | [number, number, number];
@@ -95,7 +104,8 @@ export class RichTextEditor {
       photos: options.photos ?? true,
       tables: options.tables ?? true,
       rules: options.rules ?? true,
-      nesting: options.nesting ?? true
+      nesting: options.nesting ?? true,
+      keepStructure: options.keepStructure ?? false
     };
     this.blocks = blocks.length ? structuredClone(blocks) : [{ type: 'p', spans: [] }];
     const kindId = uid('block-kind');
@@ -152,6 +162,13 @@ export class RichTextEditor {
     this.element = h('div', { class: 'rt' }, toolbar, this.body);
     this.listen();
     this.draw();
+  }
+
+  /** Start again from `blocks`, as a step the writer can undo. */
+  reset(blocks: EditorialRichText): void {
+    this.checkpoint();
+    this.blocks = blocks.length ? structuredClone(blocks) : [{ type: 'p', spans: [] }];
+    this.changed(null);
   }
 
   /** What the editor holds, without its empty paragraphs and list items. */
@@ -444,6 +461,7 @@ export class RichTextEditor {
   private blockTools(b: number, ...extra: Node[]): HTMLElement {
     const what =
       BLOCK_LABEL[this.blocks[b].type] ?? (this.blocks[b].type === 'hr' ? 'divider' : this.blocks[b].type === 'image' ? 'photo' : 'table');
+    if (this.offers.keepStructure) return h('div', { class: 'rt-block-tools' }, ...extra);
     const move = (to: number) => () => {
       this.checkpoint();
       const [block] = this.blocks.splice(b, 1);
@@ -618,8 +636,11 @@ export class RichTextEditor {
     const [head, tail] = splitRun(run, start);
     const b = path[0];
     const block = this.blocks[b];
-    this.checkpoint();
     if (block.type === 'table') return;
+    // A checklist keeps as many items as it has.
+    const keep = this.offers.keepStructure && !PROSE.has(block.type);
+    if (keep && 'items' in block) return;
+    this.checkpoint();
     if ('items' in block) {
       const i = path[1]!;
       if (!runText(run).trim() && !tail.length) {
@@ -639,7 +660,8 @@ export class RichTextEditor {
     }
     if ('spans' in block) {
       block.spans = head;
-      const next: TextType = block.type === 'blockquote' ? 'blockquote' : 'p';
+      // A quote goes on in another quote, unless the text keeps its structure: then the next line is a paragraph.
+      const next: TextType = block.type === 'blockquote' && !keep ? 'blockquote' : 'p';
       this.blocks.splice(b + 1, 0, { type: next, spans: tail });
       this.changed(this.ordinal(b + 1));
     }
@@ -649,7 +671,9 @@ export class RichTextEditor {
     const b = path[0];
     const block = this.blocks[b];
     if (block.type === 'table') return;
+    const keep = this.offers.keepStructure;
     if ('items' in block) {
+      if (keep && !PROSE.has(block.type)) return;
       const i = path[1]!;
       this.checkpoint();
       if (i > 0) {
@@ -666,6 +690,8 @@ export class RichTextEditor {
       return;
     }
     if (!('spans' in block) || block.type === 'pre') return;
+    // A heading or a quote stays one, and a divider stays where it is.
+    if (keep && (block.type !== 'p' || this.blocks[b - 1]?.type === 'hr')) return;
     this.checkpoint();
     if (block.type !== 'p') {
       this.blocks[b] = { type: 'p', spans: block.spans };
@@ -721,7 +747,7 @@ export class RichTextEditor {
     const run = readRun(el);
     this.checkpoint();
     const block = this.blocks[path[0]];
-    if (lines.length === 1 || block.type === 'table') {
+    if (lines.length === 1 || block.type === 'table' || (this.offers.keepStructure && !PROSE.has(block.type))) {
       const [next, at] = insertText(run, start, end, lines.join(' '));
       this.setRun(path, next);
       drawRun(el, next);

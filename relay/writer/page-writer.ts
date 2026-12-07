@@ -4,7 +4,7 @@ import { TEXT_LIMITS } from '../../src/shared/text-limits';
 import type { MailboxClient } from './api';
 import type { GrantRecord } from './db';
 import { h, uid } from './dom';
-import type { DraftIssue } from './outbox';
+import type { DraftIssue } from './drafts';
 import { changedRegions, documentIssues, documentStart, regionStart, suggestedRoute } from './page-rules';
 import { RichTextEditor, type RichTextOptions } from './richtext';
 import { briefHeader, labelled, openSession, type WriterView } from './session';
@@ -63,9 +63,13 @@ export async function documentPageWriter(client: MailboxClient, grant: GrantReco
   const routeField = create
     ? labelled('Suggested address', route, 'Where the page could live on the site. The site owner chooses the address it gets.')
     : null;
+  // A brief names a page's address only where it is plain letters, digits and hyphens, and `/` otherwise (an address
+  // in another script), so `/` says nothing about where the page is.
   const routeShown = create
     ? null
-    : h('p', { class: 'muted page-address' }, 'The page’s address: ', h('code', {}, brief.snapshot.routeHint));
+    : brief.snapshot.routeHint === '/'
+      ? h('p', { class: 'muted page-address' }, 'The page keeps its address.')
+      : h('p', { class: 'muted page-address' }, 'The page’s address: ', h('code', {}, brief.snapshot.routeHint));
 
   const written = regionStart(brief, start);
   const regions = brief.snapshot.regions.map((r) => {

@@ -538,7 +538,10 @@ describe.skipIf(!browserInstalled)('the browser writer', { timeout: 120_000 }, (
               fieldId: 'intro',
               kind: 'richtext',
               label: 'Introduction',
-              value: [{ type: 'p', spans: [{ text: 'See the ' }, { text: 'menu', link }] }],
+              value: [
+                { type: 'h3', spans: [{ text: 'Lunch' }] },
+                { type: 'p', spans: [{ text: 'See the ' }, { text: 'menu', link }] }
+              ],
               locator: { at: 'prop', nodeId: 'n1', prop: 'body' }
             },
             {
@@ -607,12 +610,27 @@ describe.skipIf(!browserInstalled)('the browser writer', { timeout: 120_000 }, (
       // Rich text is reworded only: no link can be made or changed.
       expect(await page.locator('.field[data-field="intro"]').getByRole('button', { name: 'Link (Ctrl+K)' }).count()).toBe(0);
 
-      // Copy on the page is reworded, never removed: nothing is sent while it is empty.
+      // Rich text keeps its structure: Backspace at the start of its subheading leaves it one.
+      await page.locator('.field[data-field="intro"] .rt-text').first().click();
+      await page.keyboard.press('Home');
+      await page.keyboard.press('Backspace');
+      expect(await page.locator('.field[data-field="intro"] h3[data-path="0"]').textContent()).toBe('Lunch');
+      expect(await page.locator('.field[data-field="intro"] select[aria-label="Block style"]').inputValue()).toBe('h3');
+
+      // Copy on the page is reworded, never removed, and a cell keeps to its length: nothing is sent until both are
+      // fixed, and the cell itself is where the writer is taken, not the first column name of its table.
       await page.getByLabel('Heading', { exact: true }).fill('');
+      await page.getByRole('textbox', { name: 'Prices: row 1, Price' }).click();
+      await page.keyboard.insertText('9'.repeat(301));
       await saved(page);
       await page.getByRole('button', { name: 'Send to the site owner' }).click();
       await page.locator('.field.invalid[data-field="heading"]', { hasText: 'not removed' }).waitFor();
+      await page.locator('.copy-table.invalid td.invalid').waitFor();
+      expect(await page.evaluate(() => document.activeElement?.getAttribute('aria-label'))).toBe('Prices: row 1, Price');
       expect(await inboxSize(owner)).toBe(0);
+      // The table is put back as the brief gave it.
+      await page.getByRole('button', { name: 'Put back Prices as it was' }).click();
+      expect(await page.getByRole('textbox', { name: 'Prices: row 1, Price' }).textContent()).toBe('$4');
 
       await page.getByLabel('Heading', { exact: true }).fill('Hello there');
       await page.getByLabel('Prices: column Price', { exact: true }).fill('Cost');
