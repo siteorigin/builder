@@ -374,8 +374,9 @@ export interface AiOutcome {
 
 /**
  * A page renamed by the author, once the rename is saved: the offer to bring the labels visitors read (its heading,
- * its menu links) along from `from` to the page's title. Shown while the page is still called `to`; what it offers is
- * read from the project as it is then, and it ends once there is nothing left to offer.
+ * its menu links) along from `from` to the page's title. Shown in the page editor while the page is still called `to`,
+ * and kept while the author is elsewhere (Site settings, say) for when they are back (#4085); what it offers is read
+ * from the project as it is then, and it ends once there is nothing left to offer.
  */
 export interface RenameOffer {
   /** The opening of the project it was made in (its snapshot's workspaceKey). */
@@ -390,10 +391,10 @@ export interface RenameOffer {
 }
 
 /**
- * Where a page is renamed and its offer shown: the page editor, with nothing over its canvas (#3107). A post's preview
- * is on the canvas, with the Pages list beside it, so it counts.
+ * Where a rename's offer is shown and answered: the page editor, with nothing over its canvas (#3107). A post's
+ * preview is on the canvas, with the Pages list beside it, so it counts.
  */
-const inPageEditor = (s: State) => !canvasCovered(activeWorkspace(s));
+export const inPageEditor = (s: State) => !canvasCovered(activeWorkspace(s));
 
 /** A rename on its way, for the edit to carry if it is held (see renamePage): its offer, before it is saved. */
 type PendingRename = Omit<RenameOffer, 'revision'>;
@@ -3349,11 +3350,13 @@ export async function saveHeldNow(id: number): Promise<void> {
   });
 }
 
-/** A rename held while the AI worked is saved now: its offer shows. */
+/**
+ * A rename held while the AI worked is saved now: its offer is made, shown in the page editor (saved once the author
+ * has left it, it waits for them there).
+ */
 function landedRename(heldId: number, revision: number, replaced: unknown): Partial<State> {
   const rename = heldById(heldId)?.rename;
-  // Saved once the author has left the page editor: it is not theirs to answer there.
-  if (!rename || !inPageEditor(getState())) return {};
+  if (!rename) return {};
   // Replacing a title changed elsewhere meanwhile: labels with that title are as old as the ones with the author's.
   const also = typeof replaced === 'string' && replaced && replaced !== rename.from && replaced !== rename.to ? { also: replaced } : {};
   return { renameOffer: { ...rename, revision, ...also } };
@@ -3379,9 +3382,10 @@ export function renamePage(pageId: string, from: string, title: string): Promise
   } finally {
     renaming = null;
   }
+  // Saved once the author has left the page editor (the title field left for Site settings), the offer waits for them
+  // there (#4085).
   return saved.then((r) => {
-    const s = getState();
-    if (r?.ok && original !== title && r.workspaceKey === opening && s.snapshot?.workspaceKey === opening && inPageEditor(s))
+    if (r?.ok && original !== title && r.workspaceKey === opening && getState().snapshot?.workspaceKey === opening)
       setState({ renameOffer: { ...offer, revision: r.revision } });
   });
 }
@@ -3391,13 +3395,14 @@ export function renamePage(pageId: string, from: string, title: string): Promise
  * that has moved on meanwhile (a save landing just before, a field committed by leaving it for the button) is read
  * again, quietly: the picked labels it still has, saying what they said, are updated there, once, while the page
  * still has the name offered. Otherwise the card shows what there is now to choose from. True once they are updated.
+ * Answered only in the page editor, where the card shows; an answer on its way finishes if the author leaves meanwhile.
  */
 export async function updateRenameLabels(
   offer: RenameOffer,
   picked: ReadonlyArray<Pick<RenameLabel, 'key' | 'text' | 'op'>>,
   revision: number
 ): Promise<boolean> {
-  if (!picked.length || getState().renameOffer !== offer) return false;
+  if (!picked.length || getState().renameOffer !== offer || !inPageEditor(getState())) return false;
   const label = (n: number) => (n === 1 ? 'Update label to match page title' : 'Update labels to match page title');
   // Followed until it is answered, so saving or leaving the project waits for the second try too.
   let done!: (o: ApplyOutcome) => void;
@@ -3448,14 +3453,11 @@ useStore.subscribe((s) => {
   if (s.focusWriting && !focusWritingShown(s)) setState({ focusWriting: null });
 });
 
-// Leaving the page editor (for Site settings, say) puts a rename's offer away, and leaving any workspace puts away a
-// refusal said about a choice made there (#3107).
+// Leaving any workspace puts away a refusal said about a choice made there (#3107). A rename's offer stays, out of
+// sight until the author is back in the page editor (RenameOffer.tsx, #4085).
 useStore.subscribe((s, prev) => {
-  const now = activeWorkspace(s);
-  if (now === activeWorkspace(prev)) return;
-  const offer = s.renameOffer && !inPageEditor(s) ? { renameOffer: null } : {};
-  const toasts = s.toasts.some((t) => t.here) ? { toasts: s.toasts.filter((t) => !t.here) } : {};
-  if ('renameOffer' in offer || 'toasts' in toasts) setState({ ...offer, ...toasts });
+  if (activeWorkspace(s) === activeWorkspace(prev) || !s.toasts.some((t) => t.here)) return;
+  setState({ toasts: s.toasts.filter((t) => !t.here) });
 });
 
 /**

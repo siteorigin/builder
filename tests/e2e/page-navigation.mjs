@@ -1,7 +1,8 @@
 // Page titles, the labels visitors read, and the menu's order (#28). A page added as Lookbook with "Add to header menu"
 // and renamed Portfolio from Pages offers its heading and header link, which still say Lookbook, and updates both in
 // one undo step while the address stays /lookbook/. A rename from the inspector offers the same, and a label the
-// author changed is left out. Moving a page in Pages leaves the header menu's order alone and says so, with a way to
+// author changed is left out. A rename committed on the way to Site settings waits there out of sight and is offered
+// back in the page editor (#4085). Moving a page in Pages leaves the header menu's order alone and says so, with a way to
 // match it that keeps an external link in its place and adds no page that is not in the menu.
 // The footer's links take the header menu's top-level links in one step from the inspector, and Undo gives them back.
 // The menu then follows the page order (#749): chosen from the order note, after its lists are shown (Cancel keeps its
@@ -83,10 +84,35 @@ await eventually(async () =>
   assert.equal((await snapshot()).state.pages[portfolio.id].title, 'Lookbook', 'the second undo takes the rename back')
 );
 
-step('rename from the inspector, choosing only the heading');
+step('renamed from the inspector on the way to Site settings, the offer waits for the page editor (#4085)');
 await pageRow('Lookbook').click();
 await showRightPanel(win, 'inspect');
 const titleField = win.locator('#dock-panel-inspect').getByRole('textbox', { name: 'Title', exact: true });
+await titleField.fill('Showcase');
+// Leaving the field for Site settings commits the rename as the workspace opens.
+await win.locator('.rail [data-rail="site"]').click();
+const siteSettings = win.locator('.site-settings-view');
+await siteSettings.waitFor();
+await eventually(async () => assert.ok(await pageByTitle('Showcase'), 'the rename is saved'), 30000);
+assert.equal(await offer.count(), 0, 'the offer is out of sight in Site settings');
+await siteSettings.getByRole('button', { name: 'Close' }).click();
+await siteSettings.waitFor({ state: 'hidden' });
+await offer.waitFor();
+assert.match(await offer.innerText(), /Update labels to “Showcase”\?/);
+assert.equal(await offer.getByRole('checkbox').count(), 3, 'back in the page editor, every label that still says Lookbook');
+await offer.getByRole('button', { name: 'Update 3 labels' }).click();
+await offer.waitFor({ state: 'detached' });
+await eventually(async () => assert.equal(await heading(), 'Showcase'), 30000);
+await eventually(async () => assert.deepEqual(await menu(), ['Home', 'About', 'Contact', 'Showcase']), 30000);
+// Undo takes the labels back, then the rename, for the steps that follow.
+await win.keyboard.press(`${MOD}+z`);
+await eventually(async () => assert.deepEqual(await menu(), ['Home', 'About', 'Contact', 'Lookbook']), 30000);
+await win.keyboard.press(`${MOD}+z`);
+await eventually(async () => assert.ok(await pageByTitle('Lookbook'), 'the second undo takes the rename back'), 30000);
+
+step('rename from the inspector, choosing only the heading');
+await pageRow('Lookbook').click();
+await showRightPanel(win, 'inspect');
 await titleField.fill('Gallery');
 // Leaving the field for the next control commits the rename, and focus stays where the author put it.
 await titleField.press('Tab');
