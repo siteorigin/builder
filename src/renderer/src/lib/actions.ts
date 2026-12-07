@@ -2683,7 +2683,14 @@ export function openSeoViewFrom(subject: SeoSubject, place: SeoSettingsPlace): b
  * to bring that picture of its text into view, as Show in Assets does, and `text` to select those words of it, as a
  * Find and Replace match does. False when the post open now has text that could not be saved, which keeps it open.
  */
-export async function openPost(collectionId: string, entryId: string, picture?: number, text?: PostTextAt): Promise<boolean> {
+export async function openPost(
+  collectionId: string,
+  entryId: string,
+  picture?: number,
+  text?: PostTextAt,
+  /** Picture `picture` opens at its description. */
+  alt?: boolean
+): Promise<boolean> {
   const s = getState();
   // Never over text the open post could not save: it stays, with its note above the text.
   if (s.post?.entryId !== entryId && !(await flushOpenPost())) {
@@ -2697,7 +2704,12 @@ export async function openPost(collectionId: string, entryId: string, picture?: 
     postView: 'write',
     postReveal:
       picture || text
-        ? { entryId, ...(picture ? { picture } : {}), ...(text ? { text } : {}), seq: (getState().postReveal?.seq ?? 0) + 1 }
+        ? {
+            entryId,
+            ...(picture ? { picture, ...(alt ? { alt: true } : {}) } : {}),
+            ...(text ? { text } : {}),
+            seq: (getState().postReveal?.seq ?? 0) + 1
+          }
         : null
   });
   return true;

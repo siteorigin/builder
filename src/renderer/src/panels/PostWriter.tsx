@@ -1083,6 +1083,19 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     const fig = root.current?.querySelectorAll<HTMLElement>('figure.post-figure')[reveal.picture - 1];
     if (!fig) return;
     fig.scrollIntoView({ block: 'center' });
+    // A Find and Replace match in its alt text: the picture opens at its description, once (#4140).
+    if (reveal.alt) {
+      setState({ postReveal: null });
+      openImage(fig);
+      let frames = 0;
+      const focus = () => {
+        const el = document.querySelector<HTMLElement>('textarea.post-picture-alt');
+        if (el) el.focus();
+        else if (++frames < 30) requestAnimationFrame(focus);
+      };
+      requestAnimationFrame(focus);
+      return;
+    }
     fig.classList.add('flash');
     const t = setTimeout(() => fig.classList.remove('flash'), 1600);
     return () => clearTimeout(t);
@@ -3658,7 +3671,7 @@ function PicturePicker({
         >
           <textarea
             id={`${uid}-alt`}
-            className="textarea"
+            className="textarea post-picture-alt"
             rows={2}
             maxLength={TEXT_LIMITS.imageAlt}
             value={value.alt}
