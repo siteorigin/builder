@@ -75,6 +75,16 @@ export interface StylePropDef {
   containerTokens?: string[];
   /** Token groups or ids the property's menu does not list, though a style may still link them. */
   menuHides?: string[];
+  /**
+   * The text style metric a length can follow by its variable (#4530): Size reads a text style's size as
+   * `var(--so-text-h1-size)`, never the whole text style, which writes every metric at once.
+   */
+  tokenMetric?: TokenMetric;
+  /**
+   * A length typed in its own field (#4530): its site styles are chosen with the field's connect button rather than
+   * listed in a menu first, so a size is typed straight away.
+   */
+  fieldFirst?: boolean;
   options?: Array<{ value: string; label: string }>;
   min?: number;
   max?: number;
@@ -88,6 +98,11 @@ export interface StylePropDef {
   /** Less common: kept behind "More style options" until it has a value. */
   advanced?: boolean;
 }
+
+/** A text style's metric a length can follow by its variable: its size, its line height or its letter spacing. */
+export type TokenMetric = 'size' | 'line-height' | 'tracking';
+/** A whole value that is one site style's variable and nothing else (`var(--so-text-h1-size)`). */
+export const BARE_TOKEN_VAR_RE = /^var\(\s*--so-[a-z0-9-]+\s*\)$/i;
 
 /** How far a shift can move an element, by unit. */
 export const TRANSLATE_LIMITS = { px: 500, rem: 32, em: 32, '%': 100 } as const;
@@ -222,6 +237,7 @@ const insetSide = (id: InsetSide, label: string): StylePropDef => ({
   label,
   group: 'position',
   kind: 'length',
+  tokenGroup: 'space',
   placeholder: '0',
   description: `Distance from the ${id} edge: one length such as 0, 12px or 10%, or auto to leave that side free.`
 });
@@ -535,10 +551,37 @@ export const STYLE_PROPS: StylePropDef[] = [
     menuHides: ['space', 'container.gutter'],
     placeholder: '1200px'
   },
-  { id: 'minWidth', label: 'Min width', group: 'size', kind: 'length', placeholder: '0', advanced: true },
-  { id: 'height', label: 'Height', group: 'size', kind: 'length', placeholder: 'auto', advanced: true },
-  { id: 'minHeight', label: 'Min height', group: 'size', kind: 'length', placeholder: '0' },
-  { id: 'maxHeight', label: 'Max height', group: 'size', kind: 'length', placeholder: '480px', advanced: true },
+  {
+    id: 'minWidth',
+    label: 'Min width',
+    group: 'size',
+    kind: 'length',
+    tokenGroup: 'space',
+    fieldFirst: true,
+    placeholder: '0',
+    advanced: true
+  },
+  {
+    id: 'height',
+    label: 'Height',
+    group: 'size',
+    kind: 'length',
+    tokenGroup: 'space',
+    fieldFirst: true,
+    placeholder: 'auto',
+    advanced: true
+  },
+  { id: 'minHeight', label: 'Min height', group: 'size', kind: 'length', tokenGroup: 'space', fieldFirst: true, placeholder: '0' },
+  {
+    id: 'maxHeight',
+    label: 'Max height',
+    group: 'size',
+    kind: 'length',
+    tokenGroup: 'space',
+    fieldFirst: true,
+    placeholder: '480px',
+    advanced: true
+  },
   {
     id: 'marginInline',
     label: 'Placement',
@@ -611,7 +654,7 @@ export const STYLE_PROPS: StylePropDef[] = [
   },
   { id: 'textStyle', label: 'Text style', group: 'typography', kind: 'textStyle', tokenGroup: 'text' },
   { id: 'fontFamily', label: 'Font', group: 'typography', kind: 'font', tokenGroup: 'font' },
-  { id: 'fontSize', label: 'Size', group: 'typography', kind: 'length', placeholder: '1rem' },
+  { id: 'fontSize', label: 'Size', group: 'typography', kind: 'length', tokenMetric: 'size', placeholder: '1rem' },
   {
     id: 'fontWeight',
     label: 'Weight',
@@ -653,8 +696,8 @@ export const STYLE_PROPS: StylePropDef[] = [
       { value: 'capitalize', label: 'Capitalize' }
     ]
   },
-  { id: 'lineHeight', label: 'Line height', group: 'typography', kind: 'length', placeholder: '1.5' },
-  { id: 'letterSpacing', label: 'Letter spacing', group: 'typography', kind: 'length', placeholder: '0em' },
+  { id: 'lineHeight', label: 'Line height', group: 'typography', kind: 'length', tokenMetric: 'line-height', placeholder: '1.5' },
+  { id: 'letterSpacing', label: 'Letter spacing', group: 'typography', kind: 'length', tokenMetric: 'tracking', placeholder: '0em' },
   {
     id: 'textDecorationLine',
     label: 'Text decoration',
@@ -1072,6 +1115,10 @@ export const STYLE_PROPS: StylePropDef[] = [
   },
   {
     id: 'translateX',
+    // A spacing size whose value is a shift within the limits (translateTokenError): never a property, which a placement
+    // could point at any spacing size.
+    tokenGroup: 'space',
+    fieldFirst: true,
     label: 'Shift sideways',
     group: 'motion',
     kind: 'length',
@@ -1081,6 +1128,10 @@ export const STYLE_PROPS: StylePropDef[] = [
   },
   {
     id: 'translateY',
+    // A spacing size whose value is a shift within the limits (translateTokenError): never a property, which a placement
+    // could point at any spacing size.
+    tokenGroup: 'space',
+    fieldFirst: true,
     label: 'Shift up or down',
     group: 'motion',
     kind: 'length',
@@ -1821,6 +1872,9 @@ export function stylePropBindingError(
   // A text style writes several values, and a picture is a library image: neither is one site style's variable.
   if (!groups.length || def.kind === 'textStyle' || def.kind === 'media')
     return `${def.label} takes no site style, so it cannot follow a component property.`;
+  // A shift is held within its limits, which a placement could take any spacing size past.
+  if (propId === 'translateX' || propId === 'translateY')
+    return `${def.label} takes only a spacing size within its limits, so it cannot follow a component property.`;
   if (!schema) return `The component has no property "${name}".`;
   const label = schema.label || name;
   if (schema.type !== 'token') return `${def.label} can only follow a site style property, and "${label}" is a ${schema.type} property.`;
@@ -2536,6 +2590,19 @@ export function parseCustomCss(text: string): { decls: string[]; error: string |
 const TRANSLATE_RE = /^([+-]?(?:\d+(?:\.\d+)?|\.\d+))(px|rem|em|%)?$/;
 
 /** A shift: 0, or one length in px, rem or em or a percentage of the element's own size, within TRANSLATE_LIMITS. */
+/**
+ * Why a shift cannot follow this site style, or null when it can: a spacing size whose value, followed to its end, is a
+ * shift within TRANSLATE_LIMITS. The limits keep an element on the page, which a larger size would carry it off.
+ */
+export function translateTokenError(tokens: TokenDef[], propId: string, value: StyleValue): string | null {
+  if ((propId !== 'translateX' && propId !== 'translateY') || !value || typeof value !== 'object' || typeof value.token !== 'string')
+    return null;
+  const end = followToken(tokens, value.token);
+  if (typeof end === 'string' && isTranslate(end)) return null;
+  const label = STYLE_PROP_MAP[propId].label;
+  return `${label} can follow only a spacing size of at most ${TRANSLATE_LIMITS.px}px, ${TRANSLATE_LIMITS.rem}rem or ${TRANSLATE_LIMITS['%']}%, and "${value.token}" is ${typeof end === 'string' ? end : 'not a length'}.`;
+}
+
 export function isTranslate(value: string): boolean {
   const m = TRANSLATE_RE.exec(value.trim());
   if (!m) return false;
@@ -2905,7 +2972,8 @@ export function validateStyleValue(propId: string, value: StyleValue): string | 
           : `"${s.slice(0, 40)}" is not a valid rule width. Use 0 or one length such as 1px or 0.25rem, at most ${OUTLINE_LIMITS.px}px.`;
       // A column's width is a length of its own: CSS takes no share of the box for it.
       if (propId === 'columnWidth' && s.includes('%')) return `${def.label} cannot be a percentage. Use a length such as 18rem.`;
-      if (FN_RE.test(s)) return null;
+      // A site style's variable on its own (#4530): a text style's size, or a spacing size written into the value.
+      if (FN_RE.test(s) || BARE_TOKEN_VAR_RE.test(s)) return null;
       if (s === 'auto') return AUTO_LENGTHS.has(propId) ? null : `${def.label} cannot be auto. Use a length such as 24px.`;
       const length = LENGTH_RE.test(s);
       const number = /^-?\d*\.?\d+$/.test(s);

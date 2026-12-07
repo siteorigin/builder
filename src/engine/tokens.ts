@@ -3,7 +3,7 @@ import type { NodeTree, OwnerRef, ProjectState, PropSchema, ResponsiveStyles, To
 import { isBinding } from '@shared/types';
 import { getTheme } from '@catalogue/index';
 import { effectiveTokens, scrimColorVars } from './effective-tokens';
-import { colorAtStrength, linkOf, scrimVars, tokenVar } from '@shared/styles';
+import { colorAtStrength, linkOf, scrimVars, TEXT_VAR_SUFFIXES, tokenVar } from '@shared/styles';
 import { allTrees, instancesOf } from './tree';
 import { itemStyleRecords } from '@shared/item-styles';
 import { darkValue } from '@shared/color-scheme';
@@ -249,7 +249,9 @@ export function cssVarTexts(state: ProjectState): CssVarText[] {
 /** Places CSS text names a token's variable. Pass `texts` from `cssVarTexts` when looking for several styles at once. */
 export function literalTokenUses(state: ProjectState, tokenId: string, texts: readonly CssVarText[] = cssVarTexts(state)): string[] {
   // CSS reads the function's name in any case (VAR() too); the variable's own name is case-sensitive.
-  const re = new RegExp(`[vV][aA][rR]\\(\\s*${tokenVar(tokenId).replace(/[-]/g, '\\-')}\\s*[,)]`);
+  // A text style is also read one metric at a time (`--so-text-h1-size`, #4530).
+  const metrics = tokenId.startsWith('text.') ? `(?:-(?:${TEXT_VAR_SUFFIXES.join('|')}))?` : '';
+  const re = new RegExp(`[vV][aA][rR]\\(\\s*${tokenVar(tokenId).replace(/[-]/g, '\\-')}${metrics}\\s*[,)]`);
   const out = new Set<string>();
   for (const x of texts) if (x.tokenId !== tokenId && re.test(x.text)) out.add(x.place);
   return [...out];

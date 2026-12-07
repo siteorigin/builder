@@ -58,6 +58,7 @@ import { normalizeColorText } from '@shared/color-names';
 import {
   STYLE_PROP_MAP,
   tokenVar,
+  translateTokenError,
   stateStyleError,
   isStylePropRef,
   styleBindingProblem,
@@ -1562,6 +1563,8 @@ export function nodeSetStyle(state: ProjectState, op: Op<'node.setStyle'>): OpRe
     const err = validateStyleValue(op.property, op.value);
     if (err) fail(err);
     checkTokenRef(state, op.value);
+    const shift = translateTokenError(effectiveTokens(state), op.property, op.value);
+    if (shift) fail(shift);
     if (STYLE_PROP_MAP[op.property].kind === 'media') checkBackgroundAsset(state, op.value as BackgroundImageValue);
     if (isFilterValue(op.value)) checkFilterColors(state, op.value);
     if (isTextShadowValue(op.value)) {
