@@ -26,6 +26,11 @@ export function createBunnyAdapter(
 ): MediaHostAdapter {
   if (!isBunnyStorageHost(zone.storageHost)) throw new MediaHostError('That is not one of Bunny Storage’s regions.');
   const url = (key: string) => `https://${zone.storageHost}/${uriEncode(zone.zone)}/${encodeKeyPath(key)}`;
+  /** The marker a new folder holds is the app's: no file of the author's is written under its name. */
+  const reserved = (key: string) => {
+    if (key.slice(key.lastIndexOf('/') + 1) === FOLDER_MARKER)
+      throw new MediaHostError(`${FOLDER_MARKER} keeps an empty folder in the zone. Choose another name.`);
+  };
   const headers = (extra: Record<string, string> = {}) => ({ accesskey: password, ...extra });
 
   async function fail(res: MediaResponse): Promise<never> {
@@ -35,24 +40,29 @@ export function createBunnyAdapter(
     throw new MediaHostError(statusProblem(res.status, WHAT));
   }
 
-  async function listing(folder: string, signal?: AbortSignal): Promise<AdapterListing> {
+  /** Everything directly in `folder`, as Bunny lists it: every entry, whatever a listing shows of them. */
+  async function entries(folder: string, signal?: AbortSignal): Promise<Array<Record<string, unknown>>> {
     // A folder is asked for with its slash; the top is the zone's own.
     const res = await transport({ method: 'GET', url: url(folder), headers: headers({ accept: 'application/json' }), signal });
     if (res.status === 404 && folder) {
       discard(res);
-      return { folders: [], files: [], truncated: false };
+      return [];
     }
     if (res.status !== 200) return fail(res);
-    let entries: unknown;
+    let parsed: unknown;
     try {
-      entries = JSON.parse(await readReply(res));
+      parsed = JSON.parse(await readReply(res));
     } catch {
       throw new MediaHostError('The storage zone answered with something other than a listing.');
     }
-    if (!Array.isArray(entries)) throw new MediaHostError('The storage zone answered with something other than a listing.');
+    if (!Array.isArray(parsed)) throw new MediaHostError('The storage zone answered with something other than a listing.');
+    return parsed.filter((e): e is Record<string, unknown> => !!e && typeof e === 'object');
+  }
+
+  async function listing(folder: string, signal?: AbortSignal): Promise<AdapterListing> {
     const out: AdapterListing = { folders: [], files: [], truncated: false };
-    for (const e of entries as Array<Record<string, unknown>>) {
-      const name = typeof e?.ObjectName === 'string' ? e.ObjectName : '';
+    for (const e of await entries(folder, signal)) {
+      const name = typeof e.ObjectName === 'string' ? e.ObjectName : '';
       if (!name || name.includes('/') || name === FOLDER_MARKER) continue;
       if (out.folders.length + out.files.length >= MEDIA_HOST_LIST_MAX) {
         out.truncated = true;
@@ -77,11 +87,14 @@ export function createBunnyAdapter(
     },
     list: listing,
     async stat(key, signal) {
+      // Looked for among every entry of its folder: one past what a listing shows is still there.
       const at = key.lastIndexOf('/');
-      const found = (await listing(key.slice(0, at + 1), signal)).files.find((f) => f.key === key);
-      return found ? { size: found.size } : null;
+      const name = key.slice(at + 1);
+      const found = (await entries(key.slice(0, at + 1), signal)).find((e) => e.ObjectName === name && e.IsDirectory !== true);
+      return found ? { size: Number(found.Length) || 0 } : null;
     },
     async put(key, body, contentType, signal) {
+      reserved(key);
       const res = await transport({
         method: 'PUT',
         url: url(key),
@@ -105,6 +118,7 @@ export function createBunnyAdapter(
       discard(res);
     },
     async copy(from, to, size, contentType, signal) {
+      reserved(to);
       const got = await transport({ method: 'GET', url: url(from), headers: headers(), signal, kind: 'transfer' });
       if (got.status !== 200) return fail(got);
       const length = Number(got.headers['content-length']);
@@ -112,15 +126,25 @@ export function createBunnyAdapter(
         discard(got);
         throw new MediaHostError('The file changed while it was being renamed. Try again.');
       }
-      const res = await transport({
-        method: 'PUT',
-        url: url(to),
-        headers: headers({ 'content-type': contentType }),
-        body: { stream: got.body, length: size },
-        signal,
-        kind: 'transfer'
-      });
-      if (res.status !== 201 && res.status !== 200) return fail(res);
+      // The download is read only as the upload sends it, and let go of if the upload fails: nothing is left open.
+      let res: MediaResponse;
+      try {
+        res = await transport({
+          method: 'PUT',
+          url: url(to),
+          headers: headers({ 'content-type': contentType }),
+          body: { stream: got.body, length: size },
+          signal,
+          kind: 'transfer'
+        });
+      } catch (e) {
+        got.body.destroy();
+        throw e;
+      }
+      if (res.status !== 201 && res.status !== 200) {
+        got.body.destroy();
+        return fail(res);
+      }
       discard(res);
     },
     async remove(key, signal) {

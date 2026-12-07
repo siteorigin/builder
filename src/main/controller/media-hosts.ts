@@ -66,10 +66,13 @@ export class MediaHostCoordinator {
     opening: unknown,
     kind: RunKind,
     write: boolean,
-    work: (at: { s: ProjectSession; owner: MediaHostOwner; scope: string }, signal: AbortSignal) => Promise<T | Failure>
+    work: (at: { s: ProjectSession; owner: MediaHostOwner; scope: string }, signal: AbortSignal) => Promise<T | Failure>,
+    opts: { replaces?: boolean } = {}
   ): Promise<T | Failure> {
     const at = this.at(opening, { write });
     if ('message' in at) return at;
+    // A call that replaces the one of its kind under way (a newer discovery) ends it, once it is itself a call to answer.
+    if (opts.replaces) for (const [c, k] of this.runs) if (k === kind) c.abort();
     const controller = new AbortController();
     this.runs.set(controller, kind);
     try {
@@ -83,8 +86,8 @@ export class MediaHostCoordinator {
 
   /** Call off the calls of `kind` under way (all of them without one): Cancel in a dialog, or the project closing. */
   mediaHostCancel(kind?: unknown) {
-    const only = kind === 'discover' || kind === 'save' || kind === 'transfer' ? kind : undefined;
-    for (const [c, k] of this.runs) if (only === undefined || only === k) c.abort();
+    if (kind !== undefined && kind !== 'discover' && kind !== 'save' && kind !== 'transfer') return;
+    for (const [c, k] of this.runs) if (kind === undefined || kind === k) c.abort();
   }
 
   /** The project closes: everything under way stops, and what discovery found for it goes. */
@@ -97,13 +100,13 @@ export class MediaHostCoordinator {
   async mediaHosts(opening: unknown): Promise<MediaHostList> {
     const at = this.at(opening);
     if ('message' in at) return at;
-    return this.hosts.connections(at.owner);
+    const r = await this.hosts.connections(at.owner);
+    return this.stillOpen(at.s, at.scope) ? r : { ok: false, message: 'No project is open.' };
   }
 
   mediaHostDiscover(request: unknown, opening: unknown): Promise<MediaHostDiscovered> {
     // A newer discovery replaces the one under way.
-    this.mediaHostCancel('discover');
-    return this.run(opening, 'discover', true, (at, signal) => this.hosts.discover(at.scope, request, signal));
+    return this.run(opening, 'discover', true, (at, signal) => this.hosts.discover(at.scope, request, signal), { replaces: true });
   }
 
   mediaHostSave(request: unknown, opening: unknown): Promise<MediaHostSaved> {
@@ -129,7 +132,16 @@ export class MediaHostCoordinator {
     return this.run(opening, 'transfer', true, (at, signal) => this.hosts.createFolder(at.owner, r.id, r.folder ?? '', r.name, signal));
   }
 
-  /** Upload the files at `paths` (dropped on the editor), or those the author chooses when none are given. */
+  /** After the chooser: still the open project at the same opening, and still one that may be changed. */
+  private stillWritable(at: { s: ProjectSession; scope: string }): Failure | null {
+    if (!this.stillOpen(at.s, at.scope)) return { ok: false, message: 'The project was closed.', canceled: true };
+    return at.s.readOnly ? { ok: false, message: at.s.readOnly.reason } : null;
+  }
+
+  /**
+   * Upload the files at `paths`, or those the author chooses when none are given. Only the preload gives paths: the
+   * files dropped on the editor, each read from its File (webUtils.getPathForFile), never a path the page wrote.
+   */
   mediaHostUpload(request: unknown, opening: unknown): Promise<MediaHostUploaded> {
     const r = (request ?? {}) as { id?: unknown; folder?: unknown; paths?: unknown };
     return this.run(opening, 'transfer', true, async (at, signal) => {
@@ -137,7 +149,8 @@ export class MediaHostCoordinator {
       if (paths === undefined) {
         paths = await this.chooseFiles({ multiple: true });
         if (!paths) return { ok: false, message: 'Canceled.', canceled: true };
-        if (!this.stillOpen(at.s, at.scope)) return { ok: false, message: 'The project was closed.', canceled: true };
+        const gone = this.stillWritable(at);
+        if (gone) return gone;
       }
       if (Array.isArray(paths) && paths.length > MEDIA_HOST_MAX_UPLOADS)
         return { ok: false, message: `Upload at most ${MEDIA_HOST_MAX_UPLOADS} files at a time. ${paths.length} were chosen.` };
@@ -153,7 +166,8 @@ export class MediaHostCoordinator {
       if (path === undefined) {
         const chosen = await this.chooseFiles({ multiple: false });
         if (!chosen?.length) return { ok: false, message: 'Canceled.', canceled: true };
-        if (!this.stillOpen(at.s, at.scope)) return { ok: false, message: 'The project was closed.', canceled: true };
+        const gone = this.stillWritable(at);
+        if (gone) return gone;
         path = chosen[0];
       }
       return this.hosts.replace(at.owner, r.id, r.key, path, signal);

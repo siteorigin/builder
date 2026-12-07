@@ -44,13 +44,14 @@ import {
 import { openRegularFile } from '../regular-file';
 import { sniffImageType } from '../project/photo-metadata';
 import { systemLookup, type Lookup } from '../sources/fetch-image';
-import { isElsewhere, isProxied } from '../public-address';
+import { mayConnect } from '../public-address';
+import { isPrivateFileName } from '../project/private-files';
 import { errorText } from '../main-errors';
 import { MediaHostError, type MediaHostAdapter } from './adapter';
 import { createBunnyAdapter, BUNNY_ZONE_RE, discoverBunnyZones } from './bunny';
 import { discoverR2Buckets, R2_ACCOUNT_RE } from './r2';
 import { createS3Adapter, r2Endpoint, S3_BUCKET_RE, S3_REGION_RE, S3_VIRTUAL_BUCKET_RE } from './s3';
-import { createMediaTransport, MediaHostNetError, mediaAddressProblem, type MediaTransport } from './net';
+import { createMediaTransport, MEDIA_HOST_REQUEST_MS, MediaHostNetError, mediaAddressProblem, type MediaTransport } from './net';
 import { MediaHostCredentialError, type MediaHostOwner, type MediaHostPlace, type MediaHostSecret, type MediaHostStore } from './store';
 
 /** How long a discovered bucket or zone may be connected to before Discover is asked again. */
@@ -94,16 +95,76 @@ const oneLine = (v: unknown, max = MEDIA_HOST_SECRET_MAX): v is string =>
   typeof v === 'string' && v.length > 0 && v.length <= max && !/[\0\r\n]/.test(v);
 const trimmed = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
 
+/**
+ * Whether a file starting with `h` is of `type` (an extension, as mediaHostTypeOf reads it), by the signature every file
+ * of that type starts with; undefined for a type with none checked here, which its extension alone decides.
+ */
+export function headIs(type: string, h: Buffer): boolean | undefined {
+  const at = (offset: number, s: string) => h.length >= offset + s.length && h.toString('latin1', offset, offset + s.length) === s;
+  const brands = at(4, 'ftyp') ? h.toString('latin1', 8, Math.min(h.length, 64)) : '';
+  switch (type) {
+    case 'jpg':
+      return sniffImageType(h) === 'image/jpeg';
+    case 'png':
+      return sniffImageType(h) === 'image/png';
+    case 'gif':
+      return sniffImageType(h) === 'image/gif';
+    case 'webp':
+      return sniffImageType(h) === 'image/webp';
+    case 'tif':
+      return sniffImageType(h) === 'image/tiff';
+    case 'avif':
+      return /avi[fs]/.test(brands);
+    case 'heic':
+    case 'heif':
+      return /hei[cxsm]|mif1|msf1/.test(brands);
+    case 'mp4':
+    case 'm4a':
+      return !!brands;
+    case 'mov':
+      return !!brands || at(4, 'moov') || at(4, 'mdat') || at(4, 'wide') || at(4, 'free');
+    case 'webm':
+    case 'mkv':
+      return h.subarray(0, 4).equals(Buffer.from([0x1a, 0x45, 0xdf, 0xa3]));
+    case 'ogg':
+    case 'ogv':
+    case 'opus':
+      return at(0, 'OggS');
+    case 'mp3':
+    case 'aac':
+      return at(0, 'ID3') || (h.length > 1 && h[0] === 0xff && (h[1] & 0xe0) === 0xe0);
+    case 'wav':
+      return at(0, 'RIFF') && at(8, 'WAVE');
+    case 'flac':
+      return at(0, 'fLaC');
+    case 'pdf':
+      return at(0, '%PDF-');
+    case 'woff2':
+      return at(0, 'wOF2');
+    case 'woff':
+      return at(0, 'wOFF');
+    case 'zip':
+    case 'docx':
+    case 'xlsx':
+    case 'pptx':
+      return at(0, 'PK\x03\x04');
+    case 'svg':
+      return /<svg[\s>]/i.test(h.toString('utf8'));
+    default:
+      return undefined;
+  }
+}
+
 export function createMediaHosts(opts: MediaHostsOptions) {
   const { store } = opts;
   const transport = opts.transport ?? createMediaTransport();
   const resolve = opts.resolve ?? systemLookup;
-  const allowed = opts.allowed ?? ((a: string) => isElsewhere(a) && !isProxied(a));
+  const allowed = opts.allowed ?? ((a: string) => mayConnect(a));
   const now = opts.now ?? Date.now;
   const candidates = new Map<string, Candidate>();
 
   /** A public base address as kept (ending in "/"), null for none, or why it cannot be one. */
-  async function publicBase(raw: unknown): Promise<{ base: string | null } | { message: string }> {
+  async function publicBase(raw: unknown, signal?: AbortSignal): Promise<{ base: string | null } | { message: string }> {
     const v = trimmed(raw);
     if (!v) return { base: null };
     const problem = mediaAddressProblem(v, 'The public address');
@@ -113,10 +174,28 @@ export function createMediaHosts(opts: MediaHostsOptions) {
     const base = u.href.endsWith('/') ? u.href : `${u.href}/`;
     // Its name must lead to the web: a public address on the local network would show nobody the media.
     const literal = u.hostname.replace(/^\[|\]$/g, '');
-    const found = isIP(literal) ? [{ address: literal }] : await resolve(literal.replace(/\.+$/, '')).catch(() => null);
+    const found = isIP(literal) ? [{ address: literal }] : await lookUp(literal.replace(/\.+$/, ''), signal);
     if (!found?.length) return { message: 'The public address’s host could not be found. Check it.' };
     if (!found.every((a) => allowed(a.address))) return { message: 'The public address leads to this computer or the local network.' };
     return { base };
+  }
+
+  /** What `host` resolves to, given up on with the call or after a request's deadline: null when it resolves to nothing. */
+  async function lookUp(host: string, signal?: AbortSignal): Promise<Array<{ address: string }> | null> {
+    const ends = signal
+      ? AbortSignal.any([signal, AbortSignal.timeout(MEDIA_HOST_REQUEST_MS)])
+      : AbortSignal.timeout(MEDIA_HOST_REQUEST_MS);
+    let stop: (() => void) | undefined;
+    const ended = new Promise<never>((_, fail) => {
+      stop = () => fail(ends.reason);
+      if (ends.aborted) stop();
+      else ends.addEventListener('abort', stop, { once: true });
+    });
+    try {
+      return await Promise.race([resolve(host).catch(() => null), ended]);
+    } finally {
+      if (stop) ends.removeEventListener('abort', stop);
+    }
   }
 
   /** The endpoint an S3 draft names, as kept (`https://host[:port]`), or why it cannot be one. */
@@ -133,10 +212,11 @@ export function createMediaHosts(opts: MediaHostsOptions) {
   /** The connection a draft from the editor makes, or why it cannot make one. */
   async function fromDraft(
     scope: string,
-    draft: unknown
+    draft: unknown,
+    signal?: AbortSignal
   ): Promise<{ place: MediaHostPlace; secret: MediaHostSecret } | { message: string }> {
     if (!isRecord(draft)) return { message: 'Choose a media host to connect.' };
-    const base = await publicBase(draft.publicBaseUrl);
+    const base = await publicBase(draft.publicBaseUrl, signal);
     if ('message' in base) return base;
     switch (draft.kind) {
       case 'candidate': {
@@ -144,9 +224,11 @@ export function createMediaHosts(opts: MediaHostsOptions) {
         const c = typeof id === 'string' && MEDIA_HOST_CANDIDATE_RE.test(id) ? candidates.get(id) : undefined;
         if (!c || c.scope !== scope || c.expires < now())
           return { message: 'That bucket or zone was found too long ago. Look again, then connect it.' };
-        // The author may change or clear the address the host said; leaving it out keeps the host's.
-        const publicBaseUrl = Object.hasOwn(draft, 'publicBaseUrl') ? base.base : c.place.publicBaseUrl;
-        return { place: { ...c.place, publicBaseUrl }, secret: c.secret };
+        // The author may change or clear the address the host said; leaving it out keeps the host's, checked again now.
+        if (Object.hasOwn(draft, 'publicBaseUrl')) return { place: { ...c.place, publicBaseUrl: base.base }, secret: c.secret };
+        const kept = await publicBase(c.place.publicBaseUrl, signal);
+        if ('message' in kept) return kept;
+        return { place: { ...c.place, publicBaseUrl: kept.base }, secret: c.secret };
       }
       case 'r2': {
         const accountId = trimmed(draft.accountId).toLowerCase();
@@ -211,8 +293,14 @@ export function createMediaHosts(opts: MediaHostsOptions) {
     if ('password' in secret) throw new MediaHostError('That media host signs in with keys.');
     const loc =
       place.provider === 'r2'
-        ? { endpoint: r2Endpoint(place.accountId, place.jurisdiction), region: 'auto', bucket: place.bucket, addressing: 'path' as const }
-        : place;
+        ? {
+            endpoint: r2Endpoint(place.accountId, place.jurisdiction),
+            region: 'auto',
+            bucket: place.bucket,
+            addressing: 'path' as const,
+            preconditions: 'r2' as const
+          }
+        : { ...place, preconditions: /\.amazonaws\.com$/.test(new URL(place.endpoint).hostname) ? ('aws' as const) : null };
     return createS3Adapter(loc, secret, transport);
   }
 
@@ -278,39 +366,42 @@ export function createMediaHosts(opts: MediaHostsOptions) {
     /** The buckets or zones a token reaches, kept for `scope` alone; the token itself is not kept. */
     async discover(scope: string, request: unknown, signal?: AbortSignal): Promise<MediaHostDiscovered> {
       if (!isRecord(request)) return { ok: false, message: 'Choose a media host.' };
-      // Each discovery starts afresh: what an earlier one found for this scope goes.
+      // Each discovery starts afresh: what an earlier one found for this scope goes. What this one finds is kept only
+      // once it has finished, uncalled off: a discovery overtaken, or ended by its project's close, keeps nothing.
       for (const [id, c] of candidates) if (c.scope === scope || c.expires < now()) candidates.delete(id);
+      const found = new Map<string, Candidate>();
       const keep = (place: MediaHostPlace, secret: MediaHostSecret): string => {
         const id = `mc_${randomBytes(12).toString('hex')}`;
-        candidates.set(id, { scope, expires: now() + MEDIA_HOST_CANDIDATE_MS, place, secret });
+        found.set(id, { scope, expires: now() + MEDIA_HOST_CANDIDATE_MS, place, secret });
         return id;
       };
-      return guard(signal, async () => {
+      const r = await guard(signal, async (): Promise<MediaHostDiscovered> => {
         if (request.provider === 'r2') {
           if (!oneLine(request.token)) return { ok: false, message: 'Paste a Cloudflare API token.' };
           const accountId = trimmed(request.accountId).toLowerCase();
           if (accountId && !R2_ACCOUNT_RE.test(accountId))
             return { ok: false, message: 'The account ID is 32 letters and digits, from the R2 overview.' };
-          const found = await discoverR2Buckets(request.token.trim(), accountId || undefined, transport, signal);
+          const r2 = await discoverR2Buckets(request.token.trim(), accountId || undefined, transport, signal);
           const out: MediaHostCandidate[] = [];
-          for (const b of found.buckets) {
+          for (const b of r2.buckets) {
             if (!S3_VIRTUAL_BUCKET_RE.test(b.bucket)) continue;
-            const base = b.publicBaseUrl ? await publicBase(b.publicBaseUrl) : { base: null };
+            const base = b.publicBaseUrl ? await publicBase(b.publicBaseUrl, signal) : { base: null };
             const publicBaseUrl = 'base' in base ? base.base : null;
             const place: MediaHostPlace = {
               provider: 'r2',
               label: b.bucket,
               publicBaseUrl,
               accountId: b.accountId,
-              jurisdiction: 'default',
+              jurisdiction: b.jurisdiction,
               bucket: b.bucket
             };
             out.push({
-              candidate: keep(place, found.credentials),
+              candidate: keep(place, r2.credentials),
               provider: 'r2',
               label: b.bucket,
               accountId: b.accountId,
               accountName: b.accountName,
+              jurisdiction: b.jurisdiction,
               publicBaseUrl
             });
           }
@@ -321,7 +412,7 @@ export function createMediaHosts(opts: MediaHostsOptions) {
           const zones = await discoverBunnyZones(request.apiKey.trim(), transport, signal);
           const out: MediaHostCandidate[] = [];
           for (const z of zones) {
-            const base = z.publicBaseUrl ? await publicBase(z.publicBaseUrl) : { base: null };
+            const base = z.publicBaseUrl ? await publicBase(z.publicBaseUrl, signal) : { base: null };
             const publicBaseUrl = 'base' in base ? base.base : null;
             const place: MediaHostPlace = { provider: 'bunny', label: z.zone, publicBaseUrl, zone: z.zone, storageHost: z.storageHost };
             out.push({
@@ -336,6 +427,9 @@ export function createMediaHosts(opts: MediaHostsOptions) {
         }
         return { ok: false, message: 'Only R2 and Bunny find their buckets or zones with a token.' };
       });
+      if (!r.ok || signal?.aborted) return r.ok ? { ok: false, message: CANCELED } : r;
+      for (const [id, c] of found) candidates.set(id, c);
+      return r;
     },
 
     /** Forget what discovery found for `scope`: its project closed. */
@@ -355,7 +449,7 @@ export function createMediaHosts(opts: MediaHostsOptions) {
       beforeKeep?: () => boolean
     ): Promise<MediaHostSaved> {
       return guard(signal, async () => {
-        const made = await fromDraft(scope, draft);
+        const made = await fromDraft(scope, draft, signal);
         if ('message' in made) return { ok: false, message: made.message };
         await adapterFor(made.place, made.secret).probe(signal);
         if (signal?.aborted || (beforeKeep && !beforeKeep())) return { ok: false, message: CANCELED };
@@ -400,6 +494,11 @@ export function createMediaHosts(opts: MediaHostsOptions) {
       return guard(signal, async () => {
         const at = await open(owner, id);
         if ('message' in at) return { ok: false, message: at.message };
+        // A folder already there is left as it is, with whatever it holds.
+        const parent = await at.adapter.list(folder as string, signal);
+        if (parent.folders.includes(key)) return { ok: false, message: `A folder named ${name as string} is already there.` };
+        if (await at.adapter.stat(key.slice(0, -1), signal))
+          return { ok: false, message: `A file named ${name as string} is already there. Choose another name.` };
         await at.adapter.createFolder(key, signal);
         return { ok: true, folder: { key, name: name as string } };
       });
@@ -439,6 +538,11 @@ export function createMediaHosts(opts: MediaHostsOptions) {
             continue;
           }
           names.add(name);
+          // The app's credential files, keys and .env files never leave this computer, whoever asks.
+          if (isPrivateFileName(name)) {
+            results.push({ name, ok: false, message: `${name} holds credentials or keys, so it is never uploaded.` });
+            continue;
+          }
           const local = await openLocal(path);
           if ('message' in local) {
             results.push({ name, ok: false, message: `${name}: ${local.message}` });
@@ -449,7 +553,7 @@ export function createMediaHosts(opts: MediaHostsOptions) {
               results.push({ name, ok: false, message: `${name} is already in this folder. Replace it instead, or rename one of them.` });
               continue;
             }
-            await at.adapter.put(key, bodyOf(local.handle, local.size), mediaHostContentType(name), signal);
+            await at.adapter.put(key, bodyOf(local.handle, local.size), mediaHostContentType(name), signal, { create: true });
             results.push({ name, ok: true, file: fileOf(at.connection, { key, size: local.size, modified: now() }) });
           } catch (e) {
             results.push({ name, ok: false, message: mediaHostFailure(e, signal) });
@@ -473,26 +577,19 @@ export function createMediaHosts(opts: MediaHostsOptions) {
           ok: false,
           message: `Replace ${splitMediaHostKey(k).name} with another ${type ? type.toUpperCase() : 'file of its type'} file, so every page using it still can.`
         };
+      if (isPrivateFileName(basename(path)))
+        return { ok: false, message: `${basename(path)} holds credentials or keys, so it is never uploaded.` };
       return guard(signal, async () => {
         const at = await open(owner, id);
         if ('message' in at) return { ok: false, message: at.message };
         const local = await openLocal(path);
         if ('message' in local) return { ok: false, message: `${basename(path)}: ${local.message}` };
         try {
-          // A picture is what its bytes say, whatever its name: a PNG named .jpg is not a JPEG.
-          const sniffable: Record<string, string> = {
-            jpg: 'image/jpeg',
-            png: 'image/png',
-            gif: 'image/gif',
-            webp: 'image/webp',
-            tif: 'image/tiff'
-          };
-          if (sniffable[type]) {
-            const head = Buffer.alloc(64);
-            const { bytesRead } = await local.handle.read(head, 0, 64, 0);
-            if (sniffImageType(head.subarray(0, bytesRead)) !== sniffable[type])
-              return { ok: false, message: `${basename(path)} is not really a ${type.toUpperCase()} picture, whatever its name says.` };
-          }
+          // A file is what its bytes say, whatever its name: a PNG named .jpg is not a JPEG, nor a text file an MP4.
+          const head = Buffer.alloc(1024);
+          const { bytesRead } = await local.handle.read(head, 0, head.length, 0);
+          if (headIs(type, head.subarray(0, bytesRead)) === false)
+            return { ok: false, message: `${basename(path)} is not really a ${type.toUpperCase()} file, whatever its name says.` };
           if (!(await at.adapter.stat(k, signal)))
             return { ok: false, message: `${splitMediaHostKey(k).name} is no longer there. Upload the file instead.` };
           await at.adapter.put(k, bodyOf(local.handle, local.size), mediaHostContentType(k), signal);

@@ -7,6 +7,7 @@
 import { discard, readReply, type MediaTransport } from './net';
 import { MediaHostError, statusProblem } from './adapter';
 import { sha256Hex } from './sigv4';
+import { R2_JURISDICTIONS, type R2Jurisdiction } from '@shared/media-hosts';
 
 const API = 'https://api.cloudflare.com/client/v4';
 /** An R2 account's ID: 32 hex digits. */
@@ -18,6 +19,7 @@ const MAX_BUCKETS = 200;
 export interface R2BucketFound {
   accountId: string;
   accountName: string;
+  jurisdiction: R2Jurisdiction;
   bucket: string;
   publicBaseUrl: string | null;
 }
@@ -36,11 +38,12 @@ export async function discoverR2Buckets(
   transport: MediaTransport,
   signal?: AbortSignal
 ): Promise<R2Discovery> {
-  const get = async (path: string): Promise<{ status: number; body: Envelope | null }> => {
+  /** An API answer; a bucket's, in jurisdiction `j` (each is listed apart). */
+  const get = async (path: string, j: R2Jurisdiction = 'default'): Promise<{ status: number; body: Envelope | null }> => {
     const res = await transport({
       method: 'GET',
       url: `${API}${path}`,
-      headers: { authorization: `Bearer ${token}`, accept: 'application/json' },
+      headers: { authorization: `Bearer ${token}`, accept: 'application/json', ...(j === 'default' ? {} : { 'cf-r2-jurisdiction': j }) },
       signal
     });
     if (res.status !== 200) {
@@ -79,28 +82,34 @@ export async function discoverR2Buckets(
   }
 
   const buckets: R2BucketFound[] = [];
-  for (const account of accounts) {
-    const names: string[] = [];
-    let cursor = '';
-    do {
-      const page = await get(`/accounts/${account.id}/r2/buckets?per_page=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`);
-      // An account the token may not read buckets in is passed over, unless it is the one the author named.
-      if (!page.body?.success) {
-        if (accountId) throw refused(page.status);
-        break;
-      }
-      const list = (page.body.result as { buckets?: Array<{ name?: unknown }> } | undefined)?.buckets ?? [];
-      for (const b of list) if (typeof b?.name === 'string') names.push(b.name);
-      cursor = typeof page.body.result_info?.cursor === 'string' ? page.body.result_info.cursor : '';
-    } while (cursor && names.length < MAX_BUCKETS);
-    for (const bucket of names.slice(0, MAX_BUCKETS))
-      buckets.push({
-        accountId: account.id,
-        accountName: account.name,
-        bucket,
-        publicBaseUrl: await publicDomain(get, account.id, bucket)
-      });
-  }
+  for (const account of accounts)
+    for (const jurisdiction of R2_JURISDICTIONS) {
+      const names: string[] = [];
+      let cursor = '';
+      do {
+        const page = await get(
+          `/accounts/${account.id}/r2/buckets?per_page=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`,
+          jurisdiction
+        );
+        // An account the token may not read buckets in is passed over, unless it is the one the author named; a
+        // jurisdiction the account is not in (FedRAMP above all) is passed over always.
+        if (!page.body?.success) {
+          if (accountId && jurisdiction === 'default') throw refused(page.status);
+          break;
+        }
+        const list = (page.body.result as { buckets?: Array<{ name?: unknown }> } | undefined)?.buckets ?? [];
+        for (const b of list) if (typeof b?.name === 'string') names.push(b.name);
+        cursor = typeof page.body.result_info?.cursor === 'string' ? page.body.result_info.cursor : '';
+      } while (cursor && names.length < MAX_BUCKETS);
+      for (const bucket of names.slice(0, MAX_BUCKETS))
+        buckets.push({
+          accountId: account.id,
+          accountName: account.name,
+          jurisdiction,
+          bucket,
+          publicBaseUrl: await publicDomain((path) => get(path, jurisdiction), account.id, bucket)
+        });
+    }
   return { buckets, credentials: { accessKeyId: tokenId, secretAccessKey: sha256Hex(token) } };
 }
 

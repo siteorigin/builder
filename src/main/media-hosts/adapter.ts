@@ -29,11 +29,14 @@ export interface MediaHostAdapter {
   list(folder: string, signal?: AbortSignal): Promise<AdapterListing>;
   /** The file at `key`, or null when there is none. */
   stat(key: string, signal?: AbortSignal): Promise<{ size: number } | null>;
-  /** Write `body` to `key`, over any file there. */
-  put(key: string, body: UploadBody, contentType: string, signal?: AbortSignal): Promise<void>;
+  /**
+   * Write `body` to `key`. With `create`, the caller found no file there: a host that can refuses to write over one that
+   * appeared since; without it, it writes over the file there (a replace).
+   */
+  put(key: string, body: UploadBody, contentType: string, signal?: AbortSignal, opts?: { create?: boolean }): Promise<void>;
   /** Make folder `folder` (ending in "/"), so it lists while it is empty. */
   createFolder(folder: string, signal?: AbortSignal): Promise<void>;
-  /** Copy the file at `from` (of `size` bytes) to `to`, where the caller found nothing. */
+  /** Copy the file at `from` (of `size` bytes) to `to`, where the caller found nothing: a host that can refuses to copy over a file that appeared since. */
   copy(from: string, to: string, size: number, contentType: string, signal?: AbortSignal): Promise<void>;
   /** Remove the file at `key`. */
   remove(key: string, signal?: AbortSignal): Promise<void>;

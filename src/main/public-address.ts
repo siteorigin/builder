@@ -28,3 +28,17 @@ export const isElsewhere = (address: string): boolean => {
   // A proxy app's own network is the one its names resolve to.
   return isProxied(address) || !near.check(address, isIP(address) === 6 ? 'ipv6' : 'ipv4');
 };
+
+/** The IPv4 address an IPv4-mapped IPv6 one stands for (::ffff:a.b.c.d), or null. */
+const mappedV4 = (address: string): string | null => /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(address)?.[1] ?? null;
+
+/**
+ * Whether a connection that carries credentials may go to `address`: never this computer, the local network, a network
+ * it is joined to (unless `interfaces` is false, for an address only written, not yet connected to), or a proxy app's
+ * fake address; an IPv4 address written as IPv6 is judged as the IPv4 address it is.
+ */
+export const mayConnect = (address: string, opts: { interfaces?: boolean } = {}): boolean => {
+  const ok = (a: string) => (opts.interfaces === false ? !isLocalAddress(a) : isElsewhere(a)) && !isProxied(a);
+  const v4 = mappedV4(address);
+  return ok(address) && (!v4 || ok(v4));
+};

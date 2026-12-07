@@ -5,12 +5,13 @@
  * short past its limit), folder creation, uploads of at most 100 files, replace by the same type, rename and delete.
  */
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createMediaHosts } from '../../src/main/media-hosts/service';
+import { createMediaHosts, headIs } from '../../src/main/media-hosts/service';
+import { signS3Request } from '../../src/main/media-hosts/sigv4';
 import { createMediaHostStore, MEDIA_HOST_CREDENTIALS_FILE } from '../../src/main/media-hosts/store';
 import { readReply, replyOf, type MediaRequest, type MediaResponse } from '../../src/main/media-hosts/net';
 import { MEDIA_HOST_LIST_MAX } from '../../src/shared/media-hosts';
@@ -42,12 +43,37 @@ function fakeWorld() {
   const bunny = new Map<string, Buffer>();
   const requests: MediaRequest[] = [];
 
-  function s3Host(objects: Map<string, Buffer>, keyId: string, secret: string) {
+  /** Whether a request carries the signature its own parts make with this key, secret and region, as S3 checks it. */
+  function signedRight(req: MediaRequest, keyId: string, secret: string, region: string): boolean {
+    const h = req.headers ?? {};
+    const signed = /SignedHeaders=([^,]+)/.exec(h.authorization ?? '')?.[1]?.split(';') ?? [];
+    const u = new URL(req.url);
+    const date = h['x-amz-date'] ?? '';
+    const again = signS3Request({
+      method: req.method,
+      host: u.host,
+      path: u.pathname,
+      query: [...u.searchParams],
+      headers: Object.fromEntries(signed.filter((n) => !['host', 'x-amz-date', 'x-amz-content-sha256'].includes(n)).map((n) => [n, h[n]])),
+      payloadHash: h['x-amz-content-sha256'] ?? '',
+      region,
+      credentials: { accessKeyId: keyId, secretAccessKey: secret },
+      now: new Date(
+        `${date.slice(0, 4)}-${date.slice(4, 6)}-${date.slice(6, 8)}T${date.slice(9, 11)}:${date.slice(11, 13)}:${date.slice(13, 15)}Z`
+      )
+    });
+    return again.headers.authorization === h.authorization;
+  }
+
+  /** What the next copy answers in place of its result, when a test says. */
+  const copyReply: { next: MediaResponse | null } = { next: null };
+
+  function s3Host(objects: Map<string, Buffer>, keyId: string, secret: string, region: string) {
     return async (req: MediaRequest, path: string, query: URLSearchParams): Promise<MediaResponse> => {
       const auth = req.headers?.authorization ?? '';
       if (!auth.includes(`Credential=${keyId}/`))
         return replyOf(403, '<Error><Code>InvalidAccessKeyId</Code></Error>', { 'content-type': 'application/xml' });
-      void secret;
+      if (!signedRight(req, keyId, secret, region)) return replyOf(403, '<Error><Code>SignatureDoesNotMatch</Code></Error>');
       const key = decodeURIComponent(path);
       if (req.method === 'GET' && query.get('list-type') === '2') {
         const prefix = query.get('prefix') ?? '';
@@ -81,8 +107,19 @@ function fakeWorld() {
       if (req.method === 'PUT' && req.headers?.['x-amz-copy-source']) {
         const from = decodeURIComponent(req.headers['x-amz-copy-source'].split('/').slice(2).join('/'));
         if (!objects.has(from)) return replyOf(404, '<Error><Code>NoSuchKey</Code></Error>');
+        if (copyReply.next) {
+          const r = copyReply.next;
+          copyReply.next = null;
+          return r;
+        }
+        if (req.headers['cf-copy-destination-if-none-match'] === '*' && objects.has(key))
+          return replyOf(412, '<Error><Code>PreconditionFailed</Code></Error>');
         objects.set(key, objects.get(from)!);
-        return replyOf(200, '<CopyObjectResult></CopyObjectResult>');
+        return replyOf(200, '<CopyObjectResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><ETag>"e"</ETag></CopyObjectResult>');
+      }
+      if (req.method === 'PUT' && req.headers?.['if-none-match'] === '*' && objects.has(key)) {
+        await bodyOf(req);
+        return replyOf(412, '<Error><Code>PreconditionFailed</Code></Error>');
       }
       if (req.method === 'PUT') {
         const body = await bodyOf(req);
@@ -99,8 +136,8 @@ function fakeWorld() {
     };
   }
 
-  const s3Bucket = s3Host(s3, 'AKIDS3', S3_SECRET);
-  const r2Bucket = s3Host(r2, TOKEN_ID, sha(TOKEN));
+  const s3Bucket = s3Host(s3, 'AKIDS3', S3_SECRET, 'us-east-1');
+  const r2Bucket = s3Host(r2, TOKEN_ID, sha(TOKEN), 'auto');
 
   async function bunnyStorage(req: MediaRequest, path: string): Promise<MediaResponse> {
     if (req.headers?.accesskey !== ZONE_PASSWORD) return replyOf(401, '{"HttpCode":401}');
@@ -143,8 +180,11 @@ function fakeWorld() {
   const ok = (result: unknown, extra: object = {}) => replyOf(200, JSON.stringify({ success: true, result, ...extra }));
   function cloudflare(req: MediaRequest, path: string): MediaResponse {
     if (req.headers?.authorization !== `Bearer ${TOKEN}`) return replyOf(401, '{"success":false}');
+    const jurisdiction = req.headers['cf-r2-jurisdiction'];
     if (path === '/client/v4/user/tokens/verify') return ok({ id: TOKEN_ID, status: 'active' });
     if (path === '/client/v4/accounts') return ok([{ id: ACCOUNT, name: 'Acme' }]);
+    if (path === `/client/v4/accounts/${ACCOUNT}/r2/buckets` && jurisdiction === 'fedramp') return replyOf(403, '{"success":false}');
+    if (path === `/client/v4/accounts/${ACCOUNT}/r2/buckets` && jurisdiction === 'eu') return ok({ buckets: [{ name: 'eu-media' }] });
     if (path === `/client/v4/accounts/${ACCOUNT}/r2/buckets`) return ok({ buckets: [{ name: 'media' }, { name: 'Not_DNS' }] });
     if (path === `/client/v4/accounts/${ACCOUNT}/r2/buckets/media/domains/custom`)
       return ok({ domains: [{ domain: 'cdn.acme.com', enabled: true }] });
@@ -182,7 +222,7 @@ function fakeWorld() {
     if (u.host === 'api.bunny.net') return bunnyApi(req);
     throw Object.assign(new Error('getaddrinfo ENOTFOUND'), { code: 'ENOTFOUND' });
   };
-  return { s3, r2, bunny, requests, transport };
+  return { s3, r2, bunny, requests, transport, copyReply };
 }
 
 let dir: string;
@@ -198,7 +238,12 @@ beforeEach(() => {
   hosts = createMediaHosts({
     store: createMediaHostStore(() => join(dir, MEDIA_HOST_CREDENTIALS_FILE)),
     transport: world.transport,
-    resolve: async (host) => [{ address: host.startsWith('lan.') ? '10.0.0.7' : '203.0.113.10' }],
+    resolve: async (host) =>
+      host.startsWith('lan.')
+        ? [{ address: '10.0.0.7' }]
+        : host.startsWith('mixed.')
+          ? [{ address: '203.0.113.10' }, { address: '10.0.0.7' }]
+          : [{ address: '203.0.113.10' }],
     allowed: (a) => a === '203.0.113.10'
   });
 });
@@ -254,6 +299,7 @@ describe('saving a connection', () => {
     [{ endpoint: 'https://[::1]' }, /local network/],
     [{ endpoint: 'https://s3.example.com/path' }, /without a path/],
     [{ publicBaseUrl: 'https://lan.example.com/' }, /local network/],
+    [{ publicBaseUrl: 'https://mixed.example.com/' }, /local network/],
     [{ publicBaseUrl: 'http://cdn.example.com/' }, /https/],
     [{ publicBaseUrl: 'https://cdn.example.com/?x=1' }, /query/],
     [{ addressing: 'virtual', bucket: 'my.bucket' }, /without dots/],
@@ -277,7 +323,18 @@ describe('discovery', () => {
         label: 'media',
         accountId: ACCOUNT,
         accountName: 'Acme',
+        jurisdiction: 'default',
         publicBaseUrl: 'https://cdn.acme.com/'
+      },
+      // A bucket in the EU jurisdiction is found too; FedRAMP, which the account is not in, is passed over.
+      {
+        candidate: expect.stringMatching(/^mc_[0-9a-f]{24}$/),
+        provider: 'r2',
+        label: 'eu-media',
+        accountId: ACCOUNT,
+        accountName: 'Acme',
+        jurisdiction: 'eu',
+        publicBaseUrl: null
       }
     ]);
     expect(JSON.stringify(found)).not.toMatch(new RegExp(`${TOKEN}|${sha(TOKEN)}|${TOKEN_ID}`));
@@ -514,4 +571,144 @@ describe('a connected Bunny zone', () => {
 
 it('reads replies no larger than it allows', async () => {
   await expect(readReply(replyOf(200, 'x'.repeat(100)), 10)).rejects.toThrow(/too large/);
+});
+
+describe('what the review of #4643 found', () => {
+  it('keeps the source when a copy answers 200 without confirming it', async () => {
+    const c = await connectS3();
+    world.s3.set('a.jpg', JPEG);
+    for (const reply of [
+      replyOf(200, ''),
+      replyOf(200, '<html>gateway</html>'),
+      replyOf(200, '<Error xmlns="x"><Code>InternalError</Code></Error>')
+    ]) {
+      world.copyReply.next = reply;
+      expect(await hosts.rename(owner, c.id, 'a.jpg', 'b.jpg')).toMatchObject({ ok: false });
+      expect(world.s3.has('a.jpg')).toBe(true);
+    }
+  });
+
+  it('asks R2 to refuse a write over a file that appeared since it was looked for', async () => {
+    const found = await hosts.discover(SCOPE, { provider: 'r2', token: TOKEN });
+    if (!found.ok) throw new Error(found.message);
+    const saved = await hosts.save(owner, SCOPE, { kind: 'candidate', candidate: found.candidates[0].candidate });
+    if (!saved.ok) throw new Error(saved.message);
+    const a = join(dir, 'race.jpg');
+    writeFileSync(a, JPEG);
+    // Another client writes the name between the lookup and the upload.
+    const original = world.transport;
+    let raced = false;
+    const racing = async (req: MediaRequest) => {
+      if (req.method === 'PUT' && !raced && req.url.endsWith('/race.jpg')) {
+        raced = true;
+        world.r2.set('race.jpg', PNG);
+      }
+      return original(req);
+    };
+    const racer = createMediaHosts({
+      store: createMediaHostStore(() => join(dir, MEDIA_HOST_CREDENTIALS_FILE)),
+      transport: racing,
+      resolve: async () => [{ address: '203.0.113.10' }],
+      allowed: () => true
+    });
+    const up = await racer.upload(owner, saved.connection.id, '', [a]);
+    expect(up).toMatchObject({ ok: true, results: [{ ok: false, message: expect.stringMatching(/appeared in the bucket meanwhile/) }] });
+    expect(world.r2.get('race.jpg')).toEqual(PNG);
+    expect(world.requests.some((r) => r.method === 'PUT' && r.headers?.['if-none-match'] === '*')).toBe(true);
+  });
+
+  it('finds a Bunny file past what a listing shows before writing over it', async () => {
+    const saved = await hosts.save(owner, SCOPE, {
+      kind: 'bunny',
+      zone: 'zone',
+      storageHost: 'ny.storage.bunnycdn.com',
+      password: ZONE_PASSWORD
+    });
+    if (!saved.ok) throw new Error(saved.message);
+    for (let i = 0; i < MEDIA_HOST_LIST_MAX; i++) world.bunny.set(`a${String(i).padStart(5, '0')}.txt`, Buffer.from('x'));
+    world.bunny.set('zz-last.jpg', PNG);
+    const a = join(dir, 'zz-last.jpg');
+    writeFileSync(a, JPEG);
+    expect(await hosts.upload(owner, saved.connection.id, '', [a])).toMatchObject({
+      ok: true,
+      results: [{ ok: false, message: expect.stringMatching(/already in this folder/) }]
+    });
+    expect(world.bunny.get('zz-last.jpg')).toEqual(PNG);
+  });
+
+  it('never writes the author’s file over Bunny’s folder marker, nor makes a folder over one already there', async () => {
+    const saved = await hosts.save(owner, SCOPE, {
+      kind: 'bunny',
+      zone: 'zone',
+      storageHost: 'ny.storage.bunnycdn.com',
+      password: ZONE_PASSWORD
+    });
+    if (!saved.ok) throw new Error(saved.message);
+    const keep = join(dir, '.keep');
+    writeFileSync(keep, 'mine');
+    expect(await hosts.upload(owner, saved.connection.id, 'docs/', [keep])).toMatchObject({
+      ok: true,
+      results: [{ ok: false, message: expect.stringMatching(/keeps an empty folder/) }]
+    });
+    world.bunny.set('docs/.keep', Buffer.from('theirs'));
+    world.bunny.set('docs/report.pdf', Buffer.from('%PDF-1.7'));
+    expect(await hosts.createFolder(owner, saved.connection.id, '', 'docs')).toMatchObject({
+      ok: false,
+      message: expect.stringMatching(/already there/)
+    });
+    expect(world.bunny.get('docs/.keep')).toEqual(Buffer.from('theirs'));
+  });
+
+  it('never uploads the app’s credential files, keys or .env files', async () => {
+    const c = await connectS3();
+    const picked = join(dir, 'picked');
+    mkdirSync(picked);
+    const files = ['api-keys.json', '.env', 'id_rsa', 'media-host-credentials.json'].map((n) => {
+      const p = join(picked, n);
+      writeFileSync(p, 'secret');
+      return p;
+    });
+    const up = await hosts.upload(owner, c.id, '', files);
+    expect(up.ok && up.results.map((r) => r.ok)).toEqual([false, false, false, false]);
+    expect(world.s3.size).toBe(0);
+    expect(await hosts.replace(owner, c.id, 'x.json', files[0])).toMatchObject({
+      ok: false,
+      message: expect.stringMatching(/credentials/)
+    });
+  });
+
+  it('replaces media only with a file whose bytes are of its type', async () => {
+    const c = await connectS3();
+    world.s3.set('intro.mp4', Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from('ftypisom')]));
+    const text = join(dir, 'fake.mp4');
+    const real = join(dir, 'real.mp4');
+    writeFileSync(text, 'just some text');
+    writeFileSync(real, Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from('ftypmp42'), Buffer.alloc(100)]));
+    expect(await hosts.replace(owner, c.id, 'intro.mp4', text)).toMatchObject({
+      ok: false,
+      message: expect.stringMatching(/not really a MP4/)
+    });
+    expect(await hosts.replace(owner, c.id, 'intro.mp4', real)).toMatchObject({ ok: true });
+    expect(headIs('webm', Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 1]))).toBe(true);
+    expect(headIs('pdf', Buffer.from('%PDF-1.4'))).toBe(true);
+    expect(headIs('mp3', Buffer.from('nope'))).toBe(false);
+    expect(headIs('csv', Buffer.from('a,b'))).toBeUndefined();
+  });
+
+  it('keeps nothing a discovery found once it was called off', async () => {
+    const stop = new AbortController();
+    const pending = hosts.discover(SCOPE, { provider: 'bunny', apiKey: BUNNY_KEY }, stop.signal);
+    stop.abort();
+    const r = await pending;
+    expect(r.ok).toBe(false);
+    const again = await hosts.discover(SCOPE, { provider: 'bunny', apiKey: BUNNY_KEY });
+    if (!again.ok) throw new Error(again.message);
+    expect(again.candidates).toHaveLength(1);
+  });
+
+  it('keeps path- and virtual-addressed connections to one endpoint apart', async () => {
+    const path = await connectS3();
+    const virtual = await connectS3({ ...s3Draft, addressing: 'virtual' });
+    expect(virtual.id).not.toBe(path.id);
+  });
 });

@@ -12,7 +12,7 @@ import { isIP, type LookupFunction } from 'node:net';
 import { Readable } from 'node:stream';
 import { imageAddressProblem } from '../sources/protocol';
 import { systemLookup, type Lookup } from '../sources/fetch-image';
-import { isElsewhere, isProxied } from '../public-address';
+import { mayConnect } from '../public-address';
 
 /** How long a request that sends or lists little may take, from its lookup to its last byte. */
 export const MEDIA_HOST_REQUEST_MS = 15_000;
@@ -62,7 +62,7 @@ export function mediaAddressProblem(url: string, what = 'The address'): string |
   if (u.protocol !== 'https:') return `${what} must start with https://.`;
   if (u.username || u.password) return `${what} cannot hold a user name or password.`;
   const literal = u.hostname.replace(/^\[|\]$/g, '');
-  if (imageAddressProblem(u.href) || (isIP(literal) && isProxied(literal)))
+  if (imageAddressProblem(u.href) || (isIP(literal) && !mayConnect(literal, { interfaces: false })))
     return `${what} leads to this computer or the local network, which media is never sent to.`;
   return null;
 }
@@ -73,7 +73,7 @@ export function mediaAddressProblem(url: string, what = 'The address'): string |
  */
 export function createMediaTransport(
   resolve: Lookup = systemLookup,
-  allowed: (address: string) => boolean = (a) => isElsewhere(a) && !isProxied(a),
+  allowed: (address: string) => boolean = mayConnect,
   opts: { allowHttp?: boolean } = {}
 ): MediaTransport {
   return (req) =>
@@ -116,27 +116,59 @@ export function createMediaTransport(
           : null;
       if (length !== null) headers['content-length'] = String(length);
       let settled = false;
+      const settle = (f: () => void) => {
+        if (settled) return;
+        settled = true;
+        f();
+      };
       const r = (url.protocol === 'https:' ? https : http).request(url, { method: req.method, agent: false, lookup, signal, headers });
+      const source = req.body && !Buffer.isBuffer(req.body) ? req.body.stream : null;
+      // The request is whole once every byte of its body has gone: a host that answers 2xx earlier has not seen it all.
+      const sent = new Promise<void>((ok, no) => {
+        r.on('finish', ok);
+        r.on('error', no);
+        r.on('close', () => no(new MediaHostNetError('The connection closed before the file was sent.')));
+      });
+      sent.catch(() => undefined);
       if (transfer) r.setTimeout(MEDIA_HOST_IDLE_MS, () => r.destroy(new MediaHostNetError('The host stopped answering.')));
       r.on('error', (e) => {
-        if (!settled) fail(signal.aborted && signal.reason ? signal.reason : e);
+        source?.destroy();
+        settle(() => fail(signal.aborted && signal.reason ? signal.reason : e));
       });
       r.on('upgrade', (_res, socket) => {
         socket.destroy();
-        fail(new MediaHostNetError('The host changed the protocol.'));
+        settle(() => fail(new MediaHostNetError('The host changed the protocol.')));
       });
       r.on('response', (res) => {
-        settled = true;
         const out: Record<string, string> = {};
         for (const [k, v] of Object.entries(res.headers)) if (v !== undefined) out[k] = Array.isArray(v) ? v.join(', ') : v;
-        done({ status: res.statusCode ?? 0, headers: out, body: res });
+        const status = res.statusCode ?? 0;
+        const reply = { status, headers: out, body: res };
+        if (status < 200 || status > 299) {
+          // A refusal stops the upload: nothing more of the file is read.
+          source?.unpipe(r);
+          source?.destroy();
+          return settle(() => done(reply));
+        }
+        sent.then(
+          () => settle(() => done(reply)),
+          (e: unknown) => {
+            res.destroy();
+            settle(() => fail(signal.aborted && signal.reason ? signal.reason : e));
+          }
+        );
       });
       if (!req.body) r.end();
       else if (Buffer.isBuffer(req.body)) r.end(req.body);
       else {
-        const { stream } = req.body;
-        stream.on('error', (e) => r.destroy(e));
-        stream.pipe(r);
+        const declared = req.body.length;
+        let count = 0;
+        source!.on('data', (c: Buffer) => (count += c.length));
+        source!.on('error', (e) => r.destroy(e));
+        source!.on('end', () => {
+          if (count !== declared) r.destroy(new MediaHostNetError('The file changed while it was being sent.'));
+        });
+        source!.pipe(r);
       }
     });
 }

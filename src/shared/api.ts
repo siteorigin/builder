@@ -3745,10 +3745,10 @@ export interface BuilderApi {
     mediaHostList(request: { id: string; folder: string }, opening: string): Promise<MediaHostListing>;
     /** Make a folder named `name` in `folder`. */
     mediaHostCreateFolder(request: { id: string; folder: string; name: string }, opening: string): Promise<MediaHostChange>;
-    /** Upload files (at most 100) into `folder`: the ones at `paths` (pathForFile), or those chosen in a chooser without them. */
-    mediaHostUpload(request: { id: string; folder: string; paths?: string[] }, opening: string): Promise<MediaHostUploaded>;
-    /** Replace the file at `key` with one of the same type: the one at `path`, or one chosen without it. */
-    mediaHostReplace(request: { id: string; key: string; path?: string }, opening: string): Promise<MediaHostChange>;
+    /** Upload files (at most 100) into `folder`: the ones dropped (`files`), or those chosen in a chooser without them. */
+    mediaHostUpload(request: { id: string; folder: string; files?: File[] }, opening: string): Promise<MediaHostUploaded>;
+    /** Replace the file at `key` with one of the same type: the one dropped (`file`), or one chosen without it. */
+    mediaHostReplace(request: { id: string; key: string; file?: File }, opening: string): Promise<MediaHostChange>;
     /** Rename the file at `key` to `name`, in its folder. */
     mediaHostRename(request: { id: string; key: string; name: string }, opening: string): Promise<MediaHostChange>;
     /** Remove the file at `key`. */

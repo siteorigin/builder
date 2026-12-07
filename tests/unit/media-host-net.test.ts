@@ -112,3 +112,31 @@ describe('media host addresses', () => {
     expect(mediaAddressProblem(url)).toMatch(why);
   });
 });
+
+describe('a body the host answers before it has all of it', () => {
+  it('fails when the file stops part way, even after the host said 200', async () => {
+    const early = http.createServer((req, res) => {
+      // Answers at once, before the body has arrived.
+      res.writeHead(200);
+      res.end('ok');
+      req.resume();
+    });
+    await new Promise<void>((done) => early.listen(0, '127.0.0.1', done));
+    const at = (early.address() as AddressInfo).port;
+    try {
+      const failing = new Readable({ read() {} });
+      failing.push(Buffer.alloc(10));
+      setTimeout(() => failing.destroy(new Error('the disk went away')), 30);
+      await expect(
+        transport(['127.0.0.1'])({ method: 'PUT', url: `http://media.test:${at}/x`, body: { stream: failing, length: 1000 } })
+      ).rejects.toThrow();
+    } finally {
+      early.closeAllConnections();
+      await new Promise<void>((done) => early.close(() => done()));
+    }
+  });
+
+  it('judges an IPv4 address written as IPv6 as the IPv4 address it is', () => {
+    expect(mediaAddressProblem('https://[::ffff:198.18.0.1]')).toMatch(/local network/);
+  });
+});

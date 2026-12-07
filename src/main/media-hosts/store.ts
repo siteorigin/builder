@@ -128,7 +128,11 @@ const entryOk = (e: unknown): e is Entry =>
   typeof e.dir === 'string' &&
   isAbsolute(e.dir) &&
   placeOk(e.connection) &&
-  secretOk(e.secret);
+  secretOk(e.secret) &&
+  kindsMatch(e.connection, e.secret);
+
+/** A Bunny zone signs in with a password, a bucket with keys. */
+const kindsMatch = (c: MediaHostPlace, s: MediaHostSecret) => (c.provider === 'bunny') === 'password' in s;
 
 /** Where a connection's files are: the same bucket or zone is one connection per project. */
 const placeKey = (c: MediaHostPlace): string =>
@@ -136,7 +140,7 @@ const placeKey = (c: MediaHostPlace): string =>
     ? `bunny ${c.zone}`
     : c.provider === 'r2'
       ? `r2 ${c.accountId} ${c.jurisdiction} ${c.bucket}`
-      : `s3 ${c.endpoint} ${c.bucket}`;
+      : `s3 ${c.endpoint} ${c.addressing} ${c.bucket}`;
 const owns = (e: Entry, owner: MediaHostOwner) => e.projectId === owner.projectId && e.dir === owner.dir;
 
 export function createMediaHostStore(file: () => string): MediaHostStore {
@@ -190,8 +194,7 @@ export function createMediaHostStore(file: () => string): MediaHostStore {
       if (!ownerOk(owner)) return Promise.reject(new MediaHostCredentialError('A media host belongs to a project.'));
       if (!placeOk(connection)) return Promise.reject(new MediaHostCredentialError('That media host’s details are not complete.'));
       if (!secretOk(secret)) return Promise.reject(new MediaHostCredentialError('Enter the keys or password of one line each.'));
-      if ((connection.provider === 'bunny') !== 'password' in secret)
-        return Promise.reject(new MediaHostCredentialError('That media host signs in another way.'));
+      if (!kindsMatch(connection, secret)) return Promise.reject(new MediaHostCredentialError('That media host signs in another way.'));
       return change((all) => {
         const same = all.connections.find((e) => owns(e, owner) && placeKey(e.connection) === placeKey(connection));
         const id = same?.id ?? `mh_${randomBytes(12).toString('hex')}`;

@@ -78,6 +78,8 @@ export interface MediaHostCandidate {
   /** R2: the account it is in. */
   accountId?: string;
   accountName?: string;
+  /** R2: the jurisdiction it is in. */
+  jurisdiction?: R2Jurisdiction;
   /** Bunny: the storage host its region is reached at. */
   storageHost?: string;
   /** The public address the host says it is served from, when it says one. */

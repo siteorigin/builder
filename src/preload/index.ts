@@ -230,8 +230,24 @@ const api: BuilderApi = {
     mediaHostRemove: invoke('project:mediaHostRemove'),
     mediaHostList: invoke('project:mediaHostList'),
     mediaHostCreateFolder: invoke('project:mediaHostCreateFolder'),
-    mediaHostUpload: invoke('project:mediaHostUpload'),
-    mediaHostReplace: invoke('project:mediaHostReplace'),
+    // Files to send off this computer are only ever ones the author dropped or chose: a page names File objects, whose
+    // paths are read here, and never writes a path itself (#4643). Without files, the main process asks with a chooser.
+    mediaHostUpload: (request: { id: string; folder: string; files?: File[] }, opening: string) =>
+      ipcRenderer.invoke(
+        'project:mediaHostUpload',
+        {
+          id: request?.id,
+          folder: request?.folder,
+          ...(request?.files ? { paths: Array.from(request.files, (f) => webUtils.getPathForFile(f)) } : {})
+        },
+        opening
+      ),
+    mediaHostReplace: (request: { id: string; key: string; file?: File }, opening: string) =>
+      ipcRenderer.invoke(
+        'project:mediaHostReplace',
+        { id: request?.id, key: request?.key, ...(request?.file ? { path: webUtils.getPathForFile(request.file) } : {}) },
+        opening
+      ),
     mediaHostRename: invoke('project:mediaHostRename'),
     mediaHostDelete: invoke('project:mediaHostDelete'),
     shopifySave: invoke('project:shopifySave'),

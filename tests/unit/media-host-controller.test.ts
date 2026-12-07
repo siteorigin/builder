@@ -58,7 +58,7 @@ function hangingBucket() {
 async function opened() {
   const dir = join(temp('project'), 'site');
   await (await ProjectSession.create(dir, createStarterState('blank', 'Hosted media', false))).close();
-  const session = await ProjectSession.open(dir);
+  const session = await ProjectSession.open(dir, 'this-window');
   const c = new Controller(() => null);
   c.send = (() => undefined) as typeof c.send;
   controllers.push(c);
