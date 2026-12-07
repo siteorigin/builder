@@ -787,9 +787,34 @@ export function ContrastDetail({ model, tokenId }: { model: ContrastModel; token
 }
 
 /**
+ * What stays hard to read in the brand colour itself once a suggestion is taken, in one sentence: "Brand-colored links,
+ * icons and eyebrows stay hard to read." Undefined when everything in the brand colour reads with it.
+ */
+function brandLeft(model: ContrastModel, s: ForegroundSuggestion): string | undefined {
+  const after = evaluatePairs(model.tokens, model.pairs, resolveCssColor, { [s.token]: s.value });
+  const uses = [
+    ...new Set(
+      after
+        .filter(isFailing)
+        .filter((r) => rootOf(model, r.pair.fg) === 'color.brand')
+        .map((r) => r.pair.use)
+    )
+  ];
+  if (!uses.length) return undefined;
+  // "Brand-colored links on the page", "Brand-colored icons and eyebrows in callout boxes": what, without where.
+  const things = uses.map((u) => /^Brand-colou?red (.+?) (?:on|in) /i.exec(u)?.[1]);
+  if (things.every(Boolean)) {
+    const words = [...new Set(things.flatMap((t) => t!.split(/,\s*(?:and\s+)?|\s+and\s+/)))];
+    return `Brand-colored ${list(words)} stay hard to read.`;
+  }
+  return `${list(uses.map((u, i) => (i ? lowerFirst(u) : u)))} stay hard to read.`;
+}
+
+/**
  * Under the Brand shortcut in Basics: the button in its colours at rest and on hover, and brand-coloured text on the
  * page, each with its ratio, so an unreadable choice shows where it is made. Below them, what to do: the brand colour's
- * own fix first (only it fixes links), then the offer of a readable button text colour and what that costs.
+ * own fix first (only it fixes links), then the offer of a readable button text colour and what that costs. When the
+ * brand has a readable shade, the button text offer follows it, for a brand that has to keep its exact value.
  */
 export function BrandContrast({ model, onUse, onJump }: { model: ContrastModel; onUse: UseSuggestionHandler; onJump?: JumpToColor }) {
   const rows = BASICS_PAIR_IDS.map((id) => model.results.find((r) => r.pair.id === id)).filter((r): r is PairResult => !!r);
@@ -820,6 +845,12 @@ export function BrandContrast({ model, onUse, onJump }: { model: ContrastModel; 
   ];
   const offers = offersFor(model, rows);
   const advice = rows.filter(isFailing);
+  // Beside the darker brand: the text colour that makes the failing button readable while the brand keeps its value.
+  // Only an offer that leaves the brand alone and fixes the button at rest, the one thing this route promises.
+  const keep =
+    shade && advice.some((r) => r.pair.id === 'button')
+      ? offers.filter((s) => rootOf(model, s.token) !== 'color.brand' && s.after.some((r) => r.pair.id === 'button' && r.status === 'pass'))
+      : [];
   const brandAlso = brandText ? alsoFixed(way, brandText.pair.fg, advice) : [];
   // Brand-coloured text on a ground that cannot be measured: said here too, so three passing previews are not read as all clear.
   const unchecked = brandText ? model.results.filter((r) => r.status === 'unknown' && r.pair.group === brandText.pair.group) : [];
@@ -865,6 +896,18 @@ export function BrandContrast({ model, onUse, onJump }: { model: ContrastModel; 
       {shade && (
         <div className="ss-contrast-advice">
           <ShadeFix model={model} tokenId="color.brand" shade={shade} onUse={onUse} called="brand color" what="buttons and links" />
+          {keep.map((s) => (
+            <UseSuggestion
+              key={`${s.token}:${s.value}`}
+              model={model}
+              s={s}
+              onUse={onUse}
+              onJump={onJump}
+              own={false}
+              instead="To keep the brand color as it is:"
+              stays={brandLeft(model, s)}
+            />
+          ))}
         </div>
       )}
       {!shade && notes && (

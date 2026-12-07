@@ -1,6 +1,7 @@
 /**
  * Site styles' hover-colour notice in a real browser (#2753): a new Brand over a Brand (strong) of another hue is said
- * in Basics, whether Brand (strong) is the theme's or the owner's own.
+ * in Basics, whether Brand (strong) is the theme's or the owner's own, with a matching hover offered once the button
+ * reads (#4181).
  */
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -180,6 +181,39 @@ describe.skipIf(!browserInstalled)('Site styles’ hover-colour notice (#2753)',
   it('says nothing for a shade close to the theme’s own Brand (strong)', async () => {
     await call('mount', colors({ brand: '#24685a' }));
     expect(await note().count()).toBe(0);
+  });
+
+  const match = () => note().getByRole('button', { name: /Match hover to brand/ });
+
+  it('offers a matching hover once the button reads, though links still want a darker brand (#4181)', async () => {
+    // Links on the beige alternate sections fail, so a darker brand is still on offer; the button itself reads.
+    await call('mount', colors({ brand: '#8f1d3f', 'surface-alt': '#c0b498' }));
+    await expect.poll(() => note().count()).toBe(1);
+    await expect.poll(() => page.getByRole('button', { name: /Darken brand color/ }).count()).toBe(1);
+    expect(await match().textContent()).toContain('#690027');
+  });
+
+  it('holds the match back while the button is unreadable, and offers it once its text is changed instead', async () => {
+    await call('mount', colors({ brand: '#E07A5F' }));
+    await expect.poll(() => note().count()).toBe(1);
+    expect(await match().count()).toBe(0);
+    // Navy text keeps the terracotta: the green hover now fails under it, and the match makes it read.
+    await call('show', colors({ brand: '#E07A5F', 'on-brand': '#1B2A41' }));
+    await expect.poll(() => match().count()).toBe(1);
+  });
+
+  it('offers no hover that the text on it could not be read on', async () => {
+    // The text follows Brand (strong), so any hover moves it too and never reads.
+    await call('mount', colors({ brand: '#cf4242', 'brand-strong': '#edffff', 'on-brand': { token: 'color.brand-strong' } }));
+    await expect.poll(() => note().count()).toBe(1);
+    expect(await match().count()).toBe(0);
+  });
+
+  it('offers no hover whose text cannot be measured on it', async () => {
+    // The text is worked out from Brand (strong), so neither state can be checked, and a match could put it at 1:1.
+    await call('mount', colors({ brand: '#8f1d3f', 'on-brand': 'color-mix(in srgb, var(--so-color-brand-strong) 100%, #ffffff)' }));
+    await expect.poll(() => note().count()).toBe(1);
+    expect(await match().count()).toBe(0);
   });
 
   it('still names the theme’s Brand (strong) when it was never changed', async () => {

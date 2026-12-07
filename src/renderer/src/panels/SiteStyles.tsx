@@ -2334,10 +2334,14 @@ export function SiteStyles() {
     return !!rest && !!hover && huesDiffer(rest, hover);
   })();
 
-  // A hover in the new brand's hue: the usual step from it, then further, until the text on it reads as well as it does
-  // now; none while the brand itself is offered a readable shade, nor one that would make any readable pair fail.
+  // A hover in the new brand's hue: the usual step from it, then further, until the text on it reads; none while the
+  // button at rest is unreadable and the brand itself is offered a readable shade (that comes first), nor one that would
+  // make any readable pair fail. Once the button reads (its text changed instead), links still wanting a darker brand
+  // don't hold it back.
   const hoverMatch = (() => {
-    if (!strayHover || shadeFor(contrast, 'color.brand')) return null;
+    if (!strayHover) return null;
+    const button = contrast.results.find((r) => r.pair.id === 'button');
+    if (button?.status !== 'pass' && shadeFor(contrast, 'color.brand')) return null;
     const passing = new Set(contrast.results.filter((r) => r.status === 'pass').map((r) => r.pair.id));
     // Both read as the browser shows them, so a brand written as a color-mix() still has a shade.
     const rest = readToken('color.brand');
@@ -2347,7 +2351,10 @@ export function SiteStyles() {
     let candidate = strongShade(toHex6(rest), on);
     for (let i = 0; i < 6; i++) {
       const after = evaluatePairs(contrast.tokens, contrast.pairs, resolveCssColor, { 'color.brand-strong': candidate });
-      if (after.every((r) => !(passing.has(r.pair.id) && r.status === 'fail'))) return candidate;
+      // The hover itself must read, measured: with the text on it following Brand (strong), both would move together.
+      const hover = after.find((r) => r.pair.id === 'button-hover');
+      const readable = !hover || hover.status === 'pass';
+      if (readable && after.every((r) => !(passing.has(r.pair.id) && r.status === 'fail'))) return candidate;
       candidate = strongShade(candidate, on);
     }
     return null;
