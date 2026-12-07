@@ -14,5 +14,8 @@
          not at all) load in the preview, build and test processes, which run as this app. -->
     <key>com.apple.security.cs.disable-library-validation</key>
     <true/>
+    <!-- On-device dictation (#4535) hears the microphone: the hardened runtime refuses audio input without it. -->
+    <key>com.apple.security.device.audio-input</key>
+    <true/>
   </dict>
 </plist>

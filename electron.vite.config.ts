@@ -66,6 +66,7 @@ export default defineConfig({
           'tools-worker': resolve('src/main/runtime/tools-worker.ts'),
           'compile-worker': resolve('src/main/compile-worker.ts'),
           'posts-import-worker': resolve('src/main/posts-import/worker.ts'),
+          'dictation-worker': resolve('src/main/dictation/worker.ts'),
           'source-sync-worker': resolve('src/main/sources/worker.ts'),
           'git-worker': resolve('src/main/git/worker.ts'),
           // The main process's task threads (src/main/thread-pool.ts); each task is a chunk of its own, loaded on use.

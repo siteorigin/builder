@@ -48,6 +48,8 @@ const ALLOWED_EVENTS = new Set([
   'project-check:update',
   'ai:event',
   'appearance',
+  'dictation:models',
+  'dictation:event',
   'inspect:request',
   'component-preview:request',
   'component-preview:cancel',
@@ -373,6 +375,19 @@ const api: BuilderApi = {
     setAi: invoke('live:setAi'),
     state: invoke('live:state')
   } as BuilderApi['live'],
+  dictation: {
+    status: invoke('dictation:status'),
+    download: invoke('dictation:download'),
+    pause: invoke('dictation:pause'),
+    remove: invoke('dictation:remove'),
+    revealFolder: invoke('dictation:revealFolder'),
+    openMicrophoneSettings: invoke('dictation:openMicrophoneSettings'),
+    check: invoke('dictation:check'),
+    start: invoke('dictation:start'),
+    // Sent, not asked: a batch of audio every eighth of a second.
+    audio: (session: number, samples: Float32Array) => ipcRenderer.send('dictation:audio', session, samples),
+    stop: invoke('dictation:stop')
+  } as BuilderApi['dictation'],
   remote: {
     join: opening('remote:join'),
     leave: invoke('remote:leave'),

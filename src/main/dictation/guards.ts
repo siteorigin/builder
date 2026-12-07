@@ -6,7 +6,8 @@
  *
  * 1. Silero's voice activity detection (VAD_CONFIG) finds a stretch of speech at least SPEECH_MIN_MS long.
  * 2. That stretch has enough loud, steady audio (speechGate): 32 ms frames above an absolute level and clearly above the
- *    room's own noise (measured from the frames around speech, NoiseFloor), leaving out a key click's sharp spike.
+ *    room's own noise (measured from the frames around speech, NoiseFloor), some of them one after another, leaving out
+ *    a key click's sharp spike.
  * 3. What Whisper wrote passes cleanTranscript: no captions, credits, loops, or a stock phrase without the speech to
  *    back it, and no more text than the audio could hold.
  *
@@ -38,9 +39,11 @@ const ABSOLUTE_FLOOR_DB = -45;
 /** How far above the room's noise a frame of speech must be. */
 const ABOVE_NOISE_DB = 8;
 /** A frame whose peak is more than this many times its RMS is a click or a knock, not a voice. */
-const MAX_CREST = 12;
+const MAX_CREST = 10;
 /** The loud, steady frames a stretch needs to be decoded: SPEECH_MIN_MS of them. */
 const MIN_QUALIFYING_FRAMES = Math.ceil(SPEECH_MIN_MS / FRAME_MS);
+/** And some of them one after another, as a syllable is (128 ms): key clicks, however many, come one frame at a time. */
+const MIN_RUN_FRAMES = 4;
 /** A stock phrase ("Thank you.") is believed only with this much loud, steady speech under it. */
 const STOCK_PHRASE_MIN_MS = 640;
 /** More characters than this for each second of audio is text nobody could have said in it. */
@@ -88,11 +91,16 @@ export class NoiseFloor {
 export function speechGate(samples: Float32Array, floorDb: number): { qualifyingMs: number; pass: boolean } {
   const needed = Math.max(ABSOLUTE_FLOOR_DB, floorDb + ABOVE_NOISE_DB);
   let frames = 0;
+  let run = 0;
+  let longest = 0;
   for (let at = 0; at + FRAME <= samples.length; at += FRAME) {
     const { db, crest } = frameLevel(samples, at, at + FRAME);
-    if (db >= needed && crest <= MAX_CREST) frames++;
+    if (db >= needed && crest <= MAX_CREST) {
+      frames++;
+      longest = Math.max(longest, ++run);
+    } else run = 0;
   }
-  return { qualifyingMs: frames * FRAME_MS, pass: frames >= MIN_QUALIFYING_FRAMES };
+  return { qualifyingMs: frames * FRAME_MS, pass: frames >= MIN_QUALIFYING_FRAMES && longest >= MIN_RUN_FRAMES };
 }
 
 /**

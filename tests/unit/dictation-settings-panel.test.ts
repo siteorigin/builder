@@ -1,0 +1,65 @@
+/**
+ * Settings › Dictation's speech models (#4535): each tier with its exact size, a Downloaded badge once its model is on
+ * this computer, and what can be done with it in each state: Download, Cancel with the bytes received so far, Resume or
+ * Delete a paused download, Remove a downloaded one, and a failed download's reason in words.
+ */
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it, vi } from 'vitest';
+import { tierBytes, type DictationModelStatus, type DictationTier } from '@shared/dictation';
+
+vi.mock('../../src/renderer/src/lib/dictation/capture-worklet.ts?worker&url', () => ({ default: 'capture-worklet.js' }));
+vi.stubGlobal('document', { body: {}, addEventListener: () => {}, removeEventListener: () => {} });
+vi.stubGlobal('window', { builder: { platform: 'darwin' }, addEventListener: () => {}, removeEventListener: () => {} });
+
+// @ts-expect-error TS6142: the Node type-check project sets no --jsx; Vitest compiles the component itself.
+const { TierRow } = await import('../../src/renderer/src/panels/DictationSettings');
+
+const row = (tier: DictationTier, status: DictationModelStatus | undefined, failed?: string) =>
+  renderToStaticMarkup(createElement(TierRow, { tier, selected: tier === 'balanced', status, failed, onSelect: () => {}, onRemove: () => {} }));
+const text = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+const buttons = (html: string) => [...html.matchAll(/<button[^>]*>(.*?)<\/button>/g)].map((m) => text(m[1]!));
+
+describe('a speech model’s row in Settings › Dictation', () => {
+  it('names each tier with its exact size, the chosen one checked', () => {
+    expect(tierBytes('fast')).toBe(12_937_772 + 89_855_401 + 816_730 + 2_313_101);
+    expect(text(row('fast', { state: 'none' }))).toMatch(/^Fast 101\.0 MB Download Quickest on any computer\./);
+    expect(text(row('balanced', { state: 'none' }))).toMatch(/^Balanced 155\.4 MB Download More accurate/);
+    expect(text(row('best', { state: 'none' }))).toMatch(/^Best 360\.3 MB Download The most accurate/);
+    expect(row('balanced', { state: 'none' })).toMatch(/<input type="radio"[^>]*checked=""/);
+    expect(row('fast', { state: 'none' })).not.toMatch(/checked/);
+  });
+
+  it('offers Download before anything is on this computer, naming the size to the screen reader', () => {
+    const html = row('best', { state: 'none' });
+    expect(buttons(html)).toEqual(['Download']);
+    expect(html).toContain('aria-label="Download the Best model, 360.3 MB"');
+    expect(html).not.toContain('Downloaded');
+    expect(html).not.toContain('progressbar');
+  });
+
+  it('shows a download’s progress in bytes, with Cancel', () => {
+    const html = row('best', { state: 'downloading', received: 50 * 1024 * 1024, total: tierBytes('best') });
+    expect(buttons(html)).toEqual(['Cancel']);
+    expect(html).toMatch(/role="progressbar"[^>]*aria-valuemax="377798428"[^>]*aria-valuenow="52428800"[^>]*aria-valuetext="Downloading… 50\.0 MB of 360\.3 MB"/);
+    expect(html).toContain('style="width:13%"');
+  });
+
+  it('keeps a cancelled download’s place, with Resume and Delete', () => {
+    const html = row('fast', { state: 'paused', received: 1024 * 1024, total: tierBytes('fast') });
+    expect(buttons(html)).toEqual(['Resume', 'Delete']);
+    expect(text(html)).toContain('Paused at 1.0 MB of 101.0 MB');
+  });
+
+  it('badges a downloaded model, with Remove', () => {
+    const html = row('balanced', { state: 'ready' });
+    expect(buttons(html)).toEqual(['Remove']);
+    expect(html).toMatch(/class="badge green"[^>]*>.*Downloaded<\/span>/);
+  });
+
+  it('says why a download stopped, in place of its progress', () => {
+    const html = row('best', { state: 'paused', received: 10, total: tierBytes('best') }, 'This computer is out of disk space.');
+    expect(html).toMatch(/class="field-error"[^>]*>The download stopped: This computer is out of disk space\.</);
+    expect(buttons(html)).toEqual(['Resume', 'Delete']);
+  });
+});

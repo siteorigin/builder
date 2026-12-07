@@ -139,13 +139,20 @@ export class DictationService {
     if (!r || (tier && r.tier !== tier)) return;
     const session = this.session;
     this.session = null;
-    this.disarm();
-    this.running = null;
+    const killed = this.end(r);
     if (session) this.opts.emit({ session: session.id, type: 'ended' });
+    if (killed) await r.exited;
+  }
+
+  /** End `r`'s process, if it is still the one running: whether it was running to be ended. */
+  private end(r: Running): boolean {
+    if (this.running !== r) return false;
+    this.running = null;
+    this.disarm();
     try {
-      if (r.w.kill()) await r.exited;
+      return r.w.kill();
     } catch {
-      // Already gone.
+      return false;
     }
   }
 
@@ -157,9 +164,10 @@ export class DictationService {
     let exited: () => void = () => {};
     const r: Running = { w, ready, tier: null, exited: new Promise<void>((resolve) => (exited = resolve)) };
     this.running = r;
+    // A start waiting on it is answered with why; the process alone is ended.
     const timer = setTimeout(() => {
       settle({ ok: false, message: 'Dictation took too long to start. Try again.' });
-      if (this.running === r) void this.unload();
+      this.end(r);
     }, this.readyMs);
     timer.unref?.();
     w.on('message', (m) => {
@@ -170,7 +178,7 @@ export class DictationService {
         clearTimeout(timer);
         this.broken = `Dictation can’t run on this computer: ${m.message}`;
         settle({ ok: false, message: this.broken });
-        if (this.running === r) void this.unload();
+        this.end(r);
       } else if (m.type === 'event' && this.running === r) {
         const e = m.event;
         if (e.type === 'ended' && this.session?.id === e.session) {

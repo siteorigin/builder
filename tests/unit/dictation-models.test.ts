@@ -109,7 +109,7 @@ describe('downloading a tier', () => {
     expect(await m.status('fast')).toEqual({ state: 'ready' });
     expect(readFileSync(A).equals(a)).toBe(true);
     expect(readFileSync(B).equals(b)).toBe(true);
-    expect(readdirSync(join(root, 'fast')).sort()).toEqual([`${files[0]!.sha256.slice(0, 16)}-a.onnx`, `${files[1]!.sha256.slice(0, 16)}-b.txt`]);
+    expect(readdirSync(join(root, 'fast')).sort()).toEqual([`${files[0]!.sha256.slice(0, 16)}-a.onnx`, `${files[1]!.sha256.slice(0, 16)}-b.txt`].sort());
     const progress = changes.filter(([, s]) => s.state === 'downloading').map(([, s]) => (s as { received: number }).received);
     expect(progress.length).toBeGreaterThan(1);
     expect(progress).toEqual([...progress].sort((x, y) => x - y));

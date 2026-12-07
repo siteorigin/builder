@@ -104,6 +104,43 @@ describe("the editor's session", () => {
     for (const p of ['local-network', 'local-network-access']) expect(editorPermissionAllowed(p, EDITOR, isEditor), p).toBe(false);
   });
 
+  it("grants the microphone alone to the editor's own page, only while a dictation holds it (#4535)", () => {
+    let dictating = true;
+    const now = () => dictating;
+    const audio = { ...EDITOR, mediaTypes: ['audio'] };
+    const audioCheck = { ...EDITOR, mediaType: 'audio' };
+    expect(editorPermissionAllowed('media', audio, isEditor, now)).toBe(true);
+    expect(editorPermissionAllowed('media', audioCheck, isEditor, now)).toBe(true);
+    // Never the camera, with the microphone or alone, nor media that names nothing; never a frame or another page.
+    for (const asker of [
+      { ...EDITOR, mediaTypes: ['audio', 'video'] },
+      { ...EDITOR, mediaTypes: ['video'] },
+      { ...EDITOR, mediaTypes: [] },
+      { ...EDITOR, mediaType: 'video' },
+      { ...EDITOR, mediaType: 'unknown' },
+      EDITOR,
+      { ...PREVIEW, mediaTypes: ['audio'] },
+      { ...PLAYER, mediaType: 'audio' },
+      { ...STARTING, mediaTypes: ['audio'] },
+      { requestingUrl: 'app://editor/index.html', isMainFrame: false, mediaTypes: ['audio'] }
+    ])
+      expect(editorPermissionAllowed('media', asker, isEditor, now), JSON.stringify(asker)).toBe(false);
+    // Once the dictation has stopped, a capture that starts late is refused, and a session with no dictation never grants it.
+    dictating = false;
+    expect(editorPermissionAllowed('media', audio, isEditor, now)).toBe(false);
+    expect(editorPermissionAllowed('media', audio, isEditor)).toBe(false);
+    const f = fakeSession();
+    hardenEditorSession(f.ses as never, isEditor, now);
+    dictating = true;
+    let granted: boolean | undefined;
+    (f.request() as Request)(null, 'media', (g) => (granted = g), audio);
+    expect(granted).toBe(true);
+    expect((f.check() as Check)(null, 'media', '', audioCheck)).toBe(true);
+    dictating = false;
+    (f.request() as Request)(null, 'media', (g) => (granted = g), audio);
+    expect(granted).toBe(false);
+  });
+
   it('answers a check and a request for the same permission alike', () => {
     const f = fakeSession();
     hardenEditorSession(f.ses as never, isEditor);
@@ -147,7 +184,8 @@ describe("the editor's window", () => {
     const main = readFileSync(resolve('src/main/index.ts'), 'utf8');
     expect(main).not.toMatch(/did-attach-webview/);
     expect(main).toMatch(/blockWebviews\(win\.webContents\)/);
-    expect(main).toMatch(/hardenEditorSession\(electronSession\.defaultSession, isEditorUrl\)/);
+    // With the microphone granted only while a dictation holds it (#4535).
+    expect(main).toMatch(/hardenEditorSession\(electronSession\.defaultSession, isEditorUrl, \(\) => dictationService\?\.capturing\(\) \?\? false\)/);
   });
 });
 

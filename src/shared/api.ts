@@ -3118,7 +3118,6 @@ export interface BuilderApi {
      */
     releaseMemory(): void;
   };
-  /** The focused text field's own history (the browser's Undo and Redo), never the project's. */
   /**
    * On-device dictation (#4535): Whisper and voice activity detection run in a process of the app's own, so audio never
    * leaves this computer. Always this computer's, whichever project is shown (lib/transport.ts).
@@ -3151,6 +3150,7 @@ export interface BuilderApi {
     /** Stop the session: `finish` decodes what was said first, `discard` ends it at once. */
     stop(session: number, mode: 'finish' | 'discard'): Promise<void>;
   };
+  /** The focused text field's own history (the browser's Undo and Redo), never the project's. */
   edit: {
     undo(): Promise<void>;
     redo(): Promise<void>;
