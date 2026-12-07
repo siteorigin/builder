@@ -1448,7 +1448,7 @@ export class ProjectLifecycle {
     const warm = this.takeWarm(dirArg, opts);
     // Every exit is a structured result: a thrown error would reject the IPC call and leave the Welcome screen busy.
     try {
-      return await this.openChosen(dirArg, opts.folder === true, abort, opts.replaces, warm, opts.dropped === true);
+      return await this.openChosen(dirArg, opts.folder === true, abort, opts.replaces, warm, opts.dropped === true, opts.recent === true);
     } catch (e) {
       return { ok: false, message: openFailure(e, dirArg) ?? `Could not open the project: ${(e as Error).message}` };
     } finally {
@@ -1464,7 +1464,8 @@ export class ProjectLifecycle {
     abort: AbortController,
     replaces?: string,
     warm?: WarmRuntime | null,
-    dropped = false
+    dropped = false,
+    recent = false
   ): Promise<OpenResult> {
     let dir = dirArg;
     if (!dir) {
@@ -1475,6 +1476,8 @@ export class ProjectLifecycle {
       dir = r.filePaths[0];
       if (basename(dir) === MANIFEST_FILE) dir = join(dir, '..');
     }
+    // Open Recent's folder that became something else since openNow looked: still missing, never a ZIP file (#4146).
+    if (recent && !existsSync(join(dir, MANIFEST_FILE))) return { ok: false, missing: true };
     if (await isZipFile(dir)) {
       if (replaces !== undefined)
         return { ok: false, message: 'Choose the folder the project is in now. A ZIP file would make a new copy of it.' };

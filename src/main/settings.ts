@@ -633,6 +633,18 @@ const listedMissing = (dir: string) =>
     () => true
   );
 
+/** The menus' checks still under way, by folder: a share that has stopped answering is asked once, however often the
+ *  menus read the list, so its checks never pile up in the file system's worker threads. */
+const menuChecks = new Map<string, Promise<boolean>>();
+function menuMissing(dir: string): Promise<boolean> {
+  let check = menuChecks.get(dir);
+  if (!check) {
+    check = listedMissing(dir).finally(() => menuChecks.delete(dir));
+    menuChecks.set(dir, check);
+  }
+  return check;
+}
+
 /**
  * The recent projects as File → Open Recent and the App menu offer them (#4146): only what names and orders them, and
  * whether each is still there, with none of the brief, icon or layout a Welcome card reads.
@@ -646,7 +658,7 @@ export async function recentChoices(): Promise<RecentChoice[]> {
       ...(r.pinned === true ? { pinned: true } : {}),
       // A folder on a share that has stopped answering is offered as there: one silent share never holds up the menus.
       // Opening it then says what it finds.
-      missing: await Promise.race([listedMissing(r.dir), new Promise<boolean>((done) => setTimeout(done, MENU_CHECK_MS, false).unref?.())])
+      missing: await Promise.race([menuMissing(r.dir), new Promise<boolean>((done) => setTimeout(done, MENU_CHECK_MS, false).unref?.())])
     }))
   );
 }
