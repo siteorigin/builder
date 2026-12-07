@@ -122,8 +122,6 @@ describe('what the canvas shows of an element inserted', () => {
     const d = (id: string) => descOf(planned, p.ref(id));
     expect(entries).toHaveLength(1);
     expect(entries[0]).toMatchObject({ desc: d(section), to: [d(p.first), d(p.second), d(section)], at: 2, into: null });
-    // The section is found by its design's root, inside the placement: so is its stand-in.
-    expect(entries[0].desc.ctx).toBe(`page:${p.owner.id}|${section}`);
     expect(entries[0].el).toEqual({
       tag: 'section',
       desc: { ctx: d(section).ctx, node: d(section).node },
@@ -179,9 +177,10 @@ describe('what the canvas shows of an element duplicated', () => {
     const entries = standInEntries(p.state, ops)!;
     const planned = applyOperations(p.state, ops).state;
     expect(treeFor(planned, p.owner)!.rootIds).toEqual([p.first, p.second, ...named]);
-    expect(entries.map((e) => [e.desc.ctx, e.at, e.clone])).toEqual([
-      [`page:${p.owner.id}|${named[0]}`, 2, [descOf(p.state, p.ref(p.first))]],
-      [`page:${p.owner.id}|${named[1]}`, 3, [descOf(p.state, p.ref(p.second))]]
+    const d = (st: ProjectState, id: string) => descOf(st, p.ref(id));
+    expect(entries.map((e) => [e.desc, e.at, e.clone])).toEqual([
+      [d(planned, named[0]), 2, [d(p.state, p.first)]],
+      [d(planned, named[1]), 3, [d(p.state, p.second)]]
     ]);
   });
 

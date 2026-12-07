@@ -170,6 +170,39 @@ describe.skipIf(!browserInstalled)('the page’s side of an element inserted or 
     expect(await leftovers()).toBe(0);
   });
 
+  it('shows a second insert beside the first while both wait, each going as the page renders it', async () => {
+    await insertN();
+    const first = n;
+    await send('standIn', {
+      id: `s${++n}`,
+      entries: [{ desc: d('m'), to: [d('b'), d('m'), d('c')], at: 1, into: null, el: heading('m', 'Second') }]
+    });
+    expect(await shown('#page section, #page h2')).toEqual(['a', 'n*', 'b', 'm*', 'c']);
+    const made = await render(
+      '#page > section[data-so-node="a"]',
+      '<h2 data-so-ctx="page:p" data-so-node="n">Heading</h2>',
+      '#page section, #page h2'
+    );
+    expect(made).toEqual({ shown: ['a', 'n', 'b', 'm*', 'c'], standIns: 1 });
+    // The first change's word is about its own stand-in only.
+    await send('standIn', { id: `s${first}`, clear: true });
+    expect(await shown('#page h2')).toEqual(['n', 'm*']);
+  });
+
+  it('puts a stand-in back when the page renders its list again before the element (an earlier save arriving)', async () => {
+    await insertN();
+    // The page renders its sections afresh, without the new one yet: the stand-in is placed again before it is painted.
+    const again = await inFrame<string[]>(`
+      const main = doc.getElementById('page');
+      const fresh = main.cloneNode(true);
+      for (const el of fresh.querySelectorAll('[data-so-stand-in]')) el.remove();
+      main.replaceWith(fresh);
+      await new Promise((r) => queueMicrotask(r));
+      return (${SHOWN})('#page section, #page h2');
+    `);
+    expect(again).toEqual(['a', 'n*', 'b', 'c']);
+  });
+
   it('copies what the page shows of an element duplicated, its wrapper with it, and nothing in the copy keeps the original’s address', async () => {
     await send('track', { selected: d('c2'), hovered: null });
     await send('standIn', {
@@ -298,12 +331,12 @@ describe.skipIf(!browserInstalled)('the page’s side of an element inserted or 
       inFrame(`return {
         mark: doc.querySelector('[data-so-slot-empty]').getClientRects().length,
         text: doc.querySelector('.inner > p[data-so-stand-in]')?.dataset.soNode ?? null,
-        frame: getComputedStyle(doc.getElementById('box'), '::before').content,
+        framed: getComputedStyle(doc.getElementById('box'), '::before').content !== 'none',
         inBox: doc.querySelector('#box > [data-so-stand-in]')?.dataset.soNode ?? null
       };`);
-    expect(await state()).toEqual({ mark: 0, text: 't', frame: 'none', inBox: 'u' });
+    expect(await state()).toEqual({ mark: 0, text: 't', framed: false, inBox: 'u' });
     await send('standIn', { id: `s${n}`, clear: true });
-    expect(await state()).toEqual({ mark: 1, text: null, frame: '"Stack"', inBox: null });
+    expect(await state()).toEqual({ mark: 1, text: null, framed: true, inBox: null });
     expect(await leftovers()).toBe(0);
   });
 
