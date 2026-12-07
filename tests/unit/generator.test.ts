@@ -1122,6 +1122,25 @@ describe('SEO and performance', () => {
     // With no bound of its own, the runtime default, as before.
     expect(sizesOf({})).toBe(null);
     expect(sizesOf({ maxWidth: '50%' })).toBe(null);
+    // A bound for desktops only leaves smaller screens unknown.
+    expect(sizesOf({ desktop: { maxWidth: '720px' } } as StyleProps)).toBe(null);
+    // Growing from its width, it can leave that width behind.
+    expect(sizesOf({ width: '400px', flexGrow: 1 })).toBe(null);
+    // Laid out in a row by the placement, a cropped picture stretches to the row's height, which is not known.
+    const placed = home(r.state).nodes[section.id] as InstanceNode;
+    placed.overrides = { container: { base: { layout: 'row' } } };
+    expect(sizesOf({ maxWidth: '720px' })).toBe(null);
+    expect(sizesOf({ maxWidth: '720px', objectFit: 'contain' })).toBe('720px');
+    placed.overrides = { container: { base: { layout: 'grid', columns: 2 } } };
+    expect(sizesOf({ maxWidth: '720px' })).toBe('720px');
+    delete placed.overrides;
+    // Inside a wrapper in the slot, the wrapper is the parent the walk reads.
+    const page = home(r.state);
+    page.nodes.n_wrap = { id: 'n_wrap', kind: 'element', tag: 'div', children: [image], styles: { base: { layout: 'row' } } };
+    placed.slots = { ...placed.slots, content: ['n_wrap'] };
+    expect(sizesOf({ maxWidth: '720px' })).toBe(null);
+    page.nodes.n_wrap.styles = {};
+    expect(sizesOf({ maxWidth: '720px' })).toBe('720px');
   });
 
   it('passes the header logo its small copies, so its sizes hint can pick one', () => {
