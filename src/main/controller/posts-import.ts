@@ -309,7 +309,7 @@ export class PostsImport {
     if (!win) return { ok: false };
     const r = await dialog.showOpenDialog(win, {
       title: 'Start from a WordPress site',
-      message: `Choose ${WORDPRESS_SOURCE_KINDS} to start a new project from.`,
+      message: `Choose ${WORDPRESS_SOURCE_KINDS} to start a new project from. ${WORDPRESS_SOURCE_WHERE}`,
       buttonLabel: 'Choose',
       properties: ['openFile']
     });
