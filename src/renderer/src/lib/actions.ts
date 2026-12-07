@@ -1150,9 +1150,9 @@ export async function insert(
   // something else: what they chose stays chosen.
   const now = getState();
   if (checked && (view(now) !== view(from) || !sameRef(now.selection, from.selection))) return done?.entryId;
-  // Nor once the author has picked something else while it showed, or gone to another page or view.
+  // Nor once the author has picked something else while it showed.
   const early = now.selection === ref;
-  if (!early && (!sameRef(now.selection, from.selection) || view(now) !== view(from))) return done?.entryId;
+  if (!early && !sameRef(now.selection, from.selection)) return done?.entryId;
   // Selected already as it showed: its cue went with it.
   if (now.mode === 'edit' && !early) markArrival(ref);
   setState({ selection: ref, ...placedPanel(getState()) });
