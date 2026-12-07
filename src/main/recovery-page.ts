@@ -99,8 +99,8 @@ pre { margin: 10px 0 0; padding: 10px 12px; max-height: 220px; overflow: auto; w
 export const RECOVERY_BUTTONS = ['Reload Editor', 'Close Window'] as const;
 
 /**
- * The native question, asked over the window only when the recovery screen itself could not be shown (twice): a
- * renderer that cannot start at all leaves no page to show it in.
+ * The native question, asked over the window only when the recovery screen itself failed (it could not load, ended, or
+ * stopped responding): a renderer that cannot start at all leaves no page to show it in.
  */
 export function crashQuestion(projectOpen: boolean, failure?: HealthFailure) {
   return {

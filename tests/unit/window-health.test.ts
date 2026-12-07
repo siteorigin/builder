@@ -11,7 +11,7 @@ import { createMainLog } from '../../src/main/main-log';
 import { createWindowHealth, loggedUrl, type HealthFailure, type HealthLogEntry } from '../../src/main/window-health';
 import { describeFailure, recoveryPage, recoveryReloadUrl, crashQuestion } from '../../src/main/recovery-page';
 
-function rig(opts: { hangMs?: number; confirmHang?: () => Promise<boolean> } = {}) {
+function rig(opts: { hangMs?: number; killWaitMs?: number; confirmHang?: () => Promise<boolean> } = {}) {
   let clock = 0;
   const timers = new Map<number, { at: number; fn: () => void }>();
   let nextTimer = 1;
@@ -308,6 +308,39 @@ describe('window health (#4570)', () => {
       expect(log.at(-1)).toMatchObject({ event: 'gone', outcome: 'reload', attempt: 1 });
     });
 
+    it('is taken as ended when its end is not reported within 5 seconds, even if it responds meanwhile', async () => {
+      const { health, done, log, advance, nextTurn } = rig();
+      health.unresponsive();
+      advance(30_000);
+      await settle();
+      expect(done).toEqual(['kill']);
+      health.responsive();
+      advance(4_999);
+      nextTurn();
+      expect(done).toEqual(['kill']);
+      advance(1);
+      nextTurn();
+      expect(done).toEqual(['kill', 'reload']);
+      expect(log.at(-1)).toMatchObject({ event: 'hang', outcome: 'reload', attempt: 1 });
+      // Its end, reported late, is a failure of its own, within the allowance.
+      health.gone({ reason: 'killed', exitCode: 9 });
+      nextTurn();
+      expect(done).toEqual(['kill', 'reload', 'reload']);
+      expect(log.at(-1)).toMatchObject({ event: 'gone', outcome: 'reload', attempt: 2 });
+    });
+
+    it('is not loaded a second time by a File command while a load of the editor is under way', async () => {
+      const { health, done, loop, advance } = rig();
+      loop();
+      expect(health.manualReload()).toBe(true);
+      // The recovery screen, still showing while the editor loads, stops responding and is ended.
+      health.unresponsive();
+      advance(30_000);
+      await settle();
+      expect(done.at(-1)).toBe('kill');
+      expect(health.manualReload()).toBe(false);
+    });
+
     it('is not ended when the page fails while the editor is being asked, nor when the window starts closing', async () => {
       let answer!: (hung: boolean) => void;
       const a = rig({ confirmHang: () => new Promise<boolean>((r) => (answer = r)) });
@@ -417,8 +450,14 @@ describe('window health (#4570)', () => {
     const { health, done, log, loop, nextTurn } = rig();
     loop();
     done.length = 0;
-    // The screen's load failed, and the crash it failed in.
+    // The editor's page ending as the screen replaces it is not the screen failing.
+    health.gone({ reason: 'crashed', exitCode: 11 });
+    nextTurn();
+    expect(done).toEqual([]);
+    expect(log.at(-1)).toMatchObject({ event: 'gone', outcome: 'coalesced' });
+    // The screen's own load failed, and the crash it failed in.
     health.loadFailed({ code: -2, description: 'ERR_FAILED', url: 'app://recovery/index.html', editor: false });
+    health.recoveryShown();
     health.gone({ reason: 'launch-failed', exitCode: 1 });
     nextTurn();
     expect(done).toEqual(['fallback']);
@@ -429,6 +468,30 @@ describe('window health (#4570)', () => {
     // Reload from the question loads the editor, the allowance afresh.
     expect(health.manualReload()).toBe(true);
     expect(done).toEqual(['fallback', 'reload']);
+  });
+
+  it('asks natively when the recovery screen, once shown, ends or stops responding', async () => {
+    const a = rig();
+    a.loop();
+    a.done.length = 0;
+    a.health.recoveryShown();
+    a.health.gone({ reason: 'crashed', exitCode: 11 });
+    a.nextTurn();
+    expect(a.done).toEqual(['fallback']);
+
+    const b = rig();
+    b.loop();
+    b.done.length = 0;
+    b.health.recoveryShown();
+    b.health.unresponsive();
+    b.advance(29_999);
+    b.nextTurn();
+    expect(b.done).toEqual([]);
+    b.advance(1);
+    b.nextTurn();
+    await settle();
+    expect(b.done).toEqual(['fallback']);
+    expect(b.log.at(-1)).toMatchObject({ event: 'hang', outcome: 'fallback', page: 'recovery' });
   });
 
   it('a second Reload does not replace an automatic load already under way while the recovery screen shows', () => {

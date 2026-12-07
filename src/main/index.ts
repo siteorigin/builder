@@ -3195,15 +3195,24 @@ async function createWindow() {
     fallbackQuestion?.abort();
     fallbackQuestion = null;
   };
-  /** Counts the window's own page loads, and names the last one whose main frame reported a load failure. */
+  /** Counts the window's own page loads, the address of the latest, and the last one that reported a load failure. */
   let loads = 0;
+  let loadingUrl = '';
   let failedLoad = -1;
+  const sameUrl = (a: string, b: string) => {
+    try {
+      return new URL(a).href === new URL(b).href;
+    } catch {
+      return a === b;
+    }
+  };
   /**
    * Load the window's page. A load that fails without a load failure being reported (a response Chromium discards) is
    * dealt with as one, unless another load has replaced it or it was reported already.
    */
   const load = (url: string, what: string): Promise<void> => {
     const n = ++loads;
+    loadingUrl = url;
     return self.webContents.loadURL(url).catch((e: unknown) => {
       console.error(what, e);
       const errno = (e as { errno?: unknown }).errno;
@@ -3222,7 +3231,10 @@ async function createWindow() {
     },
     // A hung page is ended, and its end reported as any other (render-process-gone).
     kill: () => {
-      if (!self.isDestroyed() && !self.webContents.isDestroyed()) self.webContents.forcefullyCrashRenderer();
+      if (self.isDestroyed() || self.webContents.isDestroyed()) return;
+      // A File command chosen meanwhile waits for the editor that replaces it, never for the page being ended.
+      menuCommands.unready(self);
+      self.webContents.forcefullyCrashRenderer();
     },
     // The window says it stopped responding for a hung frame of another process too (the preview): the editor's own
     // page is hung only if it cannot run a line in 2 seconds.
@@ -3306,7 +3318,7 @@ async function createWindow() {
     // The editor's own page failing to load is loaded again (window-health.ts); a crash it failed in is taken up as the
     // crash (render-process-gone), so it counts once.
     if (isMainFrame) {
-      failedLoad = loads;
+      if (sameUrl(url, loadingUrl)) failedLoad = loads;
       return health.loadFailed({ code, description, url, editor: isEditorUrl(url), crashed: self.webContents.isCrashed() });
     }
     if (!/^http:\/\/127\.0\.0\.1:\d+\//.test(url)) return;
@@ -3398,12 +3410,13 @@ async function createWindow() {
     // The replaced page took its dictation with it: the new one is never granted the microphone it held (#4535).
     dictationService?.release();
     // A new page is the editor again, however it was loaded: any failure before it is over. The recovery screen is not.
-    const editorPage = isEditorUrl(self.webContents.getURL());
+    const page = self.webContents.getURL();
+    const editorPage = isEditorUrl(page);
     if (editorPage) {
       withdrawFallback();
       recoveryScreen = null;
       health.editorLoaded();
-    }
+    } else if (recoveryScreen && page === recoveryPageUrl(recoveryScreen.token)) health.recoveryShown();
     menuCommands.unready(self);
     clearViewState(self);
     controller.cancelOpen();
