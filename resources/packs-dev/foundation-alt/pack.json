@@ -1191,7 +1191,7 @@
 		{
 			"id": "intro",
 			"name": "Page introduction",
-			"description": "The page title over a short introduction, ready for its first section.",
+			"description": "The page title on its own, ready for the sections you add.",
 			"category": "other",
 			"tags": [
 				"blank",
@@ -25570,6 +25570,20 @@
 				"layout": {
 					"start": "previews/hero.centered--layout-start.webp"
 				}
+			},
+			"variations": {
+				"night": {
+					"default": "previews/night_hero.centered.webp"
+				},
+				"terracotta": {
+					"default": "previews/terracotta_hero.centered.webp"
+				},
+				"mono": {
+					"default": "previews/mono_hero.centered.webp"
+				},
+				"harbour": {
+					"default": "previews/harbour_hero.centered.webp"
+				}
 			}
 		},
 		"hero.split": {
@@ -25581,6 +25595,20 @@
 				},
 				"layout": {
 					"media-start": "previews/hero.split--layout-media-start.webp"
+				}
+			},
+			"variations": {
+				"night": {
+					"default": "previews/night_hero.split.webp"
+				},
+				"terracotta": {
+					"default": "previews/terracotta_hero.split.webp"
+				},
+				"mono": {
+					"default": "previews/mono_hero.split.webp"
+				},
+				"harbour": {
+					"default": "previews/harbour_hero.split.webp"
 				}
 			}
 		},
@@ -25606,6 +25634,20 @@
 					"default": "previews/intro.page--tone-default.webp",
 					"inverse": "previews/intro.page--tone-inverse.webp"
 				}
+			},
+			"variations": {
+				"night": {
+					"default": "previews/night_intro.page.webp"
+				},
+				"terracotta": {
+					"default": "previews/terracotta_intro.page.webp"
+				},
+				"mono": {
+					"default": "previews/mono_intro.page.webp"
+				},
+				"harbour": {
+					"default": "previews/harbour_intro.page.webp"
+				}
 			}
 		},
 		"logos.strip": {
@@ -25617,6 +25659,20 @@
 				},
 				"layout": {
 					"ticker": "previews/logos.strip--layout-ticker.webp"
+				}
+			},
+			"variations": {
+				"night": {
+					"default": "previews/night_logos.strip.webp"
+				},
+				"terracotta": {
+					"default": "previews/terracotta_logos.strip.webp"
+				},
+				"mono": {
+					"default": "previews/mono_logos.strip.webp"
+				},
+				"harbour": {
+					"default": "previews/harbour_logos.strip.webp"
 				}
 			}
 		},
@@ -25631,6 +25687,40 @@
 					"two-columns": "previews/features.grid--layout-two-columns.webp",
 					"four-columns": "previews/features.grid--layout-four-columns.webp",
 					"sticky-split": "previews/features.grid--layout-sticky-split.webp"
+				}
+			},
+			"variations": {
+				"night": {
+					"default": "previews/night_features.grid.webp",
+					"variants": {
+						"tone": {
+							"muted": "previews/night_features.grid--tone-muted.webp"
+						}
+					}
+				},
+				"terracotta": {
+					"default": "previews/terracotta_features.grid.webp",
+					"variants": {
+						"tone": {
+							"muted": "previews/terracotta_features.grid--tone-muted.webp"
+						}
+					}
+				},
+				"mono": {
+					"default": "previews/mono_features.grid.webp",
+					"variants": {
+						"tone": {
+							"muted": "previews/mono_features.grid--tone-muted.webp"
+						}
+					}
+				},
+				"harbour": {
+					"default": "previews/harbour_features.grid.webp",
+					"variants": {
+						"tone": {
+							"muted": "previews/harbour_features.grid--tone-muted.webp"
+						}
+					}
 				}
 			}
 		},
@@ -25656,6 +25746,40 @@
 				"layout": {
 					"media-end": "previews/content.media--layout-media-end.webp"
 				}
+			},
+			"variations": {
+				"night": {
+					"default": "previews/night_content.media.webp",
+					"variants": {
+						"layout": {
+							"media-end": "previews/night_content.media--layout-media-end.webp"
+						}
+					}
+				},
+				"terracotta": {
+					"default": "previews/terracotta_content.media.webp",
+					"variants": {
+						"layout": {
+							"media-end": "previews/terracotta_content.media--layout-media-end.webp"
+						}
+					}
+				},
+				"mono": {
+					"default": "previews/mono_content.media.webp",
+					"variants": {
+						"layout": {
+							"media-end": "previews/mono_content.media--layout-media-end.webp"
+						}
+					}
+				},
+				"harbour": {
+					"default": "previews/harbour_content.media.webp",
+					"variants": {
+						"layout": {
+							"media-end": "previews/harbour_content.media--layout-media-end.webp"
+						}
+					}
+				}
 			}
 		},
 		"features.alternating": {
@@ -25668,6 +25792,36 @@
 				"shape": {
 					"square": "previews/features.alternating--shape-square.webp",
 					"wide": "previews/features.alternating--shape-wide.webp"
+				}
+			},
+			"variations": {
+				"night": {
+					"variants": {
+						"tone": {
+							"muted": "previews/night_features.alternating--tone-muted.webp"
+						}
+					}
+				},
+				"terracotta": {
+					"variants": {
+						"tone": {
+							"muted": "previews/terracotta_features.alternating--tone-muted.webp"
+						}
+					}
+				},
+				"mono": {
+					"variants": {
+						"tone": {
+							"muted": "previews/mono_features.alternating--tone-muted.webp"
+						}
+					}
+				},
+				"harbour": {
+					"variants": {
+						"tone": {
+							"muted": "previews/harbour_features.alternating--tone-muted.webp"
+						}
+					}
 				}
 			}
 		},
@@ -25690,6 +25844,36 @@
 				"layout": {
 					"media-first": "previews/content.steps-media--layout-media-first.webp"
 				}
+			},
+			"variations": {
+				"night": {
+					"variants": {
+						"tone": {
+							"muted": "previews/night_content.steps-media--tone-muted.webp"
+						}
+					}
+				},
+				"terracotta": {
+					"variants": {
+						"tone": {
+							"muted": "previews/terracotta_content.steps-media--tone-muted.webp"
+						}
+					}
+				},
+				"mono": {
+					"variants": {
+						"tone": {
+							"muted": "previews/mono_content.steps-media--tone-muted.webp"
+						}
+					}
+				},
+				"harbour": {
+					"variants": {
+						"tone": {
+							"muted": "previews/harbour_content.steps-media--tone-muted.webp"
+						}
+					}
+				}
 			}
 		},
 		"content.steps": {
@@ -25702,6 +25886,20 @@
 				"layout": {
 					"split": "previews/content.steps--layout-split.webp"
 				}
+			},
+			"variations": {
+				"night": {
+					"default": "previews/night_content.steps.webp"
+				},
+				"terracotta": {
+					"default": "previews/terracotta_content.steps.webp"
+				},
+				"mono": {
+					"default": "previews/mono_content.steps.webp"
+				},
+				"harbour": {
+					"default": "previews/harbour_content.steps.webp"
+				}
 			}
 		},
 		"content.text": {
@@ -25713,6 +25911,36 @@
 				},
 				"layout": {
 					"stacked": "previews/content.text--layout-stacked.webp"
+				}
+			},
+			"variations": {
+				"night": {
+					"variants": {
+						"tone": {
+							"muted": "previews/night_content.text--tone-muted.webp"
+						}
+					}
+				},
+				"terracotta": {
+					"variants": {
+						"tone": {
+							"muted": "previews/terracotta_content.text--tone-muted.webp"
+						}
+					}
+				},
+				"mono": {
+					"variants": {
+						"tone": {
+							"muted": "previews/mono_content.text--tone-muted.webp"
+						}
+					}
+				},
+				"harbour": {
+					"variants": {
+						"tone": {
+							"muted": "previews/harbour_content.text--tone-muted.webp"
+						}
+					}
 				}
 			}
 		},
@@ -25727,6 +25955,36 @@
 					"three-columns": "previews/stats.row--layout-three-columns.webp",
 					"split": "previews/stats.row--layout-split.webp"
 				}
+			},
+			"variations": {
+				"night": {
+					"variants": {
+						"tone": {
+							"inverse": "previews/night_stats.row--tone-inverse.webp"
+						}
+					}
+				},
+				"terracotta": {
+					"variants": {
+						"tone": {
+							"inverse": "previews/terracotta_stats.row--tone-inverse.webp"
+						}
+					}
+				},
+				"mono": {
+					"variants": {
+						"tone": {
+							"inverse": "previews/mono_stats.row--tone-inverse.webp"
+						}
+					}
+				},
+				"harbour": {
+					"variants": {
+						"tone": {
+							"inverse": "previews/harbour_stats.row--tone-inverse.webp"
+						}
+					}
+				}
 			}
 		},
 		"testimonials.grid": {
@@ -25736,6 +25994,20 @@
 					"default": "previews/testimonials.grid--tone-default.webp",
 					"inverse": "previews/testimonials.grid--tone-inverse.webp"
 				}
+			},
+			"variations": {
+				"night": {
+					"default": "previews/night_testimonials.grid.webp"
+				},
+				"terracotta": {
+					"default": "previews/terracotta_testimonials.grid.webp"
+				},
+				"mono": {
+					"default": "previews/mono_testimonials.grid.webp"
+				},
+				"harbour": {
+					"default": "previews/harbour_testimonials.grid.webp"
+				}
 			}
 		},
 		"team.grid": {
@@ -25744,6 +26016,36 @@
 				"tone": {
 					"muted": "previews/team.grid--tone-muted.webp",
 					"inverse": "previews/team.grid--tone-inverse.webp"
+				}
+			},
+			"variations": {
+				"night": {
+					"variants": {
+						"tone": {
+							"muted": "previews/night_team.grid--tone-muted.webp"
+						}
+					}
+				},
+				"terracotta": {
+					"variants": {
+						"tone": {
+							"muted": "previews/terracotta_team.grid--tone-muted.webp"
+						}
+					}
+				},
+				"mono": {
+					"variants": {
+						"tone": {
+							"muted": "previews/mono_team.grid--tone-muted.webp"
+						}
+					}
+				},
+				"harbour": {
+					"variants": {
+						"tone": {
+							"muted": "previews/harbour_team.grid--tone-muted.webp"
+						}
+					}
 				}
 			}
 		},
@@ -25807,6 +26109,40 @@
 					"muted": "previews/faq.list--tone-muted.webp",
 					"inverse": "previews/faq.list--tone-inverse.webp"
 				}
+			},
+			"variations": {
+				"night": {
+					"default": "previews/night_faq.list.webp",
+					"variants": {
+						"tone": {
+							"muted": "previews/night_faq.list--tone-muted.webp"
+						}
+					}
+				},
+				"terracotta": {
+					"default": "previews/terracotta_faq.list.webp",
+					"variants": {
+						"tone": {
+							"muted": "previews/terracotta_faq.list--tone-muted.webp"
+						}
+					}
+				},
+				"mono": {
+					"default": "previews/mono_faq.list.webp",
+					"variants": {
+						"tone": {
+							"muted": "previews/mono_faq.list--tone-muted.webp"
+						}
+					}
+				},
+				"harbour": {
+					"default": "previews/harbour_faq.list.webp",
+					"variants": {
+						"tone": {
+							"muted": "previews/harbour_faq.list--tone-muted.webp"
+						}
+					}
+				}
 			}
 		},
 		"content.pages": {
@@ -25849,6 +26185,36 @@
 					"featured": "previews/blog.posts--layout-featured.webp",
 					"text": "previews/blog.posts--layout-text.webp"
 				}
+			},
+			"variations": {
+				"night": {
+					"variants": {
+						"tone": {
+							"muted": "previews/night_blog.posts--tone-muted.webp"
+						}
+					}
+				},
+				"terracotta": {
+					"variants": {
+						"tone": {
+							"muted": "previews/terracotta_blog.posts--tone-muted.webp"
+						}
+					}
+				},
+				"mono": {
+					"variants": {
+						"tone": {
+							"muted": "previews/mono_blog.posts--tone-muted.webp"
+						}
+					}
+				},
+				"harbour": {
+					"variants": {
+						"tone": {
+							"muted": "previews/harbour_blog.posts--tone-muted.webp"
+						}
+					}
+				}
 			}
 		},
 		"media.gallery": {
@@ -25857,6 +26223,20 @@
 				"tone": {
 					"muted": "previews/media.gallery--tone-muted.webp",
 					"inverse": "previews/media.gallery--tone-inverse.webp"
+				}
+			},
+			"variations": {
+				"night": {
+					"default": "previews/night_media.gallery.webp"
+				},
+				"terracotta": {
+					"default": "previews/terracotta_media.gallery.webp"
+				},
+				"mono": {
+					"default": "previews/mono_media.gallery.webp"
+				},
+				"harbour": {
+					"default": "previews/harbour_media.gallery.webp"
 				}
 			}
 		},
@@ -25919,6 +26299,40 @@
 				"layout": {
 					"start": "previews/cta.banner--layout-start.webp"
 				}
+			},
+			"variations": {
+				"night": {
+					"default": "previews/night_cta.banner.webp",
+					"variants": {
+						"tone": {
+							"inverse": "previews/night_cta.banner--tone-inverse.webp"
+						}
+					}
+				},
+				"terracotta": {
+					"default": "previews/terracotta_cta.banner.webp",
+					"variants": {
+						"tone": {
+							"inverse": "previews/terracotta_cta.banner--tone-inverse.webp"
+						}
+					}
+				},
+				"mono": {
+					"default": "previews/mono_cta.banner.webp",
+					"variants": {
+						"tone": {
+							"inverse": "previews/mono_cta.banner--tone-inverse.webp"
+						}
+					}
+				},
+				"harbour": {
+					"default": "previews/harbour_cta.banner.webp",
+					"variants": {
+						"tone": {
+							"inverse": "previews/harbour_cta.banner--tone-inverse.webp"
+						}
+					}
+				}
 			}
 		},
 		"contact.details": {
@@ -25928,6 +26342,20 @@
 					"muted": "previews/contact.details--tone-muted.webp",
 					"inverse": "previews/contact.details--tone-inverse.webp"
 				}
+			},
+			"variations": {
+				"night": {
+					"default": "previews/night_contact.details.webp"
+				},
+				"terracotta": {
+					"default": "previews/terracotta_contact.details.webp"
+				},
+				"mono": {
+					"default": "previews/mono_contact.details.webp"
+				},
+				"harbour": {
+					"default": "previews/harbour_contact.details.webp"
+				}
 			}
 		},
 		"contact.form": {
@@ -25936,6 +26364,36 @@
 				"tone": {
 					"muted": "previews/contact.form--tone-muted.webp",
 					"inverse": "previews/contact.form--tone-inverse.webp"
+				}
+			},
+			"variations": {
+				"night": {
+					"variants": {
+						"tone": {
+							"muted": "previews/night_contact.form--tone-muted.webp"
+						}
+					}
+				},
+				"terracotta": {
+					"variants": {
+						"tone": {
+							"muted": "previews/terracotta_contact.form--tone-muted.webp"
+						}
+					}
+				},
+				"mono": {
+					"variants": {
+						"tone": {
+							"muted": "previews/mono_contact.form--tone-muted.webp"
+						}
+					}
+				},
+				"harbour": {
+					"variants": {
+						"tone": {
+							"muted": "previews/harbour_contact.form--tone-muted.webp"
+						}
+					}
 				}
 			}
 		},
@@ -26138,6 +26596,20 @@
 				"tone": {
 					"muted": "previews/block.signup--tone-muted.webp",
 					"inverse": "previews/block.signup--tone-inverse.webp"
+				}
+			},
+			"variations": {
+				"night": {
+					"default": "previews/night_block.signup.webp"
+				},
+				"terracotta": {
+					"default": "previews/terracotta_block.signup.webp"
+				},
+				"mono": {
+					"default": "previews/mono_block.signup.webp"
+				},
+				"harbour": {
+					"default": "previews/harbour_block.signup.webp"
 				}
 			}
 		},
@@ -26881,6 +27353,102 @@
 			"size": 5304,
 			"sha256": "bcb2dd45875d52eae520f1ee9892ab7fc684c382307127546a9758e2c2532e95"
 		},
+		"previews/harbour_block.signup.webp": {
+			"size": 3744,
+			"sha256": "3188bec3adc71ba83fd7879cfc2fba57939a3e297c615a62e07cae666fc2ebbd"
+		},
+		"previews/harbour_blog.posts--tone-muted.webp": {
+			"size": 7082,
+			"sha256": "d0776d2ee31dfaa1b9070d722662d3a2bfe9bfc63b3f401cd5002fa1745fb4a2"
+		},
+		"previews/harbour_contact.details.webp": {
+			"size": 2646,
+			"sha256": "d8fab316d4c0fffcfa740ea2502fbb5e3732a793cfeb5d815fcbc843bd7acccd"
+		},
+		"previews/harbour_contact.form--tone-muted.webp": {
+			"size": 2106,
+			"sha256": "0ffbde5e67a5499bbfd3cc99a477a9efa3176212a175d11ee188804bb81474ab"
+		},
+		"previews/harbour_content.media--layout-media-end.webp": {
+			"size": 3142,
+			"sha256": "07f195d9e5ea5af0fd8ac5b43545e492e47bf55d5f633ca3c7b3cd59f799326d"
+		},
+		"previews/harbour_content.media.webp": {
+			"size": 2822,
+			"sha256": "5502c1038665f3b6e8343288a97b8adeb43419b62ebdaabf4951aa06a720dc6e"
+		},
+		"previews/harbour_content.steps-media--tone-muted.webp": {
+			"size": 2814,
+			"sha256": "e78cd7adcc6994c7e9bdfc8ca372bcfea1b55c6a8550cbbaf5492e4eae52a777"
+		},
+		"previews/harbour_content.steps.webp": {
+			"size": 3786,
+			"sha256": "47d7bb6b5f0683d7116b8ca3b6681b651be5b47e0f9314eecfc2dc38c3a4bbfe"
+		},
+		"previews/harbour_content.text--tone-muted.webp": {
+			"size": 3400,
+			"sha256": "4286f09338b28bbd8f10da33d67059d731ec4fdf6a50278c8320a9df2da01f49"
+		},
+		"previews/harbour_cta.banner--tone-inverse.webp": {
+			"size": 8478,
+			"sha256": "e35c5fa95eece2f185abd7e7b3890173c609517b53c14c7aee7f2026d1128f27"
+		},
+		"previews/harbour_cta.banner.webp": {
+			"size": 9018,
+			"sha256": "861b13e2dceb28022cde4085f0ff12d4e813b35d69457c0bc3c112b28989d76e"
+		},
+		"previews/harbour_faq.list--tone-muted.webp": {
+			"size": 3038,
+			"sha256": "fb62f5b6adab89cb998054f368361f7ab8608576127bfbc7cc2bb12be0605096"
+		},
+		"previews/harbour_faq.list.webp": {
+			"size": 3016,
+			"sha256": "5c7c288738448c6d61f07fcfec38adde2a28ecaed66be8eb47883155dc2346a3"
+		},
+		"previews/harbour_features.alternating--tone-muted.webp": {
+			"size": 4782,
+			"sha256": "1b7d5bcf6c2fac59a0c7448352cc71c33adb210feda8358c79f74180126480f4"
+		},
+		"previews/harbour_features.grid--tone-muted.webp": {
+			"size": 5098,
+			"sha256": "abd78b98ad1651a1d101e44f56ce2766a50119047749790579fabbeabfd2654c"
+		},
+		"previews/harbour_features.grid.webp": {
+			"size": 5110,
+			"sha256": "da8ecf30684b3f67de263111218a9112c705a01509542d4dfec61a485bc5b4e6"
+		},
+		"previews/harbour_hero.centered.webp": {
+			"size": 7316,
+			"sha256": "28ef3da5fec3d4786e4a13f5d162df6d59be0d0c349b4e7a325c7c82f2a5946e"
+		},
+		"previews/harbour_hero.split.webp": {
+			"size": 3250,
+			"sha256": "f1d5fb94c87b3065d7001648ef5e2776d7a79d836413de791c15cbdbe2ab861a"
+		},
+		"previews/harbour_intro.page.webp": {
+			"size": 3632,
+			"sha256": "57fb852f34941f12419db1fe9433294953e67e7e517c625a0fe9f6b582d1a4d6"
+		},
+		"previews/harbour_logos.strip.webp": {
+			"size": 1418,
+			"sha256": "e8079886c5e1508173c9fba54c66639bf0f810b669569379d506d17a71757916"
+		},
+		"previews/harbour_media.gallery.webp": {
+			"size": 3484,
+			"sha256": "382a1a97c3d0df3103db25b5f802be4d680f2b38a6e1f831ebb62227cc59558c"
+		},
+		"previews/harbour_stats.row--tone-inverse.webp": {
+			"size": 3402,
+			"sha256": "526473f5f40e5872a84a8e6f0517a91ee13ef45f58a3b57dd24802ac50973ca1"
+		},
+		"previews/harbour_team.grid--tone-muted.webp": {
+			"size": 3034,
+			"sha256": "51a9e28d2415020c3695e42484cbae3cd28f9cd943f35594f5df1244f8ca1ae3"
+		},
+		"previews/harbour_testimonials.grid.webp": {
+			"size": 7504,
+			"sha256": "fd75a244e54cd203ebcd1a8bff19d48adfae0932dd3a565b162f60340064246c"
+		},
 		"previews/hero.centered--layout-start.webp": {
 			"size": 7068,
 			"sha256": "efa2936d75dcf569bb2c27a20a75af8c9714ffbced94f1d3a553c2536bbb294c"
@@ -27137,6 +27705,198 @@
 			"size": 2450,
 			"sha256": "3a370cf0ba0bb4972b0b3d7029885b69a2e90ee86ea3f2ca794d7bf91defbc0d"
 		},
+		"previews/mono_block.signup.webp": {
+			"size": 3720,
+			"sha256": "cc30b004af2b0fbe9bc7bb263ea938fcfbffe2fc83d625f5ddb799c9a7fbcbb2"
+		},
+		"previews/mono_blog.posts--tone-muted.webp": {
+			"size": 7100,
+			"sha256": "9c92aabd4a0426ce13b8885b284f3e137a507e9d19e37d3aaa8406f1f6aa8d40"
+		},
+		"previews/mono_contact.details.webp": {
+			"size": 2584,
+			"sha256": "8b7f54e0937398cff38830466abb058df9fd1a4aafaafb5469532b396b601be6"
+		},
+		"previews/mono_contact.form--tone-muted.webp": {
+			"size": 2206,
+			"sha256": "768b2ef88dcedcfed99d71c2f76f8174851859b683a4fcff726c73cde9c972d2"
+		},
+		"previews/mono_content.media--layout-media-end.webp": {
+			"size": 3136,
+			"sha256": "abc51ddf534d9514b2a08525f7d002562f5bc1a40743eada01cadadea8e55044"
+		},
+		"previews/mono_content.media.webp": {
+			"size": 2900,
+			"sha256": "f107302d2e552ea34e6098a7b6d7e6eda87a4fb307d3aecd057a17c7fa26e68a"
+		},
+		"previews/mono_content.steps-media--tone-muted.webp": {
+			"size": 2912,
+			"sha256": "21751dd79af2af4091c622ec5a26cbd94a5110fb1182a5145325510c6df7fc20"
+		},
+		"previews/mono_content.steps.webp": {
+			"size": 3842,
+			"sha256": "e9b2db882c8fc2ffdac5fb753b2fe30816110c423d2bbd814bebb8cede4aed77"
+		},
+		"previews/mono_content.text--tone-muted.webp": {
+			"size": 3468,
+			"sha256": "12083d8d3103028cfb4d97e157be1d280f07b6e200783506ae16689a827358ea"
+		},
+		"previews/mono_cta.banner--tone-inverse.webp": {
+			"size": 7908,
+			"sha256": "a88e71dec23fb277bc6bd7f8d73104e1d5cd963a44c5cb97545f9540bb670e97"
+		},
+		"previews/mono_cta.banner.webp": {
+			"size": 7898,
+			"sha256": "468c16b12049907cb2f26ae07d90b51e2ff895ffc171de3e9283626f2220385b"
+		},
+		"previews/mono_faq.list--tone-muted.webp": {
+			"size": 3086,
+			"sha256": "e5626c25d81c80090d2792d4d9e16886ab2ddd6e6e7d8fa7d1641bf8ebbc71f4"
+		},
+		"previews/mono_faq.list.webp": {
+			"size": 3080,
+			"sha256": "91fe169408c587fb1996bb8c9354c1f8e2e3c820930e6f07c88d3ab31795a229"
+		},
+		"previews/mono_features.alternating--tone-muted.webp": {
+			"size": 4804,
+			"sha256": "bbd98e3d6d07faa51e83439face03855d784ab6718fc0cba4facfe985ccbb1bd"
+		},
+		"previews/mono_features.grid--tone-muted.webp": {
+			"size": 5230,
+			"sha256": "870d434480589926aa2333971884f4a888e7fbb82348f3a9bcc5d6a66827124c"
+		},
+		"previews/mono_features.grid.webp": {
+			"size": 5148,
+			"sha256": "a006767c6458948f8bfc509a2e228bfcd1194bf49d4a74295edb0475ddd7ea67"
+		},
+		"previews/mono_hero.centered.webp": {
+			"size": 6922,
+			"sha256": "cb3be3644b59143dbc305bb350f4be116031603d8ec509c6a6288a64b3e42a24"
+		},
+		"previews/mono_hero.split.webp": {
+			"size": 3364,
+			"sha256": "ed92469861f174efb19af0dc677e75d7402847aed0d739d6cc3d5d2100a5e75d"
+		},
+		"previews/mono_intro.page.webp": {
+			"size": 3500,
+			"sha256": "d8c75feadebaa90e0851039b875fbd2f14aee25be8979896351627a97c47af62"
+		},
+		"previews/mono_logos.strip.webp": {
+			"size": 1472,
+			"sha256": "b3826577d1f9d95e935f995bd796e41d33222529043540c7cb65041c983b7673"
+		},
+		"previews/mono_media.gallery.webp": {
+			"size": 3252,
+			"sha256": "55aaf1a8d9ef9aeea059e37eb7d0f08beb80ba46a6fab46ca47a36f9ef0a031d"
+		},
+		"previews/mono_stats.row--tone-inverse.webp": {
+			"size": 3406,
+			"sha256": "f27a045cf8d3b1898d6180c994d96e4c7566a69d7035b938386bce33c19bdb1c"
+		},
+		"previews/mono_team.grid--tone-muted.webp": {
+			"size": 3068,
+			"sha256": "3a4388183d04ebb2e7428793220663a6f5a35ba99a04ba2a93209d1c8d79cda9"
+		},
+		"previews/mono_testimonials.grid.webp": {
+			"size": 7670,
+			"sha256": "383e422b20eec388e8524e6fdd25cf8a3bd667c36bf199546b78d6f134e9ba78"
+		},
+		"previews/night_block.signup.webp": {
+			"size": 3616,
+			"sha256": "0d0802d55387adb256c158db12494a8b9eb177542d2b2cf40ea87e5184e55bf3"
+		},
+		"previews/night_blog.posts--tone-muted.webp": {
+			"size": 7056,
+			"sha256": "3a4f876c2374dc00c355baa6a0c5cf31f5ea5188a52675f7efe00a9e6954306e"
+		},
+		"previews/night_contact.details.webp": {
+			"size": 2492,
+			"sha256": "3e9c109fd98bea7d36e72e3dcd93a5e9b3d5b8ab043a0e580cdef37311e559b8"
+		},
+		"previews/night_contact.form--tone-muted.webp": {
+			"size": 2006,
+			"sha256": "f7f54418751352218f228da4afdf12cdfd90ee1a7dd7574c3d1a0672c7223ef8"
+		},
+		"previews/night_content.media--layout-media-end.webp": {
+			"size": 3006,
+			"sha256": "9d111a193685fb3a8e5da3edb7346e90d01547efcc94308489f917f2d07154f0"
+		},
+		"previews/night_content.media.webp": {
+			"size": 2742,
+			"sha256": "310c1057bc872017c4c0c30e5e8cb3fdaada5ccef308d9ed12f3877887520280"
+		},
+		"previews/night_content.steps-media--tone-muted.webp": {
+			"size": 2786,
+			"sha256": "51d5571075596705d2598afad6bd9e9f9106d4a814520d51b725b37e3d615862"
+		},
+		"previews/night_content.steps.webp": {
+			"size": 3756,
+			"sha256": "fbf2de5b74d15cef06de763c0baf95700e97362b51931c1419fe9070a697410f"
+		},
+		"previews/night_content.text--tone-muted.webp": {
+			"size": 3370,
+			"sha256": "01351da87e19f8345e002e0f763d654be59100a5038d62363ce4cf42398235fe"
+		},
+		"previews/night_cta.banner--tone-inverse.webp": {
+			"size": 7818,
+			"sha256": "e8de7b260841521ceb999dd31e2fa68749f40e4b7b5f1faea828ac33fc0549f6"
+		},
+		"previews/night_cta.banner.webp": {
+			"size": 7790,
+			"sha256": "d29bddbf12f5c537af8fba14a309f48b38b96015713fa76f95990a83f49f7adc"
+		},
+		"previews/night_faq.list--tone-muted.webp": {
+			"size": 2952,
+			"sha256": "78f1427fc04c29a6c5044ef3376d0c4bc2d11405fb1fd7b5e085943cd42a92dd"
+		},
+		"previews/night_faq.list.webp": {
+			"size": 3000,
+			"sha256": "23bb6db4d12d7a9f663515bd1c425e48702b0998054bc8581ced1496dfc827f2"
+		},
+		"previews/night_features.alternating--tone-muted.webp": {
+			"size": 4528,
+			"sha256": "67d68f9bd3ecb71384fe70b96987c40be5b1fba24d962a7cb0e953b8d2828954"
+		},
+		"previews/night_features.grid--tone-muted.webp": {
+			"size": 4898,
+			"sha256": "5806c636eaa4778ef1a89fd3e415485216518de9411a38295e7eadc6c9d75bcb"
+		},
+		"previews/night_features.grid.webp": {
+			"size": 4936,
+			"sha256": "bfcdc02499010f237d61ec4a220d381bf897d31b82e4343bacc7ec253faff396"
+		},
+		"previews/night_hero.centered.webp": {
+			"size": 7366,
+			"sha256": "3b2647c6748bc3369f174bd62f8a8fcbf3c9fc7e6739b4a9913031d9c25aef6f"
+		},
+		"previews/night_hero.split.webp": {
+			"size": 3166,
+			"sha256": "e2c3e52b27706681d015f25ceb2184316321895f7b1f9010b4441d911eeaeea4"
+		},
+		"previews/night_intro.page.webp": {
+			"size": 3532,
+			"sha256": "f573b0a48e8dca09db4edec895d62ebeb484bbbcd3160f2f3b8515f0e26298c0"
+		},
+		"previews/night_logos.strip.webp": {
+			"size": 1472,
+			"sha256": "60074929d519cd094bb36002773eb3c130f8d10a0268c674eb6dd6ca66fd887d"
+		},
+		"previews/night_media.gallery.webp": {
+			"size": 3366,
+			"sha256": "da8a46f997d280c0a83a5be6607fc1e9cd14ddc8b18dda2b351c010327598900"
+		},
+		"previews/night_stats.row--tone-inverse.webp": {
+			"size": 3374,
+			"sha256": "7d77882890c18daad4c29ab042eafc2300997c00a6d19aef0faa63180c32ac0a"
+		},
+		"previews/night_team.grid--tone-muted.webp": {
+			"size": 2986,
+			"sha256": "862530fc7b13544666a9f4bdd5a779f65d0752b768aac9184233f35424a6dff4"
+		},
+		"previews/night_testimonials.grid.webp": {
+			"size": 7506,
+			"sha256": "80229393383ad3b53689d23e3e557a24f6521cb8d71a6d8eed8be1e80582262b"
+		},
 		"previews/pricing.compare--highlight-none.webp": {
 			"size": 4888,
 			"sha256": "74d98c2c5fc6ee56a4f2cc25b6428f018ca8d12674de45c68676143985398476"
@@ -27384,6 +28144,102 @@
 		"previews/team.grid.webp": {
 			"size": 3114,
 			"sha256": "a9ffa7967773603d16cdc0ec0da934eedb8ff3953c3f44203d86acaa8369d45e"
+		},
+		"previews/terracotta_block.signup.webp": {
+			"size": 3788,
+			"sha256": "1fd827421dc61f322072c9bf0ab117089d474c3b9271e1473711f17edababfd4"
+		},
+		"previews/terracotta_blog.posts--tone-muted.webp": {
+			"size": 7092,
+			"sha256": "966307c93fc3e4a51cd0c439b8b466f52ba2e310ac03aa263f22ff5a4d390468"
+		},
+		"previews/terracotta_contact.details.webp": {
+			"size": 2772,
+			"sha256": "39805ab45904780e248da965bc040702eed5012322a87c1e32bac68715d852aa"
+		},
+		"previews/terracotta_contact.form--tone-muted.webp": {
+			"size": 2174,
+			"sha256": "14a9f88a5a89197efc397aae14af4f42c4e22f51730a5ad4e0850f336682d3f2"
+		},
+		"previews/terracotta_content.media--layout-media-end.webp": {
+			"size": 3134,
+			"sha256": "1b8a3b3b2a490b77954fcb39af4c490aa18aeb1cd89dc2cad3597e77ea26a2f6"
+		},
+		"previews/terracotta_content.media.webp": {
+			"size": 2844,
+			"sha256": "68904d9b3a9c1268e3870697845e7b76a74f495fda01a4729b9b11a59f01de4d"
+		},
+		"previews/terracotta_content.steps-media--tone-muted.webp": {
+			"size": 2880,
+			"sha256": "fd74b2449cc2a765ed632d3ee4a48c58d6ca27410849768bde4986fee3cb5fd7"
+		},
+		"previews/terracotta_content.steps.webp": {
+			"size": 3818,
+			"sha256": "e42c9a9e8743214838443eecd2b6ea5e4271d0ef223bcd5b55d784b8545699d7"
+		},
+		"previews/terracotta_content.text--tone-muted.webp": {
+			"size": 3434,
+			"sha256": "d59d3c1e2728fecc816bb6168ca125a92b9ad1c9d8b941215739e22285b2537a"
+		},
+		"previews/terracotta_cta.banner--tone-inverse.webp": {
+			"size": 7972,
+			"sha256": "d230a398509c80f2ccd9d6d121eee7d9e497e151cd44818267a14366a95ef258"
+		},
+		"previews/terracotta_cta.banner.webp": {
+			"size": 9050,
+			"sha256": "b117e5c4000977c94060476a7623f3684a6aff6066e08a09d5e53f1de16a502f"
+		},
+		"previews/terracotta_faq.list--tone-muted.webp": {
+			"size": 3072,
+			"sha256": "ee931094fe01b00df1df94464a528f029e0558c110e34748a289f6c32859c782"
+		},
+		"previews/terracotta_faq.list.webp": {
+			"size": 3038,
+			"sha256": "084fc2789022cdcd4651205089eb3472a3e3a39420fc436696c43900f031a331"
+		},
+		"previews/terracotta_features.alternating--tone-muted.webp": {
+			"size": 4596,
+			"sha256": "1853a9e52500ebc4339e16c99bf2036c10f6b08be74830719cdabe5add561b2d"
+		},
+		"previews/terracotta_features.grid--tone-muted.webp": {
+			"size": 5228,
+			"sha256": "61c5c67a4614f03de1fd5e0e3ae2844421a2f5933cf49ec06d4da5148fd4bad1"
+		},
+		"previews/terracotta_features.grid.webp": {
+			"size": 5186,
+			"sha256": "8bb485a904a0cfe57fa71597a3f895d777acaf683f31c44e073a905559965572"
+		},
+		"previews/terracotta_hero.centered.webp": {
+			"size": 7438,
+			"sha256": "47e5d264c154fb27ee1f584f963b32790fa3479b0e2e5d5b47237b747293ccb1"
+		},
+		"previews/terracotta_hero.split.webp": {
+			"size": 3304,
+			"sha256": "55ff5040fd46f18300706c2688f80e935fadc910d133051c2b511b331dcde763"
+		},
+		"previews/terracotta_intro.page.webp": {
+			"size": 3702,
+			"sha256": "8923dd330a1a7138209939ec7589af1ef9e3cdbd21fa8bbaa3967ac0b5c0a056"
+		},
+		"previews/terracotta_logos.strip.webp": {
+			"size": 1478,
+			"sha256": "260dc897114303b5d39156011643650d2fe4a171365078885b3d6111c805a9a2"
+		},
+		"previews/terracotta_media.gallery.webp": {
+			"size": 3494,
+			"sha256": "5b0044e4f972be2b4587e1a39475edb9ac0b676df69db8c3823371d8a6ffb812"
+		},
+		"previews/terracotta_stats.row--tone-inverse.webp": {
+			"size": 3376,
+			"sha256": "f55cd518e16c96e6136475f0bf4a7e834bf022551018601fe6df5738abb0761f"
+		},
+		"previews/terracotta_team.grid--tone-muted.webp": {
+			"size": 3008,
+			"sha256": "a19d2444398158cc79da1998eedaa08812fa8e56be09f405d61e9cd4e76ddae7"
+		},
+		"previews/terracotta_testimonials.grid.webp": {
+			"size": 7498,
+			"sha256": "88e26fe27904f8e76436b1b53bbe2518db557a66a8183cd046b043953ff0b8c6"
 		},
 		"previews/testimonials.grid--tone-default.webp": {
 			"size": 7732,

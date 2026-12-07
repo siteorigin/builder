@@ -50,6 +50,8 @@ export function startFreshSite(state: ProjectState, name: string): string | null
   for (const page of Object.values(state.pages)) delete page.liveAddress;
   delete state.brief;
   delete state.tasks;
+  // The first client's writers are theirs, as their publisher is (#4325).
+  delete state.authors;
   clearFormDestinations(state);
   return null;
 }

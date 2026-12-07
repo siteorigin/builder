@@ -344,7 +344,7 @@ function pictureValue(state: Pick<ProjectState, 'assets'>, assetId: unknown): Im
  * A custom picture field's value as the entry stores it: its own description, or that it is decorative, kept; the
  * library's suggested alt text only for one left without words. A picture the library no longer has shows nothing.
  */
-function storedPicture(state: Pick<ProjectState, 'assets'>, value: unknown): ImageValue {
+export function storedPicture(state: Pick<ProjectState, 'assets'>, value: unknown): ImageValue {
   const v = (value && typeof value === 'object' ? value : {}) as Partial<ImageValue>;
   const found = pictureValue(state, v.assetId ?? null);
   if (!found.assetId) return found;

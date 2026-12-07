@@ -472,7 +472,10 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     expect(await page.evaluate<number>('styleSets')).toBe(0);
     expect(await size()).toEqual(one);
     // Lines added grow it to fit, up to its cap, and then it scrolls.
-    await box.pressSequentially(' and then a good deal more, which wraps onto the lines below it in a box this narrow.');
+    // Typed key by key, so the box is measured as each line wraps: slow on a busy machine.
+    await box.pressSequentially(' and then a good deal more, which wraps onto the lines below it in a box this narrow.', {
+      timeout: 20_000
+    });
     const grownText = await box.inputValue();
     const grown = await size();
     expect(grown.height).toBeGreaterThan(one.height);

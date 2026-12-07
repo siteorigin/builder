@@ -78,7 +78,7 @@ import { cardToReturnTo, closeComponentPreview, componentPreviewShown } from './
 import { Inspector } from './panels/Inspector';
 import { SiteStyles } from './panels/SiteStyles';
 import { HandoverCard, useHandoverWelcome } from './components/HandoverCard';
-import { dismissTooltip, Tooltip } from './components/Tooltip';
+import { dismissTooltip, quietFocus, Tooltip } from './components/Tooltip';
 import { usePublishingRecovery } from './lib/publishing-recovery';
 import { Chat } from './panels/Chat';
 import { SettingsModal } from './panels/SettingsModal';
@@ -137,6 +137,7 @@ import {
   openPost,
   openSeoView,
   openSiteStyles,
+  placementToReturnTo,
   planLayers,
   setMode,
   setStudioView,
@@ -170,6 +171,7 @@ import { aiFeaturesOn } from './lib/ai-features';
 import {
   admittedRemote,
   confirmLeaveLive,
+  guestReadsPost,
   guestViewRefused,
   isRemoteShell,
   LOCAL_PROJECT_COMMANDS,
@@ -214,7 +216,16 @@ function leaveDefinitionMode() {
   // Entered from a card in the Components tab (#3470), focus goes back to that card while the tab still lists it.
   const card = d.studio ? cardToReturnTo(d.definitionId) : null;
   if (d.studio) leaveStudioToEdit();
-  else setState({ definitionMode: null, pageId: d.returnPageId, selection: null });
+  else setState({ definitionMode: null, pageId: d.returnPageId, selection: placementToReturnTo(d) });
+  // A placement selected again is named in the Inspector, where focus goes; with the Inspector hidden, to the page switcher.
+  if (!card && getState().selection)
+    return void requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        const name = document.querySelector<HTMLElement>('#dock-panel-inspect .insp-name h3');
+        if (name) quietFocus(name);
+        else document.querySelector<HTMLElement>('.toolbar button.toolbar-page')?.focus();
+      })
+    );
   requestAnimationFrame(() =>
     ((card?.isConnected ? card : null) ?? document.querySelector<HTMLElement>('.toolbar button.toolbar-page'))?.focus()
   );
@@ -1205,10 +1216,11 @@ export function Editor() {
       // Preview chosen in the toolbar while writing: the post open is what is previewed, once what was typed is saved.
       else if (prev.mode === 'edit' && s.mode === 'preview' && s.workspace === 'posts' && s.postView === 'write') {
         if (!s.post) return setState({ postView: 'preview' });
-        // The writer stays until what it holds is saved: text that could not be stays in view, with its note.
+        // The writer stays until what it holds is saved: text that could not be stays in view, with its note. A guest's
+        // published post saves nothing: it previews as it is, for a note on it (#4323).
         const asked = s.post;
         const request = (pending = { askedIn: s.snapshot?.workspaceKey });
-        void saveOpenPost().then((saved) => {
+        void (guestReadsPost(s, asked) ? Promise.resolve(true) : saveOpenPost()).then((saved) => {
           // Ended meanwhile: whatever the author did since is theirs.
           if (pending !== request) return;
           pending = null;

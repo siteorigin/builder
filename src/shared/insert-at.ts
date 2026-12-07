@@ -21,8 +21,8 @@ import { childLists, findParent } from '@engine/tree';
 import { restrictsKinds, shownOnceIn, shownOnceSlots, slotAccepts, slotDecl, slotFill, takesComponent } from '@engine/slots';
 import { ownerLabel, refLabel, treeFor } from '@shared/model';
 import type { InsertSpec, LayoutStarter, Primitive } from '@shared/insert-search';
-import { catalogueRole, definitionRole, themeCatalogueComponent, type InsertRole } from '@engine/insert-role';
-import { insertsInline } from '@engine/semantic-tags';
+import { catalogueRole, definitionRole, themeCatalogueComponent, themeCatalogueDependencies, type InsertRole } from '@engine/insert-role';
+import { inlineHolder, insertsInline, placementInline } from '@engine/semantic-tags';
 import { slotLabel, slotTargetHolds, type SlotTarget } from '@shared/slot-target';
 
 /** How a new thing is placed (as one of a page's sections, or as an element inside a layout), and how a component is. */
@@ -229,17 +229,85 @@ export function placeFor(
   return { owner, parentId: null };
 }
 
+/** The basic elements that sit in a line of text: text (inserted there as inline text), a button, an icon, a badge. */
+const INLINE_PRIMITIVES: ReadonlySet<Primitive> = new Set<Primitive>(['heading', 'paragraph', 'button', 'icon', 'badge']);
+
 /**
- * Where `spec` goes for `at`: a list (a collection's, or an entry's rows) never goes inside another, so one put into a
- * selected repeat goes just after that repeat, in its own list, instead. Anything else, and anywhere else, at itself.
+ * Whether what `spec` inserts renders only inline content, so a paragraph or span container can hold it: an inline
+ * basic element, or a component whose design is all inline (see placementInline). A list, a layout, and anything not
+ * known to be inline is a block.
  */
-export function listPlace(state: ProjectState, at: InsertAt | null, spec: InsertSpec): InsertAt | null {
-  if (spec.loop === undefined && spec.rows === undefined) return at;
-  const tree = at?.parentId ? treeFor(state, at.owner) : undefined;
-  if (!at?.parentId || !tree || own(tree.nodes, at.parentId)?.kind !== 'repeat') return at;
-  const info = findParent(tree, at.parentId);
-  return info ? { owner: at.owner, parentId: info.parentId, slot: info.slot, index: captionSafe(tree, info.parentId, info.index + 1) } : at;
+export function specInline(state: ProjectState, spec: InsertSpec): boolean {
+  if (spec.loop !== undefined || spec.rows !== undefined) return false;
+  if (spec.primitive) return INLINE_PRIMITIVES.has(spec.primitive);
+  if (spec.definitionId) {
+    const def = own(state.components, spec.definitionId);
+    return !!def && placementInline(state, def);
+  }
+  // A theme component as the site's theme has it (the copy installed from it, else the theme's own, read with what
+  // installing it brings along), as slotRefusal reads it.
+  const themed = spec.componentId ? themeCatalogueComponent(state, spec.componentId, spec.packId) : undefined;
+  if (!themed) return false;
+  const installed = own(state.components, themed.id);
+  return installed
+    ? placementInline(state, installed)
+    : placementInline(state, themed, themeCatalogueDependencies(state, spec.componentId!, spec.packId));
 }
+
+/**
+ * Where `spec` goes for `at`. A list (a collection's, or an entry's rows) never goes inside another, so one put into a
+ * selected repeat, or anywhere inside one, goes just after that repeat, in its own list, instead. A block never goes inside a paragraph or span
+ * container, which holds only inline content (a selected Badge), so one goes just after the outermost such container
+ * around the place instead, beside it. Never out of a design's one root, nor out of a placed component's slot: what
+ * is still refused there is said by placeRefusal. Anything else, and anywhere else, at itself.
+ */
+export function specPlace(state: ProjectState, at: InsertAt | null, spec: InsertSpec): InsertAt | null {
+  const list = spec.loop !== undefined || spec.rows !== undefined;
+  let inline: boolean | undefined;
+  const seen = new Set<string>();
+  for (let place = at; ;) {
+    const tree = place?.parentId ? treeFor(state, place.owner) : undefined;
+    const parent = place?.parentId && tree ? own(tree.nodes, place.parentId) : undefined;
+    if (!place || !tree || !parent || seen.has(parent.id)) return place;
+    seen.add(parent.id);
+    const out =
+      (list && (parent.kind === 'repeat' || inRepeat(tree, parent.id))) ||
+      (parent.kind === 'element' && insertsInline(state, place.owner, parent.id) && !(inline ??= specInline(state, spec)));
+    const info = out ? findParent(tree, parent.id) : null;
+    // A component has one top-level element: nothing goes beside its root.
+    if (!info || (info.parentId === null && place.owner.kind === 'component')) return place;
+    place = { owner: place.owner, parentId: info.parentId, slot: info.slot, index: captionSafe(tree, info.parentId, info.index + 1) };
+  }
+}
+
+/** Whether a repeat holds `id`, however deep, in its own tree: a list inside it would be one list inside another. */
+function inRepeat(tree: NodeTree, id: string): boolean {
+  const seen = new Set<string>();
+  for (let p = findParent(tree, id); p?.parentId && !seen.has(p.parentId); p = findParent(tree, p.parentId)) {
+    if (own(tree.nodes, p.parentId)?.kind === 'repeat') return true;
+    seen.add(p.parentId);
+  }
+  return false;
+}
+
+/**
+ * Why `at` refuses `spec` because it holds only inline content and `spec` is a block (see specPlace), or null: a design
+ * whose root is a span container, or a placed component's slot that its design shows inside one.
+ */
+export function inlineRefusal(state: ProjectState, at: InsertAt | null, spec: InsertSpec): string | null {
+  const tree = at?.parentId ? treeFor(state, at.owner) : undefined;
+  const parent = at?.parentId ? own(tree?.nodes, at.parentId) : undefined;
+  // A basic element is known inline or not without reading where the place renders, which every tile asks.
+  if (!at || !parent || spec.primitive === 'slot' || (spec.primitive && INLINE_PRIMITIVES.has(spec.primitive))) return null;
+  const slot = parent.kind === 'instance' ? (at.slot ?? slotFor(state, parent.definitionId)) : undefined;
+  const holder = inlineHolder(state, at.owner, parent.id, slot);
+  if (!holder || specInline(state, spec)) return null;
+  return `It would be inside a ${holder === 'p' ? 'paragraph' : 'span'} container, which holds only inline text, buttons, links and icons.`;
+}
+
+/** Why `at` refuses `spec` by what it takes alone: its slot's contract (slotRefusal), or only inline content (inlineRefusal). */
+export const placeRefusal = (state: ProjectState, at: InsertAt | null, spec: InsertSpec): string | null =>
+  slotRefusal(state, at, spec) ?? inlineRefusal(state, at, spec);
 
 /**
  * A component has one top-level element, the component itself: what would go beside it goes at the end of it, and
@@ -405,8 +473,8 @@ type StarterStyles = Partial<Record<'base' | 'tablet' | 'desktop', Record<string
 type Layout = { name: string; styles: StarterStyles; cells: Array<{ name: string; styles?: StarterStyles }> };
 
 /**
- * The uneven layout starters. Each stacks its cells in one column on phones (and tablets, for the bento), as any Grid
- * starts. Column sizes for all sizes apply from tablet up, in place of the Grid's own desktop column count (see
+ * The uneven layout starters. Each stacks its cells in one column on phones as any Grid
+ * starts (the bento goes two to a row on tablets). Column sizes for all sizes apply from tablet up, in place of the Grid's own desktop column count (see
  * withColumnSizes); that count is two, so taking the sizes away later leaves two even columns rather than two cells in
  * three. Spans are set for desktop alone, where the bento has its three columns, so a narrower grid never grows tracks
  * to fit them.
@@ -415,7 +483,7 @@ export const LAYOUT_STARTERS: Record<LayoutStarter, Layout> = {
   // Three columns: a featured tile two wide and a tile two tall beside it, with two tiles under the featured one.
   bento: {
     name: 'Bento grid',
-    styles: { desktop: { columns: 3 } },
+    styles: { tablet: { columns: 2 }, desktop: { columns: 3 } },
     cells: [
       { name: 'Featured tile', styles: { desktop: { columnSpan: '2' } } },
       { name: 'Tall tile', styles: { desktop: { rowSpan: '2' } } },
@@ -445,7 +513,8 @@ function starterLayout(columns: number | undefined, starter: LayoutStarter | und
   if (columns === undefined || !Number.isInteger(columns) || columns < 2 || columns > 4) return null;
   return {
     name: 'Columns',
-    styles: { desktop: { columns } },
+    // Two to a row on tablets, which sit between phone and desktop widths; one on phones, the Grid's own start.
+    styles: { tablet: { columns: 2 }, desktop: { columns } },
     cells: Array.from({ length: columns }, (_, i) => ({ name: `Column ${i + 1}` }))
   };
 }

@@ -186,18 +186,165 @@ const START = Object.freeze({ ready: false, cart: null, pending: 0, stale: false
 const NOT_YET = Object.freeze({ ok: false, reason: 'failed', messages: [] });
 
 /**
+ * The browser's storage, for the cart's ID and its mark (tabs, below), as the tabs of the website last left them. The
+ * Web Lock that lets a tab change the cart can reach it a moment before what the tab before it wrote to localStorage
+ * does (they travel apart), and read then, localStorage shows no cart where one was just made: a second would be made
+ * beside it, and the buyer would lose the other tab's lines. So, while it holds the lock, a tab also keeps what it
+ * writes in IndexedDB, whose transactions every tab sees in order, and lets go only once that is done; the next tab
+ * reads it there first (begin) and goes by it until it lets go (end). Where IndexedDB can't be used, or answers too
+ * slowly, it is localStorage alone. The mark counts the cart's changes (\`{count}.{random word}\`), so a record behind
+ * what the page's localStorage shows, left by a turn that could not keep it there (IndexedDB failed, or the tab closed
+ * first), is told apart and goes unused. Calls throw as localStorage's do.
+ */
+/** How many changes a mark counts (0 for none). */
+const changeCount = (mark) => parseInt(mark ?? '', 10) || 0;
+
+function sharedStorage(key) {
+	const WAIT = 2000;
+	const MARK = key + ':changed';
+	/** The database, opened once (null: none to use), whether a turn is using it, and whether the page is done with it. */
+	let db = null;
+	let active = false;
+	let closed = false;
+	/** During a turn: what the database holds, with what this turn wrote over it (null: localStorage alone). */
+	let held = null;
+	let writes = Promise.resolve();
+	/**
+	 * What \`start\` comes to, or \`fallback\` if it throws, fails or takes longer than WAIT. \`start\` is given \`done\`, which
+	 * says whether the value given it was taken, and \`fail\`.
+	 */
+	const settle = (start, fallback) =>
+		new Promise((resolve) => {
+			let over = false;
+			const done = (value) => {
+				if (over) return false;
+				over = true;
+				clearTimeout(timer);
+				resolve(value);
+				return true;
+			};
+			const timer = setTimeout(() => done(fallback), WAIT);
+			try {
+				start(done, () => done(fallback));
+			} catch {
+				done(fallback);
+			}
+		});
+	// One that can't be opened stays so for the page: its turns go by localStorage alone, without waiting on it again.
+	const open = () =>
+		(db ??= settle((done, fail) => {
+			const request = indexedDB.open('so-cart', 1);
+			request.onupgradeneeded = () => request.result.createObjectStore('tabs');
+			request.onsuccess = () => {
+				const opened = request.result;
+				if (done(opened)) {
+					opened.onversionchange = () => {
+						opened.close();
+						db = null;
+					};
+					return;
+				}
+				// Opened after it was given up on: not kept.
+				opened.close();
+			};
+			request.onerror = fail;
+			request.onblocked = fail;
+		}, null));
+	/** What the database holds for this cart: an object (empty: nothing yet), or null when it can't be read. */
+	const read = async () => {
+		const opened = await open();
+		if (!opened) return null;
+		return settle((done, fail) => {
+			const request = opened.transaction('tabs', 'readonly').objectStore('tabs').get(key);
+			request.onsuccess = () => done({ ...(request.result ?? {}) });
+			request.onerror = fail;
+		}, null);
+	};
+	/** Keeps \`values\` as this cart's, once the transaction is done; one that fails leaves none, so no tab goes by it. */
+	const write = async (values) => {
+		const opened = await open();
+		if (!opened) return;
+		const kept = await settle((done, fail) => {
+			const t = opened.transaction('tabs', 'readwrite');
+			t.objectStore('tabs').put(values, key);
+			t.oncomplete = () => done(true);
+			t.onerror = t.onabort = fail;
+		}, false);
+		if (!kept)
+			await settle((done, fail) => {
+				const t = opened.transaction('tabs', 'readwrite');
+				t.objectStore('tabs').delete(key);
+				t.oncomplete = () => done(true);
+				t.onerror = t.onabort = fail;
+			}, false);
+	};
+	const keep = () => {
+		const values = { ...held };
+		writes = writes.then(() => write(values));
+	};
+	const shut = () => {
+		db?.then((opened) => opened?.close());
+		db = null;
+	};
+	return {
+		// An ID the record does not hold is taken from localStorage when it has one: one cleared is a cart Shopify said is
+		// gone, so it costs one request more at most, where a record that missed a newer ID would make a second cart.
+		getItem(name) {
+			return held?.[name] ?? localStorage.getItem(name);
+		},
+		setItem(name, value) {
+			localStorage.setItem(name, value);
+			if (!held) return;
+			held[name] = value;
+			keep();
+		},
+		removeItem(name) {
+			localStorage.removeItem(name);
+			if (!held) return;
+			held[name] = null;
+			keep();
+		},
+		/** The lock is this tab's: what the tab before it kept is read, unless the page's own localStorage is later. */
+		async begin() {
+			active = true;
+			const record = await read();
+			let mine = null;
+			try {
+				mine = localStorage.getItem(MARK);
+			} catch {
+				// No storage: the record alone.
+			}
+			// A record behind localStorage is replaced by what this turn writes.
+			held = record && (changeCount(record[MARK]) >= changeCount(mine) ? record : {});
+		},
+		/** The lock is about to go: what this tab wrote is kept first. */
+		async end() {
+			await writes;
+			held = null;
+			active = false;
+			if (closed) shut();
+		},
+		/** The page is done: the database is closed once no turn is using it (one still queued opens it again). */
+		close() {
+			closed = true;
+			if (!active) shut();
+		}
+	};
+}
+
+/**
  * Where the browser keeps the cart's ID: in its storage, or for this page alone where storage is refused. Once storage
  * refuses a change (full), the page keeps its cart to itself until the key is free or its own again: it never goes
  * back to an ID it has moved on from, and never writes its own over a cart another tab has kept there since.
  */
-function storedId(key) {
+function storedId(key, storage) {
 	let kept = null;
 	let own = false;
 	return {
 		get() {
 			if (own) return kept;
 			try {
-				return localStorage.getItem(key);
+				return storage.getItem(key);
 			} catch {
 				return kept;
 			}
@@ -205,9 +352,9 @@ function storedId(key) {
 		set(id) {
 			kept = id;
 			try {
-				const there = localStorage.getItem(key);
+				const there = storage.getItem(key);
 				if (own && there !== null && there !== id) return;
-				localStorage.setItem(key, id);
+				storage.setItem(key, id);
 				own = false;
 			} catch {
 				own = true;
@@ -217,7 +364,7 @@ function storedId(key) {
 			kept = null;
 			if (own) return;
 			try {
-				localStorage.removeItem(key);
+				storage.removeItem(key);
 			} catch {
 				own = true;
 			}
@@ -229,13 +376,14 @@ function storedId(key) {
  * How the website's tabs keep to one cart: each piece of the cart's work runs while no other tab runs one (a Web
  * Lock, where the browser has them), and a change leaves a mark in the browser's storage, a random word with nothing
  * of the cart in it. Another tab sees the mark change (the storage event) and reads the cart again, and a tab about to
- * change the cart reads it first when the mark is not the one it last saw.
+ * change the cart reads it first when the mark is not the one it last saw. While a tab holds the lock, it reads the
+ * cart's ID and mark as the tab before it left them (sharedStorage), however late localStorage brings them.
  */
-function tabs(key) {
+function tabs(key, storage) {
 	const MARK = key + ':changed';
 	const mark = () => {
 		try {
-			return localStorage.getItem(MARK);
+			return storage.getItem(MARK);
 		} catch {
 			return null;
 		}
@@ -249,9 +397,14 @@ function tabs(key) {
 			? (work) => {
 					let entered = false;
 					return locks
-						.request(key, () => {
+						.request(key, async () => {
 							entered = true;
-							return work();
+							await storage.begin();
+							try {
+								return await work();
+							} finally {
+								await storage.end();
+							}
 						})
 						.catch((e) => {
 							if (entered) throw e;
@@ -272,9 +425,9 @@ function tabs(key) {
 			} finally {
 				// A change, answered or not, may have been made: the other tabs are told.
 				if (changes) {
-					seen = Math.random().toString(36).slice(2);
+					seen = \`\${changeCount(mark()) + 1}.\${Math.random().toString(36).slice(2)}\`;
 					try {
-						localStorage.setItem(MARK, seen);
+						storage.setItem(MARK, seen);
 					} catch {
 						// No storage: the tab keeps to itself.
 					}
@@ -357,14 +510,15 @@ export function provideShopifyCart(config) {
 	onMount(() => {
 		// A static website's cart asks Shopify itself, in the buyer's market when each command is sent, and makes a new cart
 		// in that market's country; a website with a server's endpoint reads the market from its cookie.
-		const ids = storedId(config.storageKey);
+		const storage = sharedStorage(config.storageKey);
+		const ids = storedId(config.storageKey, storage);
 		const run = config.endpoint
 			? endpointRunner(config.endpoint)
 			: (command, signal) => {
 					const market = config.market?.() ?? undefined;
 					return cartService(createStorefrontClient(config.connection, { market }), ids, { connection: config.connection, siteHost: location.hostname, country: market?.country })(command, signal);
 				};
-		const shared = tabs(config.storageKey);
+		const shared = tabs(config.storageKey, storage);
 		controller = cartController({ run: shared.wrap(run), checkout: config.checkout, navigate: (url) => location.assign(url), exclusive: shared.exclusive, changedElsewhere: shared.changedElsewhere });
 		const own = controller;
 		const stop = own.subscribe((s) => (state = s));
@@ -396,6 +550,7 @@ export function provideShopifyCart(config) {
 			removeEventListener('pageshow', returned);
 			stop();
 			own.dispose();
+			storage.close();
 			if (controller === own) controller = null;
 		};
 	});

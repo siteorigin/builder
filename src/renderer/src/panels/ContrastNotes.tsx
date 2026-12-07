@@ -110,7 +110,12 @@ const verbFor = (use: string) =>
     : 'is';
 
 /** A line drawn round something (a focus outline, a border) rather than words: measured at 3:1, and shown as a ring. */
-const isOutlinePair = (p: ContrastPair) => (p.min ?? 4.5) < 4.5 && /outline|focus|border|ring/i.test(p.use);
+const isOutlinePair = (p: ContrastPair) => (p.min ?? 4.5) < 4.5 && /outline|focus|border|ring|edge/i.test(p.use);
+/** An outline is seen, not read: all outlines say "see", none say "read", and a mix says both. */
+export const summaryLead = (failing: Array<{ pair: ContrastPair }>) => {
+  const outlines = failing.filter((r) => isOutlinePair(r.pair)).length;
+  return outlines === 0 ? 'Hard to read' : outlines === failing.length ? 'Hard to see' : 'Hard to read or see';
+};
 const hardTo = (p: ContrastPair) => (isOutlinePair(p) ? 'hard to see' : 'hard to read');
 const isLinkPair = (p: ContrastPair) => p.fg === 'color.brand' || /link/i.test(p.use);
 const sampleLabel = (p: ContrastPair) =>
@@ -669,8 +674,8 @@ export function ContrastFlags({
                 </>
               ) : (
                 <>
-                  Hard to {[...worst.values()].every(({ r }) => isOutlinePair(r.pair)) ? 'see' : 'read'} in {failing.length} places. Worst:{' '}
-                  {lowerFirst(worstAll.pair.use)}, <span className="ss-ratio">{formatRatio(worstAll.ratio)}:1</span>.
+                  {summaryLead(failing)} in {failing.length} places. Worst: {lowerFirst(worstAll.pair.use)},{' '}
+                  <span className="ss-ratio">{formatRatio(worstAll.ratio)}:1</span>.
                 </>
               )}
             </span>

@@ -4,14 +4,16 @@ import type { ProjectState, RichText } from '@shared/types';
 import { isTextBlock } from '@shared/richtext';
 import type { GuestRole } from '@shared/live/limits';
 import { checkEditBatch } from '@shared/live/capabilities';
+import { HOST_PUBLISHED_ENTRY, publishedEntryEdit } from '@engine/guest-edits';
 import { copyBatchProblem } from './copy-only';
-import type { ContentField, ContentMatch } from '@shared/find-content';
+import { storedFieldValue, type ContentField, type ContentMatch } from '@shared/find-content';
 
 /**
  * Find and replace for a live session's guest (#2189): which matches its role lets it change. A match outside the role
  * (the site's details, a design, or for a copy editor anything but the words and pictures on a page, the header or the
- * footer, a page's search text, and an entry's words: #2187) is held, unticked, with why, so it never goes to the host in a batch the host refuses whole. The host checks
- * every batch again; this only keeps the editor from offering what it would refuse.
+ * footer, a page's search text, and an entry's words: #2187), and anything in a published entry (#4323), is held, unticked,
+ * with why, so it never goes to the host in a batch the host refuses whole. The host checks every batch again; this only
+ * keeps the editor from offering what it would refuse.
  */
 
 export const HOST_SITE_DETAILS = 'Only the host can change the site’s details.';
@@ -28,6 +30,8 @@ export const COPY_CLEARS = 'A copy editor rewords text but does not empty it: th
  * planner never edits (a component's design).
  */
 function fieldOperation(f: ContentField): EditOperation | null {
+  // An image's alt text goes with its image, and a picture's in an entry's text with that text.
+  const value = storedFieldValue(f);
   if (f.setting) {
     const st = f.setting;
     if (st.kind === 'page') return { type: 'page.update', pageId: st.pageId, [st.field]: f.value } as EditOperation;
@@ -38,13 +42,15 @@ function fieldOperation(f: ContentField): EditOperation | null {
     // The detail of the entry it changes, so a role's checks read which one (#2187).
     const { collectionId, entryId, field, valueName } = f.entry;
     const fields =
-      field === 'value' ? { values: { [valueName ?? '']: f.value } } : { [field === 'seoDescription' ? 'description' : field]: f.value };
+      field === 'value'
+        ? { values: { [valueName ?? '']: value } }
+        : { [field === 'seoDescription' ? 'description' : field === 'pictureAlt' ? 'body' : field]: f.value };
     return { type: 'entry.update', collectionId, entryId, ...fields } as EditOperation;
   }
   const s = f.source;
   const owner = f.owner;
   if (!s || owner.kind === 'site' || owner.kind === 'entry') return null;
-  if (s.kind === 'node') return { type: 'node.setContent', owner, nodeId: f.nodeId, field: s.field, value: f.value } as EditOperation;
+  if (s.kind === 'node') return { type: 'node.setContent', owner, nodeId: f.nodeId, field: s.field, value } as EditOperation;
   if (s.kind === 'tableColumn')
     return {
       type: 'instance.editTable',
@@ -76,7 +82,7 @@ function fieldOperation(f: ContentField): EditOperation | null {
       nodeId: f.nodeId,
       prop: s.prop,
       ...(!s.itemId && s.field !== undefined ? { field: s.field } : {}),
-      value: f.value
+      value
     } as EditOperation;
   return {
     type: 'instance.setProp',
@@ -84,7 +90,7 @@ function fieldOperation(f: ContentField): EditOperation | null {
     nodeId: f.nodeId,
     prop: s.prop,
     itemId: s.itemId,
-    value: { [s.field]: f.value }
+    value: { [s.field]: value }
   } as EditOperation;
 }
 
@@ -101,6 +107,9 @@ export function guestHold(
   grant: CopyOnlyGrant | null
 ): string | undefined {
   if (role === 'viewer') return undefined;
+  // What visitors read of a published entry is the host's: a guest opens it to read, and leaves a note (#4323). One
+  // synced from a source keeps saying so: nobody changes it here.
+  if (f.entry && !f.entry.draft && !f.entry.synced) return HOST_PUBLISHED_ENTRY;
   const op = fieldOperation(f);
   if (!op) return f.owner.kind === 'site' || f.owner.kind === 'entry' ? HOST_ONLY : HOST_DESIGN;
   const checked = checkEditBatch(role, { operations: [op] });
@@ -165,6 +174,7 @@ export function guestBatchProblem(
   if (!role || role === 'viewer' || !operations.length) return null;
   const checked = checkEditBatch(role, { operations });
   if (!checked.ok) return checked.error.message;
+  if (publishedEntryEdit(state, operations) >= 0) return HOST_PUBLISHED_ENTRY;
   if (role !== 'copy-editor') return null;
   if (!grant) return HOST_ONLY;
   const refused = copyBatchProblem(state, grant, operations);
