@@ -3,7 +3,7 @@
  * as the starter made it, and its record reads back from the workspace file or not at all.
  */
 import { describe, expect, it } from 'vitest';
-import { createStarterState } from '@catalogue/starters';
+import { createStarterState, starterBaseTokens } from '@catalogue/starters';
 import { findTheme } from '@catalogue/index';
 import { applyOperations } from '@pipeline/apply';
 import type { ProjectState } from '@shared/types';
@@ -176,6 +176,18 @@ describe('Get started', () => {
     expect(firstStepsDone(recolored, record).style).toBe(true);
     const spaced = { ...s, tokens: { ...s.tokens, overrides: { ...s.tokens.overrides, 'space.lg': '120px' } } };
     expect(firstStepsDone(spaced, record).style).toBe(false);
+  });
+
+  it('ticks the brand color step for a style variation chosen in New project (#4044)', () => {
+    const theme = findTheme(fresh().site.themeId);
+    const variation = theme?.styleVariations?.find((v) => Object.keys(v.tokens).some((id) => colorIds(fresh()).includes(id)));
+    expect(variation).toBeDefined();
+    const chosen = createStarterState('business', 'Harbour Lane Studio', false, undefined, variation!.id);
+    const record: FirstStepsRecord = { start: firstStepsStart(chosen, colorIds(chosen), starterBaseTokens(chosen, 'business')) };
+    expect(firstStepsDone(chosen, record).style).toBe(true);
+    const plain = fresh();
+    const kept: FirstStepsRecord = { start: firstStepsStart(plain, colorIds(plain), starterBaseTokens(plain, 'business')) };
+    expect(firstStepsDone(plain, kept).style).toBe(false);
   });
 
   it('ticks a page only for a new one, not for the starter pages reordered', () => {

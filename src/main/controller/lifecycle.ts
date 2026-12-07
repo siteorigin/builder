@@ -36,7 +36,14 @@ import type {
 } from '@shared/api';
 import { HOSTING_PROVIDER_LABELS, type HostingProviderId } from '@shared/hosting';
 import type { ProjectState } from '@shared/types';
-import { createStarterState, markStarterPictures, startersFor, starterProblem, starterTakesSamples } from '@catalogue/starters';
+import {
+  createStarterState,
+  markStarterPictures,
+  startersFor,
+  starterBaseTokens,
+  starterProblem,
+  starterTakesSamples
+} from '@catalogue/starters';
 import { findTheme } from '@catalogue/index';
 import { slugify } from '@shared/routes';
 import { EXPORT_HISTORY_FILE, readExportHistory, type ExportHistory } from '../export-history';
@@ -1111,7 +1118,12 @@ export class ProjectLifecycle {
       const hidden = seed && !!(await loadSettings().catch(() => null))?.getStartedHidden;
       const colorIds = (findTheme(staged.state.site.themeId)?.tokens ?? []).filter((t) => t.group === 'color').map((t) => t.id);
       const firstSteps = seed
-        ? { firstSteps: { start: firstStepsStart(staged.state, colorIds), ...(hidden ? { hidden: true } : {}) } }
+        ? {
+            firstSteps: {
+              start: firstStepsStart(staged.state, colorIds, starterBaseTokens(staged.state, opts.starter)),
+              ...(hidden ? { hidden: true } : {})
+            }
+          }
         : {};
       // The showcase's sections show their designs' defaults and the sample photos on purpose: Project health names
       // only what the author adds to it.

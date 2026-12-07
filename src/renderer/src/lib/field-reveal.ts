@@ -13,6 +13,25 @@ const CONTROLS: Record<NonNullable<FieldRequest['control']>, string> = {
   text: 'textarea, [contenteditable="true"]'
 };
 
+/** Select what a text control holds, so typing replaces it rather than landing at its start. */
+function selectContents(el: HTMLElement | null | undefined) {
+  if (!el) return;
+  if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
+    try {
+      el.select();
+    } catch {
+      // An input type with no text to select.
+    }
+  } else if (el.isContentEditable) {
+    const sel = window.getSelection();
+    if (!sel) return;
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    sel.removeAllRanges();
+    sel.addRange(range);
+  }
+}
+
 /** Bring a content field into view, put focus on its control and ring it briefly. Nothing is clicked or changed. */
 export function revealField(slot: HTMLElement, control?: FieldRequest['control']) {
   // A `display: contents` wrapper has no box of its own: ring the field inside it. A field that is its own slot rings itself.
@@ -22,6 +41,7 @@ export function revealField(slot: HTMLElement, control?: FieldRequest['control']
   const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   box.scrollIntoView({ block: 'center', behavior: reduce ? 'auto' : 'smooth' });
   target?.focus({ preventScroll: true });
+  selectContents(target);
   box.classList.remove('field-located');
   // Restarts the ring when the same field is opened again.
   void box.offsetWidth;
