@@ -221,7 +221,7 @@ describe.skipIf(!browserInstalled)('Crop and rotate (#1932)', { timeout: 30_000 
     await expect.poll(size).toBe('300 × 400');
     await page.getByRole('radio', { name: '16:9' }).click();
     await expect.poll(size).toBe('300 × 169');
-    expect(await status()).toBe('16:9 · from the 300 × 400 original');
+    expect(await status()).toBe('16:9, from the 300 × 400 original');
     // The direction picked stays through a shape that has none; Start over follows the picture again.
     await page.getByRole('radio', { name: '1:1' }).click();
     expect(await wide.getAttribute('aria-checked')).toBe('true');
