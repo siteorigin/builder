@@ -16,7 +16,17 @@ import {
   type DictationFile,
   type DictationTier
 } from '@shared/dictation';
-import { cleanTranscript, FRAME, frameLevel, NoiseFloor, SEGMENT_MAX_FRAMES, speechGate, VAD_CONFIG } from './guards';
+import {
+  cleanTranscript,
+  CONTINUATION_FRAMES,
+  FRAME,
+  frameLevel,
+  NoiseFloor,
+  SEGMENT_MAX_FRAMES,
+  SEGMENT_MERGE_MAX_SAMPLES,
+  speechGate,
+  VAD_CONFIG
+} from './guards';
 
 /** The parts of sherpa-onnx-node used here. */
 export interface VadLike {
@@ -72,6 +82,12 @@ interface Session {
   floor: NoiseFloor;
   /** Frames of the stretch of speech the VAD is in now, to end one that runs on at SEGMENT_MAX_FRAMES. */
   speaking: number;
+  /**
+   * A stretch ended at SEGMENT_MAX_FRAMES, held to be decoded with the speech that carries straight on from it, and the
+   * quiet frames since: after CONTINUATION_FRAMES of them nothing can, and it is decoded alone.
+   */
+  held: { start: number; samples: Float32Array; floorDb: number } | null;
+  heldQuiet: number;
   decoded: boolean;
   queue: Promise<void>;
   live: boolean;
@@ -139,6 +155,8 @@ export class DictationEngine {
       pending: new Float32Array(0),
       floor: new NoiseFloor(),
       speaking: 0,
+      held: null,
+      heldQuiet: 0,
       decoded: false,
       queue: Promise.resolve(),
       live: true
@@ -164,11 +182,16 @@ export class DictationEngine {
       vad.acceptWaveform(frame.slice());
       // Whisper hears 30 s at most, and Silero alone never ends a stretch that runs on: it is ended here.
       s.speaking = vad.isDetected() ? s.speaking + 1 : 0;
-      if (s.speaking >= SEGMENT_MAX_FRAMES) {
+      const split = s.speaking >= SEGMENT_MAX_FRAMES;
+      if (split) {
         vad.flush();
         s.speaking = 0;
       }
-      this.drain(s, vad);
+      this.drain(s, vad, split);
+      if (s.held && !split) {
+        s.heldQuiet = vad.isDetected() ? 0 : s.heldQuiet + 1;
+        if (s.heldQuiet > CONTINUATION_FRAMES) this.release(s);
+      }
     }
     s.pending = all.slice(at);
   }
@@ -187,6 +210,7 @@ export class DictationEngine {
     }
     vad.flush();
     this.drain(s, vad);
+    this.release(s);
     this.session = null;
     this.finishing.set(session, s);
     // The detector is reset by the next start, never here: by the time this queue ends, that start may have come.
@@ -211,16 +235,46 @@ export class DictationEngine {
     this.emit({ session, type: 'ended' });
   }
 
-  /** Every stretch of speech the VAD has finished, queued for decoding in order. */
-  private drain(s: Session, vad: VadLike): void {
+  /**
+   * Every stretch of speech the VAD has finished, queued for decoding in order. One ended by a split (`split`) is held
+   * for what carries straight on from it; the next stretch is decoded with it when it starts where the held one ended and
+   * the two fit in Whisper's window, and after it otherwise.
+   */
+  private drain(s: Session, vad: VadLike, split = false): void {
     while (!vad.isEmpty()) {
-      const { samples } = vad.front(false);
+      const { samples, start } = vad.front(false);
       vad.pop();
       const speech = Float32Array.from(samples);
       // The room as it was when the stretch ended, not when its turn to be decoded comes.
       const floorDb = s.floor.db;
-      s.queue = s.queue.then(() => this.decode(s, speech, floorDb));
+      const held = s.held;
+      if (held) {
+        s.held = null;
+        if (start === held.start + held.samples.length && held.samples.length + speech.length <= SEGMENT_MERGE_MAX_SAMPLES) {
+          const whole = new Float32Array(held.samples.length + speech.length);
+          whole.set(held.samples);
+          whole.set(speech, held.samples.length);
+          this.enqueue(s, whole, Math.min(held.floorDb, floorDb));
+          continue;
+        }
+        this.enqueue(s, held.samples, held.floorDb);
+      }
+      if (split) {
+        s.held = { start, samples: speech, floorDb };
+        s.heldQuiet = 0;
+      } else this.enqueue(s, speech, floorDb);
     }
+  }
+
+  /** Decode the held stretch alone: nothing carries on from it. */
+  private release(s: Session): void {
+    if (!s.held) return;
+    this.enqueue(s, s.held.samples, s.held.floorDb);
+    s.held = null;
+  }
+
+  private enqueue(s: Session, speech: Float32Array, floorDb: number): void {
+    s.queue = s.queue.then(() => this.decode(s, speech, floorDb));
   }
 
   private async decode(s: Session, speech: Float32Array, floorDb: number): Promise<void> {

@@ -386,6 +386,67 @@ describe('a dictation from the editor', () => {
     expect(events).toHaveLength(1);
   });
 
+  it('says nothing more once discarded, of words the engine sent before the caller held the session too', async () => {
+    fakeAudio();
+    const { startDictation } = await load();
+    const say = () => {
+      emit('dictation:event', { session: 7, type: 'listening' });
+      emit('dictation:event', { session: 7, type: 'text', text: 'one' });
+      emit('dictation:event', { session: 7, type: 'text', text: 'two' });
+    };
+    h.start = async () => {
+      queueMicrotask(say);
+      return { ok: true, session: 7 };
+    };
+    // Discarded before what was held is given.
+    let events: DictationEvent[] = [];
+    let r = await startDictation({ onEvent: (e) => events.push(e) });
+    if (!r.ok) throw new Error('not started');
+    await r.session.stop('discard');
+    await settle();
+    expect(events).toEqual([{ session: 7, type: 'ended' }]);
+    // Discarded by the caller from inside the first event given: nothing after its end.
+    events = [];
+    let session: { stop(mode?: 'finish' | 'discard'): Promise<void> } | null = null;
+    r = await startDictation({
+      onEvent: (e) => {
+        events.push(e);
+        if (e.type === 'listening') void session?.stop('discard');
+      }
+    });
+    if (!r.ok) throw new Error('not started');
+    session = r.session;
+    await settle();
+    expect(events).toEqual([
+      { session: 7, type: 'listening' },
+      { session: 7, type: 'ended' }
+    ]);
+  });
+
+  it('answers with the microphone’s reason when it goes away while the audio is set up', async () => {
+    const audio = fakeAudio({ holdModule: true });
+    const { startDictation } = await load();
+    const starting = startDictation({ onEvent: () => {} });
+    await vi.waitFor(() => expect(audio.contexts).toHaveLength(1));
+    audio.tracks[0]!.onended!();
+    audio.release();
+    expect(await starting).toEqual({ ok: false, reason: 'microphone', message: expect.stringMatching(/disconnected/) });
+    expect(h.stops).toEqual([[7, 'discard']]);
+    expect(audio.nodes).toEqual([]);
+  });
+
+  it('ends when the microphone’s audio stops on the audio thread, saying why', async () => {
+    const audio = fakeAudio();
+    const { startDictation } = await load();
+    const events: DictationEvent[] = [];
+    const r = await startDictation({ onEvent: (e) => events.push(e) });
+    if (!r.ok) throw new Error('not started');
+    audio.nodes[0]!.onprocessorerror!();
+    expect(events).toEqual([{ session: 7, type: 'ended', error: expect.stringMatching(/audio stopped/) }]);
+    expect(h.stops).toEqual([[7, 'discard']]);
+    expect(audio.tracks[0]!.stopped).toBe(true);
+  });
+
   it('ends when the microphone goes away, saying why, and gives the session back', async () => {
     const audio = fakeAudio();
     const { startDictation } = await load();
@@ -435,11 +496,13 @@ describe('a dictation model’s failed download', () => {
     expect(listening('dictation:models')).toBe(0);
   });
 
-  it('says a failure the main process kept while no window was open, once', async () => {
+  it('says a failure the main process kept while no window was open, once, whatever another model says first', async () => {
     h.keptFailures = { balanced: 'The server answered 503.' };
     vi.resetModules();
     const { followDictationFailures } = (await import(/* @vite-ignore */ FAILURES)) as { followDictationFailures(): () => void };
     const off = followDictationFailures();
+    // Another model's progress, heard before the status answers: it says nothing of Balanced.
+    emit('dictation:models', { tier: 'fast', status: { state: 'downloading', received: 1, total: 9 } });
     await vi.waitFor(() => expect(h.toasts).toHaveLength(1));
     expect(h.toasts[0]).toMatchObject({
       text: 'The Balanced dictation model couldn’t be downloaded. The server answered 503.',
@@ -449,6 +512,21 @@ describe('a dictation model’s failed download', () => {
     expect(h.downloads).toEqual(['balanced']);
     emit('dictation:models', { tier: 'balanced', status: { state: 'downloading', received: 1, total: 9 } });
     expect(h.dismissed).toEqual([h.toasts[0]!.id]);
+    off();
+  });
+
+  it('takes a failure’s toast away once that model is ready or removed', async () => {
+    vi.resetModules();
+    const { followDictationFailures } = (await import(/* @vite-ignore */ FAILURES)) as { followDictationFailures(): () => void };
+    const off = followDictationFailures();
+    for (const after of [{ state: 'ready' }, { state: 'none' }] as const) {
+      h.toasts = [];
+      h.dismissed = [];
+      emit('dictation:models', { tier: 'best', status: { state: 'paused', received: 1, total: 9 }, failed: 'The server answered 503.' });
+      expect(h.toasts).toHaveLength(1);
+      emit('dictation:models', { tier: 'best', status: after });
+      expect(h.dismissed, after.state).toEqual([h.toasts[0]!.id]);
+    }
     off();
   });
 });

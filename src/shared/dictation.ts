@@ -136,7 +136,9 @@ export interface DictationModelChange {
  * A dictation's start (BuilderApi.dictation.start): its session, whose events come as `dictation:event`, or why it
  * cannot start: the model is not downloaded, the microphone is not allowed, or the engine could not run.
  */
-export type DictationStart = { ok: true; session: number } | { ok: false; reason: 'model' | 'microphone' | 'engine'; message: string };
+/** A start's answer: its session, or why not (`stopped`: a newer start came, or the editor that asked has gone). */
+export type DictationStart =
+  { ok: true; session: number } | { ok: false; reason: 'model' | 'microphone' | 'engine' | 'stopped'; message: string };
 
 /** The dictation settings: the tier used and the language spoken ('' detects it). */
 export interface DictationSettings {

@@ -225,6 +225,20 @@ describe('the engine’s process', () => {
     expect(workers[1]!.sent.filter((m) => m.type === 'start')).toEqual([]);
   });
 
+  it('ends a finishing session too when the editor goes, and lets a removed tier’s process go', async () => {
+    const s = service();
+    await s.start({ tier: 'fast', language: '', paths: PATHS });
+    s.stop(1, 'finish');
+    s.release();
+    expect(events).toEqual([{ session: 1, type: 'ended' }]);
+    expect(workers[0]!.sent.map((m) => m.type)).toEqual(['start', 'finish', 'discard']);
+    // Another tier's removal leaves the process; this tier's ends it.
+    await s.releaseTier('best');
+    expect(s.loaded()).toBe(true);
+    await s.releaseTier('fast');
+    expect(s.loaded()).toBe(false);
+  });
+
   it('ends a dictation still starting with a tier’s files before they are removed', async () => {
     autoReady = false;
     const s = service();
@@ -263,6 +277,8 @@ describe('the engine’s process', () => {
     await s.start({ tier: 'fast', language: '', paths: PATHS });
     const w = workers[0]!;
     (w as unknown as { listeners: Record<string, Array<() => void>> }).listeners.error!.forEach((cb) => cb());
+    // Said on the error, before the exit comes.
+    expect(events).toEqual([{ session: 1, type: 'ended', error: expect.stringMatching(/stopped unexpectedly/) }]);
     w.exit(1);
     expect(events).toEqual([{ session: 1, type: 'ended', error: expect.stringMatching(/stopped unexpectedly/) }]);
   });

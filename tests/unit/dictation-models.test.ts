@@ -21,8 +21,8 @@ interface Served {
   /** Send these bytes instead (same length): a corrupted copy. */
   wrong?: Buffer;
   status?: number;
-  /** Answer a Range request with a Content-Range that starts somewhere else. */
-  badRange?: boolean;
+  /** Answer a Range request with a Content-Range that starts somewhere else, or names another size. */
+  badRange?: 'start' | 'size';
 }
 
 let server: Server;
@@ -46,7 +46,14 @@ beforeEach(async () => {
     const slice = body.subarray(start);
     res.writeHead(start ? 206 : 200, {
       'content-length': String(slice.length),
-      ...(start ? { 'content-range': `bytes ${start + (s.badRange ? 1 : 0)}-${body.length - 1}/${body.length}` } : {})
+      ...(start
+        ? {
+            'content-range':
+              s.badRange === 'size'
+                ? `bytes ${start}-${body.length + 9}/${body.length + 10}`
+                : `bytes ${start + (s.badRange ? 1 : 0)}-${body.length - 1}/${body.length}`
+          }
+        : {})
     });
     if (s.cutAt !== undefined) {
       res.write(slice.subarray(0, s.cutAt));
@@ -190,11 +197,15 @@ describe('downloading a tier', () => {
     writeFileSync(join(root, 'fast', '0123456789abcdef-a.onnx'), 'from another version');
     writeFileSync(join(root, 'fast', '0123456789abcdef-b.txt.part'), 'from another version');
     writeFileSync(join(root, 'fast', 'notes.txt'), 'mine');
+    writeFileSync(join(root, 'fast', '0123456789abcdef-notes.txt'), 'mine too');
     mkdirSync(join(root, 'fast', 'backup'));
+    mkdirSync(join(root, 'fast', 'fedcba9876543210-a.onnx'));
     const m = models(files);
     expect(await m.download('fast')).toEqual({ ok: true });
     expect(ranges).toEqual([undefined, undefined]);
-    expect(readdirSync(join(root, 'fast')).sort()).toEqual([...[A, B].map((p) => p.split(/[\\/]/).pop()), 'backup', 'notes.txt'].sort());
+    expect(readdirSync(join(root, 'fast')).sort()).toEqual(
+      [...[A, B].map((p) => p.split(/[\\/]/).pop()), 'backup', 'notes.txt', '0123456789abcdef-notes.txt', 'fedcba9876543210-a.onnx'].sort()
+    );
     expect(readFileSync(A).equals(a)).toBe(true);
   });
 
@@ -218,18 +229,37 @@ describe('downloading a tier', () => {
     expect(await m.paths('fast')).toEqual({ encoder: A, tokens: B });
   });
 
-  it('starts a file again on the next try when the server resumes it from the wrong place', async () => {
+  it('starts a file again on the next try when the server resumes it from the wrong place, or as another file', async () => {
+    for (const badRange of ['start', 'size'] as const) {
+      const { files, a, A } = twoFiles();
+      rmSync(join(root, 'fast'), { recursive: true, force: true });
+      mkdirSync(join(root, 'fast'), { recursive: true });
+      writeFileSync(`${A}.part`, a.subarray(0, 50_000));
+      served.set('/a.onnx', { body: a, badRange });
+      const m = models(files);
+      expect(await m.download('fast'), badRange).toEqual({ ok: false, message: expect.stringMatching(/can’t be resumed/) });
+      expect(existsSync(`${A}.part`), badRange).toBe(false);
+      ranges.length = 0;
+      expect(await m.download('fast'), badRange).toEqual({ ok: true });
+      expect(ranges[0], badRange).toBeUndefined();
+      expect(readFileSync(A).equals(a), badRange).toBe(true);
+    }
+  });
+
+  it('answers two starts asking for a damaged file at once alike, and calls a tier deleted meanwhile not ready', async () => {
     const { files, a, A } = twoFiles();
-    mkdirSync(join(root, 'fast'), { recursive: true });
-    writeFileSync(`${A}.part`, a.subarray(0, 50_000));
-    served.set('/a.onnx', { body: a, badRange: true });
     const m = models(files);
-    expect(await m.download('fast')).toEqual({ ok: false, message: expect.stringMatching(/can’t be resumed/) });
-    expect(existsSync(`${A}.part`)).toBe(false);
-    ranges.length = 0;
     expect(await m.download('fast')).toEqual({ ok: true });
-    expect(ranges[0]).toBeUndefined();
-    expect(readFileSync(A).equals(a)).toBe(true);
+    const damaged = Buffer.from(a);
+    damaged[10] ^= 0x01;
+    writeFileSync(A, damaged);
+    expect(await Promise.all([m.paths('fast'), m.paths('fast')])).toEqual([null, null]);
+    expect(existsSync(A)).toBe(false);
+    expect(await m.download('fast')).toEqual({ ok: true });
+    // Asked for while its files are deleted: not ready, never an error.
+    const asking = m.paths('fast');
+    rmSync(join(root, 'fast'), { recursive: true, force: true });
+    expect(await asking).toBeNull();
   });
 
   it('says what the server answered when it refuses the file', async () => {

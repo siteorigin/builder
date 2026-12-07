@@ -63,8 +63,8 @@ export async function startDictation(handlers: DictationHandlers, signal?: Abort
   let ended = false;
   /** The engine's events before the caller holds the session, given to it once it does. */
   const held: DictationEvent[] = [];
-  /** The engine ended the session before it was listening, with why. */
-  let endedEarly: string | null = null;
+  /** Why the session ended before it was listening: the engine ended it, or the microphone went away. */
+  let endedEarly: { reason: 'engine' | 'microphone'; message: string } | null = null;
   let stream: MediaStream | null = null;
   let context: AudioContext | null = null;
   let node: AudioWorkletNode | null = null;
@@ -89,15 +89,19 @@ export async function startDictation(handlers: DictationHandlers, signal?: Abort
     stream = null;
     context = null;
   };
-  /** The one way a session ends here: everything let go, and a session the caller holds hears its `ended`, last. */
+  /**
+   * The one way a session ends here: everything let go, and a session the caller holds hears its `ended`, last. `event`
+   * null is the caller's discard (or giving up), after which nothing more is said; an end with an event (the engine's,
+   * or the microphone lost) first gives the caller what the engine said before it.
+   */
   const end = (event: Extract<DictationEvent, { type: 'ended' }> | null, tellMain: 'discard' | null) => {
     if (ended) return;
     ended = true;
     teardown();
     if (id !== null && tellMain) void api.dictation.stop(id, tellMain).catch(() => {});
+    const before = held.splice(0);
     if (!handedOut || id === null) return;
-    // What the engine said before it, then the end.
-    if (!flowing) for (const e of held.splice(0)) if (e.session === id && e.type !== 'ended') handlers.onEvent(e);
+    if (event && !flowing) for (const e of before) if (e.session === id && e.type !== 'ended') handlers.onEvent(e);
     handlers.onEvent(event ?? { session: id, type: 'ended' });
   };
   const off = api.on('dictation:event', (e) => {
@@ -109,7 +113,7 @@ export async function startDictation(handlers: DictationHandlers, signal?: Abort
   });
   const receive = (e: DictationEvent) => {
     if (e.type === 'ended') {
-      if (!handedOut) endedEarly = e.error ?? 'Dictation was stopped.';
+      if (!handedOut) endedEarly = { reason: 'engine', message: e.error ?? 'Dictation was stopped.' };
       return end(e, null);
     }
     if (flowing) handlers.onEvent(e);
@@ -138,7 +142,7 @@ export async function startDictation(handlers: DictationHandlers, signal?: Abort
   }
   for (const e of held.splice(0)) if (e.session === session) receive(e);
 
-  const notListening = (): DictationStarted => (endedEarly !== null ? { ok: false, reason: 'engine', message: endedEarly } : STOPPED);
+  const notListening = (): DictationStarted => (endedEarly ? { ok: false, ...endedEarly } : STOPPED);
   if (ended) return notListening();
   try {
     stream = await navigator.mediaDevices.getUserMedia({
@@ -155,6 +159,12 @@ export async function startDictation(handlers: DictationHandlers, signal?: Abort
     stream = null;
     return notListening();
   }
+  const lost = (error: string) => () => {
+    if (!handedOut) endedEarly ??= { reason: 'microphone', message: error };
+    end({ session, type: 'ended', error }, 'discard');
+  };
+  // From now: a microphone unplugged while the audio is being set up ends the session too.
+  for (const t of stream.getTracks()) t.onended = lost('The microphone was disconnected. Connect it again, then try again.');
   try {
     const ctx = (context = new AudioContext({ sampleRate: DICTATION_SAMPLE_RATE }));
     await ctx.audioWorklet.addModule(workletUrl);
@@ -166,9 +176,7 @@ export async function startDictation(handlers: DictationHandlers, signal?: Abort
       handlers.onLevel?.(level);
       if (last) flushed?.();
     };
-    const lost = (error: string) => () => end({ session, type: 'ended', error }, 'discard');
     n.onprocessorerror = lost('The microphone’s audio stopped. Try again.');
-    for (const t of stream.getTracks()) t.onended = lost('The microphone was disconnected. Connect it again, then try again.');
     ctx.createMediaStreamSource(stream).connect(n);
   } catch (e) {
     if (ended) return notListening();
@@ -214,7 +222,11 @@ export async function startDictation(handlers: DictationHandlers, signal?: Abort
   setTimeout(() => {
     if (ended) return;
     flowing = true;
-    for (const e of held.splice(0)) if (e.session === session) handlers.onEvent(e);
+    for (const e of held.splice(0)) {
+      // Discarded by the caller from inside one of these: nothing more is said.
+      if (ended) break;
+      if (e.session === session) handlers.onEvent(e);
+    }
   });
   return { ok: true, session: { id: session, stop } };
 }

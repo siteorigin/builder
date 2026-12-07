@@ -50,12 +50,15 @@ export function DictationSettings() {
 
   useEffect(() => {
     let live = true;
-    /** Changes heard since the last status was asked for: a reply sampled before them never undoes them. */
+    /** Changes heard since the latest status was asked for: a reply sampled before them never undoes them. */
     let since: Partial<Record<DictationTier, DictationModelChange>> = {};
+    /** Status requests so far: only the latest one's reply is used, so an earlier one answering late changes nothing. */
+    let asked = 0;
     refresh.current = () => {
       since = {};
+      const mine = ++asked;
       void api.dictation.status().then((s) => {
-        if (!live) return;
+        if (!live || mine !== asked) return;
         const newer = Object.values(since);
         setStatus({ ...s, models: { ...s.models, ...Object.fromEntries(newer.map((c) => [c.tier, c.status])) } });
         setFailed({ ...s.failed, ...Object.fromEntries(newer.map((c) => [c.tier, c.failed])) });
@@ -333,7 +336,8 @@ function TryDictation({
       {
         onEvent: (e) => {
           if (!current()) return;
-          if (e.type === 'listening') setPhase('listening');
+          // Never back to Listening once Stop is pressed: the engine can say it is listening after that.
+          if (e.type === 'listening') setPhase((p) => (p === 'finishing' ? p : 'listening'));
           else if (e.type === 'text') setText((t) => (t ? `${t} ${e.text}` : e.text));
           else if (e.type === 'slow') setSlow({ tier: e.tier, realTimeFactor: e.realTimeFactor });
           else if (e.type === 'ended') {

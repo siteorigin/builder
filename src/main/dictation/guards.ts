@@ -26,6 +26,13 @@ const SILENCE_MIN_MS = 448;
 const SPEECH_MAX_S = 12;
 /** A stretch still going after this long is ended where it is (engine.ts): Whisper hears 30 s at most. */
 export const SEGMENT_MAX_FRAMES = Math.round((20 * DICTATION_SAMPLE_RATE) / 512);
+/**
+ * A stretch ended that way is decoded together with the speech that carries straight on from it, up to this long, so a
+ * word cut at the split, or a short end, is heard whole. It stays under Whisper's 30 s with room for its tail padding.
+ */
+export const SEGMENT_MERGE_MAX_SAMPLES = 27 * DICTATION_SAMPLE_RATE;
+/** Quiet frames after which nothing can carry straight on from an ended stretch: Silero looks back 2 frames and SPEECH_MIN_MS. */
+export const CONTINUATION_FRAMES = 2 + Math.ceil(SPEECH_MIN_MS / ((512 / DICTATION_SAMPLE_RATE) * 1000));
 
 /** Silero's settings: a speech probability over 0.6, held for SPEECH_MIN_MS, ending after SILENCE_MIN_MS of quiet. */
 export const VAD_CONFIG = {
@@ -123,17 +130,40 @@ const STOCK_PHRASES = new Set(['you', 'thank you', 'thanks', 'thank you so much'
 
 /**
  * Captions for sounds rather than words: anything in square brackets ([Music], [BLANK_AUDIO]), which Whisper uses for
- * nothing said, music notes, and a sound in parentheses or asterisks ((keyboard clicking), *sighs*). Parentheses round
- * words ("red (only on mobile)") are kept.
+ * nothing said, music notes, and a parenthesis or a pair of asterisks holding nothing but the words of a sound's caption
+ * ((keyboard clicking), (soft music playing), *sighs*). One with any other word in it ("(only on mobile)", "(no music on
+ * mobile)") is something said, and kept.
  */
-const SOUND_WORDS = [
-  'music|applause|laughs?|laughing|laughter|chuckles?|chuckling|giggles?|giggling|sighs?|sighing|coughs?|coughing',
-  'sneezes?|sneezing|breathing|breathes|gasps?|gasping|groans?|silence|noise|static|inaudible|indistinct',
-  'unintelligible|blank_audio|keyboard|typing|clicks?|clicking|taps?|tapping|beeps?|beeping|buzzing|hum|humming',
-  'whirring|footsteps|knocks?|knocking|ringing|foreign'
-].join('|');
-const SOUND_LABEL = `(?:[\\w']+ ){0,3}(?:${SOUND_WORDS})(?: [\\w']+){0,3}`;
-const SOUND_CAPTIONS = new RegExp(`\\[[^\\]]*\\]|[♪♫♬]+|\\(\\s*${SOUND_LABEL}\\s*\\)|\\*\\s*${SOUND_LABEL}\\s*\\*`, 'giu');
+const SOUND_CAPTION_WORDS = new Set(
+  [
+    'music applause laugh laughs laughing laughter chuckle chuckles chuckling giggle giggles giggling sigh sighs sighing',
+    'cough coughs coughing sneeze sneezes sneezing breath breathing breathes gasp gasps gasping groan groans groaning',
+    'silence noise static inaudible indistinct unintelligible blank_audio keyboard keys typing click clicks clicking',
+    'tap taps tapping beep beeps beeping buzz buzzing hum humming whir whirring footsteps knock knocks knocking ring',
+    'ringing rings foreign language speaking speech talking chatter crowd cheering cheers clapping wind blowing fan',
+    'mouse door closes closing opens opening phone vibrating vibrates dog barking barks birds chirping rain traffic',
+    'soft softly gentle light upbeat dramatic quiet quietly loud loudly faint faintly distant background playing plays',
+    'continues continuing in the a and of with sound sounds no'
+  ]
+    .join(' ')
+    .split(' ')
+);
+/** Words that describe a sound but are none: a caption needs a sound too, so "(the)" or "(background)" is never dropped. */
+const SOUND_MODIFIERS = new Set(
+  'soft softly gentle light upbeat dramatic quiet quietly loud loudly faint faintly distant background playing plays continues continuing in the a and of with sound sounds no keyboard keys mouse door phone dog birds rain traffic wind fan crowd language speech'.split(
+    ' '
+  )
+);
+const isSoundCaption = (inner: string) => {
+  const words = inner.toLowerCase().match(/[\p{L}_']+/gu) ?? [];
+  return words.length > 0 && words.every((w) => SOUND_CAPTION_WORDS.has(w)) && words.some((w) => !SOUND_MODIFIERS.has(w));
+};
+const stripSounds = (text: string) =>
+  text
+    .replace(/\[[^\]]*\]|[♪♫♬]+/gu, ' ')
+    .replace(/\(([^()]*)\)|\*([^*]*)\*/gu, (all, paren: string | undefined, star: string | undefined) =>
+      isSoundCaption(paren ?? star ?? '') ? ' ' : all
+    );
 
 const normal = (text: string) =>
   text
@@ -166,7 +196,7 @@ export function loops(words: readonly string[]): boolean {
  * when the model gives them (sherpa-onnx's Whisper gives none).
  */
 export function cleanTranscript(text: string, qualifyingMs: number, durationMs: number, logProbs: readonly number[] = []): string {
-  const kept = text.replace(SOUND_CAPTIONS, ' ').replace(/\s+/g, ' ').trim();
+  const kept = stripSounds(text).replace(/\s+/g, ' ').trim();
   const words = normal(kept);
   if (!words) return '';
   if (CREDITS.some((c) => c.test(words))) return '';

@@ -173,31 +173,60 @@ describe('a dictation in the main process', () => {
     expect(() => t.d.download('huge')).toThrow(/not a dictation model/);
   });
 
-  it('never starts a dictation with a tier being removed', async () => {
+  it('never starts a dictation with a tier removed, a newer start, or for an editor that has gone, while the system asks', async () => {
     const t = setUp('not-determined');
     t.install();
-    let answer: (ok: boolean) => void = () => {};
-    const asking = new Promise<boolean>((r) => (answer = r));
+    let answers: Array<(ok: boolean) => void> = [];
+    const workers: FakeWorker[] = [];
     const d = createDictation({
       root: t.root,
       fetch: async () => new Response(null, { status: 503 }),
-      spawn: () => new FakeWorker(),
+      spawn: () => {
+        const w = new FakeWorker();
+        workers.push(w);
+        return w;
+      },
       threads: 1,
       settings: async () => ({ tier: 'fast', language: '' }),
-      microphone: { status: () => 'not-determined', ask: () => asking },
+      microphone: { status: () => 'not-determined', ask: () => new Promise<boolean>((r) => answers.push(r)) },
       reveal: () => {},
       send: () => {},
       sendEvent: () => {}
     });
     vi.spyOn(d.models, 'paths').mockResolvedValue({ encoder: 'e', decoder: 'd', tokens: 't', vad: 'v' });
-    // The system asks about the microphone; meanwhile the model is removed.
-    const starting = d.start();
-    await new Promise((r) => setTimeout(r, 20));
+    /** A start, once the system is asking about the microphone (wrapped: awaiting it must not wait for the start). */
+    const asking = async () => {
+      answers = [];
+      const starting = d.start();
+      await vi.waitFor(() => expect(answers).toHaveLength(1));
+      return { starting };
+    };
+    // Removed, wholly, while the system asked.
+    let { starting } = await asking();
+    await d.remove('fast');
+    answers[0]!(true);
+    expect(await starting).toEqual({ ok: false, reason: 'model', message: expect.stringMatching(/was removed/) });
+    // Still being removed.
+    ({ starting } = await asking());
     const removing = d.remove('fast');
-    answer(true);
-    expect(await starting).toEqual({ ok: false, reason: 'model', message: expect.stringMatching(/being removed/) });
+    answers[0]!(true);
+    expect(await starting).toEqual({ ok: false, reason: 'model', message: expect.stringMatching(/was removed/) });
     await removing;
-    expect(d.capturing()).toBe(false);
+    // The editor that asked has gone.
+    ({ starting } = await asking());
+    d.release();
+    answers[0]!(true);
+    expect(await starting).toEqual({ ok: false, reason: 'stopped', message: expect.any(String) });
+    // A newer start came: only it goes on.
+    const { starting: first } = await asking();
+    const firstAnswer = answers[0]!;
+    const { starting: second } = await asking();
+    answers[0]!(true);
+    firstAnswer(true);
+    expect(await first).toEqual({ ok: false, reason: 'stopped', message: expect.any(String) });
+    expect(await second).toEqual({ ok: true, session: expect.any(Number) });
+    expect(workers.flatMap((w) => w.sent.filter((m) => m.type === 'start'))).toHaveLength(1);
+    expect(d.capturing()).toBe(true);
   });
 
   it('removes a tier’s files, and shows the models’ folder, made if it isn’t there yet', async () => {

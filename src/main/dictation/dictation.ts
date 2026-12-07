@@ -57,6 +57,12 @@ export function createDictation(opts: DictationOptions) {
   const failed: Partial<Record<DictationTier, string>> = {};
   /** Tiers whose files are being removed: no dictation starts with them meanwhile. */
   const removing = new Set<DictationTier>();
+  /** Each tier's removals and download attempts so far: a start or a failure from before the latest one is stale. */
+  const removals: Partial<Record<DictationTier, number>> = {};
+  const attempts: Partial<Record<DictationTier, number>> = {};
+  /** Starts asked for, and the editor's lifetimes (release): only the latest start, from the editor still there, goes on. */
+  let starts = 0;
+  let editor = 0;
   const tierOf = (tier: unknown) => {
     if (!isDictationTier(tier)) throw new Error('That is not a dictation model.');
     return tier;
@@ -77,10 +83,15 @@ export function createDictation(opts: DictationOptions) {
       // Asked again while it runs: the same download, which says its own outcome once.
       if (models.downloading(t)) return;
       delete failed[t];
+      const attempt = (attempts[t] = (attempts[t] ?? 0) + 1);
+      const current = () => attempts[t] === attempt && !removing.has(t);
       void models.download(t).then(async (r) => {
-        if (r.ok || r.paused) return;
+        if (r.ok || r.paused || !current()) return;
+        const status = await models.status(t);
+        // Tried again or removed meanwhile: this failure is no longer the tier's.
+        if (!current()) return;
         failed[t] = r.message;
-        opts.send('dictation:models', { tier: t, status: await models.status(t), failed: r.message });
+        opts.send('dictation:models', { tier: t, status, failed: r.message });
       });
     },
     /** Cancel a tier's download, keeping what it has for Resume. */
@@ -89,6 +100,8 @@ export function createDictation(opts: DictationOptions) {
     async remove(tier: unknown): Promise<void> {
       const t = tierOf(tier);
       removing.add(t);
+      removals[t] = (removals[t] ?? 0) + 1;
+      attempts[t] = (attempts[t] ?? 0) + 1;
       delete failed[t];
       try {
         // A dictation with this tier ends first, one still starting too, and the engine lets go of its files.
@@ -104,8 +117,19 @@ export function createDictation(opts: DictationOptions) {
     check: (): Promise<EngineCheck> => engine.check(),
     /** Start a dictation with the tier and language in Settings: its session, or why it cannot start. */
     async start(): Promise<DictationStart> {
+      const mine = ++starts;
+      const lifetime = editor;
       const { tier, language } = await opts.settings();
+      const removed = removals[tier] ?? 0;
+      /** Why this start must go no further, if it must: given up, or its model removed, since it was asked for. */
+      const stale = (): DictationStart | null =>
+        mine !== starts || lifetime !== editor
+          ? { ok: false, reason: 'stopped', message: 'Dictation was stopped.' }
+          : removing.has(tier) || (removals[tier] ?? 0) !== removed
+            ? { ok: false, reason: 'model', message: `The ${DICTATION_TIER_INFO[tier].label} dictation model was removed.` }
+            : null;
       const paths = removing.has(tier) ? null : await models.paths(tier);
+      if (paths && stale()) return stale()!;
       if (!paths)
         return {
           ok: false,
@@ -120,9 +144,9 @@ export function createDictation(opts: DictationOptions) {
           reason: 'microphone',
           message: 'SiteOrigin Builder isn’t allowed to use the microphone. Allow it in your system’s privacy settings, then try again.'
         };
-      // Removed while the system was asked about the microphone.
-      if (removing.has(tier))
-        return { ok: false, reason: 'model', message: `The ${DICTATION_TIER_INFO[tier].label} dictation model is being removed.` };
+      // Removed, given up, or its editor gone while the system was asked about the microphone.
+      const after = stale();
+      if (after) return after;
       const started = await engine.start({ tier, language, paths });
       return started.ok ? started : { ok: false, reason: 'engine', message: started.message };
     },
@@ -132,8 +156,11 @@ export function createDictation(opts: DictationOptions) {
     stop: (session: unknown, mode: unknown) => {
       if (typeof session === 'number') engine.stop(session, mode === 'discard' ? 'discard' : 'finish');
     },
-    /** End every dictation: the editor that started it has gone (reloaded, crashed or closed). */
-    release: () => engine.release(),
+    /** End every dictation, and every start still on its way: the editor that asked has gone (reloaded, crashed or closed). */
+    release: () => {
+      editor++;
+      engine.release();
+    },
     /** Whether a dictation holds the microphone now: only then is the editor granted it. */
     capturing: () => engine.capturing(),
     /** Quitting: stop the download running, keeping what it has, and end the engine. */

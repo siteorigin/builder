@@ -14,10 +14,11 @@ export function followDictationFailures(): () => void {
     const text = `The ${DICTATION_TIER_INFO[tier].label} dictation model couldn’t be downloaded. ${message}`;
     shown.set(tier, toastWithId(text, 'error', { label: 'Retry', run: () => void api.dictation.download(tier) }));
   };
-  let heard = false;
+  /** Tiers with a change heard since the status was asked for: that is newer than what the status says of them. */
+  const heard = new Set<DictationTier>();
   const off = api.on('dictation:models', (change) => {
-    heard = true;
     const tier = change.tier;
+    heard.add(tier);
     const earlier = shown.get(tier);
     if (earlier !== undefined && (change.failed || change.status.state !== 'paused')) {
       dismissToast(earlier);
@@ -27,9 +28,7 @@ export function followDictationFailures(): () => void {
   });
   void api.dictation.status().then(
     (s) => {
-      // A change heard meanwhile is newer than this.
-      if (heard) return;
-      for (const tier of DICTATION_TIERS) if (s.failed[tier] && !shown.has(tier)) say(tier, s.failed[tier]);
+      for (const tier of DICTATION_TIERS) if (s.failed[tier] && !heard.has(tier) && !shown.has(tier)) say(tier, s.failed[tier]);
     },
     () => {}
   );

@@ -51,8 +51,8 @@ class Stopped extends Error {}
 export class DownloadProblem extends Error {}
 
 const PART = '.part';
-/** A file this code names in a tier's folder: a stored model file, or one being fetched. */
-const OWN_FILE = /^[0-9a-f]{16}-[^/\\]+$/;
+/** A stored model file's name: the start of a digest, then a model file's own name, and `.part` while it is fetched. */
+const STORED = /^[0-9a-f]{16}-(.+?)(?:\.part)?$/;
 
 /** The name a checked file is kept under in its tier's folder: the start of its digest, then its own name. */
 export const storedName = (f: DictationFile): string => `${f.sha256.slice(0, 16)}-${f.name}`;
@@ -96,8 +96,10 @@ export class DictationModels {
   private active: { tier: DictationTier; abort: AbortController; done: Promise<DownloadOutcome> } | null = null;
   /** Bytes the running download has on disk, for its progress. */
   private received = 0;
-  /** Files hashed again this run and found to match, by path, with the size and time they had then. */
+  /** Files hashed again this run and found to match, by path, with the size, time and inode they had then. */
   private checked = new Map<string, string>();
+  /** Hashes running now, by path: a second start asking for the same file waits for the first's answer. */
+  private hashing = new Map<string, Promise<boolean>>();
 
   constructor(opts: DictationModelsOptions) {
     this.root = opts.root;
@@ -165,25 +167,42 @@ export class DictationModels {
     >;
   }
 
-  /** Whether the file at `path` is still the bytes `f` pins: hashed once for each size and time it has. */
-  private async verified(f: DictationFile, path: string): Promise<boolean> {
-    let stamp: string;
-    try {
+  /**
+   * Whether the file at `path` is still the bytes `f` pins: hashed once for each size, time and inode it has, one hash
+   * at a time for each path. A file that is gone, or changed while it was read, is not ready; only a file that was read
+   * whole, unchanged, and did not match is deleted.
+   */
+  private verified(f: DictationFile, path: string): Promise<boolean> {
+    const running = this.hashing.get(path);
+    if (running) return running;
+    const check = this.verify(f, path).finally(() => this.hashing.delete(path));
+    this.hashing.set(path, check);
+    return check;
+  }
+
+  private async verify(f: DictationFile, path: string): Promise<boolean> {
+    const stampOf = async () => {
       const s = await stat(path);
-      stamp = `${s.size}:${s.mtimeMs}:${s.ino}`;
+      return s.isFile() && s.size === f.bytes ? `${s.size}:${s.mtimeMs}:${s.ino}` : null;
+    };
+    try {
+      const stamp = await stampOf();
+      if (!stamp) return false;
+      if (this.checked.get(path) === stamp) return true;
+      const hash = createHash('sha256');
+      await hashFile(path, hash, f.bytes);
+      // Replaced or written to while it was read: what was read says nothing about the file there now.
+      if ((await stampOf()) !== stamp) return false;
+      if (hash.digest('hex') === f.sha256) {
+        this.checked.set(path, stamp);
+        return true;
+      }
+      this.checked.delete(path);
+      await rm(path, { force: true });
+      return false;
     } catch {
       return false;
     }
-    if (this.checked.get(path) === stamp) return true;
-    const hash = createHash('sha256');
-    await hashFile(path, hash, f.bytes);
-    if (hash.digest('hex') === f.sha256) {
-      this.checked.set(path, stamp);
-      return true;
-    }
-    this.checked.delete(path);
-    await rm(path, { force: true });
-    return false;
   }
 
   /** Whether `tier` is being downloaded now. */
@@ -248,9 +267,13 @@ export class DictationModels {
       this.received = (await this.onDisk(tier)).received;
       this.onChange(tier, { state: 'downloading', received: this.received, total });
       await mkdir(dir, { recursive: true });
-      // A model file of another version is never used, so it goes; anything this code never names is left alone.
+      // A model file of another pin is never used, so it goes; anything else is left alone, a folder included.
       const keep = new Set(files.flatMap((f) => [storedName(f), storedName(f) + PART]));
-      for (const name of await readdir(dir)) if (OWN_FILE.test(name) && !keep.has(name)) await rm(join(dir, name), { force: true });
+      const modelNames = new Set(DICTATION_TIERS.flatMap((t) => [...this.files[t], ...DICTATION_TIER_INFO[t].files].map((f) => f.name)));
+      for (const entry of await readdir(dir, { withFileTypes: true })) {
+        const own = STORED.exec(entry.name);
+        if (entry.isFile() && own && modelNames.has(own[1]!) && !keep.has(entry.name)) await rm(join(dir, entry.name), { force: true });
+      }
       for (const f of files) {
         await this.fetchFile(f, dir, signal, progress);
         done += f.bytes;
@@ -287,8 +310,9 @@ export class DictationModels {
     if (have === f.bytes) return this.finish(f, part, final, hash, have);
     const res = await this.fetch(f.url, { headers: have > 0 ? { Range: `bytes=${have}-` } : {}, signal });
     if (res.status === 206 && have > 0) {
-      const start = /^bytes (\d+)-/.exec(res.headers.get('content-range') ?? '')?.[1];
-      if (Number(start) !== have) {
+      // Only the rest of this very file: from the bytes kept to its last, of its exact size.
+      const range = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(res.headers.get('content-range')?.trim() ?? '');
+      if (!range || Number(range[1]) !== have || Number(range[2]) !== f.bytes - 1 || Number(range[3]) !== f.bytes) {
         await res.body?.cancel().catch(() => {});
         // The same request would be answered the same way: Retry starts this file again from nothing.
         await rm(part, { force: true });
@@ -315,7 +339,11 @@ export class DictationModels {
         if (done) break;
         if (have + value.byteLength > f.bytes) throw new DownloadProblem('The download server sent more than the model holds. Try again.');
         // A write can store less than it was given: what is counted and hashed is only ever what is on disk.
-        for (let at = 0; at < value.byteLength;) at += (await handle.write(value, at, value.byteLength - at)).bytesWritten;
+        for (let at = 0; at < value.byteLength;) {
+          const { bytesWritten } = await handle.write(value, at, value.byteLength - at);
+          if (!bytesWritten) throw new DownloadProblem('The model couldn’t be saved in the app’s data folder.');
+          at += bytesWritten;
+        }
         hash.update(value);
         have += value.byteLength;
         progress(have);

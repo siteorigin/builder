@@ -3155,13 +3155,13 @@ async function createWindow() {
   self.webContents.on('did-start-navigation', (details) => {
     if (!details.isMainFrame || details.isSameDocument) return;
     leaveGate.editorReplaced();
-    // The page leaving takes its dictation with it: the next page is never granted the microphone it held (#4535).
-    dictationService?.release();
   });
   // A new page has replaced the editor (it committed): only it may say it is ready for menu commands from here on.
   // A navigation the editor refuses never commits, so it leaves the editor ready.
   // A project ZIP file being opened for the replaced editor is called off too: its trust prompt has no one to answer it.
   self.webContents.on('did-navigate', () => {
+    // The replaced page took its dictation with it: the new one is never granted the microphone it held (#4535).
+    dictationService?.release();
     // A new page is the editor again, however it was loaded: an answer to an earlier crash's question does nothing.
     recovery.settle();
     menuCommands.unready(self);
