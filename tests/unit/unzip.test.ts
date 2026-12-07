@@ -431,6 +431,8 @@ describe('an archive that could do harm', () => {
       expect(e, raw).not.toBeInstanceOf(UnusableName);
       expect((e as Error).message, raw).toMatch(/outside its folder/);
     }
+    // A backslash Windows can't take is told only once the name stays in its folder.
+    expect((thrown('../a\\b', true) as Error).message).toMatch(/outside its folder/);
   });
 
   it('refuses two names one folder cannot tell apart', async () => {

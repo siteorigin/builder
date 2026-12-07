@@ -423,6 +423,12 @@ describe('reading a DupArchive', () => {
       (e: Error) => e
     );
     expect(outside?.message).toMatch(/^That backup contains a file that would be saved outside its folder/);
+    // A file's own header too, with no folder before it.
+    const drive = await open(dupArchive([{ name: 'C:aux.php.', data: Buffer.from('x') }])).then(
+      () => null,
+      (e: Error) => e
+    );
+    expect(drive?.message).toMatch(/^That backup contains a file that would be saved outside its folder/);
   });
 
   it('refuses one that is cut short, has a header that is not one, or a name that can’t be used', async () => {

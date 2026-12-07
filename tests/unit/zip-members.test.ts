@@ -664,10 +664,14 @@ describe('damage and refusals', () => {
     expect(await refusal(openZipArchive(tempFile(short)))).toMatch(/damaged/);
   });
 
-  // The second member is one passed over for its name (#4105) too: its bytes still count.
-  it.each(['b.txt', 'b.'])('refuses members that share or overlap their bytes (the second named %j)', async (b) => {
+  // Either member may be one passed over for its name (#4105) too: its bytes still count.
+  it.each([
+    ['a.txt', 'b.txt'],
+    ['a.txt', 'b.'],
+    ['a.', 'b.txt']
+  ])('refuses members that share or overlap their bytes (named %j and %j)', async (a, b) => {
     const l = layout([
-      { name: 'a.txt', data: 'alpha' },
+      { name: a, data: 'alpha' },
       { name: b, data: 'beta' }
     ]);
     const v = bytesOf(l);
@@ -677,7 +681,7 @@ describe('damage and refusals', () => {
     // A first member whose recorded bytes run on into the second's header, at a different offset.
     const crossing = bytesOf(
       layout([
-        { name: 'a.txt', data: 'alpha' },
+        { name: a, data: 'alpha' },
         { name: b, data: 'beta' }
       ])
     );
@@ -696,7 +700,12 @@ describe('damage and refusals', () => {
           { name: b, data: 'beta' }
         ])
       );
-      v.writeUInt16LE(40, 28);
+      // One byte of extra field: what a.txt then holds runs one byte into the next member's header, and its CRC-32 is
+      // made to match, so only where the next member starts tells it is damaged.
+      v.writeUInt16LE(1, 28);
+      const crc = crc32(v.subarray(36, 41)) >>> 0;
+      v.writeUInt32LE(crc, 14);
+      v.writeUInt32LE(crc, v.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02])) + 16);
       const archive = await openZipArchive(tempFile(v));
       try {
         expect(await refusal(archive.readBuffer(archive.members[0], { maxBytes: 100 }))).toMatch(/"a\.txt" in that ZIP file is damaged/);
@@ -871,6 +880,15 @@ describe('damage and refusals', () => {
     } finally {
       await archive.close();
     }
+    // Passed over, its directory entry is still held to what one says: a stored member whose two sizes differ is damage.
+    const unequal = bytesOf(
+      layout([
+        { name: 'a.', data: 'alpha' },
+        { name: 'b.txt', data: 'beta' }
+      ])
+    );
+    unequal.writeUInt32LE(4, unequal.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02])) + 20);
+    expect(await refusal(openZipArchive(tempFile(unequal)))).toMatch(/damaged/);
     // Passed over, it is not one of two files a disk can't tell apart.
     const beside = await open([
       { name: 'Aux.php', data: 'a' },
