@@ -49,7 +49,7 @@ const ENTRY = [
   // The Properties tab reads the theme's tokens, and the Reference tab lists them with its stylesheet's variables.
   "registerPacks([{ id: 'test', tokens: [{ id: 'text.h2', label: 'H2', group: 'text', value: {} }, { id: 'space.section', label: 'Section', group: 'space', value: '4rem' }], baseCss: ':root { --so-test-rule: 1px; }' }]);",
   "flushSync(() => useStore.setState({ screen: 'editor', modal: { kind: 'code-workspace' }, pageId: window.__pageId, runtime: { state: 'ready', url: window.__preview }, settings: { developerMode: window.__dev !== false, ai: window.__ai ? { provider: 'openai' } : {}, externalEditor: { kind: 'system' } }, providers: window.__ai ? [{ id: 'openai', configured: true }] : [], snapshot: { dir: '/projects/site', state: window.__project, revision: 1, workspaceKey: 'w1', conflicts: [], diagnostics: [] } }));",
-  "flushSync(() => createRoot(document.getElementById('root')).render(h(Fragment, null, h(CodeWorkspace, window.__start ? { start: window.__start } : {}), h(ConfirmHost, {}))));",
+  "flushSync(() => createRoot(document.getElementById('root')).render(h(Fragment, null, h(CodeWorkspace, window.__start ? { start: window.__start, at: window.__at ?? undefined } : {}), h(ConfirmHost, {}))));",
   // A change to the project from elsewhere (an undo, the AI): the component removed.
   // The project taken over by another window: read-only from now on.
   'window.__readOnly = (reason) => flushSync(() => useStore.setState((s) => ({ snapshot: { ...s.snapshot, readOnly: { reason } } })));',
@@ -120,6 +120,7 @@ const BRIDGE = `
       return { ok: !errors.length, errors, diagnostics, props: window.__taken ? window.__taken(code) : null };
     },
     apply: async (batch) => (window.__calls.push(['apply', batch]), { ok: true, revision: 2 }),
+    changePackage: async (change, opening) => (window.__calls.push(['change', change, opening]), window.__changePackage ?? { ok: true, message: 'Added “' + change.add + '” 4.0.0.' }),
     prepareComponentPreview: async (spec) => (window.__calls.push(['prepare', spec.definitionId, ...(spec.props ? [spec.props] : [])]), spec.props && window.__refuseProps ? { ok: false, message: 'Assumed minutes: 50 is more than 10.' } : { ok: true, key: 'k-' + spec.definitionId, path: '/__preview/' + spec.definitionId, definitionId: spec.definitionId }),
     releaseComponentPreview: async (key) => void window.__calls.push(['release', key]),
     openInEditor: async (opening, target) => (window.__calls.push(['editor', target, opening]), { ok: true }),
@@ -224,6 +225,8 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     setup: {
       dev?: boolean;
       start?: unknown;
+      /** Where in the file it starts: a package's use in Packages (#4633). */
+      at?: { line: number; column?: number };
       files?: Record<string, { text: string; hash: string }>;
       styles?: boolean;
       viewport?: { width: number; height: number };
@@ -245,7 +248,7 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
       'src/lib/Card.svelte': { text: '<p>card</p>\n', hash: 'h-card' },
       'src/routes/api/hello/+server.js': { text: 'export function GET() {}\n', hash: 'h-server' }
     };
-    const globals = `window.__dev = ${json(setup.dev ?? true)}; window.__start = ${json(setup.start ?? null)}; window.__project = ${json(setup.project ?? state)}; window.__pageId = ${json(home.id)}; window.__preview = ${json(PREVIEW)}; window.__files = ${json(files)}; window.__source = ${json({ source: code, hash: sourceHash(code), path: def.sourcePath, editable: true })}; window.__ai = ${json(!!setup.ai)};${setup.taken ? ` window.__taken = ${setup.taken};` : ''}`;
+    const globals = `window.__dev = ${json(setup.dev ?? true)}; window.__start = ${json(setup.start ?? null)}; window.__at = ${json(setup.at ?? null)}; window.__project = ${json(setup.project ?? state)}; window.__pageId = ${json(home.id)}; window.__preview = ${json(PREVIEW)}; window.__files = ${json(files)}; window.__source = ${json({ source: code, hash: sourceHash(code), path: def.sourcePath, editable: true })}; window.__ai = ${json(!!setup.ai)};${setup.taken ? ` window.__taken = ${setup.taken};` : ''}`;
     await page.route(`${SITE}/**`, (route) => {
       if (new URL(route.request().url()).pathname === '/app.js')
         return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script });
@@ -1181,7 +1184,7 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     await page.keyboard.insertText(OPEN_IF);
     await page.locator('.code-status-message').waitFor({ timeout: 15000 });
   };
-  const sent = async (kind: 'fix' | 'apply') => (await calls()).filter((c) => c[0] === kind);
+  const sent = async (kind: 'fix' | 'apply' | 'validate' | 'change') => (await calls()).filter((c) => c[0] === kind);
 
   it('never sends code with errors to the AI on save, and offers the AI’s fix to look at before it is saved (#4118)', async () => {
     await open({ ai: true, start: { kind: 'component', definitionId: def.id } });
@@ -1235,6 +1238,61 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     expect(await page.getByRole('button', { name: 'Fix with AI' }).count()).toBe(0);
     expect(await sent('fix')).toEqual([]);
     expect(await sent('apply')).toEqual([]);
+  });
+
+  it('opens a file at the spot a package is used, line and column (#4633)', async () => {
+    await open({
+      start: { kind: 'file', path: 'src/lib/util.js' },
+      at: { line: 2, column: 20 },
+      files: { 'src/lib/util.js': { text: "export const a = 1;\nimport { z } from 'zod';\n", hash: 'h-util' } }
+    });
+    await page.locator('.code-title-name', { hasText: 'util.js' }).waitFor();
+    await expect.poll(() => page.evaluate('document.activeElement?.classList.contains("cm-content")')).toBe(true);
+    await page.keyboard.type('@');
+    await expect.poll(() => page.locator('.cm-content').textContent()).toContain("import { z } from '@zod';");
+  });
+
+  it('opens a code component at the spot a package is used (#4633)', async () => {
+    const code = '<script>\n\timport { z } from \'zod\';\n</script>\n<p>{String(z)}</p>\n';
+    await open({ start: { kind: 'component', definitionId: def.id }, at: { line: 2, column: 21 }, source: code });
+    await expect.poll(() => page.evaluate('document.activeElement?.classList.contains("cm-content")')).toBe(true);
+    await page.keyboard.type('@');
+    await expect.poll(() => page.locator('.cm-content').textContent()).toContain("import { z } from '@zod';");
+  });
+
+  it('adds a package the code imports and the project lacks from the problem, keeping the code open (#4633)', async () => {
+    await open({ start: { kind: 'component', definitionId: def.id } });
+    await page.evaluate(
+      `window.__diagnose = (code) => code.includes('chart.js') && !window.__added ? [{ severity: 'error', line: 1, column: 0, message: '"chart.js/auto" is part of "chart.js", which is not a package this project has. Add it under Packages in Project health, then import it.' }] : []`
+    );
+    await page.locator('.cm-content').click();
+    await page.keyboard.type("<script>import Chart from 'chart.js/auto';</script>");
+    await expect.poll(() => page.locator('.code-save').textContent()).toBe('Review errors');
+    await save(page);
+    const add = page.locator('.code-problems').getByRole('button', { name: 'Add “chart.js”' });
+    await add.waitFor();
+    await page.evaluate('window.__added = true');
+    const checks = (await sent('validate')).length;
+    await add.click();
+    await page.locator('.code-problems-adding', { hasText: 'Added “chart.js” 4.0.0. Save again to check the code with it.' }).waitFor();
+    expect(await sent('change')).toEqual([['change', { add: 'chart.js' }, 'w1']]);
+    // The code is checked again with the package added, and is still there, unsaved.
+    await expect.poll(async () => (await sent('validate')).length).toBeGreaterThan(checks);
+    await expect.poll(() => page.locator('.code-save').textContent()).not.toBe('Review errors');
+    expect(await page.locator('.cm-content').textContent()).toContain("import Chart from 'chart.js/auto';");
+    expect(await sent('apply')).toEqual([]);
+  });
+
+  it('offers no package to add when the project can’t be changed (#4633)', async () => {
+    await open({ start: { kind: 'component', definitionId: def.id } });
+    await page.evaluate(
+      `window.__diagnose = (code) => code.includes('zod') ? [{ severity: 'error', line: 1, column: 0, message: '"zod" is not a package this project has. Add it under Packages in Project health, then import it.' }] : []`
+    );
+    await page.evaluate(`window.__readOnly('Another window has this project open.')`);
+    await page.locator('.cm-content').click();
+    await page.keyboard.type("<script>import { z } from 'zod';</script>");
+    await page.locator('.code-status', { hasText: '1 error' }).waitFor();
+    expect(await page.getByRole('button', { name: /^Add “/ }).count()).toBe(0);
   });
 
   const shown = async (pane: 'Files' | 'Preview') => {

@@ -9,7 +9,7 @@ import { resolve } from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import type { PackageRegistryDetails, ProjectPackage } from '@shared/api';
+import type { PackageRegistryDetails, PackageSpot, ProjectPackage } from '@shared/api';
 // Bundled through vite below; imported too, so a change to it selects this test (`vitest --changed`).
 import '../../src/renderer/src/panels/PackagesDialog.tsx?raw';
 
@@ -64,6 +64,10 @@ const BRIDGE = `
     packageDetails: async (opening, name, version) => {
       window.__calls.push(['details', opening, name, version]);
       return window.__registry.details(name, version);
+    },
+    packageUsage: async (opening, name) => {
+      window.__calls.push(['usage', opening, name]);
+      return (window.__usage ?? {})[name] ?? { ok: true, usage: { name, spots: [], complete: true } };
     }
   };
   const project = new Proxy({}, { get: (_, key) => answers[key] ?? any('project.' + String(key)) });
@@ -166,11 +170,11 @@ describe.skipIf(!browserInstalled)('Packages (#4631)', { timeout: 60_000 }, () =
   });
 
   /** Packages open, with the registry answering as `registry` (a script) says. */
-  const open = async ({ allowed = false, registry = '{}' }: { allowed?: boolean; registry?: string } = {}) => {
+  const open = async ({ allowed = false, registry = '{}', usage = {} }: { allowed?: boolean; registry?: string; usage?: object } = {}) => {
     page = await (await browser.newContext({ viewport: { width: 1200, height: 900 }, reducedMotion: 'reduce' })).newPage();
     errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
-    const globals = `window.__packages = ${JSON.stringify(PACKAGES)}; window.__allowed = ${allowed}; window.__registry = ${registry};`;
+    const globals = `window.__packages = ${JSON.stringify(PACKAGES)}; window.__allowed = ${allowed}; window.__registry = ${registry}; window.__usage = ${JSON.stringify(usage)};`;
     await page.route(`${SITE}/**`, (route) => {
       if (new URL(route.request().url()).pathname === '/app.js')
         return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script });
@@ -192,7 +196,7 @@ describe.skipIf(!browserInstalled)('Packages (#4631)', { timeout: 60_000 }, () =
     expect(await tools.getByRole('button').allTextContents()).toEqual(['svelte5.59.1', 'vite8.3.8']);
     // The package with warnings is shown first, with what is wrong in words, and asks the registry nothing.
     const shown = page.locator('.packages-details');
-    expect(await shown.getByRole('heading').textContent()).toBe('svelte-charts');
+    expect(await shown.getByRole('heading', { level: 3 }).textContent()).toBe('svelte-charts');
     expect(await shown.getByRole('list', { name: 'Warnings' }).getByRole('listitem').allTextContents()).toEqual([
       'It needs “svelte” ^4.0.0 alongside it, and 5.59.1 is set up.',
       'It asks for Node.js >=99, and the website tools run on Node.js 24.11.0.'
@@ -212,9 +216,75 @@ describe.skipIf(!browserInstalled)('Packages (#4631)', { timeout: 60_000 }, () =
     expect(await tools.getByRole('button').allTextContents()).toEqual(['vite8.3.8']);
     // A website tool is shown, never offered to update or remove.
     await tools.getByRole('button', { name: /vite/ }).click();
-    expect(await shown.getByRole('heading').textContent()).toBe('vite');
+    expect(await shown.getByRole('heading', { level: 3 }).textContent()).toBe('vite');
     expect(await shown.getByRole('button', { name: /Update|Remove/ }).count()).toBe(0);
     expect((await calls()).some((c) => c[0] === 'details' || c[0] === 'search')).toBe(false);
+  });
+
+  it('says where the project uses a package, each spot opening the code workspace there, and never that one is unused (#4633)', async () => {
+    const spot = (s: Partial<PackageSpot> & { file: string; line: number; column: number }): PackageSpot => ({
+      name: 'zod',
+      subpath: null,
+      spec: 'zod',
+      kind: 'import',
+      ...s
+    });
+    await open({
+      usage: {
+        zod: {
+          ok: true,
+          usage: {
+            name: 'zod',
+            complete: true,
+            spots: [
+              spot({ file: 'src/lib/siteorigin/custom/Schema.svelte', line: 2, column: 21, component: { id: 'c-schema', name: 'Schema' } }),
+              spot({ file: 'src/routes/api/orders/+server.ts', line: 4, column: 20, spec: 'zod/mini', subpath: 'mini' }),
+              spot({ file: 'package.json', line: 6, column: 15, kind: 'script', script: 'schema', spec: 'zod' })
+            ]
+          }
+        },
+        'svelte-charts': { ok: true, usage: { name: 'svelte-charts', complete: false, spots: [] } }
+      }
+    });
+    const shown = page.locator('.packages-details');
+    // A scan that stopped short says no use was found, and why that doesn't mean none.
+    await shown.getByText('No direct use found.').waitFor();
+    expect(await shown.locator('.packages-uses-note').textContent()).toBe(
+      'No direct use found. The project has more code than is read here, so a use may be in a file that wasn’t read.'
+    );
+    await page.getByRole('list', { name: 'Project packages' }).getByRole('button', { name: /zod/ }).click();
+    const uses = shown.getByRole('list', { name: 'Where the project uses zod' });
+    await uses.waitFor();
+    expect(await uses.getByRole('listitem').allTextContents()).toEqual([
+      'Schemaline 2zod',
+      'src/routes/api/orders/+server.tsline 4zod/mini',
+      'package.json, the “schema” scriptline 6zod'
+    ]);
+    // A script is where it is: package.json isn't opened in the workspace.
+    expect(await uses.getByRole('button').count()).toBe(2);
+    await uses.getByRole('button', { name: /^Open src\/routes\/api\/orders\/\+server\.ts at line 4/ }).click();
+    expect(await page.evaluate('window.__modal()')).toEqual({ kind: 'code-workspace', file: 'src/routes/api/orders/+server.ts', line: 4, column: 20 });
+    expect((await calls()).filter((c) => c[0] === 'usage')).toEqual([
+      ['usage', 'w1', 'svelte-charts'],
+      ['usage', 'w1', 'zod']
+    ]);
+  });
+
+  it('opens a code component at its spot in its own editor (#4633)', async () => {
+    await open({
+      usage: {
+        'svelte-charts': {
+          ok: true,
+          usage: {
+            name: 'svelte-charts',
+            complete: true,
+            spots: [{ name: 'svelte-charts', subpath: null, spec: 'svelte-charts', kind: 'import', file: 'src/lib/siteorigin/custom/Chart.svelte', line: 3, column: 9, component: { id: 'c-chart', name: 'Chart' } }]
+          }
+        }
+      }
+    });
+    await page.getByRole('button', { name: /^Open Chart at line 3/ }).click();
+    expect(await page.evaluate('window.__modal()')).toEqual({ kind: 'code-workspace', component: 'c-chart', line: 3, column: 9 });
   });
 
   it('asks the registry nothing until it is allowed for the project, then searches it and adds a match at the version shown', async () => {
