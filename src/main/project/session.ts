@@ -3061,8 +3061,8 @@ export class ProjectSession extends EventEmitter {
     return savedVersions.versionsInfo(this.host);
   }
   /** Work no saved version holds yet (#4621), for the toolbar's reminder to save one. */
-  unversionedWork(): UnversionedWork | null {
-    return savedVersions.unversionedWork(this.host);
+  unversionedWork(matching: readonly string[] | undefined): UnversionedWork | null {
+    return savedVersions.unversionedWork(this.host, matching);
   }
   private versionsBlocked(): Promise<string | null> {
     return savedVersions.versionsBlocked(this.host);

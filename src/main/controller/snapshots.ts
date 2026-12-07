@@ -146,13 +146,15 @@ export class SnapshotFeed {
     if (!s) return null;
     const timing = perf.span('controller.snapshot', { revision: s.revision });
     const starter = this.peers.lifecycle.starter;
+    const matchingIds = this.versionMatch.ids(s);
     const snap: ProjectSnapshot = {
       dir: s.dir,
       state: s.state,
       revision: s.revision,
       history: s.historyInfo(),
       versions: s.versionsInfo(),
-      unversioned: s.unversionedWork(),
+      // The reminder to save a version (#4621) reads which versions the site matches: until that is known, it stands.
+      unversioned: s.unversionedWork(matchingIds),
       // Missing image files are for the author, not the AI: it cannot bring them back, and its checks compare messages.
       diagnostics: [...this.healthOf(s, feed), ...safeMissingDiagnostics(s), ...s.refusedSourceDiagnostics()],
       runtime: this.peers.lifecycle.runtimeStatus(),
@@ -183,7 +185,7 @@ export class SnapshotFeed {
         : {}),
       // Last: it comes and goes a moment after an edit (#4216), and the editor's copy adds a field it gets later at its
       // end, so both hold the fields in one order.
-      ...matching(this.versionMatch.ids(s))
+      ...matching(matchingIds)
     };
     timing();
     return snap;

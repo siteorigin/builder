@@ -429,26 +429,16 @@ export function versionsInfo(session: SavedVersionsHost): VersionsInfo {
   return info;
 }
 
-/**
- * What the reminder to save a version compares (#4621): neither the brief nor the publication record, which no version
- * holds, nor the manifest, whose fields outside History a restore keeps as they are now.
- */
-const UNCOMPARED = new Set([BRIEF_FILE, PUBLISHED_FILE, MANIFEST_FILE]);
-
-/** One opening's record of the reminder's work, kept beside its session (unversionedWork). */
+/** One opening's record of the reminder to save a version (unversionedWork), kept beside its session. */
 interface UnversionedMemo {
-  /** What the last answer was worked out from: the documents, History's place and the versions listed. */
-  docs: Map<string, string> | null;
+  /** What the last answer was worked out from: the versions the site matches, History's place and the versions listed. */
+  matching: readonly string[] | null;
   history: string;
   versions: readonly SavedVersion[] | null;
-  /** Each listed version's documents, as one string to compare (fingerprint). */
-  prints: Map<SavedVersion, string>;
   /** The revision the newest listed version was saved at: History's steps after it are work it doesn't hold. */
   newest: number;
   /** The newest revision any version listed in this opening was saved at: a version past it is a new starting point. */
   highest: number;
-  /** Each document's text as it was last hashed, and that hash: a document left alone is not hashed again. */
-  texts: Map<string, { text: string; hash: string }>;
   /**
    * Where the site last matched a saved version in this opening: the last step applied then (null: none was), and the
    * revision. The work since is the steps applied after that one (Redo's, which keep the revisions they were made at,
@@ -462,49 +452,29 @@ interface UnversionedMemo {
 
 const unversionedMemos = new WeakMap<SavedVersionsHost, UnversionedMemo>();
 
-/** Documents, by path, as one string that is the same for the same documents whatever their order. */
-function fingerprint(docs: Iterable<[string, string]>): string {
-  return JSON.stringify([...docs].filter(([p]) => !UNCOMPARED.has(p)).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
-}
-
 /**
- * Work no saved version holds (#4621): null while the site's documents are exactly those of a saved version, any of
- * them (after restoring an older one, the newest is the way back from it), and in a project open read-only or whose
- * versions can't be read. Otherwise when the oldest of that work was made and how many History steps it takes: the
- * applied steps since the site last matched a version in this opening, or else those made since the newest version was
- * saved, leaving out restores (what they put back is a version's) and steps of only what versions don't compare. A
- * coalesced step's time moves on as it is added to, so what this opening first saw is the oldest it can be. While the AI
- * runs, its checkpoint is what is compared, not its provisional work. Worked out again only once the documents, History
- * or the versions listed changed, hashing only the documents that changed.
+ * Work no saved version holds (#4621), from `matching`, the saved versions the site matches as it is now (#4216;
+ * undefined while that is still being worked out, when the last answer stands). Null while it matches one, any of them
+ * (after restoring an older one, the newest is the way back from it), and in a project open read-only or whose versions
+ * can't be read. Otherwise when the oldest of that work was made and how many History steps it takes: the applied steps
+ * since the site last matched a version in this opening, or else those made since the newest version was saved, leaving
+ * out restores (what they put back is a version's). A coalesced step's time moves on as it is added to, so what this
+ * opening first saw is the oldest it can be.
  */
-export function unversionedWork(session: SavedVersionsHost): UnversionedWork | null {
+export function unversionedWork(session: SavedVersionsHost, matching: readonly string[] | undefined): UnversionedWork | null {
   const store = session.versions;
   if (session.readOnly || store.problem) return null;
   let memo = unversionedMemos.get(session);
   if (!memo) {
-    memo = {
-      docs: null,
-      history: '',
-      versions: null,
-      prints: new Map(),
-      newest: -1,
-      highest: -1,
-      texts: new Map(),
-      clean: null,
-      seen: null,
-      result: null
-    };
+    memo = { matching: null, history: '', versions: null, newest: -1, highest: -1, clean: null, seen: null, result: null };
     unversionedMemos.set(session, memo);
   }
-  const docs = session.activeRun?.before ?? session.docs;
+  if (!matching) return memo.result;
   const h = session.history;
   const last = h.entries[h.entries.length - 1];
   const history = `${h.cursor}:${h.entries.length}:${last?.id ?? ''}:${last?.revision ?? ''}`;
-  if (memo.docs === docs && memo.history === history && memo.versions === store.versions) return memo.result;
+  if (memo.matching === matching && memo.history === history && memo.versions === store.versions) return memo.result;
   if (memo.versions !== store.versions) {
-    const prints = new Map<SavedVersion, string>();
-    for (const v of store.versions) prints.set(v, memo.prints.get(v) ?? fingerprint(Object.entries(v.docs)));
-    memo.prints = prints;
     memo.versions = store.versions;
     memo.newest = store.versions.reduce((n, v) => (v.revision > n ? v.revision : n), -1);
     // A version newer than any before (one an export or publish captured, listed once it was delivered) is where the
@@ -515,20 +485,10 @@ export function unversionedWork(session: SavedVersionsHost): UnversionedWork | n
       memo.clean = null;
     }
   }
-  memo.docs = docs;
+  memo.matching = matching;
   memo.history = history;
-  const texts = new Map<string, { text: string; hash: string }>();
-  const hashes: Array<[string, string]> = [];
-  for (const [path, text] of docs) {
-    if (UNCOMPARED.has(path)) continue;
-    const was = memo.texts.get(path);
-    const hash = was && was.text === text ? was.hash : sha(text);
-    texts.set(path, { text, hash });
-    hashes.push([path, hash]);
-  }
-  memo.texts = texts;
   const applied = h.entries.slice(0, h.cursor);
-  if ([...memo.prints.values()].includes(fingerprint(hashes))) {
+  if (matching.length) {
     memo.clean = { marker: applied[applied.length - 1]?.id ?? null, revision: session.revision };
     memo.seen = null;
     return (memo.result = null);
@@ -539,8 +499,7 @@ export function unversionedWork(session: SavedVersionsHost): UnversionedWork | n
   const at = !clean || clean.marker === null ? -1 : applied.findIndex((e) => e.id === clean.marker);
   const place = at < 0 && clean?.marker ? Infinity : at;
   const newer = (e: HistoryEntry, i: number) => (clean ? i > place || e.revision > clean.revision : e.revision > memo.newest);
-  // A step with no documents recorded (a History file from elsewhere) changes nothing compared.
-  const steps = applied.filter((e, i) => newer(e, i) && !e.restore && Object.keys(e.docs ?? {}).some((p) => !UNCOMPARED.has(p)));
+  const steps = applied.filter((e, i) => newer(e, i) && !e.restore);
   // A project with no saved version yet that no step has changed is as it was made: there is nothing to keep.
   if (!store.versions.length && !steps.length) return (memo.result = null);
   memo.seen ??= new Date().toISOString();
