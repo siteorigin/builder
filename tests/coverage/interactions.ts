@@ -3050,6 +3050,7 @@ export const INTERACTIONS: Interaction[] = [
     routes: [
       'panel:Insert › New code component',
       'item:Insert:New code component',
+      'command:newcode',
       'dialog:Code component › Properties',
       'item:PropSchemaEditor:<data>',
       'dialog:Code component › Save'
@@ -3122,7 +3123,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'code',
     intent: 'Edit the project’s own code beside a preview, run its checks and tests, and open it in a code editor',
     start: 'Blank site with a code component and hand-written files under src/, Developer mode on',
-    routes: ['command:code-workspace'],
+    routes: ['command:code-workspace', 'item:Toolbar:Code workspace…'],
     outcome:
       'The workspace lists the code components and the project’s own files, saves a file only over what was read, previews a page or a component in a frame that never speaks for the canvas, runs the Svelte check and the declared npm test, and hands a file or the project to the chosen code editor',
     scenario: 'Blank starter · unit fixtures',
