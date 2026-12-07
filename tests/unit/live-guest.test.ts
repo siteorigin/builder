@@ -508,7 +508,7 @@ describe('a project too large for one frame, in parts (#3888)', () => {
       ok: true,
       result: { notes: [], guestNotes: true, places: {} }
     });
-    expect(await notes).toEqual({ notes: [], guestNotes: true });
+    expect(await notes).toEqual({ notes: [], guestNotes: true, places: {} });
   });
 
   for (const role of ['collaborator', 'copy-editor'] as const)

@@ -27,7 +27,7 @@ import {
   type RpcError
 } from '@shared/live/messages';
 import { withFontNotices, type LiveApplyResult, type LiveProjectChanged, type LiveProjectSnapshot } from '@shared/live/snapshot';
-import { isGuestNotes, type GuestNotes, type LiveNoteResult, type LiveNotes } from '@shared/live/notes';
+import { isGuestNotes, type GuestNotes, type LiveNoteResult } from '@shared/live/notes';
 import { parseInviteLink, relaySocketUrl, roomPreviewOrigin, roomSocketPath } from '@shared/live/relay-url';
 import { canCall, readsProject, type LiveMethod } from '@shared/live/roles';
 import { GuestPreviewServer, redeemPreviewTicket, REMOTE_PREVIEW_HEADER, type RedeemResult } from './guest-preview';
@@ -62,7 +62,7 @@ export interface LiveGuestContext {
   emit(channel: 'remote:reload', payload: { joinId: string; revision: number | null }): void;
   emit(channel: 'remote:presence', payload: RemotePresence): void;
   emit(channel: 'remote:ai', payload: RemoteAi): void;
-  emit(channel: 'remote:notes', payload: { joinId: string; notes: LiveNotes }): void;
+  emit(channel: 'remote:notes', payload: { joinId: string; notes: GuestNotes }): void;
   emit(channel: 'remote:undone', payload: { joinId: string; label: string }): void;
 }
 
@@ -230,10 +230,10 @@ interface Join {
    * The host's pinned notes (#770) as last received, once the editor has asked for them (null before), and the request
    * for them under way: asked again whenever the host says they changed, and on coming back.
    */
-  notes: LiveNotes | null;
+  notes: GuestNotes | null;
   /** The editor has asked for the notes this join: from then on they are kept read, also after a read that failed. */
   notesWanted: boolean;
-  notesFetch: Promise<LiveNotes | null> | null;
+  notesFetch: Promise<GuestNotes | null> | null;
   notesRefetch: boolean;
   /** Asks again for notes that could not be read (BUSY, the relay's backlog), a few times, each later than the last. */
   notesTimer: ReturnType<typeof setTimeout> | null;
@@ -1227,23 +1227,24 @@ export class LiveGuestManager {
   // Pinned notes (#770)
 
   /** Ask the host for its notes now, one request at a time; asked for again meanwhile, once more after. */
-  private fetchNotes(join: Join): Promise<LiveNotes | null> {
+  private fetchNotes(join: Join): Promise<GuestNotes | null> {
     if (join.notesFetch) {
       join.notesRefetch = true;
       return join.notesFetch;
     }
-    const run = (async (): Promise<LiveNotes | null> => {
+    const run = (async (): Promise<GuestNotes | null> => {
       for (;;) {
         join.notesRefetch = false;
         const answer = await this.call(join, 'notes.list', []);
         if (join.ended || this.current !== join) return null;
-        // The host names each note's place for guests in the browser; this editor names them from its own copy.
+        // With where each note is, in words, as the host names it: an editor names them from its own copy of the
+        // project, but a viewer holds none (#4324), and its window lists them by these.
         const read = answer.ok && isGuestNotes(answer.result);
         join.notesStale = !read;
         if (read) {
           join.notesRetries = 0;
-          const { notes, guestNotes } = answer.result as GuestNotes;
-          this.takeNotes(join, { notes, guestNotes });
+          const { notes, guestNotes, places } = answer.result as GuestNotes;
+          this.takeNotes(join, { notes, guestNotes, places });
         }
         // Not read: asked again shortly, so a change the host told of is never missed for good. While the host or this
         // connection is away, its return asks instead.
@@ -1272,13 +1273,13 @@ export class LiveGuestManager {
     return run;
   }
 
-  private takeNotes(join: Join, notes: LiveNotes): void {
+  private takeNotes(join: Join, notes: GuestNotes): void {
     join.notes = notes;
     this.ctx.emit('remote:notes', { joinId: join.joinId, notes });
   }
 
   /** The host's notes: the copy last received, else asked for now. Null when not in a session, or they could not be read. */
-  async notes(joinId: unknown): Promise<LiveNotes | null> {
+  async notes(joinId: unknown): Promise<GuestNotes | null> {
     const join = this.current;
     if (!join || join.joinId !== joinId || join.phase !== 'admitted') return null;
     join.notesWanted = true;

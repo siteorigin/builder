@@ -548,7 +548,7 @@ describe('pinned notes in the remote shell (#770)', () => {
     if (!inserted.ok) throw new Error(inserted.error?.message);
     const nodeId = inserted.results![0].nodeId as string;
     const target = { owner: { kind: 'page' as const, id: home }, instancePath: [], nodeId };
-    expect(await g.manager.notes(joinId)).toEqual({ notes: [], guestNotes: true });
+    expect(await g.manager.notes(joinId)).toEqual({ notes: [], guestNotes: true, places: {} });
     const left = await g.manager.addNote(joinId, { text: 'Swap this hero photo', pageId: home, target });
     expect(left).toMatchObject({
       ok: true,

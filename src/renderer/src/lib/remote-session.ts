@@ -7,6 +7,7 @@ import type { LiveProjectSnapshot } from '@shared/live/snapshot';
 import type { LiveNoteResult, NoteDraft } from '@shared/live/notes';
 import type { LiveAiTurn } from '@shared/live/ai';
 import { LIVE_BATCH_LABEL_MAX } from '@shared/live/limits';
+import { readsProject } from '@shared/live/roles';
 import { refKey, type ProjectState } from '@shared/types';
 import { pageShowing } from '@shared/page-shell';
 import { isSyncedCollection } from '@shared/collections';
@@ -25,7 +26,7 @@ import {
 } from '../store';
 import { IDLE_LIVE, sharedSelection } from './live-session';
 import { presenceOf } from './live-host';
-import { remoteApplyResult, remoteOpening, remoteSnapshot, type AdmittedRemote } from '@shared/remote-snapshot';
+import { remoteApplyResult, remoteOpening, remoteSnapshot, VIEWER_REASON, type AdmittedRemote } from '@shared/remote-snapshot';
 import { copyBatchProblem, copyEditing, copyGrant } from './copy-only';
 import { HOST_PUBLISHED_ENTRY, publishedEntryEdit } from '@engine/guest-edits';
 import { endEditingHold, prepareToLeave } from './leave';
@@ -52,6 +53,11 @@ type AiSwitch = { settings?: State['settings'] };
 interface Shown {
   joinId: string;
   remote: RemoteApi;
+  /**
+   * Whether this guest's role reads the host's project (#4324), as the state last said: a viewer's does not, so its
+   * editor holds none of it and the window shows the host's preview instead (RemoteViewer).
+   */
+  reads: boolean;
   live: LiveProjectSnapshot | null;
   snapshot: ProjectSnapshot | null;
   /** Edits the host has made, waiting for the editor to hold the project at their revision (remoteApi's apply). */
@@ -76,6 +82,14 @@ export const admittedRemote = (s: Pick<State, 'remote'>): AdmittedRemote | null 
 /** Whether the editor shows the host's project as a guest (any phase of an admitted join). */
 export const isRemoteShell = (s: Pick<State, 'remote' | 'snapshot'>) =>
   s.remote.phase === 'admitted' && s.snapshot?.workspaceKey === remoteOpening(s.remote.joinId);
+/** Whether this app is let into another computer's live session as a viewer, which is never sent the host's project (#4324). */
+export const isRemoteViewer = (s: Pick<State, 'remote'>) => s.remote.phase === 'admitted' && !readsProject(s.remote.role);
+/**
+ * Whether the window shows the host's preview, with its notes, in place of an editor (RemoteViewer): let into a live
+ * session with no editor of the host's project open. A viewer's always, since it holds none of the project; anyone
+ * else's while the project is on its way, on joining or once made more than a viewer.
+ */
+export const showsRemotePreview = (s: Pick<State, 'remote' | 'snapshot'>) => s.remote.phase === 'admitted' && !isRemoteShell(s);
 
 /**
  * The sidebar views a guest has: the host's pages, their layers, what can be inserted from the host's project, the
@@ -410,7 +424,14 @@ export function applyRemoteState(next: RemoteState): void {
     ...(next.phase === 'idle' || (prev.phase !== 'idle' && prev.joinId !== next.joinId) ? { remotePresence: null } : {})
   });
   if (next.phase === 'admitted') {
-    if (shown?.joinId !== next.joinId) void show(next);
+    if (shown?.joinId !== next.joinId) return void show(next);
+    // Made a viewer, the guest's editor lets the host's project go (#4324); made more than one again, it asks for the
+    // project afresh, and opens it once it has arrived.
+    const reads = readsProject(next.role);
+    const was = shown.reads;
+    shown.reads = reads;
+    if (!reads) unread(shown, next.projectName);
+    else if (!was) void reopen(shown);
     else refresh(shown);
     return;
   }
@@ -425,6 +446,7 @@ async function show(admitted: AdmittedRemote): Promise<void> {
   const entry: Shown = {
     joinId,
     remote: remoteApi(joinId),
+    reads: readsProject(admitted.role),
     live: null,
     snapshot: null,
     waiters: [],
@@ -450,13 +472,42 @@ async function show(admitted: AdmittedRemote): Promise<void> {
     .ai(joinId)
     .then((ai) => shown === entry && ai && setState({ remoteAi: ai }))
     .catch(() => undefined);
+  // A viewer is never sent the project (the main process answers nothing): the window shows the host's preview.
   const live = await api.remote.snapshot(joinId).catch(() => null);
   if (shown === entry && live) takeLive(entry, live);
 }
 
-/** The host's project as it is now, unless it is older than the one shown. */
+/** Made more than a viewer again (#4324): the host's project is asked for afresh, and the editor opens it once it is here. */
+async function reopen(entry: Shown): Promise<void> {
+  const live = await api.remote.snapshot(entry.joinId).catch(() => null);
+  if (shown === entry && live) takeLive(entry, live);
+}
+
+/**
+ * Made a viewer (#4324): the host's project is no longer this guest's to read. The editor closes it, as the session
+ * ending closes it, and the window shows the host's preview and its notes for as long as the session goes on
+ * (RemoteViewer). What the guest typed that the host never had is kept to copy, since a viewer edits nothing.
+ */
+function unread(entry: Shown, projectName: string): void {
+  if (!entry.live && !entry.snapshot) return;
+  // A request to the host's AI being written stays with the join (#1841): it is the guest's again if the host makes it
+  // a collaborator once more, and kept to copy if the session ends first.
+  const asking = aiRequestsIn(getState(), entry.joinId);
+  const unsent = entry.snapshot ? unsentIn(entry).filter((u) => !asking.some((a) => sameUnsent(a, u))) : [];
+  for (const t of entry.sending) if (unsent.some((u) => sameUnsent(u, t))) entry.keptSending.add(t);
+  const open = entry.snapshot;
+  entry.live = null;
+  entry.snapshot = null;
+  for (const w of entry.waiters.splice(0)) w.resolve();
+  if (open) transport.emit(entry.remote, 'project:closed', undefined);
+  // No dialog about the host's project is left open over its preview.
+  setState({ modal: null });
+  if (unsent.length) keepUnsent(unsent, 'The host made you a viewer, so this wasn’t sent.', open?.state.site.name ?? projectName);
+}
+
+/** The host's project as it is now, unless it is older than the one shown, and only while this guest reads it (#4324). */
 function takeLive(entry: Shown, live: LiveProjectSnapshot): void {
-  if (shown !== entry) return;
+  if (shown !== entry || !entry.reads) return;
   if (entry.live && live.revision < entry.live.revision) return;
   entry.live = live;
   publish(entry, true);
@@ -522,7 +573,7 @@ function refresh(entry: Shown): void {
  */
 function publish(entry: Shown, changed: boolean): void {
   const remote = admittedRemote(getState());
-  if (!entry.live || !remote || remote.joinId !== entry.joinId) return;
+  if (!entry.live || !entry.reads || !remote || remote.joinId !== entry.joinId || !readsProject(remote.role)) return;
   const snapshot = remoteSnapshot(remote, entry.live);
   const before = entry.snapshot;
   if (
@@ -544,7 +595,8 @@ function publish(entry: Shown, changed: boolean): void {
 function unsentIn(entry: Shown): UnsentText[] {
   const opening = remoteOpening(entry.joinId);
   const s = getState();
-  if (s.snapshot?.workspaceKey !== opening) return [];
+  // With no editor of the host's project open (a viewer's window, #4324), only a request to its AI is the guest's.
+  if (s.snapshot?.workspaceKey !== opening) return aiRequestsIn(s, entry.joinId);
   const found: UnsentText[] = [
     // On its way to the host as the session ended: unanswered, it may have arrived, so it is said to be uncertain.
     ...[...entry.sending].map(({ refused, ...t }) => ({ ...t, ...(refused ? {} : { uncertain: true }) })),
@@ -711,6 +763,9 @@ export function remoteApi(joinId: string): RemoteApi {
         // Whatever reaches here (a shortcut, a drag) is held to what the editor shows: no edit while editing is paused,
         // a copy editor's only to the words and pictures its editor offers (#1318), and no guest's to an entry published
         // in the project as this editor last had it (#4323), which the host checks again as it saves.
+        // A viewer edits nothing, and holds none of the project to edit (#4324).
+        if (!entry.reads)
+          return { ok: false, revision: revision(), error: { code: 'CANCELLED', message: VIEWER_REASON, recoverable: false } };
         // Nothing goes before the host's project has arrived: what may be changed is not known yet.
         if (!entry.snapshot)
           return {

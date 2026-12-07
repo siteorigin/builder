@@ -1,0 +1,334 @@
+import './RemoteViewer.css';
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
+import { CircleAlert, Hourglass, LogOut, MessageSquare, Radio, RefreshCw } from 'lucide-react';
+import type { GuestNotes, LiveNote } from '@shared/live/notes';
+import { NOTE_TEXT_MAX } from '@shared/live/notes';
+import { MAX_VIEWPORT_WIDTH, MIN_VIEWPORT_WIDTH } from '@shared/live/limits';
+import { externalLink } from '@shared/links';
+import { api, memoryRelease, setState, toast, useStore } from './store';
+import { acceptMessage, newSessionId, postToFrame } from './lib/bridge';
+import { confirmOpenExternal } from './lib/open-external';
+import { admittedRemote, confirmLeaveLive, LOCAL_PROJECT_COMMANDS } from './lib/remote-session';
+import { remotePill } from './lib/remote-view';
+import { openDialogs, Spinner } from './components/ui';
+import { SettingsModal } from './panels/SettingsModal';
+
+/**
+ * A guest's window while it is let into another computer's live session with no editor of the host's project open
+ * (#4324): always as a viewer, which is never sent the project's documents, and for anyone else while the project is
+ * on its way. It shows the host's preview through this computer's loopback server, as the browser viewer does, with
+ * the session's standing and Leave above it and the project's pinned notes beside it, to read and to leave.
+ */
+export function RemoteViewer() {
+  const remote = useStore(admittedRemote);
+  const modal = useStore((s) => s.modal);
+  // The page the preview shows, as its bridge last said: a note left now is on it.
+  const [path, setPath] = useState<string | null>(null);
+  // The memory the host's project left in this renderer, once the editor closed it, is given back while this stands.
+  useEffect(() => memoryRelease.stands(), []);
+  useEffect(() => {
+    const onCmd = (e: Event) => {
+      if (openDialogs.length) return;
+      const cmd = (e as CustomEvent).detail;
+      if (cmd === 'close-project') void confirmLeaveLive();
+      else if (LOCAL_PROJECT_COMMANDS.has(cmd)) toast('Leave the live session first: a project of your own opens once you have left.', 'info');
+      else if (cmd === 'settings') setState({ modal: { kind: 'settings' } });
+    };
+    window.addEventListener('builder-command', onCmd);
+    // A File menu command chosen while no screen could take it is sent again now that this one can.
+    api.menuReady();
+    return () => window.removeEventListener('builder-command', onCmd);
+  }, []);
+  if (!remote) return null;
+  return (
+    <div className="remote-viewer">
+      <ViewerBar />
+      <div className="remote-viewer-body">
+        <ViewerPreview key={remote.joinId} onPath={setPath} />
+        <ViewerNotes key={`notes-${remote.joinId}`} joinId={remote.joinId} path={path} />
+      </div>
+      {modal?.kind === 'settings' && <SettingsModal />}
+    </div>
+  );
+}
+
+/** The session's standing (as the toolbar's pill says it in the editor) and Leave session. */
+function ViewerBar() {
+  const remote = useStore(admittedRemote)!;
+  const [, tick] = useState(0);
+  const pill = remotePill(remote);
+  // The time left is redrawn each minute.
+  useEffect(() => {
+    const timer = setInterval(() => tick((n) => n + 1), 30_000);
+    return () => clearInterval(timer);
+  }, []);
+  const Glyph = pill.kind === 'reconnecting' ? RefreshCw : pill.kind === 'away' ? Hourglass : Radio;
+  return (
+    <header className="remote-viewer-bar drag">
+      <h1 className="remote-viewer-title ellipsis">{remote.projectName}</h1>
+      <div className="remote-session no-drag">
+        <span className={`remote-pill ${pill.kind}`} title={pill.label}>
+          <Glyph aria-hidden="true" className="remote-glyph" />
+          <span className="ellipsis">{pill.text}</span>
+        </span>
+        <span className="sr-only" role="status">
+          {pill.announce}
+        </span>
+        <button type="button" className="btn btn-sm remote-leave" onClick={() => void confirmLeaveLive()}>
+          <LogOut aria-hidden="true" />
+          Leave session
+        </button>
+      </div>
+    </header>
+  );
+}
+
+/** A name for each loading of the preview's page, as its bridge reports under (the frame's own name). */
+const newSession = newSessionId;
+
+/** The address `path` has in the preview at `base`: only a path within it, never another site's. */
+export function viewerAddress(base: string, path: string | null): string {
+  if (!path || !path.startsWith('/') || path.startsWith('//')) return base;
+  try {
+    const at = new URL(path, base);
+    return at.origin === new URL(base).origin ? at.href : base;
+  } catch {
+    return base;
+  }
+}
+
+/** What the host's preview is doing, when it cannot be shown: null when it can. */
+export function viewerProblem(remote: {
+  hostRuntime: string | null;
+  previewProblem: string | null;
+  previewUrl: string | null;
+}): string | null {
+  if (remote.previewProblem) return remote.previewProblem;
+  if (remote.hostRuntime === 'error') return 'The host’s preview has a problem. It shows again once the host fixes it.';
+  if (remote.hostRuntime === 'unavailable') return 'The host’s project has no preview that can be shared.';
+  return null;
+}
+
+/** The host's preview, followed as the host changes it: each change loads the page shown again, as the editor does. */
+function ViewerPreview({ onPath }: { onPath: (path: string | null) => void }) {
+  const remote = useStore(admittedRemote)!;
+  const reloadSeq = useStore((s) => s.remoteReload.seq);
+  const frame = useRef<HTMLIFrameElement>(null);
+  const [session, setSession] = useState(newSession);
+  // The page the frame was last on, as its bridge said: a reload shows the same page.
+  const path = useRef<string | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  const problem = viewerProblem(remote);
+  const base = problem ? null : remote.previewUrl;
+  const origin = useMemo(() => {
+    try {
+      return base ? new URL(base).origin : null;
+    } catch {
+      return null;
+    }
+  }, [base]);
+  useEffect(() => {
+    if (reloadSeq) setSession(newSession());
+  }, [reloadSeq]);
+  useEffect(() => setLoaded(false), [session, base]);
+  useEffect(() => {
+    if (!origin) return;
+    const onMessage = (e: MessageEvent) => {
+      const m = acceptMessage(e, frame.current, origin, session);
+      if (!m) return;
+      const p = m.payload as Record<string, unknown>;
+      switch (m.type) {
+        case 'ready':
+          // The page is the visitor's: links are followed and nothing is selected (the bridge's preview mode).
+          postToFrame(frame.current, origin, session, 'mode', { mode: 'preview' });
+          setLoaded(true);
+          if (typeof p.path === 'string') path.current = p.path.slice(0, 2000);
+          onPath(path.current);
+          break;
+        case 'navigated':
+          if (typeof p.path === 'string') path.current = p.path.slice(0, 2000);
+          onPath(path.current);
+          break;
+        case 'externalLink': {
+          const link = externalLink(p.href);
+          if (link) confirmOpenExternal(link);
+          else toast('This link can’t be opened from the preview.', 'error');
+          break;
+        }
+        case 'download': {
+          const name = typeof p.name === 'string' && p.name.trim() ? p.name.trim() : 'the document';
+          toast(`Visitors download ${name} from this link. The preview doesn’t download files.`, 'info');
+          break;
+        }
+        case 'feed':
+          toast('Visitors open the site’s RSS feed from this link. The preview shows pages, so it stays here.', 'info');
+          break;
+      }
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [origin, session, onPath]);
+  return (
+    <main className="remote-viewer-stage" aria-label={`Preview of ${remote.projectName}`}>
+      {problem ? (
+        <div className="remote-viewer-note" role="status">
+          <CircleAlert aria-hidden="true" />
+          <p>{problem}</p>
+        </div>
+      ) : base ? (
+        <>
+          <iframe
+            key={session}
+            ref={frame}
+            name={session}
+            title={`Preview of ${remote.projectName}`}
+            className={loaded ? 'shown' : undefined}
+            src={viewerAddress(base, path.current)}
+            sandbox="allow-scripts allow-same-origin allow-forms"
+          />
+          {!loaded && (
+            <div className="remote-viewer-loading" aria-hidden="true">
+              <Spinner large decorative />
+            </div>
+          )}
+        </>
+      ) : (
+        <div className="remote-viewer-note" role="status">
+          <Spinner decorative />
+          <p>Waiting for the host’s preview…</p>
+        </div>
+      )}
+    </main>
+  );
+}
+
+/** How long a note's text is, as the host counts it: in characters, not UTF-16 units. */
+const noteLength = (text: string) => [...text.trim()].length;
+
+/** The project's pinned notes, read and left as a viewer may (#770): open ones first, then the resolved, folded. */
+function ViewerNotes({ joinId, path }: { joinId: string; path: string | null }) {
+  const [notes, setNotes] = useState<GuestNotes | null>(null);
+  const [text, setText] = useState('');
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [said, setSaid] = useState('');
+  const fieldId = useId();
+  useEffect(() => {
+    let live = true;
+    void api.remote
+      .notes(joinId)
+      .then((read) => live && read && setNotes(read))
+      .catch(() => undefined);
+    const off = api.on('remote:notes', (changed) => {
+      if (changed.joinId === joinId) setNotes(changed.notes);
+    });
+    return () => {
+      live = false;
+      off();
+    };
+  }, [joinId]);
+  const open = notes?.notes.filter((n) => !n.resolved) ?? [];
+  const done = notes?.notes.filter((n) => n.resolved) ?? [];
+  const allowed = notes?.guestNotes !== false;
+  const length = noteLength(text);
+  const place = (n: LiveNote) => (notes && Object.hasOwn(notes.places, n.id) ? notes.places[n.id] : null);
+
+  const send = async (e: FormEvent) => {
+    e.preventDefault();
+    if (sending || !path) return;
+    if (!length) return setError('Write something in the note first.');
+    if (length > NOTE_TEXT_MAX) return setError(`Keep a note to ${NOTE_TEXT_MAX} characters.`);
+    setError(null);
+    setSending(true);
+    const stage = document.querySelector('.remote-viewer-stage');
+    const width = Math.round(stage?.clientWidth ?? 0);
+    const result = await api.remote
+      .addNote(joinId, {
+        text: text.trim(),
+        previewPath: path,
+        ...(width >= MIN_VIEWPORT_WIDTH && width <= MAX_VIEWPORT_WIDTH ? { viewportWidth: width } : {})
+      })
+      .catch(() => ({ ok: false as const, message: 'The note could not be sent.' }));
+    setSending(false);
+    if (!result.ok) return setError(result.message);
+    setText('');
+    setSaid('Note sent to the host.');
+    if (result.notes) setNotes((was) => ({ ...result.notes!, places: was?.places ?? {} }));
+  };
+
+  return (
+    <aside className="remote-viewer-notes" aria-labelledby={`${fieldId}-title`}>
+      <h2 id={`${fieldId}-title`}>
+        <MessageSquare aria-hidden="true" />
+        Notes
+      </h2>
+      <span className="sr-only" role="status">
+        {said}
+      </span>
+      <ul className="remote-viewer-note-list">
+        {!notes ? (
+          <li className="muted">Reading the notes…</li>
+        ) : open.length ? (
+          open.map((n) => <NoteItem key={n.id} note={n} place={place(n)} />)
+        ) : (
+          <li className="muted">No open notes yet.</li>
+        )}
+      </ul>
+      {done.length > 0 && (
+        <details className="remote-viewer-done">
+          <summary>Resolved ({done.length})</summary>
+          <ul className="remote-viewer-note-list">
+            {done.map((n) => (
+              <NoteItem key={n.id} note={n} place={place(n)} />
+            ))}
+          </ul>
+        </details>
+      )}
+      {allowed ? (
+        <form className="remote-viewer-note-form" noValidate onSubmit={(e) => void send(e)}>
+          <label htmlFor={fieldId}>{path ? `Leave a note on this page (${path})` : 'Leave a note on this page'}</label>
+          <textarea
+            id={fieldId}
+            className="input"
+            rows={3}
+            value={text}
+            readOnly={sending}
+            aria-invalid={error ? true : undefined}
+            onChange={(e) => {
+              setText(e.target.value);
+              setError(null);
+              setSaid('');
+            }}
+          />
+          {error && (
+            <p className="remote-viewer-error" role="alert">
+              {error}
+            </p>
+          )}
+          <div className="remote-viewer-note-actions">
+            <span className="muted" data-over={length > NOTE_TEXT_MAX}>
+              {length}/{NOTE_TEXT_MAX}
+            </span>
+            <button type="submit" className="btn btn-primary btn-sm" disabled={sending || !path || !length}>
+              {sending ? 'Sending…' : 'Send note'}
+            </button>
+          </div>
+        </form>
+      ) : (
+        <p className="muted">The host has turned off notes from guests.</p>
+      )}
+    </aside>
+  );
+}
+
+function NoteItem({ note, place }: { note: LiveNote; place: string | null }) {
+  return (
+    <li className="remote-viewer-note-item">
+      <p>{note.text}</p>
+      <span className="muted">
+        {note.authorName}
+        {place ? ` · ${place}` : ''}
+      </span>
+    </li>
+  );
+}
