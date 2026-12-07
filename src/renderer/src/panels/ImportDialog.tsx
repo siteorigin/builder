@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type DragEvent, type FormEvent } fr
 import { Eye, FileDown, FileText, FolderOpen, LockKeyhole } from 'lucide-react';
 import type { BackupPasswordAsk, ContentImportResult, ContentImportSource, ContentImportTarget, ImportSiteChoice } from '@shared/api';
 import type { ProjectState } from '@shared/types';
-import { importBlogName, importDestination } from '@shared/collections';
+import { POSTS_COLLECTION_ID, importBlogName, importDestination } from '@shared/collections';
 import { WORDPRESS_SOURCE_NAME, WORDPRESS_SOURCE_PICTURES, WORDPRESS_SOURCE_WHERE } from '@shared/wordpress-sources';
 import { importOffer, type ImportFormat } from '@pipeline/content-import';
 import { api, getState, setState, useStore } from '../store';
