@@ -163,8 +163,11 @@ export async function startDictation(handlers: DictationHandlers, signal?: Abort
     if (!handedOut) endedEarly ??= { reason: 'microphone', message: error };
     end({ session, type: 'ended', error }, 'discard');
   };
-  // From now: a microphone unplugged while the audio is being set up ends the session too.
-  for (const t of stream.getTracks()) t.onended = lost('The microphone was disconnected. Connect it again, then try again.');
+  // From now: a microphone unplugged while the audio is being set up ends the session too, one gone already at once.
+  const unplugged = lost('The microphone was disconnected. Connect it again, then try again.');
+  for (const t of stream.getTracks()) t.onended = unplugged;
+  if (stream.getTracks().some((t) => t.readyState === 'ended')) unplugged();
+  if (ended) return notListening();
   try {
     const ctx = (context = new AudioContext({ sampleRate: DICTATION_SAMPLE_RATE }));
     await ctx.audioWorklet.addModule(workletUrl);

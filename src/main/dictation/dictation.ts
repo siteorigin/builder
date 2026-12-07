@@ -121,15 +121,17 @@ export function createDictation(opts: DictationOptions) {
       const lifetime = editor;
       const { tier, language } = await opts.settings();
       const removed = removals[tier] ?? 0;
-      /** Why this start must go no further, if it must: given up, or its model removed, since it was asked for. */
-      const stale = (): DictationStart | null =>
-        mine !== starts || lifetime !== editor
-          ? { ok: false, reason: 'stopped', message: 'Dictation was stopped.' }
-          : removing.has(tier) || (removals[tier] ?? 0) !== removed
-            ? { ok: false, reason: 'model', message: `The ${DICTATION_TIER_INFO[tier].label} dictation model was removed.` }
-            : null;
+      /** Given up since it was asked for (a newer start, or the editor gone): said before anything else. */
+      const stopped = (): DictationStart | null =>
+        mine !== starts || lifetime !== editor ? { ok: false, reason: 'stopped', message: 'Dictation was stopped.' } : null;
+      /** Its model removed since it was asked for. */
+      const removedSince = (): DictationStart | null =>
+        removing.has(tier) || (removals[tier] ?? 0) !== removed
+          ? { ok: false, reason: 'model', message: `The ${DICTATION_TIER_INFO[tier].label} dictation model was removed.` }
+          : null;
       const paths = removing.has(tier) ? null : await models.paths(tier);
-      if (paths && stale()) return stale()!;
+      const afterPaths = stopped() ?? (paths ? removedSince() : null);
+      if (afterPaths) return afterPaths;
       if (!paths)
         return {
           ok: false,
@@ -137,15 +139,19 @@ export function createDictation(opts: DictationOptions) {
           message: `The ${DICTATION_TIER_INFO[tier].label} dictation model isn’t downloaded yet. Set it up in Settings › Dictation.`
         };
       let mic = opts.microphone.status();
-      if (mic === 'not-determined') mic = (await opts.microphone.ask()) ? 'granted' : 'denied';
+      if (mic === 'not-determined') {
+        mic = (await opts.microphone.ask()) ? 'granted' : 'denied';
+        const asked = stopped();
+        if (asked) return asked;
+      }
       if (mic === 'denied' || mic === 'restricted')
         return {
           ok: false,
           reason: 'microphone',
           message: 'SiteOrigin Builder isn’t allowed to use the microphone. Allow it in your system’s privacy settings, then try again.'
         };
-      // Removed, given up, or its editor gone while the system was asked about the microphone.
-      const after = stale();
+      // Removed while the system was asked about the microphone.
+      const after = removedSince();
       if (after) return after;
       const started = await engine.start({ tier, language, paths });
       return started.ok ? started : { ok: false, reason: 'engine', message: started.message };

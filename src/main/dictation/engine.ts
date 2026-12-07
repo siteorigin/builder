@@ -28,6 +28,9 @@ import {
   VAD_CONFIG
 } from './guards';
 
+/** The pause a stretch of speech ends with, which the VAD leaves out of it. */
+const TRIMMED_SAMPLES = VAD_CONFIG.minSilenceDuration * DICTATION_SAMPLE_RATE;
+
 /** The parts of sherpa-onnx-node used here. */
 export interface VadLike {
   acceptWaveform(samples: Float32Array): void;
@@ -88,6 +91,8 @@ interface Session {
    */
   held: { start: number; samples: Float32Array; floorDb: number } | null;
   heldQuiet: number;
+  /** Frames heard since the split: once what carries on from it could no longer fit beside it, it is decoded alone. */
+  heldFrames: number;
   decoded: boolean;
   queue: Promise<void>;
   live: boolean;
@@ -157,6 +162,7 @@ export class DictationEngine {
       speaking: 0,
       held: null,
       heldQuiet: 0,
+      heldFrames: 0,
       decoded: false,
       queue: Promise.resolve(),
       live: true
@@ -190,7 +196,9 @@ export class DictationEngine {
       this.drain(s, vad, split);
       if (s.held && !split) {
         s.heldQuiet = vad.isDetected() ? 0 : s.heldQuiet + 1;
-        if (s.heldQuiet > CONTINUATION_FRAMES) this.release(s);
+        // What carries on has grown too long to fit beside it, even once the VAD trims the pause it ends with.
+        const tooLong = ++s.heldFrames * FRAME - TRIMMED_SAMPLES > SEGMENT_MERGE_MAX_SAMPLES - s.held.samples.length;
+        if (s.heldQuiet > CONTINUATION_FRAMES || tooLong) this.release(s);
       }
     }
     s.pending = all.slice(at);
@@ -254,7 +262,13 @@ export class DictationEngine {
           const whole = new Float32Array(held.samples.length + speech.length);
           whole.set(held.samples);
           whole.set(speech, held.samples.length);
-          this.enqueue(s, whole, Math.min(held.floorDb, floorDb));
+          // Whisper may fail on the two together, or write what cleanTranscript refuses: each is then decoded alone,
+          // so the first never goes with the second.
+          s.queue = s.queue.then(async () => {
+            if (await this.decode(s, whole, Math.min(held.floorDb, floorDb))) return;
+            await this.decode(s, held.samples, held.floorDb);
+            await this.decode(s, speech, floorDb);
+          });
           continue;
         }
         this.enqueue(s, held.samples, held.floorDb);
@@ -262,6 +276,7 @@ export class DictationEngine {
       if (split) {
         s.held = { start, samples: speech, floorDb };
         s.heldQuiet = 0;
+        s.heldFrames = 0;
       } else this.enqueue(s, speech, floorDb);
     }
   }
@@ -274,14 +289,15 @@ export class DictationEngine {
   }
 
   private enqueue(s: Session, speech: Float32Array, floorDb: number): void {
-    s.queue = s.queue.then(() => this.decode(s, speech, floorDb));
+    s.queue = s.queue.then(async () => void (await this.decode(s, speech, floorDb)));
   }
 
-  private async decode(s: Session, speech: Float32Array, floorDb: number): Promise<void> {
+  /** Decode one stretch, and say its words when they are to be believed: whether it said any. */
+  private async decode(s: Session, speech: Float32Array, floorDb: number): Promise<boolean> {
     const recognizer = s.recognizer;
-    if (!s.live) return;
+    if (!s.live) return false;
     const gate = speechGate(speech, floorDb);
-    if (!gate.pass) return;
+    if (!gate.pass) return false;
     const durationMs = (speech.length / DICTATION_SAMPLE_RATE) * 1000;
     let result: { text: string; ys_log_probs?: number[] };
     const started = this.now();
@@ -291,9 +307,9 @@ export class DictationEngine {
       result = await recognizer.decodeAsync(stream);
     } catch {
       // One stretch that could not be decoded is lost; the session carries on with the next.
-      return;
+      return false;
     }
-    if (!s.live) return;
+    if (!s.live) return false;
     if (!s.decoded) {
       s.decoded = true;
       const realTimeFactor = (this.now() - started) / durationMs;
@@ -302,5 +318,6 @@ export class DictationEngine {
     }
     const text = cleanTranscript(result.text ?? '', gate.qualifyingMs, durationMs, result.ys_log_probs);
     if (text) this.emit({ session: s.id, type: 'text', text });
+    return !!text;
   }
 }

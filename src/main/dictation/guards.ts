@@ -143,19 +143,20 @@ const SOUND_CAPTION_WORDS = new Set(
     'ringing rings foreign language speaking speech talking chatter crowd cheering cheers clapping wind blowing fan',
     'mouse door closes closing opens opening phone vibrating vibrates dog barking barks birds chirping rain traffic',
     'soft softly gentle light upbeat dramatic quiet quietly loud loudly faint faintly distant background playing plays',
-    'continues continuing in the a and of with sound sounds no'
+    'continues continuing in the a and of with sound sounds'
   ]
     .join(' ')
     .split(' ')
 );
 /** Words that describe a sound but are none: a caption needs a sound too, so "(the)" or "(background)" is never dropped. */
 const SOUND_MODIFIERS = new Set(
-  'soft softly gentle light upbeat dramatic quiet quietly loud loudly faint faintly distant background playing plays continues continuing in the a and of with sound sounds no keyboard keys mouse door phone dog birds rain traffic wind fan crowd language speech'.split(
+  'soft softly gentle light upbeat dramatic quiet quietly loud loudly faint faintly distant background playing plays continues continuing in the a and of with sound sounds keyboard keys mouse door phone dog birds rain traffic wind fan crowd language speech'.split(
     ' '
   )
 );
 const isSoundCaption = (inner: string) => {
-  const words = inner.toLowerCase().match(/[\p{L}_']+/gu) ?? [];
+  // Digits count as words: "(door 2 opens)" is something said.
+  const words = inner.toLowerCase().match(/[\p{L}\p{N}_']+/gu) ?? [];
   return words.length > 0 && words.every((w) => SOUND_CAPTION_WORDS.has(w)) && words.some((w) => !SOUND_MODIFIERS.has(w));
 };
 const stripSounds = (text: string) =>

@@ -405,6 +405,7 @@ describe('a dictation from the editor', () => {
     await r.session.stop('discard');
     await settle();
     expect(events).toEqual([{ session: 7, type: 'ended' }]);
+    expect(h.stops).toEqual([[7, 'discard']]);
     // Discarded by the caller from inside the first event given: nothing after its end.
     events = [];
     let session: { stop(mode?: 'finish' | 'discard'): Promise<void> } | null = null;
@@ -421,6 +422,10 @@ describe('a dictation from the editor', () => {
       { session: 7, type: 'listening' },
       { session: 7, type: 'ended' }
     ]);
+    expect(h.stops).toEqual([
+      [7, 'discard'],
+      [7, 'discard']
+    ]);
   });
 
   it('answers with the microphone’s reason when it goes away while the audio is set up', async () => {
@@ -433,6 +438,7 @@ describe('a dictation from the editor', () => {
     expect(await starting).toEqual({ ok: false, reason: 'microphone', message: expect.stringMatching(/disconnected/) });
     expect(h.stops).toEqual([[7, 'discard']]);
     expect(audio.nodes).toEqual([]);
+    expect(audio.contexts[0]!.closed).toBe(true);
   });
 
   it('ends when the microphone’s audio stops on the audio thread, saying why', async () => {
@@ -445,6 +451,8 @@ describe('a dictation from the editor', () => {
     expect(events).toEqual([{ session: 7, type: 'ended', error: expect.stringMatching(/audio stopped/) }]);
     expect(h.stops).toEqual([[7, 'discard']]);
     expect(audio.tracks[0]!.stopped).toBe(true);
+    expect(audio.nodes[0]!.port.closed).toBe(true);
+    expect(audio.contexts[0]!.closed).toBe(true);
   });
 
   it('ends when the microphone goes away, saying why, and gives the session back', async () => {

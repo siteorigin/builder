@@ -72,6 +72,10 @@ describe('the speech gate', () => {
     const frame = (db: number) => tone(32, db);
     const scattered = join(...Array.from({ length: 16 }, () => join(frame(-20), frame(-70))));
     expect(speechGate(scattered, -55)).toEqual({ qualifyingMs: 16 * 32, pass: false });
+    // Runs of three are clicks too; one run of four among them is a syllable.
+    const threes = (n: number) => Array.from({ length: n }, () => join(frame(-20), frame(-20), frame(-20), frame(-70)));
+    expect(speechGate(join(...threes(4)), -55).pass).toBe(false);
+    expect(speechGate(join(...threes(3), frame(-20), frame(-20), frame(-20), frame(-20)), -55).pass).toBe(true);
   });
 
   it('measures the room as the quietest tenth of what it heard last, speech included, starting from a quiet room', () => {
@@ -80,6 +84,10 @@ describe('the speech gate', () => {
     // Speech with its pauses: the pauses are the room. One click of silence quieter still is not.
     for (let i = 0; i < 30; i++) floor.add(i === 0 ? -90 : i % 10 < 3 ? -60 : -20);
     expect(floor.db).toBe(-60);
+    // The tenth, not the quietest nor the fifth: 30 levels a decibel apart.
+    const spread = new NoiseFloor(30);
+    for (let i = 0; i < 30; i++) spread.add(-100 + i);
+    expect(spread.db).toBe(-98);
     // A fan, all the time, is its own floor; and what was heard before the last 30 frames no longer counts.
     for (let i = 0; i < 30; i++) floor.add(-30 + (i % 3));
     expect(floor.db).toBe(-30);
@@ -114,11 +122,14 @@ describe('what Whisper writes that is kept', () => {
       'Subtitles by default should be on.',
       'Put (human resources) in the menu.',
       'Add a (background) image.',
-      'Show *all* products.'
+      'Show *all* products.',
+      'Add a sign that says (no talking).',
+      'Add the label (door 2 opens).'
     ])
       expect(cleanTranscript(said, 2000, 3000), said).toBe(said);
     for (const [caption, left] of [
       ['(soft music playing) Make the hero bigger.', 'Make the hero bigger.'],
+      ['♫ ♬ Make it blue. ♪', 'Make it blue.'],
       ['(dog barking)', ''],
       ['(speaking foreign language)', ''],
       ['*clears throat* Add a button.', '*clears throat* Add a button.']
@@ -131,6 +142,7 @@ describe('what Whisper writes that is kept', () => {
     expect(cleanTranscript('Thank you.', 300, 900)).toBe('');
     expect(cleanTranscript('Thank you.', 383, 900)).toBe('');
     expect(cleanTranscript('Thank you.', 384, 900)).toBe('Thank you.');
+    expect(cleanTranscript('Goodbye.', 300, 900)).toBe('');
     expect(cleanTranscript('you', 352, 600)).toBe('');
     // A real, short "thanks" (about half a second of speech) is kept.
     expect(cleanTranscript('Thanks.', 448, 600)).toBe('Thanks.');
@@ -347,6 +359,42 @@ describe('a dictation session', () => {
     }
   });
 
+  it('decodes a split stretch alone, without waiting, once what carries on from it can no longer fit beside it', async () => {
+    const { sherpa, made } = fakeSherpa();
+    const engine = new DictationEngine(sherpa, () => {});
+    start(engine, 1);
+    // 8.6 s more after the split at 20 s: past 27 s together, so the first 20 s goes as soon as that is sure.
+    feed(engine, 1, speech(28_500));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(made.decoded).toEqual([625 * 512]);
+    await engine.finish(1);
+    expect(made.decoded).toHaveLength(2);
+  });
+
+  it('decodes a split stretch apart from speech that starts after a pause, however short', async () => {
+    const { sherpa, made } = fakeSherpa();
+    const engine = new DictationEngine(sherpa, () => {});
+    start(engine, 1);
+    // Speech pausing as it is split at 20 s, for 160 ms (5 frames), then more.
+    feed(engine, 1, join(speech(20_000), tone(40, -80), speech(1000), tone(600, -80)));
+    await engine.finish(1);
+    expect(made.decoded[0]).toBe(625 * 512);
+    expect(made.decoded).toHaveLength(2);
+  });
+
+  it('decodes a split stretch and what carried on from it each alone when Whisper’s words for the two together are refused', async () => {
+    // Whisper loops on the two together (as it can): each part's words are kept instead.
+    const { sherpa, made } = fakeSherpa({ text: (samples) => (samples.length > 20.5 * RATE ? 'okay okay okay okay okay' : 'Part.') });
+    const events: DictationEvent[] = [];
+    const engine = new DictationEngine(sherpa, (e) => events.push(e));
+    start(engine, 1);
+    feed(engine, 1, join(speech(23_000), tone(600, -80)));
+    await engine.finish(1);
+    expect(made.decoded).toHaveLength(3);
+    expect(made.decoded[1]).toBe(625 * 512);
+    expect(events.filter((e) => e.type === 'text').map((e) => (e as { text: string }).text)).toEqual(['Part.', 'Part.']);
+  });
+
   it('decodes a split stretch alone, without waiting for Stop, once the pause after it is too long to carry on from', async () => {
     const { sherpa, made } = fakeSherpa();
     const engine = new DictationEngine(sherpa, () => {});
@@ -413,10 +461,19 @@ describe('a dictation session', () => {
     engine.start({ session: 4, tier: 'best', language: 'fr', paths: { ...PATHS, encoder: '/b/enc', decoder: '/b/dec' }, threads: 2 });
     expect(made.recognizers).toHaveLength(3);
     expect(made.recognizers[2]).toMatchObject({ modelConfig: { whisper: { encoder: '/b/enc', decoder: '/b/dec', language: 'fr' } } });
-    // The same files with more threads.
+    // The same files with more threads, or other tokens.
     engine.discard(4);
     engine.start({ session: 5, tier: 'best', language: 'fr', paths: { ...PATHS, encoder: '/b/enc', decoder: '/b/dec' }, threads: 3 });
     expect(made.recognizers).toHaveLength(4);
+    engine.discard(5);
+    engine.start({
+      session: 6,
+      tier: 'best',
+      language: 'fr',
+      paths: { ...PATHS, encoder: '/b/enc', decoder: '/b/dec', tokens: '/b/tok' },
+      threads: 3
+    });
+    expect(made.recognizers).toHaveLength(5);
   });
 
   it('ends a session it cannot load the model for, saying why', () => {

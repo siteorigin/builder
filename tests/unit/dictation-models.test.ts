@@ -22,7 +22,7 @@ interface Served {
   wrong?: Buffer;
   status?: number;
   /** Answer a Range request with a Content-Range that starts somewhere else, or names another size. */
-  badRange?: 'start' | 'size';
+  badRange?: 'start' | 'end' | 'size';
 }
 
 let server: Server;
@@ -50,8 +50,10 @@ beforeEach(async () => {
         ? {
             'content-range':
               s.badRange === 'size'
-                ? `bytes ${start}-${body.length + 9}/${body.length + 10}`
-                : `bytes ${start + (s.badRange ? 1 : 0)}-${body.length - 1}/${body.length}`
+                ? `bytes ${start}-${body.length - 1}/${body.length + 10}`
+                : s.badRange === 'end'
+                  ? `bytes ${start}-${body.length}/${body.length}`
+                  : `bytes ${start + (s.badRange ? 1 : 0)}-${body.length - 1}/${body.length}`
           }
         : {})
     });
@@ -230,7 +232,7 @@ describe('downloading a tier', () => {
   });
 
   it('starts a file again on the next try when the server resumes it from the wrong place, or as another file', async () => {
-    for (const badRange of ['start', 'size'] as const) {
+    for (const badRange of ['start', 'end', 'size'] as const) {
       const { files, a, A } = twoFiles();
       rmSync(join(root, 'fast'), { recursive: true, force: true });
       mkdirSync(join(root, 'fast'), { recursive: true });
