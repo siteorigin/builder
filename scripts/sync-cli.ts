@@ -55,9 +55,33 @@ export function syncPacks(dir = resolve(root, 'resources', 'packs')): ThemePack[
 }
 
 /** The script's text. */
-export async function buildSyncCli(): Promise<string> {
+export function buildSyncCli(): Promise<string> {
+  return bundleNodeScript('the sync script', 'src/main/sources/standalone-entry.ts', SYNC_CLI_BANNER, {
+    __SYNC_PACKS__: JSON.stringify(syncPacks())
+  });
+}
+
+/** What the project CLI's first lines say. */
+export const PROJECT_CLI_BANNER = [
+  '#!/usr/bin/env node',
+  '// SiteOrigin Builder project CLI: node siteorigin.mjs help',
+  '// SiteOrigin Builder is licensed under the Apache License 2.0. The notices of the packages bundled in it are at the end.'
+].join('\n');
+
+/**
+ * The project CLI (#4576, src/main/project-cli), as one ES module that needs only Node, with the shipped theme releases
+ * built in as the sync script has them: the main process's build ships it beside the app as `siteorigin.mjs`.
+ */
+export function buildProjectCli(): Promise<string> {
+  return bundleNodeScript('the project CLI', 'src/main/project-cli/entry.ts', PROJECT_CLI_BANNER, {
+    __CLI_PACKS__: JSON.stringify(syncPacks())
+  });
+}
+
+/** `entry` and everything it imports in one ES module for Node, with each bundled package's licence at its end. */
+async function bundleNodeScript(what: string, entry: string, banner: string, define: Record<string, string>): Promise<string> {
   const out = await build({
-    entryPoints: [resolve(root, 'src/main/sources/standalone-entry.ts')],
+    entryPoints: [resolve(root, entry)],
     bundle: true,
     platform: 'node',
     format: 'esm',
@@ -65,9 +89,11 @@ export async function buildSyncCli(): Promise<string> {
     minify: true,
     write: false,
     tsconfig: resolve(root, 'tsconfig.node.json'),
-    // Nothing of the app's own build is read by the sync: a commit stamp, say, is never there.
-    define: { __BUILD_COMMIT__: '""', __BUILD_DATE__: '""', __SYNC_PACKS__: JSON.stringify(syncPacks()) },
-    banner: { js: SYNC_CLI_BANNER },
+    // Nothing of the app's own build is read by the script: a commit stamp, say, is never there.
+    define: { __BUILD_COMMIT__: '""', __BUILD_DATE__: '""', ...define },
+    // Electron is never there to import: a module that reaches for it is left out, and named by the check below.
+    external: ['electron'],
+    banner: { js: banner },
     legalComments: 'none',
     metafile: true,
     logLevel: 'silent'
@@ -76,7 +102,7 @@ export async function buildSyncCli(): Promise<string> {
   const foreign = Object.values(out.metafile.outputs).flatMap((o) =>
     o.imports.filter((i) => i.external && !i.path.startsWith('node:')).map((i) => i.path)
   );
-  if (foreign.length) throw new Error(`The sync script would import ${[...new Set(foreign)].join(', ')}.`);
+  if (foreign.length) throw new Error(`${what[0].toUpperCase()}${what.slice(1)} would import ${[...new Set(foreign)].join(', ')}.`);
   // Each bundled package's own licence travels with the copy of it here.
   const packages = [
     ...new Set(Object.keys(out.metafile.inputs).flatMap((p) => /(?:^|\/)node_modules\/((?:@[^/]+\/)?[^/]+)\//.exec(p)?.[1] ?? []))
@@ -84,7 +110,7 @@ export async function buildSyncCli(): Promise<string> {
   const notices = packages.map((name) => {
     const dir = join(root, 'node_modules', name);
     const file = ['LICENSE', 'LICENSE.md', 'LICENSE.txt', 'license'].map((f) => join(dir, f)).find((f) => existsSync(f));
-    if (!file) throw new Error(`${name} is bundled in the sync script but has no licence file.`);
+    if (!file) throw new Error(`${name} is bundled in ${what} but has no licence file.`);
     const { version } = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as { version: string };
     return `${name} ${version}\n\n${readFileSync(file, 'utf8').trim()}`;
   });

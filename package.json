@@ -14,6 +14,7 @@
     "pack:sopack": "tsx --tsconfig tsconfig.node.json scripts/packs/sopack.ts",
     "fonts:library": "tsx --tsconfig tsconfig.node.json scripts/font-library.ts",
     "start": "install-electron && electron-vite preview",
+    "cli": "tsx --tsconfig tsconfig.node.json scripts/siteorigin.ts",
     "typecheck": "node scripts/typecheck.mjs",
     "typecheck:changed": "npm run typecheck",
     "test": "node scripts/test-unit.mjs",

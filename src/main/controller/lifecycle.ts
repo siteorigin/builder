@@ -71,6 +71,7 @@ import {
   writeExportedSources
 } from '../export';
 import { LOCAL_DIR, NO_LOCK, ProjectLockedError, ProjectSession, ThemeUnavailableError, type AiTurnCommitted } from '../project/session';
+import { cliChangeCutShort } from '../project-cli/transaction';
 import { written } from '../project/save-error';
 import {
   couldNotRead,
@@ -2867,6 +2868,11 @@ export class ProjectLifecycle {
     if (calledOff) return;
     if (!lease) return skip('it has a lock (it is open in another app, or one was left behind)');
     warm.lease = lease;
+    // A project CLI change (#4576) begun after the checks above, and cut short before the lease took the lock, is seen
+    // now that nothing else can write: its files are not the project's to serve.
+    if (await cliChangeCutShort(dir)) return skip('a change made with the siteorigin CLI is to be put back');
+    // Called off while that was looked at: it holds the lease, so it is ended here, and nothing more is started for it.
+    if (!live()) return void this.endWarm(warm);
     lease.once('lock-lost', warm.lost);
     // An unlock from another app is noticed within a moment, not at the lease's next heartbeat.
     warm.watch = setInterval(() => void lease.lockReadsMine().then((mine) => !mine && warm.lost()), WARM_WATCH_MS);

@@ -18,6 +18,8 @@ files:
 # The media worker's image library loads native code, which cannot be loaded from inside the archive. So does the
 # dictation engine (#4535): sherpa-onnx's module and the ONNX Runtime libraries beside it, which it finds there.
 asarUnpack:
+  # The project CLI (#4576) is run by Node, which cannot read inside the archive.
+  - "out/main/siteorigin.mjs"
   - "**/node_modules/sharp/**/*"
   - "**/node_modules/@img/**/*"
   - "**/node_modules/sherpa-onnx-*/**/*"

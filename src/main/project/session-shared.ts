@@ -144,9 +144,7 @@ export class GuardRefusal extends Error {
 }
 
 /** A project code component with no file (#1540), as Project health and the export say it. */
-export function missingCodeMessage(name: string, path: string): string {
-  return `The code component “${name}” has no file at ${path}: it was moved or deleted outside SiteOrigin Builder. Put the file back, or remove the component and its placements.`;
-}
+export { missingCodeMessage } from './missing-code';
 
 /** What each code definition's source says of browser-only objects touched while its page renders (see browserGlobalLine), worked out once per definition. */
 const browserGlobalLines = new WeakMap<ComponentDefinition, number | null>();

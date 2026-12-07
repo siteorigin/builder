@@ -13,7 +13,7 @@
 // overrides the executable.
 import assert from 'node:assert/strict';
 import { _electron as electron } from 'playwright';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { BUNDLED_PACKS } from '../../src/catalogue/pack.ts';
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -535,6 +535,52 @@ console.log(JSON.stringify([typeof vite.createServer, compile('<h1>Hi</h1>', { g
   );
   console.log('create', JSON.stringify(r), Date.now() - t0, 'ms');
   assert.ok(r.ok, `the packaged app creates a project: ${JSON.stringify(r)}\n${progress.join('\n')}`);
+  {
+    // The project CLI (#4576) ships unpacked from the archive, and runs with plain Node (this test's own: the app's PATH
+    // has none) on the project the app has open: reads and dry runs take no lock and write nothing.
+    const cliPath = join(resources, 'app.asar.unpacked', 'out', 'main', 'siteorigin.mjs');
+    assert.ok(existsSync(cliPath), `the project CLI is unpacked at ${cliPath}`);
+    const { dir: projectDir, state } = await win.evaluate(() => window.builder.project.snapshot());
+    const siteorigin = (...argv) => {
+      const run = spawnSync(process.execPath, [cliPath, ...argv], { encoding: 'utf8', env: { PATH: env.PATH }, timeout: 60000 });
+      assert.equal(run.status, 0, `siteorigin ${argv.join(' ')} exits 0: ${run.stderr}${run.stdout.slice(0, 2000)}`);
+      assert.equal(run.stderr, '', `siteorigin ${argv.join(' ')} writes nothing to stderr`);
+      return run.stdout;
+    };
+    const help = siteorigin('help');
+    assert.match(help, /^Usage: siteorigin /, 'the CLI prints its usage');
+    assert.match(help, /\bdoctor\b/, 'its usage lists doctor');
+    const schema = JSON.parse(siteorigin('schema', '--json'));
+    assert.equal(schema.schemaVersion, 1);
+    assert.ok(schema.ok && schema.result.operations.includes('site.update'), 'schema lists the operations');
+    const doctor = JSON.parse(siteorigin('doctor', '--json', '--project', projectDir));
+    assert.deepEqual(
+      [doctor.command, doctor.ok, doctor.error, doctor.result.counts.error],
+      ['doctor', true, null, 0],
+      `doctor finds the new project sound: ${JSON.stringify(doctor.diagnostics)}`
+    );
+    assert.deepEqual(
+      [doctor.result.projectId, doctor.result.name, doctor.result.themeId],
+      [state.manifest.projectId, state.site.name, state.site.themeId],
+      'doctor reads the project the app has open'
+    );
+    const watched = ['siteorigin/site.json', join('.siteorigin', 'lock.json')];
+    const bytes = () => watched.map((p) => readFileSync(join(projectDir, p), 'utf8'));
+    const was = bytes();
+    const plan = JSON.parse(siteorigin('site', 'update', '--name', 'Packaged CLI dry run', '--json', '--project', projectDir));
+    assert.deepEqual(
+      [plan.command, plan.ok, plan.dryRun, plan.result.status, plan.result.requiresYes],
+      ['site.update', true, true, 'planned', false],
+      'a write without --apply is planned'
+    );
+    assert.ok(
+      plan.result.files.some((f) => f.path === 'siteorigin/site.json' && f.change === 'update'),
+      `the plan updates site.json: ${JSON.stringify(plan.result.files)}`
+    );
+    assert.deepEqual(bytes(), was, 'the plan writes nothing, and leaves the lock as the app holds it');
+    assert.ok(!existsSync(join(projectDir, '.siteorigin', 'cli-journal')), 'the plan journals nothing');
+    console.log('project CLI', 'help, schema, doctor and a plan ran with plain Node');
+  }
   {
     const frame = await (await win.waitForSelector('.frame-box iframe', { timeout: 120000 })).contentFrame();
     await frame.waitForSelector('h1', { timeout: 120000 });
