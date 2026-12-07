@@ -416,7 +416,7 @@ describe.skipIf(!browserInstalled)('the SEO view of a large site (#4304)', { tim
     const filter = (query: string) => ({ query, scope: 'all', workspaceKey: 'w' });
     await scroll(LIST, 'half');
     await expect.poll(() => middleShown(LIST)).toBe(true);
-    // Hidden, then another panel chosen: the hidden list is drawn once with the new filter, where it cannot scroll.
+    // Filtered while hidden: the list starts again once it shows.
     await hide(true);
     await set({ leftTab: 'layers', seoFilter: filter('post ') });
     await set({ leftTab: 'seo' });
