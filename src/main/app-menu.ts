@@ -338,12 +338,31 @@ export function appMenuTemplate(
     {
       label: 'File',
       submenu: [
-        { id: 'new-project', label: 'New Project…', accelerator: 'CmdOrCtrl+Shift+N', enabled: offered['new-project'], click: send('new-project') },
-        { id: 'open-project', label: 'Open Project…', accelerator: 'CmdOrCtrl+O', enabled: offered['open-project'], click: send('open-project') },
+        {
+          id: 'new-project',
+          label: 'New Project…',
+          accelerator: 'CmdOrCtrl+Shift+N',
+          enabled: offered['new-project'],
+          click: send('new-project')
+        },
+        {
+          id: 'open-project',
+          label: 'Open Project…',
+          accelerator: 'CmdOrCtrl+O',
+          enabled: offered['open-project'],
+          click: send('open-project')
+        },
         // Open Project's picker takes a file or ZIP file here; a project folder has its own.
         ...(isMac
           ? []
-          : [{ id: 'open-project-folder', label: 'Open Project Folder…', enabled: offered['open-project-folder'], click: send('open-project-folder') }]),
+          : [
+              {
+                id: 'open-project-folder',
+                label: 'Open Project Folder…',
+                enabled: offered['open-project-folder'],
+                click: send('open-project-folder')
+              }
+            ]),
         { type: 'separator' },
         { id: 'join-live', label: 'Join Live Session…', enabled: offered['join-live'], click: send('join-live') },
         { type: 'separator' },

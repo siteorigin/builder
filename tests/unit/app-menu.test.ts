@@ -495,7 +495,12 @@ describe('the menu while a dialog is open (#4119)', () => {
   });
 
   it('gives the main process’s in-place update the same View items as the template, in every state', () => {
-    const views = [null, shown, { ...shown, mode: 'other' as const }, { sidebar: false, rightPanel: true, ai: false, mode: 'preview' as const }];
+    const views = [
+      null,
+      shown,
+      { ...shown, mode: 'other' as const },
+      { sidebar: false, rightPanel: true, ai: false, mode: 'preview' as const }
+    ];
     for (const p of PLATFORMS)
       for (const view of views)
         for (const guestRole of [null, 'viewer', 'collaborator'] as const)

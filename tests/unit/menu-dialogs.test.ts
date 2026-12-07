@@ -15,11 +15,7 @@ let handleShortcut: (key: string, mod: boolean, shift: boolean) => boolean;
 let getState: () => { modal: unknown; toasts: { text: string; kind: string }[] };
 let setState: (patch: Record<string, unknown>) => void;
 let openDialogs: unknown[];
-let followDialogsForMenu: (
-  send: (open: boolean) => void,
-  watch: (fn: () => void) => () => void,
-  isOpen: () => boolean
-) => () => void;
+let followDialogsForMenu: (send: (open: boolean) => void, watch: (fn: () => void) => () => void, isOpen: () => boolean) => () => void;
 let refusedUnderDialog: () => boolean;
 let CLOSE_DIALOG_FIRST: string;
 
