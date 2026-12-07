@@ -5908,7 +5908,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       expect(await place('HOST_KEY')).toBe('host');
       expect(await place('LOCAL_KEY')).toBe('local');
       expect(await row('HOST_KEY').textContent()).toContain('Set on Netlify');
-      expect(await row('LOCAL_KEY').textContent()).toContain('Not on Netlify yet · in .env');
+      expect(await row('LOCAL_KEY').textContent()).toContain('Not on Netlify yet and in .env');
       expect(await row('MISSING_A').textContent()).toContain('Not set anywhere');
       // Asked only which are set: nothing is sent to the host until the author says so.
       expect(await envCalls()).toEqual([]);

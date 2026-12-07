@@ -744,7 +744,7 @@ function EnvPlaceLine({ place, host, also }: { place: EnvPlace; host: string; al
       {place === 'host' ? <CircleCheck aria-hidden /> : <TriangleAlert aria-hidden />}
       <span>
         {envPlaceText(place, host)}
-        {also && <span className="faint"> · {also}</span>}
+        {also && <span className="faint"> and {also}</span>}
       </span>
     </span>
   );
@@ -948,7 +948,7 @@ function EnvRow({
           <EnvPlaceLine
             place={place}
             host={env.host}
-            also={place === 'host' && variable.local ? 'also in .env' : place === 'local' ? 'in .env' : undefined}
+            also={place === 'host' && variable.local ? 'in .env' : place === 'local' ? 'in .env' : undefined}
           />
         </div>
         {!editing && (
