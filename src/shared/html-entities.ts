@@ -1,5 +1,5 @@
 /** HTML character references, read as a browser reads them, for the post import and the writer's Markdown paste. */
-import { replaceInPieces } from './replace-in-pieces';
+import { replaceInPieces, SHORT } from './replace-in-pieces';
 
 /** HTML's names for U+00A0 to U+00FF, in order. */
 const LATIN1 =
@@ -68,8 +68,7 @@ const REFERENCE = /&(#[xX][0-9a-fA-F]{1,8}|#[0-9]{1,10}|[A-Za-z][A-Za-z0-9]{1,31
  */
 export function decodeEntities(s: string, strict = false): string {
   if (!s.includes('&')) return s;
-  // In pieces: a whole page of references, read on a task thread, would otherwise take more memory than it has.
-  return replaceInPieces(s, REFERENCE, ([whole, ref]) => {
+  const read = (whole: string, ref: string): string => {
     if (strict && !whole.endsWith(';')) return whole;
     if (ref[0] === '#') {
       const n = ref[1] === 'x' || ref[1] === 'X' ? parseInt(ref.slice(2), 16) : parseInt(ref.slice(1), 10);
@@ -78,5 +77,7 @@ export function decodeEntities(s: string, strict = false): string {
     // A name only counts with its semicolon, except the oldest few that browsers read without one.
     if (!whole.endsWith(';') && (strict || !['amp', 'lt', 'gt', 'quot', 'nbsp', 'copy', 'reg'].includes(ref))) return whole;
     return Object.hasOwn(NAMED, ref) ? String.fromCodePoint(NAMED[ref]) : whole;
-  });
+  };
+  // Long text in pieces: a whole page of references, read on a task thread, would otherwise take more memory than it has.
+  return s.length <= SHORT ? s.replace(REFERENCE, read) : replaceInPieces(s, REFERENCE, ([whole, ref]) => read(whole, ref));
 }

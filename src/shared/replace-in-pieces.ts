@@ -6,7 +6,12 @@
  * matches (a hostile page of "< < < …" or "&amp;&amp;…") would take many times the memory of its characters: more than
  * a task thread of the main process is given (main/thread-pool.ts). Here each match is let go as soon as it is used.
  */
+/** Text this long or shorter is replaced by the engine itself: at worst a few thousand joins. */
+export const SHORT = 64 * 1024;
+
 export function replaceInPieces(text: string, pattern: RegExp, by: string | ((match: RegExpExecArray) => string)): string {
+  // Short text has few joins to hold, and the engine's own replacement is quicker.
+  if (text.length <= SHORT && typeof by === 'string') return text.replace(pattern, by.includes('$') ? () => by : by);
   const joined: string[] = [];
   let pieces: string[] = [];
   let at = 0;

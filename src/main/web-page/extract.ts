@@ -113,6 +113,16 @@ interface Open {
   nav?: boolean;
 }
 
+/**
+ * Whether a link's rel lists each kind, as one of its words: tested in place rather than split, since a rel can be as
+ * long as the page, and a page-long list of words split at once takes more memory than a task thread has.
+ */
+const REL = {
+  canonical: /(?:^|\s)canonical(?=\s|$)/,
+  stylesheet: /(?:^|\s)stylesheet(?=\s|$)/,
+  preload: /(?:^|\s)preload(?=\s|$)/
+};
+
 /** The first address a srcset names. */
 const firstOfSet = (set: string | undefined): string => set?.trim().split(/\s+/, 1)[0].replace(/,$/, '') ?? '';
 
@@ -360,14 +370,14 @@ export function extractWebPage(html: string, address: string): WebPageContent {
       )
         out.openGraph[key] = /(?:image|url|video|audio)$/.test(key) ? resolve(content) || content : content;
     } else if (tag === 'link') {
-      const rel = attr('rel').toLowerCase().split(/\s+/);
+      const rel = attr('rel').toLowerCase();
       const href = resolve(attr('href'));
-      if (rel.includes('canonical')) out.canonical ||= href;
-      else if (rel.includes('stylesheet')) {
+      if (REL.canonical.test(rel)) out.canonical ||= href;
+      else if (REL.stylesheet.test(rel)) {
         if (once(seen.sheet, href)) out.stylesheets.push(href);
         if (/\/\/(fonts\.googleapis\.com|fonts\.bunny\.net|use\.typekit\.net|p\.typekit\.net|api\.fontshare\.com)\//i.test(href))
           font(href);
-      } else if (rel.includes('preload') && attr('as').toLowerCase() === 'font') font(href);
+      } else if (REL.preload.test(rel) && attr('as').toLowerCase() === 'font') font(href);
     } else if (tag === 'img') {
       // A picture that loads as it is scrolled to keeps its own address aside, with a placeholder in src.
       const candidates = [
