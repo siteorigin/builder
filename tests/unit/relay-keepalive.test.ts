@@ -57,12 +57,10 @@ describe('the keepalive', () => {
     // Her socket stays open, but nothing more comes from it.
     expect((await ann.guest.closed(SILENCE_MS * 5)).code).toBe(LIVE_CLOSE_CODES.UNRESPONSIVE);
     // The host hears she is away, not gone.
-    for (;;) {
-      const { participants } = await room.host.next('room:roster');
-      const her = participants.find((p) => p.guestId === ann.guestId);
-      expect(her).toMatchObject({ status: 'admitted' });
-      if (her?.status === 'admitted' && !her.connected) break;
-    }
+    let her;
+    do her = (await room.host.next('room:roster')).participants.find((p) => p.guestId === ann.guestId);
+    while (her?.status !== 'admitted' || her.connected);
+    expect(her).toMatchObject({ status: 'admitted', connected: false });
     const back = await relay.socket<'relay-to-guest', 'guest-to-relay'>(`/s/${room.roomId}/ws`);
     back.send('guest-to-relay', { type: 'guest:join', version: LIVE_PROTOCOL_VERSION, displayName: 'Ann', resumeToken: ann.resumeToken });
     expect(await back.next('guest:status')).toMatchObject({ status: 'admitted', guestId: ann.guestId, role: 'collaborator' });

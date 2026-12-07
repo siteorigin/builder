@@ -29,7 +29,7 @@ describe('opening a room', () => {
     const before = Date.now();
     const { ready, host } = await openRoom(relay, { duration: '30m' });
     expect(ready.roomId).toMatch(ROOM_ID_RE);
-    expect(ready.version).toBe(3);
+    expect(ready.version).toBe(LIVE_PROTOCOL_VERSION);
     expect(ready.locked).toBe(false);
     // How long the room waits for its host after a drop: the relay's setting (1.5 s here), which the host tries for.
     expect(ready.hostGraceMs).toBe(1500);

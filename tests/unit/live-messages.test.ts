@@ -560,7 +560,7 @@ describe('refused frames', () => {
   });
 
   it('use the current protocol version, valid IDs and real times', () => {
-    for (const version of [2, 4])
+    for (const version of [LIVE_PROTOCOL_VERSION - 1, LIVE_PROTOCOL_VERSION + 1])
       expect(refused('guest-to-relay', { type: 'guest:join', version, displayName: 'Sam' })).toMatchObject({
         code: 'INVALID',
         path: 'version'
