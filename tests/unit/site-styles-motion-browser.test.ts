@@ -333,6 +333,8 @@ describe.skipIf(!browserInstalled)('Site styles’ Motion (#3507)', { timeout: 6
 
   it('lists the site’s own motion in Review, beside the styles Reset all puts back (#3510)', async () => {
     await show(onTheme('foundation', { entrance: 'none', speed: 'brisk' }));
+    // Review is on Basics, with the theme.
+    await page.locator('#site-styles-tab-tok-basics').click();
     const changes = page.locator('.ss-changes');
     await expect.poll(() => changes.locator('strong').innerText()).toBe('1 changed');
     await changes.getByRole('button', { name: 'Review' }).click();

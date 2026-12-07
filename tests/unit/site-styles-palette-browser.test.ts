@@ -106,9 +106,13 @@ describe.skipIf(!browserInstalled)('Site styles shows the palette the canvas pre
           })
     );
     await page.goto(`${SITE}/`);
+    // The palettes are edited on the Colors tab.
+    await showTab(page, 'tok-color');
     await editing(page).waitFor();
     return page;
   }
+  /** Site styles shows one tab at a time: Colors for the palettes, Basics for Review. */
+  const showTab = (p: Page, id: string) => p.locator(`#site-styles-tab-${id}`).click();
   const editing = (p: Page) => p.getByRole('radiogroup', { name: 'Showing and editing' });
   /** What the panel says it shows, which palette its color rows edit, and what the canvas previews. */
   const shown = async (p: Page) => ({
@@ -149,6 +153,7 @@ describe.skipIf(!browserInstalled)('Site styles shows the palette the canvas pre
     await p.evaluate(
       `window.__sent = []; window.builder = { project: { apply: (batch) => { window.__sent.push(batch); return new Promise(() => {}); } } };`
     );
+    await showTab(p, 'tok-basics');
     await p.getByRole('button', { name: 'Review', exact: true }).click();
     await p.getByRole('button', { name: 'Reset all to Foundation' }).click();
     await expect.poll(() => p.evaluate<number>('window.__sent.length')).toBe(1);
@@ -163,6 +168,7 @@ describe.skipIf(!browserInstalled)('Site styles shows the palette the canvas pre
       { type: 'token.set', tokenId: 'color.accent', value: '#ff5a5f', scheme: 'dark' }
     ]).state;
     const p = await open('light', 'light', edited);
+    await showTab(p, 'tok-basics');
     await p.getByRole('button', { name: 'Review', exact: true }).click();
     // The note is the button's description, so it is read with it.
     const note = 'Also remakes the dark colors, including ones you changed. You can undo this.';
