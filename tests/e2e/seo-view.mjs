@@ -121,9 +121,9 @@ assert.equal(await crumbs.count(), 0, 'no path in the status bar leads to the se
 await noWindowShown('opening the view');
 
 step('the list: pages in the site’s page order, then posts by collection, drafts included');
-const groups = await panel.locator('.seo-group').evaluateAll((els) =>
+const groups = await panel.locator('.seo-list').evaluateAll((els) =>
   els.map((g) => ({
-    head: g.querySelector('.seo-group-head')?.textContent,
+    head: document.getElementById(g.getAttribute('aria-labelledby'))?.textContent,
     rows: [...g.querySelectorAll('.seo-open')].map((b) => ({
       title: b.querySelector('.seo-row-title')?.textContent,
       address: b.querySelector('.seo-row-address')?.textContent,
@@ -151,9 +151,13 @@ assert.deepEqual(groups[1].rows, [
 step('the overview: a row per page and post, drafts marked, the ones with something to fix first');
 const ovRow = (key) => overview.locator(`[data-seo-row="${key}"]`);
 const ovRows = () =>
-  overview
-    .locator('tbody .seo-ov-row')
-    .evaluateAll((els) => els.map((r) => ({ key: r.dataset.seoRow, level: r.dataset.level, draft: !!r.querySelector('th .badge') })));
+  overview.locator('tbody .seo-ov-row').evaluateAll((els) =>
+    els.map((r) => ({
+      key: r.dataset.seoRow,
+      level: r.dataset.level,
+      draft: [...r.querySelectorAll('th .badge')].some((b) => b.textContent === 'Draft')
+    }))
+  );
 const pageKeys = s0.site.pageOrder.map((id) => `page:${id}`);
 const postKeys = ['archive:posts', 'entry:posts:en_spring', 'entry:posts:en_winter'];
 let rows = await ovRows();
@@ -237,7 +241,7 @@ await eventually(async () =>
     'only the rows with something to fix'
   )
 );
-assert.equal(await liveCount.textContent(), `${toFix.length} of ${rows.length} listed`, 'the live region announces the filtered count');
+assert.equal(await liveCount.textContent(), `Showing ${toFix.length} of ${rows.length}`, 'the live region announces the filtered count');
 assert.equal(await ovRow(`page:${about.id}`).count(), 0, 'About is left out');
 // Tab from Problems only reaches table rows sequentially; open a non-first row when several have problems.
 const opening = toFix[1] ?? toFix[0];
@@ -285,7 +289,7 @@ await eventually(async () =>
 // Search and scope narrow both surfaces and survive leaving and re-entering the view with a non-first focused row.
 await filter.uncheck();
 await eventually(async () =>
-  assert.equal(await liveCount.textContent(), `All ${rows.length} listed`, 'clearing the last filter announces the restored count')
+  assert.equal(await liveCount.textContent(), `Showing all ${rows.length}`, 'clearing the last filter announces the restored count')
 );
 await scopeSelect.selectOption('collection:posts');
 const postRowKeys = await eventually(async () => {
@@ -293,7 +297,7 @@ const postRowKeys = await eventually(async () => {
   assert.ok(keys.length >= 2, `collection filter lists multiple posts: ${JSON.stringify(keys)}`);
   return keys;
 });
-assert.equal(await liveCount.textContent(), `${postRowKeys.length} of ${rows.length} listed`);
+assert.equal(await liveCount.textContent(), `Showing ${postRowKeys.length} of ${rows.length}`);
 const focusedPost = postRowKeys[1];
 await ovRow(focusedPost).locator('.seo-ov-open').focus();
 await rail('layers').click();
@@ -317,7 +321,7 @@ await eventually(async () =>
     ['entry:posts:en_spring']
   )
 );
-assert.equal(await liveCount.textContent(), `1 of ${rows.length} listed`);
+assert.equal(await liveCount.textContent(), `Showing 1 of ${rows.length}`);
 await searchInput.fill('');
 await scopeSelect.selectOption('all');
 await win.screenshot({ path: join(SHOTS, 'seo-overview.png') });
@@ -431,7 +435,7 @@ await win.keyboard.press('ArrowDown');
 await eventually(async () =>
   assert.equal(
     await panel
-      .locator('.seo-group .seo-open')
+      .locator('.seo-list .seo-open')
       .first()
       .evaluate((el) => el === document.activeElement),
     true,

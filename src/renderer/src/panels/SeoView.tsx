@@ -1,5 +1,16 @@
 import './SeoView.css';
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+  type RefObject
+} from 'react';
 import { pageDirection, pageLanguage } from '@shared/languages';
 import { ContentLanguageContext } from '../lib/content-language';
 import {
@@ -84,6 +95,7 @@ import { postAt } from '../lib/posts';
 import { savePostSeo, seoSlugKey } from '../lib/post-seo';
 import { PostSearchFields } from './PostSearchFields';
 import { Hideable, useShownValue } from '../lib/hideable';
+import { WindowedRows, type RowBlock, type RowShape, type WindowedRowsApi } from '../components/WindowedRows';
 
 /** True while the Close button shows its words (a narrow bar drops them to an icon), so a tooltip would repeat them. */
 const wordsShow = (el: HTMLElement) => (el.querySelector('.seo-leave-words')?.getBoundingClientRect().width ?? 0) > 1;
@@ -92,7 +104,7 @@ const wordsShow = (el: HTMLElement) => (el.querySelector('.seo-leave-words')?.ge
  * The SEO view's list (#700), in the sidebar: every page of the site in its page order, then each collection's entries
  * in the collection's order, drafts included. Choosing one makes it the view's document; nothing on the canvas changes.
  * The list is one stop in the Tab order: the chosen row (else the first), and the arrow keys, Home and End move between
- * rows across the groups.
+ * rows across the groups. Only the rows in and near the panel's view are in the page (#4304).
  */
 export function SeoPanel() {
   const snap = useStore((s) => s.snapshot);
@@ -112,6 +124,7 @@ export function SeoPanel() {
   const levels = new Map(rows.map((r) => [r.key, r.level]));
   const toFix = rows.filter((r) => r.level === 'warning').length;
   const listRef = useRef<HTMLDivElement>(null);
+  const rowsApi = useRef<WindowedRowsApi | null>(null);
   const chosen = subject ? seoSubjectKey(subject) : OVERVIEW_KEY;
   const keys = [OVERVIEW_KEY, ...listed.flatMap((g) => g.documents.map((d) => d.key))];
   // The row last focused while it is still listed, else the chosen one, else the first.
@@ -123,6 +136,7 @@ export function SeoPanel() {
     const n = e.key === 'ArrowDown' ? i + 1 : e.key === 'ArrowUp' ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? keys.length - 1 : null;
     if (n === null || n < 0 || n >= keys.length) return;
     e.preventDefault();
+    rowsApi.current?.reveal(keys[n]);
     listRef.current?.querySelector<HTMLElement>(`[data-seo="${CSS.escape(keys[n])}"]`)?.focus();
   };
   // The chosen document's row is brought into view when another panel opens the view on it, without taking focus.
@@ -131,12 +145,41 @@ export function SeoPanel() {
     listRef.current.querySelector<HTMLElement>(`[data-seo="${CSS.escape(chosen)}"]`)?.scrollIntoView({ block: 'nearest' });
   }, [chosen]);
   if (!state) return null;
-  return (
-    <div className="seo-panel">
-      <div className="panel-head">
-        <h3>SEO</h3>
-      </div>
-      <div className="panel-body" ref={listRef} onKeyDown={onKey}>
+  const documentRow = ({ d, place, of }: SeoListRow) => (
+    <div
+      role="listitem"
+      data-row={d.key}
+      aria-posinset={place}
+      aria-setsize={of}
+      className={`seo-row${d.key === chosen ? ' current' : ''}`}
+    >
+      <Tooltip label={d.title} state={d.address} skip={untruncated}>
+        <button
+          className="seo-open"
+          data-seo={d.key}
+          tabIndex={d.key === stop ? 0 : -1}
+          aria-current={d.key === chosen || undefined}
+          onFocus={() => setFocused(d.key)}
+          onClick={() => setState({ seoSubject: d.subject })}
+        >
+          <span className="seo-row-title">
+            {d.home && <House role="img" aria-label="Home page" />}
+            <span className="ellipsis">{d.title}</span>
+          </span>
+          <span className="seo-row-meta">
+            <span className="seo-row-address ellipsis">{d.address}</span>
+            {d.subject.kind === 'archive' && <span className="badge">{d.archiveKind}</span>}
+            {d.draft && <span className="badge">Draft</span>}
+            <LevelMark level={levels.get(d.key)} draft={d.draft} />
+          </span>
+        </button>
+      </Tooltip>
+    </div>
+  );
+  const blocks: RowBlock<SeoListRow>[] = [
+    {
+      key: 'overview',
+      node: (
         <div className={`seo-row seo-row-overview${chosen === OVERVIEW_KEY ? ' current' : ''}`}>
           <button
             className="seo-open"
@@ -156,49 +199,45 @@ export function SeoPanel() {
             </span>
           </button>
         </div>
-        {filtering && !found && <p className="seo-note">No {noun.one} matches.</p>}
-        {listed.map((g) => (
-          <section key={g.id} className="seo-group" aria-labelledby={`seo-group-${g.id}`}>
-            <h4 id={`seo-group-${g.id}`} className="seo-group-head">
-              {g.label}
-            </h4>
-            {g.documents.length ? (
-              <ul className="seo-list" aria-labelledby={`seo-group-${g.id}`}>
-                {g.documents.map((d) => (
-                  <li key={d.key} className={`seo-row${d.key === chosen ? ' current' : ''}`}>
-                    <Tooltip label={d.title} state={d.address} skip={untruncated}>
-                      <button
-                        className="seo-open"
-                        data-seo={d.key}
-                        tabIndex={d.key === stop ? 0 : -1}
-                        aria-current={d.key === chosen || undefined}
-                        onFocus={() => setFocused(d.key)}
-                        onClick={() => setState({ seoSubject: d.subject })}
-                      >
-                        <span className="seo-row-title">
-                          {d.home && <House role="img" aria-label="Home page" />}
-                          <span className="ellipsis">{d.title}</span>
-                        </span>
-                        <span className="seo-row-meta">
-                          <span className="seo-row-address ellipsis">{d.address}</span>
-                          {d.subject.kind === 'archive' && <span className="badge">{d.archiveKind}</span>}
-                          {d.draft && <span className="badge">Draft</span>}
-                          <LevelMark level={levels.get(d.key)} draft={d.draft} />
-                        </span>
-                      </button>
-                    </Tooltip>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="seo-note">The site has no pages yet.</p>
-            )}
-          </section>
-        ))}
+      )
+    }
+  ];
+  if (filtering && !found) blocks.push({ key: 'none', node: <p className="seo-note">No {noun.one} matches.</p> });
+  for (const g of listed) {
+    const id = `seo-group-${g.id}`;
+    blocks.push({
+      key: `head:${g.id}`,
+      node: (
+        <h4 id={id} className="seo-group-head">
+          {g.label}
+        </h4>
+      )
+    });
+    blocks.push(
+      g.documents.length
+        ? {
+            key: `list:${g.id}`,
+            rows: g.documents.map((d, i) => ({ key: d.key, kind: 'document', d, place: i + 1, of: g.documents.length })),
+            props: { className: 'seo-list', role: 'list', 'aria-labelledby': id }
+          }
+        : { key: `empty:${g.id}`, node: <p className="seo-note seo-group-empty">The site has no pages yet.</p> }
+    );
+  }
+  return (
+    <div className="seo-panel">
+      <div className="panel-head">
+        <h3>SEO</h3>
+      </div>
+      <div className="panel-body" ref={listRef} onKeyDown={onKey}>
+        {/* Each group's first row stays too, so no group's list is ever empty to assistive tech. */}
+        <WindowedRows blocks={blocks} row={documentRow} keep={[stop, chosen, ...listed.map((g) => g.documents[0]?.key)]} api={rowsApi} />
       </div>
     </div>
   );
 }
+
+/** A document as the windowed sidebar list lays it out: its row, and its place in its group. */
+type SeoListRow = RowShape & { d: SeoDocument; place: number; of: number };
 
 /** The search and filter in force, and how the controls change them. The list and the overview share them. */
 function useSeoFilter() {
@@ -553,9 +592,12 @@ function SeoOverview({
   reenterTo,
   onFocusRow,
   onOpen,
-  siteLocked
+  siteLocked,
+  scroller
 }: {
   state: ProjectState;
+  /** The view's scroller, which scrolls the table: only the rows in and near it are in the page (#4304). */
+  scroller: RefObject<HTMLDivElement | null>;
   /** The site's settings are not this window's to change (read-only, a guest): its notice shows them instead. */
   siteLocked: boolean;
   problemsOnly: boolean;
@@ -613,37 +655,152 @@ function SeoOverview({
       c && c.key === key && c.where === next.where && c.title === next.title && c.description === next.description ? c : next
     );
   };
-  // Back or Escape from a document puts focus on its row while it is still listed, else on what left it out: the search,
-  // the kind or collection chosen, else Problems only (or the first row / Search if the document was deleted).
-  // Re-entering the view restores the last focused row if it still renders, without falling back to a filter control.
+  // The row the keyboard is on, and its neighbours, stay in the page wherever the table is scrolled: each row is a Tab
+  // stop, so the next one is always there to go to. So do the first and last, where Tab and Shift+Tab come in.
+  const [atRow, setAtRow] = useState<string | null>(null);
+  // The row Back or re-entering the view goes to, drawn first and then focused.
+  const [sought, setSought] = useState<{ key: string; back: boolean } | null>(null);
   useEffect(() => {
     const backKey = returnTo.current;
     const reenterKey = reenterTo.current;
     returnTo.current = null;
     reenterTo.current = null;
-    if (!ref.current) return;
-    if (backKey) {
-      const left = groups.flatMap((g) => g.documents).find((d) => d.key === backKey);
+    if (backKey) setSought({ key: backKey, back: true });
+    else if (reenterKey) setSought({ key: reenterKey, back: false });
+  }, [returnTo, reenterTo]);
+  // Back or Escape from a document puts focus on its row while it is still listed, else on what left it out: the search,
+  // the kind or collection chosen, else Problems only (or the first row / Search if the document was deleted).
+  // Re-entering the view restores the last focused row if it still renders, without falling back to a filter control.
+  useLayoutEffect(() => {
+    if (!sought || !ref.current) return;
+    const { key, back } = sought;
+    let at = ref.current.querySelector<HTMLElement>(`[data-seo-row="${CSS.escape(key)}"] .seo-ov-open`);
+    if (!at && back) {
+      const left = groups.flatMap((g) => g.documents).find((d) => d.key === key);
       const by = !left
         ? '.seo-ov-open, .seo-search input'
-        : !matching || matching.has(backKey)
+        : !matching || matching.has(key)
           ? '.seo-ov-filter input'
           : seoMatches(left, { query: filter.query, scope: 'all' })
             ? '.seo-scope'
             : '.seo-search input';
-      const at =
-        ref.current.querySelector<HTMLElement>(`[data-seo-row="${CSS.escape(backKey)}"] .seo-ov-open`) ??
-        ref.current.querySelector<HTMLElement>(by);
-      if (at) quietFocus(at);
-      at?.scrollIntoView({ block: 'nearest' });
-      return;
+      at = ref.current.querySelector<HTMLElement>(by);
     }
-    if (reenterKey) {
-      const at = ref.current.querySelector<HTMLElement>(`[data-seo-row="${CSS.escape(reenterKey)}"] .seo-ov-open`);
-      if (at) quietFocus(at);
-      at?.scrollIntoView({ block: 'nearest' });
-    }
-  }, [returnTo, reenterTo]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (at) quietFocus(at);
+    at?.scrollIntoView({ block: 'nearest' });
+  }, [sought]); // eslint-disable-line react-hooks/exhaustive-deps
+  const overviewRow = ({ r, i }: RowShape & { r: SeoOverviewRow; i: number }) => {
+    const listed = listing(r, siteNoindex(state.site));
+    const imageMissing = r.image === 'none' || r.image === 'gone';
+    // A lost sharing image is the audit's warning (#4109) whether or not search engines list the document.
+    const imageWarn = r.listed || r.findings.some((f) => f.code === 'SEO_SOCIAL_IMAGE_MISSING');
+    const summary = rowSummary(r);
+    const leadId = `${uid}-lead-${i}`;
+    const whyId = `${uid}-why-${i}`;
+    const imageNoteId = `${uid}-image-${i}`;
+    // An index is named for its collection already, and an address says which collection a post is in: the
+    // address alone, as the sidebar gives it, and the Index badge.
+    const index = r.subject.kind === 'archive' && !r.subject.term;
+    const where = r.address;
+    // The row's tooltip: whole, what the row cuts short (its address, its title, its description), nothing it shows.
+    const mine = cut?.key === r.key ? cut : null;
+    const whole =
+      [
+        mine?.where && where,
+        mine?.title && r.title.text && `Search title: ${r.title.text}`,
+        mine?.description && r.description.text && `Description: ${r.description.text}`
+      ]
+        .filter(Boolean)
+        .join('\n') || undefined;
+    // Narrow, with the Sharing image column gone, a missing image is named under the name: under the lead, which
+    // then counts it no longer, or alone for a row with no lead.
+    const imageAlone = imageMissing && !summary;
+    const imageUnder = imageMissing && !!summary && summary.cell !== 'image';
+    const imageWords = r.image === 'gone' ? 'Sharing image file missing' : 'No sharing image';
+    const describedBy = summary ? leadId : [!r.listed && whyId, imageAlone && imageNoteId].filter(Boolean).join(' ') || undefined;
+    return (
+      <tr data-row={r.key} data-seo-row={r.key} data-level={r.level} aria-rowindex={i + 2} className="seo-ov-row">
+        <th scope="row">
+          {/* The row's one action: its hit area covers the whole row (SeoView.css), so the row's highlight never promises more than it does. */}
+          {/* Opens on its own only while the row cuts something short: the name, the address, or the words. */}
+          {/* To the right of the name, over the row's own words: never over its lead, or the rows below. */}
+          <Tooltip label={r.name} state={whole} skip={rowWhole} side="right" align="start" className="seo-ov-tip">
+            <button
+              className="seo-ov-open"
+              // Its description is the address alone: the words are in their cells, and the tooltip is for the eye.
+              {...{ 'aria-description': where }}
+              // The row's diagnosis, or for one search engines can't list, why: what its one Tab stop says.
+              aria-describedby={describedBy}
+              onPointerEnter={(e) => measureCut(r.key, e.currentTarget)}
+              onFocus={(e) => {
+                measureCut(r.key, e.currentTarget);
+                setAtRow(r.key);
+                onFocusRow(r.key);
+              }}
+              onClick={() => onOpen(r)}
+            >
+              <span className="seo-ov-name">
+                {r.home && <House role="img" aria-label="Home page" />}
+                <span dir="auto">{r.name}</span>
+                {r.draft && <span className="badge">Draft</span>}
+                {index && <span className="badge">Index</span>}
+              </span>
+              <span className="seo-ov-where ellipsis">{where}</span>
+            </button>
+          </Tooltip>
+          {summary && (
+            <span className="seo-ov-lead" id={leadId}>
+              <Status tone={summary.tone}>
+                {summary.label}
+                {summary.moreNarrow === summary.more ? (
+                  summary.more && <span className="seo-ov-more"> {summary.more}</span>
+                ) : (
+                  <>
+                    <span className="seo-ov-more seo-ov-if-wide"> {summary.more}</span>
+                    {summary.moreNarrow && <span className="seo-ov-more seo-ov-if-narrow"> {summary.moreNarrow}</span>}
+                  </>
+                )}
+              </Status>
+              {/* Where the Sharing image column gives way to the words (a narrow view), a missing image is named
+                  here, in the lead's description: only one of the two counts above shows at a time. */}
+              {imageUnder && (
+                <span className="seo-ov-image-note">
+                  <Status tone={imageWarn ? 'warn' : 'note'} muted={r.listed}>
+                    {imageWords}
+                  </Status>
+                </span>
+              )}
+            </span>
+          )}
+          {imageAlone && (
+            <span className="seo-ov-image-note" id={imageNoteId}>
+              <Status tone={imageWarn ? 'warn' : 'note'}>{imageWords}</Status>
+            </span>
+          )}
+        </th>
+        <TextCell t={r.title} field="title" listed={r.listed} lead={summary?.first} />
+        <TextCell t={r.description} field="description" listed={r.listed} lead={summary?.first} />
+        {/* A status cell keeps its terse state: in ink where the row's lead already counts it, and quiet where
+            the lead is it. */}
+        <td className="seo-ov-image">
+          {imageMissing && summary?.cell !== 'image' ? (
+            <Status tone={imageWarn ? 'warn' : 'note'} muted={!!summary}>
+              {IMAGE_LABELS[r.image]}
+            </Status>
+          ) : (
+            <span className="seo-ov-status ok">{IMAGE_LABELS[r.image]}</span>
+          )}
+        </td>
+        <td>
+          <span id={whyId} className="seo-ov-why">
+            <Status tone={summary?.cell === 'engines' ? 'quiet' : listed.tone}>{listed.label}</Status>
+          </span>
+        </td>
+      </tr>
+    );
+  };
+  const held = atRow ? rows.findIndex((r) => r.key === atRow) : -1;
+  const kept = [rows[0]?.key, rows.at(-1)?.key, ...(held < 0 ? [] : [rows[held - 1]?.key, atRow, rows[held + 1]?.key]), sought?.key];
   // What holds back every row at once, said once over the table rather than in each: the site has no address yet.
   const noAddress = all.length > 0 && !publicUrl(state.site);
   return (
@@ -688,130 +845,32 @@ function SeoOverview({
           </span>
         </div>
         {rows.length ? (
-          <table className="seo-ov-table" aria-label={`Search status of every ${noun.one.replace(' or ', ' and ')}`}>
-            <thead>
-              <tr>
-                <th scope="col">{noun.one === 'page' ? 'Page' : 'Page or post'}</th>
-                <th scope="col">Search title</th>
-                <th scope="col">Description</th>
-                <th scope="col">Sharing image</th>
-                <th scope="col">Search engines</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r, i) => {
-                const listed = listing(r, siteNoindex(state.site));
-                const imageMissing = r.image === 'none' || r.image === 'gone';
-                // A lost sharing image is the audit's warning (#4109) whether or not search engines list the document.
-                const imageWarn = r.listed || r.findings.some((f) => f.code === 'SEO_SOCIAL_IMAGE_MISSING');
-                const summary = rowSummary(r);
-                const leadId = `${uid}-lead-${i}`;
-                const whyId = `${uid}-why-${i}`;
-                const imageNoteId = `${uid}-image-${i}`;
-                // An index is named for its collection already, and an address says which collection a post is in: the
-                // address alone, as the sidebar gives it, and the Index badge.
-                const index = r.subject.kind === 'archive' && !r.subject.term;
-                const where = r.address;
-                // The row's tooltip: whole, what the row cuts short (its address, its title, its description), nothing it shows.
-                const mine = cut?.key === r.key ? cut : null;
-                const whole =
-                  [
-                    mine?.where && where,
-                    mine?.title && r.title.text && `Search title: ${r.title.text}`,
-                    mine?.description && r.description.text && `Description: ${r.description.text}`
-                  ]
-                    .filter(Boolean)
-                    .join('\n') || undefined;
-                // Narrow, with the Sharing image column gone, a missing image is named under the name: under the lead, which
-                // then counts it no longer, or alone for a row with no lead.
-                const imageAlone = imageMissing && !summary;
-                const imageUnder = imageMissing && !!summary && summary.cell !== 'image';
-                const imageWords = r.image === 'gone' ? 'Sharing image file missing' : 'No sharing image';
-                const describedBy = summary
-                  ? leadId
-                  : [!r.listed && whyId, imageAlone && imageNoteId].filter(Boolean).join(' ') || undefined;
-                return (
-                  <tr key={r.key} data-seo-row={r.key} data-level={r.level} className="seo-ov-row">
-                    <th scope="row">
-                      {/* The row's one action: its hit area covers the whole row (SeoView.css), so the row's highlight never promises more than it does. */}
-                      {/* Opens on its own only while the row cuts something short: the name, the address, or the words. */}
-                      {/* To the right of the name, over the row's own words: never over its lead, or the rows below. */}
-                      <Tooltip label={r.name} state={whole} skip={rowWhole} side="right" align="start" className="seo-ov-tip">
-                        <button
-                          className="seo-ov-open"
-                          // Its description is the address alone: the words are in their cells, and the tooltip is for the eye.
-                          {...{ 'aria-description': where }}
-                          // The row's diagnosis, or for one search engines can't list, why: what its one Tab stop says.
-                          aria-describedby={describedBy}
-                          onPointerEnter={(e) => measureCut(r.key, e.currentTarget)}
-                          onFocus={(e) => {
-                            measureCut(r.key, e.currentTarget);
-                            onFocusRow(r.key);
-                          }}
-                          onClick={() => onOpen(r)}
-                        >
-                          <span className="seo-ov-name">
-                            {r.home && <House role="img" aria-label="Home page" />}
-                            <span dir="auto">{r.name}</span>
-                            {r.draft && <span className="badge">Draft</span>}
-                            {index && <span className="badge">Index</span>}
-                          </span>
-                          <span className="seo-ov-where ellipsis">{where}</span>
-                        </button>
-                      </Tooltip>
-                      {summary && (
-                        <span className="seo-ov-lead" id={leadId}>
-                          <Status tone={summary.tone}>
-                            {summary.label}
-                            {summary.moreNarrow === summary.more ? (
-                              summary.more && <span className="seo-ov-more"> {summary.more}</span>
-                            ) : (
-                              <>
-                                <span className="seo-ov-more seo-ov-if-wide"> {summary.more}</span>
-                                {summary.moreNarrow && <span className="seo-ov-more seo-ov-if-narrow"> {summary.moreNarrow}</span>}
-                              </>
-                            )}
-                          </Status>
-                          {/* Where the Sharing image column gives way to the words (a narrow view), a missing image is named
-                              here, in the lead's description: only one of the two counts above shows at a time. */}
-                          {imageUnder && (
-                            <span className="seo-ov-image-note">
-                              <Status tone={imageWarn ? 'warn' : 'note'} muted={r.listed}>
-                                {imageWords}
-                              </Status>
-                            </span>
-                          )}
-                        </span>
-                      )}
-                      {imageAlone && (
-                        <span className="seo-ov-image-note" id={imageNoteId}>
-                          <Status tone={imageWarn ? 'warn' : 'note'}>{imageWords}</Status>
-                        </span>
-                      )}
-                    </th>
-                    <TextCell t={r.title} field="title" listed={r.listed} lead={summary?.first} />
-                    <TextCell t={r.description} field="description" listed={r.listed} lead={summary?.first} />
-                    {/* A status cell keeps its terse state: in ink where the row's lead already counts it, and quiet where
-                        the lead is it. */}
-                    <td className="seo-ov-image">
-                      {imageMissing && summary?.cell !== 'image' ? (
-                        <Status tone={imageWarn ? 'warn' : 'note'} muted={!!summary}>
-                          {IMAGE_LABELS[r.image]}
-                        </Status>
-                      ) : (
-                        <span className="seo-ov-status ok">{IMAGE_LABELS[r.image]}</span>
-                      )}
-                    </td>
-                    <td>
-                      <span id={whyId} className="seo-ov-why">
-                        <Status tone={summary?.cell === 'engines' ? 'quiet' : listed.tone}>{listed.label}</Status>
-                      </span>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+          <WindowedRows
+            table
+            scroller={scroller}
+            className="seo-ov-table"
+            aria-label={`Search status of every ${noun.one.replace(' or ', ' and ')}`}
+            aria-rowcount={rows.length + 1}
+            keep={kept}
+            row={overviewRow}
+            blocks={[
+              {
+                key: 'head',
+                node: (
+                  <thead>
+                    <tr aria-rowindex={1}>
+                      <th scope="col">{noun.one === 'page' ? 'Page' : 'Page or post'}</th>
+                      <th scope="col">Search title</th>
+                      <th scope="col">Description</th>
+                      <th scope="col">Sharing image</th>
+                      <th scope="col">Search engines</th>
+                    </tr>
+                  </thead>
+                )
+              },
+              { key: 'rows', rows: rows.map((r, i) => ({ key: r.key, kind: 'row', r, i })), props: {} }
+            ]}
+          />
         ) : (
           <p className="seo-ov-empty">
             {!all.length ? (
@@ -1898,6 +1957,7 @@ export function SeoView({ shown }: { shown: boolean }) {
         ) : state && !hidden ? (
           <SeoOverview
             state={state}
+            scroller={scrollRef}
             siteLocked={archiveLocked}
             problemsOnly={problemsOnly}
             onProblemsOnly={setProblemsOnly}

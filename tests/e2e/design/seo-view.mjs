@@ -136,7 +136,7 @@ await shot('overview', `${view} .seo-ov-table`);
 // Long enough for the row's tooltip, which says whole what the row cuts short.
 await shot('overview-hover', `${view} .seo-ov-table`, {
   themes: ['light'],
-  hover: `${view} .seo-ov-row:nth-child(2) td:nth-child(3)`,
+  hover: `${view} .seo-ov-row[aria-rowindex="3"] td:nth-child(3)`,
   wait: 1500
 });
 await win.locator(`${view} .seo-ov-filter input`).check();

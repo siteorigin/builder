@@ -19,6 +19,9 @@ import { flushSync } from 'react-dom';
  * scroller's height and scroll position are the whole list's, and the browser's focus, scrollIntoView and scroll
  * anchoring work on it as on the whole list. Its scroller is the element it is put in, or the one it is given. Groups are flex columns whose
  * CSS (padding, gap) is the caller's; their children are the rows and the spacers alone.
+ *
+ * As a `table`, the list is the table itself, each group a `tbody` of the caller's `tr`s, and a spacer a row of its own
+ * (#4304). Its columns are the header's to size, so the table is given a fixed layout and its header as a block.
  */
 
 /** What the list needs to know of a row: who it is, and what kind (rows of one kind are about one height). */
@@ -55,6 +58,8 @@ type Props<T extends RowShape> = Omit<HTMLAttributes<HTMLDivElement>, 'children'
   api?: Ref<WindowedRowsApi | null>;
   /** The element that scrolls the list, when it is not the one the list is put in (other content scrolls with it). */
   scroller?: RefObject<HTMLElement | null>;
+  /** The list is a table: its groups are `tbody`s and its rows `tr`s. */
+  table?: boolean;
 };
 
 /** Rows drawn per group before the list has been laid out once, so its first frame is never empty. */
@@ -88,7 +93,7 @@ function withKept(ranges: ReadonlyArray<[number, number]>, kept: readonly number
   return merged;
 }
 
-export function WindowedRows<T extends RowShape>({ blocks, row, keep = [], api, scroller, ...rest }: Props<T>) {
+export function WindowedRows<T extends RowShape>({ blocks, row, keep = [], api, scroller, table = false, ...rest }: Props<T>) {
   const own = useRef<HTMLDivElement>(null);
   /** The scroller, laid out or not. */
   const boxOf = () => (scroller ? scroller.current : own.current?.parentElement) ?? null;
@@ -219,11 +224,13 @@ export function WindowedRows<T extends RowShape>({ blocks, row, keep = [], api, 
   const rowsInView = (box: HTMLElement) => {
     const top = box.getBoundingClientRect().top + box.clientTop;
     const bottom = top + box.clientHeight;
+    // A table's head stays at the view's top over the rows scrolled under it: those are not in view.
+    const covered = table ? ((own.current as HTMLElement | null)?.querySelector('thead')?.offsetHeight ?? 0) : 0;
     const out: Array<{ key: string; top: number }> = [];
     for (const child of own.current?.querySelectorAll<HTMLElement>('[data-row]') ?? []) {
       const r = child.getBoundingClientRect();
       if (r.top >= bottom) break;
-      if (r.bottom > top && r.height) out.push({ key: child.dataset.row!, top: r.top - top });
+      if (r.bottom > top + covered && r.height) out.push({ key: child.dataset.row!, top: r.top - top });
     }
     return out;
   };
@@ -233,6 +240,9 @@ export function WindowedRows<T extends RowShape>({ blocks, row, keep = [], api, 
     if (!box) return;
     // At the very top the list stays at the top, whatever is added above the first row.
     if (box.scrollTop <= 0) return void (anchor.current = null);
+    // So does a table whose head is still in the view: what is above it (its search, its filters) stays where it is.
+    if (table && own.current && own.current.getBoundingClientRect().top >= box.getBoundingClientRect().top + box.clientTop)
+      return void (anchor.current = null);
     const rows = rowsInView(box);
     anchor.current = rows.length ? { ...rows[0], scroll: box.scrollTop, shown: rows.map((r) => r.key) } : null;
   };
@@ -388,7 +398,18 @@ export function WindowedRows<T extends RowShape>({ blocks, row, keep = [], api, 
     let end = 0;
     const spacer = (to: number) => {
       const h = tops[to] - tops[end] - gap;
-      if (h > 0) out.push(<div key={`gap-${end}-${to}`} {...{ [GAP_ATTR]: '' }} aria-hidden="true" style={{ height: h, flex: 'none' }} />);
+      if (h <= 0) return;
+      const gapProps = { [GAP_ATTR]: '', 'aria-hidden': true };
+      out.push(
+        table ? (
+          // One cell, never a span over the columns: one the stylesheet hides would be made again for the spacer.
+          <tr key={`gap-${end}-${to}`} {...gapProps}>
+            <td style={{ height: h, padding: 0, border: 0 }} />
+          </tr>
+        ) : (
+          <div key={`gap-${end}-${to}`} {...gapProps} style={{ height: h, flex: 'none' }} />
+        )
+      );
     };
     for (const [a, z] of ranges) {
       if (a > end) spacer(a);
@@ -407,17 +428,19 @@ export function WindowedRows<T extends RowShape>({ blocks, row, keep = [], api, 
     }
     return set;
   };
+  const Root = (table ? 'table' : 'div') as 'div';
+  const Group = (table ? 'tbody' : 'div') as 'div';
   return (
-    <div ref={own} {...rest}>
+    <Root ref={own} {...rest}>
       {blocks.map((b) =>
         isGroup(b) ? (
-          <div key={b.key} ref={groupRef(b.key)} {...b.props}>
+          <Group key={b.key} ref={groupRef(b.key)} {...b.props}>
             {drawGroup(b)}
-          </div>
+          </Group>
         ) : (
           <Fragment key={b.key}>{b.node}</Fragment>
         )
       )}
-    </div>
+    </Root>
   );
 }
