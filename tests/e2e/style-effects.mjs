@@ -92,7 +92,7 @@ await row('filter')
 const typed = win.getByRole('dialog').getByRole('textbox').last();
 await typed.fill('var(--so-color-nope)');
 await typed.press('Enter');
-await row('filter').getByRole('alert').getByText('That is not one of the site’s colors.').waitFor();
+await win.getByRole('dialog').getByRole('alert').getByText('That is not one of the site’s colors.').waitFor();
 await win.keyboard.press('Escape');
 assert.equal((await shadow()).color, before);
 await win.getByRole('button', { name: 'Remove Drop shadow' }).click();
@@ -109,6 +109,13 @@ await row('outlineWidth').getByRole('alert').waitFor();
 await width.fill('3px');
 await width.press('Enter');
 await eventually(async () => assert.equal(await computed('outlineWidth'), '3px'), 30000);
+await row('outlineColor').locator('select').selectOption('custom');
+const outline = row('outlineColor').getByRole('textbox');
+await outline.fill('var(--so-color-nope)');
+await outline.press('Enter');
+await row('outlineColor').getByRole('alert').getByText('That is not one of the site’s colors.').waitFor();
+assert.equal((await styles()).base.outlineColor, undefined);
+await outline.press('Escape');
 await row('outlineWidth').scrollIntoViewIfNeeded();
 await win.screenshot({ path: join(OUT, 'style-effects-02-outline.png') });
 
