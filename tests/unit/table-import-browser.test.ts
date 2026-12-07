@@ -201,20 +201,38 @@ describe.skipIf(!browserInstalled)('importing and duplicating table rows in a br
    * (the page is no secure context, so the real clipboard can't be granted). Says whether the field took the paste
    * itself rather than leaving it to the browser.
    */
-  const pasteInto = async (page: Page, column: string, text: string) => {
+  const pasteInto = async (page: Page, column: string, text: string, select: [number, number] | 'all' = 'all') => {
     const field = page.locator(`[data-cell-field="${column}"] textarea`);
     await field.click();
-    await field.press('ControlOrMeta+a');
+    if (select === 'all') await field.press('ControlOrMeta+a');
+    else
+      await field.evaluate(
+        (el, [start, end]) => (el as unknown as { setSelectionRange(a: number, b: number): void }).setSelectionRange(start, end),
+        select
+      );
+    // The DOM's clipboard event, named loosely: these tests are typed without the DOM's types.
     return field.evaluate((el, t) => {
-      const clipboardData = new DataTransfer();
+      const dom = globalThis as unknown as {
+        DataTransfer: new () => { setData(type: string, data: string): void };
+        ClipboardEvent: new (type: string, init: object) => object;
+      };
+      const clipboardData = new dom.DataTransfer();
       clipboardData.setData('text/plain', t);
-      return !el.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+      const event = new dom.ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true });
+      return !(el as unknown as { dispatchEvent(e: object): boolean }).dispatchEvent(event);
     }, text);
   };
-  const grid = (page: Page) =>
-    page
-      .locator('.table-grid-row')
-      .evaluateAll((rows) => rows.map((row) => [...row.querySelectorAll('td')].map((td) => (td as HTMLElement).innerText)));
+  /** Each row's cells as shown, in the editor's grid or a dialog's preview. */
+  const cells = (rows: ReturnType<Page['locator']>) =>
+    rows.evaluateAll((list) =>
+      list.map((row) =>
+        Array.from(
+          (row as unknown as { querySelectorAll(s: string): ArrayLike<{ innerText: string }> }).querySelectorAll('td'),
+          (td) => td.innerText
+        )
+      )
+    );
+  const grid = (page: Page) => cells(page.locator('.table-grid-row'));
 
   it('spreads cells pasted into a cell over the table, after showing where they go, in one step (#4127)', async () => {
     const { page, errors } = await open();
@@ -226,7 +244,11 @@ describe.skipIf(!browserInstalled)('importing and duplicating table rows in a br
       'Fills 4 cells, 2 rows by 2 columns, from the “Price” cell of row 1. Adds a row. Adds the column “Column 3”.'
     );
     expect(await dialog.getByText('Replaces the words in a cell').count()).toBe(1);
-    expect(await dialog.locator('td.is-pasted').count()).toBe(4);
+    expect(await cells(dialog.locator('tbody tr'))).toEqual([
+      ['Soup', '£6', 'New'],
+      ['', '£8', 'Large']
+    ]);
+    expect(await dialog.locator('td.is-pasted').allInnerTexts()).toEqual(['£6', 'New', '£8', 'Large']);
     await shot(page, 'paste-dialog');
     expect(await steps(page)).toEqual([]);
     await dialog.getByRole('button', { name: 'Paste 4 cells' }).click();
@@ -262,11 +284,12 @@ describe.skipIf(!browserInstalled)('importing and duplicating table rows in a br
     expect(await pasteInto(page, 'col_dish', 'Broth\r\n')).toBe(true);
     expect(await page.getByRole('dialog').count()).toBe(0);
     expect(await page.locator('[data-cell-field="col_dish"] textarea').inputValue()).toBe('Broth');
-    await pasteInto(page, 'col_price', 'From £4\nto £9');
+    // Over the selection it was pasted on: the £ sign stays.
+    await pasteInto(page, 'col_price', '4 or less\nfor a cup', [1, 2]);
     const dialog = page.getByRole('dialog', { name: 'Paste cells into Table' });
     await dialog.getByTestId('table-paste-one').click();
     await dialog.waitFor({ state: 'detached' });
-    await expect.poll(() => page.locator('[data-cell-field="col_price"] textarea').inputValue()).toBe('From £4 to £9');
+    await expect.poll(() => page.locator('[data-cell-field="col_price"] textarea').inputValue()).toBe('£4 or less for a cup');
     // Nothing spread: the cells are saved as typed ones are, one at a time.
     expect((await steps(page)).map((s) => s.action)).not.toContain('pasteCells');
     expect(errors).toEqual([]);
@@ -283,7 +306,7 @@ describe.skipIf(!browserInstalled)('importing and duplicating table rows in a br
     await dialog.getByTestId('table-paste-confirm').click({ force: true });
     await page.keyboard.press('Escape');
     await dialog.waitFor({ state: 'detached' });
-    expect((await steps(page)).map((s) => s.action)).not.toContain('pasteCells');
+    expect(await steps(page)).toEqual([]);
     expect(errors).toEqual([]);
   });
 

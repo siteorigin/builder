@@ -148,7 +148,13 @@ const TABLE_EDIT_FIELDS = {
       "importRows: the names the rows came with, one per column. With replace they become the columns; with append they must match the table's."
     ),
   mode: z.enum(['append', 'replace']).optional().describe("importRows: add after the table's rows (default) or replace them."),
-  seen: z.string().max(40).optional().describe('importRows and pasteCells, from the editor: a mark of the table as it was shown. Leave it out.')
+  seen: z
+    .string()
+    .max(40)
+    .optional()
+    .describe(
+      "importRows and pasteCells, from the editor: a mark of the table as it was shown. Leave it out (pasteCells is the editor's own)."
+    )
 };
 
 /** A property's new default, as `component.setPropDefault` takes it whole (a model always sends it). */

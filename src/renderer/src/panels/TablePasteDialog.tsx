@@ -64,7 +64,8 @@ export function TablePasteDialog({
   }, [table, rowId, columnId, block, schema.label]);
 
   const ready = 'edit' in plan ? plan : null;
-  const width = Math.max(...block.map((r) => r.length));
+  const cellThere = table.rows.some((r) => r.id === rowId) && table.columns.some((c) => c.id === columnId);
+  const width = block.reduce((n, r) => Math.max(n, r.length), 0);
   const written = block.reduce((n, r) => n + r.length, 0);
   /** Whether the cell at this place in the result is one the block writes. */
   const pasted = (row: number, column: number) =>
@@ -119,7 +120,8 @@ export function TablePasteDialog({
           <button className="btn" onClick={onClose} disabled={busy}>
             Cancel
           </button>
-          <button className="btn" data-testid="table-paste-one" onClick={onOneCell} disabled={busy}>
+          {/* Gone with the cell it was pasted into. */}
+          <button className="btn" data-testid="table-paste-one" onClick={onOneCell} disabled={busy || !cellThere}>
             Paste into this cell only
           </button>
           <button

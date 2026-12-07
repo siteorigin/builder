@@ -118,6 +118,8 @@ export function TableEditor({
     block: string[][];
     text: string;
     field: HTMLInputElement | HTMLTextAreaElement;
+    /** What the field held, which its selection is a part of. */
+    value: string;
     start: number;
     end: number;
   } | null>(null);
@@ -315,7 +317,9 @@ export function TableEditor({
     setTimeout(() => {
       if (!p.field.isConnected) return;
       p.field.focus();
-      p.field.setSelectionRange(p.start, p.end);
+      // Saved since in another form (its spaces tidied, or someone else's change): the words go at its end.
+      if (p.field.value === p.value) p.field.setSelectionRange(p.start, p.end);
+      else p.field.setSelectionRange(p.field.value.length, p.field.value.length);
       document.execCommand('insertText', false, oneLine(p.text));
     }, 0);
   };
@@ -556,6 +560,7 @@ export function TableEditor({
                                                 block,
                                                 text,
                                                 field,
+                                                value: field.value,
                                                 start: field.selectionStart ?? field.value.length,
                                                 end: field.selectionEnd ?? field.value.length
                                               });

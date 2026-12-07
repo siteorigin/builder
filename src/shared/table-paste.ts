@@ -155,33 +155,76 @@ export function readPastedRows(text: string, chosen?: PasteFormat, max = Infinit
 }
 
 /**
+ * Spreadsheet cells as copied: tabs between cells, a line for each row. A cell a spreadsheet quoted (one with a line
+ * break or a tab in it) is read whole, its doubled quotes made single. A quote that opens a cell but doesn't close one
+ * (`"Best" seller`, as a spreadsheet copies it unquoted) is part of the words. Linear in the text.
+ */
+function readTabCells(src: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  // Set once a quote has been looked for to the end of the text and none closes a cell: none after it can either.
+  let noClose = false;
+  let i = 0;
+  while (i < src.length) {
+    let field = '';
+    let end = -1;
+    if (src[i] === '"' && !noClose) {
+      let j = i + 1;
+      let text = '';
+      for (;;) {
+        const q = src.indexOf('"', j);
+        if (q < 0) {
+          noClose = true;
+          break;
+        }
+        if (src[q + 1] === '"') {
+          text += src.slice(j, q + 1);
+          j = q + 2;
+          continue;
+        }
+        const after = src[q + 1];
+        if (after === undefined || after === '\t' || after === '\r' || after === '\n') {
+          field = text + src.slice(j, q);
+          end = q + 1;
+        }
+        break;
+      }
+    }
+    if (end < 0) {
+      // Unquoted: the words up to the next tab or line end.
+      end = i;
+      while (end < src.length && src[end] !== '\t' && src[end] !== '\r' && src[end] !== '\n') end++;
+      field = src.slice(i, end);
+    }
+    row.push(field);
+    const ch = src[end];
+    if (ch === '\t') {
+      i = end + 1;
+      // A tab at the very end still parts off an empty last cell.
+      if (i === src.length) row.push('');
+      continue;
+    }
+    rows.push(row);
+    row = [];
+    i = ch === '\r' && src[end + 1] === '\n' ? end + 2 : end + 1;
+  }
+  if (row.length) rows.push(row);
+  return rows;
+}
+
+/**
  * Text pasted into one cell of a table, read as the block of cells it spreads over from there (issue #4127): one row
  * per line, cells parted by tabs as a spreadsheet copies them, each one line. A line left empty inside the block is an
- * empty cell, so the rows under it stay in their places. Null when the text is one value (no tab, one line,
- * whatever line break a spreadsheet adds after it), which goes into the cell as it always has.
+ * empty cell, so the rows under it stay in their places; blank lines around the block are no rows. Null when the text
+ * is one value (no tab, one line, whatever line break a spreadsheet adds after it), which goes into the cell as it
+ * always has.
  */
 export function readPastedBlock(text: string): string[][] | null {
-  const src = (text.charCodeAt(0) === 0xfeff ? text.slice(1) : text).replace(/[\r\n]+$/, '');
-  if (!src.includes('\t') && !/[\r\n]/.test(src)) return null;
-  let rows: string[][];
-  try {
-    // Quotes as a spreadsheet writes them around a cell with a line break or a tab in it.
-    const at: number[] = [];
-    const read = parseCsv(src, { separator: '\t', at });
-    rows = [];
-    for (const [i, row] of read.entries()) {
-      // An empty line is an empty cell, as a spreadsheet copies one from a single column.
-      if (i > 0) for (let n = at[i - 1] + 1; n < at[i]; n++) rows.push(['']);
-      rows.push(row);
-    }
-  } catch {
-    // Tabs part cells whatever the quotes around them say: a spreadsheet copies `"Best" seller` as it is.
-    rows = src.split(/\r\n|\r|\n/).map((l) => l.split('\t'));
-    while (rows.length && !rows[0].some((c) => c.trim())) rows.shift();
-  }
-  const block = rows.map((r) => r.map(tidy));
-  // Nothing but spaces after the last cells is no row to clear.
-  while (block.length > 1 && block[block.length - 1].every((c) => !c)) block.pop();
-  while (block.length > 1 && block[0].every((c) => !c)) block.shift();
-  return block.length && (block.length > 1 || block[0].length > 1) ? block : null;
+  const src = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
+  if (!/[\t\r\n]/.test(src)) return null;
+  const block = readTabCells(src).map((r) => r.map(tidy));
+  const blank = (r: string[]) => r.length === 1 && !r[0];
+  while (block.length && blank(block[block.length - 1])) block.pop();
+  while (block.length && blank(block[0])) block.shift();
+  return block.length > 1 || (block.length === 1 && block[0].length > 1) ? block : null;
 }

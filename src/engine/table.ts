@@ -347,6 +347,9 @@ function importRows(table: TableValue, edit: TableEdit, label: string, cell: Cel
  */
 function pasteCells(table: TableValue, edit: TableEdit, label: string, cell: CellReader, at: { row: number; column: number }) {
   const given = edit.rows;
+  // Lined up with the table as the editor showed it, row after row: a step written without seeing it could land
+  // values in rows other than those meant (setCell and importRows are how a model writes cells).
+  if (edit.seen === undefined) fail(`${label}: pasteCells comes from the editor's paste, with the table it showed (seen).`);
   if (!Array.isArray(given) || !given.length || !given.every((r) => Array.isArray(r) && r.every((x) => typeof x === 'string')))
     fail(`${label}: there are no cells to paste.`);
   const width = Math.max(...given.map((r) => r.length));
@@ -474,7 +477,11 @@ export function editTable(
     edit.seen !== tableSeen(readTable(current, { columns: [], rows: [] }), edit.mode ?? 'append')
   )
     fail(`${label}: the table changed while the rows were waiting. Check where they go, then import again.`);
-  if (edit.action === 'pasteCells' && edit.seen !== undefined && edit.seen !== tableSeen(readTable(current, { columns: [], rows: [] }), 'replace'))
+  if (
+    edit.action === 'pasteCells' &&
+    edit.seen !== undefined &&
+    edit.seen !== tableSeen(readTable(current, { columns: [], rows: [] }), 'replace')
+  )
     fail(`${label}: the table changed while the cells were waiting. Check where they go, then paste again.`);
   const r = applyStep(normalizeTable(readStored(current, cell), label, cell), edit, label, cell);
   // Stored in its usual form: cells in column order, every limit checked on the result.
