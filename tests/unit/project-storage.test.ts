@@ -24,7 +24,7 @@ import { basename, join } from 'node:path';
 import { createStarterState } from '@catalogue/starters';
 import type { AssetRecord } from '@shared/types';
 import { ProjectSession } from '../../src/main/project/session';
-import { describeTrim, formatBytes } from '../../src/renderer/src/lib/storage';
+import { describeTrim, formatBytes, freeingNote, storageBreakdown, unusedImagesNote } from '../../src/renderer/src/lib/storage';
 
 const dirs: string[] = [];
 const open: ProjectSession[] = [];
@@ -201,6 +201,38 @@ describe('project storage', () => {
     await ok(again.redo());
     await ok(again.redo());
     expect(again.state.site.name).toBe('Latest');
+  });
+
+  it('lists every part of what Free offers as a row of the footer breakdown, whose total is the rows added up (issue 4222)', async () => {
+    const { dir, s } = await make();
+    const kept = image(dir, 'logo', 'aaaabbbb', 10);
+    const gone = image(dir, 'photo', '1a2b3c4d', 2000);
+    await site(s, { name: 'Before' }, 'Rename site');
+    await add(s, [kept.asset, gone.asset], 'Import 2 images');
+    await remove(s, [gone.asset], 'Remove photo');
+    await site(s, { name: 'Later' }, 'Later edit');
+
+    const info = await s.storageInfo();
+    const plan = info.reclaim!;
+    // Freeing trims Undo history as well as deleting the removed files: the button offers both.
+    expect(plan.files.bytes).toBe(6000);
+    expect(plan.historyBytes).toBeGreaterThan(0);
+    const { rows, total } = storageBreakdown(info);
+    const row = (label: string) => rows.find((r) => r.label === label);
+    expect(rows.map((r) => r.label)).toEqual(['In Assets', 'Kept for Undo', 'Undo history']);
+    expect(row('Kept for Undo')).toEqual({ label: 'Kept for Undo', count: '3 files', bytes: 6000 });
+    expect(row('Undo history')).toEqual({ label: 'Undo history', count: '4 steps', bytes: info.history.bytes });
+    expect(info.history.bytes).toBe(blobBytes(dir));
+    // Each part of the amount on Free is within the row that holds it; the step that stays keeps some of history.
+    expect(plan.files.bytes).toBeLessThanOrEqual(row('Kept for Undo')!.bytes);
+    expect(plan.historyBytes).toBeLessThan(row('Undo history')!.bytes);
+    // So the note under the rows names how much Free takes from each, adding up to the amount on Free.
+    expect(freeingNote(plan)).toBe(
+      `Freeing ${formatBytes(6000 + plan.historyBytes)} deletes 6 KB of files kept for Undo and trims ${formatBytes(plan.historyBytes)} of Undo history.`
+    );
+    // The total is what the rows add up to, Undo history included.
+    expect(total).toBe(rows.reduce((n, r) => n + r.bytes, 0));
+    expect(total).toBe(info.media.bytes + info.kept.bytes + info.history.bytes + info.versions.bytes);
   });
 
   it('drops the redo steps that would bring a removed image back, keeping the nearer ones', async () => {
@@ -615,6 +647,24 @@ describe('the Free up space dialog wording', () => {
       lead: 'The Redo step you’ll lose:',
       after: '2 steps before it can still be redone.'
     });
+  });
+
+  it('says on the Unused filter that removing the images can be undone, before any is removed (issue 4222)', () => {
+    expect(unusedImagesNote(7)).toBe('7 images aren’t used anywhere. You can undo removing them.');
+    expect(unusedImagesNote(1)).toBe('1 image isn’t used anywhere. You can undo removing it.');
+    expect(unusedImagesNote(3, { series: 'Holiday' })).toBe('3 images in Holiday aren’t used anywhere. You can undo removing them.');
+    expect(unusedImagesNote(1, { search: true })).toBe('1 unused image matches your search. You can undo removing it.');
+    expect(unusedImagesNote(2, { search: true, series: 'Holiday' })).toBe(
+      '2 unused images match your search in Holiday. You can undo removing them.'
+    );
+  });
+
+  it('names only the parts of Free there are (issue 4222)', () => {
+    expect(freeingNote({ files: { files: 11, bytes: 912_384 }, historyBytes: 54_272 })).toBe(
+      'Freeing 944 KB deletes 891 KB of files kept for Undo and trims 53 KB of Undo history.'
+    );
+    expect(freeingNote({ files: { files: 3, bytes: 6000 }, historyBytes: 0 })).toBe('Freeing 6 KB deletes files kept for Undo.');
+    expect(freeingNote({ files: { files: 1, bytes: 0 }, historyBytes: 2048 })).toBe('Freeing 2 KB trims Undo history.');
   });
 
   it('formats sizes the way the panel shows them', () => {
