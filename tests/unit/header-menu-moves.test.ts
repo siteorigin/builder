@@ -102,16 +102,14 @@ describe('moving a header menu link with its submenu (#4084)', () => {
     const s = createStarterState('business', 'Test Studio', false);
     const menu = headerMenu(s)!;
     delete menu.node.props.links;
-    const items = menu.schema.default as ListItem[];
-    expect(items.length).toBeGreaterThan(2);
-    // A copy of the design, so the catalogue's own stays as it is.
-    const grouped = items.map((it, i) => ({ ...it, sub: i === 2 }));
+    // A design of its own whose menu has a submenu, on a copy, so the catalogue's own stays as it is.
+    const items = rows('One', 'Two', '-Three', 'Four').map((it) => ({ ...it, link: { type: 'url', target: `https://example.com/${it.id}` } }));
     const def = s.components[menu.node.definitionId];
-    s.components[def.id] = { ...def, properties: { ...def.properties, links: { ...menu.schema, default: grouped } } };
-    const plan = planRowMove(grouped, true, 1, 0)!;
-    expect(plan.with).toEqual([grouped[2].id]);
-    const r = applyOperations(s, moveOperations(header, menu.node.id, 'links', grouped.map((x) => x.id), plan));
-    expect(menuOf(r.state).map((x) => x.label)).toEqual([grouped[1], grouped[2], grouped[0], ...grouped.slice(3)].map((x) => x.label));
+    s.components[def.id] = { ...def, properties: { ...def.properties, links: { ...menu.schema, default: items } } };
+    const plan = planRowMove(items, true, 1, 0)!;
+    expect(plan.with).toEqual(['Three']);
+    const r = applyOperations(s, moveOperations(header, menu.node.id, 'links', items.map((x) => x.id), plan));
+    expect(shown(menuOf(r.state).map((x) => ({ ...x, id: x.label as string })))).toEqual(['Two', '  Three', 'One', 'Four']);
   });
 });
 

@@ -91,7 +91,8 @@ describe('focus after a move', () => {
   it('goes to the disclosure once a menu link’s submenu ends the list (#4084)', () => {
     const menu = [{ id: 'A' }, { id: 'B' }, { id: 'b1', sub: true }];
     expect(moveFocusTarget('down', moveStep(menu, true, 1, 'down'))).toBe('head');
-    expect(moveFocusTarget('up', moveStep(menu, true, 1, 'up'))).toBe('head');
+    expect(moveFocusTarget('up', moveStep(menu, true, 0, 'up'))).toBe('head');
+    expect(moveFocusTarget('up', moveStep(menu, true, 1, 'up'))).toBe('up');
     expect(moveFocusTarget('down', moveStep(menu, true, 0, 'down'))).toBe('down');
   });
   it('announces the new position, and the links that went with it', () => {
