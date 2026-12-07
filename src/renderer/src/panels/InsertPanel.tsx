@@ -1801,13 +1801,18 @@ export function InsertPanel() {
   const wrapped = (p: { role: InsertRole; at: InsertAt | null }) => p.role === 'element' && p.at?.owner.kind === 'page' && !p.at.parentId;
   // Why a click would not put an item where it goes: a slot that does not take it, or has no room, or a place that
   // holds only inline content with no way out of it for a block (see placeRefusal). The tile stays, since it can still
-  // be dragged somewhere else.
+  // be dragged somewhere else. A saved component, whose design is read only once it is imported, is refused only by
+  // what holds for any block: a full slot, or nowhere but inside a span or paragraph container.
   const refusals = new Map<string, string | null>();
   const refusalOf = (it: Item): string | null => {
     if (!refusals.has(it.key))
       refusals.set(
         it.key,
-        it.saved || it.pattern ? null : (foreignRootRefusal(it.spec, planOf(it)) ?? placeRefusal(st, planOf(it).at, it.spec))
+        it.pattern
+          ? null
+          : it.saved
+            ? placeRefusal(st, planOf(it).at, it.spec)
+            : (foreignRootRefusal(it.spec, planOf(it)) ?? placeRefusal(st, planOf(it).at, it.spec))
       );
     return refusals.get(it.key)!;
   };

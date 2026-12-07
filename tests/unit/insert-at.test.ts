@@ -1173,6 +1173,14 @@ describe('a block inserted with a span or paragraph container selected goes besi
       parentId: root
     });
     for (const spec of INLINE) expect(placeRefusal(made.state, clicked(made.state, design, null, spec), spec)).toBeNull();
+    // A saved component, whose design isn't known until it is imported, is a block there too.
+    expect(placeRefusal(made.state, { owner: design, parentId: root }, {})).toMatch(/inside a span container/);
+    expect(specPlace(p.state, { owner: p.owner, parentId: p.badge }, {})).toEqual({
+      owner: p.owner,
+      parentId: p.stack,
+      slot: undefined,
+      index: 2
+    });
   });
 
   it('a collection list goes beside the Badge too', () => {
