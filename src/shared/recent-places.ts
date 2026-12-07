@@ -56,7 +56,10 @@ export interface RecentMenuEntry {
  * where each lives, so they never read alike. Every listed project is weighed for that, whatever is left out after it:
  * `exclude` (the open project) and anything past `limit`.
  */
-export function recentMenuEntries(all: readonly RecentPlace[], { exclude, limit }: { exclude?: string | null; limit?: number } = {}): RecentMenuEntry[] {
+export function recentMenuEntries(
+  all: readonly RecentPlace[],
+  { exclude, limit }: { exclude?: string | null; limit?: number } = {}
+): RecentMenuEntry[] {
   const where = whereLabels(all);
   const entries = welcomeOrder(all)
     .filter((r) => r.dir !== exclude)

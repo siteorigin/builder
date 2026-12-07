@@ -947,7 +947,8 @@ export function Editor() {
             endEditingHold();
             // Once this open has ended, and only while this project is still the one shown.
             findInstead = () => {
-              if (!getState().leaving && getState().snapshot?.workspaceKey === askedIn) openProject(undefined, { folder: true, replaces: dir });
+              if (!getState().leaving && getState().snapshot?.workspaceKey === askedIn)
+                openProject(undefined, { folder: true, replaces: dir });
             };
           } else if (!r.ok) {
             // Leaving was agreed but the switch did not happen: this project takes input again.

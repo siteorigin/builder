@@ -281,12 +281,7 @@ describe('the application menu (#810)', () => {
       expect(
         items.map((i) => i.label),
         p
-      ).toEqual([
-        p === 'darwin' ? 'Bloom & Co' : 'Bloom && Co',
-        'Studio (~/Sites/studio)',
-        'Old site',
-        'Studio (~/Work/studio)'
-      ]);
+      ).toEqual([p === 'darwin' ? 'Bloom & Co' : 'Bloom && Co', 'Studio (~/Sites/studio)', 'Old site', 'Studio (~/Work/studio)']);
       // The open project, and one whose folder has gone, are shown but not offered. No Clear Recent.
       expect(items.map((i) => i.enabled)).toEqual([true, true, false, false]);
       expect(items.some((i) => /clear/i.test(i.label ?? ''))).toBe(false);

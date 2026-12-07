@@ -4152,7 +4152,10 @@ export type BuilderCommand = string | { cmd: 'open-recent'; dir: string };
 
 /** The project an Open Recent command opens, or null for any other command. */
 export const openRecentDir = (detail: unknown): string | null =>
-  !!detail && typeof detail === 'object' && (detail as { cmd?: unknown }).cmd === 'open-recent' && typeof (detail as { dir?: unknown }).dir === 'string'
+  !!detail &&
+  typeof detail === 'object' &&
+  (detail as { cmd?: unknown }).cmd === 'open-recent' &&
+  typeof (detail as { dir?: unknown }).dir === 'string'
     ? (detail as { dir: string }).dir
     : null;
 
