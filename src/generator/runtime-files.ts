@@ -147,7 +147,9 @@ export function imageSvelte(entrances = false, parallax = false): string {
       : ''
   }
 	const fallback = $derived(String(fallbackAlt ?? '').trim());
-	const label = $derived(image?.decorative ? '' : String(image?.alt ?? '').trim() || fallback);
+	// A picture's own words describe a picture. With none chosen, the slot is an empty box: only the caller's fallback
+	// (the name a link or control around it needs) is announced, never the sample description the slot came with.
+	const label = $derived(image?.decorative ? '' : image?.src ? String(image?.alt ?? '').trim() || fallback : fallback);
 	const url = (path) => (path.startsWith('/') && !path.startsWith('//') ? asset(path.slice(1)) : path);
 	const local = (set) =>
 		set
