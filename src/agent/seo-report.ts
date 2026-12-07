@@ -4,6 +4,7 @@
  * site's pages. It reads the saved project only, so the same project always gives the same report, and it always fits
  * one tool result whole: what does not fit comes in later parts, and the counts always describe every finding.
  */
+import { healthRulesOf, withoutTurnedOff } from '@shared/health-rules';
 import { z } from 'zod';
 import type { ProjectState } from '@shared/types';
 import { SEO_PILLARS, type SeoFinding, type SeoPillar } from '@shared/seo';
@@ -92,7 +93,10 @@ export type SeoReport = { ok: true; content: Record<string, unknown> } | { ok: f
  * does not have (or cannot read) is an error, and a draft has nothing to audit until it is published.
  */
 export function seoReport(project: ProjectState, revision: number, args: AuditSeoArgs, room: number): SeoReport {
-  const { context, findings } = auditSeo(project);
+  const audit = auditSeo(project);
+  const { context } = audit;
+  // Never a check the team turned off in Project health (#4553).
+  const findings = withoutTurnedOff(audit.findings, healthRulesOf(project.manifest));
   const { state, documents } = context;
   let pageId: string | undefined;
   if (args.pageId !== undefined) {

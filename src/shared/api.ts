@@ -399,6 +399,8 @@ export interface Diagnostic {
   prop?: string;
   /** The content field holding what it is about (an image, a button's link, a link to a draft): see the engine's Diagnostic. */
   at?: { prop: string; itemId?: string; field?: string };
+  /** The severity its check reported, when the project's Project health rules show it as another (shared/health-rules.ts). */
+  ruled?: 'warning' | 'info';
 }
 
 /**

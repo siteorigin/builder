@@ -6,6 +6,7 @@
 import { expiredHeaderNotices, publicationPlan, type PublicationPlan } from '@generator/checks';
 import { localUrlDiagnostics, searchSocketNote, websiteFormNotes } from '@pipeline/validate';
 import { hostFormNotes, withHostFormNotes } from '@pipeline/website-forms';
+import { isRuleOff } from '@shared/health-rules';
 import type { HostingProviderId } from '@shared/hosting';
 import { holdingMode, type HoldingMode } from '@shared/site-visibility';
 import { todayDate } from '@shared/dates';
@@ -44,18 +45,24 @@ export interface WebsiteReadiness {
 export function websiteReadiness(state: ProjectState, today: string, host?: HostingProviderId): WebsiteReadiness {
   const plan = publicationPlan(state);
   const held = holdingMode(state.site);
+  // A check the project turned off in Project health (#4553) is not said here either; what stops an export still is.
+  const off = (code: string) => isRuleOff(state.manifest, code);
   return {
     plan,
     held,
     draftsStopWebsite: !held && plan.draftLinks.length > 0,
-    formNotes: host ? withHostFormNotes(websiteFormNotes(state), hostFormNotes(state, host)) : websiteFormNotes(state),
+    formNotes: host
+      ? withHostFormNotes(websiteFormNotes(state, { ruled: true }), hostFormNotes(state, host))
+      : websiteFormNotes(state, { ruled: true }),
     searchNote: searchSocketNote(state),
-    samples: sampleGroups(state),
-    noticeNotes: expiredHeaderNotices(state, today).map((d): ExportNote => {
-      const destination = destinationForDiagnostic(state, d);
-      return destination ? { message: d.message, destination } : { message: d.message };
-    }),
-    localUrlNotes: localUrlNotes(state)
+    samples: off('SAMPLE_CONTACT') ? [] : sampleGroups(state),
+    noticeNotes: off('HEADER_NOTICE_EXPIRED')
+      ? []
+      : expiredHeaderNotices(state, today).map((d): ExportNote => {
+          const destination = destinationForDiagnostic(state, d);
+          return destination ? { message: d.message, destination } : { message: d.message };
+        }),
+    localUrlNotes: off('CODE_PROP_LOCAL_URL') ? [] : localUrlNotes(state)
   };
 }
 

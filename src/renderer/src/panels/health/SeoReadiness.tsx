@@ -227,6 +227,7 @@ function SeoRow({ finding: f, state }: { finding: SeoFinding; state: ProjectStat
     <HealthRow
       tone={f.severity === 'error' ? 'danger' : f.severity === 'warning' ? 'warn' : 'quiet'}
       icon={f.severity === 'error' ? <CircleAlert /> : f.severity === 'warning' ? <TriangleAlert /> : <Info />}
+      rule={f}
       actions={
         dest || fix ? (
           <>
@@ -272,6 +273,7 @@ function SeoSharedRow({ findings, state }: { findings: SeoFinding[]; state: Proj
     <HealthRow
       tone={first.severity === 'error' ? 'danger' : first.severity === 'warning' ? 'warn' : 'quiet'}
       icon={first.severity === 'error' ? <CircleAlert /> : first.severity === 'warning' ? <TriangleAlert /> : <Info />}
+      rule={first}
       details={
         <>
           <ul className="seo-shared-pages">

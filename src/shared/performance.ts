@@ -111,7 +111,10 @@ export type PerformanceCode =
 /** Something the report found, on one page or for the whole website. */
 export interface PerformanceFinding {
   code: PerformanceCode;
-  severity: 'warning' | 'info';
+  /** As measured, a warning or a note; a project's Project health rules may show it as a problem (shared/health-rules.ts). */
+  severity: 'error' | 'warning' | 'info';
+  /** The severity it was measured at, when the project's rules show it as another. */
+  ruled?: 'warning' | 'info';
   message: string;
   /** The page it is on; none for the whole website. */
   route?: string;

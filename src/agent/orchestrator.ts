@@ -157,6 +157,7 @@ import {
 import { serializeResult, stamp, toolError, type ResultOutcome } from './result';
 import { checksReached, inTurns, MEASURE_AT_ONCE, PreviewCheck, schemesOf, slots, WIDTH_ORDER } from './preview-check';
 import { isSampleFinding } from '@pipeline/sample-content';
+import { healthRulesOf, withoutTurnedOff } from '@shared/health-rules';
 import { asksAboutLivePage, newWebRoom } from './web-page-tool';
 import { designReferenceScale } from './theme-design-reference';
 import { rebuildBrief, rebuildCheckFindings, rebuildCheckSteps, type RebuildBrief } from './theme-rebuild';
@@ -2316,13 +2317,17 @@ export class Orchestrator extends ConversationStore {
       post: ctx?.post ? { collectionId: ctx.post.collectionId, entryId: ctx.post.entryId } : null
     });
     let diagnosticsRoom = diagnosticsChars(capabilities.contextWindowTokens);
+    // A check the project turned off in Project health (#4553) is not one to point the AI at; its baseline keeps them.
+    const startRules = healthRulesOf(readState().manifest);
     // An image still waiting for the author's own picture is the author's to choose (Project health and validate_project
     // list it): left out of what every request carries.
     const diagnostics = () =>
       diagnosticsContext(
         // Sample content still to replace is the author's to review in Project health, not a problem for every request
         // to carry: validate_project lists it, after the rest.
-        [...startDiagnostics, ...startBuild].filter((d) => d.code !== 'IMAGE_UNFILLED' && !isSampleFinding(d)),
+        withoutTurnedOff([...startDiagnostics, ...startBuild], startRules).filter(
+          (d) => d.code !== 'IMAGE_UNFILLED' && !isSampleFinding(d)
+        ),
         diagnosticOrder,
         diagnosticsRoom,
         current.tools.some((t) => t.name === 'validate_project') ? 'validate_project shows them' : 'the author sees them in Project health',

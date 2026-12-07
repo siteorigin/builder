@@ -968,6 +968,12 @@ export interface State {
    */
   sampleKeep: { keys: string[]; text: string; workspaceKey: string } | null;
   /**
+   * The last change to Project health's rules made while it was open (#4553), for the Undo its footer offers in place of
+   * a notice's, which can't be reached past the dialog: what it says, the History step its Undo takes back (none once
+   * an Undo was refused, when the text says why), and the opening it was made in.
+   */
+  healthRuleReceipt: { text: string; entryId?: string; revision?: number; workspaceKey: string } | null;
+  /**
    * Where the author is in Project health's sample content, so leaving it to rewrite a field and coming back carries
    * on there: the places they opened, and the item they last went to (its place, its key, its position in the place).
    */
@@ -1198,6 +1204,7 @@ const live = create<State>((set) => ({
   keptSampleContent: [],
   altReviews: [],
   sampleKeep: null,
+  healthRuleReceipt: null,
   sampleReview: null,
   firstSteps: null,
   inspectorFocus: null,
@@ -1836,7 +1843,12 @@ export function keepSampleContent(keys: string[], text: string) {
   const added = [...new Set(keys)].filter((k) => !s.keptSampleContent.includes(k));
   if (!added.length) return;
   const next = [...s.keptSampleContent, ...added];
-  setState({ keptSampleContent: next, sampleKeep: { keys: added, text, workspaceKey: s.snapshot?.workspaceKey ?? '' } });
+  setState({
+    keptSampleContent: next,
+    sampleKeep: { keys: added, text, workspaceKey: s.snapshot?.workspaceKey ?? '' },
+    // The footer offers one Undo: this keep's.
+    healthRuleReceipt: null
+  });
   saveLocal({ keptSampleContent: next });
 }
 

@@ -242,6 +242,8 @@ function operationProblem(
     case 'brief.update':
     // Nor does the handover note (#2406), which a client may keep up to date for whoever comes next.
     case 'handover.update':
+    // Nor do Project health's rules (#4553), which only change what the project's checks report.
+    case 'health.setRule':
     case 'task.add':
     case 'task.update':
     case 'task.setDone':

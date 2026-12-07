@@ -165,6 +165,7 @@ export function SampleContent({
         // By its own place and value: one kept never hands the next its row (and its focused Keep as is) by order.
         key={keptSampleKey(d)}
         sample={keptSampleKey(d)}
+        rule={d}
         tone="quiet"
         icon={item.photo ? <ImageIcon /> : <Type />}
         actions={

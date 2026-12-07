@@ -5,6 +5,7 @@
  * whole site is a row per page, worst first; one page is its breakdown and findings. It always fits one tool result
  * whole: what does not fit comes in later parts.
  */
+import { healthRulesOf, performanceAsRuled } from '@shared/health-rules';
 import { z } from 'zod';
 import type { ProjectState } from '@shared/types';
 import {
@@ -125,6 +126,8 @@ export function performanceReport(
   args: AuditPerformanceArgs,
   allowed: number
 ): PerformanceReportResult {
+  // Never a check the team turned off in Project health (#4553), as Project health's Performance list leaves it out.
+  status = performanceAsRuled(status, healthRulesOf(state.manifest), true);
   const room = Math.min(allowed, PERFORMANCE_PART_CHARS);
   if (!status) return { ok: true, content: { revision, status: 'not_measured', note: NOT_MEASURED } };
   const { report, stale } = status;

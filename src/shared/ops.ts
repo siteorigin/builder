@@ -2328,6 +2328,13 @@ export const OPERATION_SCHEMAS = {
   // Editor only: the client handover note (#2406), which travels with the project but never reaches the website. "" or
   // only spaces removes it.
   'handover.update': z.object({ type: z.literal('handover.update'), note: limited(TEXT_LIMITS.handoverNote) }),
+  // Editor only: one of Project health's rules for this project (#4553, shared/health-rules.ts), kept in the manifest.
+  // `null` puts the check back as it reports itself.
+  'health.setRule': z.object({
+    type: z.literal('health.setRule'),
+    code: z.string().max(80),
+    level: z.enum(['off', 'error', 'warning', 'info']).nullable()
+  }),
   // The project's private to-do list (#1927), which never reaches the website. Tasks are named by their IDs, which the
   // editor, or the assistant's update_project_tasks (#1928), makes when it adds one; never offered to a run as operations.
   'task.add': z.object({

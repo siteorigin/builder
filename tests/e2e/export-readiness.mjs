@@ -174,6 +174,19 @@ assert.equal(
   await reopened.locator('.export-note-line', { hasText: 'contact form' }).getByRole('button', { name: 'Go to form' }).count(),
   1
 );
+// Turning its check off in Project health (#4553) leaves it out of the review before the next export, and fixes nothing:
+// the earlier export's note still says the form can't send, and still leads to it.
+const ruled = await apply([{ type: 'health.setRule', code: 'FORM_UNCONNECTED', level: 'off' }], 'Turn off a check');
+assert.ok(ruled.ok, JSON.stringify(ruled));
+await eventually(async () => assert.equal(await modal.getByTestId('export-form-note').count(), 0, 'a check turned off is not reviewed'));
+assert.doesNotMatch(await reopened.innerText(), /Connected since this export/);
+assert.equal(
+  await reopened.locator('.export-note-line', { hasText: 'contact form' }).getByRole('button', { name: 'Go to form' }).count(),
+  1
+);
+const unruled = await apply([{ type: 'health.setRule', code: 'FORM_UNCONNECTED', level: null }], 'Turn on a check');
+assert.ok(unruled.ok, JSON.stringify(unruled));
+await eventually(async () => assert.ok((await modal.getByTestId('export-form-note').count()) > 0, 'turned on, it is reviewed again'));
 const connected = await apply(
   [
     {

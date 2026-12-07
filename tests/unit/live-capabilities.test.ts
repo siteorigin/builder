@@ -35,6 +35,7 @@ const REFUSED_OPERATIONS = [
   'site.update',
   'brief.update',
   'handover.update',
+  'health.setRule',
   // The project's to-do list is the host's alone (#1927).
   'task.add',
   'task.update',

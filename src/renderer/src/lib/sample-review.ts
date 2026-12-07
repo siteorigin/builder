@@ -14,6 +14,7 @@ import { todayDate } from '@shared/dates';
 import { sameSurroundings, sampleContactMatches, sampleScan, type ContentField, type SampleContactGroup } from '@shared/find-content';
 import { breadcrumb, treeFor } from '@shared/model';
 import { walkTimed } from '@shared/perf-walks';
+import { applyHealthRules, healthRulesOf } from '@shared/health-rules';
 
 /** "Contact", "Contact and the shared footer": where a sample detail is, by page or shared part, in reading order. */
 export function placesOf(fields: ContentField[]): string {
@@ -164,7 +165,7 @@ export function splitWarnings(
 }
 
 /**
- * Everything Project health lists and the status bar counts:the project's own findings, the header notices shown past
+ * Everything Project health lists and the status bar counts: the project's own findings, the header notices shown past
  * their end date on this computer's today (#2136), then the sample details not kept on purpose. The same list (the very
  * same array) while the project, its findings, the day and the kept details are, so a store selector reading it is
  * stable, and an editor left open overnight finds a notice that ended yesterday.
@@ -178,10 +179,12 @@ export function healthDiagnostics(
   if (last.state === state && last.diagnostics === diagnostics && last.kept === kept && last.today === today) return last.out;
   const notices = state ? endedNotices(state, today) : NONE;
   const samples = state ? sampleDiagnostics(sampleGroups(state), kept) : NONE;
-  const out =
+  const all =
     samples.length || notices.length
       ? [...(diagnostics ?? NONE), ...notices, ...samples]
       : ((diagnostics as Diagnostic[] | undefined) ?? NONE);
+  // As the project's own Project health rules have them (#4553): a check turned off is gone, one changed is at its level.
+  const out = state ? applyHealthRules(all, healthRulesOf(state.manifest)) : all;
   last = { state, diagnostics, kept, today, out };
   return out;
 }

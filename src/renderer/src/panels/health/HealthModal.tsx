@@ -31,6 +31,8 @@ import {
   retryUnfinishedSave,
   setState,
   toast,
+  trackHistory,
+  undoAvailable,
   undoSampleKeep,
   useStore
 } from '../../store';
@@ -73,6 +75,8 @@ import { PerformanceReadiness, performanceWarnings } from './Performance';
 import { SampleContent } from './SampleContent';
 import { PackagesGroup } from './Packages';
 import { SavedCopies } from './SavedCopies';
+import { TurnedOffRules } from './HealthRules';
+import { healthRulesOf, performanceAsRuled } from '@shared/health-rules';
 
 /** Why a theme component stays as it is, in plain words where the engine's reason is about its stored data. */
 /**
@@ -289,6 +293,19 @@ export function HealthModal() {
   );
   // The last keep of sample content, offered back in the footer until undone, in the project it was made in.
   const sampleKeep = useStore((s) => (s.sampleKeep && s.sampleKeep.workspaceKey === s.snapshot?.workspaceKey ? s.sampleKeep : null));
+  // Or the last change to the project's rules made here (#4553), offered back in the same place. Gone once History can't
+  // take it back: undone some other way, or no longer the newest step (a rule change is only ever undone as the newest).
+  const ruleReceipt = useStore((s) => {
+    const r = s.healthRuleReceipt;
+    const now = s.snapshot;
+    if (!r || !now || r.workspaceKey !== now.workspaceKey) return null;
+    if (!r.entryId) return r;
+    const t = { entryId: r.entryId, workspaceKey: r.workspaceKey, revision: r.revision ?? 0 };
+    if (!undoAvailable(t, now)) return null;
+    // Until the project's snapshot reaches the change, its History doesn't list it yet.
+    if (now.revision < t.revision) return r;
+    return now.history.entries.findLast((e) => e.applied)?.id === r.entryId ? r : null;
+  });
   // The project's findings with the starter's sample contact details not kept on purpose, as the status bar counts them.
   const diagnostics = useStore((s) => healthDiagnostics(s.snapshot?.state, s.snapshot?.diagnostics, s.keptSamples));
   // Sample content is listed on its own, after everything that needs fixing (SampleContent).
@@ -306,6 +323,30 @@ export function HealthModal() {
   );
   const [busy, setBusy] = useState<string | null>(null);
   const summaryRef = useRef<HTMLDivElement>(null);
+  // A rule change's Undo, said done only once History has taken the step back; a refusal is said in its place.
+  const [undoingRule, setUndoingRule] = useState(false);
+  const undoRule = async (receipt: { entryId?: string; workspaceKey: string }) => {
+    if (!receipt.entryId) return;
+    const entryId = receipt.entryId;
+    setUndoingRule(true);
+    const res = await trackHistory(() => api.project.undoEntry(entryId, receipt.workspaceKey)).catch(() => null);
+    setUndoingRule(false);
+    if (getState().healthRuleReceipt?.entryId !== entryId) return;
+    if (res?.ok) {
+      setState({ healthRuleReceipt: null });
+      setStatus('Change undone.');
+      requestAnimationFrame(() => summaryRef.current?.focus());
+    } else
+      setState({
+        healthRuleReceipt: { text: res?.error?.message ?? 'That change could not be undone.', workspaceKey: receipt.workspaceKey }
+      });
+  };
+  // The last export's measurement as the project's rules have it (#4553): a check turned off is gone, one changed is at its level.
+  const manifest = snap?.state.manifest;
+  const performance = useMemo(
+    () => (snap?.performance === undefined ? undefined : performanceAsRuled(snap.performance, healthRulesOf(manifest))),
+    [snap?.performance, manifest]
+  );
   const recoveryNote = useId();
   const cloudCopiesNote = useId();
   // The conflict being settled here: its own removal is said by this dialog, not again as a count. Any other conflict
@@ -618,7 +659,7 @@ export function HealthModal() {
   const tone = problems ? 'danger' : warned ? 'warn' : starting ? 'busy' : 'ok';
   const seoFindings = seoAudit?.ok ? seoAudit.findings : [];
   const seoDue = seoFindings.filter(needsFixing);
-  const perfWarnings = performanceWarnings(snap.performance ?? null);
+  const perfWarnings = performanceWarnings(performance ?? null);
   // The last export's warnings are checked before publishing while they still measure the project; once it has changed
   // since, the report is for reference until it is measured again.
   const perfStale = !!snap.performance?.stale;
@@ -692,7 +733,7 @@ export function HealthModal() {
     { key: 'seo', label: 'Search & AI notes', count: seoDue.length || seoFailed ? 0 : seoFindings.length },
     { key: 'notes', label: 'Notes', count: notes.length },
     // The last export's report, when there is nothing in it to check now: out of date, or nothing over budget.
-    ...(snap.performance !== undefined && perfDue === 0
+    ...(performance !== undefined && perfDue === 0
       ? [{ key: 'performance', label: perfStale ? 'Performance, last export' : 'Performance', count: perfWarnings || null }]
       : []),
     { key: 'updates', label: 'Updates', count: updates.length },
@@ -822,6 +863,7 @@ export function HealthModal() {
       <HealthRow
         key={sample ? d.site : `${d.code}:${d.owner?.id ?? ''}:${d.nodeId ?? ''}:${i}`}
         item={sample ? `contact:${sample}` : undefined}
+        rule={d}
         tone={review ? 'quiet' : d.severity === 'error' ? 'danger' : d.severity === 'warning' ? 'warn' : 'quiet'}
         icon={review ? <SquarePen /> : d.severity === 'error' ? <CircleAlert /> : d.severity === 'warning' ? <TriangleAlert /> : <Info />}
         actions={
@@ -887,6 +929,7 @@ export function HealthModal() {
     return (
       <HealthRow
         key={`${first.code}:${first.owner?.id ?? ''}:${items[0].i}:x${items.length}`}
+        rule={first}
         tone={review ? 'quiet' : first.severity === 'error' ? 'danger' : first.severity === 'warning' ? 'warn' : 'quiet'}
         icon={
           review ? (
@@ -1018,13 +1061,24 @@ export function HealthModal() {
                 )}
               </span>
             </span>
-            <span className={`health-receipt-item${sampleKeep ? '' : ' empty'}`}>
-              {sampleKeep && <Check aria-hidden="true" />}
+            {/* The last change to the project's rules made here (#4553) takes the keep's place while it can be undone. */}
+            <span className={`health-receipt-item${ruleReceipt || sampleKeep ? '' : ' empty'}`}>
+              {(ruleReceipt ? !!ruleReceipt.entryId : !!sampleKeep) && <Check aria-hidden="true" />}
               <span className="health-receipt-line">
                 <span id={`${summaryId}-kept`} className="health-receipt-text" role="status">
-                  {sampleKeep?.text}
+                  {ruleReceipt ? ruleReceipt.text : sampleKeep?.text}
                 </span>
-                {sampleKeep && (
+                {ruleReceipt?.entryId && (
+                  <button
+                    className="btn btn-sm btn-ghost"
+                    aria-describedby={`${summaryId}-kept`}
+                    disabled={undoingRule}
+                    onClick={() => void undoRule(ruleReceipt)}
+                  >
+                    Undo
+                  </button>
+                )}
+                {!ruleReceipt && sampleKeep && (
                   <button
                     className="btn btn-sm btn-ghost"
                     aria-describedby={`${summaryId}-kept`}
@@ -1307,7 +1361,7 @@ export function HealthModal() {
         )}
         {/* With warnings that still measure the project, the last export's report is checked before publishing, beside
             Search & AI; otherwise it is for reference, after the notes. */}
-        {snap.performance !== undefined && perfDue > 0 && <PerformanceReadiness status={snap.performance} />}
+        {performance !== undefined && perfDue > 0 && <PerformanceReadiness status={performance} />}
         {samples.length > 0 && (
           <SampleContent samples={samples} state={st} readOnly={readOnly} focusOnOpen={atSamples} resume={samplesResume} />
         )}
@@ -1318,7 +1372,7 @@ export function HealthModal() {
             {diagnosticRows(notes, 'n')}
           </HealthGroup>
         )}
-        {snap.performance !== undefined && perfDue === 0 && <PerformanceReadiness status={snap.performance} />}
+        {performance !== undefined && perfDue === 0 && <PerformanceReadiness status={performance} />}
         {updates.length > 0 && (
           <HealthGroup title="Updates" count={updates.length} tone="quiet" anchor="updates" focusOnOpen={atUpdates}>
             <HealthRow
@@ -1427,6 +1481,8 @@ export function HealthModal() {
         )}
         {/* Outside the tools' group: a package whose setup failed keeps the controls that can take it out again. */}
         {codeEnabled && !isRemoteOpening(snap.workspaceKey) && <PackagesGroup opening={snap.workspaceKey} />}
+        {/* The checks this project has turned off (#4553), last: each can be turned on again here. */}
+        <TurnedOffRules fallbackFocus={() => summaryRef.current} />
       </div>
     </Modal>
   );

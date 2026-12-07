@@ -67,7 +67,7 @@ import { afterEditsSettle, refusedTarget, type Refocusable } from '../lib/pendin
 import type { SampleContactGroup, SampleIdentityField } from '@shared/find-content';
 import { neverPublished, reviewBeforePublishing, sampleGroups, sampleWhere } from '../lib/sample-review';
 import { openContentMatch } from './FindReplace';
-import { LOCAL_URL_CODE, websiteFormProblems, websiteTrees } from '@pipeline/validate';
+import { LOCAL_URL_CODE, websiteFormNotes, websiteFormProblems, websiteTrees } from '@pipeline/validate';
 import { hostFormNotes, withHostFormNotes } from '@pipeline/website-forms';
 import { publishedState } from '@engine/published-state';
 import { holdingStatus, isPasswordHost, passwordProtected, SITE_VISIBILITY_LABELS } from '@shared/site-visibility';
@@ -103,6 +103,7 @@ import {
 import { isShopifyConnection } from '@shared/shopify/connection';
 import { hasStorefront } from '@engine/storefront-templates';
 import { auditForHealth } from '../lib/seo-health';
+import { applyHealthRules, healthRulesOf } from '@shared/health-rules';
 import { holdHeight } from '../lib/hold-height';
 import { BlockedNote, aiAwaiting, aiChanging, readOnlyBlock } from '../components/BlockedNote';
 import { ClientReview, type ReviewBusy } from './ClientReview';
@@ -1028,13 +1029,13 @@ function listedFixes(state: ProjectState, kept: readonly string[], diagnostics: 
 /**
  * What Project health lists beside what the dialog shows itself, counted once each (healthNotes), its warnings as the
  * status bar counts them: what it sets apart as review before publishing while the website has never gone out is not
- * one (#4080).
+ * one (#4080). Both as the project's Project health rules have them (#4553), as Project health lists them.
  */
 function healthNotesOf(state: ProjectState, diagnostics: readonly Diagnostic[], unpublished: boolean): HealthNotes {
   const audit = auditForHealth(state);
   return healthNotes({
     seo: audit.ok ? audit.findings : [],
-    diagnostics,
+    diagnostics: applyHealthRules(diagnostics, healthRulesOf(state.manifest)),
     shown: websiteFormProblems(state),
     review: (d) => reviewBeforePublishing(d, state, unpublished)
   });
@@ -1272,6 +1273,9 @@ export function ExportModal() {
   );
   // What the website shows now, read once for every note about an earlier export.
   const liveTrees = useMemo(() => (state ? websiteTrees(publishedState(state)) : []), [state]);
+  // What an earlier export's notes are read against: every form visitors can't send, a check turned off in Project health
+  // since (#4553) included, so a note is said fixed only when its form is.
+  const receiptForms = useMemo(() => (state ? websiteFormNotes(state) : NO_NOTES), [state]);
   const [busy, setBusy] = useState<ExportKind | null>(null);
   // The website export under way (#1891): its ID, whether the main process has been asked for it yet (its edits are
   // saved first), and whether the author called it off. The stage it last said it reached, and that it is being called off.
@@ -2207,7 +2211,7 @@ export function ExportModal() {
       {/* Not a list: the history's list items are its exports, one each. */}
       <div className="export-row-notes" id={notesId} hidden={foldNotes && !notesOpen}>
         {rowNotes.map((note, n) => (
-          <ExportNoteLine key={n} note={note} project={state} forms={formNotes} trees={liveTrees} disabled={locked} />
+          <ExportNoteLine key={n} note={note} project={state} forms={receiptForms} trees={liveTrees} disabled={locked} />
         ))}
       </div>
     </>

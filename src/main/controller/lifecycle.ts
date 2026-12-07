@@ -40,7 +40,8 @@ import type {
 } from '@shared/api';
 import { packageOf } from '../codecheck';
 import { HOSTING_PROVIDER_LABELS, type HostingProviderId } from '@shared/hosting';
-import type { ProjectState } from '@shared/types';
+import type { ProjectManifest, ProjectState } from '@shared/types';
+import { sameDocument } from '../project/session-shared';
 import {
   createStarterState,
   markStarterPictures,
@@ -2325,6 +2326,7 @@ export class ProjectLifecycle {
     let listedName = projectDisplayName(session.state);
     this.peers.snapshots.settled.set(session, { state: session.state, revision: session.revision });
     session.on('changed', (ev) => {
+      const was = this.peers.snapshots.settled.get(session)?.state;
       this.peers.snapshots.settled.set(session, { state: session.state, revision: session.revision });
       // The page kept from the last opening is not the page once anything it is made from has changed (#1766): an
       // edit, or files alone (a restored version's pictures, a change made outside the app).
@@ -2336,8 +2338,13 @@ export class ProjectLifecycle {
         (ev.changedDocs.length || ev.changedFiles.some((f: string) => this.starter!.standIn.reads(f)))
       )
         this.dropStarter();
-      // An export's record of the addresses it delivered changes nothing the website downloads.
-      if (!(ev.changedDocs.length === 1 && ev.changedDocs[0] === PUBLISHED_FILE && !ev.changedFiles.length))
+      // An export's record of the addresses it delivered changes nothing the website downloads, and nor do Project
+      // health's rules (#4553): the last measurement stays current, shown through the rules as they now are.
+      const onlyDoc = ev.changedDocs.length === 1 && !ev.changedFiles.length ? ev.changedDocs[0] : null;
+      if (!(
+        onlyDoc === PUBLISHED_FILE ||
+        (onlyDoc === MANIFEST_FILE && was && onlyHealthRulesDiffer(was.manifest, session.state.manifest))
+      ))
         this.changeEpochs.set(session, (this.changeEpochs.get(session) ?? 0) + 1);
       if (!session.readOnly && projectDisplayName(session.state) !== listedName) {
         listedName = projectDisplayName(session.state);
@@ -2378,6 +2385,8 @@ export class ProjectLifecycle {
     // An AI request's endpoint files taken back or put back with its step (#1974): the preview's server reads changed
     // variable declarations only as it starts. The endpoints themselves reach it as any edit does.
     session.on('run-files', (paths: string[]) => {
+      // They change what the website downloads, even when the step's own documents were only Project health's rules.
+      if (paths.length) this.changeEpochs.set(session, (this.changeEpochs.get(session) ?? 0) + 1);
       if (this.context.session === session && paths.some((p) => p === ENV_NAMES_FILE || p === ENV_DECLARATIONS_FILE))
         this.peers.endpoints.restartForEnvironment(session);
     });
@@ -5081,4 +5090,13 @@ export class ProjectLifecycle {
     const s = this.context.session;
     return s && key && this.workspaceKey === key && !this.closing ? s : null;
   }
+}
+
+/** Whether two manifests differ in nothing but Project health's rules (#4553). */
+function onlyHealthRulesDiffer(a: ProjectManifest, b: ProjectManifest): boolean {
+  const { healthRules: _a, ...restA } = a;
+  const { healthRules: _b, ...restB } = b;
+  void _a;
+  void _b;
+  return sameDocument(restA, restB);
 }

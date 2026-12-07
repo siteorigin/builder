@@ -124,6 +124,17 @@ describe('a form whose service can’t work on the bound host', () => {
     expect(noteState(connected, note, websiteFormNotes(connected))).toBe('fixed');
   });
 
+  it('keeps an earlier receipt’s note open when its check is turned off since, and leaves it out of new notes (#4553)', () => {
+    const { s, node } = lookbook({ provider: 'endpoint', endpoint: '' });
+    const [note] = websiteFormNotes(s);
+    expect(note.destination).toMatchObject({ kind: 'form', nodeId: node.id, setting: 'connection' });
+    const off = applyOperations(s, [{ type: 'health.setRule', code: 'FORM_UNCONNECTED', level: 'off' }]).state;
+    expect(websiteFormNotes(off, { ruled: true })).toEqual([]);
+    // Turning the check off fixed nothing: the receipt still says the form sends nowhere, and leads to it.
+    expect(websiteFormNotes(off)).toEqual([note]);
+    expect(noteState(off, note, websiteFormNotes(off))).toBe('open');
+  });
+
   it('opens the form’s Form service setting', () => {
     const { s, node } = lookbook(NETLIFY);
     const dest = hostFormNotes(s, 'cloudflare')[0].destination!;

@@ -1138,6 +1138,8 @@ const NEVER_OFFERED = new Set<OperationType>([
   'brief.update',
   // The handover note (#2406) is the author's word to whoever the project goes to: the editor's alone.
   'handover.update',
+  // Project health's rules (#4553) are the team's choice of what to be told about: the editor's alone.
+  'health.setRule',
   // The project's to-do list is the author's (#1927): a run changes it only with update_project_tasks, offered when the
   // author asks (#1928), and session.apply refuses any other task change from a run.
   'task.add',

@@ -10,6 +10,7 @@ import type { CollectionQuery } from './collection-query';
 import type { ImageEdit } from './image-edit';
 import type { ArchivePreset } from './archive-presets';
 import type { PaintNode } from './section-paint';
+import type { HealthRules } from './health-rules';
 
 export type { RichBlock, RichImageBlock, RichListBlock, RichListType, RichSpan, RichText, RichTextBlock } from './richtext';
 
@@ -2204,6 +2205,12 @@ export interface ProjectManifest {
    * absent. Like `editingMode`, it is this working copy's and travels with an editable export, never with the website.
    */
   publishPostsLive?: true;
+  /**
+   * Project health's rules for this project (#4553, shared/health-rules.ts): advisory checks turned off, or shown as a
+   * problem, a warning or a note, by their code. Tracked with the project, so everyone working on it sees the same
+   * list; changed in Project health with Undo (`health.setRule`). Absent: every check as it reports itself.
+   */
+  healthRules?: HealthRules;
   createdAt: string;
   template: { id: string; version: string };
   generator: string;
