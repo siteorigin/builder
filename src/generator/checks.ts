@@ -1931,11 +1931,11 @@ export function emptySections(state: ProjectState, tree: NodeTree, entry?: { col
           });
         return;
       }
-      // A Compact video with no player and no caption shows nothing, as does a Compact map or embed with nothing to show
-      // and no caption; any other code shows what its own markup says.
-      if (isComponent(def, 'block.video') && !plays(props.url) && !plainText(props.caption)) return;
-      if (isComponent(def, 'block.map') && !readMap(props) && !plainText(props.caption)) return;
-      if (isComponent(def, 'block.embed') && !parseEmbedUrl(props.url) && !plainText(props.caption)) return;
+      // A Compact video, map or embed with nothing to load shows nothing, caption and tone box included (#4676); any other
+      // code shows what its own markup says.
+      if (isComponent(def, 'block.video') && !plays(props.url)) return;
+      if (isComponent(def, 'block.map') && !readMap(props)) return;
+      if (isComponent(def, 'block.embed') && !parseEmbedUrl(props.url)) return;
       if (
         isComponent(def, 'block.audio') &&
         !resolveAudio(props.audio, { state }) &&
