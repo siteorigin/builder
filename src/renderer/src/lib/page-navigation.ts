@@ -334,7 +334,8 @@ export const indexMenuLabel = (offer: { header: boolean; footer: boolean }, name
   `Add ${withArticle(name ? `${name} link` : 'link')} to the ${[offer.header && 'header menu', offer.footer && 'footer links'].filter(Boolean).join(' and ')}`;
 
 /** Why a menu with room can still turn down a name of the author's own, which may be longer than "Blog". */
-const REFUSED = 'A menu can’t take a link when it is full or locked, shows links from somewhere else, or limits how long a label can be.';
+const REFUSED =
+  'A menu can’t take a link when it is full or locked, shows links from somewhere else, or allows only labels shorter than this one.';
 
 /**
  * What became of a new collection's links (`addedToNavigation` for the header, `addedToFooter` for the footer's links):

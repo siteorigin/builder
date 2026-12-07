@@ -292,7 +292,7 @@ describe('what the blog offers say about its menu links', () => {
     expect(indexMenuLabel({ header: true, footer: false }, 'Spaces')).toBe('Add a Spaces link to the header menu');
     expect(indexMenuLabel(both, '')).toBe('Add a link to the header menu and footer links');
     expect(indexMenuSaid({ addedToNavigation: false, addedToFooter: false }, both, 'Events')).toBe(
-      'Its Events link could not join the header menu or the footer links. A menu can’t take a link when it is full or locked, shows links from somewhere else, or limits how long a label can be.'
+      'Its Events link could not join the header menu or the footer links. A menu can’t take a link when it is full or locked, shows links from somewhere else, or allows only labels shorter than this one.'
     );
     expect(indexMenuSaid({}, both)).toBe('');
     expect(indexMenuSaid({ addedToNavigation: true, addedToFooter: true }, both)).toBe(
