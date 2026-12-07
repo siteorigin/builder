@@ -250,9 +250,11 @@ function scriptSpecs(code: string): Found[] {
  */
 function sassWithoutComments(text: string): string {
   const blank = (s: string) => s.replace(/[^\n]/g, ' ');
-  return text
-    .replace(/\/\*[\s\S]*?(?:\*\/|$)/g, blank)
-    .replace(/(^|[\s;{}])(\/\/[^\n]*)/gm, (_, before: string, c: string) => before + blank(c));
+  // One pass, so whichever comment starts first wins: a `/*` inside a line comment opens nothing.
+  return text.replace(
+    /(\/\*[\s\S]*?(?:\*\/|(?![\s\S])))|(^|[\s;{}])(\/\/[^\n]*)/gm,
+    (all, block?: string, before?: string, line?: string) => (block ? blank(block) : line ? (before ?? '') + blank(line) : all)
+  );
 }
 
 /** The modules a file names, read as its extension says. */
@@ -427,6 +429,21 @@ function scriptWords(script: string): Array<{ at: number; word: string; op?: tru
 
 /** Node's options that load a module before the script: `node --import tsx x.ts`, `node -r dotenv/config x.js`. */
 const NODE_LOADS = new Set(['--import', '-r', '--require', '--loader', '--experimental-loader']);
+/** Node's options whose value is the next word, which is never the script. */
+const NODE_VALUED = new Set([
+  '--conditions',
+  '-C',
+  '--env-file',
+  '--env-file-if-exists',
+  '--input-type',
+  '--experimental-default-type',
+  '--title',
+  '--watch-path',
+  '--redirect-warnings',
+  '--inspect-port',
+  '--disable-warning',
+  '--stack-trace-limit'
+]);
 
 /** A command a script runs, or a package it names (`pkg`); `script` when a package manager runs it, which may be a script's name. */
 export type ScriptCommand = { at: number; word: string; pkg?: true; script?: true };
@@ -464,9 +481,9 @@ export function scriptCommands(script: string): ScriptCommand[] {
           const installed = /^(?:\.\/)?node_modules\//.exec(load.word);
           if (installed) out.push({ at: load.at + installed[0].length, word: load.word.slice(installed[0].length), pkg: true });
           else if (!/^[./]/.test(load.word)) out.push({ at: load.at, word: load.word, pkg: true });
-        } else if (!word.startsWith('-'))
-          current = null; // Node's options end at the script it runs: the rest are its.
-        else if (word === '--') current = null;
+        } else if (NODE_VALUED.has(word)) i++;
+        // Node's options end at the script it runs, or at `--`: the rest are the script's.
+        else if (!word.startsWith('-') || word === '--') current = null;
       }
       continue;
     }
@@ -689,13 +706,14 @@ export async function scanPackageUsage(input: PackageScanInput): Promise<Package
     const real = await fs.realpath(join(input.dir, ...path.split('/'))).catch(() => null);
     if (!real) return null;
     const rel = relative(root, real);
-    if (!rel || rel.startsWith('..') || isAbsolute(rel)) return null;
+    if (!rel || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return null;
     const own = rel.split(sep).join('/');
     return own.split('/').includes('node_modules') ? null : own;
   };
   const queue: string[] = [];
   const seen = new Set<string>();
-  for (const name of rootNames) {
+  if (rootNames.length > MAX_CONFIG_FILES) complete = false;
+  for (const name of rootNames.slice(0, MAX_CONFIG_FILES)) {
     const own = await inside(name);
     if (own && !seen.has(own)) (seen.add(own), queue.push(own));
   }
@@ -727,13 +745,12 @@ export async function scanPackageUsage(input: PackageScanInput): Promise<Package
         if (!/\.[cm]?[jt]sx?$/.test(candidate)) continue;
         const st = await fs.stat(join(input.dir, ...candidate.split('/'))).catch(() => null);
         if (!st?.isFile()) continue;
-        // The first spelling that exists is the module, read once however many files import it.
+        // Node and Vite try spellings in different orders, so every one that exists is read, each once.
         const own = await inside(candidate);
         if (own && !own.startsWith('src/') && !seen.has(own)) {
           if (seen.size >= MAX_CONFIG_FILES) complete = false;
           else (seen.add(own), queue.push(own));
         }
-        break;
       }
     }
   }

@@ -217,20 +217,24 @@ describe('scanPackageUsage (#4633)', () => {
     ]);
   });
 
-  it('never follows a config’s import out of the project, and reads each helper once, as the first spelling that exists', async () => {
+  it('never follows a config’s import out of the project, and reads each helper once, in every spelling that exists', async () => {
     const outside = project({ 'plugins.js': `import 'outside-only';\n` });
     const dir = project({
       'vite.config.js': `import './linked/plugins.js';\nimport './..\\\\outside.js';\nimport './helper';\nimport './ui/Button';\n`,
       'other.config.cjs': `require('./helper');\n`,
       'helper.js': `import 'helper-file';\n`,
       'helper/index.js': `import 'helper-folder';\n`,
-      'ui/Button.tsx': `import { clsx } from 'clsx';\n`
+      'ui/Button.tsx': `import { clsx } from 'clsx';\n`,
+      'other.config.mjs': `import './..helpers/build.js';\n`,
+      '..helpers/build.js': `import 'dotted-helper';\n`
     });
     symlinkSync(outside, join(dir, 'linked'), 'dir');
     symlinkSync(dir, join(dir, 'loop'), 'dir');
     const scan = await scanPackageUsage({ dir, appWrites: none, components: {} });
     expect(scan.spots.map((s) => [s.file, s.name])).toEqual([
       ['helper.js', 'helper-file'],
+      ['helper/index.js', 'helper-folder'],
+      ['..helpers/build.js', 'dotted-helper'],
       ['ui/Button.tsx', 'clsx']
     ]);
     // The backslashed path couldn't be placed, so the scan doesn't claim to have read everything.
@@ -239,10 +243,13 @@ describe('scanPackageUsage (#4633)', () => {
 
   it('reads Sass’s comments as comments but never an unquoted url’s slashes as one', async () => {
     const dir = project({
-      'src/styles/app.scss': `$logo: url(https://example.com/logo.svg); @use "sass-kit";\n/* @use "block-comment"; */\n`
+      'src/styles/app.scss': `$logo: url(https://example.com/logo.svg); @use "sass-kit";\n/* @use "block-comment"; */\n// a /* in a line comment\n@use "after-comment";\n`
     });
     const scan = await scanPackageUsage({ dir, appWrites: none, components: {} });
-    expect(scan.spots.map((s) => [s.name, s.line, s.column])).toEqual([['sass-kit', 1, 49]]);
+    expect(scan.spots.map((s) => [s.name, s.line, s.column])).toEqual([
+      ['sass-kit', 1, 49],
+      ['after-comment', 4, 7]
+    ]);
   });
 
   it('reads what Node loads first as a use, and never a script’s own name as a package', async () => {
@@ -255,7 +262,8 @@ describe('scanPackageUsage (#4633)', () => {
           eslint: 'echo ok',
           go: 'pnpm exec eslint .',
           env: 'node -r ./node_modules/dotenv/config.js app.js',
-          cli: 'node cli.js -- --import vitest'
+          cli: 'node cli.js -- --import vitest',
+          cond: 'node --conditions custom --require tsx app.js'
         },
         devDependencies: { lint: '1.0.0', tsx: '4.0.0', eslint: '9.0.0', dotenv: '16.0.0', vitest: '3.0.0' }
       }),
@@ -267,7 +275,7 @@ describe('scanPackageUsage (#4633)', () => {
     });
     const scan = await scanPackageUsage({ dir, appWrites: none, components: {} });
     expect(usageOf(scan, 'lint')).toMatchObject({ spots: [], complete: true });
-    expect(usageOf(scan, 'tsx').spots.map((s) => s.script)).toEqual(['seed']);
+    expect(usageOf(scan, 'tsx').spots.map((s) => s.script)).toEqual(['seed', 'cond']);
     // `pnpm exec` runs the command, not the script of that name.
     expect(usageOf(scan, 'eslint').spots.map((s) => s.script)).toEqual(['go']);
     expect(usageOf(scan, 'dotenv').spots.map((s) => [s.script, s.subpath])).toEqual([['env', 'config.js']]);
