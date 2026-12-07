@@ -10,7 +10,7 @@ import { applyOperations } from '@pipeline/apply';
 import { PreviewCheck } from '@agent/preview-check';
 import { defFile } from '@shared/component-paths';
 
-const OTHERS = "Didn't check the other pages that show the changes to what pages share in the preview.";
+const OTHERS = "Didn't check this change in the preview on every page that shows it: only some of those pages were checked.";
 
 const apply = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops);
 const byTitle = (s: ProjectState, title: string) => Object.values(s.pages).find((p) => p.title === title)!.id;
