@@ -47,10 +47,11 @@ function startWatch() {
   probe.style.cssText = `position:absolute;left:0;top:0;width:0;height:0;min-width:0;min-height:0;max-width:none;max-height:none;padding:0;padding-top:var(${GUTTER});padding-left:var(${CONTENT});${HIDDEN}`;
   host.appendChild(probe);
   document.documentElement.appendChild(host);
-  // The window changing size moves the host; a site style changing (shown before its save, or saved) moves the probe.
+  // The window changing size moves the host; a site style changing (shown before its save, or saved) moves the probe,
+  // whose content box is always empty: it is its border box that changes.
   const observer = new ResizeObserver(() => sample());
   observer.observe(host);
-  observer.observe(probe);
+  observer.observe(probe, { box: 'border-box' });
   return { id: 0, host, probe, observer, last: null };
 }
 
