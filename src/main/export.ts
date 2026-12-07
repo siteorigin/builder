@@ -4223,8 +4223,8 @@ export function notFoundHostNote(base: string, sections: string[] = [], rootFile
 export function notFoundHostSummary(base: string): string {
   const path = notFoundPath(base);
   if (base)
-    return `Under ${base}/, Cloudflare Pages shows the not-found page on its own. Netlify and Vercel need ${path} set as their not-found page, and Apache, LiteSpeed and cPanel use the .htaccess in the export.`;
-  return `Cloudflare Pages, Netlify and Vercel need nothing: they show the not-found page on their own. Apache, LiteSpeed and cPanel use the .htaccess in the export; any other host needs ${path} set as its 404 error document.`;
+    return `For missing addresses under ${base}/, Cloudflare Pages shows the not-found page on its own, while Netlify and Vercel need ${path} set up for them. Apache, LiteSpeed and cPanel use the .htaccess in the export.`;
+  return `Cloudflare Pages, Netlify and Vercel need nothing when they publish the exported website as it is: they show the not-found page on their own. Apache, LiteSpeed and cPanel use the .htaccess in the export; any other host needs ${path} set as its 404 error document.`;
 }
 
 /**

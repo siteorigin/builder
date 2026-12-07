@@ -1042,7 +1042,7 @@ describe('exporting the not-found page', () => {
     expect(root).toContain('any other host needs /404.html set as its 404 error document');
     expect(root).not.toContain('public_html');
     const sub = notFoundHostSummary('/studio');
-    expect(sub).toContain('Netlify and Vercel need /studio/404.html');
+    expect(sub).toContain('Netlify and Vercel need /studio/404.html set up');
     expect(sub).not.toMatch(/automatically/);
     for (const base of ['', '/studio']) expect(notFoundHostSummary(base).length).toBeLessThan(notFoundHostNote(base).length / 2);
   });
