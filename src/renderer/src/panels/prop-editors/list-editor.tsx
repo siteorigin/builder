@@ -76,6 +76,21 @@ const openingWords = (text: string | undefined): string | undefined => {
 const listWords = (names: string[]) =>
   names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : (names[0] ?? '');
 
+/** The first control a row's open form offers to the keyboard. */
+const FIRST_CONTROL =
+  'input:not([type="hidden"]):not(:disabled), textarea:not(:disabled), select:not(:disabled), button:not(:disabled), [contenteditable="true"], [tabindex]:not([tabindex="-1"])';
+
+/** Scrolls an open row (its heading down through its form) into view in its scrolling ancestor: all of it when it fits, else from the heading. */
+function scrollRowIntoView(head: HTMLElement, body: HTMLElement) {
+  let scroller: HTMLElement | null = head.parentElement;
+  while (scroller && !/(auto|scroll)/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+  const top = head.getBoundingClientRect().top;
+  const height = body.getBoundingClientRect().bottom - top;
+  const view = scroller ? scroller.clientHeight : window.innerHeight;
+  if (height > view) head.scrollIntoView({ block: 'start' });
+  else body.scrollIntoView({ block: 'nearest' });
+}
+
 /**
  * A repeatable list. Each row is a disclosure named by its item, with what is wrong with the item said under its name
  * in words while it is closed, and a submenu link says which link it shows under. Focus follows the edit: a new item
@@ -216,7 +231,18 @@ export function ListEditor({
         !el || el === document.body || (!!root?.contains(el) && !!el.closest('.insp-add, .list-editor-add-page, .list-editor-add-under'));
       if (!fromAdd(active)) return;
       setOpen(added.id);
-      requestAnimationFrame(() => fromAdd(document.activeElement) && focusRow(added.id));
+      requestAnimationFrame(() => {
+        if (!fromAdd(document.activeElement)) return;
+        const head = root?.querySelector<HTMLElement>(`#list-head-${CSS.escape(added.id)}`);
+        const body = root?.querySelector<HTMLElement>(`#list-item-${CSS.escape(added.id)}`);
+        // Typing follows an Add, so focus goes to the new row's first control (its heading when it has none) and the
+        // row is scrolled into view: all of it when it fits, otherwise from its heading down.
+        const first = body && !body.hidden ? body.querySelector<HTMLElement>(FIRST_CONTROL) : null;
+        const target = first ?? head ?? null;
+        if (!target) return focusRow(added.id);
+        target.focus({ preventScroll: true });
+        if (head && body) scrollRowIntoView(head, body);
+      });
     } else if (a.kind === 'moved') {
       // The move lands with a later saved revision. Until then the item is still where it was (another item's move
       // may land first) and the request stays pending. Once the item is anywhere but where the move put it, or the
