@@ -730,12 +730,12 @@ export class ProjectLifecycle {
   private wordpressMade: { opening: string; dir: string; folderId: string; source: string; failed: boolean } | null = null;
 
   /**
-   * The WordPress site at `source` that the project of `opening` was made from couldn't be read (#4106): only now may
-   * it be deleted again (discardWordPressStart).
+   * The WordPress site at `source` that the project of `opening` was made from was read for its review: when it couldn't
+   * be (`failed`), and only then, the project may be deleted again (discardWordPressStart, #4106).
    */
-  wordpressStartFailed(opening: string, source: string): void {
+  wordpressStartRead(opening: string, source: string, failed: boolean): void {
     const made = this.wordpressMade;
-    if (made && made.opening === opening && made.source === source && this.workspaceKey === opening) made.failed = true;
+    if (made && made.opening === opening && made.source === source && this.workspaceKey === opening) made.failed = failed;
   }
 
   /** New projects being made (or unpacked from a ZIP file), each until it is shown or has gone again. */
@@ -4499,6 +4499,8 @@ export class ProjectLifecycle {
     // meanwhile makes it read-only, and it is then that app's.
     if (!(await this.mayLeave())) return { ok: false };
     if (!still()) return refused;
+    // Still this app's on disk, read from its lock now: one another app has taken over is that app's to keep.
+    if (!(await s.stillOwner().catch(() => false)) || !still()) return refused;
     this.wordpressMade = null;
     await this.close();
     // Moved aside in one step first, then checked: whatever is at its path, it is the folder made for the project, and no
@@ -4513,11 +4515,14 @@ export class ProjectLifecycle {
         message: `The project was closed, but its folder couldn’t be moved to the Trash: ${why(e)} It is still in ${made.dir}.`
       };
     }
+    // Never over anything at its path since: then it stays where it was moved.
     const putBack = () =>
-      fs.rename(staged, made.dir).then(
-        () => made.dir,
-        () => staged
-      );
+      existsSync(made.dir)
+        ? Promise.resolve(staged)
+        : fs.rename(staged, made.dir).then(
+            () => made.dir,
+            () => staged
+          );
     if (folderIdentity(staged) !== made.folderId || existsSync(join(staged, LOCAL_DIR, 'lock.json'))) {
       const at = await putBack();
       return {

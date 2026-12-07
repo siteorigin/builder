@@ -418,8 +418,8 @@ export class PostsImport {
     requestId?: string
   ): Promise<ContentImportResult> {
     const r = await this.reviewContentImportNow(opening, target, source, requestId);
-    // A project made from a WordPress site that then can't be read may be deleted again (#4106).
-    if (!r.ok && r.message && 'path' in source) this.peers.lifecycle.wordpressStartFailed(opening, source.path);
+    // A project made from a WordPress site that then can't be read may be deleted again (#4106); one read since may not.
+    if ('path' in source && (r.ok || r.message)) this.peers.lifecycle.wordpressStartRead(opening, source.path, !r.ok);
     return r;
   }
 

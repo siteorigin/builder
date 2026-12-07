@@ -12,13 +12,14 @@ import { partOf } from './controller-parts';
 /** A character the preview refuses in a folder's path that this system lets a folder's name have: Windows allows no “?”. */
 const ODD = process.platform === 'win32' ? '#' : '?';
 
-const trash = vi.hoisted(() => ({ items: [] as string[], fails: null as Error | null }));
+const trash = vi.hoisted(() => ({ items: [] as string[], fails: null as Error | null, before: null as null | ((path: string) => void) }));
 vi.mock('electron', () => ({
   app: { isPackaged: false, getAppPath: () => process.cwd(), getPath: () => tmpdir(), getVersion: () => '0.0.0' },
   BrowserWindow: class {},
   dialog: {},
   shell: {
     trashItem: async (path: string) => {
+      trash.before?.(path);
       if (trash.fails) throw trash.fails;
       const { rmSync } = await import('node:fs');
       trash.items.push(path);
@@ -125,6 +126,7 @@ vi.mock('../../src/main/runtime/manager', async () => {
 });
 
 const { Controller } = await import('../../src/main/controller');
+const { ProjectSession } = await import('../../src/main/project/session');
 
 const dirs: string[] = [];
 const controllers: InstanceType<typeof Controller>[] = [];
@@ -136,6 +138,7 @@ afterEach(async () => {
   settings.removed = [];
   trash.items = [];
   trash.fails = null;
+  trash.before = null;
   dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }));
 });
 
@@ -239,6 +242,31 @@ describe('Delete project after a WordPress start that can’t be read (#4106)', 
     expect(await c.discardWordPressStart(opening)).toEqual({ ok: false });
     expect(trash.items).toEqual([]);
     expect(existsSync(join(dir, 'siteorigin.project.json'))).toBe(true);
+  });
+
+  it('deletes nothing once another app has taken the project over', async () => {
+    const { c, dir, opening } = await failedStart();
+    vi.spyOn(ProjectSession.prototype, 'stillOwner').mockResolvedValue(false);
+    expect(await c.discardWordPressStart(opening)).toEqual(REFUSED);
+    vi.restoreAllMocks();
+    expect(trash.items).toEqual([]);
+    expect(existsSync(join(dir, 'siteorigin.project.json'))).toBe(true);
+  });
+
+  it('leaves the folder where it was moved when the Trash refuses and something new is at its path', async () => {
+    const { c, parent, dir, opening } = await failedStart();
+    trash.before = () => mkdirSync(dir);
+    trash.fails = new Error('The Trash is not available.');
+    const r = await c.discardWordPressStart(opening);
+    const [aside] = staged(parent);
+    expect(aside).toBeDefined();
+    expect(r).toEqual({
+      ok: false,
+      message: `The project was closed, but its folder couldn’t be moved to the Trash: The Trash is not available. It is still in ${join(parent, aside)}.`
+    });
+    // The new folder is left as it is, and the project is whole where it was moved.
+    expect(readdirSync(dir)).toEqual([]);
+    expect(existsSync(join(parent, aside, 'siteorigin.project.json'))).toBe(true);
   });
 
   it('puts the folder back and says where it is when the Trash refuses', async () => {
