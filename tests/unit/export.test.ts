@@ -798,12 +798,6 @@ describe('website export assets', () => {
     );
     expect(await draftOnlyAssetFiles(dir, state, drafts)).toEqual(held.filter((f) => f !== 'static/assets/gallery-cccccccc.svg'));
     rmSync(join(dir, 'src/lib/Showcase.svelte'));
-    // On a disk that ignores case, the copy may spell a record's file otherwise: it is still that record's.
-    if (existsSync(join(dir, 'STATIC/ASSETS/OFFER-1A2B3C4D.DOCX'))) {
-      const { renameSync } = await import('node:fs');
-      renameSync(join(dir, 'static/assets/offer-1a2b3c4d.docx'), join(dir, 'static/assets/Offer-1a2b3c4d.docx'));
-      expect(await draftOnlyAssetFiles(dir, state, drafts)).toContain('static/assets/Offer-1a2b3c4d.docx');
-    }
     // The portrait of an author no published post credits is held as a draft's picture is (#4327); one a published post
     // credits never is, though a draft names its file.
     const authored = applyOperations(state, [
@@ -816,6 +810,12 @@ describe('website export assets', () => {
     const portraits = await draftOnlyAssetFiles(dir, authored, named);
     expect(portraits).toContain('static/assets/spare-aaaaaaaa.svg');
     expect(portraits.filter((f) => f.includes('leaflet'))).toEqual([]);
+    // On a disk that ignores case, the copy may spell a record's file otherwise: it is still that record's.
+    if (existsSync(join(dir, 'STATIC/ASSETS/OFFER-1A2B3C4D.DOCX'))) {
+      const { renameSync } = await import('node:fs');
+      renameSync(join(dir, 'static/assets/offer-1a2b3c4d.docx'), join(dir, 'static/assets/Offer-1a2b3c4d.docx'));
+      expect(await draftOnlyAssetFiles(dir, state, drafts)).toContain('static/assets/Offer-1a2b3c4d.docx');
+    }
     // A project without drafts holds nothing back.
     expect(await draftOnlyAssetFiles(dir, publishedState(state), new Map())).toEqual([]);
     expect(heldDraftAssetsNote(state, ['static/assets/offer-1a2b3c4d.docx', 'static/assets/banner-77777777.jpg'])).toBe(

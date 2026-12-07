@@ -1103,8 +1103,10 @@ export async function draftOnlyAssetFiles(project: string, state: ProjectState, 
     candidates.map((rel) => basename(rel)),
     unreached
   );
-  // A published entry's gallery photo is the website's whether or not a page shows it (pruneWebsiteAssets).
-  const photos = keptFiles(publishedGalleryFiles(state), candidates, libraryAssetFiles(state));
+  // A published entry's gallery photo is the website's whether or not a page shows it (pruneWebsiteAssets), and so is
+  // the portrait of an author a published entry credits, though a draft names its file or a record no published entry
+  // needs shares it (#4327).
+  const photos = keptFiles(new Set([...publishedGalleryFiles(state), ...portraitFiles(live)]), candidates, libraryAssetFiles(state));
   const unshipped = new Set(candidates.filter((rel) => !namesAsset(shipped, rel) && !photos.has(rel)));
   if (!unshipped.size) return [];
   const used = new NameMatcher([...unshipped].map((rel) => basename(rel)));
@@ -1130,10 +1132,7 @@ export async function draftOnlyAssetFiles(project: string, state: ProjectState, 
     for (const f of own) library.add(f);
     if (drafted.has(a.id) || own.some((f) => held.has(f))) for (const f of own) held.add(f);
   }
-  // Never the portrait of an author a published entry credits, which the directory the website carries shows, though a
-  // draft names its file or a record no published entry needs shares it (#4327).
-  const portraits = new Set([...portraitFiles(live)].map((f) => f.toLowerCase()));
-  return candidates.filter((rel) => held.has(rel) && library.has(rel) && !portraits.has(rel.toLowerCase()));
+  return candidates.filter((rel) => held.has(rel) && library.has(rel));
 }
 
 /**
