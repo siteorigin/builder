@@ -1,5 +1,5 @@
 import './PagesPanel.css';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import {
   ChevronDown,
@@ -27,6 +27,7 @@ import {
   Code,
   X,
   Languages,
+  Link2,
   Menu
 } from 'lucide-react';
 import { suggestRoute } from '@shared/routes';
@@ -84,6 +85,7 @@ import { headerOrderPlan, inHeaderMenu } from '../lib/page-navigation';
 import { followsPageOrder, pageHeaderMenu } from '@engine/header-order';
 import { setHeaderMenuOrder } from '../lib/header-menu-order';
 import { listOf } from '../lib/list-of';
+import { languageFound, pageLanguageMarks, type PageLanguageMark } from './page-language-marks';
 import { listPageClicks, pageClicks } from '../lib/page-clicks';
 import { perfMark } from '../lib/perf';
 import { activeWorkspace } from '../lib/workspace';
@@ -131,14 +133,17 @@ function saveFolded(dir: string, ids: ReadonlySet<string>) {
   }
 }
 
-/** Whether every word of `query` is in the page's title or address. */
-function pageMatches(page: { title: string; route: string } | undefined, query: string): boolean {
+/**
+ * Whether every word of `query` is in the page's title or address, or names its language (`mark`, on a site in more
+ * than one).
+ */
+function pageMatches(page: { title: string; route: string } | undefined, query: string, mark?: PageLanguageMark): boolean {
   if (!page) return false;
   const hay = `${fold(page.title)} ${fold(page.route)}`;
   return fold(query)
     .split(/\s+/)
     .filter(Boolean)
-    .every((w) => hay.includes(w));
+    .every((w) => hay.includes(w) || (!!mark && languageFound(mark, w)));
 }
 
 /** Addresses are at most four levels deep, so a page four levels down cannot have pages inside it. */
@@ -245,6 +250,8 @@ function RouteText({ route, words, within }: { route: string; words: string[]; w
 export function PagesPanel() {
   const snap = useStore((s) => s.snapshot);
   const pageId = useStore((s) => s.pageId);
+  // Each page's language mark, while the site's pages are in more than one.
+  const marks = useMemo(() => (snap ? pageLanguageMarks(snap.state) : null), [snap?.state]);
   // The page the canvas shows: none while the site's preview is somewhere with no page of its own (a collection's
   // index, #3102), though the page under it stays the one Edit returns to.
   const openId = useStore((s) => (previewAddress(s) === null ? s.pageId : null));
@@ -649,7 +656,7 @@ export function PagesPanel() {
     if (!pageId || !(asked || changed) || !ancestorsOf(place, pageId).some((a) => folded.has(a))) return;
     unfoldTo(pageId);
     // A find that leaves the page out would hide it again.
-    if (query && !pageMatches(snap.state.pages[pageId], query)) setQuery('');
+    if (query && !pageMatches(snap.state.pages[pageId], query, marks?.get(pageId))) setQuery('');
     setRevealed((n) => n + 1);
   }, [snap?.workspaceKey, pageId, above, reveal]);
   // A focused row that a change folds away (the AI's, a collaborator's) hands focus to the page it went under. Read
@@ -683,7 +690,7 @@ export function PagesPanel() {
   // Find looks through every page, folded away or not. What it shows keeps its place in the outline: each match, under
   // the sections it sits in (shown as context, a quiet line each), so where a page lives is read from the outline
   // rather than worked out from its address.
-  const matches = finding ? new Set(order.filter((id) => pageMatches(st.pages[id], query))) : null;
+  const matches = finding ? new Set(order.filter((id) => pageMatches(st.pages[id], query, marks?.get(id)))) : null;
   const context = matches ? new Set([...matches].flatMap((id) => ancestorsOf(place, id)).filter((id) => !matches.has(id))) : null;
   const findRows = matches ? order.filter((id) => matches.has(id) || context!.has(id)) : null;
   // A find folds as the outline does, on its own marks.
@@ -1391,7 +1398,7 @@ export function PagesPanel() {
             ref={findInput}
             className="input"
             placeholder={`Find among ${order.length} pages`}
-            aria-label="Find a page by title or address"
+            aria-label={marks ? 'Find a page by title, address or language' : 'Find a page by title or address'}
             aria-controls="pages-tree"
             value={query}
             spellCheck={false}
@@ -1667,7 +1674,16 @@ export function PagesPanel() {
               ]
                 .filter(Boolean)
                 .join(' ');
-              const status = [isHome && 'home page', draft && 'draft, left out of the website', behind.length && 'translation needs review']
+              const mark = marks?.get(id);
+              const versions = mark?.translations.length ? `also in ${listOf(mark.translations)}` : 'no linked translations';
+              // The language is marked in bold when it is what a find's word names.
+              const markFound = !!mark && words.some((w) => languageFound(mark, w));
+              const status = [
+                isHome && 'home page',
+                draft && 'draft, left out of the website',
+                behind.length && 'translation needs review',
+                mark && `${mark.name}, ${versions}`
+              ]
                 .filter(Boolean)
                 .join(', ');
               const section = d > 0 ? place.get(id)?.parent : undefined;
@@ -1851,6 +1867,15 @@ export function PagesPanel() {
                           </span>
                         </Tooltip>
                       )}
+                      {/* The page's language, with a link when it has versions in others. */}
+                      {mark && (
+                        <Tooltip side="right" label={mark.name} state={versions[0].toUpperCase() + versions.slice(1)}>
+                          <span className={`badge page-language${markFound ? ' found' : ''}`} aria-hidden="true">
+                            {mark.translations.length > 0 && <Link2 />}
+                            <span className="page-language-code">{mark.code}</span>
+                          </span>
+                        </Tooltip>
+                      )}
                       {/* At the end of the title line, so the line under it keeps the row's whole width. */}
                       <span className="actions">
                         <Tooltip side="right" label="Page options" shortcut="rowOptions">
@@ -1895,7 +1920,11 @@ export function PagesPanel() {
           </div>
           {finding && !shown.length && (
             <div className="pages-empty">
-              <p>No page has “{query.trim()}” in its title or address.</p>
+              <p>
+                {marks
+                  ? `No page has “${query.trim()}” in its title or address, or as its language.`
+                  : `No page has “${query.trim()}” in its title or address.`}
+              </p>
               {addPending ? (
                 // A page is already being added: go back to it rather than replace its title.
                 <button className="btn btn-sm" onClick={() => (setQuery(''), openForm())}>

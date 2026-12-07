@@ -18,6 +18,9 @@ import {
 } from '@shared/visitor-text';
 import { DraftInput, Field, Segmented, type DraftHandle } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
+import { languageName } from '../lib/language-name';
+
+export { languageName };
 
 /** The author's wording for one language that this panel edits: all but the not-found page's (Site settings > Not-found page). */
 const panelWording = (site: Pick<SiteDoc, 'visitorText'>, language: string): Partial<Record<VisitorTextKey, string>> =>
@@ -59,16 +62,6 @@ export const visitorTextScope = (site: SiteDoc) => {
   const n = changedVisitorText(site);
   return n ? `${n} changed` : undefined;
 };
-
-/** A language code by name ("fr-CA" → "French (Canada)"), or the code itself when the system has no name for it. */
-export function languageName(code: string): string {
-  try {
-    const name = new Intl.DisplayNames(['en'], { type: 'language', languageDisplay: 'standard' }).of(code);
-    return name && name.toLowerCase() !== code.toLowerCase() ? name : code;
-  } catch {
-    return code;
-  }
-}
 
 /** The fill-ins a wording leaves out that visitors would then miss. */
 export const missingFills = (f: Pick<VisitorTextField, 'fills' | 'optionalFills'>, text: string) =>
