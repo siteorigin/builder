@@ -249,6 +249,57 @@ export function introducedDiagnostics(before: readonly Diagnostic[], after: read
   });
 }
 
+/** The nesting rules a block breaks by sitting in a paragraph or span container, by the container's tag. */
+const INLINE_RULES: Record<string, string> = { 'in-paragraph': 'p', 'in-span': 'span' };
+
+/**
+ * What a refused change is told, from the problems it would bring in (see introducedDiagnostics), in `after`, the
+ * project as the change would leave it: each one's message, but a block inside a paragraph or span container only once
+ * for all it holds. A layout put inside a Badge is named by its outermost element, not again for each column inside
+ * it, when the change brings that one in too; a block inside another such container of its own, between the two,
+ * breaks the rule there as well, and is still named.
+ */
+export function refusalText(after: ProjectState, introduced: readonly Diagnostic[]): string {
+  const ownerKey = (d: Diagnostic) => `${d.owner?.kind ?? ''}:${d.owner?.id ?? ''}`;
+  const ruleOf = (d: Diagnostic) =>
+    d.code === 'TAG_NESTING' && d.nodeId !== undefined ? Object.keys(INLINE_RULES).find((r) => d.site === `${d.nodeId}|${r}`) : undefined;
+  const broken = new Set(introduced.flatMap((d) => (ruleOf(d) ? [`${ownerKey(d)}|${d.nodeId}|${ruleOf(d)}`] : [])));
+  // Each document's nodes and their parents, read only when a problem in it could be held by another.
+  let trees: Map<string, NodeTree> | undefined;
+  const docs = new Map<string, { tree?: NodeTree; up: Map<string, string> }>();
+  const docOf = (d: Diagnostic) => {
+    const k = ownerKey(d);
+    let doc = docs.get(k);
+    if (!doc) {
+      trees ??= new Map(allTrees(after).map((t) => [`${t.owner.kind}:${t.owner.id}`, t.tree]));
+      const tree = trees.get(k);
+      const up = new Map<string, string>();
+      for (const n of Object.values(tree?.nodes ?? {})) for (const list of childLists(n)) for (const id of list.ids) up.set(id, n.id);
+      doc = { tree, up };
+      docs.set(k, doc);
+    }
+    return doc;
+  };
+  const held = (d: Diagnostic) => {
+    const rule = ruleOf(d);
+    if (!rule) return false;
+    const { tree, up } = docOf(d);
+    const seen = new Set<string>();
+    for (let p = up.get(d.nodeId!); p !== undefined && !seen.has(p); p = up.get(p)) {
+      if (broken.has(`${ownerKey(d)}|${p}|${rule}`)) return true;
+      // A container of the rule's own tag between the two: the block is in it whatever becomes of the one above.
+      const n = tree && Object.hasOwn(tree.nodes, p) ? tree.nodes[p] : undefined;
+      if (n?.kind === 'element' && n.tag === INLINE_RULES[rule]) return false;
+      seen.add(p);
+    }
+    return false;
+  };
+  return introduced
+    .filter((d) => !held(d))
+    .map((d) => d.message)
+    .join(' ');
+}
+
 /** "Home", "Home and About", "Home, About and Contact". */
 const listed = (names: string[]) =>
   names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : (names[0] ?? '');

@@ -931,7 +931,8 @@ export interface DuplicateProjectOptions {
  * compares with the version it places there (#3480). One of the project's own is captured as it was copied, with what it places, its styles and its pictures, which the app
  * keeps for a Paste into another project (#3475): `id` names that capture, `role` how Insert places it there, and
  * `origin` where the component first came from (engine/component-package originOf), which a component it lands as there
- * shares. `stays` says why one can't go into another project, when it can't.
+ * shares. `stays` says why one can't go into another project, when it can't. `inline`: everything it renders is inline,
+ * so a Paste into another project puts it inside a selected paragraph or span container, as any other goes beside one.
  */
 export type HeldCopy =
   | { kind: 'element'; dir: string; projectId: string }
@@ -943,6 +944,7 @@ export type HeldCopy =
       definitionId: string;
       label: string;
       role: 'section' | 'element';
+      inline?: true;
       origin?: string;
       stays?: string;
       theme?: ThemeOrigin;

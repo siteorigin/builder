@@ -66,7 +66,7 @@ import {
   insertOps,
   insertRole,
   insertSelection,
-  listPlace,
+  specPlace,
   nodeBefore,
   nodeLabel,
   slotInsertAt,
@@ -952,7 +952,7 @@ export function insertPlan(
   }
   const role = snapshot ? insertRole(snapshot.state, spec) : spec.primitive ? 'element' : 'section';
   const at = insertionPoint(role, getState().selection, snapshot, spec.definitionId, getState().slotTarget);
-  return { role, at: snapshot ? listPlace(snapshot.state, at, spec) : at };
+  return { role, at: snapshot ? specPlace(snapshot.state, at, spec) : at };
 }
 
 /**

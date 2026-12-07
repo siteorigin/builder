@@ -6,7 +6,17 @@
 import type { ElementRef, OwnerRef, ProjectState } from '@shared/types';
 import { catalogueEntries } from '@catalogue/index';
 import { dependsOn } from '@pipeline/apply';
-import { catalogueRole, insertAt, insertRole, slotRefuses, slotWhere, whereFor, whereText } from '@shared/insert-at';
+import {
+  catalogueRole,
+  inlineRefusal,
+  insertAt,
+  insertRole,
+  slotRefuses,
+  slotWhere,
+  specPlace,
+  whereFor,
+  whereText
+} from '@shared/insert-at';
 import type { SlotTarget } from '@shared/slot-target';
 import { BASICS, basicHay, basicSpec, projectInsertDefinitions, type InsertSpec } from '@shared/insert-search';
 
@@ -71,9 +81,12 @@ export function insertLanding(
   if (spec.definitionId && owner?.kind === 'component' && (spec.definitionId === owner.id || dependsOn(state, spec.definitionId, owner.id)))
     return { refused: 'Would contain itself' };
   const role = insertRole(state, spec);
-  const at = owner ? insertAt(state, owner, role, selection, spec.definitionId, target) : null;
+  // Where insert() puts it: a block beside a selected paragraph or span container, say (see specPlace).
+  const at = owner ? specPlace(state, insertAt(state, owner, role, selection, spec.definitionId, target), spec) : null;
   // A slot that does not take it, or is full, is said before it is chosen, as its Insert tile says (see slotRefusal).
   if (at && slotRefuses(state, at, spec)) return { refused: 'Not taken by that slot' };
+  // So is a block where only inline content can go, with no way out to beside it (see inlineRefusal).
+  if (at && inlineRefusal(state, at, spec)) return { refused: 'Only inline content goes there' };
   // Into a picked slot (`target`, see insertAt), named with its component.
   const where = at ? (target ? slotWhere(state, target) : whereFor(state, at, role)) : null;
   return where ? { where: whereText(where) } : { refused: 'Nowhere to insert' };
