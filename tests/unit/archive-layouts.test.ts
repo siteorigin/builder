@@ -470,6 +470,104 @@ describe('entry text an index shows whole', () => {
   });
 });
 
+describe('a record pictured by a picture field of its own (#4124)', () => {
+  const PLAN: AssetRecord = { ...PHOTO, id: 'a_plan', name: 'Plan', file: 'static/assets/plan-5e6f7a8b.jpg', variants: [] } as AssetRecord;
+  /** A Spaces collection whose photo is a field of its own: the Loft fills only that, the Yard a featured image too. */
+  function spaces(): ProjectState {
+    const s = blog();
+    s.assets.assets[PLAN.id] = PLAN;
+    return run(
+      s,
+      {
+        type: 'collection.create',
+        collectionId: 'spaces',
+        kind: 'structured',
+        singularName: 'Space',
+        route: '/spaces/',
+        pages: { detail: true, archive: true },
+        fields: {
+          capacity: { type: 'number', label: 'Capacity' },
+          plan: { type: 'image', label: 'Floor plan' },
+          photo: { type: 'image', label: 'Photo' }
+        }
+      } as EditOperation,
+      {
+        type: 'entry.create',
+        collectionId: 'spaces',
+        entryId: 'en_loft',
+        title: 'The Loft',
+        slug: 'loft',
+        draft: false,
+        publishedAt: '2026-03-01',
+        values: { capacity: 40, photo: { assetId: PHOTO.id, alt: 'The loft at dusk' } }
+      } as EditOperation,
+      {
+        type: 'collection.update',
+        collectionId: 'spaces',
+        archivePreset: { layout: 'grid', imageShape: '3/2', show: {} }
+      } as EditOperation
+    );
+  }
+  const SPACES = 'src/routes/spaces/+page.svelte';
+
+  it('shows the first filled picture field on the ready-made index’s cards, the featured image before it', () => {
+    const s = spaces();
+    const page = markup(index(s, SPACES));
+    expect(page).toContain('kiln-1a2b3c4d');
+    expect(page).toContain('The loft at dusk');
+    // A featured image still pictures its card, before any field.
+    const featured = run(s, { type: 'entry.update', collectionId: 'spaces', entryId: 'en_loft', featuredImage: PLAN.id } as EditOperation);
+    expect(markup(index(featured, SPACES))).toContain('plan-5e6f7a8b');
+    expect(markup(index(featured, SPACES))).not.toContain('kiln-1a2b3c4d');
+    // The fields' order decides between two filled ones.
+    const both = run(s, {
+      type: 'entry.update',
+      collectionId: 'spaces',
+      entryId: 'en_loft',
+      values: { plan: { assetId: PLAN.id, alt: 'Its plan' } }
+    } as EditOperation);
+    expect(markup(index(both, SPACES))).toContain('plan-5e6f7a8b');
+    expect(markup(index(both, SPACES))).not.toContain('kiln-1a2b3c4d');
+    // Text only shows no picture, as before.
+    const text = run(s, { type: 'collection.update', collectionId: 'spaces', archivePreset: { layout: 'text' } } as EditOperation);
+    expect(markup(index(text, SPACES))).not.toContain('kiln-1a2b3c4d');
+  });
+
+  it('starts a designed index from the card picture, which reads the photo too', () => {
+    for (const layout of ['grid', 'image-left'] as const) {
+      const s = run(
+        spaces(),
+        { type: 'collection.update', collectionId: 'spaces', archivePreset: { layout, imageShape: '3/2', show: {} } } as EditOperation,
+        { type: 'collection.update', collectionId: 'spaces', archiveTemplate: 'start' } as EditOperation
+      );
+      expect(validateState(s).filter((i) => i.severity === 'error')).toEqual([]);
+      const nodes = Object.values(s.collections.spaces.settings.archiveTemplate!.nodes) as unknown as Array<Record<string, unknown>>;
+      const image = nodes.find((n) => n.kind === 'image')!;
+      expect(image).toMatchObject({ image: { $item: 'cardImage' }, when: { $item: 'cardImage' } });
+      if (layout === 'image-left') expect(nodes.find((n) => n.name === 'Picture')).toMatchObject({ when: { $item: 'cardImage' } });
+      expect(nodes.some((n) => JSON.stringify(n).includes('featuredImage'))).toBe(false);
+      const page = markup(index(s, SPACES));
+      expect(page).toContain('kiln-1a2b3c4d');
+    }
+    // An article's designed index still starts from its featured image.
+    const posts = run(blog(), { type: 'collection.update', collectionId: 'posts', archiveTemplate: 'start' } as EditOperation);
+    const image = Object.values(posts.collections.posts.settings.archiveTemplate!.nodes).find((n) => n.kind === 'image');
+    expect(image).toMatchObject({ image: { $item: 'featuredImage' } });
+  });
+
+  it('leaves an article’s picture fields out of its card', () => {
+    const s = run(
+      blog(),
+      { type: 'collection.update', collectionId: 'posts', fields: { logo: { type: 'image', label: 'Sponsor logo' } } } as EditOperation,
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_alpha', featuredImage: null, values: { logo: { assetId: PHOTO.id, alt: 'Logo' } } } as EditOperation,
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_bravo', featuredImage: null } as EditOperation,
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_charlie', featuredImage: null } as EditOperation,
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_delta', featuredImage: null } as EditOperation
+    );
+    expect(markup(index(s))).not.toContain('kiln-1a2b3c4d');
+  });
+});
+
 describe('a layout of its own, started from the ready-made one (#3095)', () => {
   const start = (s: ProjectState, collectionId = 'posts') =>
     run(s, { type: 'collection.update', collectionId, archiveTemplate: 'start' } as EditOperation);
