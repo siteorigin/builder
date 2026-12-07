@@ -87,6 +87,7 @@ import {
 } from '../lib/chatDrafts';
 import {
   importAnswerImage,
+  chooseImagesIntoChat,
   importIntoChat,
   importPastedAnswerImage,
   importPastedIntoChat,
@@ -1181,11 +1182,31 @@ export function Chat() {
       )
       .finally(() => setDroppingCount((n) => Math.max(0, n - 1)));
   };
+  /** Choose pictures from this computer for the message (#4189): imported into Assets as a drop is, then attached. */
+  const chooseImages = () => {
+    if (!conversation) return;
+    setDroppingCount((n) => n + 1);
+    void chooseImagesIntoChat(conversation.id)
+      .then(
+        ({ ids, to }) =>
+          ids.length &&
+          to === getState().conversation?.id &&
+          (document.activeElement === document.body || document.activeElement === taRef.current) &&
+          focusComposer()
+      )
+      .finally(() => setDroppingCount((n) => Math.max(0, n - 1)));
+  };
   const addImages = (el: HTMLElement, focusLast = false) => {
     attachMenu.openAt(
       el,
       [
         { heading: 'Add to your message' },
+        {
+          label: 'Images from your computer…',
+          icon: <ImagePlus />,
+          description: 'Photos and pictures, added to Assets and attached',
+          onSelect: chooseImages
+        },
         {
           label: 'Text files…',
           icon: <FileText />,

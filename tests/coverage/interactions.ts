@@ -4711,6 +4711,24 @@ export const INTERACTIONS: Interaction[] = [
     ]
   },
   {
+    id: 'assistant.attach-image-from-computer',
+    area: 'assistant',
+    intent: 'Attach a photo from this computer to my message without leaving the chat',
+    start: 'a photo on this computer and the Attach files menu open',
+    routes: ['item:Chat:Images from your computer…'],
+    outcome:
+      'The image chooser opens; each picture is imported into Assets as a dropped one is (with the import review) and joins the unsent message, ticked in From Assets; cancelling changes nothing',
+    scenario: 'Business starter · fake model adapter',
+    proof: [
+      {
+        test: 'tests/unit/chat-drop-documents.test.ts',
+        kind: 'unit',
+        step: 'imports pictures picked with the chooser as images and attaches them (#4189)'
+      },
+      { test: 'tests/unit/chat-drop-documents.test.ts', kind: 'unit', step: 'changes nothing when the chooser is cancelled (#4189)' }
+    ]
+  },
+  {
     id: 'assistant.text-files',
     area: 'assistant',
     intent: 'Give the assistant my own copy from a Markdown, text, CSV, TSV or JSON file to build pages from',
