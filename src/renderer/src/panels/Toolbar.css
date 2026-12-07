@@ -216,6 +216,51 @@
       var(--shadow-sm),
       inset 0 0 0 1px var(--border-control);
   }
+  /* The preview size that is also the one size being styled takes the Inspector's narrowed accent (primitives.css
+     .segmented.narrowed), its ring in place of the control ring, so the bar says that changes go to that size alone. */
+  .toolbar .segmented.narrowed button[aria-checked='true']:not(:disabled, [aria-disabled='true']) {
+    box-shadow:
+      var(--shadow-sm),
+      inset 0 0 0 1px var(--accent);
+  }
+  .editor.defining .toolbar .segmented.narrowed button[aria-checked='true']:not(:disabled, [aria-disabled='true']) {
+    box-shadow:
+      var(--shadow-sm),
+      inset 0 0 0 1px var(--plum);
+  }
+  /* With the accent, a pencil on the preset styled alone (or after the width field's unit): the cue that does not rest
+     on hue and holds while the Style section is out of view. On the preset it crosses the device's top corner as a
+     pen crosses the square in an edit glyph, cut out of the device's outline by a halo in the face's colour (a second
+     pencil drawn wide underneath), in the option's ink. */
+  .toolbar .segmented .narrowed-pencil {
+    position: absolute;
+    top: 2px;
+    right: 3px;
+    width: 10px;
+    height: 10px;
+    stroke-width: 2.75;
+    color: currentColor;
+    pointer-events: none;
+  }
+  .toolbar .segmented .narrowed-pencil.halo {
+    stroke-width: 8;
+    color: color-mix(in srgb, var(--accent) 12%, var(--raised));
+  }
+  .editor.defining .toolbar .segmented .narrowed-pencil.halo {
+    color: color-mix(in srgb, var(--plum) 12%, var(--raised));
+  }
+  .width-field .narrowed-pencil {
+    flex: none;
+    width: 10px;
+    height: 10px;
+    margin-left: 4px;
+    stroke-width: 2.5;
+    color: var(--accent-text);
+    pointer-events: none;
+  }
+  .editor.defining .width-field .narrowed-pencil {
+    color: var(--plum);
+  }
   /* An option under the pointer takes the 10% ink tile every frameless control in the bar answers with: the shared
      --hover is too faint on these trays (on the light tray a step darker than the panel, in dark one sunk below it). */
   .toolbar
@@ -598,7 +643,7 @@
       border-color 120ms,
       background 120ms;
   }
-  .width-field:hover:not(:has(:disabled)) {
+  .width-field:hover:where(:not(:has(:disabled))) {
     border-color: var(--text-3);
   }
   /* The house focus outline, 2px out, like every other control in the bar; the edge underneath keeps its own colour,
@@ -636,6 +681,16 @@
   }
   .width-field .unit {
     color: var(--text-3);
+  }
+  /* At a width no preset names, while one size alone is styled (#4139): the field takes the narrowed accent the chosen
+     preset would, the Inspector's for one size. */
+  .width-field.narrowed {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 10%, var(--raised));
+  }
+  .editor.defining .width-field.narrowed {
+    border-color: var(--plum);
+    background: color-mix(in srgb, var(--plum) 10%, var(--raised));
   }
   .width-field:has([aria-invalid='true']) {
     border-color: var(--red);
@@ -742,7 +797,7 @@
   }
   /* Device glyphs a step larger than other segment glyphs, and the phone a size smaller than the tablet, so the two
      portrait outlines tell apart by scale at a glance. */
-  .toolbar .segmented[aria-label='Preview width'] svg {
+  .toolbar .segmented[aria-label='Preview width'] svg:not(.narrowed-pencil) {
     width: 16px;
     height: 16px;
   }
@@ -754,7 +809,7 @@
   }
   /* The phone's smaller glyph keeps the others' line: 2 units on a 24 grid drawn at 16px is 1.33px, so at 14px it
      takes 2.29 units. */
-  .toolbar .segmented[aria-label='Preview width'] [aria-label='Phone'] svg {
+  .toolbar .segmented[aria-label='Preview width'] [aria-label='Phone'] svg:not(.narrowed-pencil) {
     width: 14px;
     height: 14px;
     stroke-width: 2.29;
@@ -893,5 +948,31 @@
      whose titles say what they are; the dividers and the blank end of the status slot drag. */
   .toolbar :is(button, label, .segmented, .save-state, .toolbar-project, .toolbar-page) {
     -webkit-app-region: no-drag;
+  }
+  /* High Contrast: the chosen preset in the system's selected colours (primitives.css), and the one styled alone a
+     ring of its ink inside the face, as the Inspector's; its pencil's halo the face's colour; the narrowed width field
+     a Highlight edge. After the rules they replace, and as specific as the definition-mode ones. */
+  @media (forced-colors: active) {
+    .toolbar .segmented button:is([aria-checked='true'], [aria-pressed='true']):not(:disabled, [aria-disabled='true']) {
+      box-shadow: none;
+    }
+    .toolbar .segmented.narrowed button[aria-checked='true']:not(:disabled, [aria-disabled='true']),
+    .editor.defining .toolbar .segmented.narrowed button[aria-checked='true']:not(:disabled, [aria-disabled='true']) {
+      box-shadow:
+        inset 0 0 0 2px SelectedItem,
+        inset 0 0 0 3px SelectedItemText;
+    }
+    .toolbar .segmented .narrowed-pencil.halo,
+    .editor.defining .toolbar .segmented .narrowed-pencil.halo {
+      color: SelectedItem;
+    }
+    .width-field.narrowed,
+    .editor.defining .width-field.narrowed {
+      border-color: Highlight;
+    }
+    .width-field .narrowed-pencil,
+    .editor.defining .width-field .narrowed-pencil {
+      color: CanvasText;
+    }
   }
 }

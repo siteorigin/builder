@@ -416,6 +416,9 @@ export interface MenuItem {
   muted?: boolean;
   /** A neutral badge after the label: what the item is (the default), not a choice. Put it in `ariaLabel` too. */
   badge?: string;
+  /** A dot after the label: the choice already holds something of its own (a size, state or container width of the
+   *  Style section's with changes there), as its option in a tray would carry. Put it in `ariaLabel` too. */
+  marked?: boolean;
   /** The step the item takes, in link ink at its end, for an item that goes somewhere to finish (Add key, Set up). */
   action?: string;
   separator?: boolean;
@@ -646,6 +649,7 @@ export function Menu({
               <span className="grow menu-text">
                 <span>
                   {it.label}
+                  {it.marked && <span className="menu-dot" aria-hidden="true" />}
                   {it.badge && <span className="badge menu-badge">{it.badge}</span>}
                 </span>
                 <span className="menu-desc" id={`${idBase}-d${i}`}>
@@ -653,7 +657,10 @@ export function Menu({
                 </span>
               </span>
             ) : (
-              <span className="grow">{it.label}</span>
+              <span className="grow">
+                {it.label}
+                {it.marked && <span className="menu-dot" aria-hidden="true" />}
+              </span>
             )}
             {it.badge && !it.description && <span className="badge menu-badge">{it.badge}</span>}
             {it.hint && <span className="hint">{it.hint}</span>}
@@ -855,11 +862,13 @@ export function useMenu() {
       el: HTMLElement,
       items: MenuItems,
       label?: string,
-      opts?: { focusLast?: boolean; above?: boolean; beside?: boolean; portalOwner?: string; returnTo?: MenuReturn }
+      opts?: { focusLast?: boolean; above?: boolean; beside?: boolean; end?: boolean; portalOwner?: string; returnTo?: MenuReturn }
     ) => {
       if (menu?.trigger === el) return setMenu(null);
       const r = el.getBoundingClientRect();
-      const narrow = r.width < 48;
+      // `end` aligns the menu's right edge with any trigger's, as a small one's always is: for a trigger at a panel's
+      // right edge, so the menu opens over the panel rather than over the rail beside it.
+      const narrow = r.width < 48 || !!opts?.end;
       setMenu({
         key: ++menuKey,
         x: narrow ? r.right : r.left,
@@ -1456,12 +1465,24 @@ export function Segmented<T extends string>({
   labelledBy,
   describedBy,
   onMouseDown,
-  onRefused
+  onRefused,
+  reselect,
+  narrowed,
+  ringed
 }: {
   value: T | null;
   options: Array<SegmentedOption<T>>;
   onChange: (v: T) => void;
   full?: boolean;
+  /** A click on the chosen option chooses it again: for a choice that does more than show it (a preview size that
+   *  also says which size is styled). */
+  reselect?: boolean;
+  /** The chosen option is a narrowed choice and takes the accent, as one size or one state chosen in the Inspector's
+   *  Style does: the toolbar's preview size while that size alone is styled. */
+  narrowed?: boolean;
+  /** The chosen face carries the 3:1 control ring, on the lighter tray it clears against: the toolbar's preview sizes'
+   *  look, for a tray that mirrors them (the Inspector's Edit styles for). */
+  ringed?: boolean;
   label?: string;
   /** A radio group: the default, said for readers of the call. */ radio?: boolean;
   tabs?: boolean;
@@ -1504,7 +1525,7 @@ export function Segmented<T extends string>({
   };
   return (
     <div
-      className={`segmented${full ? ' full' : ''}${cards ? ' cards' : ''}`}
+      className={`segmented${full ? ' full' : ''}${cards ? ' cards' : ''}${narrowed ? ' narrowed' : ''}${ringed ? ' ringed' : ''}`}
       role={tabs ? 'tablist' : 'radiogroup'}
       aria-label={labelledBy ? undefined : label}
       aria-labelledby={labelledBy}
@@ -1559,7 +1580,7 @@ export function Segmented<T extends string>({
               {...state}
               {...off}
               tabIndex={i === current ? 0 : -1}
-              onClick={() => (o.disabled ? onRefused?.(o.value) : !on && onChange(o.value))}
+              onClick={() => (o.disabled ? onRefused?.(o.value) : (!on || reselect) && onChange(o.value))}
               aria-label={o.name ?? (o.label ? undefined : o.title)}
             >
               {o.icon}

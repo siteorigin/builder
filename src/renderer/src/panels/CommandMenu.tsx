@@ -78,7 +78,7 @@ import {
   KEYBOARD_SHORTCUTS,
   projectHistory,
   setState,
-  setViewport,
+  previewSize,
   toast,
   toggleRightPanel,
   toggleSidebar as toggleStoreSidebar,
@@ -117,7 +117,6 @@ import { platformKeys } from './CopyPaste';
 import { pageChoices, matchesWords, matchesNear, commandText, exactDetailFirst, isAddress } from '../lib/page-switch';
 import { fold, folded } from '@shared/fold';
 import { Runs } from '../components/ListText';
-import { VIEWPORT_PRESETS } from '@shared/styles';
 import { LucideIcon } from '../components/InsertIcon';
 import { openContentMatch } from './FindReplace';
 import { contentFields, entryTextAt, findContent, placedSections, sectionMatches } from '@shared/find-content';
@@ -868,10 +867,10 @@ export function CommandMenu() {
         label: 'Preview at desktop width',
         group: 'View',
         icon: <Monitor />,
-        run: () => setViewport(VIEWPORT_PRESETS.desktop)
+        run: () => previewSize('desktop')
       },
-      { id: 'tablet', label: 'Preview at tablet width', group: 'View', icon: <Tablet />, run: () => setViewport(VIEWPORT_PRESETS.tablet) },
-      { id: 'phone', label: 'Preview at phone width', group: 'View', icon: <Smartphone />, run: () => setViewport(VIEWPORT_PRESETS.phone) },
+      { id: 'tablet', label: 'Preview at tablet width', group: 'View', icon: <Tablet />, run: () => previewSize('tablet') },
+      { id: 'phone', label: 'Preview at phone width', group: 'View', icon: <Smartphone />, run: () => previewSize('phone') },
       {
         id: 'export',
         shortcut: 'publish',

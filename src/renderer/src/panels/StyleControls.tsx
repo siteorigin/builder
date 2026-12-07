@@ -1,6 +1,6 @@
 import './StyleControls.css';
 import { Fragment, useEffect, useId, useRef, useState } from 'react';
-import { ChevronRight, EyeOff, Monitor, Palette, RotateCcw, Smartphone, Tablet } from 'lucide-react';
+import { ChevronDown, ChevronRight, EyeOff, Monitor, Palette, RotateCcw, RulerDimensionLine, Smartphone, Tablet } from 'lucide-react';
 import type { CSSProperties, ReactNode } from 'react';
 import type {
   ContainerScope,
@@ -25,7 +25,6 @@ import {
   STYLE_GROUP_LABELS,
   STYLE_PROPS,
   STYLE_PROP_MAP,
-  VIEWPORT_PRESETS,
   colorAtStrength,
   hasStateStyles,
   isStateStyleProp,
@@ -47,12 +46,12 @@ import { cascadedStyle, cropAxis, parseFocus, parseRatio } from '@shared/focus';
 import { ColorChip, ColorPick, opacityWords } from '../components/ColorPick';
 import { FocusEditor, type FocusImage } from './FocusEditor';
 import { BackgroundImageControl, describeBackgroundImage } from './BackgroundImageControl';
-import { DraftInput, InfoTip } from '../components/ui';
+import { DraftInput, Segmented, useMenu, type MenuItem } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 import { ColorTextInput } from '../components/ColorTextInput';
 import { FontSelect } from './FontSelect';
 import { StyleParts } from './StyleParts';
-import { framedKey, framedRatio, getState, selectedRatio, setState, setViewport, useOverlay, useStore } from '../store';
+import { framedKey, framedRatio, getState, queryKey, selectedRatio, setState, setViewport, useOverlay, useStore } from '../store';
 import { usePanelHidden } from '../lib/hideable';
 import { carriedStyleToken } from '../lib/component-contract';
 import {
@@ -66,22 +65,27 @@ import {
   styleReached,
   styleUnder
 } from '../lib/style-source';
-import { STATE_LABEL, StatePicker } from './StatePicker';
+import { STATE_LABEL, StatePicker, stateWhen } from './StatePicker';
 import { HoverPresetField, type HoverPresetsAt } from './HoverPresets';
 import { styleRowGroups, withGridChildProps } from '../lib/grid-child';
 
 type Size = Exclude<ResponsiveScope, 'base'>;
 const SIZES: Size[] = ['phone', 'tablet', 'desktop'];
+/** The sizes as the band shows them: the toolbar's order, widest first. */
+const TRAY_SIZES: Size[] = ['desktop', 'tablet', 'phone'];
 const SCOPE_LABEL: Record<ResponsiveScope, string> = { base: 'All sizes', phone: 'Phone', tablet: 'Tablet', desktop: 'Desktop' };
 const SIZE_ICON: Record<Size, typeof Monitor> = { phone: Smartphone, tablet: Tablet, desktop: Monitor };
-const SIZE_RANGE: Record<Size, string> = { phone: 'narrower than 768px', tablet: '768 to 1023px wide', desktop: '1024px and wider' };
+const SIZE_RANGE: Record<Size, string> = { phone: 'under 768px wide', tablet: '768 to 1023px wide', desktop: '1024px wide and over' };
+/** The container width range a query container this wide is in (CONTAINER_QUERIES). */
+const containerScopeAt = (w: number): ContainerScope => (w < 480 ? 'cq-narrow' : w < 720 ? 'cq-medium' : 'cq-wide');
 /** A container width range's own option, under the screen sizes: "Narrow", with "container" said to screen readers. */
 const RANGE_SHORT: Record<ContainerScope, string> = { 'cq-narrow': 'Narrow', 'cq-medium': 'Medium', 'cq-wide': 'Wide' };
 /** Where a change goes, as the panel names it: "All sizes", "Phone", "Narrow container". */
 const scopeLabel = (s: StyleScope) => (isContainerScope(s) ? CONTAINER_SCOPE_LABEL[s] : SCOPE_LABEL[s]);
-/** How the sizes add up, behind the info button beside Edit styles for. */
-const SCOPE_INFO =
-  'All sizes sets a style everywhere. A size given its own value keeps it, so Phone, Tablet and Desktop change only their own widths. A container width changes the element only inside a query container of that width (a column set as one), at every screen size, and beats the screen sizes there.';
+/** How the container widths work, at the foot of the Container width menu. */
+const CONTAINER_INFO =
+  'A container width changes the element only inside a query container that wide (a column set as one), at every screen size, and wins over the screen sizes there.';
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 /** A focus point as the closed select shows it: "30%, 40%", across then down, as the Across and Down fields under it
  * name them; anything else as written. */
 function focusWords(v: string): string {
@@ -216,20 +220,32 @@ export function styleSwatch(def: StylePropDef, v: StyleValue | undefined, tokens
 }
 
 /**
- * The scope control: which screen sizes the next change applies to, and which sizes already hold changes. `children`
- * (the state control) stays in view with it.
+ * The scope band: where the next change goes, in one row at the top of Style (#4139). The screen sizes first, in the
+ * toolbar's order and with its glyphs (All sizes, then Desktop, Tablet and Phone), and they are the toolbar's sizes:
+ * choosing one shows the canvas at it, and the canvas changing size takes the choice along (store.ts), so the size
+ * styled is always the size shown. Then Container width and State, as menu buttons at the row's end. A dot marks each
+ * choice that already holds changes (on its menu button while its menu hides it). One line under the row says where
+ * changes go whenever that is narrower than every size at rest, and for a container width whether it reaches the
+ * element at this preview width, as the page measures it (`measured`: these are the selected element's own styles).
+ * `stateControl` draws the State control, given the line's ID to be described by.
  */
-export function ScopePicker({ styles, state, children }: { styles?: ResponsiveStyles; state?: StyleState | null; children?: ReactNode }) {
+export function ScopePicker({
+  styles,
+  state,
+  measured = false,
+  stateControl
+}: {
+  styles?: ResponsiveStyles;
+  state?: StyleState | null;
+  measured?: boolean;
+  stateControl?: (describedBy: string | undefined) => ReactNode;
+}) {
   const scope = useStore((s) => s.styleScope);
-  const viewport = useStore((s) => s.viewport);
-  const preview = sizeForWidth(viewport);
+  const selection = useStore((s) => s.selection);
+  const query = useOverlay((o) => o.queryWidth);
   const ref = useRef<HTMLDivElement>(null);
-  const group = useRef<HTMLDivElement>(null);
-  const labelId = useId();
   const noteId = useId();
-  const previewId = useId();
-  const nowId = useId();
-  const [focusAfter, setFocusAfter] = useState(false);
+  const menu = useMenu();
 
   // Stay in view under the inspector's own sticky header while the Style section scrolls, and keep focused
   // controls from scrolling in underneath the two of them.
@@ -248,143 +264,148 @@ export function ScopePicker({ styles, state, children }: { styles?: ResponsiveSt
     return () => ro.disconnect();
   }, []);
 
-  // After a shortcut changes the scope, keyboard focus lands on the newly selected size.
-  useEffect(() => {
-    if (!focusAfter) return;
-    group.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();
-    setFocusAfter(false);
-  }, [focusAfter, scope]);
-
-  const choose = (v: StyleScope, focus = false) => {
-    setState({ styleScope: v });
-    if (focus) setFocusAfter(true);
-  };
-  // One radio group across both rows: the screen sizes, then the container width ranges.
-  const order: StyleScope[] = ['base', ...SIZES, ...CONTAINER_SCOPES];
-  const onKeyDown = (e: React.KeyboardEvent) => {
-    // Only the scope options walk the group: the preview action inside it keeps its keys.
-    if (!(e.target instanceof HTMLElement) || e.target.getAttribute('role') !== 'radio') return;
-    const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
-    const jump = e.key === 'Home' ? 0 : e.key === 'End' ? order.length - 1 : -1;
-    if (!step && jump < 0) return;
-    e.preventDefault();
-    const next = jump >= 0 ? order[jump] : order[(order.indexOf(scope) + step + order.length) % order.length];
-    choose(next, true);
-  };
-
-  // A container range applies at every screen size, wherever the element sits in a query container that wide: the
-  // canvas shows it there whatever size it previews, so no size is out of step with it.
+  const choose = (v: StyleScope) => setState({ styleScope: v });
+  // A container range applies at every screen size, wherever the element sits in a query container that wide.
   const range = isContainerScope(scope) ? scope : undefined;
-  // What the canvas is showing, when that is not what is being edited.
-  const mismatch = range ? false : scope === 'base' ? preview !== 'desktop' : scope !== preview;
-  // Editing changes the canvas only at the previewed size: one size being edited away from it hides them.
-  const hidden = !range && scope !== 'base' && scope !== preview;
-  const PreviewIcon = SIZE_ICON[preview];
-  const ScopeIcon = SIZE_ICON[scope === 'base' || isContainerScope(scope) ? preview : scope];
-  // In a state, a size's mark is for that state's changes there, and says so.
+  // In a state, a mark is for that state's changes there, and says so. At rest a mark is for any changes there, in
+  // any state: one made only in a state (Tablet hover) still shows on its size, and the State button's dot then leads
+  // to the state.
   const stateName = state ? STATE_LABEL[state].toLowerCase() : '';
-  const option = (v: StyleScope) => {
-    const marked = has(styles, v, state);
-    const name = isContainerScope(v) ? CONTAINER_SCOPE_LABEL[v] : SCOPE_LABEL[v];
-    const mark = state ? `Has ${stateName} changes` : v === 'base' ? 'Has changes for all sizes' : 'Has its own changes';
-    const range = isContainerScope(v)
-      ? `${CONTAINER_SCOPE_RANGE[v].charAt(0).toUpperCase()}${CONTAINER_SCOPE_RANGE[v].slice(1)}, inside a query container, at every screen size`
-      : v === 'base'
-        ? ''
-        : SIZE_RANGE[v as Size].charAt(0).toUpperCase() + SIZE_RANGE[v as Size].slice(1);
-    const note = [range, marked ? mark : ''].filter(Boolean).join('. ') || undefined;
-    const text = isContainerScope(v) ? RANGE_SHORT[v] : SCOPE_LABEL[v];
-    return (
-      <Tooltip key={v} label={isContainerScope(v) ? name : undefined} state={note}>
-        <button type="button" role="radio" aria-checked={scope === v} tabIndex={scope === v ? 0 : -1} onClick={() => choose(v)}>
-          <span className="seg-label" data-label={text}>
-            {text}
-            {marked && <span className="style-scope-dot" aria-hidden="true" />}
+  const marks = (v: StyleScope) => has(styles, v, state, !state);
+  const markWords = (v: StyleScope) =>
+    state ? `has ${stateName} changes` : v === 'base' ? 'has changes for all sizes' : 'has its own changes';
+  const dot = <span className="style-scope-dot" aria-hidden="true" />;
+  const sizes = (['base', ...TRAY_SIZES] as ResponsiveScope[]).map((v) => {
+    const marked = marks(v);
+    const Icon = v === 'base' ? null : SIZE_ICON[v];
+    const name = `${SCOPE_LABEL[v]}${marked ? `, ${markWords(v)}` : ''}`;
+    const tip =
+      v === 'base' ? 'Every screen size. A size given its own value keeps it' : `${cap(SIZE_RANGE[v])}. Shows the canvas at this size`;
+    return {
+      value: v,
+      name,
+      tip: `${tip}${marked ? `. ${cap(markWords(v))}` : ''}`,
+      icon: Icon ? (
+        <>
+          <Icon aria-hidden="true" />
+          {marked && dot}
+        </>
+      ) : undefined,
+      // All sizes says "All" where the row is too narrow for the chosen state's name beside it (StyleControls.css).
+      label: Icon ? undefined : (
+        <span className="seg-label style-scope-all" data-label={SCOPE_LABEL[v]}>
+          <span>
+            All<span className="style-scope-all-rest"> sizes</span>
           </span>
-          {isContainerScope(v) && <span className="sr-only"> container</span>}
-          {marked && <span className="sr-only">, {mark.charAt(0).toLowerCase() + mark.slice(1)}</span>}
-        </button>
-      </Tooltip>
-    );
-  };
-  // All sizes needs no line of its own; one size says which widths it covers, and a container width where it
-  // applies. The rule is behind the info button.
-  const note =
-    scope === 'base' ? (
-      <span id={noteId} hidden>
-        {SCOPE_INFO}
-      </span>
-    ) : range ? (
-      <p className="style-scope-note" id={noteId}>
-        <strong>{CONTAINER_SCOPE_LABEL[range]} only</strong> · {CONTAINER_SCOPE_RANGE[range]}
-        <span className="sr-only">, inside a query container, at every screen size</span>
-      </p>
-    ) : (
-      <p className={`style-scope-note${hidden ? ' sr-only' : ''}`} id={noteId}>
-        <strong>{SCOPE_LABEL[scope as Size]} only</strong> · {SIZE_RANGE[scope as Size]}
-      </p>
-    );
-  const warning = (
-    <p className={`style-scope-preview${hidden ? ' hides' : ''}`} id={previewId}>
-      {hidden ? <EyeOff aria-hidden="true" /> : <ScopeIcon aria-hidden="true" />}
-      <span>
-        {hidden ? `${scopeLabel(scope)} edits hidden here ·` : `To change ${preview} alone ·`}{' '}
-        {hidden ? (
-          <button
-            type="button"
-            className="style-scope-link"
-            onClick={() => {
-              setViewport(VIEWPORT_PRESETS[scope as Size]);
-              setFocusAfter(true);
-            }}
-          >
-            Preview {scope}
-          </button>
-        ) : (
-          <button type="button" className="style-scope-link" onClick={() => choose(preview, true)}>
-            Edit {preview} only
-          </button>
-        )}
-      </span>
-    </p>
-  );
+          {marked && dot}
+        </span>
+      )
+    };
+  });
+
+  // Container width: a menu of the three ranges, and Any width for the screen sizes alone.
+  const rangeMarked = CONTAINER_SCOPES.filter((c) => marks(c));
+  const containerItems = (): MenuItem[] => [
+    { heading: 'Container width' },
+    {
+      label: 'Any width',
+      // What choosing it does, from a range: back to All sizes; else what it is.
+      description: range ? 'Back to All sizes' : 'The screen sizes decide',
+      checked: !range,
+      onSelect: () => range && choose('base')
+    },
+    ...CONTAINER_SCOPES.map((c): MenuItem => ({
+      label: RANGE_SHORT[c],
+      description: cap(CONTAINER_SCOPE_RANGE[c]),
+      checked: scope === c,
+      marked: rangeMarked.includes(c),
+      ariaLabel: `${CONTAINER_SCOPE_LABEL[c]}, ${CONTAINER_SCOPE_RANGE[c]}${rangeMarked.includes(c) ? `, ${markWords(c)}` : ''}`,
+      onSelect: () => choose(c)
+    })),
+    { separator: true },
+    { info: true, label: CONTAINER_INFO }
+  ];
+  const openContainer = (el: HTMLElement, focusLast = false) =>
+    menu.openAt(el, containerItems, 'Container width', { focusLast, end: true });
+  // The button carries a dot while its menu holds changes (the chosen range's too), and says which.
+  const changedWords = rangeMarked.length
+    ? `${listJoin(rangeMarked.map((c) => RANGE_SHORT[c]))} ${rangeMarked.length === 1 ? 'has' : 'have'} changes`
+    : '';
+
+  // Where a container width's changes show: the page measures the query container around the selected element at this
+  // preview width. Undefined where it cannot be measured (another element's styles, or no report yet).
+  const around =
+    range && measured && selection && query?.key === queryKey(selection)
+      ? query.width === null
+        ? ('none' as const)
+        : // Compared as measured, shown whole and never past its range's bound (479.6px is under 480px).
+          { width: Math.floor(query.width), shown: containerScopeAt(query.width) === range }
+      : undefined;
+  // One line, only when changes go somewhere narrower than every size at rest: the size, range or state, and the
+  // widths it covers (a state alone: when it applies; a container width: whether it shows here).
+  // With a state as well, the state leads, named as its menu names it, and then where: "Selected on tablets only",
+  // "Hover in narrow containers only".
+  const lead = (what: string) =>
+    !state
+      ? `${what} only`
+      : range
+        ? `${STATE_LABEL[state]} in ${what.toLowerCase()}s only`
+        : `${STATE_LABEL[state]} on ${what.toLowerCase()}s only`;
+  const status: { lead: string; rest: ReactNode; off?: boolean } | null = range
+    ? around === 'none'
+      ? { lead: lead(CONTAINER_SCOPE_LABEL[range]), rest: 'no query container here', off: true }
+      : around && !around.shown
+        ? { lead: lead(CONTAINER_SCOPE_LABEL[range]), rest: `not shown here at ${around.width}px`, off: true }
+        : around
+          ? { lead: lead(CONTAINER_SCOPE_LABEL[range]), rest: `shown here at ${around.width}px` }
+          : { lead: lead(CONTAINER_SCOPE_LABEL[range]), rest: `in a query container ${CONTAINER_SCOPE_RANGE[range]}` }
+    : scope !== 'base'
+      ? { lead: lead(SCOPE_LABEL[scope as Size]), rest: SIZE_RANGE[scope as Size] }
+      : state
+        ? { lead: `${STATE_LABEL[state]} only`, rest: stateWhen(state) }
+        : null;
+  const containerTip = range
+    ? `${CONTAINER_SCOPE_LABEL[range]} only, ${CONTAINER_SCOPE_RANGE[range]}`
+    : 'Style it by the width of the column around it';
   return (
     <div className="style-scope" ref={ref}>
-      <div className="style-scope-head">
-        <span className="style-scope-name">
-          <span className="style-scope-label" id={labelId}>
-            Edit styles for
-          </span>
-          <InfoTip label="Edit styles for">{SCOPE_INFO}</InfoTip>
-        </span>
-        <span className="style-scope-now" id={nowId}>
-          <PreviewIcon aria-hidden="true" />
-          {SCOPE_LABEL[preview]} preview
-        </span>
+      <div className="style-scope-row">
+        <Segmented
+          label="Edit styles for"
+          value={range ? null : (scope as ResponsiveScope)}
+          ringed
+          narrowed={!range && scope !== 'base'}
+          describedBy={status && !range ? noteId : undefined}
+          onChange={choose}
+          options={sizes}
+        />
+        <Tooltip label="Container width" state={`${containerTip}${changedWords ? `. ${changedWords}` : ''}`}>
+          <button
+            type="button"
+            className={`style-scope-menu style-container-trigger${range ? ' on' : ''}`}
+            aria-label={`Container width, ${range ? RANGE_SHORT[range] : 'any width'}${changedWords ? `, ${changedWords}` : ''}`}
+            aria-describedby={range ? noteId : undefined}
+            {...menu.triggerProps('container')}
+            onClick={(e) => openContainer(e.currentTarget)}
+            onKeyDown={(e) => {
+              if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+              e.preventDefault();
+              openContainer(e.currentTarget, e.key === 'ArrowUp');
+            }}
+          >
+            <RulerDimensionLine aria-hidden="true" />
+            <ChevronDown className="chev" aria-hidden="true" />
+            {rangeMarked.length > 0 && dot}
+          </button>
+        </Tooltip>
+        {menu.node}
+        {stateControl?.(state && status ? noteId : undefined)}
       </div>
-      <div
-        ref={group}
-        className="style-scope-group"
-        role="radiogroup"
-        aria-labelledby={labelId}
-        aria-describedby={[noteId, nowId, mismatch ? previewId : ''].join(' ').trim()}
-        onKeyDown={onKeyDown}
-      >
-        <div className={`style-scope-picker${scope !== 'base' && !range ? ' one-size' : ''}`}>
-          {order.filter((v) => !isContainerScope(v)).map(option)}
-        </div>
-        {/* What a size reaches, and whether the canvas shows it, sit under the size tray they describe. While the
-            canvas hides a size's edits the warning says enough on its own; the size's widths stay in its tooltip. */}
-        {!range && note}
-        {mismatch && warning}
-        {/* Named above its tray, as State is; each option already says "container" to a screen reader. */}
-        <span className="style-scope-label style-scope-sub" aria-hidden="true">
-          Container width
-        </span>
-        <div className={`style-scope-picker${range ? ' one-size' : ''}`}>{CONTAINER_SCOPES.map(option)}</div>
-        {range && note}
-      </div>
-      {children}
+      {status && (
+        <p className={`style-scope-note${status.off ? ' off' : ''}`} id={noteId}>
+          <strong>{status.lead}</strong>, <span className="style-scope-rest">{status.rest}</span>
+        </p>
+      )}
     </div>
   );
 }
@@ -405,6 +426,7 @@ export function StyleControls({
   layers,
   stored,
   states = true,
+  measured = false,
   grouped,
   statePart,
   properties,
@@ -460,6 +482,11 @@ export function StyleControls({
   stored?: ResponsiveStyles;
   /** False where these styles are not the selected element's own (Column layout edits a part inside it): no states. */
   states?: boolean;
+  /**
+   * These styles are those of the box the canvas outlines for the selection (an element, or a placement as a whole), so
+   * what the page measures of it holds for them: whether a container width chosen reaches it at this preview (#4139).
+   */
+  measured?: boolean;
   /**
    * Whether an interaction group encloses the element these styles are for, so its group hover and group focus states
    * can show: they are offered there, and wherever such changes are already set (so they can be seen and reset).
@@ -1047,9 +1074,18 @@ export function StyleControls({
   }
   return (
     <div className="style-controls" ref={root}>
-      <ScopePicker styles={marks} state={state}>
-        {statesOffered && <StatePicker styles={marks} state={state} scope={scope} part={statePart} grouped={groupOffered} />}
-      </ScopePicker>
+      <ScopePicker
+        styles={marks}
+        state={state}
+        measured={measured}
+        stateControl={
+          statesOffered
+            ? (describedBy) => (
+                <StatePicker styles={marks} state={state} scope={scope} part={statePart} grouped={groupOffered} describedBy={describedBy} />
+              )
+            : undefined
+        }
+      />
       {hoverPresets && !range && <HoverPresetField at={hoverPresets} scope={scope} />}
       {groupList.map(group)}
       {stateResets.length > 0 && (
@@ -1062,7 +1098,7 @@ export function StyleControls({
                 aria-describedby={i === 0 ? resetHintId : undefined}
                 onClick={() => {
                   // The button goes with its changes: focus lands on the state, never on a wider reset below.
-                  focusNext('.style-state-picker [aria-checked="true"]');
+                  focusNext('.style-state-trigger');
                   r.run();
                 }}
               >

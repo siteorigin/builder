@@ -22,136 +22,86 @@
   .style-part > .style-label {
     color: var(--text-2);
   }
+  /* The scope band (#4139): one row, sticky under the inspector's header, and a line under it only while changes go
+     somewhere narrower than every size at rest. */
   .style-scope {
     position: sticky;
     top: var(--style-scope-top, 0px);
     z-index: 1;
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 6px;
     margin: 0 -14px;
-    padding: 8px 14px 10px;
+    padding: 6px 14px 8px;
     background: var(--panel);
     border-bottom: 1px solid var(--border-strong);
+    container: style-scope / inline-size;
   }
-  .style-scope-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    min-width: 0;
-  }
-  .style-scope-label {
-    font-size: 12px;
-    font-weight: 500;
-    color: var(--text-2);
-  }
-  .style-scope-name {
+  .style-scope-row {
     display: flex;
     align-items: center;
     gap: 2px;
     min-width: 0;
   }
-  /* What the canvas is showing, always in view beside the scope, so the two are read together. */
-  .style-scope-now {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    font-size: 12px;
-    color: var(--text-3);
-    white-space: nowrap;
+  /* A field straight under the band (Hover effect) keeps the air a group's heading has from the band's rule. */
+  .style-scope + .field {
+    margin-top: 10px;
   }
-  .style-scope-now svg {
-    width: 13px;
-    height: 13px;
+  /* The sizes are the app's segmented control (primitives.css .segmented, #2988) in the toolbar's ringed look, All
+     sizes in words and the three screen sizes as the toolbar draws them; one size chosen takes the narrowed accent
+     there. The two menus follow at the row's end, flush with the property values' column. */
+  .style-scope-row > .segmented {
     flex: none;
+    margin-right: auto;
   }
-  /* Every picker is the app's segmented control (primitives.css .segmented): a tray with the 3:1 --border-control edge
-     on --seg-tray, 22px options at --r-xs so their corners stay concentric, the chosen one on the --seg-face fill
-     with a lift and its weight and no ring of its own (#2988). Each option's hit area covers the tray's padding, so
-     the target is the tray's full 28px, and a label reserves its bold width, so choosing never shifts its neighbours. */
-  .style-scope-picker {
-    display: flex;
-    padding: 2px;
-    gap: 2px;
-    border: 1px solid var(--border-control);
-    border-radius: var(--r-sm);
-    background: var(--seg-tray);
+  .style-scope-row > .segmented button {
+    padding: 0 8px;
   }
-  .style-scope-picker button {
+  /* Icon-only sizes: 24px cells, all three alike, so the chosen face is one size wherever it moves along the tray. */
+  .style-scope-row > .segmented button:not(:has(.seg-label)) {
+    width: 24px;
+    padding: 0;
+  }
+  /* Where the row cannot fit the chosen state's name beside "All sizes", All sizes says "All" (its name stays whole in
+     its tooltip and to screen readers): the threshold is the room that name needs beside the full tray and the
+     Container width button. Its bold width is reserved for the word it shows. */
+  @container style-scope (max-width: 272px) {
+    .style-scope-row:has(.style-state-trigger:is([data-state='selected'], [data-state^='group'])) .style-scope-all-rest {
+      display: none;
+    }
+    .style-scope-row:has(.style-state-trigger:is([data-state='selected'], [data-state^='group'])) .style-scope-all::after {
+      content: 'All';
+    }
+  }
+  @container style-scope (max-width: 294px) {
+    .style-scope-row:has(.style-state-trigger[data-state^='group']) .style-scope-all-rest {
+      display: none;
+    }
+    .style-scope-row:has(.style-state-trigger[data-state^='group']) .style-scope-all::after {
+      content: 'All';
+    }
+  }
+  @container style-scope (max-width: 256px) {
+    .style-scope-row:has(.style-state-trigger.on) .style-scope-all-rest {
+      display: none;
+    }
+    .style-scope-row:has(.style-state-trigger.on) .style-scope-all::after {
+      content: 'All';
+    }
+  }
+  /* The phone a size smaller than the tablet, as in the toolbar, so the two portrait outlines tell apart by scale; its
+     line kept to the others' weight. */
+  .style-scope-row > .segmented button[aria-label^='Phone'] svg {
+    width: 12px;
+    height: 12px;
+    stroke-width: 2.33;
+  }
+  .style-scope-row > .segmented .seg-label {
     position: relative;
-    flex: 1 0 auto;
-    height: 22px;
-    padding: 0 7px;
-    border: 0;
-    border-radius: var(--r-xs);
-    background: transparent;
-    color: var(--text-2);
-    font-size: 12px;
-    font-weight: 500;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    white-space: nowrap;
-  }
-  .style-scope-picker button::before {
-    content: '';
-    position: absolute;
-    inset: -3px -1px;
-  }
-  .style-scope-picker .seg-label {
-    position: relative;
-    display: inline-flex;
-    flex-direction: column;
-    align-items: center;
-  }
-  .style-scope-picker .seg-label::after {
-    content: attr(data-label);
-    height: 0;
-    overflow: hidden;
-    visibility: hidden;
-    font-weight: 600;
-  }
-  .style-scope-picker button:hover:not([aria-checked='true']) {
-    color: var(--text);
-    background: var(--hover);
-  }
-  .style-scope-picker button[aria-checked='true'] {
-    background: var(--seg-face);
-    color: var(--text);
-    font-weight: 600;
-    box-shadow: var(--shadow-sm);
   }
   /* The focused option draws above its neighbours, so the 2px-out ring stays whole across the 2px gaps. */
-  .style-scope-picker button:focus-visible {
+  .style-scope-row > .segmented button:focus-visible {
     z-index: 1;
-  }
-  /* One size picked, or a state: the selection takes the accent, so editing a single size or a state never looks like
-     editing them all at rest. */
-  .style-scope-picker:is(.one-size, .in-state) button[aria-checked='true'] {
-    background: color-mix(in srgb, var(--accent) 12%, var(--raised));
-    color: var(--accent-text);
-    box-shadow:
-      inset 0 0 0 1px var(--accent),
-      var(--shadow-sm);
-  }
-  .editor.defining .style-scope-picker:is(.one-size, .in-state) button[aria-checked='true'] {
-    background: color-mix(in srgb, var(--plum) 12%, var(--raised));
-    color: var(--plum);
-    box-shadow:
-      inset 0 0 0 1px var(--plum),
-      var(--shadow-sm);
-  }
-  /* The screen sizes and, under them, the container width ranges: one radio group in two trays, each named above it
-     as State is. */
-  .style-scope-group {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-  }
-  /* Each label sits 4px over its tray and 8px under the one before. */
-  .style-scope-sub {
-    margin-top: 4px;
   }
   .style-scope-dot {
     width: 6px;
@@ -160,62 +110,145 @@
     background: var(--accent);
     flex: none;
   }
-  /* In a picker the dot is a badge on its own label's top corner, so it never takes room from the label and always
-     reads as that option's, not the gap before the next. */
-  .style-scope-picker .style-scope-dot {
+  /* On an option or a menu button the dot is a badge at its top corner, so it never takes room from its words or glyph
+     and always reads as that control's, not the gap before the next. */
+  .style-scope-row .seg-label > .style-scope-dot {
     position: absolute;
     top: -1px;
     right: -5px;
     width: 5px;
     height: 5px;
   }
+  /* On a glyph-only option or a menu button the dot takes the control's top corner, clear of the device glyph's outline
+     and the chevron. */
+  .style-scope-row :is(.segmented button, .style-scope-menu) > .style-scope-dot {
+    position: absolute;
+    top: 1px;
+    right: 1px;
+    width: 5px;
+    height: 5px;
+  }
   :where(.editor.defining) .style-scope-dot {
     background: var(--plum);
   }
+  /* A badge's cutout: a 1.5px halo in the colour of what it sits on, so a dot over a chosen option's ring corner reads
+     as a dot on the ring, never as a swollen corner. --dot-halo follows the surface under it. */
+  .style-scope-row .style-scope-dot {
+    box-shadow: 0 0 0 1.5px var(--dot-halo, var(--panel));
+  }
+  .style-scope-row > .segmented {
+    --dot-halo: var(--seg-tray-ringed);
+  }
+  .style-scope-row > .segmented button[aria-checked='true'] {
+    --dot-halo: var(--raised);
+  }
+  .style-scope-row > .segmented.narrowed button[aria-checked='true'],
+  .style-scope-menu.on {
+    --dot-halo: color-mix(in srgb, var(--accent) 12%, var(--raised));
+  }
+  .editor.defining :is(.style-scope-row > .segmented.narrowed button[aria-checked='true'], .style-scope-menu.on) {
+    --dot-halo: color-mix(in srgb, var(--plum) 12%, var(--raised));
+  }
+  .style-scope-menu {
+    --dot-halo: var(--panel);
+  }
+  .style-scope-menu[aria-expanded='true']:not(.on) {
+    --dot-halo: var(--active);
+  }
+  :where(:root[data-appearance='dark']) .style-scope-menu[aria-expanded='true']:not(.on) {
+    --dot-halo: var(--bg);
+  }
+  /* Container width and State: quiet menu buttons beside the sizes, as Zoom sits beside the toolbar's (Toolbar.css): a
+     glyph or a word and a chevron on no frame, so the framed tray leads the row. A choice made takes the narrowed
+     accent the sizes take, and names itself (State: the state's name; Container width: the line under the row). */
+  .style-scope-menu {
+    position: relative;
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    height: 28px;
+    min-width: 0;
+    padding: 0 3px 0 5px;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: transparent;
+    color: var(--text-2);
+    font-size: 12px;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  .style-scope-menu > svg:first-child {
+    width: 15px;
+    height: 15px;
+    flex: none;
+  }
+  .style-scope-menu .chev {
+    width: 12px;
+    height: 12px;
+    flex: none;
+    color: var(--text-3);
+  }
+  .style-scope-menu-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  /* State may give way, its name cut short, before the row would overflow the narrowest dock. */
+  .style-state-trigger {
+    flex: 0 1 auto;
+  }
+  .style-scope-menu:hover:not([aria-expanded='true'], .on) {
+    background: color-mix(in srgb, var(--text) 10%, transparent);
+    color: var(--text);
+  }
+  :where(:root[data-appearance='dark']) .style-scope-menu:hover:not([aria-expanded='true'], .on) {
+    background: var(--hover);
+  }
+  .style-scope-menu:is(:hover, [aria-expanded='true']) .chev {
+    color: var(--text-2);
+  }
+  /* An open menu's trigger is drawn pressed in, as the toolbar's are, so the menu reads as coming from it. */
+  .style-scope-menu[aria-expanded='true']:not(.on) {
+    background: var(--active);
+    color: var(--text);
+    box-shadow: inset 0 0 0 1px var(--border-control);
+  }
+  :where(:root[data-appearance='dark']) .style-scope-menu[aria-expanded='true']:not(.on) {
+    background: var(--bg);
+  }
+  .style-scope-menu.on {
+    background: color-mix(in srgb, var(--accent) 12%, var(--raised));
+    color: var(--accent-text);
+    font-weight: 600;
+    box-shadow: inset 0 0 0 1px var(--accent);
+  }
+  .style-scope-menu.on .chev {
+    color: currentColor;
+  }
+  .editor.defining .style-scope-menu.on {
+    background: color-mix(in srgb, var(--plum) 12%, var(--raised));
+    color: var(--plum);
+    box-shadow: inset 0 0 0 1px var(--plum);
+  }
+  /* Where changes go, when narrower than every size at rest: the choice in strong ink and the widths it covers (or,
+     for a state alone, when it applies), in one line. */
   .style-scope-note {
     margin: 0;
     font-size: 12px;
-    line-height: 1.45;
+    line-height: 1.4;
     color: var(--text-2);
+  }
+  /* The widths or the condition wrap as one phrase ("768 to 1023px wide"), never split across lines. */
+  .style-scope-rest {
+    white-space: nowrap;
   }
   .style-scope-note strong {
     color: var(--text);
     font-weight: 600;
   }
-  .style-scope-preview {
-    display: grid;
-    grid-template-columns: 14px minmax(0, 1fr);
-    align-items: start;
-    gap: 6px;
-    margin: 0;
-    font-size: 12px;
-    line-height: 1.35;
-    color: var(--text-2);
-  }
-  /* Changes being made where the canvas can't show them: the one case that is boxed. */
-  .style-scope-preview.hides {
-    position: relative;
-    padding: 5px 8px;
-    border-radius: var(--r-sm);
-    background: var(--raised);
-    box-shadow: inset 0 0 0 1px var(--border-control);
-    color: var(--text);
-    font-weight: 500;
-  }
-  /* The whole box takes the click its link names, so it never reads as a button that only answers on its last words. */
-  .style-scope-preview.hides .style-scope-link::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    border-radius: inherit;
-  }
-  .style-scope-preview > svg {
-    width: 14px;
-    height: 14px;
-    color: var(--text-2);
-    margin-top: 1px;
-  }
-  .style-scope-preview.hides > svg {
+  /* A container width the page shows no effect of here (out of its range, or no query container around it): the whole
+     line in strong ink, so it is read rather than passed over as the usual range. */
+  .style-scope-note.off {
     color: var(--text);
   }
   .style-scope-link {
@@ -233,34 +266,6 @@
   }
   .editor.defining .style-scope-link {
     color: var(--plum);
-  }
-  /* The state picker sits under the sizes, in the same sticky band. Default and its own states share one row, each
-     as wide as its label needs and the spare room shared out; its card's two states, when offered, take the row under
-     them, so the picker never breaks by accident. */
-  .style-state {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    padding-top: 4px;
-  }
-  .style-state-head {
-    display: flex;
-    align-items: center;
-    gap: 2px;
-  }
-  /* Each option is at least its label's width and the spare room is shared evenly, so five states fit one row at the
-     narrowest dock; only the card's states start a second. */
-  .style-state-picker {
-    flex-wrap: wrap;
-    row-gap: 6px;
-  }
-  .style-state-picker button {
-    flex: 1 1 0;
-    padding: 0 4px;
-  }
-  .style-state-break {
-    flex-basis: 100%;
-    height: 0;
   }
   /* Groups are separated by a straight rule; a group with more options than it shows opens from its heading. */
   .style-group {
@@ -476,21 +481,20 @@
   .style-field.has-takes:focus-within .style-takes {
     visibility: hidden;
   }
-  /* Forced colours drop fills and shadows: the chosen scope takes the system's selected colours, as .segmented does. */
+  /* Forced colours drop fills and shadows: the chosen size takes the system's selected colours (primitives.css
+     .segmented), a chosen menu button a Highlight edge, and the change dot its control's own ink (ButtonText, or
+     SelectedItemText on the chosen size), so a high-contrast theme never paints it into what it sits on. */
   @media (forced-colors: active) {
-    .style-scope-picker button[aria-checked='true'] {
-      forced-color-adjust: none;
-      background: SelectedItem !important;
-      color: SelectedItemText !important;
-      box-shadow: none !important;
+    .style-scope-menu.on {
+      border: 1px solid Highlight;
     }
-    /* The change dot keeps a system colour too, so a high-contrast theme never paints it into its option. */
-    .style-scope-picker .style-scope-dot {
+    .style-scope-row .style-scope-dot {
       forced-color-adjust: none;
-      background: ButtonText;
+      background: currentColor;
+      box-shadow: 0 0 0 1.5px Canvas;
     }
-    .style-scope-picker button[aria-checked='true'] .style-scope-dot {
-      background: SelectedItemText;
+    .style-scope-row .segmented button[aria-checked='true'] .style-scope-dot {
+      box-shadow: 0 0 0 1.5px SelectedItem;
     }
   }
   .style-lead {

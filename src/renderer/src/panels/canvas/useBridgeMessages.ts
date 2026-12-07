@@ -12,6 +12,7 @@ import {
   getOverlay,
   getState,
   markDraft,
+  queryKey,
   setOverlay,
   setState,
   stylePartKey,
@@ -727,6 +728,15 @@ export function useBridgeMessages(ctx: BridgeContext): void {
             spacingSeen.current = seen;
             measured.spacing = sp;
           }
+          // The query container around the selection, only from a report measured for the selection the editor has.
+          const qw = p.queryWidth;
+          const query =
+            sel &&
+            (qw === null || (typeof qw === 'number' && Number.isFinite(qw) && qw >= 0)) &&
+            JSON.stringify(descFor(sel)) === JSON.stringify(p.selectedDesc ?? null)
+              ? { key: queryKey(sel), width: qw }
+              : null;
+          if (JSON.stringify(query) !== JSON.stringify(getOverlay().queryWidth)) measured.queryWidth = query;
           if (Object.keys(measured).length) setOverlay(measured);
           // Kept only when it changes, with the selection it was found in.
           const texts = { desc: JSON.stringify(p.selectedDesc ?? null), texts: selectedTextsOf(p.selectedTexts) };

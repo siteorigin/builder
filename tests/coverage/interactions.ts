@@ -1923,9 +1923,9 @@ export const INTERACTIONS: Interaction[] = [
     area: 'inspector',
     intent: 'Style a section on phones only, or one card without the others',
     start: 'Business site, a section or a pricing plan selected',
-    routes: ['inspector:Style › Phone', 'toolbar:Phone', 'inspector:Style'],
+    routes: ['inspector:Style › Phone', 'toolbar:Phone', 'inspector:Style', 'item:StyleControls:Any width', 'item:StyleControls:<data>'],
     outcome:
-      'The phone-only padding override is saved on the section and leaves other sizes alone; an Alt drag while Phone is previewed writes exact pixels to the Phone override only; a style given to one pricing plan leaves its siblings as they were',
+      'The phone-only padding override is saved on the section and leaves other sizes alone; an Alt drag while Phone is previewed writes exact pixels to the Phone override only; a style given to one pricing plan leaves its siblings as they were; a container width chosen from its menu saves to that width alone, and Any width goes back to All sizes',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/flows.mjs', kind: 'e2e', step: 'phone-only padding override on selected section' },
@@ -1937,7 +1937,9 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/e2e/actions.mjs', kind: 'driver', step: 'a breakpoint chosen' },
       { test: 'tests/unit/styles.test.ts', kind: 'unit' },
       { test: 'tests/e2e/flows.mjs', kind: 'e2e', step: 'style one pricing plan without restyling the others (#81)' },
-      { test: 'tests/unit/item-styles.test.ts', kind: 'unit' }
+      { test: 'tests/unit/item-styles.test.ts', kind: 'unit' },
+      { test: 'tests/unit/style-container-scope-browser.test.ts', kind: 'unit' },
+      { test: 'tests/unit/style-scope-preview.test.ts', kind: 'unit' }
     ]
   },
   {
@@ -1945,7 +1947,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'inspector',
     intent: 'Style how a card looks on hover and focus',
     start: 'Business site, a Services card selected from the canvas',
-    routes: ['inspector:State › Hover', 'inspector:State › Default', 'inspector:State › Reset'],
+    routes: ['inspector:State › Hover', 'inspector:State › Default', 'inspector:State › Reset', 'item:StatePicker:<data>'],
     outcome:
       'The hover background shows on the canvas while Hover is chosen and at rest in Default, in Preview and on another card; the site gets a plain hover rule with nothing of the forced state; reset takes one state or all back',
     scenario: 'Business starter · none',

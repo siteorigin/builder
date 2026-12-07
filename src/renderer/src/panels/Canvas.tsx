@@ -28,7 +28,7 @@ import { refExists, treeFor } from '@shared/model';
 import { slotOverviews } from '../lib/slot-overview';
 import { openInsertSearch } from '../lib/insert-focus';
 import { editLabel } from '../lib/edit-label';
-import type { ElementRef, OwnerRef } from '@shared/types';
+import type { ElementRef, OwnerRef, StyleScope } from '@shared/types';
 import { isContainerScope, refKey, sameRef } from '@shared/types';
 import { canOpenInBrowser, openPreviewInBrowser, setPreviewAddress } from '../lib/open-in-browser';
 import {
@@ -44,9 +44,9 @@ import {
   overlayView,
   questionShownInChat,
   saveLocal,
+  scopeAtWidth,
   setOverlay,
   setState,
-  setViewport,
   stepHistory,
   stylePartKey,
   toast,
@@ -458,6 +458,8 @@ export function Canvas() {
     pointer: number;
     x: number;
     from: number;
+    /** What the Style section styled when the drag began: the size it follows from (scopeAtWidth), and Escape's. */
+    scope: StyleScope;
     zoom: number;
     opening: string | undefined;
     changed: boolean;
@@ -3557,15 +3559,17 @@ export function Canvas() {
   const startResize = (e: React.PointerEvent<HTMLDivElement>, side: FrameSide) => {
     if (e.button !== 0 || resizeDrag.current || dragging) return;
     e.preventDefault();
+    // A drag takes over from arrow keys on the handle: it is the one resize Escape puts back.
+    endKeyResize();
     e.currentTarget.setPointerCapture(e.pointerId);
-    // Escape puts the width back where the drag found it.
+    // Escape puts the width back where the drag found it, and what the Style section styled with it (#4139).
     const onKey = (ev: KeyboardEvent) => {
       const d = resizeDrag.current;
       if (ev.key !== 'Escape' || !d) return;
       ev.preventDefault();
       ev.stopPropagation();
       d.changed = false;
-      setState({ viewport: d.from });
+      setState({ viewport: d.from, styleScope: d.scope });
       endResize();
     };
     window.addEventListener('keydown', onKey, true);
@@ -3574,6 +3578,7 @@ export function Canvas() {
       pointer: e.pointerId,
       x: e.clientX,
       from: getState().viewport,
+      scope: getState().styleScope,
       zoom,
       opening: getState().snapshot?.workspaceKey,
       changed: false,
@@ -3589,7 +3594,9 @@ export function Canvas() {
     if (getState().snapshot?.workspaceKey !== d.opening) return endResize();
     const w = clampViewport(d.from + ((e.clientX - d.x) / d.zoom) * 2 * (side === 'right' ? 1 : -1));
     if (w === getState().viewport) return;
-    setState({ viewport: w });
+    // One size styled follows the width from the size the drag began in, so crossing into another size and back
+    // returns to it rather than to All sizes.
+    setState({ viewport: w, styleScope: scopeAtWidth(d.scope, w) });
     d.changed = true;
   };
   /** End the resize in progress, if any (only `pointer`'s, when given): on release, or when its handle goes away. */
@@ -3607,9 +3614,45 @@ export function Canvas() {
   // ends where it is, so the frame never stays unclickable behind a drag nobody can release.
   const frameShown = !!(url && initialSrc);
   useEffect(() => {
-    if (!frameShown) endResize();
+    if (!frameShown) {
+      endResize();
+      endKeyResize();
+    }
   }, [frameShown]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => () => endResize(), []); // eslint-disable-line react-hooks/exhaustive-deps
+  // Arrow keys on a handle make one resize, as a drag does (#4139): it holds the width and the scope it began with
+  // until the handle loses focus (or Enter), so stepping across a size and back returns to the size it started in, and
+  // Escape puts both back.
+  const keyResize = useRef<{ from: number; scope: StyleScope; onKey: (ev: KeyboardEvent) => void } | null>(null);
+  const endKeyResize = () => {
+    const k = keyResize.current;
+    if (!k) return;
+    keyResize.current = null;
+    window.removeEventListener('keydown', k.onKey, true);
+  };
+  const keyResizeStep = (side: FrameSide, key: string) => {
+    const w = frameKeyResize(side, key, getState().viewport);
+    if (w === null) return;
+    if (!keyResize.current) {
+      const onKey = (ev: KeyboardEvent) => {
+        const k = keyResize.current;
+        if (ev.key !== 'Escape' || !k) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        setState({ viewport: k.from, styleScope: k.scope });
+        saveLocal({ viewport: k.from });
+        endKeyResize();
+      };
+      window.addEventListener('keydown', onKey, true);
+      keyResize.current = { from: getState().viewport, scope: getState().styleScope, onKey };
+    }
+    setState({ viewport: w, styleScope: scopeAtWidth(keyResize.current.scope, w) });
+    saveLocal({ viewport: w });
+  };
+  const endResizes = () => {
+    endResize();
+    endKeyResize();
+  };
+  useEffect(() => endResizes, []); // eslint-disable-line react-hooks/exhaustive-deps
   const frameHandle = (side: FrameSide) => (
     <Tooltip label="Resize the preview" state="Drag, or use the arrow keys" side="top">
       <div
@@ -3629,11 +3672,13 @@ export function Canvas() {
         onPointerCancel={(e) => endResize(e.pointerId)}
         onLostPointerCapture={(e) => endResize(e.pointerId)}
         onKeyDown={(e) => {
+          if (e.key === 'Enter') return endKeyResize();
           if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
           e.preventDefault();
-          const w = frameKeyResize(side, e.key, getState().viewport);
-          if (w !== null) setViewport(w);
+          // Not under a drag: the pointer has the width.
+          if (!resizeDrag.current) keyResizeStep(side, e.key);
         }}
+        onBlur={endKeyResize}
       />
     </Tooltip>
   );

@@ -148,7 +148,12 @@ describe.skipIf(!browserInstalled)('Toolbar tooltips (#2967)', { timeout: 60_000
 
   it('names the preview widths and the two modes, which have no key', async () => {
     await open(1440);
-    expect(await hoverTip(page, page.getByRole('radio', { name: 'Tablet' }))).toEqual({ name: 'Tablet', keys: [], state: '834 px' });
+    // A preset's tooltip names its width and what choosing it styles (#4139).
+    expect(await hoverTip(page, page.getByRole('radio', { name: 'Tablet' }))).toEqual({
+      name: 'Tablet',
+      keys: [],
+      state: '834 px. Choosing it styles tablets only'
+    });
     expect(await hoverTip(page, page.getByRole('radio', { name: 'Preview', exact: true }))).toEqual({
       name: null,
       keys: [],

@@ -1277,6 +1277,7 @@ export function InstanceInspector({
             wideColumns
             allowed={placementStyleControls(def, 'root', codeStyled) ?? undefined}
             gridChild={isGridChild(state, selection, scope)}
+            measured
             grouped={partInInteractionGroup(def, 'root', inGroupAt(state, owner, node.id))}
             tokens={tokens}
             image={rootImage}
@@ -1339,6 +1340,7 @@ export function InstanceInspector({
             allowed={placementStyleControls(def, styledPart, codeStyled) ?? undefined}
             // A part inside the code sits in markup no tree describes: only the whole component can be told apart.
             gridChild={styledPart === 'root' && isGridChild(state, selection, scope)}
+            measured={styledPart === 'root'}
             grouped={partInInteractionGroup(def, styledPart, inGroupAt(state, owner, node.id))}
             tokens={tokens}
             image={styledImage}

@@ -1012,6 +1012,35 @@
     background: var(--raised);
     font-weight: 600;
   }
+  /* A ringed tray (Segmented's `ringed`): the chosen face takes the 3:1 control ring as well as its lift, on a tray a
+     step lighter in light so the ring clears 3:1 against it (--seg-tray-ringed), as the toolbar's preview sizes are
+     drawn (Toolbar.css). For a tray that mirrors them: the Inspector's Edit styles for (#4139). */
+  .segmented.ringed {
+    background: var(--seg-tray-ringed);
+  }
+  .segmented.ringed button[aria-checked='true']:not(:disabled, [aria-disabled='true']) {
+    box-shadow:
+      var(--shadow-sm),
+      inset 0 0 0 1px var(--border-control);
+  }
+  /* A narrowed choice (Segmented's `narrowed`, the Style section's size tray): the chosen option is one size of
+     several rather than all of them, and takes the accent's tint and a 1px accent ring, so it never reads as the
+     neutral default (#4139). The ring is the cue that does not rest on hue. Plum while a component's design is edited,
+     as everything there is. */
+  .segmented.narrowed button[aria-checked='true']:not(:disabled, [aria-disabled='true']) {
+    background: color-mix(in srgb, var(--accent) 12%, var(--raised));
+    color: var(--accent-text);
+    box-shadow:
+      inset 0 0 0 1px var(--accent),
+      var(--shadow-sm);
+  }
+  .editor.defining .segmented.narrowed button[aria-checked='true']:not(:disabled, [aria-disabled='true']) {
+    background: color-mix(in srgb, var(--plum) 12%, var(--raised));
+    color: var(--plum);
+    box-shadow:
+      inset 0 0 0 1px var(--plum),
+      var(--shadow-sm);
+  }
   .segmented.full {
     display: flex;
     align-self: stretch;
@@ -1142,6 +1171,21 @@
     }
     .segmented button:is([aria-checked='true'], [aria-selected='true'], [aria-pressed='true']):is(:disabled, [aria-disabled='true']) {
       border: 1px solid GrayText;
+    }
+    /* The ringed and narrowed faces are more specific than the rule above: the system's colours win over theirs too,
+       and a narrowed choice keeps a ring in the selected ink inside its face, its cue that does not rest on hue. */
+    .segmented:is(.ringed, .narrowed) button[aria-checked='true']:not(:disabled, [aria-disabled='true']),
+    .editor.defining .segmented.narrowed button[aria-checked='true']:not(:disabled, [aria-disabled='true']) {
+      forced-color-adjust: none;
+      background: SelectedItem;
+      color: SelectedItemText;
+      box-shadow: none;
+    }
+    .segmented.narrowed button[aria-checked='true']:not(:disabled, [aria-disabled='true']),
+    .editor.defining .segmented.narrowed button[aria-checked='true']:not(:disabled, [aria-disabled='true']) {
+      box-shadow:
+        inset 0 0 0 2px SelectedItem,
+        inset 0 0 0 3px SelectedItemText;
     }
   }
 
@@ -2056,6 +2100,24 @@
     height: 18px;
     margin-left: 8px;
     vertical-align: 1px;
+  }
+  /* A marked item (MenuItem `marked`): the accent dot its option carries in a tray, after its label, raised to the
+     label's cap height as a badge would sit on the option. */
+  .menu-dot {
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    margin-left: 6px;
+    border-radius: 50%;
+    background: var(--accent);
+    vertical-align: 5px;
+  }
+  /* High Contrast: the dot in its row's own ink, which the theme keeps clear of the row's fill. */
+  @media (forced-colors: active) {
+    .menu-dot {
+      forced-color-adjust: none;
+      background: currentColor;
+    }
   }
   .menu-item .menu-action {
     flex: none;
