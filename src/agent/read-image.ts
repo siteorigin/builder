@@ -74,7 +74,12 @@ export async function readImage(
   const text = done.text.trim();
   // Only a finished answer counts: one cut off partway may stop mid-sentence, and a refusal is no description.
   if (done.stopReason === 'max_tokens')
-    return { ok: false, reason: 'failed', code: 'invalid_request', message: 'The model ran out of room before it finished reading the image.' };
+    return {
+      ok: false,
+      reason: 'failed',
+      code: 'invalid_request',
+      message: 'The model ran out of room before it finished reading the image.'
+    };
   if (done.stopReason === 'refusal')
     return { ok: false, reason: 'failed', code: 'invalid_request', message: 'The model declined to read the image.' };
   if (done.stopReason !== 'end' || done.toolCalls.length || !text)

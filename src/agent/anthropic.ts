@@ -77,9 +77,7 @@ export class AnthropicAdapter implements AgentModelAdapter {
         // A picture the message shows (#4261) leads it, then its text, as Anthropic advises; streamTurn refuses one this
         // model can't see.
         const blocks = [
-          ...(it.image && sees
-            ? [{ type: 'image', source: { type: 'base64', media_type: it.image.mediaType, data: it.image.data } }]
-            : []),
+          ...(it.image && sees ? [{ type: 'image', source: { type: 'base64', media_type: it.image.mediaType, data: it.image.data } }] : []),
           { type: 'text', text: it.text }
         ];
         const last = messages[messages.length - 1];

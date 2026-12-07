@@ -1206,9 +1206,9 @@ describe('a picture in a request of its own (#4261)', () => {
       json(400, { type: 'error', error: { type: 'invalid_request_error', message: 'Could not process image' } })
     ]);
     const adapter = new AnthropicAdapter('sk-ant-test', 'claude-haiku-5-5', { fetch });
-    expect(
-      await readImage({ adapter, model: 'claude-haiku-5-5', provider: 'anthropic' }, ask, new AbortController().signal)
-    ).toMatchObject({ ok: false, reason: 'failed', code: 'invalid_request', message: expect.stringMatching(/Could not process image/) });
+    expect(await readImage({ adapter, model: 'claude-haiku-5-5', provider: 'anthropic' }, ask, new AbortController().signal)).toMatchObject(
+      { ok: false, reason: 'failed', code: 'invalid_request', message: expect.stringMatching(/Could not process image/) }
+    );
   });
 
   it('is cancelled by its signal, before it is sent or while the answer streams, on both providers', async () => {

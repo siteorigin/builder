@@ -74,10 +74,15 @@ describe('readImage', () => {
 
   it("passes an adapter's refusal of the picture on as no-vision, and any other failure as it was classified", async () => {
     expect(
-      await read(fake([{ type: 'error', code: 'invalid_request', message: 'The local server would not take the image: no mmproj', noVision: true }]).adapter)
+      await read(
+        fake([{ type: 'error', code: 'invalid_request', message: 'The local server would not take the image: no mmproj', noVision: true }])
+          .adapter
+      )
     ).toEqual({ ok: false, reason: 'no-vision', message: 'The local server would not take the image: no mmproj' });
     expect(
-      await read(fake([{ type: 'error', code: 'rate_limit', message: 'The provider is rate limiting requests.', retryAfterMs: 2000 }]).adapter)
+      await read(
+        fake([{ type: 'error', code: 'rate_limit', message: 'The provider is rate limiting requests.', retryAfterMs: 2000 }]).adapter
+      )
     ).toEqual({ ok: false, reason: 'failed', code: 'rate_limit', message: 'The provider is rate limiting requests.', retryAfterMs: 2000 });
     expect(await read(fake([{ type: 'error', code: 'invalid_request', message: 'No credit.', billing: true }]).adapter)).toEqual({
       ok: false,
@@ -89,9 +94,21 @@ describe('readImage', () => {
   });
 
   it('fails a reply that is cut off, refused, empty or a tool call, rather than return part of an answer', async () => {
-    expect(await read(fake([done('A red', 'max_tokens')]).adapter)).toMatchObject({ ok: false, reason: 'failed', message: expect.stringMatching(/ran out of room/) });
-    expect(await read(fake([done('', 'refusal')]).adapter)).toMatchObject({ ok: false, reason: 'failed', message: expect.stringMatching(/declined/) });
-    expect(await read(fake([done('   ')]).adapter)).toMatchObject({ ok: false, reason: 'failed', message: expect.stringMatching(/nothing/) });
+    expect(await read(fake([done('A red', 'max_tokens')]).adapter)).toMatchObject({
+      ok: false,
+      reason: 'failed',
+      message: expect.stringMatching(/ran out of room/)
+    });
+    expect(await read(fake([done('', 'refusal')]).adapter)).toMatchObject({
+      ok: false,
+      reason: 'failed',
+      message: expect.stringMatching(/declined/)
+    });
+    expect(await read(fake([done('   ')]).adapter)).toMatchObject({
+      ok: false,
+      reason: 'failed',
+      message: expect.stringMatching(/nothing/)
+    });
     expect(await read(fake([done('A red door.', 'other')]).adapter)).toMatchObject({ ok: false, reason: 'failed' });
     expect(
       await read(fake([{ type: 'done', stopReason: 'tool_use', text: '', toolCalls: [{ id: 'c1', name: 'x', arguments: '{}' }] }]).adapter)

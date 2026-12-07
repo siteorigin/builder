@@ -264,9 +264,7 @@ describe('a picture in a request of its own (#4261)', () => {
       adapter,
       request({ system: '', tools: [], items: [{ kind: 'user', text: ask.instruction, image: ask.image }] })
     );
-    expect(events).toEqual([
-      { type: 'error', code: 'invalid_request', message: expect.stringMatching(/reads text only/), noVision: true }
-    ]);
+    expect(events).toEqual([{ type: 'error', code: 'invalid_request', message: expect.stringMatching(/reads text only/), noVision: true }]);
     expect(a.asked).toBe(0);
     expect(fetch).not.toHaveBeenCalled();
   });
