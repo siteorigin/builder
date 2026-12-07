@@ -1,5 +1,6 @@
 // Finding a content field the Inspector shows, and bringing it to the author's attention ("Open in inspector").
 import { fieldControl } from './inspector-focus';
+import { selectContents } from './select-contents';
 
 /**
  * What names a content field: the component's property, and for a list item or a table cell, the item (row) and field
@@ -12,25 +13,6 @@ const CONTROLS: Record<NonNullable<FieldRequest['control']>, string> = {
   alt: 'textarea.insp-alt',
   text: 'textarea, [contenteditable="true"]'
 };
-
-/** Select what a text control holds, so typing replaces it rather than landing at its start. */
-function selectContents(el: HTMLElement | null | undefined) {
-  if (!el) return;
-  if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
-    try {
-      el.select();
-    } catch {
-      // An input type with no text to select.
-    }
-  } else if (el.isContentEditable) {
-    const sel = window.getSelection();
-    if (!sel) return;
-    const range = document.createRange();
-    range.selectNodeContents(el);
-    sel.removeAllRanges();
-    sel.addRange(range);
-  }
-}
 
 /** Bring a content field into view, put focus on its control and ring it briefly. Nothing is clicked or changed. */
 export function revealField(slot: HTMLElement, control?: FieldRequest['control']) {
