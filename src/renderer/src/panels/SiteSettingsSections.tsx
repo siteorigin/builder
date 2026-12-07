@@ -197,14 +197,15 @@ export function SiteSettingsSections({ group, say }: { group: SiteSettingsGroup;
             onCommit={(language, key, value) =>
               applyOps([{ type: 'site.update', visitorText: { language, text: { [key]: value } } }], 'Update site settings')
             }
-          />
-          <NotFoundRecoveryFields
-            state={st}
-            onCommit={(patch) => applyOps([{ type: 'site.update', ...patch }], 'Update the not-found page')}
-            onCommitAt={(patch, revision, replan) =>
-              commitOps([{ type: 'site.update', ...patch }], 'Update the not-found page', undefined, revision, { replanStale: replan })
-            }
-          />
+          >
+            <NotFoundRecoveryFields
+              state={st}
+              onCommit={(patch) => applyOps([{ type: 'site.update', ...patch }], 'Update the not-found page')}
+              onCommitAt={(patch, revision, replan) =>
+                commitOps([{ type: 'site.update', ...patch }], 'Update the not-found page', undefined, revision, { replanStale: replan })
+              }
+            />
+          </NotFoundFields>
         </Section>
       </>
     );

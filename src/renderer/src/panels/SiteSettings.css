@@ -207,10 +207,8 @@
   }
 
   /* The not-found page's picture closes its card, after every field it shows (the search box and links among them), under
-     a rule: read as the result of the fields, not as the heading of the ones after it. Not focusable, so the order the
-     keyboard takes is unchanged. */
+     a rule: read as the result of the fields, not as the heading of the ones after it. It is last in the document too. */
   .ssv-group [data-section='site-not-found'] .nf-preview {
-    order: 1;
     padding-top: 14px;
     border-top: 1px solid var(--border);
   }
