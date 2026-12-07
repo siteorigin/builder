@@ -28,6 +28,9 @@ const FRAME = `<!doctype html><html><head><style>body{margin:0}section{padding:1
   <section data-so-node="c" data-so-ctx="page:p">${code('k', `<iframe data-so-part="player" src="${EMBEDDED}/player-c" title="Map" style="${BOX}"></iframe>`)}</section>
   <section data-so-node="h" data-so-ctx="page:p">${code('q', `<iframe src="${EMBEDDED}/player-h" title="Hidden" style="${BOX};visibility:hidden"></iframe>`)}</section>
   <section data-so-node="b" data-so-ctx="page:p"><div class="clip" style="height:80px;overflow:hidden">${code('r', `<iframe src="${EMBEDDED}/player-b" title="Clipped" style="${BOX}"></iframe>`)}</div></section>
+  <section data-so-node="w" data-so-ctx="page:p">${code('m', `<div style="display: contents"><iframe src="${EMBEDDED}/player-w" title="Wrapped" style="${BOX}"></iframe></div>`)}</section>
+  <section data-so-node="x" data-so-ctx="page:p"><div class="column" style="width:100px">${code('n', `<iframe src="${EMBEDDED}/player-x" title="Wide" style="${BOX}"></iframe>`)}</div></section>
+  <form data-so-node="f" data-so-ctx="page:p" style="padding:20px"><input name="children" /><input name="getElementsByTagName" /></form>
 </main><script type="module" src="/bridge.js"></script></body></html>`;
 
 interface Message {
@@ -67,9 +70,9 @@ async function pick(node: string): Promise<{ hover?: Message; selects: Message[]
   return { hover: seen.filter((m) => m.type === 'hover').at(-1), selects: seen.filter((m) => m.type === 'select') };
 }
 /** The middle of the embedded element in the component with this node id, `dy` below it, in page coordinates. */
-const pointAt = async (node: string, dy = 0) => {
+const pointAt = async (node: string, dy = 0, dx = 0) => {
   const at = await centreOf(node);
-  return { x: at.x, y: at.y + dy };
+  return { x: at.x + dx, y: at.y + dy };
 };
 /** Click (or right-click, or double-click) at this point: the messages of that type the bridge sent. */
 async function pressAt(at: { x: number; y: number }, type: 'select' | 'contextmenu' | 'dblclick'): Promise<Message[]> {
@@ -93,7 +96,7 @@ const setMode = (mode: 'edit' | 'preview') =>
 describe.skipIf(!browserInstalled)('picking embedded frames on the canvas', () => {
   beforeAll(async () => {
     browser = await chromium.launch({ headless: true, executablePath: chromium.executablePath() });
-    page = await browser.newPage({ viewport: { width: 800, height: 1100 } });
+    page = await browser.newPage({ viewport: { width: 800, height: 1400 } });
     await page.route('**/*', (route) => {
       const url = new URL(route.request().url());
       if (url.origin === SITE && url.pathname === '/bridge.js') return route.fulfill({ contentType: 'text/javascript', body: bridge });
@@ -103,7 +106,7 @@ describe.skipIf(!browserInstalled)('picking embedded frames on the canvas', () =
       if (url.origin === HOST)
         return route.fulfill({
           contentType: 'text/html',
-          body: `<!doctype html><title>host</title><body style="margin:0"><iframe name="so-test" src="${SITE}/frame" style="border:0;width:700px;height:1000px"></iframe></body>`
+          body: `<!doctype html><title>host</title><body style="margin:0"><iframe name="so-test" src="${SITE}/frame" style="border:0;width:700px;height:1300px"></iframe></body>`
         });
       return route.abort();
     });
@@ -149,13 +152,28 @@ describe.skipIf(!browserInstalled)('picking embedded frames on the canvas', () =
   });
 
   it('picks what is behind the frame where the frame is not shown', async () => {
-    // Beside the frame, in its section's padding.
+    // Beside the frame, in its section's padding: above it, and to its right.
     expect((await pressAt(await pointAt('c', -65), 'select'))[0]?.payload.chain?.[0]?.node).toBe('c');
+    expect((await pressAt(await pointAt('c', 0, 160), 'select'))[0]?.payload.chain?.[0]?.node).toBe('c');
     // A frame hidden from view.
     expect((await pressAt(await pointAt('h'), 'select'))[0]?.payload.chain?.[0]?.node).toBe('h');
     // Inside the box that clips the frame it is the frame's, and below that box, where the frame is cut off, the section's.
     expect((await pressAt(await pointAt('b'), 'select'))[0]?.payload.chain?.[0]?.node).toBe('r');
     expect((await pressAt(await pointAt('b', 25), 'select'))[0]?.payload.chain?.[0]?.node).toBe('b');
+  });
+
+  it("picks a frame inside a wrapper of the component's own, and where it reaches past its column", async () => {
+    expect((await pressAt(await pointAt('w'), 'select'))[0]?.payload.chain?.[0]?.node).toBe('m');
+    // The column is 100px wide and lets the 300px frame show past it: the frame's right half is still the frame.
+    expect((await pressAt(await pointAt('x', 0, 100), 'select'))[0]?.payload.chain?.[0]?.node).toBe('n');
+  });
+
+  it("picks a form whose fields are named like the element's own properties", async () => {
+    const at = await frame.evaluate<{ x: number; y: number }>(`(() => {
+      const r = document.querySelector('[data-so-node="f"]').getBoundingClientRect();
+      return { x: r.left + 5, y: r.top + 5 };
+    })()`);
+    expect((await pressAt(at, 'select'))[0]?.payload.chain?.[0]?.node).toBe('f');
   });
 
   it('lets the pointer through every kind of embedded element in Edit', async () => {
@@ -174,7 +192,7 @@ describe.skipIf(!browserInstalled)('picking embedded frames on the canvas', () =
     await inputReachesFrame(page, player('v')!, await centreOf('v'));
     await setMode('edit');
     await frame.waitForSelector('html[data-so-editing]', { state: 'attached' });
-    for (const node of ['v', 'e', 'o']) expect(await hitAt(node)).toBe(node);
+    for (const node of ['v', 'e', 'o', 'c']) expect(await hitAt(node)).toBe(node);
     const { selects } = await pick('v');
     expect(selects.map((m) => m.payload.chain?.[0]?.node)).toEqual(['v']);
   });

@@ -221,35 +221,39 @@ export function partDesc(el) {
   const item = partItemOf(el, owner, part);
   return { ...descOf(owner), part, ...(item ? { partItem: item } : {}) };
 }
-const FRAME_TAGS = new Set(['IFRAME', 'EMBED', 'OBJECT']);
+const FRAME_TAGS = ['iframe', 'embed', 'object'];
+const BY_TAG = Element.prototype.getElementsByTagName;
+const within = (r, x, y) => x >= r.left && x < r.right && y >= r.top && y < r.bottom;
 /**
- * The embedded frames (iframes, embeds and objects) shown as `el`'s own content: its children, and the children of a
- * code placement's wrapper among them, which has no box of its own (`display: contents`, see the generator). Only
- * attributes and tag names are read.
+ * Whether `frame` is shown at (x, y) inside `target`: its box is there, it is visible, and no box between it and the
+ * target clips it away there (a frame breaking out of a column it does not fill is shown outside the column).
  */
-function ownFrames(el, out) {
-  for (const child of el.children) {
-    if (FRAME_TAGS.has(child.tagName)) out.push(child);
-    else if (HAS_ATTRIBUTE.call(child, 'data-so-code') && HAS_ATTRIBUTE.call(child, 'data-so-node')) ownFrames(child, out);
+function frameShownAt(frame, target, x, y) {
+  if (!within(frame.getBoundingClientRect(), x, y)) return false;
+  if (typeof frame.checkVisibility === 'function' && !frame.checkVisibility({ visibilityProperty: true })) return false;
+  for (let el = frame.parentElement; el && el !== target; el = el.parentElement) {
+    const style = getComputedStyle(el);
+    if ((style.overflowX !== 'visible' || style.overflowY !== 'visible') && !within(el.getBoundingClientRect(), x, y)) return false;
   }
-  return out;
+  return true;
 }
 /**
- * What a pointer event in Edit is on: its target, or the embedded frame shown in the target under the pointer. Edit
- * takes the pointer from every frame (bridge.client.js), so an event over one lands on the box behind it, which need not
- * be the frame's own placement: a code component whose root is the frame has a wrapper with no box. Only frames that
- * are the target's own content count (one inside another box of its own would have had that box hit), and only those
- * are measured; one that is hidden (`visibility`, a closed disclosure) is not there to pick.
+ * What a pointer event in Edit is on: its target, or the embedded frame (an iframe, embed or object) inside the target
+ * that is shown under the pointer. Edit takes the pointer from every frame (bridge.client.js), so an event over one
+ * lands on whatever box is behind it, which need not be the frame's own placement: a code component whose root is the
+ * frame has a wrapper with no box (`display: contents`). A target with no frame inside it is answered without measuring
+ * anything; where several frames are shown at the point, the last in the page is taken.
  */
 export function eventTarget(e) {
   const target = e.target;
   if (!(target instanceof Element)) return target;
   let hit = null;
-  for (const frame of ownFrames(target, [])) {
-    const r = frame.getBoundingClientRect();
-    if (e.clientX < r.left || e.clientX >= r.right || e.clientY < r.top || e.clientY >= r.bottom) continue;
-    if (typeof frame.checkVisibility === 'function' && !frame.checkVisibility({ visibilityProperty: true })) continue;
-    hit = frame;
+  for (const tag of FRAME_TAGS) {
+    // The element's own method: a form control named like it (a field called "getElementsByTagName") shadows it on its form.
+    for (const frame of BY_TAG.call(target, tag)) {
+      if (hit && !(hit.compareDocumentPosition(frame) & Node.DOCUMENT_POSITION_FOLLOWING)) continue;
+      if (frameShownAt(frame, target, e.clientX, e.clientY)) hit = frame;
+    }
   }
   return hit || target;
 }
