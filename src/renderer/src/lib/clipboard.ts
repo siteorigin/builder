@@ -556,14 +556,13 @@ async function pasteElsewhere(copy: ComponentCopy, pressed: State, follow: boole
     if (planned.refusal) return void toast(`${copy.label} can’t go here. ${planned.refusal}`, 'error');
     at = planned.at;
   } else {
-    // Its design is read once it is imported: until then it is a block, which goes beside a selected paragraph or span
-    // container rather than into it (see specPlace).
-    at = owner ? specPlace(snap.state, insertAt(snap.state, owner, copy.role, pressed.selection, undefined, pressed.slotTarget), {}) : null;
+    // An inline one goes inside a selected paragraph or span container, as it was copied knowing; any other beside it
+    // (see specPlace).
+    const place = (p: InsertAt | null) => (copy.inline ? p : specPlace(snap.state, p, {}));
+    at = owner ? place(insertAt(snap.state, owner, copy.role, pressed.selection, undefined, pressed.slotTarget)) : null;
     // Beside the selected placement instead, should it land as the component placed there; main knows whether it does.
     const same = owner && at ? sameHere(snap, copy, pressed.selection) : undefined;
-    const beside = same
-      ? specPlace(snap.state, insertAt(snap.state, owner!, copy.role, pressed.selection, same, pressed.slotTarget), {})
-      : null;
+    const beside = same ? place(insertAt(snap.state, owner!, copy.role, pressed.selection, same, pressed.slotTarget)) : null;
     again =
       same && beside && at && JSON.stringify(placeOf(beside)) !== JSON.stringify(placeOf(at))
         ? { definitionId: same, place: placeOf(beside) }

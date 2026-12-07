@@ -1823,6 +1823,9 @@ export function InsertPanel() {
   const blocksShown = sections.filter((it) => it.kind === 'block');
   const blockTo = blocksShown.length ? groupWhere(blocksShown.map(whereOf)) : elementTo;
   const where: Record<Kind, Where> = { section: sectionTo, block: blockTo, element: elementTo, component: componentTo, saved: savedTo };
+  /** Whether an element or block says where it goes itself: its place moved, or its group has no one place to say. */
+  const ownLine = (it: Item) =>
+    ownPlace(it) || ((it.kind === 'element' || it.kind === 'block') && it.spec.primitive !== 'slot' && !where[it.kind]);
   // Your components, and the saved ones beside them, lead the panel once there is any (or code can be written).
   // An empty library waits after the palette, its way in beside it, whatever else there is.
   const lead = mine.length > 0;
@@ -2078,7 +2081,7 @@ export function InsertPanel() {
   const describedBy = (it: Item) =>
     refusalOf(it)
       ? descId(it)
-      : `${id}-to-${it.kind === 'component' || it.kind === 'saved' || it.spec.primitive === 'slot' || ownPlace(it) ? it.key : it.kind}${it.description || it.usage ? ` ${descId(it)}` : ''}`;
+      : `${id}-to-${it.kind === 'component' || it.kind === 'saved' || it.spec.primitive === 'slot' || ownLine(it) ? it.key : it.kind}${it.description || it.usage ? ` ${descId(it)}` : ''}`;
   // A saved component's description also says, in full, where it is used: the row shows only the start of it.
   const usageText = (u?: Usage) =>
     !u
@@ -3019,7 +3022,7 @@ export function InsertPanel() {
           {where[k] ? `${KIND_SUBJECT[k]} ${where[k]!.lead} ${placeText(where[k]!)}` : ''}
         </span>
       ))}
-      {[...mine, ...savedItems, ...slotItems, ...elements.filter(ownPlace), ...allSections.filter(ownPlace)].map((it) => {
+      {[...mine, ...savedItems, ...slotItems, ...elements.filter(ownLine), ...allSections.filter(ownLine)].map((it) => {
         const w = whereOf(it);
         return (
           <span key={it.key} id={`${id}-to-${it.key}`} hidden>
