@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Check, ChevronDown, CircleAlert, CircleHelp, CircleStop, Cpu, FileText, Info, TriangleAlert } from 'lucide-react';
 import { type ChatActivity } from '@shared/api';
 import { api, getState, setState, toast, useStore } from '../../store';
 import { fullModelId, turnModelText, turnTierText, type TurnModel } from '@shared/turn-model';
 import { Spinner } from '../../components/ui';
 import { Tooltip } from '../../components/Tooltip';
+import { useRevealOnOpen } from './layout';
 
 /** A turn's steps. A step that went wrong is marked in red only on a turn that failed: on any other it is a finding the
  *  turn worked past, said in the quiet ink its checks use. */
@@ -22,6 +23,9 @@ export function Steps({
   recent?: number;
 }) {
   const [all, setAll] = useState(false);
+  const earlier = useRef<HTMLButtonElement>(null);
+  // The earlier steps open under their toggle, ahead of the ones already shown.
+  useRevealOnOpen(all, earlier, (t) => t.closest('ul'));
   // Folding a single step saves nothing, so at least two fold or none do.
   const extra = recent && items.length > recent + 1 ? items.length - recent : 0;
   const hidden = all ? 0 : extra;
@@ -29,7 +33,7 @@ export function Steps({
     <ul className={`activity-list${failed ? ' failed' : ''}`} aria-label="Steps">
       {extra > 0 && (
         <li className="activity earlier">
-          <button className="steps-earlier" aria-expanded={all} onClick={() => setAll(!all)}>
+          <button ref={earlier} className="steps-earlier" aria-expanded={all} onClick={() => setAll(!all)}>
             {all ? 'Hide earlier steps' : `Show ${extra} earlier ${extra === 1 ? 'step' : 'steps'}`}
             <ChevronDown aria-hidden="true" />
           </button>

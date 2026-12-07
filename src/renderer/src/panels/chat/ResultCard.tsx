@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from 'react';
+import { useId, useRef, useState, type ReactNode } from 'react';
 import {
   ArrowRightLeft,
   Check,
@@ -41,6 +41,7 @@ import { TurnPictures } from '../../components/TurnPictures';
 import { CopyText } from '../../components/CopyText';
 import { summaryOf, outcome, TokenCount } from './turn';
 import { putRequestBack } from './putBack';
+import { useRevealOnOpen } from './layout';
 import { Md } from './Markdown';
 import { Locations, openChange } from './Locations';
 import { GeneratedFiles } from './GeneratedFiles';
@@ -88,6 +89,8 @@ export function ResultCard({
   const devMode = useStore((s) => !!s.settings?.developerMode);
   const [open, setOpen] = useState(false);
   const stepsId = useId();
+  const stepsToggle = useRef<HTMLButtonElement>(null);
+  useRevealOnOpen(open, stepsToggle);
   /** Project history holds the turn's change as undone now, from chat, the toolbar or History alike (issue 276). */
   const reverted = turn.standing === 'undone';
   // Make it my own (#3478): the design the turn kept, shown beside the original while both are still here.
@@ -141,6 +144,9 @@ export function ResultCard({
   /** The files the turn made (#1926): kept however its changes ended, so offered whatever became of them. */
   const files = storedGeneratedFiles(r.files);
   const [showReport, setShowReport] = useState(false);
+  const reportToggle = useRef<HTMLButtonElement>(null);
+  // The report opens under its toggle, in the card's body, with what follows it there.
+  useRevealOnOpen(showReport, reportToggle, (t) => t.parentElement);
   // What the final checks found, said beside the outcome so a finished turn never reads cleaner than it was.
   // Once project history holds a turn as undone, that is its outcome; what it reported stays below as its record. Its
   // check counts are left off the header, since they describe changes that are no longer there.
@@ -223,7 +229,12 @@ export function ResultCard({
                 {note}
               </p>
             )}
-            <button className="checks-toggle report-toggle" aria-expanded={showReport} onClick={() => setShowReport(!showReport)}>
+            <button
+              ref={reportToggle}
+              className="checks-toggle report-toggle"
+              aria-expanded={showReport}
+              onClick={() => setShowReport(!showReport)}
+            >
               Before the undo
               <ChevronDown aria-hidden="true" />
             </button>
@@ -323,7 +334,13 @@ export function ResultCard({
         {(steps.length > 0 || passes.length > 0 || copyable || inlineRetry) && (
           <div className="turn-foot">
             {(steps.length > 0 || passes.length > 0) && (
-              <button className="reply-toggle" aria-expanded={open} aria-controls={stepsId} onClick={() => setOpen(!open)}>
+              <button
+                ref={stepsToggle}
+                className="reply-toggle"
+                aria-expanded={open}
+                aria-controls={stepsId}
+                onClick={() => setOpen(!open)}
+              >
                 <span className="reply-label">
                   {[passedText, steps.length ? `${steps.length} ${steps.length === 1 ? 'step' : 'steps'}` : ''].filter(Boolean).join(' · ')}
                 </span>
