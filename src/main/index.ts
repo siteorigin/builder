@@ -22,6 +22,7 @@ import { basename, join, dirname, normalize, relative, isAbsolute } from 'node:p
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { availableParallelism, release } from 'node:os';
 import { mkdir, open as fsOpen, rm } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
 // First, so the trace (src/main/perf.ts) starts before anything else this module imports is evaluated.
 import { perf } from './perf';
 import { PERF_ARG, PERF_GLOBAL } from '@shared/perf';
@@ -205,7 +206,8 @@ import {
   pruneMainCodeCache,
   type V8CachePolicy
 } from './code-cache';
-import { createEditorRecovery, crashQuestion, type EditorRecovery } from './editor-recovery';
+import { createWindowHealth, type WindowHealth } from './window-health';
+import { crashQuestion, RECOVERY_CSP, RECOVERY_HOST, recoveryPage, recoveryPageUrl, recoveryReloadUrl } from './recovery-page';
 import { createDraftCopies } from './draft-copies';
 import { createMainErrorReporter, errorText } from './main-errors';
 import { fixComponentSource } from '@agent/fixer';
@@ -728,7 +730,8 @@ function previewComponents(
 // is still being typed, and ask the author about a change that cannot be saved.
 const leaveGate = createLeaveGate({
   request: (requestId) => {
-    if (!win || win.isDestroyed() || win.webContents.isCrashed()) return false;
+    // Nothing to ask on the recovery screen either: the editor it stands in for is gone.
+    if (!win || win.isDestroyed() || win.webContents.isCrashed() || healths.get(win)?.halted) return false;
     // A request that could not be sent is treated as an editor that does not answer: it times out to Wait or Leave
     // Anyway, rather than leave a close or quit waiting for good (or leave without saving what is typed).
     try {
@@ -2999,8 +3002,21 @@ function rendererRoot() {
 /** The editor's address: the dev server in development, otherwise the packaged editor. */
 const editorUrl = () => editorAddress(DEV_URL);
 
-/** Each editor window's way back from a crash (editor-recovery.ts). */
-const recoveries = new WeakMap<BrowserWindow, EditorRecovery>();
+/** Each editor window's way back from a crash, a hang or a failed load (window-health.ts). */
+const healths = new WeakMap<BrowserWindow, WindowHealth>();
+
+/** The recovery screen the editor window shows (recovery-page.ts), served at app://recovery/ only while it is shown. */
+let recoveryScreen: { token: string; html: string } | null = null;
+
+/** The recovery screen's page, for the app:// protocol: only the one being shown, by its token. */
+function recoveryResponse(url: URL): Response {
+  const screen = recoveryScreen;
+  if (!screen || url.pathname !== '/index.html' || url.searchParams.get('t') !== screen.token)
+    return new Response('Not found', { status: 404 });
+  return new Response(screen.html, {
+    headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': RECOVERY_CSP, 'cache-control': 'no-store' }
+  });
+}
 
 /** Set while a window is being created but does not exist yet, so activation, a second launch or a menu command
  *  arriving meanwhile joins it instead of opening another. */
@@ -3156,7 +3172,8 @@ async function createWindow() {
       quitState === 'closing' ||
       quitState === 'done' ||
       (!controller.session && !controller.remote.active) ||
-      self.webContents.isCrashed()
+      self.webContents.isCrashed() ||
+      healths.get(self)?.halted
     )
       return;
     e.preventDefault();
@@ -3169,30 +3186,99 @@ async function createWindow() {
       self.close();
     });
   });
-  // A crashed editor asks, over its window, to be loaded again (or the window closed): the project is still open here,
-  // and the reloaded editor returns to it. Not while the window is closing or the app quitting.
-  const recovery = createEditorRecovery({
-    mayOffer: () => !self.isDestroyed() && !closing && !closeApproved && quitState === 'idle' && !quitAccepted,
-    ask: (signal) => {
-      // A page that crashed before its first paint left the window hidden: the question is shown over it, so it shows.
-      if (!headless && !self.isVisible()) self.show();
-      return dialog
-        .showMessageBox(self, { ...crashQuestion(!!controller.session), signal })
-        .then((r) => (r.response === 1 ? 'close' : 'reload'));
-    },
+  // A crashed, hung or unloadable editor is loaded again on its own, up to an allowance; past it, a crash loop, the
+  // window shows the recovery screen with Reload (window-health.ts). The project is still open here, and the reloaded
+  // editor returns to it. Not while the window is closing or the app quitting.
+  /** The native question, asked only when the recovery screen itself could not be shown; withdrawn when the editor is back. */
+  let fallbackQuestion: AbortController | null = null;
+  const withdrawFallback = () => {
+    fallbackQuestion?.abort();
+    fallbackQuestion = null;
+  };
+  const health = createWindowHealth({
+    mayRecover: () => !self.isDestroyed() && !closing && !closeApproved && quitState === 'idle' && !quitAccepted,
     // Loaded at the editor's own address: a page that crashed before its first load finished has nothing to reload.
-    reload: () =>
-      void self.webContents.loadURL(editorUrl()).catch((e: unknown) => console.error('The editor could not be loaded again:', e)),
-    close: () => self.close()
+    reload: () => {
+      withdrawFallback();
+      recoveryScreen = null;
+      if (self.isDestroyed()) return;
+      void self.webContents.loadURL(editorUrl()).catch((e: unknown) => console.error('The editor could not be loaded again:', e));
+    },
+    // A hung page is ended, and its end reported as any other (render-process-gone).
+    kill: () => {
+      if (!self.isDestroyed() && !self.webContents.isDestroyed()) self.webContents.forcefullyCrashRenderer();
+    },
+    showRecovery: (failure, recent) => {
+      if (self.isDestroyed()) return;
+      const token = randomUUID();
+      recoveryScreen = {
+        token,
+        html: recoveryPage({
+          failure,
+          recent,
+          projectOpen: !!controller.session,
+          reloadHref: recoveryReloadUrl(token),
+          build: launchLine()
+        })
+      };
+      // A page that failed before its first paint left the window hidden: the screen is shown in it, so it shows.
+      if (!headless && !self.isVisible()) self.show();
+      void self.webContents
+        .loadURL(recoveryPageUrl(token))
+        .catch((e: unknown) => console.error('The recovery screen could not be loaded:', e));
+    },
+    fallback: (failure) => {
+      if (self.isDestroyed()) return;
+      withdrawFallback();
+      const q = new AbortController();
+      fallbackQuestion = q;
+      if (!headless && !self.isVisible()) self.show();
+      void dialog.showMessageBox(self, { ...crashQuestion(!!controller.session, failure), signal: q.signal }).then(
+        (r) => {
+          if (fallbackQuestion === q) fallbackQuestion = null;
+          if (q.signal.aborted || self.isDestroyed() || !health.halted) return;
+          if (r.response === 1) self.close();
+          else health.manualReload();
+        },
+        () => {
+          if (fallbackQuestion === q) fallbackQuestion = null;
+        }
+      );
+    },
+    log: (entry) => {
+      if (logging) crashLog.write('health', JSON.stringify(entry));
+    }
   });
-  recoveries.set(self, recovery);
+  healths.set(self, health);
+  // The recovery screen's Reload is a link the window never follows: the screen being shown, by its token, loads the
+  // editor again, once the refused navigation has unwound.
+  self.webContents.on('will-navigate', (e, url) => {
+    const screen = recoveryScreen;
+    if (!screen || url !== recoveryReloadUrl(screen.token)) return;
+    e.preventDefault();
+    if (self.webContents.getURL() !== recoveryPageUrl(screen.token)) return;
+    recoveryScreen = null;
+    setImmediate(() => {
+      if (!self.isDestroyed()) health.manualReload();
+    });
+  });
   // A page that is replaced or crashes mid-recording leaves no one to hand the menus' keys back.
   self.webContents.on('did-navigate', () => {
     recordingShortcut = false;
     self.webContents.setIgnoreMenuShortcuts(false);
   });
-  self.webContents.on('did-fail-load', (_event, _code, _description, url, isMainFrame, frameProcessId, frameRoutingId) => {
-    if (isMainFrame || !/^http:\/\/127\.0\.0\.1:\d+\//.test(url)) return;
+  // A page load that another replaced (-3) is reported only as provisional: recorded, never a failure.
+  self.webContents.on('did-fail-provisional-load', (_event, code, description, url, isMainFrame) => {
+    if (isMainFrame && code === -3) health.loadFailed({ code, description, url, editor: isEditorUrl(url) });
+  });
+  self.webContents.on('did-fail-load', (_event, code, description, url, isMainFrame, frameProcessId, frameRoutingId) => {
+    // The editor's own page failing to load is loaded again (window-health.ts); a crash it failed in is taken up as the
+    // crash (render-process-gone), so it counts once.
+    if (isMainFrame) {
+      if (!self.webContents.isCrashed()) health.loadFailed({ code, description, url, editor: isEditorUrl(url) });
+      return;
+    }
+    if (!/^http:\/\/127\.0\.0\.1:\d+\//.test(url)) return;
     // Which frame it was, by its name, so a failure in one frame (the code workspace's preview) is never taken for
     // another's showing the same page (the canvas).
     let frame: string | undefined;
@@ -3231,7 +3317,7 @@ async function createWindow() {
     // Nor is anyone left to release the images it pasted (#1410).
     pastedImages.releaseAll();
     // Last, once all of that is settled: a page that ended normally (the window closing) has nothing to come back from.
-    if (details.reason !== 'clean-exit') recovery.gone();
+    health.gone({ reason: details.reason, exitCode: details.exitCode });
   });
   // A right-click in text that takes typing offers its spelling suggestions and the editing actions, natively:
   // a native menu leaves focus where it is, so a word being edited on the canvas stays in its edit. The canvas
@@ -3261,8 +3347,15 @@ async function createWindow() {
     const at = params.menuSourceType === 'keyboard' ? { x: params.x, y: params.y, sourceType: 'keyboard' as const } : {};
     menu.popup({ window: self, frame: params.frame ?? undefined, ...at });
   });
-  self.on('unresponsive', () => leaveGate.editorUnresponsive());
-  self.on('responsive', () => leaveGate.editorResponsive());
+  // A page still not responding after the hang threshold is ended and loaded again (window-health.ts).
+  self.on('unresponsive', () => {
+    leaveGate.editorUnresponsive();
+    health.unresponsive();
+  });
+  self.on('responsive', () => {
+    leaveGate.editorResponsive();
+    health.responsive();
+  });
   self.webContents.on('did-start-navigation', (details) => {
     if (!details.isMainFrame || details.isSameDocument) return;
     leaveGate.editorReplaced();
@@ -3273,8 +3366,11 @@ async function createWindow() {
   self.webContents.on('did-navigate', () => {
     // The replaced page took its dictation with it: the new one is never granted the microphone it held (#4535).
     dictationService?.release();
-    // A new page is the editor again, however it was loaded: an answer to an earlier crash's question does nothing.
-    recovery.settle();
+    // A new page is the editor again, however it was loaded: any failure before it is over. The recovery screen is not.
+    if (isEditorUrl(self.webContents.getURL())) {
+      withdrawFallback();
+      health.editorLoaded();
+    }
     menuCommands.unready(self);
     clearViewState(self);
     controller.cancelOpen();
@@ -3289,7 +3385,9 @@ async function createWindow() {
     committed = true;
   });
   self.on('closed', () => {
-    recovery.settle();
+    withdrawFallback();
+    health.dispose();
+    recoveryScreen = null;
     // A dictation the closed editor started ends with it (#4535).
     dictationService?.release();
     // Nobody is left to release the images it pasted or was downloading.
@@ -3329,9 +3427,8 @@ async function createWindow() {
       if (process.platform === 'darwin') controller.windowClosed();
     }
   });
-  // A first load the page crashed during (or that the crash's reload took over) is taken up by the crash's own question,
-  // not reported as an error here. Any other failure to load the editor is reported in the app's own words: as a
-  // rejection it would only be logged, and leave a blank window.
+  // A first load that fails is the window's health's to deal with (window-health.ts): loaded again, then the recovery
+  // screen. Here it is only logged.
   const first = win;
   const loading = first.loadURL(editorUrl());
   // The theme packs are verified while the editor loads, once per run: it renders nothing until it has their
@@ -3349,23 +3446,15 @@ async function createWindow() {
       })
     )
     .catch(() => undefined);
-  await loading.catch((e: unknown) => {
-    if ((e as { code?: unknown }).code === 'ERR_ABORTED' || first.isDestroyed() || first.webContents.isCrashed())
-      console.error('The editor did not finish its first load:', e);
-    else {
-      // The report is shown over the window, which never got to show itself: it shows now, so the report is seen.
-      if (!headless) first.show();
-      reportMainError(e);
-    }
-  });
+  await loading.catch((e: unknown) => console.error('The editor did not finish its first load:', e));
 }
 
 /** A File menu command (chosen in the menu bar or by its shortcut), for the editor window. */
 function chooseCommand(cmd: MenuCommand) {
   const w = win && !win.isDestroyed() ? win : null;
-  // A crashed editor cannot act on it: it is loaded again (its crash question withdrawn), and the command waits until
-  // the new page is ready.
-  if (w?.webContents.isCrashed()) recoveries.get(w)?.recover();
+  // A crashed editor, or the recovery screen, cannot act on it: the editor is loaded again, as the person asking for it
+  // (window-health.ts: the allowance starts afresh), and the command waits until the new page is ready.
+  if (w && (w.webContents.isCrashed() || healths.get(w)?.halted)) healths.get(w)?.manualReload();
   if (w && !headless) {
     if (w.isMinimized()) w.restore();
     if (w.isVisible()) w.focus();
@@ -3791,6 +3880,8 @@ if (!onlyInstance) app.exit(0);
 // report (main-log.ts). An automated run logs only into the profile it was given, never a person's own.
 const launchLine = () => `${app.name} ${buildVersion(app.getVersion(), BUILD)} on ${process.platform} ${process.arch}`;
 const mainLog = createMainLog({ file: join(app.getPath('userData'), 'logs', 'main.log'), header: launchLine });
+/** The editor window's crashes, hangs and failed loads, and the app's other processes that ended (window-health.ts). */
+const crashLog = createMainLog({ file: join(app.getPath('userData'), 'logs', 'crashes.log'), maxBytes: 256 * 1024, header: launchLine });
 const logging = !automated || !!process.env.SITEORIGIN_USER_DATA;
 /** Where the developer's traces of the last few launches are (trace.ts), beside the log. */
 const TRACE_DIR = join(app.getPath('userData'), 'logs');
@@ -3848,6 +3939,14 @@ const drainWrites = (): Promise<unknown> =>
 let markStarted!: () => void;
 const started = new Promise<void>((resolve) => (markStarted = resolve));
 
+// Another process of the app that ended (the GPU, a utility) is recorded, and the editor window left as it is.
+app.on('child-process-gone', (_e, d) => {
+  const details = { type: d.type, reason: d.reason, exitCode: d.exitCode, name: d.name, serviceName: d.serviceName };
+  const health = win && !win.isDestroyed() ? healths.get(win) : undefined;
+  if (health) health.childGone(details);
+  else if (logging) crashLog.write('health', JSON.stringify({ event: 'child-gone', outcome: 'logged', ...details }));
+});
+
 app.on('second-instance', () => {
   // The installer has the app: it starts the new version itself.
   if (installingUpdate) return;
@@ -3871,6 +3970,8 @@ app.whenReady().then(async () => {
   // Serve the packaged editor from an app-controlled secure origin.
   protocol.handle('app', (req) => {
     const url = new URL(req.url);
+    // The recovery screen, when the editor window shows it (window-health.ts).
+    if (url.host === RECOVERY_HOST) return recoveryResponse(url);
     // Only the editor's own host is served; app://anything-else is not part of the app.
     if (url.host !== 'editor') return new Response('Not found', { status: 404 });
     const root = rendererRoot();

@@ -1,6 +1,6 @@
-// A crashed editor leaves no dead window (#886): when the editor's page dies, the app asks over its window whether to
-// reload it, and Reload Editor brings back the editor of the same project, still the same opening (the project was
-// never closed and opened again). An error nothing in the main process caught is reported in the app's own words, and
+// A crashed editor leaves no dead window (#886, #4570): when the editor's page dies, the app loads it again on its own,
+// and it comes back to the same project, still the same opening (the project was never closed and opened again). Past 3
+// reloads in a minute, a crash loop, the window shows the recovery screen, whose Reload starts the allowance afresh. An error nothing in the main process caught is reported in the app's own words, and
 // the editor keeps working. Needs no preview.
 //
 // Playwright treats a crashed page as finished even once it reloads, so after the crash the page is read through the
@@ -41,51 +41,85 @@ const before = await opening();
 assert.equal(before?.[0], dir, 'the project is open');
 assert.ok(before?.[1], 'the project has an opening');
 
-step('a crashed editor asks to be loaded again, and Reload Editor brings back the same project');
+step('a crashed editor is loaded again on its own, and brings back the same project, asking nothing');
 const editor = await windowId();
 const mark = await desktopCursor(app);
-await inPage('window.beforeCrash = true');
-// The crash's question is answered once the crash has been tidied up (which expires answers set before it): this
-// listener runs after the app's own, in the same turn, before the question is due.
-const reason = await app.evaluate(({ BrowserWindow }) => {
-  const fixtures = globalThis[Symbol.for('siteorigin.desktopFixtures')];
-  const contents = BrowserWindow.fromId(fixtures.editor).webContents;
-  const gone = new Promise((resolve, reject) => {
-    const late = setTimeout(() => reject(new Error('The renderer did not crash within 30s')), 30000);
-    contents.once('render-process-gone', (_e, details) => {
-      clearTimeout(late);
-      try {
-        fixtures.setAnswers([{ dialog: 'message', message: 'The editor stopped working', button: 'Reload Editor' }]);
+/** Crash the editor's page, and say why it ended. */
+const crash = () =>
+  app.evaluate(({ BrowserWindow }) => {
+    const contents = BrowserWindow.fromId(globalThis[Symbol.for('siteorigin.desktopFixtures')].editor).webContents;
+    const gone = new Promise((resolve, reject) => {
+      const late = setTimeout(() => reject(new Error('The renderer did not crash within 30s')), 30000);
+      contents.once('render-process-gone', (_e, details) => {
+        clearTimeout(late);
         resolve(details.reason);
-      } catch (e) {
-        reject(e);
-      }
+      });
     });
+    contents.forcefullyCrashRenderer();
+    return gone;
   });
-  contents.forcefullyCrashRenderer();
-  return gone;
-});
-assert.notEqual(reason, 'clean-exit', 'the editor crashed');
-await eventually(
-  async () =>
-    assert.equal(
-      await inPage(
-        `!window.beforeCrash && !!document.querySelector('.editor') && document.querySelector('.toolbar .site')?.textContent.includes('Harbour Bakery')`
+/** The editor is back, showing the project, in a page loaded since `mark` was set in the one before. */
+const editorBack = (what) =>
+  eventually(
+    async () =>
+      assert.equal(
+        await inPage(
+          `!window.beforeCrash && !!document.querySelector('.editor') && document.querySelector('.toolbar .site')?.textContent.includes('Harbour Bakery')`
+        ),
+        true,
+        what
       ),
-      true,
-      'the reloaded editor shows the project'
-    ),
-  60000
-);
+    60000
+  );
+await inPage('window.beforeCrash = true');
+assert.notEqual(await crash(), 'clean-exit', 'the editor crashed');
+await editorBack('the reloaded editor shows the project');
 assert.equal(await windowId(), editor, 'the same window came back');
 assert.deepEqual(await opening(), before, 'the same opening of the project is still open');
-const asked = (await choosersShown(app, mark)).filter((c) => c.dialog === 'message');
 assert.deepEqual(
-  asked.map((c) => [c.window, c.message, c.outcome, c.result?.label]),
-  [[editor, 'The editor stopped working', 'chosen', 'Reload Editor']],
-  'one question, over the editor window, answered with Reload Editor'
+  (await choosersShown(app, mark)).filter((c) => c.dialog === 'message'),
+  [],
+  'nothing was asked: the editor came back on its own'
 );
-assert.match(asked[0].detail, /^Your work is safe\..*go back to your project/s);
+
+step('past 3 reloads in a minute the window shows the recovery screen, and its Reload starts the allowance afresh');
+const pageUrl = () =>
+  app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.fromId(globalThis[Symbol.for('siteorigin.desktopFixtures')].editor).webContents.getURL()
+  );
+// The first crash spent one load of the allowance: two more come back on their own, and the fourth is a crash loop.
+for (let i = 2; i <= 3; i++) {
+  await inPage('window.beforeCrash = true');
+  await crash();
+  await editorBack(`crash ${i} was loaded again on its own`);
+}
+await inPage('window.beforeCrash = true');
+await crash();
+await eventually(async () => assert.match(await pageUrl(), /^app:\/\/recovery\/index\.html\?t=/, 'the recovery screen shows'), 30000);
+const screen = await inPage(
+  `[document.querySelector('h1')?.textContent, document.querySelector('#reload')?.textContent, document.querySelector('pre')?.textContent]`
+);
+assert.deepEqual(screen.slice(0, 2), ['The editor stopped working', 'Reload'], 'the recovery screen offers Reload');
+assert.match(
+  screen[2],
+  /^(\d\. The editor's page .+ \([\w-]+, exit code -?\d+\)\.\n){4}\nBuild: /,
+  'its details name the four crashes and the build'
+);
+// Nothing is loaded on its own any more: the screen stays.
+await new Promise((r) => setTimeout(r, 1500));
+assert.match(await pageUrl(), /^app:\/\/recovery\//, 'the recovery screen stays');
+await inPage(`document.querySelector('#reload').click()`);
+await editorBack('Reload brought the editor back with the project');
+assert.deepEqual(await opening(), before, 'the same opening of the project is still open');
+// The allowance started afresh: a crash now is loaded again on its own.
+await inPage('window.beforeCrash = true');
+await crash();
+await editorBack('a crash after Reload is loaded again on its own');
+assert.deepEqual(
+  (await choosersShown(app, mark)).filter((c) => c.dialog === 'message'),
+  [],
+  'nothing was asked natively at any point'
+);
 
 step('an error the main process did not catch is reported in the app’s own words, and the editor keeps working');
 const errorMark = await desktopCursor(app);

@@ -7,7 +7,7 @@
 // The in-window screens are the real components and the app's real stylesheet, bundled with Vite and rendered in
 // Chromium at an editor window's size, with a real error thrown from a real screen. The native dialogs cannot be
 // captured headless (an automated launch answers them without drawing them), so they are drawn here as a macOS alert
-// sheet would draw them, from the app's own wording and button order (editor-recovery.ts, main-errors.ts): their
+// sheet would draw them, from the app's own wording and button order (recovery-page.ts, main-errors.ts): their
 // pixels are an approximation, their words and order are not. Each capture checks that its state is on screen and
 // throws rather than write an image of anything else. Files are `{state}--{theme}.png`.
 import { mkdirSync, readdirSync, realpathSync } from 'node:fs';
@@ -35,7 +35,7 @@ import ${src('src/renderer/src/styles/index.css')};
 import * as failure from ${src('src/renderer/src/components/RenderFailure')};
 import * as startup from ${src('src/renderer/src/components/StartupFailure')};
 import { AppMark } from ${src('src/renderer/src/components/AppMark')};
-import * as recovery from ${src('src/main/editor-recovery')};
+import * as recovery from ${src('src/main/recovery-page')};
 import * as mainErrors from ${src('src/main/main-errors')};
 
 window.builder = { app: { openExternal: async (url) => { window.opened = url; }, buildDetails: async () => 'SiteOrigin Builder 0.1.0', showThemesFolder: async () => {}, quit: async () => {} } };
