@@ -1,0 +1,207 @@
+/**
+ * Planning a change to a project from the CLI (#4576): the project read as the app reads it, the operations checked as
+ * the app checks them (their shape, then the pipeline, then the save gate), and the project files the change would
+ * write, each with its bytes on disk now and after. Nothing here writes; transaction.ts does, from a plan made here.
+ */
+import { promises as fs, existsSync } from 'node:fs';
+import { join } from 'node:path';
+import type { ProjectState } from '@shared/types';
+import type { Diagnostic } from '@shared/api';
+import { validateOperation, type EditOperation, type OperationType } from '@shared/ops';
+import { formatRefusal } from '@shared/format';
+import { applyOperations } from '@pipeline/apply';
+import { blocksSaving, coreValidation, introducedDiagnostics, refusalText } from '@pipeline/validate';
+import { contentModeRefusal } from '@pipeline/content-mode';
+import { listThemes, themePinProblem } from '@catalogue/index';
+import { madeRequiredBy } from '@engine/required';
+import { EngineError } from '@engine/tree';
+import {
+  foreignDocument,
+  isCanonicalPath,
+  MANIFEST_FILE,
+  ProjectFormatError,
+  readProject,
+  stateToDocs,
+  type ReadOptions
+} from '../project/documents';
+import { safeJoin, sha } from '../project/fsutil';
+import { CliError, type FileChangeSummary } from './envelope';
+
+/** The project as one read found it: its state, and the exact text of each document it was read from. */
+export interface Snapshot {
+  dir: string;
+  state: ProjectState;
+  raw: Map<string, string>;
+}
+
+/** One project file a change writes, with its bytes now and after (null: absent). */
+export interface FileChange {
+  path: string;
+  before: Buffer | null;
+  after: Buffer | null;
+}
+
+export const shaOf = (b: Buffer | null) => (b === null ? null : sha(b));
+
+export function summarize(f: FileChange): FileChangeSummary {
+  return {
+    path: f.path,
+    change: f.before === null ? 'create' : f.after === null ? 'delete' : 'update',
+    beforeSha256: shaOf(f.before),
+    afterSha256: shaOf(f.after)
+  };
+}
+
+/** Read the project in `dir`, or say plainly why it cannot be (INVALID_PROJECT). */
+export async function readSnapshot(dir: string, opts: ReadOptions = {}): Promise<Snapshot> {
+  if (!existsSync(join(dir, MANIFEST_FILE)))
+    throw new CliError('INVALID_PROJECT', `${dir} is not a SiteOrigin Builder project: it has no ${MANIFEST_FILE}.`);
+  const other = await foreignDocument(dir);
+  if (other) throw new CliError('INVALID_PROJECT', formatRefusal(other.path, other.version), { paths: [other.path] });
+  try {
+    const read = await readProject(dir, opts);
+    return { dir, state: read.state, raw: read.raw };
+  } catch (e) {
+    if (e instanceof ProjectFormatError) throw new CliError('INVALID_PROJECT', e.message, { paths: e.damaged ? [e.damaged.file] : [] });
+    throw e;
+  }
+}
+
+/** A project file's bytes as they are now: null when nothing is there. Anything but a plain file there is refused. */
+export async function diskBytes(dir: string, rel: string): Promise<Buffer | null> {
+  const abs = safeJoin(dir, rel);
+  const st = await fs.lstat(abs).catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? null : Promise.reject(e)));
+  if (!st) return null;
+  if (!st.isFile()) throw new CliError('CONFLICT', `${rel} is not a plain file, so the CLI does not write it.`, { paths: [rel] });
+  return fs.readFile(abs);
+}
+
+/**
+ * The files that take `snapshot` to `next`: each document whose text the change alters, paired with what is on disk
+ * now. A document the change leaves alone is never written, so a file formatted by hand stays exactly as it is.
+ */
+export async function changedFiles(snapshot: Snapshot, next: ProjectState): Promise<FileChange[]> {
+  const before = stateToDocs(snapshot.state);
+  const after = stateToDocs(next);
+  const out: FileChange[] = [];
+  for (const path of [...new Set([...before.keys(), ...after.keys()])].sort()) {
+    if (before.get(path) === after.get(path)) continue;
+    if (!isCanonicalPath(path)) throw new CliError('INTERNAL', `The change would write ${path}, which is not a project document.`);
+    const now = await diskBytes(snapshot.dir, path);
+    const text = after.get(path);
+    const then = text === undefined ? null : Buffer.from(text, 'utf8');
+    if (now === null ? then === null : then !== null && now.equals(then)) continue;
+    out.push({ path, before: now, after: then });
+  }
+  return out;
+}
+
+/** Operations that need something only the app has, and why. */
+const NEEDS_APP: Partial<Record<OperationType, string>> = {
+  'asset.add': 'adds a library file, which only the app imports',
+  'asset.relink': 'gives a library item a new file, which only the app imports',
+  'asset.edit': 'crops or turns a library image, which only the app draws',
+  'component.import': 'lands a component package the app has read and checked',
+  'component.upsert': 'builds a design the app compiles before saving it',
+  'node.paste': "places what the editor copied, which the CLI doesn't have",
+  'theme.refresh': 'updates components from a theme release the app installs'
+};
+
+/** The operations that need the app, by type, for `schema`. */
+export const appOnlyOperations = () =>
+  Object.entries(NEEDS_APP)
+    .map(([type, why]) => ({ type, why: why! }))
+    .sort((a, b) => (a.type < b.type ? -1 : 1));
+
+/** Does `type` remove something? Such a change, and any that deletes a file, needs `--yes` to be applied. */
+const REMOVES = /remove|clear|resetAll/i;
+
+export const removesSomething = (types: readonly string[], files: readonly FileChange[]) =>
+  types.some((t) => REMOVES.test(t)) || files.some((f) => f.after === null);
+
+/**
+ * The code a change writes: a project component's source or a source's converter that is new or different. The app
+ * puts every such change through its code checks (a compiler and its safety policy), which the CLI does not carry, so
+ * the CLI leaves code to the app. A theme's own code, as a release the app ships has it, is not authored here.
+ */
+function writesCode(before: ProjectState, next: ProjectState): string | null {
+  const shipped = (id: string, source: string) =>
+    listThemes().some((t) => t.components.some((c) => c.id === id && c.kind === 'code' && c.source === source));
+  for (const def of Object.values(next.components)) {
+    if (def.source === undefined || before.components[def.id]?.source === def.source) continue;
+    if (def.owner === 'theme' && shipped(def.id, def.source)) continue;
+    return `the code of “${def.name}”`;
+  }
+  for (const [id, doc] of Object.entries(next.sources ?? {}))
+    if (doc.converter?.code !== undefined && before.sources?.[id]?.converter?.code !== doc.converter.code)
+      return `the converter of the source “${id}”`;
+  return null;
+}
+
+const savingProblems = (state: ProjectState): Diagnostic[] => coreValidation(state).core.filter(blocksSaving);
+
+/**
+ * The app's save gate: what stops `next` from being saved that `before` did not have already, as an edit in the app is
+ * refused for what it brings, not for an older problem it leaves as it was.
+ */
+export function gate(before: ProjectState, next: ProjectState, ops: readonly EditOperation[]): void {
+  const pin = themePinProblem(next);
+  if (pin) throw new CliError('THEME_UNAVAILABLE', pin);
+  const code = writesCode(before, next);
+  if (code) throw new CliError('UNSUPPORTED_OPERATION', `The change writes ${code}. Change code in SiteOrigin Builder, which checks it.`);
+  const asked: ReadonlyArray<{ type: string; definitionId?: unknown }> = ops;
+  const introduced = introducedDiagnostics(savingProblems(before), savingProblems(next)).filter(
+    (d) => !madeRequiredBy(before, next, asked, d)
+  );
+  if (introduced.length) throw new CliError('VALIDATION_REFUSED', refusalText(next, introduced), { diagnostics: introduced });
+}
+
+/** Operations as the CLI was given them, each checked for its shape as every other way into the pipeline checks it. */
+export function parseOperations(raw: unknown): EditOperation[] {
+  if (!Array.isArray(raw) || !raw.length)
+    throw new CliError('INVALID_OPERATION', 'The operations must be a JSON array of at least one operation.');
+  return raw.map((o, i) => {
+    const v = validateOperation(o);
+    if (!v.ok) throw new CliError('INVALID_OPERATION', `Operation ${i + 1}: ${v.message}`);
+    return v.op;
+  });
+}
+
+export interface EditPlan {
+  ops: EditOperation[];
+  results: unknown[];
+  files: FileChange[];
+  requiresYes: boolean;
+}
+
+/** Plan `ops` on `snapshot` through the app's own pipeline and save gate, or refuse them. */
+export async function planOperations(snapshot: Snapshot, ops: EditOperation[]): Promise<EditPlan> {
+  const { state } = snapshot;
+  const pin = themePinProblem(state);
+  if (pin) throw new CliError('THEME_UNAVAILABLE', pin);
+  for (const [i, op] of ops.entries()) {
+    const why = NEEDS_APP[op.type];
+    if (why) throw new CliError('UNSUPPORTED_OPERATION', `Operation ${i + 1} (${op.type}) ${why}: make it in SiteOrigin Builder.`);
+  }
+  const content = contentModeRefusal(state, ops);
+  if (content) throw new CliError('REFUSED', `Operation ${content.operationIndex + 1}: ${content.message}`);
+  let next: ProjectState;
+  let results: unknown[];
+  try {
+    ({ state: next, results } = applyOperations(state, ops, { author: 'user' }));
+  } catch (e) {
+    if (e instanceof EngineError) throw new CliError('REFUSED', e.message);
+    throw e;
+  }
+  gate(state, next, ops);
+  const files = await changedFiles(snapshot, next);
+  return {
+    ops,
+    results: JSON.parse(JSON.stringify(results ?? [])) as unknown[],
+    files,
+    requiresYes: removesSomething(
+      ops.map((o) => o.type),
+      files
+    )
+  };
+}

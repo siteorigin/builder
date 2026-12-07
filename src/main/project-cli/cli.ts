@@ -1,0 +1,188 @@
+/**
+ * `siteorigin`, the project CLI at the terminal (#4576): the arguments read into one command of the table
+ * (commands.ts), its envelope printed as JSON (`--json`) or as words, and its exit code returned. The bundled script
+ * (entry.ts) and the development one (scripts/siteorigin.ts) both call `runCli`.
+ */
+import { promises as fs } from 'node:fs';
+import { z } from 'zod';
+import { CliError, errorEnvelope, exitOf, type Envelope, type FileChangeSummary, type WriteResult } from './envelope';
+import { COMMANDS, commandNamed, executeCommand } from './commands';
+
+export interface CliIo {
+  stdout: (text: string) => void;
+  stderr: (text: string) => void;
+  /** Standard input, read whole: `apply --file -`. */
+  stdin: () => Promise<string>;
+}
+
+const kebab = (s: string) => s.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
+const camel = (s: string) => s.replace(/-([a-z])/g, (_, c: string) => c.toUpperCase());
+
+/** What kind of value a flag takes, from its schema: a switch, words, or JSON. */
+function flagKind(schema: z.ZodType): 'boolean' | 'string' | 'json' {
+  let s: z.ZodType = schema;
+  while (s instanceof z.ZodOptional || s instanceof z.ZodDefault) s = s.unwrap() as z.ZodType;
+  return s instanceof z.ZodBoolean ? 'boolean' : s instanceof z.ZodString ? 'string' : 'json';
+}
+
+/** The command the leading words name (`list pages` is `list.pages`), and the words after them. */
+function findCommand(words: string[]): { name: string; rest: string[] } | null {
+  const [a, b] = words;
+  if (a && b && commandNamed(`${a}.${b}`)) return { name: `${a}.${b}`, rest: words.slice(2) };
+  if (a && commandNamed(a)) return { name: a, rest: words.slice(1) };
+  return null;
+}
+
+interface Parsed {
+  name: string;
+  args: Record<string, unknown>;
+  json: boolean;
+}
+
+async function parse(argv: readonly string[], io: CliIo): Promise<Parsed | { help: true; json: boolean }> {
+  const json = argv.includes('--json');
+  const words = argv.filter((a) => a !== '--json');
+  if (!words.length || words[0] === 'help' || words.includes('--help') || words.includes('-h')) return { help: true, json };
+  const found = findCommand(words);
+  if (!found) throw new CliError('USAGE', `Unknown command "${words.slice(0, 2).join(' ')}". Run \`siteorigin help\` for the commands.`);
+  const spec = commandNamed(found.name)!;
+  const shape = spec.args.shape as Record<string, z.ZodType>;
+  const args: Record<string, unknown> = {};
+  const positionals: string[] = [];
+  let file: string | undefined;
+  for (let i = 0; i < found.rest.length; i++) {
+    const word = found.rest[i];
+    if (!word.startsWith('--') || word === '-') {
+      positionals.push(word);
+      continue;
+    }
+    const [flag, inline] = word.slice(2).split(/=(.*)/s, 2) as [string, string | undefined];
+    const negated = flag.startsWith('no-') && shape[camel(flag.slice(3))] && flagKind(shape[camel(flag.slice(3))]) === 'boolean';
+    const key = camel(negated ? flag.slice(3) : flag);
+    if (spec.name === 'apply' && (key === 'file' || key === 'ops')) {
+      const value = inline ?? found.rest[++i];
+      if (value === undefined) throw new CliError('USAGE', `--${flag} needs a value.`);
+      if (key === 'file') file = value;
+      else args.operations = readJson(value, '--ops');
+      continue;
+    }
+    if (!shape[key]) throw new CliError('USAGE', `Unknown option --${flag} for \`${found.name.replace('.', ' ')}\`.`);
+    const kind = flagKind(shape[key]);
+    if (kind === 'boolean') {
+      args[key] = inline === undefined ? !negated : inline !== 'false';
+      continue;
+    }
+    const value = inline ?? found.rest[++i];
+    if (value === undefined) throw new CliError('USAGE', `--${flag} needs a value.`);
+    args[key] = kind === 'json' ? readJson(value, `--${flag}`) : value;
+  }
+  const names = spec.positionals ?? [];
+  if (positionals.length > names.length)
+    throw new CliError(
+      'USAGE',
+      `Too many arguments for \`${found.name.replace('.', ' ')}\`: ${positionals.slice(names.length).join(' ')}.`
+    );
+  positionals.forEach((p, i) => (args[names[i]] = p));
+  if (spec.name === 'apply' && file !== undefined) {
+    let text: string;
+    try {
+      text = file === '-' ? await io.stdin() : await fs.readFile(file, 'utf8');
+    } catch (e) {
+      throw new CliError('USAGE', `Could not read ${file}: ${(e as Error).message}`);
+    }
+    args.operations = readJson(text, file === '-' ? 'standard input' : file);
+  }
+  if (spec.name === 'apply' && args.operations === undefined)
+    throw new CliError('USAGE', 'Give the operations with --file <path> (- for standard input) or --ops <json>.');
+  return { name: found.name, args, json };
+}
+
+function readJson(text: string, from: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new CliError('INVALID_OPERATION', `${from} is not valid JSON.`);
+  }
+}
+
+function usage(): string {
+  const lines = ['Usage: siteorigin <command> [arguments] [--project <folder>] [--json]', ''];
+  for (const c of COMMANDS) {
+    const shape = c.args.shape as Record<string, z.ZodType>;
+    const pos = (c.positionals ?? []).map((p) => `<${p}>`);
+    const flags = Object.keys(shape)
+      .filter((k) => !(c.positionals ?? []).includes(k) && k !== 'project' && k !== 'operations')
+      .map((k) => `--${kebab(k)}${flagKind(shape[k]) === 'boolean' ? '' : ' <value>'}`);
+    if (c.name === 'apply') flags.unshift('--file <path|->');
+    lines.push(`  ${[c.name.replace('.', ' '), ...pos, ...flags].join(' ')}`, `      ${c.summary}`);
+  }
+  lines.push(
+    '',
+    'Write commands only plan the change unless --apply is given; a change that removes something needs --yes too.',
+    'Exit codes: 0 done, 1 failed, 2 usage, 3 invalid project, 4 refused, 5 conflict, 6 locked, 7 interrupted change.'
+  );
+  return lines.join('\n');
+}
+
+const fileLine = (f: FileChangeSummary) => `  ${f.change.padEnd(6)} ${f.path}`;
+
+/** The envelope as words, for a person at the terminal. */
+function words(env: Envelope): string {
+  const out: string[] = [];
+  const r = env.result as Record<string, unknown> | null;
+  if (r && 'items' in r && Array.isArray(r.items))
+    for (const item of r.items as Record<string, unknown>[]) out.push(Object.values(item).map(String).join('\t'));
+  else if (r && 'files' in r && 'status' in r) {
+    const w = r as unknown as WriteResult;
+    const what = w.action === 'recover' ? 'Putting back the interrupted change' : w.action === 'undo' ? 'Undo' : 'Change';
+    if (w.status === 'nothingToUndo') out.push('Nothing to undo.');
+    else if (w.status === 'unchanged') out.push('The change leaves every file as it is: nothing to write.');
+    else {
+      out.push(
+        `${what} ${w.status === 'applied' ? 'written' : 'planned (dry run)'}: ${w.files.length} file${w.files.length === 1 ? '' : 's'}.`
+      );
+      out.push(...w.files.map(fileLine));
+      if (w.status === 'planned')
+        out.push(w.requiresYes ? 'It removes something: run again with --apply --yes to write it.' : 'Run again with --apply to write it.');
+    }
+  } else if (env.command === 'doctor' && r) {
+    const c = r.counts as Record<string, number>;
+    out.push(`${String(r.name)}: ${c.error} error${c.error === 1 ? '' : 's'}, ${c.warning} warning${c.warning === 1 ? '' : 's'}.`);
+  } else if (r) out.push(JSON.stringify(r, null, 2));
+  for (const d of env.diagnostics) out.push(`${d.severity}: ${d.message}`);
+  return out.join('\n');
+}
+
+/** Run the CLI with `argv` (the words after the script's name); returns the exit code. */
+export async function runCli(argv: readonly string[], io: CliIo): Promise<number> {
+  let json = argv.includes('--json');
+  let name: string | null = null;
+  let dryRun = false;
+  let env: Envelope;
+  try {
+    const parsed = await parse(argv, io);
+    if ('help' in parsed) {
+      io.stdout(`${usage()}\n`);
+      return 0;
+    }
+    json = parsed.json;
+    name = parsed.name;
+    dryRun = commandNamed(name)!.access === 'write' && parsed.args.apply !== true;
+    env = await executeCommand(parsed.name, parsed.args);
+  } catch (e) {
+    const err = e instanceof CliError ? e : new CliError('INTERNAL', `The command failed: ${(e as Error)?.message ?? String(e)}`);
+    env = errorEnvelope(name, err, dryRun);
+    if (!json) {
+      io.stderr(`error: ${err.message}\n`);
+      const extra = words({ ...env, error: null });
+      if (extra) io.stderr(`${extra}\n`);
+      return exitOf(err.code);
+    }
+  }
+  if (json) io.stdout(`${JSON.stringify(env, null, 2)}\n`);
+  else {
+    const text = words(env);
+    if (text) io.stdout(`${text}\n`);
+  }
+  return env.exitCode;
+}

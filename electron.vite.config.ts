@@ -31,6 +31,15 @@ const syncCli = () => ({
   }
 });
 
+/** The project CLI (#4576, scripts/sync-cli.ts), shipped beside the main process and unpacked from the archive to be run with Node. */
+const projectCli = () => ({
+  name: 'siteorigin-project-cli',
+  async generateBundle(this: { emitFile(f: { type: 'asset'; fileName: string; source: string }): string }) {
+    const { buildProjectCli } = await import('./scripts/sync-cli');
+    this.emitFile({ type: 'asset', fileName: 'siteorigin.mjs', source: await buildProjectCli() });
+  }
+});
+
 /** The stamp itself beside the main process, for packaging to name the sample photos it makes by (scripts/build-samples.ts). */
 const buildStamp = () => ({
   name: 'siteorigin-build-stamp',
@@ -53,7 +62,7 @@ export default defineConfig({
   main: {
     resolve: { alias },
     define: { __BUILD_COMMIT__: JSON.stringify(stamp.commit), __BUILD_DATE__: JSON.stringify(stamp.builtAt) },
-    plugins: [browserBundlePlugin(), notices('main'), syncCli(), buildStamp(), oneByteScriptsPlugin('main')],
+    plugins: [browserBundlePlugin(), notices('main'), syncCli(), projectCli(), buildStamp(), oneByteScriptsPlugin('main')],
     build: {
       externalizeDeps: { exclude: ['zod'] },
       rollupOptions: {
