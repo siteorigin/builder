@@ -9,6 +9,9 @@ import { applyOperations } from '@pipeline/apply';
 import { droppedLinksText, sourceDocProblem } from '@shared/sources';
 import type { EditOperation } from '@shared/ops';
 import {
+  addressProblem,
+  bodyFormatChoices,
+  bodyFormatShown,
   converterTemplate,
   detachOps,
   draftSecretNames,
@@ -262,6 +265,56 @@ describe('the Connect dialog’s settings', () => {
     expect(freeSourceId(state, 'team')).toBe('team-2');
     state.sources['team-2'] = { ...state.sources.team, id: 'team-2' };
     expect(freeSourceId(state, 'team')).toBe('team-3');
+  });
+});
+
+describe('what the Connect dialog says of its address and text format (#4202)', () => {
+  it('says at the address what is wrong with it and what a usable one looks like, and nothing of one not yet given', () => {
+    const state = project();
+    const form = sourceForm(state, state.collections.team.settings, undefined);
+    expect(addressProblem({ ...form, adapter: 'wordpress', url: 'not-a-url' })).toBe(
+      'This address cannot be read. A usable one is a full web address, such as https://blog.example.com.'
+    );
+    expect(addressProblem({ ...form, adapter: 'rest', url: 'ftp://files.example.com/team' })).toBe(
+      'This address is not a web address. A usable one is a full web address, such as https://api.example.com/team.'
+    );
+    expect(addressProblem({ ...form, adapter: 'strapi', url: 'https://cms.example.com/#top' })).toMatch(
+      /^This address has a # part, which a server never reads\. A usable one is a full web address, such as https:\/\/cms\.example\.com\.$/
+    );
+    // Empty is a setting still to give; a usable one, and a kind with no address, have nothing wrong.
+    expect(addressProblem({ ...form, adapter: 'wordpress', url: '  ' })).toBeNull();
+    expect(addressProblem({ ...form, adapter: 'wordpress', url: ' https://blog.example.com ' })).toBeNull();
+    expect(addressProblem({ ...form, adapter: 'contentful', url: 'not-a-url' })).toBeNull();
+  });
+
+  it('offers each text format once by its name, the kind’s default first', () => {
+    const labels = (f: Parameters<typeof bodyFormatChoices>[0]) => bodyFormatChoices(f).map((c) => c.label);
+    // No default: the text is read as plain text, so Plain text is the default and is listed once.
+    expect(bodyFormatChoices(undefined)).toEqual([
+      { value: '', label: 'Plain text' },
+      { value: 'html', label: 'HTML' },
+      { value: 'markdown', label: 'Markdown' },
+      { value: 'contentful', label: 'Contentful Rich Text' },
+      { value: 'portabletext', label: 'Sanity Portable Text' },
+      { value: 'strapi-blocks', label: 'Strapi Blocks' }
+    ]);
+    expect(labels('html')).toEqual([
+      'As the source writes it (HTML)',
+      'Plain text',
+      'HTML',
+      'Markdown',
+      'Contentful Rich Text',
+      'Sanity Portable Text',
+      'Strapi Blocks'
+    ]);
+    expect(labels('contentful')[0]).toBe('As the source writes it (Contentful Rich Text)');
+    for (const f of [undefined, 'text', 'html', 'markdown', 'contentful', 'portabletext', 'strapi-blocks'] as const)
+      expect(new Set(labels(f)).size, String(f)).toBe(labels(f).length);
+    // Plain text chosen outright shows as the default where that is plain text, and as itself where it is not.
+    expect(bodyFormatShown('text', undefined)).toBe('');
+    expect(bodyFormatShown('text', 'html')).toBe('text');
+    expect(bodyFormatShown('html', undefined)).toBe('html');
+    expect(bodyFormatShown('', 'html')).toBe('');
   });
 });
 

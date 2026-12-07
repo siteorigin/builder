@@ -9,6 +9,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { afterEach, describe, expect, it } from 'vitest';
 import { runSync } from '../../src/main/sources/run';
 import { ADAPTERS } from '../../src/main/sources/adapters';
+import { syncFailureMessage } from '../../src/main/sources/client';
 import { contentfulRichText, markdownRichText, type LinkRead } from '../../src/main/sources/richtext';
 import type { SyncReply, SyncRequest } from '../../src/main/sources/protocol';
 import { graphqlReadProblem, sourceDocProblem, sourceSecretNames } from '@shared/sources';
@@ -1260,6 +1261,35 @@ describe('Sanity, Strapi and WordPress sources', () => {
       )
     );
     expect(await run({ adapter: 'wordpress', config: { url: uncounted.origin } })).toMatchObject({ ok: false, code: 'invalid' });
+  });
+
+  it('WordPress: a site with nothing where its posts are asked says that address, and that it may not be WordPress (#4202)', async () => {
+    const none = await server((_req, res) => send(res, { code: 'rest_no_route' }, {}, 404));
+    const reply = await run({ adapter: 'wordpress', mode: 'sample', config: { url: `${none.origin}/blog?lang=fr` } });
+    // The address asked, with the site's own query and without the paging the adapter adds.
+    const detail = `nothing was found at ${none.origin}/blog/wp-json/wp/v2/posts?lang=fr, so the site may not be a WordPress site, or may not offer its posts through its REST API`;
+    expect(reply).toMatchObject({ ok: false, code: 'failed', detail });
+    expect(none.seen[0].url.searchParams.get('page')).toBe('1');
+    // Said as a Test says it: one sentence, with no parentheses inside its own.
+    const message = syncFailureMessage('Posts source', 'failed', !reply.ok ? reply.detail : undefined).replace('was not synced', 'could not be tested');
+    expect(message).toBe(`“Posts source” could not be tested: the source could not be read (${detail}).`);
+    expect(message.match(/[()]/g)).toEqual(['(', ')']);
+    // A custom type of post is named; a long address is cut, never the reason.
+    const custom = await run({ adapter: 'wordpress', config: { url: `${none.origin}/${'a'.repeat(400)}`, resource: 'event' } });
+    expect(custom).toMatchObject({ ok: false, code: 'failed' });
+    const cut = !custom.ok ? custom.detail! : '';
+    expect(cut).toMatch(/^nothing was found at http:\/\/127\.0\.0\.1:\d+\/a+…, so the site may not be a WordPress site, or may not offer the type of post “event” through its REST API$/);
+    // A site whose first page was there, and whose next is not, is a read cut short, not a site without WordPress.
+    const short = await server((req, res) =>
+      req.url.searchParams.get('page') === '1'
+        ? send(res, Array.from({ length: 100 }, (_, i) => ({ id: i + 1, title: { rendered: `P${i}` } })), { 'x-wp-totalpages': '2' })
+        : send(res, {}, {}, 404)
+    );
+    expect(await run({ adapter: 'wordpress', config: { url: short.origin } })).toMatchObject({
+      ok: false,
+      code: 'failed',
+      detail: 'the server answered 404: it has nothing at that address'
+    });
   });
 
   it('WordPress: a post is dated by its site’s own day, never moved across midnight by GMT (#1428)', async () => {

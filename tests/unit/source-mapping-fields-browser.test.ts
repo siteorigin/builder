@@ -185,6 +185,68 @@ describe.skipIf(!browserInstalled)(
       await page.close();
     });
 
+    it('names each text format once, as HTML and Markdown, the kind’s default first (#4202)', async () => {
+      const { page, errors } = await open(project());
+      const format = page.getByLabel('Text is written in');
+      const formats = () => format.locator('option').allTextContents();
+      const all = ['HTML', 'Markdown', 'Contentful Rich Text', 'Sanity Portable Text', 'Strapi Blocks'];
+      // A REST source has no format of its own: its text is plain text unless another is chosen.
+      expect(await formats()).toEqual(['Plain text', ...all]);
+      await page.getByLabel('Kind of source').selectOption({ label: 'WordPress' });
+      expect(await formats()).toEqual(['As the source writes it (HTML)', 'Plain text', ...all]);
+      expect(errors).toEqual([]);
+      await page.close();
+    });
+
+    it('shows a REST source saved as plain text as Plain text, and tests it as saved (#4202)', async () => {
+      const { page, errors } = await open(project({ title: 'name', bodyFormat: 'text' }));
+      const format = page.getByLabel('Text is written in');
+      expect(await format.locator('option:checked').textContent()).toBe('Plain text');
+      await page.getByTestId('source-test').click();
+      await expect.poll(() => page.evaluate('window.__tested.length')).toBe(1);
+      const tested = (await page.evaluate('window.__tested')) as Array<{ mapping?: Record<string, unknown> }>;
+      expect(tested[0].mapping).toMatchObject({ bodyFormat: 'text' });
+      expect(errors).toEqual([]);
+      await page.close();
+    });
+
+    it('says at Site address what is wrong with it and what a usable one looks like, and tests nothing until it is put right (#4202)', async () => {
+      const { page, errors } = await open(project());
+      await page.getByLabel('Kind of source').selectOption({ label: 'WordPress' });
+      const address = page.getByLabel('Site address', { exact: true });
+      const test = page.getByTestId('source-test');
+      const status = page.getByTestId('source-status');
+      await address.fill('not-a-url');
+      // Said in the footer at once, and Test waits for it; the field says nothing while it is being typed.
+      expect(await status.textContent()).toBe('Correct the site address to test the settings.');
+      expect(await test.isDisabled()).toBe(true);
+      expect(await address.getAttribute('aria-invalid')).toBeNull();
+      // Left, it is marked and described with what a usable one looks like.
+      await address.press('Tab');
+      expect(await address.getAttribute('aria-invalid')).toBe('true');
+      const said = async () => page.locator(`[id="${(await address.getAttribute('aria-describedby'))!.split(' ')[0]}"]`).textContent();
+      expect(await said()).toBe('This address cannot be read. A usable one is a full web address, such as https://blog.example.com.');
+      // The footer's link takes the person to it.
+      await page.getByRole('button', { name: 'Correct the site address' }).click();
+      expect(await address.evaluate((el) => el === (el as unknown as { ownerDocument: { activeElement: unknown } }).ownerDocument.activeElement)).toBe(
+        true
+      );
+      // Put right, it is no longer marked, and Test asks the source.
+      await address.fill('https://blog.example.com');
+      expect(await address.getAttribute('aria-invalid')).toBeNull();
+      expect(await test.isEnabled()).toBe(true);
+      await page.evaluate((r) => ((globalThis as unknown as { __results: unknown[] }).__results = [r]), {
+        ok: false,
+        message: '“Projects source” could not be tested: the source could not be read.'
+      });
+      await test.click();
+      await expect.poll(() => page.evaluate('window.__tested.length')).toBe(1);
+      const tested = (await page.evaluate('window.__tested')) as Array<{ config: Record<string, unknown> }>;
+      expect(tested[0].config).toMatchObject({ url: 'https://blog.example.com' });
+      expect(errors).toEqual([]);
+      await page.close();
+    });
+
     it('starts a script from the collection’s own fields and groupings, and shows their keys and the helpers beside it (#3049)', async () => {
       const { page, errors } = await open(project());
       await page.getByRole('radio', { name: 'By a script you write' }).check();

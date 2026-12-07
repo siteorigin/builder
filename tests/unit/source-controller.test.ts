@@ -169,6 +169,30 @@ describe('saving a source’s settings in the editor', () => {
     expect(env.forks).toBe(forks);
     expect(existsSync(join(dir, 'siteorigin/sources'))).toBe(false);
   });
+
+  it('says a Test refused before it asks anything could not be tested, not that it could not be saved (#4202)', async () => {
+    const { c, dir } = await opened();
+    const forks = env.forks;
+    expect(await c.testSource(draft({ config: { url: 'not-a-url' } }), c.openingKey!)).toEqual({
+      ok: false,
+      message: 'The source “Team API” could not be tested: its address cannot be read.'
+    });
+    const header = await c.testSource(
+      draft({ config: { url: 'https://api.example/team', headers: { Authorization: 'Bearer abc123def456' } } }),
+      c.openingKey!
+    );
+    expect(header).toMatchObject({ ok: false, message: expect.stringMatching(/^The source “Team API” could not be tested: Authorization carries/) });
+    // Refused by the operation's own shape, too.
+    const shapeless = await c.testSource(draft({ adapter: 'carrier-pigeon' as SourceSettingsDraft['adapter'] }), c.openingKey!);
+    expect(shapeless).toMatchObject({ ok: false, message: expect.stringMatching(/^The source could not be tested: /) });
+    // Save tests first, so it says the same.
+    expect(await c.saveSource(draft({ config: { url: 'not-a-url' } }), c.openingKey!)).toEqual({
+      ok: false,
+      message: 'The source “Team API” could not be tested: its address cannot be read.'
+    });
+    expect(env.forks).toBe(forks);
+    expect(existsSync(join(dir, 'siteorigin/sources'))).toBe(false);
+  });
 });
 
 describe('a copy of a project in another folder (#1543)', () => {

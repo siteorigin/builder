@@ -49,10 +49,14 @@ import { Tooltip } from '../components/Tooltip';
 import { graphqlLanguage, variablesProblem } from '../lib/code-languages';
 import {
   ADAPTER_IDS,
+  ADDRESS_EXAMPLES,
   FIELD_KIND_WORDS,
   MAPPED_DETAILS,
   SOURCE_KIND_LOCKED_HINT,
   UNSYNCED_FIELDS,
+  addressProblem,
+  bodyFormatChoices,
+  bodyFormatShown,
   converterFields,
   converterGroupings,
   draftSecretNames,
@@ -1135,6 +1139,8 @@ export function SourceDialog({
   } | null>(null);
   /** The last Test stopped inside the script: those records stay on show while it is fixed, until a Test passes. */
   const [checkAgainst, setCheckAgainst] = useState(false);
+  /** The address was left (or the footer sent the person to it): what is wrong with it shows at it from then on, not while it is first typed. */
+  const [addressLeft, setAddressLeft] = useState(false);
   const recordsHead = useRef<HTMLHeadingElement>(null);
   const replyHead = useRef<HTMLHeadingElement>(null);
   const scriptHandle = useRef<ScriptHandle | null>(null);
@@ -1233,6 +1239,8 @@ export function SourceDialog({
   const missingSecrets = secretNames.filter((n) => !saved.includes(n));
   /** The first required setting left empty, by its form key: a Test would only fail without it. */
   const missingSetting = spec.required.find((k) => Object.hasOwn(form, k) && !String(form[k as keyof SourceForm] ?? '').trim());
+  /** What is wrong with the address given, said at its field: a Test would be refused before it asked anything. */
+  const unusableAddress = addressProblem(form);
   /** Takes the person to the control a prerequisite names. */
   const goTo = (id: string) => {
     const el = document.getElementById(id);
@@ -1254,6 +1262,20 @@ export function SourceDialog({
     <>
       <button type="button" className="link-btn" onClick={() => goTo(`${uid}-${missingSetting}`)}>
         Give {REQUIRED_WORDS[missingSetting]?.(form.adapter) ?? missingSetting}
+      </button>{' '}
+      to test the settings.
+    </>
+  ) : unusableAddress ? (
+    <>
+      <button
+        type="button"
+        className="link-btn"
+        onClick={() => {
+          setAddressLeft(true);
+          goTo(`${uid}-url`);
+        }}
+      >
+        Correct {REQUIRED_WORDS.url(form.adapter)}
       </button>{' '}
       to test the settings.
     </>
@@ -1280,13 +1302,19 @@ export function SourceDialog({
   const fields = Object.entries(collection.settings.fields ?? {});
   const groupings: Groupings = Object.entries(collection.settings.taxonomies ?? {});
   const text = (k: keyof SourceForm, label: string, placeholder?: string, hint?: ReactNode) => (
-    <Field label={label} controlId={`${uid}-${k}`} hint={hint}>
+    <Field
+      label={label}
+      controlId={`${uid}-${k}`}
+      hint={hint}
+      error={k === 'url' && addressLeft && unusableAddress ? unusableAddress : undefined}
+    >
       <input
         id={`${uid}-${k}`}
         className="input"
         placeholder={placeholder}
         value={form[k] as string}
         onChange={(e) => set({ [k]: e.target.value } as Partial<SourceForm>)}
+        onBlur={k === 'url' ? () => setAddressLeft(true) : undefined}
       />
     </Field>
   );
@@ -1737,7 +1765,7 @@ export function SourceDialog({
         <Part title="Where the records are">
           {form.adapter === 'rest' && (
             <>
-              {text('url', 'Address', 'https://api.example.com/team')}
+              {text('url', 'Address', ADDRESS_EXAMPLES.rest)}
               {method}
               {form.method === 'POST' && area('body', 'JSON sent', '{ "query": "…" }', 3)}
               {headers}
@@ -1794,7 +1822,7 @@ export function SourceDialog({
           )}
           {form.adapter === 'graphql' && (
             <>
-              {text('url', 'Address', 'https://api.example.com/graphql')}
+              {text('url', 'Address', ADDRESS_EXAMPLES.graphql)}
               {headers}
               {code(
                 'graphql',
@@ -1860,7 +1888,7 @@ export function SourceDialog({
           )}
           {(form.adapter === 'strapi' || form.adapter === 'wordpress') && (
             <div className="sd-row">
-              {text('url', 'Site address', form.adapter === 'strapi' ? 'https://cms.example.com' : 'https://blog.example.com')}
+              {text('url', 'Site address', ADDRESS_EXAMPLES[form.adapter])}
               {form.adapter === 'strapi'
                 ? text('resource', 'Collection’s API name', 'articles', 'The plural name in its address: /api/articles is articles.')
                 : text('resource', 'Type of post', 'posts', 'posts, pages, or a custom post type’s REST name.')}
@@ -1953,16 +1981,14 @@ export function SourceDialog({
                     <select
                       id={`${uid}-format`}
                       className="select"
-                      value={form.bodyFormat}
+                      value={bodyFormatShown(form.bodyFormat, defaults.bodyFormat)}
                       onChange={(e) => set({ bodyFormat: e.target.value as SourceForm['bodyFormat'] })}
                     >
-                      <option value="">{defaults.bodyFormat ? `As the source writes it (${defaults.bodyFormat})` : 'Plain text'}</option>
-                      <option value="text">Plain text</option>
-                      <option value="html">HTML</option>
-                      <option value="markdown">Markdown</option>
-                      <option value="contentful">Contentful Rich Text</option>
-                      <option value="portabletext">Sanity Portable Text</option>
-                      <option value="strapi-blocks">Strapi Blocks</option>
+                      {bodyFormatChoices(defaults.bodyFormat).map((c) => (
+                        <option key={c.value} value={c.value}>
+                          {c.label}
+                        </option>
+                      ))}
                     </select>
                   </Field>
                 )}
