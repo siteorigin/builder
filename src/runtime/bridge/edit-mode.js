@@ -5,8 +5,8 @@
 import { bridge } from './state.js';
 import { chainFrom, eventTarget, pinChain, pointedAt, sameDesc, send, textBindAt } from './dom.js';
 import { scheduleRects } from './rects.js';
-import { applyOverlaysShown, toggleOverlayShown } from './overlays.js';
-import { letGoHidden } from './hidden-reveal.js';
+import { toggleOverlayShown } from './overlays.js';
+import { declineHidden } from './hidden-reveal.js';
 import { occurrence, revealOpened } from './reveal.js';
 import { answersOf } from './forms.js';
 import { commitEdit, textAt } from './inline-text.js';
@@ -101,12 +101,14 @@ export function installEditMode() {
       // A dialog or drawer's button of the editor's own shows it in place, or hides it, and selects nothing.
       const overlayButton = e.target.closest && e.target.closest('[data-so-overlay-peek]');
       if (overlayButton) {
-        // One shown for the moment because the selection is inside it: the press hides it, as its button says.
+        // One shown for the moment because the selection is inside it: the press hides it, as its button says. One the
+        // author hides stays hidden while the selection is inside it.
         const host = document.getElementById(overlayButton.getAttribute('aria-controls') || '');
-        if (host && letGoHidden(host)) {
-          applyOverlaysShown();
-          scheduleRects();
-        } else toggleOverlayShown(overlayButton);
+        if (host && declineHidden(host, 'overlay')) scheduleRects();
+        else {
+          toggleOverlayShown(overlayButton);
+          if (host && !host.hasAttribute('data-so-peek')) declineHidden(host, 'overlay');
+        }
         return;
       }
       // A disclosure (an FAQ question) still opens and closes while editing, so what is inside can be reached.
@@ -119,7 +121,7 @@ export function installEditMode() {
         else {
           bridge.revealDeclined.add(occurrence(details));
           revealOpened.delete(details);
-          letGoHidden(details);
+          declineHidden(details, 'details');
         }
         scheduleRects();
       }

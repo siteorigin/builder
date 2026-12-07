@@ -8,7 +8,7 @@ import { HAND_SCROLL_MS, noteGhostScroll } from './ghost.js';
 import { scheduleRects } from './rects.js';
 import { holdSelection } from './keep-in-view.js';
 import { applyOverlaysShown, overlaysRevealed, overlaysShown } from './overlays.js';
-import { hiddenRevealed } from './hidden-reveal.js';
+import { hiddenWatched } from './hidden-reveal.js';
 import { drafts, revealOpened } from './reveal.js';
 import { commitEdit } from './inline-text.js';
 import { closeLinkEditor } from './link-editor.js';
@@ -85,9 +85,9 @@ export function installPageWatch() {
     if (bridge.reveal || bridge.typed || revealOpened.size || drafts.size) bridge.revealDirty = true;
     // A dialog the author shows in place, rendered afresh, shows again before the frame is drawn.
     if (overlaysShown.size || overlaysRevealed.size) applyOverlaysShown();
-    // The selection's container rendered afresh (a hot update) comes back hidden, and a selection waiting for its
-    // element may find it mounted hidden: shown again before the frame is drawn.
-    if (bridge.selected || hiddenRevealed()) bridge.hiddenDirty = true;
+    // What was shown for the selection, rendered afresh (a hot update), comes back hidden, and an element asked for may
+    // only now mount hidden: shown before the frame is drawn.
+    if (hiddenWatched()) bridge.hiddenDirty = true;
     // Outlines are measured again only while there is one to keep in place, or an element a scroll waits for. With
     // nothing selected, hovered while editing or revealed, the editor already has none, so a change to the page is
     // neither measured nor reported.

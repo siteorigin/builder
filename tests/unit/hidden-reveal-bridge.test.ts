@@ -1,9 +1,10 @@
 /**
  * An element selected inside something that hides it (#4516), in a real browser frame: an inactive tab panel, a
- * closed disclosure, a dialog or drawer's stand-in while editing, or a closed native dialog. Selected from Layers, Find
- * or Project health, what hides it is shown for the moment, the element is scrolled to and reported, and selecting
- * anything outside puts every one of them back as it was. Nothing of it lasts into Preview, and a hot update that
- * renders the container afresh shows it again while the selection stays inside.
+ * closed disclosure, a dialog or drawer's stand-in while editing, or a closed native dialog. Asked to be shown (Layers,
+ * Find, Project health), what hides it is shown for the moment, without the component's own state changing, the
+ * element is scrolled to and reported, and selecting anything outside puts every one of them back as it was. Nothing
+ * of it lasts into Preview, and a hot update that renders the container afresh shows it again while the selection
+ * stays inside.
  */
 import { existsSync } from 'node:fs';
 import { chromium, type Browser, type Frame, type Page } from 'playwright';
@@ -17,8 +18,9 @@ const SITE = 'http://bridge.test';
 const at = (node: string, extra = '') => `data-so-ctx="page:home" data-so-node="${node}"${extra}`;
 const FRAME = `<!doctype html><html class="so-js"><head><style>
 body{margin:0} section{height:100px} p{margin:0;height:20px}
-@media not print { .so-js .so-state-off:not(#so-print) { display: none !important; } }
-.so-js .so-choice-off:not(#so-print) { display: none !important; }
+@media not print { .so-js .so-state-off:not(#so-print):not(html[data-so-editing] [data-so-shown]) { display: none !important; } }
+.so-js .so-choice-off:not(#so-print):not(html[data-so-editing] [data-so-shown]) { display: none !important; }
+.panel { display: grid; }
 </style></head><body>
 <main id="main">
 <section ${at('top')}>Top</section>
@@ -30,6 +32,8 @@ body{margin:0} section{height:100px} p{margin:0;height:20px}
     <details ${at('faq')}><summary>Q</summary><p ${at('in-faq-b')}>Answer</p></details></div>
 </div>
 <details ${at('more')}><summary>More</summary><p ${at('in-details')}>Inside</p></details>
+<details name="faqs" open ${at('faq-1')}><summary>One</summary><p ${at('in-faq-1')}>First</p></details>
+<details name="faqs" ${at('faq-2')}><summary>Two</summary><p ${at('in-faq-2')}>Second</p></details>
 <button type="button" data-so-overlay-peek aria-controls="dlg" aria-expanded="false">Dialog: Signup</button>
 <div id="dlg" data-so-overlay="dialog" ${at('dialog')}><p ${at('in-dialog')}>Signup form</p></div>
 <button type="button" data-so-overlay-peek aria-controls="drw" aria-expanded="false">Drawer: Menu</button>
@@ -67,6 +71,8 @@ const select = (node: string | null) => post('track', { selected: node ? desc(no
 const shows = (node: string) => selectedFor(node).then((b) => !!b && b.length > 0 && b[0].height > 0);
 const q = (node: string) => `document.querySelector('[data-so-node="${node}"]')`;
 const classOf = (node: string) => frame.evaluate(`${q(node)}.className`);
+const marked = (node: string) => frame.evaluate(`${q(node)}.hasAttribute('data-so-shown')`);
+const displayOf = (node: string) => frame.evaluate(`getComputedStyle(${q(node)}).display`);
 /** Whether the frame lays the element out and shows it in view. */
 const inView = (node: string) =>
   frame.evaluate(
@@ -103,25 +109,34 @@ describe.skipIf(!browserInstalled)('an element selected inside something that hi
     await post('mode', { mode: 'edit' });
     await select('top');
     await expect.poll(() => shows('top')).toBe(true);
-    await frame.evaluate(`window.scrollTo(0, 0)`);
+    // At the top, and staying there: a smooth scroll the test before started has ended.
+    await expect
+      .poll(async () => {
+        await frame.evaluate(`window.scrollTo(0, 0)`);
+        await new Promise((r) => setTimeout(r, 100));
+        return frame.evaluate(`scrollY`);
+      })
+      .toBe(0);
   });
 
   it('shows an inactive tab panel for an element in it, scrolls to it, and hides the panel again once the selection leaves', async () => {
     await jump('in-b');
     await expect.poll(() => shows('in-b')).toBe(true);
     await expect.poll(() => inView('in-b')).toBe(true);
-    expect(await classOf('panel-b')).toBe('panel');
-    // The tab chosen stays chosen: the panel is only shown, nothing of the page's state changes.
-    expect(await classOf('panel-a')).toBe('panel');
+    // Laid out as its own styles say, its classes (the component's state) untouched; the tab chosen stays chosen.
+    expect(await displayOf('panel-b')).toBe('grid');
+    expect(await classOf('panel-b')).toBe('panel so-state-off');
+    expect(await displayOf('panel-a')).toBe('grid');
     // Another element in the same panel, and the panel itself, keep it shown.
     await jump('in-b2');
     await expect.poll(() => shows('in-b2')).toBe(true);
     await select('panel-b');
     await expect.poll(() => shows('panel-b')).toBe(true);
-    expect(await classOf('panel-b')).toBe('panel');
+    expect(await marked('panel-b')).toBe(true);
     // Anything outside it hides it again.
     await select('tab-a');
-    await expect.poll(() => classOf('panel-b')).toBe('panel so-state-off');
+    await expect.poll(() => displayOf('panel-b')).toBe('none');
+    expect(await marked('panel-b')).toBe(false);
     await expect.poll(() => shows('tab-a')).toBe(true);
   });
 
@@ -136,14 +151,14 @@ describe.skipIf(!browserInstalled)('an element selected inside something that hi
   it('shows every hiding container around the element, and puts every one back', async () => {
     await jump('in-faq-b');
     await expect.poll(() => shows('in-faq-b')).toBe(true);
-    expect(await classOf('panel-b')).toBe('panel');
+    expect(await marked('panel-b')).toBe(true);
     expect(await frame.evaluate(`${q('faq')}.open`)).toBe(true);
     // Up to the panel but out of the disclosure: the disclosure closes, the panel stays.
     await select('in-b');
     await expect.poll(() => frame.evaluate(`${q('faq')}.open`)).toBe(false);
-    expect(await classOf('panel-b')).toBe('panel');
+    expect(await marked('panel-b')).toBe(true);
     await select('top');
-    await expect.poll(() => classOf('panel-b')).toBe('panel so-state-off');
+    await expect.poll(() => marked('panel-b')).toBe(false);
   });
 
   it("shows a dialog's or a drawer's stand-in for the moment, apart from the ones the author shows", async () => {
@@ -188,10 +203,10 @@ describe.skipIf(!browserInstalled)('an element selected inside something that hi
   it("shows another option's content, and content hidden with the hidden attribute", async () => {
     await jump('annual');
     await expect.poll(() => shows('annual')).toBe(true);
-    expect(await classOf('annual')).toBe('');
+    expect(await classOf('annual')).toBe('so-choice-off');
     await jump('in-hidden-attr');
     await expect.poll(() => shows('in-hidden-attr')).toBe(true);
-    await expect.poll(() => classOf('annual')).toBe('so-choice-off');
+    await expect.poll(() => marked('annual')).toBe(false);
     await select('top');
     await expect.poll(() => frame.evaluate(`${q('hidden-attr')}.hidden`)).toBe(true);
   });
@@ -206,34 +221,83 @@ describe.skipIf(!browserInstalled)('an element selected inside something that hi
     await jump('in-b');
     await expect.poll(() => shows('in-b')).toBe(true);
     // The page renders the panel again, as hidden as its state says it is.
+    const before = (await frame.evaluate(`${q('panel-b')}.outerHTML`)) as string;
     await frame.evaluate(
       `${q('panel-b')}.outerHTML = ${JSON.stringify(`<div role="tabpanel" class="panel so-state-off" ${at('panel-b')}><p ${at('in-b')}>In B, updated</p><p ${at('in-b2')}>Also in B</p></div>`)}`
     );
-    await expect.poll(() => classOf('panel-b')).toBe('panel');
+    await expect.poll(() => marked('panel-b')).toBe(true);
     await expect.poll(() => shows('in-b')).toBe(true);
     await select('top');
-    await expect.poll(() => classOf('panel-b')).toBe('panel so-state-off');
+    await expect.poll(() => marked('panel-b')).toBe(false);
+    await frame.evaluate(`${q('panel-b')}.outerHTML = ${JSON.stringify(before.replace(' data-so-shown=""', ''))}`);
   });
 
   it('puts everything back in Preview, and shows it again back in Edit while it is still selected', async () => {
     await jump('in-b');
     await expect.poll(() => shows('in-b')).toBe(true);
     await post('mode', { mode: 'preview' });
-    await expect.poll(() => classOf('panel-b')).toBe('panel so-state-off');
+    await expect.poll(() => marked('panel-b')).toBe(false);
+    expect(await displayOf('panel-b')).toBe('none');
     await post('mode', { mode: 'edit' });
-    await expect.poll(() => classOf('panel-b')).toBe('panel');
+    await expect.poll(() => marked('panel-b')).toBe(true);
     await select(null);
-    await expect.poll(() => classOf('panel-b')).toBe('panel so-state-off');
+    await expect.poll(() => marked('panel-b')).toBe(false);
   });
 
-  it('keeps a change the page made to the panel meanwhile: its tab chosen, it is no longer put back hidden', async () => {
+  it("leaves the panel as the page's own state has it once the selection leaves: its tab chosen meanwhile, it shows", async () => {
     await jump('in-b');
-    await expect.poll(() => classOf('panel-b')).toBe('panel');
-    // The page's own state shows the panel now (its tab chosen): the class the page set is its own.
-    await frame.evaluate(`${q('panel-b')}.className = 'panel panel--active'`);
+    await expect.poll(() => marked('panel-b')).toBe(true);
+    // The component's state chooses the panel's tab: it writes the panel's classes without the hiding one.
+    await frame.evaluate(`${q('panel-b')}.className = 'panel'`);
     await select('top');
-    await expect.poll(() => shows('top')).toBe(true);
-    expect(await classOf('panel-b')).toBe('panel panel--active');
+    await expect.poll(() => marked('panel-b')).toBe(false);
+    expect(await displayOf('panel-b')).toBe('grid');
     await frame.evaluate(`${q('panel-b')}.className = 'panel so-state-off'`);
+  });
+
+  it('shows nothing for a selection made without asking to show it: a pick on the page shows what it picks already', async () => {
+    await select('in-b');
+    await new Promise((r) => setTimeout(r, 150));
+    expect(await marked('panel-b')).toBe(false);
+    expect(await selectedFor('in-b')).toEqual([]);
+  });
+
+  it('shows it when the request to show it arrives before the selection', async () => {
+    await post('scrollTo', { desc: desc('in-b2'), show: true });
+    await post('track', { selected: desc('in-b2'), hovered: null, slots: [] });
+    await expect.poll(() => shows('in-b2')).toBe(true);
+    await expect.poll(() => inView('in-b2')).toBe(true);
+    expect(await marked('panel-b')).toBe(true);
+  });
+
+  it('leaves the selection hidden when the page itself hides it later (a previewed state closed)', async () => {
+    await jump('in-a');
+    await expect.poll(() => shows('in-a')).toBe(true);
+    await frame.evaluate(`${q('panel-a')}.className = 'panel so-state-off'`);
+    await frame.evaluate(`${q('in-a')}.append(document.createElement('i'))`);
+    await expect.poll(() => selectedFor('in-a')).toEqual([]);
+    expect(await marked('panel-a')).toBe(false);
+    await frame.evaluate(`${q('panel-a')}.className = 'panel'`);
+  });
+
+  it('opens one of a named group of disclosures and gives the one it closed back', async () => {
+    await jump('in-faq-2');
+    await expect.poll(() => shows('in-faq-2')).toBe(true);
+    expect(await frame.evaluate(`${q('faq-1')}.open`)).toBe(false);
+    await select('top');
+    await expect.poll(() => frame.evaluate(`${q('faq-2')}.open`)).toBe(false);
+    expect(await frame.evaluate(`${q('faq-1')}.open`)).toBe(true);
+  });
+
+  it('keeps a disclosure the author closed on the page closed for that selection, until it is asked for again', async () => {
+    await jump('in-details');
+    await expect.poll(() => frame.evaluate(`${q('more')}.open`)).toBe(true);
+    await frame.evaluate(`${q('more')}.querySelector('summary').click()`);
+    await expect.poll(() => frame.evaluate(`${q('more')}.open`)).toBe(false);
+    await frame.evaluate(`${q('in-details')}.append(document.createElement('i'))`);
+    await new Promise((r) => setTimeout(r, 150));
+    expect(await frame.evaluate(`${q('more')}.open`)).toBe(false);
+    await jump('in-details');
+    await expect.poll(() => frame.evaluate(`${q('more')}.open`)).toBe(true);
   });
 });
