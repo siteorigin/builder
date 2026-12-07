@@ -3,7 +3,7 @@
  * checks the file's size and SHA-256 again, so a file replaced on disk after the pack was loaded is never used.
  */
 import { sha } from '../project/fsutil';
-import { openRegularFile, readAtMost } from '../regular-file';
+import { readRegularBytes } from '../regular-file';
 import { perf } from '../perf';
 
 export interface PackFileSource {
@@ -20,16 +20,9 @@ const sources = new Map<string, Map<string, PackFileSource>>();
  * something larger after it was checked is refused before it is read whole.
  */
 export async function readRegularFile(abs: string, maxBytes: number): Promise<Buffer> {
-  const { handle, stat } = await openRegularFile(abs);
-  try {
-    if (stat.size > maxBytes) throw new Error(`${abs} is larger than expected.`);
-    const bytes = await readAtMost(handle, stat.size, maxBytes);
-    if (!bytes) throw new Error(`${abs} is larger than expected.`);
-    perf.count('files.read');
-    return bytes;
-  } finally {
-    await handle.close();
-  }
+  const bytes = await readRegularBytes(abs, maxBytes);
+  perf.count('files.read');
+  return bytes;
 }
 
 /** Make a loaded pack's files readable, replacing whatever was registered for that pack before. */

@@ -66,6 +66,7 @@ import { devPackDirs, withoutInstalled } from './packs/dev-packs';
 import { installPackFile, PACK_FILE_EXTENSION, removeInstalledPack } from './packs/install-file';
 import { addLicense, listLicenses, OFFLINE_STORE, removeLicense } from './packs/licenses';
 import { createPacksGate } from './packs/gate';
+import { usePackThreads } from './packs/loader';
 import { createCloudProviders } from './cloud-providers';
 import { createLeaveGate, type LeaveAnswer } from './leave-gate';
 import { forwardsKey, historyExpectation, menuKeyCopy } from './history-keys';
@@ -123,7 +124,7 @@ import { INSPECT_COMPONENT_BUDGET_MS } from '@agent/component-inspection';
 import { discoverLocalContext, listedProblem, listLocalModels, openLocalAdapter, testLocal } from '@agent/local';
 import { CompileCache, compileProject } from './compile';
 import { createCompilePool } from './compile-client';
-import { stopThreadPool } from './thread-client';
+import { runThreadTask, stopThreadPool, trimThreadPool } from './thread-client';
 import { checkSvelteSource, codeContractNames, codePropsTaken, componentSources, packagesUsed, projectTokenVars } from './codecheck';
 import { designCalled } from '@generator/index';
 import { normalizeProperties } from '@engine/schema';
@@ -273,6 +274,8 @@ const controller = new Controller(() => win);
 const appClipboard = new AppClipboard();
 /** Images pasted into the AI composer, written as files for the importer while it reads them (#1410). */
 const pastedImages = new PastedImages();
+// Theme releases are read and hashed on the task threads, not the main process's event loop (#4289).
+usePackThreads({ run: runThreadTask, trim: trimThreadPool });
 /**
  * The theme packs, verified once per run while the first editor window loads (packs/gate.ts): every request the
  * editor makes waits for them (handle()), so nothing reaches a pack before it is verified.

@@ -1,6 +1,6 @@
 /**
  * The shape a theme release's manifest (`pack.json`) must have (loader.ts): checked in a task thread before anything
- * else reads it (pack-verify.ts), so it imports nothing but Zod and the constants its rules name.
+ * else reads it (verify.ts), so it imports nothing but Zod and the constants its rules name.
  */
 import { z } from 'zod';
 import type { AppearPreset, MotionSpeed } from '@shared/types';

@@ -87,13 +87,7 @@ export async function installPackFile(
     const { pack } = loaded;
     // Only the files the (signed) manifest lists are kept: anything else the archive carried goes.
     // Compared without case: on a volume that ignores it, the loader read a listed file under its own spelling.
-    const listed = new Set(
-      [
-        PACK_MANIFEST,
-        PACK_SIGNATURE,
-        ...Object.keys((JSON.parse(await fs.readFile(join(staged, PACK_MANIFEST), 'utf8')) as { files?: object }).files ?? {})
-      ].map((f) => f.toLowerCase())
-    );
+    const listed = new Set([PACK_MANIFEST, PACK_SIGNATURE, ...loaded.files.keys()].map((f) => f.toLowerCase()));
     for (const rel of await filesUnder(staged)) if (!listed.has(rel.toLowerCase())) await fs.rm(join(staged, rel), { force: true });
     const busy = inUse?.(pack.id);
     if (busy) return { ok: false, message: busy };
