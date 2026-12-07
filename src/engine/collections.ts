@@ -549,6 +549,7 @@ function keepArchiveAddresses(
       .map((p) => p.authorId!)
   );
   const moves: SiteRedirect[] = [];
+  let destination: ReturnType<typeof routeIndex> | undefined;
   const delivered = state.published?.archiveAuthors;
   for (const [route, authorId] of Object.entries(delivered && typeof delivered === 'object' ? delivered : {})) {
     const at = publishedArchiveAt(state, route) === collectionId ? authorArchiveTail(from, route) : null;
@@ -557,6 +558,12 @@ function keepArchiveAddresses(
     const to = authorArchiveRoute(prefix, author.slug, at.page);
     if (series.has(authorId) && !after.has(to.toLowerCase())) continue;
     if (after.has(route) || underArchiveFolder(prefix, route, folders) || archiveRouteOwner(state, route, collectionId)) continue;
+    // Only one the batch began with as an address of the collection's (its archive's, or an old one it kept), as an
+    // index's or term's: one the author stopped keeping stays gone. With author pages off none is in use to begin with.
+    if (visited && !visited.has(archiveAddressKey(collectionId, route)) && hasAuthorArchives(state.collections[collectionId].settings))
+      continue;
+    // Never on to something else that has the new address while the archive is not there.
+    if (!after.has(to.toLowerCase()) && (destination ??= routeIndex(state))(to, { collectionId })) continue;
     moves.push({ from: route, to, archiveOf: collectionId });
   }
   const replaced = new Set(moves.map((m) => m.from));
@@ -572,7 +579,55 @@ function keepArchiveAddresses(
       ...taken
     );
   }
-  if (list.length !== keptAddresses(state).length || list.some((r, i) => r !== keptAddresses(state)[i])) setKeptAddresses(state, list);
+  // Old addresses that now lead round into each other (authors who swapped slugs, a move back while the archive was
+  // off) give way, an author's own address first: the archive answers there, or will.
+  const slugs = new Set(Object.values(directory).map((a) => (typeof a?.slug === 'string' ? a.slug.toLowerCase() : '')));
+  const authorsOwn = (r: KeptAlias) => r.archiveOf === collectionId && slugs.has(authorArchiveTail(prefix, r.from)?.slug ?? '');
+  const shadowed = (r: KeptAlias) => after.has(r.from.toLowerCase());
+  const unlooped = breakAliasLoops(list, [(r) => shadowed(r) && authorsOwn(r), shadowed, authorsOwn]);
+  if (unlooped.length !== keptAddresses(state).length || unlooped.some((r, i) => r !== keptAddresses(state)[i]))
+    setKeptAddresses(state, unlooped);
+}
+
+/** A kept old address that leads to a collection's archive (SiteRedirect.archiveOf). */
+type KeptAlias = SiteRedirect & { from: string; to: string; archiveOf: string };
+const isKeptAlias = (r: SiteRedirect | undefined): r is KeptAlias =>
+  typeof r?.archiveOf === 'string' && typeof r.to === 'string' && typeof r.from === 'string';
+
+/**
+ * `list` with no old addresses leading round into each other through a collection's (#4333): in each such loop the
+ * first of the collection's old addresses in it that a test of `prefer`, tried in order, picks out is dropped (else the
+ * first of them), so the loop ends where that one was. A loop of none of a collection's is left as it is.
+ */
+function breakAliasLoops(list: SiteRedirect[], prefer: ReadonlyArray<(r: KeptAlias) => boolean>): SiteRedirect[] {
+  const next = new Map<string, string>();
+  const ours = new Map<string, KeptAlias>();
+  for (const r of list)
+    if (typeof r?.from === 'string' && typeof r.to === 'string') {
+      next.set(r.from.toLowerCase(), splitRedirectTarget(r.to).path.toLowerCase());
+      if (isKeptAlias(r)) ours.set(r.from.toLowerCase(), r);
+    }
+  const done = new Set<string>();
+  const drop = new Set<SiteRedirect>();
+  for (const start of next.keys()) {
+    const path: string[] = [];
+    const on = new Map<string, number>();
+    let at: string | undefined = start;
+    while (at !== undefined && !done.has(at) && !on.has(at)) {
+      on.set(at, path.length);
+      path.push(at);
+      at = next.get(at);
+    }
+    for (const key of path) done.add(key);
+    if (at === undefined || !on.has(at)) continue;
+    const members = path
+      .slice(on.get(at))
+      .map((key) => ours.get(key))
+      .filter((r): r is KeptAlias => r !== undefined);
+    const gone = prefer.reduce<KeptAlias | undefined>((found, test) => found ?? members.find(test), undefined) ?? members[0];
+    if (gone) drop.add(gone);
+  }
+  return drop.size ? list.filter((r) => !drop.has(r)) : list;
 }
 
 /**
@@ -623,33 +678,15 @@ export function keepAuthorArchiveAddresses(state: ProjectState, authorId: string
   list = list.filter((r) => !(alias(r) && replaced.has(`${r.archiveOf}\n${r.from.toLowerCase()}`)));
   const owner = routeIndex({ ...state, site: { ...state.site, redirects: list } });
   for (const m of moves) if (!owner(m.from!)) list.push(m);
-  // Old addresses that now lead round into each other through one at the author's new address (two authors who
-  // swapped slugs): one an archive page has now gives way first, since visitors never reach it while the page is
-  // there, else the one at the author's new address.
-  const next = new Map<string, string>();
-  for (const r of list)
-    if (typeof r?.from === 'string' && typeof r.to === 'string')
-      next.set(r.from.toLowerCase(), splitRedirectTarget(r.to).path.toLowerCase());
-  const drop = new Set<string>();
-  for (const r of list) {
-    if (!alias(r) || drop.has(`${r.archiveOf}\n${r.from.toLowerCase()}`)) continue;
+  // Old addresses that now lead round into each other (two authors who swapped slugs) give way: one an archive page
+  // has now first, since visitors never reach it while the page is there, and one at the author's new address before
+  // another.
+  const atNew = (r: KeptAlias) => {
     const prefix = prefixOf(r.archiveOf);
-    if (prefix === undefined || authorArchiveTail(prefix, r.from)?.slug !== now.toLowerCase()) continue;
-    const start = r.from.toLowerCase();
-    const seen: string[] = [];
-    let at: string | undefined = start;
-    while (at !== undefined && !seen.includes(at)) {
-      seen.push(at);
-      at = next.get(at);
-    }
-    if (at !== start) continue;
-    const ours = (key: string) => list.find((o) => alias(o) && o.from.toLowerCase() === key);
-    const shadowed = seen.find((key) => pages.has(key) && ours(key));
-    const gone = ours(shadowed ?? start)!;
-    drop.add(`${gone.archiveOf}\n${gone.from.toLowerCase()}`);
-    next.delete(gone.from.toLowerCase());
-  }
-  if (drop.size) list = list.filter((r) => !(alias(r) && drop.has(`${r.archiveOf}\n${r.from.toLowerCase()}`)));
+    return prefix !== undefined && authorArchiveTail(prefix, r.from)?.slug === now.toLowerCase();
+  };
+  const shadowed = (r: KeptAlias) => pages.has(r.from.toLowerCase());
+  list = breakAliasLoops(list, [(r) => shadowed(r) && atNew(r), shadowed, atNew]);
   const kept = keptAddresses(state);
   if (list.length !== kept.length || list.some((r, i) => r !== kept[i])) setKeptAddresses(state, list);
 }

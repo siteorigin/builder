@@ -211,6 +211,7 @@ export function redirectUpdate(state: ProjectState, op: Op<'redirect.update'>, e
   if (
     typeof ownPrefix === 'string' &&
     target.to !== undefined &&
+    (was.to === undefined || redirectTargetKey(target.to) !== redirectTargetKey(was.to)) &&
     authorArchiveTail(ownPrefix, was.from) !== null &&
     authorArchiveTail(ownPrefix, splitRedirectTarget(target.to).path) !== null
   )

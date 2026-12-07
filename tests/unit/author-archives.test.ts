@@ -505,6 +505,44 @@ describe("an author's archive's old addresses", () => {
     expect(sent(run(away, off(true), rename('ana-ruiz')))).toMatchObject({ '/blog/author/ana/': '/journal/author/ana-ruiz/' });
   });
 
+  it('never loop, resurrect a removed one, or lead onto something else when the collection moves', () => {
+    const move = (route: string) => ({ type: 'collection.update', collectionId: 'posts', route }) as EditOperation;
+    const archive = (on: boolean) =>
+      ({ type: 'collection.update', collectionId: 'posts', pages: { detail: true, archive: on } }) as EditOperation;
+    const loops = (s: ProjectState) => validateState(s).filter((d) => d.code === 'REDIRECT_LOOP');
+    // Moved back to an exported prefix while the whole archive is off.
+    const there = exported(run(exported(blog()), move('/journal/')));
+    expect(loops(run(there, archive(false), move('/blog/')))).toEqual([]);
+    // Swapped, moved away, exported, moved back with author pages off.
+    const swapped = exported(run(exported(blog()), rename('spare'), rename('ana', 'au_sam1'), rename('sam'), move('/journal/')));
+    expect(
+      loops(run(swapped, { type: 'collection.update', collectionId: 'posts', authorArchives: false } as EditOperation, move('/blog/')))
+    ).toEqual([]);
+    // An old address the author stopped keeping stays gone.
+    const removed = run(exported(blog()), rename('ana-ruiz'), { type: 'redirect.remove', from: '/blog/author/ana/' } as EditOperation);
+    expect(sent(run(removed, move('/journal/')))['/blog/author/ana/']).toBeUndefined();
+    // A page at the new address, with the archive off, is not where Ana's old address leads.
+    const page = run(
+      exported(blog()),
+      { type: 'page.create', pageId: 'pg_journal', title: 'Journal', route: '/journal-page/' } as EditOperation,
+      archive(false),
+      { type: 'page.create', pageId: 'pg_ana', title: 'Ana', route: '/journal/author/ana/' } as EditOperation,
+      move('/journal/')
+    );
+    expect(sent(page)['/blog/author/ana/']).toBeUndefined();
+  });
+
+  it('can be made temporary in place', () => {
+    const renamed = run(exported(blog()), rename('ana-ruiz'));
+    const temporary = run(renamed, {
+      type: 'redirect.update',
+      from: '/blog/author/ana/',
+      to: '/blog/author/ana-ruiz/',
+      temporary: true
+    } as EditOperation);
+    expect(temporary.site.redirects?.find((r) => r.from === '/blog/author/ana/')).toMatchObject({ temporary: true, archiveOf: 'posts' });
+  });
+
   it('are kept for an author renamed while no entry credits them', () => {
     const only = (entryId: string, authors: unknown) =>
       ({ type: 'entry.update', collectionId: 'posts', entryId, authors }) as EditOperation;
