@@ -284,6 +284,8 @@ describe('code component properties with a local address', () => {
         notices: 0,
         sourceSyncs: 0,
         tasks: 0,
+        problems: 0,
+        warnings: 0,
         seo: 0,
         other: 0,
         samples: 0
@@ -298,6 +300,8 @@ describe('code component properties with a local address', () => {
         notices: 0,
         sourceSyncs: 0,
         tasks: 0,
+        problems: 0,
+        warnings: 0,
         seo: 0,
         other: 0,
         samples: 0

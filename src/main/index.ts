@@ -28,6 +28,7 @@ import type {
   Appearance,
   ChatContext,
   ConflictChoice,
+  DescribeImageResult,
   ExportNotesConsent,
   ImportChoices,
   InspectLayoutOptions,
@@ -126,7 +127,9 @@ import { stopThreadPool } from './thread-client';
 import { checkSvelteSource, codeContractNames, codePropsTaken, componentSources, packagesUsed, projectTokenVars } from './codecheck';
 import { designCalled } from '@generator/index';
 import { normalizeProperties } from '@engine/schema';
-import { renderSiteIconsInWorker, stopMediaWorker } from './project/assets';
+import { modelCopyOfLibraryImage, renderSiteIconsInWorker, stopMediaWorker } from './project/assets';
+import { createImageDescriber, describeTarget } from './image-describer';
+import { AI_OFF_MESSAGE } from '@agent/describe-image';
 import { setSiteIconRenderer } from './project/site-icons';
 import { setSlowStartLog, setToolsCheck, setToolsStore, stopWarmers, sweepToolsStore } from './runtime/manager';
 import { STORE_FOLDER } from './runtime/tools-store';
@@ -441,7 +444,7 @@ if (automated) installSourceTestHosts(globalThis);
 if (automated) installHostingTestHook(globalThis, controller.hostingProviders, controller.hostingSmoke, controller.hostingDns);
 const AI_TURNS_SPENT = 'This test session allows no more AI requests (its limit or its time is used up), so nothing was sent.';
 /** Why nothing is sent while AI features are off (#3385): no request of any kind reaches a provider then. */
-const AI_OFF = 'AI features are off, so nothing was sent. Turn them on in App settings › AI assistant.';
+const AI_OFF = AI_OFF_MESSAGE;
 // The flag closes admission the moment AI features go off, before the settings change is even written (app:setSettings).
 const aiFeaturesOff = async () => !aiFeaturesOn || !(await loadSettings()).settings.ai.enabled;
 /** In a test with a deadline, a provider call that would start after it is refused, wherever in a request it comes. */
@@ -708,7 +711,11 @@ const menuCommands = createMenuCommands<BrowserWindow>({
   opening: () => controller.openingKey,
   send: (w, command) => w.webContents.send('menu:command', command)
 });
-controller.onOpeningChange = () => updateProjectMenu();
+controller.onOpeningChange = () => {
+  // A picture's description belongs to the opening it was asked in: none is sent once that opening has ended.
+  imageDescriber.stopAll();
+  updateProjectMenu();
+};
 controller.onRemoteState = () => updateProjectMenu();
 // The remote shell's canvas loads the host's preview from this computer's loopback server (#766), which serves only
 // requests carrying its secret: the editor's own window is given it, and nothing else on this computer is.
@@ -837,6 +844,44 @@ async function routeOptions(): Promise<RouteOptions> {
     frontier: { provider: s.frontier, model: s.frontier ? s.models[s.frontier] : null, key: !!key }
   });
 }
+
+/**
+ * Describing library images for their alt text (#4262), for the editor and the main process's own work: the model is
+ * chosen from one reading of Settings, as chat would reach it, and only a small copy of the picture is sent.
+ */
+const imageDescriber = createImageDescriber({
+  aiOn: () => aiFeaturesOn,
+  facts: async () => {
+    const s = (await loadSettings()).settings.ai;
+    const endpoint = await localEndpoint(s);
+    return {
+      facts: {
+        on: aiFeaturesOn && s.enabled,
+        routing: s.routing,
+        provider: s.provider,
+        frontier: s.frontier,
+        models: s.models,
+        local: { model: endpoint.model, server: localServerKey(endpoint.baseURL) }
+      },
+      local: endpoint
+    };
+  },
+  key: async (provider) => (await getKey(provider))?.key ?? null,
+  openHosted: (provider, key, model) => cloudProviders.adapter(provider, key, model),
+  openLocal: async (model, local, signal) => {
+    const endpoint = { ...local, model };
+    // A named model is opened without asking the server anything: it is asked first whether it serves that model, so a
+    // server that is not running is said to be so before the picture is ever made ready.
+    if (model) {
+      const problem = listedProblem(await listLocalModels(endpoint, { signal }), model);
+      if (problem) return { error: problem };
+    }
+    const opened = await openLocalAdapter(endpoint, { signal });
+    return 'error' in opened ? { error: opened.error } : opened;
+  },
+  copy: (dir, asset, signal) => modelCopyOfLibraryImage(dir, asset, signal),
+  admit: () => (aiJournal && !aiJournal.admit() ? AI_TURNS_SPENT : null)
+});
 
 /**
  * The adapter a request uses, with `ai.adapterReady` once it is prepared and `ai.modelRequest` as each model turn is
@@ -1030,6 +1075,7 @@ const orchestrator = new Orchestrator({
 aiJournal?.onSpent(() => {
   orchestrator.stop();
   fixAbort?.abort();
+  imageDescriber.stopAll();
   for (const test of testAborts) test.abort();
 });
 controller.aiBusy = () => orchestrator.editing;
@@ -1110,7 +1156,11 @@ function importChoices(v: unknown): ImportChoices | undefined {
   };
 }
 // Let a running request finish reverting, and its turn be saved, before the project lock is released.
-controller.onSessionClosing = () => orchestrator.close();
+controller.onSessionClosing = () => {
+  // A picture's description is the project's: none is waited for, or kept, once it closes.
+  imageDescriber.stopAll();
+  return orchestrator.close();
+};
 
 // ---------------------------------------------------------------------------
 // IPC: every handler checks that the sender is our editor window.
@@ -1320,6 +1370,7 @@ function registerIpc() {
     if (aiOff) {
       aiFeaturesOn = false;
       for (const test of cloudTestAborts) test.abort();
+      imageDescriber.stopAll();
       // A SiteOrigin AI session being issued stops, and the token in memory is forgotten.
       siteOriginSession().reset();
       // A guest's own request on the host's AI stops with it: nothing more is asked of a provider on its behalf.
@@ -1334,6 +1385,7 @@ function registerIpc() {
     ) {
       orchestrator.stop();
       fixAbort?.abort();
+      imageDescriber.stopProvider('local');
       for (const test of testAborts) test.abort();
     }
     let s: Awaited<ReturnType<typeof updateSettings>>;
@@ -2312,7 +2364,15 @@ function registerIpc() {
   }
   handle('ai:providers', () => providerStatuses());
   handle('ai:setKey', async (p: unknown, key: unknown) => {
-    await setKey(p, key);
+    // A key removed stops the descriptions under way with it, and none reads it while it is being saved (#4262). So does
+    // any new local key: it may be for another server than the one a description has read from Settings.
+    const removal = key === null || (typeof key === 'string' && !key.trim());
+    const changing = p === 'local' || ((p === 'openai' || p === 'anthropic') && removal) ? imageDescriber.changingKey(p) : null;
+    try {
+      await setKey(p, key);
+    } finally {
+      changing?.();
+    }
     return providerStatuses();
   });
   // Tests the key and model as typed in Settings when given, so an unsaved key can be checked before saving.
@@ -2631,6 +2691,23 @@ function registerIpc() {
     fixAbort?.abort();
     fixAbort = null;
   });
+  // Describing a library image for its alt text (#4262): it changes nothing, so it answers once verification is done.
+  handle('ai:describeImage', async (request: unknown): Promise<DescribeImageResult> => {
+    const r = (request && typeof request === 'object' ? request : {}) as { requestId?: unknown; opening?: unknown };
+    if (typeof r.requestId !== 'string' || !r.requestId || r.requestId.length > 200)
+      return { ok: false, reason: 'failed', message: 'A description needs an ID of its own.' };
+    const session = controller.session;
+    if (!session || controller.quitting || typeof r.opening !== 'string' || r.opening !== controller.openingKey)
+      return { ok: false, reason: 'cancelled', message: 'The project was closed before the image could be described.' };
+    const target = describeTarget(session.state, session.dir, request);
+    if (typeof target === 'string') return { ok: false, reason: 'image', message: target };
+    const opening = r.opening;
+    return imageDescriber.describe(target, {
+      requestId: r.requestId,
+      current: () => !controller.quitting && controller.session === session && controller.openingKey === opening
+    });
+  });
+  handle('ai:cancelDescribeImage', (requestId: unknown) => typeof requestId === 'string' && imageDescriber.cancel(requestId));
   // The preload asks once per editor page, before its first paint: a page reloaded since the window opened gets the
   // Appearance saved since. Answered synchronously from memory, and always, since the page waits for it.
   ipcMain.on('app:appearance', (event) => {
@@ -3736,6 +3813,8 @@ app.on('before-quit', (e) => {
       // A new project still being made is called off and removed first, so quitting leaves no half-made folder, and
       // no project being opened replaces the one closed for it.
       controller.quitting = true;
+      // Nothing more is sent for a project going away: a picture being described goes no further.
+      imageDescriber.stopAll();
       await controller.stopCreating();
       // A copy of the project under way finishes, or removes what it made, before the project closes.
       await controller.settleDuplicates();

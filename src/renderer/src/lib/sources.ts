@@ -17,13 +17,15 @@ import type { EditOperation } from '@shared/ops';
 import type { SourceSettingsDraft, SourceSyncCounts, SourceSyncResult } from '@shared/api';
 import { collectionHasBody } from '@shared/collections';
 import {
+  BODY_FORMATS,
   CONVERTER_FORBIDDEN_NAMES,
   droppedLinksText,
   freeSourceId,
   isListMapping,
   SOURCE_ADAPTERS,
   sourceOfCollection,
-  sourceSecretNames
+  sourceSecretNames,
+  sourceUrlProblem
 } from '@shared/sources';
 
 export const ADAPTER_IDS = Object.keys(SOURCE_ADAPTERS) as SourceAdapterId[];
@@ -331,6 +333,51 @@ export function sourceForm(state: ProjectState, collection: CollectionDoc, sourc
     removal: source?.removal ?? 'unpublish'
   };
 }
+
+/** An address each kind of source that is read from one might have, as its field shows it before anything is typed. */
+export const ADDRESS_EXAMPLES: Readonly<Partial<Record<SourceAdapterId, string>>> = {
+  rest: 'https://api.example.com/team',
+  graphql: 'https://api.example.com/graphql',
+  strapi: 'https://cms.example.com',
+  wordpress: 'https://blog.example.com'
+};
+
+/**
+ * What is wrong with the address the form gives, as its field says it, with what a usable one looks like; or null. An
+ * address left empty is a setting still to give, not this.
+ */
+export function addressProblem(f: SourceForm): string | null {
+  const example = ADDRESS_EXAMPLES[f.adapter];
+  const problem = example && f.url.trim() ? sourceUrlProblem(f.url.trim()) : null;
+  return problem && `${problem.replace(/^its address/, 'This address')} A usable one is a full web address, such as ${example}.`;
+}
+
+/** Each format a source's text can be written in, by the name the dialog gives it. */
+export const BODY_FORMAT_LABELS: Readonly<Record<NonNullable<SourceMapping['bodyFormat']>, string>> = {
+  text: 'Plain text',
+  html: 'HTML',
+  markdown: 'Markdown',
+  contentful: 'Contentful Rich Text',
+  portabletext: 'Sanity Portable Text',
+  'strapi-blocks': 'Strapi Blocks'
+};
+
+/**
+ * The formats the dialog offers for a source's text, given the one its kind reads it in when none is chosen
+ * (`fallback`): that default first, then each format by name, never two of one name. With no default the text is read
+ * as plain text, so the default is Plain text itself.
+ */
+export function bodyFormatChoices(fallback: SourceMapping['bodyFormat']): { value: SourceForm['bodyFormat']; label: string }[] {
+  const plain = !fallback || fallback === 'text';
+  return [
+    { value: '', label: plain ? BODY_FORMAT_LABELS.text : `As the source writes it (${BODY_FORMAT_LABELS[fallback]})` },
+    ...BODY_FORMATS.filter((f) => !(plain && f === 'text')).map((f) => ({ value: f, label: BODY_FORMAT_LABELS[f] }))
+  ];
+}
+
+/** The choice that shows the form's format: plain text chosen outright is the default's own where the default is plain text. */
+export const bodyFormatShown = (format: SourceForm['bodyFormat'], fallback: SourceMapping['bodyFormat']): SourceForm['bodyFormat'] =>
+  format === 'text' && (!fallback || fallback === 'text') ? '' : format;
 
 const kept = (rows: PairRow[]) => Object.fromEntries(rows.filter((r) => r.name.trim()).map((r) => [r.name.trim(), r.value]));
 const some = <T extends object>(o: T) => (Object.keys(o).length ? o : undefined);

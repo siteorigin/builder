@@ -5,6 +5,7 @@ import type { PackageCollection } from '@engine/component-package';
 import { originOf } from '@shared/component-lineage';
 import { catalogueRole, definitionRole } from '@engine/insert-role';
 import { catalogueDefinition } from '@engine/install';
+import { placementInline } from '@engine/semantic-tags';
 import { newId } from '@shared/ids';
 import { definitionHash } from '@shared/definition-hash';
 import { findTheme } from '@catalogue/index';
@@ -99,6 +100,7 @@ export function componentCopy(
       definitionId: def.id,
       label: def.name,
       role: listed?.componentId ? catalogueRole(state, listed.componentId) : definitionRole(state, def.id),
+      ...(placementInline(state, def) ? { inline: true as const } : {}),
       ...(origin ? { origin } : {}),
       ...(theme ? { theme: theme.origin } : {}),
       ...(theme?.stays ? { stays: theme.stays } : {})

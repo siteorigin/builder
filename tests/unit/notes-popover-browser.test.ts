@@ -418,7 +418,7 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
     );
     await expect.poll(where).toBe('No page or entry shown');
     expect(await page.textContent('.notes-empty-title')).toBe('Pin a note to this page');
-    // A guest in the remote shell, writing or previewing the host's post, pins to the host's pages alone.
+    // A guest in the remote shell writing the host's post pins to the host's pages alone (its preview pins by address, #4323).
     await page.evaluate(
       `window.__store.setState((s) => ({ remote: { phase: 'admitted', joinId: 'j1', role: 'collaborator' }, snapshot: { ...s.snapshot, state: ${JSON.stringify(state).replace(/</g, '\\u003c')}, workspaceKey: 'remote:j1' }, notes: { notes: [], guestNotes: true, opening: 'remote:j1' } }))`
     );

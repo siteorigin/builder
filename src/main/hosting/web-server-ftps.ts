@@ -37,6 +37,40 @@ const DROPPED = new Set([421, 425, 426]);
 /** Certificate checks the author can't accept away: a certificate past its dates is refused whatever its fingerprint. */
 const OUT_OF_DATE = new Set(['CERT_HAS_EXPIRED', 'CERT_NOT_YET_VALID']);
 
+/** The reason Node gives when a certificate is valid but names other hosts than the one connected to. */
+const WRONG_NAME = 'ERR_TLS_CERT_ALTNAME_INVALID';
+
+/** A hostname the certificate names, if one can be read from it and is not a wildcard, for the author to try instead. */
+export function certificateHostName(cert: Pick<PeerCertificate, 'subjectaltname' | 'subject'>, entered = ''): string | undefined {
+  const names = (cert.subjectaltname ?? '')
+    .split(',')
+    .map((n) => n.trim())
+    .filter((n) => n.startsWith('DNS:'))
+    .map((n) => n.slice(4));
+  // The common name only counts for a certificate with no alternative names, as in Node's own check.
+  if (!names.length) {
+    const cn: unknown = cert.subject?.CN;
+    for (const n of Array.isArray(cn) ? cn : [cn]) if (typeof n === 'string') names.push(n);
+  }
+  return names.find((n) => n.toLowerCase() !== entered.toLowerCase() && /^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/i.test(n) && n.includes('.'));
+}
+
+/** The message for a certificate that does not verify, which for one issued to another name says what to enter instead. */
+export function untrustedCertificateMessage(
+  where: string,
+  host: string,
+  reason: string,
+  cert: Pick<PeerCertificate, 'subjectaltname' | 'subject'>
+): string {
+  if (reason !== WRONG_NAME) return `The certificate of the server at ${where} does not verify (${reason}).`;
+  const name = certificateHostName(cert, host);
+  return (
+    `The certificate of the server at ${where} was not issued for ${host}, so it does not verify (${reason}). ` +
+    `On shared hosting the certificate is usually issued for the hosting server's own hostname, which your host gives you or cPanel shows, so enter that as the FTPS host instead of your domain.` +
+    (name ? ` This certificate names ${name}, which may be the one to try.` : '')
+  );
+}
+
 /** Replies that mean the server doesn't take a command, or not as it was written, rather than refuse what it asks. */
 const NOT_TAKEN = new Set([500, 501, 502, 504]);
 
@@ -172,7 +206,7 @@ async function signIn(
             'untrusted-server',
             changed
               ? `The server at ${where} shows a different certificate from the one accepted for it, and it does not verify, so Builder did not sign in.`
-              : `The certificate of the server at ${where} does not verify (${reason}).`,
+              : untrustedCertificateMessage(where, target.host, reason, cert),
             'connect',
             { kind: 'certificate', fingerprint, changed, reason }
           );

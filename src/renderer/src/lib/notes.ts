@@ -10,7 +10,7 @@ import { activeWorkspace } from './workspace';
 import { admittedRemote, isRemoteShell } from './remote-session';
 import { sharedSelection } from './live-session';
 import { previewAddress } from './preview-place';
-import { noteTargetShown as targetShown } from '@shared/noteHandoff';
+import { noteTargetShown as targetShown, placeAtPath } from '@shared/noteHandoff';
 export { notePlaceLabel } from '@shared/noteHandoff';
 import { dayAndTime } from './when';
 
@@ -51,15 +51,22 @@ const failed = (e: unknown): LiveNoteResult => ({
   message: `The notes could not be changed: ${e instanceof Error ? e.message : String(e)}`
 });
 
-/** Where a note is left: a page and, when one is selected there, the element; or a collection's entry (#4035). */
-export type NotePlaceNow = { pageId: string; target: ElementRef | null } | { collectionId: string; entryId: string; target: null };
+/**
+ * Where a note is left: a page and, when one is selected there, the element; or a collection's entry (#4035); or, for a
+ * guest, the address of the post its preview shows, which the host finds the entry at (#4323).
+ */
+export type NotePlaceNow =
+  | { pageId: string; target: ElementRef | null }
+  | { collectionId: string; entryId: string; target: null; previewPath?: undefined }
+  | { collectionId: string; entryId: string; target: null; previewPath: string };
 
 /**
  * Where a note left now is pinned: the page the canvas shows and, when one is selected there, the element; or, in the
  * Posts workspace, the post its writer or preview shows (#4035), as the toolbar names it (lib/posts postShown), or the
  * page its preview went on to. Null off any page or post: Site settings and the SEO view over the canvas, a component's
  * design, the writer with no post chosen, a preview at an address that is neither (an index, an old address). A guest
- * in the remote shell names pages alone, as the host takes them.
+ * in the remote shell names no entry, as the host takes its notes: in a post's preview it names the address shown, as
+ * a guest in the browser does, so a guest that only reads a published post still suggests a change on it (#4323).
  */
 export function notePlaceNow(
   s: Parameters<typeof hostPresenceOf>[0] & Pick<State, 'remote' | 'sitePreviewAt'> = getState()
@@ -76,8 +83,14 @@ export function notePlaceNow(
     // Asked once: in a preview that went on elsewhere it reads every entry's address.
     const shown = postShown(state, workspace, s.post, s.postPreviewAt);
     if (shown.kind === 'page') return page(shown.pageId);
-    if (shown.kind === 'address' || !shown.ref || isRemoteShell(s) || !postAt(state, shown.ref)) return null;
-    return { collectionId: shown.ref.collectionId, entryId: shown.ref.entryId, target: null };
+    if (shown.kind === 'address' || !shown.ref || !postAt(state, shown.ref)) return null;
+    if (!isRemoteShell(s)) return { collectionId: shown.ref.collectionId, entryId: shown.ref.entryId, target: null };
+    // The address shown, only where the host finds this same post at it.
+    const previewPath = workspace === 'preview' ? hostPresenceOf(s).previewPath : null;
+    const at = previewPath ? placeAtPath(state, previewPath) : undefined;
+    return at && 'entryId' in at && at.collectionId === shown.ref.collectionId && at.entryId === shown.ref.entryId
+      ? { collectionId: at.collectionId, entryId: at.entryId, target: null, previewPath: previewPath! }
+      : null;
   }
   // The site's preview at an address no page of the editor's has shows that, not the page under it (#3102).
   if (previewAddress(s) !== null) return null;
@@ -94,7 +107,11 @@ export async function addNote(text: string): Promise<boolean> {
     return false;
   }
   // Written at the canvas's width, which whoever opens it is shown (#2188).
-  const draft: NoteDraft = { text, ...place, viewportWidth: s.viewport };
+  // A guest's post goes by its address alone (see notePlaceNow).
+  const draft: NoteDraft =
+    'previewPath' in place && place.previewPath !== undefined
+      ? { text, previewPath: place.previewPath, target: null, viewportWidth: s.viewport }
+      : { text, ...place, viewportWidth: s.viewport };
   return took(await api.notes.add(opening, draft).catch(failed), opening);
 }
 

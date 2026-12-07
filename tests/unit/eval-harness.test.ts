@@ -893,7 +893,8 @@ describe('agent benchmark', () => {
           )
         )
       );
-    }, 180000);
+      // Nearly forty whole runs, one after another: about a minute alone, and two to three on a busy CI runner.
+    }, 360000);
   });
 
   it('summarizes and estimates cost', () => {

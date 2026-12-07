@@ -16,7 +16,8 @@ import {
   styleSetFor,
   styleToCss,
   validateStyleValue,
-  wideOnlyStyle
+  wideOnlyStyle,
+  winningRival
 } from '@shared/styles';
 import { createStarterState } from '@catalogue/starters';
 import { getTheme } from '@catalogue/index';
@@ -1683,5 +1684,23 @@ describe('pairSidesOverridden: the sides a spacing pair does not reach', () => {
   it('says nothing where the pair is not set, or for a style that is no pair', () => {
     expect(pairSidesOverridden(own({ base: { paddingBlockStart: '32px', paddingBlockEnd: '0' } }), 'paddingBlock')).toEqual({});
     expect(pairSidesOverridden(own({ base: { gap: '8px', rowGap: '2px' } }), 'gap')).toEqual({});
+  });
+});
+
+describe('winningRival', () => {
+  const split = { base: { gridTemplate: '2fr 1fr' }, desktop: { columns: 2 } } as ResponsiveStyles;
+  it('names no size as using Columns when Column sizes for All sizes replace its count (#4230)', () => {
+    expect(winningRival('gridTemplate', 'desktop', split)).toBeUndefined();
+    expect(winningRival('gridTemplate', 'tablet', split)).toBeUndefined();
+  });
+  it('still says the Columns count uses Column sizes instead', () => {
+    expect(winningRival('columns', 'desktop', split)).toBe('gridTemplate');
+  });
+  it('keeps the note where a rival really wins', () => {
+    const own = { base: { gridTemplate: '2fr 1fr' }, desktop: { columns: 2, gridTemplate: '1fr 1fr 1fr' } } as ResponsiveStyles;
+    expect(winningRival('columns', 'desktop', own)).toBe('gridTemplate');
+    const unset = { desktop: { gridTemplate: '1fr 2fr' } } as ResponsiveStyles;
+    expect(winningRival('columns', 'desktop', unset)).toBe('gridTemplate');
+    expect(winningRival('gridTemplate', 'desktop', { desktop: { columns: 2 } } as ResponsiveStyles)).toBe('columns');
   });
 });
