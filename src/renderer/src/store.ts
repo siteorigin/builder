@@ -3525,7 +3525,12 @@ export function noteDeletion(
   const mine: Deletion = { workspaceKey, entryId: null, revision: null, ...what };
   deletions.push(mine);
   return (landed) => {
-    if (!landed?.entryId) return void (deletions = deletions.filter((d) => d !== mine));
+    if (!landed?.entryId) {
+      // No Undo takes back what never landed: one following it goes too.
+      deletions = deletions.filter((d) => d !== mine);
+      restoring = restoring.filter((r) => r.deletion !== mine);
+      return;
+    }
     mine.entryId = landed.entryId;
     mine.revision = landed.revision;
     // What History has let go of (a redo branch replaced, the oldest past its limit), or another opening's, goes: judged
@@ -3558,6 +3563,11 @@ const deletedBack = (d: Deletion, state: ProjectState) => {
   const tree = treeFor(state, d.owner);
   return !!tree && d.ids.every((id) => Object.hasOwn(tree.nodes, id));
 };
+/** Whether everything `d` took is gone from `state`: only then can an Undo of it bring it back. */
+const deletedAll = (d: Deletion, state: ProjectState) => {
+  const tree = treeFor(state, d.owner);
+  return !tree || !d.ids.some((id) => Object.hasOwn(tree.nodes, id));
+};
 
 /**
  * Follow an Undo of History entry `entryId`, sent with `before` shown, when it takes back a deletion made here: noted
@@ -3568,7 +3578,7 @@ const deletedBack = (d: Deletion, state: ProjectState) => {
  */
 function followRestore(before: ProjectSnapshot | null, entryId: string | undefined, run: Promise<ApplyResult | null | undefined>) {
   if (!before) return;
-  const here = deletions.filter((d) => d.workspaceKey === before.workspaceKey && !deletedBack(d, before.state));
+  const here = deletions.filter((d) => d.workspaceKey === before.workspaceKey && deletedAll(d, before.state));
   const noted = here.find((d) => entryId !== undefined && d.entryId === entryId);
   // Several on their way are each followed, the newest first: those an Undo brings back together are selected in turn,
   // so the one sent first, which took all of it (a later one asked for what it was already taking), is what stays.
