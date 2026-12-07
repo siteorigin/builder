@@ -27,16 +27,7 @@ import {
   Trash2,
   X
 } from 'lucide-react';
-import {
-  api,
-  commitOps,
-  confirmDialog,
-  getState,
-  setState,
-  toast,
-  undoAction,
-  useStore
-} from '../store';
+import { api, commitOps, confirmDialog, getState, setState, toast, undoAction, useStore } from '../store';
 import { aiHandoffOffered, guestHeld, shellRole } from '../lib/remote-session';
 import { Field, Modal, Segmented, dialogOpener, rovingKeys, useMenu, type MenuItem } from '../components/ui';
 import { Tooltip, untruncated } from '../components/Tooltip';
@@ -812,7 +803,6 @@ export function PostsPanel() {
   const draft = useStore(newEntryOf);
   const adding = useStore(newEntryShownAt) === 'sidebar';
   const title = draft?.title ?? '';
-  const busy = !!draft?.busy;
   const [deleting, setDeleting] = useState<PostRef | null>(null);
   const [status, setStatus] = useState<PostStatus>('all');
   /** The term the list is narrowed to, as `grouping/term` (groupKey); empty for every post. */
@@ -1157,7 +1147,11 @@ export function PostsPanel() {
   const canDraft =
     !synced && !held && !(snap.readOnly && !snap.readOnly.copyOnly) && (!guest || role === 'collaborator' || role === 'copy-editor');
   // What the new-entry form makes, named as the collection it was opened for, whichever the list shows by now.
-  const formTarget = draft && Object.hasOwn(state.collections, draft.collectionId) ? state.collections[draft.collectionId] : collection;
+  const formTarget = !draft
+    ? collection
+    : Object.hasOwn(state.collections, draft.collectionId)
+      ? state.collections[draft.collectionId]
+      : undefined;
   const dated = collectionKind(collection?.settings) === 'editorial';
   const groupings = collection ? postTaxonomies(collection) : [];
   // Import (#3695) takes into any collection that is the project's to write, or that can still take an export's pages
@@ -2402,13 +2396,14 @@ export function PostsPanel() {
         />
       )}
       <div className={`panel-body${scrolled ? ' scrolled' : ''}`} onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 0)}>
-        {adding && draft && !isReadOnlyCollection(formTarget) && (
+        {adding && draft && (
           <div ref={formRef}>
             <NewEntryForm
               draft={draft}
               target={formTarget}
               shown={collection}
-              canDraft={canDraft}
+              // Never into one synced from a source meanwhile: its title stays in view, to cancel.
+              canDraft={canDraft && !isReadOnlyCollection(formTarget)}
               place="sidebar"
               id={`${uid}-add`}
               onCancel={cancelAdd}

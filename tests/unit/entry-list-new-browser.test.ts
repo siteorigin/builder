@@ -65,6 +65,9 @@ const ENTRY = [
   '  focused: () => { const a = document.activeElement; if (!a || a === document.body) return "body"; const where = a.closest("#panel") ? "sidebar" : a.closest("#writer") ? "main" : "elsewhere"; return `${where}: ${a.getAttribute("aria-label") ?? a.textContent?.trim() ?? a.className}`; },',
   '  waiting: () => typeof window.release === "function",',
   '  set: (patch) => flushSync(() => useStore.setState(patch)),',
+  // The project as another window or a source changes it: open read-only (or open again), or the blog synced from a source.
+  '  readOnly: (r) => flushSync(() => useStore.setState({ snapshot: { ...useStore.getState().snapshot, readOnly: r } })),',
+  '  syncPosts: () => { const s = useStore.getState().snapshot; const state = structuredClone(s.state); state.collections.posts.settings.sourceId = "src_feed"; flushSync(() => useStore.setState({ snapshot: { ...s, state, revision: s.revision + 1 } })); },',
   '  release: () => window.release()',
   '};'
 ].join('\n');
@@ -107,7 +110,7 @@ async function bundle(): Promise<string> {
   return chunk.code;
 }
 
-/** A blog (with categories and tags) of two posts, a Team of records with no groupings, and Projects grouped by specialty. */
+/** A blog (with categories and tags) of two posts, a Team of records with no groupings, Projects grouped by specialty, and no Events yet. */
 function site(): ProjectState {
   return run(
     createStarterState('business', 'Riverside Studio', false),
@@ -134,7 +137,16 @@ function site(): ProjectState {
       fields: {},
       taxonomies: { specialties: { label: 'Specialties', terms: {} } }
     },
-    { type: 'entry.create', collectionId: 'projects', entryId: 'en_mill', title: 'Mill House', draft: false }
+    { type: 'entry.create', collectionId: 'projects', entryId: 'en_mill', title: 'Mill House', draft: false },
+    {
+      type: 'collection.create',
+      collectionId: 'events',
+      name: 'Events',
+      kind: 'structured',
+      singularName: 'Event',
+      route: '/events/',
+      fields: {}
+    }
   );
 }
 
@@ -225,15 +237,20 @@ describe.skipIf(!browserInstalled)('New ‹entry› in Content’s main list (#4
     await expect.poll(focused).toBe('sidebar: New post title');
     expect(await sidebar().getByLabel('New post title').inputValue()).toBe('Spring hours and more');
     expect(await main().getByLabel('New post title').count()).toBe(0);
-    // Sent twice before it is made: one entry.
+    // Sent twice before it is made: one entry. Neither New takes it elsewhere, nor takes focus from what is typed ahead.
     await main().getByRole('button', { name: 'New post', exact: true }).click();
     await expect.poll(focused).toBe('main: New post title');
     await page.keyboard.press('Enter');
-    await page.keyboard.press('Enter');
+    await expect.poll(focused).toBe('main: Text for “Spring hours and more”');
+    await main()
+      .locator('form.entry-list-add')
+      .evaluate((f: HTMLFormElement) => f.requestSubmit());
+    await sidebar().getByRole('button', { name: 'New post', exact: true }).click();
+    expect(await sidebar().getByLabel('New post title').count()).toBe(0);
+    expect(await main().getByLabel('New post title').inputValue()).toBe('Spring hours and more');
     await release();
     await expect.poll(() => so('open')).toBe('Spring hours and more');
     expect(await titles()).toEqual(['Post 0', 'Post 1', 'Spring hours and more']);
-    // The second Enter went on into the new post's text, as typing after Enter does (#1394); once that is saved, nothing is left unsaved.
     await expect.poll(() => so('drafting')).toBe(0);
     expect(await page.getByLabel('New post title').count()).toBe(0);
   });
@@ -245,11 +262,25 @@ describe.skipIf(!browserInstalled)('New ‹entry› in Content’s main list (#4
     await page.keyboard.type('Kiln notes');
     // A change not made yet: Save and leaving the project say so.
     await expect.poll(() => so('drafting')).toBe(1);
-    // An entry opened from the sidebar takes the list's place: the title is in the sidebar's form now.
+    // An entry opened from the sidebar takes the list's place: the title is in the sidebar's form now, which leaves
+    // focus where it is.
     await sidebar().locator('[data-post="en_zero"]').click();
     await expect.poll(() => so('open')).toBe('Post 0');
     expect(await sidebar().getByLabel('New post title').inputValue()).toBe('Kiln notes');
+    expect(await focused()).not.toBe('sidebar: New post title');
     expect(await so('drafting')).toBe(1);
+    // Back to the list without touching it: it is the list's again.
+    await so('set', { post: null });
+    await expect.poll(() => main().getByLabel('New post title').count()).toBe(1);
+    expect(await sidebar().getByLabel('New post title').count()).toBe(0);
+    // Worked on in the sidebar, it stays there when the list comes back.
+    await sidebar().locator('[data-post="en_zero"]').click();
+    await expect.poll(() => so('open')).toBe('Post 0');
+    await sidebar().getByLabel('New post title').click();
+    await so('set', { post: null });
+    await main().locator('.entry-list').waitFor();
+    expect(await sidebar().getByLabel('New post title').inputValue()).toBe('Kiln notes');
+    expect(await main().getByLabel('New post title').count()).toBe(0);
     await sidebar().getByRole('button', { name: 'Create draft' }).click();
     await release();
     await expect.poll(() => so('open')).toBe('Kiln notes');
@@ -284,6 +315,18 @@ describe.skipIf(!browserInstalled)('New ‹entry› in Content’s main list (#4
     await main().getByRole('button', { name: 'New team member', exact: true }).waitFor();
     expect(await page.getByLabel(/^New (post|team member) title$/).count()).toBe(0);
     expect(await titles()).toEqual(['Post 0', 'Post 1']);
+    // An empty collection's form takes its first action's place, and gives it back.
+    await mount('events');
+    const first = main().getByRole('button', { name: 'Add the first event' });
+    await first.click();
+    await expect.poll(focused).toBe('main: New event title');
+    expect(await first.count()).toBe(0);
+    await page.keyboard.press('Escape');
+    await expect.poll(focused).toBe('main: Add the first event');
+    await first.click();
+    await expect.poll(focused).toBe('main: New event title');
+    await main().getByRole('button', { name: 'Cancel' }).click();
+    await expect.poll(focused).toBe('main: Add the first event');
   });
 
   it('says a new entry begun for another collection is still open, rather than making it one of this', async () => {
@@ -292,14 +335,31 @@ describe.skipIf(!browserInstalled)('New ‹entry› in Content’s main list (#4
     await expect.poll(focused).toBe('main: New post title');
     await page.keyboard.type('Open studio');
     await so('set', { contentCollection: 'team' });
-    // Team's list shows: the post's title is in the sidebar's form, still for Posts.
+    // Team's list shows: the post's title stays in the main list, still for Posts, as the sidebar's would.
+    await main().getByRole('button', { name: 'New team member', exact: true }).waitFor();
+    expect(await main().locator('.entry-list-add-heading').innerText()).toBe('New post in Posts');
+    expect(await sidebar().getByLabel('New post title').count()).toBe(0);
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await main().getByRole('button', { name: 'New team member', exact: true }).click();
     await expect
       .poll(() => so<string[]>('toasts'))
       .toContain('The new post begun in Posts is still open. Create or cancel it, then add a team member.');
-    await expect.poll(focused).toBe('sidebar: New post title');
-    expect(await page.getByLabel('New post title').inputValue()).toBe('Open studio');
-    expect(await main().getByLabel('New team member title').count()).toBe(0);
+    await expect.poll(focused).toBe('main: New post title');
+    expect(await main().getByLabel('New post title').inputValue()).toBe('Open studio');
+    expect(await page.getByLabel('New team member title').count()).toBe(0);
+  });
+
+  it('keeps a title in view, to cancel, once its collection is synced from a source meanwhile', async () => {
+    await mount('posts');
+    await main().getByRole('button', { name: 'New post', exact: true }).click();
+    await expect.poll(focused).toBe('main: New post title');
+    await page.keyboard.type('Gallery night');
+    await so('syncPosts');
+    await expect.poll(() => main().getByRole('button', { name: 'Create draft' }).isDisabled()).toBe(true);
+    expect(await main().getByLabel('New post title').inputValue()).toBe('Gallery night');
+    await main().getByRole('button', { name: 'Cancel' }).click();
+    await expect.poll(() => page.getByLabel('New post title').count()).toBe(0);
+    expect(await so('drafting')).toBe(0);
   });
 
   it('offers the collection’s Categories and tags… in the main list, and its groupings’ names for records', async () => {
@@ -311,6 +371,12 @@ describe.skipIf(!browserInstalled)('New ‹entry› in Content’s main list (#4
     await mount('projects');
     await main().getByRole('button', { name: 'Specialties…' }).click();
     await expect(page.getByRole('dialog', { name: 'Specialties' }).count()).resolves.toBe(1);
+    // Let go of once the project is open read-only, and not shown again when it can be changed again.
+    await so('readOnly', { reason: 'Opened read-only.' });
+    await expect.poll(() => page.getByRole('dialog').count()).toBe(0);
+    await so('readOnly', null);
+    await main().getByRole('button', { name: 'Specialties…' }).waitFor();
+    expect(await page.getByRole('dialog').count()).toBe(0);
   });
 
   it('offers no Categories and tags… while the project is read-only, nor for a collection with no groupings', async () => {

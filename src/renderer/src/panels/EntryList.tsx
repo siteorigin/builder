@@ -97,21 +97,22 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
   const uid = useId();
   const findInput = useRef<HTMLInputElement>(null);
   const newRef = useRef<HTMLButtonElement>(null);
-  /** The new entry being named (lib/new-entry), when its form shows here: begun from this list for this collection. */
-  const shownDraft = useStore((s) => (newEntryShownAt(s) === 'list' ? newEntryOf(s) : null));
-  const draft = shownDraft?.collectionId === collection.settings.id ? shownDraft : null;
+  /**
+   * The new entry being named (lib/new-entry), when its form shows here: begun from a main list, this collection's or
+   * another's (its heading then names its own, as the sidebar's does over another collection's entries).
+   */
+  const draft = useStore((s) => (newEntryShownAt(s) === 'list' ? newEntryOf(s) : null));
   const adding = !!draft;
-  // This list showing this collection: a new entry begun from it shows its form here while it does, else the sidebar's
-  // does. Left with nothing typed in it, the form goes with the list.
+  // A main list on screen: a new entry begun in one shows its form here while it is, else the sidebar's does. Left with
+  // nothing typed in it, the form goes with this list (another collection's list starts without it).
   useLayoutEffect(() => {
     if (!opening) return;
-    setState({ entryListShown: { opening, collectionId: collection.settings.id } });
+    setState({ entryListShown: opening });
     return () => {
       const s = getState();
-      if (s.entryListShown?.opening === opening && s.entryListShown.collectionId === collection.settings.id)
-        setState({ entryListShown: null });
-      const d = newEntryOf(s);
-      if (d?.at === 'list' && d.collectionId === collection.settings.id) dropEmptyNewEntry();
+      if (s.snapshot?.workspaceKey !== opening) return;
+      if (s.entryListShown === opening) setState({ entryListShown: null });
+      if (newEntryOf(s)?.at === 'list') dropEmptyNewEntry();
     };
   }, [opening, collection.settings.id]);
   const listRef = useRef<HTMLDivElement>(null);
@@ -147,7 +148,9 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
   const toolsRef = useRef<HTMLDivElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   /** Where focus goes when nothing it was on is left: an empty collection's first action, else its heading. */
-  const emptyFocus = () => scrollRef.current?.querySelector<HTMLElement>('.entry-list-empty .btn') ?? headingRef.current;
+  const emptyFocus = () =>
+    scrollRef.current?.querySelector<HTMLElement>('.entry-list-empty :is(.entry-list-add .input, .btn:not(:disabled))') ??
+    headingRef.current;
   // The find and filter may wrap to two or three lines in a narrow pane: a row moved to by keyboard keeps clear of all
   // of them (WCAG 2.4.11), whatever their height.
   useLayoutEffect(() => {
@@ -170,7 +173,9 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
     if (none) {
       setQuery('');
       setStatus('all');
-    } else if (hadNone.current && (!document.activeElement || document.activeElement === document.body)) findInput.current?.focus();
+    } else if (hadNone.current && (!document.activeElement || document.activeElement === document.body))
+      // A new entry's title being typed moves from the empty state to under the toolbar: typing carries on there.
+      (scrollRef.current?.querySelector<HTMLInputElement>('.entry-list-add .input') ?? findInput.current)?.focus();
     hadNone.current = none;
   }, [collection]);
   // Back from an entry: its row in view and, where focus fell with the way back (the breadcrumb goes as the list
@@ -290,17 +295,19 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
         className="btn btn-primary entry-list-new"
         aria-expanded={adding}
         aria-controls={adding ? `${uid}-add` : undefined}
-        onClick={() => (draft && !draft.title.trim() && !draft.busy ? cancelAdd() : startNewEntry(id, 'list'))}
+        onClick={() => (draft && draft.collectionId === id && !draft.title.trim() && !draft.busy ? cancelAdd() : startNewEntry(id, 'list'))}
       >
         <Plus aria-hidden="true" /> {label}
       </button>
     );
-  const addForm = draft && !fromSource && (
+  // What it makes in: never one synced from a source meanwhile, whose form stays to be cancelled with its title in view.
+  const target = draft && Object.hasOwn(state.collections, draft.collectionId) ? state.collections[draft.collectionId] : undefined;
+  const addForm = draft && (
     <NewEntryForm
       draft={draft}
-      target={collection}
+      target={target}
       shown={collection}
-      canDraft={canAdd}
+      canDraft={canAdd && !!target && !isReadOnlyCollection(target)}
       place="list"
       id={`${uid}-add`}
       onCancel={cancelAdd}

@@ -567,8 +567,8 @@ export interface State {
    * (lib/new-entry). Kept while Content is left, so its title is never lost; never saved.
    */
   newEntry: NewEntryDraft | null;
-  /** The collection Content's main list shows now, in the opening it shows it in: a new entry begun there shows there. */
-  entryListShown: { opening: string; collectionId: string } | null;
+  /** The opening whose Content shows its main list of a collection now: a new entry begun in that list shows there. */
+  entryListShown: string | null;
   /**
    * The page, post or archive the SEO view has chosen (shown while the SEO panel is), kept while other panels are. Null with none
    * chosen, and once the project no longer has it (see App). Never saved: each opening starts with none.

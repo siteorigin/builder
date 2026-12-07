@@ -416,11 +416,6 @@ function PostWriterBody({ hidden }: { hidden: boolean }) {
   // Its groupings' terms are managed from its list as from the sidebar's options (#4078): the host's, over a project
   // open to change, never one synced from a source, whose terms come with its entries.
   const canTerms = canChange && !!listed && !isReadOnlyCollection(listed) && postTaxonomies(listed).length > 0;
-  // Let go of once its collection is no longer the one listed, or no longer this author's to change: never shown again later.
-  const termsFor = canTerms ? listed.settings.id : null;
-  useEffect(() => {
-    if (terms && terms !== termsFor) setTerms(null);
-  }, [terms, termsFor]);
   // Who can add an entry, as the list's New does: the host, and a live session's writing guests while not paused.
   const role = useStore(shellRole);
   const paused = useStore(guestHeld);
@@ -433,6 +428,12 @@ function PostWriterBody({ hidden }: { hidden: boolean }) {
   const key = post ? `${post.collectionId}/${post.entryId}` : null;
   const keep = key !== null && (exists || shown.current === key);
   shown.current = keep ? key : null;
+  // The terms dialog is let go of once its collection's list is no longer on screen (Content left, an entry opened, the
+  // collections shown), another is listed, or its terms are no longer this author's to change: never shown again later.
+  const termsFor = canTerms && !hidden && !(post && keep) && !atIndex ? listed.settings.id : null;
+  useEffect(() => {
+    if (terms && terms !== termsFor) setTerms(null);
+  }, [terms, termsFor]);
   // After creating the first collection from the centre chooser, hand focus to the sidebar's first-entry action once
   // the new collection renders, if focus dropped to body and we are still in the same opening and workspace.
   const [handoff, setHandoff] = useState<{ workspaceKey: string | undefined; seq: number } | null>(null);
@@ -539,7 +540,7 @@ function PostWriterBody({ hidden }: { hidden: boolean }) {
             {!hidden && <EntryList key={listed.settings.id} collection={listed} canAdd={canAdd} />}
             {schema && <CollectionSchemaDialog collectionId={schema} onClose={() => setSchema(null)} />}
             {/* Only for the collection it was opened for, while its terms are still this author's to change. */}
-            {terms === listed.settings.id && canTerms && <TermsManager collectionId={terms} onClose={() => setTerms(null)} />}
+            {terms !== null && terms === termsFor && <TermsManager collectionId={terms} onClose={() => setTerms(null)} />}
           </>
         ) : state ? (
           guest ? (

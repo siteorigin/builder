@@ -13,7 +13,7 @@ import { OPEN_ENTRY_NOT_SAVED, contentChoiceCount, noteContentChoice, openInCont
 import { entryNounLower, isReadOnlyCollection } from '@shared/content';
 import { entryAt, returnTarget, sectionOf, type ContentReturn, type EntryAt } from './entry-source';
 import { flushOpenPost, saveOpenPost } from './post-draft';
-import { startNewEntry } from './new-entry';
+import { newEntryAsk } from './new-entry';
 import { guestHeld, isRemoteShell, remoteLeftTabs, shellRole } from './remote-session';
 import { sampleEntries } from '@shared/template-view';
 import { activeWorkspace } from './workspace';
@@ -69,21 +69,21 @@ let requests = 0;
  * own) in Content's list; with `request`, a new entry begun there, its form ready and focused in that list (nothing is
  * made until it is sent, lib/new-entry), or its drafts. True when it opened.
  */
-export async function openSourceCollection(
+export function openSourceCollection(
   collectionId: string,
   from: { section: ElementRef; item?: ElementRef },
   request?: 'add' | 'drafts'
 ): Promise<boolean> {
   const back = jumpOrigin(getState(), from);
-  const opened = await openInContent(collectionId, undefined, () => {
+  return openInContent(collectionId, undefined, () => {
     const opening = getState().snapshot?.workspaceKey;
     return {
       contentReturn: back,
-      contentRequest: request === 'drafts' && opening ? { opening, collectionId, kind: 'drafts', seq: ++requests } : null
+      contentRequest: request === 'drafts' && opening ? { opening, collectionId, kind: 'drafts', seq: ++requests } : null,
+      // In the same change as the list it is begun in, so nothing chosen in between takes it elsewhere.
+      ...(request === 'add' ? newEntryAsk(getState(), collectionId, 'list') : {})
     };
   });
-  if (opened && request === 'add') startNewEntry(collectionId, 'list');
-  return opened;
 }
 
 /** Open the entry an item on the page shows in Content's writer, from the section (and the item) it was asked from. */

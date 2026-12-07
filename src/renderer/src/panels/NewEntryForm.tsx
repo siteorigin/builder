@@ -34,16 +34,17 @@ export function NewEntryForm({
   const uid = useId();
   const box = useRef<HTMLFormElement>(null);
   const input = useRef<HTMLInputElement>(null);
-  // Focused, and brought into view, each time a New asks for it, wherever it shows then.
+  // Focused, and brought into view, each time a New asks for it, in the place it was asked for: a form shown only because
+  // that place is gone (the sidebar's, for a list's) never takes focus.
   useEffect(() => {
-    if (focusedAsk >= draft.seq) return;
+    if (focusedAsk >= draft.seq || draft.at !== place) return;
     const raf = requestAnimationFrame(() => {
       focusedAsk = draft.seq;
       box.current?.scrollIntoView({ block: 'nearest' });
       input.current?.focus();
     });
     return () => cancelAnimationFrame(raf);
-  }, [draft.seq]);
+  }, [draft.seq, draft.at, place]);
   const noun = entryNounLower(target);
   const busy = draft.busy;
   const list = place === 'list';

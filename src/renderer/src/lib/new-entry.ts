@@ -2,8 +2,10 @@
  * A new entry being named in Content (#4078): one title, typed for one new entry of one collection, in the opening it
  * was typed in. Two forms can show it: the sidebar's, under its head, and the main list's, under its New, each where
  * its own New was pressed. Pressing either New resumes the same title there, so what is typed is never lost, and never
- * made twice. The main list's form shows it only while that list shows its collection; otherwise the sidebar does.
- * Nothing is made until the form is sent; then the entry opens in the writer, with what was typed meanwhile (#1394).
+ * made twice. One begun in the main list stays there while Content shows a list, whichever collection it shows (its
+ * heading names its own when they differ), as the sidebar's stays over another collection's entries; with no list on
+ * screen (an entry open), the sidebar's form shows it. Nothing is made until the form is sent; then the entry opens in
+ * the writer, with what was typed meanwhile (#1394).
  */
 import { flushSync } from 'react-dom';
 import { collectionHasBody } from '@shared/collections';
@@ -13,7 +15,7 @@ import { contentChoiceCount, noteContentChoice } from './actions';
 import { saveOpenPost, startOpenPost } from './post-draft';
 import { newPostOps, postAt, type PostRef } from './posts';
 import { typedAhead, typedAheadSettled } from './typed-ahead';
-import { trackApply } from './pending';
+import { registerUnsent, trackApply } from './pending';
 
 /** One new entry being named, wherever its form shows. */
 export interface NewEntryDraft {
@@ -22,7 +24,7 @@ export interface NewEntryDraft {
   /** The collection it is made in, whichever one the list shows by then. */
   collectionId: string;
   title: string;
-  /** Where its form shows: the sidebar, or the main list while that list shows its collection. */
+  /** Where its form shows: the sidebar, or the main list while one is on screen. */
   at: 'sidebar' | 'list';
   /** On its way: made once, while the form holds still. */
   busy: boolean;
@@ -37,21 +39,18 @@ export const OPENING_NOW = 'An entry is still opening. Try again once it has.';
 
 let drafts = 0;
 let asks = 0;
-let creating = false;
+/** The opening whose new entry is on its way: one at a time there, never holding up another project's. */
+let creating: string | null = null;
 
 /** The new entry being named in the project open now, if one is. */
 export const newEntryOf = (s: Pick<State, 'newEntry' | 'snapshot'>): NewEntryDraft | null =>
   s.newEntry && s.newEntry.opening === s.snapshot?.workspaceKey ? s.newEntry : null;
 
-/** Whether the main list shows the collection `d` is for, so its form there can show it. */
-const listShows = (s: Pick<State, 'entryListShown'>, d: NewEntryDraft) =>
-  s.entryListShown?.opening === d.opening && s.entryListShown.collectionId === d.collectionId;
-
-/** Where the new entry's form shows now: the main list, while it shows the draft's collection, else the sidebar. */
+/** Where the new entry's form shows now: the main list, while one is on screen for a draft begun there, else the sidebar. */
 export function newEntryShownAt(s: Pick<State, 'newEntry' | 'snapshot' | 'entryListShown'>): 'sidebar' | 'list' | null {
   const d = newEntryOf(s);
   if (!d) return null;
-  return d.at === 'list' && listShows(s, d) ? 'list' : 'sidebar';
+  return d.at === 'list' && s.entryListShown === d.opening ? 'list' : 'sidebar';
 }
 
 /**
@@ -67,29 +66,34 @@ export async function openSaved(): Promise<boolean> {
 
 /**
  * New ‹entry› of `collectionId`, asked for from the sidebar or the main list: its form there, ready and focused. A
- * title already typed is resumed as it is, never emptied: in the sidebar whichever collection it was begun for (its
- * heading says which); in the main list only for that list's own collection, since the list is the collection's own
- * place. One begun for another collection is said, and focused where it shows.
+ * title already typed is resumed as it is there, never emptied, and still for the collection it was begun for (its
+ * heading says which); asked for from the main list, which is one collection's own place, that is said too. Nothing
+ * moves while the entry is on its way. The change to make, for a caller to make with its own (a jump's navigation).
  */
-export function startNewEntry(collectionId: string, at: 'sidebar' | 'list'): void {
-  const s = getState();
+export function newEntryAsk(s: State, collectionId: string, at: 'sidebar' | 'list'): Pick<State, 'newEntry'> | null {
   const opening = s.snapshot?.workspaceKey;
-  if (!opening || !s.snapshot || !Object.hasOwn(s.snapshot.state.collections, collectionId)) return;
+  if (!opening || !s.snapshot || !Object.hasOwn(s.snapshot.state.collections, collectionId)) return null;
   const d = newEntryOf(s);
+  if (d?.busy) return null;
   const seq = ++asks;
-  if (d && (d.title.trim() || d.busy)) {
-    if (d.busy || at === 'sidebar' || d.collectionId === collectionId) return setState({ newEntry: { ...d, at: d.busy ? d.at : at, seq } });
+  if (d && d.title.trim()) {
     const cols = s.snapshot.state.collections;
-    const other = Object.hasOwn(cols, d.collectionId) ? cols[d.collectionId] : undefined;
-    // A new entry begun for another collection is never turned into one of this: it is said, and resumed where it shows.
-    if (other)
+    const other = d.collectionId !== collectionId && Object.hasOwn(cols, d.collectionId) ? cols[d.collectionId] : undefined;
+    // A new entry begun for another collection is never turned into one of this.
+    if (other && at === 'list')
       toast(
         `The new ${entryNounLower(other)} begun in ${other.settings.name} is still open. Create or cancel it, then add ${withArticle(entryNounLower(cols[collectionId]))}.`,
         'info'
       );
-    return setState({ newEntry: { ...d, seq } });
+    return { newEntry: { ...d, at, seq } };
   }
-  setState({ newEntry: { opening, collectionId, title: '', at, busy: false, id: ++drafts, seq } });
+  return { newEntry: { opening, collectionId, title: '', at, busy: false, id: ++drafts, seq } };
+}
+
+/** New ‹entry› from the sidebar or the main list (newEntryAsk), now. */
+export function startNewEntry(collectionId: string, at: 'sidebar' | 'list'): void {
+  const ask = newEntryAsk(getState(), collectionId, at);
+  if (ask) setState(ask);
 }
 
 /** The title as typed: held still while the entry is made. */
@@ -124,9 +128,9 @@ export function dropEmptyNewEntry(): void {
 export async function createNewEntry(): Promise<void> {
   const d = newEntryOf(getState());
   const t = d?.title.trim();
-  if (!d || !t || d.busy || creating) return;
+  if (!d || !t || d.busy || creating === d.opening) return;
   if (getState().postOpening) return void toast(OPENING_NOW, 'info');
-  creating = true;
+  creating = d.opening;
   setState({ newEntry: { ...d, busy: true } });
   // Until the new entry opens, the writer keeps the one before it, which takes nothing typed: what is typed meanwhile
   // (straight on after Enter, or with a click on the writer) goes into a field for the new one's text (#1394).
@@ -136,7 +140,7 @@ export async function createNewEntry(): Promise<void> {
   try {
     await createIn(d, t, opening);
   } finally {
-    creating = false;
+    if (creating === d.opening) creating = null;
     // Not made: the form keeps its title, to send again or cancel.
     const now = getState().newEntry;
     if (now?.id === d.id && now.busy) setState({ newEntry: { ...now, busy: false } });
@@ -213,4 +217,13 @@ async function keepTyped(ref: PostRef, t: string, noun: string, text: string): P
 useStore.subscribe((s, prev) => {
   if (s.newEntry === prev.newEntry && s.snapshot?.workspaceKey === prev.snapshot?.workspaceKey) return;
   markDraft('new-entry', !!newEntryOf(s)?.title.trim());
+});
+// And one a live session takes away before it is sent is offered back to copy, wherever its form is (or none shows it).
+registerUnsent(() => {
+  const s = getState();
+  const d = newEntryOf(s);
+  if (!d?.title.trim()) return null;
+  const c =
+    s.snapshot && Object.hasOwn(s.snapshot.state.collections, d.collectionId) ? s.snapshot.state.collections[d.collectionId] : undefined;
+  return { key: 'new-entry', label: `New ${entryNounLower(c)} title`, text: d.title, ...(d.busy ? { uncertain: true } : {}) };
 });

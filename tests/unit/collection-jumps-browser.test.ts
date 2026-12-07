@@ -29,7 +29,6 @@ const ENTRY = [
   `import { EntrySourceNote, ListSourceSwitch, LoopSourceControls, SectionSources } from ${renderer('panels/CollectionListControls')};`,
   `import { PostsPanel } from ${renderer('panels/PostsPanel')};`,
   `import { PostWriter } from ${renderer('panels/PostWriter')};`,
-  `import { startNewEntry } from ${renderer('lib/new-entry')};`,
   `import { registerPacks } from ${JSON.stringify(resolve('src/catalogue/index'))};`,
   `import { useStore } from ${renderer('store')};`,
   `import { backFromContent, backLabel } from ${renderer('lib/collection-jumps')};`,
@@ -52,13 +51,11 @@ const ENTRY = [
   "  flushSync(() => root.render(h('section', { 'aria-label': 'Sources' }, h(SectionSources, { state, owner, node: state.pages[owner.id].nodes[nodeId] }))));",
   '};',
   // Content, its sidebar and its main list, showing `collection`, with what a jump asked of it.
-  'window.posts = (state, collection, request, key) => {',
+  'window.posts = (state, collection, request, key, keep) => {',
   '  flushSync(() => root.render(null));',
-  "  flushSync(() => useStore.setState({ remote: { ...useStore.getState().remote, phase: 'idle' }, screen: 'editor', snapshot: { workspaceKey: 'w', dir: '/project', state, assetUsage: {}, missingAssets: [], revision: 1, history: { canUndo: false, canRedo: false, entries: [] }, readOnly: null }, pageId: state.site.homePageId, leftTab: 'posts', post: null, postView: 'write', contentCollection: collection, contentIndex: false, contentRequest: request, newEntry: null }));",
+  "  flushSync(() => useStore.setState({ remote: { ...useStore.getState().remote, phase: 'idle' }, screen: 'editor', snapshot: { workspaceKey: 'w', dir: '/project', state, assetUsage: {}, missingAssets: [], revision: 1, history: { canUndo: false, canRedo: false, entries: [] }, readOnly: null }, pageId: state.site.homePageId, leftTab: 'posts', post: null, postView: 'write', contentCollection: collection, contentIndex: false, contentRequest: request, ...(keep ? {} : { newEntry: null }) }));",
   "  flushSync(() => root.render(h('div', { key }, h('div', { id: 'side' }, h(PostsPanel)), h('div', { id: 'main' }, h(PostWriter, { hidden: false })))));",
   '};',
-  // A jump's Add, once Content shows the collection: a new entry begun in its main list.
-  "window.begin = (collection) => startNewEntry(collection, 'list');",
   "window.focusedName = () => document.activeElement?.getAttribute('aria-label') ?? null;",
   "window.focusedIn = () => (document.activeElement?.closest('#main') ? 'main' : document.activeElement?.closest('#side') ? 'side' : null);",
   // The count's status as it is now, kept to compare with the one shown later.
@@ -349,11 +346,15 @@ describe.skipIf(!browserInstalled)('the way from a collection-connected section 
   });
 
   it('has Content take what a jump asks once it shows the collection: the new entry’s form in its main list, or its drafts', async () => {
-    const { s } = project();
-    const posts = (request: Record<string, unknown> | null, key: number) =>
-      page.evaluate(`window.posts(${JSON.stringify(s)}, 'team', ${JSON.stringify(request)}, ${key})`);
-    await posts(null, 1);
-    await page.evaluate("window.begin('team')");
+    const p = project();
+    const { s } = p;
+    const posts = (request: Record<string, unknown> | null, key: number, keep = false) =>
+      page.evaluate(`window.posts(${JSON.stringify(s)}, 'team', ${JSON.stringify(request)}, ${key}, ${keep})`);
+    // The section's Add, then Content as it shows: its form in the main list, focused there, and none in the sidebar.
+    await show(p);
+    await area('Grid').getByRole('button', { name: 'Add team member' }).click();
+    await expect.poll(() => store().then((x) => x.newEntry?.at)).toBe('list');
+    await posts(null, 1, true);
     await expect.poll(() => page.evaluate('window.focusedName()')).toBe('New team member title');
     expect(await page.evaluate('window.focusedIn()')).toBe('main');
     await expect(page.locator('#side').getByLabel('New team member title').count()).resolves.toBe(0);
