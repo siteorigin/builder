@@ -274,6 +274,11 @@ describe('text whose own colours disappear into its background (#1489)', () => {
     });
     expect(warnings({})).toBe(1);
     expect(warnings(filter(1))).toBe(1);
+    for (const layer of [
+      { kind: 'blur', amount: '0.0px' },
+      { kind: 'hue-rotate', amount: 360 }
+    ])
+      expect(warnings({ filter: { layers: [layer] } }), layer.kind).toBe(1);
     expect(warnings(filter(0.5))).toBe(0);
     expect(warnings({ mixBlendMode: 'multiply' })).toBe(0);
   });

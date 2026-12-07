@@ -371,7 +371,8 @@ function whereText(keys: Key[], schemes: PaletteScheme[]): string {
 }
 
 /** Filter functions at the amount that leaves every colour and pixel as it was. */
-const NEUTRAL_FILTERS = /(?:brightness|contrast|saturate)\(1\)|(?:grayscale|sepia)\(0\)|hue-rotate\(0deg\)|blur\(0(?:px|r?em)?\)/g;
+const NEUTRAL_FILTERS =
+  /(?:brightness|contrast|saturate)\(1\)|(?:grayscale|sepia)\(0\)|hue-rotate\((?:0|-?360)deg\)|blur\(0(?:\.0+)?(?:px|r?em)?\)/g;
 
 /**
  * Whether a theme's stylesheet paints the page as contrast.ts assumes: its `body` rule sets the page background and the

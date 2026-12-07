@@ -1998,7 +1998,8 @@ const SCRIM_CHANNEL = {
   percent: new RegExp(`^${SCRIM_NUMBER}%$`),
   hue: new RegExp(`^${SCRIM_NUMBER}(?:deg|turn|rad|grad)?$`)
 };
-function isScrimColor(raw: string, mixed = false): boolean {
+// `strict` also refuses what a browser drops. A scrim may hold it, since it only leaves a clear layer.
+function isScrimColor(raw: string, mixed = false, strict = false): boolean {
   const c = raw.trim();
   if (/^(#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})|transparent)$/i.test(c) || isNamedColor(c) || SCRIM_VAR_RE.test(c)) return true;
   // One mix of two colours, each at an optional share; a mix inside a mix is more than an overlay needs.
@@ -2012,7 +2013,7 @@ function isScrimColor(raw: string, mixed = false): boolean {
     const shares: number[] = [];
     for (const part of parts.slice(1)) {
       const [color, share, ...more] = splitTop(part, (ch) => /\s/.test(ch)).filter(Boolean);
-      if (more.length || !color || !isScrimColor(color, true)) return false;
+      if (more.length || !color || !isScrimColor(color, true, strict)) return false;
       if (share === undefined) continue;
       const m = SCRIM_SHARE_RE.exec(share);
       if (!m || Number(m[1]) > 100) return false;
@@ -2054,7 +2055,7 @@ function isScrimColor(raw: string, mixed = false): boolean {
   if (m[2].includes(',')) {
     const parts = m[2].split(',').map((x) => x.trim());
     // With commas, red, green and blue are all numbers or all percentages.
-    const mixedUnits = !hsl && new Set(parts.slice(0, 3).map((x) => x.endsWith('%'))).size > 1;
+    const mixedUnits = strict && !hsl && new Set(parts.slice(0, 3).map((x) => x.endsWith('%'))).size > 1;
     return !mixedUnits && !m[2].includes('/') && (parts.length === 3 || parts.length === 4) && fits(parts.slice(0, 3), parts[3], false);
   }
   const [rgb, alpha, ...more] = m[2].split('/');
@@ -2111,7 +2112,7 @@ export function backgroundImageLayers(v: StyleValue): string {
  */
 export function isStrictColor(raw: string): boolean {
   const s = raw.trim();
-  return !/[^\x20-\x7e]/.test(s) && isSafeCssValue(s) && (/^currentcolor$/i.test(s) || isScrimColor(s));
+  return !/[^\x20-\x7e]/.test(s) && isSafeCssValue(s) && (/^currentcolor$/i.test(s) || isScrimColor(s, false, true));
 }
 
 /** Why text is not a colour, and what to write instead. */
