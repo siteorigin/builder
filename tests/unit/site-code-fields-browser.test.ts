@@ -749,9 +749,108 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     expect(await patches()).toEqual([{ headCode: '<meta name="a" content="b">' }, { globalCss: 'a { color: red }\n' }]);
   });
 
+  /** The app's own styles, in its cascade order, for the fields' highlighting. */
+  const styled = () =>
+    page.addStyleTag({
+      content: [
+        '@layer tokens, reset, base, primitives, layout, components;',
+        ...['styles/tokens.css', 'styles/reset.css', 'styles/primitives.css', 'panels/SourceModal.css'].map((f) =>
+          readFileSync(resolve('src/renderer/src', f), 'utf8')
+        )
+      ].join('\n')
+    });
+  const css = () => page.locator('#site-global-css');
+  const paintOf = (id: string) => page.locator(`.code-body:has(#${id}) > .code-paint`);
+  const colourOf = (selector: string) =>
+    paintOf('site-global-css')
+      .locator(selector)
+      .first()
+      .evaluate((el) => getComputedStyle(el).color);
+
+  it('highlights HTML and CSS as typed, in the code editor’s colours, light and dark (#4122)', async () => {
+    await mount('code', site({ headCode: '<link rel="preconnect" href="https://a.example">' }));
+    await styled();
+    expect(await paintOf('site-head-code').locator('.tok-tag').allTextContents()).toContain('link');
+    expect(await paintOf('site-head-code').locator('.tok-str').allTextContents()).toContain('"preconnect"');
+    await css().fill('a { margin: 2px }');
+    expect(await paintOf('site-global-css').textContent()).toBe('a { margin: 2px }');
+    expect(await colourOf('.tok-attr')).toBe('rgb(138, 90, 12)');
+    // The textarea's own text gives way to the coloured copy; its caret stays.
+    expect(await css().evaluate((el) => getComputedStyle(el).color)).toBe('rgba(0, 0, 0, 0)');
+    await page.evaluate("document.documentElement.dataset.appearance = 'dark'");
+    expect(await colourOf('.tok-attr')).toBe('rgb(240, 192, 104)');
+  });
+
+  it('keeps the coloured copy on the text it copies, however far it is scrolled (#4122)', async () => {
+    await mount('code', site());
+    await styled();
+    const long = `${'/* note */ .a { color: red }\n'.repeat(200)}\t.last { content: "${'x'.repeat(300)}" }`;
+    await css().fill(long);
+    await css().evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+      el.scrollLeft = el.scrollWidth;
+    });
+    const last = paintOf('site-global-css').locator('.code-paint-line').filter({ hasText: '.last' });
+    await last.waitFor();
+    const where = await css().evaluate((el: HTMLTextAreaElement) => {
+      const box = el.getBoundingClientRect();
+      return { top: box.top + 8 + 200 * 18 - el.scrollTop, left: box.left + 6 - el.scrollLeft, width: el.scrollWidth - 6 };
+    });
+    const painted = (await last.boundingBox())!;
+    expect(Math.abs(painted.y - where.top)).toBeLessThan(1);
+    expect(Math.abs(painted.x - where.left)).toBeLessThan(1);
+    // As wide as the textarea's own longest line: italics and colours change no character's width.
+    expect(Math.abs(painted.width - where.width)).toBeLessThan(2);
+    // Only the lines around what shows are drawn.
+    expect(await paintOf('site-global-css').locator('.code-paint-line').count()).toBeLessThan(80);
+  });
+
+  it('marks the matching bracket at the caret, only while the field has it (#4122)', async () => {
+    await mount('code', site({ globalCss: 'a { color: red }' }));
+    const marks = paintOf('site-global-css').locator('.code-match');
+    expect(await marks.count()).toBe(0);
+    await css().focus();
+    await css().evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(3, 3));
+    await expect.poll(() => marks.allTextContents()).toEqual(['{', '}']);
+    await page.locator('#elsewhere').click();
+    await expect.poll(() => marks.count()).toBe(0);
+  });
+
+  it('indents on Enter as typing the field can undo, and Tab still leaves it (#4122)', async () => {
+    await mount('code', site());
+    await css().focus();
+    await page.keyboard.type('a {}');
+    expect(await css().inputValue()).toBe('a {}');
+    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('color: red;');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('margin: 0');
+    const written = 'a {\n  color: red;\n  margin: 0\n}';
+    expect(await css().inputValue()).toBe(written);
+    expect(await paintOf('site-global-css').textContent()).toBe(written.replaceAll('\n', ''));
+    expect(await patches()).toEqual([]);
+    await page.keyboard.press('Tab');
+    expect(await page.evaluate('document.activeElement?.id')).not.toBe('site-global-css');
+    await expect.poll(patches).toEqual([{ globalCss: written }]);
+  });
+
+  it('takes an Enter back with Undo (#4122)', async () => {
+    await mount('code', site({ globalCss: 'a {}' }));
+    await css().focus();
+    await css().evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(3, 3));
+    await page.keyboard.press('Enter');
+    expect(await css().inputValue()).toBe('a {\n  \n}');
+    await page.evaluate(() => document.execCommand('undo'));
+    expect(await css().inputValue()).toBe('a {}');
+  });
+
   it('shows saved code to read without Developer mode, and changes nothing', async () => {
     await mount('code', site({ globalCss: 'a { color: red }' }), false);
     const css = page.locator('#site-global-css');
+    // Read-only code is highlighted too, and Enter adds nothing to it.
+    await css.press('Enter');
+    expect(await paintOf('site-global-css').locator('.tok-attr').allTextContents()).toEqual(['color']);
     expect(await css.inputValue()).toBe('a { color: red }');
     expect(await css.getAttribute('readonly')).not.toBeNull();
     expect(await page.locator('#site-head-code').inputValue()).toBe('');
