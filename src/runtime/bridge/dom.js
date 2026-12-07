@@ -221,41 +221,47 @@ export function partDesc(el) {
   const item = partItemOf(el, owner, part);
   return { ...descOf(owner), part, ...(item ? { partItem: item } : {}) };
 }
-const FRAME_TAGS = ['iframe', 'embed', 'object'];
-const BY_TAG = Element.prototype.getElementsByTagName;
-const within = (r, x, y) => x >= r.left && x < r.right && y >= r.top && y < r.bottom;
+const FRAME_TAGS = new Set(['IFRAME', 'EMBED', 'OBJECT']);
+/** Every embedded frame (iframe, embed and object) in the page, kept up to date by the browser. */
+let pageFrames = null;
+const hasFrames = () =>
+  (pageFrames ??= ['iframe', 'embed', 'object'].map((tag) => document.getElementsByTagName(tag))).some((frames) => frames.length > 0);
+let frameProbe = null;
 /**
- * Whether `frame` is shown at (x, y) inside `target`: its box is there, it is visible, and no box between it and the
- * target clips it away there (a frame breaking out of a column it does not fill is shown outside the column).
+ * What is shown at (x, y) in the page, embedded frames included: Edit takes the pointer from every frame
+ * (bridge.client.js), so the browser's own hit test passes through them to whatever box is behind, which need not be
+ * the frame's placement (a code component whose root is the frame has a wrapper with no box of its own). For the
+ * moment of the hit test, a style sheet of the bridge's own, adopted and otherwise switched off, makes the frames
+ * hittable again: the browser decides what shows at the point (clipping, stacking, visibility), and nothing in the
+ * page's markup changes, so no observer of it hears. A page with no frame is hit tested as it is.
  */
-function frameShownAt(frame, target, x, y) {
-  if (!within(frame.getBoundingClientRect(), x, y)) return false;
-  if (typeof frame.checkVisibility === 'function' && !frame.checkVisibility({ visibilityProperty: true })) return false;
-  for (let el = frame.parentElement; el && el !== target; el = el.parentElement) {
-    const style = getComputedStyle(el);
-    if ((style.overflowX !== 'visible' || style.overflowY !== 'visible') && !within(el.getBoundingClientRect(), x, y)) return false;
+export function pointHit(x, y) {
+  if (!hasFrames()) return document.elementFromPoint(x, y);
+  try {
+    if (!frameProbe) {
+      frameProbe = new CSSStyleSheet();
+      // Outweighs Edit's rule (two ids to its one) and the page's own.
+      frameProbe.replaceSync(':root :is(iframe, embed, object):not(#so-editor):not(#so-editor) { pointer-events: auto !important; }');
+    }
+    // The page's own code may have replaced the adopted sheets since.
+    if (!document.adoptedStyleSheets.includes(frameProbe)) document.adoptedStyleSheets = [...document.adoptedStyleSheets, frameProbe];
+    frameProbe.disabled = false;
+    return document.elementFromPoint(x, y);
+  } catch {
+    return document.elementFromPoint(x, y);
+  } finally {
+    if (frameProbe) frameProbe.disabled = true;
   }
-  return true;
 }
 /**
- * What a pointer event in Edit is on: its target, or the embedded frame (an iframe, embed or object) inside the target
- * that is shown under the pointer. Edit takes the pointer from every frame (bridge.client.js), so an event over one
- * lands on whatever box is behind it, which need not be the frame's own placement: a code component whose root is the
- * frame has a wrapper with no box (`display: contents`). A target with no frame inside it is answered without measuring
- * anything; where several frames are shown at the point, the last in the page is taken.
+ * What a pointer event in Edit is on: the embedded frame shown under the pointer (see pointHit), or else its target.
+ * The frame, not what is behind it: its chain names its own component, and the part its author marked on it.
  */
 export function eventTarget(e) {
   const target = e.target;
-  if (!(target instanceof Element)) return target;
-  let hit = null;
-  for (const tag of FRAME_TAGS) {
-    // The element's own method: a form control named like it (a field called "getElementsByTagName") shadows it on its form.
-    for (const frame of BY_TAG.call(target, tag)) {
-      if (hit && !(hit.compareDocumentPosition(frame) & Node.DOCUMENT_POSITION_FOLLOWING)) continue;
-      if (frameShownAt(frame, target, e.clientX, e.clientY)) hit = frame;
-    }
-  }
-  return hit || target;
+  if (!(target instanceof Element) || !hasFrames()) return target;
+  const hit = pointHit(e.clientX, e.clientY);
+  return hit && FRAME_TAGS.has(hit.tagName) ? hit : target;
 }
 /**
  * What the pointer is on, as the editor names it: the innermost marked part of a code placement or editor element
