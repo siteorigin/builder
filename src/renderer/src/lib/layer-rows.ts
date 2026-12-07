@@ -397,7 +397,7 @@ export function flattenLayers({ state, owner, tree, ids, path, isOpen, size, pat
 }
 
 /** What a find needs (#4168): the rows that match, and every row it lists (the matches and the layers holding them). */
-export interface LayerFind {
+interface LayerFind {
   /** The rows whose label has every word found. */
   matches: ReadonlySet<string>;
   /** The matches and the layers holding them: everything the find lists. */
@@ -409,13 +409,13 @@ export interface LayerFind {
 }
 
 /** The words of a query, as a find compares them. */
-export const findWords = (query: string) => fold(query).split(/\s+/).filter(Boolean);
+const findWords = (query: string) => fold(query).split(/\s+/).filter(Boolean);
 
 /**
  * What a row is found by: a layer's own name, its type and the words it shows (all of them, not only the excerpt its
  * row has room for); a part's or a slot's name.
  */
-export function rowFindText(state: ProjectState, r: ItemRow): string {
+function rowFindText(state: ProjectState, r: ItemRow): string {
   if (r.kind === 'slot') return r.label;
   const n = r.tree.nodes[r.id];
   if (!n) return '';
