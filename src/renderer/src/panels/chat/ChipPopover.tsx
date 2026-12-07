@@ -85,7 +85,8 @@ function ChipShell({
       className="menu chip-popover"
       role="dialog"
       aria-label={label}
-      style={{ position: 'fixed', left: pos?.left ?? anchor.left, top: pos?.top ?? anchor.top, visibility: pos ? undefined : 'hidden' }}
+      // Until it is measured it is drawn unseen where its chip is, never hidden, so its search or list can take the keys at once.
+      style={{ position: 'fixed', left: pos?.left ?? anchor.left, top: pos?.top ?? anchor.top, opacity: pos ? undefined : 0 }}
       onKeyDown={(e) => {
         // Its keys stay in it: never the editor's shortcuts, nor the message's.
         e.stopPropagation();
