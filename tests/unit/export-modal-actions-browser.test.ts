@@ -3470,12 +3470,12 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     const values = await rows.locator('.web-server-app-value > code, .web-server-app-value > .faint').allInnerTexts();
     return (await rows.locator('dt').allInnerTexts()).map((name, i) => [name, values[i]]);
   };
-  /** Those of an app at the root of books.example, in apps/books. */
+  /** Those of an app at the root of books.co.za, in apps/books. */
   const ROOT_APP_FIELDS = [
     ['Node.js version', '22.17.0 or newer'],
     ['Application mode', 'Production'],
     ['Application root', 'apps/books'],
-    ['Application URL', 'books.example'],
+    ['Application URL', 'books.co.za'],
     ['Application URL path', 'Empty'],
     ['Application startup file', 'app.cjs']
   ];
@@ -3742,7 +3742,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await panel.locator('input[type="password"]').fill('s3cret-password');
     // No folder is assumed: one is chosen or typed before the server is used.
     expect(await panel.getByLabel('Folder', { exact: true }).inputValue()).toBe('');
-    await panel.getByLabel('Website address').fill('https://books.example/');
+    await panel.getByLabel('Website address').fill('https://books.co.za/');
     expect(await panel.getByRole('button', { name: 'Use this server' }).count()).toBe(0);
     await panel.getByRole('button', { name: 'Test and connect' }).click();
     await expect.poll(() => panel.getByRole('alert').innerText()).toContain('Choose the folder the website goes in.');
@@ -3775,7 +3775,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     // The identity accepted is kept: the right password connects without asking again.
     await panel.locator('input[type="password"]').fill('s3cret-password');
     await panel.getByRole('button', { name: 'Test and connect' }).click();
-    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to books.example on Web server');
+    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to books.co.za on Web server');
     expect(await page.evaluate('window.__calls.filter((c) => c[0] === "setWebServer").map((c) => c[1])')).toEqual([
       {
         mode: 'static',
@@ -3783,7 +3783,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
         host: 'ftp.example.com',
         username: 'books',
         folder: 'public_html',
-        publicUrl: 'https://books.example',
+        publicUrl: 'https://books.co.za',
         auth: 'password',
         password: 's3cret-password'
       },
@@ -3793,7 +3793,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
         host: 'ftp.example.com',
         username: 'books',
         folder: 'public_html',
-        publicUrl: 'https://books.example',
+        publicUrl: 'https://books.co.za',
         auth: 'password',
         password: 'wrong',
         trustedFingerprint: key
@@ -3804,7 +3804,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
         host: 'ftp.example.com',
         username: 'books',
         folder: 'public_html',
-        publicUrl: 'https://books.example',
+        publicUrl: 'https://books.co.za',
         auth: 'password',
         password: 's3cret-password',
         trustedFingerprint: key
@@ -3812,7 +3812,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     ]);
     // The website is built for where it is served: Site details › Public URL is set to the address, as an edit.
     expect(await page.evaluate('window.__applied.map((a) => a.operations)')).toEqual([
-      [{ type: 'site.update', baseUrl: 'https://books.example' }]
+      [{ type: 'site.update', baseUrl: 'https://books.co.za' }]
     ]);
     // Saved: the form closes, and the password is not kept on screen.
     expect(await panel.locator('input[type="password"]').count()).toBe(0);
@@ -3878,7 +3878,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await expect.poll(() => outcome.getAttribute('data-outcome')).toBe('existing-site');
     await outcome.getByRole('button', { name: 'Try it in a subfolder' }).click();
     await expect.poll(() => panel.getByLabel('Folder').inputValue()).toBe('public_html/new-site');
-    expect(await panel.getByLabel('Website address').inputValue()).toBe('https://books.example/new-site');
+    expect(await panel.getByLabel('Website address').inputValue()).toBe('https://books.co.za/new-site');
     expect(await panel.getByTestId('web-server-note').innerText()).toContain('subfolder');
     // Saved as it is, the subfolder is made on the server if it isn't there; a folder typed elsewhere, or for another
     // account on the server, never is.
@@ -3925,7 +3925,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await outcome.getByRole('button', { name: 'Back up and replace the site' }).click();
     await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(4);
     expect(await lastPublish()).toMatchObject({ bindingId: 'hb_5e5e5e5e5e5e5e5e5e5e5e5e', mode: 'static', replaceSite: true });
-    const receipt = { ...RECEIPT, url: 'https://books.example/', kind: 'folder', deployId: 'ws_0123456789abcdef' };
+    const receipt = { ...RECEIPT, url: 'https://books.co.za/', kind: 'folder', deployId: 'ws_0123456789abcdef' };
     await page.evaluate(
       `window.__settlePublish({ ok: true, receipt: ${JSON.stringify(receipt)}, receiptSaved: true, firstPublish: true, formTests: [], warnings: [], notes: [], backup: { path: '/data/web-server-backups/ftp.example.com-20261201-090000Z-abcdef', files: 2 } })`
     );
@@ -3942,7 +3942,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
   });
 
   it('offers to restart a Node.js app that still runs the release before, holding back the first publish’s steps until it answers as the new one (#3340)', async () => {
-    const state = blank('https://books.example');
+    const state = blank('https://books.co.za');
     state.site.deployTarget = 'node';
     const app = {
       id: 'hb_5a5a5a5a5a5a5a5a5a5a5a5a',
@@ -3951,7 +3951,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       accountId: 'sftp://books@ftp.example.com:22',
       kind: 'app',
       siteId: 'apps/books',
-      siteName: 'books.example',
+      siteName: 'books.co.za',
       mode: 'full',
       receipt: null,
       server: {
@@ -3960,7 +3960,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
         port: 22,
         username: 'books',
         folder: 'apps/books',
-        publicUrl: 'https://books.example',
+        publicUrl: 'https://books.co.za',
         auth: 'password',
         trustedFingerprint: null
       },
@@ -3970,13 +3970,13 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       state,
       setup: `window.__webServerTargets = { folder: { modes: ['static'], env: false, domains: false }, app: { modes: ['full'], env: false, domains: false } }; window.__binding = ${JSON.stringify(app)};`
     });
-    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('books.example');
+    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('books.co.za');
     await publishButton().click();
     await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
     const still =
       'The upload finished, but the app still runs the previous version, so visitors don’t get the new one. In cPanel’s Setup Node.js App, choose Stop app, then Start app straight after it (the site is down between the two), then choose Restart app and check again.';
     const receipt = {
-      url: 'https://books.example/',
+      url: 'https://books.co.za/',
       revision: 3,
       publishedAt: '2026-12-04T10:00:00.000Z',
       deployId: 'ws_0123456789abcdef',
@@ -4050,7 +4050,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
 
   it('restarts a Node.js app from its target, trusting a changed identity on the way, while a link to a draft stops publishing (#3340)', async () => {
     // Home links to a draft page: the website waits on it.
-    const start = blank('https://books.example');
+    const start = blank('https://books.co.za');
     start.site.deployTarget = 'node';
     const home = { kind: 'page' as const, id: start.site.homePageId };
     const { state } = applyOperations(start, [
@@ -4060,7 +4060,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       { type: 'instance.setProp', owner: home, nodeId: 'n_plan', prop: 'primaryLink', value: { type: 'page', target: 'pg_plan' } }
     ]);
     const receipt = {
-      url: 'https://books.example/',
+      url: 'https://books.co.za/',
       revision: 3,
       publishedAt: '2026-12-04T10:00:00.000Z',
       deployId: 'ws_0123456789abcdef',
@@ -4080,7 +4080,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       accountId: 'sftp://books@ftp.example.com:22',
       kind: 'app',
       siteId: 'apps/books',
-      siteName: 'books.example',
+      siteName: 'books.co.za',
       mode: 'full',
       receipt,
       server: {
@@ -4089,7 +4089,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
         port: 22,
         username: 'books',
         folder: 'apps/books',
-        publicUrl: 'https://books.example',
+        publicUrl: 'https://books.co.za',
         auth: 'password',
         trustedFingerprint: 'SHA256:' + 'a'.repeat(43)
       }
@@ -4101,7 +4101,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       setup: `window.__webServerTargets = { folder: { modes: ['static'], env: false, domains: false }, app: { modes: ['full'], env: false, domains: false } }; window.__binding = ${JSON.stringify(app)};`
     });
     await page.evaluate(
-      `window.__store.setState((s) => ({ snapshot: { ...s.snapshot, publishStatus: { state: 'live', by: 'host', host: 'Your web server', site: 'books.example', address: 'https://books.example/', hostTarget: { bindingId: '${app.id}', host: 'Your web server', site: 'books.example', provider: 'web-server', state: 'live', checkFailed: ${JSON.stringify(still)} } } } }))`
+      `window.__store.setState((s) => ({ snapshot: { ...s.snapshot, publishStatus: { state: 'live', by: 'host', host: 'Your web server', site: 'books.co.za', address: 'https://books.co.za/', hostTarget: { bindingId: '${app.id}', host: 'Your web server', site: 'books.co.za', provider: 'web-server', state: 'live', checkFailed: ${JSON.stringify(still)} } } } }))`
     );
     // The draft link stops publishing, not the restart: nothing of the project is sent.
     await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBe('true');
@@ -4219,9 +4219,9 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
         trustedFingerprint: fingerprint
       }
     ]);
-    await panel.getByLabel('Website address').fill('https://books.example/');
+    await panel.getByLabel('Website address').fill('https://books.co.za/');
     await panel.getByRole('button', { name: 'Test and connect' }).click();
-    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to books.example on Web server');
+    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to books.co.za on Web server');
     // Saved with the identity accepted while browsing, so the first publish doesn't ask again.
     expect(await page.evaluate('window.__calls.filter((c) => c[0] === "setWebServer").map((c) => c[1])')).toEqual([
       {
@@ -4230,7 +4230,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
         host: 'ftp.example.com',
         username: 'books',
         folder: 'public_html',
-        publicUrl: 'https://books.example',
+        publicUrl: 'https://books.co.za',
         auth: 'password',
         password: 's3cret-password',
         trustedFingerprint: fingerprint
@@ -4248,7 +4248,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await panel.getByLabel('User name').fill('books');
     await panel.locator('input[type="password"]').fill('s3cret-password');
     await panel.getByLabel('Folder', { exact: true }).fill('public_html/ftps-test');
-    await panel.getByLabel('Website address').fill('https://books.example/ftps-test');
+    await panel.getByLabel('Website address').fill('https://books.co.za/ftps-test');
     const offer = panel.getByTestId('web-server-make-folder');
     const connect = () => panel.getByRole('button', { name: 'Test and connect' }).click();
     await connect();
@@ -4280,7 +4280,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     );
     await offer.getByRole('button', { name: 'Make it and connect' }).click();
     await panel.getByRole('button', { name: 'Trust the new identity' }).click();
-    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to books.example/ftps-test on Web server');
+    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to books.co.za/ftps-test on Web server');
     expect(await page.evaluate('window.__calls.filter((c) => c[0] === "setWebServer").map((c) => [c[1].folder, c[1].makeFolder])')).toEqual(
       [
         ['public_html/ftps-test', undefined],
@@ -4308,7 +4308,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await panel.getByLabel('Server', { exact: true }).fill('ftp.example.com');
     await panel.getByLabel('User name').fill('books');
     await panel.locator('input[type="password"]').fill('s3cret-password');
-    await panel.getByLabel('Website address').fill('https://books.example/');
+    await panel.getByLabel('Website address').fill('https://books.co.za/');
     expect(await panel.getByLabel('Folder', { exact: true }).count()).toBe(0);
     await panel.getByRole('button', { name: 'Test and connect' }).click();
     await expect
@@ -4335,7 +4335,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await expect.poll(() => page.evaluate('window.__copied')).toBe('apps/books');
     expect(await draft.getByRole('button', { name: 'Copy Application URL path' }).count()).toBe(0);
     await panel.getByRole('button', { name: 'Test and connect' }).click();
-    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to books.example on Web server');
+    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to books.co.za on Web server');
     // Saved where Builder can't run commands: the card shows the step until the author says it is done, and Publish waits.
     const card = page.getByTestId('publish-target');
     const setup = card.getByTestId('web-server-app-setup');
@@ -4369,7 +4369,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await page.evaluate('window.__calls.filter((c) => c[0] === "confirmApp").map((c) => [c[1], JSON.parse(c[2])])')).toEqual(
       Array(2).fill([
         'hb_5a5a5a5a5a5a5a5a5a5a5a5a',
-        ['ftps', 'ftp.example.com', 21, 'books', null, 'apps/books', 'https://books.example', 'apps/books', 'app.cjs', '22.17.0']
+        ['ftps', 'ftp.example.com', 21, 'books', null, 'apps/books', 'https://books.co.za', 'apps/books', 'app.cjs', '22.17.0']
       ])
     );
     await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBe(null);
@@ -4382,7 +4382,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       protocol: 'ftps',
       host: 'ftp.example.com',
       username: 'books',
-      publicUrl: 'https://books.example',
+      publicUrl: 'https://books.co.za',
       auth: 'password',
       password: 's3cret-password'
     };
@@ -4402,7 +4402,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       accountId: 'sftp://books@ftp.example.com:22',
       kind: 'folder',
       siteId: 'public_html',
-      siteName: 'books.example',
+      siteName: 'books.co.za',
       mode: 'static',
       receipt: null,
       replaces: null,
@@ -4412,7 +4412,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
         port: 22,
         username: 'books',
         folder: 'public_html',
-        publicUrl: 'https://books.example',
+        publicUrl: 'https://books.co.za',
         auth: 'password',
         trustedFingerprint: 'SHA256:' + 'k'.repeat(43)
       }
@@ -4441,7 +4441,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await panel.getByRole('radio', { name: 'SFTP' }).click();
     await panel.getByLabel('Port').fill('');
     expect(await panel.locator('input[type="password"]').getAttribute('placeholder')).toBe('Saved: leave empty to keep it');
-    await panel.getByLabel('Website address').fill('https://app.books.example/');
+    await panel.getByLabel('Website address').fill('https://app.books.co.za/');
     // An app folder the connection can't open is never offered to be made, whatever the answer says.
     await panel.getByLabel('App folder', { exact: true }).fill('apps/gone');
     await panel.getByRole('button', { name: 'Test and connect' }).click();
@@ -4457,7 +4457,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await panel.getByTestId('web-server-browser').getByRole('button', { name: 'Close', exact: true }).click();
     await panel.getByLabel('App folder', { exact: true }).fill('apps/books');
     await panel.getByRole('button', { name: 'Test and connect' }).click();
-    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to app.books.example on Web server');
+    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to app.books.co.za on Web server');
     expect(await page.evaluate('window.__calls.filter((c) => c[0] === "setWebServer").map((c) => c[1])')).toEqual([
       {
         mode: 'full',
@@ -4466,7 +4466,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
         username: 'books',
         folder: 'apps/gone',
         appRoot: 'apps/gone',
-        publicUrl: 'https://app.books.example',
+        publicUrl: 'https://app.books.co.za',
         auth: 'password'
       },
       {
@@ -4476,7 +4476,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
         username: 'books',
         folder: 'apps/books',
         appRoot: 'apps/books',
-        publicUrl: 'https://app.books.example',
+        publicUrl: 'https://app.books.co.za',
         auth: 'password'
       }
     ]);
@@ -4504,7 +4504,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await chooseDestination(page, 'Web server');
     const panel = page.getByTestId('web-server-host');
     await panel.getByLabel('Server', { exact: true }).fill('ftp.example.com');
-    await panel.getByLabel('User name').fill('shop@books.example');
+    await panel.getByLabel('User name').fill('shop@books.co.za');
     await panel.locator('input[type="password"]').fill('s3cret-password');
     // The account sees the app's folder as its home: Browse offers it, once cPanel's name for it is given apart.
     await panel.locator('summary', { hasText: 'FTP account limited to the app’s folder?' }).click();
@@ -4513,7 +4513,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await panel.getByRole('button', { name: 'Browse…' }).click();
     await panel.getByRole('button', { name: 'Use the home folder' }).click();
     expect(await panel.getByLabel('App folder', { exact: true }).inputValue()).toBe('.');
-    await panel.getByLabel('Website address').fill('https://books.example/shop/');
+    await panel.getByLabel('Website address').fill('https://books.co.za/shop/');
     const draft = panel.getByTestId('web-server-app-setup-draft');
     await expect
       .poll(() => fields(draft))
@@ -4521,7 +4521,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
         ['Node.js version', '22.17.0 or newer'],
         ['Application mode', 'Production'],
         ['Application root', 'apps/shop'],
-        ['Application URL', 'books.example'],
+        ['Application URL', 'books.co.za'],
         ['Application URL path', 'shop'],
         ['Application startup file', 'app.cjs']
       ]);
@@ -4541,7 +4541,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     );
     await draft.getByRole('button', { name: 'Copy Application URL path' }).click();
     await expect.poll(() => page.evaluate('window.__writes.length')).toBe(1);
-    await panel.getByLabel('Website address').fill('https://books.example/store/');
+    await panel.getByLabel('Website address').fill('https://books.co.za/store/');
     await expect.poll(() => fields(draft)).toContainEqual(['Application URL path', 'store']);
     await page.evaluate('window.__writes[0]()');
     await page.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 50))))');
@@ -4559,7 +4559,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await draft.getByRole('status').allInnerTexts()).toContain('Application root copied.');
     expect(await draft.getByRole('status').allInnerTexts()).not.toContain('Application root couldn’t be copied.');
     await page.evaluate('navigator.clipboard.writeText = async (text) => void (window.__copied = text)');
-    await panel.getByLabel('Website address').fill('https://books.example/shop/');
+    await panel.getByLabel('Website address').fill('https://books.co.za/shop/');
     // A server found over SFTP to run no Node.js apps: said in plain words in place of the step, while the form names
     // that account, and nowhere else.
     await panel.getByRole('radio', { name: 'SFTP', exact: true }).click();
@@ -4579,14 +4579,14 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await panel.getByTestId('web-server-app-setup-draft').count()).toBe(1);
     await panel.getByLabel('Port', { exact: true }).fill('');
     await expect.poll(() => panel.getByTestId('web-server-app-unavailable').count()).toBe(1);
-    await panel.getByLabel('User name').fill('shop@books.example');
+    await panel.getByLabel('User name').fill('shop@books.co.za');
     await expect.poll(() => panel.getByTestId('web-server-app-setup-draft').count()).toBe(1);
     expect(await panel.innerText()).not.toContain('it has no Setup Node.js App');
     // Saved for that account where a test can't tell what it runs: still said, once the form is opened again.
     await panel.getByLabel('User name').fill('nonode');
     await page.evaluate('window.__setAnswer = null');
     await panel.getByRole('button', { name: 'Test and connect' }).click();
-    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to books.example/shop on Web server');
+    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to books.co.za/shop on Web server');
     // The web server's form again: from the card, unless the destinations are still open.
     const reopen = async () => {
       const where = page.getByTestId('publish-target').getByRole('button', { name: 'Change where it publishes', exact: true });
@@ -4634,7 +4634,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       port: 21,
       username: 'books',
       folder: 'apps/books',
-      publicUrl: 'https://books.example',
+      publicUrl: 'https://books.co.za',
       auth: 'password',
       trustedFingerprint: null
     };
@@ -4646,7 +4646,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       ]
     };
     const receipt = {
-      url: 'https://books.example/',
+      url: 'https://books.co.za/',
       revision: 1,
       publishedAt: '2026-12-03T00:00:00.000Z',
       deployId: 'ws_0123456789abcdef',
@@ -4662,7 +4662,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       accountId: 'ftps://books@ftp.example.com:21',
       kind: 'app',
       siteId: 'apps/books',
-      siteName: 'books.example',
+      siteName: 'books.co.za',
       mode: 'full',
       receipt,
       replaces: null,
@@ -4679,7 +4679,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     const values = card.getByTestId('web-server-app-values');
     await expect.poll(() => values.getAttribute('open')).toBe('');
     expect(await values.innerText()).toContain('Check the Setup Node.js App step');
-    expect(await values.innerText()).toContain('The last publish found no app answering at https://books.example.');
+    expect(await values.innerText()).toContain('The last publish found no app answering at https://books.co.za.');
     expect(await fields(values)).toEqual(ROOT_APP_FIELDS);
     expect(await publishButton().getAttribute('aria-disabled')).toBe(null);
   });
@@ -4691,7 +4691,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       port: 21,
       username: 'books',
       folder: 'apps/books',
-      publicUrl: 'https://books.example',
+      publicUrl: 'https://books.co.za',
       auth: 'password',
       trustedFingerprint: null
     };
@@ -4702,7 +4702,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       accountId: 'ftps://books@ftp.example.com:21',
       kind: 'app',
       siteId: 'apps/books',
-      siteName: 'books.example',
+      siteName: 'books.co.za',
       mode: 'full',
       receipt: null,
       replaces: null,
@@ -4757,7 +4757,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       port: 22,
       username: 'books',
       folder: 'apps/books',
-      publicUrl: 'https://books.example',
+      publicUrl: 'https://books.co.za',
       auth: 'password',
       trustedFingerprint: was
     };
@@ -4768,7 +4768,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       accountId: 'sftp://books@ftp.example.com:22',
       kind: 'app',
       siteId: 'apps/books',
-      siteName: 'books.example',
+      siteName: 'books.co.za',
       mode: 'full',
       receipt: null,
       replaces: null,
@@ -4804,7 +4804,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       port: 22,
       username: 'books',
       folder: 'apps/books',
-      publicUrl: 'https://books.example',
+      publicUrl: 'https://books.co.za',
       auth: 'password',
       trustedFingerprint: 'SHA256:' + 'k'.repeat(43)
     };
@@ -4815,7 +4815,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       accountId: 'sftp://books@ftp.example.com:22',
       kind: 'app',
       siteId: 'apps/books',
-      siteName: 'books.example',
+      siteName: 'books.co.za',
       mode: 'full',
       receipt: null,
       replaces: null,
@@ -4869,7 +4869,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await expect.poll(() => panel.getByTestId('web-server-browser').innerText()).toContain('No folders here.');
     await panel.getByLabel('Port').fill('21');
     await panel.getByLabel('Folder', { exact: true }).fill('public_html');
-    await panel.getByLabel('Website address').fill('https://books.example/');
+    await panel.getByLabel('Website address').fill('https://books.co.za/');
     await panel.getByRole('button', { name: 'Test and connect' }).click();
     await expect.poll(() => page.evaluate('window.__calls.filter((c) => c[0] === "setWebServer").length')).toBe(1);
     expect(await page.evaluate('window.__calls.find((c) => c[0] === "setWebServer")[1]')).not.toHaveProperty('trustedFingerprint');
@@ -4883,7 +4883,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       accountId: 'sftp://books@ftp.example.com:22',
       kind: 'folder',
       siteId: 'public_html',
-      siteName: 'books.example',
+      siteName: 'books.co.za',
       mode: 'static',
       receipt: null,
       replaces: null,
@@ -4893,13 +4893,13 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
         port: 22,
         username: 'books',
         folder: 'public_html',
-        publicUrl: 'https://books.example',
+        publicUrl: 'https://books.co.za',
         auth: 'password',
         trustedFingerprint: null
       }
     };
     await open({ setup: `window.__binding = ${JSON.stringify(binding)}; window.__trustHold = true;` });
-    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to books.example on Web server');
+    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to books.co.za on Web server');
     await publishButton().click();
     await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
     const fingerprint = 'SHA256:' + 'k'.repeat(43);
@@ -5439,6 +5439,50 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await builtWith()).toEqual([null]);
     expect(await lastPublish()).toMatchObject({ publicUrl: '' });
   });
+
+  for (const saved of ['https://example.com', 'https://books.co.za'])
+    it(`sends a web server folder saved at a placeholder address to Website address, offering nothing that can’t publish, with ${saved} as the Public URL (#4728)`, async () => {
+      const folder = {
+        id: 'hb_5e5e5e5e5e5e5e5e5e5e5e5e',
+        connectionId: 'hc_5e5e5e5e5e5e5e5e5e5e5e5e',
+        provider: 'web-server',
+        accountId: 'sftp://books@ftp.example.com:22',
+        kind: 'folder',
+        siteId: 'public_html',
+        siteName: 'example.com',
+        mode: 'static',
+        receipt: null,
+        replaces: null,
+        server: {
+          protocol: 'sftp',
+          host: 'ftp.example.com',
+          port: 22,
+          username: 'books',
+          folder: 'public_html',
+          publicUrl: 'https://example.com',
+          auth: 'password',
+          trustedFingerprint: null
+        }
+      };
+      await open({
+        state: blank(saved),
+        setup: `window.__webServerTargets = { folder: { modes: ['static'], env: false, domains: false } }; window.__binding = ${JSON.stringify(folder)}; window.__live = 'https://example.com';`
+      });
+      await publishWhenReady();
+      const note = page.getByTestId('publish-change-address');
+      await note.waitFor();
+      expect(await note.innerText()).toContain('example.com is a placeholder address that is nobody’s website');
+      expect(await page.getByTestId('publish-ask-url').count()).toBe(0);
+      expect(await note.getByRole('button').allInnerTexts()).toEqual(['Change Website address']);
+      await note.getByRole('button', { name: 'Change Website address' }).click();
+      const address = page.getByTestId('publish-host').getByLabel('Website address');
+      await expect.poll(() => address.evaluate((el) => el === document.activeElement)).toBe(true);
+      expect(await address.inputValue()).toBe('https://example.com');
+      expect(await page.getByTestId('publish-host').getByRole('alert').innerText()).toContain('example.com is a placeholder address');
+      expect(await note.count()).toBe(0);
+      expect(await applied()).toEqual([]);
+      expect(await publishes()).toBe(0);
+    });
 
   it('changes and publishes nothing when called off while the host is asked for the address (#2641)', async () => {
     await open({ state: unset() });
@@ -6324,7 +6368,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       accountId: 'sftp://books@ftp.example.com:22',
       kind: 'app',
       siteId: 'apps/books',
-      siteName: 'books.example',
+      siteName: 'books.co.za',
       mode: 'full',
       receipt: null,
       replaces: null,
@@ -6334,7 +6378,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
         port: 22,
         username: 'books',
         folder: 'apps/books',
-        publicUrl: 'https://books.example',
+        publicUrl: 'https://books.co.za',
         auth: 'password',
         trustedFingerprint: 'SHA256:' + 'k'.repeat(43)
       },

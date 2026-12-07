@@ -14,11 +14,11 @@ import { WEB_SERVER_STARTUP_FILE, webServerNodeReport, type WebServerExistingApp
 /** The connection to a web server, and the folder a target of it has. */
 export const webServer = (over: Partial<WebServerFolder> = {}): WebServerFolder => ({
   protocol: 'sftp',
-  host: 'ftp.books.example',
+  host: 'ftp.books.co.za',
   port: 22,
   username: 'books',
   folder: 'apps/books',
-  publicUrl: 'https://books.example',
+  publicUrl: 'https://books.co.za',
   auth: 'password',
   trustedFingerprint: `SHA256:${'A'.repeat(43)}`,
   ...over
@@ -41,16 +41,16 @@ export const webServerAppBinding = (over: Partial<WebServerFolder> = {}, app: Pa
 };
 
 /** An app mounted under a path of its domain, reached over SFTP: the app EXISTING_APPS has at `apps/shop`. */
-export const SUBPATH_APP_BINDING: HostingBinding = webServerAppBinding({ folder: 'apps/shop', publicUrl: 'https://books.example/shop' }, { root: 'apps/shop' }, 'c');
+export const SUBPATH_APP_BINDING: HostingBinding = webServerAppBinding({ folder: 'apps/shop', publicUrl: 'https://books.co.za/shop' }, { root: 'apps/shop' }, 'c');
 /** That same app reached by an FTP account jailed to its folder, which sees it as `/`. */
-export const JAILED_APP_BINDING: HostingBinding = webServerAppBinding({ protocol: 'ftps', port: 21, username: 'shop@books.example', folder: '/', publicUrl: 'https://books.example/shop', trustedFingerprint: null }, { root: 'apps/shop' }, 'd');
+export const JAILED_APP_BINDING: HostingBinding = webServerAppBinding({ protocol: 'ftps', port: 21, username: 'shop@books.co.za', folder: '/', publicUrl: 'https://books.co.za/shop', trustedFingerprint: null }, { root: 'apps/shop' }, 'd');
 
 export const nodeVersion = (name: string, full: string | null = null, enabled = true): WebServerNodeVersion => ({ name, full, enabled });
 
 export const EXISTING_APPS: WebServerExistingApp[] = [
-  { root: 'apps/books', domain: 'books.example', path: '', version: '22', startupFile: 'app.cjs', mode: 'production', running: true },
-  { root: 'apps/shop', domain: 'books.example', path: 'shop', version: '22', startupFile: 'app.cjs', mode: 'production', running: true },
-  { root: 'old-api', domain: 'api.books.example', path: 'v1', version: '18', startupFile: 'server.mjs', mode: 'development', running: false }
+  { root: 'apps/books', domain: 'books.co.za', path: '', version: '22', startupFile: 'app.cjs', mode: 'production', running: true },
+  { root: 'apps/shop', domain: 'books.co.za', path: 'shop', version: '22', startupFile: 'app.cjs', mode: 'production', running: true },
+  { root: 'old-api', domain: 'api.books.co.za', path: 'v1', version: '18', startupFile: 'server.mjs', mode: 'development', running: false }
 ];
 
 /** A cPanel server where commands run and CloudLinux's Node.js selector is there, with `over` in place of what it found. */

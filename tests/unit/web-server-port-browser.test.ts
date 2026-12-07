@@ -19,13 +19,13 @@ const ENTRY = [
   "import { createRoot } from 'react-dom/client';",
   "import { flushSync } from 'react-dom';",
   `import { WebServerPanel } from ${src('renderer/src/panels/WebServerPanel')};`,
-  "window.panel = (binding) => flushSync(() => createRoot(document.getElementById('root')).render(h(WebServerPanel, { binding, bindings: { static: binding, full: null }, mode: 'static', disabled: false, refresh: async () => {}, hold: () => () => {}, setWorking: () => {} })));"
+  "window.panel = (binding, extra) => flushSync(() => createRoot(document.getElementById('root')).render(h(WebServerPanel, { binding, bindings: { static: binding, full: null }, mode: 'static', disabled: false, refresh: async () => {}, hold: () => () => {}, setWorking: () => {}, ...extra })));"
 ].join('\n');
 
 const BRIDGE = `
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(path ? path + '.' + key : key)),
-    apply: () => (path === 'on' ? () => {} : Promise.resolve(undefined))
+    apply: () => ((window.__calls ||= []).push(path), path === 'on' ? () => {} : Promise.resolve(undefined))
   });
   window.builder = any('');
 `;
@@ -188,5 +188,76 @@ describe.skipIf(!browserInstalled)('the web server form’s Port follows the pro
     expect(await page.locator('textarea').getAttribute('placeholder')).toBe('Saved: leave empty to keep it');
     await page.getByRole('radio', { name: 'Password', exact: true }).click();
     expect(await page.locator('input[type="password"]').getAttribute('placeholder')).toBe('');
+  });
+});
+
+describe.skipIf(!browserInstalled)('the web server form refuses a stand-in Website address (#4728)', { timeout: 30_000 }, () => {
+  let browser: Browser;
+  let script: string;
+  let page: Page;
+  let errors: string[];
+
+  beforeAll(async () => {
+    [script, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
+  }, 120_000);
+  afterAll(async () => {
+    await browser?.close();
+  }, 60_000);
+  beforeEach(async () => {
+    page = await browser.newPage();
+    page.setDefaultTimeout(5_000);
+    errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.route(`${SITE}/**`, (route) =>
+      new URL(route.request().url()).pathname === '/app.js'
+        ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script></body>`
+          })
+    );
+    await page.goto(`${SITE}/`);
+  });
+  afterEach(async () => {
+    await page?.close();
+    expect(errors).toEqual([]);
+  });
+
+  const render = (server: Partial<WebServerFolder>, extra: Record<string, unknown> = {}) =>
+    page.evaluate(([b, x]) => (globalThis as unknown as { panel(b: unknown, x: unknown): void }).panel(b, x), [
+      binding({ publicUrl: 'https://books.co.za', ...server }),
+      extra
+    ] as const);
+  const calls = () =>
+    page.evaluate(() => ((globalThis as unknown as { __calls?: string[] }).__calls ?? []).filter((c) => c.includes('hosting')));
+  const address = () => page.getByLabel('Website address', { exact: true });
+  const problem = () => page.locator('[id$="-url-problem"]');
+
+  it('says why under Website address, focuses it, and asks the server nothing', async () => {
+    for (const [url, said] of [
+      ['https://example.com', 'example.com is a placeholder address that is nobody’s website'],
+      ['https://studio.test/', 'studio.test is a placeholder address'],
+      ['https://books.invalid', 'books.invalid is a placeholder address'],
+      ['https://localhost', 'localhost is this computer']
+    ] as const) {
+      await render({});
+      await page.getByRole('button', { name: 'Change', exact: true }).click();
+      await address().fill(url);
+      await page.getByRole('button', { name: 'Save changes', exact: true }).click();
+      await expect.poll(() => problem().innerText()).toContain(said);
+      expect(await problem().innerText()).toContain('Enter the address visitors reach the folder at');
+      expect(await address().getAttribute('aria-invalid')).toBe('true');
+      await expect.poll(() => address().evaluate((el) => el === document.activeElement)).toBe(true);
+      expect(await calls()).toEqual([]);
+    }
+    // Its own hint names no address that would be refused.
+    expect(await address().getAttribute('placeholder')).toBe('https://www.yourbusiness.com');
+  });
+
+  it('opens on Website address when Publish asks for it, saying why a saved stand-in can’t be published', async () => {
+    await render({ publicUrl: 'https://example.com' }, { changeAddress: 1 });
+    await expect.poll(() => address().evaluate((el) => el === document.activeElement)).toBe(true);
+    expect(await address().inputValue()).toBe('https://example.com');
+    expect(await problem().innerText()).toContain('example.com is a placeholder address that is nobody’s website');
   });
 });

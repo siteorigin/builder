@@ -124,7 +124,7 @@ const holds = (dir: string, needle: string) => filesIn(dir).filter((f) => readFi
 async function site(opts: { url?: string; name?: string } = {}) {
   const dir = temp('project');
   const state = createStarterState('business', opts.name ?? 'Bookshop', false);
-  state.site.baseUrl = opts.url ?? 'https://books.example';
+  state.site.baseUrl = opts.url ?? 'https://books.co.za';
   await (await ProjectSession.create(dir, state)).close();
   const c = new Controller(() => null);
   const sent: unknown[] = [];
@@ -145,7 +145,7 @@ async function site(opts: { url?: string; name?: string } = {}) {
     port: host.port,
     username: host.username,
     folder: 'public_html',
-    publicUrl: 'https://books.example',
+    publicUrl: 'https://books.co.za',
     auth: 'password',
     password: PASSWORD,
     ...extra
@@ -188,7 +188,7 @@ describe('publishing to the author’s own web server', () => {
       code: 'invalid'
     });
     expect(await c.hostingSetWebServer(at.request({ folder: 'public_html/../etc' }))).toMatchObject({ ok: false, code: 'invalid' });
-    expect(await c.hostingSetWebServer(at.request({ publicUrl: 'http://books.example' }))).toMatchObject({ ok: false, code: 'invalid' });
+    expect(await c.hostingSetWebServer(at.request({ publicUrl: 'http://books.co.za' }))).toMatchObject({ ok: false, code: 'invalid' });
     expect(await c.hostingSetWebServer(at.request({ password: '' }))).toMatchObject({ ok: false, code: 'invalid' });
     // A cloud host's way of choosing a target never takes a web server folder.
     expect(
@@ -203,7 +203,7 @@ describe('publishing to the author’s own web server', () => {
     ).toMatchObject({ ok: false, code: 'invalid' });
 
     // Test and connect: the host key is new, so it is shown to accept before the password is sent, and nothing is saved.
-    const asked = await c.hostingSetWebServer(at.request({ publicUrl: 'https://Books.example/' }));
+    const asked = await c.hostingSetWebServer(at.request({ publicUrl: 'https://Books.co.za/' }));
     expect(asked).toMatchObject({
       ok: false,
       code: 'untrusted-server',
@@ -215,7 +215,7 @@ describe('publishing to the author’s own web server', () => {
     expect(await c.hostingBinding('static')).toMatchObject({ ok: true, binding: null });
     expect(await c.webServerCredentials.values()).toEqual([]);
     // Accepted: it signs in, puts a file in the folder and deletes it again, then saves with the identity.
-    const set = await c.hostingSetWebServer(at.request({ publicUrl: 'https://Books.example/', trustedFingerprint: host.fingerprint }));
+    const set = await c.hostingSetWebServer(at.request({ publicUrl: 'https://Books.co.za/', trustedFingerprint: host.fingerprint }));
     expect(set).toMatchObject({
       ok: true,
       existingSite: false,
@@ -224,14 +224,14 @@ describe('publishing to the author’s own web server', () => {
         kind: 'folder',
         mode: 'static',
         siteId: 'public_html',
-        siteName: 'books.example',
+        siteName: 'books.co.za',
         receipt: null,
         server: {
           protocol: 'sftp',
           host: '127.0.0.1',
           port: host.port,
           folder: 'public_html',
-          publicUrl: 'https://books.example',
+          publicUrl: 'https://books.co.za',
           auth: 'password',
           trustedFingerprint: host.fingerprint
         }
@@ -266,7 +266,7 @@ describe('publishing to the author’s own web server', () => {
     expect(first).toMatchObject({
       ok: true,
       firstPublish: true,
-      receipt: { url: 'https://books.example/', kind: 'folder', mode: 'static' }
+      receipt: { url: 'https://books.co.za/', kind: 'folder', mode: 'static' }
     });
     if (!first.ok) throw new Error(first.message);
     expect(first.backup).toBeUndefined();
@@ -280,9 +280,9 @@ describe('publishing to the author’s own web server', () => {
     // The receipt is kept with the target, and the address is the Public URL the author gave.
     expect(await c.hostingBinding('static')).toMatchObject({
       ok: true,
-      binding: { id: set.binding.id, receipt: { url: 'https://books.example/', deployId: first.receipt.deployId } }
+      binding: { id: set.binding.id, receipt: { url: 'https://books.co.za/', deployId: first.receipt.deployId } }
     });
-    expect(await c.hostingProductionUrl()).toEqual({ ok: true, url: 'https://books.example/' });
+    expect(await c.hostingProductionUrl()).toEqual({ ok: true, url: 'https://books.co.za/' });
     // A web server has no deployments to look at.
     expect(await c.hostingCheckLive(set.binding.id)).toMatchObject({ ok: false, code: 'unavailable' });
 
@@ -291,7 +291,7 @@ describe('publishing to the author’s own web server', () => {
       (await c.apply({ operations: [{ type: 'site.update', name: 'Bookshop, again' }] }, { label: 'Rename' })) as unknown
     ).toMatchObject({ ok: true });
     const again = await publish(c);
-    expect(again).toMatchObject({ ok: true, firstPublish: false, receipt: { url: 'https://books.example/' } });
+    expect(again).toMatchObject({ ok: true, firstPublish: false, receipt: { url: 'https://books.co.za/' } });
     if (!again.ok) throw new Error(again.message);
     expect(again.receipt.deployId).not.toBe(first.receipt.deployId);
     expect(await c.hostingBinding('static')).toMatchObject({ ok: true, binding: { receipt: { deployId: again.receipt.deployId } } });
@@ -349,35 +349,35 @@ describe('publishing to the author’s own web server', () => {
 
     // The Public URL follows the subfolder, as Site details says it.
     expect(
-      await c.apply({ operations: [{ type: 'site.update', baseUrl: 'https://books.example/new' }] }, { label: 'Public URL' })
+      await c.apply({ operations: [{ type: 'site.update', baseUrl: 'https://books.co.za/new' }] }, { label: 'Public URL' })
     ).toMatchObject({ ok: true });
     // A folder that isn't there is refused, unless it is the subfolder the author was asked to choose.
     expect(
       await c.hostingSetWebServer({
-        ...at.request({ folder: 'public_html/new', publicUrl: 'https://books.example/new' }),
+        ...at.request({ folder: 'public_html/new', publicUrl: 'https://books.co.za/new' }),
         password: undefined
       })
     ).toMatchObject({ ok: false, code: 'not-found', canMakeFolder: true });
     expect(existsSync(served('public_html/new'))).toBe(false);
     // Nor is one whose parent isn't there either, which can't be made: nothing is offered.
     const deeper = await c.hostingSetWebServer({
-      ...at.request({ folder: 'public_html/gone/new', publicUrl: 'https://books.example/new' }),
+      ...at.request({ folder: 'public_html/gone/new', publicUrl: 'https://books.co.za/new' }),
       password: undefined
     });
     expect(deeper).toMatchObject({ ok: false, code: 'not-found' });
     expect(deeper).not.toHaveProperty('canMakeFolder');
     const sub = await c.hostingSetWebServer({
-      ...at.request({ folder: 'public_html/new', publicUrl: 'https://books.example/new', makeFolder: true }),
+      ...at.request({ folder: 'public_html/new', publicUrl: 'https://books.co.za/new', makeFolder: true }),
       password: undefined
     });
     expect(statSync(served('public_html/new')).isDirectory()).toBe(true);
     expect(sub).toMatchObject({
       ok: true,
-      binding: { siteId: 'public_html/new', siteName: 'books.example/new', server: { trustedFingerprint: host.fingerprint } }
+      binding: { siteId: 'public_html/new', siteName: 'books.co.za/new', server: { trustedFingerprint: host.fingerprint } }
     });
     if (!sub.ok || !sub.binding) throw new Error('not bound');
     expect(sub.binding.id).not.toBe(was.id);
-    expect(await publish(c)).toMatchObject({ ok: true, receipt: { url: 'https://books.example/new' } });
+    expect(await publish(c)).toMatchObject({ ok: true, receipt: { url: 'https://books.co.za/new' } });
     expect(filesIn(served('public_html/new'))).toEqual(expect.arrayContaining(['index.html', '.htaccess']));
     expect(readFileSync(join(served('public_html/new'), '.htaccess'), 'utf8')).toContain('ErrorDocument 404 /new/404.html');
     expect(readFileSync(join(served(), 'index.php'), 'utf8')).toBe('<?php // WordPress');
@@ -386,7 +386,7 @@ describe('publishing to the author’s own web server', () => {
   });
 
   it('stops before connecting when the site’s Public URL is not where the folder is reached, or the site has none', async () => {
-    for (const url of ['https://elsewhere.example', '']) {
+    for (const url of ['https://elsewhere.co.za', '']) {
       const at = await site({ url });
       const { c, host } = at;
       expect(await saved(at)).toMatchObject({ ok: true });
@@ -395,9 +395,52 @@ describe('publishing to the author’s own web server', () => {
       expect(r).toMatchObject({ ok: false, code: 'invalid' });
       if (r.ok) throw new Error('published');
       if (url) expect(r.message).toContain(url);
-      expect(r.message).toContain('https://books.example');
+      expect(r.message).toContain('https://books.co.za');
       expect(host.signIns).toHaveLength(signedIn);
     }
+  });
+
+  it('refuses a placeholder, test or local Website address before connecting, for a folder and an app (#4728)', async () => {
+    const at = await site();
+    const { c, host } = at;
+    for (const url of [
+      'https://example.com',
+      'https://www.example.org/shop',
+      'https://studio.test',
+      'https://books.invalid',
+      'https://localhost'
+    ]) {
+      const r = await c.hostingSetWebServer(at.request({ publicUrl: url }));
+      expect(r).toMatchObject({ ok: false, code: 'invalid' });
+      if (r.ok) throw new Error('saved');
+      expect(r.message).toMatch(/placeholder address that is nobody’s website|is this computer/);
+      expect(r.message).toContain('Enter the address visitors reach the folder at');
+    }
+    const app = await c.hostingSetWebServer(
+      at.request({ mode: 'full', folder: 'apps/books', appRoot: 'apps/books', publicUrl: 'https://example.com' })
+    );
+    expect(app).toMatchObject({ ok: false, code: 'invalid', message: expect.stringContaining('reach the app at') });
+    expect(host.signIns).toHaveLength(0);
+    expect((await c.hostingBinding('static')).binding ?? null).toBeNull();
+  });
+
+  it('publishes nothing to a folder saved at a placeholder address, even with the same Public URL, naming Website address (#4728)', async () => {
+    const at = await site({ url: 'https://example.com' });
+    const { c, dir, host } = at;
+    const binding = await trusted(at);
+    const owner = { projectId: c.snapshot()!.state.manifest.projectId, dir: canonicalDir(dir) };
+    await writeDeployBinding(dir, owner, {
+      ...binding,
+      siteName: 'example.com',
+      server: { ...binding.server!, publicUrl: 'https://example.com' }
+    });
+    const signedIn = host.signIns.length;
+    const r = await publish(c);
+    expect(r).toMatchObject({ ok: false, code: 'invalid' });
+    if (r.ok) throw new Error('published');
+    expect(r.message).toContain('example.com is a placeholder address that is nobody’s website');
+    expect(r.message).toContain('Website address');
+    expect(host.signIns).toHaveLength(signedIn);
   });
 
   it('accepts a server identity only for the server it was shown for, and asks again on another one', async () => {
@@ -586,7 +629,7 @@ describe('publishing to the author’s own web server', () => {
     const back = await c.hostingSetWebServer(at.request({ password: undefined, trustedFingerprint: host.fingerprint }));
     expect(back).toMatchObject({
       ok: true,
-      binding: { id: was.id, receipt: { url: 'https://books.example/' }, server: { protocol: 'sftp', port: host.port } }
+      binding: { id: was.id, receipt: { url: 'https://books.co.za/' }, server: { protocol: 'sftp', port: host.port } }
     });
     expect(await publish(c)).toMatchObject({ ok: true, firstPublish: false });
     // Another user name on the server is not the account the password was kept for: it isn't sent there.
@@ -833,7 +876,7 @@ describe('browsing the folders on the author’s own web server (#2660)', () => 
     // Saved with the identity accepted while browsing: the first publish asks nothing more.
     const set = await c.hostingSetWebServer(at.request({ trustedFingerprint: host.fingerprint }));
     expect(set).toMatchObject({ ok: true, binding: { server: { trustedFingerprint: host.fingerprint } } });
-    expect(await publish(c)).toMatchObject({ ok: true, receipt: { url: 'https://books.example/' } });
+    expect(await publish(c)).toMatchObject({ ok: true, receipt: { url: 'https://books.co.za/' } });
     expect(filesIn(at.served())).toEqual(expect.arrayContaining(['index.html', '.htaccess']));
   });
 
@@ -1066,7 +1109,7 @@ describe('publishing a site with a server to a Node.js app on the author’s own
         mode: 'full',
         folder: APP,
         appRoot: APP,
-        publicUrl: 'https://books.example',
+        publicUrl: 'https://books.co.za',
         trustedFingerprint: at.host.fingerprint,
         ...extra
       });
@@ -1099,7 +1142,7 @@ describe('publishing a site with a server to a Node.js app on the author’s own
     });
     const folder = await trusted(at);
     // Not an address cPanel's Setup Node.js App gives, nor an app's folder without its root.
-    expect(await c.hostingSetWebServer(at.app({ publicUrl: 'https://books.example:3000' }))).toMatchObject({ ok: false, code: 'invalid' });
+    expect(await c.hostingSetWebServer(at.app({ publicUrl: 'https://books.co.za:3000' }))).toMatchObject({ ok: false, code: 'invalid' });
     expect(await c.hostingSetWebServer(at.app({ appRoot: undefined }))).toMatchObject({ ok: false, code: 'invalid' });
     // Never made: cPanel makes the app's folder with the app.
     expect(await c.hostingSetWebServer(at.app({ folder: 'apps/gone', appRoot: 'apps/gone', makeFolder: true }))).toMatchObject({
@@ -1127,7 +1170,7 @@ describe('publishing a site with a server to a Node.js app on the author’s own
         mode: 'full',
         siteId: APP,
         app: { root: APP, startupFile: WEB_SERVER_STARTUP_FILE, minNode: NODE_SERVER_MIN_VERSION },
-        server: { folder: APP, publicUrl: 'https://books.example', trustedFingerprint: host.fingerprint }
+        server: { folder: APP, publicUrl: 'https://books.co.za', trustedFingerprint: host.fingerprint }
       }
     });
     expect(await c.hostingBinding('static')).toMatchObject({ ok: true, binding: { id: folder.id, kind: 'folder', siteId: 'public_html' } });
@@ -1147,7 +1190,7 @@ describe('publishing a site with a server to a Node.js app on the author’s own
     expect(r).toMatchObject({
       ok: true,
       firstPublish: true,
-      receipt: { url: 'https://books.example/', kind: 'app', mode: 'full', smoke: { status: 'passed' } }
+      receipt: { url: 'https://books.co.za/', kind: 'app', mode: 'full', smoke: { status: 'passed' } }
     });
     if (!r.ok) throw new Error(r.message);
     expect(builder.calls.map((b) => b.provider)).toEqual(['web-server']);
@@ -1184,7 +1227,7 @@ describe('publishing a site with a server to a Node.js app on the author’s own
       .filter((rq) => rq.includes(`/${APP}/.siteorigin-publish.json`) || rq.includes(`/${APP}/${NODE_APP_RESTART_FILE}`))
       .map((rq) => rq.replace(/ \/.*\//, ' '));
     expect(order.lastIndexOf(`OPEN w ${NODE_APP_RESTART_FILE.split('/').pop()}`)).toBe(order.length - 1);
-    expect(live.calls[0].url).toBe('https://books.example/');
+    expect(live.calls[0].url).toBe('https://books.co.za/');
     expect(at.restartedAtCheck.length).toBeGreaterThan(0);
     expect(at.restartedAtCheck.every(Boolean)).toBe(true);
     expect(await c.hostingBinding('full')).toMatchObject({
@@ -1547,7 +1590,7 @@ describe('publishing a site with a server to a Node.js app on the author’s own
         mode: 'full',
         folder: APP,
         appRoot: APP,
-        publicUrl: 'https://books.example',
+        publicUrl: 'https://books.co.za',
         trustedFingerprint: at.host.fingerprint,
         password: undefined,
         ...extra
@@ -1572,10 +1615,10 @@ describe('publishing a site with a server to a Node.js app on the author’s own
     expect(r).toMatchObject({
       ok: true,
       firstPublish: true,
-      receipt: { url: 'https://books.example/', kind: 'app', smoke: { status: 'passed' } }
+      receipt: { url: 'https://books.co.za/', kind: 'app', smoke: { status: 'passed' } }
     });
     expect(selector.changes()).toEqual([
-      `cloudlinux-selector create --json --interpreter nodejs --app-root='${APP}' --domain='books.example' --app-uri='' --version='24' --app-mode='production' --startup-file='${WEB_SERVER_STARTUP_FILE}'`,
+      `cloudlinux-selector create --json --interpreter nodejs --app-root='${APP}' --domain='books.co.za' --app-uri='' --version='24' --app-mode='production' --startup-file='${WEB_SERVER_STARTUP_FILE}'`,
       `cloudlinux-selector restart --json --interpreter nodejs --app-root='${APP}'`
     ]);
     expect(filesIn(root)).toEqual(
@@ -1592,7 +1635,7 @@ describe('publishing a site with a server to a Node.js app on the author’s own
 
   it('asks before changing an app in the folder that isn’t this project’s, for the app as the author was shown it (#3341)', async () => {
     const theirs = {
-      domain: 'books.example',
+      domain: 'books.co.za',
       uri: '',
       version: '20.19.0',
       startup: 'server.js',
@@ -1608,7 +1651,7 @@ describe('publishing a site with a server to a Node.js app on the author’s own
     expect(asked).toMatchObject({
       ok: false,
       code: 'existing-site',
-      message: expect.stringContaining('(Node.js 20.19.0, starting from server.js, at books.example, production)')
+      message: expect.stringContaining('(Node.js 20.19.0, starting from server.js, at books.co.za, production)')
     });
     expect(builder.calls).toEqual([]);
     expect(selector.changes()).toEqual([]);
@@ -1763,13 +1806,13 @@ describe('publishing a site with a server to a Node.js app on the author’s own
 
   it('never takes over another app at the app’s address, saying what is there (#3341)', async () => {
     const at = await selectorSite({
-      'apps/old': { domain: 'books.example', uri: '', version: '22.18.0', startup: 'server.js', mode: 'production', status: 'started' }
+      'apps/old': { domain: 'books.co.za', uri: '', version: '22.18.0', startup: 'server.js', mode: 'production', status: 'started' }
     });
     const refused = await at.c.hostingSetWebServer(at.app());
     expect(refused).toMatchObject({
       ok: false,
       code: 'invalid',
-      message: expect.stringMatching(/^books\.example is already the address of another app on the server, in the folder apps\/old /)
+      message: expect.stringMatching(/^books\.co\.za is already the address of another app on the server, in the folder apps\/old /)
     });
     expect(at.selector.changes()).toEqual([]);
   });
@@ -1804,7 +1847,7 @@ describe('publishing a site with a server to a Node.js app on the author’s own
     expect(host.requests.length).toBe(asked);
 
     // Said for another app (the values shown for another port, address or folder), or another target: not taken.
-    for (const shown of [{ port: host.port + 1 }, { publicUrl: 'https://books.example/shop' }, { folder: 'apps/other' }])
+    for (const shown of [{ port: host.port + 1 }, { publicUrl: 'https://books.co.za/shop' }, { folder: 'apps/other' }])
       expect(
         await c.hostingConfirmWebServerApp(
           saved.binding.id,

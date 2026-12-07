@@ -52,7 +52,7 @@ export const SELECTOR_WITH_APPS = JSON.stringify(
         name_modifier: '',
         status: 'enabled',
         base_dir: '/opt/alt/alt-nodejs18',
-        users: { books: { homedir: '/home/books', applications: { 'old-api': app('api.books.example', 'v1/', 'development', 'server.mjs', 'stopped', { API_KEY: APP_SECRETS[0] }) } } }
+        users: { books: { homedir: '/home/books', applications: { 'old-api': app('api.books.co.za', 'v1/', 'development', 'server.mjs', 'stopped', { API_KEY: APP_SECRETS[0] }) } } }
       },
       '22.18.0': {
         name_modifier: '',
@@ -62,8 +62,8 @@ export const SELECTOR_WITH_APPS = JSON.stringify(
           books: {
             homedir: '/home/books',
             applications: {
-              '/home/books/apps/books': app('books.example', '', 'production', 'app.cjs', 'started', { DATABASE_URL: APP_SECRETS[1] }),
-              'apps/shop': app('books.example', '/shop', 'production', 'app.cjs', 'started', {})
+              '/home/books/apps/books': app('books.co.za', '', 'production', 'app.cjs', 'started', { DATABASE_URL: APP_SECRETS[1] }),
+              'apps/shop': app('books.co.za', '/shop', 'production', 'app.cjs', 'started', {})
             }
           },
           neighbour: { homedir: '/home/books', applications: { 'apps/private': app('neighbour.example', '', 'production', 'app.js', 'started', { TOKEN: 'neighbour-token' }) } }
