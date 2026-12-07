@@ -540,6 +540,21 @@ export function Canvas() {
   // The grip on the selection's outline (#4074) is offered as the toolbar's is (see gripOffered).
   const structure = useStore(structureOffered);
   const layerSet = useStore((s) => s.layerSet);
+  // The spacing handles' targets as last drawn, from the overlay's origin: SpacingHandles places them round each other
+  // along their edges, and the grip on the selection's outline keeps off them (with a few pixels' room for a target
+  // larger than its box). Read after each render, and kept while one is dragged.
+  const overlayClipRef = useRef<HTMLDivElement>(null);
+  const [handleBoxes, setHandleBoxes] = useState<AddBox[]>([]);
+  useLayoutEffect(() => {
+    const clip = overlayClipRef.current;
+    if (!clip || dragging) return;
+    const o = clip.getBoundingClientRect();
+    const next = [...clip.querySelectorAll<HTMLElement>('.ov-space-handle')].map((h) => {
+      const r = h.getBoundingClientRect();
+      return { left: r.left - o.left - 4, top: r.top - o.top - 4, width: r.width + 8, height: r.height + 8 };
+    });
+    setHandleBoxes((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
+  });
   useEffect(() => menu.close(), [offer]); // eslint-disable-line react-hooks/exhaustive-deps
   /** The inline edit the editor started; the preview cannot commit text on its own. */
   /** Inline text edits in progress, with the project and the AI's activity when each began. */
@@ -4629,6 +4644,7 @@ export function Canvas() {
             // height beside it too, where the outline it would stand by is hidden.
             [
               ...selHeaders.map((h) => ({ ...h, left: h.left - MOVE_GRIP, width: h.width + MOVE_GRIP * 2 })),
+              ...handleBoxes,
               ...placedAdds.filter((a) => a.own).map(({ at }) => ({ left: at.left - 16, top: at.top - 16, width: 32, height: 32 }))
             ]
           )
@@ -4740,7 +4756,7 @@ export function Canvas() {
           {/* Before the page in the order Tab takes (#4151), so the selection's toolbar and its Add buttons are reached from
               the canvas without passing through every link on the page. Drawn over it all the same (its z-index). */}
           <div className={`overlay-layer${inkPaged ? ' paged' : ''}`}>
-            <div className="overlay-clip">
+            <div className="overlay-clip" ref={overlayClipRef}>
               {/* The others in a live session, under everything of the editor's own. */}
               {!staleFrame && peerMarks.marks.length > 0 && marksOnFrame() && (
                 <PeerMarks marks={peerMarks.marks} boxes={markBoxes} toBox={toBox} width={frameW} height={frameH * z} />

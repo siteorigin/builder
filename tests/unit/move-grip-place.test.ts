@@ -67,6 +67,17 @@ describe('the grip on the selection’s outline', () => {
     const b = { left: 0, top: 300, width: 1280, height: 60 };
     expect(placeMoveGrip(b, narrow)).toEqual({ left: 300, top: 300 - S, side: 'above' });
     expect(placeMoveGrip(b, narrow, true)).toEqual({ left: 900 - S, top: 300 - S, side: 'above' });
+    // Scrolled so the edge in view starts at the middle of its top edge, where its margin and padding handles are: just
+    // past them.
+    const mid = { left: 628, top: 0, right: 1228, bottom: 800 };
+    expect(placeMoveGrip(b, mid)).toEqual({ left: 656, top: 300 - S, side: 'above' });
+    expect(placeMoveGrip(b, { ...mid, left: 52, right: 652 }, true)).toEqual({ left: 600, top: 300 - S, side: 'above' });
+    // Hanging inside, it never runs past the foot of the box: a box whose foot is just in view goes under it.
+    expect(placeMoveGrip({ left: 0, top: 100, width: 1000, height: 100 }, { ...view, top: 190 })).toEqual({
+      left: 0,
+      top: 200,
+      side: 'below'
+    });
     // A box below what the canvas shows has none, though the frame runs on under it.
     expect(placeMoveGrip({ left: 100, top: 610, width: 100, height: 60 }, { ...view, bottom: 600 })).toBeNull();
   });
@@ -91,7 +102,10 @@ describe('the grip on the selection’s outline', () => {
     // An inside + hung off the leading top corner of a box with no room elsewhere (see placeAdd).
     const b = { left: 100, top: 300, width: 400, height: 60 };
     const add = { left: 100 - 16, top: 300 - 30, width: 32, height: 32 };
-    expect(placeMoveGrip(b, view, false, [add])).toEqual({ left: 500, top: 300 - S, side: 'corner' });
+    expect(placeMoveGrip(b, view, false, [add])).toEqual({ left: 316, top: 300 - S, side: 'above' });
+    // With the whole top edge taken, under the bottom edge.
+    const edge = { left: 0, top: 260, width: 1000, height: 40 };
+    expect(placeMoveGrip(b, view, false, [edge, add])).toEqual({ left: 100, top: 300 + 60, side: 'below' });
     // One beside it at the same height, not over it, leaves it on the top edge.
     expect(placeMoveGrip(b, view, false, [{ ...add, left: 130 }])).toEqual({ left: 100, top: 300 - S, side: 'above' });
   });

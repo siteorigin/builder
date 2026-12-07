@@ -946,7 +946,7 @@
   @media (forced-colors: active) {
     .ov-move-grip,
     .ov-move-grip:hover {
-      border: 1px solid CanvasText;
+      outline: 1px solid CanvasText;
       background: SelectedItem;
       color: SelectedItemText;
     }

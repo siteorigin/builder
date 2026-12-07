@@ -37,6 +37,19 @@ export interface ReorderContext {
   commitMove: (op: NodeMove, label: string, revision: number, itemPath?: string[]) => ReturnType<typeof commitOps>;
 }
 
+/** The press whose siblings are being measured, which holds the page's pointer (see html.insert-dragging) until it is
+ *  let go or its drag starts: a press meanwhile takes it over, and only the holder lets it go. */
+let shield: object | null = null;
+const shieldOn = (holder: object) => {
+  shield = holder;
+  document.documentElement.classList.add('insert-dragging');
+};
+const shieldOff = (holder: object) => {
+  if (shield !== holder) return;
+  shield = null;
+  document.documentElement.classList.remove('insert-dragging');
+};
+
 /** Drag a selected element to reorder it among its siblings, with a live insertion indicator. */
 export async function startSiblingReorder(ctx: ReorderContext, e: React.PointerEvent) {
   const {
@@ -66,16 +79,23 @@ export async function startSiblingReorder(ctx: ReorderContext, e: React.PointerE
   if (!info || info.list.length < 2) return;
   // A quick press can be released before the siblings are measured: catch it, so the drag never starts. The page stops
   // taking the pointer from the press on (see html.insert-dragging), so a release over it, right beside a grip on the
-  // selection's outline (#4074), still reaches this window; and Escape meanwhile cancels as it does once it runs.
+  // selection's outline (#4074), still reaches this window; and Escape meanwhile cancels as it does once it runs, with
+  // the keys this window's from the press on. Let go, the page has the pointer back at once.
+  const holder = {};
+  const source = s.selection ? refKey(s.selection) : '';
   let released = false;
-  const early = () => (released = true);
+  const early = () => {
+    released = true;
+    shieldOff(holder);
+  };
   const earlyKey = (ev: KeyboardEvent) => {
     if (ev.key !== 'Escape') return;
     ev.preventDefault();
     ev.stopPropagation();
-    released = true;
+    early();
   };
-  document.documentElement.classList.add('insert-dragging');
+  shieldOn(holder);
+  canvasRef.current?.focus({ preventScroll: true });
   window.addEventListener('pointerup', early, { once: true });
   window.addEventListener('pointercancel', early, { once: true });
   window.addEventListener('blur', early, { once: true });
@@ -116,7 +136,12 @@ export async function startSiblingReorder(ctx: ReorderContext, e: React.PointerE
   // Siblings hidden at this width take no space on the page: the drag moves among the visible ones, in the
   // order the page shows them (an Order style can show one before siblings the document puts first).
   const visible = rects ? rects.flatMap((r, i) => (r ? [i] : [])) : [];
-  if (released || !rects?.[from] || visible.length < 2) return void document.documentElement.classList.remove('insert-dragging');
+  // Let go, pressed again, or another selection meanwhile: this press starts nothing.
+  const now = getState().selection;
+  if (released || shield !== holder || !now || refKey(now) !== source || !rects?.[from] || visible.length < 2)
+    return void shieldOff(holder);
+  // The drag holds the page's pointer from here, until it ends.
+  shield = null;
   const order = (i: number) => rects[i]?.order ?? 0;
   const shown = shownOrder(visible, order);
   const boxes = shown.map((i) => rects[i]!);
@@ -189,7 +214,11 @@ export async function startSiblingReorder(ctx: ReorderContext, e: React.PointerE
       )
     );
   };
-  const up = () => end(true);
+  // Let go where it was picked up, nothing moves, whatever the last move aimed at.
+  const up = (ev: PointerEvent) => {
+    if (Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 4) to = null;
+    end(true);
+  };
   const cancel = () => end(false);
   const key = (ev: KeyboardEvent) => {
     if (ev.key !== 'Escape') return;

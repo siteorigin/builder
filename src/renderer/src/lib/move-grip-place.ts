@@ -57,9 +57,14 @@ export function placeMoveGrip(b: AddBox, view: GripView, rtl = false, avoid: Add
   // Inside or beside the box: at the top of what shows of it, clear of the handles in the middle of its sides.
   const shownTop = Math.max(b.top, view.top);
   const midY = b.top + b.height / 2;
+  // The handles in the middle of the top and bottom edges (the margin's, and the padding's where there is none), out to
+  // a grip's height past each edge: on a section wider than the canvas shows, its edge in view can be there.
+  const midTop = { left: b.left + b.width / 2 - SIDE_HANDLE, top: b.top - S, width: SIDE_HANDLE * 2, height: b.height + S * 2 };
   const wide = b.width >= EDGE_ROOM && shownRight - shownLeft >= S;
   const spots: Array<MoveGripAt | null> = [
     wide ? { left: lead, top: b.top - S, side: 'above' } : null,
+    // Where the leading end is taken (a section scrolled sideways so its middle is there): just past the middle.
+    wide ? { left: rtl ? midTop.left - S : midTop.left + midTop.width, top: b.top - S, side: 'above' } : null,
     b.width >= S * 3 ? { left: lead, top: shownTop, side: 'inside' } : null,
     { left: before, top: shownTop, side: 'start' },
     { left: after, top: shownTop, side: 'end' },
@@ -77,11 +82,12 @@ export function placeMoveGrip(b: AddBox, view: GripView, rtl = false, avoid: Add
   const pinned = (at: MoveGripAt) => at.side !== 'inside' && at.side !== 'start' && at.side !== 'end';
   const clear = (at: MoveGripAt | null): MoveGripAt | null => {
     if (!at) return null;
-    const obstacles = pinned(at) ? avoid : [...avoid, { left: at.left, top: midY - SIDE_HANDLE, width: S, height: SIDE_HANDLE * 2 }];
+    const sides = { left: at.left, top: midY - SIDE_HANDLE, width: S, height: SIDE_HANDLE * 2 };
+    const obstacles = pinned(at) ? [...avoid, midTop] : [...avoid, midTop, sides];
     let spot = at;
     for (let i = 0; i <= obstacles.length; i++) {
       const over = hit(spot, obstacles);
-      if (!over.length) return inView(spot) ? spot : null;
+      if (!over.length) return inView(spot) && (pinned(spot) || spot.top + S <= bottom) ? spot : null;
       if (pinned(spot)) return null;
       spot = { ...spot, top: Math.max(...over.map((a) => a.top + a.height)) };
       // Slid off the foot of the box, it is no longer by it.
