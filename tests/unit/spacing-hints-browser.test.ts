@@ -208,7 +208,7 @@ describe.skipIf(!browserInstalled)('Style panel spacing rows mark their sides on
     const sel = { owner: { kind: 'page', id: home.id }, instancePath: [], nodeId: n.id };
     await open({ project: JSON.stringify(st).replace(/</g, '\\u003c'), sel });
     await control('paddingBlock').hover();
-    expect((await bands()).map((b) => b.tag)).toEqual([`${token.label} · 10px`, `${token.label} · 30px`]);
+    expect((await bands()).map((b) => b.tag)).toEqual([`${token.label} (10px)`, `${token.label} (30px)`]);
     // Space above is set nowhere: its size alone.
     await control('marginBlockStart').hover();
     expect((await bands()).map((b) => b.tag)).toEqual(['16px']);
