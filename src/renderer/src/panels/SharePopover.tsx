@@ -388,7 +388,6 @@ function StartView({ trigger }: { trigger: React.RefObject<HTMLButtonElement | n
       >
         <Radio aria-hidden="true" /> Start live session
       </button>
-<<<<<<< HEAD
       <p className="share-hint share-review-hint">
         No live session needed to show a client the site: save pictures of chosen pages as one file they can open on their own.{' '}
         <button
@@ -403,14 +402,12 @@ function StartView({ trigger }: { trigger: React.RefObject<HTMLButtonElement | n
           Client review pages…
         </button>
       </p>
-=======
       {failure && (
         <p className="share-error" role="alert">
           <CircleAlert aria-hidden="true" />
           <span>{failure}</span>
         </p>
       )}
->>>>>>> 3c3ebb58e (fix(live): say plainly when the relay speaks another protocol version)
     </div>
   );
 }
