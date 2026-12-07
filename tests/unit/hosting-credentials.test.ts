@@ -757,7 +757,7 @@ describe('the hosting credential store', () => {
       { kind: 'token', token: VERCEL },
       { reach: ['acc-a', 'acc-b', 'has space'] }
     );
-    expect(partial.id).not.toBe(both.id);
+    expect([both.id, fewer.id]).not.toContain(partial.id);
     await store.forget(partial.id);
     // The latest forgotten first: the token reaching only acc-a was forgotten after the one reaching both.
     const again = await store.connect('cloudflare', 'Studio', { kind: 'token', token: VERCEL }, { reach: ['acc-a', 'acc-b'] });

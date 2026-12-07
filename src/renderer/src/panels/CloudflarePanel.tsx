@@ -333,7 +333,9 @@ export function CloudflarePanel({
       // What the token reaches is kept even when the panel has moved on to another token meanwhile: the picker lists it.
       // Asked with none named (a token just connected, before the dialog reads it again): the token the answer names.
       const of = token ?? (r.ok ? r.connectionId : undefined);
-      if (of && (token ? latest() && (!r.ok || (r.connectionId ?? token) === token) : (readReach(of), true)))
+      // One asked with none named counts only while it is the latest read: a token connected again since under the same
+      // ID (#4428) may reach more than it did.
+      if (of && (token ? latest() && (!r.ok || (r.connectionId ?? token) === token) : n === lists.current && (readReach(of), true)))
         setReach((x) => ({ ...x, [of]: r.ok ? r.accounts : 'failed' }));
       if (n !== lists.current) return;
       // Forgotten meanwhile (by another window, say): the panel no longer counts the token it accepted.

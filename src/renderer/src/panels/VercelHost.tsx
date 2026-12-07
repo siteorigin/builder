@@ -133,6 +133,9 @@ export function VercelHost({
   // The saved token a read of the sites found refused: held until a read or a token takes it, so a replacement being
   // tested or called off still shows it refused.
   const [listRefused, setListRefused] = useState(false);
+  // A connection Vercel accepted just now, shown next: the projects read for it say which targets publish with it again,
+  // as Check again's do. Connected again after a disconnect, it is the one a refused target names (#4428).
+  const keptNow = useRef(false);
 
   /** Read the projects; `retry`: Try again, whose answer says whether Vercel takes a token it refused again. */
   const load = useCallback(
@@ -205,7 +208,11 @@ export function VercelHost({
     setScope('');
     setPicked('');
     if (!connectionId) setName(null);
-    else void load();
+    else {
+      const retry = keptNow.current;
+      keptNow.current = false;
+      void load(retry);
+    }
   }, [connectionId, load]);
 
   useEffect(() => {
@@ -303,8 +310,10 @@ export function VercelHost({
         if (r.connectionId) who.choose(r.connectionId);
         who.setAdding(false);
         if (replacing) setListRefused(false);
-        // A token in place of a refused one: its projects say which teams it reaches, and only their targets go out again.
-        if (replacing) void loadRef.current(true);
+        // A token in place of a refused one, or the account shown connected again: its projects say which teams it
+        // reaches, and only their targets go out again. Another account's is read so once it is shown.
+        if (replacing || r.connectionId === connectionId) void loadRef.current(true);
+        else if (r.connectionId) keptNow.current = true;
         setReplacing(false);
         focusNext.current = 'scope';
         setVerified('The token works.');
@@ -327,8 +336,10 @@ export function VercelHost({
     who.setAdding(false);
     focusNext.current = 'scope';
     setVerified('Signed in.');
-    // The same connection shown still: nothing else reads its projects again.
-    if (r.connectionId && r.connectionId === connectionId) void loadRef.current();
+    // The same connection shown still: nothing else reads its projects again. Either way, the projects read for it say
+    // which targets publish with it again (#4428).
+    if (r.connectionId && r.connectionId === connectionId) void loadRef.current(true);
+    else if (r.connectionId) keptNow.current = true;
     void refresh();
   };
 

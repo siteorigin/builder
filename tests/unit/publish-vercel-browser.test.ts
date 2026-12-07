@@ -567,6 +567,26 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
     expect(await page.locator('.publish-panel').innerText()).not.toMatch(/refused|revoked/);
   });
 
+  it('publishes again once the refused account is disconnected and connected again, which keeps its connection (#4428)', async () => {
+    await open(CONNECTED + BOUND + ADDRESS, false);
+    await publishStopped(REFUSED);
+    await expect.poll(account).toBe('Vercel refused the saved token for ada');
+    expect(await publish().getAttribute('aria-disabled')).toBe('true');
+    await button('Disconnect').click();
+    await page
+      .getByRole('dialog', { name: /^Disconnect / })
+      .getByRole('button', { name: 'Disconnect', exact: true })
+      .click();
+    await card().getByLabel('Access token', { exact: true }).waitFor();
+    // Connected again as a new account, not in place of one: the main process gives it the connection the target names.
+    await card().getByLabel('Access token', { exact: true }).fill(TOKEN);
+    await button('Test and connect').click();
+    expect((await calls('connect')).at(-1)).toEqual(['vercel', TOKEN]);
+    await expect.poll(() => publish().getAttribute('aria-disabled')).toBeNull();
+    await expect.poll(account).toBe('Connected as ada');
+    expect(await page.locator('.publish-panel').innerText()).not.toMatch(/refused|revoked/);
+  });
+
   it('drops a project Vercel deleted from the list and from Publish, opening the projects to choose another (#3073)', async () => {
     await open(CONNECTED + BOUND + ADDRESS, false);
     await page.evaluate("window.__sites = window.__sites.filter((s) => s.id !== 'prj_harbour')");
