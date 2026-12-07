@@ -29,7 +29,8 @@ import {
   SUBMISSION_DATA_SCHEMA,
   verifyMailboxCreate,
   verifyOwnerChallenge,
-  type MailboxOperation
+  type MailboxOperation,
+  type Proof
 } from '../../src/shared/editorial/mailbox';
 import { signingKeyId } from '../../src/shared/editorial/signatures';
 import { submissionCipherBytes } from '../../src/shared/editorial/wire';
@@ -244,8 +245,8 @@ export class EditorialMailbox extends DurableObject<Env> {
   ): Promise<Outcome> {
     const parsed = authenticated(schema).safeParse(body);
     if (!parsed.success) return refuse(400, 'bad_request');
-    const { proof } = parsed.data;
-    const data = parsed.data.data as z.infer<T>;
+    // The schema is generic, so its parsed shape is spelled out here.
+    const { proof, data } = parsed.data as { proof: Proof; data: z.infer<T> };
     if (!allowed.includes(proof.kind)) return refuse(401, 'unauthenticated');
     const owner = this.store.owner();
     if (!owner) return refuse(404, 'no_mailbox');
