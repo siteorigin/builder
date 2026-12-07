@@ -101,8 +101,10 @@ export interface StylePropDef {
 
 /** A text style's metric a length can follow by its variable: its size, its line height or its letter spacing. */
 type TokenMetric = 'size' | 'line-height' | 'tracking';
-/** A whole value that is one site style's variable and nothing else (`var(--so-text-h1-size)`). */
+/** A whole value that is one site style's variable and nothing else (`var(--so-space-md)`). */
 const BARE_TOKEN_VAR_RE = /^var\(\s*--so-[a-z0-9-]+\s*\)$/i;
+/** A whole value that is one metric of a text style and nothing else: `var(--so-text-h1-size)` for Size. */
+const metricVarRe = (metric: TokenMetric) => new RegExp(`^var\\(\\s*--so-text-[a-z0-9-]+-${metric}\\s*\\)$`);
 
 /** How far a shift can move an element, by unit. */
 export const TRANSLATE_LIMITS = { px: 500, rem: 32, em: 32, '%': 100 } as const;
@@ -1115,7 +1117,7 @@ export const STYLE_PROPS: StylePropDef[] = [
   },
   {
     id: 'translateX',
-    // A spacing size whose value is a shift within the limits (translateTokenError): never a property, which a placement
+    // A spacing size whose value is a shift within the limits (linkedValueError): never a property, which a placement
     // could point at any spacing size.
     tokenGroup: 'space',
     fieldFirst: true,
@@ -1128,7 +1130,7 @@ export const STYLE_PROPS: StylePropDef[] = [
   },
   {
     id: 'translateY',
-    // A spacing size whose value is a shift within the limits (translateTokenError): never a property, which a placement
+    // A spacing size whose value is a shift within the limits (linkedValueError): never a property, which a placement
     // could point at any spacing size.
     tokenGroup: 'space',
     fieldFirst: true,
@@ -1872,9 +1874,10 @@ export function stylePropBindingError(
   // A text style writes several values, and a picture is a library image: neither is one site style's variable.
   if (!groups.length || def.kind === 'textStyle' || def.kind === 'media')
     return `${def.label} takes no site style, so it cannot follow a component property.`;
-  // A shift is held within its limits, which a placement could take any spacing size past.
-  if (propId === 'translateX' || propId === 'translateY')
-    return `${def.label} takes only a spacing size within its limits, so it cannot follow a component property.`;
+  // A shift is held within its limits, which a placement could take any spacing size past; an offset's value is checked
+  // again as the stylesheet is written, which a property's variable would not pass.
+  if (propId === 'translateX' || propId === 'translateY' || propId === 'inset')
+    return `${def.label} takes only a site style set here, so it cannot follow a component property.`;
   if (!schema) return `The component has no property "${name}".`;
   const label = schema.label || name;
   if (schema.type !== 'token') return `${def.label} can only follow a site style property, and "${label}" is a ${schema.type} property.`;
@@ -2591,16 +2594,23 @@ const TRANSLATE_RE = /^([+-]?(?:\d+(?:\.\d+)?|\.\d+))(px|rem|em|%)?$/;
 
 /** A shift: 0, or one length in px, rem or em or a percentage of the element's own size, within TRANSLATE_LIMITS. */
 /**
- * Why a shift cannot follow this site style, or null when it can: a spacing size whose value, followed to its end, is a
- * shift within TRANSLATE_LIMITS. The limits keep an element on the page, which a larger size would carry it off.
+ * Why this property cannot follow this site style, or null when it can (#4530): a shift follows only a spacing size whose
+ * value, followed to its end, is a shift within TRANSLATE_LIMITS (which keep an element on the page), and a size,
+ * padding or gap no negative one, as neither takes a negative length typed. A link of another kind is not looked at.
  */
-export function translateTokenError(tokens: TokenDef[], propId: string, value: StyleValue): string | null {
-  if ((propId !== 'translateX' && propId !== 'translateY') || !value || typeof value !== 'object' || typeof value.token !== 'string')
-    return null;
+export function linkedValueError(tokens: TokenDef[], propId: string, value: StyleValue): string | null {
+  if (!value || typeof value !== 'object' || typeof value.token !== 'string') return null;
+  const shift = propId === 'translateX' || propId === 'translateY';
+  if (!shift && !NON_NEGATIVE_LENGTHS.has(propId)) return null;
   const end = followToken(tokens, value.token);
-  if (typeof end === 'string' && isTranslate(end)) return null;
   const label = STYLE_PROP_MAP[propId].label;
-  return `${label} can follow only a spacing size of at most ${TRANSLATE_LIMITS.px}px, ${TRANSLATE_LIMITS.rem}rem or ${TRANSLATE_LIMITS['%']}%, and "${value.token}" is ${typeof end === 'string' ? end : 'not a length'}.`;
+  if (shift)
+    return typeof end === 'string' && isTranslate(end)
+      ? null
+      : `${label} can follow only a spacing size of at most ${TRANSLATE_LIMITS.px}px, ${TRANSLATE_LIMITS.rem}rem or ${TRANSLATE_LIMITS['%']}%, and "${value.token}" is ${typeof end === 'string' ? end : 'not a length'}.`;
+  return typeof end === 'string' && end.trim().startsWith('-') && /[1-9]/.test(end)
+    ? `${label} cannot be negative, and "${value.token}" is ${end.trim()}.`
+    : null;
 }
 
 export function isTranslate(value: string): boolean {
@@ -2975,7 +2985,7 @@ export function validateStyleValue(propId: string, value: StyleValue): string | 
       if (FN_RE.test(s)) return null;
       // A text style's one metric on its own (#4530): Size as `var(--so-text-h1-size)`. Any other bare variable is still
       // not a length; a site style is linked whole, or read inside math.
-      if (def.tokenMetric && BARE_TOKEN_VAR_RE.test(s)) return null;
+      if (def.tokenMetric && metricVarRe(def.tokenMetric).test(s)) return null;
       if (s === 'auto') return AUTO_LENGTHS.has(propId) ? null : `${def.label} cannot be auto. Use a length such as 24px.`;
       const length = LENGTH_RE.test(s);
       const number = /^-?\d*\.?\d+$/.test(s);

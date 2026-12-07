@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type MutableRefObject } from 'react';
-import { EditorState, StateEffect, StateField, type Extension, type Range } from '@codemirror/state';
+import { Annotation, EditorState, StateEffect, StateField, type Extension, type Range } from '@codemirror/state';
 import {
   Decoration,
   EditorView,
@@ -39,7 +39,16 @@ export interface TokenExprHandle {
   text: () => string;
   /** Put focus back in the field, where its caret was. */
   focus: () => void;
+  /** Where the caret is in the text. */
+  caret: () => number;
+  /** Remember where the caret is now (or, false, forget it), for a style put in once the picker it opens is done. */
+  capture: (keep: boolean) => void;
+  /** Save a draft left while its picker was open, now the picker has gone without coming back to it. */
+  settle: () => void;
 }
+
+/** A change the field makes to show the saved value, not one the author made. */
+const external = Annotation.define<boolean>();
 
 class ChipWidget extends WidgetType {
   constructor(
@@ -99,6 +108,7 @@ function chipsField(index: () => ReadonlyMap<string, TokenVarTarget>, info: (ref
 export function TokenExprField({
   value,
   initial,
+  caret,
   index,
   info,
   className,
@@ -117,6 +127,8 @@ export function TokenExprField({
   value: string;
   /** Text to start from instead of the saved text (a chip just put into a draft), with the caret at `at`. */
   initial?: { text: string; at: number };
+  /** Where the caret starts in the saved text: where it was in the typed field this one takes over from. */
+  caret?: number;
   index: ReadonlyMap<string, TokenVarTarget>;
   info: (ref: TokenRefRange) => ChipInfo;
   className: string;
@@ -130,7 +142,7 @@ export function TokenExprField({
   check: (text: string) => string | null;
   onSet: (text: string | null) => unknown;
   /** A chip pressed: choose another style for it. `replace` puts the CSS given in its place. */
-  onChip: (chip: HTMLElement, ref: TokenRefRange, replace: (text: string) => void) => void;
+  onChip: (chip: HTMLElement, ref: TokenRefRange, replace: (text: string) => void, settle: () => void) => void;
   handle?: MutableRefObject<TokenExprHandle | null>;
   /** CSS text as words, chips by name, for the saved value the error names. */
   words: (text: string) => string;
@@ -153,27 +165,56 @@ export function TokenExprField({
     setProblem(err);
     return err;
   };
+  // An edit the author has made and not yet saved, with the save as it was when they made it: the size, state and element
+  // they were editing, whatever is chosen meanwhile. Nothing is sent for text the author never changed, so a value
+  // changed under an untouched field (an undo, the AI, a collaborator) is never written back over.
+  const pending = useRef<{ onSet: (text: string | null) => unknown } | null>(null);
+  const destroyed = useRef(false);
+  const show = (v: EditorView, text: string, at = text.length) =>
+    v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: text }, selection: { anchor: at }, annotations: external.of(true) });
   const commit = (v: EditorView) => {
+    const edit = pending.current;
+    if (!edit) return;
     const t = v.state.doc.toString().trim();
     const { value: saved, clearable: canClear } = live.current;
     if (!t) {
       setProblem(null);
+      pending.current = null;
       if (canClear) {
-        if (saved) live.current.onSet(null);
-      } else if (saved) v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: saved } });
+        if (saved) edit.onSet(null);
+      } else if (saved) show(v, saved);
       return;
     }
     if (checkText(t)) return;
-    if (t !== saved) live.current.onSet(t);
+    pending.current = null;
+    if (t !== saved) edit.onSet(t);
   };
   const revert = (v: EditorView) => {
     const saved = live.current.value;
     setProblem(null);
-    if (v.state.doc.toString() !== saved)
-      v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: saved }, selection: { anchor: saved.length } });
+    pending.current = null;
+    if (v.state.doc.toString() !== saved) show(v, saved);
   };
+  // A press on a chip, or Alt+Down beside one: choose another style in its place. The choice lands on that very
+  // occurrence only while it is still where it was, so an edit meanwhile never moves it onto another.
+  const swap = (v: EditorView, ref: TokenRefRange, chip: HTMLElement) =>
+    live.current.onChip(
+      chip,
+      ref,
+      (text) => {
+        if (destroyed.current) return;
+        const at = findTokenRefs(v.state.doc.toString(), live.current.index).find((r) => r.name === ref.name && r.from === ref.from);
+        if (!at) return;
+        v.dispatch({ changes: { from: at.from, to: at.to, insert: text }, selection: { anchor: at.from + text.length } });
+        v.focus();
+        commit(v);
+      },
+      () => !destroyed.current && !v.hasFocus && commit(v)
+    );
   useLayoutEffect(() => {
-    const start = initial ?? { text: value, at: value.length };
+    const start = initial ?? { text: value, at: caret ?? value.length };
+    // A draft handed over (a chip put into typed text) is the author's edit, to be saved as theirs.
+    if (initial) pending.current = { onSet: live.current.onSet };
     const extensions: Extension[] = [
       history(),
       // One line: a line break typed or pasted becomes a space.
@@ -186,6 +227,19 @@ export function TokenExprField({
         {
           key: 'Enter',
           run: (v) => (commit(v), true)
+        },
+        {
+          // The chip beside the caret, from the keyboard: choose another style in its place.
+          key: 'Alt-ArrowDown',
+          run: (v) => {
+            const head = v.state.selection.main.head;
+            const refs = findTokenRefs(v.state.doc.toString(), live.current.index);
+            const i = refs.findIndex((r) => r.to === head || r.from === head);
+            const chip = i < 0 ? null : v.contentDOM.querySelectorAll<HTMLElement>('.token-chip')[i];
+            if (!chip) return false;
+            swap(v, refs[i], chip);
+            return true;
+          }
         },
         ...historyKeymap,
         ...defaultKeymap
@@ -215,7 +269,7 @@ export function TokenExprField({
           // Escape puts a draft back, and is taken here so the editor never also reads it (as leaving the selection).
           // A field already showing its saved value lets it go on.
           if (e.key !== 'Escape' || e.isComposing) return false;
-          if (v.state.doc.toString() === live.current.value && !problemRef.current) return false;
+          if (!pending.current && !problemRef.current) return false;
           e.preventDefault();
           e.stopPropagation();
           revert(v);
@@ -228,27 +282,21 @@ export function TokenExprField({
           const pos = v.posAtDOM(chip);
           const ref = findTokenRefs(v.state.doc.toString(), live.current.index).find((r) => r.from === pos);
           if (!ref) return false;
-          live.current.onChip(chip, ref, (text) => {
-            // The chip as it is when the choice lands, the nearest of its name: the text may have moved around it meanwhile.
-            const same = findTokenRefs(v.state.doc.toString(), live.current.index).filter((r) => r.name === ref.name);
-            const at = same.sort((a, b) => Math.abs(a.from - ref.from) - Math.abs(b.from - ref.from))[0];
-            if (!at) return;
-            v.dispatch({ changes: { from: at.from, to: at.to, insert: text }, selection: { anchor: at.from + text.length } });
-            v.focus();
-            commit(v);
-          });
+          swap(v, ref, chip);
           return true;
         },
         blur: (_e, v) => {
-          // Into the picker opened from this field, the draft waits for the choice.
+          // Into the picker opened from this field, the draft waits for the choice (or for the picker to go: settle).
           setTimeout(() => {
-            if (!v.hasFocus && !document.activeElement?.closest('.token-picker')) commit(v);
+            if (!destroyed.current && !v.hasFocus && !document.activeElement?.closest('.token-picker')) commit(v);
           });
           return false;
         }
       }),
       EditorView.updateListener.of((u) => {
-        if (u.docChanged) checkText(u.state.doc.toString());
+        if (!u.docChanged) return;
+        if (!u.transactions.some((t) => t.annotation(external))) pending.current ??= { onSet: live.current.onSet };
+        checkText(u.state.doc.toString());
       }),
       EditorView.contentAttributes.of({
         'aria-label': ariaLabel,
@@ -264,9 +312,9 @@ export function TokenExprField({
     view.current = v;
     if (initial) checkText(initial.text);
     if (autoFocus || initial) v.focus();
+    // A field that goes while focused saves nothing, as a typed field: Cancel takes its draft away.
     return () => {
-      // A draft that passes is saved as the field goes while focused, as a typed field's is (left, it was saved on blur).
-      if (v.hasFocus) commit(v);
+      destroyed.current = true;
       v.destroy();
       view.current = null;
     };
@@ -285,11 +333,12 @@ export function TokenExprField({
   useEffect(() => {
     view.current?.dispatch({ effects: reindex.of(null) });
   }, [index, info]);
-  // The saved value changed under a field that holds no draft of its own (an undo, the AI): it shows the new one.
+  // The saved value changed under a field the author has not changed (an undo, the AI): it shows the new one, focused or
+  // not. A draft of theirs stays until they save or put it back.
   useEffect(() => {
     const v = view.current;
-    if (!v || v.hasFocus || problemRef.current) return;
-    if (v.state.doc.toString() !== value) v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: value } });
+    if (!v || pending.current) return;
+    if (v.state.doc.toString() !== value) show(v, value, Math.min(v.state.selection.main.head, value.length));
   }, [value]); // eslint-disable-line react-hooks/exhaustive-deps
   if (handle)
     handle.current = {
@@ -302,7 +351,14 @@ export function TokenExprField({
       },
       owns: (el) => !!view.current && (view.current.hasFocus || (el instanceof Node && view.current.dom.contains(el))),
       text: () => view.current?.state.doc.toString() ?? value,
-      focus: () => view.current?.focus()
+      focus: () => view.current?.focus(),
+      caret: () => view.current?.state.selection.main.head ?? value.length,
+      // The editor keeps its selection while the picker has focus.
+      capture: () => {},
+      settle: () => {
+        const v = view.current;
+        if (v && !v.hasFocus) commit(v);
+      }
     };
   return (
     <>

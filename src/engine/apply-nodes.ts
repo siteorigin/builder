@@ -58,7 +58,7 @@ import { normalizeColorText } from '@shared/color-names';
 import {
   STYLE_PROP_MAP,
   tokenVar,
-  translateTokenError,
+  linkedValueError,
   stateStyleError,
   isStylePropRef,
   styleBindingProblem,
@@ -67,6 +67,7 @@ import {
   canonicalStyleValue,
   STRICT_COLOR_PROPS
 } from '@shared/styles';
+import { tokenVarIndex } from '@shared/token-refs';
 import { shellLanguage } from '@shared/shell-languages';
 import { newId } from '@shared/ids';
 import { ruleToken, withStartStyles } from '@shared/start-styles';
@@ -1563,8 +1564,18 @@ export function nodeSetStyle(state: ProjectState, op: Op<'node.setStyle'>): OpRe
     const err = validateStyleValue(op.property, op.value);
     if (err) fail(err);
     checkTokenRef(state, op.value);
-    const shift = translateTokenError(effectiveTokens(state), op.property, op.value);
-    if (shift) fail(shift);
+    const linked = linkedValueError(effectiveTokens(state), op.property, op.value);
+    if (linked) fail(linked);
+    // A text style's metric named on its own (Size as `var(--so-text-h1-size)`) names one the site has (#4530).
+    const metric = STYLE_PROP_MAP[op.property].tokenMetric;
+    if (metric && typeof op.value === 'string' && !/^(calc|clamp|min|max)\(/i.test(op.value.trim())) {
+      const name = /^var\(\s*(--[a-z0-9-]+)\s*\)$/i.exec(op.value.trim())?.[1];
+      const target = name ? tokenVarIndex(effectiveTokens(state)).get(name) : undefined;
+      if (name && target?.metric !== metric)
+        fail(
+          `${STYLE_PROP_MAP[op.property].label} can follow a text style's ${metric.replace('-', ' ')}, and the site has no text style that writes ${name}.`
+        );
+    }
     if (STYLE_PROP_MAP[op.property].kind === 'media') checkBackgroundAsset(state, op.value as BackgroundImageValue);
     if (isFilterValue(op.value)) checkFilterColors(state, op.value);
     if (isTextShadowValue(op.value)) {

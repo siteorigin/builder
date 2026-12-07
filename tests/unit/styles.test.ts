@@ -1161,7 +1161,7 @@ describe('transforms and transitions', () => {
       expect(validateStyleValue('translateY', bad), bad).toMatch(/not a valid shift/);
     for (const bad of ['500.5px', '33rem', '101%', '4']) expect(validateStyleValue('translateX', bad), bad).toMatch(/not a valid shift/);
     expect(validateStyleValue('translateX', 4)).toMatch(/not a valid shift/);
-    // A spacing size is linked whole, held to the limits by the value it writes (translateTokenError, #4530).
+    // A spacing size is linked whole, held to the limits by the value it writes (linkedValueError, #4530).
     expect(validateStyleValue('translateX', { token: 'space.lg' })).toBeNull();
     expect(validateStyleValue('translateX', { token: 'color.brand' })).toMatch(/needs a space token/);
   });

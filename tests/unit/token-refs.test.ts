@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { findTokenRefs, hasTokenRefs, tokenRefText, tokenVarIndex } from '@shared/token-refs';
-import { STYLE_PROP_MAP, stylePropBindingError, translateTokenError, validateStyleValue } from '@shared/styles';
+import { STYLE_PROP_MAP, stylePropBindingError, linkedValueError, validateStyleValue } from '@shared/styles';
 import type { ProjectState, TokenDef } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
@@ -69,7 +69,13 @@ describe('lengths that take site styles (#4530)', () => {
     expect(STYLE_PROP_MAP.fontSize.tokenMetric).toBe('size');
     expect(STYLE_PROP_MAP.lineHeight.tokenMetric).toBe('line-height');
     expect(STYLE_PROP_MAP.letterSpacing.tokenMetric).toBe('tracking');
-    for (const p of ['fontSize', 'lineHeight', 'letterSpacing']) expect(validateStyleValue(p, 'var(--so-text-h1-size)'), p).toBeNull();
+    const own = { fontSize: 'size', lineHeight: 'line-height', letterSpacing: 'tracking' } as const;
+    for (const [p, m] of Object.entries(own)) {
+      expect(validateStyleValue(p, `var(--so-text-h1-${m})`), p).toBeNull();
+      // Another metric's variable is not this property's value: a size is no line height.
+      for (const other of Object.values(own))
+        if (other !== m) expect(validateStyleValue(p, `var(--so-text-h1-${other})`), `${p} ${other}`).toMatch(/not a valid length/);
+    }
     expect(validateStyleValue('fontSize', 'calc(var(--so-text-h1-size) * 0.8)')).toBeNull();
     // Anywhere else a bare variable is still not a length: a spacing size is linked whole, or read inside math.
     expect(validateStyleValue('minHeight', 'var(--so-space-md)')).toMatch(/not a valid length/);
@@ -83,15 +89,22 @@ describe('lengths that take site styles (#4530)', () => {
   });
 
   it('lets a shift follow only a spacing size within its limits, and never a component property', () => {
-    expect(translateTokenError(tokens, 'translateX', { token: 'space.md' })).toBeNull();
-    expect(translateTokenError(tokens, 'translateY', { token: 'space.huge' })).toMatch(/at most 500px/);
-    expect(translateTokenError(tokens, 'paddingBlock', { token: 'space.huge' })).toBeNull();
+    expect(linkedValueError(tokens, 'translateX', { token: 'space.md' })).toBeNull();
+    expect(linkedValueError(tokens, 'translateY', { token: 'space.huge' })).toMatch(/at most 500px/);
+    expect(linkedValueError(tokens, 'paddingBlock', { token: 'space.huge' })).toBeNull();
     // A shift's typed value keeps its own limits.
     expect(validateStyleValue('translateX', 'var(--so-space-md)')).toMatch(/not a valid shift/);
     expect(stylePropBindingError('translateX', 'gap', { type: 'token', tokenGroup: 'space' })).toMatch(
       /cannot follow a component property/
     );
+    expect(stylePropBindingError('inset', 'gap', { type: 'token', tokenGroup: 'space' })).toMatch(/cannot follow a component property/);
     expect(stylePropBindingError('minHeight', 'gap', { type: 'token', tokenGroup: 'space' })).toBeNull();
+  });
+
+  it('never lets a size that cannot be negative follow a negative spacing size', () => {
+    const neg = [...tokens, { id: 'space.pull', label: 'Pull', group: 'space', value: '-1rem' }] as TokenDef[];
+    expect(linkedValueError(neg, 'minHeight', { token: 'space.pull' })).toMatch(/cannot be negative/);
+    expect(linkedValueError(neg, 'translateX', { token: 'space.pull' })).toBeNull();
   });
 });
 
@@ -115,6 +128,21 @@ describe('site styles in a document (#4530)', () => {
     const ok = style(s, 'translateY', { token: 'space.custom-nudge' });
     expect(ok.state.pages[s.site.homePageId].nodes.n_box.styles?.base?.translateY).toEqual({ token: 'space.custom-nudge' });
     expect(() => style(s, 'translateY', { token: 'space.custom-huge' })).toThrow(/at most 500px/);
+    // Nor can the style it follows grow past them later: the change names where it is used.
+    expect(() => applyOperations(ok.state, [{ type: 'token.set', tokenId: 'space.custom-nudge', value: '900px' } as never])).toThrow(
+      /at most 500px.*It is used in/
+    );
+    expect(
+      applyOperations(ok.state, [{ type: 'token.set', tokenId: 'space.custom-nudge', value: '8px' } as never]).state.tokens.custom.find(
+        (t) => t.id === 'space.custom-nudge'
+      )?.value
+    ).toBe('8px');
+  });
+
+  it("refuses a text style's metric variable the site doesn't have", () => {
+    const s = setup();
+    expect(() => style(s, 'fontSize', 'var(--so-text-nothing-size)')).toThrow(/has no text style that writes --so-text-nothing-size/);
+    expect(() => style(s, 'fontSize', 'var(--so-text-h1-size)')).not.toThrow();
   });
 
   it("finds a custom text style read one metric at a time, so it can't be removed from under it", () => {
@@ -127,5 +155,6 @@ describe('site styles in a document (#4530)', () => {
     } as never);
     const next = style(s, 'fontSize', 'calc(var(--so-text-custom-lead-size) * 0.9)').state;
     expect(literalTokenUses(next, 'text.custom-lead')).toEqual([next.pages[next.site.homePageId].title]);
+    expect(() => applyOperations(next, [{ type: 'token.remove', tokenId: 'text.custom-lead' } as never])).toThrow(/written into/);
   });
 });

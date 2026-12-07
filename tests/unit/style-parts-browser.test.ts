@@ -151,7 +151,10 @@ describe.skipIf(!browserInstalled)('Custom border and shadow fields (#4178)', { 
     await field('Border color').selectOption({ label: color.label });
     expect((await sets()).at(-1)).toEqual(['border', `2px dashed var(${tokenVar(color.id)})`]);
     expect(await sets()).toHaveLength(3);
-    expect(await field('Border CSS value').inputValue()).toBe(`2px dashed var(${tokenVar(color.id)})`);
+    // The CSS shows the colour as a chip of its name, never its raw variable (#4530).
+    const css = field('Border CSS value');
+    expect(await css.textContent()).toBe(`2px dashed ${color.label}`);
+    expect(await css.locator('.token-chip').getAttribute('data-token')).toBe(color.id);
   });
 
   it('gives every side the same fields', async () => {

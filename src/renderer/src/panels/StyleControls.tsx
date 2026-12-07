@@ -73,6 +73,7 @@ import {
   stylePropBindingError,
   textWeight,
   translateTokenError,
+  linkedValueError,
   validateStyleValue,
   withColumnSizes,
   wrapApplies,
@@ -2065,7 +2066,7 @@ function Control({
             metric
               ? tokens.filter((t) => t.group === 'text')
               : tokenOptions(tokens, def.tokenGroup, def.containerTokens, def.menuHides).filter(
-                  (t) => !translateTokenError(tokens, def.id, { token: t.id })
+                  (t) => !linkedValueError(tokens, def.id, { token: t.id })
                 ),
             metric
           ),
@@ -2077,8 +2078,12 @@ function Control({
   const [picking, setPicking] = useState<{
     anchor: HTMLElement;
     current?: string;
+    /** The styles it lists, when not the ones the value takes as a whole: those a chip in its text can be swapped for. */
+    rows?: TokenRow[];
     pick: (row: TokenRow) => void;
     back: () => void;
+    /** Gone without a choice and without coming back: a draft left for it is saved. */
+    away?: () => void;
   } | null>(null);
   // Another size, state or value closes it: a choice never lands somewhere it was not opened for.
   useEffect(() => setPicking(null), [scope, styleState, def.id]);
@@ -2088,12 +2093,22 @@ function Control({
   // connect button: then a choice goes into its text, else it links the whole value.
   const expr = useRef<TokenExprHandle | null>(null);
   const armed = useRef(false);
-  const openChip = (el: HTMLElement, ref: TokenRefRange, replace: (text: string) => void) =>
+  // A chip in the text is swapped for a style of its own kind (a text style by the same metric), whatever the value
+  // takes as a whole: Size reading a spacing size inside calc() swaps it for another spacing size.
+  const openChip = (el: HTMLElement, ref: TokenRefRange, replace: (text: string) => void, settle: () => void) =>
     setPicking({
       anchor: el,
       current: ref.id,
+      rows: tokenRows(
+        tokens,
+        tokens.filter(
+          (t) => t.group === ref.group && (t.group !== 'container' || !def.containerTokens || def.containerTokens.includes(t.id))
+        ),
+        ref.metric
+      ),
       pick: (row) => replace(tokenRefText(row.id, ref.metric)),
-      back: () => expr.current?.focus()
+      back: () => expr.current?.focus(),
+      away: settle
     });
   // The style the value follows as a whole now: a link, or a text style's metric by its variable alone.
   const wholeRef = isToken(value) ? value.token : typeof value === 'string' && metric ? findTokenRefs(value, refIndex)[0]?.id : undefined;
@@ -2127,18 +2142,36 @@ function Control({
           aria-haspopup="dialog"
           aria-expanded={!!picking && picking.anchor === connect.current}
           // Where focus was just before: in the custom value's field, a choice goes into its text at the caret.
-          onPointerDown={() => (armed.current = !!expr.current?.owns(document.activeElement))}
-          onFocus={(e) => (armed.current = !!expr.current?.owns(e.relatedTarget))}
+          // The caret is taken now, before leaving the field (which saves it) can move it.
+          onPointerDown={() => {
+            armed.current = !!expr.current?.owns(document.activeElement);
+            expr.current?.capture(armed.current);
+          }}
+          onFocus={(e) => {
+            if (armed.current) return;
+            armed.current = !!expr.current?.owns(e.relatedTarget);
+            expr.current?.capture(armed.current);
+          }}
           onClick={(e) => {
             if (picking) return setPicking(null);
             const btn = e.currentTarget;
-            const into = armed.current && expr.current && expr.current.text().trim() ? expr.current : null;
+            const field = armed.current ? expr.current : null;
             armed.current = false;
-            if (!into) return openWhole(btn);
-            setPicking({ anchor: btn, pick: (row) => into.insert(tokenRefText(row.id, metric)), back: () => into.focus() });
+            // Straight from the text, with the caret inside its math (or between an offset's values), the style goes in
+            // at the caret; otherwise it is the whole value.
+            if (!field || !insertsAt(def.id, field.text(), field.caret())) {
+              expr.current?.capture(false);
+              return openWhole(btn);
+            }
+            // The field as it is when the choice lands: the typed one may have handed over to the chip field meanwhile.
+            setPicking({
+              anchor: btn,
+              pick: (row) => expr.current?.insert(tokenRefText(row.id, metric)),
+              back: () => expr.current?.focus()
+            });
           }}
         >
-          <Link2 aria-hidden="true" />
+          <Link2 size={14} aria-hidden="true" />
         </button>
       </Tooltip>
     );
@@ -2147,7 +2180,7 @@ function Control({
       <TokenPicker
         anchor={picking.anchor}
         label={label}
-        rows={pickRows}
+        rows={picking.rows ?? pickRows}
         current={picking.current}
         paint={(id) => linkedColor(tokens, { token: id })}
         onPick={(row) => {
@@ -2157,6 +2190,7 @@ function Control({
         onClose={(back) => {
           setPicking(null);
           if (back) picking.back();
+          else picking.away?.();
         }}
       />
     );
@@ -2468,7 +2502,7 @@ function Control({
   const options = pointing(listed);
   // The field that takes the custom value as it is written.
   const customField = (save: (v: StyleValue | null) => unknown, autoFocus: boolean) =>
-    def.kind === 'length' ? (
+    def.kind === 'length' || def.kind === 'border' || def.kind === 'shadow' ? (
       // A length's custom value can read site styles inside it (`calc( [Medium] + 1rem)`), drawn as chips (#4530).
       <TokenValueInput
         key={`${scope}:${styleState ?? ''}`}
@@ -2478,7 +2512,7 @@ function Control({
         placeholder={currentText ?? (def.placeholder ? `For example ${def.placeholder}` : undefined)}
         autoFocus={autoFocus}
         onSet={save}
-        ariaLabel={`${label} value`}
+        ariaLabel={def.kind === 'border' || def.kind === 'shadow' ? `${label} CSS value` : `${label} value`}
         describedBy={[describedBy, literal ? undefined : draftId].filter(Boolean).join(' ') || undefined}
         index={refIndex}
         info={refInfo}
@@ -2496,7 +2530,7 @@ function Control({
         placeholder={currentText ?? (def.kind === 'color' ? '#1c2742' : def.placeholder ? `For example ${def.placeholder}` : undefined)}
         autoFocus={autoFocus}
         onSet={save}
-        ariaLabel={project ? `${label} stack` : def.kind === 'border' || def.kind === 'shadow' ? `${label} CSS value` : `${label} value`}
+        ariaLabel={project ? `${label} stack` : `${label} value`}
         describedBy={[describedBy, literal ? undefined : draftId].filter(Boolean).join(' ') || undefined}
       />
     );
@@ -2547,6 +2581,12 @@ function Control({
             aria-label={label}
             aria-describedby={[describedBy, lead && !chipped ? linkId : undefined].filter(Boolean).join(' ') || undefined}
             onKeyDown={(e) => {
+              // Beside a link's chip, Backspace removes the link here too, as on the chip.
+              if (chipped && (e.key === 'Backspace' || e.key === 'Delete') && !e.repeat) {
+                e.preventDefault();
+                onSet(null);
+                return;
+              }
               // An open list's Escape is its own: it closes the list.
               if (e.key === 'Escape' && drafting && !literal && !e.currentTarget.matches(':open')) {
                 e.preventDefault();
@@ -2849,16 +2889,20 @@ function TokenValueInput({
   info: (ref: TokenRefRange) => ChipInfo;
   words: (text: string) => string;
   handle: MutableRefObject<TokenExprHandle | null>;
-  onChip: (chip: HTMLElement, ref: TokenRefRange, replace: (text: string) => void) => void;
+  onChip: (chip: HTMLElement, ref: TokenRefRange, replace: (text: string) => void, settle: () => void) => void;
 }) {
   // A style put into typed text: the text with it, and where the caret goes, until the chip field takes it over.
   const [draft, setDraft] = useState<{ text: string; at: number } | null>(null);
   const input = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
+  // Where the caret was in the typed text when the picker opened: a style goes in there, in this field or in the chip
+  // field that takes over once the text is saved with a style in it.
+  const caret = useRef<{ from: number; to: number } | null>(null);
   if (draft || hasTokenRefs(field.value, index))
     return (
       <TokenExprField
         value={field.value}
         initial={draft ?? undefined}
+        caret={caret.current?.to}
         index={index}
         info={info}
         className={field.className}
@@ -2874,19 +2918,44 @@ function TokenValueInput({
         words={words}
       />
     );
+  const at = () => {
+    const el = input.current;
+    const end = el?.value.length ?? field.value.length;
+    return caret.current ?? { from: el?.selectionStart ?? end, to: el?.selectionEnd ?? end };
+  };
   handle.current = {
     insert: (text) => {
-      const el = input.current;
-      const now = el?.value ?? field.value;
-      const from = el?.selectionStart ?? now.length;
-      const to = el?.selectionEnd ?? from;
+      const now = input.current?.value ?? field.value;
+      const { from, to } = at();
+      caret.current = null;
       setDraft({ text: now.slice(0, from) + text + now.slice(to), at: from + text.length });
     },
     owns: (el) => !!input.current && (document.activeElement === input.current || el === input.current),
     text: () => input.current?.value ?? field.value,
-    focus: () => input.current?.focus()
+    focus: () => input.current?.focus(),
+    caret: () => at().to,
+    capture: (keep) => {
+      caret.current = null;
+      if (keep) caret.current = at();
+    },
+    settle: () => {}
   };
   return <CheckedValueInput {...field} inputRef={input} />;
+}
+
+/**
+ * Whether a style chosen from the connect button goes into a value's text at the caret rather than replacing it: with
+ * the caret inside a function's parentheses (`calc( | + 1rem)`), or between an offset's values, where a site style may
+ * stand alone. Anywhere else (after `8px`) the text would not read as CSS, so the style is the whole value instead.
+ */
+function insertsAt(propId: string, text: string, caret: number): boolean {
+  let depth = 0;
+  for (const ch of text.slice(0, caret)) depth += ch === '(' ? 1 : ch === ')' ? -1 : 0;
+  if (depth > 0) return true;
+  if (propId !== 'inset' || !text.trim()) return false;
+  const before = text.slice(0, caret);
+  const after = text.slice(caret);
+  return (before === '' || /\s$/.test(before)) && (after === '' || /^\s/.test(after));
 }
 
 /**

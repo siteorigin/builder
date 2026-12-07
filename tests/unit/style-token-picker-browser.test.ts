@@ -33,6 +33,8 @@ const ENTRY = [
   '    window.sets.push([prop, value]);',
   '    setStyles((s) => { const base = { ...(s.base ?? {}) }; if (value === null) delete base[prop]; else base[prop] = value; return { base }; });',
   '  };',
+  // A change from somewhere else (an undo, the AI): not one the panel sent.
+  '  window.change = (prop, value) => setStyles((s) => ({ base: { ...(s.base ?? {}), [prop]: value } }));',
   "  if (window.__view === 'custom') return h(CustomTokens, { state, onEditText: () => {} });",
   "  return h(StyleControls, { styles, inherited: window.__inherited, allowed: ['minHeight', 'paddingBlock', 'fontSize', 'background'], tokens: window.__theme.tokens, onSet });",
   '}',
@@ -139,19 +141,21 @@ describe.skipIf(!browserInstalled)('Site styles in Style values (#4530)', { time
     const options = dialog.getByRole('option');
     expect(await options.count()).toBe(spacing.length);
     expect(await options.first().textContent()).toContain(String(first.value));
-    expect(await page.evaluate(() => document.activeElement?.getAttribute('role'))).toBe('combobox');
+    expect(await page.evaluate<string | null>("document.activeElement?.getAttribute('role')")).toBe('combobox');
     await page.keyboard.type(third.label);
-    expect(await options.allTextContents()).toEqual(expect.arrayContaining([expect.stringContaining(third.label)]));
     expect(await options.count()).toBeLessThan(spacing.length);
-    const row = dialog.locator(`[data-token="${third.id}"]`);
-    await row.click();
+    // The keys choose: down to the style, then Enter.
+    const found = await Promise.all((await options.all()).map((o) => o.getAttribute('data-token')));
+    expect(found).toContain(third.id);
+    for (let i = 0; i < found.indexOf(third.id); i++) await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
     await expect.poll(() => sets()).toEqual([['minHeight', { token: third.id }]]);
     expect(await dialog.count()).toBe(0);
     // The link is a chip of its name, with focus on it, and never the raw variable.
     const chip = page.locator('.style-token-chip');
     await expect.poll(() => chip.count()).toBe(1);
     expect(await chip.textContent()).toContain(third.label);
-    await expect.poll(() => page.evaluate(() => document.activeElement?.classList.contains('style-token-chip'))).toBe(true);
+    await expect.poll(() => page.evaluate<boolean>("!!document.activeElement?.classList.contains('style-token-chip')")).toBe(true);
     expect(await page.locator('.style-controls').textContent()).not.toContain('var(');
     // A press on the chip opens the picker at its style, checked; another choice takes its place.
     await chip.click();
@@ -177,8 +181,12 @@ describe.skipIf(!browserInstalled)('Site styles in Style values (#4530)', { time
     await picker('Min height').waitFor();
     await page.keyboard.press('Escape');
     expect(await picker('Min height').count()).toBe(0);
-    await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute('aria-label'))).toBe('Min height: use a site style');
+    await expect
+      .poll(() => page.evaluate<string | null>("document.activeElement?.getAttribute('aria-label')"))
+      .toBe('Min height: use a site style');
     expect(await sets()).toEqual([]);
+    // Taken by the picker: the editor never also reads it as leaving the selection.
+    expect(await page.evaluate<number>('window.escapes')).toBe(0);
   });
 
   it('puts a spacing size into a custom length at the caret, keeping the text around it, as a chip that Backspace takes whole', async () => {
@@ -186,7 +194,12 @@ describe.skipIf(!browserInstalled)('Site styles in Style values (#4530)', { time
     await page.getByLabel('Vertical padding', { exact: true }).selectOption({ label: 'Custom value…' });
     const field = page.getByLabel('Vertical padding value');
     await field.fill('calc( + 1rem)');
-    await field.evaluate((el: HTMLInputElement) => el.setSelectionRange(5, 5));
+    // Saved as typed first, so nothing moves under the pointer as the field is left for the button.
+    await field.press('Enter');
+    await expect.poll(async () => (await sets()).at(-1)).toEqual(['paddingBlock', 'calc( + 1rem)']);
+    await page.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))');
+    await field.focus();
+    await field.evaluate((el) => (el as unknown as { setSelectionRange(a: number, b: number): void }).setSelectionRange(5, 5));
     await connect('Vertical padding').click();
     await picker('Vertical padding').locator(`[data-token="${size.id}"]`).click();
     const expr = page.locator('.token-expr');
@@ -194,9 +207,20 @@ describe.skipIf(!browserInstalled)('Site styles in Style values (#4530)', { time
     // Drawn as a chip of its name between the text typed around it, never as the variable.
     expect(await expr.locator('.token-chip').count()).toBe(1);
     expect(await expr.textContent()).toBe(`calc(${size.label} + 1rem)`);
-    await expect.poll(() => page.evaluate(() => !!document.activeElement?.closest('.token-expr'))).toBe(true);
+    await expect.poll(() => page.evaluate<boolean>("!!document.activeElement?.closest('.token-expr')")).toBe(true);
     await page.keyboard.press('Enter');
     const saved = `calc(var(${varOf(size.id)}) + 1rem)`;
+    await expect.poll(async () => (await sets()).at(-1)).toEqual(['paddingBlock', saved]);
+    // A press on the chip offers the spacing sizes in its place, and the choice swaps just that chip.
+    const other = spacing[2];
+    await expr.locator('.token-chip').click();
+    expect(await picker('Vertical padding').getByRole('option').count()).toBe(spacing.length);
+    await picker('Vertical padding').locator(`[data-token="${other.id}"]`).click();
+    await expect.poll(async () => (await sets()).at(-1)).toEqual(['paddingBlock', `calc(var(${varOf(other.id)}) + 1rem)`]);
+    expect(await expr.textContent()).toBe(`calc(${other.label} + 1rem)`);
+    // From the keyboard too: Alt+Down beside the chip opens the same choice.
+    await page.keyboard.press('Alt+ArrowDown');
+    await picker('Vertical padding').locator(`[data-token="${size.id}"]`).click();
     await expect.poll(async () => (await sets()).at(-1)).toEqual(['paddingBlock', saved]);
     // The caret sits after the chip: Backspace takes the chip whole and leaves the rest.
     await page.keyboard.press('Backspace');
@@ -234,5 +258,52 @@ describe.skipIf(!browserInstalled)('Site styles in Style values (#4530)', { time
     const chip = page.locator('.style-token-chip');
     expect(await chip.locator('.color-chip').count()).toBe(1);
     expect(await chip.textContent()).toContain(color.label);
+  });
+
+  it('leaves an untouched chip field to follow a change made elsewhere, and writes nothing back when it is left', async () => {
+    const style = texts[0];
+    await page.evaluate(`window.change('fontSize', ${JSON.stringify(`calc(var(${varOf(style.id)}-size) + 1rem)`)})`);
+    const expr = page.locator('.token-expr');
+    await expr.waitFor();
+    await expr.locator('.cm-content').click();
+    // Focused, untouched: an undo or the AI changes the value under it, and the field shows it.
+    await page.evaluate(`window.change('fontSize', ${JSON.stringify(`calc(var(${varOf(style.id)}-size) + 2rem)`)})`);
+    await expect.poll(() => expr.textContent()).toBe(`calc(${style.label} size + 2rem)`);
+    await page.mouse.click(5, 5);
+    await page.waitForTimeout(50);
+    expect(await sets()).toEqual([]);
+  });
+
+  it('takes a chip draft away with Cancel, saving nothing', async () => {
+    const size = spacing[1];
+    await page.getByLabel('Vertical padding', { exact: true }).selectOption({ label: 'Custom value…' });
+    const field = page.getByLabel('Vertical padding value');
+    // Not yet CSS (its bracket is open), so leaving the field keeps it as a draft rather than saving it.
+    await field.fill('calc( + 1rem');
+    await field.evaluate((el) => (el as unknown as { setSelectionRange(a: number, b: number): void }).setSelectionRange(5, 5));
+    await connect('Vertical padding').click();
+    await picker('Vertical padding').locator(`[data-token="${size.id}"]`).click();
+    const expr = page.locator('.token-expr');
+    await expr.waitFor();
+    expect(await expr.textContent()).toBe(`calc(${size.label} + 1rem`);
+    expect(await page.getByRole('alert').textContent()).toContain('Not saved.');
+    await page.getByRole('button', { name: 'Cancel' }).click();
+    await page.waitForTimeout(50);
+    expect(await sets()).toEqual([]);
+    expect(await expr.count()).toBe(0);
+  });
+
+  it('links the whole value when the connect button is reached from a plain length, never gluing a style after it', async () => {
+    const size = spacing[0];
+    const field = page.getByRole('textbox', { name: 'Min height', exact: true });
+    await field.fill('8px');
+    await field.press('Enter');
+    await expect.poll(() => sets()).toEqual([['minHeight', '8px']]);
+    // The caret is after 8px, outside any math: Tab to the button, and the style is the whole value.
+    await field.focus();
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Enter');
+    await picker('Min height').locator(`[data-token="${size.id}"]`).click();
+    await expect.poll(async () => (await sets()).at(-1)).toEqual(['minHeight', { token: size.id }]);
   });
 });
