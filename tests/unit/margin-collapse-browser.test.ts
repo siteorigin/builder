@@ -126,11 +126,17 @@ describe.skipIf(!browserInstalled)('vertical margins that collapse into a larger
         `<main style="display:flow-root"><section id="sel" style="margin-top:12px;margin-trim:block-start"><h2 style="margin-top:40px">x</h2></section></main>`
       )
     ).toBeNull();
-    // Trimming only the other edge leaves this one's margins meeting.
-    const otherEdge = await read(
-      `<main style="display:flow-root"><div style="height:20px"></div><section style="margin-top:40px"><div id="sel" style="margin-top:12px;margin-trim:block-end"><h2 style="margin-top:80px">x</h2></div></section></main>`
-    );
-    expect(otherEdge?.top).toEqual({ px: 80, side: 'top', relation: 'child' });
+    // Nor anywhere near margin trimming: a trimmed sibling's empty child, or a trimmed parent's first child.
+    expect(
+      await read(
+        `<main style="display:flow-root"><section style="margin-trim:block-start"><div style="margin:80px 0"></div></section><div id="sel" style="margin-top:12px"><div style="height:20px">Text</div></div></main>`
+      )
+    ).toBeNull();
+    expect(
+      await read(
+        `<main style="display:flow-root"><section style="margin-top:40px;margin-trim:block-start"><h2 id="sel" style="margin-top:12px">x</h2></section></main>`
+      )
+    ).toBeNull();
     expect(await read(`<section style="margin-top:48px">Text first<div id="sel" style="margin-top:12px">x</div></section>`)).toBeNull();
     // A clearfix's generated box at the start of its parent.
     expect(
@@ -317,6 +323,16 @@ describe.skipIf(!browserInstalled)('vertical margins that collapse into a larger
     expect(
       await read(`<div style="height:20px;margin-bottom:80px;clear:both">A</div>
         <section style="margin-top:40px"><div id="sel" style="height:20px;margin-top:12px">x</div></section>`)
+    ).toBeNull();
+  });
+
+  it('says nothing past a positioned box placed across from where the flow puts it', async () => {
+    // Explicit top, but left and right auto: a float beside its line can move it sideways as the margins move.
+    expect(
+      await read(`<main style="display:flow-root;position:relative">
+        <div id="sel" style="height:20px;margin-bottom:12px"><i style="float:left;width:24px;height:28px"></i></div>
+        <span style="position:absolute;top:0">Badge</span>
+        <div style="height:20px;margin-top:40px">B</div></main>`)
     ).toBeNull();
   });
 

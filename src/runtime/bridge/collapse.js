@@ -91,7 +91,11 @@ function reader() {
   const r = {
     style: (el) => {
       let s = styles.get(el);
-      if (!s) styles.set(el, (s = getComputedStyle(el)));
+      if (!s) {
+        styles.set(el, (s = getComputedStyle(el)));
+        // Margin trimming takes margins away though the computed margins still say them: the walk says nothing near it.
+        if (s.marginTrim && s.marginTrim !== 'none') r.unknown = true;
+      }
       return s;
     },
     flows,
@@ -176,9 +180,18 @@ function asideOf(s, el) {
     return true;
   }
 }
-/** Out of the flow altogether, and placed by vertical insets of its own (a skip link parked off screen): it takes no
- *  part. A generated box, whose insets cannot be read as authored, is taken as placed by the flow. */
-const placedAway = (s, el) => /^(absolute|fixed)$/.test(s.position) && !asideOf(s, el);
+/** Out of the flow altogether, and placed by vertical and horizontal insets of its own (a skip link parked off
+ *  screen): it takes no part. A generated box, whose insets cannot be read as authored, is taken as placed by the flow. */
+function placedAway(s, el) {
+  if (!/^(absolute|fixed)$/.test(s.position) || asideOf(s, el)) return false;
+  // Left and right both auto put it across from where the flow would have it, which the margins move.
+  try {
+    const map = el.computedStyleMap();
+    return String(map.get('left')) !== 'auto' || String(map.get('right')) !== 'auto';
+  } catch {
+    return false;
+  }
+}
 
 /**
  * What a box lays out inside it, in order, past any laid out as their own children: 'block' for a box in the flow,
@@ -335,9 +348,7 @@ function meets(r, el, side) {
       : !px(ps.borderBottomWidth) && !px(ps.paddingBottom) && autoHeight(r, by.edge);
     if (meet && open(by.edge)) out.push([by.edge, side]);
   }
-  // Margin trimming takes its children's margins away at the edges it trims, though their computed margins still say them.
-  const trimmed = !!s.marginTrim && (s.marginTrim === 'block' || s.marginTrim.includes(top ? 'block-start' : 'block-end'));
-  if (sharesContext(r, el) && !trimmed) {
+  if (sharesContext(r, el)) {
     const meet = top ? !px(s.borderTopWidth) && !px(s.paddingTop) : !px(s.borderBottomWidth) && !px(s.paddingBottom) && autoHeight(r, el);
     const child = meet && endChild(r, el, top ? 1 : -1);
     if (child && open(child)) out.push([child, side]);
