@@ -136,6 +136,7 @@ describe('Ask AI shortcut binding (#750)', () => {
     expect(shortcutConflict('Mod+Shift+K', 'darwin')).toMatch(/command menu/);
     expect(shortcutConflict('Mod+Shift+G', 'darwin')).toMatch(/Ungroup/);
     expect(shortcutConflict('Mod+Shift+F', 'darwin')).toMatch(/Find and replace/);
+    expect(shortcutConflict('Mod+Shift+T', 'win32')).toMatch(/Add a project task/);
     expect(shortcutConflict('Mod+B', 'darwin')).toMatch(/Bold/);
     expect(shortcutConflict('Mod+A', 'darwin')).toMatch(/Select all/);
     expect(shortcutConflict('Mod+Shift+E', 'win32')).toMatch(/Publish/);

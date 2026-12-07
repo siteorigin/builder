@@ -29,11 +29,9 @@ import { shownLive } from '../lib/live-host';
 import { focusedSurface } from '../lib/history';
 import { aiHandoffOffered, guestAiWaits, isRemoteShell } from '../lib/remote-session';
 import { openSeoChat } from '../lib/actions';
-import { isMac } from './canvas/shortcut-text';
 import { refLabel } from '@shared/model';
 import { refreshNotes } from '../lib/notes-feed';
 import { sectionOf, showProjectTasks } from '../lib/project-tasks';
-import { platformKeys } from './CopyPaste';
 import { registerUnsent } from '../lib/pending';
 import { jumpToCollectionNote } from './collection-preview';
 import {
@@ -234,7 +232,7 @@ export function NotesControl({ compact = false }: { compact?: boolean }) {
   const Glyph = remote ? StickyNote : ListChecks;
   return (
     <>
-      <Tooltip label={heading} state={count === 0 ? 'Nothing open' : counts} keys={remote ? undefined : platformKeys('⇧⌘T')}>
+      <Tooltip label={heading} state={count === 0 ? 'Nothing open' : counts} shortcut={remote ? undefined : 'addTask'}>
         <button
           ref={trigger}
           type="button"
@@ -243,7 +241,6 @@ export function NotesControl({ compact = false }: { compact?: boolean }) {
           aria-expanded={open}
           aria-controls={open ? id : undefined}
           aria-label={label}
-          aria-keyshortcuts={remote ? undefined : isMac ? 'Meta+Shift+T' : 'Control+Shift+T'}
           onClick={() => {
             if (open) return dismiss('none');
             refreshNotes();

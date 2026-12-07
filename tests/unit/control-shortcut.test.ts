@@ -18,6 +18,7 @@ const IDS: ShortcutId[] = [
   'appSettings',
   'askAi',
   'findReplace',
+  'addTask',
   'toggleSidebar',
   'toggleRightPanel',
   'save',
@@ -42,6 +43,7 @@ const ACTIONS: Record<string, string> = {
   appSettings: 'App settings',
   askAi: 'Edit with AI',
   findReplace: 'Find and replace',
+  addTask: 'Add a project task',
   toggleSidebar: 'Show or hide the sidebar',
   toggleRightPanel: 'Show or hide the right panel',
   save: 'Save',
@@ -100,6 +102,9 @@ describe('a control’s shortcut', () => {
     });
     expect(controlShortcut('askAi', 'darwin', 'Mod+Shift+L')).toEqual({ keys: ['⇧⌘L'], join: 'or', aria: 'Meta+Shift+L' });
     expect(controlShortcut('askAi', 'win32', 'Mod+J')).toEqual({ keys: ['Ctrl+J'], join: 'or', aria: 'Control+J' });
+    // Notes & tasks' button names its key from the reference (#4154).
+    expect(controlShortcut('addTask', 'darwin', 'Mod+J')).toEqual({ keys: ['⇧⌘T'], join: 'or', aria: 'Meta+Shift+T' });
+    expect(controlShortcut('addTask', 'linux', 'Mod+J')).toEqual({ keys: ['Ctrl+Shift+T'], join: 'or', aria: 'Control+Shift+T' });
     // Redo is the Edit menu's on each platform.
     expect(controlShortcut('redo', 'win32', 'Mod+J')?.keys).toEqual(['Ctrl+Y']);
     expect(controlShortcut('redo', 'linux', 'Mod+J')?.keys).toEqual(['Ctrl+Shift+Z']);

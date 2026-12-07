@@ -15,6 +15,7 @@ const REFERENCE_LIST = '../../src/renderer/src/lib/shortcut-reference';
 type Group = { title: string; rows: { action: string; keys: string[]; join: 'or' | 'then' }[] };
 let shortcutReference: (platform: string, askAi: string) => Group[];
 let handleShortcut: (key: string, mod: boolean, shift: boolean) => boolean;
+let editorWideKey: (k: { key: string; meta: boolean; ctrl: boolean; shift: boolean }) => boolean;
 let getState: () => { modal: unknown };
 let setState: (patch: Record<string, unknown>) => void;
 let stepPercent: (text: string, shown: number, delta: number) => number;
@@ -22,7 +23,7 @@ let stepPercent: (text: string, shown: number, delta: number) => number;
 beforeAll(async () => {
   // The renderer modules read the preload bridge at import time.
   vi.stubGlobal('window', { builder: { platform: 'darwin' }, addEventListener: () => {}, removeEventListener: () => {} });
-  ({ handleShortcut } = await import(/* @vite-ignore */ EDITOR));
+  ({ handleShortcut, editorWideKey } = await import(/* @vite-ignore */ EDITOR));
   ({ getState, setState } = await import(/* @vite-ignore */ STORE));
   ({ stepPercent } = await import(/* @vite-ignore */ FOCUS));
   ({ shortcutReference } = await import(/* @vite-ignore */ REFERENCE_LIST));
@@ -75,6 +76,43 @@ describe('Cmd/Ctrl+/ opens the keyboard shortcuts reference', () => {
   });
 });
 
+describe('Shift+Cmd/Ctrl+T, Add a project task, from anywhere in the editor (#4154)', () => {
+  const chord = (over: Partial<{ key: string; meta: boolean; ctrl: boolean; shift: boolean }> = {}) => ({
+    key: 'T',
+    meta: false,
+    ctrl: false,
+    shift: true,
+    ...over
+  });
+
+  it('works from a field and from Component Studio’s board, as the other editor-wide keys do', () => {
+    expect(editorWideKey(chord({ meta: true }))).toBe(true);
+    expect(editorWideKey(chord({ ctrl: true, key: 't' }))).toBe(true);
+    // Cmd/Ctrl+T alone, and Shift+T, are typing.
+    expect(editorWideKey(chord({ meta: true, shift: false, key: 't' }))).toBe(false);
+    expect(editorWideKey(chord())).toBe(false);
+    // The keys it sits beside in the reference, which already worked from a field.
+    for (const key of ['k', 'e', 's', '\\', '/']) expect(editorWideKey(chord({ key, meta: true, shift: false })), key).toBe(true);
+    expect(editorWideKey(chord({ key: 'F', ctrl: true }))).toBe(true);
+    // Not keys that act on what is selected, or that a field keeps.
+    for (const key of ['c', 'v', 'z', 'd', 'g', 'a']) expect(editorWideKey(chord({ key, meta: true, shift: false })), key).toBe(false);
+  });
+
+  it('is passed on by the main process with Shift only, and run from the page in Edit and Preview but not while site copy is edited', () => {
+    const t = (over = {}) => press({ key: 'T', code: 'KeyT', shift: true, ...over });
+    expect(forwardsKey(t({ meta: true }), 'Mod+J', true)).toBe(true);
+    expect(forwardsKey(t({ ctrl: true }), 'Mod+J', false)).toBe(true);
+    // Cmd/Ctrl+T alone, and with Alt, stay the page's.
+    expect(forwardsKey(t({ meta: true, shift: false, key: 't' }), 'Mod+J', true)).toBe(false);
+    expect(forwardsKey(t({ meta: true, alt: true }), 'Mod+J', true)).toBe(false);
+    expect(forwardsKey(t(), 'Mod+J', true)).toBe(false);
+    expect(forwardedKeyRuns(canvas, 'T', true)).toBe(true);
+    expect(forwardedKeyRuns({ ...canvas, mode: 'preview' }, 'T', true)).toBe(true);
+    expect(forwardedKeyRuns({ ...canvas, frameText: true }, 'T', true)).toBe(true);
+    expect(forwardedKeyRuns({ ...canvas, inlineEdit: true }, 'T', true)).toBe(false);
+  });
+});
+
 describe('F6 from the page', () => {
   beforeEach(() => setState({ modal: null, leaving: false }));
 
@@ -122,6 +160,12 @@ describe('the reference', () => {
     expect(win.get('Move to the previous pane or waiting notice')).toBe('Shift+F6');
     expect(win.get('Leave the code editor')).toBe('Esc then Tab');
     expect(win.get('Step by 10%')).toBe('Shift+↑ or Shift+↓');
+  });
+
+  it('lists Add a project task, which works anywhere in the editor (#4154)', () => {
+    const anywhere = (platform: string) => shortcutReference(platform, 'Mod+J').find((g) => g.title === 'Anywhere in the editor')!;
+    expect(anywhere('darwin').rows.find((r) => r.action === 'Add a project task')?.keys).toEqual(['⇧⌘T']);
+    expect(anywhere('win32').rows.find((r) => r.action === 'Add a project task')?.keys).toEqual(['Ctrl+Shift+T']);
   });
 
   it('names the keys each platform has its own of', () => {

@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import type { MenuItemConstructorOptions } from 'electron';
 import type { UpdateState } from './app-updates';
 import type { MenuCommand } from './menu-commands';
+import { menuKeyCopy } from './history-keys';
 import { REPORT_URL } from '@shared/links';
 import type { GuestRole } from '@shared/live/limits';
 import { DEFAULT_SHORTCUTS, shortcutAccelerator } from '@shared/shortcuts';
@@ -92,7 +93,8 @@ export function menuCommandsOffered({
     import: project && !remoteActive,
     'duplicate-project': project && !remoteActive,
     'close-project': project,
-    settings: free
+    settings: free,
+    'keyboard-shortcuts': free
   };
 }
 
@@ -410,6 +412,21 @@ export function appMenuTemplate(
       label: 'Help',
       role: 'help',
       submenu: [
+        // The keyboard shortcuts reference in Settings (#4154), where people look for it. Its key is shown and never taken:
+        // the editor hears Cmd/Ctrl+/ itself (Editor's handleShortcut), and the code editor keeps it for commenting lines.
+        // Windows and Linux never register it; macOS still runs the item for the key when the page leaves it alone (the
+        // code editor with nothing to comment), and that press is the page's, so only choosing the item opens it.
+        {
+          id: 'keyboard-shortcuts',
+          label: 'Keyboard Shortcuts',
+          accelerator: 'CmdOrCtrl+/',
+          registerAccelerator: false,
+          enabled: offered['keyboard-shortcuts'],
+          click: (_item, _window, event) => {
+            if (!menuKeyCopy(event, isMac)) actions.command('keyboard-shortcuts');
+          }
+        },
+        { type: 'separator' },
         { label: 'SiteOrigin Website', click: () => actions.openLink(WEBSITE_URL) },
         { type: 'separator' },
         { id: 'report-problem', label: 'Report a Problem…', click: () => actions.openLink(REPORT_URL) },

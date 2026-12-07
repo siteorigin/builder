@@ -188,6 +188,27 @@ describe.skipIf(!browserInstalled)('Command menu search (#1809)', { timeout: 60_
     expect(errors).toEqual([]);
   });
 
+  it('shows each command’s keys as Settings’ Keyboard shortcuts lists them, App settings included (#4154)', async () => {
+    /** The keys beside the row the search finds by its label, or null when it shows none. */
+    const keysOf = async (query: string, label: string) => {
+      await page.evaluate('window.__reopen()');
+      await page.getByRole('combobox', { name: 'Search pages, sections, content and commands' }).fill(query);
+      const row = page.locator('[role="option"]').filter({ has: page.locator('.cmdk-label', { hasText: label }) });
+      await row.first().waitFor();
+      return row.first().evaluate((o) => o.querySelector('kbd')?.textContent ?? null);
+    };
+    // The bridge names no platform, so the keys are written as Windows and Linux write them.
+    expect(await keysOf('App settings', 'App settings…')).toBe('Ctrl+,');
+    expect(await keysOf('Keyboard shortcuts', 'Keyboard shortcuts')).toBe('Ctrl+/');
+    expect(await keysOf('Find and replace', 'Find and replace…')).toBe('Ctrl+Shift+F');
+    expect(await keysOf('Add a project task', 'Add a project task…')).toBe('Ctrl+Shift+T');
+    expect(await keysOf('Hide the right panel', 'right panel')).toBe('Ctrl+Shift+\\');
+    expect(await keysOf('Publish or export', 'Publish or export your website…')).toBe('Ctrl+E');
+    // A command the reference has no row for shows no keys.
+    expect(await keysOf('Project tasks', 'Project tasks')).toBeNull();
+    expect(errors).toEqual([]);
+  });
+
   it.each(['Share', 'Live session'])('"%s" opens the Share popover, with focus in it', async (query) => {
     const seen = await pick(query);
     expect(seen.modal).toBeNull();

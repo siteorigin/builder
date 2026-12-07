@@ -30,7 +30,18 @@ import {
   X
 } from 'lucide-react';
 import type { RecentProject, TrustRequest, WordPressStart } from '@shared/api';
-import { api, errorText, getState, memoryRelease, restoreLayout, setState, toast, useStore, whenThemesReady } from './store';
+import {
+  api,
+  errorText,
+  getState,
+  KEYBOARD_SHORTCUTS,
+  memoryRelease,
+  restoreLayout,
+  setState,
+  toast,
+  useStore,
+  whenThemesReady
+} from './store';
 import { nearbyOffer } from './lib/nearby-project';
 import { damagedReply } from './lib/damaged-project';
 import { Disclosure, openDialogs, Spinner } from './components/ui';
@@ -314,6 +325,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
       if (cmd === 'open-project-folder') void open(undefined, { folder: true });
       if (cmd === 'join-live' && !openingRef.current) setState({ joinOpen: true });
       if (cmd === 'settings' && !openingRef.current) setState({ modal: { kind: 'settings' } });
+      if (cmd === 'keyboard-shortcuts' && !openingRef.current) setState({ modal: KEYBOARD_SHORTCUTS });
     };
     window.addEventListener('builder-command', onCmd);
     // Cmd/Ctrl+N is free on Welcome (there is no page to add), so it starts a project here as the menu's Shift+N does.

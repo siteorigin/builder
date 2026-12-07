@@ -231,6 +231,17 @@ function leaveDefinitionMode() {
   );
 }
 
+/**
+ * The reference's "Anywhere in the editor" keys that type nothing (lib/shortcut-reference): the command menu, the
+ * keyboard shortcuts reference, Save, Publish, the panels, Find and replace and Add a project task (#4154). They work
+ * from a field and from Component Studio's board too. Edit with AI is matched on its own binding, and F6 by its own
+ * listener; Settings' Cmd/Ctrl+, is the menu's accelerator there.
+ */
+export function editorWideKey(k: { key: string; meta: boolean; ctrl: boolean; shift: boolean }): boolean {
+  const key = k.key.toLowerCase();
+  return (k.meta || k.ctrl) && (['k', 'e', 's', '\\', '|', '/'].includes(key) || (k.shift && (key === 'f' || key === 't')));
+}
+
 function isTyping(e: KeyboardEvent) {
   const t = e.target as HTMLElement | null;
   return !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
@@ -284,9 +295,9 @@ export function handleShortcut(key: string, mod: boolean, shift: boolean, askAi 
     setState({ modal: s.modal?.kind === 'cmdk' ? null : { kind: 'cmdk' } });
     return true;
   }
-  // Notes & tasks (#2890), open at a new task, from anywhere in the editor. Never over another dialog.
+  // Notes & tasks (#2890), open at a new task, from anywhere in the editor. Never over another dialog or an open menu.
   if (mod && shift && key.toLowerCase() === 't') {
-    if (!s.modal && !openDialogs.length) showProjectTasks(true);
+    if (!s.modal && !openDialogs.length && !openMenus.count) showProjectTasks(true);
     return true;
   }
   // Find and replace in the site's content. Never over another dialog, which could hold an unsaved draft.
@@ -984,6 +995,7 @@ export function Editor() {
         e.keyCode !== 229 &&
         focusedSurface(e.target as HTMLElement) !== 'text';
       const askAi = isAskAiKey({ key: e.key, code: e.code, meta: e.metaKey, ctrl: e.ctrlKey, shift: e.shiftKey, alt: e.altKey });
+      const editorWide = editorWideKey({ key: e.key, meta: e.metaKey, ctrl: e.ctrlKey, shift: e.shiftKey });
       // The panel shortcuts (Cmd/Ctrl+\ and Shift+Cmd/Ctrl+\) and Edit with AI type nothing, so they work from a field too.
       // Escape in a checkbox or other button-like input (or Site settings' closed select, whose open list keeps the key) is
       // no typing: it leaves the SEO view or Site settings all the same. Held down, it
@@ -1029,7 +1041,7 @@ export function Editor() {
         e.key !== 'Escape' &&
         !history &&
         !askAi &&
-        !(mod && ['k', 'e', 's', '\\', '|', '/'].includes(e.key.toLowerCase()))
+        !editorWide
       )
         return;
       // F6 is the capture listener's alone (onPaneKey), with or without a modifier.
@@ -1037,14 +1049,7 @@ export function Editor() {
       // The code editor keeps Cmd/Ctrl+/ for commenting lines, even where it has nothing to comment.
       if (mod && e.key === '/' && !askAi && (e.defaultPrevented || e.altKey || (e.target as Element | null)?.closest?.('.cm-editor')))
         return;
-      if (
-        typing &&
-        !history &&
-        !askAi &&
-        !(mod && ['k', 'e', 's', '\\', '|', '/'].includes(e.key.toLowerCase())) &&
-        !(mod && e.shiftKey && e.key.toLowerCase() === 'f')
-      )
-        return;
+      if (typing && !history && !askAi && !editorWide) return;
       // Delete removes the canvas selection only from the canvas, Layers or the Insert tile that just made it, never
       // from a button or row in another panel (an Assets tile, a page row) (lib/clip-keys).
       if (
@@ -1074,7 +1079,8 @@ export function Editor() {
           cmd === 'new-project' ||
           cmd === 'duplicate-project' ||
           cmd === 'import' ||
-          cmd === 'settings')
+          cmd === 'settings' ||
+          cmd === 'keyboard-shortcuts')
       )
         return;
       // The host's project, as a guest in its live session (#766): nothing of this computer's opens over it, and
@@ -1084,6 +1090,7 @@ export function Editor() {
         else if (LOCAL_PROJECT_COMMANDS.has(cmd))
           toast('Leave the live session first: a project of your own opens once you have left.', 'info');
         else if (cmd === 'settings') setState({ modal: { kind: 'settings' } });
+        else if (cmd === 'keyboard-shortcuts') setState({ modal: KEYBOARD_SHORTCUTS });
         return;
       }
       // Joining another computer's session closes this project first; the dialog says so.
@@ -1092,6 +1099,8 @@ export function Editor() {
       if (cmd === 'publish-changes') publishChanges();
       if (cmd === 'export') setState({ modal: { kind: 'export', tab: 'files' } });
       if (cmd === 'settings') setState({ modal: { kind: 'settings' } });
+      // Help → Keyboard Shortcuts (#4154): the reference, as Cmd/Ctrl+/ opens it.
+      if (cmd === 'keyboard-shortcuts') setState({ modal: KEYBOARD_SHORTCUTS });
       // Leaving the project saves what is being typed first (the main process asks; see lib/leave.ts).
       if (cmd === 'close-project') void closeProject();
       // Switching projects from the editor uses the same New project and Trust dialogs as Welcome, shown over

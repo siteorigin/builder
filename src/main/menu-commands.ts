@@ -15,7 +15,8 @@
 
 /** `open-project-folder` is Windows and Linux only, whose pickers take files or folders but not both. `join-live` asks
  *  for an invite link to join another computer's live session as a remote shell (#766). `settings` opens the Settings
- *  dialog over Welcome or the editor. */
+ *  dialog over Welcome or the editor, and `keyboard-shortcuts` opens it at the
+ *  keyboard shortcuts reference (#4154). */
 export type MenuCommand =
   | 'new-project'
   | 'start-from-wordpress'
@@ -28,7 +29,8 @@ export type MenuCommand =
   | 'import'
   | 'duplicate-project'
   | 'close-project'
-  | 'settings';
+  | 'settings'
+  | 'keyboard-shortcuts';
 
 export interface MenuCommandOptions<W> {
   /** The editor window, or null when there is none. */
