@@ -212,8 +212,9 @@ describe.skipIf(!browserInstalled)('Status bar selection path (#4075)', { timeou
       expect(items.at(-1)).toBe(labels.at(-1));
       if (items[1] === '…') {
         expect(items.slice(2)).toEqual(labels.slice(labels.length - (items.length - 2)));
-        // Short of the narrowest fold, what it keeps fits whole: no name is cut short by an ellipsis.
-        if (items.length > 3) expect({ width, cut: await cut() }).toEqual({ width, cut: [] });
+        // Short of the narrowest fold, the ancestors it keeps fit whole: none is cut short by an ellipsis. (The selection
+        // has its own 360px cap, which its measure counts too, and a long name meets it on some fonts.)
+        if (items.length > 3) expect({ width, cut: (await cut()).filter((t) => t !== labels.at(-1)) }).toEqual({ width, cut: [] });
       } else expect(items).toEqual(labels);
     }
     // It passed through partial folds on its way to the narrowest, where the selection alone remains beside the first.
