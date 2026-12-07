@@ -1,7 +1,6 @@
 import type { StyleScope, StyleState, StyleValue } from '@shared/types';
 import { isContainerScope } from '@shared/types';
-import { CONTAINER_SCOPE_LABEL, CONTAINER_SCOPE_RANGE, STATE_WORDS } from '@shared/styles';
-import type { MenuItem } from '../components/ui';
+import { CONTAINER_SCOPE_LABEL, CONTAINER_SCOPE_RANGE, SPACING_PAIRS, STATE_WORDS } from '@shared/styles';
 import type { ProvenanceEntry, ProvenanceLoss } from '../lib/style-provenance';
 
 const SIZE_NAME = { base: 'All sizes', phone: 'Phone', tablet: 'Tablet', desktop: 'Desktop' } as const;
@@ -36,6 +35,34 @@ export interface ProvenanceWords {
 
 const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
+/** A state's rule as a noun: "the hover rule", "the pressed rule". */
+const STATE_RULE: Record<StyleState, string> = {
+  groupHover: 'group hover',
+  groupFocus: 'group focus',
+  hover: 'hover',
+  selected: 'selected',
+  focus: 'focus',
+  active: 'pressed'
+};
+
+/** A popover row: the fields of a menu item (components/ui MenuItem) these rows use. */
+export interface ProvenanceItem {
+  id?: string;
+  heading?: string;
+  label?: string;
+  hint?: string;
+  badge?: string;
+  description?: string;
+  info?: boolean;
+  muted?: boolean;
+  disabled?: boolean;
+  ariaLabel?: string;
+  onSelect?: () => void;
+}
+
+/** What the browser computes for the CSS a rule writes, each property by name. */
+export type ComputedValues = Array<{ name: string; value: string }>;
+
 /** Plain words for why a rule takes no part, or loses, where the trace is read. */
 export function lossText(loss: ProvenanceLoss, entry: ProvenanceEntry, w: ProvenanceWords): string {
   switch (loss.kind) {
@@ -56,10 +83,12 @@ export function lossText(loss: ProvenanceLoss, entry: ProvenanceEntry, w: Proven
           return `Overridden by ${w.propName(by.prop)}, which sets the same CSS`;
         case 'side':
           return `Overridden by ${w.propName(by.prop)} on this side`;
+        case 'selected':
+          return 'Overridden by the selected rule, which outweighs every other state';
         case 'stronger':
           return `Overridden by ${lower(w.layerName(by.layer))}, which is stronger`;
         case 'state':
-          return `Overridden by the ${by.state ? STATE_WORDS[by.state].replace(/^(on|while|with) /, '') : 'state'} rule`;
+          return `Overridden by the ${by.state ? STATE_RULE[by.state] : 'state'} rule`;
         case 'narrower':
           return by.scope === 'base'
             ? 'Overridden by a value written for tablet and up'
@@ -94,9 +123,12 @@ export function provenanceItems({
   editable: (entry: ProvenanceEntry) => boolean;
   go: (entry: ProvenanceEntry) => void;
   /** What the browser computes on the canvas, once measured; null when it could not be, undefined while waiting. */
-  computed?: string | null;
-}): MenuItem[] {
-  const items: MenuItem[] = [];
+  computed?: ComputedValues | null;
+}): ProvenanceItem[] {
+  const items: ProvenanceItem[] = [];
+  // A spacing pair's sides, or a composite's parts (Gap's row and column gaps).
+  const spacing = Object.hasOwn(SPACING_PAIRS, words.prop);
+  const part = spacing ? 'side' : 'part';
   let heading: number | null = null;
   for (const e of entries) {
     if (e.layer !== heading) {
@@ -109,12 +141,12 @@ export function provenanceItems({
     const note = e.loss
       ? lossText(e.loss, e, words)
       : e.losesSides?.length
-        ? `${e.losesSides.map(words.propName).join(' and ')} ${e.losesSides.length > 1 ? 'win on their sides' : 'wins on its side'}`
+        ? `${e.losesSides.map(words.propName).join(' and ')} ${e.losesSides.length > 1 ? `win on their ${part}s` : `wins on its ${part}`}`
         : e.winsSide
-          ? 'Wins on its side'
+          ? `Wins on its ${part}`
           : undefined;
     const description = [e.current ? 'Being edited' : undefined, note].filter(Boolean).join('. ') || undefined;
-    const badge = e.wins ? 'In effect' : e.winsSide ? 'In effect on its side' : undefined;
+    const badge = e.wins ? 'In effect' : e.winsSide ? `In effect on its ${part}` : undefined;
     const open = !e.current && editable(e);
     items.push({
       id: e.key,
@@ -131,11 +163,10 @@ export function provenanceItems({
   items.push({ heading: 'In the browser', id: 'browser' });
   if (!entries.some((e) => e.wins || e.winsSide))
     items.push({ info: true, id: 'defaults', label: 'Nothing here sets it: the theme’s styles or the browser’s default apply' });
-  items.push({
-    info: true,
-    id: 'computed',
-    label: 'Computed value',
-    hint: computed === undefined ? 'Measuring…' : computed === null ? 'Not measured' : computed
-  });
+  // One row per CSS property the winning rule writes (a stack's display and direction), each by its own name.
+  if (computed?.length)
+    for (const c of computed)
+      items.push({ info: true, id: `computed-${c.name}`, label: computed.length > 1 ? c.name : 'Computed value', hint: c.value || 'None' });
+  else items.push({ info: true, id: 'computed', label: 'Computed value', hint: computed === undefined ? 'Measuring…' : 'Not measured' });
   return items;
 }

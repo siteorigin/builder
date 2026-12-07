@@ -86,7 +86,7 @@ import {
   styleUnder
 } from '../lib/style-source';
 import { STATE_LABEL, StatePicker, stateWhen } from './StatePicker';
-import { provenanceItems, type ProvenanceLayerInfo } from './StyleProvenance';
+import { provenanceItems, type ComputedValues, type ProvenanceLayerInfo } from './StyleProvenance';
 import { styleProvenance, type ProvenanceEntry } from '../lib/style-provenance';
 import { readComputedStyle } from '../lib/computed-style';
 import { HoverPresetField, type HoverPresetsAt } from './HoverPresets';
@@ -796,7 +796,7 @@ export function StyleControls({
   }));
   // The popover open, for which property, and what the browser computes for it once measured.
   const provenance = useMenu();
-  const [computed, setComputed] = useState<{ prop: string; text: string | null } | null>(null);
+  const [computed, setComputed] = useState<{ prop: string; values: ComputedValues | null } | null>(null);
   // Read by the open popover's rows, which are asked again on every render.
   const computedRef = useRef(computed);
   computedRef.current = computed;
@@ -808,15 +808,25 @@ export function StyleControls({
       styleScope: e.scope,
       styleState: e.state ?? null,
       styleStatePart: e.state ? (statePart ?? null) : null,
-      styleFocus: { prop: e.prop, at: Date.now() }
+      styleFocus: { prop: e.prop, at: Date.now(), owner: moreId }
     });
   };
+  // The width range of the query container around the selected element, as the canvas measures it: its container
+  // rules apply there too, so the trace reads them (when these are its own styles, and no range is being edited).
+  const traceSelection = useStore((s) => s.selection);
+  const traceQuery = useOverlay((o) => o.queryWidth);
+  const measuredRange =
+    measured && !range && traceSelection && traceQuery?.key === queryKey(traceSelection) && typeof traceQuery.width === 'number'
+      ? containerScopeAt(traceQuery.width)
+      : undefined;
   // A property to focus, from a provenance row here or one that opened this layer: the Style section that offers it
   // opens its group to show it, and focuses its control.
   const styleFocus = useStore((s) => s.styleFocus);
   useEffect(() => {
     if (!styleFocus || !root.current) return;
     if (Date.now() - styleFocus.at > 2000) return void setState({ styleFocus: null });
+    // A jump within one Style section is that section's alone; one that opened another layer goes to whichever shows it.
+    if (styleFocus.owner && styleFocus.owner !== moreId) return;
     // Taken once the popover that asked has closed: focus moved while a menu is open goes back to the menu.
     if (document.activeElement?.closest('[role="menu"]')) return;
     const def = STYLE_PROP_MAP[styleFocus.prop];
@@ -1043,27 +1053,34 @@ export function StyleControls({
     // Every rule that sets this property or competes with it, for the provenance popover (#4605): offered where the
     // row says where its value comes from, or where more takes part than the value here and one design value under it
     // at the same size and state (which the row's placeholder or reset already says).
-    const trace = styleProvenance({ prop: p.id, layers: traced, ownLayer, scope, state, preview });
+    const trace = styleProvenance({ prop: p.id, layers: traced, ownLayer, scope, state, preview, measuredRange });
     const others = trace.filter((e) => !e.current);
+    // Plain: nothing else takes part, or one value of a layer that cannot be opened from here, under this one at the
+    // same size and state. A value that can be gone to always offers the way there.
     const plain =
       others.length === 0 ||
       (others.length === 1 &&
         others[0].layer !== ownLayer &&
+        !traceInfo[others[0].layer]?.open &&
         others[0].prop === p.id &&
         (others[0].scope === scope || others[0].scope === 'base') &&
         (others[0].state ?? null) === state &&
         !others[0].loss?.kind.match(/^(size|state|range|phones|unwritten)$/));
-    const offersTrace = !plain || lines.some((l) => !l.quiet);
+    // Hidden is written folded into the display every layout sets, which the trace does not follow: it is never offered.
+    const offersTrace = p.id !== 'hidden' && (!plain || lines.some((l) => !l.quiet));
     const showProvenance = (trigger: HTMLElement) => {
       const id = ++asked.current;
-      const shown = trace.find((e) => e.wins) ?? trace[0];
-      const names = shown ? cssNames(shown.prop, shown.value).slice(0, 8) : [];
-      setComputed(measured && names.length ? null : { prop: p.id, text: null });
+      // The CSS this property writes, from the rule in effect: its own when it is this property's (Padding top read as
+      // padding-block-start even where Vertical padding supplies it), else the rival's or composite's that wins.
+      const shown = trace.find((e) => e.wins) ?? trace.find((e) => e.winsSide) ?? trace[0];
+      const mine = trace.find((e) => e.prop === p.id);
+      const own = mine ? cssNames(p.id, mine.value) : [];
+      const names = (own.length ? own : shown ? cssNames(shown.prop, shown.value) : []).slice(0, 8);
+      setComputed(measured && names.length ? null : { prop: p.id, values: null });
       if (measured && names.length)
         void readComputedStyle(names).then((got) => {
           if (asked.current !== id) return;
-          const text = got ? names.map((n) => (names.length > 1 ? `${n}: ${got[n] ?? ''}` : (got[n] ?? ''))).join('; ') : null;
-          setComputed({ prop: p.id, text: text || null });
+          setComputed({ prop: p.id, values: got ? names.map((name) => ({ name, value: got[name] ?? '' })) : null });
         });
       provenance.openAt(
         trigger,
@@ -1079,7 +1096,7 @@ export function StyleControls({
             layers: traceInfo,
             editable: (e) => e.layer === ownLayer || !!traceInfo[e.layer]?.open,
             go: goTo,
-            computed: computedRef.current?.prop === p.id ? computedRef.current.text : undefined
+            computed: computedRef.current?.prop === p.id ? computedRef.current.values : undefined
           }),
         `Provenance of ${label}${inState}`
       );

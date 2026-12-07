@@ -18,7 +18,7 @@ import { styleVariant } from '../ContractControls';
 import type { StyleLayer } from '@shared/styles';
 import { openComponentStudio } from '../../lib/actions';
 import type { ProvenanceLayerInfo, ProvenanceTarget } from '../StyleProvenance';
-import type { StyleTarget } from '../../lib/component-contract';
+import { liveStyleTarget, type StyleTarget } from '../../lib/component-contract';
 import { LEVEL, Scope, Section } from './chrome';
 
 /** Where a component is used, in words: "Home and About", "Home, About and 3 more". */
@@ -102,8 +102,12 @@ export function designLayerInfo(def: ComponentDefinition, nodeId: string, layers
 
 /** Open a project component's design in Component Studio on one node and look, at a size and state, focusing a property. */
 export function styleDesignAt(def: ComponentDefinition, nodeId: string, look: StyleTarget, to: ProvenanceTarget) {
+  // The design as it is now: a node or look removed since the popover opened (an Undo, the AI) is not gone to.
+  const now = getState().snapshot?.state.components;
+  const live = now && Object.hasOwn(now, def.id) ? now[def.id] : undefined;
+  if (!live?.tree?.nodes[nodeId] || (look && !liveStyleTarget(live, look))) return;
   if (!openComponentStudio(def.id)) return;
-  styleVariant(def, look);
+  styleVariant(live, look);
   // The size, state and focus after the selection: choosing another element starts again at All sizes, at rest.
   setState({ selection: { owner: { kind: 'component', id: def.id }, instancePath: [], nodeId } });
   setState({

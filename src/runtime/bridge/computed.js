@@ -16,8 +16,11 @@ const NAME = /^[a-z][a-z-]{0,62}$/;
  */
 export function computedOf(desc, names) {
   const all = findAll(desc);
-  const el = all.find((e) => rectOf(e)) ?? all[0];
+  let el = all.find((e) => rectOf(e)) ?? all[0];
   if (!el) return null;
+  // A wrapper that draws no box of its own (a code component's root, display: contents) passes its styles to the element
+  // inside it, which is what shows them.
+  for (let steps = 0; steps < 4 && el.firstElementChild && getComputedStyle(el).display === 'contents'; steps++) el = el.firstElementChild;
   const cs = getComputedStyle(el);
   const out = {};
   for (const name of (Array.isArray(names) ? names : []).slice(0, MAX_NAMES)) {

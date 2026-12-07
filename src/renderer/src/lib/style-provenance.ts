@@ -3,6 +3,9 @@ import { isContainerScope, parseStyleScopeKey } from '@shared/types';
 import {
   SPACING_PAIRS,
   SELECTED_STATE_BOOST,
+  STYLE_SHORTHANDS,
+  cssNames,
+  cssNamesOverlap,
   cssRivals,
   isStateStyleProp,
   styleDeclOrder,
@@ -25,7 +28,7 @@ export type ProvenanceLoss =
   | { kind: 'range'; range: ContainerScope }
   | { kind: 'phones' }
   | { kind: 'unwritten'; by: string }
-  | { kind: 'beaten'; by: ProvenanceEntry; how: 'stronger' | 'state' | 'narrower' | 'rival' | 'side' | 'later' };
+  | { kind: 'beaten'; by: ProvenanceEntry; how: 'selected' | 'stronger' | 'state' | 'narrower' | 'rival' | 'side' | 'later' };
 
 /** One rule that sets the property, a property writing the same CSS (a rival), or a side or pair of it. */
 export interface ProvenanceEntry {
@@ -59,14 +62,25 @@ export interface ProvenanceInput {
   state: StyleState | null;
   /** The size the canvas shows: under All sizes, or in a container width, the trace is read there. */
   preview: Size;
+  /**
+   * The width range of the query container around the element as the canvas measures it, when no range is being
+   * edited: that range's rules apply there too.
+   */
+  measuredRange?: ContainerScope;
 }
 
 const SIDE_OF: Record<string, string> = Object.fromEntries(
   Object.entries(SPACING_PAIRS).flatMap(([pair, sides]) => sides.map((side) => [side, pair]))
 );
+/** Each style property a composite or pair also sets, and the composites that set it. */
+const LONGHANDS: Record<string, readonly string[]> = { ...STYLE_SHORTHANDS, ...SPACING_PAIRS };
+const COMPOSITES_OF = (prop: string) => Object.keys(LONGHANDS).filter((c) => LONGHANDS[c].includes(prop));
 
 /** Declarations within one rule, in the order the generator writes them (as `cascadeOf` reads it): the later one wins. */
 const inRule = (a: string, b: string) => styleDeclOrder(a) - styleDeclOrder(b) || a.localeCompare(b);
+
+/** Where a rule's bucket is written: All sizes, then tablet and up, then each size's own block, then container widths. */
+const BUCKET: Record<string, number> = { base: 0, wide: 0.5, phone: 1, tablet: 1.1, desktop: 1.2 };
 
 const rankAfter = (a: number[], b: number[]) => {
   for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] > b[i];
@@ -80,17 +94,25 @@ const rankAfter = (a: number[], b: number[]) => {
  * another size, state or container width is listed, for where it does apply. Ranked as `stateUnder` and the generated
  * stylesheet rank them: a selected rule over every resting one, then the stronger layer, the later stylesheet block, a
  * state rule over a resting one, a container width over a size over a tablet-and-up value over All sizes, the later
- * layer, and within one rule the declaration written later (a side after its pair, a grid template after a column count).
+ * layer, and within one rule the declaration written later (a side after its pair, a grid template after a column
+ * count, Custom CSS after every named property). Competing are the properties writing the same CSS (rivals, a composite
+ * such as Gap or a spacing pair over its sides, Custom CSS that sets it), and for a composite, each of its parts, which
+ * takes its part of the CSS where it outranks the composite.
  */
-export function styleProvenance({ prop, layers, ownLayer, scope, state, preview }: ProvenanceInput): ProvenanceEntry[] {
-  const range = isContainerScope(scope) ? scope : undefined;
-  const size: Size = scope === 'base' || range ? preview : (scope as Size);
-  const pairOf = SIDE_OF[prop];
-  // The properties that write the same CSS: the row's own, its rivals, and for a side, the pair that also sets it.
-  const channel = new Set([prop, ...cssRivals(prop), ...(pairOf ? [pairOf] : [])]);
-  // For a pair, its sides, which can each take one side from it.
-  const sides = SPACING_PAIRS[prop] ?? [];
-  const written = [...channel, ...sides].sort(inRule);
+export function styleProvenance({ prop, layers, ownLayer, scope, state, preview, measuredRange }: ProvenanceInput): ProvenanceEntry[] {
+  const range = isContainerScope(scope) ? scope : measuredRange;
+  const size: Size = scope === 'base' || isContainerScope(scope) ? preview : (scope as Size);
+  // The properties that write the same CSS: the row's own, its rivals, the composites that also set it, and Custom CSS
+  // where it sets any of the same CSS properties.
+  const channel = new Set([prop, ...cssRivals(prop), ...COMPOSITES_OF(prop)]);
+  // For a composite (a spacing pair, Gap), its parts, which can each take their part of the CSS from it.
+  const parts = (LONGHANDS[prop] ?? []).filter((p) => !channel.has(p));
+  const values = (p: string) =>
+    layers.flatMap((l) => Object.values(l.styles ?? {}).map((r) => (r as Record<string, StyleValue | undefined> | undefined)?.[p]));
+  const names = [...new Set([prop, ...cssRivals(prop)].flatMap((p) => values(p).flatMap((v) => (v === undefined ? [] : cssNames(p, v)))))];
+  const customSets = (v: StyleValue) => names.length > 0 && cssNamesOverlap(cssNames('customCss', v), names);
+  if (prop !== 'customCss') channel.add('customCss');
+  const written = [...channel, ...parts].sort(inRule);
   type Ranked = ProvenanceEntry & { rank: number[] };
   const all: Ranked[] = [];
   layers.forEach((layer, index) => {
@@ -100,30 +122,34 @@ export function styleProvenance({ prop, layers, ownLayer, scope, state, preview 
     for (const [key, rules] of Object.entries(raw)) {
       const at = parseStyleScopeKey(key);
       if (!at || !rules) continue;
-      for (const p of [...channel, ...sides]) {
+      for (const p of [...channel, ...parts]) {
         const value = (rules as Record<string, StyleValue | undefined>)[p];
         if (value === undefined) continue;
+        if (p === 'customCss' && prop !== 'customCss' && !customSets(value)) continue;
         if (at.state && !isStateStyleProp(p, at.state)) continue;
         // A multi-column value for all sizes is written for tablet and up, after the rules for every size.
-        const scopeRank =
-          at.scope === 'base' ? (at.state ? 0 : wideOnlyStyle(p, value, layer.wideColumns) ? 0.5 : 0) : isContainerScope(at.scope) ? 2 : 1;
+        const bucket = isContainerScope(at.scope)
+          ? 2
+          : at.scope === 'base' && !at.state && wideOnlyStyle(p, value, layer.wideColumns)
+            ? BUCKET.wide
+            : BUCKET[at.scope];
         const rank = [
           at.state === 'selected' ? SELECTED_STATE_BOOST : 0,
           layer.strength,
           layer.block ?? 0,
           at.state ? 1 : 0,
-          scopeRank,
+          bucket,
           index,
           written.indexOf(p)
         ];
         let loss: ProvenanceLoss | undefined;
-        if (at.state && at.state !== state) loss = { kind: 'state', state: at.state };
+        if ((columnsWritten as Record<string, Record<string, StyleValue> | undefined>)[key]?.[p] === undefined)
+          loss = { kind: 'unwritten', by: cssRivals(p)[0] ?? p };
+        else if (at.state && at.state !== state) loss = { kind: 'state', state: at.state };
         else if (isContainerScope(at.scope)) {
           if (at.scope !== range) loss = { kind: 'range', range: at.scope };
         } else if (at.scope !== 'base' && at.scope !== size) loss = { kind: 'size', size: at.scope };
         else if (at.scope === 'base' && !allSizesReach(p, value, size, layer.wideColumns)) loss = { kind: 'phones' };
-        if (!loss && (columnsWritten as Record<string, Record<string, StyleValue> | undefined>)[key]?.[p] === undefined)
-          loss = { kind: 'unwritten', by: cssRivals(p)[0] ?? p };
         all.push({
           key: `${index}:${key}:${p}`,
           layer: index,
@@ -140,34 +166,41 @@ export function styleProvenance({ prop, layers, ownLayer, scope, state, preview 
     }
   });
   const applies = all.filter((e) => !e.loss);
-  let winner: Ranked | undefined;
-  for (const e of applies) if (channel.has(e.prop) && (!winner || rankAfter(e.rank, winner.rank))) winner = e;
-  if (winner) winner.wins = true;
-  // How the winner beats a rule that applies here too.
+  const strongest = (list: Ranked[]) =>
+    list.reduce<Ranked | undefined>((best, e) => (!best || rankAfter(e.rank, best.rank) ? e : best), undefined);
+  const winner = strongest(applies.filter((e) => channel.has(e.prop)));
+  // How one rule beats another that applies here too.
   const how = (e: Ranked, by: Ranked): Extract<ProvenanceLoss, { kind: 'beaten' }>['how'] => {
-    if (by.prop !== e.prop && channel.has(e.prop) && channel.has(by.prop))
-      return Object.hasOwn(SIDE_OF, by.prop) || Object.hasOwn(SPACING_PAIRS, by.prop) ? 'side' : 'rival';
-    for (let i = 0; i < 3; i++) if (by.rank[i] !== e.rank[i]) return 'stronger';
+    if (by.prop !== e.prop) return Object.hasOwn(SIDE_OF, by.prop) || Object.hasOwn(SIDE_OF, e.prop) ? 'side' : 'rival';
+    if (by.rank[0] !== e.rank[0]) return 'selected';
+    if (by.rank[1] !== e.rank[1]) return 'stronger';
+    if (by.rank[2] !== e.rank[2]) return 'later';
     if (by.rank[3] !== e.rank[3]) return 'state';
     if (by.rank[4] !== e.rank[4]) return 'narrower';
     return 'later';
   };
-  for (const e of applies) {
-    if (e === winner) continue;
-    if (!channel.has(e.prop)) {
-      // A side of the pair: it takes its side when it outranks the winning pair (or nothing of the pair applies).
-      if (!winner || rankAfter(e.rank, winner.rank)) {
-        const rival = applies.find((o) => o !== e && o.prop === e.prop && rankAfter(o.rank, e.rank));
-        if (rival) e.loss = { kind: 'beaten', by: rival, how: how(e, rival) };
-        else {
-          e.winsSide = true;
-          if (winner) winner.losesSides = [...(winner.losesSides ?? []), e.prop];
-        }
-      } else e.loss = { kind: 'beaten', by: winner, how: how(e, winner) };
-      continue;
+  for (const e of applies) if (e !== winner && channel.has(e.prop) && winner) e.loss = { kind: 'beaten', by: winner, how: how(e, winner) };
+  // Each part of a composite: its strongest rule takes its part where it outranks the composite.
+  for (const part of parts) {
+    const own = applies.filter((e) => e.prop === part);
+    const best = strongest(own);
+    for (const e of own) if (e !== best) e.loss = { kind: 'beaten', by: best!, how: how(e, best!) };
+    if (!best) continue;
+    if (winner && !rankAfter(best.rank, winner.rank)) best.loss = { kind: 'beaten', by: winner, how: how(best, winner) };
+    else {
+      best.winsSide = true;
+      if (winner) winner.losesSides = [...(winner.losesSides ?? []), part];
     }
-    if (winner) e.loss = { kind: 'beaten', by: winner, how: how(e, winner) };
   }
-  if (winner?.losesSides) winner.losesSides = [...new Set(winner.losesSides)];
+  if (winner) {
+    // A composite every part of which is taken by its own rule sets nothing the element shows.
+    const taken = new Set(winner.losesSides);
+    const whole = parts.length > 0 && winner.prop === prop && parts.every((p) => taken.has(p));
+    if (whole) {
+      const by = strongest(applies.filter((e) => e.winsSide))!;
+      winner.loss = { kind: 'beaten', by, how: 'side' };
+      delete winner.losesSides;
+    } else winner.wins = true;
+  }
   return all.sort((a, b) => (rankAfter(a.rank, b.rank) ? -1 : rankAfter(b.rank, a.rank) ? 1 : 0)).map(({ rank: _rank, ...e }) => e);
 }

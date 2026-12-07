@@ -3102,6 +3102,10 @@ function sameFamily(a: string, b: string): boolean {
 
 /** Whether two sets of CSS properties set any property in common. */
 const overlap = (a: string[], b: string[]) => a.some((x) => b.some((y) => x === y || covers(x, y) || covers(y, x)));
+/** Whether two sets of CSS properties set any property in common, a shorthand and its longhands included. */
+export const cssNamesOverlap = overlap;
+/** The style properties a composite one also sets (Gap its row and column gaps), so inside one rule each beats it. */
+export const STYLE_SHORTHANDS: Readonly<Record<string, readonly string[]>> = SHORTHANDS;
 
 export interface FlattenOptions {
   /** The single rule the result is written as: a placement's override (`true`) keeps multi-column values off phones. */

@@ -30,9 +30,9 @@ const ENTRY = [
   'window.opened = [];',
   'window.asked = [];',
   "provideComputedStyle((names) => (window.asked.push(names), Promise.resolve({ opacity: '0.8' })));",
-  'const design = { base: { opacity: 0.5 } };',
+  'const design = { base: { opacity: 0.5 }, desktop: { opacity: 0.6 } };',
   'function Host() {',
-  '  const [styles, setStyles] = useState({ base: { opacity: 0.8 }, phone: { opacity: 0.3 } });',
+  "  const [styles, setStyles] = useState({ base: { opacity: 0.8 }, phone: { opacity: 0.3 }, 'base:hover': { opacity: 0.9 } });",
   '  const onSet = (prop, value) => setStyles((s) => ({ ...s, base: { ...(s.base ?? {}), [prop]: value } }));',
   "  const allowed = ['opacity', 'paddingBlock'];",
   '  return h(StyleControls, {',
@@ -117,11 +117,17 @@ describe.skipIf(!browserInstalled)('Style provenance popover (#4605)', { timeout
   const menu = () => page.getByRole('menu', { name: 'Provenance of Opacity' });
   /** The popover's rows as they read: headings, then each row's text. */
   const rows = () =>
-    page.evaluate(() =>
-      [...document.querySelectorAll('[role="menu"] .menu-label, [role="menu"] [role="menuitem"], [role="menu"] .menu-info')].map((el) =>
-        (el.textContent ?? '').replace(/\s+/g, ' ').trim()
-      )
-    );
+    page.evaluate<
+      string[]
+    >(`[...document.querySelectorAll('[role="menu"] .menu-label, [role="menu"] [role="menuitem"], [role="menu"] .menu-info')]
+      .map((el) => (el.textContent ?? '').replace(/\s+/g, ' ').trim())`);
+  /** Where the Style section edits now: its size, its state, and the property whose control has focus. */
+  const where = () =>
+    page.evaluate<{ scope: string; state: string | null; focused: string | null }>(`({
+      scope: window.store.getState().styleScope,
+      state: window.store.getState().styleState,
+      focused: document.activeElement?.closest('.style-control')?.closest('[data-prop]')?.getAttribute('data-prop') ?? null
+    })`);
 
   it('lists every rule in cascade order, marks the one in effect, and says why the others lose', async () => {
     await open();
@@ -131,51 +137,56 @@ describe.skipIf(!browserInstalled)('Style provenance popover (#4605)', { timeout
       .poll(rows)
       .toEqual([
         'This element.',
+        'All sizes on hoverApplies only on hover0.9',
         'PhoneApplies only to phone screens0.3',
         'All sizesIn effectBeing edited0.8',
         'Component design.',
+        'DesktopOverridden by this element, which is stronger0.6',
         'All sizesOverridden by this element, which is stronger0.5',
         'In the browser.',
         'Computed value, 0.8.'
       ]);
-    // The computed value is read for the CSS the winning rule writes.
-    expect(await page.evaluate(() => (window as unknown as { asked: string[][] }).asked)).toEqual([['opacity']]);
+    // The computed value is read for the CSS this property writes.
+    expect(await page.evaluate('window.asked')).toEqual([['opacity']]);
     // The rule being edited is a fact: choosing it does nothing and the popover stays.
     const current = page.getByRole('menuitem', { name: /^All sizes, 0\.8, in effect/ });
     await expect.poll(() => current.getAttribute('aria-disabled')).toBe('true');
     await current.click({ force: true });
     await expect.poll(() => menu().isVisible()).toBe(true);
+    expect(await where()).toMatchObject({ scope: 'base', state: null });
     // A losing rule's reason is heard with it.
     const lost = page.getByRole('menuitem', { name: /^All sizes, 0\.5/ });
-    await expect
-      .poll(() => lost.evaluate((el) => document.getElementById(el.getAttribute('aria-describedby') ?? '')?.textContent))
-      .toBe('Overridden by this element, which is stronger');
+    const describedBy = await lost.getAttribute('aria-describedby');
+    expect(await page.locator(`[id="${describedBy}"]`).textContent()).toBe('Overridden by this element, which is stronger');
   });
 
-  it('goes to another size of this element with the property focused, from the keyboard', async () => {
+  it('goes to a state or another size of this element with the property focused', async () => {
     await open();
+    // From the keyboard: the first rule is the hover one.
     await trigger().focus();
     await page.keyboard.press('Enter');
     await menu().waitFor();
-    await expect.poll(() => page.evaluate(() => document.activeElement?.textContent?.startsWith('Phone'))).toBe(true);
+    await expect.poll(() => page.evaluate('document.activeElement?.textContent?.startsWith("All sizes on hover")')).toBe(true);
     await page.keyboard.press('Enter');
     await expect.poll(() => menu().count()).toBe(0);
-    expect(
-      await page.evaluate(() => (window as unknown as { store: { getState(): { styleScope: string } } }).store.getState().styleScope)
-    ).toBe('phone');
-    await expect.poll(() => page.evaluate(() => !!document.activeElement?.closest('[data-prop="opacity"] .style-control'))).toBe(true);
+    await expect.poll(where).toEqual({ scope: 'base', state: 'hover', focused: 'opacity' });
+    // Back at rest, Phone by pointer.
+    await page.evaluate('window.store.setState({ styleState: null })');
+    await trigger().click();
+    await page.getByRole('menuitem', { name: /^Phone, 0\.3/ }).click();
+    await expect.poll(where).toEqual({ scope: 'phone', state: null, focused: 'opacity' });
   });
 
-  it('opens a design layer at the rule’s scope, and closes on Escape with focus back on the indicator', async () => {
+  it('opens a design layer at the rule’s own size, and closes on Escape with focus back on the indicator', async () => {
     await open();
     await trigger().click();
-    await page.getByRole('menuitem', { name: /^All sizes, 0\.5/ }).click();
-    expect(await page.evaluate(() => (window as unknown as { opened: unknown[] }).opened)).toEqual([{ scope: 'base', prop: 'opacity' }]);
+    await page.getByRole('menuitem', { name: /^Desktop, 0\.6/ }).click();
+    expect(await page.evaluate('window.opened')).toEqual([{ scope: 'desktop', prop: 'opacity' }]);
     await expect.poll(() => menu().count()).toBe(0);
     await trigger().click();
     await menu().waitFor();
     await page.keyboard.press('Escape');
     await expect.poll(() => menu().count()).toBe(0);
-    await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute('aria-label'))).toBe('Provenance of Opacity');
+    await expect.poll(() => page.evaluate('document.activeElement?.getAttribute("aria-label")')).toBe('Provenance of Opacity');
   });
 });

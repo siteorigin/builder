@@ -16,14 +16,16 @@ const trace = (
     scope = 'base',
     state = null,
     preview = 'desktop',
-    own = layers.length - 1
+    own = layers.length - 1,
+    measuredRange
   }: {
     scope?: StyleScope;
     state?: StyleState | null;
     preview?: 'phone' | 'tablet' | 'desktop';
     own?: number;
+    measuredRange?: 'cq-narrow' | 'cq-medium' | 'cq-wide';
   } = {}
-) => styleProvenance({ prop, layers, ownLayer: own, scope, state, preview });
+) => styleProvenance({ prop, layers, ownLayer: own, scope, state, preview, measuredRange });
 /** Each entry as "layer scope[:state] prop", with what it is: wins, current, or its loss. */
 const summary = (entries: ProvenanceEntry[]) =>
   entries.map((e) => {
@@ -139,6 +141,139 @@ describe('styleProvenance', () => {
   });
 });
 
+describe('styleProvenance, rules that take part together', () => {
+  it('ranks by strength, not by where a layer sits in the list', () => {
+    const entries = trace(
+      'opacity',
+      [
+        { styles: { base: { opacity: 0.9 } }, strength: 5 },
+        { styles: { base: { opacity: 0.2 } }, strength: 1 }
+      ],
+      { own: -1 }
+    );
+    expect(summary(entries)).toEqual(['0 base opacity wins', '1 base opacity beaten:stronger']);
+  });
+
+  it('reads the previewed size under All sizes, among sizes that each set their own', () => {
+    const own: ResponsiveStyles = { tablet: { opacity: 0.3 }, desktop: { opacity: 0.6 } };
+    expect(summary(trace('opacity', [{ styles: own, strength: OWN }], { preview: 'tablet' }))).toEqual([
+      '0 desktop opacity size',
+      '0 tablet opacity wins'
+    ]);
+  });
+
+  it('keeps another state’s rule out of the state being edited, and gives the selected rule its own reason', () => {
+    const own = { base: { opacity: 0.5 }, 'base:hover': { opacity: 0.7 }, 'base:focus': { opacity: 0.9 } } as ResponsiveStyles;
+    expect(summary(trace('opacity', [{ styles: own, strength: OWN }], { state: 'hover' }))).toEqual([
+      '0 base:focus opacity state',
+      '0 base:hover opacity wins current',
+      '0 base opacity beaten:state'
+    ]);
+    const chosen = trace(
+      'opacity',
+      [{ styles: { base: { opacity: 0.5 }, 'base:selected': { opacity: 0.2 } } as ResponsiveStyles, strength: OWN }],
+      {
+        state: 'selected'
+      }
+    );
+    expect(lossText(chosen[1].loss!, chosen[1], WORDS)).toBe('Overridden by the selected rule, which outweighs every other state');
+    // Between two layers' selected rules, the stronger layer wins.
+    const both = trace(
+      'opacity',
+      [
+        { styles: { 'base:selected': { opacity: 0.1 } } as ResponsiveStyles, strength: 1 },
+        { styles: { 'base:selected': { opacity: 0.3 } } as ResponsiveStyles, strength: 2 }
+      ],
+      { state: 'selected', own: -1 }
+    );
+    expect(summary(both)).toEqual(['1 base:selected opacity wins', '0 base:selected opacity beaten:stronger']);
+  });
+
+  it('applies the container width the canvas measures around the element, and only that one', () => {
+    const own = { base: { opacity: 0.5 }, 'cq-narrow': { opacity: 0.2 }, 'cq-medium': { opacity: 0.4 } } as ResponsiveStyles;
+    const layers = [{ styles: own, strength: OWN }];
+    expect(summary(trace('opacity', layers, { measuredRange: 'cq-narrow' }))).toEqual([
+      '0 cq-medium opacity range',
+      '0 cq-narrow opacity wins',
+      '0 base opacity beaten:narrower current'
+    ]);
+    // Editing one width reads that width, whatever the canvas measures.
+    expect(summary(trace('opacity', layers, { scope: 'cq-medium', measuredRange: 'cq-narrow' }))[0]).toBe(
+      '0 cq-medium opacity wins current'
+    );
+  });
+
+  it('orders a size’s own rules as the stylesheet writes them, and names a column count that is never written as such', () => {
+    const own: ResponsiveStyles = { base: { gridTemplate: '2fr 1fr' }, desktop: { columns: 4 } };
+    // Measured at tablet, the desktop count is never written, rather than kept for desktop screens.
+    expect(summary(trace('columns', [{ styles: own, strength: OWN }], { preview: 'tablet' }))).toEqual([
+      '0 desktop columns unwritten',
+      '0 base gridTemplate wins'
+    ]);
+    // Inside one size's rule, a grid template is written after a column count.
+    const same = trace('columns', [{ styles: { desktop: { columns: 2, gridTemplate: '1fr 2fr' } }, strength: OWN }], { scope: 'desktop' });
+    expect(summary(same)).toEqual(['0 desktop gridTemplate wins', '0 desktop columns beaten:rival current']);
+  });
+
+  it('keeps a single-column value on phones, and multi-column values only off phones where wideColumns says so', () => {
+    expect(
+      summary(trace('columns', [{ styles: { base: { columns: 1 } }, strength: OWN, wideColumns: true }], { preview: 'phone' }))
+    ).toEqual(['0 base columns wins current']);
+    expect(summary(trace('columns', [{ styles: { base: { columns: 3 } }, strength: OWN }], { preview: 'phone' }))).toEqual([
+      '0 base columns wins current'
+    ]);
+  });
+
+  it('counts Custom CSS that sets the same CSS, and a composite like Gap over its parts', () => {
+    const custom: ResponsiveStyles = { base: { opacity: 0.5, customCss: 'opacity: 0.2;' } };
+    const withCustom = trace('opacity', [{ styles: custom, strength: OWN }]);
+    expect(summary(withCustom)).toEqual(['0 base customCss wins', '0 base opacity beaten:rival current']);
+    // Custom CSS that sets something else takes no part.
+    expect(summary(trace('opacity', [{ styles: { base: { opacity: 0.5, customCss: 'color: red;' } }, strength: OWN }]))).toEqual([
+      '0 base opacity wins current'
+    ]);
+    const gaps = trace('rowGap', [{ styles: { base: { gap: 'md' }, desktop: { rowGap: 'lg' } }, strength: OWN }], { scope: 'tablet' });
+    expect(summary(gaps)).toEqual(['0 desktop rowGap size', '0 base gap wins']);
+  });
+
+  it('takes a side from a spacing pair only with its strongest rule, and a pair with both sides taken is not in effect', () => {
+    const sides = trace('paddingBlock', [
+      { styles: { base: { paddingBlockStart: 'sm' } }, strength: 1 },
+      { styles: { base: { paddingBlockStart: 'md' } }, strength: 2 },
+      { styles: { base: { paddingBlock: 'xs', paddingBlockStart: 'xl' } }, strength: OWN }
+    ]);
+    expect(summary(sides)).toEqual([
+      '2 base paddingBlockStart wins side',
+      '2 base paddingBlock wins current',
+      '1 base paddingBlockStart beaten:stronger',
+      '0 base paddingBlockStart beaten:stronger'
+    ]);
+    // The weakest side rule names the strongest as what beats it, not the one in between.
+    expect(sides[3].loss?.kind === 'beaten' && sides[3].loss.by.key).toBe(sides[0].key);
+    const taken = trace('paddingBlock', [
+      { styles: { base: { paddingBlock: 'xs', paddingBlockStart: 'sm', paddingBlockEnd: 'md' } }, strength: OWN }
+    ]);
+    expect(taken.some((e) => e.wins)).toBe(false);
+    expect(summary(taken).filter((l) => l.includes('wins side'))).toHaveLength(2);
+    expect(summary(taken)).toContain('0 base paddingBlock beaten:side current');
+    // A stronger pair beats a weaker side.
+    expect(
+      summary(
+        trace('paddingBlock', [
+          { styles: { base: { paddingBlockStart: 'xl' } }, strength: 1 },
+          { styles: { base: { paddingBlock: 'xs' } }, strength: OWN }
+        ])
+      )
+    ).toEqual(['1 base paddingBlock wins current', '0 base paddingBlockStart beaten:stronger']);
+  });
+
+  it('names group states as rules in plain words', () => {
+    const own = { base: { opacity: 0.5 }, 'base:groupHover': { opacity: 1 } } as ResponsiveStyles;
+    const entries = trace('opacity', [{ styles: own, strength: OWN }], { state: 'groupHover' });
+    expect(lossText(entries[1].loss!, entries[1], WORDS)).toBe('Overridden by the group hover rule');
+  });
+});
+
 describe('provenanceItems', () => {
   const layers = [
     { styles: { base: { opacity: 0.5 } }, strength: 1 },
@@ -153,7 +288,7 @@ describe('provenanceItems', () => {
       layers: [{ name: 'Theme default' }, { name: 'This element' }],
       editable: (e) => e.layer === 1,
       go: (e) => gone.push(e.key),
-      computed: '0.8'
+      computed: [{ name: 'opacity', value: '0.8' }]
     });
     expect(items.map((i) => i.heading ?? `${i.label}${i.badge ? ` [${i.badge}]` : ''}${i.disabled ? ' (fact)' : ''}`)).toEqual([
       'This element',
@@ -170,6 +305,27 @@ describe('provenanceItems', () => {
     expect(items[2].description).toBe('Being edited');
     expect(items[4].description).toBe('Overridden by this element, which is stronger');
     expect(items[6]).toMatchObject({ info: true, hint: '0.8' });
+    // Only rows that go somewhere can be chosen.
+    expect(items.filter((i) => i.onSelect).map((i) => i.id)).toEqual([entries[0].key]);
+    // While the browser is still asked, and with several CSS properties, each by its own name.
+    const words = { ...WORDS, prop: 'opacity' };
+    const pending = provenanceItems({ entries, words, layers: [], editable: () => false, go: () => {} });
+    expect(pending.at(-1)).toMatchObject({ label: 'Computed value', hint: 'Measuring…' });
+    const several = provenanceItems({
+      entries,
+      words,
+      layers: [],
+      editable: () => false,
+      go: () => {},
+      computed: [
+        { name: 'display', value: 'flex' },
+        { name: 'flex-direction', value: 'column' }
+      ]
+    });
+    expect(several.slice(-2).map((i) => [i.label, i.hint])).toEqual([
+      ['display', 'flex'],
+      ['flex-direction', 'column']
+    ]);
   });
 
   it('says when nothing stored sets the property, and when the browser could not be asked', () => {
