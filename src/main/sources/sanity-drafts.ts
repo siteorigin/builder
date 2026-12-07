@@ -24,6 +24,7 @@ import {
   type DraftListRow,
   type DraftRevisions,
   type DraftValue,
+  type DraftRichText,
   isDocumentPath,
   draftValueProblem,
   draftRichTextProblem

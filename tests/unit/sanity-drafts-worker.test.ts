@@ -494,3 +494,129 @@ describe('the patch a save sends', () => {
     ).toEqual({ _id: 'a', _type: 't', list: [{ _ref: 'b', _weak: true }] });
   });
 });
+
+describe('a document’s text (#4652)', () => {
+  const TEXT: DraftField = { key: 'body', label: 'Text', kind: 'richtext', path: 'body', required: false };
+  const WITH_TEXT = [...FIELDS, TEXT];
+  const words = (key: string, text: string, marks: string[] = []) => ({
+    _type: 'block',
+    _key: key,
+    style: 'normal',
+    markDefs: marks.includes('h') ? [{ _type: 'highlight', _key: 'h' }] : [],
+    children: [{ _type: 'span', _key: `${key}s`, text, marks }]
+  });
+  const picture = { _type: 'image', _key: 'img', asset: { _ref: 'image-a-1x1-png', _type: 'reference' }, alt: 'A heron' };
+  const text = [words('a', 'Opening words', ['h']), picture, words('b', 'Closing words')];
+  const shown = {
+    runs: [[{ type: 'p', spans: [{ text: 'Opening words' }] }], [{ type: 'p', spans: [{ text: 'Closing words' }] }]],
+    kept: [{ key: 'img', label: 'Picture: A heron' }]
+  };
+
+  it('reads it as runs of words with the blocks it keeps between them, and a damaged one as shown only', async () => {
+    const api = await sanity([
+      { ...published, body: text },
+      { ...draft, body: [{ _type: 'block', _key: 'x', children: 'damaged' }] }
+    ]);
+    const r = await run(api.origin, { kind: 'read', id: 'post-1' }, WITH_TEXT);
+    expect(r.ok && r.draft.kind === 'read' && r.draft.document.published?.body).toEqual(shown);
+    expect(r.ok && r.draft.kind === 'read' && r.draft.document.locked).toEqual(['body']);
+  });
+
+  it('saves an edit into the draft as Portable Text, keeping the picture and the marks it does not edit', async () => {
+    const api = await sanity([published, { ...draft, body: text }]);
+    const r = await run(
+      api.origin,
+      {
+        kind: 'save',
+        id: 'post-1',
+        base: { published: 'p1', draft: 'd1' },
+        values: {
+          body: {
+            runs: [
+              [{ type: 'p', spans: [{ text: 'Opening words, longer' }] }],
+              [
+                { type: 'p', spans: [{ text: 'Closing words' }] },
+                { type: 'ul', items: [[{ text: 'A new item' }]] }
+              ]
+            ],
+            kept: shown.kept
+          }
+        }
+      },
+      WITH_TEXT
+    );
+    expect(r.ok).toBe(true);
+    const sent = body(api.posts()[0]) as {
+      mutations: Array<{ patch: { id: string; ifRevisionID: string; set: { body: Array<Record<string, unknown>> } } }>;
+    };
+    const patch = sent.mutations[0].patch;
+    expect(patch.id).toBe('drafts.post-1');
+    expect(patch.ifRevisionID).toBe('d1');
+    expect(Object.keys(patch.set)).toEqual(['body']);
+    const written = patch.set.body;
+    expect(written.map((b) => b._key)).toEqual(['a', 'img', 'b', expect.stringMatching(/^[0-9a-f]{12}$/)]);
+    expect(written[0]).toMatchObject({
+      markDefs: [{ _type: 'highlight', _key: 'h' }],
+      children: [
+        { _key: 'as', text: 'Opening words', marks: ['h'] },
+        { text: ', longer', marks: [] }
+      ]
+    });
+    expect(written[1]).toEqual(picture);
+    expect(written[2]).toEqual(text[2]);
+    expect(written[3]).toMatchObject({ _type: 'block', style: 'normal', listItem: 'bullet', level: 1 });
+  });
+
+  it('makes the draft from the published document with its text written in, in one transaction', async () => {
+    const api = await sanity([{ ...published, body: text }]);
+    await run(
+      api.origin,
+      {
+        kind: 'save',
+        id: 'post-1',
+        base: { published: 'p1', draft: null },
+        values: { body: { ...shown, runs: [[], shown.runs[1]] } }
+      },
+      WITH_TEXT
+    );
+    const sent = body(api.posts()[0]) as { actions: Array<{ actionType: string; patch?: { set: { body: unknown } } }> };
+    expect(sent.actions.map((a) => a.actionType)).toEqual(['sanity.action.document.version.create', 'sanity.action.document.edit']);
+    expect(sent.actions[1].patch?.set.body).toEqual([picture, text[2]]);
+  });
+
+  it('sends nothing when the text is as it was, or when only another detail changed', async () => {
+    const api = await sanity([published, { ...draft, body: text }]);
+    const same = await run(
+      api.origin,
+      { kind: 'save', id: 'post-1', base: { published: 'p1', draft: 'd1' }, values: { body: shown } },
+      WITH_TEXT
+    );
+    expect(same.ok && same.draft.kind).toBe('committed');
+    expect(api.posts()).toEqual([]);
+    expect(detailsPatch({ ...draft, body: text }, WITH_TEXT, { title: 'Other' })).toEqual({ set: { title: 'Other' } });
+  });
+
+  it('refuses an edit of another layout of kept blocks, or of a text it shows only, sending nothing', async () => {
+    const api = await sanity([published, { ...draft, body: text }]);
+    const other = await run(
+      api.origin,
+      {
+        kind: 'save',
+        id: 'post-1',
+        base: { published: 'p1', draft: 'd1' },
+        values: { body: { runs: shown.runs, kept: [{ key: 'gone', label: 'Picture' }] } }
+      },
+      WITH_TEXT
+    );
+    expect(other).toMatchObject({ ok: false, code: 'invalid' });
+    expect(api.posts()).toEqual([]);
+    expect(() => detailsPatch({ ...draft, body: 'a string' }, WITH_TEXT, { body: { runs: [[]], kept: [] } })).toThrow('invalid');
+    expect(() => detailsPatch({ ...draft, body: text }, WITH_TEXT, { body: 'words' })).toThrow('invalid');
+  });
+
+  it('clears the text when every word is taken out and it keeps no block', () => {
+    expect(detailsPatch({ ...draft, body: [words('a', 'Only')] }, WITH_TEXT, { body: { runs: [[]], kept: [] } })).toEqual({
+      unset: ['body']
+    });
+  });
+});
