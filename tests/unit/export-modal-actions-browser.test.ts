@@ -1659,6 +1659,57 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     await expect.poll(() => page.evaluate(`window.__modal`)).toEqual({ kind: 'health', section: 'seo' });
   });
 
+  it('leads Before you publish with Project health’s warnings, as warnings, and opens Project health at them (#4050)', async () => {
+    await open(1480, 920, { quiet: true, bridge: CANCEL_BRIDGE });
+    // The issue's case: a blank page linked in the menu and two empty sections, beside a note and the sample content
+    // the pages still show, as the project's findings bring them.
+    const owner = { kind: 'page', id: 'pg_home' };
+    const diagnostics = [
+      { severity: 'warning', code: 'PAGE_EMPTY', message: 'Menu: the page is blank.', owner },
+      { severity: 'warning', code: 'SECTION_EMPTY', message: 'Home: the Map section is empty.', owner, nodeId: 'n_map' },
+      { severity: 'warning', code: 'SECTION_EMPTY', message: 'Home: the Gallery section is empty.', owner, nodeId: 'n_g' },
+      { severity: 'info', code: 'IMAGE_ALT', message: 'An image has no description.' },
+      { severity: 'warning', code: 'SAMPLE_STARTER_COPY', message: 'Home: starter copy.', owner, nodeId: 'n_copy' }
+    ];
+    await page.evaluate(
+      `window.__store.setState((s) => ({ snapshot: { ...s.snapshot, diagnostics: ${JSON.stringify(diagnostics)} } }))`
+    );
+    const checks = page.getByTestId('publish-checks');
+    const lead = checks.locator('#publish-checks-line .publish-checks-lead');
+    // Folded, the line leads with the warnings, and names the sample content too, with a warning's mark.
+    await expect.poll(() => lead.innerText()).toBe('3 warnings and 1 sample item to replace or keep.');
+    expect(await page.getByTestId('publish-checks-optional').innerText()).toBe('Optional, with more suggestions inside.');
+    expect(await checks.getAttribute('class')).toContain('is-advisory');
+    // Open, the counted line leads with them too, with the same mark, and never calls them notes.
+    await openChecks(page);
+    const health = page.getByTestId('export-health-summary');
+    expect(await health.innerText()).toMatch(/^3 warnings and 1 more note\.\s*Review in Project health$/);
+    expect(await health.locator('.export-health-mark').count()).toBe(1);
+    await health.getByRole('button', { name: 'Review in Project health' }).click();
+    await expect.poll(() => page.evaluate(`window.__modal`)).toEqual({ kind: 'health', section: 'warnings' });
+    // Notes alone carry no mark, and still open Project health where they are.
+    await page.evaluate(
+      `window.__store.setState((s) => ({ modal: { kind: 'export', tab: 'files' }, snapshot: { ...s.snapshot, diagnostics: ${JSON.stringify(diagnostics.slice(3, 4))} } }))`
+    );
+    await expect.poll(() => health.innerText()).toMatch(/^1 note\.\s*Review in Project health$/);
+    expect(await health.locator('.export-health-mark').count()).toBe(0);
+    expect(await checks.getAttribute('class')).not.toContain('is-advisory');
+    // After an export, the result calls them warnings, as the status bar and Project health do.
+    await page.evaluate(
+      `window.__store.setState((s) => ({ snapshot: { ...s.snapshot, diagnostics: ${JSON.stringify(diagnostics)} } }))`
+    );
+    await page.locator('.export-card:not(.secondary)').click();
+    await expect.poll(() => page.evaluate('typeof window.__settle')).toBe('function');
+    await page.evaluate(
+      `window.__settle({ ok: true, path: '/exports/test-studio-site', message: 'Exported 1 page.', warnings: [], notes: [] })`
+    );
+    const result = page.locator('.export-result');
+    await expect.poll(() => result.count()).toBe(1);
+    expect(await result.innerText()).toContain('3 warnings to check are in Project health.');
+    expect(await result.innerText()).not.toMatch(/notes? to check/);
+    expect(errors).toEqual([]);
+  });
+
   it('opens a published post that links to a draft in the writer, as Project health does, and the page link in the inspector (#1884)', async () => {
     const links = publicationPlan(draftLinked).draftLinks;
     // The case is the real one: the website waits on a link from Home and one in the post's text, to the same draft.
