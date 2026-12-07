@@ -43,7 +43,7 @@ export function remotePill(remote: AdmittedRemote, now = Date.now(), unsent = 0)
   if (remote.reconnecting)
     return {
       kind: 'reconnecting',
-      text: unsent ? 'Offline · unsent changes' : 'Reconnecting…',
+      text: unsent ? 'Offline with unsent changes' : 'Reconnecting…',
       label: `Live session: reconnecting to ${remote.projectName}${unsent ? ', with changes not sent yet' : ''}`,
       detail: `Your connection dropped. Reconnecting…${waiting ? ` ${waiting}` : ''}`,
       announce: `Reconnecting to the live session of ${remote.projectName}.${waiting ? ` ${waiting}` : ''}`
@@ -51,7 +51,7 @@ export function remotePill(remote: AdmittedRemote, now = Date.now(), unsent = 0)
   if (!remote.hostConnected)
     return {
       kind: 'away',
-      text: unsent ? 'Offline · unsent changes' : 'Host away',
+      text: unsent ? 'Offline with unsent changes' : 'Host away',
       label: `Live session: the host of ${remote.projectName} is reconnecting${unsent ? ', with changes not sent yet' : ''}`,
       detail: waiting
         ? `The host is reconnecting. ${waiting}`

@@ -1099,7 +1099,7 @@ describe('edits typed while the connection is down (#4650)', () => {
     await flush();
     expect([...keptDrafts.keys()]).toEqual([expect.stringMatching(/^offline:.+@7$/)]);
     expect(session.offlineUnsent(store.getState())).toBe(1);
-    expect(view.remotePill(admitted({ hostConnected: false }), Date.now(), 1).text).toBe('Offline · unsent changes');
+    expect(view.remotePill(admitted({ hostConnected: false }), Date.now(), 1).text).toBe('Offline with unsent changes');
     // The host is back, having changed something else meanwhile: the edit is checked against the project as read now,
     // and sent on its revision.
     remoteSnapshot = live(9, { state: { ...state, site: { ...state.site, name: 'Acme & Co' } } as never });
@@ -1205,7 +1205,7 @@ describe('edits typed while the connection is down (#4650)', () => {
   it('says in the pill that changes wait while the connection is down, and nothing once it is back', () => {
     for (const down of [{ hostConnected: false }, { reconnecting: true }]) {
       const pill = view.remotePill(admitted(down), Date.now(), 2);
-      expect(pill.text).toBe('Offline · unsent changes');
+      expect(pill.text).toBe('Offline with unsent changes');
       expect(pill.detail).toMatch(/2 changes not sent yet: sent once the connection is back\.$/);
       expect(pill.label).toMatch(/with changes not sent yet$/);
       expect(view.remotePill(admitted(down), Date.now(), 0).text).not.toMatch(/unsent/);
