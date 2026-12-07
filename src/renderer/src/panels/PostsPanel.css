@@ -1221,6 +1221,8 @@
     line-height: 18px;
     color: var(--text-2);
     text-wrap: pretty;
+    /* A collection's name is in the offer's words, however long it runs (#4128). */
+    overflow-wrap: anywhere;
   }
   /* First collection chooser in the centre workspace (#2891): two columns of starters at the writer's width, falling
      back to one in narrow views and scrolling inside the writer in short windows. */

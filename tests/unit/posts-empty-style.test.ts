@@ -54,8 +54,8 @@ describe('the Blog header-menu checkbox in the Add a collection starters (#1314)
     expect(item).toMatch(/<\/button>\s*\{option && \(\s*<label className="content-check content-starter-option">/);
     // Its words name the menus that take the link (#1882), only inside that item: as the checkbox's label, and said
     // with the starter's button while it is ticked.
-    expect(src.match(/blogMenuLabel\(menus\)/g)).toHaveLength(2);
-    expect(item.match(/blogMenuLabel\(menus\)/g)).toHaveLength(2);
-    expect(item).toContain('<span>{blogMenuLabel(menus)}</span>');
+    expect(src.match(/indexMenuLabel\(menus\)/g)).toHaveLength(2);
+    expect(item.match(/indexMenuLabel\(menus\)/g)).toHaveLength(2);
+    expect(item).toContain('<span>{indexMenuLabel(menus)}</span>');
   });
 });
