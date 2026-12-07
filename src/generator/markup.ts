@@ -1853,9 +1853,9 @@ interface SizingWalk {
   unknown: boolean;
   /**
    * Where the walk stopped at a slot of a code component, whose markup it cannot read: the placement, its definition
-   * and the slot, and how many boxes it had found inside that slot (the node's own box counts).
+   * and the slot.
    */
-  unread?: { placement: InstanceNode; def: ComponentDefinition; slot: string; inside: number };
+  unread?: { placement: InstanceNode; def: ComponentDefinition; slot: string };
 }
 
 /**
@@ -1898,7 +1898,7 @@ function sizingBoxes(
     if (n.kind === 'element') out.push(layers(at.id, n));
     if (n.kind !== 'instance' || at.slot === undefined) continue;
     const inner = walk.state.components[n.definitionId];
-    if (inner && inner.kind !== 'managed') return void (walk.unread = { placement: n, def: inner, slot: at.slot, inside: out.length });
+    if (inner && inner.kind !== 'managed') return void (walk.unread = { placement: n, def: inner, slot: at.slot });
     const slots =
       inner?.kind === 'managed' && inner.tree ? Object.values(inner.tree.nodes).filter((x) => x.kind === 'slot' && x.slot === at.slot) : [];
     if (slots.length !== 1 || path.split('/').length > 16) return void (walk.unknown = true);
@@ -1999,26 +1999,36 @@ export function imageSizes(ctx: EmitCtx, node: GraphNode): string | null {
   const boxes: SizingBox[] = [[{ styles: node.styles ?? {}, tier: 0 }]];
   sizingBoxes(walk, ctx.tree, node.id, null, '', boxes);
   if (walk.unknown) return null;
-  // Past a code component's slot, how wide anything around the image is cannot be read, but the image's own pixel
-  // width or max width still caps it wherever it sits: only its own box is read, and only a range it bounds gets a
-  // hint. A design's image keeps the default: a placement can override that bound.
+  // In the content of Foundation's own Section, which is code, how wide anything around the image is cannot be
+  // read, but the image's own pixel width or max width still caps it: only its own box is read, and the hint is that
+  // cap at every size. Any other code component's styles may resize what its slot holds, and a design's image may be
+  // given another bound by its placement: the default holds for both.
   const unread = walk.unread;
-  if (unread && ctx.def) return null;
+  if (unread) {
+    const { def, slot } = unread;
+    if (ctx.def || def.componentId !== 'layout.section' || slot !== 'content' || !rendersAsShipped(def)) return null;
+  }
   const parentBox = boxes[1];
   if (unread) boxes.length = 1;
+  /** Whether a box's own styles may lay it out in a way its layout value does not say. */
+  const relaidOut = (styles: ResponsiveStyles) =>
+    Object.entries(styles).some(
+      ([scope, st]) =>
+        (CONTAINER_SCOPES as readonly string[]).includes(scope) ||
+        (typeof st?.customCss === 'string' &&
+          st.customCss.split(';').some((d) => d.trim() && !PAINT_ONLY_CSS.test(d.split(':')[0].trim().toLowerCase())))
+    );
   /**
-   * The layout of the image's parent in a range: '?' when it is a code component's slot whose layout is not known.
-   * Foundation's Section holds its content in a column unless its placement lays its Container out otherwise.
+   * The layout of the image's parent in a range. Past the Section's slot, '?' unless it is plainly a block or a
+   * column: the element around the image there, or else the Section's Container, a column unless its placement lays
+   * it out otherwise.
    */
   const parentLayout = (range: SizeRange): unknown => {
-    if (parentBox) return boxStyle(parentBox, 'layout', range);
-    if (!unread) return undefined;
-    const { placement, def, slot } = unread;
-    if (def.componentId !== 'layout.section' || slot !== 'content' || !rendersAsShipped(def)) return '?';
-    const container = placement.overrides?.container ?? {};
-    if (container.base?.customCss !== undefined || container[range]?.customCss !== undefined) return '?';
-    if (CONTAINER_SCOPES.some((scope) => container[scope]?.layout !== undefined)) return '?';
-    return boxStyle([{ styles: container, tier: 2 }], 'layout', range) ?? 'stack';
+    if (!unread) return parentBox ? boxStyle(parentBox, 'layout', range) : undefined;
+    const box: SizingBox = parentBox ?? [{ styles: unread.placement.overrides?.container ?? {}, tier: 2 }];
+    if (box.some((l) => relaidOut(l.styles))) return '?';
+    const layout = boxStyle(box, 'layout', range) ?? (parentBox ? undefined : 'stack');
+    return layout === undefined || layout === 'stack' ? layout : '?';
   };
   // A container width range can change how wide a box on the way is, or how much of the picture a crop needs, at a
   // width no screen size tells: the default holds.
@@ -2055,7 +2065,7 @@ export function imageSizes(ctx: EmitCtx, node: GraphNode): string | null {
       const parent = boxes[i + 1] ? boxStyle(boxes[i + 1], 'layout', range) : i === 0 ? parentLayout(range) : undefined;
       const sized = rawWidth === undefined || rawWidth === 'fill' || (width?.unit === '%' && width.n === 100);
       // Growing in a row or stack, a declared width is only where the box starts.
-      if (!sized && (parent === 'row' || parent === 'stack' || parent === '?') && Number(get('flexGrow')) > 0) return null;
+      if ((!sized || unread) && (parent === 'row' || parent === 'stack' || parent === '?') && Number(get('flexGrow')) > 0) return null;
       // An image sized by its own picture stays inside its parent only through the theme's max-width: 100%, which a
       // max width of its own replaces.
       const intrinsic = i === 0 && (rawWidth === 'auto' || rawWidth === 'fit');
@@ -2103,7 +2113,8 @@ export function imageSizes(ctx: EmitCtx, node: GraphNode): string | null {
     const height = boxStyle(boxes[0], 'height', range) === 'auto' ? undefined : boxStyle(boxes[0], 'height', range);
     const minHeight = boxStyle(boxes[0], 'minHeight', range);
     if (fit === 'cover' && aspect) {
-      // In a row the image stretches to the row's height, which is not known here.
+      // In a row (or past the Section's slot, anything but a block or a column) the image can stretch to a height
+      // not known here.
       if (height === undefined && (parentLayout(range) === 'row' || parentLayout(range) === '?')) return null;
       for (const h of [height, minHeight]) {
         if (h === undefined || h === 'auto' || px(h) === 0) continue;
@@ -2116,7 +2127,8 @@ export function imageSizes(ctx: EmitCtx, node: GraphNode): string | null {
         [share, cap] = [share * crop, cap * crop];
       }
     }
-    if (unread && cap === Infinity) return null;
+    // Past the Section's slot, nothing outside the image is known to be narrower than the screen: only its own cap.
+    if (unread) return cap < Infinity ? `${Math.ceil(Math.max(cap, floor) - 1e-6)}px` : null;
     // Both are upper estimates; a fixed cap is the closer one when it is narrower than the range's widest screen.
     // A floor wider than the share on the range's narrowest screen is covered by the share on its widest, or on
     // desktops (which have no widest) by a larger share. Rounded up, never down, past float noise.

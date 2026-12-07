@@ -1107,8 +1107,8 @@ describe('SEO and performance', () => {
     r = applyOperations(r.state, [
       { type: 'node.setContent', owner, nodeId: image, field: 'image', value: { assetId: 'a_tall', alt: '' } }
     ]);
-    const sizesOf = (styles: StyleProps) => {
-      home(r.state).nodes[image].styles = { base: styles };
+    const sizesOf = (styles: StyleProps, range: 'base' | 'desktop' = 'base') => {
+      home(r.state).nodes[image].styles = { [range]: styles };
       const tag = generateProject(r.state)
         .get('src/routes/+page.svelte')!
         .match(/<SoImage [^\n]*tall-1a2b3c4d[^\n]*/)![0];
@@ -1123,7 +1123,7 @@ describe('SEO and performance', () => {
     expect(sizesOf({})).toBe(null);
     expect(sizesOf({ maxWidth: '50%' })).toBe(null);
     // A bound for desktops only leaves smaller screens unknown.
-    expect(sizesOf({ desktop: { maxWidth: '720px' } } as StyleProps)).toBe(null);
+    expect(sizesOf({ maxWidth: '720px' }, 'desktop')).toBe(null);
     // Growing from its width, it can leave that width behind.
     expect(sizesOf({ width: '400px', flexGrow: 1 })).toBe(null);
     // Laid out in a row by the placement, a cropped picture stretches to the row's height, which is not known.
@@ -1131,16 +1131,37 @@ describe('SEO and performance', () => {
     placed.overrides = { container: { base: { layout: 'row' } } };
     expect(sizesOf({ maxWidth: '720px' })).toBe(null);
     expect(sizesOf({ maxWidth: '720px', objectFit: 'contain' })).toBe('720px');
-    placed.overrides = { container: { base: { layout: 'grid', columns: 2 } } };
+    // A grid can stretch it to a row height of its own too.
+    placed.overrides = { container: { base: { layout: 'grid', columns: 2, gridAutoRows: '1200px', align: 'stretch' } } };
+    expect(sizesOf({ maxWidth: '720px' })).toBe(null);
+    // So can custom CSS, or styles for a container width range, on the Container.
+    placed.overrides = { container: { base: { customCss: 'display: flex; align-items: stretch' } } };
+    expect(sizesOf({ maxWidth: '720px' })).toBe(null);
+    placed.overrides = { container: { 'cq-wide': { customCss: 'flex-direction: row' } } } as never;
+    expect(sizesOf({ maxWidth: '720px' })).toBe(null);
+    // A column, said outright, is still the Section's own; growing in it is not read.
+    placed.overrides = { container: { base: { layout: 'stack', maxWidth: '900px' } } };
     expect(sizesOf({ maxWidth: '720px' })).toBe('720px');
+    expect(sizesOf({ maxWidth: '720px', flexGrow: 1 })).toBe(null);
     delete placed.overrides;
     // Inside a wrapper in the slot, the wrapper is the parent the walk reads.
     const page = home(r.state);
     page.nodes.n_wrap = { id: 'n_wrap', kind: 'element', tag: 'div', children: [image], styles: { base: { layout: 'row' } } };
     placed.slots = { ...placed.slots, content: ['n_wrap'] };
     expect(sizesOf({ maxWidth: '720px' })).toBe(null);
-    page.nodes.n_wrap.styles = {};
+    page.nodes.n_wrap.styles = { base: { customCss: 'display: flex' } };
+    expect(sizesOf({ maxWidth: '720px' })).toBe(null);
+    page.nodes.n_wrap.styles = { base: { customCss: 'border: 1px solid' } };
     expect(sizesOf({ maxWidth: '720px' })).toBe('720px');
+    // A wrapper wider than the screen can hold the image wider than the screen: the cap holds at every size.
+    page.nodes.n_wrap.styles = { base: { width: '1100px' } };
+    expect(sizesOf({ maxWidth: '1000px' })).toBe('1000px');
+    // Any other code component's styles may resize what its slot holds: the default, as before.
+    const split = addToHome(r.state, 'layout.split');
+    expect(r.state.components[split.definitionId].kind).toBe('code');
+    placed.slots = { ...placed.slots, content: [] };
+    split.slots = { ...split.slots, primary: [image] };
+    expect(sizesOf({ maxWidth: '720px' })).toBe(null);
   });
 
   it('passes the header logo its small copies, so its sizes hint can pick one', () => {
