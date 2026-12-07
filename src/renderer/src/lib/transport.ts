@@ -239,8 +239,6 @@ export function createTransport(local: () => BuilderApi): Transport {
     previewControlResult: (...args: Parameters<BuilderApi['previewControlResult']>) => local().previewControlResult(...args),
     // This computer's own window: a guest in a live session previews the host's site here too.
     setPreviewReducedMotion: (on: boolean) => local().setPreviewReducedMotion(on),
-    // The canvas's frame is in this computer's window, a guest's included.
-    endPreviewFrameProcess: (frame: string) => local().endPreviewFrameProcess(frame),
     // The palette this computer's canvas previews, for the layout checks this computer's main process measures.
     setPreviewScheme: (scheme: Parameters<BuilderApi['setPreviewScheme']>[0]) => local().setPreviewScheme(scheme),
     trace: (area: string, message: string) => local().trace?.(area, message),

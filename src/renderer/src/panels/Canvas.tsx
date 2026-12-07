@@ -1655,7 +1655,7 @@ export function Canvas() {
    */
   const endStuckFrame = (frame: string): Promise<PreviewFrameEnd> =>
     Promise.resolve()
-      .then(() => api.endPreviewFrameProcess(frame))
+      .then(() => api.app.endPreviewFrame(frame))
       .catch(() => 'none' as const);
   /** The preview server and Revert as the latest render has them, for a step taken after a wait. */
   const urlNow = useRef(url);

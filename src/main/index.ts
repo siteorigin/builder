@@ -1397,7 +1397,7 @@ function registerIpc() {
   });
   // A canvas preview frame that stopped answering (#4510): its process is ended, so the page loaded in its place gets one
   // of its own. Never the editor's.
-  handle('preview:endFrameProcess', (frame: unknown) => {
+  handle('app:endPreviewFrame', (frame: unknown) => {
     if (typeof frame !== 'string' || !frame || frame.length > 200) throw new Error('A frame is named');
     if (!win) return 'none';
     // A page paused at a breakpoint answers nothing either: while the developer tools are open it is left as it is.
