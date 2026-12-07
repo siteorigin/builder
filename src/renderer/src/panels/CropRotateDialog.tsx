@@ -133,7 +133,13 @@ export function CropRotateDialog({
   const [crop, setCrop] = useState<CropRect>(was?.crop ?? wholeRect(turnedSize(source, was?.rotate ?? 0)));
   const [held] = useState(() => shapeOf(was?.crop, turnedSize(source, was?.rotate ?? 0)));
   const [shape, setShape] = useState(held.id);
-  const [portrait, setPortrait] = useState(held.tall);
+  // The direction the shapes are held and listed in (true: taller than wide), once one is picked or a saved crop has
+  // it; null follows the picture as it is rotated.
+  const [tall, setTall] = useState<boolean | null>(() => {
+    const size = turnedSize(source, was?.rotate ?? 0);
+    const directed = held.id !== 'free' && held.id !== 'original' && held.id !== '1:1';
+    return directed && held.tall !== size.height > size.width ? held.tall : null;
+  });
   // The crop as the author last framed it by hand (null: the whole picture). A shape is fitted inside it, so trying
   // shapes never brings back what was cut away.
   const framed = useRef<CropRect | null>(
@@ -166,9 +172,9 @@ export function CropRotateDialog({
     if (p === 'source') return size.width / size.height;
     return p === null ? null : tall && p !== 1 ? 1 / p : p;
   };
-  const ratio = ratioOf(shape, portrait);
-  // The direction a shape chosen now takes: the one held, or for a fresh pick the picture's own (a tall photo crops tall).
-  const way = directional ? portrait : turned.height > turned.width;
+  // The direction a shape has, held or chosen now: the one picked, else the picture's own (a tall photo crops tall).
+  const way = tall ?? turned.height > turned.width;
+  const ratio = ratioOf(shape, way);
 
   // The picture is drawn as large as the dialog allows, never wider than it nor taller than STAGE_MAX_HEIGHT, and a
   // small one no more than MAX_ZOOM times its size.
@@ -322,14 +328,13 @@ export function CropRotateDialog({
     setCrop((c) => turnRect(c, turned, dir));
     if (framed.current) framed.current = turnRect(framed.current, turned, dir);
     setRotate((r) => nextTurn(r, dir));
-    // A held shape rotates with the picture: a wide crop rotated is a tall one.
-    if (directional) setPortrait((p) => !p);
+    // A held shape rotates with the picture: a wide crop rotated is a tall one. A direction that follows the picture
+    // does that by itself, except on a square one, which has no direction to follow.
+    if (directional && (tall !== null || turned.width === turned.height)) setTall(!way);
   };
-  const chooseShape = (id: string, tall?: boolean) => {
+  const chooseShape = (id: string, tallNow = way) => {
     finish();
-    const tallNow = tall ?? way;
     setShape(id);
-    setPortrait(tallNow);
     const r = ratioOf(id, tallNow);
     if (!r) return;
     setCrop((c) => {
@@ -348,13 +353,18 @@ export function CropRotateDialog({
       return { x: clamp(x, 0, turned.width - width), y: clamp(y, 0, turned.height - height), width, height };
     });
   };
+  /** Wide or Tall: a held shape takes it at once; otherwise the crop stays, and the shapes are listed that way. */
+  const chooseWay = (next: boolean) => {
+    setTall(next);
+    if (directional) chooseShape(shape, next);
+  };
   const reset = () => {
     finish();
     framed.current = null;
     setRotate(0);
     setCrop(wholeRect(source));
     setShape('free');
-    setPortrait(false);
+    setTall(null);
   };
 
   const shownRect = roundRect(crop, turned);
@@ -395,7 +405,7 @@ export function CropRotateDialog({
   // The hint's wording is settled between drags, so it never reflows under the pointer.
   const hintFills = useRef(fills);
   if (!active) hintFills.current = fills;
-  const whole = rotate === 0 && shape === 'free' && !settleEdit({ rotate: 0, crop: shownRect }, source);
+  const whole = rotate === 0 && shape === 'free' && tall === null && !settleEdit({ rotate: 0, crop: shownRect }, source);
 
   // What the crop makes, said once it settles rather than at every step of a drag or a held key.
   const [said, setSaid] = useState('');
@@ -432,7 +442,7 @@ export function CropRotateDialog({
         ratio
           ? shape === 'original'
             ? 'Original shape'
-            : shapeLabel(preset.label, portrait)
+            : shapeLabel(preset.label, way)
           : draft.crop
             ? `${(made.width / made.height).toFixed(2).replace(/\.?0+$/, '')}:1`
             : null,
@@ -520,29 +530,27 @@ export function CropRotateDialog({
                         : `${shapeLabel(s.label, way)}, ${way ? 'taller than wide' : 'wider than tall'}`
               }))}
             />
-            {directional && (
-              <Segmented
-                label="Shape’s direction"
-                value={portrait ? 'tall' : 'wide'}
-                onChange={(v) => chooseShape(shape, v === 'tall')}
-                options={[
-                  {
-                    value: 'wide',
-                    icon: <RectangleHorizontal />,
-                    label: 'Wide',
-                    disabled: locked,
-                    title: locked ? undefined : `${preset.label}, wider than tall`
-                  },
-                  {
-                    value: 'tall',
-                    icon: <RectangleVertical />,
-                    label: 'Tall',
-                    disabled: locked,
-                    title: locked ? undefined : `${shapeLabel(preset.label, true)}, taller than wide`
-                  }
-                ]}
-              />
-            )}
+            <Segmented
+              label="Shape’s direction"
+              value={way ? 'tall' : 'wide'}
+              onChange={(v) => chooseWay(v === 'tall')}
+              options={[
+                {
+                  value: 'wide',
+                  icon: <RectangleHorizontal />,
+                  label: 'Wide',
+                  disabled: locked,
+                  title: locked ? undefined : `${directional ? preset.label : 'Shapes'}, wider than tall`
+                },
+                {
+                  value: 'tall',
+                  icon: <RectangleVertical />,
+                  label: 'Tall',
+                  disabled: locked,
+                  title: locked ? undefined : `${directional ? shapeLabel(preset.label, true) : 'Shapes'}, taller than wide`
+                }
+              ]}
+            />
           </div>
           <span className="grow" />
           <Tooltip state="The whole picture again: not rotated, not cropped, any shape">
