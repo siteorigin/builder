@@ -6,7 +6,7 @@ import { generateProject, generateRedirect, generateRobots, generateSitemap } fr
 import { GEN_ROOT } from '@shared/component-paths';
 import { checkPublicUrl, checkSiteUrl, hostPublicUrl, publicUrl, publicUrlStanding, publicUrlUnset, siteMount } from '@shared/public-url';
 import { LANGUAGE_CODE_ERROR, siteLanguageProblem } from '@shared/languages';
-import { publicUrlWarning } from '../../src/main/export';
+import { publicUrlNote, publicUrlWarning } from '@generator/checks';
 
 const fresh = () => createStarterState('business', 'Test Studio', false);
 const apply = (s: ProjectState, ...ops: Parameters<typeof applyOperations>[1]) => applyOperations(s, ops).state;
@@ -189,6 +189,19 @@ describe('links built from the public URL', () => {
 });
 
 describe('the export warning about the public URL', () => {
+  it('says the same before the export in the future tense, and is quiet for a usable address', () => {
+    const s = fresh();
+    const after = publicUrlWarning(s)!;
+    const before = publicUrlWarning(s, true)!;
+    expect(before).toMatch(/^No public site URL is set, so the export will leave out canonical links, social image URLs and the sitemap\./);
+    expect(after).toContain('were omitted');
+    expect(publicUrlNote(s, true)?.destination).toEqual({ kind: 'site', field: 'baseUrl' });
+    s.site.baseUrl = 'https://example.com:65536';
+    expect(publicUrlWarning(s, true)).toMatch(/can’t be used, so the export will leave out /);
+    s.site.baseUrl = 'https://studio.example';
+    expect(publicUrlWarning(s, true)).toBeNull();
+    expect(publicUrlNote(s, true)).toBeNull();
+  });
   it('says when none is set, says why a saved one cannot be used, and is quiet for a good one', () => {
     const s = fresh();
     expect(publicUrlWarning(s)).toMatch(/^No public site URL is set/);

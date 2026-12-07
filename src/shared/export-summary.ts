@@ -623,6 +623,8 @@ export interface PublishChecks {
   notices: number;
   /** Collections whose source's last sync failed (#2812). */
   sourceSyncs: number;
+  /** The Public URL is none, or can't be used, so the website files leave out what needs it (#4214). */
+  publicUrl?: boolean;
   /** Open tasks on the project's to-do list. */
   tasks: number;
   /** The project's own problems and warnings, as Project health and the status bar count them (#4050). */
@@ -660,6 +662,7 @@ export function publishChecksText(c: PublishChecks): {
   const rest = [
     c.sourceSyncs ? count(c.sourceSyncs, 'failed source sync') : '',
     c.notices ? count(c.notices, 'expired header notice') : '',
+    c.publicUrl ? 'no usable Public URL' : '',
     c.tasks ? count(c.tasks, 'open task') : '',
     c.seo ? count(c.seo, 'search suggestion') : '',
     c.other ? count(c.other, 'note') : ''

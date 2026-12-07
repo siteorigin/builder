@@ -770,6 +770,8 @@ describe('Before you publish, folded to one line (#4050)', () => {
     // A problem of the project's own leads, in the status bar's words, and alone still carries a warning's weight.
     expect(publishChecksText({ ...none, problems: 1, warnings: 3, seo: 2 }).lead).toBe('1 problem and 3 warnings.');
     expect(publishChecksText({ ...none, problems: 1 })).toMatchObject({ lead: '1 problem.', advisory: true, kinds: 1 });
+    // A missing Public URL is named among the rest, never as what keeps visitors away (#4214).
+    expect(publishChecksText({ ...none, publicUrl: true })).toMatchObject({ lead: 'No usable Public URL.', advisory: false, kinds: 1 });
     // What keeps visitors away keeps its weight too.
     expect(publishChecksText({ ...none, localUrls: 1 }).advisory).toBe(true);
     // Beside what keeps visitors from reaching the author: both named.
