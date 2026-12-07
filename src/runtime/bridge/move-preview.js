@@ -26,7 +26,7 @@ const MOVE_TRIES = 20;
  * bridge's own, keeping its name for the page's styles (see formFor).
  */
 const CONTROLS = new Set(['button', 'fieldset', 'input', 'object', 'output', 'select', 'textarea']);
-/** The bridge's hidden forms, by the page's form (or null) the copied controls belong to. */
+/** The bridge's hidden forms ({ form, id }), by the page's form (or null) the copied controls belong to. */
 let moveForms = new Map();
 /** How many times the page may take a copy away from one place before the move ends there (see reconcileMove). */
 const MOVE_LOSSES = 2;
@@ -206,15 +206,16 @@ function placeholderFor(m, a, items, showing) {
  * radio buttons of two forms stay two groups, as on the page.
  */
 function formFor(owner) {
-  let form = moveForms.get(owner);
-  if (!form?.isConnected) {
-    form = document.createElement('form');
-    form.id = `so-move-form-${Math.random().toString(36).slice(2)}`;
-    form.hidden = true;
-    document.body.append(form);
-    moveForms.set(owner, form);
+  let made = moveForms.get(owner);
+  if (!made?.form.isConnected) {
+    // Its id kept apart: a copied control named "id" in it would hide the form's own.
+    made = { form: document.createElement('form'), id: `so-move-form-${Math.random().toString(36).slice(2)}` };
+    made.form.id = made.id;
+    made.form.hidden = true;
+    document.body.append(made.form);
+    moveForms.set(owner, made);
   }
-  return form.id;
+  return made.id;
 }
 function copyOf(unit) {
   const copy = unit.cloneNode(true);
@@ -233,7 +234,7 @@ function copyOf(unit) {
       el.removeAttribute('autoplay');
       el.setAttribute('preload', 'none');
     }
-    if (CONTROLS.has(tag)) el.setAttribute('form', formFor(originals[i].form ?? null));
+    if (CONTROLS.has(tag)) el.setAttribute('form', formFor(originals[i]?.form ?? null));
     if (el.id) {
       renamed.set(el.id, `${el.id}--so-move`);
       el.id = `${el.id}--so-move`;
@@ -284,7 +285,7 @@ function unproject(m) {
   }
   m.shown = [];
   m.copies = new Set();
-  for (const form of moveForms.values()) form.remove();
+  for (const { form } of moveForms.values()) Element.prototype.remove.call(form);
   moveForms = new Map();
   for (const el of document.querySelectorAll(`[${MOVE_COPY}]`)) el.remove();
   for (const el of document.querySelectorAll(`[${MOVE_HIDDEN}]`)) el.removeAttribute(MOVE_HIDDEN);
