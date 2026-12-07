@@ -27,6 +27,7 @@ import {
   requestDigest,
   REVOKE_DATA_SCHEMA,
   SUBMISSION_DATA_SCHEMA,
+  verifyChallengeRequest,
   verifyMailboxCreate,
   verifyOwnerChallenge,
   type MailboxOperation,
@@ -50,8 +51,9 @@ import { MailboxStore, refuse, type CheckedProof, type Outcome, type Sql } from 
  * interleaving can never act on a grant, a challenge, a lease or a quota as it was before an await.
  *
  * Its alarm is set for the next thing due (grants lapsing, messages and receipts expiring, challenges and the lease
- * running out), and every request also expires what is already due before it is answered, so a late alarm never
- * extends anyone's access.
+ * running out) in the same synchronous turn as each change, so the runtime commits the two together: no change is
+ * ever stored without the alarm that will expire it. Every operation also expires what is already due first, as of
+ * its own time, so a late alarm never extends anyone's access.
  */
 export class EditorialMailbox extends DurableObject<Env> {
   private readonly store: MailboxStore;
@@ -61,43 +63,46 @@ export class EditorialMailbox extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     const sql: Sql = { exec: (query, ...bindings) => ctx.storage.sql.exec(query, ...bindings) };
-    this.store = new MailboxStore(sql, (fn) => ctx.storage.transactionSync(fn));
+    this.store = new MailboxStore(sql, (fn) => {
+      const result = ctx.storage.transactionSync(fn);
+      this.schedule();
+      return result;
+    });
   }
 
   async fetch(request: Request): Promise<Response> {
     const origin = request.headers.get(MAILBOX_HEADERS.origin) ?? '';
     const mailboxId = request.headers.get(MAILBOX_HEADERS.mailbox) ?? '';
     const operation = new URL(request.url).pathname.slice(1);
-    this.store.expireDue(Date.now());
     let body: unknown;
     try {
       body = JSON.parse(await request.text());
     } catch {
       return mailboxResponse(refuse(400, 'bad_request'));
     }
-    const outcome = await this.answer(origin, mailboxId, operation as MailboxOperation | '', body);
-    await this.schedule().catch((error: unknown) => console.error('Could not set the mailbox’s alarm', error));
-    return mailboxResponse(outcome);
+    return mailboxResponse(await this.answer(origin, mailboxId, operation as MailboxOperation | '', body));
   }
 
   async alarm(): Promise<void> {
+    // The alarm that woke us is spent; expiring what is due sets the next one.
     this.alarmAt = undefined;
     this.store.expireDue(Date.now());
-    // A failed write throws here, so the runtime retries the alarm rather than leaving the mailbox with none.
-    await this.schedule();
   }
 
-  /** Set the alarm for the next thing due, or clear it when nothing is. */
-  private async schedule(): Promise<void> {
+  /**
+   * Set the alarm for the next thing due, or clear it when nothing is. Called in the same synchronous turn as the
+   * transaction it follows and not awaited, so the runtime coalesces the alarm with that transaction's writes and
+   * commits them atomically; a failed write breaks the object before its answer is sent.
+   */
+  private schedule(): void {
     const next = this.store.nextDeadline();
     if (next === this.alarmAt) return;
     this.alarmAt = next;
-    try {
-      await (next === null ? this.ctx.storage.deleteAlarm() : this.ctx.storage.setAlarm(next));
-    } catch (error) {
+    const write = next === null ? this.ctx.storage.deleteAlarm() : this.ctx.storage.setAlarm(next);
+    write.catch((error: unknown) => {
       if (this.alarmAt === next) this.alarmAt = undefined;
-      throw error;
-    }
+      console.error('Could not set the mailbox’s alarm', error);
+    });
   }
 
   private async answer(origin: string, mailboxId: string, operation: MailboxOperation | '', body: unknown): Promise<Outcome> {
@@ -106,13 +111,20 @@ export class EditorialMailbox extends DurableObject<Env> {
       case '':
         return this.create(origin, mailboxId, body);
       case 'challenges': {
+        // Asked for with the principal's own key, so no one else can use up its challenges (CHALLENGE_REQUEST_SCHEMA).
         const parsed = CHALLENGE_REQUEST_SCHEMA.safeParse(body);
         if (!parsed.success) return refuse(400, 'bad_request');
         const { principal, requestDigest: digest } = parsed.data;
+        const owner = this.store.owner();
+        if (!owner) return refuse(404, 'no_mailbox');
         if (principal.kind === 'owner') {
+          if (!(await verifyChallengeRequest(origin, mailboxId, owner.signingKey, parsed.data))) return refuse(401, 'unauthenticated');
           const issued = this.store.ownerChallenge(digest, nonce(), now());
           return issued.ok ? { ...issued, body: { kind: 'owner', challenge: issued.body } } : issued;
         }
+        const grant = this.store.deviceGrant(principal.grantId);
+        if (!grant?.deviceKey) return refuse(403, 'grant_unavailable');
+        if (!(await verifyChallengeRequest(origin, mailboxId, grant.deviceKey, parsed.data))) return refuse(401, 'unauthenticated');
         const issued = this.store.deviceChallenge(principal, digest, nonce(), now());
         return issued.ok ? { ...issued, body: { kind: 'device', challenge: issued.body } } : issued;
       }

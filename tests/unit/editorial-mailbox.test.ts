@@ -7,8 +7,10 @@ import {
   mailboxPath,
   MAILBOX_OPERATIONS,
   requestDigest,
+  signChallengeRequest,
   signMailboxCreate,
   signOwnerChallenge,
+  verifyChallengeRequest,
   verifyMailboxCreate,
   verifyOwnerChallenge,
   type OwnerChallenge
@@ -40,6 +42,28 @@ describe('the mailbox origin', () => {
     expect(mailboxPath(id)).toBe(`/__siteorigin/editorial/v1/mailboxes/${id}`);
     for (const operation of MAILBOX_OPERATIONS)
       expect(mailboxPath(id, operation)).toBe(`/__siteorigin/editorial/v1/mailboxes/${id}/${operation}`);
+    expect([...MAILBOX_OPERATIONS].sort()).toEqual(
+      [
+        'challenges',
+        'grants/register',
+        'grants/revoke',
+        'invites/open',
+        'invites/challenge',
+        'invites/claim',
+        'submissions',
+        'decisions',
+        'inbox/list',
+        'inbox/fetch',
+        'inbox/ack',
+        'review/list',
+        'review/fetch',
+        'replies/list',
+        'replies/fetch',
+        'lease/acquire',
+        'lease/renew',
+        'lease/release'
+      ].sort()
+    );
   });
 });
 
@@ -111,5 +135,32 @@ describe('owner challenges', () => {
     expect(await verifyOwnerChallenge(b.signing.publicKey, challenge, signature)).toBe(false);
     await expect(signOwnerChallenge(b.signing, challenge)).rejects.toThrow();
     expect(await verifyOwnerChallenge('not a key', challenge, signature)).toBe(false);
+  });
+});
+
+describe('challenge requests', () => {
+  it('are signed by the principal’s own key, for one mailbox at one origin', async () => {
+    const a = await owner();
+    const device = await generateSigningKeyPair();
+    const mailboxId = newId();
+    const asked = toBase64Url(randomBytes(32));
+    const request = await signChallengeRequest(ORIGIN, mailboxId, a.signing, { kind: 'owner' }, asked);
+    expect(await verifyChallengeRequest(ORIGIN, mailboxId, a.signing.publicKey, request)).toBe(true);
+    // Another key, origin, mailbox, request or principal is no request.
+    expect(await verifyChallengeRequest(ORIGIN, mailboxId, device.publicKey, request)).toBe(false);
+    expect(await verifyChallengeRequest('https://w.other.example', mailboxId, a.signing.publicKey, request)).toBe(false);
+    expect(await verifyChallengeRequest(ORIGIN, newId(), a.signing.publicKey, request)).toBe(false);
+    expect(
+      await verifyChallengeRequest(ORIGIN, mailboxId, a.signing.publicKey, { ...request, requestDigest: toBase64Url(randomBytes(32)) })
+    ).toBe(false);
+    const principal = { kind: 'device' as const, grantId: newId(), generation: 1, deviceKeyId: await signingKeyId(device.publicKey) };
+    expect(await verifyChallengeRequest(ORIGIN, mailboxId, a.signing.publicKey, { ...request, principal })).toBe(false);
+    // A device signs for itself only, and its key must be the one the principal names.
+    const own = await signChallengeRequest(ORIGIN, mailboxId, device, principal, asked);
+    expect(await verifyChallengeRequest(ORIGIN, mailboxId, device.publicKey, own)).toBe(true);
+    await expect(signChallengeRequest(ORIGIN, mailboxId, a.signing, principal, asked)).rejects.toThrow();
+    const stranger = await generateSigningKeyPair();
+    const forged = { ...(await signChallengeRequest(ORIGIN, mailboxId, stranger, { kind: 'owner' }, asked)), principal };
+    expect(await verifyChallengeRequest(ORIGIN, mailboxId, stranger.publicKey, forged)).toBe(false);
   });
 });

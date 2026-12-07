@@ -3,15 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { fromBase64Url, newId, randomBytes, toBase64Url } from '../../src/shared/editorial/bytes';
 import { decisionDigest, recipientKeyId, submissionDigest, type SealedSubmission } from '../../src/shared/editorial/envelope';
 import { MAX_MAILBOX_CIPHERTEXT_BYTES } from '../../src/shared/editorial/limits';
-import {
-  CLAIMED_GRANT_MS,
-  CONSUMER_LEASE_MS,
-  MAILBOX_CHALLENGE_MS,
-  MESSAGE_RETENTION_MS,
-  RECEIPT_RETENTION_MS,
-  UNCLAIMED_LINK_MS,
-  type Lease
-} from '../../src/shared/editorial/mailbox';
+import { CONSUMER_LEASE_MS, MAILBOX_CHALLENGE_MS, type Lease } from '../../src/shared/editorial/mailbox';
 import { signingKeyId } from '../../src/shared/editorial/signatures';
 import { submissionCipherBytes, type GrantRegistration, type SealedInvite } from '../../src/shared/editorial/wire';
 import {
@@ -35,10 +27,11 @@ import { claimFor, decisionAbout, frames64, lookupIdOf, newLink, writerSubmissio
 
 const HOUR = 60 * 60_000;
 const T0 = NOW;
+/** How long a link waits to be claimed: the issue's own number, not the constant that implements it. */
+const LINK_DAY = 24 * HOUR;
 
 /** The store over node:sqlite, its transactions rolled back when they throw, as Cloudflare's are. */
-function memoryStore(): MailboxStore {
-  const db = new DatabaseSync(':memory:');
+function memoryStore(db = new DatabaseSync(':memory:')): MailboxStore {
   // Each statement runs when it is executed, as Cloudflare's does, whether or not its rows are read.
   const sql: Sql = {
     exec: (query: string, ...bindings: SqlValue[]) => {
@@ -193,7 +186,7 @@ describe('claiming a link', () => {
     });
   });
 
-  it('refuses a claim on a challenge it did not issue, one already spent by another device, or one that expired', async () => {
+  it('refuses a claim on a challenge it did not issue, or one that expired', async () => {
     const link = await newLink(m.world, m.world.writer.invitation);
     body(m.store.register(owner(m.store, T0), link.registration, link.sealed, inviteBytes(link.sealed), T0));
     const lookupId = await lookupIdOf(link.fragment, m.world.mailboxId);
@@ -209,14 +202,14 @@ describe('claiming a link', () => {
   it('lapses 24 hours after it was registered when no one claims it, whatever the owner’s own deadline', async () => {
     const link = await newLink(m.world, m.world.writer.invitation);
     expect(body(m.store.register(owner(m.store, T0), link.registration, link.sealed, inviteBytes(link.sealed), T0)).expiresAt).toBe(
-      T0 + UNCLAIMED_LINK_MS
+      T0 + LINK_DAY
     );
     const lookupId = await lookupIdOf(link.fragment, m.world.mailboxId);
-    const challenge = body(m.store.claimChallenge(lookupId, nonce(), T0 + UNCLAIMED_LINK_MS - 60_000));
+    const challenge = body(m.store.claimChallenge(lookupId, nonce(), T0 + LINK_DAY - 60_000));
     const signed = await claimFor(link.fragment, challenge, m.world.writer.device);
-    m.store.expireDue(T0 + UNCLAIMED_LINK_MS);
-    expect(m.store.openInvite(lookupId, T0 + UNCLAIMED_LINK_MS)).toMatchObject({ status: 404 });
-    expect(m.store.claim(signed, await signingKeyId(m.world.writer.device.publicKey), T0 + UNCLAIMED_LINK_MS)).toMatchObject({
+    m.store.expireDue(T0 + LINK_DAY);
+    expect(m.store.openInvite(lookupId, T0 + LINK_DAY)).toMatchObject({ status: 404 });
+    expect(m.store.claim(signed, await signingKeyId(m.world.writer.device.publicKey), T0 + LINK_DAY)).toMatchObject({
       ok: false,
       status: 403,
       error: 'grant_unavailable'
@@ -235,7 +228,7 @@ describe('claiming a link', () => {
     const claimed = body(
       m.store.claim({ claim, bootstrapSignature: '', deviceSignature: '' }, await signingKeyId(claim.deviceKey), T0 + HOUR)
     );
-    expect(claimed.expiresAt).toBe(T0 + HOUR + CLAIMED_GRANT_MS);
+    expect(claimed.expiresAt).toBe(T0 + HOUR + 30 * DAY);
     const deviceKeyId = await signingKeyId(m.world.writer.device.publicKey);
     expect(m.store.deviceChallenge({ grantId, generation: 1, deviceKeyId }, digest(), nonce(), claimed.expiresAt - 1).ok).toBe(true);
     m.store.expireDue(claimed.expiresAt);
@@ -306,9 +299,10 @@ describe('claiming a link', () => {
 describe('submissions', () => {
   let m: Mailbox;
   let base: VerifiedSubmission;
+  let writer: Awaited<ReturnType<typeof enrol>>;
   beforeEach(async () => {
     m = await mailbox();
-    await enrol(m, 'writer');
+    writer = await enrol(m, 'writer');
     base = await verified(await writerSubmission(m.world, T0));
   });
 
@@ -317,7 +311,7 @@ describe('submissions', () => {
     expect(first).toMatchObject({
       ok: true,
       status: 201,
-      body: { kind: 'submission', seq: 1, acceptedAt: T0, expiresAt: T0 + MESSAGE_RETENTION_MS }
+      body: { kind: 'submission', seq: 1, acceptedAt: T0, expiresAt: T0 + 30 * DAY }
     });
     expect(await submit(m, base, T0 + 5000)).toEqual({ ...first, status: 200 });
     expect(m.store.usage().pendingSubmissions).toBe(1);
@@ -430,7 +424,7 @@ describe('submissions', () => {
       receipt,
       envelope: base.envelope,
       body: base.body,
-      signer: expect.objectContaining({ claim: expect.any(Object) })
+      signer: { registration: writer.link.registration, claim: writer.signed }
     });
   });
 });
@@ -446,7 +440,7 @@ describe('the owner’s consumer lease', () => {
     const a = newId();
     const b = newId();
     const first = body(m.store.acquireLease(owner(m.store, T0), a, T0));
-    expect(first).toEqual({ lease: { holderId: a, generation: 1 }, expiresAt: T0 + CONSUMER_LEASE_MS });
+    expect(first).toEqual({ lease: { holderId: a, generation: 1 }, expiresAt: T0 + 60_000 });
     // The holder asking again (its answer was lost) gets the same lease, not a longer one.
     expect(body(m.store.acquireLease(owner(m.store, T0 + 10), a, T0 + 10))).toEqual(first);
     expect(m.store.acquireLease(owner(m.store, T0 + 10), b, T0 + 10)).toMatchObject({ status: 409, error: 'lease_held' });
@@ -470,6 +464,10 @@ describe('the owner’s consumer lease', () => {
     const a = body(m.store.acquireLease(owner(m.store, T0), newId(), T0)).lease;
     // A fetches the message, then lapses; B takes the lease. A's late acknowledgement is refused.
     expect(body(m.store.fetch(owner(m.store, T0 + 1), 'inbox', receipt.seq, T0 + 1)).receipt).toEqual(receipt);
+    // At the very moment it lapses, A's lease is already no lease.
+    expect(m.store.ack(owner(m.store, T0 + 60_000), a, receipt.seq, receipt.messageId, receipt.digest, T0 + 60_000)).toMatchObject({
+      error: 'stale_lease'
+    });
     const later = T0 + CONSUMER_LEASE_MS + 5;
     m.store.expireDue(later);
     const b = body(m.store.acquireLease(owner(m.store, later), newId(), later)).lease;
@@ -605,16 +603,206 @@ describe('time', () => {
     m.store.expireDue(receipt.expiresAt);
     expect(m.store.usage()).toEqual({ cipherBytes: 0, pendingSubmissions: 0, grants: 0 });
     expect(m.store.fetch(owner(m.store, receipt.expiresAt), 'inbox', receipt.seq, receipt.expiresAt)).toMatchObject({ status: 404 });
-    // Once the owner's challenge for that fetch has run out, the receipt is next: it goes 35 days after it was accepted,
-    // and the lapsed grant's record (its last generation) 35 days after it lapsed.
+    // Once the owner's challenge for that fetch has run out, the receipt is next: it goes 35 days after it was accepted.
+    expect(receipt.expiresAt).toBe(receipt.acceptedAt + 30 * DAY);
     expect(m.store.nextDeadline()).toBe(receipt.expiresAt + MAILBOX_CHALLENGE_MS);
     m.store.expireDue(receipt.expiresAt + MAILBOX_CHALLENGE_MS);
-    expect(m.store.nextDeadline()).toBe(receipt.acceptedAt + RECEIPT_RETENTION_MS);
-    m.store.expireDue(receipt.acceptedAt + RECEIPT_RETENTION_MS);
-    // Running the purge twice changes nothing more.
-    m.store.expireDue(receipt.acceptedAt + RECEIPT_RETENTION_MS);
-    expect(m.store.nextDeadline()).toBe(receipt.expiresAt + RECEIPT_RETENTION_MS);
-    m.store.expireDue(receipt.expiresAt + RECEIPT_RETENTION_MS);
+    expect(m.store.nextDeadline()).toBe(receipt.acceptedAt + 35 * DAY);
+    m.store.expireDue(receipt.acceptedAt + 35 * DAY);
+    // Running the purge twice changes nothing more. The lapsed grant's record (its ID and last generation) is kept as
+    // long as a registration of it could still be accepted: 366 days from the purge that retired it.
+    m.store.expireDue(receipt.acceptedAt + 35 * DAY);
+    expect(claimed.expiresAt).toBeLessThan(receipt.expiresAt);
+    expect(m.store.nextDeadline()).toBe(receipt.expiresAt + 366 * DAY);
+    m.store.expireDue(receipt.expiresAt + 366 * DAY);
     expect(m.store.nextDeadline()).toBeNull();
+  });
+});
+
+describe('a mailbox no one created', () => {
+  it('makes no tables, and answers every request as for no mailbox', () => {
+    const db = new DatabaseSync(':memory:');
+    const store = memoryStore(db);
+    expect(store.owner()).toBeNull();
+    expect(store.ownerChallenge(digest(), nonce(), T0)).toMatchObject({ ok: false, status: 404, error: 'no_mailbox' });
+    expect(store.openInvite(digest(), T0)).toMatchObject({ ok: false, status: 404 });
+    expect(store.claimChallenge(digest(), nonce(), T0)).toMatchObject({ ok: false, status: 404 });
+    expect(store.linkRegistration(digest(), T0)).toBeNull();
+    expect(store.deviceGrant(newId())).toBeNull();
+    store.expireDue(T0);
+    expect(store.nextDeadline()).toBeNull();
+    expect(db.prepare('SELECT name FROM sqlite_master').all()).toEqual([]);
+  });
+});
+
+describe('challenges', () => {
+  it('give a request asked for again its open challenge, and hold at most 8 open for the owner', async () => {
+    const m = await mailbox();
+    const asked = digest();
+    const first = body(m.store.ownerChallenge(asked, nonce(), T0));
+    expect(body(m.store.ownerChallenge(asked, nonce(), T0 + 1000))).toEqual(first);
+    for (let i = 1; i < 8; i++) body(m.store.ownerChallenge(digest(), nonce(), T0));
+    expect(m.store.ownerChallenge(digest(), nonce(), T0)).toEqual({
+      ok: false,
+      status: 429,
+      error: 'challenges_full',
+      retryAfter: 120
+    });
+    // The open one is still answered, and the slots come back as challenges run out (two minutes).
+    expect(body(m.store.ownerChallenge(asked, nonce(), T0 + 2000))).toEqual(first);
+    expect(m.store.ownerChallenge(digest(), nonce(), T0 + 2 * 60_000).ok).toBe(true);
+  });
+});
+
+describe('ending a grant', () => {
+  let m: Mailbox;
+  beforeEach(async () => {
+    m = await mailbox();
+  });
+
+  it('through a later generation refuses that generation’s registration when it arrives late', async () => {
+    const first = await enrol(m, 'writer');
+    const grant = first.link.registration.header.grant;
+    const late = {
+      ...first.link.registration,
+      header: { ...first.link.registration.header, lookupId: digest(), grant: { ...grant, generation: 2 } }
+    };
+    expect(m.store.revoke(owner(m.store, T0 + 1), grant.grantId, 2, T0 + 1)).toMatchObject({
+      ok: true,
+      body: { state: 'revoked', generation: 2 }
+    });
+    expect(m.store.register(owner(m.store, T0 + 2), late, first.link.sealed, 100, T0 + 2)).toMatchObject({
+      status: 409,
+      error: 'conflict'
+    });
+    expect(
+      m.store.deviceChallenge({ grantId: grant.grantId, generation: 1, deviceKeyId: first.claimed.deviceKeyId }, digest(), nonce(), T0 + 2)
+    ).toMatchObject({
+      error: 'grant_unavailable'
+    });
+    // Revoking again, under the generation it ended or an earlier one, answers with the grant as it stands.
+    expect(m.store.revoke(owner(m.store, T0 + 3), grant.grantId, 1, T0 + 3)).toMatchObject({
+      ok: true,
+      body: { state: 'revoked', generation: 2 }
+    });
+    // A later reissue is the owner's to make; then an earlier generation names one already replaced.
+    const reissued = { ...late, header: { ...late.header, lookupId: digest(), grant: { ...grant, generation: 3 } } };
+    expect(m.store.register(owner(m.store, T0 + 4), reissued, first.link.sealed, 100, T0 + 4)).toMatchObject({ status: 201 });
+    expect(m.store.revoke(owner(m.store, T0 + 5), grant.grantId, 2, T0 + 5)).toMatchObject({ status: 409, error: 'generation' });
+  });
+
+  it('is remembered as long as a registration of it could be accepted, so a stale retry can never revive it', async () => {
+    const long = anotherGrant((await newLink(m.world, m.world.writer.invitation)).registration, T0 + 300 * DAY);
+    const sealed = { iv: toBase64Url(randomBytes(12)), ciphertext: toBase64Url(randomBytes(64)) };
+    body(m.store.register(owner(m.store, T0), long, sealed, 76, T0));
+    body(m.store.revoke(owner(m.store, T0 + 1), long.header.grant.grantId, 1, T0 + 1));
+    // Long after every receipt has gone, the owner's client retrying the first registration is refused.
+    const later = T0 + 200 * DAY;
+    m.store.expireDue(later);
+    expect(m.store.register(owner(m.store, later), long, sealed, 76, later)).toMatchObject({ status: 409, error: 'conflict' });
+    // The record goes only once no registration of it could be accepted: this one's own deadline has passed.
+    const forgotten = T0 + 1 + 366 * DAY;
+    m.store.expireDue(forgotten);
+    expect(m.store.register(owner(m.store, forgotten), long, sealed, 76, forgotten)).toMatchObject({ status: 400, error: 'bad_request' });
+  });
+});
+
+describe('decisions, counted and checked', () => {
+  let m: Mailbox;
+  let sealed: SealedSubmission;
+  let lease: Lease;
+  beforeEach(async () => {
+    m = await mailbox();
+    await enrol(m, 'writer');
+    await enrol(m, 'editor');
+    sealed = await writerSubmission(m.world, T0);
+    body(await submit(m, await verified(sealed), T0));
+    lease = body(m.store.acquireLease(owner(m.store, T0), newId(), T0)).lease;
+  });
+
+  const decision = async (signer: 'owner' | 'editor', at: number): Promise<VerifiedDecision> => {
+    const d = await decisionAbout(m.world, sealed.envelope, signer, at);
+    return {
+      envelope: d.envelope,
+      digest: await decisionDigest(d.envelope),
+      body: frames64(d.body),
+      cipherBytes: submissionCipherBytes({ body: d.envelope.body, attachments: [], wraps: d.envelope.wraps })
+    };
+  };
+  /** Another decision like `base`, under a new ID and digest: the store trusts the object's verification of both. */
+  const again = (base: VerifiedDecision, cipherBytes = base.cipherBytes): VerifiedDecision => ({
+    ...base,
+    envelope: { ...base.envelope, context: { ...base.envelope.context, decisionId: newId() } },
+    digest: digest(),
+    cipherBytes
+  });
+
+  it('counts the owner’s decisions with every other new message against the mailbox’s hour', async () => {
+    const d = await decision('owner', T0 + 1000);
+    // The writer's submission is the hour's first; 39 decisions make 40.
+    for (let i = 0; i < 39; i++) expect(m.store.decide(owner(m.store, T0 + 1000), again(d), T0 + 1000).status).toBe(201);
+    expect(m.store.decide(owner(m.store, T0 + 2000), again(d), T0 + 2000)).toMatchObject({ status: 429, limit: 'mailbox' });
+    expect((await submit(m, another(await verified(sealed)), T0 + 2000)).status).toBe(429);
+    expect(m.store.decide(owner(m.store, T0 + HOUR), again(d), T0 + HOUR).status).toBe(201);
+  });
+
+  it('shows an Editor it did not name nothing to review, and refuses its decision', async () => {
+    const other = await makeWorld();
+    const scope = { ...m.world.editor.scope, grantId: newId() };
+    const link = await newLink(m.world, { ...m.world.editor.invitation, grant: { ...m.world.editor.invitation.grant, scope } });
+    body(m.store.register(owner(m.store, T0), link.registration, link.sealed, inviteBytes(link.sealed), T0));
+    const lookupId = await lookupIdOf(link.fragment, m.world.mailboxId);
+    const signed = await claimFor(link.fragment, body(m.store.claimChallenge(lookupId, nonce(), T0)), other.editor.device);
+    const deviceKeyId = await signingKeyId(other.editor.device.publicKey);
+    body(m.store.claim(signed, deviceKeyId, T0));
+    const unnamed = () => device(m.store, scope, other.editor.device.publicKey, T0);
+    expect(body(m.store.list(await unnamed(), 'review', 0, undefined, T0)).items).toEqual([]);
+    expect(m.store.fetch(await unnamed(), 'review', 1, T0)).toMatchObject({ status: 404 });
+    // The named Editor sees it.
+    expect(
+      body(m.store.list(await device(m.store, m.world.editor.scope, m.world.editor.device.publicKey, T0), 'review', 0, undefined, T0)).items
+    ).toHaveLength(1);
+    const named = await decision('editor', T0);
+    const theirs = {
+      ...named,
+      envelope: {
+        ...named.envelope,
+        context: { ...named.envelope.context, signer: { kind: 'grant' as const, grantId: scope.grantId, generation: 1, deviceKeyId } }
+      }
+    };
+    expect(m.store.decide(await unnamed(), theirs, T0)).toMatchObject({ status: 422, error: 'invalid_message' });
+  });
+
+  it('answers a device’s retry only for the generation its grant holds now', async () => {
+    const d = await decision('editor', T0 + 1000);
+    body(m.store.decide(await device(m.store, m.world.editor.scope, m.world.editor.device.publicKey, T0 + 1000), d, T0 + 1000));
+    // The Editor's grant is reissued and claimed again by the same device.
+    const scope = { ...m.world.editor.scope, generation: 2 };
+    const link = await newLink(m.world, { ...m.world.editor.invitation, grant: { ...m.world.editor.invitation.grant, scope } });
+    body(m.store.register(owner(m.store, T0 + 2000), link.registration, link.sealed, inviteBytes(link.sealed), T0 + 2000));
+    const lookupId = await lookupIdOf(link.fragment, m.world.mailboxId);
+    const signed = await claimFor(link.fragment, body(m.store.claimChallenge(lookupId, nonce(), T0 + 2000)), m.world.editor.device);
+    body(m.store.claim(signed, await signingKeyId(m.world.editor.device.publicKey), T0 + 2000));
+    const proof = await device(m.store, scope, m.world.editor.device.publicKey, T0 + 3000);
+    expect(m.store.decide(proof, d, T0 + 3000)).toMatchObject({ ok: false, status: 400 });
+  });
+
+  it('lets a reissue through when what it lets go makes room for it', async () => {
+    m.store.ack(owner(m.store, T0), lease, 1, sealed.envelope.context.submissionId, await submissionDigest(sealed.envelope), T0);
+    // A decision kept for the writer after the owner collected it.
+    const kept = body(m.store.decide(owner(m.store, T0), again(await decision('owner', T0), 10_000), T0));
+    body(m.store.ack(owner(m.store, T0), lease, kept.seq, kept.messageId, kept.digest, T0));
+    expect(m.store.usage().cipherBytes).toBe(10_000);
+    // Another link fills the mailbox to within 100 bytes.
+    const filler = anotherGrant((await newLink(m.world, m.world.editor.invitation)).registration);
+    const sealedInvite = { iv: toBase64Url(randomBytes(12)), ciphertext: toBase64Url(randomBytes(32)) };
+    body(m.store.register(owner(m.store, T0), filler, sealedInvite, MAX_MAILBOX_CIPHERTEXT_BYTES - 10_100, T0));
+    // Reissuing the writer's grant lets the kept reply go, so a 5,000-byte link fits.
+    const reissue = await newLink(m.world, {
+      ...m.world.writer.invitation,
+      grant: { ...m.world.writer.invitation.grant, scope: { ...m.world.writer.scope, generation: 2 } }
+    });
+    expect(m.store.register(owner(m.store, T0 + 1), reissue.registration, reissue.sealed, 5000, T0 + 1)).toMatchObject({ status: 201 });
+    expect(m.store.usage().cipherBytes).toBe(MAX_MAILBOX_CIPHERTEXT_BYTES - 10_100 + 5000);
   });
 });

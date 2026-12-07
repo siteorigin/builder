@@ -67,6 +67,9 @@ export function resolveLocalhostNames(_platform: NodeJS.Platform = process.platf
 }
 
 export const WORKER_NAME = 'siteorigin-live-relay';
+
+/** The name a contributor mailbox's object goes by: its origin and its ID (relay/src/index.ts, mailboxRoute). */
+const mailboxObjectName = (origin: string, mailboxId: string) => `${origin} ${mailboxId}`;
 export const SIGNING_KEY = 'relay-test-signing-key-0123456789abcdefghijkl';
 export const ORIGIN = 'http://relay.test';
 
@@ -215,9 +218,15 @@ export class Relay {
   }
 
   /** Evict a contributor mailbox's object as Cloudflare does: memory goes, its SQLite database stays. */
-  async evictMailbox(mailboxId: string): Promise<void> {
-    // Mailboxes' objects are named by their mailbox ID (relay/src/index.ts).
-    await this.miniflare.unsafeEvictDurableObject(WORKER_NAME, 'EditorialMailbox', { name: mailboxId });
+  async evictMailbox(origin: string, mailboxId: string): Promise<void> {
+    await this.miniflare.unsafeEvictDurableObject(WORKER_NAME, 'EditorialMailbox', { name: mailboxObjectName(origin, mailboxId) });
+  }
+
+  /** Rows of an SQL query run inside a contributor mailbox's object, as its storage holds them, without a request. */
+  mailboxRows(origin: string, mailboxId: string, query: string): Promise<Record<string, unknown>[]> {
+    return this.miniflare
+      .unsafeGetDurableObjectStorage(WORKER_NAME, 'EditorialMailbox', { name: mailboxObjectName(origin, mailboxId) })
+      .then((storage) => storage.exec(query));
   }
 
   /** Reset a room's object as a deployment does: memory goes and every socket is disconnected; storage stays. */

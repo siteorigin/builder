@@ -74,6 +74,12 @@ export const refuse = (status: number, error: MailboxError, extra: { limit?: Mai
 
 const HOUR = 60 * 60_000;
 const ACTIVE = "('unclaimed', 'claimed')";
+/**
+ * How long an ended grant's record (its ID and last generation, nothing secret) is kept: as long as any registration
+ * of it could still be accepted (MAX_GRANT_LIFETIME_MS), so the owner's client retrying one signed before the grant
+ * ended can never bring it back, and at least as long as its messages' receipts.
+ */
+const RETIRED_GRANT_MS = Math.max(RECEIPT_RETENTION_MS, MAX_GRANT_LIFETIME_MS);
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS mailbox (
@@ -264,14 +270,29 @@ export interface VerifiedDecision {
 export type CheckedProof = { kind: 'owner'; challenge: OwnerChallenge } | { kind: 'device'; challenge: DeviceChallenge };
 
 export class MailboxStore {
+  /**
+   * Whether the mailbox's tables exist. They are made by its creation, never before: a request for a mailbox no one
+   * created reads, finds nothing and refuses, so it leaves no storage behind.
+   */
+  private ready: boolean;
+
   constructor(
     private readonly sql: Sql,
     private readonly transaction: <T>(fn: () => T) => T
   ) {
-    for (const statement of SCHEMA.split(';')
-      .map((s) => s.trim())
-      .filter(Boolean))
-      this.sql.exec(statement);
+    this.ready = this.rows("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'mailbox'").length > 0;
+  }
+
+  /**
+   * One operation's transaction, as of `now`: everything due by then expires first (purge), so no grant, lease, quota
+   * or allowance is ever judged as it was before it lapsed, whether or not the alarm has run yet.
+   */
+  private tx<T>(now: number, fn: () => Outcome<T>): Outcome<T> {
+    if (!this.ready) return refuse(404, 'no_mailbox');
+    return this.transaction(() => {
+      this.purge(now);
+      return fn();
+    });
   }
 
   private rows<T>(query: string, ...bindings: SqlValue[]): T[] {
@@ -287,7 +308,7 @@ export class MailboxStore {
   }
 
   private mailbox(): MailboxRow | null {
-    return this.row<MailboxRow>('SELECT * FROM mailbox WHERE id = 1');
+    return this.ready ? this.row<MailboxRow>('SELECT * FROM mailbox WHERE id = 1') : null;
   }
 
   // ---------------------------------------------------------------------------------------------------------------
@@ -309,27 +330,43 @@ export class MailboxStore {
 
   /** Create the mailbox for these verified keys: 201, or 200 when it already holds exactly them. Never resets anything. */
   create(owner: OwnerRecord, now: number): Outcome<{ mailboxId: string }> {
-    return this.transaction(() => {
-      const existing = this.owner();
-      if (existing) {
-        const same =
-          existing.mailboxId === owner.mailboxId &&
-          existing.signingKey === owner.signingKey &&
-          existing.encryptionKey === owner.encryptionKey;
-        return same ? done(200, { mailboxId: owner.mailboxId }) : refuse(409, 'mailbox_exists');
-      }
-      this.sql.exec(
-        `INSERT INTO mailbox (id, mailbox_id, signing_key, signing_key_id, encryption_key, encryption_key_id, created_at)
-         VALUES (1, ?, ?, ?, ?, ?, ?)`,
-        owner.mailboxId,
-        owner.signingKey,
-        owner.signingKeyId,
-        owner.encryptionKey,
-        owner.encryptionKeyId,
-        now
-      );
-      return done(201, { mailboxId: owner.mailboxId });
-    });
+    const wasReady = this.ready;
+    try {
+      return this.transaction(() => this.createIn(owner, now));
+    } catch (error) {
+      // The transaction rolled back, tables and all.
+      this.ready = wasReady;
+      throw error;
+    }
+  }
+
+  private createIn(owner: OwnerRecord, now: number): Outcome<{ mailboxId: string }> {
+    if (!this.ready) {
+      for (const statement of SCHEMA.split(';')
+        .map((s) => s.trim())
+        .filter(Boolean))
+        this.sql.exec(statement);
+      this.ready = true;
+    }
+    const existing = this.owner();
+    if (existing) {
+      const same =
+        existing.mailboxId === owner.mailboxId &&
+        existing.signingKey === owner.signingKey &&
+        existing.encryptionKey === owner.encryptionKey;
+      return same ? done(200, { mailboxId: owner.mailboxId }) : refuse(409, 'mailbox_exists');
+    }
+    this.sql.exec(
+      `INSERT INTO mailbox (id, mailbox_id, signing_key, signing_key_id, encryption_key, encryption_key_id, created_at)
+       VALUES (1, ?, ?, ?, ?, ?, ?)`,
+      owner.mailboxId,
+      owner.signingKey,
+      owner.signingKeyId,
+      owner.encryptionKey,
+      owner.encryptionKeyId,
+      now
+    );
+    return done(201, { mailboxId: owner.mailboxId });
   }
 
   // ---------------------------------------------------------------------------------------------------------------
@@ -352,9 +389,23 @@ export class MailboxStore {
 
   /** A challenge for the owner's next request, named by its digest. */
   ownerChallenge(requestDigest: string, nonce: string, now: number): Outcome<OwnerChallenge> {
-    return this.transaction(() => {
-      const owner = this.owner();
-      if (!owner) return refuse(404, 'no_mailbox');
+    return this.tx(now, () => {
+      const owner = this.owner()!;
+      // The same request asked for again (its answer was lost, or it was replayed) gets the challenge it was given.
+      const open = this.row<ChallengeRow>(
+        "SELECT * FROM challenges WHERE purpose = 'owner' AND request_digest = ? AND used = 0 AND expires_at > ?",
+        requestDigest,
+        now
+      );
+      if (open)
+        return done<OwnerChallenge>(200, {
+          v: EDITORIAL_VERSION,
+          mailboxId: owner.mailboxId,
+          signingKeyId: owner.signingKeyId,
+          nonce: open.nonce,
+          expiresAt: open.expires_at,
+          requestDigest
+        });
       if (this.openChallenges('owner', null, now) >= MAX_OPEN_CHALLENGES)
         return refuse(429, 'challenges_full', { retryAfter: MAILBOX_CHALLENGE_MS / 1000 });
       const expiresAt = now + MAILBOX_CHALLENGE_MS;
@@ -383,9 +434,8 @@ export class MailboxStore {
     nonce: string,
     now: number
   ): Outcome<DeviceChallenge> {
-    return this.transaction(() => {
-      const owner = this.owner();
-      if (!owner) return refuse(404, 'no_mailbox');
+    return this.tx(now, () => {
+      const owner = this.owner()!;
       const grant = this.grantRow(principal.grantId);
       if (
         !grant ||
@@ -395,6 +445,26 @@ export class MailboxStore {
         grant.device_key_id !== principal.deviceKeyId
       )
         return refuse(403, 'grant_unavailable');
+      const open = this.row<ChallengeRow>(
+        "SELECT * FROM challenges WHERE purpose = 'device' AND grant_id = ? AND generation = ? AND key_id = ? AND request_digest = ? AND used = 0 AND expires_at > ?",
+        grant.grant_id,
+        grant.generation,
+        principal.deviceKeyId,
+        requestDigest,
+        now
+      );
+      const reply = (nonce: string, expiresAt: number) =>
+        done<DeviceChallenge>(200, {
+          v: EDITORIAL_VERSION,
+          mailboxId: owner.mailboxId,
+          grantId: grant.grant_id,
+          generation: grant.generation,
+          deviceKeyId: principal.deviceKeyId,
+          nonce,
+          expiresAt,
+          requestDigest
+        });
+      if (open) return reply(open.nonce, open.expires_at);
       if (this.openChallenges('device', grant.grant_id, now) >= MAX_OPEN_CHALLENGES)
         return refuse(429, 'challenges_full', { retryAfter: MAILBOX_CHALLENGE_MS / 1000 });
       const expiresAt = now + MAILBOX_CHALLENGE_MS;
@@ -407,16 +477,7 @@ export class MailboxStore {
         requestDigest,
         expiresAt
       );
-      return done<DeviceChallenge>(200, {
-        v: EDITORIAL_VERSION,
-        mailboxId: owner.mailboxId,
-        grantId: grant.grant_id,
-        generation: grant.generation,
-        deviceKeyId: principal.deviceKeyId,
-        nonce,
-        expiresAt,
-        requestDigest
-      });
+      return reply(nonce, expiresAt);
     });
   }
 
@@ -482,7 +543,7 @@ export class MailboxStore {
 
   /** A grant's device record, for checking what its device signs. Null for a grant the mailbox does not hold. */
   deviceGrant(grantId: string): DeviceGrant | null {
-    const g = this.grantRow(grantId);
+    const g = this.ready ? this.grantRow(grantId) : null;
     return g
       ? {
           grantId: g.grant_id,
@@ -519,7 +580,7 @@ export class MailboxStore {
     inviteBytes: number,
     now: number
   ): Outcome<GrantStatus> {
-    return this.transaction(() => {
+    return this.tx(now, () => {
       const spent = this.spend(proof, now);
       if (!spent.ok) return spent;
       const scope = registration.header.grant;
@@ -539,8 +600,17 @@ export class MailboxStore {
       if (holder && holder.grant_id !== scope.grantId) return refuse(409, 'conflict');
       const usage = this.usage();
       const replacing = existing && (existing.state === 'unclaimed' || existing.state === 'claimed');
+      // What retiring the old generation lets go: its sealed invitation and the replies kept only for its writer.
+      const freed = existing
+        ? existing.invite_bytes +
+          this.count(
+            'SELECT COALESCE(SUM(cipher_bytes), 0) AS n FROM messages WHERE host_pending = 0 AND writer_grant_id = ? AND writer_generation = ?',
+            existing.grant_id,
+            existing.generation
+          )
+        : 0;
       const over = quotaExceeded(
-        { ...usage, cipherBytes: usage.cipherBytes - (existing?.invite_bytes ?? 0), grants: usage.grants - (replacing ? 1 : 0) },
+        { ...usage, cipherBytes: usage.cipherBytes - freed, grants: usage.grants - (replacing ? 1 : 0) },
         { cipherBytes: inviteBytes, grants: 1 }
       );
       if (over) return refuse(409, 'quota_exceeded', { limit: over });
@@ -568,15 +638,23 @@ export class MailboxStore {
     });
   }
 
-  /** End a grant's current generation now. Revoking it again answers as the first time did. */
+  /**
+   * End a grant now, through `generation`: its current generation, or a later one the owner has issued but the mailbox
+   * has not seen yet (a reissue still on its way), which can then never be registered. The owner names the latest
+   * generation it issued, so a delayed reissue cannot bring back a grant it revoked. Revoking again, under that
+   * generation or an earlier one, answers with the grant as it stands; an earlier generation of a grant still live
+   * names one already replaced, and is refused.
+   */
   revoke(proof: CheckedProof, grantId: string, generation: number, now: number): Outcome<GrantStatus> {
-    return this.transaction(() => {
+    return this.tx(now, () => {
       const spent = this.spend(proof, now);
       if (!spent.ok) return spent;
       const grant = this.grantRow(grantId);
       if (!grant) return refuse(404, 'not_found');
-      if (grant.generation !== generation) return refuse(409, 'generation');
-      if (grant.state !== 'revoked') this.retire(grant, 'revoked', now);
+      const live = grant.state === 'unclaimed' || grant.state === 'claimed';
+      if (generation < grant.generation) return live ? refuse(409, 'generation') : done(200, this.status(grant));
+      if (grant.state !== 'revoked' || generation > grant.generation) this.retire(grant, 'revoked', now);
+      if (generation > grant.generation) this.sql.exec('UPDATE grants SET generation = ? WHERE grant_id = ?', generation, grantId);
       return done(200, this.status(this.grantRow(grantId)!));
     });
   }
@@ -597,7 +675,7 @@ export class MailboxStore {
       this.sql.exec(
         `UPDATE grants SET state = ?, lookup_id = NULL, invite = NULL, invite_bytes = 0, forget_at = ? WHERE grant_id = ?`,
         state,
-        now + RECEIPT_RETENTION_MS,
+        now + RETIRED_GRANT_MS,
         grant.grant_id
       );
   }
@@ -613,7 +691,7 @@ export class MailboxStore {
 
   /** The registration a link's current generation was registered with, for verifying a claim against it. */
   linkRegistration(lookupId: string, now: number): GrantRegistration | null {
-    const g = this.linkGrant(lookupId, now);
+    const g = this.ready ? this.linkGrant(lookupId, now) : null;
     if (!g) return null;
     const proof = this.row<{ registration: string }>(
       'SELECT registration FROM grant_proofs WHERE grant_id = ? AND generation = ?',
@@ -625,6 +703,7 @@ export class MailboxStore {
 
   /** What an unclaimed link opens: the owner's registration of its grant and its sealed invitation. Nothing once claimed. */
   openInvite(lookupId: string, now: number): Outcome<{ registration: GrantRegistration; sealed: SealedInvite }> {
+    if (!this.ready) return refuse(404, 'no_mailbox');
     const g = this.linkGrant(lookupId, now);
     if (!g || g.state !== 'unclaimed' || !g.invite) return refuse(404, 'not_found');
     const registration = this.linkRegistration(lookupId, now);
@@ -634,7 +713,7 @@ export class MailboxStore {
 
   /** A challenge for claiming a link, or for its bound device to retry a claim whose answer it lost. */
   claimChallenge(lookupId: string, nonce: string, now: number): Outcome<ClaimChallenge> {
-    return this.transaction(() => {
+    return this.tx(now, () => {
       const g = this.linkGrant(lookupId, now);
       const registration = g && this.linkRegistration(lookupId, now);
       if (!g || !registration) return refuse(404, 'not_found');
@@ -667,7 +746,7 @@ export class MailboxStore {
    * is refused. The sealed invitation is let go once claimed: the device keeps what it opened.
    */
   claim(signed: SignedDeviceClaim, deviceKeyId: string, now: number): Outcome<ClaimResponse> {
-    return this.transaction(() => {
+    return this.tx(now, () => {
       const { claim } = signed;
       const g = this.linkGrant(claim.lookupId, now);
       if (!g || g.grant_id !== claim.grantId) {
@@ -737,15 +816,15 @@ export class MailboxStore {
   }
 
   /**
-   * Why a grant may not send a new message now: its own hourly allowance, or the mailbox's, each counted over the
-   * hour before `now` from the messages accepted in it. A refusal says when the oldest of those leaves the hour.
+   * Why a new message may not be taken now: its grant's own hourly allowance (none for the owner's), or the mailbox's,
+   * each counted over the hour before `now` from the messages accepted in it. A refusal says when the oldest of those
+   * leaves the hour.
    */
-  private rateProblem(grantId: string, now: number): Outcome<never> | null {
+  private rateProblem(grantId: string | null, now: number): Outcome<never> | null {
     const since = now - HOUR;
-    for (const [limit, max, where, bindings] of [
-      ['grant', GRANT_MESSAGES_PER_HOUR, 'AND sender_grant_id = ?', [grantId]],
-      ['mailbox', MAILBOX_MESSAGES_PER_HOUR, '', []]
-    ] as const) {
+    const windows: [MailboxLimit, number, string, SqlValue[]][] = [['mailbox', MAILBOX_MESSAGES_PER_HOUR, '', []]];
+    if (grantId !== null) windows.unshift(['grant', GRANT_MESSAGES_PER_HOUR, 'AND sender_grant_id = ?', [grantId]]);
+    for (const [limit, max, where, bindings] of windows) {
       const window = this.row<{ n: number; oldest: number | null }>(
         `SELECT COUNT(*) AS n, MIN(accepted_at) AS oldest FROM receipts WHERE counted = 1 AND accepted_at > ? ${where}`,
         since,
@@ -804,7 +883,7 @@ export class MailboxStore {
    * its first receipt and counted once; the same ID with other content is refused.
    */
   submit(proof: CheckedProof, submission: VerifiedSubmission, now: number): Outcome<Receipt> {
-    return this.transaction(() => {
+    return this.tx(now, () => {
       if (proof.kind !== 'device') return refuse(401, 'unauthenticated');
       const spent = this.spend(proof, now);
       if (!spent.ok) return spent;
@@ -862,14 +941,22 @@ export class MailboxStore {
    * what the mailbox kept of the submission, so a decision can come after the owner has collected it.
    */
   decide(proof: CheckedProof, decision: VerifiedDecision, now: number): Outcome<Receipt> {
-    return this.transaction(() => {
+    return this.tx(now, () => {
       const spent = this.spend(proof, now);
       if (!spent.ok) return spent;
       const owner = this.owner()!;
       const { context } = decision.envelope;
       const signer = context.signer;
       const grant = spent.body;
-      if (proof.kind === 'owner' ? signer.kind !== 'owner' : signer.kind !== 'grant' || signer.grantId !== grant?.grant_id)
+      // A device answers only for the generation and key its grant holds now, retries included.
+      if (
+        proof.kind === 'owner'
+          ? signer.kind !== 'owner'
+          : signer.kind !== 'grant' ||
+            signer.grantId !== grant?.grant_id ||
+            signer.generation !== grant.generation ||
+            signer.deviceKeyId !== grant.device_key_id
+      )
         return refuse(400, 'bad_request');
       const seen = this.receiptRow('decision', context.decisionId);
       const replay = checkReceipt(new Map(seen ? [[seen.message_id, seen.digest]] : []), context.decisionId, decision.digest);
@@ -885,10 +972,8 @@ export class MailboxStore {
         { ownerSigningKeyId: owner.signingKeyId, ownerKeyId: owner.encryptionKeyId, signerGrant }
       );
       if (problem) return refuse(422, 'invalid_message');
-      if (grant) {
-        const limited = this.rateProblem(grant.grant_id, now);
-        if (limited) return limited;
-      }
+      const limited = this.rateProblem(grant?.grant_id ?? null, now);
+      if (limited) return limited;
       const over = quotaExceeded(this.usage(), { cipherBytes: decision.cipherBytes });
       if (over) return refuse(409, 'quota_exceeded', { limit: over });
       const writer = facts.writer;
@@ -908,7 +993,7 @@ export class MailboxStore {
             digest: decision.digest,
             sender_grant_id: grant?.grant_id ?? null,
             sender_generation: grant?.generation ?? null,
-            counted: !!grant,
+            counted: true,
             accepted_at: now,
             subject: null
           },
@@ -948,76 +1033,68 @@ export class MailboxStore {
     };
   }
 
-  /** The messages one reader may see, oldest first: all of them, filtered by `visible`, by sequence number. */
-  private visibleMessages(where: string, bindings: SqlValue[], visible: (m: MessageRow) => boolean, now: number): MessageRow[] {
-    return this.rows<MessageRow>(
-      `SELECT r.*, m.envelope, m.body, m.cipher_bytes, m.host_pending, m.reviewers, m.writer_grant_id, m.writer_generation, m.writer_key_id
-       FROM messages m JOIN receipts r ON r.seq = m.seq WHERE m.expires_at > ? AND ${where} ORDER BY m.seq`,
-      now,
-      ...bindings
-    ).filter(visible);
-  }
-
-  private page(rows: MessageRow[], after: number, limit = DEFAULT_PAGE_ITEMS): Page {
-    const items = rows.filter((m) => m.seq > after).slice(0, limit);
-    return { items: items.map((m) => this.receiptOf(m)), next: items.length ? items[items.length - 1].seq : after };
-  }
-
-  private one(rows: MessageRow[], seq: number): Outcome<MailboxMessage> {
-    const m = rows.find((r) => r.seq === seq);
-    return m ? done(200, this.messageOf(m)) : refuse(404, 'not_found');
-  }
-
-  /** Who reads what: the owner its inbox, an Editor the submissions it was named to review, a writer the replies to it. */
-  private readable(proof: CheckedProof, queue: 'inbox' | 'review' | 'replies', now: number): Outcome<MessageRow[]> {
+  /**
+   * Which messages one reader may see, as SQL over `messages m JOIN receipts r`: the owner its inbox, an Editor the
+   * submissions still waiting that it was named to review, a writer the replies sealed to it. Spends the request's
+   * challenge.
+   */
+  private readable(
+    proof: CheckedProof,
+    queue: 'inbox' | 'review' | 'replies',
+    now: number
+  ): Outcome<{ where: string; bindings: SqlValue[] }> {
     const spent = this.spend(proof, now);
     if (!spent.ok) return spent;
-    if (queue === 'inbox') {
-      if (proof.kind !== 'owner') return refuse(401, 'unauthenticated');
-      return done(
-        200,
-        this.visibleMessages('m.host_pending = 1', [], () => true, now)
-      );
-    }
+    if (queue === 'inbox')
+      return proof.kind === 'owner' ? done(200, { where: 'm.host_pending = 1', bindings: [] }) : refuse(401, 'unauthenticated');
     const grant = spent.body;
     if (!grant) return refuse(401, 'unauthenticated');
     const scope = JSON.parse(grant.scope) as GrantScope;
     if (queue === 'review') {
       if (scope.role !== 'editor') return refuse(403, 'grant_unavailable');
-      const me = (r: AssignmentScope['reviewers'][number]) =>
-        r.grantId === grant.grant_id && r.generation === grant.generation && r.keyId === scope.keyId;
-      return done(
-        200,
-        this.visibleMessages(
-          "m.host_pending = 1 AND r.kind = 'submission'",
-          [],
-          (m) => (JSON.parse(m.reviewers ?? '[]') as AssignmentScope['reviewers']).some(me),
-          now
-        )
-      );
+      return done(200, {
+        where: `m.host_pending = 1 AND r.kind = 'submission' AND EXISTS (
+                  SELECT 1 FROM json_each(m.reviewers) j
+                  WHERE json_extract(j.value, '$.grantId') = ? AND json_extract(j.value, '$.generation') = ? AND json_extract(j.value, '$.keyId') = ?)`,
+        bindings: [grant.grant_id, grant.generation, scope.keyId]
+      });
     }
-    return done(
-      200,
-      this.visibleMessages(
-        'm.writer_grant_id = ? AND m.writer_generation = ? AND m.writer_key_id = ?',
-        [grant.grant_id, grant.generation, scope.keyId],
-        () => true,
-        now
-      )
-    );
-  }
-
-  list(proof: CheckedProof, queue: 'inbox' | 'review' | 'replies', after: number, limit: number | undefined, now: number): Outcome<Page> {
-    return this.transaction(() => {
-      const rows = this.readable(proof, queue, now);
-      return rows.ok ? done(200, this.page(rows.body, after, limit)) : rows;
+    return done(200, {
+      where: 'm.writer_grant_id = ? AND m.writer_generation = ? AND m.writer_key_id = ?',
+      bindings: [grant.grant_id, grant.generation, scope.keyId]
     });
   }
 
+  /** A page of the receipts a reader may see after `after`, oldest first. Reads no ciphertext. */
+  list(proof: CheckedProof, queue: 'inbox' | 'review' | 'replies', after: number, limit: number | undefined, now: number): Outcome<Page> {
+    return this.tx(now, () => {
+      const scope = this.readable(proof, queue, now);
+      if (!scope.ok) return scope;
+      const rows = this.rows<ReceiptRow>(
+        `SELECT r.* FROM messages m JOIN receipts r ON r.seq = m.seq
+         WHERE m.expires_at > ? AND m.seq > ? AND ${scope.body.where} ORDER BY m.seq LIMIT ?`,
+        now,
+        after,
+        ...scope.body.bindings,
+        limit ?? DEFAULT_PAGE_ITEMS
+      );
+      return done(200, { items: rows.map((r) => this.receiptOf(r)), next: rows.length ? rows[rows.length - 1].seq : after });
+    });
+  }
+
+  /** One message a reader may see, with its ciphertext and the proof of the device that sent it. */
   fetch(proof: CheckedProof, queue: 'inbox' | 'review' | 'replies', seq: number, now: number): Outcome<MailboxMessage> {
-    return this.transaction(() => {
-      const rows = this.readable(proof, queue, now);
-      return rows.ok ? this.one(rows.body, seq) : rows;
+    return this.tx(now, () => {
+      const scope = this.readable(proof, queue, now);
+      if (!scope.ok) return scope;
+      const m = this.row<MessageRow>(
+        `SELECT r.*, m.envelope, m.body FROM messages m JOIN receipts r ON r.seq = m.seq
+         WHERE m.expires_at > ? AND m.seq = ? AND ${scope.body.where}`,
+        now,
+        seq,
+        ...scope.body.bindings
+      );
+      return m ? done(200, this.messageOf(m)) : refuse(404, 'not_found');
     });
   }
 
@@ -1045,7 +1122,7 @@ export class MailboxStore {
    * again while it holds it is answered with the lease it has, unchanged; anyone else is refused.
    */
   acquireLease(proof: CheckedProof, holderId: string, now: number): Outcome<{ lease: Lease; expiresAt: number }> {
-    return this.transaction(() => {
+    return this.tx(now, () => {
       const spent = this.spend(proof, now);
       if (!spent.ok) return spent;
       const live = this.liveLease(this.mailbox()!, now);
@@ -1061,7 +1138,7 @@ export class MailboxStore {
 
   /** Renew the current lease for another full term under the next generation; the token it replaces is stale at once. */
   renewLease(proof: CheckedProof, lease: Lease, now: number): Outcome<{ lease: Lease; expiresAt: number }> {
-    return this.transaction(() => {
+    return this.tx(now, () => {
       const spent = this.spend(proof, now);
       if (!spent.ok) return spent;
       if (!this.isCurrent(lease, now)) return refuse(409, 'stale_lease');
@@ -1075,7 +1152,7 @@ export class MailboxStore {
 
   /** Give the current lease up, so another consumer may take it at once. The fencing generation is kept. */
   releaseLease(proof: CheckedProof, lease: Lease, now: number): Outcome<null> {
-    return this.transaction(() => {
+    return this.tx(now, () => {
       const spent = this.spend(proof, now);
       if (!spent.ok) return spent;
       if (!this.isCurrent(lease, now)) return refuse(409, 'stale_lease');
@@ -1091,7 +1168,7 @@ export class MailboxStore {
    * Acknowledging a message again, under the current lease, is answered as the first time.
    */
   ack(proof: CheckedProof, lease: Lease, seq: number, messageId: string, digest: string, now: number): Outcome<null> {
-    return this.transaction(() => {
+    return this.tx(now, () => {
       const spent = this.spend(proof, now);
       if (!spent.ok) return spent;
       if (!this.isCurrent(lease, now)) return refuse(409, 'stale_lease');
@@ -1121,38 +1198,44 @@ export class MailboxStore {
   /**
    * Everything due by `now`: lapsed grants retire, retired grants and spent challenges are forgotten, messages past
    * their retention lose their ciphertext, receipts past theirs go, a lapsed lease is cleared, and a grant's proofs go
-   * once neither its current generation nor any kept message needs them. Running it twice changes nothing more.
+   * once neither its current generation nor any kept message needs them. Running it twice changes nothing more. Every
+   * operation does the same first, as of its own time (tx); the alarm does it for a mailbox no one is using.
    */
   expireDue(now: number): void {
-    this.transaction(() => {
-      for (const grant of this.rows<GrantRow>(`SELECT * FROM grants WHERE state IN ${ACTIVE} AND expires_at <= ?`, now))
-        this.retire(grant, 'expired', now);
-      this.sql.exec(`DELETE FROM grants WHERE state NOT IN ${ACTIVE} AND forget_at <= ?`, now);
-      this.sql.exec('DELETE FROM challenges WHERE expires_at <= ?', now);
-      this.sql.exec('DELETE FROM messages WHERE expires_at <= ?', now);
-      this.sql.exec('DELETE FROM receipts WHERE forget_at <= ?', now);
-      this.sql.exec('UPDATE mailbox SET lease_holder = NULL, lease_expires_at = NULL WHERE lease_expires_at <= ?', now);
-      this.sql.exec(
-        `DELETE FROM grant_proofs WHERE
-           NOT EXISTS (SELECT 1 FROM grants g WHERE g.grant_id = grant_proofs.grant_id AND g.generation = grant_proofs.generation AND g.state IN ${ACTIVE})
-           AND NOT EXISTS (SELECT 1 FROM messages m JOIN receipts r ON r.seq = m.seq
-                           WHERE r.sender_grant_id = grant_proofs.grant_id AND r.sender_generation = grant_proofs.generation)`
-      );
-    });
+    if (this.ready) this.transaction(() => this.purge(now));
+  }
+
+  private purge(now: number): void {
+    for (const grant of this.rows<GrantRow>(`SELECT * FROM grants WHERE state IN ${ACTIVE} AND expires_at <= ?`, now))
+      this.retire(grant, 'expired', now);
+    this.sql.exec(`DELETE FROM grants WHERE state NOT IN ${ACTIVE} AND forget_at <= ?`, now);
+    this.sql.exec('DELETE FROM challenges WHERE expires_at <= ?', now);
+    this.sql.exec('DELETE FROM messages WHERE expires_at <= ?', now);
+    this.sql.exec('DELETE FROM receipts WHERE forget_at <= ?', now);
+    this.sql.exec('UPDATE mailbox SET lease_holder = NULL, lease_expires_at = NULL WHERE lease_expires_at <= ?', now);
+    this.sql.exec(
+      `DELETE FROM grant_proofs WHERE
+         NOT EXISTS (SELECT 1 FROM grants g WHERE g.grant_id = grant_proofs.grant_id AND g.generation = grant_proofs.generation AND g.state IN ${ACTIVE})
+         AND NOT EXISTS (SELECT 1 FROM messages m JOIN receipts r ON r.seq = m.seq
+                         WHERE r.sender_grant_id = grant_proofs.grant_id AND r.sender_generation = grant_proofs.generation)`
+    );
   }
 
   /** When the next thing falls due (expireDue), or null when nothing will. */
   nextDeadline(): number | null {
-    const next = this.row<{ at: number | null }>(
-      `SELECT MIN(at) AS at FROM (
-         SELECT MIN(expires_at) AS at FROM grants WHERE state IN ${ACTIVE}
-         UNION ALL SELECT MIN(forget_at) FROM grants WHERE state NOT IN ${ACTIVE}
-         UNION ALL SELECT MIN(expires_at) FROM challenges
-         UNION ALL SELECT MIN(expires_at) FROM messages
-         UNION ALL SELECT MIN(forget_at) FROM receipts
-         UNION ALL SELECT lease_expires_at FROM mailbox WHERE lease_holder IS NOT NULL
-       )`
-    );
-    return next?.at === null || next?.at === undefined ? null : Number(next.at);
+    if (!this.ready) return null;
+    // One query each: Cloudflare's SQLite allows few terms in a compound SELECT.
+    const times = [
+      `SELECT MIN(expires_at) AS at FROM grants WHERE state IN ${ACTIVE}`,
+      `SELECT MIN(forget_at) AS at FROM grants WHERE state NOT IN ${ACTIVE}`,
+      'SELECT MIN(expires_at) AS at FROM challenges',
+      'SELECT MIN(expires_at) AS at FROM messages',
+      'SELECT MIN(forget_at) AS at FROM receipts',
+      'SELECT lease_expires_at AS at FROM mailbox WHERE lease_holder IS NOT NULL'
+    ]
+      .map((query) => this.row<{ at: number | null }>(query)?.at)
+      .filter((at): at is number => at !== null && at !== undefined)
+      .map(Number);
+    return times.length ? Math.min(...times) : null;
   }
 }

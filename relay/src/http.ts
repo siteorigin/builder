@@ -86,8 +86,8 @@ export const MAILBOX_HEADERS = {
 } as const;
 
 /**
- * A mailbox's JSON answer, or a refusal's `{ error }`: never cached, never sniffed, readable by its own origin's pages
- * only, and with no CORS grant of any kind. A 204 has no body.
+ * A mailbox's JSON answer, or a refusal's `{ error }`: never cached, never sniffed, never framed, readable by its own
+ * origin's pages only, and with no CORS grant of any kind. A 204 has no body.
  */
 export function mailboxJson(status: number, body: unknown, headers: Record<string, string> = {}): Response {
   const base = {
@@ -95,6 +95,7 @@ export function mailboxJson(status: number, body: unknown, headers: Record<strin
     'x-content-type-options': 'nosniff',
     'cross-origin-resource-policy': 'same-origin',
     'referrer-policy': 'no-referrer',
+    'content-security-policy': "default-src 'none'; frame-ancestors 'none'",
     ...headers
   };
   if (status === 204) return new Response(null, { status, headers: base });

@@ -18,6 +18,7 @@ import {
   MAILBOX_OPERATIONS,
   MAX_LARGE_REQUEST_BYTES,
   MAX_SMALL_REQUEST_BYTES,
+  mailboxOrigin,
   type MailboxOperation
 } from '../../src/shared/editorial/mailbox';
 import { MAX_ADMISSION_BODY_BYTES, previewCookieName, previewCookieValues } from './admission';
@@ -187,9 +188,9 @@ function previewHost(url: URL, origin: string | null): PreviewHost | null {
   const dot = url.hostname.indexOf('.');
   if (dot < 0 || !PREVIEW_HOST_LABEL_RE.test(url.hostname.slice(0, dot))) return null;
   const rest = url.hostname.slice(dot + 1);
-  // The viewer is never itself a preview: `p-<b>.p-<a>.…` would let room A's pages redeem tickets as B's viewer. Nor
-  // is it the mailbox origin: `p-<label>.w.…` is no room's preview.
-  if (/^(p-|w\.)/.test(rest)) return null;
+  // The viewer is never itself a preview: `p-<b>.p-<a>.…` would let room A's pages redeem tickets as B's viewer. Nor,
+  // unpinned, is the mailbox origin: `p-<label>.w.…` is no room's preview. Pinned, the viewer is exactly the origin.
+  if (rest.startsWith('p-') || (!origin && rest.startsWith('w.'))) return null;
   const viewer = new URL(url.origin);
   viewer.hostname = rest;
   if (origin && viewer.origin !== origin) return null;
@@ -204,9 +205,14 @@ function previewHost(url: URL, origin: string | null): PreviewHost | null {
  */
 function isMailboxHost(url: URL, origin: string | null): boolean {
   if (origin) {
-    const mailbox = new URL(origin);
-    mailbox.hostname = `w.${mailbox.hostname}`;
-    return url.origin === mailbox.origin;
+    // A relay pinned to an IP address has no mailbox origin (mailboxOrigin throws): its own host stays the viewer's.
+    let mailbox: string;
+    try {
+      mailbox = mailboxOrigin(origin);
+    } catch {
+      return false;
+    }
+    return mailbox !== origin && url.origin === mailbox;
   }
   if (!url.hostname.startsWith('w.')) return false;
   const rest = url.hostname.slice(2);
@@ -220,12 +226,19 @@ function isMailboxHost(url: URL, origin: string | null): boolean {
  */
 async function mailboxRoute(request: Request, env: Env, url: URL): Promise<Response> {
   const prefix = `${MAILBOX_API_PATH}/mailboxes/`;
-  if (!url.pathname.startsWith(prefix)) return textResponse(404, 'Not found.');
+  if (!url.pathname.startsWith(prefix)) return mailboxJson(404, { error: 'not_found' });
   if (!env.MAILBOXES) return mailboxJson(503, { error: 'mailbox_unavailable' });
   if (mailboxProblem(request.headers, url.origin)) return mailboxJson(403, { error: 'forbidden_origin' });
-  const [mailboxId, ...rest] = url.pathname.slice(prefix.length).split('/');
-  const operation = rest.join('/');
-  if (url.search || !fixedBytes(mailboxId, 16) || (operation !== '' && !(MAILBOX_OPERATIONS as readonly string[]).includes(operation)))
+  // Exactly `<mailboxId>` or `<mailboxId>/<operation>`, and no query string at all, not even an empty one.
+  const path = /^([^/]+)(?:\/(.+))?$/.exec(url.pathname.slice(prefix.length));
+  const mailboxId = path?.[1] ?? '';
+  const operation = path?.[2] ?? '';
+  if (
+    !path ||
+    url.href.includes('?') ||
+    !fixedBytes(mailboxId, 16) ||
+    (path[2] !== undefined && !(MAILBOX_OPERATIONS as readonly string[]).includes(operation))
+  )
     return mailboxJson(404, { error: 'not_found' });
   const method = operation ? 'POST' : 'PUT';
   if (request.method !== method) return mailboxJson(405, { error: 'method_not_allowed' }, { allow: method });
@@ -234,8 +247,15 @@ async function mailboxRoute(request: Request, env: Env, url: URL): Promise<Respo
   const large = LARGE_OPERATIONS.has(operation as MailboxOperation);
   const body = await readBoundedText(request, large ? MAX_LARGE_REQUEST_BYTES : MAX_SMALL_REQUEST_BYTES);
   if (body === null) return mailboxJson(413, { error: 'too_large' });
-  // Built from scratch, as a room's requests are: only what was checked here reaches the object, and no cookie.
-  return env.MAILBOXES.get(env.MAILBOXES.idFromName(mailboxId)).fetch(
+  try {
+    JSON.parse(body);
+  } catch {
+    return mailboxJson(400, { error: 'bad_request' });
+  }
+  // One object per mailbox per origin: an unpinned relay answering several `w.` hosts keeps each one's mailboxes apart,
+  // as their creations, signed for one origin each, already are. Built from scratch, as a room's requests are: only
+  // what was checked here reaches the object, and no cookie.
+  return env.MAILBOXES.get(env.MAILBOXES.idFromName(`${url.origin} ${mailboxId}`)).fetch(
     new Request(`https://editorial-mailbox/${operation}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', [MAILBOX_HEADERS.origin]: url.origin, [MAILBOX_HEADERS.mailbox]: mailboxId },

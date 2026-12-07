@@ -34,8 +34,8 @@ import {
  *
  * Each authenticated request is `{ proof, data }`. The proof answers a challenge the relay issued for exactly that
  * request (requestDigest over the mailbox origin, the operation's path and its data): signed by the owner's P-256
- * key, or by the P-256 key a grant's link bound to the writer's device. A challenge is used once, so an answer can
- * neither be replayed nor spent on another operation.
+ * key, or by the P-256 key a grant's link bound to the writer's device, which also signed the request for the
+ * challenge. A challenge is used once, so an answer can neither be replayed nor spent on another operation.
  */
 
 const MINUTE = 60_000;
@@ -212,8 +212,52 @@ export const PRINCIPAL_SCHEMA = z.discriminatedUnion('kind', [
 ]);
 export type Principal = z.infer<typeof PRINCIPAL_SCHEMA>;
 
-/** `challenges`: a fresh challenge for one request the principal is about to make. Not itself authenticated. */
-export const CHALLENGE_REQUEST_SCHEMA = z.strictObject({ principal: PRINCIPAL_SCHEMA, requestDigest: DIGEST_SCHEMA });
+/**
+ * `challenges`: a fresh challenge for one request the principal is about to make, asked for with the principal's own
+ * key (signChallengeRequest), so only the owner can take the owner's challenges and only a bound device its grant's:
+ * no one else who knows the mailbox's ID can use up the few a principal may hold open. It needs no clock of its own.
+ * Sent again, it is answered with the challenge it was first given while that is open, so a replay holds no more.
+ */
+export const CHALLENGE_REQUEST_SCHEMA = z.strictObject({
+  principal: PRINCIPAL_SCHEMA,
+  requestDigest: DIGEST_SCHEMA,
+  signature: SIGNATURE_SCHEMA
+});
+export type ChallengeRequest = z.infer<typeof CHALLENGE_REQUEST_SCHEMA>;
+
+const challengeRequestTranscript = (origin: string, mailboxId: string, principal: Principal, digest: string) =>
+  transcript('challenge-request', { v: EDITORIAL_VERSION, origin, mailboxId, principal, requestDigest: digest });
+
+/** Ask for a challenge for one request: signed by the owner's key, or by the bound device's for a device principal. */
+export async function signChallengeRequest(
+  origin: string,
+  mailboxId: string,
+  key: SigningKeyPair,
+  principal: Principal,
+  digest: string
+): Promise<ChallengeRequest> {
+  const valid = PRINCIPAL_SCHEMA.parse(principal);
+  if (valid.kind === 'device' && valid.deviceKeyId !== (await signingKeyId(key.publicKey)))
+    throw new Error('The principal names another device.');
+  return {
+    principal: valid,
+    requestDigest: digest,
+    signature: await signBytes(key.privateKey, challengeRequestTranscript(origin, mailboxId, valid, digest))
+  };
+}
+
+/** Whether `request` was signed by `signingKey` for this mailbox at `origin`. Never throws. */
+export async function verifyChallengeRequest(origin: string, mailboxId: string, signingKey: string, request: unknown): Promise<boolean> {
+  const parsed = CHALLENGE_REQUEST_SCHEMA.safeParse(request);
+  if (!parsed.success) return false;
+  const { principal, requestDigest: digest, signature } = parsed.data;
+  try {
+    if (principal.kind === 'device' && principal.deviceKeyId !== (await signingKeyId(signingKey))) return false;
+  } catch {
+    return false;
+  }
+  return verifySignature(signingKey, challengeRequestTranscript(origin, mailboxId, principal, digest), signature);
+}
 export const CHALLENGE_RESPONSE_SCHEMA = z.union([
   z.strictObject({ kind: z.literal('owner'), challenge: OWNER_CHALLENGE_SCHEMA }),
   z.strictObject({ kind: z.literal('device'), challenge: DEVICE_CHALLENGE_SCHEMA })

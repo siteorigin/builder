@@ -43,7 +43,7 @@ mailbox API, under `/__siteorigin/editorial/v1/mailboxes/:mailboxId` (see Contri
 | Route | What it does |
 | --- | --- |
 | `PUT /` | Creates the mailbox, signed by its owner's key for this origin. Repeating it changes nothing. |
-| `POST /challenges` | A single-use challenge, two minutes long, naming the one request (its origin, path and body) it authorizes. |
+| `POST /challenges` | A single-use challenge, two minutes long, naming the one request (its origin, path and body) it authorizes. Asked for with the owner's or the bound device's own key, so no one else can use up its few open challenges. |
 | `POST /invites/open`, `/invites/challenge`, `/invites/claim` | A link's holder fetches its sealed invitation, and binds its grant to a device. |
 | `POST /grants/register`, `/grants/revoke`, `/inbox/*`, `/lease/*`, `/decisions` | The owner's: register and revoke links, collect messages under the consumer lease, and decide. |
 | `POST /submissions`, `/decisions`, `/review/*`, `/replies/*` | A bound device's: send a submission, review what it is named to review, and read its replies. |
@@ -94,8 +94,8 @@ cookies are not sent on its subresources, and storage and `history.pushState` th
 ### Contributor mailboxes
 
 A site's owner invites writers and Editors with links whose secret lives in the URL's fragment, which never reaches
-the relay. Each mailbox is one `EditorialMailbox` object, named by its ID, with its state in the object's SQLite
-storage (`src/mailbox-store.ts`); the protocol, its schemas and its limits are shared with the app in
+the relay. Each mailbox is one `EditorialMailbox` object, named by its origin and ID, with its state in the object's
+SQLite storage (`src/mailbox-store.ts`), made only when the owner creates it; the protocol, its schemas and its limits are shared with the app in
 `src/shared/editorial/`. The relay holds only ciphertext and signatures: briefs inside sealed invitations, submission
 envelopes and their encrypted frames, and decisions.
 
@@ -105,17 +105,20 @@ envelopes and their encrypted frames, and decisions.
   until a device claims it: the first device to sign the relay's challenge with the link's key and its own P-256 key
   is bound to the grant for good, and every later request from the grant is that device signing a challenge. A link
   no one claims lapses after 24 hours; a claimed grant lasts 30 days from its claim, never past the owner's own
-  deadline. Revoking a grant ends it at once; a later generation replaces it.
+  deadline. Revoking a grant ends it at once, through the latest generation the owner names, so a reissue still on its
+  way cannot bring it back; a later generation replaces it.
 - **Messages.** A bound device's submission is checked against its grant and assignment, envelope, signature and
   frames before it is stored. The same submission ID with the same digest is answered with its first receipt; with
   other bytes, it is refused. Decisions come from the owner or an Editor the submission names as its reviewer, and
   are kept for the writer after the owner collects them.
 - **Limits.** Per mailbox: 128 MiB of ciphertext, 100 submissions waiting for the owner, and 32 active grants. Per
-  rolling hour: 10 new messages a grant, 40 a mailbox.
+  rolling hour: 10 new messages a grant, 40 a mailbox, the owner's decisions included.
 - **The owner's intake.** The owner collects messages under a 60-second consumer lease whose generation goes up with
   every renewal and takeover; an acknowledgement under any lease but the current one is refused.
-- **Retention.** The object's alarm deletes lapsed links, ended grants' challenges and messages after 30 days, and
-  the compact receipts that answer retries after 35.
+- **Retention.** Every request first expires what is due, and the object's alarm, set in the same commit as each
+  change, does it for a mailbox no one is using: lapsed links, ended grants' challenges, messages after 30 days, and
+  the compact receipts that answer retries after 35. An ended grant's record (its ID and last generation, nothing
+  secret) stays for a year, as long as a registration of it could still be accepted.
 - **Not yet.** Submissions with attachments are refused until attachments have a store of their own. A relay
   without the `MAILBOXES` binding answers the mailbox origin with 503 and serves live sessions as before; the
   production environment binds it when contributor links are provisioned there.
