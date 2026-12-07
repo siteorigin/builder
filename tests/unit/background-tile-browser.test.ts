@@ -252,9 +252,17 @@ describe.skipIf(!browserInstalled)('a tiled background image in a browser (#1137
         true
       )
     ).toEqual([BLUE, WHITE, BLUE]);
-    // So does a scrim of colour syntax a browser refuses (comma channels of mixed kinds).
+    // So does a scrim the grammar lets through but no browser can paint: a site colour the site no longer has. The engine
+    // refuses to store one, so the project is written with a valid scrim and the missing colour put in its place directly.
+    // (Colour syntax the grammar itself refuses, such as comma channels of mixed kinds, drops the picture as well; see
+    // src/generator/background.ts.)
+    const refused = setBg(studio(), { assetId: 'a_grain', size: 'tile', scrim: 'var(--so-color-background)' });
+    const bandStyles = (refused.pages[refused.site.homePageId].nodes.n_band as ElementNode).styles as unknown as {
+      base: { backgroundImage: BackgroundImageValue };
+    };
+    bandStyles.base.backgroundImage.scrim = 'var(--so-color-gone)';
     expect(
-      await paint(setBg(studio(), { assetId: 'a_grain', size: 'tile', scrim: 'rgba(0%, 0, 0, 0.5)' }), [
+      await paint(refused, [
         [2, 2],
         [6, 2]
       ])
