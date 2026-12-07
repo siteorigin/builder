@@ -42,7 +42,7 @@ mailbox API, under `/__siteorigin/editorial/v1/mailboxes/:mailboxId` (see Contri
 
 | Route | What it does |
 | --- | --- |
-| `PUT /` | Creates the mailbox, signed by its owner's key for this origin. Repeating it changes nothing. At most 4 a minute from one client address. |
+| `PUT /` | Creates the mailbox, signed by its owner's key for this origin. Repeating it changes nothing. Roughly 4 attempts a minute from one client address. |
 | `POST /challenges` | A single-use challenge, two minutes long, naming the one request (its origin, path and body) it authorizes. Asked for with the owner's or the bound device's own key, so no one else can use up its few open challenges; each attempt at a request names itself, and the same attempt sent again is answered with the challenge it was given. |
 | `POST /invites/open`, `/invites/challenge`, `/invites/claim` | A link's holder fetches its sealed invitation, and binds its grant to a device. |
 | `POST /grants/register`, `/grants/revoke`, `/inbox/*`, `/lease/*`, `/decisions` | The owner's: register and revoke links, collect messages under the consumer lease, and decide. |

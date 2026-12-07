@@ -227,7 +227,7 @@ function isMailboxHost(url: URL, origin: string | null): boolean {
 async function mailboxRoute(request: Request, env: Env, url: URL): Promise<Response> {
   const prefix = `${MAILBOX_API_PATH}/mailboxes/`;
   if (!url.pathname.startsWith(prefix)) return mailboxJson(404, { error: 'not_found' });
-  if (!env.MAILBOXES) return mailboxJson(503, { error: 'mailbox_unavailable' });
+  if (!env.MAILBOXES || !env.MAILBOX_CREATION_LIMITER) return mailboxJson(503, { error: 'mailbox_unavailable' });
   if (mailboxProblem(request.headers, url.origin)) return mailboxJson(403, { error: 'forbidden_origin' });
   // Exactly `<mailboxId>` or `<mailboxId>/<operation>`, and no query string at all, not even an empty one.
   const path = /^([^/]+)(?:\/(.+))?$/.exec(url.pathname.slice(prefix.length));

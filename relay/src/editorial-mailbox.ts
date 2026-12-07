@@ -96,6 +96,7 @@ export class EditorialMailbox extends DurableObject<Env> {
     // The alarm that woke us is spent; expiring what is due sets the next one. If that cannot be set, the alarm fails
     // and Cloudflare runs it again.
     this.alarmAt = undefined;
+    this.alarmWrite = Promise.resolve();
     this.store.expireDue(Date.now());
     await this.alarmWrite;
   }
@@ -111,8 +112,11 @@ export class EditorialMailbox extends DurableObject<Env> {
     try {
       write = next === null ? this.ctx.storage.deleteAlarm() : this.ctx.storage.setAlarm(next);
     } catch (error) {
-      // The change is already committed: never fail its request after the fact. The next change sets the alarm.
+      // The change is already committed: never fail its request after the fact. The next change sets the alarm, and
+      // an alarm handler that cannot set its successor fails, so Cloudflare runs it again.
       console.error('Could not set the mailbox’s alarm', error);
+      this.alarmWrite = Promise.reject(error);
+      this.alarmWrite.catch(() => {});
       return;
     }
     this.alarmAt = next;

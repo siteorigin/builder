@@ -290,6 +290,7 @@ describe('a relay without the mailboxes’ binding', () => {
     expect(refused).toMatchObject({ status: 503, body: { error: 'mailbox_unavailable' } });
     expect(refused.headers.get('x-content-type-options')).toBe('nosniff');
     expect(refused.headers.get('content-security-policy')).toContain("frame-ancestors 'none'");
+    expect(refused.headers.get('cross-origin-resource-policy')).toBe('same-origin');
     expect((await older.fetch('/')).status).toBe(200);
     expect((await older.fetch(`/s/${room.roomId}`)).status).toBe(200);
     const ann = await admittedGuest(older, room);
@@ -336,12 +337,16 @@ describe('creating a mailbox', () => {
     const create = await signMailboxCreate(MAILBOX, mailbox.world.owner.signing, mailbox.world.owner.publicKey);
     const from = { 'cf-connecting-ip': randomAddress() };
     const statuses = [];
-    for (let i = 0; i < 5; i++) statuses.push((await call(relay, mailbox.path(), { method: 'PUT', body: create, headers: from })).status);
-    expect(statuses).toEqual([201, 200, 200, 200, 429]);
-    expect(await call(relay, mailbox.path(), { method: 'PUT', body: create, headers: from })).toMatchObject({
+    for (let i = 0; i < 4; i++) statuses.push((await call(relay, mailbox.path(), { method: 'PUT', body: create, headers: from })).status);
+    expect(statuses).toEqual([201, 200, 200, 200]);
+    // The address is held back, whichever mailbox it asks for next.
+    const another = await newMailbox(relay);
+    const theirs = await signMailboxCreate(MAILBOX, another.world.owner.signing, another.world.owner.publicKey);
+    expect(await call(relay, another.path(), { method: 'PUT', body: theirs, headers: from })).toMatchObject({
       status: 429,
       body: { error: 'rate_limited', limit: 'address' }
     });
+    expect((await call(relay, mailbox.path(), { method: 'PUT', body: create, headers: from })).status).toBe(429);
     // Another address is not held back, and nothing but creation is held to it.
     expect((await call(relay, mailbox.path(), { method: 'PUT', body: create })).status).toBe(200);
     expect((await mailbox.challenge('owner', toBase64Url(randomBytes(32)))).status).toBe(200);

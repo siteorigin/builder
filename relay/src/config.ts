@@ -14,8 +14,8 @@ export interface Env {
   ASSETS: Fetcher;
   ROOM_CREATION_LIMITER: RateLimit;
   ROOM_CONNECT_LIMITER: RateLimit;
-  /** New contributor mailboxes per client address. */
-  MAILBOX_CREATION_LIMITER: RateLimit;
+  /** New contributor mailboxes per client address. A relay that binds MAILBOXES without it serves no mailboxes. */
+  MAILBOX_CREATION_LIMITER?: RateLimit;
   /** Signs guests' preview cookies. A secret: never in wrangler.toml. */
   SESSION_SIGNING_KEY?: string;
   HOST_RECONNECT_GRACE_MS?: string;

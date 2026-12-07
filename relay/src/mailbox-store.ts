@@ -671,13 +671,19 @@ export class MailboxStore {
         // Its registration has not arrived (it may still be on its way): fence it off, so it never can.
         this.sql.exec(
           `INSERT INTO fences (grant_id, generation, forget_at) VALUES (?, ?, ?)
-           ON CONFLICT (grant_id) DO UPDATE SET generation = MAX(generation, excluded.generation), forget_at = excluded.forget_at`,
+           ON CONFLICT (grant_id) DO UPDATE SET generation = excluded.generation, forget_at = excluded.forget_at
+           WHERE excluded.generation > fences.generation`,
           grantId,
           generation,
           now + RETIRED_GRANT_MS
         );
-        const fence = this.row<{ generation: number }>('SELECT generation FROM fences WHERE grant_id = ?', grantId)!;
-        return done<GrantStatus>(200, { grantId, generation: fence.generation, state: 'revoked', expiresAt: now });
+        const fence = this.row<{ generation: number; forget_at: number }>('SELECT * FROM fences WHERE grant_id = ?', grantId)!;
+        return done<GrantStatus>(200, {
+          grantId,
+          generation: fence.generation,
+          state: 'revoked',
+          expiresAt: fence.forget_at - RETIRED_GRANT_MS
+        });
       }
       const live = grant.state === 'unclaimed' || grant.state === 'claimed';
       if (generation < grant.generation) return live ? refuse(409, 'generation') : done(200, this.status(grant));

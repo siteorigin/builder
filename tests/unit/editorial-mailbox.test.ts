@@ -159,6 +159,7 @@ describe('challenge requests', () => {
     // A device signs for itself only, and its key must be the one the principal names.
     const own = await signChallengeRequest(ORIGIN, mailboxId, device, principal, asked);
     expect(await verifyChallengeRequest(ORIGIN, mailboxId, device.publicKey, own)).toBe(true);
+    expect(await verifyChallengeRequest(ORIGIN, mailboxId, device.publicKey, { ...own, requestId: newId() })).toBe(false);
     await expect(signChallengeRequest(ORIGIN, mailboxId, a.signing, principal, asked)).rejects.toThrow();
     const stranger = await generateSigningKeyPair();
     const forged = { ...(await signChallengeRequest(ORIGIN, mailboxId, stranger, { kind: 'owner' }, asked)), principal };

@@ -484,6 +484,7 @@ describe('the owner’s consumer lease', () => {
     expect(
       m.store.ack(owner(m.store, later), { ...b, holderId: newId() }, receipt.seq, receipt.messageId, receipt.digest, later)
     ).toMatchObject({
+      status: 409,
       error: 'stale_lease'
     });
     expect(m.store.ack(owner(m.store, later), a, receipt.seq, receipt.messageId, receipt.digest, later)).toMatchObject({
@@ -641,7 +642,7 @@ describe('a mailbox no one created', () => {
     expect(store.owner()).toBeNull();
     expect(store.ownerChallenge(digest(), newId(), nonce(), T0)).toMatchObject({ ok: false, status: 404, error: 'no_mailbox' });
     expect(store.openInvite(digest(), T0)).toMatchObject({ ok: false, status: 404 });
-    expect(store.claimChallenge(digest(), newId(), nonce(), T0)).toMatchObject({ ok: false, status: 404 });
+    expect(store.claimChallenge(digest(), nonce(), T0)).toMatchObject({ ok: false, status: 404, error: 'no_mailbox' });
     expect(store.linkRegistration(digest(), T0)).toBeNull();
     expect(store.deviceGrant(newId())).toBeNull();
     // Every other request is refused before it reads anything it was given.
@@ -677,7 +678,9 @@ describe('challenges', () => {
     // A second attempt at the same request gets its own challenge, so the two never race for one.
     const second = body(m.store.ownerChallenge(asked, newId(), nonce(), T0));
     expect(second.nonce).not.toBe(first.nonce);
-    for (let i = 2; i < 8; i++) body(m.store.ownerChallenge(digest(), newId(), nonce(), T0));
+    // An attempt ID names one request: under another request it is a new attempt.
+    expect(body(m.store.ownerChallenge(digest(), attempt, nonce(), T0)).nonce).not.toBe(first.nonce);
+    for (let i = 3; i < 8; i++) body(m.store.ownerChallenge(digest(), newId(), nonce(), T0));
     expect(m.store.ownerChallenge(digest(), newId(), nonce(), T0)).toEqual({
       ok: false,
       status: 429,
@@ -702,6 +705,9 @@ describe('challenges', () => {
     const first = body(m.store.deviceChallenge(principal, asked, attempt, nonce(), T0));
     expect(body(m.store.deviceChallenge(principal, asked, attempt, nonce(), T0 + 1000))).toEqual(first);
     expect(body(m.store.deviceChallenge(principal, asked, newId(), nonce(), T0 + 1000)).nonce).not.toBe(first.nonce);
+    // Spent, it is still the one answered.
+    body(m.store.list({ kind: 'device', challenge: first }, 'replies', 0, undefined, T0 + 2000));
+    expect(body(m.store.deviceChallenge(principal, asked, attempt, nonce(), T0 + 3000))).toEqual(first);
   });
 });
 
@@ -767,8 +773,8 @@ describe('ending a grant', () => {
     });
     expect(m.store.openInvite(await lookupIdOf(link.fragment, m.world.mailboxId), t + 1)).toMatchObject({ status: 404 });
     // Revoking again never lowers the fence; a later generation the owner issues is registered, and ends the fence.
-    expect(body(m.store.revoke(owner(m.store, t + 2), grantId, 3, t + 2)).generation).toBe(3);
-    expect(body(m.store.revoke(owner(m.store, t + 3), grantId, 2, t + 3)).generation).toBe(3);
+    expect(body(m.store.revoke(owner(m.store, t + 2), grantId, 3, t + 2))).toMatchObject({ generation: 3, expiresAt: t + 2 });
+    expect(body(m.store.revoke(owner(m.store, t + 3), grantId, 2, t + 3))).toMatchObject({ generation: 3, expiresAt: t + 2 });
     const at = (generation: number) => ({
       ...link.registration,
       header: { ...link.registration.header, lookupId: digest(), grant: { ...link.registration.header.grant, generation } }
@@ -835,11 +841,11 @@ describe('decisions, counted and checked', () => {
     const d = await decision('owner', T0 + 1000);
     // The writer's submission is the hour's first; 39 decisions make 40.
     const accepted = again(d);
-    expect(m.store.decide(owner(m.store, T0 + 1000), accepted, T0 + 1000).status).toBe(201);
+    const receipt = body(m.store.decide(owner(m.store, T0 + 1000), accepted, T0 + 1000));
     for (let i = 1; i < 39; i++) expect(m.store.decide(owner(m.store, T0 + 1000), again(d), T0 + 1000).status).toBe(201);
     expect(m.store.decide(owner(m.store, T0 + 2000), again(d), T0 + 2000)).toMatchObject({ status: 429, limit: 'mailbox' });
     // A retry is answered with its receipt, however full the hour.
-    expect(m.store.decide(owner(m.store, T0 + 2000), accepted, T0 + 2000).status).toBe(200);
+    expect(m.store.decide(owner(m.store, T0 + 2000), accepted, T0 + 2000)).toEqual({ ok: true, status: 200, body: receipt });
     expect((await submit(m, another(await verified(sealed)), T0 + 2000)).status).toBe(429);
     expect(m.store.decide(owner(m.store, T0 + HOUR), again(d), T0 + HOUR).status).toBe(201);
   });
